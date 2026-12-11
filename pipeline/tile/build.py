@@ -44,7 +44,7 @@ INDEX = struct.Struct("<BBBBIIHHIQ32s4x")  # layer, level, face, dtype, i, j, pa
 assert INDEX.size == 64
 SUB = ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75))
 CHILD = ((0, 0), (1, 0), (0, 1), (1, 1))
-MIN_FREE_BYTES = 10e9          # a build stops below this much free space on its disk
+MIN_FREE_BYTES = 4e9           # a build stops below this much free space on its disk (resumable)
 MAX_Q = 65534
 
 
