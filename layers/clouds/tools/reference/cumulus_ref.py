@@ -261,10 +261,17 @@ def scene_dict(mi, sun_el, cam, seed, spp, max_depth=MAX_DEPTH, cloud=True):
         "sky": {"type": "envmap", "bitmap": mi.Bitmap(bmp), "to_world": T(ENV_TO_WORLD.tolist())},
     }
     if cloud:
+        o = np.array(cam["to_world"].matrix)[:3, 3]
+        if abs(o[0]) < 4.0 and abs(o[1]) < 4.0 and 2.0 < o[2] < 6.0:
+            # camera inside the box: its rays start in the cloud medium (Mitsuba only knows this if
+            # the sensor says so; without it the "inside" view saw straight out of the box)
+            d["sensor"]["medium"] = {"type": "ref", "id": "cloud_medium"}
         d["cloud"] = {
             "type": "cube", "to_world": T().translate([0, 0, 4.0]).scale([4.0, 4.0, 2.0]),
             "bsdf": {"type": "null"},
-            "interior": {
+            "interior": {"type": "ref", "id": "cloud_medium"},
+        }
+        d["cloud_medium"] = {
                 "type": "heterogeneous",
                 "sigma_t": {"type": "gridvolume", "filename": str(VOL), "filter_type": "trilinear",
                             "to_world": T().translate([-4.0, -4.0, 2.0]).scale([8.0, 8.0, 4.0])},
@@ -272,7 +279,6 @@ def scene_dict(mi, sun_el, cam, seed, spp, max_depth=MAX_DEPTH, cloud=True):
                 "albedo": {"type": "constvolume", "value": SSA},
                 "phase": {"type": "tabphase", "values": ",".join(f"{x:.6e}" for x in tabphase_values())},
                 "sample_emitters": True,
-            },
         }
     return d
 
