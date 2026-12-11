@@ -40,6 +40,30 @@ fn table_differs_from_growth2_only_where_documented() {
     assert_eq!(a.neighbor_foliage_mm, v3::NEIGHBOR_FOLIAGE_MM);
     assert_eq!(b.la_sa, 0.0, "growth@2 keeps growth@1's pipe per tip");
     assert_eq!(a.voxel_um, b.voxel_um, "decode_state relies on the same voxel");
+    // trees-conifer-0010's captured-neighbour candidates stay off in the frozen tables.
+    for t in [&a, &b] {
+        assert_eq!(t.neighbor_mass_mm_per_m2, 0);
+        assert!(t.neighbor_r_open.is_empty());
+        assert!(!t.neighbor_layered);
+        assert_eq!(t.neighbor_base_c0_pm, 0);
+        assert_eq!(t.neighbor_spread_pm, 0);
+    }
+}
+
+#[test]
+fn neighbour_cone_count_matches_deposit() {
+    use stw_trees_conifer::growth::v2::Grid;
+    let grid = || Grid::new([-3_000_000, -3_000_000], [3_000_000, 3_000_000], 14_000_000, 200_000);
+    let (zb, h, r) = (1_200_000, 12_000_000, 2_300_000);
+    let g = grid();
+    let n = g.cone_count(0, 0, zb, h, r);
+    g.deposit_cone(0, 0, zb, h, r, 1);
+    assert_eq!(n, g.total_count(), "cone_count counts the voxels deposit_cone fills");
+    let g = grid();
+    g.deposit_cone_layered(0, 0, zb, h, r, 50_000_000);
+    let t = g.total_count();
+    // Integer division loses less than one mm per voxel plus one per layer.
+    assert!(t <= 50_000_000 && t + 2 * n >= 50_000_000, "deposited {t} of 50000000 over {n} voxels");
 }
 
 #[test]

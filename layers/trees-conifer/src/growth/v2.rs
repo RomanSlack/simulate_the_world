@@ -180,6 +180,30 @@ pub struct Species {
     /// fraction of height, per mille.
     pub neighbor_foliage_mm: u32,
     pub neighbor_crown_base_pm: i64,
+    /// trees-conifer-0010 candidate (off in growth@1 to growth@3): when > 0, a
+    /// captured neighbour carries this much foliage (mm of shoot) per m^2 of
+    /// its crown-outline area (pi crown_r^2), spread evenly over its cone, in
+    /// place of `neighbor_foliage_mm` per voxel.
+    pub neighbor_mass_mm_per_m2: u64,
+    /// trees-conifer-0010 candidate (empty in growth@1 to growth@3): open-grown
+    /// crown-outline radius by age, (age yr, mm), piecewise linear, flat past
+    /// the last row. When set, a neighbour's radius back in time is
+    /// min(captured radius, this curve) instead of scaling with height.
+    pub neighbor_r_open: &'static [(i64, i64)],
+    /// trees-conifer-0010 candidate (false in growth@1 to growth@3): with
+    /// `neighbor_mass_mm_per_m2`, split a neighbour's foliage equally among
+    /// the height layers of its cone instead of equally among its voxels.
+    pub neighbor_layered: bool,
+    /// trees-conifer-0010 candidate (0 in growth@1 to growth@3): with
+    /// `neighbor_r_open`, crown base as a fraction of height (per mille) =
+    /// clamp(this - 1000 r / r_open(age), `neighbor_crown_base_pm`, 600):
+    /// a crown held narrower than an open-grown one has receded.
+    pub neighbor_base_c0_pm: i64,
+    /// trees-conifer-0010 candidate (0 = off in growth@1 to growth@3): with
+    /// `neighbor_mass_mm_per_m2`, the mass comes from the captured radius but
+    /// the cone it is spread over has radius x this per mille (real crowns
+    /// reach past their outline-equivalent circle into the gaps between them).
+    pub neighbor_spread_pm: i64,
     /// S5c `fol`: a branch's light balance for shedding counts the light of
     /// every foliated shoot it carries, not only its buds.
     pub fol: bool,
@@ -261,6 +285,11 @@ fn s5_fir() -> Species {
         vigour_spread_pm: 150,
         neighbor_foliage_mm: NEIGHBOR_FOLIAGE_MM,
         neighbor_crown_base_pm: 100,
+        neighbor_mass_mm_per_m2: 0,
+        neighbor_r_open: &[],
+        neighbor_layered: false,
+        neighbor_base_c0_pm: 0,
+        neighbor_spread_pm: 0,
         fol: false,
         shade_k_pm: 0,
         la_sa: 0.0,
@@ -325,9 +354,27 @@ impl Neighbor {
         }
         let now = sp.potential_height_um(age);
         let h = (self.height_mm as i128 * 1000 * now as i128 / full as i128) as i64;
-        let r = (self.crown_r_mm as i128 * 1000 * now as i128 / full as i128) as i64;
+        let r = if sp.neighbor_r_open.is_empty() {
+            (self.crown_r_mm as i128 * 1000 * now as i128 / full as i128) as i64
+        } else {
+            (self.crown_r_mm * 1000).min(piecewise(sp.neighbor_r_open, age) * 1000)
+        };
         (h > 0 && r > 0).then_some((h, r))
     }
+}
+
+/// Piecewise-linear integer lookup in (x, y) rows sorted by x, flat outside.
+fn piecewise(t: &[(i64, i64)], x: i64) -> i64 {
+    if x <= t[0].0 {
+        return t[0].1;
+    }
+    for w in t.windows(2) {
+        let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+        if x <= x1 {
+            return (y0 * (x1 - x) + y1 * (x - x0)) / (x1 - x0);
+        }
+    }
+    t[t.len() - 1].1
 }
 
 // ---------------------------------------------------------------- light grid
@@ -452,6 +499,95 @@ impl Grid {
                         let i = (iz as usize * ny + iy as usize) * nx + ix as usize;
                         self.count[i].fetch_add(mm, Ordering::Relaxed);
                     }
+                }
+            }
+        }
+    }
+
+    /// Voxels of this grid that [`Grid::deposit_cone`] would fill (same
+    /// integer test and clipping), for mass-conserving neighbours.
+    pub fn cone_count(&self, x0: i64, y0: i64, zb: i64, h: i64, r: i64) -> u64 {
+        if h <= zb {
+            return 0;
+        }
+        let v = self.vox;
+        let [nx, ny, nz] = self.dims;
+        let lo = |c: i64, o: i64| ((c - o).div_euclid(v)).max(0);
+        let (ix0, ix1) = (lo(x0 - r, self.origin[0]), lo(x0 + r, self.origin[0]).min(nx as i64 - 1));
+        let (iy0, iy1) = (lo(y0 - r, self.origin[1]), lo(y0 + r, self.origin[1]).min(ny as i64 - 1));
+        let (iz0, iz1) = (lo(zb, self.origin[2]), lo(h, self.origin[2]).min(nz as i64 - 1));
+        let span = (h - zb) as i128;
+        let mut n = 0u64;
+        for iz in iz0..=iz1 {
+            let z = self.origin[2] + iz * v + v / 2;
+            if z < zb || z > h {
+                continue;
+            }
+            let rr = r as i128 * (h - z) as i128;
+            let rr2 = rr * rr;
+            for iy in iy0..=iy1 {
+                let dy = (self.origin[1] + iy * v + v / 2 - y0) as i128;
+                for ix in ix0..=ix1 {
+                    let dx = (self.origin[0] + ix * v + v / 2 - x0) as i128;
+                    if (dx * dx + dy * dy) * span * span <= rr2 {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        n
+    }
+
+    /// Neighbour crown with `total_mm` of foliage split equally among the
+    /// voxel layers of its cone (constant foliage per metre of height, so
+    /// density rises toward the apex), each layer spread evenly over its
+    /// voxels. Same cone test and clipping as [`Grid::deposit_cone`]. Integer.
+    pub fn deposit_cone_layered(&self, x0: i64, y0: i64, zb: i64, h: i64, r: i64, total_mm: u64) {
+        if h <= zb || total_mm == 0 {
+            return;
+        }
+        let v = self.vox;
+        let [nx, ny, nz] = self.dims;
+        let lo = |c: i64, o: i64| ((c - o).div_euclid(v)).max(0);
+        let (ix0, ix1) = (lo(x0 - r, self.origin[0]), lo(x0 + r, self.origin[0]).min(nx as i64 - 1));
+        let (iy0, iy1) = (lo(y0 - r, self.origin[1]), lo(y0 + r, self.origin[1]).min(ny as i64 - 1));
+        let (iz0, iz1) = (lo(zb, self.origin[2]), lo(h, self.origin[2]).min(nz as i64 - 1));
+        let span = (h - zb) as i128;
+        // Pass 1: voxels per layer; pass 2: deposit total / layers / voxels in the layer.
+        let mut per_layer = Vec::new();
+        for pass in 0..2 {
+            let layers = per_layer.iter().filter(|&&c| c > 0).count() as u64;
+            for iz in iz0..=iz1 {
+                let z = self.origin[2] + iz * v + v / 2;
+                if z < zb || z > h {
+                    if pass == 0 {
+                        per_layer.push(0u64);
+                    }
+                    continue;
+                }
+                let li = (iz - iz0) as usize;
+                let mm = if pass == 1 && per_layer[li] > 0 { (total_mm / layers / per_layer[li]).min(u32::MAX as u64) as u32 } else { 0 };
+                if pass == 1 && mm == 0 {
+                    continue;
+                }
+                let rr = r as i128 * (h - z) as i128;
+                let rr2 = rr * rr;
+                let mut n = 0u64;
+                for iy in iy0..=iy1 {
+                    let dy = (self.origin[1] + iy * v + v / 2 - y0) as i128;
+                    for ix in ix0..=ix1 {
+                        let dx = (self.origin[0] + ix * v + v / 2 - x0) as i128;
+                        if (dx * dx + dy * dy) * span * span <= rr2 {
+                            if pass == 1 {
+                                let i = (iz as usize * ny + iy as usize) * nx + ix as usize;
+                                self.count[i].fetch_add(mm, Ordering::Relaxed);
+                            }
+                            n += 1;
+                        }
+                    }
+                }
+                if pass == 0 {
+                    per_layer.push(n);
                 }
             }
         }
@@ -1055,7 +1191,26 @@ impl Stand {
             for n in &self.neighbors {
                 let age = n.age_yr as i64 - (self.years_total as i64 - year as i64);
                 if let Some((h, r)) = n.size_at(age, sp) {
-                    g.deposit_cone(n.de_um, n.dn_um, h * sp.neighbor_crown_base_pm / 1000, h, r, sp.neighbor_foliage_mm);
+                    let mut base_pm = sp.neighbor_crown_base_pm;
+                    if sp.neighbor_base_c0_pm > 0 && !sp.neighbor_r_open.is_empty() {
+                        let ro = piecewise(sp.neighbor_r_open, age).max(1) * 1000;
+                        base_pm = (sp.neighbor_base_c0_pm - r * 1000 / ro).clamp(sp.neighbor_crown_base_pm, 600);
+                    }
+                    let zb = h * base_pm / 1000;
+                    if sp.neighbor_mass_mm_per_m2 > 0 {
+                        // Foliage = mass per m^2 x pi r^2 (pi as 355/113).
+                        let total = sp.neighbor_mass_mm_per_m2 as u128 * 355 * (r as u128 * r as u128) / 113 / 1_000_000_000_000;
+                        let r = if sp.neighbor_spread_pm > 0 { r * sp.neighbor_spread_pm / 1000 } else { r };
+                        if sp.neighbor_layered {
+                            g.deposit_cone_layered(n.de_um, n.dn_um, zb, h, r, total as u64);
+                        } else {
+                            let vox = g.cone_count(n.de_um, n.dn_um, zb, h, r) as u128;
+                            let mm = if vox == 0 { 0 } else { (total / vox).min(u32::MAX as u128) as u32 };
+                            g.deposit_cone(n.de_um, n.dn_um, zb, h, r, mm);
+                        }
+                    } else {
+                        g.deposit_cone(n.de_um, n.dn_um, zb, h, r, sp.neighbor_foliage_mm);
+                    }
                 }
             }
         }

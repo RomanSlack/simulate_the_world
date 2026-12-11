@@ -119,16 +119,12 @@ pub fn render_tree(t: &Tree, year: u16, sp: &Species, op: &Optics, view: u8, siz
         let g0 = [46.0 * shade, 74.0 * shade, 52.0 * shade];
         let g1 = [62.0 * shade, 96.0 * shade, 70.0 * shade];
         let col = lerp_col(g0, g1, rel);
-        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        // S5c: silhouette width = STAR x total needle area per metre of shoot
-        // (one-sided area per metre x total/projected; trees-conifer-0009: the
-        // measured 0.0334 m^2/m, was 1,200 needles/m x 20 x 1.4 mm = 0.0336).
-        // Sun shoots (upper crown or steep) may use a different STAR from
-        // shade shoots (both 0.28, the Abies value).
-        let sun = rel > 0.6 || d[2] / len.max(1e-9) > 0.7;
-        let star = if sun { op.star_sun } else { op.star_shade };
-        let wdt = star * op.needle_area_per_m * op.total_over_proj;
+        // A capsule whose random-view mean silhouette equals the measured shoot
+        // silhouette per metre (trees-conifer-0010: 1.87 cm; S5c's ruler drew
+        // 3.0 cm, kept as `Optics::legacy_star_total`). One width for sun and
+        // shade shoots: shade shoots carry fewer needles but clump less, net
+        // sign unknown (README).
+        let wdt = op.shoot_width_m();
         cv.capsule(proj(a, view), proj(b, view), wdt / 2.0, col);
     }
     cv

@@ -4,8 +4,10 @@
 
 Renders and arch.json come from `conifer-eval measure <tag>` under $TC_MEASURE (default
 $STW_DATA/trees-conifer/measure). Reference statistics are spike S5c's refstats-s5c.json
-(segmented once by `spikes/s5c-crown-density/score.py refs`); the photos and their
-statistics stay under $STW_DATA and never enter git or the gallery.
+(segmented once by `spikes/s5c-crown-density/score.py refs`), or with
+TC_REFSTATS=refstats-tc0010.json the extended set from `refs.py` (trees-conifer-0010);
+the photos and their statistics stay under $STW_DATA and never enter git or the gallery.
+Run with /data/stw/.venv/bin/python (numpy, scipy, Pillow, scikit-image).
 
 Score = weighted mean of per-metric scores s = 100 / (1 + d), where d >= 0 is a distance
 in units of the reference's own spread:
@@ -32,7 +34,11 @@ DATA = Path(os.environ.get("STW_DATA", "/data/stw"))
 OUT = Path(os.environ.get("TC_MEASURE", DATA / "trees-conifer" / "measure"))
 REFDIR = DATA / "bench" / "refs" / "heldout" / "trees-conifer"
 LOG = HERE.parent / "experiments.jsonl"
-REFSTATS = REFDIR / "refstats-s5c.json"
+# Reference set: S5c's 14 photos by default; TC_REFSTATS=refstats-tc0010.json scores
+# against trees-conifer-0010's extended set (`python refs.py`), written to
+# score-<stem>.json so both rulers can sit side by side in one measure directory.
+REFSTATS = REFDIR / os.environ.get("TC_REFSTATS", "refstats-s5c.json")
+SCORE_FILE = "score.json" if REFSTATS.name == "refstats-s5c.json" else f"score-{REFSTATS.stem}.json"
 TARGETS = json.loads((HERE / "targets.json").read_text())
 WEIGHTS = {"A": 0.4, "S": 0.4, "I": 0.2}
 
@@ -158,7 +164,7 @@ def score_tag(tag):
         gs = {g: float(np.mean(x)) for g, x in groups.items()}
         total = sum(WEIGHTS[g] * gs[g] for g in WEIGHTS)
         res[split] = {"n_refs": ref["n"], "metrics": comp, "groups": {g: round(x, 2) for g, x in gs.items()}, "score": round(total, 2)}
-    (OUT / tag / "score.json").write_text(json.dumps(res, indent=1))
+    (OUT / tag / SCORE_FILE).write_text(json.dumps(res, indent=1))
     return res
 
 
@@ -201,9 +207,10 @@ def main():
             "grow_s_median": round(float(np.median(res["grow_s"])), 3),
             "loadavg": res["loadavg"][0],
             "verdict": verdict,
+            "refs": REFSTATS.name,
         }
         if base:
-            b = json.loads((OUT / base / "score.json").read_text())
+            b = json.loads((OUT / base / SCORE_FILE).read_text())
             line["baseline"] = base
             line["score_tune_before"] = b["tune"]["score"]
             line["delta_tune"] = round(res["tune"]["score"] - b["tune"]["score"], 2)

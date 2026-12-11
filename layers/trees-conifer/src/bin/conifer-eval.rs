@@ -9,7 +9,7 @@
 //!   conifer-eval golden-author [--version 2|3]   write tests/golden/growth<N>.log.jsonl and growth<N>-expect.jsonl
 //!   conifer-eval golden-check [--version 2|3] [--threads N]   replay the golden log, one JSON line per (event, year)
 //!   conifer-eval cold [--reps N]      cold replay of the golden open-grown tree on one thread
-//!   conifer-eval compare [--years N] [--spacing-mm S] [--foliage A,B,..] [--capture r95] [--base growth@2] [--set k=v,...]
+//!   conifer-eval compare [--years N] [--spacing-mm S] [--address A] [--foliage A,B,..] [--capture r95|out] [--base growth@2] [--set k=v,...]
 //!       world-state open question 3 for growth@2/3: centre tree of a 5x5 grow-stand vs the
 //!       same tree with the other 24 captured as neighbour cones at each foliage density
 //!       (mm of shoot per voxel), plus open grown. One JSON line per run.
@@ -65,14 +65,20 @@ fn main() {
         Some("golden-check") => golden_check(),
         Some("cold") => cold(),
         Some("compare") => compare(),
+        Some("nbprofile") => nbprofile(),
         _ => {
-            eprintln!("usage: conifer-eval measure|golden-author|golden-check|cold|compare (see source header)");
+            eprintln!("usage: conifer-eval measure|golden-author|golden-check|cold|compare|nbprofile (see source header)");
             std::process::exit(2);
         }
     }
 }
 
 // ------------------------------------------------------------- measure
+
+/// Open-grown crown-outline radius by age, mm: mean of the 4 growth@3 seed-set-1
+/// open-grown firs (`conifer-eval nbprofile --n 1`, trees-conifer-0010). Flat past
+/// 80 years (not measured beyond).
+const NB_R_OPEN_TC0010: &[(i64, i64)] = &[(0, 0), (10, 84), (20, 284), (30, 687), (40, 1169), (50, 1658), (60, 2136), (70, 2624), (80, 3109)];
 
 /// Exploration-only overrides of the species table (`k=v,...`, integers).
 fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
@@ -99,8 +105,10 @@ fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
             "lambda_pm" => sp.lambda_pm = n as u128,
             "la_sa_pm" => sp.la_sa = n as f64 / 1000.0,
             "leader_pm" => sp.leader_pm = n,
-            "star_sun_pm" => op.star_sun = n as f64 / 1000.0,
-            "star_shade_pm" => op.star_shade = n as f64 / 1000.0,
+            // Shoot widths (evaluation only): terms of the measured ruler, or S5c's ruler.
+            "star_proj_pm" => op.star_proj = n as f64 / 1000.0,
+            "capsule_pm" => op.capsule_per_silhouette = n as f64 / 1000.0,
+            "legacy_star_pm" => op.legacy_star_total = Some(n as f64 / 1000.0),
             // One-sided needle area per metre of shoot in mm^2 per m, for growth and evaluation alike.
             "needle_area_mm2" => {
                 sp.needle_area_per_m = n as f64 * 1e-6;
@@ -109,6 +117,13 @@ fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
             "tau_step_mm" => sp.tau_step_mm = n as u64,
             "tip_radius_um" => sp.tip_radius_m = n as f64 * 1e-6,
             "neighbor_foliage_mm" => sp.neighbor_foliage_mm = n as u32,
+            // trees-conifer-0010 captured-neighbour candidates.
+            "nb_mass" => sp.neighbor_mass_mm_per_m2 = n as u64,
+            "nb_ropen" => sp.neighbor_r_open = if n > 0 { NB_R_OPEN_TC0010 } else { &[] },
+            "nb_base_pm" => sp.neighbor_crown_base_pm = n,
+            "nb_layered" => sp.neighbor_layered = n > 0,
+            "nb_c0" => sp.neighbor_base_c0_pm = n,
+            "nb_spread" => sp.neighbor_spread_pm = n,
             _ => panic!("unknown --set key {k}"),
         }
     }
@@ -347,6 +362,71 @@ fn cold() {
     println!("{{\"cold_replay_s_median\":{:.3},\"cold_replay_s_min\":{:.3},\"reps\":{reps},\"loadavg_end\":\"{}\"}}", times[times.len() / 2], times[0], loadavg());
 }
 
+// ------------------------------------------------------------- nbprofile (trees-conifer-0010)
+
+/// Foliage of every member of a 5x5 grow-stand as the light grid sees it
+/// (mm of shoot, the deposit rule) every 10 years, with the crown radius under
+/// three definitions and the mass a uniform cone would deposit. One JSON line
+/// per (year, tree). Ground truth for the captured-neighbour shape.
+/// `--n 1 --address A` grows one open-grown tree instead of the 5x5 stand.
+fn nbprofile() {
+    let spacing: i32 = flag("--spacing-mm").and_then(|y| y.parse().ok()).unwrap_or(2500);
+    let years: u16 = flag("--years").and_then(|y| y.parse().ok()).unwrap_or(80);
+    let n: i32 = flag("--n").and_then(|y| y.parse().ok()).unwrap_or(5);
+    let address: u64 = flag("--address").and_then(|y| y.parse().ok()).unwrap_or(7);
+    let sp = stw_trees_conifer::growth::v3::subalpine_fir();
+    let members = square_stand(address, n, spacing * 1000);
+    let mut stand = Stand::seeded(S5_SEED, &members, sp);
+    while stand.year < years {
+        stand.step();
+        let y = stand.year;
+        if !y.is_multiple_of(10) {
+            continue;
+        }
+        let oldest = y.saturating_sub(stand.sp.needle_years);
+        for (k, t) in stand.trees.iter().enumerate() {
+            let (i, j) = (k as i32 % n - (n - 1) / 2, k as i32 / n - (n - 1) / 2);
+            let ring = i.abs().max(j.abs());
+            let base = t.nodes[0].pos;
+            let (h_mm, rmax_mm, _) = tree_nums(t);
+            let r95 = arch::measure(t, y, &stand.sp, &Optics::default()).crown_radius95_m;
+            let rout = arch::crown_outline_radius_m(t, y, &stand.sp);
+            // Foliage by radius relative to the outline radius (bins of 0.25) and by height decile.
+            let mut radial = [0u64; 8];
+            let mut vert = [0u64; 10];
+            let mut total = 0u64;
+            let mut zmin = i64::MAX;
+            for nd in &t.nodes[1..] {
+                if nd.born < oldest {
+                    continue;
+                }
+                let p = t.nodes[nd.parent as usize].pos;
+                let mm = (((nd.pos[0] - p[0]).unsigned_abs() + (nd.pos[1] - p[1]).unsigned_abs() + (nd.pos[2] - p[2]).unsigned_abs()) / 1000).max(1) as u64;
+                total += mm;
+                let (dx, dy, dz) = ((nd.pos[0] - base[0]) as f64 / 1e3, (nd.pos[1] - base[1]) as f64 / 1e3, (nd.pos[2] - base[2]) as i64);
+                let rho = (dx * dx + dy * dy).sqrt() / (rout * 1000.0).max(1.0);
+                radial[((rho / 0.25) as usize).min(7)] += mm;
+                vert[((dz as f64 / 1000.0 / h_mm.max(1) as f64 * 10.0) as usize).min(9)] += mm;
+                if dz > 100_000 {
+                    zmin = zmin.min(dz);
+                }
+            }
+            let h_um = h_mm * 1000;
+            let zb = h_um * stand.sp.neighbor_crown_base_pm / 1000;
+            let cone_max = stand.grid.cone_voxels(0, 0, zb, h_um, rmax_mm * 1000);
+            let cone_out = stand.grid.cone_voxels(0, 0, zb, h_um, (rout * 1e6) as i64);
+            println!(
+                "{{\"spacing_mm\":{spacing},\"year\":{y},\"k\":{k},\"ring\":{ring},\"height_mm\":{h_mm},\"rmax_mm\":{rmax_mm},\"r95_mm\":{:.0},\"rout_mm\":{:.0},\"crown_base_mm\":{},\"foliage_mm\":{total},\"cone_vox_rmax\":{cone_max},\"cone_vox_rout\":{cone_out},\"radial_q25\":{:?},\"vert_dec\":{:?}}}",
+                r95 * 1000.0,
+                rout * 1000.0,
+                if zmin == i64::MAX { 0 } else { zmin / 1000 },
+                radial,
+                vert
+            );
+        }
+    }
+}
+
 // ------------------------------------------------------------- compare (world-state open question 3)
 
 fn tree_nums(t: &Tree) -> (i64, i64, usize) {
@@ -374,7 +454,8 @@ fn compare() {
         sp
     };
     let base = if g2 { "growth@2" } else { "growth@3" };
-    let members = square_stand(7, 5, spacing * 1000);
+    let address: u64 = flag("--address").and_then(|y| y.parse().ok()).unwrap_or(7);
+    let members = square_stand(address, 5, spacing * 1000);
     let c = 12; // centre of 5x5
     let la = loadavg();
     let t0 = Instant::now();
@@ -389,14 +470,19 @@ fn compare() {
     );
     let (_, cx, cy) = members[c];
     let key = s5_key(S5_SEED, members[c].0);
-    // Captured crown radius: the farthest node (growth@1's compare), or with
-    // `--capture r95` the 95th percentile foliage radius (closer to a crown-area radius).
-    let r95 = flag("--capture").as_deref() == Some("r95");
+    // Captured crown radius: the farthest node (growth@1's compare), with
+    // `--capture r95` the 95th percentile foliage radius, with `--capture out`
+    // the crown-outline radius (trees-conifer-0010's proposed `crown_r_mm`).
+    let capture = flag("--capture").unwrap_or_default();
     let captured: Vec<Neighbor> = (0..25)
         .filter(|&k| k != c)
         .map(|k| {
             let (h, rmax, _) = tree_nums(&stand.trees[k]);
-            let r = if r95 { (arch::measure(&stand.trees[k], stand.year, &stand.sp, &Optics::default()).crown_radius95_m * 1000.0) as i64 } else { rmax };
+            let r = match capture.as_str() {
+                "r95" => (arch::measure(&stand.trees[k], stand.year, &stand.sp, &Optics::default()).crown_radius95_m * 1000.0) as i64,
+                "out" => (arch::crown_outline_radius_m(&stand.trees[k], stand.year, &stand.sp) * 1000.0) as i64,
+                _ => rmax,
+            };
             Neighbor { de_um: ((members[k].1 - cx) as i64 / 1000) * 1000, dn_um: ((members[k].2 - cy) as i64 / 1000) * 1000, height_mm: h, crown_r_mm: r, species: 0, age_yr: years as u32 }
         })
         .collect();

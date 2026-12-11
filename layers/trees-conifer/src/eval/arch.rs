@@ -58,6 +58,28 @@ pub fn foliated(nd: &Node, year: u16, sp: &Species) -> bool {
     year.saturating_sub(nd.born) < sp.needle_years
 }
 
+/// Crown-outline radius, metres (trees-conifer-0010 proposal for `crown_r_mm`):
+/// the radius of the circle with the area of the crown's vertical projection
+/// outline, sampled as 16 equal azimuth sectors around the stem, each reaching
+/// the farthest foliated shoot end in it (the drip line foresters measure):
+/// sqrt(mean over sectors of r_k^2). Same quantity as ecology's crown area
+/// target (pi r^2). Empty sectors count 0.
+pub fn crown_outline_radius_m(t: &Tree, year: u16, sp: &Species) -> f64 {
+    let base = t.nodes[0].pos;
+    let mut rk = [0f64; 16];
+    for nd in t.nodes.iter().skip(1) {
+        if !foliated(nd, year, sp) {
+            continue;
+        }
+        let r = sub(nd.pos, base);
+        let d = (r[0] * r[0] + r[1] * r[1]).sqrt();
+        let a = r[1].atan2(r[0]) + std::f64::consts::PI; // 0..2 pi
+        let k = ((a / (2.0 * std::f64::consts::PI) * 16.0) as usize).min(15);
+        rk[k] = rk[k].max(d);
+    }
+    (rk.iter().map(|r| r * r).sum::<f64>() / 16.0).sqrt()
+}
+
 pub fn measure(t: &Tree, year: u16, sp: &Species, op: &Optics) -> Arch {
     let n = t.nodes.len();
     let base = t.nodes[0].pos;
