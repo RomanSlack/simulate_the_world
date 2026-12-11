@@ -2,10 +2,10 @@
 id: lighting-gi-0002
 layer: lighting-gi
 title: "Horizon pages: 16-sector terrain horizons per resident page, with an f64 reference"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-horizon
+branch: lighting-gi/0002-horizon-pages
+claimed_at: 2026-12-11
 depends: [lighting-gi-0006, terrain-0005]
 metric: lighting.horizon_err_deg
 ---
