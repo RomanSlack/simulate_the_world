@@ -26,3 +26,8 @@ An `Observer::Microscope { objective: (magnification, NA), illumination: Reflect
 - `optics.microscope_cutoff_err` <= 5% on a synthetic line-pair target for 4x/0.10, 10x/0.25 and 40x/0.65.
 - Rendered depth of field on a tilted target within 10% of the formula.
 - Gallery: the S8 stoma at 10x/0.25 reflected light vs transmitted peel.
+
+
+## Lead note (2026-12-11)
+
+Instrument decided (camera-optics README open question 1): transmitted brightfield of an epidermal peel is the default hero view, taken as a recorded world event (peel patch on that blade); reflected light is a second mode and must pass a realism check against reference micrographs before it ships.

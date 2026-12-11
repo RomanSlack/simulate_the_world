@@ -224,7 +224,7 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
 
 ## Open questions
 
-1. **B6 instrument.** Reflected-light microscopy of the intact blade (consistent with "the same blade"), or transmitted brightfield of a peel (S8's look, a different specimen)? Proposed: reflected light at 10x/0.25 by default; a peel only as a recorded world event.
+1. **B6 instrument.** Decided 2026-12-11 (owner: "whatever looks best, not plasticky"; lead): the hero microscope view is **transmitted brightfield of an epidermal peel** (S8's look: lit cell walls, stomata, green chloroplasts). The dive takes the peel as a recorded world event at that blade, so the blade keeps a small peeled patch and scale consistency holds. Reflected light of the intact blade stays available as a second mode, gated on realism against reference micrographs so it never ships looking plastic (wax cuticle and subsurface scattering are required, not optional).
 2. **Display adaptation level.** Ward and Ferwerda put the viewer's adaptation at half the display peak; then a daylight scene's adaptation level shows at 50% of peak (sRGB 0.74), brighter than the 18% photographic convention (visible in gallery 270, right column). Which matches "being there" better is a human-study question; the eye's metric suite cannot answer it.
 3. **Dark adaptation beyond the S2 phase.** The model's linear rod recovery reaches the dark-sky level in 18 min; real recovery slows ("S3") and continues to 30 to 40 min. Add the rate-limited rhodopsin model of Lamb and Pugh instead of a slope.
 4. **Night visual noise** (Thompson et al. 2002 add it). Rod photon noise at absolute threshold is real; is it visible enough to render? Psychophysics first.
