@@ -313,7 +313,13 @@ TIER_SPP = {1: 256, 2: 256, 3: SPP}
 TIER_GROUND_SPP = {1: 128, 2: 128, 3: GROUND_SPP}
 
 
-def jobs(tier=3):
+# Tier 3 is parked (lead decision 2026-12-11: pod budget goes to integration work); it needs a
+# lead go with a pod-hour estimate. STW_MAX_TIER=3 renders it.
+MAX_TIER = int(os.environ.get("STW_MAX_TIER", "2"))
+
+
+def jobs(tier=None):
+    tier = MAX_TIER if tier is None else tier
     """Jobs with their pass targets, in render order, up to and including `tier`."""
     out = []
     for t in range(1, tier + 1):
