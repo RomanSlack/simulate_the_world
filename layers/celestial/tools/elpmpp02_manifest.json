@@ -2,7 +2,7 @@
  "source": "https://raw.githubusercontent.com/twjang/simple-elpmpp02-rs/HEAD/src/bins/ (export of the ELP/MPP02 files with the LLR constants applied)",
  "retrieved": "2026-12-11",
  "theory": "Chapront and Francou 2003, A&A 404, 735 (original files ftp://cyrano-se.obspm.fr/pub/2_lunar_solutions/2_elpmpp02/, unreachable 2026-12-11)",
- "licence": "No licence grant for the coefficients (IMCCE site notice reserves commercial use, https://www.imcce.fr/mentions-legales). The port's MIT licence covers its code only. Committed generated table is 'open' only under ADR 0012 item 4 (facts clause).",
+ "licence": "No licence grant for the coefficients (IMCCE site notice reserves commercial use, https://www.imcce.fr/mentions-legales). The port's MIT licence covers its code only. Committed generated table is 'open' only under ADR 0014 item 4 (facts clause, provisional; celestial-0009 required before any binary release).",
  "path": "$STW_DATA/raw/celestial/elpmpp02_twjang/",
  "files": {
   "coeff_main_0.bin": {
