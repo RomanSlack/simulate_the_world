@@ -2,7 +2,7 @@
 id: spikes-s10b
 layer: spikes
 title: S10b ground surface speed (250-300 ms to under 1.5 ms)
-status: review
+status: done
 owner: claude-agent-ground2
 branch: spikes/s10b-ground-speed
 claimed_at: 2026-12-11
@@ -46,3 +46,9 @@ Result in the [S10 README, section S10b](../../spikes/s10-ground-surface/README.
 - **Not met:** 1.5 ms p99. Reference-machine (RTX 4070 SUPER) timing of A and B is not done yet; the lead scheduled it for later.
 - **Fixed since the pause:** oak at 1 to 3 mm. A 512 px margin with q 1.05 removes the fallback (oak max 4.07 ms).
 - **Lead decides:** A or B, and whether the 0.35-level mean-bias loss is acceptable.
+
+## Lead decisions (2026-12-11)
+
+- Config A is the default (agreement no worse on worst bias and p95; the 0.35-level mean-bias loss is accepted). B stays a measured option; adopt it only once its agreement matches A.
+- Reference-machine (RTX 4070 SUPER) timing of A and B: scheduled by the lead for a night run when the owner is not using the PC.
+- Next levers (new task when picked up): talus fall-back spikes, per-texel sun visibility, octave composite lookup, re-fit calibration tables.
