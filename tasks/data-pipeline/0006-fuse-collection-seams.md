@@ -3,8 +3,8 @@ id: data-pipeline-0006
 layer: data-pipeline
 title: Fuse stage: per-collection bias on stable ground, feathered blending
 status: done
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
+owner: claude-agent-pipe2
+branch: data-pipeline/0006-fuse-seams
 claimed_at: 2026-12-11
 depends: [data-pipeline-0003]
 metric: pipeline/seam_step_m

@@ -2,10 +2,10 @@
 id: celestial-0006
 layer: celestial
 title: Moon irradiance, orientation, albedo and relief maps, earthshine
-status: claimed
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
-claimed_at: 2026-12-11
+status: open
+owner:
+branch:
+claimed_at:
 depends: [celestial-0002, celestial-0008]
 metric: celestial.moon_irradiance_err
 ---

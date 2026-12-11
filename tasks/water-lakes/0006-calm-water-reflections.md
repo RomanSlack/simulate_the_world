@@ -2,10 +2,10 @@
 id: water-lakes-0006
 layer: water-lakes
 title: "Calm-water reflections of terrain: contract request to lighting-gi and a measured prototype"
-status: claimed
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
-claimed_at: 2026-12-11
+status: open
+owner:
+branch:
+claimed_at:
 depends: [water-lakes-0001, render-core-0002]
 metric: lakes.reflection_flip
 ---

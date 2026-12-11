@@ -3,9 +3,9 @@ id: bench-0006
 layer: bench
 title: "Interleaved A/B comparison with Mann-Whitney verdicts and an injected-regression test"
 status: done
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
-claimed_at: 2026-12-11
+owner: claude-agent-bench2
+branch: worktree-agent-a0c78b65676cda5cc
+claimed_at: 2026-12-10
 depends: [bench-0005]
 metric: bench.regression_detect_rate
 ---

@@ -3,8 +3,8 @@ id: ocean-0006
 layer: ocean
 title: "OSOAA top-of-atmosphere reference over the sea (glint and water-leaving radiance through the atmosphere)"
 status: done
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
+owner: claude-agent-waterref
+branch: water/refs-gsl-osoaa
 claimed_at: 2026-12-11
 depends: [ocean-0001, atmosphere-0002]
 metric: ocean.toa_radiance_err

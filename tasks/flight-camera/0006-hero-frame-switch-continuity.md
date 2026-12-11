@@ -3,9 +3,9 @@ id: flight-camera-0006
 layer: flight-camera
 title: "Continuity across the B4 to B5 hero-frame switch"
 status: deferred
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
-claimed_at: 2026-12-11
+owner:
+branch:
+claimed_at:
 depends: [flight-camera-0002, core-coords-0001]
 metric: flight.frame_switch_jump_px
 ---

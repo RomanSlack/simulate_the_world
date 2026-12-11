@@ -3,9 +3,9 @@ id: core-coords-0006
 layer: core-coords
 title: SimTime: integer microsecond ticks, time anchors, exact phases
 status: done
-owner: claude-agent-sky5
-branch: atmosphere/0006-orbit-limb
-claimed_at: 2026-12-11
+owner: claude-agent-geo2
+branch: worktree-agent-a75c495ce70e7afd3
+claimed_at: 2026-12-10
 depends: [core-coords-0002]
 metric: core-coords/time_phase_err
 ---
