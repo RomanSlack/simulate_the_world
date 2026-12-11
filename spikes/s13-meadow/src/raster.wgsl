@@ -126,7 +126,8 @@ fn gen(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u3
     if (footprint(dmin, (lc.z - HTOP) / max(dmin, 1e-3)) > u.lod.z && lc.z > HTOP) { return; }
     let ctr = vec3f(0.5 * (lo + hi), 0.5 * HTOP);
     let rad = length(vec3f(hi - lo, HTOP)) * 0.5;
-    let shadow = (u.ctl.x & F_SM) != 0u && all(abs(ctr.xy - u.smc.xy) <= vec2f(u.smc.w + rad));
+    let smr = u.smc.w + 0.3 + HTOP * length(u.sun.xy) / max(u.sun.z, 0.2);
+    let shadow = (u.ctl.x & F_SM) != 0u && all(abs(ctr.xy - u.smc.xy) <= vec2f(smr + rad));
     if (!in_frustum(ctr, rad) && !shadow) { return; }
     let ch = cell_hash(k, ci, cj);
     let mk = mslots(k);
@@ -142,7 +143,7 @@ fn gen(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u3
         let hw = bl.hw * fd / kept_fraction(d);
         let mid = bl.root + 0.5 * vec3f(bl.eu * bl.q2.x, bl.q2.y);
         let r = pack_blade(bl, hw);
-        if (shadow && all(abs(root - u.smc.xy) <= vec2f(u.smc.w + 0.3))) { emit(4u, with_area(r, bl, 7u)); }
+        if (shadow && all(abs(root - u.smc.xy) <= vec2f(smr))) { emit(4u, with_area(r, bl, 7u)); }
         if (!in_frustum(mid, 0.5 * bl.len + hw)) { continue; }
         let dc = max(length(mid - u.cam.xyz) - 0.5 * bl.len, 1e-3);
         let px = bl.len * u.lodcam.w / dc;
@@ -209,11 +210,11 @@ fn sm_vis(w: vec3f) -> vec2f {
     let rel = w - u.smc.xyz;
     let lu = dot(rel, u.sml.xyz) / u.smc.w;
     let lv = dot(rel, u.smu.xyz) / u.smc.w;
-    let m = max(abs(lu), abs(lv));
+    let m = max(abs(rel.x), abs(rel.y)) / u.smc.w;
     let wgt = u.sml.w * (1.0 - smoothstep(0.75, 0.95, m));
     if (wgt <= 0.0) { return vec2f(1.0, 0.0); }
     let uv = vec2f(lu * 0.5 + 0.5, 0.5 - lv * 0.5);
-    let z = 0.5 - dot(rel, u.sun.xyz) / 6.0 - 0.00004;
+    let z = 0.5 - dot(rel, u.sun.xyz) / 12.0 - 0.00002;
     var v = 0.0;
     let ts = 1.0 / 4096.0;
     for (var j = -1; j <= 1; j++) {
@@ -266,7 +267,7 @@ fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
     let o = blade_vertex(vi, ii);
     if (ii >= bk.cap) { return o.pos; }
     let rel = u.cam.xyz + o.wp - u.smc.xyz;
-    return vec4f(dot(rel, u.sml.xyz) / u.smc.w, dot(rel, u.smu.xyz) / u.smc.w, 0.5 - dot(rel, u.sun.xyz) / 6.0, 1.0);
+    return vec4f(dot(rel, u.sml.xyz) / u.smc.w, dot(rel, u.smu.xyz) / u.smc.w, 0.5 - dot(rel, u.sun.xyz) / 12.0, 1.0);
 }
 
 // ---------------------------------------------------------------- ground (soil under the blades)

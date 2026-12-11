@@ -6,7 +6,20 @@ Throwaway code. Never imported by engine code. Task: [tasks/spikes/s13-meadow-al
 
 ## Results
 
-**Where the numbers come from.** The GPU was shared by many agents during this spike (load average 30 to 56, about 15 jobs queued on `tools/gpu-lock`, many exclusive). Accuracy work was therefore done on the CPU Vulkan driver (lavapipe, no GPU lock needed): a **480 x 270 camera** with the reference at 240 x 135 and 4 spp (8 spp at 2 km and 10 km). The LOD rules scale with pixels per radian, so this is the chain of a 480-pixel-high camera (E0 ends 4x closer than at 1080p), not the 1080p chain. Its errors are measured honestly but they are not the 1080p gate numbers. GPU results: GPU_RESULTS.
+**Where the numbers come from.** The GPU was shared by many agents during this spike (load average 30 to 56, about 15 jobs queued on `tools/gpu-lock`, several holding the exclusive lock for 30 minutes or more). GPU timing of the camera observer was taken (below). Accuracy work was done on the CPU Vulkan driver (lavapipe, no GPU lock needed): a **480 x 270 camera** with the reference at 240 x 135 and 4 spp (8 spp at 2 km and 10 km). The LOD rules scale with pixels per radian, so this is the chain of a 480-pixel-high camera (E0 ends 4x closer than at 1080p), not the 1080p chain. The CPU "eye" observer at 480 x 270 has 860 px/rad, close to the 1080p camera's 935, so it approximates the 1080p camera's LOD distances (with eye metrics).
+
+**GPU time, camera observer, sun 45 deg, 1080p** (RTX 4070 SUPER, exclusive lock, heater, 1,165 of 1,200 frames at P0 and at least 2,500 MHz, median 2,820 MHz; load average 35 to 41, desktop in use):
+
+| Band | p50 (ms) | p99 (ms) | Generation | Shadow map | Blade raster | E1 composite | Blades drawn (max) |
+|---|---|---|---|---|---|---|---|
+| 10 km to 2 km | 0.76 | 0.76 | 0.00 | 0.01 | 0.04 | 0.71 | 0 |
+| 2 km to 300 m | 0.76 | 3.29 | 1.06 | 0.01 | 1.50 | 0.72 | 1.28 M |
+| 300 to 50 m | 5.58 | 7.01 | 1.77 | 0.01 | 4.96 | 0.71 | 2.60 M |
+| 50 to 5 m | 6.98 | 8.13 | 1.74 | 0.92 | 5.60 | 0.30 | 2.55 M |
+| 5 to 0.5 m | 6.56 | 7.35 | 1.27 | 0.93 | 5.07 | 0.13 | 1.57 M |
+| 0.5 to 0.1 m | 2.84 | 3.60 | 0.63 | 0.89 | 2.01 | 0.08 | 36 k |
+
+Phase columns are p99. Against the proposed 2.0 ms grass slice: E1 alone fits (0.76 ms for a full screen of canopy). The blade bands fail by up to 4x; the cost is the raster of up to 2.6 M mostly 1-segment strips into 4x MSAA (sub-pixel triangles, exactly S1b's case for a compute rasterizer) and their generation. WMIN_RESULTS
 
 **LOD chain** (same blades, same structure tables at every level; nothing hand-tuned):
 1. E0 blades, full set, 15 / 7 / 3 / 1-segment strips by projected length, 4096^2 shadow map below 4 m camera height (S8's hero blade takes over at 40 mm; this spike ends at 0.1 m with E0).
@@ -16,27 +29,31 @@ Throwaway code. Never imported by engine code. Task: [tasks/spikes/s13-meadow-al
 
 **Measured structure** (GPU, full mode, 50.8 s; CPU quick mode 1,100 s): 4,691 blades per m^2 and LAI 2.21 at density 1 (LAI 1.5 at the default density 0.68). Hotspot: l1 = 3.0 mm (about a blade width), l2 = 90 mm (tussock), weight 0.80, correlation across the sun azimuth 0.50 of the length along it: 2.5% rms error over 31 joint-gap measurements (one isotropic length: 8.5%). Sunlit fraction of blade surface vs the random-point model: 0.81 to 0.95 in the bottom layer, 0.94 to 1.04 in the second, 1.00 at the top (tussocks shade their own blades).
 
-**Accuracy vs brute force, sun 45 deg, camera observer (CPU driver):**
+**Accuracy vs brute force, camera observer (CPU driver).** Sun a: 45 deg, side-front light. Sun b: 18 deg directly behind the camera (the hotspot is at the view centre far out).
 
-| Distance | Drawn | Mean luminance error | Footprint luma step vs ref (levels) | Block p95 / max (%) | E1 minus E0 in the blend band (levels) |
-|---|---|---|---|---|---|
-| 10 km | E1 | -2.2% | -1.7 | 7.0 / 9.0 | - |
-| 2 km | E1 | -1.3% | -1.2 | 6.2 / 8.0 | - |
-| 300 m | E1 | -2.4% | -2.1 | 9.6 / 11.6 | - |
-| 50 m | E1 + E0 | -2.2% | -1.7 | 8.5 / 10.6 | -3.9 (E1 5.1% darker) |
-| 5 m | E0 + E1 | +2.0% | +1.5 | 12.0 / 29.0 | -6.6 (E1 9.8% darker) |
-| 0.5 m | E0 | +3.5% | +2.2 | 9.8 / 13.7 | - |
-| 0.1 m | E0 | +3.6% | +2.0 | 11.8 / 14.3 | - |
+| Distance | Drawn | Sun a: mean error / footprint step (levels) / E1 minus E0 (levels) | Sun b: mean error / step / E1 minus E0 |
+|---|---|---|---|
+| 10 km | E1 | -2.2% / -1.7 / - | -1.5% / -1.2 / - |
+| 2 km | E1 | -1.3% / -1.2 / - | -1.7% / -1.3 / - |
+| 300 m | E1 | -2.4% / -2.1 / - | -1.8% / -1.1 / - |
+| 50 m | E1 + E0 | -2.2% / -1.7 / -3.9 | -2.5% / -1.7 / +6.2 |
+| 5 m | E0 + E1 | -0.5% / -0.4 / -6.6 | +2.0% / +1.4 / -1.3 |
+| 0.5 m | E0 | +3.0% / +1.9 / - | +5.2% / +3.1 / - |
+| 0.1 m | E0 | +3.1% / +1.7 / - | +3.8% / +1.7 / - |
+
+Eye observer, sun a (CPU, 480 x 270 at 1 arcmin per pixel, so 860 px/rad, close to the 1080p camera's LOD distances; errors as mean / footprint L* step): 10 km -1.3% / -0.2, 2 km -2.3% / -0.4, 300 m -4.4% / -0.7, 50 m -0.8% / -0.1 (E1 minus E0 in the blend band -0.5 L*, E1 3.4% darker), 5 m 0.0% / 0.0, 0.5 m +3.5% / +0.5, 0.1 m +4.7% / +0.8. Mean CIELAB dE of block means 0.8 to 2.6.
 
 - The footprint step is the display value of 8 x 8-pixel block means (linear), engine minus reference. The pixel-mean display step reads 4 to 6 levels too bright for every image because a 4 spp reference is noisy and the tone curve is concave; that number measures reference noise, not the engine.
 - Block p95 and max are dominated by reference noise at 4 spp (a 16 x 16 block holds 1,024 samples of a scene that is either sunlit blade or dark gap). They need the 128 spp GPU references.
 - Split by region at 50 m (sun and sky): E0 +1.7% (E0 only), +3.2% (blend band); E1 -2.5%, -2.1%, -3.8% (beyond). Sun only: E0 +3.2% / +4.8%, E1 -2.7% / -2.5% / -4.2%. Both share J, the sunlit correction and the leaf BSDF; they differ in normals (exact vs 8 x 8 bins) and visibility (explicit vs modelled).
 
-**Against the ADR 0010 gates (CPU driver):** mean error per level <= 3%: passes from 10 km to 5 m, misses at 0.5 and 0.1 m by 0.5 to 0.6 points (E0 too bright). Cumulative <= 2 levels: within 2.2 levels everywhere. **Handoff <= 0.5 levels: fails by about 8x** (E0 to E1 step -3.9 levels at 50 m, -6.6 at 5 m). Worst block <= 8%: not measurable with these references.
+- Under sun b, E0 is too dark where it meets E1 (-6.4% in the 50 m blend band) and E1 too bright (+2.5%): the E0/E1 disagreement changes sign with the sun-view geometry.
+
+**Against the ADR 0010 gates (CPU driver):** mean error per level <= 3%: passes from 10 km to 5 m for both suns, misses below 0.5 m (E0 +3.0 to +5.2%). Cumulative <= 2 levels: within 2.1 levels except sun b at 0.5 m (3.1). **Handoff <= 0.5 levels: fails** (E1 minus E0 in the blend band -3.9 and -6.6 levels under sun a, +6.2 and -1.3 under sun b). Worst block <= 8%: not measurable with 4 spp references.
 
 **Popping** (S7 metric, re-render with the previous frame's LOD camera; CPU driver, 480 x 270, 300 frames): E1 bands (10 km to 300 m) mean 0.02 to 0.05 levels, pixels over 2 levels 3e-5 to 6e-5 at p99 (S7 gate 1e-4: pass). Blade bands (300 m to 0.5 m) mean 0.2 to 1.3 levels, worst frame 2.7, 12 to 17% of pixels over 2 levels (fail). The cause is the continuous widening of thinned blades, which flips MSAA samples of sub-pixel blades every frame; camera motion alone changes the same frames by 1.7 to 35 levels. Below 0.5 m nothing changes.
 
-**Visual.** `gallery/2026-12-10/400-s13-ladder-a-cam-cpu.jpg`: the levels agree in mean, but E1 is smooth and E0 carries per-pixel texture; at 50 m and 5 m the edge where E0 ends is visible as a change of texture more than of brightness.
+**Visual.** `gallery/2026-12-10/400-s13-ladder-a-cam-cpu-v2.jpg` and `400-s13-ladder-b-cam-cpu.jpg`: the levels agree in mean, but E1 is smooth and E0 carries per-pixel texture; at 50 m and 5 m the edge where E0 ends is visible as a change of texture more than of brightness.
 
 ## Design
 
@@ -85,18 +102,18 @@ Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the bo
 
 ## Limits
 
-- **No GPU timing yet** where marked; see Results. Without it the frame budget question (proposed 2.0 ms grass slice) is open.
+- **Over budget in the blade bands:** 3.3 to 8.1 ms p99 at 1080p against a proposed 2.0 ms grass slice (E1 alone 0.76 ms). The cost is rasterizing up to 2.6 M sub-pixel strips into 4x MSAA. Paths, in order: a compute rasterizer that splats sub-pixel blades as coverage (S1b measured it winning for sub-pixel triangles); a larger `--wmin` (fewer, wider blades; see Results); handing over to E1 earlier once E1 carries pixel texture. Only the camera observer under sun a was timed.
 - **The E0/E1 handoff fails the 0.5-level gate by about 8x** (CPU driver). The mean levels are each within about 3% of the reference, but on opposite sides: E0 is 2 to 5% bright, E1 2 to 4% dark. The sun term carries the split; the sky term agrees within 3.5% after s13-023. Candidates not yet tested: the 8 x 8 normal bins (45 deg in azimuth) behind E1's leaf scattering; correlation between a face's orientation and whether it is sunlit, which neither E0 nor E1 models; E0's widened blades at the edge of their range.
 - **E1 has no per-pixel texture.** The ADR 0010 contract preserves means (R, C, T, J), not variance; the reference and E0 have strong pixel-scale texture where a pixel holds a few blades. The edge where E0 ends shows as a texture change. Path: a hash-driven per-pixel variance term in E1 scaled by the expected blade count per footprint.
 - **Popping in the blade bands** (12 to 17% of pixels over 2 levels per frame at 480 x 270, S7 gate 1e-4): continuous widening of sub-pixel blades flips MSAA samples. Paths: widen in discrete hash-dithered steps only when a pruning level changes; or draw blades thinner than a pixel as coverage into a resolve buffer (S1b's compute rasterizer).
 - Structure tables are measured at a fixed sun for the hotspot (40 deg), at density 0.68 and bend 0.3 for the hotspot and the sunlit correction, and from 32 samples per blade. Varying density or bend changes them by an unmeasured amount.
 - Single scattering through the canopy is exact per layer, multiple scattering is one recollision factor; the reference stops at second order (about 2% missing in green).
-- The 1080p and eye-observer chains, the sun-b hotspot ladder at 1080p, shimmer and wind coherence vs reference need the GPU runs (`run-all.sh`). Wind coherence across levels holds by construction (one gust field; E1 reads it through the bend node, cut to the pixel footprint) but was not measured against the reference here.
+- Accuracy at 1080p, the eye observer's timing, shimmer and wind coherence vs reference need the GPU runs (`run-all.sh`; queued on the shared GPU when this was written). Wind coherence across levels holds by construction (one gust field; E1 reads it through the bend node, cut to the pixel footprint) but was not measured against the reference here.
 - Species mix and some dimensions are UNVERIFIED (table above); optics are S8's hero blade tinted per species.
 
 ## Verdict
 
-Not yet. A meadow can be drawn from 10 km to 0.1 m with every level prefiltered from the blades and no hand tuning, and the mean brightness of each level stays within about 3.6% of brute-force ray casting through every blade, but the handoffs are far from invisible: the E0 to E1 step is about 4 to 7 levels against a 0.5-level gate, E1 lacks pixel texture, and thinned blades shimmer. Each of these has a measured cause or a short list of candidates (Limits). The measured-structure approach itself worked: every fix in this spike (adaptive K at grazing angles, per-layer normals, log-mean integration, face-resolved sky, anisotropic two-scale hotspot, sunlit correction) came from comparing a level with the reference and measuring the missing quantity from the blades, never from a tuned constant.
+Not yet. A meadow can be drawn from 10 km to 0.1 m with every level prefiltered from the blades and no hand tuning, and the mean brightness of each level stays within about 3.6% of brute-force ray casting through every blade, but it is not within budget and the handoffs are far from invisible: the blade bands cost 3.3 to 8.1 ms p99 at 1080p against a 2.0 ms slice, the E0 to E1 step is 1 to 7 levels against a 0.5-level gate, E1 lacks pixel texture, and thinned blades pop. Each of these has a measured cause or a short list of candidates (Limits). The measured-structure approach itself worked: every fix in this spike (adaptive K at grazing angles, per-layer normals, log-mean integration, face-resolved sky, anisotropic two-scale hotspot, sunlit correction) came from comparing a level with the reference and measuring the missing quantity from the blades, never from a tuned constant.
 
 ## Rerun
 

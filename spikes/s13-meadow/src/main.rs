@@ -45,7 +45,13 @@ const CAPS0: [u32; 5] = [4194304, 2097152, 1048576, 262144, 1048576];
 /// bucket capacities; S13_CAPDIV shrinks them for software Vulkan smoke runs (lavapipe binds at most 128 MiB)
 fn caps() -> [u32; 5] {
     let d: u32 = std::env::var("S13_CAPDIV").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
-    CAPS0.map(|c| c / d)
+    // the shadow-caster bucket is kept large (up to 180k casters at 0.5 m under an 18 deg sun); dividing it
+    // too drops casters and lets light through
+    let mut c = CAPS0;
+    for (i, x) in c.iter_mut().enumerate() {
+        *x /= if i == 4 { d.min(2) } else { d };
+    }
+    c
 }
 /// segments per blade strip by bucket (bucket 0: S13_NS0, default 1)
 fn nseg() -> [u32; 5] {
