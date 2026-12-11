@@ -10,7 +10,7 @@ cmd=$1; shift
 (cd spikes/s16-dive-flyin && cargo build --release 2>&1 | grep -E '^(error|warning)' -A7 | head -60) || true
 B=$CARGO_TARGET_DIR/release/s16-dive-flyin
 case $cmd in
-  render) nice -n 10 "$B" render "$@" 2>&1 | grep -v '^row' ;;
+  render) nice -n 19 "$B" render "$@" 2>&1 | grep -v '^row' ;;
   display) S16_SOFTWARE=1 "$B" display "$@" ;;
   encode)
     tag=$1; fps=$2; crf=${3:-20}

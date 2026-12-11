@@ -53,7 +53,15 @@ Everything below is CPU time on the pod (its container is capped at 15.3 cores a
 
 The clouds are about half the cost everywhere below orbit (worst inside and just above the 9 km ice layer, 185 CPU s for one frame at 13 km). Per camera sample that is 20 to 90 CPU s / 460,800 samples = 0.04 to 0.2 ms of CPU; a 1080p frame at 1 sample per pixel is therefore 90 to 400 CPU s, about 10^4 times the whole 10 ms frame budget (CPU seconds against GPU milliseconds, so only an order of magnitude for where the work has to go, not a speed-up target). S15's 1080p 4 spp still took 182 s wall; S16's preview frames are 4 to 25 times cheaper per frame only because they have 18 times fewer samples and a third of the sky rays.
 
-HDPLACEHOLDER
+**1080p** (tag `hd`): 1920 x 1080, 1 spp, 3 sky-light rays, one fixed sampling pattern per pixel, 20 s (480 frames, about 410 unique). **Stopped by the lead at 176 rendered frames (down to about 9 km)**: showcase videos now come from the live engine (`apps/stw`), not offline renders. The frames are kept under `$STW_DATA/spikes/s16/hd/` on the pod; no 1080p video was encoded. Cost of what was rendered: 15.6 CPU hours, 1.1 h wall (14 threads, shared).
+
+| Band (height above ground) | frames | terrain primary | terrain sun visibility | sky-light occlusion | clouds along the view (incl. their aerial perspective) | atmosphere (sky, aerial perspective) | cloud shadows | surface materials | **CPU s per frame** | wall s per frame (mean, max) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B0 orbit, 10,000 to 200 km | 86 | 15.1 | 12.3 | 19.4 | 23.2 | 12.0 | 15.3 | 0.2 | **97** | 7.2, 15.3 |
+| B1 200 to 10 km | 82 | 23.7 | 33.6 | 66.2 | 309.3 | 19.2 | 23.8 | 0.6 | **476** | 34.6, 86.0 |
+| B2 10 to 1 km (first 8 frames only, 10 to 9 km) | 8 | 37.0 | 42.0 | 98.7 | 853.0 | 23.3 | 27.6 | 0.7 | **1,082** | 78.0, 100.4 |
+
+At 1080p the clouds dominate even more than in the preview: 65% of B1 and 79% of the first B2 frames (the camera is just above and inside the 9 km ice layer's view). Per sample that is 47 to 520 us of CPU, the same order as the preview. Extrapolating the preview's band ratios, the whole 1080p flight would have been roughly 40 to 45 CPU hours.
 
 ## What looks wrong, and why
 
@@ -90,12 +98,14 @@ The owner asked to continue the Dive from S15's hero view down to the microscopi
 
 | Time (s, 24 fps) | Camera | Renderer | Real time? |
 |---|---|---|---|
-| 0 to 2.5 | eye 1.7 m at S15's spot, tilts from S15's pitch +5 deg down to -60 deg (smoothstep) | **A: S16** (this spike, S15's layer composite), CPU | **offline** (117 CPU s per 360p frame at 2 spp, 15 s wall on 8 shared threads; 72 frames, 2.3 CPU hours) |
+| 0 to 2.5 | eye 1.7 m at S15's spot, tilts from S15's pitch +5 deg down to -60 deg (smoothstep) | **A: S16** (this spike, S15's layer composite), CPU | **offline** (117 CPU s per 360p frame at 2 spp, 15 s wall on 8 shared threads; 72 frames, 2.3 CPU hours. At 1080p, 1 spp, 3 sky rays: 638 CPU s per frame, of which terrain primary 221, clouds 180, sky-light occlusion 120) |
 | 2.5 to 3.0 | descends along the view ray, 1.96 m to 1.2 m from the ground | **seam 1**: A dissolves into B over 12 frames | |
 | 2.5 to 6.0 | 1.96 m to 7 cm, elevation 60 to 35 deg | **B: S10 ground** (`spikes/s10-ground-surface`, `fan` site: Little Cottonwood mouth, the nearest of S10's sites, same bench soils), GPU, S10b fast options `--opt 14334 --bake-q 1.05 --margin 512` | **real-time capable**: S10b measured 6 to 10 ms per 1080p frame standalone on the RTX 4070 SUPER |
 | 5.2 to 6.0 | 15 cm to 7 cm | **seam 2**: B dissolves into C over 20 frames | |
 | 5.2 to 15.2 | 15 cm to 10 um, ending on one stoma; brightfield microscope look blended in below 100 um | **C: S8b blade** (`spikes/s8b-blade-realism`, S8's hero blade: 3 mm x 32 cm, *Pseudoroegneria spicata* dimensions, default `--opt 11`), GPU | **real-time capable**: S8 measured 7.7 ms p99 standalone on the reference GPU |
 | 15.2 to 17.2 | hold on the last frame | C | |
+
+**1080p status:** segments B (S10) and C (S8b) were rendered at 1920 x 1080 on the shared L40S (84 and 241 frames, each segment in under a minute including PNG writes; S10 reported 3.2 ms p50 and S8b 0.4 to 2.3 ms p50 per frame, single repetitions on a GPU shared with other agents, so not timing numbers). Segment A was stopped by the lead after 13 of 72 frames (showcase videos now come from the live engine, `apps/stw`), so no 1080p S16b video exists; all frames are kept under `$STW_DATA/spikes/s16b/hd/` and `$STW_DATA/spikes/s16/b-tilt-hd/`.
 
 All three segments descend at the same rate, 0.417 decades per second, log-uniform in distance, so the dissolves happen at matched scale: the camera distance is the same in both renderers at every frame of a dissolve. **Exposure**: each later segment is multiplied by one constant gain in linear light so its mean luminance equals the previous segment's at the middle of the dissolve (`s16b_montage.py`); nothing else is graded. S10 and S8b get S15's sun elevation (15 deg) through small additive overrides (`S10_SUN`, `S8_SUN`); S10's azimuth is S15's (288 deg, behind the camera's right shoulder, camera looking east at 95 deg); S8b's blade has no geographic frame, so its sun is placed at the same angle relative to the camera (azimuth 44 deg in the blade frame).
 
@@ -107,6 +117,8 @@ What is wrong across the seams, and why:
 - **Seam 1 changes the light and the ground.** S16's ground at 2 m is S15's lidar plus the S14 sage material (no rocks, no plants within a few metres of the eye), S10's is a procedural gravel fan with cobbles; S10 has its own sky-light model (`sky_irr` 0.55 of the sun's 3.0), not the atmosphere layer's. The constant gain matches the mean, not the colour.
 - **The cobbles' white faces show a blocky texture** in S10 at these options (visible from 2 m to 30 cm): the baked albedo at `--bake-q 1.05`. S10b's own descent (sun at 42 deg) shows it less; the low sun here makes it prominent.
 - **The S8b bunch sits on S8's own ground and sun, not Utah's.** The microscope end (transmitted brightfield, decided by the lead, camera-optics open question 1) is a look blended in by S8 below 100 um, not an optical model of a microscope.
+
+Shortest path from this montage to one continuous world below 2 m: the two GPU spikes are already within budget on their own (S10b 6 to 10 ms, S8 7.7 ms p99 at 1080p), but each fills the whole frame budget alone and they never run together. (1) Make S10's ground and S8's blade passes render-core passes drawing into one depth buffer, with ecology choosing the bunch at the eye's feet (bluebunch wheatgrass, from ecology-0003's BpS); (2) blend each between its footprint ranges (S10 fades out below its finest octave, S8's relief takes over below 40 mm) instead of dissolving whole frames; (3) light both from the atmosphere and celestial layers instead of each spike's own sun and sky constants. Segment A is the expensive one (the whole S16 CPU composite at eye height); in an engine the near ground there would be S10 too, so the first seam disappears with the same work.
 
 ## Reproduce
 
