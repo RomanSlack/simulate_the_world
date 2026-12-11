@@ -2,9 +2,9 @@
 id: planet-shape-0001
 layer: planet-shape
 title: Write the layer spec (reach M1)
-status: claimed
+status: done
 owner: claude-agent-specs-a
-branch:
+branch: worktree-agent-aaf533d79663ff5f6
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/planet-shape (M0 to M1)

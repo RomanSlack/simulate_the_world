@@ -25,19 +25,19 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [ ] | `core-coords` | Coordinates, precision, floating origin, time | all | yes | M0 |
+| [x] | `core-coords` | Coordinates, precision, floating origin, time | all | yes | M1 |
 | [ ] | `render-core` | GPU device, frame graph, visibility, culling, upscaling | all | yes | M0 |
 | [ ] | `streaming` | Tile/chunk lifecycle, caches, async generation, VRAM budget | all | yes | M0 |
 | [ ] | `data-pipeline` | Ingest real Earth data into engine tiles | B0-B3 | yes | M0 |
 | [ ] | `bench` | Headless runner, camera paths, scorecards, gate | all | yes | M0 |
-| [ ] | `procgen-core` | Deterministic coordinate-seeded noise and hashing, shared by all layers | all | yes | M0 |
+| [x] | `procgen-core` | Deterministic coordinate-seeded noise and hashing, shared by all layers | all | yes | M1 |
 
 ## Planet
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [ ] | `planet-shape` | Ellipsoid, geoid, cube-sphere tiling | B0-B1 | yes | M0 |
-| [ ] | `terrain` | Elevation surface from DEM/lidar plus procedural refinement | B0-B4 | yes | M0 |
+| [x] | `planet-shape` | Ellipsoid, geoid, cube-sphere tiling | B0-B1 | yes | M1 |
+| [x] | `terrain` | Elevation surface from DEM/lidar plus procedural refinement | B0-B4 | yes | M1 |
 | [ ] | `terrain-micro` | Rocks, pebbles, talus, erosion detail below data resolution | B3-B5 | yes | M0 |
 | [ ] | `geology` | Rock types, strata, outcrops, color and texture of stone | B1-B5 | | M0 |
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
