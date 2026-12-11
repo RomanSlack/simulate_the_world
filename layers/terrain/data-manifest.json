@@ -1,0 +1,88 @@
+{
+ "what": "Inputs of layers/terrain/tools/build_pages.py (pages v1 in $STW_DATA/derived/terrain/v1). Data never enters git.",
+ "proj_grids": [
+  "us_nga_egm08_25.tif",
+  "us_noaa_g2012bu0.tif",
+  "us_noaa_g2018u0.tif"
+ ],
+ "files": [
+  {
+   "path": "$STW_DATA/raw/etopo2022/ETOPO_2022_v1_60s_N90W180_surface.tif",
+   "bytes": 465969062,
+   "sha256": "9d27d4b8ea8e76977e2988bca667d7c8fa68b927355feffcddd6b4875a7fd08e",
+   "source": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N39_00_W111_00_DEM.tif",
+   "bytes": 40329824,
+   "sha256": "4762271edd3f83df3167502bb0b8bddbc7c9b2534a0cf0cf0eba9441679ea8d0",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N39_00_W112_00_DEM.tif",
+   "bytes": 39794080,
+   "sha256": "8cada61a9e7131bee7b96989abfc11e978e9d6d11b44fd75a94bcf68c6fd0db7",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N39_00_W113_00_DEM.tif",
+   "bytes": 37064213,
+   "sha256": "ed959c9dfe4202c33bacea15a96c73ee5da8bb97925f42d350db48db01d4bdfe",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N40_00_W111_00_DEM.tif",
+   "bytes": 38908828,
+   "sha256": "eacb2df3af5ca28fa7f4ab984ef935da7ba4623d1b34eb75ce074b6585a56ed8",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N40_00_W112_00_DEM.tif",
+   "bytes": 38209648,
+   "sha256": "8b2f2f85c102817621ae71eef3cf79b056c69beecdb9d936662d46413ce84e75",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N40_00_W113_00_DEM.tif",
+   "bytes": 32802564,
+   "sha256": "5e694e179ed5f7988e52f8b8e91d62eff42b228a80595e3dd2cb9e44807b1bc7",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N41_00_W111_00_DEM.tif",
+   "bytes": 36973275,
+   "sha256": "81cc41df1fbda77b104d56f948ba55878b9845278af5e0d9a3170588dd8303c8",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N41_00_W112_00_DEM.tif",
+   "bytes": 39045918,
+   "sha256": "3a54717056a0b25e3820048994717c8044ea3eaaeea758a13c9b990da6110394",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/copernicus_glo30/Copernicus_DSM_COG_10_N41_00_W113_00_DEM.tif",
+   "bytes": 26130934,
+   "sha256": "20491a40ea3fa63bf7213d50b33eb2b88932fa373453d74f205911e9eb8b4c21",
+   "source": "https://copernicus-dem-30m.s3.amazonaws.com/"
+  },
+  {
+   "path": "$STW_DATA/raw/usgs_3dep_1m/USGS_1M_12_x43y450_UT_2023SaltLakeCo_C24.tif",
+   "bytes": 131080070,
+   "sha256": "c480aa8b64546431119a59b2eef38b54331942d694b6588a5534097f20a0bd91",
+   "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"
+  },
+  {
+   "path": "$STW_DATA/raw/usgs_3dep_1m/USGS_1M_12_x43y450_UT_StatewideNCentral_2020_A20.tif",
+   "bytes": 182218318,
+   "sha256": "c09f1422c0fe2fc32e5d4034d2054f7483a9cb5a2c5e8317dc35288be2f501eb",
+   "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"
+  },
+  {
+   "path": "$STW_DATA/raw/usgs_3dep_1m/USGS_1M_12_x44y450_UT_StatewideNCentral_2020_A20.tif",
+   "bytes": 183226076,
+   "sha256": "e9e902d0d1e679ff833bca7a1bac8155352000e525ab4c0d2960bbb13cc9f2c9",
+   "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"
+  }
+ ]
+}

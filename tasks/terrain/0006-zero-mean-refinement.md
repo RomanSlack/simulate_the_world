@@ -27,3 +27,5 @@ Spec: [layers/terrain/README.md](../../layers/terrain/README.md). (How heights a
 ## Notes
 
 Also check the data levels: the pipeline's pyramid must already pass this test.
+
+ADR 0009 (accepted): the octaves must use `gnoise3` at the planet-fixed base-surface point, not 2D face noise. `terrain-0002/0005` shipped a first refinement (research 05 power law times a slope factor) on 2D `gnoise`, isolated in `refine_noise` (`shaders/terrain.slang`) and `height::refine_noise` (CPU twin). The swap needs per-vertex base-surface offsets in ECEF axes (the face-local `rel_offset` at h = 0, rotated by the face frame, which is a signed permutation and therefore exact), the anchor's base point rounded to 2^-8 m units on the CPU, and the ECEF gradient projected onto the (I, J) tangents for the analytic normals. Meet the ADR's condition that a vertex shared by two nodes gets bit-identical inputs (anchor chosen canonically from the vertex, not per node).

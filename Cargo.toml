@@ -13,6 +13,7 @@ members = [
     "layers/planet-shape",
     "layers/procgen-core",
     "layers/render-core",
+    "layers/terrain",
     "layers/trees-conifer",
     "layers/world-state",
     "bench",

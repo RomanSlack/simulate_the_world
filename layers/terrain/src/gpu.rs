@@ -1,0 +1,639 @@
+//! GPU side: page pool, cluster vertex pool, the generation pass and a forward debug
+//! draw pass, both registered in render-core's frame graph.
+//!
+//! - `terrain.generate` (compute, 1 dispatch): new clusters' 81 vertices, 8 bytes each.
+//! - `terrain.draw_forward` (raster, 1 indexed instanced draw): all selected clusters,
+//!   positions from `rel_offset`, Lambert sun plus sky light and haze. This is a stand-in
+//!   until materials and the visibility-buffer resolve exist; it writes its own colour and
+//!   depth targets (`terrain.color`, `terrain.depth`).
+//!
+//! Residency: pages and cluster slots are cached on the CPU side by key with a CLOCK
+//! sweep. A cluster whose page is not resident (upload budget exhausted) is generated
+//! from the deepest resident ancestor page instead (counted as a fallback) and
+//! regenerated when the finer page arrives; levels <= 9 are pinned, so there are no holes.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DVec3, Mat4};
+use rustc_hash::FxHashMap;
+use stw_core_coords::{CameraState, view_proj_rte};
+use stw_planet_shape::offset::{AnchorGpu, OffsetAnchor, face_frame};
+use stw_planet_shape::{geodetic_from_normal, geoid};
+use stw_procgen_core::CellKey;
+use stw_render_core::{
+    ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId,
+};
+
+use crate::height::{Terrain, page_finest_m};
+use crate::pages::{MIN_PAGE_LEVEL, PAGE_WORDS, PageKey, PageStore};
+use crate::select::Selected;
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.spv"));
+
+pub const PAGES: ResourceId = ResourceId::Shared("terrain.pages");
+pub const JOBS: ResourceId = ResourceId::Shared("terrain.jobs");
+pub const GEN_PARAMS: ResourceId = ResourceId::Shared("terrain.gen_params");
+pub const VERTICES: ResourceId = ResourceId::Shared("terrain.vertices");
+pub const SLOTS: ResourceId = ResourceId::Shared("terrain.slots");
+pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
+pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");
+pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
+pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
+
+pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// Bytes per vertex in the pool (budget: at most 12).
+pub const VERTEX_BYTES: u64 = 8;
+pub const VERTS_PER_CLUSTER: u32 = 81;
+pub const MAX_JOBS: u32 = 1 << 16;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct GenJob {
+    pub anchor: AnchorGpu,
+    pub page_base: [i32; 4],
+    pub page_q: [f32; 4],
+    pub lattice: [u32; 4],
+    pub info: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct SlotInfo {
+    pub anchor: AnchorGpu,
+    pub misc: [f32; 4],
+    pub lat: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct GenParams {
+    pub ls: [u32; 4],
+    pub counts: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct DrawUniforms {
+    pub view_proj: [[f32; 4]; 4],
+    pub face: [[f32; 4]; 18],
+    pub sun: [f32; 4],
+    pub sky: [f32; 4],
+    pub haze: [f32; 4],
+    pub tint: [f32; 4],
+}
+
+/// Lighting and output settings of a view.
+#[derive(Clone, Copy, Debug)]
+pub struct Look {
+    /// Direction to the sun, ECEF.
+    pub sun: DVec3,
+    pub sun_intensity: f32,
+    pub sky: [f32; 3],
+    pub ambient: f32,
+    /// Haze extinction at sea level, per metre (0 disables).
+    pub haze_sigma0: f32,
+    pub haze_scale_h: f32,
+    pub clear: [f64; 3],
+    pub debug_levels: bool,
+}
+
+/// Per-frame budgets (`None` = unlimited).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Budget {
+    pub page_uploads: Option<u32>,
+    pub generations: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FrameStats {
+    pub clusters: u32,
+    pub generated: u32,
+    pub page_uploads: u32,
+    /// Clusters generated from an ancestor page because their page was not resident.
+    pub page_fallbacks: u32,
+    /// Clusters drawn from a coarser-than-wanted page (resident earlier, not yet upgraded).
+    pub stale_page_draws: u32,
+    /// Clusters with no vertex data this frame (generation budget): drawn as nothing.
+    pub holes: u32,
+    pub triangles: u64,
+}
+
+struct Clock<K> {
+    keys: Vec<Option<K>>,
+    used: Vec<u64>,
+    pinned: Vec<bool>,
+    hand: usize,
+}
+
+impl<K: Copy> Clock<K> {
+    fn new(n: usize) -> Self {
+        Clock { keys: vec![None; n], used: vec![0; n], pinned: vec![false; n], hand: 0 }
+    }
+    /// A slot not used in `frame`; returns the evicted key if any.
+    fn take(&mut self, frame: u64) -> Option<(usize, Option<K>)> {
+        let n = self.keys.len();
+        for _ in 0..2 * n {
+            let s = self.hand;
+            self.hand = (self.hand + 1) % n;
+            if self.pinned[s] || self.used[s] == frame {
+                continue;
+            }
+            if self.keys[s].is_none() || self.used[s] + 1 < frame {
+                let old = self.keys[s].take();
+                return Some((s, old));
+            }
+            // second chance
+            self.used[s] = self.used[s].saturating_sub(1);
+        }
+        None
+    }
+}
+
+pub struct TerrainGpu {
+    pub width: u32,
+    pub height: u32,
+    pub page_slots: u32,
+    pub vertex_slots: u32,
+    pages: Clock<PageKey>,
+    page_map: FxHashMap<PageKey, u32>,
+    slots: Clock<(CellKey, u8)>,
+    slot_map: FxHashMap<(CellKey, u8), u32>,
+    frame: u64,
+    counts: Rc<Cell<(u32, u32)>>,
+    jobs: Vec<GenJob>,
+    instances: Vec<[f32; 4]>,
+}
+
+fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | extra,
+        mapped_at_creation: false,
+    })
+}
+
+impl TerrainGpu {
+    /// Creates the pools and targets, imports them into `graph` and registers the passes.
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, page_slots: u32, vertex_slots: u32, clear: [f64; 3]) -> Self {
+        let d = &gpu.device;
+        graph.import_buffer(PAGES, storage(gpu, "terrain.pages", page_slots as u64 * PAGE_WORDS as u64 * 4, wgpu::BufferUsages::empty()));
+        graph.import_buffer(JOBS, storage(gpu, "terrain.jobs", MAX_JOBS as u64 * std::mem::size_of::<GenJob>() as u64, wgpu::BufferUsages::empty()));
+        graph.import_buffer(
+            VERTICES,
+            storage(gpu, "terrain.vertices", vertex_slots as u64 * VERTS_PER_CLUSTER as u64 * VERTEX_BYTES, wgpu::BufferUsages::COPY_SRC),
+        );
+        graph.import_buffer(SLOTS, storage(gpu, "terrain.slots", vertex_slots as u64 * std::mem::size_of::<SlotInfo>() as u64, wgpu::BufferUsages::empty()));
+        graph.import_buffer(INSTANCES, storage(gpu, "terrain.instances", vertex_slots as u64 * 16, wgpu::BufferUsages::empty()));
+        let uniform = |label: &str, size: usize| {
+            d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        graph.import_buffer(GEN_PARAMS, uniform("terrain.gen_params", std::mem::size_of::<GenParams>()));
+        graph.import_buffer(DRAW_UNIFORMS, uniform("terrain.draw_uniforms", std::mem::size_of::<DrawUniforms>()));
+        let tex = |label: &str, format, usage| {
+            d.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
+        graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
+        let counts = Rc::new(Cell::new((0, 0)));
+        let module = gpu.shader_module("terrain", SPIRV);
+        graph.add_pass(Box::new(GeneratePass::new(gpu, &module, counts.clone())));
+        graph.add_pass(Box::new(DrawPass::new(gpu, &module, counts.clone(), clear)));
+        TerrainGpu {
+            width,
+            height,
+            page_slots,
+            vertex_slots,
+            pages: Clock::new(page_slots as usize),
+            page_map: FxHashMap::default(),
+            slots: Clock::new(vertex_slots as usize),
+            slot_map: FxHashMap::default(),
+            frame: 1,
+            counts,
+            jobs: Vec::new(),
+            instances: Vec::new(),
+        }
+    }
+
+    fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
+        let (s, old) = self.pages.take(self.frame)?;
+        if let Some(o) = old {
+            self.page_map.remove(&o);
+        }
+        let page = store.get(key)?;
+        let words = page.words();
+        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
+        self.pages.keys[s] = Some(key);
+        self.pages.used[s] = self.frame;
+        self.pages.pinned[s] = pin;
+        self.page_map.insert(key, s as u32);
+        Some(s as u32)
+    }
+
+    /// Uploads every page of levels 6 to `max_level` and pins them (no holes).
+    pub fn pin_coarse(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, max_level: u8) {
+        for (&level, lp) in store.levels.range(..=max_level) {
+            for d in &lp.dir {
+                let key = PageKey { level, face: d.face, pi: d.pi, pj: d.pj };
+                self.upload_page(gpu, graph, store, key, true).expect("page pool too small for pinned levels");
+            }
+        }
+    }
+
+    /// Resident page for a cluster: the wanted page if resident or uploadable within
+    /// budget, else the deepest resident ancestor. Returns (key, slot, fallback).
+    #[allow(clippy::too_many_arguments)]
+    fn page_slot(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, want: PageKey, ic: u64, jc: u64, uploads: &mut u32, budget: Option<u32>) -> (PageKey, u32, bool) {
+        if let Some(&s) = self.page_map.get(&want) {
+            self.pages.used[s as usize] = self.frame;
+            return (want, s, false);
+        }
+        if budget.is_none_or(|b| *uploads < b)
+            && let Some(s) = self.upload_page(gpu, graph, &t.store, want, false)
+        {
+            *uploads += 1;
+            return (want, s, false);
+        }
+        let mut level = want.level;
+        while level > MIN_PAGE_LEVEL {
+            level -= 1;
+            let k = PageStore::key_at(level, want.face, ic, jc);
+            if let Some(&s) = self.page_map.get(&k) {
+                self.pages.used[s as usize] = self.frame;
+                return (k, s, true);
+            }
+        }
+        panic!("no resident ancestor page for {want:?} (pin_coarse not called?)");
+    }
+
+    /// Builds this frame's generation jobs and instance list, writes the buffers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, cam: &CameraState, sel: &[Selected], look: &Look, budget: Budget) -> FrameStats {
+        self.frame += 1;
+        self.jobs.clear();
+        self.instances.clear();
+        let mut st = FrameStats::default();
+        let mut uploads = 0u32;
+        let mut slot_infos: Vec<(u32, SlotInfo)> = Vec::new();
+        for s in sel {
+            let (face, i0, j0, size) = s.key.footprint();
+            let (ic, jc) = (i0 + size / 2, j0 + size / 2);
+            let (pk, pslot, fb) = self.page_slot(gpu, graph, t, s.page, ic, jc, &mut uploads, budget.page_uploads);
+            st.page_fallbacks += fb as u32;
+            let ck = (s.key, pk.level);
+            let slot = if let Some(&v) = self.slot_map.get(&ck) {
+                if pk.level < s.page.level {
+                    st.stale_page_draws += 1;
+                }
+                v
+            } else {
+                if budget.generations.is_some_and(|b| self.jobs.len() as u32 >= b) || self.jobs.len() as u32 >= MAX_JOBS {
+                    st.holes += 1;
+                    continue;
+                }
+                let Some((v, old)) = self.slots.take(self.frame) else {
+                    st.holes += 1;
+                    continue;
+                };
+                if let Some(o) = old {
+                    self.slot_map.remove(&o);
+                }
+                self.slots.keys[v] = Some(ck);
+                self.slot_map.insert(ck, v as u32);
+                let v = v as u32;
+                let (job, info) = make_job(t, s, pk, pslot, v);
+                self.jobs.push(job);
+                slot_infos.push((v, info));
+                v
+            };
+            self.slots.used[slot as usize] = self.frame;
+            let a = OffsetAnchor { face, i0: ic, j0: jc, h_ref: s.h_ref, basis: face_frame(face) };
+            let off = (a.origin() - cam.pos).as_vec3();
+            self.instances.push([off.x, off.y, off.z, f32::from_bits(slot)]);
+        }
+        st.clusters = self.instances.len() as u32;
+        st.generated = self.jobs.len() as u32;
+        st.page_uploads = uploads;
+        st.triangles = st.clusters as u64 * 192;
+        let r = graph.resources();
+        let q = &gpu.queue;
+        for (v, info) in &slot_infos {
+            q.write_buffer(r.buffer(SLOTS), *v as u64 * std::mem::size_of::<SlotInfo>() as u64, bytemuck::bytes_of(info));
+        }
+        if !self.jobs.is_empty() {
+            q.write_buffer(r.buffer(JOBS), 0, bytemuck::cast_slice(&self.jobs));
+        }
+        if !self.instances.is_empty() {
+            q.write_buffer(r.buffer(INSTANCES), 0, bytemuck::cast_slice(&self.instances));
+        }
+        let gp = GenParams { ls: t.ls.state, counts: [self.jobs.len() as u32, 0, 0, 0] };
+        q.write_buffer(r.buffer(GEN_PARAMS), 0, bytemuck::bytes_of(&gp));
+        q.write_buffer(r.buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&draw_uniforms(cam, look)));
+        self.counts.set((self.jobs.len() as u32, self.instances.len() as u32));
+        st
+    }
+
+    /// Slot of a resident cluster (tests and metrics).
+    pub fn slot_of(&self, key: CellKey, page_level: u8) -> Option<u32> {
+        self.slot_map.get(&(key, page_level)).copied()
+    }
+
+    /// Reads back the 81 vertices of `slots` (blocks; tests and metrics only).
+    pub fn read_vertices(&self, gpu: &GpuContext, graph: &mut FrameGraph, slots: &[u32]) -> Vec<[u32; 2]> {
+        graph.finish(gpu);
+        let src = graph.resources().buffer(VERTICES);
+        let per = VERTS_PER_CLUSTER as u64 * VERTEX_BYTES;
+        let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain.vertices.readback"),
+            size: per * slots.len().max(1) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        for (k, s) in slots.iter().enumerate() {
+            enc.copy_buffer_to_buffer(src, *s as u64 * per, &dst, k as u64 * per, per);
+        }
+        gpu.queue.submit([enc.finish()]);
+        dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let out = bytemuck::cast_slice::<u8, [u32; 2]>(&dst.slice(..).get_mapped_range().expect("mapped")).to_vec();
+        dst.unmap();
+        out
+    }
+
+    /// Reads back the colour target as RGBA8 rows (blocks).
+    pub fn read_color(&self, gpu: &GpuContext, graph: &mut FrameGraph) -> Vec<u8> {
+        graph.finish(gpu);
+        let (w, h) = (self.width, self.height);
+        let row = (w * 4).div_ceil(256) * 256;
+        let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain.color.readback"),
+            size: row as u64 * h as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            graph.resources().texture(COLOR).as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &dst,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        gpu.queue.submit([enc.finish()]);
+        dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = dst.slice(..).get_mapped_range().expect("mapped");
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h as usize {
+            out.extend_from_slice(&data[y * row as usize..y * row as usize + w as usize * 4]);
+        }
+        drop(data);
+        dst.unmap();
+        out
+    }
+}
+
+/// The generation job and slot record of a selected cluster using page `pk`.
+pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u32) -> (GenJob, SlotInfo) {
+    let (face, i0, j0, size) = s.key.footprint();
+    let (ic, jc) = (i0 + size / 2, j0 + size / 2);
+    let v = s.key.level as u32 + 3;
+    let sh = (pk.level as u32) as i64;
+    let sv = v as i64 - sh;
+    assert!((0..=22).contains(&sv), "V - P = {sv} out of range");
+    let page = t.store.get(pk).unwrap();
+    let base = |c0: u64, p: u32| -> i32 {
+        let vertex0 = (c0 >> (32 - v)) as i64;
+        let origin = (p as i64 * 64 - 2) << sv;
+        i32::try_from(vertex0 - origin).expect("page base fits i32")
+    };
+    let anchor = OffsetAnchor { face, i0: ic, j0: jc, h_ref: s.h_ref, basis: face_frame(face) }.gpu();
+    let job = GenJob {
+        anchor,
+        page_base: [base(i0, pk.pi), base(j0, pk.pj), sv as i32, pslot as i32],
+        page_q: [(page.dir.offset as f64 - s.h_ref) as f32, page.dir.scale, page_finest_m(pk) as f32, 0.0],
+        lattice: [face as u32, i0 as u32, j0 as u32, v],
+        info: [out_slot, pk.level as u32, 0, 0],
+    };
+    let n = stw_planet_shape::cube::finest_to_normal(face, ic, jc);
+    let (lat, lon) = geodetic_from_normal(n);
+    let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
+    let info = SlotInfo {
+        anchor,
+        misc: [(3.0 * s.cell_m).max(0.05) as f32, s.h_ref as f32, gn as f32, 0.0],
+        lat: [1u32 << (32 - v), face as u32, v, 0],
+    };
+    (job, info)
+}
+
+fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
+    let vp: Mat4 = view_proj_rte(cam);
+    let mut face = [[0.0f32; 4]; 18];
+    for f in 0..6u8 {
+        let m = face_frame(f).as_mat3();
+        for c in 0..3 {
+            let col = m.col(c);
+            face[f as usize * 3 + c] = [col.x, col.y, col.z, 0.0];
+        }
+    }
+    let (lat, lon) = geodetic_from_normal(cam.pos.normalize());
+    let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
+    let (_, _, h_cam) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+    let s = look.sun.normalize().as_vec3();
+    DrawUniforms {
+        view_proj: vp.to_cols_array_2d(),
+        face,
+        sun: [s.x, s.y, s.z, look.sun_intensity],
+        sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
+        haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, 0.0],
+        tint: [look.debug_levels as u32 as f32, 0.0, 0.0, 0.0],
+    }
+}
+
+struct GeneratePass {
+    pipeline: wgpu::ComputePipeline,
+    bind: Option<(u64, wgpu::BindGroup)>,
+    counts: Rc<Cell<(u32, u32)>>,
+}
+
+impl GeneratePass {
+    fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, counts: Rc<Cell<(u32, u32)>>) -> Self {
+        let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("terrain.generate"),
+            layout: None,
+            module: m,
+            entry_point: Some("cs_generate"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        GeneratePass { pipeline, bind: None, counts }
+    }
+}
+
+impl Pass for GeneratePass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "terrain.generate", kind: PassKind::Compute, reads: &[JOBS, PAGES, GEN_PARAMS], writes: &[VERTICES], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let n = self.counts.get().0;
+        if n == 0 {
+            return;
+        }
+        let r = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("terrain.generate"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: r.binding(JOBS) },
+                    wgpu::BindGroupEntry { binding: 1, resource: r.binding(PAGES) },
+                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(VERTICES) },
+                    wgpu::BindGroupEntry { binding: 3, resource: r.binding(GEN_PARAMS) },
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let bg = &self.bind.as_ref().unwrap().1;
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.pipeline);
+        c.set_bind_group(0, bg, &[]);
+        c.dispatch_workgroups(n.min(32768), n.div_ceil(32768), 1);
+    }
+}
+
+/// 128 grid triangles plus 64 skirt triangles (vertices 81..113 are the lowered edge).
+pub fn cluster_indices() -> Vec<u16> {
+    let mut ix = Vec::with_capacity(576);
+    for j in 0..8u16 {
+        for i in 0..8u16 {
+            let a = j * 9 + i;
+            ix.extend_from_slice(&[a, a + 1, a + 10, a, a + 10, a + 9]);
+        }
+    }
+    let edge = |k: u16| -> u16 {
+        let k = k % 32;
+        let (a, b) = if k < 8 {
+            (k, 0)
+        } else if k < 16 {
+            (8, k - 8)
+        } else if k < 24 {
+            (8 - (k - 16), 8)
+        } else {
+            (0, 8 - (k - 24))
+        };
+        b * 9 + a
+    };
+    for k in 0..32u16 {
+        let (e0, e1) = (edge(k), edge(k + 1));
+        let (s0, s1) = (81 + k, 81 + (k + 1) % 32);
+        ix.extend_from_slice(&[e0, s0, e1, e1, s0, s1]);
+    }
+    ix
+}
+
+struct DrawPass {
+    pipeline: wgpu::RenderPipeline,
+    index: wgpu::Buffer,
+    bind: Option<(u64, wgpu::BindGroup)>,
+    counts: Rc<Cell<(u32, u32)>>,
+    color: &'static [ColorTarget],
+}
+
+impl DrawPass {
+    fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, counts: Rc<Cell<(u32, u32)>>, clear: [f64; 3]) -> Self {
+        use wgpu::util::DeviceExt;
+        let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrain.draw_forward"),
+            layout: None,
+            vertex: wgpu::VertexState { module: m, entry_point: Some("vs_main"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: m,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let index = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("terrain.indices"),
+            contents: bytemuck::cast_slice(&cluster_indices()),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        // One pass per renderer and process: leaking the one-element target list gives the
+        // `&'static` the frame graph's pass description needs.
+        let color = Box::leak(Box::new([ColorTarget {
+            id: COLOR,
+            clear: Some(wgpu::Color { r: clear[0], g: clear[1], b: clear[2], a: 1.0 }),
+        }]));
+        DrawPass { pipeline, index, bind: None, counts, color }
+    }
+}
+
+impl Pass for DrawPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "terrain.draw_forward",
+            kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
+            reads: &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS],
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let n = self.counts.get().1;
+        if n == 0 {
+            return;
+        }
+        let r = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("terrain.draw_forward"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: r.binding(DRAW_UNIFORMS) },
+                    wgpu::BindGroupEntry { binding: 1, resource: r.binding(SLOTS) },
+                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(INSTANCES) },
+                    wgpu::BindGroupEntry { binding: 3, resource: r.binding(VERTICES) },
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let bg = &self.bind.as_ref().unwrap().1;
+        let index = &self.index;
+        let mut e = ctx.raster();
+        e.set_pipeline(&self.pipeline);
+        e.set_bind_group(0, bg, &[]);
+        e.set_index_buffer(index.slice(..), wgpu::IndexFormat::Uint16);
+        e.draw_indexed(0..576, 0, 0..n);
+    }
+}

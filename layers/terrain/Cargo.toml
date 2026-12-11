@@ -1,0 +1,22 @@
+[package]
+name = "stw-terrain"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Terrain: the solid surface as one height field on the cube-sphere, from measured data plus zero-mean refinement"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+rustc-hash.workspace = true
+stw-core-coords = { path = "../core-coords" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-procgen-core = { path = "../procgen-core" }
+stw-render-core = { path = "../render-core" }
+
+[lints]
+workspace = true
