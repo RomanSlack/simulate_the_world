@@ -2,9 +2,9 @@
 id: flight-camera-0005
 layer: flight-camera
 title: "Predicted poses for streaming prefetch"
-status: claimed
+status: review
 owner: claude-agent-coords3
-branch:
+branch: core-coords/0004-camera-cell-stress-path
 claimed_at: 2026-12-10
 depends: [flight-camera-0003]
 metric: flight.predict_err_rel
