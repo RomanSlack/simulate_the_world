@@ -7,7 +7,7 @@
 # into out/s14/pstate-<tag>.csv; analyze.py keeps only frames rendered at full clock.
 set -uo pipefail
 cd "$(dirname "$0")"
-OUT=../../out/s14
+OUT=${S14_OUT:-../../out/s14}
 mkdir -p "$OUT"
 Q=""
 NF=60

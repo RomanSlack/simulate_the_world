@@ -4,6 +4,9 @@ pub fn cmd_lib() {
     let l = library();
     let mut tot = [0usize; 3];
     for (i, v) in l.vars.iter().enumerate() {
+        let rad = [v.bmin[0].abs(), v.bmin[1].abs(), v.bmax[0].abs(), v.bmax[1].abs()].iter().cloned().fold(0.0f32, f32::max) * std::f32::consts::SQRT_2;
+        let reach = (v.ell_c[0].powi(2) + v.ell_c[1].powi(2)).sqrt() + v.ell_a;
+        println!("        grid radius {rad:.2} m, ellipsoid reach {reach:.2} m, ellipsoid z {:.2}..{:.2}{}", v.ell_c[2] - v.ell_b, v.ell_c[2] + v.ell_b, if reach > rad { "  ELLIPSOID OUTSIDE GRID RADIUS" } else { "" });
         println!(
             "var {i:2} {:?}: h {:.2} m  box {:.2}..{:.2}  leaves {:6}  wood {:4}  leaf area {:.2} m2  prims L0/L1 {}/{}  ell a {:.2} b {:.2} c.z {:.2}  Omega {:.3} sig {:.2}/m",
             v.species, v.height, v.bmin[0], v.bmax[0], v.leaves, v.wood, v.leaf_area, v.prims[0].len(), v.prims[2].len(), v.ell_a, v.ell_b, v.ell_c[2], v.omega, v.sig
@@ -85,7 +88,7 @@ pub fn cmd_still(a: &[&str]) {
 }
 
 pub fn mat_path() -> PathBuf {
-    data_dir().join("material-v1.bin")
+    data_dir().join("material-v2.bin")
 }
 pub fn have_material() -> bool {
     mat_path().exists()
