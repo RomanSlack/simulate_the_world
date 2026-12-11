@@ -324,9 +324,12 @@ def jobs(tier=3):
 
 
 def gpu_busy(inside_lock):
-    """True if another agent waits for the GPU (any flock process blocked on the gpu-lock gate or
-    lock) or holds the GPU lock besides us. Lets the reference renders use only an idle GPU."""
-    if subprocess.run(["pgrep", "-x", "flock"], capture_output=True).returncode == 0:
+    """True if an exclusive timing run waits for the GPU lock, or (unless STW_RENDER_SOLO=0)
+    anyone else holds it besides us. Lets the reference renders use only an idle GPU."""
+    # An exclusive (timing) run waiting for the lock shows as `flock -x 9` (it already holds the
+    # gate). Shared users never wait for us, and every gpu-lock call starts short-lived flock
+    # processes, so a plain "any flock" test yields after every pass for nothing.
+    if subprocess.run(["pgrep", "-fx", "flock -x 9"], capture_output=True).returncode == 0:
         return True
     ino = os.stat("/tmp/stw-gpu.lock").st_ino
     holders = 0
