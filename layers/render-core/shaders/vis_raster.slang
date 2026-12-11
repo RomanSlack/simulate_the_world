@@ -1,11 +1,17 @@
 // render.vis_raster_hw: hardware raster path into the 64-bit visibility buffer.
 //
 // One instanced, non-indexed draw: instance = cluster, vertex = 3 * triangle + corner.
-// Vertices are pulled from storage buffers (no vertex buffers). The fragment
-// shader writes nothing to render targets; it does
+// Vertices are pulled from storage buffers (no vertex buffers). The fragment shader
+// writes no render target; it does
 //   atomicMax(vis[pixel], (depth_bits << 32) | (cluster << 7) | triangle)
 // Reversed Z, so larger depth is closer and max keeps the nearest surface.
 // Depth is SV_Position.z (window-space, 0 = infinitely far).
+//
+// The depth test (GreaterEqual, depth write on vis.depth) is forced to run before the
+// shader, so occluded fragments skip the atomic: 5x faster on the fixed-clusters scene
+// (depth complexity 57), 4% on terrain (experiments.jsonl). GreaterEqual lets
+// equal-depth fragments through, so the id tie-break is still the atomicMax rule and
+// the result does not depend on draw order.
 
 #include "common.slang"
 
@@ -42,26 +48,11 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint cluster : SV_VulkanInstanceID)
     return o;
 }
 
-void write_vis(VsOut i)
+[shader("fragment")]
+[earlydepthstencil]
+void fs_main(VsOut i)
 {
     uint2 px = uint2(i.pos.xy);
     uint64_t v = (uint64_t(asuint(i.pos.z)) << 32) | uint64_t(i.id);
     InterlockedMax(vis[px.y * frame.size.x + px.x], v);
-}
-
-// Visibility decided by the atomic alone (no depth test).
-[shader("fragment")]
-void fs_main(VsOut i)
-{
-    write_vis(i);
-}
-
-// Same, but with the depth test (GreaterEqual, depth write) forced before the shader
-// runs, so occluded fragments skip the atomic. GreaterEqual keeps equal-depth
-// fragments, so the id tie-break stays the atomicMax rule.
-[shader("fragment")]
-[earlydepthstencil]
-void fs_main_early(VsOut i)
-{
-    write_vis(i);
 }

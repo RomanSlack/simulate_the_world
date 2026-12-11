@@ -12,6 +12,9 @@ pub const REQUIRED_FEATURES: wgpu::Features = wgpu::Features::TIMESTAMP_QUERY
     // an atomic whose result is used, which naga allows only under ALL_OPS. Reported by
     // the reference GPU (S1b); Vulkan's shaderBufferInt64Atomics covers both.
     .union(wgpu::Features::SHADER_INT64_ATOMIC_ALL_OPS)
+    // Also not in the original list: forced early depth test in the visibility raster
+    // pass (5x faster at depth complexity 57, render-core-0004 experiments).
+    .union(wgpu::Features::SHADER_EARLY_DEPTH_TEST)
     .union(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
     .union(wgpu::Features::BUFFER_BINDING_ARRAY)
     .union(wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY)
@@ -41,11 +44,7 @@ pub struct ContextDesc {
 impl ContextDesc {
     /// The reference profile: discrete GPU with every [`REQUIRED_FEATURES`] feature.
     pub fn reference() -> Self {
-        Self {
-            adapter: AdapterChoice::HighPerformance,
-            required: REQUIRED_FEATURES,
-            optional: wgpu::Features::SHADER_EARLY_DEPTH_TEST,
-        }
+        Self { adapter: AdapterChoice::HighPerformance, required: REQUIRED_FEATURES, optional: wgpu::Features::empty() }
     }
     /// A software adapter with whatever subset of the reference features it has.
     pub fn software() -> Self {

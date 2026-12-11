@@ -329,8 +329,12 @@ pub struct FrameGraph {
     pub pass_timestamps: bool,
     /// Frame pacing: before recording frame N, wait until frame N - this has finished on
     /// the GPU (what a swapchain does). Never waits on the previous frame unless set to 1.
+    /// Default 3; at most `TIMER_SLOTS - 1` keeps every frame timed.
     pub max_frames_in_flight: usize,
 }
+
+/// Timestamp query slots in the timer ring.
+pub const TIMER_SLOTS: usize = 8;
 
 impl FrameGraph {
     /// Up to `max_passes` timed passes per frame.
@@ -343,7 +347,7 @@ impl FrameGraph {
             transients: Vec::new(),
             res: Resources::default(),
             generation: 0,
-            timer: GpuTimer::new(gpu, max_frames_in_flight + 1, max_passes),
+            timer: GpuTimer::new(gpu, TIMER_SLOTS, max_passes),
             in_flight: VecDeque::new(),
             frame_index: 0,
             last_start: None,

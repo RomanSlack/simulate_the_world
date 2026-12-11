@@ -1,6 +1,6 @@
 # Layer: Render core (`render-core`)
 
-**Maturity:** M1 (Specced)
+**Maturity:** M1 (Specced), code present: crate `stw-render-core` (GPU context, frame graph v0 with per-pass timing, visibility buffer with the hardware raster path). Not yet in a Dive, so not M2.
 **Bands:** all (B0 to B6)
 **Depends on:** `core-coords` (camera-relative f32 offsets, local frames), `flight-camera` (`CameraState`), `streaming` (cluster pools and residency), `procgen-core` (node keys)
 **Depended on by:** every layer that draws or computes on the GPU (`terrain`, `atmosphere`, `clouds`, `grass`, `materials`, `lighting-gi`, `camera-optics`, ...), `bench` (frame timings)
@@ -60,26 +60,37 @@ The renderer uses one visibility-buffer pipeline in every band (ARCHITECTURE.md 
 
 ### Device and features
 
-`GpuContext { device, queue, adapter_info, features, limits }`, created once, headless or windowed. Required features (all stable in wgpu 31, all reported on this machine by S2): `TIMESTAMP_QUERY`, `TIMESTAMP_QUERY_INSIDE_ENCODERS`, `SHADER_INT64`, `SHADER_INT64_ATOMIC_MIN_MAX`, `MULTI_DRAW_INDIRECT_COUNT`, `BUFFER_BINDING_ARRAY`, `PARTIALLY_BOUND_BINDING_ARRAY`, `SUBGROUP`, `IMMEDIATES`, `SHADER_F16`. Optional behind runtime flags, never required at M2 (ADR 0001): `EXPERIMENTAL_RAY_QUERY`, `EXPERIMENTAL_MESH_SHADER`. Shaders enter through `create_shader_module_trusted` with `force_loop_bounding: false` in release and the checked path in debug (S2).
+`GpuContext { instance, adapter, device, queue, adapter_info, features, limits }`, created once: `GpuContext::headless()` (reference profile), `GpuContext::new(&ContextDesc::software())` (llvmpipe, correctness only), or `GpuContext::windowed(window, w, h, &desc)` which also returns the configured surface (no vsync when available). Required features (`REQUIRED_FEATURES`, all stable in wgpu 31, all reported on this machine): `TIMESTAMP_QUERY`, `TIMESTAMP_QUERY_INSIDE_ENCODERS`, `SHADER_INT64`, `SHADER_INT64_ATOMIC_MIN_MAX`, `SHADER_INT64_ATOMIC_ALL_OPS`, `SHADER_EARLY_DEPTH_TEST`, `MULTI_DRAW_INDIRECT_COUNT`, `BUFFER_BINDING_ARRAY`, `PARTIALLY_BOUND_BINDING_ARRAY`, `SUBGROUP`, `IMMEDIATES`, `SHADER_F16`. Two were added during render-core-0004: `SHADER_INT64_ATOMIC_ALL_OPS` because naga's SPIR-V frontend turns every Slang `InterlockedMax` (SPIR-V `OpAtomicUMax`, which always has a result) into an atomic with a used result, which naga accepts only under ALL_OPS; `SHADER_EARLY_DEPTH_TEST` for the forced early depth test in the visibility raster pass (5x faster at high depth complexity, see Log). Optional behind runtime flags, never required at M2 (ADR 0001): `EXPERIMENTAL_RAY_QUERY`, `EXPERIMENTAL_MESH_SHADER`. Shaders are Slang compiled by `build.rs` (slangc from `$SLANGC` or `$STW_DATA/tools/slang/2026.23.1`, clear error if missing) to one SPIR-V module per file, loaded with `GpuContext::shader_module`: `create_shader_module_trusted` with `force_loop_bounding: false` in release, the checked path in debug (S2). Use `SV_VulkanVertexID` / `SV_VulkanInstanceID`, not `SV_VertexID` / `SV_InstanceID`: the latter emit the `DrawParameters` capability, which naga rejects.
 
 ### Frame graph API
 
 ```rust
+pub enum ResourceId { Shared(&'static str), Transient(&'static str) } // Shared: imported, lives across frames
+pub enum PassKind { Compute, Raster(RasterTargets), Copy }            // Raster declares its attachments
 pub struct PassDesc {
     pub name: &'static str,          // "<layer>.<pass>", equals the key in bench/budgets.toml
-    pub kind: PassKind,              // Compute | Raster | Copy
+    pub kind: PassKind,
     pub reads: &'static [ResourceId],
     pub writes: &'static [ResourceId],
-    pub max_dispatches: u32,         // declared upper bound; default 8
+    pub max_dispatches: u32,         // declared upper bound on dispatches + draws; DEFAULT_MAX_DISPATCHES = 8
 }
 pub trait Pass {
-    fn desc(&self) -> PassDesc;
+    fn desc(&self) -> PassDesc;                  // read once, at registration
     fn record(&mut self, ctx: &mut PassContext); // encode into the pass the graph opened
 }
 pub fn register_pass(graph: &mut FrameGraph, pass: Box<dyn Pass>);
+// FrameGraph: import_buffer / import_texture (Shared), declare_transient(id, TransientDesc),
+// run_frame(&gpu) -> FrameReport (now), drain_timings() -> Vec<FrameTimings> (later).
+// PassContext: gpu, frame_index, generation (rebuild cached bind groups when it changes),
+// resources (buffer / binding / view by id), and compute() / raster() / encoder().
 ```
 
-Frame graph guarantees: passes are ordered by declared reads and writes (stable order for ties: registration order); each pass gets its own wgpu pass with timestamp queries at begin and end; transient textures and buffers declared as `ResourceId::Transient` are allocated from a pool and may alias between non-overlapping passes; a pass that issues more dispatches or draws than `max_dispatches` fails in debug and is reported in release. Rules from S2: no pass loops many dispatches over one read-write buffer; use indirect dispatch, or split into passes.
+Frame graph guarantees (implemented, `src/graph.rs`):
+- **Order.** For each resource, passes that write it without reading it run first, then passes that read and write it, then passes that only read it. Raster attachments count as writes, and a loaded (not cleared) attachment also counts as a read. Ties, including passes in the same phase, keep registration order. A cycle is an error.
+- **One wgpu pass per registered pass**, with timestamps at its begin and end (copy passes get encoder timestamps). The whole command buffer is bracketed by two encoder timestamps, so `gpu_ms_total` includes work outside passes and `render.timer_coverage` exposes it.
+- **Transients** declared with `declare_transient` are pooled by greedy interval assignment over their first and last use in execution order: buffers with disjoint lifetimes share one allocation (sized to the largest; bind with `resources.binding(id)` for the declared size); textures share only when size and format match, because wgpu cannot alias different textures without `wgpu-hal`.
+- **Dispatch guard.** Passes only see wrappers (`ComputeEncoder`, `RasterEncoder`) that count dispatches and draws. Over `max_dispatches`: panic in debug (`GuardMode::Panic`), listed in `FrameReport::guard_violations` in release (`GuardMode::Report`). Rules from S2: no pass loops many dispatches over one read-write buffer; use indirect dispatch, or split into passes.
+- **No readback waits.** Timestamps resolve into a ring of 8 query buffers mapped asynchronously; `run_frame` only polls. Frame pacing: before recording frame N the graph waits until frame N - `max_frames_in_flight` (default 3) has finished, as a swapchain would; it never waits on the previous frame. Windowed loops are paced by present as usual.
 
 ### Shared frame resources (names and formats are the contract)
 
@@ -89,10 +100,10 @@ Frame graph guarantees: passes are ordered by declared reads and writes (stable 
 | `frame.anchors` | storage buffer of `vec4<f32>` | camera-relative anchor offsets, indexed by anchor slot |
 | `vis.buffer` | storage buffer, one `u64` per render pixel | high 32 bits: reversed-Z depth as float bits (larger is closer, written with `atomicMax`); low 32 bits: visible-cluster index (25 bits) and triangle index within the cluster (7 bits). 0 means sky |
 | `vis.depth` | `Depth32Float` | reversed-Z, for hardware raster and volumes; equals `vis.buffer` depth after resolve |
-| `vis.material_id` | `R16Uint` | per pixel material id from the cluster header, for `materials` to bin its resolve passes |
+| `vis.material_id` | `R16Uint` | per pixel material id from the cluster header, for `materials` to bin its resolve passes; `0xffff` where nothing was drawn |
 | `color.hdr` | `Rgba16Float` | linear scene radiance multiplied by `pre_exposure` (avoids f16 overflow: Lagarde and de Rousiers, "Moving Frostbite to PBR", 2014) |
 | `vis.motion` | `Rg16Float` | screen-space motion vectors for upscaling and temporal filters |
-| `cull.visible_clusters` | storage buffer + indirect args | visible cluster instances this frame (GPU-written) |
+| `cull.visible_clusters` | storage buffer + indirect args | visible cluster instances this frame (GPU-written). Today only `cull.draw_args` exists (`[384, cluster count, 0, 0]`, written by `vis::upload_clusters`); the visible-cluster index is the cluster index until culling (render-core-0005) lands |
 | `select.requests` | readback ring, at most 4,096 node keys per frame | missing nodes in priority order (largest screen-space error first) for `streaming` **(S1b)** |
 
 ### Cluster format (what generator layers write into `streaming`'s pools)
@@ -114,7 +125,7 @@ Limits (128 triangles, 256 vertices, 8-bit local indices) are provisional until 
 
 ### Timings for the bench
 
-`FrameTimings { frame_index, cpu_ms_frame, cpu_ms_record, gpu_ms_total, passes: Vec<(name, gpu_ms)>, dispatches, draws }`, delivered 2 frames late from a ring of query buffers (no waits in the frame loop). This is what `bench` turns into scorecards.
+`FrameTimings { frame_index, cpu_ms_frame, cpu_ms_record, gpu_ms_total, passes: Vec<(name, gpu_ms)>, dispatches, draws }`, delivered by `FrameGraph::drain_timings` once the GPU has finished the frame (typically 2 to 3 frames late with the default pacing), from a ring of query buffers mapped asynchronously (no waits in the frame loop). Without timestamp support (some software adapters) frames are delivered at once with NaN GPU times. This is what `bench` turns into scorecards.
 
 ### Upscaling
 
@@ -140,12 +151,14 @@ Lines from ARCHITECTURE.md section 6, at the worst point of The Dive:
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| `pass.render.cull_visbuffer` GPU ms p99 | `stress-1000mph-100m` (stress segment), `dive-orbit-to-valley` | <= 2.0 ms | not measured (S1 forward draw of terrain only: 1.04 / 1.19 ms p50 / p99 at 4 px) |
-| `render.cpu_record_ms` p99 | same paths | <= 1.0 ms, and `render.dispatches_per_frame` p99 <= 64 | not measured |
-| `render.vis_mismatch_frac` (data-accuracy test): visibility buffer vs a CPU reference rasterizer on a fixed cluster set, edge pixels excluded | `bench/scenes/render-core/fixed-clusters` (10 k clusters, mixed triangle sizes from 0.5 to 50 px) | <= 0.1% of covered pixels | not measured |
+| `pass.render.cull_visbuffer` GPU ms p99 | `stress-1000mph-100m` (stress segment), `dive-orbit-to-valley` | <= 2.0 ms | paths not built yet. Proxy, S1's 4 px stress load (`scene::terrain_grid`, 19,144 clusters, 2.45 M triangles, no culling): clear + HW raster + resolve **0.42 / 0.47 ms** p50 / p99 (raster 0.349 / 0.394). S1 reported 1.04 ms for its forward draw, but S1b showed that was 4x clock-inflated: 0.234 ms for 2.7 M triangles at full clock (see open question 10) |
+| `render.cpu_record_ms` p99 | same paths | <= 1.0 ms, and `render.dispatches_per_frame` p99 <= 64 | 32-pass test frame (task 0003 target p99 <= 0.3 ms at load <= 8): 0.34 ms p50, 2.26 ms p99, **at load 29 to 30, so `cpu_loaded`, not valid for the gate** |
+| `render.vis_mismatch_frac` (data-accuracy test): visibility buffer vs a CPU reference rasterizer on a fixed cluster set, edge pixels excluded | `bench/scenes/render-core/fixed-clusters` (10 k clusters, mixed triangle sizes from 0.5 to 50 px) | <= 0.1% of covered pixels | **0** (0 of 1,443,839 compared pixels; 629,761 edge pixels excluded; 2,073,600 covered). Same frame twice: identical hash. GPU: raster 0.391 / 0.447 ms, clear 0.016, resolve 0.049 |
 | `render.cull_false_negative` (data-accuracy test): pixels that differ between culled and brute-force (no culling) renders | `stress-1000mph-100m` frames 1300, 1800, 2299 | 0 pixels | not measured |
 | `render.depth_order_errors`: pairs of surfaces separated by 0.1% of camera distance rendered in the wrong order | `bench/scenes/render-core/depth-ladder`, one pair per decade from 10^7 m to 10^-5 m | 0 | not measured (S0: no z-fighting at 5% near plane, visual check only) |
-| `render.timer_coverage`: sum of pass times over GPU frame time | all paths | 95% to 100% (no unaccounted GPU work) | not measured |
+| `render.timer_coverage`: sum of pass times over GPU frame time | all paths | 95% to 100% (no unaccounted GPU work) | 3-pass test frame: **99.0%** p50, 98.2% p1 (4,726 frames; a handful of outliers down to 54%, see Log). Visibility frames: 98.2% p50 |
+
+All numbers above: `rc-bench all --tag full-2`, `tools/gpu-lock`, RTX 4070 SUPER, every power sample in every measured window at P0 2,745 to 2,850 MHz, GPU busy 96 to 99% (bench rule 4), load average 27 to 33 from unrelated work, unlocked clocks. Two other agents' GPU compute processes (`s7-consistency`, `coords-lateral-447`) were seen at the start and end of the run without holding the lock (bench rule 2 would mark it `other_gpu_compute`); the vis numbers match the two earlier locked runs within 1%. Rerun: `cargo build --release -p stw-render-core && tools/gpu-lock target/release/rc-bench all --tag <t>`, then `python3 layers/render-core/tools/rc_report.py out/render-core/<t>`.
 
 ## Reference material for evaluation
 
@@ -164,9 +177,18 @@ Lines from ARCHITECTURE.md section 6, at the worst point of The Dive:
 3. **ARCHITECTURE.md section 7 says layer shaders are "WESL modules"**; ADR 0001 (accepted) chose Slang. Section 7 should say Slang.
 4. **Single queue (ADR 0001).** Generation, LUT updates and raster all serialize. If a frame is GPU-bound with idle units during raster (likely in B0 to B2), async compute through `wgpu-hal` is the escape hatch; unmeasured.
 5. **Gate resolution vs render resolution** (see bench open question 3). Render-core assumes output 1080p with `render_scale` recorded.
-6. **wgpu-profiler or our own timer?** Research 01 notes a wgpu-31-compatible wgpu-profiler release is unverified. S0 used its own timestamp code. Proposed: our own minimal timer in the frame graph (about 100 lines), revisit when Tracy GPU zones are wanted.
+6. ~~**wgpu-profiler or our own timer?**~~ Resolved in render-core-0002: our own timer (`src/timer.rs`, about 200 lines with docs), coverage 99% and overhead under 1% measured. Revisit when Tracy GPU zones are wanted.
+8. **Timestamp cost is about 2 us each, not free.** The 3-pass frame got 0.8% slower (about 12 us) with 6 pass timestamps (render-core-0002). At that rate the 0.05 ms "frame graph overhead" line covers about 25 timestamps, so about 12 timed passes; a 40-pass frame would cost about 0.16 ms. Measure on a many-pass frame; if it holds, time pass groups instead of every pass in `full`/`gate` modes, or ask whether wgpu adds a barrier around pass timestamps.
+9. **CPU record time unverified at low load.** 32 passes record and submit in 0.37 ms p50, 3.8 ms p99 at load average 23 to 40 (target p99 <= 0.3 ms at load <= 8). The machine never got below load 20 during this work; rerun `rc-bench record` on a quiet machine before trusting either number.
+10. **Vertex reuse.** The hardware raster pass draws non-indexed (384 vertex invocations per 128-triangle cluster). S1b's indexed instanced draw of the same terrain load (2.7 M triangles) took 0.234 ms vs our 0.35 ms for 2.45 M. When culling (0005) writes per-cluster indirect commands, use `multi_draw_indexed_indirect_count` with `base_vertex` = cluster vertex offset so the post-transform cache works, and measure.
 7. **Selection ownership** with `streaming` (see Purpose).
 
 ## Log
 
 - 2026-12-10: spec written (claude-agent-specs-b). S1b-dependent parts marked pending. M0 to M1.
+- 2026-12-10: tasks 0002 to 0004 (claude-agent-render), crate `stw-render-core`, branch `render-core/0002-0004-gpu-context-graph-vis`. Experiments in `experiments.jsonl`, visuals 100 to 102 in `gallery/2026-12-10`.
+  - **0002 GPU context and timer.** Headless reference device, llvmpipe software device, and windowed device (`examples/windowed.rs`, behind feature `windowed-example` so workspace builds do not pull winit; 240 frames presented on the desktop, no validation errors) all work. Timer: coverage 99.0% p50 on a 3-pass frame; overhead +0.78% p50 (+0.72% median of 16 paired A/B rounds), which is about 2 us per timestamp (open question 8).
+  - **0003 frame graph v0.** Three-phase ordering, one wgpu pass per registered pass, transient pool with interval aliasing (test asserts it), dispatch guard (panic in debug, report in release). Unit tests for ordering and cycles; GPU tests for aliasing and the guard. The 32-pass CPU record target (p99 <= 0.3 ms at load <= 8) could not be checked: the machine stayed at load 23 to 40 (p50 0.34 ms, p99 2.3 ms).
+  - **0004 visibility buffer.** Hardware raster path with vertex pulling and a 64-bit `InterlockedMax` in the fragment shader, resolve to `vis.depth` and `vis.material_id`, exact CPU reference rasterizer (8-bit subpixel snapping, antisymmetric tie rule). Mismatch 0 on fixed-clusters at 1080p and deterministic. Forcing the depth test before the fragment shader made the raster pass 5x faster on fixed-clusters (1.95 to 0.39 ms; depth complexity 57) and 4% faster on terrain, with no change in the buffer.
+  - Spec changes: two required features added (Device and features); `vis.material_id` 0xffff means empty; `cull.draw_args` as the interim indirect argument buffer; ordering rule, aliasing limits and frame pacing written down.
+  - Gotchas for the next agent: Slang `SV_VertexID`/`SV_InstanceID` break naga (use the `SV_Vulkan*` forms); `float3` in a structured buffer is 16-byte aligned in Slang's std430 layout (the header uses three floats); a short frame (under 1 ms) starves the GPU from a loaded CPU, so the bench adds a ballast pass and 6 frames in flight; coverage outliers (54% minimum, under 1% of frames) are most likely the desktop sharing the GPU between passes.

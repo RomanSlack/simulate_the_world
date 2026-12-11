@@ -209,7 +209,6 @@ struct VisRasterHw {
 
 impl VisRasterHw {
     fn new(gpu: &GpuContext) -> Self {
-        let early = std::env::var("STW_VIS_EARLY_Z").is_ok_and(|v| v == "1");
         let m = gpu.shader_module("vis_raster", crate::spirv::VIS_RASTER);
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("render.vis_raster_hw"),
@@ -223,15 +222,15 @@ impl VisRasterHw {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(early),
-                depth_compare: Some(if early { wgpu::CompareFunction::GreaterEqual } else { wgpu::CompareFunction::Always }),
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &m,
-                entry_point: Some(if early { "fs_main_early" } else { "fs_main" }),
+                entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
                 targets: &[],
             }),

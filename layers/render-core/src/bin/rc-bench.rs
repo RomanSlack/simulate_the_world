@@ -9,7 +9,7 @@
 //! Writes `out/render-core/<tag>/results.json` (+ `.ppm` images for the gallery).
 //! Every GPU number carries the power-state samples taken while it was measured.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -106,7 +106,7 @@ fn pct(v: &[f64], p: f64) -> f64 {
 }
 
 fn stats(v: &[f64]) -> Value {
-    json!({ "n": v.len(), "p50": pct(v, 0.5), "p95": pct(v, 0.95), "p99": pct(v, 0.99), "min": pct(v, 0.0), "max": pct(v, 1.0) })
+    json!({ "n": v.len(), "p1": pct(v, 0.01), "p5": pct(v, 0.05), "p50": pct(v, 0.5), "p95": pct(v, 0.95), "p99": pct(v, 0.99), "min": pct(v, 0.0), "max": pct(v, 1.0) })
 }
 
 fn loadavg() -> f64 {
@@ -114,6 +114,15 @@ fn loadavg() -> f64 {
         .ok()
         .and_then(|s| s.split_whitespace().next().and_then(|x| x.parse().ok()))
         .unwrap_or(f64::NAN)
+}
+
+/// Frames in flight for every graph in this run (`--fif N`, default 6: keeps the GPU over 90% busy on this loaded machine).
+static FIF: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(6);
+
+fn new_graph(gpu: &GpuContext, max_passes: u32) -> FrameGraph {
+    let mut g = FrameGraph::new(gpu, max_passes);
+    g.max_frames_in_flight = FIF.load(Ordering::Relaxed);
+    g
 }
 
 /// Runs frames until the clocks are warm (or 10 s), then returns whether they got warm.
@@ -167,7 +176,7 @@ const TC: ResourceId = ResourceId::Shared("bench.c");
 
 fn mode_timer(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
     let (count, iterations) = (1u32 << 20, 1024u32);
-    let mut g = FrameGraph::new(gpu, 8);
+    let mut g = new_graph(gpu, 8);
     for id in [TA, TB, TC] {
         BusyPass::import_buffer(&mut g, gpu, id, count);
     }
@@ -175,7 +184,7 @@ fn mode_timer(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
     register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.p2", TB, &[TA], &[TB], count, iterations)));
     register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.p3", TC, &[TB], &[TC], count, iterations)));
     let warm = warm_up(&mut g, gpu, clk);
-    let (rounds, frames) = if quick { (4, 150) } else { (10, 300) };
+    let (rounds, frames) = if quick { (4, 150) } else { (16, 300) };
     let t0 = clk.now();
     let mut on_total = Vec::new();
     let mut off_total = Vec::new();
@@ -198,6 +207,9 @@ fn mode_timer(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
     }
     let t1 = clk.now();
     let overhead = pct(&on_total, 0.5) / pct(&off_total, 0.5) - 1.0;
+    // Ratio of each "on" round to the "off" round right after it (A B pairs).
+    let meds: Vec<f64> = round_medians.iter().map(|r| r["gpu_ms_p50"].as_f64().unwrap()).collect();
+    let paired: Vec<f64> = meds.chunks(2).map(|p| p[0] / p[1]).collect();
     let last = {
         g.pass_timestamps = true;
         run(&mut g, gpu, 8).0.pop().unwrap()
@@ -211,6 +223,7 @@ fn mode_timer(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
         "gpu_ms_with_pass_timestamps": stats(&on_total),
         "gpu_ms_without_pass_timestamps": stats(&off_total),
         "overhead_frac_p50": overhead,
+        "overhead_frac_paired_median": pct(&paired, 0.5) - 1.0,
         "rounds": round_medians,
         "example_frame": { "gpu_ms_total": last.gpu_ms_total, "passes": last.passes.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>() },
         "dropped_timings": g.dropped_timings(),
@@ -239,7 +252,7 @@ fn mode_record(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
         "bench.r16", "bench.r17", "bench.r18", "bench.r19", "bench.r20", "bench.r21", "bench.r22", "bench.r23",
         "bench.r24", "bench.r25", "bench.r26", "bench.r27", "bench.r28", "bench.r29", "bench.r30", "bench.r31",
     ];
-    let mut g = FrameGraph::new(gpu, N as u32);
+    let mut g = new_graph(gpu, N as u32);
     for id in IDS.iter() {
         BusyPass::import_buffer(&mut g, gpu, *id, 4096);
     }
@@ -296,7 +309,7 @@ fn pass_stats(t: &[FrameTimings]) -> Value {
 
 /// Writes a false-colour image of a visibility buffer: hue from the cluster id, brightness
 /// from depth (reversed Z, log scale), black for empty pixels.
-fn write_ppm(path: &PathBuf, buf: &[u64], w: u32, h: u32) {
+fn write_ppm(path: &Path, buf: &[u64], w: u32, h: u32) {
     let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
     for &v in buf {
         if v == 0 {
@@ -316,14 +329,14 @@ fn write_ppm(path: &PathBuf, buf: &[u64], w: u32, h: u32) {
     std::fs::write(path, out).unwrap();
 }
 
-fn mode_vis(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &PathBuf) -> Value {
+fn mode_vis(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> Value {
     let (w, h) = (1920u32, 1080u32);
     let secs = if quick { 3.0 } else { 10.0 };
     let mut result = serde_json::Map::new();
 
     // fixed-clusters: correctness, determinism, timing.
     let (set, view_proj) = scene::fixed_clusters(1, 10_000, w, h);
-    let mut g = FrameGraph::new(gpu, 8);
+    let mut g = new_graph(gpu, 8);
     vis::add_visibility(&mut g, gpu, w, h);
     vis::upload_clusters(&mut g, gpu, &set);
     vis::write_uniforms(&g, gpu, view_proj, w, h, 0);
@@ -336,6 +349,11 @@ fn mode_vis(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &PathBuf) ->
     let ref_ms = t.elapsed().as_secs_f64() * 1e3;
     let c = vis::compare(&a, &reference, w, h);
     write_ppm(&dir.join("fixed-clusters-gpu.ppm"), &a, w, h);
+    // Visibility frames are short (about 0.5 ms), so the CPU frame loop would starve the
+    // GPU (63 to 86% busy without this). An independent ballast pass keeps it busy; the
+    // visibility passes keep their own timestamps.
+    BusyPass::import_buffer(&mut g, gpu, TA, 1 << 20);
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 2048)));
     let warm = warm_up(&mut g, gpu, clk);
     let t0 = clk.now();
     let (timings, wall) = run_for(&mut g, gpu, secs);
@@ -365,11 +383,6 @@ fn mode_vis(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &PathBuf) ->
     let covered = tv.iter().filter(|&&v| v != 0).count();
     let (tref, tst) = vis::cpu_reference(&tset, tvp, w, h);
     let tc = vis::compare(&tv, &tref, w, h);
-    // This frame is short (under 0.5 ms), so the CPU frame loop would starve the GPU
-    // (65% busy in the first run). An independent ballast pass keeps it busy; the
-    // visibility passes keep their own timestamps.
-    BusyPass::import_buffer(&mut g, gpu, TA, 1 << 20);
-    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 2048)));
     let warm = warm_up(&mut g, gpu, clk);
     let t0 = clk.now();
     let (timings, wall) = run_for(&mut g, gpu, secs);
@@ -393,6 +406,9 @@ fn main() {
     let mode = args.get(1).cloned().unwrap_or_else(|| "all".into());
     let quick = args.iter().any(|a| a == "--quick");
     let tag = args.iter().position(|a| a == "--tag").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "dev".into());
+    if let Some(n) = args.iter().position(|a| a == "--fif").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok()) {
+        FIF.store(n, Ordering::Relaxed);
+    }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/render-core").join(&tag);
     std::fs::create_dir_all(&dir).unwrap();
 
@@ -415,6 +431,7 @@ fn main() {
         "gpu_lock_parent": lock_held,
         "loadavg_start": loadavg(),
         "clock_mode": "unlocked",
+        "max_frames_in_flight": FIF.load(Ordering::Relaxed),
     });
     let run_mode = |m: &str| mode == "all" || mode == m;
     if run_mode("timer") {
