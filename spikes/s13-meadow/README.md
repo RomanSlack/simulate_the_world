@@ -4,7 +4,39 @@ Throwaway code. Never imported by engine code. Task: [tasks/spikes/s13-meadow-al
 
 **Question:** can billions of grass blades in a Wasatch meadow be drawn from 10 km down to one blade (where S8's hero blade takes over), within budget, with no visible handoffs, correct shadows, translucency and wind, through both a camera and an eye observer?
 
-RESULTS_PLACEHOLDER
+## Results
+
+**Where the numbers come from.** The GPU was shared by many agents during this spike (load average 30 to 56, about 15 jobs queued on `tools/gpu-lock`, many exclusive). Accuracy work was therefore done on the CPU Vulkan driver (lavapipe, no GPU lock needed): a **480 x 270 camera** with the reference at 240 x 135 and 4 spp (8 spp at 2 km and 10 km). The LOD rules scale with pixels per radian, so this is the chain of a 480-pixel-high camera (E0 ends 4x closer than at 1080p), not the 1080p chain. Its errors are measured honestly but they are not the 1080p gate numbers. GPU results: GPU_RESULTS.
+
+**LOD chain** (same blades, same structure tables at every level; nothing hand-tuned):
+1. E0 blades, full set, 15 / 7 / 3 / 1-segment strips by projected length, 4096^2 shadow map below 4 m camera height (S8's hero blade takes over at 40 mm; this spike ends at 0.1 m with E0).
+2. E0 thinned: pruning level k drawn to d0 x 2^(k+1), survivors widened by fade / F(d) so projected area and coverage C are kept in expectation.
+3. E1 canopy-layer material: an 8-layer turbid-medium integral over measured K(omega), leaf area profile, per-layer normals, recollision, a two-scale anisotropic hotspot fit (J) and a measured sunlit correction; wind tilt through the bend node.
+4. Beyond: ecology's far-field material would take E1's per-pixel result; not built here.
+
+**Measured structure** (GPU, full mode, 50.8 s; CPU quick mode 1,100 s): 4,691 blades per m^2 and LAI 2.21 at density 1 (LAI 1.5 at the default density 0.68). Hotspot: l1 = 3.0 mm (about a blade width), l2 = 90 mm (tussock), weight 0.80, correlation across the sun azimuth 0.50 of the length along it: 2.5% rms error over 31 joint-gap measurements (one isotropic length: 8.5%). Sunlit fraction of blade surface vs the random-point model: 0.81 to 0.95 in the bottom layer, 0.94 to 1.04 in the second, 1.00 at the top (tussocks shade their own blades).
+
+**Accuracy vs brute force, sun 45 deg, camera observer (CPU driver):**
+
+| Distance | Drawn | Mean luminance error | Footprint luma step vs ref (levels) | Block p95 / max (%) | E1 minus E0 in the blend band (levels) |
+|---|---|---|---|---|---|
+| 10 km | E1 | -2.2% | -1.7 | 7.0 / 9.0 | - |
+| 2 km | E1 | -1.3% | -1.2 | 6.2 / 8.0 | - |
+| 300 m | E1 | -2.4% | -2.1 | 9.6 / 11.6 | - |
+| 50 m | E1 + E0 | -2.2% | -1.7 | 8.5 / 10.6 | -3.9 (E1 5.1% darker) |
+| 5 m | E0 + E1 | +2.0% | +1.5 | 12.0 / 29.0 | -6.6 (E1 9.8% darker) |
+| 0.5 m | E0 | +3.5% | +2.2 | 9.8 / 13.7 | - |
+| 0.1 m | E0 | +3.6% | +2.0 | 11.8 / 14.3 | - |
+
+- The footprint step is the display value of 8 x 8-pixel block means (linear), engine minus reference. The pixel-mean display step reads 4 to 6 levels too bright for every image because a 4 spp reference is noisy and the tone curve is concave; that number measures reference noise, not the engine.
+- Block p95 and max are dominated by reference noise at 4 spp (a 16 x 16 block holds 1,024 samples of a scene that is either sunlit blade or dark gap). They need the 128 spp GPU references.
+- Split by region at 50 m (sun and sky): E0 +1.7% (E0 only), +3.2% (blend band); E1 -2.5%, -2.1%, -3.8% (beyond). Sun only: E0 +3.2% / +4.8%, E1 -2.7% / -2.5% / -4.2%. Both share J, the sunlit correction and the leaf BSDF; they differ in normals (exact vs 8 x 8 bins) and visibility (explicit vs modelled).
+
+**Against the ADR 0010 gates (CPU driver):** mean error per level <= 3%: passes from 10 km to 5 m, misses at 0.5 and 0.1 m by 0.5 to 0.6 points (E0 too bright). Cumulative <= 2 levels: within 2.2 levels everywhere. **Handoff <= 0.5 levels: fails by about 8x** (E0 to E1 step -3.9 levels at 50 m, -6.6 at 5 m). Worst block <= 8%: not measurable with these references.
+
+**Popping** (S7 metric, re-render with the previous frame's LOD camera; CPU driver, 480 x 270, 300 frames): E1 bands (10 km to 300 m) mean 0.02 to 0.05 levels, pixels over 2 levels 3e-5 to 6e-5 at p99 (S7 gate 1e-4: pass). Blade bands (300 m to 0.5 m) mean 0.2 to 1.3 levels, worst frame 2.7, 12 to 17% of pixels over 2 levels (fail). The cause is the continuous widening of thinned blades, which flips MSAA samples of sub-pixel blades every frame; camera motion alone changes the same frames by 1.7 to 35 levels. Below 0.5 m nothing changes.
+
+**Visual.** `gallery/2026-12-10/400-s13-ladder-a-cam-cpu.jpg`: the levels agree in mean, but E1 is smooth and E0 carries per-pixel texture; at 50 m and 5 m the edge where E0 ends is visible as a change of texture more than of brightness.
 
 ## Design
 
@@ -21,8 +53,9 @@ One generator, three representations, one brute-force reference. All of them rea
 - K(omega) = G * Omega, effective extinction per unit leaf area by direction (12 zenith nodes to 88 deg x 12 azimuths relative to the wind), per density and bend node (5 x 5), from gap fractions through the real blades. Rays start at a height chosen per direction so the expected gap is about exp(-1.5): through the whole canopy near nadir, through the top few centimetres at grazing angles. (Counting gaps through the whole canopy floors K at grazing angles: at 88 deg the true gap is below 1e-20.)
 - leaf area profile over 8 layers and the leaf normal distribution per layer (8 x 64 bins) per bend node. The per-layer normals matter: drooping tips at the top are flatter than the bases, and grazing views see only the top; with one height-independent distribution E1 was 10 to 18% too dark.
 - recollision probability p per density and bend;
+- the sunlit fraction of visible blade surface by layer and sun zenith (6 nodes), ray cast and divided by the model J / P_v: a blade in a tussock is shaded by its own tussock more than a random point at the same height (0.81 to 0.95 in the bottom layer). Applied to E0's statistical sun visibility and to E1's per-layer J.
 - the hotspot: the joint sun-and-view gap J at the ground ray-cast at 16 zenith offsets in the principal plane and 16 azimuth offsets across it, fitted with the Kuusk/SAILH correlated-gap form with two correlation lengths and an anisotropy, ln J = ln P_s + ln P_v + sqrt(ln P_s ln P_v) sum_i f_i [a exp(-d h_i / l1) + (1 - a) exp(-d h_i / l2)], d = sqrt(d_par^2 + (d_perp / r)^2) the sun-view ray separation per unit height along and across the sun azimuth. Measured: l1 = 3.1 mm (blade width), l2 = 90 mm (tussock), a = 0.80, r = 0.48: rms relative error 2.4% over both planes; an isotropic single length leaves 8.6%, an isotropic pair 5.6%. Fitting only the principal plane made the correlation too strong 90 degrees from the sun (E0 near rows 8 to 11% bright).
-Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the boundary values, all boundaries in one recursive pass); a midpoint rule is far off at grazing views where one layer is optically thick. The leaf scattering per layer, Gamma_i(sun, view) and G_i(view), comes from a small LUT (5 bends x 8 layers x 16 x 32 view directions) rebuilt every frame for the current sun from the normal histograms and the leaf BSDF. Wind enters E1 through the bend node (tilted normal distributions, profile and K(omega)), from the same gust field as the blades with its octaves cut by the pixel footprint (ADR 0010 point 8); density likewise. The sky tables (V_sky(z), V_face(z, n_z), and the per-layer leaf sky irradiance) are integrated on the CPU from K, the normals and the current sky, once per sky (runtime light inputs, not part of a level).
+Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the boundary values, all boundaries in one recursive pass); a midpoint rule is far off at grazing views where one layer is optically thick. The leaf scattering per layer, Gamma_i(sun, view) and G_i(view), comes from a small LUT (5 bends x 8 layers x 16 x 32 view directions) rebuilt every frame for the current sun from the normal histograms and the leaf BSDF. Wind enters E1 through the bend node (tilted normal distributions, profile and K(omega)), from the same gust field as the blades with its octaves cut by the pixel footprint (ADR 0010 point 8); density likewise. E1's sky is reflected from the face turned to the viewer and transmitted from the other face, each with the face-resolved sky table at the layer centre (the mean n_z of the viewer-facing face per layer and view direction is a second channel of the leaf LUT); with both faces lit by their mean sky, E1 was 12% too green and 12% too dark in blue against E0. The sky tables (V_sky(z), V_face(z, n_z), and the per-layer leaf sky irradiance) are integrated on the CPU from K, the normals and the current sky, once per sky (runtime light inputs, not part of a level).
 
 **E0 to E1.** Per pixel, by the footprint f = d / (P sqrt(sin gamma)) (geometric mean of the lateral and along-view footprint at grazing angle gamma, P pixels per radian): E1 weight = smoothstep(0.12 m, 0.25 m, f). The generation pass drops blades where the weight is 1. At a 20 degree view this is about 65 to 136 m (camera); looking along the ground from 1.7 m it is 25 to 45 m.
 
@@ -44,27 +77,25 @@ Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the bo
 | Idaho fescue (*Festuca idahoensis*) | blades (5) 8 to 25 (35) cm, flat 1 to 3 mm (DELTA *Festuca of North America*) | 1.5 mm x 16 cm |
 | Letterman / Columbia needlegrass (*Achnatherum*) | blades 0.5 to 2 mm wide, culms 15 to 90 cm (FNA, A. lettermanii) | 2 mm x 18 cm |
 | Sedge (*Carex*) | not measured here | 4 mm x 22 cm (UNVERIFIED) |
-| Leaf area index | alpine meadows 0.8 to 2.4 at peak biomass (Annals of Botany 2008, snowmelt gradient; authors UNVERIFIED) | LAI_MEASURED |
+| Leaf area index | alpine meadows 0.8 to 2.4 at peak biomass (Annals of Botany 2008, snowmelt gradient; authors UNVERIFIED) | 1.5 at the default density 0.68, 2.2 at density 1 (measured by `structure`) |
 | Leaf inclination | global grassland mean 47 degrees from horizontal, spherical distribution 57.3 (ESSD 17:1347, 2025; authors UNVERIFIED) | base lean 0.56 to 0.87 rad from vertical per species, x(0.6..1.4), tip 1.7x |
-| Tiller density | about 1,000 tillers per m^2 in experimental bunchgrass plots (Briske and Anderson 1990, Oikos, little bluestem; proxy only) | BLADES_MEASURED |
+| Tiller density | about 1,000 tillers per m^2 in experimental bunchgrass plots (Briske and Anderson 1990, Oikos, little bluestem; proxy only) | 3,200 blades per m^2 at density 0.68, 4,691 at density 1 (blades, not tillers; a tiller carries several) |
 | Leaf optics | green leaf reflectance about 0.05 / 0.10-0.13 / 0.05 and transmittance 0.01-0.02 / 0.08-0.12 / 0.02-0.04 at 450 / 550 / 650 nm (typical PROSPECT values, UNVERIFIED) | S8 hero optics (above) |
-| Hotspot width | half-widths mostly 1 to 2 degrees, 1 to 5 over forest and desert (Breon, Maignan, Leroy, Grant 2002, JGR, POLDER) | HOT_MEASURED |
+| Hotspot width | half-widths mostly 1 to 2 degrees, 1 to 5 over forest and desert (Breon, Maignan, Leroy, Grant 2002, JGR, POLDER) | correlation lengths 3.0 mm and 90 mm; the ray-cast joint gap at the ground (sun 40 deg) loses half its excess over independent gaps 1.3 deg from the antisolar point (principal plane) |
 
 ## Rerun
 
 ```sh
 export CARGO_TARGET_DIR=/data/stw/cargo-target/s13
 cargo build --release
-B=$CARGO_TARGET_DIR/release/s13-meadow
-G="/home/roman/simulate_the_world/tools/gpu-lock --shared"
-$G $B structure                 # structure tables from the blades (about STRUCT_TIME)
-$G $B still 50 --sun a          # one engine frame; add --ref for a reference, --eye for the eye observer
-$G $B ladder                    # engine, E0-only, E1-only and reference at 10 km .. 0.1 m, suns a and b, both observers
-/home/roman/simulate_the_world/tools/gpu-lock ./bench.sh base "" eye "--eye" sunb "--sun b"   # timings (exclusive lock)
-$G $B pop; $G $B pop --eye --tag eye
-$G $B shimmer
-$G $B wind
+./run-all.sh            # every GPU measurement, each step its own short gpu-lock hold (shared for
+                        # correctness, exclusive for bench.sh); steps: structure stills ladder bench pop shimmer wind
+./ladder.sh a,b cam,eye 10000,2000,300,50,5,0.5,0.1   # the ladder alone: resumable, at most 200 s of reference per lock hold
 python3 analyze.py ladder bench base eye sunb pop cam eye shimmer wind
 ```
+
+Single modes: `s13-meadow structure | still <dist> [--ref] [--eye] [--sun b] | ladder | sunlit | bench | pop | shimmer | wind`. Diagnostics: `--nosun`, `--nosky`, `--noms` (single scattering, engine and reference), `--nohot`, `--only1` (E1 everywhere).
+
+**Without the GPU** (no lock needed): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json S13_CAPDIV=8 S13_OUT=/data/stw/out/s13-lvp` runs everything on lavapipe. `S13_CAPDIV` divides the blade buffers (lavapipe binds at most 128 MiB); `S13_OUT` keeps its outputs apart (analyze.py reads the same variable). Use `--res 480x270 --spp 4`: a 50 m reference then takes about 8 minutes.
 
 Outputs go to `../../out/s13/` (a symlink to `/data/stw/out/s13` here: raw images are 25 MB each).
