@@ -1,0 +1,66 @@
+{
+ "about": "trees-conifer-0013: lower-crown evidence for open-grown subalpine fir (Abies lasiocarpa) without owner photos and without AI-generated images. Track 1 screened public-domain and openly licensed photo sources not covered by trees-conifer-0010 (USDA PLANTS, Bugwood / Forestry Images, NPS NPGallery, FEIS, USGS, BLM via Flickr, Flickr including Flickr Commons). Criteria: single open-grown tree, whole crown, lower crown and trunk base against sky or snow, usable resolution, species credible as AF. Result: 0 accepted, so `photos` is empty and no refstats file was written; the held-out gate (S5c's 6) and the secondary sets (refstats-tc0010, refstats-tc0012) are unchanged. Every viewed candidate is recorded with source URL and reason in $STW_DATA/bench/refs/candidates-tc0013/candidates.json (774 records; screening scripts beside it). Track 2 collected measured crown data (below, `crown_references`), scored by eval/crown_evidence.py on `conifer-eval crownprofile` output. Numbers marked UNVERIFIED were not read by this task in the primary source.",
+ "photos": [],
+ "screening": {
+  "date": "2026-12-11",
+  "accepted": 0,
+  "sources": [
+   {"source": "USDA PLANTS image library (plants.sc.egov.usda.gov/ImageLibrary)", "screened": "21 images: ABLA 9, ABLAL 12 (file-name probe 001 to 040; the PLANTS API returned HTTP 503 all day)", "accepted": 0, "best_near_miss": "abla_010 (historic USFS photo 439081, open meadow): a clump of 3 firs merged with whitebark pines, lower crown against the clump", "other_reasons": "close-ups of foliage, cones, seeds, bark; upper crowns only (ablal_005, 006, 011)"},
+   {"source": "Bugwood / Forestry Images (searchengine.bugwood.org JSON search)", "screened": "27 AF records (14 var. arizonica excluded) for 'Abies lasiocarpa', 'subalpine fir', 'alpine fir', 'Abies bifolia'; 17 whole-plant and stand images viewed at 768 px", "accepted": 0, "best_near_miss": "5389870 (Tom DeGomez): planted yard tree, whole crown against blue sky above 0.35, lower crown against a house and fence, base pruned clear", "licence_note": "licences are per image (CC BY 3.0 US or CC BY-NC 3.0 US); not checked because nothing passed the content criteria"},
+   {"source": "NPS NPGallery (npgallery.nps.gov, public domain NPS assets)", "screened": "925 assets from 21 keyword queries (at most 200 returned per query); 433 kept by a text filter; 192 viewed as thumbnails (144 from parks inside the AF range), 13 viewed large", "accepted": 0, "best_near_miss": "573af404-0977-49f5-8e21-65b281ba9204 (Joseph Dixon 1930, 'Alpine Fir, Yakima Park, Rainier'): crisp silhouette against overcast sky but only the cone-bearing upper crown, base out of frame; 33311214-500a-4259-bd09-d825079a194a (NOCA 1963 survey): multi-leader clump, lower crown against trees"},
+   {"source": "FEIS Abies lasiocarpa species review (fs.usda.gov/database/feis/plants/tree/abilas)", "screened": "2 photos", "accepted": 0, "reasons": "Ansel Adams 1941-1942 Glacier NP image (public domain) is a stand; the avalanche photo is used with permission only"},
+   {"source": "USGS (usgs.gov site search, media images)", "screened": "5 searches, 1 relevant hit (subalpine meadow, Olympic Peninsula, landscape)", "accepted": 0},
+   {"source": "BLM", "screened": "no searchable BLM photo library reached; BLM's Flickr falls under Flickr's 'US Government Work' filter, which returns 1 item for 'subalpine fir'", "accepted": 0},
+   {"source": "Flickr, including Flickr Commons (web search with licence filters)", "screened": "283 unique thumbnails for 'subalpine fir', 'Abies lasiocarpa', 'alpine fir', 'subalpine firs'. Filter totals for 'subalpine fir': Flickr Commons (no known copyright restrictions) 0, US Government Work 1, CC0 0, Public Domain Mark 57, CC BY 49, CC BY-SA 543; 'Abies lasiocarpa': CC BY-SA 133, CC BY 39, PDM 10", "accepted": 0, "coverage_gap": "the web search renders only 5 to 25 thumbnails per page, so most of the 543 CC BY-SA items (largely Matt Lavin's plant_diversity account) were not seen; a full screen needs the Flickr API with an API key", "best_near_miss": "53665683962 (Andrey Zharkikh): treeline AF against blue sky, lower crown inside a krummholz skirt against shrubs; 53134253596 (Matt Lavin): coning top only"}
+  ]
+ },
+ "crown_references": [
+  {
+   "id": "ferrarese2015",
+   "citation": "Ferrarese J., Affleck D., Seielstad C. (2015). Conifer crown profile models from terrestrial laser scanning. Silva Fennica vol. 49 no. 1 article id 1106. 25 p. https://doi.org/10.14214/sf.1106",
+   "url": "https://www.silvafennica.fi/pdf/1106",
+   "local_copy": "$STW_DATA/bench/refs/candidates-tc0013/literature/ferrarese2015.pdf",
+   "verified": true,
+   "sample": "27 Abies lasiocarpa, half-tree terrestrial lidar scans, second-growth stands in eastern WA, northern ID and western MT (table 1: DBH 5.8 to 62.7 cm, basal area around the tree 9.2 to 68.9 m^2/ha, 1350 to 1900 m). Stand-grown, not open-grown (the authors note sampling favoured more open settings).",
+   "method": "95th percentile of point distance from the bole per 0.25 m height bin (a radius). Crown base LBH = lowest height where that radius reaches half its maximum; bins below are discarded. z = (height - LBH) / crown length, x = radius / crown length; all trees of a species pooled.",
+   "model": "x = c z^(a-1) (1-z)^(b-1) / B(a,b) (eq. 3), A. lasiocarpa a = 1.1250, b = 1.6973, c = 0.0718 (table 2). Weibull (eq. 4) a = 1.2677, b = 0.5780, c = 0.0832 (table 2; diverges at z = 0, not used).",
+   "error": "Leave-one-tree-out MAE of the AF beta curve on AF trees 0.022 (table 4); AF cone 0.027, cylinder 0.031 (table 4).",
+   "derived": "Beta maximum x = 0.101 at z = 0.152 (computed); shape x / max by crown-length decile 0.943, 1.000, 0.977, 0.923, 0.848, 0.755, 0.648, 0.521, 0.370, 0.174 (computed). Cylinder radius printed as '-0.782' (text p. 11) is read as 0.0782 (the beta curve gives 0.081 at z = 0.5); typo inferred, UNVERIFIED.",
+   "use": "Shape of the crown envelope by relative height, scored (eval/crown_evidence.py). Absolute x is for stand-grown trees and is reported but not used to judge open-grown width."
+  },
+  {
+   "id": "brown1978",
+   "citation": "Brown J.K. (1978). Weight and density of crowns of Rocky Mountain conifers. USDA Forest Service Research Paper INT-197. Intermountain Forest and Range Experiment Station, Ogden, UT.",
+   "url": "https://research.fs.usda.gov/download/treesearch/40118.pdf",
+   "local_copy": "$STW_DATA/bench/refs/candidates-tc0013/literature/brown1978.pdf",
+   "verified": true,
+   "sample": "Dominant and codominant trees in western Montana and northern Idaho; open-grown and wolf trees rejected (p. 3). Crowns divided by eye into 2 or 3 live sections where branch diameter and length changed, else 2 sections split near the middle (p. 4). Top sections as cones or paraboloids, lower sections as frustums (p. 8).",
+   "values": "Live crown bulk density by section, AF and whitebark pine group: top 0.225 lb/ft^3, middle and bottom 0.110 lb/ft^3, ratio 2.0; species within 10% of the group average (p. 27). Most sample trees had small DBH. Whether the tabulated densities are foliage plus branchwood or foliage alone is not stated in the table; the surrounding text discusses both (our reading: foliage plus branchwood, UNVERIFIED). Table 12 lists per-tree DBH, height, crown length and crown width for each AF sample tree (about 25, most under 5 in DBH; count from a scanned table, UNVERIFIED) (e.g. tree 236: DBH 9.1 in, height 48.3 ft, crown length 48.3 ft, crown width 9.7 ft).",
+   "use": "Diagnostic only: ratio of foliage per envelope volume, top section vs the rest."
+  },
+  {
+   "id": "wykoff1982_fvs_ccf",
+   "citation": "Wykoff W.R., Crookston N.L., Stage A.R. (1982). User's guide to the Stand Prognosis Model. USDA Forest Service General Technical Report INT-133 (table 8); same coefficients in the FVS Utah variant overview, table 4.5.1 (USDA Forest Service, Forest Management Service Center).",
+   "url": "https://www.fs.usda.gov/fmsc/ftp/fvs/docs/overviews/FVSut_Overview.pdf",
+   "local_copy": "$STW_DATA/bench/refs/candidates-tc0013/literature/fvs_ut.pdf",
+   "verified": "FVS UT table 4.5.1 read by this task (AF R1 0.03, R2 0.0216, R3 0.00405, R4 0.011402, R5 1.7560; DBRK 1.0 in for AF). INT-133 table 8 read by the research pass only (UNVERIFIED here).",
+   "model": "CCFt = R1 + R2 DBH + R3 DBH^2 (DBH in inches, above DBRK): 'the percentage of an acre that would be covered by the tree's crown if the tree were open-grown' (FVS UT 4.5). Implied open-grown crown width = 2 sqrt(CCFt/100 x 43560 ft^2 / pi).",
+   "derived": "DBH 35 cm: 7.52 m (computed). The data behind the coefficients are not documented: a model convention, not a measured sample."
+  },
+  {
+   "id": "moeur1981",
+   "citation": "Moeur M. (1981). Crown width and foliage weight of northern Rocky Mountain conifers. USDA Forest Service Research Paper INT-283. Intermountain Forest and Range Experiment Station, Ogden, UT.",
+   "local_copy": "$STW_DATA/bench/refs/candidates-tc0013/literature/moeur1981.pdf",
+   "verified": "table 3 (p. 4) read from the page image by this task",
+   "model": "ln(CW) = b0 + 1.08137 ln(D) + b2 ln(H) + 0.29786 ln(CL); AF b0 = 1.74558, b2 = -0.73972 (CW ft, D in, H and CL ft); MSE 0.04898, R^2 0.8336 over 160 trees of 11 species; bias factor exp(MSE/2) = 1.025.",
+   "sample": "Brown's (1978) dominants and codominants (stand-grown). AF sample size (10 trees of 3.5 in DBH and over) from the research pass, UNVERIFIED."
+  },
+  {
+   "id": "crookston2003_fvs",
+   "citation": "Crookston N.L. (2003) crown width equation 03 as given in the FVS Inland Empire variant overview (species code 01903); Crookston 2005 equation 05 (01905) in the FVS UT, CR, TT and EC overviews.",
+   "verified": "FVS UT overview equation 01905 coefficients seen by this task (5.8827, 0.51479, -0.21501, 0.17916, 0.03277, -0.00828); equation 01903 from the research pass, UNVERIFIED here. The underlying Crookston reports were not read.",
+   "model": "01903: CW = 1.02886 exp(1.01255 + 0.30374 ln CL + 0.37093 ln DBH - 0.13731 ln HT) (ft, in). 01905: CW = 5.8827 DBH^0.51479 HT^-0.21501 CL^0.17916 (BA+1)^0.03277 exp(EL)^-0.00828, EL elevation in hundreds of ft (10 to 85).",
+   "sample": "stand-grown; not documented in the overviews"
+  }
+ ]
+}
