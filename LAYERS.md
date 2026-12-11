@@ -31,7 +31,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | [ ] | `data-pipeline` | Ingest real Earth data into engine tiles | B0-B3 | yes | M0 |
 | [x] | `bench` | Headless runner, camera paths, scorecards, gate (spec in [bench/README.md](bench/README.md), not `layers/`) | all | yes | M1 |
 | [x] | `procgen-core` | Deterministic coordinate-seeded noise and hashing, shared by all layers | all | yes | M1 |
-| [ ] | `world-state` | Persistent changes: event log keyed by address, deterministic replay, bookmarks (ADR 0007) | all | | M0 |
+| [x] | `world-state` | Persistent changes: event log keyed by address, deterministic replay, bookmarks (ADR 0007) | all | | M1 |
 
 ## Planet
 
