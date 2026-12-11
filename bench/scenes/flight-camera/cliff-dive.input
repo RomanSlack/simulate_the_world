@@ -1,0 +1,30 @@
+# stw.input/1 scripted input for flight.v_over_d_max_interactive (flight-camera-0003).
+# Full throttle (k = R_max = 4.47 /s) west off the Wasatch front, level, then
+# pitch down and dive into the valley floor until the 10 um floor.
+# Surface: stand-in/wasatch-cliff (stw_flight_camera::surface::CliffProfile):
+# vertical 1.7 km cliff at 40.60 N 111.80 W, top 3,000 m, floor 1,300 m,
+# heights above the R = 6,371 km sphere. Replace with real terrain when the
+# terrain layer publishes its nearest-surface query.
+format = "stw.input/1"
+name = "cliff-dive"
+description = "Full throttle off a 1.7 km cliff, then straight down into the valley floor"
+surface = "stand-in/wasatch-cliff"
+frames = 1800
+
+[start]
+position = [40.60, -111.79407773218064, 3050.0] # 500 m east of the edge, 50 m above the top
+heading_deg = 270.0
+pitch_deg = 0.0
+k = 4.47
+
+[[event]]
+frame = 0
+move_dir = [0.0, 0.0, -1.0] # forward
+
+[[event]]
+frame = 600
+turn_deg_s = [0.0, -90.0] # pitch down to nadir over 1 s
+
+[[event]]
+frame = 700
+turn_deg_s = [0.0, 0.0]
