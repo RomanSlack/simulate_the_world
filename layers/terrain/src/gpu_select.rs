@@ -43,6 +43,8 @@ use glam::{DMat3, DVec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 use stw_core_coords::CameraState;
 use stw_planet_shape::camera::{CAMERA_CELL_LEVEL, CameraCell, CameraFacesGpu};
+use stw_planet_shape::cube::FINEST;
+use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::CellKey;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
@@ -100,9 +102,28 @@ const C_PAGE_REQ: usize = 38;
 const C_STALE: usize = 39;
 const C_FRUSTUM: usize = 40;
 const C_HORIZON: usize = 41;
-const C_REACH: usize = 42;
 const C_MISSING: usize = 43;
 const C_CAPPED: usize = 44;
+/// terrain-0010: the per-face camera anchors with every face usable. `core-coords-0004`
+/// marks a face more than about 78 degrees from the nadir not valid (the nadir has no
+/// projection onto its plane); seen from orbit such faces are on screen, and before
+/// terrain-0010 the selection dropped them (and every node more than 2^31 finest units
+/// from its anchor: `lattice_diff` in `shaders/select.slang`). Terrain anchors those faces
+/// at their centre vertex itself, with the camera's f64 offset, through planet-shape's
+/// published `OffsetAnchor` (nothing is assumed about the contents of a not-valid record).
+/// The f32 placement error is a few roundings of the offsets from the anchor (a few metres
+/// at 10^4 km), far below a node's bounding radius wherever such nodes are visible.
+pub fn whole_globe_faces(cell: &CameraCell, pos: DVec3) -> CameraFacesGpu {
+    let mut g = cell.gpu();
+    for (f, fa) in cell.faces.iter().enumerate().filter(|(_, fa)| !fa.valid) {
+        let a = OffsetAnchor { face: f as u8, i0: FINEST / 2, j0: FINEST / 2, h_ref: fa.anchor.h_ref, basis: cell.basis };
+        let d = cell.basis.transpose() * (pos - a.origin());
+        g.anchor[f] = a.gpu();
+        g.in_cell[f] = [d.x as f32, d.y as f32, d.z as f32, 1.0];
+    }
+    g
+}
+
 /// Levels dispatched beyond the deepest split list seen in the latest readback.
 const CAP_MARGIN: u32 = 2;
 
@@ -233,7 +254,6 @@ pub struct SelCounters {
     pub page_requests: u32,
     pub culled_frustum: u32,
     pub culled_horizon: u32,
-    pub unreachable: u32,
     /// Bit 0 list, 1 requests, 2 page requests, 3 leaves.
     pub overflow: u32,
     /// Nodes that wanted to split but sat at the frame's dispatch cap (drawn coarser).
@@ -483,7 +503,6 @@ impl GpuSelect {
             sc.stale = c[C_STALE];
             sc.culled_frustum = c[C_FRUSTUM];
             sc.culled_horizon = c[C_HORIZON];
-            sc.unreachable = c[C_REACH];
             sc.missing = c[C_MISSING];
             sc.capped = c[C_CAPPED];
             sc.cap = c[63];
@@ -671,7 +690,7 @@ impl TerrainGpu {
         let cap = gs.deepest.map_or(params.max_level as u32, |d| (d + CAP_MARGIN).max(4)).min(params.max_level as u32);
         assert!(gs.edits.len() <= MAX_EDITS, "too many selection edits in one frame: {}", gs.edits.len());
         let sp = SelParamsGpu {
-            faces: cell.gpu(),
+            faces: whole_globe_faces(&cell, cam.pos),
             planes,
             cam_e: [e.x as f32, e.y as f32, e.z as f32, view.dh as f32],
             basis: [col(b.x_axis), col(b.y_axis), col(b.z_axis)],

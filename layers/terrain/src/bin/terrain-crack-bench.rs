@@ -16,6 +16,9 @@
 //!   with skirts 50 x deeper (the reference: covers every crack). A crack pixel is
 //!   background in a render but covered in the reference, on a ray that hits the
 //!   occluder sphere (seen from orbit the 50 x skirts stick out above the limb).
+//! - **Coverage** (terrain-0010, `stw_terrain::coverage`): pixels whose ray hits the
+//!   WGS84 ellipsoid (lowered by 11 km for the seafloor at the limb; strict count too)
+//!   but show background. A missing node is not a crack (the reference lacks it too).
 //! - **Pops.** Before the frame, the previous frame's clusters and morph factors are
 //!   drawn from this frame's camera (depth A); then the frame itself (depth B and
 //!   normals). Per pixel covered in both: the surface moved along the ray by
@@ -38,12 +41,13 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use glam::{DVec3, UVec2};
-use stw_core_coords::{CameraState, near_plane};
+use glam::DVec3;
+use stw_core_coords::CameraState;
 use stw_planet_shape::ecef_to_geodetic;
 use stw_render_core::{FrameGraph, GpuContext, ResourceId};
+use stw_terrain::coverage::coverage;
 use stw_terrain::gpu::{Budget, COLOR, DEPTH, Look, TerrainGpu};
-use stw_terrain::view::{by_name, camera, camera_heading, face_edge_path, path};
+use stw_terrain::view::{by_name, camera, camera_heading, dive_cameras, face_edge_path, path};
 use stw_terrain::select::OCCLUDER_R;
 use stw_terrain::{SelectParams, Terrain};
 
@@ -128,26 +132,7 @@ fn cameras(t: &Terrain, name: &str, w: u32, h: u32) -> Vec<CameraState> {
                 camera_heading(p, 0.0, agl.max(0.5), w, h)
             })
             .collect(),
-        _ => {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bench/paths");
-            let text = std::fs::read_to_string(root.join(format!("{name}.path.toml"))).unwrap_or_else(|e| panic!("path {name}: {e}"));
-            let pf = stw_flight_camera::PathFile::parse(&text).expect("stw.path/1");
-            (0..pf.frame_count())
-                .map(|n| {
-                    let cs = stw_flight_camera::evaluate_path(&pf, n);
-                    // keep the camera above the rendered ground; near plane from that height
-                    let (lat, lon, h_e) = ecef_to_geodetic(cs.position);
-                    let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
-                    let ground = if h_e < 100_000.0 { t.height_at(lat, lon, 32).0 } else { -1e9 };
-                    let mut pos = cs.position;
-                    if h_e < ground + 1.0 {
-                        pos += cs.position.normalize() * (ground + 1.0 - h_e);
-                    }
-                    let agl = (h_e.max(ground + 1.0) - ground).min(1e7);
-                    CameraState { pos, rot: cs.orientation, fov_y: cs.fov_y_rad as f64, viewport: UVec2::new(w, h), near: near_plane(agl), cell: [0; 3], in_cell: DVec3::ZERO }
-                })
-                .collect()
-        }
+        _ => dive_cameras(t, name, w, h),
     }
 }
 
@@ -185,7 +170,7 @@ fn main() {
         tg.end_frame();
         gf.counters.iter().max_by_key(|c| c.frame).map_or(serde_json::Value::Null, |c| {
             serde_json::json!({"drawn": c.drawn, "fallback": c.fallback, "stale": c.stale, "missing": c.missing, "requests": c.requests,
-                "page_requests": c.page_requests, "overflow": c.overflow, "capped": c.capped, "cap": c.cap, "unreachable": c.unreachable})
+                "page_requests": c.page_requests, "overflow": c.overflow, "capped": c.capped, "cap": c.cap})
         })
     };
     // repeats a camera until no request and no fallback is left (at most 40 frames)
@@ -205,6 +190,7 @@ fn main() {
     let mut rows = Vec::new();
     let (mut crack_on_max, mut crack_off_max, mut crack_off_sum) = (0usize, 0usize, 0usize);
     let mut frames_with_off_cracks = 0usize;
+    let (mut uncovered_max, mut uncovered_strict_max) = (0usize, 0usize);
     let mut pops_all: Vec<f64> = Vec::new();
     for fi in from..to {
         let measure = (fi - from) % every == every - 1 || dumps.contains(&fi);
@@ -245,6 +231,10 @@ fn main() {
         tg.redraw(&gpu, &graph, &cam, &cam, &look);
 
         let (bg_on, bg_off, mut bg_ref) = (background(&col_on), background(&col_off), background(&col_ref));
+        // terrain-0010: every ray that hits the ellipsoid shows terrain (shipped configuration)
+        let cov = coverage(&cam, &bg_on, w, h);
+        uncovered_max = uncovered_max.max(cov.uncovered);
+        uncovered_strict_max = uncovered_strict_max.max(cov.uncovered_strict);
         // only rays that hit the occluder sphere (polar radius - 11 km) can show a crack:
         // the reference's 50x skirts stick out above the limb seen from orbit
         {
@@ -351,6 +341,7 @@ fn main() {
         }
         let row = serde_json::json!({
             "frame": fi, "crack_px_skirts": crack_on, "crack_px_no_skirts": crack_off,
+            "globe_px": cov.hit_px, "uncovered_px": cov.uncovered, "uncovered_px_strict": cov.uncovered_strict,
             "covered_px": covered, "pop_px_p50": p50, "pop_px_p99": p99, "pop_px_max": pmax, "moved_px": n_moved, "moved_pop_px_p99": m99,
             "pop_px_over_0_5": over_half, "coverage_changed_px": coverage_changed, "silhouette_px": silhouette, "jump_px": jump,
             "sel": last_fb,
@@ -369,6 +360,7 @@ fn main() {
         "bench": "terrain-crack-bench", "path": name, "from": from, "to": to, "every": every, "resolution": [w, h], "morph": morph, "converge": converge,
         "gpu": gpu.adapter_info.name, "measured_frames": rows.len(),
         "crack_px_max_skirts": crack_on_max, "crack_px_max_no_skirts": crack_off_max,
+        "uncovered_px_max": uncovered_max, "uncovered_px_strict_max": uncovered_strict_max,
         "crack_px_mean_no_skirts": crack_off_sum as f64 / rows.len().max(1) as f64, "frames_with_cracks_no_skirts": frames_with_off_cracks,
         "pop_covered_px_total": n_px, "pop_px_over_0_5_total": over, "pop_px_over_0_5_fraction": over as f64 / n_px.max(1) as f64,
         "pop_px_p50": pct(&mut pops_all, 0.5), "pop_px_p99": pct(&mut pops_all, 0.99), "pop_px_p999": pct(&mut pops_all, 0.999), "pop_px_max": pct(&mut pops_all, 1.0),

@@ -15,7 +15,8 @@
 //   its centre, walking down from the node's page through the hash table), bounds its
 //   height from the
 //   page's precomputed min/max tables, builds the CPU's bounding sphere (3 x 3 points
-//   at both heights, placed with planet_shape.camera_rel from integers), culls against
+//   at both heights, placed from integers relative to the face's camera anchor,
+//   `lattice_diff`), culls against
 //   the frustum and the horizon sphere, and applies the screen-space split rule.
 //   Residency (the S1b scheme): a parent splits for drawing only if every visible
 //   child's cluster is resident (child table); otherwise it draws itself (fallback to
@@ -53,7 +54,6 @@ static const uint C_PAGE_REQ = 38u;   // page requests
 static const uint C_STALE = 39u;      // drawn clusters generated from a coarser page than wanted
 static const uint C_FRUSTUM = 40u;
 static const uint C_HORIZON = 41u;
-static const uint C_REACH = 42u;
 static const uint C_MISSING = 43u;    // visible nodes without a resident cluster
 static const uint C_CAPPED = 44u;     // nodes that would split but sit at this frame's dispatch cap
 
@@ -271,15 +271,36 @@ struct ChildEval
     uint ps;     // page slot
     uint P;      // page level
     float cell_m;
-    uint stat;   // 0 visible, 1 out of reach, 2 frustum, 3 horizon
+    uint stat;   // 0 visible, 2 frustum, 3 horizon
     bool capped; // would split but sits at the cap
     bool preq;   // a finer page exists but is not resident
     uint4 preq_rec;
 };
 
+// terrain-0010: offset (finest units, as f32) of the lattice coordinate `base + off`
+// from the anchor coordinate `a0`, valid over the whole face. planet_shape.camera_rel
+// forms int(I - I0), exact only while |I - I0| < 2^31 (half a face), so nodes beyond
+// that were dropped and from orbit most of the globe was missing. Here the difference
+// is formed by sign, so it is exact as an integer up to 2^32 and rounded once to f32:
+// bit-identical to int(I - I0) where that is exact. `base` < 2^32; `base + off` may
+// reach 2^32 (the far face edge), seen as a carry.
+float lattice_diff(uint base, uint off, uint a0)
+{
+    uint lo = base + off;
+    uint u = lo - a0;
+    if (lo < base)
+        return float(u) + (lo >= a0 ? 4294967296.0 : 0.0);
+    return lo >= a0 ? float(u) : -float(a0 - lo);
+}
+
+// Camera-relative position (cell basis) of the lattice point (face, I, J) at h_ref + hr:
+// planet_shape.camera_rel with the offset from the face anchor passed whole as `sub`
+// (rel_offset forms (float(dI) + sub) * 2^-32, so with dI = 0 this is the same value).
 float3 place(uint face, uint I, uint J, float hr)
 {
-    return camera_rel(sp.faces, face, I, J, float2(0.0, 0.0), hr);
+    AnchorGpu a = sp.faces.anchor[face];
+    float2 d = float2(lattice_diff(I, 0u, a.ij.x), lattice_diff(J, 0u, a.ij.y));
+    return rel_offset(a, 0, 0, d, hr) - sp.faces.in_cell[face].xyz;
 }
 
 // camera_rel at two heights of one lattice point: planet_shape's rel_offset is
@@ -293,11 +314,11 @@ float du_axis2(float x0, float dx)
     return (4.0 / 3.0) * (dx + x * abs(x) - x0 * abs(x0));
 }
 
-void place2(uint face, uint I, uint J, float h0, float h1, out float3 p0, out float3 p1)
+void place2(uint face, uint I, uint oi, uint J, uint oj, float h0, float h1, out float3 p0, out float3 p1)
 {
     AnchorGpu a = sp.faces.anchor[face];
-    float dx = float(int(I - a.ij.x)) * 2.3283064365386963e-10;
-    float dy = float(int(J - a.ij.y)) * 2.3283064365386963e-10;
+    float dx = lattice_diff(I, oi, a.ij.x) * 2.3283064365386963e-10;
+    float dy = lattice_diff(J, oj, a.ij.y) * 2.3283064365386963e-10;
     float x0 = a.xy0.x, y0 = a.xy0.y, u0 = a.xy0.z, v0 = a.xy0.w;
     float3 zrow = a.zrow.xyz;
     float z0 = a.zrow.w, r0 = a.misc.x, h_ref = a.misc.y, sw0 = a.misc.z;
@@ -333,18 +354,16 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     r.ps = parent_ps;
     r.P = 0u;
     r.cell_m = 0.0;
-    r.stat = 1u;
+    r.stat = 0u;
     r.capped = false;
     r.preq = false;
     r.preq_rec = uint4(0u, 0u, 0u, 0u);
     uint s = 32u - C;
-    // reach of the face anchor: every corner within 2^31 finest units (core-coords-0004)
-    AnchorGpu a = sp.faces.anchor[face];
-    int limit = (1 << (C - 1u)) - 2;
-    int di = int(ci) - int(a.ij.x >> s);
-    int dj = int(cj) - int(a.ij.y >> s);
-    if (sp.faces.in_cell[face].w == 0.0 || abs(di) > limit || abs(dj) > limit)
-        return r;
+    // terrain-0010: every node of every face is placed from its face's camera anchor
+    // (`lattice_diff`), also beyond 2^31 finest units; faces core-coords-0004 marks not
+    // valid come anchored at their centre (`whole_globe_faces` in gpu_select.rs). The
+    // f32 error grows with the offset from the anchor (a few metres at 10^4 km), far below a
+    // node's bounding radius wherever such nodes are visible (orbit).
     uint i0 = ci << s, j0 = cj << s;
     uint half = 1u << (s - 1u);
     uint ic = i0 + half, jc = j0 + half;
@@ -444,7 +463,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         for (uint a2 = 0u; a2 < 3u; a2++)
         {
             uint n = 2u * (b * 3u + a2);
-            place2(face, i0 + a2 * half, j0 + b * half, hr0, hr1, pts[n], pts[n + 1u]);
+            place2(face, i0, a2 * half, j0, b * half, hr0, hr1, pts[n], pts[n + 1u]);
             csum += pts[n] + pts[n + 1u];
         }
     float3 c = csum / 18.0;
@@ -530,11 +549,6 @@ void request(uint face, uint level, uint i, uint j, uint P, uint stale, float ce
 void apply_eval(ChildEval ev)
 {
     InterlockedAdd(counters[C_VISITED], 1u);
-    if (ev.stat == 1u)
-    {
-        InterlockedAdd(counters[C_REACH], 1u);
-        return;
-    }
     page_used[ev.ps] = sp.q.y;
     if (ev.preq)
     {

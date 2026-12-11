@@ -7,7 +7,10 @@
 //!   selection and of the residency work, cluster counts, fallback and stale fractions.
 //!   Run under `tools/gpu-lock` (exclusive) when the GPU timings are reported.
 //!
-//! `terrain-select-bench --compare N [--json OUT]`
+//! `--path NAME` (terrain-0010): a Dive path from `bench/paths` instead of S1's path
+//!   (timing segments: frames above 7,000 km altitude and all frames).
+//!
+//! `terrain-select-bench --compare N [--json OUT] [--path NAME]`
 //!   N frames spread over the path. At each: one frame straight after the jump from
 //!   the previous sample (cold residency: hole and overlap check of the drawn set
 //!   against the desired cut), then frames until no page request is left and no node
@@ -28,7 +31,7 @@ use stw_render_core::{FrameGraph, GpuContext, ResourceId};
 use stw_terrain::gpu::{Budget, TerrainGpu};
 use stw_terrain::gpu_select::{Leaf, SelCounters};
 use stw_terrain::select::{Fate, View, eval_node};
-use stw_terrain::view::{FRAMES, by_name, camera, path};
+use stw_terrain::view::{FRAMES, by_name, camera, dive_cameras, path};
 use stw_terrain::{SelectParams, Terrain, select};
 
 const BALLAST: ResourceId = ResourceId::Shared("bench.ballast");
@@ -83,12 +86,14 @@ fn main() {
     let quick = args.iter().any(|a| a == "--quick");
     let ballast_iters: u32 = arg("--ballast").and_then(|s| s.parse().ok()).unwrap_or(40);
     let from: usize = arg("--from").and_then(|s| s.parse().ok()).unwrap_or(0);
-    let to: usize = arg("--to").and_then(|s| s.parse().ok()).unwrap_or(FRAMES);
     let (w, h) = (1920u32, 1080u32);
     let t0 = Instant::now();
     let t = Terrain::open_default().expect("pages");
     eprintln!("pages loaded in {:.1} s", t0.elapsed().as_secs_f64());
     let poses = path(&t);
+    let dive = arg("--path").map(|n| dive_cameras(&t, &n, w, h));
+    let n_frames = dive.as_ref().map_or(FRAMES, |d| d.len());
+    let to: usize = arg("--to").and_then(|s| s.parse().ok()).unwrap_or(n_frames).min(n_frames);
     let gpu = GpuContext::headless().expect("gpu");
     let mut graph = FrameGraph::new(&gpu, 12);
     let look = by_name("twin-peaks-5km").unwrap().look();
@@ -97,6 +102,9 @@ fn main() {
     let params = SelectParams { target_px, ..Default::default() };
     let bud = Budget { page_uploads: budget, generations: None };
     let cam_at = |fi: usize| {
+        if let Some(d) = &dive {
+            return d[fi];
+        }
         let p = &poses[fi];
         let agl = p.alt - t.height_at(p.lat, p.lon, 32).0;
         camera(p, agl.max(0.5), w, h)
@@ -158,7 +166,8 @@ fn main() {
                 // leaves (face, level, i, j, page level, drawn as itself) of this sample for a debug view
                 let dset: FxHashSet<CellKey> = tg.read_selection(&gpu, &mut graph).1.into_iter().collect();
                 let v: Vec<[u32; 6]> = leaves.iter().map(|l| [l.key.face as u32, l.key.level as u32, l.key.i, l.key.j, l.page_level as u32, dset.contains(&l.key) as u32]).collect();
-                std::fs::write(format!("out/terrain-0003/leaves-frame{fi}.json"), serde_json::to_string(&serde_json::json!({"frame": fi, "eye": [poses[fi].lat, poses[fi].lon, poses[fi].alt], "leaves": v})).unwrap()).unwrap();
+                let (lat, lon, alt) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+                std::fs::write(format!("out/terrain-0003/leaves-frame{fi}.json"), serde_json::to_string(&serde_json::json!({"frame": fi, "eye": [lat.to_degrees(), lon.to_degrees(), alt], "leaves": v})).unwrap()).unwrap();
             }
             let gset: FxHashMap<CellKey, u8> = leaves.iter().map(|l: &Leaf| (l.key, l.page_level)).collect();
             let cset: FxHashMap<CellKey, u8> = sel.iter().map(|s| (s.key, s.page.level)).collect();
@@ -346,7 +355,13 @@ fn main() {
         !w.is_empty() && w.iter().all(|x| x.1 >= 0.9 * mhz_max)
     };
     let mut segs = serde_json::Map::new();
-    for (name, a, b) in [("descent", 0, 300), ("stress_447ms_100m", 300, 800), ("landing", 800, FRAMES), ("all", 0, FRAMES)] {
+    let segments: Vec<(&str, usize, usize)> = if dive.is_some() {
+        let orbit_end = (0..n_frames).find(|&f| stw_planet_shape::ecef_to_geodetic(cam_at(f).pos).2 < 7.0e6).unwrap_or(n_frames);
+        vec![("orbit_above_7000km", 0, orbit_end), ("all", 0, n_frames)]
+    } else {
+        vec![("descent", 0, 300), ("stress_447ms_100m", 300, 800), ("landing", 800, FRAMES), ("all", 0, FRAMES)]
+    };
+    for (name, a, b) in segments {
         let rs: Vec<_> = rows.iter().filter(|r| r.0 >= a && r.0 < b).collect();
         if rs.is_empty() {
             continue;
@@ -391,7 +406,7 @@ fn main() {
         );
     }
     let res = serde_json::json!({
-        "bench": "terrain-select-s1-path", "target_px": target_px, "page_budget": budget, "quick": quick, "resolution": [w, h],
+        "bench": "terrain-select-s1-path", "path": arg("--path").unwrap_or_else(|| "s1".into()), "target_px": target_px, "page_budget": budget, "quick": quick, "resolution": [w, h],
         "gpu": gpu.adapter_info.name, "clock_samples": clocks.len(), "mhz_max": mhz_max, "mhz_p50": pct(&mhz, 0.5), "mhz_min": pct(&mhz, 0.0),
         "util_p50": pct(&parsed.iter().map(|x| x.2).collect::<Vec<_>>(), 0.5),
         "resident_clusters_end": tg.resident_clusters(),
