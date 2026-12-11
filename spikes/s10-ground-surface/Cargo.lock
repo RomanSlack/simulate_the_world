@@ -834,6 +834,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "image",
+ "naga",
  "pollster",
  "serde_json",
  "wgpu",
