@@ -572,7 +572,7 @@ fn headless(args: Args) {
         std::process::Command::new("nice")
             .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
             .arg(format!("{w}x{h}"))
-            .args(["-r", &fps.to_string(), "-i", "-", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "4"])
+            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "4"])
             .arg(out)
             .stdin(std::process::Stdio::piped())
             .spawn()

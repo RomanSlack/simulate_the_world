@@ -35,3 +35,5 @@ Crude is fine (flat-shaded terrain with a placeholder albedo, sun plus sky ambie
 
 - Merged as the integration point for every layer, although the Dive frame gate fails (p99 15.9 ms, CPU terrain selection and preparation). It adds no regression to existing gated paths; it is the measurement that the gate will run on.
 - Next, in order: integrate terrain-0003 when it merges; fix the golden path (planet = wgs84, ground-level target, landing site from ecology-0003 graminoid communities); contract requests 1 to 4 become tasks for terrain, materials, lighting-gi.
+
+- Bug found by the lead (2026-12-11): on path dive-orbit-to-summit the near ground disappears when the camera is within about 0.7 m of the surface (you see through the summit to the far slopes and sky). Likely near-plane or finest-LOD residency; reproduce with `--path bench/paths/dive-orbit-to-summit.path.toml --headless --shots 4600,4700`.
