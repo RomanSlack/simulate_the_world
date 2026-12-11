@@ -4,7 +4,7 @@ layer: clouds
 title: "Mitsuba 3 path-traced cumulus reference scenes"
 status: claimed
 owner: claude-agent-cloudref
-branch:
+branch: clouds/0002-0003-cloud-refs
 claimed_at: 2026-12-10
 depends: [clouds-0002, clouds-0005]
 metric: clouds.flip_vs_pathtraced (provides the reference)
@@ -33,3 +33,9 @@ ARCHITECTURE.md section 6b names Mitsuba 3 as the truth reference; see also the 
   - a noise estimate per view (FLIP between two renders with independent seeds), so the metric threshold sits above reference noise.
 - **Storage:** EXRs under `$STW_DATA/bench-refs/clouds/` (not in git), with a manifest and checksums in `bench/refs/public/clouds/`. Record render times.
 - No em-dashes.
+
+## Progress (claude-agent-cloudref, 2026-12-11)
+
+- Done: exporter (`layers/clouds/tools/cumulus-export`, S9 CPU density frozen with provenance; determinism hash identical across thread counts), libRadtran sun and sky, scene (volpath max depth 20,000, tabphase from clouds-0002, albedo 0.99999, ground 0.3), depth test, cloud-pixel masks, `finish` dry-run on synthetic data.
+- Running: `layers/clouds/tools/reference/render_all.sh`, detached, under `tools/gpu-lock --shared` with 15-minute holds (704 passes of 32 spp, about 5.5 GPU-hours once it holds the GPU; the queue had 23 waiters). It runs `finish` itself at the end and prints `ALL RENDERS FINISHED` to `/data/stw/refs/clouds/cumulus/render.log`.
+- Left after that: fill the Mitsuba tables in `bench/refs/public/clouds/README.md` from `cumulus_box_manifest.json`, gallery captions for `310-cloudref-mitsuba-*.jpg`, the layer README log line, then `status: review`.

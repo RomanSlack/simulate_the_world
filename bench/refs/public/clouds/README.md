@@ -8,7 +8,7 @@ Ground truth for the clouds layer's physics and lighting metrics (`clouds.slab_r
 | `slab_disort_rgb.csv` | the same at 680 / 550 / 440 nm, one row per (case, quantity, direction): the file a fitting script reads | 0.31 MB |
 | `mie_phase.json` | Mie phase functions at 0.1 deg (3 radii x 3 wavelengths), Jendersie and d'Eon parameters and fit errors, libRadtran g, ssa, extinction at 41 wavelengths | 0.19 MB |
 | `mc_crosscheck.json` | independent CPU Monte Carlo vs DISORT | 0.05 MB |
-| `cumulus_box_manifest.json` | Mitsuba cumulus-box renders: volume hash, cameras, EXR paths and checksums, render times, noise per view, ground irradiance | @@SZ_MAN@@ |
+| `cumulus_box_manifest.json` | Mitsuba cumulus-box renders: volume hash, cameras, EXR paths and checksums, render times, noise per view, ground irradiance | pending |
 
 Large outputs (EXRs, the `.vol` grid, Mie netCDF tables, raw uvspec runs) live under `$STW_DATA` (default `/data/stw`): `bench-refs/clouds/` (renders and volume) and `refs/clouds/` (work files). Regenerate everything with:
 
@@ -95,13 +95,13 @@ These radiance differences are Monte Carlo noise (rms z near 1), except at exact
 
 | View | S9 segment / task case | Camera | Render time (2 x 2,048 spp) | Noise: FLIP HDR / LDR (a vs b) | Luminance RMSE over cloud pixels (a vs b) |
 |---|---|---|---|---|---|
-@@VIEW_ROWS@@
+| (pending) | descent-sunbehind (C), side-sun, backlit, valley-up (F), inside (D) | | renders queued on the shared GPU; this table is filled from `cumulus_box_manifest.json` when `render_all.sh` finishes | | |
 
 The published reference is `<view>_mean.exr` (4,096 spp). `a` and `b` are independent 2,048 spp renders (seeds 1,000,000+ and 2,000,000+); their FLIP is the noise floor any `clouds.flip_vs_pathtraced` threshold must sit above (the mean itself has about half that rms noise). The task asked for 4,096 spp renders and a noise estimate from two independent renders; two 4,096 spp renders per view would double the GPU time on a card shared by a dozen agents, so the reference is the mean of two 2,048 spp halves and the noise is measured between the halves (conservative by about sqrt 2). Orbit: the 8 km box is a few pixels from orbit, so there is no orbit view; from orbit a pixel covers 0.4 to 10 km and clouds there are tested by the slab tables (the atmosphere case has top-of-atmosphere radiance) and, later, by `clouds.lod_reflectance_delta`.
 
 **Ground irradiance** (`clouds.ground_irradiance_err`): orthographic camera 50 m above the ground looking down over the 8 x 8 km box (320 x 320, 25 m pixels), E = pi L / 0.3. Sun elevation 30 and 60 deg (azimuth 240), 2 x 512 spp.
 
-@@GROUND_ROWS@@
+Ground irradiance results: pending (same render queue).
 
 
 ## Deviations from the task text, and why
