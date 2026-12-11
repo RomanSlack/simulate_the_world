@@ -167,24 +167,31 @@ impl Sim for GrowthSim {
 /// Summary of the first tree, millimetres relative to its root.
 pub fn summarize(st: &Stand) -> Summary {
     let t = &st.trees[0];
-    let base = t.nodes[0].pos;
+    let nodes: Vec<([i32; 3], u32, u16, u8)> = t.nodes.iter().map(|n| (n.pos, n.parent, n.born, n.order)).collect();
+    summarize_parts(&nodes, st.year, st.sp.needle_years, t.buds.len())
+}
+
+/// Summary from (pos um, parent, born, order) per node, root first; shared by
+/// every growth version (the rule is part of each version's pinned output).
+pub fn summarize_parts(nodes: &[([i32; 3], u32, u16, u8)], year: u16, needle_years: u16, buds: usize) -> Summary {
+    let base = nodes[0].0;
     let mut bb = [i64::MAX, i64::MAX, i64::MAX, i64::MIN, i64::MIN, i64::MIN];
     let (mut height, mut r2, mut crown_base, mut foliage_mm) = (0i64, 0i64, i64::MAX, 0i64);
-    for (k, n) in t.nodes.iter().enumerate() {
-        let d = [(n.pos[0] - base[0]) as i64, (n.pos[1] - base[1]) as i64, (n.pos[2] - base[2]) as i64];
+    for (k, &(pos, parent, born, order)) in nodes.iter().enumerate() {
+        let d = [(pos[0] - base[0]) as i64, (pos[1] - base[1]) as i64, (pos[2] - base[2]) as i64];
         for a in 0..3 {
             bb[a] = bb[a].min(d[a]);
             bb[a + 3] = bb[a + 3].max(d[a]);
         }
-        if n.order == 0 {
+        if order == 0 {
             height = height.max(d[2]);
         } else {
             crown_base = crown_base.min(d[2]);
         }
         r2 = r2.max(d[0] * d[0] + d[1] * d[1]);
-        if k > 0 && st.year.saturating_sub(n.born) < st.sp.needle_years {
-            let p = t.nodes[n.parent as usize].pos;
-            foliage_mm += (((n.pos[0] - p[0]).unsigned_abs() + (n.pos[1] - p[1]).unsigned_abs() + (n.pos[2] - p[2]).unsigned_abs()) / 1000) as i64;
+        if k > 0 && year.saturating_sub(born) < needle_years {
+            let p = nodes[parent as usize].0;
+            foliage_mm += (((pos[0] - p[0]).unsigned_abs() + (pos[1] - p[1]).unsigned_abs() + (pos[2] - p[2]).unsigned_abs()) / 1000) as i64;
         }
     }
     Summary {
@@ -194,6 +201,6 @@ pub fn summarize(st: &Stand) -> Summary {
         // 0.05 m^2 of needle area per m of foliated shoot (S5) = 0.5 cm^2 per mm.
         leaf_area_cm2: foliage_mm / 2,
         bbox_mm: bb.map(|x| x / 1000),
-        layer_slots: [t.nodes.len() as u32 - 1, t.buds.len() as u32, 0, 0, 0, 0, 0, 0],
+        layer_slots: [nodes.len() as u32 - 1, buds as u32, 0, 0, 0, 0, 0, 0],
     }
 }
