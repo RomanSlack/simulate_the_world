@@ -22,7 +22,7 @@ struct CloudFrame
     float4 light;            // x: sun samples; y: octave count; z: weight of the high-camera ambient (0 = atmosphere SH9 at the camera); w: column refetch distance (m)
     float4 ms;               // Wrenninge a, b, c; w: ice asymmetry g
     float4 drop;             // x, y: droplet diameter land, ocean (um); z: mode (0 temporal, 1 converged reference, 2 no history); w: reference sample index
-    float4 light2;           // x: sun-sample footprint scale (footprint = max(view footprint, x * sample spacing)); y: far update interleave (1, or 4 = one pixel per 2 x 2 block per frame); z: interleave phase 0..3; w: unused
+    float4 light2;           // x: sun-sample footprint scale (footprint = max(view footprint, x * sample spacing)); y: far update interleave (1, or 4 = one pixel per 2 x 2 block per frame); z: interleave phase 0..3; w: column refetch distance as a fraction of the ray distance
     uint4 size;              // xy: march size; zw: render size
 };
 

@@ -16,6 +16,9 @@
 //!     converged reference (whole ray, N jittered samples, no reprojection). PPM pairs; FLIP
 //!     in tools/bench_images.py.
 //! clouds_bench parity [--n N]            texture backend (field_probe) vs CPU density
+//! clouds_bench parity --baked [--n N] [--h M] [--lat D --lon D]
+//!     clouds-0010: the density the march sees (baked clipmap, else direct) vs the CPU density
+//!     at the same footprint, at points along view rays from a camera M m above Twin Peaks
 //! ```
 //! Common: `--snapshot FILE` (default era5-2012-06-25T18), `--pre X` (pre_exposure, default 1).
 
@@ -635,6 +638,19 @@ fn setup(args: &Args, timing: TimingMode, ballast: u32) -> Setup {
         s.sun_fp_scale = args.num("--sun-fp", s.sun_fp_scale);
         s.refetch_m = args.num("--refetch", s.refetch_m);
         s.far_interleave = args.num("--interleave", s.far_interleave);
+        // clouds-0010 clipmap: --no-clip is clouds-0006's direct density at every sample
+        s.clip.enabled = !args.flag("--no-clip");
+        if args.flag("--nohist") {
+            s.mode = MarchMode::NoHistory;
+        }
+        s.clip.levels = args.num("--clip-levels", s.clip.levels);
+        s.clip.max_texels_per_frame = args.num("--clip-budget", s.clip.max_texels_per_frame);
+        s.clip.refresh_frames = args.num("--clip-refresh", s.clip.refresh_frames);
+        s.clip.bake_fp_scale = args.num("--clip-fp", s.clip.bake_fp_scale);
+        s.clip.v0_m = args.num("--clip-v0", s.clip.v0_m);
+        s.clip.max_coarsening = args.num("--clip-q", s.clip.max_coarsening);
+        s.clip.fine_level = args.num("--clip-fine", s.clip.fine_level);
+        s.refetch_frac = args.num("--refetch-frac", s.refetch_frac);
         eprintln!("settings: {s:?}");
     });
     eprintln!("execution order: {:?}", bench.graph.execution_order(&gpu).unwrap_or_default());
@@ -688,10 +704,14 @@ fn mode_time(args: &Args) {
     let _ = b.graph.drain_timings();
     // per graph frame: (path frame, agl, submit time)
     let mut rows: BTreeMap<u64, (usize, f64, f64)> = BTreeMap::new();
+    let mut baked: BTreeMap<u64, (u64, u32)> = BTreeMap::new();
     let mut times: BTreeMap<u64, BTreeMap<&'static str, f64>> = BTreeMap::new();
     for (k, fi) in (from..to).step_by(step).enumerate() {
         let gi = b.frame(gpu, &shots[fi], k == 0 && from > 0).expect("frame");
         rows.insert(gi, (fi, shots[fi].agl, t_start.elapsed().as_secs_f64()));
+        if let Some(c) = &b.clouds.lock().unwrap().clipmap {
+            baked.insert(gi, (c.planner.stats.texels, c.planner.stats.valid_mask));
+        }
         for ft in b.graph.drain_timings() {
             times.insert(ft.frame_index, ft.passes.iter().copied().collect());
         }
@@ -738,7 +758,8 @@ fn mode_time(args: &Args) {
             nf_total += n as u64;
         }
         let fd = if fi + 1 < shots.len() { (shots[fi + 1].cam.pos - shots[fi].cam.pos).length() * 100.0 } else { f64::NAN };
-        frames_json.push(serde_json::json!([fi, agl, clouds, mhz, n, shots[fi].vel.length(), fd]));
+        let (bt, vm) = baked.get(gi).copied().unwrap_or((0, 0));
+        frames_json.push(serde_json::json!([fi, agl, clouds, mhz, n, shots[fi].vel.length(), fd, bt, vm]));
     }
     let warm_nf: u64 = (0..warm_end).map(|g| nf[(g % NF_SLOTS) as usize] as u64).sum();
     let bands: serde_json::Map<String, serde_json::Value> = band
@@ -1023,6 +1044,186 @@ fn mode_parity(args: &Args) {
     }
 }
 
+/// clouds-0010: baked clipmap vs the f64 CPU density. The camera sits `--h` m (ellipsoidal,
+/// default 4,500: the worst frames of the Dive descend through the mid layer there) above
+/// Twin Peaks; points lie on random view rays at distances 10 m to 100 km (log-uniform) inside
+/// the cloud shell, each with the march's footprint (distance x half-resolution pixel angle at
+/// 60 deg). Every level is baked in one go; the probe uses `clip_sigma` exactly as the march does.
+fn mode_parity_baked(args: &Args) {
+    use stw_clouds::clipmap::{self, ClipSettings, Clipmap};
+    let (s, noise) = load_clouds(args);
+    let gpu = GpuContext::headless().expect("gpu");
+    let field = CloudField::new(&gpu, &s, &noise);
+    let p = CloudParams::default();
+    let dt_s = 1234.5;
+    let h_cam: f64 = args.num("--h", 4500.0);
+    let anchor = geodetic_to_ecef(args.num("--lat", TWIN_PEAKS.0).to_radians(), args.num("--lon", TWIN_PEAKS.1).to_radians(), h_cam);
+    field.write_params(&gpu, anchor, dt_s, &p, &noise);
+    let pa = 2.0 * (30f64.to_radians()).tan() / 540.0;
+    let tex = clipmap::create_texture(&gpu);
+    let view = clipmap::array_view(&tex);
+    let mut clip = Clipmap::new(&gpu, pass::spirv::BAKE);
+    let d = ClipSettings::default();
+    let cs = ClipSettings {
+        max_texels_per_frame: u64::MAX,
+        bake_fp_scale: args.num("--clip-fp", 1.0),
+        v0_m: args.num("--clip-v0", d.v0_m),
+        max_coarsening: args.num("--clip-q", d.max_coarsening),
+        fine_level: args.num("--clip-fine", d.fine_level),
+        ..d
+    };
+    clip.prepare(&gpu, &cs, anchor, h_cam, pa, field.shell_m, &field.cells);
+    eprintln!("baked: {:?}, shell {:?}", clip.planner.stats, field.shell_m);
+    {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut c = enc.begin_compute_pass(&Default::default());
+            if let Some((pl, bg, wx, wy)) = clip.dispatch_args(&gpu, &field, &view, 0) {
+                c.set_pipeline(pl);
+                c.set_bind_group(0, bg, &[]);
+                c.dispatch_workgroups(wx, wy, 1);
+            }
+        }
+        gpu.queue.submit([enc.finish()]);
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let n = args.num("--n", 200_000usize);
+    let mut hs = 0x9e0_0010u64;
+    let mut rnd = || {
+        hs = hs.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = hs;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let (zb, zt) = field.shell_m;
+    let mut pts: Vec<f32> = Vec::with_capacity(4 * n);
+    let mut offs: Vec<DVec3> = Vec::with_capacity(n);
+    while offs.len() < n {
+        let z = 2.0 * rnd() - 1.0;
+        let ph = std::f64::consts::TAU * rnd();
+        let r = (1.0 - z * z).sqrt();
+        let dir = DVec3::new(r * ph.cos(), r * ph.sin(), z);
+        let t = 10f64.powf(1.0 + 4.0 * rnd());
+        let o = dir * t;
+        let (_, _, hh) = ecef_to_geodetic(anchor + o);
+        if hh < zb || hh > zt {
+            continue;
+        }
+        pts.extend([o.x as f32, o.y as f32, o.z as f32, (t * pa) as f32]);
+        offs.push(o);
+    }
+    let dev = &gpu.device;
+    let module = gpu.shader_module("clip_probe", pass::spirv::CLIP_PROBE);
+    let cst = wgpu::ShaderStages::COMPUTE;
+    let buf_entry = |b: u32, ty: wgpu::BufferBindingType| wgpu::BindGroupLayoutEntry { binding: b, visibility: cst, ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None }, count: None };
+    let mut entries = CloudField::layout_entries(cst);
+    entries.push(buf_entry(20, wgpu::BufferBindingType::Storage { read_only: true }));
+    entries.push(buf_entry(21, wgpu::BufferBindingType::Storage { read_only: false }));
+    entries.push(wgpu::BindGroupLayoutEntry {
+        binding: 25,
+        visibility: cst,
+        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false },
+        count: None,
+    });
+    entries.push(wgpu::BindGroupLayoutEntry { binding: 26, visibility: cst, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None });
+    entries.push(buf_entry(27, wgpu::BufferBindingType::Uniform));
+    let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("clip_probe"), entries: &entries });
+    let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("clip_probe"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+    let pipe = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("clip_probe"), layout: Some(&pl), module: &module, entry_point: Some("clip_probe_main"), compilation_options: Default::default(), cache: None });
+    let mut out = Vec::with_capacity(2 * n);
+    for start in (0..n).step_by(65_536) {
+        let m = 65_536.min(n - start);
+        let pb = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("points"), size: (16 * m) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        gpu.queue.write_buffer(&pb, 0, bytemuck::cast_slice(&pts[4 * start..4 * (start + m)]));
+        let ob = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("out"), size: (8 * m) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let rb = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("rb"), size: (8 * m) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let mut be = field.bind_entries();
+        be.push(wgpu::BindGroupEntry { binding: 20, resource: pb.as_entire_binding() });
+        be.push(wgpu::BindGroupEntry { binding: 21, resource: ob.as_entire_binding() });
+        be.push(wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(&view) });
+        be.push(wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::Sampler(&clip.sampler) });
+        be.push(wgpu::BindGroupEntry { binding: 27, resource: clip.uniform.as_entire_binding() });
+        let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("clip_probe"), layout: &layout, entries: &be });
+        let mut enc = dev.create_command_encoder(&Default::default());
+        {
+            let mut c = enc.begin_compute_pass(&Default::default());
+            c.set_pipeline(&pipe);
+            c.set_bind_group(0, &bg, &[]);
+            c.dispatch_workgroups((m as u32).div_ceil(64), 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&ob, 0, &rb, 0, (8 * m) as u64);
+        gpu.queue.submit([enc.finish()]);
+        rb.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        let _ = dev.poll(wgpu::PollType::wait_indefinitely());
+        out.extend_from_slice(bytemuck::cast_slice::<u8, f32>(&rb.slice(..).get_mapped_range().expect("mapped")));
+        rb.unmap();
+    }
+    // CPU reference at the sample footprint (what the direct march evaluated), and at the
+    // level's bake footprint (separates interpolation from band-limiting).
+    let fpl = |l: i32| cs.bake_fp_scale * cs.v0_m * 2f64.powi(l);
+    let mut cpu = Vec::with_capacity(n);
+    let mut cpu_lv = Vec::with_capacity(n);
+    for (k, o) in offs.iter().enumerate() {
+        let fp = pts[4 * k + 3] as f64;
+        let c = cloud_density(anchor + *o, dt_s, fp, &p, &s, &noise).sigma_t_per_m as f64;
+        cpu.push(c);
+        let lod = out[2 * k + 1];
+        let c2 = if lod >= 0.0 {
+            let l = lod.floor() as i32;
+            let w = (lod - l as f32) as f64;
+            let a = cloud_density(anchor + *o, dt_s, fpl(l).max(fp), &p, &s, &noise).sigma_t_per_m as f64;
+            if w > 0.0 { a * (1.0 - w) + w * cloud_density(anchor + *o, dt_s, fpl(l + 1).max(fp), &p, &s, &noise).sigma_t_per_m as f64 } else { a }
+        } else {
+            c
+        };
+        cpu_lv.push(c2);
+    }
+    let max_sigma = cpu.iter().copied().fold(0.0, f64::max).max(1e-30);
+    let mut by: BTreeMap<i32, (usize, f64, f64, f64, f64)> = BTreeMap::new();
+    let (mut sum, mut mx, mut sum_i, mut mx_i, mut cloudy, mut over) = (0.0, 0.0f64, 0.0, 0.0f64, 0usize, 0usize);
+    for k in 0..n {
+        let g = out[2 * k] as f64;
+        let e = (g - cpu[k]).abs();
+        let ei = (g - cpu_lv[k]).abs();
+        sum += e;
+        mx = mx.max(e);
+        sum_i += ei;
+        mx_i = mx_i.max(ei);
+        cloudy += (cpu[k] > 0.0 || g > 0.0) as usize;
+        over += (e > 0.01 * max_sigma) as usize;
+        let l = if out[2 * k + 1] < 0.0 { -1 } else { out[2 * k + 1].floor() as i32 };
+        let b = by.entry(l).or_insert((0, 0.0, 0.0, 0.0, 0.0));
+        b.0 += 1;
+        b.1 += e;
+        b.2 = b.2.max(e);
+        b.3 += ei;
+        b.4 = b.4.max(ei);
+    }
+    let pct = |x: f64| 100.0 * x / max_sigma;
+    let levels: serde_json::Map<String, serde_json::Value> = by
+        .iter()
+        .map(|(l, b)| {
+            let name = if *l < 0 { "direct".to_string() } else { format!("L{l}") };
+            (name, serde_json::json!({"points": b.0, "mean_err_pct": pct(b.1 / b.0 as f64), "max_err_pct": pct(b.2), "interp_mean_err_pct": pct(b.3 / b.0 as f64), "interp_max_err_pct": pct(b.4)}))
+        })
+        .collect();
+    let rep = serde_json::json!({
+        "gpu": gpu.adapter_info.name, "points": n, "cloudy_points": cloudy, "camera_h_m": h_cam,
+        "max_sigma_per_m": max_sigma, "shell_m": [zb, zt],
+        "mean_err_pct_of_max": pct(sum / n as f64), "max_err_pct_of_max": pct(mx),
+        "mean_err_pct_of_max_cloudy": pct(sum / cloudy.max(1) as f64),
+        "points_above_1pct": over,
+        "interp_only": {"mean_err_pct_of_max": pct(sum_i / n as f64), "max_err_pct_of_max": pct(mx_i)},
+        "by_level": levels,
+        "note": "error = |march density (baked where a level holds the point) - CPU f64 density at the march footprint|; interp_only compares with the CPU density at the level's bake footprint",
+    });
+    println!("{}", serde_json::to_string_pretty(&rep).unwrap());
+    for e in gpu.take_errors() {
+        eprintln!("wgpu error: {e}");
+    }
+}
+
 fn main() {
     let args = Args(std::env::args().collect());
     match args.0.get(1).map(String::as_str) {
@@ -1032,6 +1233,7 @@ fn main() {
         Some("time") => mode_time(&args),
         Some("shots") => mode_shots(&args),
         Some("temporal") => mode_temporal(&args),
+        Some("parity") if args.flag("--baked") => mode_parity_baked(&args),
         Some("parity") => mode_parity(&args),
         _ => {
             eprintln!("usage: clouds_bench calibrate|time|shots|temporal|parity [options] (see the file header)");

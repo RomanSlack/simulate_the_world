@@ -1,5 +1,6 @@
 //! The cloud passes in render-core's frame graph (clouds-0006, spec "Outputs" and
-//! "Fly-through at speed"): `clouds.march` (half resolution, near segment plus far segment),
+//! "Fly-through at speed"; clouds-0010 added `clouds.bake`, the density clipmap of
+//! [`crate::clipmap`] that the march samples): `clouds.march` (half resolution, near segment plus far segment),
 //! `clouds.reconstruct` (temporal accumulation of the far segment, near merge, aerial
 //! perspective through the atmosphere's published functions) and `clouds.composite`
 //! (depth-aware upsample, `color = color x T + L` over `color.hdr` after
@@ -8,7 +9,7 @@
 //!
 //! Wiring (an app or bench):
 //! ```text
-//! pass::import_clouds(&mut graph, gpu, w, h);
+//! pass::import_clouds(&mut graph, gpu, w, h);   // also the clipmap texture
 //! let clouds = pass::shared_state(field, noise, CloudParams::default());
 //! for p in pass::cloud_passes(gpu, clouds.clone()) { graph.add_pass(p) }   // after atmosphere.composite
 //! // per frame: clouds.lock().unwrap().frame = CloudFrameInput { .. };
@@ -21,10 +22,12 @@ use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
 use stw_planet_shape::ellipsoid::WGS84;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
+use crate::clipmap::{self, ClipSettings, Clipmap};
 use crate::density::CloudParams;
 use crate::field::CloudField;
 use crate::noise::CloudNoise;
 
+pub const BAKE_PASS: &str = "clouds.bake";
 pub const MARCH_PASS: &str = "clouds.march";
 pub const RECONSTRUCT_PASS: &str = "clouds.reconstruct";
 pub const COMPOSITE_PASS: &str = "clouds.composite";
@@ -44,14 +47,19 @@ pub const MARCH_FAR: ResourceId = ResourceId::Shared("clouds.march_far");
 pub const MARCH_NEAR: ResourceId = ResourceId::Shared("clouds.march_near");
 pub const MARCH_AUX: ResourceId = ResourceId::Shared("clouds.march_aux");
 pub const MARCH_FDEPTH: ResourceId = ResourceId::Shared("clouds.march_fdepth");
+/// Internal: the baked density clipmap (`clouds.bake` writes, `clouds.march` samples).
+pub const CLIPMAP: ResourceId = ResourceId::Shared("clouds.clipmap");
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const VIS_DEPTH: ResourceId = ResourceId::Shared("vis.depth");
 
 pub mod spirv {
+    pub const BAKE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bake.spv"));
     pub const MARCH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/march.spv"));
     pub const RECONSTRUCT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/reconstruct.spv"));
     pub const COMPOSITE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/composite.spv"));
     pub const FIELD_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/field_probe.spv"));
+    /// Baked-vs-direct probe (clouds_bench parity --baked).
+    pub const CLIP_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/clip_probe.spv"));
     /// clouds_bench glue (resolve stand-in, non-finite counter); never used by the engine.
     pub const BENCH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bench.spv"));
 }
@@ -84,6 +92,7 @@ pub fn import_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) {
     graph.import_texture(MARCH_FDEPTH, tex(MARCH_FDEPTH, F::R32Float));
     graph.import_texture(RADIANCE, tex(RADIANCE, F::Rgba16Float));
     graph.import_texture(DEPTH, tex(DEPTH, F::R32Float));
+    graph.import_texture(CLIPMAP, clipmap::create_texture(gpu));
 }
 
 /// How the march uses history (bench and reference renders; the engine uses `Temporal`).
@@ -114,12 +123,30 @@ pub struct CloudSettings {
     /// per frame (the others reprojected), as Hillaire 2016 and Schneider 2015 do with 1 in 16.
     pub far_interleave: u32,
     pub mode: MarchMode,
+    /// The baked density clipmap (clouds-0010); `clip.enabled = false` is clouds-0006's direct
+    /// density at every sample.
+    pub clip: ClipSettings,
+    /// Column refetch distance as a fraction of the ray distance (on top of `refetch_m`).
+    pub refetch_frac: f32,
 }
 
 impl Default for CloudSettings {
-    /// Spike S9's configuration that met the budget on every segment (README "Fallbacks").
+    /// clouds-0010: the baked clipmap with 24 far / 12 near steps and 2 sun samples, the
+    /// configuration that meets the L40S budget on both Dive bands and the stress path
+    /// (clouds-0006 used spike S9's 32 / 24 / 3 with the direct density).
     fn default() -> Self {
-        Self { far_steps: 32, near_steps: 24, sun_samples: 3, alpha: 0.1, refetch_m: 2000.0, sun_fp_scale: 1.0, far_interleave: 1, mode: MarchMode::Temporal }
+        Self {
+            far_steps: 24,
+            near_steps: 12,
+            sun_samples: 2,
+            alpha: 0.1,
+            refetch_m: 2000.0,
+            sun_fp_scale: 1.0,
+            far_interleave: 1,
+            mode: MarchMode::Temporal,
+            clip: ClipSettings::default(),
+            refetch_frac: 0.0,
+        }
     }
 }
 
@@ -218,6 +245,10 @@ pub struct CloudState {
     pub field: CloudField,
     uniform: Option<wgpu::Buffer>,
     prev: Option<Prev>,
+    /// The clipmap's planner, bake pipeline and uniform (created by `cloud_passes`).
+    pub clipmap: Option<Clipmap>,
+    /// This frame's uniform (written by `clouds.bake`, the first pass of the frame).
+    gpu_frame: Option<CloudFrameGpu>,
     /// Frames since the last history reset (jitter index, history ping-pong).
     pub frames: u64,
     /// D_near of the last frame (m).
@@ -235,6 +266,8 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, params: CloudPara
         field,
         uniform: None,
         prev: None,
+        clipmap: None,
+        gpu_frame: None,
         frames: 0,
         d_near_m: 0.0,
     }))
@@ -249,6 +282,9 @@ impl CloudState {
             self.prev = None;
             self.frames = 0;
             self.frame.reset = false;
+            if let Some(c) = &mut self.clipmap {
+                c.planner.reset();
+            }
         }
         let cam = f.camera_ecef;
         let (_, _, h) = WGS84.ecef_to_geodetic(cam);
@@ -290,7 +326,7 @@ impl CloudState {
             light: [st.sun_samples as f32, p.ms_octave_count as f32, smoothstep(10_000.0, 15_000.0, h) as f32, st.refetch_m],
             ms: [p.ms_octaves[0], p.ms_octaves[1], p.ms_octaves[2], p.ice_g],
             drop: [2.0 * p.r_eff_liquid_um[0], 2.0 * p.r_eff_liquid_um[1], index, sample],
-            light2: [st.sun_fp_scale, if st.mode == MarchMode::Temporal { st.far_interleave as f32 } else { 1.0 }, (self.frames % 4) as f32, 0.0],
+            light2: [st.sun_fp_scale, if st.mode == MarchMode::Temporal { st.far_interleave as f32 } else { 1.0 }, (self.frames % 4) as f32, st.refetch_frac],
             size: [mw, mh, f.width, f.height],
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
@@ -343,6 +379,43 @@ fn compute_pipeline(gpu: &GpuContext, label: &str, spirv: &[u8], entry: &str, la
     })
 }
 
+/// `clouds.bake` (clouds-0010): the first cloud pass of a frame. Builds the frame's uniform and
+/// the density parameter words, plans the clipmap and bakes this frame's jobs into it.
+pub struct BakePass {
+    state: SharedCloudState,
+}
+
+const BAKE_WRITES: &[ResourceId] = &[CLIPMAP];
+
+impl Pass for BakePass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: BAKE_PASS, kind: PassKind::Compute, reads: &[], writes: BAKE_WRITES, max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let mut guard = self.state.lock().unwrap();
+        let st = &mut *guard;
+        let g = st.begin_frame();
+        let f = st.frame;
+        st.field.write_params(ctx.gpu, f.camera_ecef, f.seconds_since_snapshot, &st.params, &st.noise);
+        if let Some(u) = &st.uniform {
+            ctx.gpu.queue.write_buffer(u, 0, bytemuck::bytes_of(&g));
+        }
+        st.gpu_frame = Some(g);
+        let (_, _, h) = WGS84.ecef_to_geodetic(f.camera_ecef);
+        let clip_settings = st.settings.clip;
+        let CloudState { clipmap, field, .. } = st;
+        if let Some(c) = clipmap.as_mut() {
+            c.prepare(ctx.gpu, &clip_settings, f.camera_ecef, h, g.cam[2] as f64, field.shell_m, &field.cells);
+            if let Some((p, bg, wx, wy)) = c.dispatch_args(ctx.gpu, field, ctx.resources.view(CLIPMAP), ctx.generation) {
+                let mut e = ctx.compute();
+                e.set_pipeline(p);
+                e.set_bind_group(0, bg, &[]);
+                e.dispatch_workgroups(wx, wy, 1);
+            }
+        }
+    }
+}
+
 /// `clouds.march`.
 pub struct MarchPass {
     state: SharedCloudState,
@@ -351,12 +424,12 @@ pub struct MarchPass {
     far_pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     atmo_layout: wgpu::BindGroupLayout,
-    uniform: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
 const MARCH_READS: &[ResourceId] = &[
     VIS_DEPTH,
+    CLIPMAP,
     stw_atmosphere::lut_pass::TRANSMITTANCE_LUT,
     stw_atmosphere::lut_pass::MULTISCATTER_LUT,
     stw_atmosphere::sky_pass::SKY_VIEW_LUT,
@@ -375,21 +448,22 @@ impl Pass for MarchPass {
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let (g, size) = {
-            let mut st = self.state.lock().unwrap();
-            let g = st.begin_frame();
-            let f = st.frame;
-            st.field.write_params(ctx.gpu, f.camera_ecef, f.seconds_since_snapshot, &st.params, &st.noise);
+            let st = self.state.lock().unwrap();
+            let g = st.gpu_frame.expect("clouds.bake runs before clouds.march");
             (g, (g.size[0], g.size[1]))
         };
         let sparse = g.light2[1] > 1.5;
-        ctx.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&g));
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let res = ctx.resources;
             let st = self.state.lock().unwrap();
             let dv = depth_view(res.texture(VIS_DEPTH));
             let mut entries = st.field.bind_entries();
             let tv = wgpu::BindingResource::TextureView;
-            entries.push(wgpu::BindGroupEntry { binding: 6, resource: self.uniform.as_entire_binding() });
+            let clip = st.clipmap.as_ref().expect("cloud_passes creates the clipmap");
+            entries.push(wgpu::BindGroupEntry { binding: 6, resource: st.uniform.as_ref().unwrap().as_entire_binding() });
+            entries.push(wgpu::BindGroupEntry { binding: 25, resource: tv(res.view(CLIPMAP)) });
+            entries.push(wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::Sampler(&clip.sampler) });
+            entries.push(wgpu::BindGroupEntry { binding: 27, resource: clip.uniform.as_entire_binding() });
             entries.push(wgpu::BindGroupEntry { binding: 7, resource: tv(&dv) });
             entries.push(wgpu::BindGroupEntry { binding: 8, resource: tv(res.view(MARCH_FAR)) });
             entries.push(wgpu::BindGroupEntry { binding: 9, resource: tv(res.view(MARCH_NEAR)) });
@@ -532,7 +606,7 @@ impl Pass for CompositePass {
     }
 }
 
-/// Creates the three passes, in registration order. Register them after
+/// Creates the four passes, in registration order. Register them after
 /// `atmosphere.composite` (both load `color.hdr`; ties keep registration order).
 pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pass>> {
     let dev = &gpu.device;
@@ -542,7 +616,11 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    state.lock().unwrap().uniform = Some(uniform.clone());
+    {
+        let mut st = state.lock().unwrap();
+        st.uniform = Some(uniform.clone());
+        st.clipmap = Some(Clipmap::new(gpu, spirv::BAKE));
+    }
     let cs = wgpu::ShaderStages::COMPUTE;
     use wgpu::TextureFormat as F;
 
@@ -555,6 +633,14 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         storage_tex(9, F::Rgba16Float),
         storage_tex(10, F::Rgba32Float),
         storage_tex(23, F::R32Float),
+        wgpu::BindGroupLayoutEntry {
+            binding: 25,
+            visibility: cs,
+            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false },
+            count: None,
+        },
+        wgpu::BindGroupLayoutEntry { binding: 26, visibility: cs, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        uniform_entry(27, cs),
     ]);
     let march_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(MARCH_PASS), entries: &entries });
     let atmo_layout = consumer_layout(dev);
@@ -564,7 +650,6 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         far_pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_far_main", &[&march_layout, &atmo_layout]),
         layout: march_layout,
         atmo_layout: consumer_layout(dev),
-        uniform: uniform.clone(),
         bind: None,
     };
 
@@ -644,11 +729,11 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         cache: None,
     });
     let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
-    vec![Box::new(march), Box::new(reconstruct), Box::new(composite)]
+    vec![Box::new(BakePass { state }), Box::new(march), Box::new(reconstruct), Box::new(composite)]
 }
 
-/// Names of the three passes, for `FrameGraph::set_timing_group(name, TIMING_GROUP)`.
-pub const PASSES: [&str; 3] = [MARCH_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
+/// Names of the passes in `cloud_passes` order, for `FrameGraph::set_timing_group(name, TIMING_GROUP)`.
+pub const PASSES: [&str; 4] = [BAKE_PASS, MARCH_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
 
 #[cfg(test)]
 mod tests {

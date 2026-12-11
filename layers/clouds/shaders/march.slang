@@ -12,10 +12,13 @@
 //     step integration (Hillaire 2016); early termination at T < 0.01.
 // Output radiance is multiplied by pre_exposure (atmo_frame.solar.w) and has no aerial
 // perspective yet (clouds.reconstruct applies it).
+// clouds-0010: density samples come from the baked clipmap (clipmap.slang) where a valid level
+// holds them, else from the direct density as before.
 
 #define ATMOSPHERE_SET 1
 #include "atmosphere_frame.slang"
 #include "cloud_field.slang"
+#include "clipmap.slang"
 #include "clouds_frame.slang"
 
 [[vk::binding(6, 0)]] ConstantBuffer<CloudFrame> cf;
@@ -43,6 +46,67 @@ struct LightCol
     float ph_liq[3];
     float ph_ice[3];
 };
+
+// Ice fraction and normalized height of the dominant layer at height h, from the column alone
+// (the baked path has no per-layer extinction): layers weighted by their extinction at full
+// cover times the height profile.
+void col_icef_hn(CloudCol c, float h, out float icef, out float hn)
+{
+    float wsum = 0.0;
+    float isum = 0.0;
+    float best = 0.0;
+    hn = 0.0;
+    for (uint l = 0u; l < 3u; l++)
+    {
+        ClLayer L = c.L[l];
+        float x = L.z1 > L.z0 ? (h - L.z0) / (L.z1 - L.z0) : -1.0;
+        float w = L.sigma_l * cl_profile(x);
+        wsum += w;
+        isum += w * L.icef;
+        if (w > best)
+        {
+            best = w;
+            hn = x;
+        }
+    }
+    icef = wsum > 0.0 ? isum / wsum : 0.0;
+}
+
+// No layer of the column spans h (the direct density's own cheap reject).
+bool col_clear(CloudCol c, float h)
+{
+    bool any = false;
+    for (uint l = 0u; l < 3u; l++)
+        any = any || (c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1);
+    return !any;
+}
+
+// Extinction at camera offset p and footprint fp: baked where the clipmap holds p. Samples
+// the column says are clear air skip the clipmap (as cheap as the direct density there).
+float sample_sigma(CloudCol c, float3 p, float fp, out float icef, out float hn)
+{
+    float h = cl_height(p);
+    icef = 0.0;
+    hn = 0.0;
+    if (col_clear(c, h)) return 0.0;
+    bool ok;
+    float s = clip_sigma(p, h, fp, ok);
+    if (!ok) return cl_density_col(c, p, fp, icef, hn);
+    col_icef_hn(c, h, icef, hn);
+    return s;
+}
+
+// Extinction only (sun samples).
+float sample_sigma_t(CloudCol c, float3 p, float fp)
+{
+    float h = cl_height(p);
+    if (col_clear(c, h)) return 0.0;
+    bool ok;
+    float s = clip_sigma(p, h, fp, ok);
+    if (ok) return s;
+    float ic, hq;
+    return cl_density_col(c, p, fp, ic, hq);
+}
 
 // Roots (t_near, t_far, hit) of the unit ray `dir` from the camera with a shell (see CloudFrame).
 float3 shell_roots(float4 sh, float4 up, float3 dir)
@@ -108,8 +172,7 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, LightCol l
     float ds = max(30.0, fp);
     for (uint k = 0u; k < nl; k++)
     {
-        float ic, hq;
-        tau += cl_density_col(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds), ic, hq) * ds;
+        tau += sample_sigma_t(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds)) * ds;
         dist += ds;
         ds *= 2.0;
     }
@@ -160,7 +223,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float dt = t1 - t0;
         float3 p = dir * t;
         s.steps += 1.0;
-        if (abs(t - c_at) > max(cf.light.w, dt))
+        // Column refetch: every cf.light.w metres, at least every step, and (clouds-0010) at
+        // least a fraction cf.light2.w of the distance (the 28 km columns only feed lighting
+        // and the direct fallback there).
+        if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
         {
             c = cl_column(p);
             lc = light_col(p, c, cos_s, e_sky_cam);
@@ -168,7 +234,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         }
         float fp = t * pa;
         float icef, hn;
-        float sig = cl_density_col(c, p, fp, icef, hn);
+        float sig = sample_sigma(c, p, fp, icef, hn);
         if (sig > 0.0)
         {
             float3 li = cl_light(p, c, fp, icef, hn, lc);
@@ -271,6 +337,7 @@ void march_main(uint3 id: SV_DispatchThreadID)
     Seg nr;
     Seg fr;
     bool sparse = false;
+    bool skip = false;
     if (cf.drop.z > 0.5 && cf.drop.z < 1.5)
     {
         // Converged reference: the whole ray as one segment, every frame a new jitter.
@@ -285,13 +352,16 @@ void march_main(uint3 id: SV_DispatchThreadID)
         // An empty interval when sparse (a branch that leaves fr unset broke naga's SPIR-V
         // front end: "expression already in scope").
         float fa = max(r.ta, dn);
-        fr = march_seg(r.dir, fa, sparse ? fa - 1.0 : r.tb, cf.ctl.z, r.j, r.cos_s, r.e_sky_cam);
+        // clouds-0010: behind an opaque near segment (T < 0.01) the far segment adds at most
+        // 1%: not marched, marked stale (T = -1) so clouds.reconstruct keeps its history.
+        skip = nr.T < 0.01;
+        fr = march_seg(r.dir, fa, (sparse || skip) ? fa - 1.0 : r.tb, cf.ctl.z, r.j, r.cos_s, r.e_sky_cam);
     }
     m_near.Store(id.xy, float4(nr.L * pe, nr.T));
     if (!sparse)
     {
-        m_far.Store(id.xy, float4(fr.L * pe, fr.T));
-        m_fdepth.Store(id.xy, seg_depth(fr));
+        m_far.Store(id.xy, skip ? float4(0.0, 0.0, 0.0, -1.0) : float4(fr.L * pe, fr.T));
+        m_fdepth.Store(id.xy, skip ? CL_NONE : seg_depth(fr));
     }
     m_aux.Store(id.xy, float4(0.0, seg_depth(nr), r.t_end, nr.steps + (sparse ? 0.0 : fr.steps)));
 }

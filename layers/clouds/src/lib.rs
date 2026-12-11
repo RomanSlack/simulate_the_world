@@ -9,9 +9,11 @@
 //!
 //! and the render passes (clouds-0006):
 //! * [`field`]: the density inputs as GPU textures (`shaders/cloud_field.slang`);
-//! * [`pass`]: `clouds.march`, `clouds.reconstruct`, `clouds.composite` in render-core's frame graph.
+//! * [`pass`]: `clouds.march`, `clouds.reconstruct`, `clouds.composite` in render-core's frame graph;
+//! * [`clipmap`] (clouds-0010): the baked density clipmap and `clouds.bake`.
 
 pub mod calibrate;
+pub mod clipmap;
 pub mod density;
 pub mod field;
 pub mod gpu;

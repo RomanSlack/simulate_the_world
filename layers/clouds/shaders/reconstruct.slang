@@ -105,7 +105,9 @@ void reconstruct_main(uint3 id: SV_DispatchThreadID)
     float T = nr.a * acc.a;
     // Transmittance-weighted mean distance of the merged ray.
     float wn = 1.0 - nr.a;
-    float wf = nr.a * (1.0 - acc.a);
+    // (clouds-0010) no far depth (a stale pixel whose block has no fresh far sample): the far
+    // part takes no weight, else aerial perspective at 1e12 m paints sky over the near cloud.
+    float wf = df < CL_NONE ? nr.a * (1.0 - acc.a) : 0.0;
     float d = CL_NONE;
     if (wn + wf > 1e-4)
     {

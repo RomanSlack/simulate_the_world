@@ -81,6 +81,8 @@ pub struct CloudField {
     pub column_sampler: wgpu::Sampler,
     /// (lowest base, highest top), m above the ellipsoid.
     pub shell_m: (f64, f64),
+    /// The same per snapshot cell, for the clipmap's vertical boxes (clouds-0010).
+    pub cells: crate::clipmap::CellRange,
     pub vram_bytes: u64,
 }
 
@@ -188,6 +190,7 @@ impl CloudField {
             noise_sampler: sampler("clouds.noise_sampler", wgpu::AddressMode::Repeat),
             column_sampler: sampler("clouds.column_sampler", wgpu::AddressMode::ClampToEdge),
             shell_m: shell_heights(s),
+            cells: crate::clipmap::CellRange::from_snapshot(s),
             vram_bytes,
         }
     }
