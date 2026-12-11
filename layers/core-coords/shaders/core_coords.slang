@@ -46,3 +46,12 @@ public float4 rte_clip(CameraGpu cam, AnchorRte a, float3 local_pos)
     float3 p = rte_position(a, local_pos);
     return cam.view_proj[0] * p.x + cam.view_proj[1] * p.y + cam.view_proj[2] * p.z + cam.view_proj[3];
 }
+
+// GPU-driven path (Precision model point 3): clip-space position of a
+// camera-relative position given in the camera cell's basis (for terrain:
+// planet_shape.camera_rel, computed from integer key differences).
+public float4 cell_clip(CameraGpu cam, float3 p_cell)
+{
+    float3 p = cam.cell_basis[0].xyz * p_cell.x + cam.cell_basis[1].xyz * p_cell.y + cam.cell_basis[2].xyz * p_cell.z;
+    return cam.view_proj[0] * p.x + cam.view_proj[1] * p.y + cam.view_proj[2] * p.z + cam.view_proj[3];
+}
