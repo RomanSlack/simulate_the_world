@@ -1,0 +1,110 @@
+{
+ "slv_km2_assumed": 1300.0,
+ "global_land_km2": 148900000.0,
+ "copernicus_30m": {
+  "posts": 12960000,
+  "km2": 9412.788745688966,
+  "posts_per_km2": 1376.8501928756925,
+  "float32_none": {
+   "bytes": 67109754,
+   "bytes_per_km2": 7129.635627989219,
+   "bits_per_post": 41.42577407407408
+  },
+  "float32_deflate_pred3": {
+   "bytes": 28035950,
+   "bytes_per_km2": 2978.4956145797278,
+   "bits_per_post": 17.30614197530864
+  },
+  "float32_zstd_pred3": {
+   "bytes": 27592845,
+   "bytes_per_km2": 2931.4208302653615,
+   "bits_per_post": 17.03262037037037
+  },
+  "lerc_zstd_1cm": {
+   "bytes": 18924007,
+   "bytes_per_km2": 2010.4569975255367,
+   "bits_per_post": 11.681485802469135
+  },
+  "lerc_zstd_10cm": {
+   "bytes": 13710264,
+   "bytes_per_km2": 1456.5570704302982,
+   "bits_per_post": 8.463125925925926
+  },
+  "downloaded_bytes": 38209648,
+  "downloaded_bytes_per_km2": 4059.3334273543455
+ },
+ "lidar_merged_nodata_fraction": 0.0,
+ "lidar_1m": {
+  "posts": 100000000,
+  "km2": 100.0,
+  "posts_per_km2": 1000000.0,
+  "float32_none": {
+   "bytes": 419433982,
+   "bytes_per_km2": 4194339.82,
+   "bits_per_post": 33.55471856
+  },
+  "float32_deflate_pred3": {
+   "bytes": 173586219,
+   "bytes_per_km2": 1735862.19,
+   "bits_per_post": 13.88689752
+  },
+  "float32_zstd_pred3": {
+   "bytes": 169498625,
+   "bytes_per_km2": 1694986.25,
+   "bits_per_post": 13.55989
+  },
+  "lerc_zstd_1cm": {
+   "bytes": 105523922,
+   "bytes_per_km2": 1055239.22,
+   "bits_per_post": 8.44191376
+  },
+  "lerc_zstd_10cm": {
+   "bytes": 51231740,
+   "bytes_per_km2": 512317.4,
+   "bits_per_post": 4.0985392
+  },
+  "downloaded_bytes_two_partial_tiles": 313298388
+ },
+ "copernicus_global_measured": {
+  "tiles": 26450,
+  "dem_bytes": 589148446615,
+  "all_object_bytes": 1384075867312
+ },
+ "extrapolation": {
+  "float32_none": {
+   "slv_30m_GB": 0.009268526316385984,
+   "slv_1m_GB": 5.452641766,
+   "slv_0p5m_GB_naive_4x": 21.810567064,
+   "global_land_30m_GB_at_40N_density": 1061.6027450075946,
+   "global_land_1m_TB": 624.537199198
+  },
+  "float32_deflate_pred3": {
+   "slv_30m_GB": 0.0038720442989536464,
+   "slv_1m_GB": 2.256620847,
+   "slv_0p5m_GB_naive_4x": 9.026483388,
+   "global_land_30m_GB_at_40N_density": 443.49799701092144,
+   "global_land_1m_TB": 258.469880091
+  },
+  "float32_zstd_pred3": {
+   "slv_30m_GB": 0.00381084707934497,
+   "slv_1m_GB": 2.203482125,
+   "slv_0p5m_GB_naive_4x": 8.8139285,
+   "global_land_30m_GB_at_40N_density": 436.4885616265123,
+   "global_land_1m_TB": 252.383452625
+  },
+  "lerc_zstd_1cm": {
+   "slv_30m_GB": 0.002613594096783198,
+   "slv_1m_GB": 1.371810986,
+   "slv_0p5m_GB_naive_4x": 5.487243944,
+   "global_land_30m_GB_at_40N_density": 299.3570469315524,
+   "global_land_1m_TB": 157.125119858
+  },
+  "lerc_zstd_10cm": {
+   "slv_30m_GB": 0.0018935241915593877,
+   "slv_1m_GB": 0.66601262,
+   "slv_0p5m_GB_naive_4x": 2.66405048,
+   "global_land_30m_GB_at_40N_density": 216.88134778707138,
+   "global_land_1m_TB": 76.28406086
+  }
+ }
+}

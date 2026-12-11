@@ -187,6 +187,12 @@ Starter datasets (details, licenses, URLs in [research/03-earth-data-salt-lake-v
 | Soils, geology | SSURGO / SoilGrids, USGS geologic maps |
 | Climate | PRISM 800 m (Utah), CHELSA (global, CC0) |
 
+**Storage strategy (decided 2026-12-10 after spike S4):** global Copernicus GLO-30 measured at 589 GB on AWS (at least about 217 GB re-encoded), which does not fit the reference machine. So:
+- **Global baseline: GLO-90** (about 1/9 the size) stored locally, refined procedurally below 90 m.
+- **GLO-30 ingested per region on demand** from the cloud-optimized AWS copy (range reads), by the offline pipeline as a background job, never at frame time; cached on disk with an LRU budget. Regions on the golden camera paths are pre-ingested.
+- **High-resolution lidar only for showcase regions**: the Salt Lake Valley costs about 1.4 GB at 1 m and about 5.5 GB at 0.5 m.
+- Datum handling is mandatory and must be tested by known-offset injection, not by agreement with Copernicus: S4 found the naive (wrong) datum handling *agrees better* with Copernicus than the correct one. Always name the target frame explicitly (PROJ silently treats NAD83 as WGS84, a 1.35 m horizontal error).
+
 **Baseline epoch: "Natural Present" (`NP-1991-2020`).** Today's geology and terrain with human landforms undone, 1991 to 2020 climate normals, Great Salt Lake at its natural level of roughly 4,200 to 4,207 ft, native plants and animals of roughly 1800 to 1840. *(ADR 0004, Proposed.)*
 
 Two build profiles: `open` (public domain, CC0, CC BY only: the default) and `research` (may include non-commercial sources such as FABDEM and WorldClim). The community build must stay `open`.

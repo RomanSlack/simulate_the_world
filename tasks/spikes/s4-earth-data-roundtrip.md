@@ -2,9 +2,9 @@
 id: spikes-s4
 layer: spikes
 title: "S4: one global tile and one Salt Lake Valley lidar tile, end to end"
-status: claimed
+status: done
 owner: claude-agent-s4
-branch: spikes/s4-earth-data
+branch: worktree-agent-aa9876afce4b7e410
 claimed_at: 2026-12-10
 depends: []
 metric: vertical/horizontal agreement between datasets (m); disk cost per km^2
