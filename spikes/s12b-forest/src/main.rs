@@ -450,7 +450,10 @@ fn cmd_bake(a: &[String]) {
             u.sun_e = if sun_on { [1.0, 1.0, 1.0, 0.2666f32.to_radians()] } else { [0.0, 0.0, 0.0, 0.2666f32.to_radians()] };
             u.sky = if sun_on { [0.0; 4] } else { [1.0, 1.0, 1.0, 0.0] };
             u.lodp = [level, 1e9, 1.0, o.mipbias];
-            u.misc[2] = 1 | 64 | if bake2 { 2048 | 8192 | 16384 } else { 0 }; // F off, V uncalibrated; S12b: eng2 (light atlas, skip, ground sky mean)
+            // F off, V uncalibrated. S12b: the V tiles use eng2 (light atlas, skip, ground sky mean), the G0
+            // tiles stay on the S12 path (per-pixel cones), the reference F and the V calibration are fitted
+            // to (b10: G0 lit by the atlas carried the atlas's low-sun bias into F, -13 to -16%)
+            u.misc[2] = 1 | 64 | if bake2 && level > 0.5 { 2048 | 8192 | 16384 } else { 0 };
             u.misc2[1] = o.step;
             u.misc2[3] = 0.0014;
             g.run(false, &u, 0, 1);

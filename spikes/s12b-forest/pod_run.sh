@@ -7,7 +7,7 @@
 set -uo pipefail
 S=$(cd "$(dirname "$0")" && pwd)
 L=$S/../../tools/gpu-lock
-export S12B_DIR=spikes/s12b-l40s S12B_FTAB=ftab-b2.bin NOREF=1
+export S12B_DIR=spikes/s12b-l40s S12B_FTAB=${FTAB:-ftab-b3.bin} NOREF=1 S12_BAKE_N=512
 D=$STW_DATA/$S12B_DIR
 B=$CARGO_TARGET_DIR/release/s12b-forest
 B12=$CARGO_TARGET_DIR/release/s12-forest
@@ -30,15 +30,25 @@ setup)
   nvidia-smi --query-gpu=name,clocks.max.gr,memory.total --format=csv,noheader
   $L --shared $B eng smoke --dist 200 --frames 1 --res 320x180 $FIN 2>&1 | tail -2
   ;;
+bake)
+  # eng2 calibration bake b3 (G0 tiles on the S12 path, V tiles on eng2), one view-zenith row per hold
+  (cd "$S" && cargo build --release 2>&1 | tail -1)
+  cd "$D"
+  for r in 0 1 2 3 4 5 6 7; do
+    [ -f bake-rows-ftab-b3/row-$r.bin ] || $L --shared bash -c "S12B_FTAB=ftab-b3.bin $B bake --row $r >> bake-b3.log 2>&1"
+    log "bake row $r"
+  done
+  [ -f ftab-b3.bin ] || S12B_FTAB=ftab-b3.bin $B bake --merge >> bake-b3.log 2>&1
+  ls -la ftab-b3.bin ;;
 ladder-near)
-  $L --shared bash -c "BIN=$B $S/ladder.sh g7 64 'side60 low20 hot40' cam '30 3 0.3' -- $FIN" ;;
+  $L --shared bash -c "BIN=$B $S/ladder.sh g${TP:-8} 64 'side60 low20 hot40' cam '30 3 0.3' -- $FIN" ;;
 ladder-far)
-  $L --shared bash -c "BIN=$B $S/ladder.sh f7 64 'side60 low20 hot40' cam '16000 4000 1000 200' -- $FIN" ;;
+  $L --shared bash -c "BIN=$B $S/ladder.sh f${TP:-8} 64 'side60 low20 hot40' cam '16000 4000 1000 200' -- $FIN" ;;
 ladder-ff)
-  $L --shared bash -c "BIN=$B $S/ladder.sh ff7 64 'side60 low20 hot40' cam '4000 1000' -- $FINF" ;;
+  $L --shared bash -c "BIN=$B $S/ladder.sh ff${TP:-8} 64 'side60 low20 hot40' cam '4000 1000' -- $FINF" ;;
 ladder-kst)
   # kstand off, side60 far: the stand coverage fit's own effect
-  $L --shared bash -c "S12_NOKST=1 BIN=$B $S/ladder.sh k7 64 side60 cam '4000 1000 200' -- $FIN" ;;
+  $L --shared bash -c "S12_NOKST=1 BIN=$B $S/ladder.sh k${TP:-8} 64 side60 cam '4000 1000 200' -- $FIN" ;;
 pop1)
   R="--range 340 575 --res 960x540"
   $L --shared bash -c "$B pop pa1 $R $FIN; $B pop pf1 $R $FIN --fade 0.5; $B pop pw1 $R $FIN --fade 0.5 --awiden" 2>&1 | grep -E "pop >|panic|rror" ;;

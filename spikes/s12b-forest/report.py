@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-S = os.path.join(os.environ.get("STW_DATA", "/data/stw"), "spikes/s12b")
+S = os.path.join(os.environ.get("STW_DATA", "/data/stw"), os.environ.get("S12B_DIR", "spikes/s12b"))
 LADDER = [16000.0, 4000.0, 1000.0, 200.0, 30.0, 3.0, 0.3]
 
 
@@ -20,7 +20,10 @@ def pstate(tag):
         if len(r) < 4:
             continue
         try:
-            t = datetime.datetime.strptime(r[0].strip(), "%Y/%m/%d %H:%M:%S.%f").timestamp() * 1e3
+            t = datetime.datetime.strptime(r[0].strip(), "%Y/%m/%d %H:%M:%S.%f")
+            if os.environ.get("STW_PSTATE_UTC"):  # logs from the pod (UTC clock) read on this machine
+                t = t.replace(tzinfo=datetime.timezone.utc)
+            t = t.timestamp() * 1e3
             clk = float(r[2].strip().split()[0])
         except ValueError:
             continue

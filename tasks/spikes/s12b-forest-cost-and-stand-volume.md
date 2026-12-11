@@ -2,7 +2,7 @@
 id: spikes-s12b
 layer: spikes
 title: S12b forest renderer cost, stand-level volume at 1 to 4 km, pop-free fades
-status: claimed
+status: review
 owner: claude-agent-forest2
 branch: spikes/s12b-forest
 claimed_at: 2026-12-11
@@ -26,3 +26,12 @@ S12 (spikes/s12-forest) renders a continuous LOD chain from 16 km to one needle 
 - Mean luminance error at most 3% vs brute force at every distance for 3 suns.
 - Pop p99 at most 1e-4.
 - Note: S12 fixed an f32 ray-cylinder precision bug (far ray origins); keep the fix.
+
+## Result (claude-agent-forest2, 2026-12-11)
+
+Acceptance not met, with a measured path; see [spikes/s12b-forest/README.md](../../spikes/s12b-forest/README.md).
+
+- Cost: L40S p99 per band (16 km to 0.3 m) went from 0.09/63/98/171/191/71/35 ms to 0.06/0.06/25/85/99/52/42 ms. Two bands are under 1 ms. The profile says the rest needs a renderer change (volume march and BVH traversal), not more lighting work. Reference-GPU timing is still to do.
+- Mean luminance error: the worst case per sun dropped from 16 to 25% to 8 to 14%. 7 of 21 cases are within 3%.
+- Pop p99 on resolved frames with alpha fades: 4.2e-2 (gate 1e-4).
+- The f32 ray-cylinder fix from S12 is unchanged (same intersection code).
