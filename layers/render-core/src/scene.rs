@@ -8,7 +8,7 @@
 //! Every discrete choice comes from an integer hash of (seed, cluster index), so the
 //! cluster set is a pure function of its parameters.
 
-use glam::{Mat4, Vec3};
+use glam::{DVec3, Mat4, Vec3};
 
 use crate::vis::{ClusterHeader, ClusterSet};
 
@@ -38,7 +38,7 @@ pub fn projection(width: u32, height: u32) -> Mat4 {
 }
 
 /// Triangle list of a 9 x 9 vertex grid: 128 triangles, 8-bit local indices packed in a u32.
-fn grid_triangles() -> Vec<u32> {
+pub(crate) fn grid_triangles() -> Vec<u32> {
     let mut t = Vec::with_capacity(128);
     for j in 0..8u32 {
         for i in 0..8u32 {
@@ -168,4 +168,134 @@ pub fn terrain_grid(width: u32, height: u32, cell_px: f32, max_dist_m: f32) -> (
         push_cluster(&mut set, anchor, &verts, 1, &tris);
     }
     (set, view_proj)
+}
+
+// ---- stress-1000mph-100m stand-in (render-core-0005) ------------------------------------
+
+/// First and last frame of the stress segment of `stress-1000mph-100m` (100 FPS).
+pub const STRESS_FIRST_FRAME: u32 = 1300;
+pub const STRESS_LAST_FRAME: u32 = 2299;
+/// 1000 mph.
+pub const STRESS_SPEED_MPS: f64 = 447.04;
+const STRESS_AGL_M: f64 = 100.0;
+
+/// World height of the S1-style procedural ground (same shape as [`terrain_grid`]'s).
+pub fn stress_ground(x: f64, z: f64) -> f64 {
+    30.0 * (x * 0.01).sin() * (z * 0.013).cos() + 8.0 * (x * 0.05 + z * 0.031).sin()
+}
+
+/// Camera position on the stress segment: level flight at 447.04 m/s, 100 m above the
+/// procedural ground, heading along -Z (the spec's "south"). The flight-camera spec says
+/// the path runs over S1-style terrain with heights relative to it until real terrain
+/// exists. Frames before 1300 extend the level segment backwards (history only).
+pub fn stress_camera(frame: u32) -> DVec3 {
+    let z = -(frame as f64 - STRESS_FIRST_FRAME as f64) * STRESS_SPEED_MPS / 100.0;
+    DVec3::new(0.0, stress_ground(0.0, z) + STRESS_AGL_M, z)
+}
+
+/// Camera-relative view-projection of the stress path: pitch -15 degrees, 60 degree FOV.
+pub fn stress_view_proj(width: u32, height: u32) -> Mat4 {
+    projection(width, height) * Mat4::from_rotation_x(15f32.to_radians())
+}
+
+/// Terrain clusters for a moving camera: a world-aligned quadtree of 8 x 8-cell
+/// clusters refined so cells project to about `cell_px` pixels at their nearest point,
+/// in every direction (no frustum test: culling is the GPU's job) out to `max_dist_m`.
+/// Nodes are added to one pool the first time a camera needs them, so consecutive
+/// frames share clusters, as `streaming`'s pools will. Every cluster shares one
+/// 128-triangle topology (all `index_offset` = 0).
+pub struct TerrainPool {
+    pub set: ClusterSet,
+    anchors: Vec<DVec3>,
+    keys: std::collections::HashMap<(i64, i64, i64), u32>,
+    px_angle: f64,
+    cell_px: f64,
+    max_dist: f64,
+}
+
+impl TerrainPool {
+    pub fn new(height_px: u32, cell_px: f32, max_dist_m: f32) -> Self {
+        Self {
+            set: ClusterSet { triangles: grid_triangles(), ..Default::default() },
+            anchors: Vec::new(),
+            keys: Default::default(),
+            px_angle: 2.0 * (FOV_Y_DEG as f64 * 0.5).to_radians().tan() / height_px as f64,
+            cell_px: cell_px as f64,
+            max_dist: max_dist_m as f64,
+        }
+    }
+
+    /// Pool indices of the clusters the camera at `cam` needs (adds missing ones).
+    pub fn candidates(&mut self, cam: DVec3) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut stack = vec![(-32768i64, -32768i64, 65536i64)];
+        let (ymin, ymax) = (-40.0f64, 40.0f64);
+        while let Some((x0, z0, size)) = stack.pop() {
+            let (fx, fz, fs) = (x0 as f64, z0 as f64, size as f64);
+            let near = DVec3::new(cam.x.clamp(fx, fx + fs), cam.y.clamp(ymin, ymax), cam.z.clamp(fz, fz + fs));
+            let dist = (near - cam).length();
+            if dist > self.max_dist {
+                continue;
+            }
+            let cell = fs / 8.0;
+            if cell / (dist.max(1.0) * self.px_angle) > self.cell_px && size > 1 {
+                let h = size / 2;
+                stack.extend([(x0, z0, h), (x0 + h, z0, h), (x0, z0 + h, h), (x0 + h, z0 + h, h)]);
+                continue;
+            }
+            let idx = match self.keys.get(&(x0, z0, size)) {
+                Some(&i) => i,
+                None => self.add(fx, fz, fs, (x0, z0, size)),
+            };
+            out.push(idx);
+        }
+        out
+    }
+
+    fn add(&mut self, x0: f64, z0: f64, size: f64, key: (i64, i64, i64)) -> u32 {
+        let idx = self.set.headers.len() as u32;
+        let (cx, cz) = (x0 + size / 2.0, z0 + size / 2.0);
+        let anchor = DVec3::new(cx, stress_ground(cx, cz), cz);
+        let cell = size / 8.0;
+        let mut radius = 0.0f32;
+        let vertex_offset = self.set.vertices.len() as u32;
+        for j in 0..9 {
+            for i in 0..9 {
+                let (x, z) = (x0 + i as f64 * cell, z0 + j as f64 * cell);
+                let v = (DVec3::new(x, stress_ground(x, z), z) - anchor).as_vec3();
+                radius = radius.max(v.length());
+                self.set.vertices.push(v.extend(0.0).to_array());
+            }
+        }
+        self.set.headers.push(ClusterHeader {
+            anchor_slot: idx,
+            center: [0.0; 3],
+            radius,
+            lod_error_m: 0.0,
+            parent_error_m: 0.0,
+            vertex_offset,
+            vertex_count: 81,
+            index_offset: 0,
+            triangle_count: 128,
+            material_id: 1,
+            layer_id: 0,
+        });
+        self.anchors.push(anchor);
+        self.set.anchors.push([0.0; 4]);
+        self.keys.insert(key, idx);
+        idx
+    }
+
+    /// Camera-relative anchor offsets for `cam` (f64 subtraction, then f32), one per pool cluster.
+    pub fn anchors_rel(&self, cam: DVec3) -> Vec<[f32; 4]> {
+        self.anchors.iter().map(|a| (*a - cam).as_vec3().extend(0.0).to_array()).collect()
+    }
+
+    /// World-space square of a pool cluster: (x0, z0, size).
+    pub fn node(&self, idx: u32) -> (f64, f64, f64) {
+        let a = self.anchors[idx as usize];
+        let v0 = self.set.vertices[self.set.headers[idx as usize].vertex_offset as usize];
+        let x0 = a.x + v0[0] as f64;
+        (x0, a.z + v0[2] as f64, 2.0 * (a.x - x0))
+    }
 }

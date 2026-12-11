@@ -224,3 +224,24 @@ fn culling_has_no_false_negatives_on_fixed_clusters() {
     assert!(stats[2].occluded > n / 4, "{:?}", stats[2]);
     assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
 }
+
+/// Depth ladder (render-core-0007), small version of the bench run: no wrong-order
+/// pixels at any decade with the near plane at 5%, and the conventional-depth fault
+/// injection with the near plane at 1e-6 of the distance is caught.
+#[test]
+fn depth_ladder_orders_every_decade_and_detects_the_fault() {
+    use stw_render_core::ladder::{self, LadderConfig};
+    let gpu = GpuContext::headless().unwrap();
+    let (w, h) = (320, 180);
+    let ok = ladder::run(&gpu, &LadderConfig::default(), w, h);
+    assert_eq!(ok.len(), 13);
+    for r in &ok {
+        assert!(r.compared_px > 1000, "{r:?}");
+        assert_eq!((r.wrong_order_px, r.missing_px), (0, 0), "{r:?}");
+    }
+    let fault = LadderConfig { near_fraction: Some(1e-6), conventional_depth: true, ..Default::default() };
+    let bad = ladder::run(&gpu, &fault, w, h);
+    let errors: u64 = bad.iter().map(|r| r.wrong_order_px).sum();
+    eprintln!("conventional depth, near 1e-6 d: {errors} wrong-order px over {} decades", bad.len());
+    assert!(bad.iter().all(|r| r.wrong_order_px > 0), "{bad:?}");
+}

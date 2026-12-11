@@ -16,6 +16,7 @@ mod graph;
 mod timer;
 
 pub mod cull;
+pub mod ladder;
 pub mod scene;
 pub mod testing;
 pub mod vis;
@@ -38,6 +39,8 @@ pub mod spirv {
     pub const VIS_RESOLVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vis_resolve.spv"));
     /// Experiment variants of the raster pass (needs `PRIMITIVE_INDEX`; rc-bench only).
     pub const VIS_RASTER_EXP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vis_raster_exp.spv"));
+    /// `fs_conventional_depth`: depth-ladder fault injection (render-core-0007, tests only).
+    pub const LADDER_FAULT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ladder_fault.spv"));
     /// `cull_main` / `hzb_build` / `cull_post`: GPU culling (render-core-0005).
     pub const CULL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cull.spv"));
 }
