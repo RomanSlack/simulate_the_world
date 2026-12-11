@@ -8,6 +8,9 @@ description = "WGS84 ellipsoid, geodetic conversions, S2-compatible cube-sphere 
 
 [dependencies]
 glam = { workspace = true }
+bytemuck = { workspace = true }
+wgpu = { workspace = true, features = ["spirv"] }
+pollster = { workspace = true }
 serde_json = { workspace = true }
 stw-core-coords = { path = "../core-coords" }
 

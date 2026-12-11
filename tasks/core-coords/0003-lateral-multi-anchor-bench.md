@@ -2,9 +2,9 @@
 id: core-coords-0003
 layer: core-coords
 title: Bench: precision during lateral flight across thousands of anchors
-status: claimed
+status: done
 owner: claude-agent-geo2
-branch:
+branch: worktree-agent-a75c495ce70e7afd3
 claimed_at: 2026-12-10
 depends: [core-coords-0002, planet-shape-0003]
 metric: core-coords/precision_px_max_lateral
