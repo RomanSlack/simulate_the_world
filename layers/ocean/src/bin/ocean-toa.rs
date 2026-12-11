@@ -49,8 +49,6 @@ fn params() -> AtmosphereParams {
         mie_scattering: [20.472335e-6, 27.267077e-6, 35.92483e-6],
         mie_extinction: [21.909596e-6, 28.897476e-6, 37.77586e-6],
         ozone_absorption: [0.8466309e-6, 1.9227096e-6, 0.2925927e-6],
-        // keep the single-exponential profile these coefficients were derived for (atmosphere-0006)
-        density_profile: None,
         ..AtmosphereParams::natural_present_sea_level()
     }
 }
