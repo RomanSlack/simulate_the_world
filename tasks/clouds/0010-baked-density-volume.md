@@ -2,7 +2,7 @@
 id: clouds-0010
 layer: clouds
 title: Baked density volume around the camera (cut clouds pass to budget)
-status: review
+status: done
 owner: claude-agent-clouds4
 branch: clouds/0010-baked-density
 claimed_at: 2026-12-11
