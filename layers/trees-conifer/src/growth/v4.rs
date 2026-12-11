@@ -49,14 +49,29 @@ pub const JITTER: [f64; 4] = [0.03, 0.15, 0.25, 0.30];
 pub const LEADER_PM: i64 = 1100;
 
 /// Captured neighbour foliage per m^2 of crown-outline area, mm of shoot
-/// (the deposit rule). Measured on growth@4 grow-stands and open-grown trees
-/// with `conifer-eval nbprofile --base growth@4` (README).
-pub const NEIGHBOR_MASS_MM_PER_M2: u64 = 200_000;
+/// (the deposit rule): growth@4 trees carry 0.87 to 1.01 mm per mm^2 of r^2
+/// from age 30 to 80, open grown and in 2.5 m and 3.5 m stands alike
+/// (`conifer-eval nbprofile --base growth@4`), about 0.95 / pi = 0.30 mm per
+/// mm^2 of crown area (growth@3: 0.20, trees-conifer-0010).
+pub const NEIGHBOR_MASS_MM_PER_M2: u64 = 300_000;
 
 /// Open-grown crown-outline radius by age, (years, mm): mean of 4 growth@4
 /// open-grown firs (`conifer-eval nbprofile --base growth@4 --n 1`). Flat
 /// past 80 years (not measured beyond).
-pub const NEIGHBOR_R_OPEN: &[(i64, i64)] = &[(0, 0), (10, 84), (20, 284), (30, 687), (40, 1169), (50, 1658), (60, 2136), (70, 2624), (80, 3109)];
+pub const NEIGHBOR_R_OPEN: &[(i64, i64)] = &[(0, 0), (10, 109), (20, 350), (30, 818), (40, 1396), (50, 1852), (60, 2175), (70, 2454), (80, 2707)];
+
+/// Captured crown base, per mille of height: clamp(this - 1000 r / r_open(age),
+/// 100, 600). Read off growth@4 grow-stands (not fitted on segments): with
+/// the crown base taken as the height below which 5% of the foliage sits,
+/// base / height + r / r_open is 1.00 to 1.03 at 2.5 m and 3.5 m spacing
+/// from 40 to 80 years (mean 1.008). trees-conifer-0010 read 800 on growth@3
+/// from the lowest foliated shoot.
+pub const NEIGHBOR_BASE_C0_PM: i64 = 1000;
+
+/// Captured foliage spread over a cone this many per mille of the outline
+/// radius: growth@4 farthest node over outline radius is 1.10 open grown and
+/// 1.15 to 1.25 in 2.5 m stands (growth@3: 1.11 and 1.20).
+pub const NEIGHBOR_SPREAD_PM: i64 = 1200;
 
 /// growth@4's pinned subalpine fir table.
 pub fn subalpine_fir() -> Species {
@@ -72,8 +87,8 @@ pub fn subalpine_fir() -> Species {
         whorl_extra: 3,
         neighbor_mass_mm_per_m2: NEIGHBOR_MASS_MM_PER_M2,
         neighbor_r_open: NEIGHBOR_R_OPEN,
-        neighbor_base_c0_pm: 800,
-        neighbor_spread_pm: 1200,
+        neighbor_base_c0_pm: NEIGHBOR_BASE_C0_PM,
+        neighbor_spread_pm: NEIGHBOR_SPREAD_PM,
         ..super::v3::subalpine_fir()
     }
 }
