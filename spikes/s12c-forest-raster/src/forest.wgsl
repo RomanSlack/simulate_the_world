@@ -526,6 +526,9 @@ struct Hit { t: f32, n: vec3f, kind: u32, alb: f32, key: u32, ci: i32, cj: i32, 
 
 // closest geometry hit through the forest. ref: every tree at G0 (lv = 0).
 // For the engine, trees at lv >= 3 have no geometry (volume only).
+const FLAG_RNEAR: u32 = 67108864u;
+const RNEAR: f32 = 6.0;
+var<private> g_near: bool = false;
 fn trace_geom(o: vec3f, d: vec3f, tmax: f32, any: bool, use_lod: bool) -> Hit {
     var h: Hit;
     h.t = tmax;
@@ -538,6 +541,7 @@ fn trace_geom(o: vec3f, d: vec3f, tmax: f32, any: bool, use_lod: bool) -> Hit {
     for (var k = 0; k < 12; k++) { seen[k] = 0xffffffffu; }
     var sk = 0u;
     for (var it = 0; it < 4096; it++) {
+        if g_near && length((o + d * w.t).xy - u.cam_pos.xy) > RNEAR + 2.0 * CELL { break; }
         let tex = min(walk_exit(w), sl.y);
         for (var dj = -1; dj <= 1; dj++) {
             for (var di = -1; di <= 1; di++) {
@@ -551,6 +555,7 @@ fn trace_geom(o: vec3f, d: vec3f, tmax: f32, any: bool, use_lod: bool) -> Hit {
                 sk++;
                 let t = inst(ci, cj);
                 if !t.exists { continue; }
+                if g_near && length(t.pos - u.cam_pos.xy) >= RNEAR { continue; }
                 let bt = tree_box_t(t, o, d);
                 if bt.x > bt.y || bt.y < 0.0 || bt.x > h.t { continue; }
                 var lv = 0.0;
@@ -800,12 +805,20 @@ fn sun_vis(p: vec3f, r0: f32) -> f32 {
     return cone_T(p, u.sun.xyz, r0, k, max(r0, S0));
 }
 
+const FLAG_CONE1: u32 = 16777216u;
+var<private> g_pix: u32 = 0u;
 fn sky_vis(p: vec3f, r0: f32) -> f32 {
     if (u.misc.z & FLAG_NOSKY) != 0u { return 1.0; }
     // 4 cones at 55 degrees elevation, half-angle 35 degrees: cosine-weighted hemisphere estimate
     var v = 0.0;
     let ce = cos(0.96);
     let se = sin(0.96);
+    if (u.misc.z & FLAG_CONE1) != 0u {
+        // S12c: one of the 4 cones per pixel and frame, rotating with the frame index, so 4 (or 8)
+        // consecutive frames hold exactly the 4-cone estimate (temporal resolve)
+        let az = 0.785398 + f32((g_pix + u.misc.w + (g_pix / u.misc.x)) % 4u) * 1.570796;
+        return cone_T(p, vec3f(ce * cos(az), ce * sin(az), se), r0, 0.7, max(r0, S0));
+    }
     for (var a = 0; a < 4; a++) {
         let az = 0.785398 + f32(a) * 1.570796;
         let d = vec3f(ce * cos(az), ce * sin(az), se);
@@ -1258,6 +1271,7 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
     let H = u.misc.y;
     if gid.x >= W || gid.y >= H { return; }
     let pix = gid.y * W + gid.x;
+    g_pix = pix;
     let jit = frame_jit(pix);
     let cr = camera_ray(vec2f(f32(gid.x), f32(gid.y)) + jit);
     let o = cr[0];
@@ -1278,12 +1292,35 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
     var nl = 0u;
     var opaque = false;
     if fblend < 1.0 && (u.misc.z & FLAG_NOGEOM) == 0u && (u.misc.z & FLAG_RASTER) != 0u {
-        let h = vis_hit(pix, o, d);
-        if h.kind != 99u && h.t < tmax {
-            lt[0] = h.t;
-            lal[0] = 1.0;
-            lc[0] = shade_geom(h, o + d * h.t, d, h.t, pang);
-            nl = 1u;
+        let rh = vis_hit(pix, o, d);
+        if (u.misc.z & FLAG_RNEAR) != 0u {
+            // S12c hybrid: trees within RNEAR of the camera are traced (BVH, alpha layers) in front
+            // of the raster hit; the raster holds only the farther trees (small prims)
+            let tlim = select(tmax, min(tmax, rh.t), rh.kind != 99u);
+            var tcur = 0.0;
+            for (var k = 0u; k < NLAY - 1u; k++) {
+                g_near = true;
+                let h = trace_geom(o + d * tcur, d, tlim - tcur, false, true);
+                g_near = false;
+                if h.kind == 99u { break; }
+                let th = tcur + h.t;
+                lt[k] = th;
+                lal[k] = h.a;
+                lc[k] = shade_geom(h, o + d * th, d, th, pang);
+                nl++;
+                if h.a >= 0.999 {
+                    lal[k] = 1.0;
+                    opaque = true;
+                    break;
+                }
+                tcur = th + 1e-4;
+            }
+        }
+        if !opaque && rh.kind != 99u && rh.t < tmax {
+            lt[nl] = rh.t;
+            lal[nl] = 1.0;
+            lc[nl] = shade_geom(rh, o + d * rh.t, d, rh.t, pang);
+            nl++;
             opaque = true;
         }
     } else if fblend < 1.0 && (u.misc.z & FLAG_NOGEOM) == 0u {
@@ -1313,7 +1350,70 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
     var tsum = 0.0;
     var wsum = 0.0;
     let sl = slab_t(o, d, tend);
+    var trt_used = false;
     if sl.x < sl.y && fblend < 1.0 && (u.misc.z & FLAG_NOVOL) == 0u {
+        if (u.misc.z & FLAG_TRT) != 0u {
+            trt_used = true;
+            // S12c: one table lookup per volume tree, front to back by box entry (each tree once)
+            var seen: array<u32, 16>;
+            for (var q = 0; q < 16; q++) { seen[q] = 0xffffffffu; }
+            var sk = 0u;
+            var w = walk_init(o, d, sl.x);
+            for (var it = 0; it < 4096; it++) {
+                let ta = max(w.t, sl.x);
+                let tb = min(walk_exit(w), sl.y);
+                if tb > ta {
+                    var cand: array<vec2i, 9>;
+                    var cent: array<f32, 9>;
+                    var nc = 0u;
+                    for (var dj = -1; dj <= 1; dj++) {
+                        for (var di = -1; di <= 1; di++) {
+                            let ci = w.i + di;
+                            let cj = w.j + dj;
+                            let t = inst_g(ci, cj);
+                            if !t.exists { continue; }
+                            let bt = tree_box_t(t, o, d);
+                            if bt.x > tb || bt.y < ta || bt.x > bt.y { continue; }
+                            if tree_level(t) <= 2.0 { continue; }
+                            let id = (bitcast<u32>(ci) * 73856093u) ^ (bitcast<u32>(cj) * 19349663u);
+                            var dup = false;
+                            for (var q = 0; q < 16; q++) { if seen[q] == id { dup = true; } }
+                            if dup { continue; }
+                            seen[sk % 16u] = id;
+                            sk++;
+                            cand[nc] = vec2i(ci, cj);
+                            cent[nc] = bt.x;
+                            nc++;
+                        }
+                    }
+                    for (var n = 0u; n < nc; n++) {
+                        // next nearest entry
+                        var bi = 0u;
+                        var bv = 1e30;
+                        for (var c = 0u; c < nc; c++) { if cent[c] < bv { bv = cent[c]; bi = c; } }
+                        cent[bi] = 2e30;
+                        let t = inst_g(cand[bi].x, cand[bi].y);
+                        let hh = trt_lookup(t, o, d, max(bv, 1e-3) * pang);
+                        if hh.alpha <= 1e-4 { continue; }
+                        while li < nl && lt[li] <= hh.tm {
+                            col += T * lal[li] * lc[li];
+                            T *= 1.0 - lal[li];
+                            li++;
+                        }
+                        let cf = vol_frac(tree_level(t));
+                        let al = 1.0 - pow(max(1.0 - hh.alpha, 0.0), cf);
+                        let wgt = T * al / hh.alpha;
+                        la += wgt * hh.la;
+                        tsum += T * al * hh.tm;
+                        wsum += T * al;
+                        T *= 1.0 - al;
+                        if T < 0.004 { break; }
+                    }
+                }
+                if T < 0.004 || walk_exit(w) >= sl.y { break; }
+                walk_step(&w);
+            }
+        } else {
         var w = walk_init(o, d, sl.x);
         for (var it = 0; it < 4096; it++) {
             let ta = max(w.t, sl.x);
@@ -1411,6 +1511,7 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
             if T < 0.004 || walk_exit(w) >= sl.y { break; }
             walk_step(&w);
         }
+        }
     }
     // remaining geometry layers
     while li < nl {
@@ -1428,7 +1529,8 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
         var sunr = (RHO_N * q.x + TAU_N * q.y) * la.x + RHO_W * q.z * la.y;
         var amb = (RHO_N * a.x + TAU_N * a.y) * la.z + RHO_W * a.z * la.w;
         if (u.misc.z & FLAG_NOCAL) == 0u {
-            let cm = clamp(log2(2.0 * r0 / S0) + u.lodp.w, 0.0, NMIP - 1.0);
+            // the table is baked from mip-1 light (opacity-weighted), so it takes the mip-1 calibration
+            let cm = select(clamp(log2(2.0 * r0 / S0) + u.lodp.w, 0.0, NMIP - 1.0), 1.0, trt_used);
             sunr *= vcal_sun(v, cm);
             amb *= vcal_sky(v, cm);
         }
@@ -1445,7 +1547,8 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
         let r0 = max(tg * pang * 0.5, S0 * 0.5);
         var cg = vec3f(0.0);
         if fblend < 1.0 {
-            let vs = sun_vis(p, r0);
+            var vs = 0.0;
+            if (u.misc.z & FLAG_TSHADOW) != 0u { vs = trt_shadow(p, u.sun.xyz, r0); } else { vs = sun_vis(p, r0); }
             var vk = fmeta[56].x;
             if (u.misc.z & FLAG_GSKY) == 0u { vk = sky_vis(p, r0); }
             cg = RHO_G / PI * max(u.sun.z, 0.0) * sunE * vs + RHO_G * skyL * vk;
@@ -1467,6 +1570,35 @@ fn eng2_main(@builtin(global_invocation_id) gid: vec3u) {
     } else {
         accum[i0] += vec4f(col, 1.0);
         accum[i0 + 1u] += vec4f(cov, jv, gflag, 0.0);
+    }
+}
+
+// S12c: frames where every ground hit is past the F blend (camera height >= fstart + fwidth): stand
+// material F alone, same result as eng2_main there, without eng2's register footprint
+@compute @workgroup_size(8, 8)
+fn engf_main(@builtin(global_invocation_id) gid: vec3u) {
+    let W = u.misc.x;
+    let H = u.misc.y;
+    if gid.x >= W || gid.y >= H { return; }
+    let pix = gid.y * W + gid.x;
+    let cr = camera_ray(vec2f(f32(gid.x), f32(gid.y)) + frame_jit(pix));
+    let d = cr[1];
+    var col = vec3f(0.0);
+    var cov = 0.0;
+    var gflag = 0.0;
+    if ground_t(cr[0], d) < 1e29 {
+        let ff = far_field(-d, u.sky.xyz);
+        col = ff.rgb;
+        cov = ff.a;
+        gflag = 1.0;
+    }
+    let i0 = pix * 2u;
+    if u.misc.w == 0u {
+        accum[i0] = vec4f(col, 1.0);
+        accum[i0 + 1u] = vec4f(cov, 0.0, gflag, 0.0);
+    } else {
+        accum[i0] += vec4f(col, 1.0);
+        accum[i0 + 1u] += vec4f(cov, 0.0, gflag, 0.0);
     }
 }
 
@@ -1597,6 +1729,7 @@ fn gsel_main(@builtin(global_invocation_id) gid: vec3u) {
     let j = i32(floor(u.lod_pos.y / CELL)) - i32(GSEL_N / 2u) + i32(gid.x / GSEL_N);
     let t = inst(i, j);
     if !t.exists { return; }
+    if (u.misc.z & FLAG_RNEAR) != 0u && length(t.pos - u.cam_pos.xy) < RNEAR { return; }
     let lv = tree_level0(t);
     if lv >= 3.0 { return; }
     let vi = vinfo[t.variant];
@@ -1684,38 +1817,54 @@ fn rprim(seg: u32, off: u32) -> RPrim {
     let cj = bitcast<i32>(atomicLoad(&rwork[RW_TREE + 4u * r.tree + 1u]));
     r.t = inst(ci, cj);
     let p = prims[r.pi];
-    var mn = vec3f(1e30);
-    var mx = vec3f(-1e30);
+    // corner points (world), then a pixel box of their part in front of the near plane z = ZN:
+    // front corners plus the plane crossings of every corner pair that straddles it (a superset of
+    // the clipped hull's vertices, so the box is conservative and finite)
+    var pts: array<vec3f, 16>;
+    var np = 4u;
     if p.kind == 0u {
         let a = p.a + p.c * (0.5 - 0.5 * r.ws);
         let c2 = p.c * r.ws;
-        for (var k = 0u; k < 4u; k++) {
-            let l = a + p.b * f32(k & 1u) + c2 * f32(k >> 1u);
-            let q = proj(to_world_p(r.t, l));
-            mn = min(mn, q);
-            mx = max(mx, q);
-        }
+        for (var k = 0u; k < 4u; k++) { pts[k] = to_world_p(r.t, a + p.b * f32(k & 1u) + c2 * f32(k >> 1u)); }
     } else {
+        np = 16u;
         let rr = p.c.x;
         for (var k = 0u; k < 16u; k++) {
-            let e = select(p.a, p.b, (k & 1u) != 0u) + vec3f(select(-rr, rr, (k & 2u) != 0u), select(-rr, rr, (k & 4u) != 0u), select(-rr, rr, (k & 8u) != 0u));
-            let q = proj(to_world_p(r.t, e));
-            mn = min(mn, q);
-            mx = max(mx, q);
+            pts[k] = to_world_p(r.t, select(p.a, p.b, (k & 1u) != 0u) + vec3f(select(-rr, rr, (k & 2u) != 0u), select(-rr, rr, (k & 4u) != 0u), select(-rr, rr, (k & 8u) != 0u)));
+        }
+    }
+    let ZN = 1e-3;
+    let f = u.cam_fwd.xyz;
+    var mn = vec2f(1e30);
+    var mx = vec2f(-1e30);
+    var nf = 0u;
+    for (var k = 0u; k < np; k++) {
+        let zk = dot(pts[k] - u.cam_pos.xyz, f);
+        if zk > ZN {
+            let q = proj(pts[k]);
+            mn = min(mn, q.xy);
+            mx = max(mx, q.xy);
+            nf++;
         }
     }
     r.jit = frame_jit(0u);
+    if nf == 0u { return r; }  // behind the camera
+    if nf < np {
+        for (var i = 0u; i < np; i++) {
+            let zi = dot(pts[i] - u.cam_pos.xyz, f);
+            for (var j = i + 1u; j < np; j++) {
+                let zj = dot(pts[j] - u.cam_pos.xyz, f);
+                if (zi > ZN) == (zj > ZN) { continue; }
+                let q = proj(mix(pts[i], pts[j], (ZN - zi) / (zj - zi)));
+                mn = min(mn, q.xy);
+                mx = max(mx, q.xy);
+            }
+        }
+    }
     let W = f32(u.misc.x);
     let H = f32(u.misc.y);
-    if mx.z <= 1e-3 { return r; }  // behind the camera
-    if mn.z <= 1e-3 {
-        // crosses the camera plane: every pixel is a candidate
-        r.lo = vec2f(0.0);
-        r.hi = vec2f(W - 1.0, H - 1.0);
-    } else {
-        r.lo = max(ceil(mn.xy - r.jit), vec2f(0.0));
-        r.hi = min(floor(mx.xy - r.jit), vec2f(W - 1.0, H - 1.0));
-    }
+    r.lo = max(ceil(max(mn, vec2f(-1e6)) - r.jit), vec2f(0.0));
+    r.hi = min(floor(min(mx, vec2f(1e6)) - r.jit), vec2f(W - 1.0, H - 1.0));
     r.ok = r.lo.x <= r.hi.x && r.lo.y <= r.hi.y;
     return r;
 }
@@ -1762,7 +1911,67 @@ fn rbig_main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index)
     if !r.ok { return; }
     let ext = vec2u(r.hi - r.lo + 1.0);
     let n = ext.x * ext.y;
-    for (var k = li; k < n; k += 256u) { rtest(r, r.lo + vec2f(f32(k % ext.x), f32(k / ext.x))); }
+    let g = r2d(r);
+    for (var k = li; k < n; k += 256u) {
+        let x = r.lo + vec2f(f32(k % ext.x), f32(k / ext.x));
+        if (u.misc.z & FLAG_R2D) == 0u || r2in(g, x + r.jit) { rtest(r, x); }
+    }
+}
+
+// S12c: conservative 2D footprint of a big prim (projected needle quad, or wood capsule around the
+// projected axis), so pixels of its box outside it skip the ray test (none when a corner is behind)
+const FLAG_R2D: u32 = 33554432u;
+struct R2 { mode: u32, q: array<vec2f, 4>, rad: f32 }
+fn r2d(r: RPrim) -> R2 {
+    var g: R2;
+    g.mode = 0u;
+    let p = prims[r.pi];
+    if p.kind == 0u {
+        let a = p.a + p.c * (0.5 - 0.5 * r.ws);
+        let c2 = p.c * r.ws;
+        let k = array<vec3f, 4>(a, a + p.b, a + p.b + c2, a + c2);
+        for (var i = 0u; i < 4u; i++) {
+            let q = proj(to_world_p(r.t, k[i]));
+            if q.z <= 1e-3 { return g; }
+            g.q[i] = q.xy;
+        }
+        g.mode = 1u;
+    } else {
+        let qa = proj(to_world_p(r.t, p.a));
+        let qb = proj(to_world_p(r.t, p.b));
+        // nearest surface depth: the cylinder reaches its radius in front of the nearer axis end
+        let zm = min(qa.z, qb.z) - p.c.x * r.t.scale;
+        if zm <= 1e-3 { return g; }
+        let ty = u.cam_fwd.w;
+        let tx = ty * u.cam_right.w;
+        let s = max(f32(u.misc.x) / (2.0 * tx), f32(u.misc.y) / (2.0 * ty));
+        g.q[0] = qa.xy;
+        g.q[1] = qb.xy;
+        g.rad = p.c.x * r.t.scale * s / zm * 1.05 + 1.0;
+        g.mode = 2u;
+    }
+    return g;
+}
+fn r2in(g: R2, x: vec2f) -> bool {
+    if g.mode == 1u {
+        var pos = true;
+        var neg = true;
+        for (var i = 0u; i < 4u; i++) {
+            let e = g.q[(i + 1u) % 4u] - g.q[i];
+            let l = length(e);
+            if l < 1e-6 { continue; }
+            let dd = (e.x * (x.y - g.q[i].y) - e.y * (x.x - g.q[i].x)) / l;
+            pos = pos && dd >= -1.0;
+            neg = neg && dd <= 1.0;
+        }
+        return pos || neg;
+    }
+    if g.mode == 2u {
+        let ab = g.q[1] - g.q[0];
+        let h = clamp(dot(x - g.q[0], ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        return length(x - g.q[0] - ab * h) <= g.rad;
+    }
+    return true;
 }
 
 // primary geometry hit from the visibility buffer (same Hit as trace_geom)
@@ -1867,4 +2076,251 @@ fn nb_main(@builtin(global_invocation_id) gid: vec3u) {
     let p = to_world_p(t, lp);
     excl = vec2<i32>(ci, cj);
     nbg[gid.x] = vec2f(sun_vis(p, S0 * 0.5), sky_vis(p, S0 * 0.5));
+}
+
+// ------------------------------------------------------------------ S12c: tree ray table (mid range without a march)
+// Per variant and per view direction bin (8 cos-zenith x 16 azimuth, tree-local), a 2D table over the
+// plane perpendicular to the direction: coverage, mean depth and the opacity-weighted lighting
+// integrals the eng2 march accumulates (la), with the sun integral kept per local sun azimuth bin.
+// Baked by marching the variant's volume alone (trt_bake_main) with the stand-context light atlas
+// (visibility only, rebaked with the atlas when the sun moves; ADR 0010 Amendment 1); mips are
+// coverage-preserving box averages of sub-rays. At render time a volume tree is one table lookup
+// (bilinear over 4 direction bins) composited front to back instead of a march through its box.
+// Atlas: tiles of TW x TH texels (32 x 64 over the projected box plus a 4-texel margin), 5 tiles per
+// (variant, direction): g0 (coverage, depth offset, needle sky, wood sky), g1/g2 needle sun bins 0-3/4-7,
+// g3/g4 wood sun bins 0-3/4-7.
+const TRT_NZ: u32 = 8u;
+const TRT_NA: u32 = 16u;
+const TRT_TW: u32 = 40u;
+const TRT_TH: u32 = 72u;
+const TRT_TX: u32 = 96u;          // tiles per atlas row
+const TRT_M: u32 = 4u;            // margin texels (mip 0)
+const FLAG_TRT: u32 = 8388608u;   // volume trees from the tree ray table
+
+@group(0) @binding(26) var trt: texture_2d<f32>;
+@group(0) @binding(27) var<storage, read_write> trt_out: array<u32>;
+
+struct TrtBasis { w: vec3f, e1: vec3f, e2: vec3f, s0: f32, s1: f32, u0: f32, u1: f32 }
+fn trt_dir(iz: u32, ia: u32) -> vec3f {
+    let mu = (f32(iz) + 0.5) / f32(TRT_NZ);
+    let az = (f32(ia) + 0.5) / f32(TRT_NA) * 6.2831853;
+    let sn = sqrt(max(1.0 - mu * mu, 0.0));
+    return vec3f(sn * cos(az), sn * sin(az), -mu);
+}
+// plane basis and the inner (unmargined) extent of the variant box projected along w
+fn trt_basis(v: u32, w: vec3f) -> TrtBasis {
+    var b: TrtBasis;
+    b.w = w;
+    b.e1 = normalize(cross(w, vec3f(0.0, 0.0, 1.0)));
+    b.e2 = cross(b.e1, w);
+    let vi = vinfo[v];
+    let r = vi.bmax.w;
+    b.s0 = -r;
+    b.s1 = r;
+    // e2 spans the vertical plane: extent of a cylinder of radius r, height h
+    let hz = vi.bmax.z;
+    let k = r * length(b.e2.xy);
+    b.u0 = min(0.0, hz * b.e2.z) - k;
+    b.u1 = max(0.0, hz * b.e2.z) + k;
+    return b;
+}
+fn trt_tile_origin(v: u32, k: u32, g: u32, m: u32) -> vec2u {
+    let ti = (v * TRT_NZ * TRT_NA + k) * 5u + g;
+    return vec2u((ti % TRT_TX) * (TRT_TW >> m), (ti / TRT_TX) * (TRT_TH >> m));
+}
+fn trt_dims(m: u32) -> vec2u {
+    let nt = u32(u.misc2.z) * TRT_NZ * TRT_NA * 5u;
+    return vec2u(TRT_TX * (TRT_TW >> m), ((nt + TRT_TX - 1u) / TRT_TX) * (TRT_TH >> m));
+}
+
+// march one ray through variant v alone (local units); returns 20 channels as 5 vec4
+struct TrtAcc { g: array<vec4f, 5> }
+fn trt_march(v: u32, o: vec3f, w: vec3f, mipv: f32, tc: f32) -> TrtAcc {
+    var acc: TrtAcc;
+    for (var g = 0u; g < 5u; g++) { acc.g[g] = vec4f(0.0); }
+    let vi = vinfo[v];
+    let bt = box_t(o, 1.0 / w, vi.bmin.xyz, vi.bmax.xyz);
+    if bt.x > bt.y || bt.y < 0.0 { return acc; }
+    var t: Inst;
+    t.exists = true; t.pos = vec2f(0.0); t.variant = v; t.cs = 1.0; t.sn = 0.0; t.scale = 1.0; t.key = 0u; t.lv = 3.0; t.az = 0.0;
+    var T = 1.0;
+    var tsum = 0.0;
+    let stp = max(0.6 * S0 * exp2(mipv), 0.01);
+    var tt = max(bt.x, 0.0);
+    for (var s = 0; s < 4096; s++) {
+        if tt >= bt.y || T < 0.002 { break; }
+        let ds = min(stp, bt.y - tt);
+        let p = o + w * (tt + 0.5 * ds);
+        let r = tree_sigma(t, p, mipv, w.z);
+        if r.x > 0.0 {
+            let a = 1.0 - exp(-r.x * ds);
+            let wgt = T * a;
+            let tcd = (vec3f(vi.vol_tex.xyz) + (p - vi.vol_org.xyz) / S0) / u.atlas.xyz;
+            let m = max(mipv, 1.0);
+            let c = textureSampleLevel(light, samp, tcd, m).xy;
+            let la = textureSampleLevel(lightA, samp, tcd, m);
+            let lb = textureSampleLevel(lightB, samp, tcd, m);
+            let ns = (1.0 - r.y) * r.z;
+            let wf = r.y;
+            acc.g[0] += wgt * vec4f(1.0, tt + 0.5 * ds - tc, ns * c.x, wf * c.x);
+            acc.g[1] += wgt * ns * la;
+            acc.g[2] += wgt * ns * lb;
+            acc.g[3] += wgt * wf * la;
+            acc.g[4] += wgt * wf * lb;
+            T *= 1.0 - a;
+        }
+        tt += ds;
+    }
+    return acc;
+}
+
+// one thread per texel of mip u.lodp.x (z chunk of tiles from u.lodp.y): average of 4^m sub-rays
+@compute @workgroup_size(8, 8)
+fn trt_bake_main(@builtin(global_invocation_id) gid: vec3u) {
+    let m = u32(u.lodp.x);
+    let tw = TRT_TW >> m;
+    let th = TRT_TH >> m;
+    let tile = gid.z + u32(u.lodp.y);
+    let nv = u32(u.misc2.z);
+    if gid.x >= tw || gid.y >= th || tile >= nv * TRT_NZ * TRT_NA { return; }
+    let v = tile / (TRT_NZ * TRT_NA);
+    let k = tile % (TRT_NZ * TRT_NA);
+    let w = trt_dir(k / TRT_NA, k % TRT_NA);
+    let b = trt_basis(v, w);
+    let vi = vinfo[v];
+    let c = vec3f(0.0, 0.0, 0.5 * vi.bmax.z);
+    // texel size (local m) at mip 0 and the volume mip that matches it
+    let ds0 = (b.s1 - b.s0) / f32(TRT_TW - 2u * TRT_M);
+    let du0 = (b.u1 - b.u0) / f32(TRT_TH - 2u * TRT_M);
+    let mipv = clamp(log2(max(ds0, du0) / S0), 0.0, NMIP - 1.0);
+    let ns = 1u << m;
+    var acc: array<vec4f, 5>;
+    for (var g = 0u; g < 5u; g++) { acc[g] = vec4f(0.0); }
+    let cw = dot(c, b.e1);
+    let cu = dot(c, b.e2);
+    for (var sy = 0u; sy < ns; sy++) {
+        for (var sx = 0u; sx < ns; sx++) {
+            let x0 = f32(gid.x * ns + sx) + 0.5 - f32(TRT_M);
+            let y0 = f32(gid.y * ns + sy) + 0.5 - f32(TRT_M);
+            let sp = b.s0 + x0 * ds0;
+            let up = b.u0 + y0 * du0;
+            // plane through the tree centre: the point (sp, up) on it, ray along w
+            let p = c + b.e1 * (sp - cw) + b.e2 * (up - cu);
+            let L = 2.0 * (vi.bmax.w + vi.bmax.z);
+            let r = trt_march(v, p - w * L, w, mipv, L);
+            for (var g = 0u; g < 5u; g++) { acc[g] += r.g[g]; }
+        }
+    }
+    let inv = 1.0 / f32(ns * ns);
+    let dims = trt_dims(m);
+    // mip m region of trt_out starts at u.lodp.z (u32 words)
+    let base = u32(u.lodp.z);
+    for (var g = 0u; g < 5u; g++) {
+        var x = acc[g] * inv;
+        if g == 0u && x.x > 0.0 { x.y = x.y / x.x; } // depth offset: opacity-weighted mean
+        let org = trt_tile_origin(v, k, g, m);
+        let px = org + gid.xy;
+        let idx = base + 2u * (px.x + dims.x * px.y);
+        trt_out[idx] = pack2x16float(x.xy);
+        trt_out[idx + 1u] = pack2x16float(x.zw);
+    }
+}
+
+struct TrtHit { alpha: f32, la: vec4f, tm: f32 }
+// table lookup for one volume tree along a world ray (o, d unit); lod from the pixel footprint
+fn trt_lookup(t: Inst, o: vec3f, d: vec3f, fp: f32) -> TrtHit {
+    var h: TrtHit;
+    h.alpha = 0.0;
+    h.la = vec4f(0.0);
+    h.tm = 0.0;
+    let vi = vinfo[t.variant];
+    let lo = to_local_p(t, o);
+    let ld = normalize(to_local_d(t, d));
+    let c = vec3f(0.0, 0.0, 0.5 * vi.bmax.z);
+    let tcl = dot(c - lo, ld);           // local distance to the closest approach of the centre
+    let pc = lo + ld * tcl;
+    let mu = clamp(-ld.z, 0.0, 1.0);
+    let xz = clamp(mu * f32(TRT_NZ) - 0.5, 0.0, f32(TRT_NZ) - 1.0);
+    let xa = fract(atan2(ld.y, ld.x) / 6.2831853 + 1.0) * f32(TRT_NA) - 0.5;
+    let iz0 = u32(floor(xz));
+    let iz1 = min(iz0 + 1u, TRT_NZ - 1u);
+    let fz = xz - floor(xz);
+    let xa2 = select(xa, xa + f32(TRT_NA), xa < 0.0);
+    let ia0 = u32(floor(xa2)) % TRT_NA;
+    let ia1 = (ia0 + 1u) % TRT_NA;
+    let fa = xa2 - floor(xa2);
+    let x = sun_az(t);
+    let sb0 = u32(floor(x)) % 8u;
+    let sb1 = (sb0 + 1u) % 8u;
+    let sf = fract(x);
+    let dims0 = vec2f(trt_dims(0u));
+    var tmw = 0.0;
+    for (var q = 0u; q < 4u; q++) {
+        let iz = select(iz0, iz1, (q & 1u) != 0u);
+        let ia = select(ia0, ia1, (q & 2u) != 0u);
+        let wq = select(1.0 - fz, fz, (q & 1u) != 0u) * select(1.0 - fa, fa, (q & 2u) != 0u);
+        if wq <= 0.0 { continue; }
+        let k = iz * TRT_NA + ia;
+        let b = trt_basis(t.variant, trt_dir(iz, ia));
+        let ds0 = (b.s1 - b.s0) / f32(TRT_TW - 2u * TRT_M);
+        let du0 = (b.u1 - b.u0) / f32(TRT_TH - 2u * TRT_M);
+        let xs = (dot(pc - c, b.e1) + dot(c, b.e1) - b.s0) / ds0 + f32(TRT_M);
+        let ys = (dot(pc - c, b.e2) + dot(c, b.e2) - b.u0) / du0 + f32(TRT_M);
+        if xs < 0.0 || ys < 0.0 || xs > f32(TRT_TW) || ys > f32(TRT_TH) { continue; }
+        // footprint in texels -> mip (texel size in world = local x scale)
+        let lod = clamp(log2(fp / (max(ds0, du0) * t.scale)), 0.0, 3.0);
+        var g = array<vec4f, 5>();
+        for (var gi = 0u; gi < 5u; gi++) {
+            if gi >= 1u && gi <= 2u && (sb0 / 4u + 1u != gi) && (sb1 / 4u + 1u != gi) { continue; }
+            if gi >= 3u && (sb0 / 4u + 3u != gi) && (sb1 / 4u + 3u != gi) { continue; }
+            let org = vec2f(trt_tile_origin(t.variant, k, gi, 0u));
+            g[gi] = textureSampleLevel(trt, samp, (org + vec2f(xs, ys)) / dims0, lod);
+        }
+        let na = array<f32, 8>(g[1].x, g[1].y, g[1].z, g[1].w, g[2].x, g[2].y, g[2].z, g[2].w);
+        let wa = array<f32, 8>(g[3].x, g[3].y, g[3].z, g[3].w, g[4].x, g[4].y, g[4].z, g[4].w);
+        let nsun = mix(na[sb0], na[sb1], sf);
+        let wsun = mix(wa[sb0], wa[sb1], sf);
+        h.alpha += wq * g[0].x;
+        h.la += wq * vec4f(nsun, wsun, g[0].z, g[0].w);
+        tmw += wq * g[0].x * g[0].y;
+    }
+    if h.alpha > 0.0 { h.tm = (tcl + tmw / h.alpha) * t.scale; }
+    return h;
+}
+
+// S12c --tshadow: sun visibility of a ground point from the tree ray table, one lookup per tree the sun
+// ray crosses (the table's coverage along the reversed ray), instead of a volume cone march
+const FLAG_TSHADOW: u32 = 536870912u;
+fn trt_shadow(p: vec3f, s: vec3f, r0: f32) -> f32 {
+    let sl = slab_t(p, s, 1e29);
+    if sl.x >= sl.y { return 1.0; }
+    var T = 1.0;
+    var seen: array<u32, 16>;
+    for (var q = 0; q < 16; q++) { seen[q] = 0xffffffffu; }
+    var sk = 0u;
+    var w = walk_init(p, s, max(sl.x, 0.0));
+    for (var it = 0; it < 256; it++) {
+        for (var dj = -1; dj <= 1; dj++) {
+            for (var di = -1; di <= 1; di++) {
+                let ci = w.i + di;
+                let cj = w.j + dj;
+                let t = inst_g(ci, cj);
+                if !t.exists { continue; }
+                let bt = tree_box_t(t, p, s);
+                if bt.x > bt.y || bt.y < 1e-3 { continue; }
+                let id = (bitcast<u32>(ci) * 73856093u) ^ (bitcast<u32>(cj) * 19349663u);
+                var dup = false;
+                for (var q = 0; q < 16; q++) { if seen[q] == id { dup = true; } }
+                if dup { continue; }
+                seen[sk % 16u] = id;
+                sk++;
+                let hh = trt_lookup(t, p + s * (bt.y + 1.0), -s, max(r0, S0));
+                T *= 1.0 - clamp(hh.alpha, 0.0, 1.0);
+                if T < 0.01 { return 0.0; }
+            }
+        }
+        if walk_exit(w) >= sl.y { break; }
+        walk_step(&w);
+    }
+    return T;
 }

@@ -270,6 +270,36 @@ impl Opts {
                     i += 1;
                     continue;
                 }
+                "--cone1" => {
+                    o.xflags |= 1 << 24;
+                    i += 1;
+                    continue;
+                }
+                "--r2d" => {
+                    o.xflags |= 1 << 25;
+                    i += 1;
+                    continue;
+                }
+                "--rnear" => {
+                    o.xflags |= 1 << 26;
+                    i += 1;
+                    continue;
+                }
+                "--rauto" => {
+                    o.xflags |= 1 << 27;
+                    i += 1;
+                    continue;
+                }
+                "--tshadow" => {
+                    o.xflags |= 1 << 29;
+                    i += 1;
+                    continue;
+                }
+                "--trt" => {
+                    o.xflags |= 1 << 23;
+                    i += 1;
+                    continue;
+                }
                 "--nbl" => {
                     o.xflags |= 1 << 21;
                     i += 1;
@@ -299,6 +329,8 @@ impl Opts {
     }
 }
 
+/// S12c: camera height (m above the ground) from which --rauto uses compute raster visibility
+const RAUTO_Z: f64 = 20.0;
 pub fn make_uni(g: &Gpu, tgt: [f64; 3], o: &Opts) -> Uni {
     let d = view_dir();
     let cam = [tgt[0] - d[0] * o.dist, tgt[1] - d[1] * o.dist, tgt[2] - d[2] * o.dist];
@@ -324,6 +356,20 @@ pub fn make_uni(g: &Gpu, tgt: [f64; 3], o: &Opts) -> Uni {
     u.sky = [SKY_L[0], SKY_L[1], SKY_L[2], 0.0];
     u.lodp = [o.level, o.fstart, o.fwidth, o.mipbias];
     u.misc[2] = (if o.nof { 1 } else { 0 }) | (if o.direct { 8 } else { 0 }) | (if o.noshadow { 16 } else { 0 }) | (if o.nocontact { 32 } else { 0 }) | (if o.nocal { 64 } else { 0 }) | (if o.latlas { 2048 } else { 0 }) | (if o.awiden { 4096 } else { 0 }) | (if o.skip { 8192 } else { 0 }) | (if o.gsky { 16384 } else { 0 }) | o.xflags;
+    if cam[2] >= (o.fstart + o.fwidth) as f64 && o.fstart > 0.0 {
+        // S12c: every ground hit is at least the camera height away, so the whole frame is stand
+        // material F: no per-frame pre-pass (instance grid, raster) is needed (fixed-cost cap, ADR 0017)
+        u.misc[2] &= !((1 << 17) | (1 << 27));
+        if u.misc[2] & 2048 != 0 && !o.nof {
+            u.misc[2] |= 1 << 28; // F-only kernel (eng2's register footprint costs F pixels 2x, c05)
+        }
+    }
+    if u.misc[2] & (1 << 27) != 0 && cam[2] > RAUTO_Z {
+        // S12c --rauto: compute raster primary visibility (with the 2D footprint test) when the camera
+        // is above the canopy (c03c: faster from 1 km to 30 m); per-pixel BVH trace inside the stand
+        // (c03c/c04a: raster loses there, big prims)
+        u.misc[2] |= (1 << 20) | (1 << 25);
+    }
     u.misc2[1] = o.step;
     u.misc2[3] = 0.0014; // needle width (S5b species table)
     u.atlas[3] = o.fade; // S12b fade window (eng2 only; 0 = abrupt as S12)
@@ -389,6 +435,9 @@ fn cmd_render(reference: bool, tag: &str, a: &[String]) {
     let secs = t0.elapsed().as_secs_f64();
     let px = g.readback();
     eprintln!("\n{tag}: {} {}x{} n={} in {:.1} s, target {:?}", if reference { "ref" } else { "eng" }, w, h, n, secs, tgt);
+    if !reference && o.xflags & (1 << 20) != 0 {
+        eprintln!("{tag}: raster trees/segs/wgs/big {:?}", g.raster_stats());
+    }
     let meta = serde_json::json!({
         "tag": tag, "reference": reference, "dist": o.dist, "sun": o.sun, "obs": o.obs, "w": w, "h": h,
         "samples": n, "seconds": secs, "level": o.level, "c": o.c, "fstart": o.fstart, "fwidth": o.fwidth,

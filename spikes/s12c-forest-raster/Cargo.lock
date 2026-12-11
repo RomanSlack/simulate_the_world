@@ -920,6 +920,7 @@ dependencies = [
  "blake3",
  "bytemuck",
  "image",
+ "naga",
  "pollster",
  "rayon",
  "serde_json",

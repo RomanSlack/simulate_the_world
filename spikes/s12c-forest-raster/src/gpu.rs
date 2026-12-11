@@ -84,6 +84,7 @@ pub struct Gpu {
     vinfo_b: wgpu::Buffer,
     p_light: wgpu::ComputePipeline,
     p_eng2: wgpu::ComputePipeline,
+    p_engf: wgpu::ComputePipeline,
     p_gsky: wgpu::ComputePipeline,
     light: wgpu::Texture,
     light_v: wgpu::TextureView,
@@ -109,7 +110,18 @@ pub struct Gpu {
     nbg_b: wgpu::Buffer,
     light_s: [wgpu::Texture; 3],
     light_sv: [wgpu::TextureView; 3],
+    p_trt: wgpu::ComputePipeline,
+    trt_tex: wgpu::Texture,
+    trt_v: wgpu::TextureView,
+    trt_b: wgpu::Buffer,
 }
+
+/// S12c tree ray table geometry (must match forest.wgsl)
+pub const TRT_TILES_PER: u32 = 8 * 16;
+pub const TRT_TW: u32 = 40;
+pub const TRT_TH: u32 = 72;
+pub const TRT_TX: u32 = 96;
+pub const TRT_MIPS: u32 = 4;
 
 /// S12c instance grid: cells per side (2.2 km around the camera at 2.5 m cells)
 pub const GRID_N: u32 = 880;
@@ -361,6 +373,8 @@ impl Gpu {
                 tx(23),
                 tx(24),
                 sb(25, false),
+                wgpu::BindGroupLayoutEntry { binding: 26, visibility: S::COMPUTE, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
+                sb(27, false),
             ],
         });
         let atlas_v = atlas.create_view(&Default::default());
@@ -372,6 +386,7 @@ impl Gpu {
         let p_eng = mk("eng_main");
         let p_light = mk("light_main");
         let p_eng2 = mk("eng2_main");
+        let p_engf = mk("engf_main");
         let p_gsky = mk("gsky_main");
         let p_igrid = mk("igrid_main");
         let p_vclear = mk("vclear_main");
@@ -380,6 +395,14 @@ impl Gpu {
         let p_raster = mk("raster_main");
         let p_rbig = mk("rbig_main");
         let p_nb = mk("nb_main");
+        let p_trt = mk("trt_bake_main");
+        let ntile = nv as u32 * TRT_TILES_PER * 5;
+        let trt_dim = [TRT_TX * TRT_TW, ntile.div_ceil(TRT_TX) * TRT_TH];
+        let trt_tex = device.create_texture(&wgpu::TextureDescriptor { label: Some("trt"), size: wgpu::Extent3d { width: trt_dim[0], height: trt_dim[1], depth_or_array_layers: 1 }, mip_level_count: TRT_MIPS, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba16Float, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[], texture_binding_view_dimension: None });
+        let trt_v = trt_tex.create_view(&Default::default());
+        let trt_words: u64 = (0..TRT_MIPS).map(|m| (trt_dim[0] >> m) as u64 * (trt_dim[1] >> m) as u64 * 2).sum();
+        let trt_b = device.create_buffer(&wgpu::BufferDescriptor { label: Some("trt_out"), size: trt_words * 4, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        eprintln!("tree ray table atlas {}x{} ({:.0} MB with mips)", trt_dim[0], trt_dim[1], trt_words as f64 * 4.0 / 1e6);
         let nbg_b = device.create_buffer(&wgpu::BufferDescriptor { label: Some("nbg"), size: 64 * 16 * 16 * 40 * 8, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
         let rwork_b = device.create_buffer(&wgpu::BufferDescriptor { label: Some("rwork"), size: (4718720u64 + 2 * 1048576) * 4, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
         let vis_b = device.create_buffer(&wgpu::BufferDescriptor { label: Some("vis"), size: (w * h) as u64 * 8, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
@@ -500,6 +523,7 @@ impl Gpu {
             vinfo_b,
             p_light,
             p_eng2,
+            p_engf,
             p_gsky,
             light,
             light_v,
@@ -525,6 +549,10 @@ impl Gpu {
             nbg_b,
             light_s,
             light_sv,
+            p_trt,
+            trt_tex,
+            trt_v,
+            trt_b,
         };
         g.rebind();
         g
@@ -590,6 +618,8 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&self.light_sv[1]) },
                 wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(&self.light_sv[2]) },
                 wgpu::BindGroupEntry { binding: 25, resource: self.nbg_b.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(&self.trt_v) },
+                wgpu::BindGroupEntry { binding: 27, resource: self.trt_b.as_entire_binding() },
             ],
         }));
     }
@@ -661,7 +691,13 @@ impl Gpu {
     }
 
     fn eng_pipe(&self, u: &Uni) -> &wgpu::ComputePipeline {
-        if u.misc[2] & 2048 != 0 { &self.p_eng2 } else { &self.p_eng }
+        if u.misc[2] & (1 << 28) != 0 {
+            &self.p_engf
+        } else if u.misc[2] & 2048 != 0 {
+            &self.p_eng2
+        } else {
+            &self.p_eng
+        }
     }
 
     /// Accumulate `n` samples (ref) or frames (engine) starting at index `first`.
@@ -704,12 +740,54 @@ impl Gpu {
     /// mips `m0`.. in z chunks; returns GPU-side wall seconds.
     pub fn bake_light(&self, u: &Uni, m0: usize) -> f64 {
         let t = self.bake_light_set(u, m0, false);
+        if u.misc[2] & (1 << 23) != 0 {
+            eprintln!("tree ray table baked in {:.2} s", self.bake_trt(u));
+        }
         // S12c: own-tree (solo) atlas for near lighting when --nbl is on
         if u.misc[2] & (1 << 21) != 0 {
             let ts = self.bake_light_set(u, m0, true);
             eprintln!("solo light atlas baked in {ts:.2} s");
         }
         t
+    }
+    /// S12c: tree ray table from the volume and the stand-context light atlas (needs the atlas baked first)
+    pub fn bake_trt(&self, u: &Uni) -> f64 {
+        let t0 = std::time::Instant::now();
+        let ntile = self.nvar * TRT_TILES_PER;
+        let dim0 = [TRT_TX * TRT_TW, (ntile * 5).div_ceil(TRT_TX) * TRT_TH];
+        let mut base = 0u64;
+        for m in 0..TRT_MIPS {
+            let chunk = 64u32;
+            let mut z = 0;
+            while z < ntile {
+                let mut uk = *u;
+                self.fill(&mut uk);
+                uk.misc[2] &= 1 << 18; // keep --ktex only
+                uk.lodp = [m as f32, z as f32, base as f32, 0.0];
+                self.queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(&uk));
+                let mut enc = self.device.create_command_encoder(&Default::default());
+                {
+                    let mut cp = enc.begin_compute_pass(&Default::default());
+                    cp.set_pipeline(&self.p_trt);
+                    cp.set_bind_group(0, self.bg.as_ref().unwrap(), &[0]);
+                    cp.dispatch_workgroups((TRT_TW >> m).div_ceil(8), (TRT_TH >> m).div_ceil(8), chunk.min(ntile - z));
+                }
+                self.queue.submit([enc.finish()]);
+                self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+                z += chunk;
+            }
+            let d = [dim0[0] >> m, dim0[1] >> m];
+            let mut enc = self.device.create_command_encoder(&Default::default());
+            enc.copy_buffer_to_texture(
+                wgpu::TexelCopyBufferInfo { buffer: &self.trt_b, layout: wgpu::TexelCopyBufferLayout { offset: base * 4, bytes_per_row: Some(d[0] * 8), rows_per_image: Some(d[1]) } },
+                wgpu::TexelCopyTextureInfo { texture: &self.trt_tex, mip_level: m, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::Extent3d { width: d[0], height: d[1], depth_or_array_layers: 1 },
+            );
+            self.queue.submit([enc.finish()]);
+            self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+            base += d[0] as u64 * d[1] as u64 * 2;
+        }
+        t0.elapsed().as_secs_f64()
     }
     fn bake_light_set(&self, u: &Uni, m0: usize, solo: bool) -> f64 {
         let t0 = std::time::Instant::now();

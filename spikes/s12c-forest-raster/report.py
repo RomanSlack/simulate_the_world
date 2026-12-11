@@ -113,6 +113,29 @@ def main():
         axs[0].legend(fontsize=7)
         fig.tight_layout()
         fig.savefig(a[2])
+    elif a[0] == "errcmp":
+        # errcmp <before.jsonl> <after.jsonl> <out.png>: mean luminance error per sun, before dashed, after solid
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(8, 4.5), dpi=110)
+        for f, ls, lab in [(a[1], "--", "S12b"), (a[2], "-", "S12c")]:
+            rows = [json.loads(l) for l in open(f)]
+            for sun, c in zip(["side60", "low20", "hot40"], ["#1b6", "#c62", "#36c"]):
+                rr = sorted([r for r in rows if r["sun"] == sun and r["obs"] == "cam"], key=lambda r: -r["dist"])
+                ax.plot([r["dist"] for r in rr], [100 * r["mean_rel"] for r in rr], ls=ls, color=c, marker="o", ms=3, label=f"{lab} {sun}")
+        ax.axhspan(-3, 3, color="#7c7", alpha=0.2)
+        ax.axhline(-10, color="#b33", lw=1, ls=":")
+        ax.axhline(10, color="#b33", lw=1, ls=":")
+        ax.set_xscale("log")
+        ax.invert_xaxis()
+        ax.set_xlabel("camera distance (m)")
+        ax.set_ylabel("mean luminance error vs brute force (%)")
+        ax.set_title("S12b vs S12c: mean luminance error per case (green: 3% gate)", fontsize=10)
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=7, ncol=2)
+        fig.tight_layout()
+        fig.savefig(a[3])
 
 
 if __name__ == "__main__":
