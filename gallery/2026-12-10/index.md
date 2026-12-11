@@ -1,0 +1,6 @@
+- `20-s4-copernicus-hillshade.png`: Copernicus GLO-30 hillshade, whole N40 W112 tile (Salt Lake Valley, Wasatch, Oquirrhs, Great Salt Lake), 3600x3600 posts at ~24x31 m, downsampled (spike S4)
+- `21-s4-lidar-hillshade.png`: USGS 3DEP 1 m lidar hillshade, tile x43y450 (Big and Little Cottonwood canyon mouths, 10x10 km), 2020 QL1 east + 2023 SL County west, downsampled (spike S4)
+- `22-s4-zoom-30m-vs-1m.png`: Same 2x2 km at the Big Cottonwood mouth: Copernicus 30 m vs lidar 1 m hillshade (~730x more posts per km^2) (spike S4)
+- `23-s4-diff-map.png`: Copernicus minus lidar after correct datum handling over tile x43y450; red = canopy and buildings in the DSM; valley open ground median +1.05 m, NMAD 1.23 m (spike S4)
+- `24-s4-datum-variants.png`: Height differences on open ground for correct vs naive datum handling; half-converted (one side left orthometric) shifts the median to -16.0 m, the others move it by under 1 m (spike S4)
+- `25-s4-alignment-search.png`: Shift search: best fit lidar offset (+1.75, +0.50) m with correct handling; skipping NAD83->ITRF moves it by the predicted ~1.3 m, a half-pixel error by ~19 m (spike S4)
