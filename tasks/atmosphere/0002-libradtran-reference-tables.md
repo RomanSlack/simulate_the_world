@@ -2,9 +2,9 @@
 id: atmosphere-0002
 layer: atmosphere
 title: "libRadtran and MYSTIC reference tables for the Salt Lake sky"
-status: claimed
+status: done
 owner: claude-agent-atmo
-branch:
+branch: worktree-agent-add12fdd503a6501e
 claimed_at: 2026-12-10
 depends: [atmosphere-0001]
 metric: atmosphere.sky_radiance_rmse
@@ -25,3 +25,12 @@ Spec metrics section gives the full setup: observer 1,300 m at 40.70 N 111.96 W,
 - A rerun script reproduces the tables bit-for-bit (or documents MYSTIC noise and its photon count).
 - Any reported timing taken through `tools/gpu-lock` with the GPU kept busy and the power state recorded (AGENTS.md).
 - No em-dashes.
+
+## Results (claude-agent-atmo, 2026-12-10)
+
+- **AOD:** 0.082 at 550 nm, OPAC continental clean (Hess, Koepke and Schult 1998, BAMS 79, 831-844, Table 3: mixing layer 0.064, free troposphere 0.013, stratosphere 0.005). No urban component (ADR 0004). libRadtran's own OPAC continental_clean profile is scaled to it (x1.56 at the site; `aerosol_set_tau_at_wvl` fails on a cut atmosphere, so the mass densities are scaled). Open for the owner: this gives a 100 km visual range at the valley floor, hazier than the 150 to 250 km often quoted for natural western-US visibility (UNVERIFIED).
+- **Height reference:** aerosol above the local ground, Rayleigh and ozone above sea level. This is also libRadtran's convention, so engine and reference agree by construction.
+- **Tables** in `bench/refs/public/atmosphere/` (1.3 MB total): `sky_dome_slc.json` (Rec.709 radiance and Y per view, irradiance, direct transmittance; DISORT 16 streams pseudo-spherical at +2, 5, 15, 30, 60 deg, MYSTIC spherical at -4 and +2), `sky_dome_slc_spectral.json` (5 nm spectra), `limb_400km.json` (26 MYSTIC rays through the limb from 400 km), `uvspec_inputs/*.inp`, `cie1931_2deg_5nm.csv` (CVRL). The valley floor is a cut afglms profile; MYSTIC does not support `altitude`.
+- **Reproducibility:** `libradtran_ref.py prep && run && assemble` (cases cached per file in `$STW_DATA/refs/atmosphere/runs`). `libradtran_ref.py repro <ids>` reran one DISORT case and one MYSTIC case: both bit-identical (MYSTIC seeded, `mc_randomseed 20261210`).
+- **MYSTIC noise** (same cases with seed + 1): luminance 1.5% per case at -4 deg (4e6 photons per direction across 41 internal wavelengths), 0.5% at +2 deg (1e6), 7.7% on the limb (1e6, worst at high tangent heights). DISORT vs MYSTIC at +2 deg: 5.1% luminance RMSE outside the aureole, 0.001 u'v'.
+- **Timing:** none to report: the reference is CPU only.

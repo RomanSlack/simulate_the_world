@@ -14,18 +14,19 @@ Clear-air light transport: Rayleigh and aerosol (Mie) scattering and ozone absor
 | Quantity | Value | Source |
 |---|---|---|
 | Rayleigh scattering at sea level (680, 550, 440 nm) | 5.802, 13.558, 33.1 x 10^-6 /m; scale height 8 km | Bruneton 2017 reference implementation; Hillaire 2020 (same constants) |
-| Aerosol (Mie) extinction at the ground | 4.44 x 10^-6 /m (scattering 3.996 x 10^-6, single-scattering albedo 0.9); scale height 1.2 km; phase asymmetry g = 0.8 | Bruneton 2017; Hillaire 2020 |
+| Aerosol (Mie) extinction at the ground, reference papers | 4.44 x 10^-6 /m (scattering 3.996 x 10^-6, single-scattering albedo 0.9); scale height 1.2 km; phase asymmetry g = 0.8. Vertical AOD only 0.0053: 10 to 20 times below any natural continental background, so it is not used for the Natural Present | Bruneton 2017; Hillaire 2020 |
+| Aerosol, Natural Present (pinned by atmosphere-0002) | OPAC "continental clean": AOD 0.082 at 550 nm (mixing layer 0.064 over 2 km, free troposphere 0.013, stratosphere 0.005), single-scattering albedo 0.97, Angstrom exponent 1.1 to 1.4. Fitted to the engine's exponential: extinction at the ground 2.89 x 10^-5 /m at 550 nm, scale height 2.84 km above the local ground, HG g = 0.685 | Hess, Koepke and Schult 1998, BAMS 79, 831-844, Table 3; fit by `tools/reference/derive_params.py` |
 | Ozone absorption (680, 550, 440 nm) | 0.650, 1.881, 0.085 x 10^-6 /m at peak; tent profile from 10 to 40 km, peak at 25 km | Bruneton 2017; Hillaire 2020 |
 | Top of the modelled atmosphere | 100 km above the surface (Hillaire) or 60 km (Bruneton) | same |
 | Rayleigh vertical optical depth at 550 nm | about 0.097 at sea level; about 0.083 at the valley floor (1,300 m, pressure 86.7 kPa, ratio 0.855) | Bodhaine et al. 1999, J. Atmos. Oceanic Technol. 16; US Standard Atmosphere 1976 |
 | Solar irradiance at the top of the atmosphere | 1,360.8 +/- 0.5 W/m^2 | Kopp and Lean 2011, GRL 38 |
 | Sun angular diameter | about 0.53 deg | standard (owned by `celestial`) |
 | Maximum visual range, pure Rayleigh air | about 290 km at sea level, 340 km at 1,300 m (Koschmieder: 3.912 / extinction at 550 nm) | arithmetic from the constants above |
-| Visual range with the aerosol above | about 245 km at the valley floor, assuming the aerosol scale height is measured from the local ground (total extinction 1.6 x 10^-5 /m at 550 nm). Measured from sea level, as in the reference papers, the aerosol at 1,300 m drops to a third and the range rises to about 300 km | arithmetic; consistent with clean western-US natural visual range of roughly 150 to 250 km (IMPROVE network; exact natural-conditions figure UNVERIFIED) |
-| Haze over distance, horizontal at 1,300 m, 550 nm, ground-relative aerosol | transmittance 0.73 at 20 km (valley floor to the Wasatch crest), 0.45 at 50 km (across the Great Salt Lake), 0.98 at 1 km, 0.998 at 100 m | Beer-Lambert with the constants above |
+| Visual range, Natural Present aerosol | about 100 km at the valley floor (total extinction 3.9 x 10^-5 /m at 550 nm: Rayleigh 1.0, aerosol 2.9). With the reference papers' aerosol it would be about 245 km; this spec's first draft used that figure | Koschmieder 3.912 / extinction. Hazier than the western-US natural visual range of roughly 150 to 250 km (IMPROVE; UNVERIFIED): see open question 1 |
+| Haze over distance, horizontal at 1,300 m, 550 nm | transmittance 0.46 at 20 km (valley floor to the Wasatch crest), 0.14 at 50 km (across the Great Salt Lake), 0.96 at 1 km, 0.996 at 100 m | Beer-Lambert, ground extinction above, constant height |
 | Limb from orbit | tangent path through one scale height is about 565 km long (sqrt(2 pi R H), R = 6,371 km, H = 8 km), which is why the atmosphere shows as a thin bright band | Chapman grazing-incidence geometry |
 | Twilight | civil to sun -6 deg, nautical -12 deg, astronomical -18 deg; Earth's shadow and the Belt of Venus visible opposite the sun at civil twilight | standard definitions |
-| Natural aerosol, not today's | Today's Salt Lake winter inversions are partly anthropogenic PM2.5. The Natural Present baseline (ADR 0004) has dust from playas, lake salt, and wildfire smoke, but no urban pollution. Proposed background AOD at 550 nm: 0.05 to 0.10 (remote continental). | ADR 0004; AOD range UNVERIFIED, pinned by task atmosphere-0002 |
+| Natural aerosol, not today's | Today's Salt Lake winter inversions are partly anthropogenic PM2.5. The Natural Present baseline (ADR 0004) has dust from playas, lake salt, and wildfire smoke, but no urban pollution. Pinned: AOD 0.082 at 550 nm (OPAC continental clean, row above), measured from the local ground | ADR 0004; atmosphere-0002 |
 
 Geometric fact that matters for the implementation: Earth's geocentric radius is 6,378.1 km at the equator and 6,356.8 km at the poles (WGS84), and about 6,369 km at Salt Lake's latitude. The reference papers use a sphere of 6,360 km. A fixed sphere would put the valley floor at the wrong altitude by up to 20 km and misplace the limb. See Representation.
 
@@ -37,9 +38,9 @@ The method is Hillaire 2020 (LUT-based, ground to space, multiple-scattering LUT
 |---|---|---|---|
 | B0 (10,000 to 200 km) | Planet limb, blue shell, terminator reddening; whole-disc aerial perspective on the ground | Per-pixel ray march through the transmittance and multiple-scattering LUTs (the camera is outside or high in the atmosphere, so the sky-view LUT and froxels do not apply) | When the camera drops below the atmosphere top (100 km) the sky switches to the sky-view LUT; both paths evaluate the same integral, so the switch is checked as a metric (`atmosphere.lut_switch_delta`) |
 | B1 (200 to 10 km) | Aerial perspective dominates the look of terrain: valleys fade blue, distant ranges flatten | Sky-view LUT (192 x 108) for sky pixels; aerial-perspective froxel volume (32 x 32 x 32, slices to 128 km) for geometry; per-pixel ray march beyond 128 km | none: froxel and ray-march agree at the 128 km seam by construction (same integral); checked by `atmosphere.ap_transmittance_err` |
-| B2 (10 to 1 km) | The Wasatch at 20 km has about 27% extinction; haze carries depth | same | none |
-| B3 (1 km to 100 m) | Faint haze (2% extinction at 1 km) | same; froxel volume covers it | none |
-| B4 (100 m to 1 m) | Aerial perspective under 0.2%: invisible. The atmosphere is now only a light source | Sun radiance at a point (transmittance LUT) and sky irradiance (9-coefficient spherical harmonics of the sky-view LUT, updated each frame) for `lighting-gi` | none: aerial perspective goes to zero physically, nothing is switched off |
+| B2 (10 to 1 km) | The Wasatch at 20 km has about 54% extinction; haze carries depth | same | none |
+| B3 (1 km to 100 m) | Faint haze (4% extinction at 1 km) | same; froxel volume covers it | none |
+| B4 (100 m to 1 m) | Aerial perspective under 0.4%: invisible. The atmosphere is now only a light source | Sun radiance at a point (transmittance LUT) and sky irradiance (9-coefficient spherical harmonics of the sky-view LUT, updated each frame) for `lighting-gi` | none: aerial perspective goes to zero physically, nothing is switched off |
 | B5 (1 m to 1 mm) | Light source only | same SH and sun radiance | none |
 | B6 (1 mm to 10 um) | Light source only (illumination under the "microscope" is still sun plus sky unless `camera-optics` adds transmitted light) | same | terminal |
 
@@ -56,16 +57,18 @@ The method is Hillaire 2020 (LUT-based, ground to space, multiple-scattering LUT
 
 ## Outputs (contract)
 
-**Units and colour convention.** Radiance in W m^-2 sr^-1 per channel of linear Rec.709/sRGB primaries, obtained by integrating spectral radiance against the CIE 1931 2 deg colour matching functions and converting XYZ to linear Rec.709. The real-time model evaluates three representative wavelengths (680, 550, 440 nm, as Hillaire and Bruneton do). The error this causes is measured against the spectral reference, not assumed away. Values written to `color.hdr` are multiplied by `pre_exposure`.
+**Units and colour convention.** Radiance in W m^-2 sr^-1 per channel of linear Rec.709/sRGB primaries, obtained by integrating spectral radiance against the CIE 1931 2 deg colour matching functions and converting XYZ to linear Rec.709. The real-time model evaluates three representative wavelengths, 630, 550 and 445 nm (Hillaire and Bruneton use 680, 550, 440; 630 and 445 are where monochromatic direct transmittance equals the CIE-weighted Rec.709 channel transmittance, measured in atmosphere-0003). The error this causes is measured against the spectral reference, not assumed away. Values written to `color.hdr` are multiplied by `pre_exposure`.
 
 CPU side:
 
 ```rust
 pub struct AtmosphereParams {       // versioned; a change is a world change (determinism hash)
     pub version: u32,
-    pub top_height_m: f32,          // 100_000
+    pub bottom_radius_m: f32,       // sphere fitted under the camera (Planet shape)
+    pub ground_altitude_m: f32,     // altitude of that ground above sea level
+    pub top_altitude_m: f32,        // 100_000 above sea level
     pub rayleigh_scattering: [f32; 3], pub rayleigh_scale_height_m: f32,
-    pub mie_scattering: [f32; 3], pub mie_extinction: [f32; 3], pub mie_scale_height_m: f32, pub mie_g: f32,
+    pub mie_scattering: [f32; 3], pub mie_extinction: [f32; 3], pub mie_scale_height_m: f32, pub mie_g: f32, // above the local ground
     pub ozone_absorption: [f32; 3], pub ozone_peak_m: f32, pub ozone_half_width_m: f32,
     pub ground_albedo: [f32; 3],
 }
@@ -77,7 +80,7 @@ GPU resources (registered with `render-core`, readable by any pass after `atmosp
 
 | Resource | Format | Parameterisation | Updated |
 |---|---|---|---|
-| `atmosphere.transmittance_lut` | 256 x 64 `Rgba16Float` | (height, cos view zenith), Bruneton/Hillaire mapping | when `AtmosphereParams` change |
+| `atmosphere.transmittance_lut` | 512 x 128 `Rgba32Float`, ln(optical depth) per channel (not transmittance: grazing rays reach T = 1e-9, below f16 and badly interpolated; experiments.jsonl). Not filterable: read with `transmittance_from_lut` (manual bilinear) | (height, cos view zenith), Bruneton/Hillaire mapping, written in heights above the ground to avoid f32 cancellation | when `AtmosphereParams` change |
 | `atmosphere.multiscatter_lut` | 32 x 32 `Rgba16Float` | (height, cos sun zenith) | when params change |
 | `atmosphere.sky_view_lut` | 192 x 108 `Rgba16Float` | (azimuth, non-linear elevation) around the camera | every frame |
 | `atmosphere.ap_volume` | 32 x 32 x 32 `Rgba16Float` | froxels over the view frustum, slices to 128 km; rgb = in-scattered radiance, a = mean transmittance | every frame |
@@ -91,24 +94,24 @@ Passes: `atmosphere.lut` (transmittance and multiple scattering, skipped when pa
 
 - GPU time: **0.5 ms** at the worst point of The Dive (ARCHITECTURE.md section 6 line "Atmosphere + aerial perspective"). Layer target 0.4 ms, leaving 0.1 ms margin. Basis: Hillaire's slides report about 0.31 ms total on a GTX 1080 (research 02 section 6, attribution slightly ambiguous). The 4070 SUPER has several times the 1080's shader throughput (8.9 vs 35.5 nominal FP32 TFLOPS; Ada's figure counts dual issue, so the real gain is smaller), so 0.4 ms at 1080p leaves room. Expected worst point: B0 orbit views, where every planet pixel ray-marches.
 - Split (provisional): `atmosphere.lut` 0 ms on normal frames (about 0.05 ms when params change), `atmosphere.sky` 0.1 ms, `atmosphere.composite` 0.25 ms at 1080p.
-- VRAM: under 2 MB (all LUTs above sum to about 0.5 MB).
+- VRAM: under 2 MB (all LUTs above sum to about 1.5 MB; the transmittance LUT is 1 MB).
 - Disk: 0 (LUTs are generated). Reference tables for the bench (libRadtran output) live in `bench/refs/public/atmosphere/`, under 10 MB.
 
 ## Metrics
 
 The physics test against a reference is the primary metric. The reference is **libRadtran** (uvspec), run once offline by the bench and committed as tables; **MYSTIC** (libRadtran's Monte Carlo solver, fully spherical geometry) is used for limb and low-sun cases, because DISORT's pseudo-spherical correction treats only the direct beam and is unreliable for near-horizon views and twilight. Bruneton 2017 run spectrally (more than 3 wavelengths) is the cheaper cross-check and measures the RGB-vs-spectral error by itself.
 
-Reference setup for the sky-dome scene: observer at 1,300 m on the Salt Lake Valley floor (40.70 N, 111.96 W), atmosphere profile `afglms` (mid-latitude summer), aerosol: libRadtran default rural profile scaled to the background AOD fixed by atmosphere-0002, ground albedo 0.3 Lambertian, wavelengths 380 to 780 nm in 5 nm steps, converted to Rec.709 radiance as in the contract. Sun elevations: -4, 2, 5, 15, 30, 60 deg. View grid: zenith 0 to 90 deg in 5 deg steps, relative azimuth 0 to 180 deg in 15 deg steps.
+Reference setup for the sky-dome scene: observer at 1,300 m on the Salt Lake Valley floor (40.70 N, 111.96 W), atmosphere profile `afglms` (mid-latitude summer), aerosol: OPAC continental clean (libRadtran's OPAC optical properties and profile, placed above the local ground, scaled to AOD 0.082 at 550 nm; chosen over the "rural" Shettle profile because OPAC publishes the natural-background AOD it is scaled to), ground albedo 0.3 Lambertian, Kurucz solar spectrum averaged to 5 nm, wavelengths 380 to 780 nm in 5 nm steps, converted to Rec.709 radiance as in the contract. Sun elevations: -4, 2, 5, 15, 30, 60 deg. View grid: zenith 0 to 90 deg in 5 deg steps, relative azimuth 0 to 180 deg in 15 deg steps.
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| `atmosphere.sky_radiance_rmse` (physics): relative RMSE of luminance over the view grid, plus mean chromaticity error Delta u'v' | `bench/scenes/atmosphere/sky-dome-slc`, sun elevations >= 5 deg, vs libRadtran DISORT 16 streams | luminance <= 10%, Delta u'v' <= 0.01 (provisional: tightened to 2x measured noise after the first run) | not measured |
-| `atmosphere.twilight_radiance_rmse` (physics) | same scene, sun -4 and 2 deg, vs MYSTIC | luminance <= 25% (provisional) | not measured |
-| `atmosphere.transmittance_err` (physics, numerics) | 1,000 random (height, direction) pairs: LUT vs CPU numerical integration with 10,000 steps | max relative error <= 0.5% | not measured |
-| `atmosphere.ground_irradiance_err` (physics): direct plus diffuse horizontal irradiance | `sky-dome-slc`, sun 15, 30, 60 deg, vs libRadtran `edir + edn` | <= 5% | not measured |
-| `atmosphere.limb_profile_err` (physics): radiance along a vertical cut through the limb | `bench/scenes/atmosphere/limb-400km` (camera at 400 km over 40.7 N), vs MYSTIC spherical | <= 20% RMSE (provisional) | not measured |
+| `atmosphere.sky_radiance_rmse` (physics): relative RMSE of luminance over the view grid, plus mean chromaticity error Delta u'v' | `bench/scenes/atmosphere/sky-dome-slc`, sun elevations >= 5 deg, vs libRadtran DISORT 16 streams | luminance <= 10%, Delta u'v' <= 0.01 (provisional: tightened to 2x measured noise after the first run) | 10.5%, 0.0080 (CPU sky integrator through the GPU LUTs; 9.1 to 12.6% per elevation, 7.0 to 11.4% outside 10 deg of the sun). Fails the luminance gate narrowly; see Log |
+| `atmosphere.twilight_radiance_rmse` (physics) | same scene, sun -4 and 2 deg, vs MYSTIC | luminance <= 25% (provisional) | 36.9% (sun -4 deg: 50.7%, 35% too bright; +2 deg: 12.3%). MYSTIC noise 1.5% (-4) and 0.5% (+2) per case in luminance |
+| `atmosphere.transmittance_err` (physics, numerics) | 1,000 random (height, direction) pairs: LUT vs CPU numerical integration with 10,000 steps | max relative error <= 0.5% | 0.41% max, 0.055% p99 (`natural_present_slc`); 0.17% max (Hillaire constants). RTX 4070 SUPER |
+| `atmosphere.ground_irradiance_err` (physics): direct plus diffuse horizontal irradiance | `sky-dome-slc`, sun 15, 30, 60 deg, vs libRadtran `edir + edn` | <= 5% | 5.4% (15 deg), 2.2%, 0.2%. Direct beam within 2.1% per channel at 15 deg and above; diffuse 3 to 18% low |
+| `atmosphere.limb_profile_err` (physics): radiance along a vertical cut through the limb | `bench/scenes/atmosphere/limb-400km` (camera at 400 km over 40.7 N), vs MYSTIC spherical | <= 20% RMSE (provisional) | 5.3% for tangent heights 0 to 32 km; engine 2 to 2.5x too bright from 36 to 88 km (single-exponential Rayleigh, see Log). MYSTIC noise 7.7% per case |
 | `atmosphere.lut_switch_delta`: radiance jump when the camera crosses 100 km | `dive-orbit-to-valley` around the crossing frame | <= 1% mean, no visible step (temporal FLIP <= noise) | not measured |
-| `pass.atmosphere` GPU ms p99 (sum of the three passes) | `dive-orbit-to-valley`, `stress-1000mph-100m` | <= 0.5 ms | not measured |
+| `pass.atmosphere` GPU ms p99 (sum of the three passes) | `dive-orbit-to-valley`, `stress-1000mph-100m` | <= 0.5 ms | not measured; only `atmosphere.lut` exists: 0.054 ms p50, 0.057 ms p99 when recomputed (slice 0.05 ms: 9% over), 0.0007 ms and 0 dispatches when skipped. RTX 4070 SUPER at 2,730 MHz median, P0 throughout, desktop in use |
 
 Realism (from M3): `sky.patch_kid_far` on photo-matched views (research 04 section 6), only after the human validation study.
 
@@ -125,14 +128,20 @@ Realism (from M3): `sky.patch_kid_far` on photo-matched views (research 04 secti
 
 ## Open questions
 
-1. **Which aerosol?** Research 04 says "run libRadtran at Salt Lake altitude/aerosol". Today's measured Salt Lake aerosol includes urban pollution, which ADR 0004's humans-removed world excludes. This spec proposes a natural background AOD of 0.05 to 0.10 at 550 nm; the exact value and season need a source (atmosphere-0002).
+1. **Which aerosol?** Decided by atmosphere-0002: OPAC continental clean, AOD 0.082 at 550 nm (Hess et al. 1998, Table 3), no urban component (ADR 0004). Still open, for the owner: it gives a valley-floor visual range of about 100 km, hazier than the 150 to 250 km often quoted for natural western-US visibility (IMPROVE; UNVERIFIED). OPAC's mixing layer is a global average; the Great Basin in a dry season may be cleaner. If an IMPROVE natural-conditions estimate for the Wasatch Front is pinned, the AOD is one number in the reference driver and one line in `derive_params.py`; season and dust/smoke events belong to `weather`.
 2. **RGB vs spectral (ARCHITECTURE.md open question 8).** The atmosphere is where RGB hurts most (Rayleigh goes as wavelength^-4; sunset colours depend on the spectrum). Measure first: Bruneton's spectral path vs its 3-wavelength path gives the error with no engine work. If twilight error dominates `atmosphere.twilight_radiance_rmse`, consider 4 to 6 wavelengths in the LUTs (cheap: they are tiny).
 3. **Ellipsoid vs sphere** for whole-disc views. The per-frame nadir sphere is exact near the camera and wrong by up to 21 km at the far limb. Is that visible? `atmosphere.limb_profile_err` will tell.
 4. **Ozone and the blue hour.** Ozone's Chappuis band is what keeps the twilight zenith blue. It is in the model but only at three wavelengths; check in the twilight metric.
 5. **Thresholds are provisional.** 10% luminance RMSE is a starting gate, not a goal: Hillaire reports close agreement with path tracing for Earth-like atmospheres, so the real error after the first measurement should be lower. Tighten to 2x measured noise once a baseline exists.
-6. **Aerosol height reference.** Hillaire and Bruneton measure the aerosol profile from the planet's bottom radius (sea level). Real boundary-layer aerosol follows the terrain. At the valley floor the two choices differ by 3x in aerosol extinction (visual range 245 vs 300 km). Proposed: aerosol density as a function of height above the local terrain (from a coarse terrain height field), sea level for Rayleigh and ozone. Costs one extra texture lookup in the LUT passes; decide with atmosphere-0002's data.
+6. **Aerosol height reference.** Decided by atmosphere-0002: aerosol is measured from the local ground, Rayleigh and ozone from sea level. Reasons: boundary-layer aerosol follows the terrain, and libRadtran itself places aerosol profiles relative to the model surface, so the reference and the engine agree by construction. Implemented with `ground_altitude_m` in `AtmosphereParams` (one ground height per LUT build, the sphere under the camera), not a terrain texture; a per-pixel terrain-following aerosol for B0/B1 views across mountains is not yet needed and would need the terrain height field in the sky pass.
 7. **Polarisation** is ignored. Real skies are strongly polarised 90 deg from the sun; only matters if `camera-optics` ever simulates a polariser or `water-lakes` reflections need it.
 
 ## Log
 
 - 2026-12-10: spec written (claude-agent-specs-b). Physics test against libRadtran and MYSTIC defined; budget 0.5 ms (target 0.4). M0 to M1.
+- 2026-12-10: atmosphere-0002 and 0003 (claude-agent-atmo). Crate `stw-atmosphere`: `AtmosphereParams`, CPU integrator (`transmittance`, Simpson, 10,000 steps), pass `atmosphere.lut` shaped to the render-core frame graph (2 dispatches, skipped while the params hash and resource generation are unchanged), CPU sky integrator used for validation only. Reference: libRadtran 2.0.6 run offline by `tools/reference/libradtran_ref.py` (524 cases, results cached per case in `$STW_DATA/refs/atmosphere/runs`, rerun bit-identical for DISORT and for seeded MYSTIC), tables in `bench/refs/public/atmosphere/` (1.3 MB). Engine parameters fitted to the same atmosphere by `derive_params.py`. Changes against this spec, all with numbers in `experiments.jsonl`:
+  - Transmittance LUT is 512 x 128 `Rgba32Float` holding ln(optical depth), and the mapping is written in heights above the ground. 256 x 64 `Rgba16Float` holding T has a 100% max error (grazing rays near the top have T near 1e-9); f32 km radii lose 2% of rho^2 near the ground to cancellation.
+  - Channels at 630/550/445 nm instead of 680/550/440. The direct-beam error of the red channel falls from 18% to 0.4% at sun 15 deg (and from 47% to 2.4% at 5 deg). Sky chromaticity error rises from 0.0057 to 0.0080 u'v'. Three wavelengths cannot match both the transmitted and the scattered light; this is open question 2, now measured.
+  - Aerosol pinned (open questions 1 and 6), and the haze and visual-range rows corrected: the first draft used the papers' aerosol, AOD 0.0053.
+  - Found, not fixed: (a) the single-exponential Rayleigh profile is 1.6x too dense at 30 km and 2.4x at 50 km against afglms, which makes the limb 2 to 2.5x too bright above 36 km. A tabulated 1D density profile would fix it (follow-up). (b) Henyey-Greenstein g = 0.685 misses the sharp OPAC aureole and the sky is 10 to 25% dark near the horizon: diffuse irradiance is 3 to 18% low. (c) Twilight at -4 deg is 35% too bright. Hillaire's isotropic multiple-scattering LUT is the suspect; not yet isolated.
+  - Sky metrics come from a CPU ray march through the GPU LUTs (no sky-view pass yet), so they measure the model and the LUTs, not a shipping pass.
