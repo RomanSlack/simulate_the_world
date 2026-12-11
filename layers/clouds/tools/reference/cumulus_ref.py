@@ -393,6 +393,9 @@ def tonemap(img, key):
     return np.clip(np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(np.maximum(x, 1e-12), 1 / 2.4) - 0.055), 0, 1)
 
 
+TAU_BINS = [0.0, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 1e9]
+
+
 def stage_finish():
     import flip_evaluator as flip
     import mitsuba as mi
@@ -417,6 +420,7 @@ def stage_finish():
                     views={}, ground_irradiance={})
     (OUT / "exr").mkdir(parents=True, exist_ok=True)
     tiles = []
+    lumtau = ["view,tau_lo,tau_hi,pixels,Y_mean,Y_p10,Y_p50,Y_p90"]
     for view in list(VIEWS) + [f"ground-irradiance-el{el:02.0f}" for el in GROUND_SUN_EL]:
         imgs, secs = [], 0.0
         for s in SETS:
@@ -459,8 +463,20 @@ def stage_finish():
                             "about half the rms noise of a vs b"),
             mean_luminance=float(lum(ref).mean()))
         tiles.append((view, tonemap(ref, key)))
+        tau = np.load(WORK / f"tau_{view}.npy")
+        pt = OUT / "exr" / f"{view}_tau.exr"
+        mi.Bitmap(tau.astype(np.float32)).write(str(pt))
+        manifest["views"][view]["files"]["line_of_sight_tau"] = dict(file=str(pt.relative_to(OUT)), sha256=hashlib.sha256(pt.read_bytes()).hexdigest())
+        Y = lum(ref)
+        for lo, hi in zip(TAU_BINS[:-1], TAU_BINS[1:]):
+            sel = (tau >= lo) & (tau < hi)
+            if sel.sum() >= 20:
+                v = Y[sel]
+                lumtau.append(f"{view},{lo:g},{hi:g},{int(sel.sum())},{v.mean():.5g},{np.percentile(v, 10):.5g},"
+                              f"{np.percentile(v, 50):.5g},{np.percentile(v, 90):.5g}")
         print(view, manifest["views"][view]["noise"], flush=True)
     (PUB / "cumulus_box_manifest.json").write_text(json.dumps(manifest, indent=1))
+    (PUB / "cumulus_box_lum_vs_tau.csv").write_text("\n".join(lumtau) + "\n")
     # gallery: contact sheet (views at 480 x 270, ground maps at 270 x 270)
     GALLERY.mkdir(parents=True, exist_ok=True)
     sheet = Image.new("RGB", (480 * 4, 270 * 2), (0, 0, 0))
