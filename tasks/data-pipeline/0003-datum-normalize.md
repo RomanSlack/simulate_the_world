@@ -2,9 +2,9 @@
 id: data-pipeline-0003
 layer: data-pipeline
 title: Normalize stage with known-offset injection tests
-status: claimed
+status: review
 owner: claude-agent-pipe
-branch:
+branch: data-pipeline/0002-0005-chain
 claimed_at: 2026-12-10
 depends: [data-pipeline-0002]
 metric: pipeline/datum_injection_err_m

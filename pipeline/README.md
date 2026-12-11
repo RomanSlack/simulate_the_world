@@ -110,7 +110,7 @@ The baseline epoch "Natural Present" (ADR 0004) needs today's terrain without hu
 ## Caching and disk
 
 - Every derived artifact is keyed by `sha256(input checksums, stage code version, parameters)`; a rebuild skips cached keys. The raw store is never edited.
-- **Global baseline: GLO-90**, 71.1 GB as distributed: that alone exceeds `terrain`'s 60 GB disk budget, so it must be re-encoded into pages. Target at most 35 GB (`data-pipeline-0005`; LERC at 1 cm was 0.51x of the distributed size for GLO-30 in S4, not yet measured for GLO-90).
+- **Global baseline: GLO-90**, 71.1 GB as distributed: that alone exceeds `terrain`'s 60 GB disk budget, so it must be re-encoded into pages. Measured (`data-pipeline-0005`): **28.37 GB** of `stw.hpage/1` pages at 1/8 m (target at most 35 GB). The raw tiles were deleted after the build (the raw budget below is 20 GB and `/data` reached 100% full from other jobs); `listing.jsonl` and `manifest.jsonl` (md5 per tile) stay, and `python -I pipeline/run.py ingest.glo90 download` refetches and verifies them in about 65 minutes.
 - **GLO-30 per region on demand**, from the AWS cloud-optimized copy by range reads, as a background job; LRU cache with a 15 GB budget; regions on golden camera paths pinned.
 - **Lidar for showcase regions only**: Salt Lake Valley at 1 m about 1.4 GB, at 0.5 m about 5.5 GB.
 - Disk plan inside terrain's 60 GB: GLO-90 pages 35 + GLO-30 cache 15 + SLV lidar 6 + derived class pages and headroom 4. Raw downloads are separate and deletable after a build (S4 left 1.9 GB of test encodings; `$STW_DATA` is 6.9 GB today including tools and spike builds, raw data 0.8 GB).
@@ -159,7 +159,7 @@ Guarantees: deterministic (rebuild gives identical page hashes); no page mixes p
 
 - **GPU and CPU per frame:** 0 ms. The pipeline never runs at frame time. Page decode and upload belong to `streaming`.
 - **Disk:** within `terrain`'s 60 GB (plan above); raw store at most 20 GB outside builds.
-- **Build time (targets, not measured):** Salt Lake Valley showcase (1,300 km^2 at 1 m, all stages) at most 2 hours on the reference machine; one GLO-30 region of 1 x 1 degree at most 10 minutes after download; global GLO-90 at most 12 hours.
+- **Build time (targets, not measured):** Salt Lake Valley showcase (1,300 km^2 at 1 m, all stages) at most 2 hours on the reference machine; one GLO-30 region of 1 x 1 degree at most 10 minutes after download; global GLO-90 at most 12 hours. Measured: global GLO-90 **6 h 40 min** wall (12 workers on a machine at load 30 to 55 from other agents; level 9 5.1 h, level 8 1.1 h, levels 7 to 0 about 25 min); S4 GLO-30 tile 33 to 95 s; S4 lidar tile 387 to 447 s.
 - **Network:** global GLO-90 is a one-time 71 GB download; GLO-30 regions are about 22 MB per 1 x 1 degree tile (589 GB / 26,450).
 
 ## Metrics
@@ -172,7 +172,7 @@ Guarantees: deterministic (rebuild gives identical page hashes); no page mixes p
 | `pipeline/pyramid_consistency_err` (consistency contract) | all pages of a build, `dive-orbit-to-grass` footprint first | <= 1 quantization step | **0.5 step** on every parent page of `s4-glo30-n40w112` (77) and `s4-lidar1m-x43y450` (592); border samples bit-identical (403,168 and 4,261,088 checked, 0 mismatches; face-edge test on synthetic data) |
 | `pipeline/unhuman_holdout_rmse_m`, with roughness ratio 2-8 m, slope median error and closed-depression volume | quarry spike hold-out placements (6 natural steep spots, 58.8 ha mask); later every un-humaned feature on `valley-flyover` | RMSE <= 5 m at this mask size, roughness ratio 0.8 to 1.25, slope error <= 2 deg, depressions <= the real ground's (1 to 74 m^3) | biharmonic: 10.4 m mean, 0.21 to 0.25, <= 2.4 deg, up to 28,700 m^3; plus roughness and fill: 10.7 m, 0.74 to 1.37, +2.7 to +5.4 deg, 0 |
 | `pipeline/human_mask_recall` | hand-labelled feature set in the Salt Lake Valley | >= 0.95 by area, false positives <= 2% on natural windows | not measured |
-| `pipeline/global_bytes_gb` (disk) | global GLO-90 build | <= 35 GB | 71.1 GB as distributed (measured) |
+| `pipeline/global_bytes_gb` (disk) | global GLO-90 build | <= 35 GB | **28.37 GB** (`glo90-global`, 780,609 pages, levels 0 to 9, scale 1/8 m; 0.40x the 71.06 GB distributed); level-9 pages 19.67 GB at 4.14 bits per sample |
 | `pipeline/build_reproducible` | any build twice from scratch | identical page hashes | **identical** `index.bin` (all page sha256) on rebuild from scratch, also with a different worker count; both S4 builds (GLO-30 tile 33 to 95 s, lidar tile 387 to 447 s) |
 
 ## Reference material for evaluation
@@ -193,3 +193,4 @@ Guarantees: deterministic (rebuild gives identical page hashes); no page mixes p
 ## Log
 
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-data). Grounded in S4 (datums, sizes, Copernicus errors), the GLO-90 bucket listing (71.1 GB), terrain-0007 roughness spectra, and the quarry un-humaning spike. Follow-up tasks `data-pipeline-0002` to `0008`; spike `0009`. Study code (not pipeline code yet) in `pipeline/studies/`.
+- 2026-12-10/11: Tasks `data-pipeline-0002` to `0005` to review (claude-agent-pipe, branch `data-pipeline/0002-0005-chain`). Code: `pipeline/catalog` (11 STAC items, profile gate, ATTRIBUTION), `pipeline/normalize` (world frame ITRF2020 @ 2020.0, fail closed, injection suite), `pipeline/tile` (hpage codec, shared-lattice quantization, area-weighted pyramid, canonical borders, verify, figures), `pipeline/ingest` (GLO-90 download); 21 tests in `pipeline/tests` (`python -I -m pytest pipeline/tests`). Measured: datum injection 4.4 mm worst over 23 cases; 6 NGS marks (chain within 3 mm of NGS's GEOID18, 5 of 6 marks within 2 cm raw); pyramid consistency 0.5 step and 0 border mismatches on both S4 builds (all pages) and on 400 sampled pages of the global build; rebuilds byte-identical; lidar 0.78 MB/km^2 for the whole pyramid at 7.8 mm max error (S4 LERC 1.06 at 1 cm); GLO-90 global 28.37 GB, 100 random level-9 pages within 0.5 step of a fresh evaluation of the source. Contract changes recorded in Outputs (codec 2, no data, shared lattice, package layout) and the sample level rule (GLO-30 at 18). Land only: GEBCO ocean is `data-pipeline-0010`. Maturity stays M1 until `terrain` reads these pages in the engine. Gallery 300 (coverage, global hillshade, Wasatch zoom).

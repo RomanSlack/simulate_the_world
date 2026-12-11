@@ -19,9 +19,19 @@ TWIN_PEAKS = (40.5958, -111.7311)
 
 
 def sample(root, idx, plevel, lat, lon):
+    """Bilinear between the four nearest cell means (canonical keys across face edges), so a
+    hillshade at more pixels than cells shows the surface, not the cell staircase."""
     st = build.level_store(root, idx, plevel)
-    f, i, j, _, _ = geo.latlon_to_cell(lat.ravel(), lon.ravel(), plevel + 8)
-    return st.cells(f, i, j).reshape(lat.shape)
+    lv = plevel + 8
+    f, i, j, fi, fj = geo.latlon_to_cell(lat.ravel(), lon.ravel(), lv)
+    x, y = i + fi - 0.5, j + fj - 0.5
+    x0, y0 = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    tx, ty = x - x0, y - y0
+    acc = np.zeros(x.shape)
+    for dx, dy, w in ((0, 0, (1 - tx) * (1 - ty)), (1, 0, tx * (1 - ty)), (0, 1, (1 - tx) * ty), (1, 1, tx * ty)):
+        cf, ci, cj = geo.canonical_cell(f, lv, x0 + dx, y0 + dy)
+        acc += w * st.cells(cf, ci, cj)
+    return acc.reshape(lat.shape)
 
 
 def hillshade(h, dx, dy, az=315.0, alt=40.0, z=1.0):
