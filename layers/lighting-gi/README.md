@@ -1,0 +1,237 @@
+# Layer: Shadows, sky light and global illumination (`lighting-gi`)
+
+**Maturity:** M1 (Specced). No code yet.
+**Bands:** all (B0 to B6)
+**Depends on:** `celestial` (Sun and Moon positions, angular radii, top-of-atmosphere irradiance), `atmosphere` (`sun_radiance`, `sky_irradiance`, `atmosphere.sky_sh9`, sky-view LUT), `clouds` (`cloud_sun_transmittance`, `clouds.sky_sh9`, `clouds.sky_view`), `terrain` (height pages and `terrain_height`), `render-core` (frame graph, `vis.buffer`, `vis.depth`, `vis.motion`, `color.hdr`, cluster pools, optional ray query), `core-coords` (camera-relative offsets, camera cell), `procgen-core` (integer hashing for sample sequences), `ecology` and plant layers (far-field BRDF bakes, leaf area density, later)
+**Depended on by:** `materials` (every BRDF evaluates its light through this layer's buffers and Slang functions), `grass`, `shrubs`, `trees-conifer`, `flowers` (transmission, sky occlusion), `water-lakes` and `ocean` (`reflect_radiance`), `ecology` (the handoff from statistical to cast shadows), `camera-optics` (scene luminance), `bench` (light-transport tests against Mitsuba 3)
+
+## Purpose
+
+How light from the Sun, the Moon and the sky reaches every visible surface: whether the sun disc is visible from a point (shadows from mountains 20 km away down to a grass blade 2 cm away), how much of the sky a point sees (sky light and ambient occlusion), light bounced from the ground and terrain, the prefiltered environment for specular reflection, reflections of terrain in calm water, and the rule that keeps far-field lighting equal to the aggregate of near-field lighting. It publishes per-pixel **light inputs** (visibility, irradiance, prefiltered radiance) and Slang functions; it does **not** evaluate surface BRDFs and BTDFs (`materials`, and plant layers for leaf optics), scatter light in the air (`atmosphere`) or in clouds (`clouds`), compute where the Sun and Moon are (`celestial`), or apply exposure and tone mapping (`camera-optics`). Shadowing *inside* a far-field material cell (a forest canopy seen from 50 km) is baked into that material by `ecology`; this layer casts only shadows from geometry it can resolve.
+
+## What reality looks like
+
+| Quantity | Value | Source |
+|---|---|---|
+| Sun angular diameter | 0.53 deg (0.524 to 0.542 over the year) | `celestial` spec |
+| Penumbra width | w = 0.0093 x (occluder-to-receiver distance): a grass tip 5 cm above soil 0.47 mm; a 1 mm hair 1 cm above a leaf 93 um; a 15 m fir crown edge 14 cm; a ridge 5 km away 46 m; a cloud base 2 km up 19 m | tan(0.53 deg), computed |
+| Pixel footprint at 1080p, 60 deg vertical FOV | 9.7 x 10^-4 rad, so 9.7e-4 x D at camera distance D | 60 deg / 1080 px, computed |
+| When a shadow edge is soft on screen | penumbra wider than a pixel when the occluder-to-receiver distance exceeds 0.104 D: contact shadows look hard, shadows of distant occluders look soft at every camera distance | ratio of the two rows above |
+| Wasatch shadow length | relief about 2,150 m (Twin Peaks 3,453 m over a 1,300 m valley floor): 12.2 km of shadow at sun elevation 10 deg, 5.9 km at 20 deg, 3.7 km at 30 deg | terrain spec heights, computed |
+| Direct normal irradiance, clear, valley floor, sun near zenith | about 1,100 W/m^2 (broadband Beer-Lambert with the atmosphere spec's optical depths: Rayleigh 0.083, background aerosol 0.05 to 0.10, ozone about 0.03). Replaced by libRadtran `edir` from atmosphere-0002 | computed from the atmosphere spec |
+| Diffuse fraction of horizontal irradiance, clear sky | about 0.1 to 0.2 (Erbs et al. 1982 hourly correlation gives about 0.165 at high clearness index; exact value UNVERIFIED, superseded by libRadtran `edn`) | Erbs, Klein, Duffie 1982, Solar Energy 28(4) |
+| Shadow-to-sunlit irradiance ratio, horizontal ground, sun at 60 deg | about 0.10 (sky about 100 of about 970 W/m^2), lower still where the occluder also hides sky. **This ratio is the single number this layer most needs to get right** | computed from the two rows above |
+| Illuminance range | daylight about 10^5 lx; full Moon 0.32 lx above the atmosphere; clear moonless night of order 10^-3 lx | `celestial` spec (night value UNVERIFIED there) |
+| Light under closed forest canopies | sunflecks supply 37 to 68% of seasonal total PAR beneath intact canopies: under trees the light is mostly sun through gaps, not diffuse bounce, so shadow resolution under trees matters more than diffuse GI | Canham et al. 1990, Can. J. For. Res. 20: 620-631 |
+| Leaf area index | temperate evergreen forests 5.1 to 6.7 (highest natural class); deserts 1.3 +/- 0.9 | Asner, Scurlock, Hicke 2003, Global Ecol. Biogeogr. 12: 191-205 |
+| Canopy gap fraction | P(theta) = exp(-G Omega LAI / cos theta), G = 0.5 for spherical leaf angles. Fir stand, LAI 6, clumping Omega 0.6 (UNVERIFIED range 0.5 to 0.8), sun 60 deg high: P = 0.125. Alpine grass, LAI 2, sun 30 deg high: 0.135 of the beam reaches the soil between blades | Nilson 1971; Ross 1981; computed |
+| Leaf optics | near infrared: reflectance and transmittance both about 0.5; visible: chlorophyll absorbs, with a small green peak near 550 nm (visible reflectance and transmittance of order 0.05 to 0.15, UNVERIFIED until pinned from LOPEX93 by the plant layers) | Jacquemoud and Ustin 2019, *Leaf Optical Properties* |
+| Backlit blade | transmitted radiance T E / pi: with T = 0.1 and E = 1,000 W/m^2 it is 32 W m^-2 sr^-1, close to sunlit soil at albedo 0.15 (48) and several times the blade's own shaded face. This is the glow of backlit grass on Twin Peaks in the morning | computed |
+| Ground albedo | conifer forest 0.05 to 0.15; desert 0.20 to 0.45; fresh snow 0.8 to 0.9 | Oke 1987 (via the `ecology` spec); snow UNVERIFIED |
+| Water reflectance | 0.02 at normal incidence (n = 1.33), rising to 1 at grazing: a calm tarn mirrors the cirque wall | Fresnel equations |
+| Earth curvature on far horizons | drop d^2 / 2R: 196 m at 50 km, 785 m at 100 km (refraction coefficient about 0.13 reduces it by 13%) | computed |
+
+## Decision 1: sun visibility is split along the shadow ray by occluder distance
+
+The penumbra row above is the key fact. A shadow only has to be as sharp as its penumbra or the pixel, whichever is larger, and the penumbra grows with occluder distance. So each occluder range gets the cheapest representation that resolves it, and the ranges are combined along the shadow ray:
+
+| Segment of the sun ray | Representation | Why |
+|---|---|---|
+| beyond r_h (far: ridges, mountains, the planet's limb) | **Horizon maps**: for each texel of a resident terrain page, the horizon elevation angle in 16 azimuth sectors (u16 each), from terrain farther than r_h (4 horizon texels at that page's level), Earth curvature and refraction included. Visibility is the fraction of the limb-darkened sun disc above the interpolated horizon, so the 46 m penumbra of a ridge 5 km away comes out analytically | **Sun-independent**: the sun can move (time of day, the time-slider) at zero cost, unlike shadow maps, whose cached pages all invalidate when the light moves (UE virtual shadow map docs). Also yields sky visibility and terrain bounce for free (Decision 2). Linear-time construction per direction (Timonen and Westerholm 2010) |
+| r_c to r_m (mid: trees, boulders, cliffs, terrain detail below horizon-map resolution) | **M2: two sun shadow cascades**, 2048^2 depth each, rasterized from the sun through `render-core`'s cluster pipeline. Fitted to view depths [near, 16 d] and [16 d, min(512 d, 10 km)], d = camera distance to surface: texels 0.009 d and 0.29 d, under the pixel footprint at each cascade's far end. **Upgrade (if spike S11 passes): one ray query per pixel against the same clusters** | Rasterized cascades are what M2 can depend on (ADR 0001: ray query is experimental). Their cost scales with caster triangles, which is why S11 exists |
+| 0 to r_c (contact: grass blades, pebbles, hairs, the blade's own base) | **Screen-space contact shadows**: 16-step march toward the sun in `vis.depth`, r_c = min(2 m, 40 px of footprint) | Millimetre texels over a meadow are unaffordable in a shadow map; contact shadows have hard edges anyway (0.104 D rule) |
+| below the resolved scale (unresolved roughness, sub-pixel blades, canopy interiors) | **Statistical**, owned by the material that omits the geometry: masking-shadowing of omitted terrain octaves (Smith form with the slope variance `terrain` knows analytically), canopy gap fraction for grass density fields, `ecology`'s baked far-field BRDFs | Lighting cannot shadow geometry that is not drawn. See Decision 4 |
+
+**Combination.** For opaque occluders a point sees the sun only if no segment blocks it, so visibility is the **minimum** of the segment terms, not their product: where two representations overlap (the same ridge in a cascade and in the horizon map) the minimum does not double-darken the penumbra, the product would. Cloud transmittance (`clouds::cloud_sun_transmittance`) is an independent medium and **multiplies**. Atmospheric transmittance is already inside `atmosphere::sun_radiance(pos)`, per point, so terminator reddening across the B0 disc is correct.
+
+**Key light.** One body gets the full shadow path: the Sun while any part of its refracted disc is above the apparent horizon at the camera (accepting `celestial` open question 5: below 100 km camera height, lighting uses the refracted direction), otherwise the Moon if it is up. The other body, when up, gets horizon and cloud visibility only. When the Sun sets its direct term is already zero, so the switch cannot pop.
+
+**Why not ray tracing for everything now?** Spike S2 showed ray query *works* on this driver. The blocker is acceleration-structure maintenance for geometry that is generated live and moved by wind:
+- wgpu 31's `AccelerationStructureFlags::ALLOW_UPDATE` is documented as "currently this is unimplemented and will build as normal" (`wgpu-types-31.0.1/src/ray_tracing.rs`), so every wind-animated BLAS is a full rebuild each frame;
+- TLAS instances live in a CPU-side `Vec<Option<TlasInstance>>` and BLAS sizes are CPU-declared, against a GPU-driven residency design (S1b, ADR 0001: few large dispatches, CPU cost per call 0.5 to 2.9 us);
+- no BLAS memory budget exists yet: tens of bytes per triangle over a 16.8 M triangle terrain pool alone (`terrain`: 131,072 slots x 128 triangles) would not fit, so only casters near the sun frustum can be in it.
+
+What would make RT the default: `vulkaninfo` on the reference machine (checked 2026-12-10, driver 580.178.04) reports **`VK_NV_cluster_acceleration_structure` and `VK_NV_partitioned_acceleration_structure`**. These build acceleration structures from clusters of up to 256 triangles with GPU-written arguments, which matches `render-core`'s cluster format (at most 128 triangles, 256 vertices) and our GPU-driven residency; NVIDIA claims up to an order of magnitude faster builds for such geometry (vendor claim, unmeasured here). wgpu does not expose them, so this is a `wgpu-hal` escape hatch that ADR 0001 allows per pass behind an ADR. Spike S11 measures wgpu ray query and, optionally, this path against the raster cascades.
+
+## Decision 2: sky light is one horizon integral with two horizon sources; no probe GI at M2
+
+Outdoors in daylight the indirect light that matters is, in order: sky light seen through the gaps the surroundings leave, light bounced off nearby terrain and ground, then multiple scattering inside canopies. Interiors, where probe GI earns its cost, barely occur on the Dive.
+
+- **Sky visibility** is the cosine-weighted integral, over azimuth, of the sky arc above the horizon angle h(phi). GTAO (Jimenez et al. 2016) evaluates exactly this from screen-space horizons. This layer feeds it **h(phi) = max(h_screen(phi), h_far(phi))**: screen-space horizons for near geometry within the GTAO radius, horizon-map angles for far terrain. One integral, two sources, so near and far sky occlusion agree by construction. Output: sky visibility, a bent normal, and a cone for specular occlusion.
+- **Sky light** = atmosphere/cloud sky radiance (SH9) integrated over the visible cone (ambient aperture form, Oat and Sander 2007) at M2. The Mitsuba comparison decides whether a better integral is needed.
+- **Occluded directions are not black.** Directions below h(phi) see terrain, whose radiance is approximated as ground albedo x ground irradiance / pi (camera-local mean at M2), plus GTAO's multi-bounce fit for near geometry. A snowfield or a bright playa lights the shaded wall opposite it; a black occluded hemisphere would make every cirque too dark.
+- **Specular environment:** a GGX-prefiltered cube (6 x 64^2 with mips) built each frame from `atmosphere.sky_view_lut` and `clouds.sky_view`, attenuated by the specular-occlusion cone.
+
+**Why no probe GI (DDGI, GI-1.0, Lumen-class) at M2, with numbers:**
+
+| Method | Published cost | Fit for us |
+|---|---|---|
+| DDGI irradiance probes | diffuse 1.0 ms, glossy 1.1 ms, RTX 2080 Ti, 1080p (McGuire, GTC 2019); needs ray-traced probe updates | Planet-scale cascading unproven (research 02); leaks through thin foliage; needs the same acceleration structures as RT shadows |
+| GI-1.0 (screen probes + hash-grid world cache) | 1.9 to 3.4 ms, RTX 3080, 1080p, 1/4 spp (Boisse et al. 2023, Table 1) | Over the whole 2.0 ms lighting line alone |
+| Lumen | budgeted at 4 ms (60 fps) and 8 ms (30 fps) at 1080p on consoles (Epic Lumen performance guide) | Twice our whole line |
+| ReSTIR GI | adds 8 to 18 ms at 1080p on an RTX 3090 (Ouyang et al. 2021) | Out |
+| 3D radiance cascades | demonstrated 2026 (research 02), no timings | Too early |
+
+The expected payoff is also small where the Dive spends its time. Under a fir canopy, sunflecks carry 37 to 68% of the light (Canham 1990), which is a shadow-resolution problem. On the open summit, sky plus terrain bounce dominate shaded surfaces, which Decision 2 covers. So probe GI is **not specced for M2**. A 0.30 ms slot is held in the budget, and `lighting.irradiance_err` against Mitsuba in the `forest-edge` and `cirque` scenes decides at M3 whether to spend it (a sparse clipmap of irradiance probes traced against a coarse proxy is the candidate). If those scenes pass without probes, the slot goes back to the frame headroom.
+
+## Decision 3: foliage transmission is the material's; visibility is two-sided
+
+Leaves and blades transmit (backlit blade row above). This layer's visibility terms never use n.l: they are visibility of the sun disc *from the point*, valid for both faces, and `sky_irradiance` takes any normal, including -n for the back face. The plant layer's material multiplies them by its BRDF and BTDF. For grass and canopies drawn as density fields (B2 to B4 far field), the beam that reaches the soil and the lower blades is the gap fraction above. Plant layers publish leaf area density per cell; this layer's `canopy_transmittance` turns it into transmittance along the sun ray, so grass shadows its own base before the blades are geometry, and the value matches what the blades produce once they are (Decision 4).
+
+## Decision 4: multi-scale consistency (far-field lighting equals aggregated near-field lighting)
+
+ARCHITECTURE.md section 4 requires that aggregating children reproduce the parent. For lighting this means: **the mean outgoing radiance of a footprint rendered at band b equals the box-filtered mean of the same footprint rendered with the finer representation, under the same light.** Spike S7 already measured the failure this layer must prevent: unresolved terrain roughness darkens every LOD split by 0.14 to 0.22 8-bit levels, -3.0 levels over 20 levels, invisible to geometric pop metrics. Rules:
+
+1. **Every occluder scale is counted exactly once.** Each pixel has a resolved scale `s_res = max(geometry LOD error at the pixel, the finest shadow technique covering it)`. Above `s_res` this layer casts shadows; below it the material's statistical term does (masking-shadowing of omitted octaves, gap fractions, `ecology`'s bakes). This layer publishes its part as `light.resolved_scale` per pixel; materials take the max with the cluster's `lod_error_m`.
+2. **Far-field materials are lit with external visibility only.** `ecology`'s baked RossThick-LiSparse kernels already contain the canopy's self-shadowing and multiple scattering, so this layer adds terrain, cloud and resolved-caster visibility, never sub-cell AO, on those materials. When a stratum cross-fades to instances (`band_blend`), the material blends its bakes with the same weight while this layer's cast shadows fade in: `ecology/handoff_luma_step` and `lighting.consistency_luma_bias` measure that step.
+3. **The bakes use this layer's reference.** `ecology-0008` bakes far-field BRDFs from renders of the near-field generators. Those renders must use the Mitsuba light-transport setup defined below (same sun disc, sky, and leaf transmission), or the far field and the near field are lit by two different physics.
+4. **Horizon maps at every level read the same area-weighted height pyramid as the terrain**, so a coarse horizon is the horizon of the coarse surface, and the max over levels makes the combined horizon monotone under refinement.
+5. **Measured, not assumed:** the S7 method with lighting on, per handoff (Metrics).
+
+## Representation per scale band
+
+| Band | Sun and Moon visibility | Sky and indirect | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Horizon maps of coarse terrain levels (mountain shadows near the terminator are kilometres long); cloud column transmittance; atmosphere transmittance per point | Sky irradiance must vary across the disc (night side zero), so the camera-local `atmosphere.sky_sh9` is wrong here: needs a ground-irradiance LUT E(height, cos sun zenith) from `atmosphere` (request, Open question 2). Far-field materials carry canopy shading | none: horizon levels refine with the terrain pages; checked by `lighting.consistency_luma_bias` |
+| B1 (200 to 10 km) | Horizon maps; cloud shadow map cascades | Same LUT, then SH9 below 10 km; GTAO starts to see terrain relief | Far cascade switches on below 10 km of camera distance, faded over 10 to 7 km; the minimum combination makes the overlap invisible |
+| B2 (10 to 1 km) | Horizon + far cascade (texel about 0.29 d) for tree aggregates, cliffs and ridgelets; clouds | SH9 sky through GTAO plus far horizon; terrain bounce | Near cascade fades in below 1 km |
+| B3 (1 km to 100 m) | Horizon + both cascades: per-tree shadows; canopy transmittance for grass density fields | same | Contact shadows switch on as blades become geometry (r_c grows with the footprint) |
+| B4 (100 m to 1 m) | Horizon + cascades + contact shadows for blades and pebbles; leaf transmission two-sided | same; GTAO resolves clumps and blade bases | At 40 mm (S8's surface-to-relief handoff) the hero organ's relief march casts its own micro-shadows; this layer keeps supplying direction, disc radius and visibility from outside the organ |
+| B5 (1 m to 1 mm) | Same, in the hero local frame (`core-coords`); the 0.53 deg disc makes 93 um penumbrae from 1 mm hairs, which the relief march resolves | same | none |
+| B6 (1 mm to 10 um) | Light source only: direction, irradiance, visibility of the organ point; transmitted microscope illumination belongs to `camera-optics` | sky irradiance at the organ | terminal |
+
+## Inputs
+
+- `celestial`: `SkyState` Sun and Moon ECEF positions, angular radii, `sun_disc_radiance(mu)` (limb darkening), `sun_irradiance_toa`, `moon_irradiance_toa`, refracted direction (open question 5 there).
+- `atmosphere`: Slang `sun_radiance(pos_rel_camera)`, `sky_irradiance(normal)`, `sky_radiance(view_dir)`; `atmosphere.sky_sh9`, `atmosphere.sky_view_lut`, `atmosphere.transmittance_lut`; CPU `sun_radiance_at`, `transmittance` for the reference export. **Request:** a ground-irradiance LUT E(height, cos sun zenith) for B0 and B1.
+- `clouds`: Slang `cloud_sun_transmittance(pos_rel_camera)` (shadow map cascades within 200 km, column beyond); `clouds.sky_sh9`, `clouds.sky_view`; tolerance 0.02 absolute vs CPU.
+- `terrain`: resident height pages and their page table on the GPU (area-weighted, relative heights), `terrain_height` in Slang, `height_at` on the CPU for the horizon reference. **Request:** expose the height page cache as a shared frame resource (`terrain.height_pages`).
+- `render-core`: `vis.buffer`, `vis.depth`, `vis.material_id`, `vis.motion`, `color.hdr`, `frame.uniforms`, cluster pools and `ClusterHeader` (to rasterize shadow cascades through the same culling and visibility code with a sun camera), optional `EXPERIMENTAL_RAY_QUERY`.
+- Plant layers (later): leaf area density per cell for `canopy_transmittance`; `band_blend` per stratum.
+- `procgen-core`: `seed4` integer hash for per-pixel sample sequences; blue-noise masks are generated by code at build time (void and cluster), never authored files (hard rule 1).
+
+## Outputs (contract)
+
+**Units:** radiance and irradiance in the atmosphere convention (W m^-2 sr^-1 and W m^-2 per linear Rec.709 channel). Visibilities are unitless in [0, 1]. Buffers are at `render_resolution`.
+
+GPU resources:
+
+| Resource | Format | Meaning | Written by |
+|---|---|---|---|
+| `light.key` | uniform | key body (Sun or Moon), camera-relative direction, angular radius, secondary body direction and irradiance | `lighting.sun` |
+| `light.sun_vis` | `R16Float` | visibility of the key body's disc from the pixel's surface point: min(contact, cascade, horizon) x cloud transmittance. Two-sided (no n.l) | `lighting.sun` |
+| `light.sky_vis` | `Rgba8Unorm` | xy: bent normal (octahedral), z: cosine-weighted sky visibility, w: specular occlusion cone (cos of half angle) | `lighting.sky` |
+| `light.resolved_scale` | `R16Float` | metres: occluders larger than this are shadowed by this layer; smaller ones belong to the material's statistical term (Decision 4) | `lighting.sun` |
+| `light.env` | cube 6 x 64^2 `Rgba16Float`, 7 mips | GGX-prefiltered sky and cloud radiance at the camera | `lighting.env` |
+| `light.reflection` | `Rgba16Float`, water pixels only | radiance reflected by water: screen-space reflection of the opaque frame, falling back to the horizon panorama, then `light.env` | `lighting.reflect` |
+| `light.horizon_pages` | storage, 16 x u16 per horizon texel, one page per resident terrain page | horizon elevation per azimuth sector (curvature and refraction included); also used by `water-lakes` for terrain silhouettes | `lighting.horizon` |
+
+Slang module `lighting` (what materials call; never re-implement):
+
+```
+KeyLight key_light(uint2 pixel, float3 pos_rel_camera);  // dir, radiance = atmosphere::sun_radiance(pos) x light.sun_vis, disc radius
+float3 sky_irradiance(uint2 pixel, float3 n);            // any normal, including -n for transmission; sky SH x visibility cone + terrain bounce
+float3 sky_specular(uint2 pixel, float3 r, float roughness); // light.env x specular occlusion
+float3 reflect_radiance(uint2 pixel, float3 dir, float roughness); // water: from light.reflection (request from water-lakes accepted)
+float  canopy_transmittance(float3 pos_rel_camera, float3 dir, LadQuery lad); // Beer-Lambert through a leaf-area-density field
+float  resolved_scale(uint2 pixel);
+```
+
+CPU side (tests and the reference export):
+
+```rust
+pub enum LightingMode { Live, HistoryFree { spp: u32 } }       // bench sets HistoryFree for golden frames
+pub fn horizon_ref(lat: f64, lon: f64, azimuth: f64, pyramid: &HeightPyramid) -> f64; // f64 brute force, curvature + refraction
+pub fn key_body(sky: &SkyState, camera: WorldPos) -> KeyBody;  // the switching rule above, for tests
+pub fn export_mitsuba(scene: &BenchScene, t: SimTime, out: &Path) -> MitsubaManifest; // geometry from the layers' CPU generators
+```
+
+**Frame order (requires an ARCHITECTURE.md section 6 change, ADR via lighting-gi-0006).** Light inputs depend only on depth and geometry, so `lighting.horizon`, `lighting.sun`, `lighting.sky` and `lighting.env` run **after the visibility buffer and before material resolve**; each material's resolve pass then evaluates its own BRDF with these inputs (no ubershader; ARCHITECTURE section 6b). `lighting.reflect` runs after opaque material resolve and before `water.surface`. Section 6 currently lists lighting after volumes.
+
+**Determinism rules (normative):**
+1. All outputs are ephemeral per-frame values (ADR 0008 point 2): GPU floats allowed; nothing persists in `world-state`.
+2. Discrete choices (cascade fits, which horizon pages exist, which casters enter a cascade or a BLAS, key body) are functions of integer keys and the CPU's f64 camera pose, never of GPU float comparisons.
+3. Sample sequences come from `seed4(pixel, frame_index, pass_id, world_seed)` and code-generated blue noise. No unseeded randomness, no clock.
+4. **No float atomics in any accumulation** (summation order varies run to run). Use integer or fixed-point atomics or fixed-order reductions.
+5. Every temporal estimator has a **history-free equivalent**: the same estimator with more samples in one frame and no reuse (GTAO 16 slices x 32 steps; contact shadows at full step count; ray-query shadows at 64 disc samples). `HistoryFree` frames are what golden images, determinism hashes and the Mitsuba comparison use. `Live` frames are deterministic after a fixed warm-up from a fixed start (the lead's rule for clouds, 2026-12-10); the bench may hash those too. Image hashes are per (GPU, driver) (bench open question 4).
+
+## Budgets
+
+ARCHITECTURE.md section 6 gives "Lighting / GI / shadows" **2.0 ms**. Kept, split as below. Worst point: landing at Twin Peaks (B4, grass blades, trees within 1 km, a tarn in view). Proposed `bench/budgets.toml` lines:
+
+| Pass | M2 content | GPU ms |
+|---|---|---|
+| `lighting.horizon` | horizon pages for newly resident terrain pages, amortized (Timonen 2010: 1024^2 x 64 directions at 23 fps on a GTX 280; scaled by about 50x nominal FP32 to this GPU and 16 directions, about 0.25 ms per 10^6 texels, UNVERIFIED) | 0.10 |
+| `lighting.sun` | 2 cascades (raster through render-core), contact shadows, horizon and cloud terms, penumbra, `light.resolved_scale` | 0.80 |
+| `lighting.sky` | GTAO at half resolution (0.5 ms on a PS4 at 1080p, Jimenez et al. 2016; this GPU is many times faster) + far-horizon merge + bent cone + bounce + filter | 0.30 |
+| `lighting.env` | prefiltered cube from the sky views | 0.05 |
+| `lighting.reflect` | SSR + horizon panorama, only when water pixels exist | 0.25 |
+| held: `lighting.indirect` | probe GI only if M3 metrics demand it; otherwise returned to headroom | (0.30) |
+| margin | | 0.20 |
+| **Total** | | **2.00** (M2 spend 1.50) |
+
+- Above 10 km camera distance (B0, B1) cascades and contact shadows are off: about 0.4 ms total, which leaves room in the frame where `clouds` takes its full 1.5 ms.
+- **The 0.80 ms sun line is the risk.** Two cascades re-rasterize every caster in them. Raster cost on this GPU: 0.33 ms for 2.45 M triangles (render-core metrics). B4 content will have several times that, and wind animation defeats page caching (UE docs: World Position Offset "always invalidates cached pages every frame"). S11 measures it against ray query.
+- **CPU:** at most 0.15 ms per frame (cascade fits, horizon page bookkeeping, at most 12 dispatches and draws). The RT path must also fit this, including TLAS upload.
+- **VRAM:** 128 MB on the raster path: cascades 2 x 16.8 MB (D32), horizon cache 64 MB (512 pages of 64^2 texels x 32 B), light buffers about 20 MB, history about 8 MB, panorama 2 MB. The RT path may add up to 256 MB of acceleration structures (S11 must measure).
+- **Disk:** 0 for the runtime. Mitsuba references live in `$STW_DATA/bench-refs/lighting/` with manifests in `bench/refs/public/lighting/`, as `clouds-0003` does.
+
+## Metrics
+
+The truth reference is **Mitsuba 3** (ARCHITECTURE.md section 6b), rendering scenes exported from the engine's own CPU generators at a fixed `SimTime` (wind frozen), never re-implemented in Python:
+- light: the Sun as a limb-darkened disc inside an 8192 x 4096 lat-long environment map (about 12 px across the disc; disc integral checked against `sun_irradiance_toa` x transmittance), plus sky radiance from `atmosphere`'s CPU functions;
+- integrator `path`, max depth at least 64 (foliage), 4,096 spp, and a noise estimate from two independent seeds (as `clouds-0003`);
+- `scalar_rgb` for the transport comparison and `scalar_spectral` once, to measure RGB-vs-spectral error separately (ARCHITECTURE open question 8);
+- leaves as two-sided reflect plus diffuse transmission (`principledthin` with `diff_trans`, or a small Python BSDF; decided in lighting-gi-0003);
+- binary sun visibility from Mitsuba's `Scene.ray_test` with 256 disc samples.
+
+Bench scenes (`bench/scenes/lighting/`): `meadow-patch` (10 x 10 m alpine grass on Twin Peaks terrain, sun 20 and 60 deg), `cirque` (2 x 2 km terrain only, low sun, deep shadow, snowfield), `forest-edge` (fir stand next to meadow, 300 x 300 m), `gnomon` (a 10 m pole and a 100 m ridge of known shape on flat ground).
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `lighting.irradiance_err` (physics): mean irradiance on receivers, sunlit and shadowed pixels separately, vs Mitsuba | `meadow-patch`, `cirque`, `forest-edge`, HistoryFree | sunlit <= 3%, shadowed <= 15% (provisional; tightened to 2x reference noise after the first run) | not measured |
+| `lighting.sun_vis_err` (data accuracy): fraction of receiver pixels with abs(V - V_ref) > 0.1, V_ref from `ray_test` | `meadow-patch`, `forest-edge`, frames 1300/1800/2299 of `stress-1000mph-100m` | <= 2% raster path; <= 0.5% to adopt RT | not measured |
+| `lighting.shadow_tip_err_px` (geometry): pole and ridge shadow tip vs the analytic tip from `celestial`'s sun direction; penumbra width vs 0.0093 d | `gnomon` at sun 10, 30, 60 deg | tip <= 1 px; penumbra within 20% where wider than 3 px | not measured |
+| `lighting.horizon_err_deg` (data accuracy): horizon pages vs `horizon_ref` (f64 brute force, curvature, refraction) | 10^4 random points x 16 sectors over the Salt Lake pages at every data level | p99 <= 0.25 deg (half the sun's diameter) | not measured |
+| `lighting.consistency_luma_bias` (consistency contract): S7 method with lighting on: frame vs a one-level-finer render, 16 x 16 block means, per handoff | `dive-orbit-to-valley`, `meadow-patch` zoom | abs(bias) <= 0.5 8-bit levels per handoff; cumulative <= 2 levels over the Dive | not measured (S7, no lighting: -0.14 to -0.22 per split from roughness alone) |
+| `lighting.temporal_err`: Live vs HistoryFree FLIP p95, and flicker (consecutive-frame FLIP minus the HistoryFree sequence's) | `twin-peaks-walk`, `stress-1000mph-100m` | p95 <= 0.05, flicker <= 0.01 (provisional) | not measured |
+| `lighting.determinism`: HistoryFree image hash identical across two runs; Live hash identical after 60 warm-up frames from a fixed start | `dive-orbit-to-valley` frames 0, 1000, 3000 | identical | not measured |
+| `pass.lighting` GPU ms p99, and each line above | `dive-orbit-to-valley`, `twin-peaks-walk`, `stress-1000mph-100m` | <= 2.0 ms total, each line within budget | not measured |
+
+Perceptual realism (`flip_vs_mitsuba` as a report, photo-matched shadow and sky patches) comes at M3, only after the blind human study (ADR 0005).
+
+## Spike S11 (the riskiest choice)
+
+[tasks/spikes/s11-sun-visibility-rt-vs-raster.md](../../tasks/spikes/s11-sun-visibility-rt-vs-raster.md): sun visibility from 1 km down to a grass blade on live-generated, wind-animated cluster geometry, **ray query vs two raster cascades plus contact shadows**, within 0.80 ms p99 including acceleration-structure maintenance at 447 m/s. It decides the upgrade path of Decision 1, and with it whether DDGI-style probes could ever share the same acceleration structures.
+
+## Reference material for evaluation
+
+- Timonen and Westerholm, "Scalable Height Field Self-Shadowing", CGF 29(2), 2010: https://diglib.eg.org/handle/10.2312/CGF.v29i2pp723-731 ; Snyder and Nowrouzezahrai, "Fast Soft Self-Shadowing on Dynamic Height Fields", EGSR 2008; Max, "Horizon mapping: shadows for bump-mapped surfaces", The Visual Computer 4, 1988.
+- Jimenez, Wu, Pesce, Jarabo, "Practical Realtime Strategies for Accurate Indirect Occlusion" (GTAO, 0.5 ms on PS4 at 1080p): https://www.iryoku.com/downloads/Practical-Realtime-Strategies-for-Accurate-Indirect-Occlusion.pdf ; XeGTAO (MIT): https://github.com/GameTechDev/XeGTAO
+- Oat and Sander, "Ambient Aperture Lighting", I3D 2007.
+- Majercik et al., "Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields", JCGT 8(2), 2019: https://research.nvidia.com/publication/2019-05_dynamic-diffuse-global-illumination-ray-traced-irradiance-fields ; McGuire, GTC 2019 S9900 slides (1.0 ms diffuse on RTX 2080 Ti): https://developer.download.nvidia.com/video/gputechconf/gtc/2019/presentation/s9900-irradiance-fields-rtx-diffuse-global-illumination-for-local-and-cloud-graphics.pdf ; Majercik et al. 2021, "Scaling Probe-Based Real-Time Dynamic GI for Production", JCGT 10(2): https://jcgt.org/published/0010/02/01/paper.pdf
+- Boisse et al., "GI-1.0: A Fast Scalable Two-Level Radiance Caching Scheme", 2023: https://arxiv.org/abs/2310.19855
+- Ouyang et al., "ReSTIR GI: Path Resampling for Real-Time Path Tracing", HPG 2021 / CGF 40(8): https://research.nvidia.com/publication/2021-06_restir-gi-path-resampling-real-time-path-tracing
+- Epic, Lumen performance guide (4 ms / 8 ms at 1080p): https://dev.epicgames.com/documentation/en-us/unreal-engine/lumen-performance-guide-for-unreal-engine ; Virtual shadow maps (16k virtual, 128^2 pages, clipmap to about 40 km, WPO invalidation): https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine
+- NVIDIA RTX Mega Geometry and `VK_NV_cluster_acceleration_structure`: https://docs.vulkan.org/features/latest/features/proposals/VK_NV_cluster_acceleration_structure.html , https://developer.nvidia.com/blog/nvidia-rtx-mega-geometry-now-available-with-new-vulkan-samples ; DirectX clustered geometry and partitioned TLAS preview (2026-10-28): https://devblogs.microsoft.com/directx/clas-ptlas-preview/
+- Heitz, "Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs", JCGT 3(2), 2014; Olano and Baker, "LEAN Mapping", I3D 2010; Dupuy et al., "Linear Efficient Antialiased Displacement and Reflectance Mapping", SIGGRAPH Asia 2013 (statistical shadowing of omitted detail, Decision 4).
+- Fernando, "Percentage-Closer Soft Shadows", SIGGRAPH 2005 sketch; Zhang et al., "Parallel-Split Shadow Maps", 2006 (cascades).
+- Canham et al. 1990, Can. J. For. Res. 20: 620-631; Asner, Scurlock, Hicke 2003, Global Ecol. Biogeogr. 12: 191-205; Nilson 1971, Agric. Meteorol. 8; Ross 1981, *The Radiation Regime and Architecture of Plant Stands*; Jacquemoud and Ustin 2019, *Leaf Optical Properties* (Cambridge); Habel et al. 2007, real-time leaf translucency (research 02).
+- Mitsuba 3 (Jakob et al. 2022): https://www.mitsuba-renderer.org ; FLIP (Andersson et al., HPG 2020).
+- Spikes S1, S1b, S2, S7, S8 (measured numbers above); `wgpu-types-31.0.1/src/ray_tracing.rs` (refit unimplemented).
+
+## Open questions
+
+1. **Frame order.** Light inputs before material resolve changes ARCHITECTURE.md section 6 and the not-yet-specced `materials` contract: ADR in lighting-gi-0006.
+2. **B0 to B1 sky irradiance.** `atmosphere.sky_sh9` is evaluated at the camera; across the orbital disc each ground point needs its own sky irradiance. Request to `atmosphere`: publish Bruneton's ground-irradiance texture E(r, mu_s) (64 x 16), already a by-product of the multiple-scattering precomputation.
+3. **Forest-edge shadows at B1.** A fir stand edge casts a 112 m shadow at 15 deg sun, visible from 20 km, while its trees are not yet geometry. Options: add `ecology`'s expected canopy height, weighted by cover, to the heights the horizon pages are built from (porous canopies then shade too darkly), or a transmittance-weighted horizon. Measure with `forest-edge` viewed from 5 to 20 km.
+4. **Leaf area density contract.** `canopy_transmittance` needs plant layers (not specced) to publish leaf area density per cell. Proposed when `grass` is specced.
+5. **RT path.** Depends on S11. If RT wins only through `VK_NV_cluster_acceleration_structure`, that pass needs a `wgpu-hal` ADR (ADR 0001) and a fallback for non-NVIDIA GPUs (the raster path stays).
+6. **Probe GI at M3.** Decided by `lighting.irradiance_err` in `cirque` and `forest-edge`, not by preference.
+7. **Snow and bright playas** make terrain bounce large (albedo 0.8 vs 0.15). Whether the camera-local mean ground radiance in `sky_irradiance` is enough near snowfields: check in `cirque` with a snowfield; if not, store mean radiance per horizon sector.
+8. **Wind in shadows.** Blades sway by centimetres; cascades rasterize the animated pose, contact shadows see it in depth, but an RT BLAS might use the rest pose beyond some distance. S11 measures the visibility error that causes.
+9. **VR** (later) doubles pixels; every per-pixel line here scales with it, horizon pages do not.
+
+## Log
+
+- 2026-12-10: spec written (claude-agent-light). Decisions: sun visibility split along the shadow ray (horizon maps far, 2 raster cascades mid, contact shadows near, statistical below the resolved scale; minimum for opaque terms, product for clouds); one GTAO horizon integral fed by screen and horizon-map horizons for sky light; no probe GI at M2 (0.30 ms held); light inputs before material resolve; history-free mode for golden frames; Mitsuba 3 reference. Found: wgpu 31 has no BLAS refit and CPU-side TLAS instances; the driver exposes `VK_NV_cluster_acceleration_structure`. Spike S11 and tasks 0002 to 0008 created. M0 to M1.

@@ -55,7 +55,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | [x] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M1 |
 | [x] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 (seen as sky from all) | yes | M1 |
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
-| [ ] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M0 |
+| [x] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M1 |
 | [ ] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur | B3-B6 | yes | M0 |
 | [ ] | `camera-optics` | Exposure, tone mapping, lens, depth of field, microscope optics | all | yes | M0 |
 
