@@ -8,10 +8,12 @@
 // cs_reset (1 dispatch): applies the CPU's table edits (child table, page hash table,
 //   page records), clears counters and indirect arguments, and writes the 96 virtual
 //   level-2 nodes whose children are the 384 pinned level-3 roots.
-// cs_expand (one indirect dispatch per level L = 2 .. max_level - 1): list L holds the
-//   visible nodes of level L that split. Four threads per node, one per child. Each
-//   child finds its data page (deepest resident page <= V holding its centre, walking
-//   down from the parent's page through the hash table), bounds its height from the
+// cs_expand (one indirect dispatch per three levels, L = 2, 5, 8, ... below this
+//   frame's cap): list L holds the visible nodes of level L that split. 84 threads per
+//   node, one per descendant down to level L + 3, all evaluated at once (see the
+//   kernel). Each descendant finds its data page (deepest resident page <= V holding
+//   its centre, walking down from the node's page through the hash table), bounds its
+//   height from the
 //   page's precomputed min/max tables, builds the CPU's bounding sphere (3 x 3 points
 //   at both heights, placed with planet_shape.camera_rel from integers), culls against
 //   the frustum and the horizon sphere, and applies the screen-space split rule.

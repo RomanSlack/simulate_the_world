@@ -117,6 +117,11 @@ pub struct NodeEval {
     pub cell_m: f64,
     pub dist: f64,
     pub fate: Fate,
+    /// How far inside the culling tests the sphere is, relative to its radius
+    /// (negative: culled): min over the side planes of (signed distance + radius),
+    /// and the horizon test's margin. For reporting CPU and GPU disagreements.
+    pub frustum_slack: f64,
+    pub horizon_slack: f64,
 }
 
 /// Bounds, sphere, culling and split ratio of one node (the GPU's `eval_child`).
@@ -176,13 +181,15 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
     let rad = pts.iter().map(|q| (*q - c).length()).fold(0.0, f64::max) + edge * edge / (4.0 * 6.3e6);
     let cell_m = edge / 8.0;
     let dist = c.length();
-    let mut ev = NodeEval { page, hmin, hmax, cell_m, dist: (dist - rad).max(1e-3), fate: Fate::CulledFrustum };
-    if view.planes.iter().any(|pl| pl.truncate().dot(c) + pl.w < -rad) {
-        return ev;
-    }
+    let frustum_slack = view.planes.iter().map(|pl| (pl.truncate().dot(c) + pl.w + rad) / rad).fold(f64::INFINITY, f64::min);
     let cl = (c + view.eye).length();
     let beyond = ((cl + rad).max(OCCLUDER_R).powi(2) - OCCLUDER_R * OCCLUDER_R).sqrt();
-    if dist - rad > view.dh + beyond {
+    let horizon_slack = (view.dh + beyond - (dist - rad)) / rad;
+    let mut ev = NodeEval { page, hmin, hmax, cell_m, dist: (dist - rad).max(1e-3), fate: Fate::CulledFrustum, frustum_slack, horizon_slack };
+    if frustum_slack < 0.0 {
+        return ev;
+    }
+    if horizon_slack < 0.0 {
         ev.fate = Fate::CulledHorizon;
         return ev;
     }

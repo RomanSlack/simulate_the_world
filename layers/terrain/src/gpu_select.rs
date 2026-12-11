@@ -4,9 +4,15 @@
 //! requests (page uploads, cluster slots, generation jobs) and never walks the tree.
 //!
 //! Design (S1b's scheme on the real cube-sphere terrain):
-//! - **Traversal:** level by level from the 384 pinned level-3 clusters, one indirect
-//!   dispatch per level, four threads per node (one per child). The kernel writes the
-//!   next level's dispatch arguments itself; two argument buffers alternate.
+//! - **Traversal:** from the 384 pinned level-3 clusters, one indirect dispatch per
+//!   three levels, 84 threads per node (one per descendant down to three levels
+//!   below, evaluated at once and kept only where every ancestor in between splits).
+//!   Dispatches stop at this frame's cap (the deepest split level in the latest
+//!   readback plus 2; nodes that would split at the cap are counted). The kernel
+//!   writes the next dispatch's arguments itself; two argument buffers alternate.
+//!   Why: each step costs the latency of one node evaluation (S1b's floor), not its
+//!   throughput, so evaluating three levels side by side costs about one
+//!   (`experiments.jsonl`: 0.249 to 0.130 ms p99 at 447 m/s on the L40S).
 //! - **Pages on the GPU:** a hash table (page key to pool slot) and per-slot records
 //!   (offset, scale, finest-unit length, refinement pad, child-page existence mask), so
 //!   a node finds the deepest resident page `<= V` by walking down from its parent's
@@ -1014,7 +1020,7 @@ impl Pass for SelectPass {
 /// Indirect arguments of list `level` (2 + 3 d): ARGS_A for even d, ARGS_B for odd;
 /// a dispatch reads one and writes the other.
 fn args_of(level: u64) -> ResourceId {
-    if ((level - 2) / 3) % 2 == 0 { ARGS_A } else { ARGS_B }
+    if ((level - 2) / 3).is_multiple_of(2) { ARGS_A } else { ARGS_B }
 }
 
 struct ReadbackPass {

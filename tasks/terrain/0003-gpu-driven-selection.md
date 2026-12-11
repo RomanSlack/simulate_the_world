@@ -2,10 +2,10 @@
 id: terrain-0003
 layer: terrain
 title: GPU-driven quadtree selection and culling
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-terrain2
+branch: terrain/0003-gpu-selection
+claimed_at: 2026-12-11
 depends: [terrain-0002, core-coords-0004]
 metric: perf/terrain_select_ms_p99
 ---

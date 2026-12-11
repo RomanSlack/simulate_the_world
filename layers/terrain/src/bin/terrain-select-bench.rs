@@ -10,7 +10,9 @@
 //! `terrain-select-bench --compare N [--json OUT]`
 //!   N frames spread over the path. At each: one frame straight after the jump from
 //!   the previous sample (cold residency: hole and overlap check of the drawn set
-//!   against the desired cut), then frames until no request is left, then the GPU's
+//!   against the desired cut), then frames until no page request is left and no node
+//!   sits at the dispatch cap (the desired cut depends on page residency only, not on
+//!   which clusters are resident), then the GPU's
 //!   desired leaves against the f64 CPU reference (`select::select`), 2:1 balance of
 //!   both cuts, and the margins of every disagreement.
 
@@ -30,6 +32,10 @@ use stw_terrain::view::{FRAMES, by_name, camera, path};
 use stw_terrain::{SelectParams, Terrain, select};
 
 const BALLAST: ResourceId = ResourceId::Shared("bench.ballast");
+
+/// Per path frame: (frame, CPU select ms, CPU residency ms, generated, page uploads,
+/// submit time s, graph frame, terrain frame).
+type TimingRow = (usize, f64, f64, u32, u32, f64, u64, u64);
 
 fn pct(v: &[f64], p: f64) -> f64 {
     let mut s: Vec<f64> = v.iter().cloned().filter(|x| x.is_finite()).collect();
@@ -135,7 +141,7 @@ fn main() {
                     }
                     cold = Some((holes, over, c[35], c[34]));
                 }
-                if (c[32] == 0 && c[38] == 0 && c[44] == 0) || iters >= 40 {
+                if (iters >= 2 && c[38] == 0 && c[44] == 0) || iters >= 40 {
                     break (leaves, c);
                 }
             };
@@ -164,21 +170,40 @@ fn main() {
             let mut margins = Vec::new();
             let mut culls = 0;
             for k in only_gpu.iter().chain(&only_cpu) {
-                match eval_node(&t, &view, *k, target_px).fate {
-                    Fate::Visible { ratio } => {
-                        // the disagreement is at k itself (split) or at an ancestor/descendant
-                        let mut a = *k;
-                        let mut m = (ratio - 1.0).abs();
-                        while a.level > 3 && !(gset.contains_key(&a) && cset.contains_key(&a)) {
-                            a = a.parent();
-                            if let Fate::Visible { ratio } = eval_node(&t, &view, a, target_px).fate {
-                                m = m.min((ratio - 1.0).abs());
-                            }
-                        }
-                        margins.push(m);
-                    }
-                    _ => culls += 1,
+                let ne = eval_node(&t, &view, *k, target_px);
+                eprintln!(
+                    "  only-{} {:?}: {:?}, frustum slack {:.2e}, horizon slack {:.2e}, page {}",
+                    if gset.contains_key(k) { "gpu" } else { "cpu" },
+                    k,
+                    ne.fate,
+                    ne.frustum_slack,
+                    ne.horizon_slack,
+                    ne.page.level
+                );
+                // decision margin of the node where the two sides decided differently: a
+                // CPU-only leaf itself (the GPU split or culled it), or for a GPU-only leaf
+                // its nearest ancestor that is a CPU leaf or that the CPU culled; the
+                // margin is how close (relative) the split ratio or a culling test is to
+                // flipping
+                let margin = |e: &stw_terrain::select::NodeEval| {
+                    let r = if let Fate::Visible { ratio } = e.fate { (ratio - 1.0).abs() } else { f64::INFINITY };
+                    r.min(e.frustum_slack.abs()).min(e.horizon_slack.abs())
+                };
+                if !matches!(ne.fate, Fate::Visible { .. }) {
+                    culls += 1;
                 }
+                let mut d = ne;
+                if gset.contains_key(k) {
+                    let mut a = *k;
+                    while a.level > 3 {
+                        a = a.parent();
+                        d = eval_node(&t, &view, a, target_px);
+                        if cset.contains_key(&a) || !matches!(d.fate, Fate::Visible { .. }) {
+                            break;
+                        }
+                    }
+                }
+                margins.push(margin(&d));
             }
             let mm = margins.iter().cloned().fold(0.0, f64::max);
             max_split_margin = max_split_margin.max(mm);
@@ -195,7 +220,7 @@ fn main() {
             tot_only_gpu += only_gpu.len();
             tot_only_cpu += only_cpu.len();
             eprintln!(
-                "sample {si} frame {fi}: gpu {} cpu {} leaves, only-gpu {} only-cpu {} (max |ratio-1| {mm:.2e}, cull {culls}), balance gpu {bg} cpu {bc}, cold: holes {holes} overlaps {over} fallback {fb}/{dr}, iters {iters}, cpu ref {cpu_ms:.0} ms",
+                "sample {si} frame {fi}: gpu {} cpu {} leaves, only-gpu {} only-cpu {} (max decision margin {mm:.2e}, cpu-culled {culls}), balance gpu {bg} cpu {bc}, cold: holes {holes} overlaps {over} fallback {fb}/{dr}, iters {iters}, cpu ref {cpu_ms:.0} ms",
                 gset.len(),
                 cset.len(),
                 only_gpu.len(),
@@ -203,15 +228,15 @@ fn main() {
             );
             rows.push(serde_json::json!({
                 "frame": fi, "gpu_leaves": gset.len(), "cpu_leaves": cset.len(), "only_gpu": only_gpu.len(), "only_cpu": only_cpu.len(),
-                "max_ratio_margin": mm, "cull_mismatch": culls, "balance_gpu": bg, "balance_cpu": bc,
+                "max_decision_margin": mm, "cull_mismatch": culls, "balance_gpu": bg, "balance_cpu": bc,
                 "cold_holes": holes, "cold_overlaps": over, "cold_fallback": fb, "cold_drawn": dr, "iters_to_converge": iters,
-                "visited": counters[37], "overflow": counters[36],
+                "visited": counters[37], "overflow": counters[36], "cluster_requests_left": counters[32],
             }));
         }
         let res = serde_json::json!({
             "bench": "terrain-select-compare", "gpu": gpu.adapter_info.name, "target_px": target_px, "samples": frames.len(),
             "gpu_leaves_total": tot_gpu, "cpu_leaves_total": tot_cpu, "only_gpu_total": tot_only_gpu, "only_cpu_total": tot_only_cpu,
-            "max_ratio_margin": max_split_margin, "cull_mismatch_total": cull_mismatch, "page_level_mismatch_total": page_mismatch,
+            "max_decision_margin": max_split_margin, "cull_mismatch_total": cull_mismatch, "page_level_mismatch_total": page_mismatch,
             "balance_violations_gpu": bal_gpu, "balance_violations_cpu": bal_cpu, "balance_worst_gap": bal_worst,
             "cold_holes_total": holes_cold, "cold_overlaps_total": overlaps_cold, "cold_fallback_total": fallback_cold, "cold_drawn_total": drawn_cold,
             "rows": rows,
@@ -256,8 +281,7 @@ fn main() {
     }
     graph.finish(&gpu);
     let _ = graph.drain_timings();
-    // per path frame: (cpu select ms, cpu residency ms, generated, page uploads, submit time, graph frame)
-    let mut rows: Vec<(usize, f64, f64, u32, u32, f64, u64, u64)> = Vec::new();
+    let mut rows: Vec<TimingRow> = Vec::new();
     let mut gpu_ms: FxHashMap<u64, BTreeMap<&'static str, f64>> = FxHashMap::default();
     let mut counters: FxHashMap<u64, SelCounters> = FxHashMap::default();
     let step = if quick { 4 } else { 1 };
