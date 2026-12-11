@@ -333,6 +333,8 @@ def gpu_busy(inside_lock):
     for line in Path("/proc/locks").read_text().splitlines():
         if f":{ino} " in line and "->" not in line:
             holders += 1
+    if os.environ.get("STW_RENDER_SOLO", "1") == "0":
+        return False  # rented pod: share the GPU with other shared users, yield only to waiters
     return holders > (1 if inside_lock else 0)
 
 

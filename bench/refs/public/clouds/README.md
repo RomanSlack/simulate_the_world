@@ -18,7 +18,8 @@ T=layers/clouds/tools/reference
 $PY $T/slab_ref.py all          # mie, phase, run, mc, assemble, plot (CPU; resumable)
 $PY $T/cumulus_ref.py export    # cargo build of layers/clouds/tools/cumulus-export, writes the .vol
 $PY $T/cumulus_ref.py sky       # libRadtran clear-sky sun and sky for the Mitsuba emitters
-$T/render_all.sh                # Mitsuba passes in tiers, only on an idle GPU (tools/gpu-lock --shared); runs masks and finish per tier
+$T/render_remote.sh             # Mitsuba passes in tiers on the rented L40S pod (tools/remote), 18 min chunks; masks and finish per tier here
+$T/render_all.sh                # the same on the local GPU, only when it is idle (not used: the owner's PC stays light by day)
 ```
 
 ## What a replacement multiple-scattering model must match (for clouds-0008)
@@ -103,7 +104,7 @@ These radiance differences are Monte Carlo noise (rms z near 1), except at exact
 | 2 | side-sun, inside; ground irradiance at sun elevation 30 | 256, 128 | 40 | the other task views |
 | 3 | every job continued to the clouds-0003 count | 2,048, 512 | 608 more | the literal 4,096 spp criterion |
 
-The loop uses only an idle GPU: it waits until nobody waits for or holds `tools/gpu-lock`, checks again before every pass and releases the lock at once if anyone queues, and never holds it longer than 200 s plus one pass (26 s per pass on an idle GPU). Tier 3 is kept because the criterion asks for 4,096 spp; it costs other agents nothing beyond one pass of latency. If the a-vs-b noise measured at tiers 1 and 2 is already well under the `clouds.flip_vs_pathtraced` thresholds (say FLIP under 0.02 and luminance RMSE under 3%, a fifth of 0.10 and 15%), a reviewer can accept the lower count as a documented deviation and the loop can simply be stopped.
+The renders run on the rented NVIDIA L40S pod (`render_remote.sh`: 18-minute chunks under the pod's `tools/gpu-lock --shared`, yielding to queued waiters, accumulators pulled back after every chunk; 16 to 21 s per pass). The first 26 passes (valley-up and backlit tier 1, part of descent) ran on the reference machine's GPU, so `render_seconds` mixes the two GPUs. The local loop (`render_all.sh`) uses only an idle GPU: it waits until nobody waits for or holds `tools/gpu-lock`, checks again before every pass and releases the lock at once if anyone queues, and never holds it longer than 200 s plus one pass (26 s per pass on an idle GPU). Tier 3 is kept because the criterion asks for 4,096 spp; it costs other agents nothing beyond one pass of latency. If the a-vs-b noise measured at tiers 1 and 2 is already well under the `clouds.flip_vs_pathtraced` thresholds (say FLIP under 0.02 and luminance RMSE under 3%, a fifth of 0.10 and 15%), a reviewer can accept the lower count as a documented deviation and the loop can simply be stopped.
 
 The published reference is `<view>_mean.exr` (4,096 spp). `a` and `b` are independent 2,048 spp renders (seeds 1,000,000+ and 2,000,000+); their FLIP is the noise floor any `clouds.flip_vs_pathtraced` threshold must sit above (the mean itself has about half that rms noise). The task asked for 4,096 spp renders and a noise estimate from two independent renders; two 4,096 spp renders per view would double the GPU time on a card shared by a dozen agents, so the reference is the mean of two 2,048 spp halves and the noise is measured between the halves (conservative by about sqrt 2). Orbit: the 8 km box is a few pixels from orbit, so there is no orbit view; from orbit a pixel covers 0.4 to 10 km and clouds there are tested by the slab tables (the atmosphere case has top-of-atmosphere radiance) and, later, by `clouds.lod_reflectance_delta`.
 
