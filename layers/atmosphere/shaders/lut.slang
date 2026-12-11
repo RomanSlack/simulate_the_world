@@ -5,7 +5,7 @@
 
 [[vk::binding(0, 0)]] ConstantBuffer<AtmosphereGpu> atmo;
 
-// ---- Transmittance: ln(optical depth) to the top of the atmosphere, trapezoid rule ----
+// ---- Transmittance: ln(optical depth) to the top of the atmosphere, Simpson rule ----
 
 [[vk::binding(1, 0)]] [[vk::image_format("rgba32f")]] WTexture2D<float4> transmittance_out;
 
@@ -24,17 +24,18 @@ void transmittance_main(uint3 id : SV_DispatchThreadID)
     // with q = rho^2 - (r mu)^2, so no large squares are subtracted.
     float bot = atmo.radii.x;
     float q = rho * rho - r_mu * r_mu;
+    // Composite Simpson; steps.x is even.
     uint n = atmo.steps.x;
     float dt = d / float(n);
-    float3 tau = 0.5 * (extinction_at(atmo, h0) + extinction_at(atmo, atmo.radii.y - bot));
+    float3 tau = extinction_at(atmo, h0) + extinction_at(atmo, atmo.radii.y - bot);
     for (uint i = 1; i < n; i++)
     {
         float s = dt * float(i) + r_mu;
         float e = q + s * s;
         float hi = e / (sqrt(e + bot * bot) + bot);
-        tau += extinction_at(atmo, hi);
+        tau += ((i & 1u) != 0u ? 4.0 : 2.0) * extinction_at(atmo, hi);
     }
-    transmittance_out.Store(id.xy, float4(log(max(tau * dt, float3(1e-12, 1e-12, 1e-12))), 1.0));
+    transmittance_out.Store(id.xy, float4(log(max(tau * (dt / 3.0), float3(1e-12, 1e-12, 1e-12))), 1.0));
 }
 
 // ---- Multiple scattering (Hillaire 2020, section 5.5) ----

@@ -186,7 +186,7 @@ fn lutexp() {
         }
         let sizes: Vec<(usize, usize)> = std::env::var("LUT_SIZES").ok().map(|s| s.split(',').map(|wh| { let mut it = wh.split('x').map(|x| x.parse().unwrap()); (it.next().unwrap(), it.next().unwrap()) }).collect()).unwrap_or(vec![(256, 64), (512, 128)]);
         for (w, h) in sizes {
-            let base = build_transmittance_lut(&p, w, h, 2_000);
+            let base = build_transmittance_lut(&p, w, h, std::env::var("LUT_STEPS").map(|s| s.parse().unwrap()).unwrap_or(2_000));
             let stores: Vec<String> = std::env::var("LUT_STORES").map(|s| s.split(',').map(String::from).collect()).unwrap_or(["T_f32", "T_f16", "tau_f32", "tau_f16", "lntau_f32", "lntau_f16"].map(String::from).to_vec());
             for store in stores.iter().map(String::as_str) {
                 let data: Vec<[f32; 4]> = base.data.iter().map(|v| {
@@ -343,6 +343,10 @@ fn dump(dir: &Path, quick: bool) {
     let ms = Model::new(&ps);
     let luts_s = gpu_luts(&gpu, ps);
     let limb_ref = load_json(&refdir.join("limb_400km.json"));
+    if limb_ref["limb"].as_array().is_none_or(|a| a.is_empty()) {
+        println!("{}", serde_json::json!({"dump": dir.display().to_string(), "limb": "skipped: no reference rays yet"}));
+        return;
+    }
     let mut cut = Vec::new();
     let mut cam = [0.0; 3];
     let mut sun = [0.0; 3];

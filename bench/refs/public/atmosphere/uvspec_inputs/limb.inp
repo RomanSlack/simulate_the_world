@@ -1,0 +1,20 @@
+data_files_path $LIBRADTRAN/data/
+atmosphere_file $LIBRADTRAN/data/atmmod/afglms.dat
+source solar $WORK/solar_kurucz_5nm.dat per_nm
+wavelength 380.0 780.0
+mol_abs_param crs
+aerosol_default
+aerosol_species_file $WORK/continental_clean_sealevel.dat inso waso soot suso
+albedo 0.3
+sza 70.385121
+phi0 0
+umu 0.19141079
+phi 86.014767
+zout toa
+rte_solver montecarlo
+mc_spherical 1D
+mc_vroom on
+mc_photons 1000000
+mc_randomseed 20261210
+wavelength_grid_file $WORK/wlgrid_10nm.dat
+quiet

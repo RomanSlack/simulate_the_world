@@ -23,7 +23,9 @@ pub const MULTISCATTER_SIZE: [u32; 2] = [32, 32];
 pub const TRANSMITTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Trapezoid samples per transmittance texel (experiments.jsonl, atmosphere-0003).
-pub const TRANSMITTANCE_STEPS: u32 = 500;
+/// Simpson intervals along each ray (even). 200 is where the CPU sweep stops improving
+/// (experiments.jsonl); 500 trapezoid steps cost 2.5x as much for the same error.
+pub const TRANSMITTANCE_STEPS: u32 = 200;
 /// Midpoint samples per multiple-scattering ray (Hillaire 2020 uses 20).
 pub const MULTISCATTER_STEPS: u32 = 20;
 

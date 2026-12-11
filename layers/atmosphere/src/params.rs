@@ -1,7 +1,10 @@
 //! `AtmosphereParams`: the whole clear-air model in a few numbers (spec, Outputs).
 
-/// Representative wavelengths of the three channels, nm (Hillaire 2020, Bruneton 2017).
-pub const WAVELENGTHS_NM: [f64; 3] = [680.0, 550.0, 440.0];
+/// Representative wavelengths of the three channels, nm. Hillaire 2020 and Bruneton 2017
+/// use 680/550/440; the direct-beam transmittance of the Rec.709 red and blue channels
+/// (CIE-weighted over the solar spectrum) matches monochromatic 630 and 445 nm, so the
+/// fitted parameter set uses those (atmosphere-0003, experiments.jsonl).
+pub const WAVELENGTHS_NM: [f64; 3] = [630.0, 550.0, 445.0];
 
 /// Clear-air model. Versioned: a change is a world change (determinism hash).
 ///
@@ -61,7 +64,7 @@ impl AtmosphereParams {
     /// Natural Present clear sky over the Salt Lake Valley floor (1,300 m), fitted to the
     /// libRadtran reference atmosphere of atmosphere-0002 (afglms gases, OPAC continental
     /// clean aerosol at AOD 0.082 above the local ground, albedo 0.3) by
-    /// `layers/atmosphere/tools/reference/derive_params.py`. Radius: libRadtran's 6,370 km
+    /// `STW_ATMO_WL=630,550,445 layers/atmosphere/tools/reference/derive_params.py`. Radius: libRadtran's 6,370 km
     /// plus the site altitude, so the reference comparison shares one geometry.
     pub fn natural_present_slc() -> Self {
         Self {
@@ -69,13 +72,13 @@ impl AtmosphereParams {
             bottom_radius_m: 6_371_300.0,
             ground_altitude_m: 1_300.0,
             top_altitude_m: 100_000.0,
-            rayleigh_scattering: [4.9932e-6, 11.8322e-6, 29.5725e-6],
+            rayleigh_scattering: [6.8068e-6, 11.8322e-6, 28.2239e-6],
             rayleigh_scale_height_m: 8_268.5,
-            mie_scattering: [20.472e-6, 27.267e-6, 35.925e-6],
-            mie_extinction: [21.910e-6, 28.897e-6, 37.776e-6],
+            mie_scattering: [22.790e-6, 27.267e-6, 35.438e-6],
+            mie_extinction: [24.292e-6, 28.897e-6, 37.272e-6],
             mie_scale_height_m: 2_837.3,
-            mie_g: 0.685, // 550 nm column value; 0.671 at 680, 0.698 at 440
-            ozone_absorption: [0.84663e-6, 1.92271e-6, 0.29259e-6],
+            mie_g: 0.685, // 550 nm column value; 0.676 at 630, 0.698 at 445
+            ozone_absorption: [2.50643e-6, 1.92271e-6, 0.35053e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             ground_albedo: [0.3; 3],

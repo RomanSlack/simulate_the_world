@@ -41,11 +41,11 @@ fn integrator_converged_at_10000_steps() {
 
 #[test]
 fn natural_present_columns_match_libradtran() {
-    // Columns above the valley floor at 680/550/440 nm from libRadtran's verbose optical
-    // properties (tools/reference/derive_params.py output, /data/stw/refs/atmosphere).
-    let ray = [0.035280, 0.083601, 0.208946];
-    let aer = [0.062165, 0.081992, 0.107183];
-    let mol = [0.012699, 0.028841, 0.004389];
+    // Columns above the valley floor at 630/550/445 nm from libRadtran's verbose optical
+    // properties (STW_ATMO_WL=630,550,445 tools/reference/derive_params.py).
+    let ray = [0.048094, 0.083601, 0.199418];
+    let aer = [0.068924, 0.081992, 0.105753];
+    let mol = [0.037596, 0.028841, 0.005258];
     let p = AtmosphereParams::natural_present_slc();
     let only = |f: &dyn Fn(&mut AtmosphereParams)| {
         let mut q = p;
@@ -98,9 +98,9 @@ fn cpu_lut_texel_equals_integrator() {
     let lut = build_transmittance_lut(&p, 16, 8, 10_000);
     let (r, mu) = m.transmittance_r_mu(5.5 / 16.0, 3.5 / 8.0, 16.0, 8.0);
     let t = m.transmittance_to_top(r, mu, 10_000);
-    for c in 0..3 {
-        let stored = (-(lut.data[3 * 16 + 5][c] as f64).exp()).exp();
-        assert!(rel(stored, t[c]) < 1e-6);
+    for (ln_tau, t) in lut.data[3 * 16 + 5].iter().zip(t) {
+        let stored = (-(*ln_tau as f64).exp()).exp();
+        assert!(rel(stored, t) < 1e-6);
     }
 }
 

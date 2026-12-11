@@ -25,7 +25,10 @@ import tempfile
 
 import libradtran_ref as ref
 
-WAVELENGTHS = [680.0, 550.0, 440.0]
+import os
+
+# Engine wavelengths (red, green, blue); override with STW_ATMO_WL="630,550,445".
+WAVELENGTHS = [float(x) for x in os.environ.get("STW_ATMO_WL", "680,550,440").split(",")]
 OZONE_PEAK_KM, OZONE_HALF_WIDTH_KM = 25.0, 15.0
 
 
@@ -88,7 +91,7 @@ def main():
             zc0, zc1 = g0["z_km"] + g0["dz_km"] / 2, g1["z_km"] + g1["dz_km"] / 2
             slope = math.log(b1 / b0) / (zc1 - zc0) if b1 > 0 and b0 > 0 else 0.0
             dst.append(b0 * math.exp(-slope * g0["dz_km"] / 2))
-    i550 = WAVELENGTHS.index(550.0)
+    i550 = 1  # scale heights are fitted on the green channel
     h_ray = fit_exp(ray_g[i550], ray_col[i550])
     h_aer = fit_exp(aer_ground[i550], aer_col[i550])
     site = ref.SITE_ALT_KM
