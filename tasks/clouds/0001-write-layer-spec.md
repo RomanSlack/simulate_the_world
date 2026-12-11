@@ -2,10 +2,10 @@
 id: clouds-0001
 layer: clouds
 title: Write the layer spec (reach M1)
-status: deferred
-owner:
+status: claimed
+owner: claude-agent-clouds
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/clouds (M0 to M1)
 ---

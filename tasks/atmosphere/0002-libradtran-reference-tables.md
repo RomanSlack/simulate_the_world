@@ -2,10 +2,10 @@
 id: atmosphere-0002
 layer: atmosphere
 title: "libRadtran and MYSTIC reference tables for the Salt Lake sky"
-status: open
-owner:
+status: claimed
+owner: claude-agent-atmo
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [atmosphere-0001]
 metric: atmosphere.sky_radiance_rmse
 ---

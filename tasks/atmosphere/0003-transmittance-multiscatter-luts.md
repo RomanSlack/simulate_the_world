@@ -2,11 +2,11 @@
 id: atmosphere-0003
 layer: atmosphere
 title: "Transmittance and multiple-scattering LUTs (Hillaire 2020)"
-status: open
-owner:
+status: claimed
+owner: claude-agent-atmo
 branch:
-claimed_at:
-depends: [atmosphere-0001, render-core-0003]
+claimed_at: 2026-12-10
+depends: [atmosphere-0001]  # render-core-0003 integration deferred: build LUT passes standalone, register in the frame graph when it lands
 metric: atmosphere.transmittance_err
 ---
 
