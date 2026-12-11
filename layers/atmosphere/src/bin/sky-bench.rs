@@ -1,4 +1,5 @@
-//! Sky bench (atmosphere-0004): the sky-view LUT and composite passes.
+//! Sky bench (atmosphere-0004, -0005, -0007): the sky-view LUT, SH9, aerial-perspective
+//! and composite passes.
 //!
 //! sky-bench dome <dir> [--quick]     Scene `sky-dome-slc` through the shipping GPU path:
 //!                                    atmosphere.lut + atmosphere.sky, then the shader
@@ -8,10 +9,20 @@
 //!                                    `tools/gpu-lock --shared`.
 //! sky-bench render <dir> [--quick]   Frames from atmosphere.composite (color.hdr read back)
 //!                                    for the gallery. `tools/gpu-lock --shared`.
-//! sky-bench timing [frames]          GPU ms of atmosphere.sky and atmosphere.composite at
-//!                                    1920 x 1080, every pixel sky (the composite's worst
-//!                                    case). A busy pass keeps the GPU at full clock;
+//! sky-bench timing [frames]          GPU ms of atmosphere.sky (with and without the SH9
+//!                                    sums, alternating blocks of 100 frames: the SH9 cost)
+//!                                    and atmosphere.composite at 1920 x 1080, every pixel
+//!                                    sky. A busy pass keeps the GPU at full clock;
 //!                                    nvidia-smi is sampled. `tools/gpu-lock` (exclusive).
+//! sky-bench dive <path.toml> [--quick] [--render <dir>]
+//!                                    pass.atmosphere (atmosphere.sky + atmosphere.composite)
+//!                                    over camera poses of a bench path at 1920 x 1080,
+//!                                    with a stand-in ground (the atmosphere's sphere, lit by
+//!                                    sun_radiance and sky_irradiance) in vis.depth and
+//!                                    color.hdr, so aerial perspective runs on every ground
+//!                                    pixel. Busy pass, nvidia-smi sampled; `tools/gpu-lock`
+//!                                    (exclusive). --render: frames for the gallery instead
+//!                                    (`--shared`).
 //! sky-bench spectral <params.json> <phase.json> <out.json>
 //!                                    CPU only: the same model run at 81 wavelengths
 //!                                    (parameters from derive_params.py, phase tables from
@@ -29,10 +40,15 @@ use rayon::prelude::*;
 use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, read_lut};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
 use stw_atmosphere::params::{MIE_PHASE_TABLE_SIZE, MiePhaseTable};
-use stw_atmosphere::sky_pass::{COLOR_HDR, COMPOSITE_PASS, SKY_PASS, SKY_VIEW_STEPS, probe_sky, standalone_graph};
+use stw_atmosphere::sky_pass::{
+    COLOR_HDR, COMPOSITE_PASS, CONSUMER_READS, SKY_PASS, SKY_VIEW_STEPS, SharedSkyState, VIS_DEPTH, consumer_bind_group, consumer_layout, probe_sky, spirv,
+    standalone_graph,
+};
 use stw_atmosphere::AtmosphereParams;
 use stw_render_core::testing::BusyPass;
-use stw_render_core::{FrameGraph, GpuContext, ResourceId, TimingMode, register_pass};
+use stw_render_core::{
+    ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, TimingMode, register_pass,
+};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -41,6 +57,11 @@ fn main() {
         Some("dome") => dome(Path::new(args.get(2).expect("dome <dir>")), quick),
         Some("render") => render(Path::new(args.get(2).expect("render <dir>")), quick),
         Some("timing") => timing(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(400)),
+        Some("dive") => dive(
+            Path::new(args.get(2).expect("dive <path.toml>")),
+            quick,
+            args.iter().position(|a| a == "--render").map(|i| PathBuf::from(&args[i + 1])),
+        ),
         Some("spectral") => spectral(Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
         Some("cpu-dome") => cpu_dome(Path::new(args.get(2).expect("cpu-dome <dir>"))),
         _ => eprintln!("usage: sky-bench dome <dir> [--quick] | render <dir> [--quick] | timing [frames] | spectral <params> <phase> <out>"),
@@ -322,12 +343,17 @@ fn timing(frames: usize) {
     g.finish(&gpu);
     g.drain_timings();
     let clocks = Clocks::start();
-    let (mut t_sky, mut t_comp, mut t_busy) = (Vec::new(), Vec::new(), Vec::new());
-    let mut collect = |g: &mut FrameGraph| {
+    // atmosphere.sky with and without the SH9 sums, in alternating blocks of 100 frames
+    // (cancels clock drift): their difference is the SH9 cost (atmosphere-0007).
+    let mut sh_on = std::collections::HashMap::new();
+    let (mut t_sky, mut t_sky_nosh, mut t_comp, mut t_busy) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut collect = |g: &mut FrameGraph, sh_on: &std::collections::HashMap<u64, bool>| {
         for t in g.drain_timings() {
+            let on = sh_on.get(&t.frame_index).copied().unwrap_or(true);
             for (name, ms) in &t.passes {
                 match *name {
-                    SKY_PASS => t_sky.push(*ms),
+                    SKY_PASS if on => t_sky.push(*ms),
+                    SKY_PASS => t_sky_nosh.push(*ms),
                     COMPOSITE_PASS => t_comp.push(*ms),
                     "bench.busy" => t_busy.push(*ms),
                     _ => {}
@@ -335,25 +361,287 @@ fn timing(frames: usize) {
             }
         }
     };
-    for i in 0..frames {
+    for i in 0..2 * frames {
+        let on = (i / 100) % 2 == 0;
+        sky.lock().unwrap().sh9 = on;
         set_frame(i);
-        g.run_frame(&gpu).unwrap();
-        collect(&mut g);
+        let rep = g.run_frame(&gpu).unwrap();
+        sh_on.insert(rep.frame_index, on);
+        collect(&mut g, &sh_on);
     }
     g.finish(&gpu);
-    collect(&mut g);
+    collect(&mut g, &sh_on);
     let clocks = clocks.stop();
     let errors = gpu.take_errors();
     let sum: Vec<f64> = t_sky.iter().zip(&t_comp).map(|(a, b)| a + b).collect();
     let out = serde_json::json!({
         "metric": "pass.atmosphere (sky + composite)", "size": [w, h], "sky_pixels": "100%",
         "adapter": gpu.adapter_info.name, "driver": gpu.adapter_info.driver_info,
-        "frames": t_sky.len(),
-        "sky_ms_p50": pct(&mut t_sky.clone(), 0.5), "sky_ms_p99": pct(&mut t_sky, 0.99),
+        "frames": t_sky.len(), "frames_without_sh9": t_sky_nosh.len(),
+        "sky_ms_p50": pct(&mut t_sky.clone(), 0.5), "sky_ms_p99": pct(&mut t_sky.clone(), 0.99),
+        "sky_without_sh9_ms_p50": pct(&mut t_sky_nosh.clone(), 0.5), "sky_without_sh9_ms_p99": pct(&mut t_sky_nosh.clone(), 0.99),
+        "sh9_ms_p50": pct(&mut t_sky.clone(), 0.5) - pct(&mut t_sky_nosh.clone(), 0.5),
+        "sh9_ms_p99": pct(&mut t_sky, 0.99) - pct(&mut t_sky_nosh, 0.99),
         "composite_ms_p50": pct(&mut t_comp.clone(), 0.5), "composite_ms_p99": pct(&mut t_comp, 0.99),
         "sum_ms_p50": pct(&mut sum.clone(), 0.5), "sum_ms_p99": pct(&mut sum.clone(), 0.99),
         "busy_pass_ms_p50": pct(&mut t_busy, 0.5), "sky_view_steps": SKY_VIEW_STEPS,
         "clocks": clocks, "errors": errors,
+    });
+    println!("{out}");
+}
+
+// ---------------------------------------------------------------- dive
+
+/// Stand-in scene for `dive`: the atmosphere's ground sphere as one full-screen pass
+/// (shaders/bench_ground.slang) writing vis.depth and color.hdr.
+struct BenchGround {
+    pipeline: wgpu::RenderPipeline,
+    own_layout: wgpu::BindGroupLayout,
+    atmo_layout: wgpu::BindGroupLayout,
+    ubo: wgpu::Buffer,
+    sky: SharedSkyState,
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+}
+
+const GROUND_COLOR: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color::BLACK) }];
+
+impl BenchGround {
+    fn new(gpu: &GpuContext, sky: SharedSkyState) -> Self {
+        let dev = &gpu.device;
+        let module = gpu.shader_module("bench.ground", spirv::BENCH_GROUND);
+        let own_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("bench.ground"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            }],
+        });
+        let atmo_layout = consumer_layout(dev);
+        let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("bench.ground"),
+            bind_group_layouts: &[Some(&own_layout), Some(&atmo_layout)],
+            ..Default::default()
+        });
+        let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("bench.ground"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("ground_vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("ground_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let ubo = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bench.ground"),
+            size: 80,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self { pipeline, own_layout, atmo_layout, ubo, sky, bind: None }
+    }
+}
+
+impl Pass for BenchGround {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "bench.ground",
+            kind: PassKind::Raster(RasterTargets { color: GROUND_COLOR, depth: Some(DepthTarget { id: VIS_DEPTH, clear: Some(0.0) }) }),
+            reads: CONSUMER_READS,
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let vp = self.sky.lock().unwrap().frame.view_proj.as_mat4().to_cols_array();
+        // Grass and soil, about 0.12 (Rec.709 linear).
+        let mut u = [0f32; 20];
+        u[..16].copy_from_slice(&vp);
+        u[16..19].copy_from_slice(&[0.09, 0.12, 0.06]);
+        ctx.gpu.queue.write_buffer(&self.ubo, 0, bytemuck::cast_slice(&u));
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let own = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bench.ground"),
+                layout: &self.own_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 0, resource: self.ubo.as_entire_binding() }],
+            });
+            let atmo = consumer_bind_group(ctx.gpu, ctx.resources, &self.atmo_layout);
+            self.bind = Some((ctx.generation, own, atmo));
+        }
+        let (_, own, atmo) = self.bind.as_ref().unwrap();
+        let mut r = ctx.raster();
+        r.set_pipeline(&self.pipeline);
+        r.set_bind_group(0, own, &[]);
+        r.set_bind_group(1, atmo, &[]);
+        r.draw(0..3, 0..1);
+    }
+}
+
+/// Camera of a path pose, in the atmosphere's frame: height above its ground (the path's
+/// sphere less `ground_altitude_m`), up, camera-relative view-projection.
+struct DivePose {
+    t_s: f64,
+    height_m: f64,
+    up: DVec3,
+    view_proj: DMat4,
+}
+
+fn dive_poses(path: &Path, n: usize, ground_alt_m: f64, aspect: f64) -> (String, Vec<DivePose>) {
+    let file = stw_flight_camera::PathFile::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let frames = file.frame_count();
+    let poses = (0..n)
+        .map(|i| {
+            // Evenly in time, last frame included.
+            let f = ((i as f64 + 0.5) / n as f64 * (frames - 1) as f64).round() as u64;
+            let c = stw_flight_camera::evaluate_path(&file, f);
+            let view = DMat4::from_quat(c.orientation.inverse());
+            let proj = DMat4::perspective_infinite_reverse_rh(c.fov_y_rad as f64, aspect, c.near_m);
+            DivePose {
+                t_s: f as f64 / 100.0,
+                height_m: (c.position.length() - 6_371_000.0 - ground_alt_m).max(1.7),
+                up: c.position.normalize(),
+                view_proj: proj * view,
+            }
+        })
+        .collect();
+    (file.name.clone(), poses)
+}
+
+fn dive(path: &Path, quick: bool, render_dir: Option<PathBuf>) {
+    let gpu = context();
+    let rendering = render_dir.is_some();
+    let (w, h) = if rendering { (960, 540) } else { (1920, 1080) };
+    let p = AtmosphereParams::natural_present_slc();
+    let (mut g, sky) = standalone_graph(&gpu, p, w, h);
+    register_pass(&mut g, Box::new(BenchGround::new(&gpu, sky.clone())));
+    let n_poses = if quick || rendering { 8 } else { 24 };
+    let (name, poses) = dive_poses(path, n_poses, p.ground_altitude_m as f64, w as f64 / h as f64);
+    // Sun 30 deg above the horizon of the path's last pose (the valley), azimuth 135 deg
+    // from the local north-ish axis: lit slopes, some forward scattering.
+    let end_up = poses.last().unwrap().up;
+    let east = DVec3::Z.cross(end_up).normalize();
+    let north = end_up.cross(east);
+    let (el, az) = (30f64.to_radians(), 135f64.to_radians());
+    let sun_dir = (east * az.sin() + north * az.cos()) * el.cos() + end_up * el.sin();
+    let sun = stw_celestial::solar::sun_disc().irradiance_1au;
+    let set = |pose: &DivePose, pre: f64| {
+        let mut st = sky.lock().unwrap();
+        st.frame.up = pose.up;
+        st.frame.height_m = pose.height_m;
+        st.frame.sun_dir = sun_dir;
+        st.frame.solar_irradiance = sun;
+        st.frame.pre_exposure = pre;
+        st.frame.view_proj = pose.view_proj;
+        st.frame.width = w;
+        st.frame.height = h;
+    };
+    if let Some(dir) = render_dir {
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut frames = Vec::new();
+        for (i, pose) in poses.iter().enumerate() {
+            set(pose, 1.0);
+            g.run_frame(&gpu).unwrap();
+            g.finish(&gpu);
+            let img = read_lut(&gpu, g.resources().texture(COLOR_HDR));
+            let data: Vec<f32> = img.data.iter().flat_map(|v| [v[0], v[1], v[2]]).collect();
+            write_f32(&dir.join(format!("{name}-{i:02}.f32")), &data);
+            frames.push(serde_json::json!({"file": format!("{name}-{i:02}.f32"), "t_s": pose.t_s, "height_m": pose.height_m}));
+        }
+        let errors = gpu.take_errors();
+        assert!(errors.is_empty(), "{errors:?}");
+        std::fs::write(dir.join(format!("{name}.json")), serde_json::json!({"size": [w, h], "frames": frames}).to_string()).unwrap();
+        println!("{}", serde_json::json!({"render": dir.display().to_string(), "frames": poses.len()}));
+        return;
+    }
+    const BUSY: ResourceId = ResourceId::Shared("bench.busy");
+    BusyPass::import_buffer(&mut g, &gpu, BUSY, 1 << 20);
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "bench.busy", BUSY, &[], &[BUSY], 1 << 20, 2048)));
+    g.timing = TimingMode::PerPass;
+    let per_pose = if quick { 30 } else { 60 };
+    let warm = std::time::Instant::now();
+    let mut i = 0;
+    while i < 300 || warm.elapsed().as_secs_f64() < if quick { 3.0 } else { 8.0 } {
+        set(&poses[i % poses.len()], 0.05);
+        g.run_frame(&gpu).unwrap();
+        i += 1;
+    }
+    g.finish(&gpu);
+    g.drain_timings();
+    let clocks = Clocks::start();
+    let mut pose_of = std::collections::HashMap::new();
+    // Per pose: atmosphere.* summed per frame, and the parts.
+    let mut sums: Vec<Vec<f64>> = vec![Vec::new(); poses.len()];
+    let (mut t_sky, mut t_comp, mut t_ground) = (vec![Vec::new(); poses.len()], vec![Vec::new(); poses.len()], Vec::new());
+    let mut collect = |g: &mut FrameGraph, pose_of: &std::collections::HashMap<u64, usize>| {
+        for t in g.drain_timings() {
+            let Some(&k) = pose_of.get(&t.frame_index) else { continue };
+            let mut s = 0.0;
+            for (name, ms) in &t.passes {
+                if name.starts_with("atmosphere.") {
+                    s += ms;
+                }
+                match *name {
+                    SKY_PASS => t_sky[k].push(*ms),
+                    COMPOSITE_PASS => t_comp[k].push(*ms),
+                    "bench.ground" => t_ground.push(*ms),
+                    _ => {}
+                }
+            }
+            sums[k].push(s);
+        }
+    };
+    for (k, pose) in poses.iter().enumerate() {
+        for _ in 0..per_pose {
+            set(pose, 0.05);
+            let rep = g.run_frame(&gpu).unwrap();
+            pose_of.insert(rep.frame_index, k);
+            collect(&mut g, &pose_of);
+        }
+    }
+    g.finish(&gpu);
+    collect(&mut g, &pose_of);
+    let clocks = clocks.stop();
+    let errors = gpu.take_errors();
+    let per: Vec<serde_json::Value> = poses
+        .iter()
+        .enumerate()
+        .map(|(k, pose)| {
+            serde_json::json!({
+                "t_s": pose.t_s, "height_m": pose.height_m.round(),
+                "sky_ms_p50": pct(&mut t_sky[k].clone(), 0.5), "composite_ms_p50": pct(&mut t_comp[k].clone(), 0.5),
+                "composite_ms_p99": pct(&mut t_comp[k].clone(), 0.99),
+                "atmosphere_ms_p50": pct(&mut sums[k].clone(), 0.5), "atmosphere_ms_p99": pct(&mut sums[k].clone(), 0.99),
+            })
+        })
+        .collect();
+    let mut all: Vec<f64> = sums.iter().flatten().copied().collect();
+    let worst = (0..poses.len()).max_by(|&a, &b| pct(&mut sums[a].clone(), 0.99).total_cmp(&pct(&mut sums[b].clone(), 0.99))).unwrap();
+    let out = serde_json::json!({
+        "metric": "pass.atmosphere", "path": name, "size": [w, h], "poses": poses.len(), "frames_per_pose": per_pose,
+        "adapter": gpu.adapter_info.name, "driver": gpu.adapter_info.driver_info,
+        "ap_pixel_steps": sky.lock().unwrap().ap_pixel_steps,
+        "atmosphere_ms_p50": pct(&mut all.clone(), 0.5), "atmosphere_ms_p99": pct(&mut all, 0.99),
+        "worst_pose": {"t_s": poses[worst].t_s, "height_m": poses[worst].height_m.round(), "atmosphere_ms_p99": pct(&mut sums[worst].clone(), 0.99)},
+        "bench_ground_ms_p50": pct(&mut t_ground, 0.5), "per_pose": per, "clocks": clocks, "errors": errors,
     });
     println!("{out}");
 }

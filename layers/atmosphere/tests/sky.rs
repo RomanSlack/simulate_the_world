@@ -174,13 +174,16 @@ fn composite_writes_sky_radiance_times_pre_exposure() {
     assert!(worst < 2e-3, "composite vs sky_radiance: {worst}");
 }
 
-/// Geometry pixels (reversed-Z depth > 0) are left untouched.
+/// Geometry pixels (reversed-Z depth > 0) keep their alpha, and at depth 0.5 (0.2 m away)
+/// their color within one fp16 step (color.hdr): aerial perspective over 0.2 m is negligible.
+/// tests/aerial.rs checks it at distance.
 #[test]
-fn composite_leaves_geometry_pixels() {
+fn composite_keeps_near_geometry_pixels() {
     let (px, _, _) = composite_frame(0.5);
     for p in px {
-        for c in 0..4 {
-            assert_eq!(p[c] as f64, MARKER[c], "geometry pixel changed: {p:?}");
+        assert_eq!(p[3] as f64, MARKER[3], "alpha changed: {p:?}");
+        for c in 0..3 {
+            assert!((p[c] as f64 - MARKER[c]).abs() <= 1e-3 * MARKER[c], "geometry pixel changed: {p:?}");
         }
     }
 }

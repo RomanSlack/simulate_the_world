@@ -1,5 +1,8 @@
-//! Passes `atmosphere.sky` (sky-view LUT, every frame) and `atmosphere.composite` (sky
-//! pixels written to `color.hdr`), atmosphere-0004. Shader: shaders/sky.slang.
+//! Passes `atmosphere.sky` (sky-view LUT and `atmosphere.sky_sh9`, every frame) and
+//! `atmosphere.composite` (sky pixels written to `color.hdr`), atmosphere-0004 and 0007.
+//! Shaders: shaders/sky.slang, shaders/sky_sh9.slang; the functions other layers call are
+//! in shaders/atmosphere_frame.slang (bind its set with [`consumer_layout`] and
+//! [`consumer_bind_group`]).
 //!
 //! Per frame the application fills [`SkyFrameInput`] (camera, sun, solar irradiance from
 //! `celestial`, `pre_exposure`) in the shared [`SkyState`]. render-core's
@@ -28,11 +31,43 @@ pub const SKY_VIEW_SIZE: [u32; 2] = [192, 108];
 /// Samples along each sky-view ray (quadratic spacing). Hillaire 2020 uses about 30.
 pub const SKY_VIEW_STEPS: u32 = 32;
 
+/// `atmosphere.sky_sh9`: storage buffer, 9 x `vec4<f32>`, rgb = SH9 coefficients of the
+/// sky radiance at the camera over the whole sphere (sky above the horizon, the
+/// atmosphere's ground below), W m^-2 sr^-1, real basis in the order
+/// `[Y00, Y1-1, Y10, Y11, Y2-2, Y2-1, Y20, Y21, Y22]` ([`crate::sh9::basis`], the same as
+/// lighting-gi's), camera-relative world frame. Written every frame by `atmosphere.sky`.
+pub const SKY_SH9: ResourceId = ResourceId::Shared("atmosphere.sky_sh9");
+pub const SKY_SH9_BYTES: u64 = 9 * 16;
+/// Per-frame uniforms of the atmosphere functions (`AtmosphereGpu`, `SkyFrame`), written
+/// by `atmosphere.sky` and bound by consumers through [`consumer_bind_group`].
+pub const ATMO_PARAMS: ResourceId = ResourceId::Shared("atmosphere.params");
+pub const ATMO_FRAME: ResourceId = ResourceId::Shared("atmosphere.frame");
+/// Aerial-perspective froxels (atmosphere-0005): `AP_SIZE`^3 `Rgba16Float` each, over the
+/// screen (x, y: screen uv, texel centres at (i + 0.5) / 32) and distance (slice k at
+/// `AP_RANGE_M` ((k + 1) / 32)^2). `atmosphere.ap_inscatter` rgb: in-scattered radiance x
+/// TOA irradiance x `pre_exposure`; `atmosphere.ap_transmittance` rgb: transmittance from
+/// the camera (true extinction, per channel). The spec's single `atmosphere.ap_volume`
+/// with a grey transmittance in alpha is split in two: at 20 km over the valley floor the
+/// channels' transmittances are 0.54, 0.43 and 0.27, so one grey value is up to 50% wrong.
+pub const AP_INSCATTER: ResourceId = ResourceId::Shared("atmosphere.ap_inscatter");
+pub const AP_TRANSMITTANCE: ResourceId = ResourceId::Shared("atmosphere.ap_transmittance");
+pub const AP_SIZE: u32 = 32;
+pub const AP_RANGE_M: f64 = 128_000.0;
+/// Per-pixel march: segments of the transmittance from the camera to the surface, and
+/// samples of the in-scatter beyond `AP_RANGE_M`, both clipped to the atmosphere shell.
+pub const AP_PIXEL_STEPS: u32 = 16;
+/// Workgroups of the sky-view dispatch, each writing 9 SH9 partial sums.
+const SKY_VIEW_GROUPS: u32 = SKY_VIEW_SIZE[0].div_ceil(8) * SKY_VIEW_SIZE[1].div_ceil(8);
+
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const VIS_DEPTH: ResourceId = ResourceId::Shared("vis.depth");
 
 pub mod spirv {
     pub const SKY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.spv"));
+    pub const SKY_SH9: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky_sh9.spv"));
+    pub const CONSUMER_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/consumer_probe.spv"));
+    /// sky-bench's stand-in ground (never used by the engine).
+    pub const BENCH_GROUND: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bench_ground.spv"));
 }
 
 /// What the sky needs to know about the frame. Directions are in the camera-relative
@@ -81,15 +116,19 @@ pub struct SkyState {
     pub lut: SharedLutState,
     pub frame: SkyFrameInput,
     pub steps: u32,
+    /// Compute `atmosphere.sky_sh9` (on by default; off only to time its cost).
+    pub sh9: bool,
+    /// Segments of the per-pixel aerial-perspective march (see `AP_PIXEL_STEPS`).
+    pub ap_pixel_steps: u32,
 }
 
 pub type SharedSkyState = Arc<Mutex<SkyState>>;
 
 pub fn shared_sky_state(lut: SharedLutState) -> SharedSkyState {
-    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS }))
+    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS, sh9: true, ap_pixel_steps: AP_PIXEL_STEPS }))
 }
 
-/// GPU layout of `SkyFrame` in shaders/sky.slang.
+/// GPU layout of `SkyFrame` in shaders/atmosphere_frame.slang.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SkyFrameGpu {
@@ -100,11 +139,15 @@ pub struct SkyFrameGpu {
     pub sun: [f32; 4],
     pub solar: [f32; 4],
     pub albedo: [f32; 4],
+    /// x: camera height above the local ground (km), not clamped; y: segments of the
+    /// per-pixel aerial-perspective march.
+    pub cam: [f32; 4],
+    /// xy: render size; z: sky-view samples; w: 1 = accumulate SH9.
     pub size: [u32; 4],
 }
 
 impl SkyFrameGpu {
-    pub fn new(f: &SkyFrameInput, top_height_m: f64, steps: u32) -> Self {
+    pub fn new(f: &SkyFrameInput, top_height_m: f64, st: &SkyState) -> Self {
         let up = f.up.normalize();
         let sun = f.sun_dir.normalize();
         // Horizontal basis with x towards the sun's azimuth (any, if the sun is at the zenith).
@@ -127,152 +170,268 @@ impl SkyFrameGpu {
             sun: v4(sun, sun.dot(up)),
             solar: [(f.solar_irradiance[0] * s) as f32, (f.solar_irradiance[1] * s) as f32, (f.solar_irradiance[2] * s) as f32, s as f32],
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
-            size: [f.width, f.height, steps, 0],
+            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, 0.0, 0.0],
+            size: [f.width, f.height, st.steps, st.sh9 as u32],
         }
     }
 }
 
-/// Creates `atmosphere.sky_view_lut` and imports it.
+/// Creates `atmosphere.sky_view_lut`, `atmosphere.sky_sh9`, the froxel volumes and the two
+/// uniform buffers (`atmosphere.params`, `atmosphere.frame`) and imports them.
 pub fn import_sky(graph: &mut FrameGraph, gpu: &GpuContext) {
-    let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(SKY_VIEW_LUT.name()),
-        size: wgpu::Extent3d { width: SKY_VIEW_SIZE[0], height: SKY_VIEW_SIZE[1], depth_or_array_layers: 2 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    graph.import_texture(SKY_VIEW_LUT, t);
-}
-
-/// The two uniform buffers both passes read, written once per frame by `atmosphere.sky`.
-struct Uniforms {
-    atmo: wgpu::Buffer,
-    frame: wgpu::Buffer,
-}
-
-impl Uniforms {
-    fn new(gpu: &GpuContext) -> Arc<Self> {
-        let buf = |label, size| {
-            gpu.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        Arc::new(Self {
-            atmo: buf("atmosphere.sky.params", std::mem::size_of::<AtmosphereGpu>() as u64),
-            frame: buf("atmosphere.sky.frame", std::mem::size_of::<SkyFrameGpu>() as u64),
+    let buf = |id: ResourceId, size, usage| {
+        gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(id.name()), size, usage, mapped_at_creation: false })
+    };
+    let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+    graph.import_buffer(ATMO_PARAMS, buf(ATMO_PARAMS, std::mem::size_of::<AtmosphereGpu>() as u64, uniform));
+    graph.import_buffer(ATMO_FRAME, buf(ATMO_FRAME, std::mem::size_of::<SkyFrameGpu>() as u64, uniform));
+    let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST;
+    graph.import_buffer(SKY_SH9, buf(SKY_SH9, SKY_SH9_BYTES, storage));
+    let tex = |id: ResourceId, size: [u32; 3], dimension| {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(id.name()),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: size[2] },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
         })
+    };
+    graph.import_texture(SKY_VIEW_LUT, tex(SKY_VIEW_LUT, [SKY_VIEW_SIZE[0], SKY_VIEW_SIZE[1], 2], wgpu::TextureDimension::D2));
+    for id in [AP_INSCATTER, AP_TRANSMITTANCE] {
+        graph.import_texture(id, tex(id, [AP_SIZE; 3], wgpu::TextureDimension::D3));
     }
 }
 
-/// Pass `atmosphere.sky`: one dispatch over the sky-view LUT.
+/// Pass `atmosphere.sky`: the sky-view LUT with per-workgroup SH9 sums (one dispatch),
+/// their total into `atmosphere.sky_sh9` (one 64-thread workgroup), and the
+/// aerial-perspective froxels (one thread per froxel column).
 pub struct SkyViewPass {
     state: SharedSkyState,
-    uniforms: Arc<Uniforms>,
     pipeline: wgpu::ComputePipeline,
+    sh9_pipeline: wgpu::ComputePipeline,
+    ap_pipeline: wgpu::ComputePipeline,
+    sh_partials: wgpu::Buffer,
     sampler: wgpu::Sampler,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    bind: Option<(u64, [wgpu::BindGroup; 3])>,
 }
 
-/// Pass `atmosphere.composite`: one full-screen triangle over `color.hdr`, writing sky
-/// pixels (reversed-Z depth 0) and leaving geometry untouched.
+/// Pass `atmosphere.composite`: two full-screen triangles over `color.hdr`. The first
+/// multiplies geometry pixels by the aerial transmittance (per channel; sky pixels by 0),
+/// the second adds the in-scattered light (sky pixels: the sky radiance). Two draws
+/// because per-channel transmittance needs either this or dual-source blending, which
+/// render-core does not enable.
 pub struct CompositePass {
-    uniforms: Arc<Uniforms>,
-    pipeline: wgpu::RenderPipeline,
-    sampler: wgpu::Sampler,
+    mul: wgpu::RenderPipeline,
+    add: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     bind: Option<(u64, wgpu::BindGroup)>,
 }
 
-const SKY_READS: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT];
-const SKY_WRITES: &[ResourceId] = &[SKY_VIEW_LUT];
-const COMPOSITE_READS: &[ResourceId] = &[SKY_VIEW_LUT, MIE_PHASE_LUT, VIS_DEPTH];
+const SKY_READS: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
+const SKY_WRITES: &[ResourceId] = &[SKY_VIEW_LUT, SKY_SH9, ATMO_PARAMS, ATMO_FRAME, AP_INSCATTER, AP_TRANSMITTANCE];
+/// What a pass that binds [`consumer_layout`] reads: declare these so the graph orders it
+/// after `atmosphere.sky`.
+pub const CONSUMER_READS: &[ResourceId] = &[
+    TRANSMITTANCE_LUT,
+    MULTISCATTER_LUT,
+    SKY_VIEW_LUT,
+    MIE_PHASE_LUT,
+    ATMO_PARAMS,
+    ATMO_FRAME,
+    SKY_SH9,
+    AP_INSCATTER,
+    AP_TRANSMITTANCE,
+];
+const COMPOSITE_READS: &[ResourceId] = &[
+    SKY_VIEW_LUT,
+    MIE_PHASE_LUT,
+    TRANSMITTANCE_LUT,
+    MULTISCATTER_LUT,
+    VIS_DEPTH,
+    ATMO_PARAMS,
+    ATMO_FRAME,
+    SKY_SH9,
+    AP_INSCATTER,
+    AP_TRANSMITTANCE,
+];
 const COMPOSITE_COLOR: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: None }];
 
-/// Creates both passes, sharing their uniforms. Register `atmosphere.sky` after
-/// `atmosphere.lut`; the graph orders them by their resources.
+/// Creates both passes. Register `atmosphere.sky` after `atmosphere.lut`; the graph
+/// orders them by their resources.
 pub fn sky_passes(gpu: &GpuContext, state: SharedSkyState) -> (SkyViewPass, CompositePass) {
     let module = gpu.shader_module("atmosphere.sky", spirv::SKY);
-    let uniforms = Uniforms::new(gpu);
-    let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("sky_view_main"),
-        layout: None,
-        module: &module,
-        entry_point: Some("sky_view_main"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
-    let raster = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("atmosphere.composite"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("composite_vs"),
+    let compute = |module: &wgpu::ShaderModule, entry: &str| {
+        gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: None,
+            module,
+            entry_point: Some(entry),
             compilation_options: Default::default(),
-            buffers: &[],
+            cache: None,
+        })
+    };
+    let pipeline = compute(&module, "sky_view_main");
+    let sh9_pipeline = compute(&gpu.shader_module("atmosphere.sky_sh9", spirv::SKY_SH9), "sky_sh9_main");
+    let ap_pipeline = compute(&module, "ap_volume_main");
+    let sh_partials = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("atmosphere.sky.sh_partials"),
+        size: SKY_VIEW_GROUPS as u64 * SKY_SH9_BYTES,
+        usage: wgpu::BufferUsages::STORAGE,
+        mapped_at_creation: false,
+    });
+    // The composite binds the consumer set plus vis.depth (binding 8), explicitly, so both
+    // draws share one bind group.
+    let mut entries = consumer_entries();
+    entries.push(wgpu::BindGroupLayoutEntry {
+        binding: 8,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
         },
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("composite_fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba16Float,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
+        count: None,
     });
+    let layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("atmosphere.composite"), entries: &entries });
+    let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("atmosphere.composite"),
+        bind_group_layouts: &[Some(&layout)],
+        ..Default::default()
+    });
+    let raster = |entry: &str, color: wgpu::BlendComponent| {
+        gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(entry),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("composite_vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    // Alpha is kept as the scene wrote it.
+                    blend: Some(wgpu::BlendState {
+                        color,
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let mul = raster(
+        "composite_mul_fs",
+        wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::Src, operation: wgpu::BlendOperation::Add },
+    );
+    let add = raster(
+        "composite_add_fs",
+        wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+    );
     (
-        SkyViewPass { state, uniforms: uniforms.clone(), pipeline, sampler: lut_sampler(gpu), bind: None },
-        CompositePass { uniforms, pipeline: raster, sampler: lut_sampler(gpu), bind: None },
+        SkyViewPass { state, pipeline, sh9_pipeline, ap_pipeline, sh_partials, sampler: lut_sampler(gpu), bind: None },
+        CompositePass { mul, add, layout, bind: None },
     )
 }
 
 impl Pass for SkyViewPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: SKY_PASS, kind: PassKind::Compute, reads: SKY_READS, writes: SKY_WRITES, max_dispatches: 1 }
+        PassDesc { name: SKY_PASS, kind: PassKind::Compute, reads: SKY_READS, writes: SKY_WRITES, max_dispatches: 3 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
         let st = self.state.lock().unwrap();
         let params = st.lut.lock().unwrap().params;
         let top_h = params.top_altitude_m as f64 - params.ground_altitude_m as f64;
-        let frame = SkyFrameGpu::new(&st.frame, top_h, st.steps);
+        let sh9 = st.sh9;
+        let frame = SkyFrameGpu::new(&st.frame, top_h, &st);
         drop(st);
         let q = &ctx.gpu.queue;
-        q.write_buffer(&self.uniforms.atmo, 0, bytemuck::bytes_of(&AtmosphereGpu::new(&params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)));
-        q.write_buffer(&self.uniforms.frame, 0, bytemuck::bytes_of(&frame));
+        q.write_buffer(
+            ctx.resources.buffer(ATMO_PARAMS),
+            0,
+            bytemuck::bytes_of(&AtmosphereGpu::new(&params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)),
+        );
+        q.write_buffer(ctx.resources.buffer(ATMO_FRAME), 0, bytemuck::bytes_of(&frame));
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let out = array_view(ctx.resources.texture(SKY_VIEW_LUT));
-            let ms = array_view(ctx.resources.texture(MULTISCATTER_LUT));
-            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let res = ctx.resources;
+            let out = array_view(res.texture(SKY_VIEW_LUT));
+            let ms = array_view(res.texture(MULTISCATTER_LUT));
+            let tv = wgpu::BindingResource::TextureView;
+            let shared = |binding| -> wgpu::BindGroupEntry {
+                match binding {
+                    0 => wgpu::BindGroupEntry { binding, resource: res.buffer(ATMO_PARAMS).as_entire_binding() },
+                    1 => wgpu::BindGroupEntry { binding, resource: tv(res.view(TRANSMITTANCE_LUT)) },
+                    2 => wgpu::BindGroupEntry { binding, resource: tv(&ms) },
+                    3 => wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    4 => wgpu::BindGroupEntry { binding, resource: res.buffer(ATMO_FRAME).as_entire_binding() },
+                    _ => wgpu::BindGroupEntry { binding, resource: tv(res.view(MIE_PHASE_LUT)) },
+                }
+            };
+            let dev = &ctx.gpu.device;
+            let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("atmosphere.sky"),
                 layout: &self.pipeline.get_bind_group_layout(0),
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.uniforms.atmo.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&ms) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 4, resource: self.uniforms.frame.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&out) },
+                    shared(0),
+                    shared(1),
+                    shared(2),
+                    shared(3),
+                    shared(4),
+                    wgpu::BindGroupEntry { binding: 5, resource: tv(&out) },
+                    shared(7),
+                    wgpu::BindGroupEntry { binding: 14, resource: self.sh_partials.as_entire_binding() },
                 ],
             });
-            self.bind = Some((ctx.generation, bg));
+            let bs = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("atmosphere.sky.sh9"),
+                layout: &self.sh9_pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.sh_partials.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: res.buffer(SKY_SH9).as_entire_binding() },
+                ],
+            });
+            let ba = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("atmosphere.sky.ap"),
+                layout: &self.ap_pipeline.get_bind_group_layout(0),
+                entries: &[
+                    shared(0),
+                    shared(1),
+                    shared(2),
+                    shared(3),
+                    shared(4),
+                    shared(7),
+                    wgpu::BindGroupEntry { binding: 15, resource: tv(res.view(AP_INSCATTER)) },
+                    wgpu::BindGroupEntry { binding: 16, resource: tv(res.view(AP_TRANSMITTANCE)) },
+                ],
+            });
+            self.bind = Some((ctx.generation, [bg, bs, ba]));
         }
+        let [bg, bs, ba] = &self.bind.as_ref().unwrap().1;
         let mut c = ctx.compute();
         c.set_pipeline(&self.pipeline);
-        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.set_bind_group(0, bg, &[]);
         c.dispatch_workgroups(SKY_VIEW_SIZE[0].div_ceil(8), SKY_VIEW_SIZE[1].div_ceil(8), 1);
+        if sh9 {
+            c.set_pipeline(&self.sh9_pipeline);
+            c.set_bind_group(0, bs, &[]);
+            c.dispatch_workgroups(1, 1, 1);
+        }
+        c.set_pipeline(&self.ap_pipeline);
+        c.set_bind_group(0, ba, &[]);
+        c.dispatch_workgroups(AP_SIZE.div_ceil(8), AP_SIZE.div_ceil(8), 1);
     }
 }
 
@@ -283,34 +442,26 @@ impl Pass for CompositePass {
             kind: PassKind::Raster(RasterTargets { color: COMPOSITE_COLOR, depth: None }),
             reads: COMPOSITE_READS,
             writes: &[],
-            max_dispatches: 1,
+            max_dispatches: 2,
         }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let lut = array_view(ctx.resources.texture(SKY_VIEW_LUT));
-            let depth = ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor {
+            let res = ctx.resources;
+            let depth = res.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor {
                 aspect: wgpu::TextureAspect::DepthOnly,
                 ..Default::default()
             });
-            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("atmosphere.composite"),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: self.uniforms.atmo.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 4, resource: self.uniforms.frame.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&lut) },
-                    wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(ctx.resources.view(MIE_PHASE_LUT)) },
-                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&depth) },
-                ],
-            });
+            let bg = consumer_bind_group_with(ctx.gpu, res, &self.layout, Some(&depth));
             self.bind = Some((ctx.generation, bg));
         }
+        let bg = &self.bind.as_ref().unwrap().1;
         let mut r = ctx.raster();
-        r.set_pipeline(&self.pipeline);
-        r.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        r.set_bind_group(0, bg, &[]);
+        r.set_pipeline(&self.mul);
+        r.draw(0..3, 0..1);
+        r.set_pipeline(&self.add);
         r.draw(0..3, 0..1);
     }
 }
@@ -367,7 +518,7 @@ pub fn probe_sky(gpu: &GpuContext, graph: &FrameGraph, state: &SharedSkyState, d
     let st = state.lock().unwrap();
     let params = st.lut.lock().unwrap().params;
     let top_h = params.top_altitude_m as f64 - params.ground_altitude_m as f64;
-    let frame = SkyFrameGpu::new(&st.frame, top_h, st.steps);
+    let frame = SkyFrameGpu::new(&st.frame, top_h, &st);
     drop(st);
     let init = |contents: &[u8], usage| dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
     let atmo = init(bytemuck::bytes_of(&AtmosphereGpu::new(&params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)), wgpu::BufferUsages::UNIFORM);
@@ -415,4 +566,203 @@ pub fn probe_sky(gpu: &GpuContext, graph: &FrameGraph, state: &SharedSkyState, d
     dev.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
     let v: Vec<[f32; 4]> = bytemuck::cast_slice(&read.slice(..).get_mapped_range().unwrap()).to_vec();
     v
+}
+
+// ---------------------------------------------------------------- consumer binding
+
+/// The atmosphere's descriptor set for other layers' shaders (shaders/atmosphere_frame.slang,
+/// included with `#define ATMOSPHERE_SET n`). Explicit, so a shader may use any subset of
+/// the functions. Visible to compute, vertex and fragment stages.
+pub fn consumer_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("atmosphere consumer set"), entries: &consumer_entries() })
+}
+
+/// The entries of [`consumer_layout`].
+pub fn consumer_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
+    let vis = wgpu::ShaderStages::COMPUTE | wgpu::ShaderStages::VERTEX_FRAGMENT;
+    let uniform = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: vis,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+        count: None,
+    };
+    let tex = |binding, filterable, view_dimension| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: vis,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension,
+            multisampled: false,
+        },
+        count: None,
+    };
+    use wgpu::TextureViewDimension as D;
+    vec![
+        uniform(0),
+        // Rgba32Float: not filterable (manual bilinear in transmittance_from_lut).
+        tex(1, false, D::D2),
+        tex(2, true, D::D2Array),
+        wgpu::BindGroupLayoutEntry { binding: 3, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        uniform(4),
+        tex(6, true, D::D2Array),
+        tex(7, true, D::D2),
+        wgpu::BindGroupLayoutEntry {
+            binding: 11,
+            visibility: vis,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        },
+        tex(12, true, D::D3),
+        tex(13, true, D::D3),
+    ]
+}
+
+/// The atmosphere's descriptor set for [`consumer_layout`], from the graph's resources.
+/// Valid after `atmosphere.sky` has run in the frame; rebuild when the graph's resource
+/// generation changes.
+pub fn consumer_bind_group(gpu: &GpuContext, res: &stw_render_core::Resources, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
+    consumer_bind_group_with(gpu, res, layout, None)
+}
+
+/// [`consumer_bind_group`], plus `depth` at binding 8 (the composite's layout).
+fn consumer_bind_group_with(gpu: &GpuContext, res: &stw_render_core::Resources, layout: &wgpu::BindGroupLayout, depth: Option<&wgpu::TextureView>) -> wgpu::BindGroup {
+    let ms = array_view(res.texture(MULTISCATTER_LUT));
+    let sky = array_view(res.texture(SKY_VIEW_LUT));
+    let sampler = lut_sampler(gpu);
+    let tv = wgpu::BindingResource::TextureView;
+    let mut entries = vec![
+        wgpu::BindGroupEntry { binding: 0, resource: res.buffer(ATMO_PARAMS).as_entire_binding() },
+        wgpu::BindGroupEntry { binding: 1, resource: tv(res.view(TRANSMITTANCE_LUT)) },
+        wgpu::BindGroupEntry { binding: 2, resource: tv(&ms) },
+        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
+        wgpu::BindGroupEntry { binding: 4, resource: res.buffer(ATMO_FRAME).as_entire_binding() },
+        wgpu::BindGroupEntry { binding: 6, resource: tv(&sky) },
+        wgpu::BindGroupEntry { binding: 7, resource: tv(res.view(MIE_PHASE_LUT)) },
+        wgpu::BindGroupEntry { binding: 11, resource: res.buffer(SKY_SH9).as_entire_binding() },
+        wgpu::BindGroupEntry { binding: 12, resource: tv(res.view(AP_INSCATTER)) },
+        wgpu::BindGroupEntry { binding: 13, resource: tv(res.view(AP_TRANSMITTANCE)) },
+    ];
+    if let Some(d) = depth {
+        entries.push(wgpu::BindGroupEntry { binding: 8, resource: tv(d) });
+    }
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("atmosphere consumer set"), layout, entries: &entries })
+}
+
+/// What [`probe_consumer`] evaluates for one query.
+#[derive(Clone, Copy, Debug)]
+pub enum ConsumerQuery {
+    /// `sun_radiance(pos_rel_camera)`, metres.
+    SunRadiance([f32; 3]),
+    /// `sky_irradiance(n)`.
+    SkyIrradiance([f32; 3]),
+    /// `sky_radiance(dir)`.
+    SkyRadiance([f32; 3]),
+    /// `apply_aerial_perspective` at screen uv for the point `pos` (metres): transmittance.
+    ApTransmittance { uv: [f32; 2], pos: [f32; 3] },
+    /// The same: in-scattered radiance (physical units).
+    ApInscatter { uv: [f32; 2], pos: [f32; 3] },
+}
+
+fn read_back(gpu: &GpuContext, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+    let read = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("atmosphere.readback"),
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(src, 0, &read, 0, size);
+    gpu.queue.submit([enc.finish()]);
+    read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    read.slice(..).get_mapped_range().unwrap().to_vec()
+}
+
+/// Calls the published shader functions (shaders/atmosphere_frame.slang) from a kernel
+/// that binds the atmosphere as descriptor set 1 through [`consumer_layout`], exactly as
+/// another layer would, with the uniforms and LUTs of the graph's last frame (blocks).
+/// Returns rgb per query.
+pub fn probe_consumer(gpu: &GpuContext, graph: &FrameGraph, queries: &[ConsumerQuery]) -> Vec<[f32; 3]> {
+    use wgpu::util::DeviceExt;
+    let dev = &gpu.device;
+    // Two float4 per query: (xyz, mode), (uv, 0, 0).
+    let q: Vec<[f32; 4]> = queries
+        .iter()
+        .flat_map(|q| match *q {
+            ConsumerQuery::SunRadiance(v) => [[v[0], v[1], v[2], 0.0], [0.0; 4]],
+            ConsumerQuery::SkyIrradiance(v) => [[v[0], v[1], v[2], 1.0], [0.0; 4]],
+            ConsumerQuery::SkyRadiance(v) => [[v[0], v[1], v[2], 2.0], [0.0; 4]],
+            ConsumerQuery::ApTransmittance { uv, pos } => [[pos[0], pos[1], pos[2], 3.0], [uv[0], uv[1], 0.0, 0.0]],
+            ConsumerQuery::ApInscatter { uv, pos } => [[pos[0], pos[1], pos[2], 4.0], [uv[0], uv[1], 0.0, 0.0]],
+        })
+        .collect();
+    let storage = |read_only, binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let own = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("consumer probe io"),
+        entries: &[storage(true, 0), storage(false, 1)],
+    });
+    let atmo = consumer_layout(dev);
+    let layout = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("consumer probe"),
+        bind_group_layouts: &[Some(&own), Some(&atmo)],
+        ..Default::default()
+    });
+    let module = gpu.shader_module("atmosphere.consumer_probe", spirv::CONSUMER_PROBE);
+    let pipe = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("consumer_probe_main"),
+        layout: Some(&layout),
+        module: &module,
+        entry_point: Some("consumer_probe_main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let qb = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(&q),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let size = (queries.len() * 16) as u64;
+    let out = dev.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let bg0 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &own,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: qb.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() },
+        ],
+    });
+    let bg1 = consumer_bind_group(gpu, graph.resources(), &atmo);
+    let mut enc = dev.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipe);
+        pass.set_bind_group(0, &bg0, &[]);
+        pass.set_bind_group(1, &bg1, &[]);
+        pass.dispatch_workgroups((queries.len() as u32).div_ceil(64), 1, 1);
+    }
+    gpu.queue.submit([enc.finish()]);
+    let bytes = read_back(gpu, &out, size);
+    let v: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
+    v.iter().map(|x| [x[0], x[1], x[2]]).collect()
+}
+
+/// `atmosphere.sky_sh9` of the graph's last frame (blocks).
+pub fn read_sky_sh9(gpu: &GpuContext, graph: &FrameGraph) -> [[f32; 3]; 9] {
+    let bytes = read_back(gpu, graph.resources().buffer(SKY_SH9), SKY_SH9_BYTES);
+    let v: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
+    std::array::from_fn(|i| [v[i][0], v[i][1], v[i][2]])
 }

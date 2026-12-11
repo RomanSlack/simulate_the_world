@@ -16,6 +16,8 @@ serde_json.workspace = true
 stw-render-core = { path = "../render-core" }
 # Top-of-atmosphere solar irradiance per channel (TSIS-1), published interface `solar::sun_disc`.
 stw-celestial = { path = "../celestial" }
+# Camera poses of the bench paths (sky-bench dive) only.
+stw-flight-camera = { path = "../flight-camera" }
 
 [lints]
 workspace = true
