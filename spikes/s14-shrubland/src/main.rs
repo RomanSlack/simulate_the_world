@@ -22,7 +22,7 @@ pub fn data_dir() -> PathBuf {
     p
 }
 pub fn out_dir() -> PathBuf {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s14");
+    let p = std::env::var("S14_OUT").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s14"));
     std::fs::create_dir_all(&p).unwrap();
     p
 }
@@ -48,7 +48,18 @@ pub struct Lod {
     pub d12: (f32, f32),
     pub d23: (f32, f32),
 }
-pub const LOD: Lod = Lod { d01: (6.0, 14.0), d12: (90.0, 140.0), d23: (700.0, 1100.0) };
+/// Default chain; `S14_LOD="d01a,d01b,d12a,d12b,d23a,d23b"` overrides it for chain experiments
+/// (d12 = d23 removes the aggregate-crown level L2).
+pub static LOD: std::sync::LazyLock<Lod> = std::sync::LazyLock::new(|| {
+    let d = Lod { d01: (6.0, 14.0), d12: (90.0, 140.0), d23: (700.0, 1100.0) };
+    match std::env::var("S14_LOD") {
+        Ok(s) => {
+            let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().unwrap()).collect();
+            Lod { d01: (v[0], v[1]), d12: (v[2], v[3]), d23: (v[4], v[5]) }
+        }
+        Err(_) => d,
+    }
+});
 
 // ---- library cache --------------------------------------------------------------------------
 

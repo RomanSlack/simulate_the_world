@@ -173,6 +173,8 @@ pub fn cmd_bake(a: &[&str]) {
         .map(|b| bytemuck::cast_slice(&b).to_vec())
         .unwrap_or_else(|| vec![0f32; gpu::MAT_LEN]);
     let per = gpu::MAT_PER;
+    // source level of the stand material: 0 = brute-force geometry (default since e03), 2 = aggregate crowns
+    let src: u32 = opt(a, "src").map(|s| s.parse().unwrap()).unwrap_or(0);
     let skyoff = 2 * 5 * per;
     let t0 = std::time::Instant::now();
     for (ci, (name, com, half, rad)) in tiles(quick).into_iter().enumerate() {
@@ -208,7 +210,7 @@ pub fn cmd_bake(a: &[&str]) {
                     for (ix, &xi) in XI_BINS.iter().enumerate() {
                         let az = az_for(ts, tv, xi);
                         let key = (is, iv, (az * 10.0).round() as i32);
-                        let r = *cache.entry(key).or_insert_with(|| gonio_dir(&gpu, com, half, n, spp, 2, ts, tv, az).0);
+                        let r = *cache.entry(key).or_insert_with(|| gonio_dir(&gpu, com, half, n, spp, src, ts, tv, az).0);
                         let e = (is * 8 + iv) * 12 + ix;
                         for c in 0..3 {
                             m[(cb * per + e) * 3 + c] = r[c] as f32;
@@ -219,7 +221,7 @@ pub fn cmd_bake(a: &[&str]) {
             }
             for (iv, &tv) in TH_BINS.iter().enumerate() {
                 let cam = ortho(dir(tv, 30.0), half, n);
-                let u = ortho_uni(&cam, dir(40.0, 0.0), 0.0, [1.0; 3], 2, com, false);
+                let u = ortho_uni(&cam, dir(40.0, 0.0), 0.0, [1.0; 3], src, com, false);
                 let (img, _) = gpu.render(&u, spp, spp.min(8));
                 let mm = mean4(&img);
                 for c in 0..3 {
@@ -323,7 +325,11 @@ pub fn cmd_handoff(a: &[&str]) {
     let spp = if smoke { 1u32 } else if quick { 32u32 } else { 96 };
     let od = out_dir().join("handoff");
     std::fs::create_dir_all(&od).unwrap();
-    let pairs = [(0u32, 1u32, LOD.d01), (1, 2, LOD.d12), (2, 3, LOD.d23)];
+    let pairs = if LOD.d12 == LOD.d23 {
+        vec![(0u32, 1u32, LOD.d01), (1, 3, LOD.d23)] // chain without L2
+    } else {
+        vec![(0u32, 1u32, LOD.d01), (1, 2, LOD.d12), (2, 3, LOD.d23)]
+    };
     for which in ["sage", "oak"] {
         if opt(a, "target").is_some_and(|t| t != which) {
             continue;

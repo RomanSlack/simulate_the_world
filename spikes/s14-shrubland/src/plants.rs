@@ -13,7 +13,7 @@
 //!        quantiles, element projection function G(mu) and scattering table from the actual
 //!        leaf and wood normals, and one scalar (clumping Omega) fitted so the crown's
 //!        directional effective opaque area matches ray casting through L1.
-//!   L3   stand material (scene.rs / gonio bake), baked from L2 tiles.
+//!   L3   stand material (measure.rs bake), baked from brute-force L0 tiles (e03).
 
 use rayon::prelude::*;
 use stw_procgen_core::{WorldSeeds, rand01};

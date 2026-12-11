@@ -11,7 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../out/s14")
+OUT = os.environ.get("S14_OUT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../out/s14"))
 FULL_CLOCK_MHZ = 2400
 BANDS = [10000, 2000, 300, 50, 5, 0.3]
 
