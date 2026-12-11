@@ -166,7 +166,7 @@ def noise(scorecards, compares, out, quick_ids, full_ids, aa_ids, inj_ids):
         rel = [100 * (a / m - 1) for a in v]
         for i, (r, k) in enumerate(zip(rel, ok)):
             ax[0].plot(x + 0.04 * (i - len(v) / 2), r, "o", color=col, ms=6, mfc=col if k else "none")
-        ax[0].text(x, max(rel) + 0.6, f"{len(v)} runs\nspread {max(rel) - min(rel):.1f}%", ha="center", fontsize=8)
+        ax[0].text(x + 0.25, max(rel) - 0.5, f"{len(v)} runs\nspread {max(rel) - min(rel):.1f}%", ha="left", va="top", fontsize=8)
     ax[0].set_xticks([0, 1], ["quick", "full"])
     ax[0].axhline(0, color="k", lw=0.6)
     ax[0].set_xlim(-0.6, 1.6)
@@ -178,7 +178,8 @@ def noise(scorecards, compares, out, quick_ids, full_ids, aa_ids, inj_ids):
         e, lo, hi = 100 * m["effect"], 100 * m["ci95"][0], 100 * m["ci95"][1]
         col = {"worse": "#c53030", "better": "#2f855a", "same": "#2b6cb0"}.get(c["verdict"], "#888")
         ax[1].errorbar(i, e, yerr=[[e - lo], [hi - e]], fmt="o", color=col, ms=4, capsize=2)
-    thr = 100 * rows[0][0]["metrics"]["gpu_ms p50"]["threshold"] if rows else 1.0
+    # The shipped threshold (the latest run's); earlier runs may have used another.
+    thr = 100 * rows[-1][0]["metrics"]["gpu_ms p50"]["threshold"] if rows else 2.0
     ax[1].axhspan(-thr, thr, color="#2b6cb0", alpha=0.08)
     ax[1].axhline(0, color="k", lw=0.6)
     n_aa = sum(1 for _, k in rows if k == "A/A")
@@ -187,7 +188,7 @@ def noise(scorecards, compares, out, quick_ids, full_ids, aa_ids, inj_ids):
         ax[1].set_yscale("symlog", linthresh=2)
     ax[1].set_xlabel(f"compare run: {n_aa} A/A (same build twice), then {len(rows) - n_aa} with an injected 0.3 ms pass in B")
     ax[1].set_ylabel("GPU p50 effect B vs A (%), 95% CI")
-    ax[1].set_title("after: bench compare (interleaved blocks; colour = verdict: blue same, red worse, grey unknown; band = threshold)", fontsize=9)
+    ax[1].set_title("after: bench compare (blue same, red worse, grey unknown; band = threshold)", fontsize=9)
     fig.tight_layout()
     fig.savefig(out, dpi=90)
 
