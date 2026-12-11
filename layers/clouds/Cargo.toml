@@ -1,0 +1,23 @@
+[package]
+name = "stw-clouds"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Volumetric clouds: weather snapshot decoding, cloud density (CPU reference and Slang)"
+
+[lints]
+workspace = true
+
+[dependencies]
+glam = { workspace = true }
+ruzstd = { workspace = true }
+stw-core-coords = { path = "../core-coords" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-procgen-core = { path = "../procgen-core" }
+
+[dev-dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+pollster = { workspace = true }
+bytemuck = { workspace = true }
+serde_json = { workspace = true }

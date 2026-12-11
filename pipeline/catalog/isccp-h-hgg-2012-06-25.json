@@ -1,0 +1,35 @@
+{
+  "stac_version": "1.0.0",
+  "type": "Feature",
+  "id": "isccp-h-hgg-2012-06-25",
+  "description": "ISCCP-H Basic HGG v01r00 (gridded global, 1 x 1 deg equal-angle, 3-hourly) for 2012-06-25: evaluation data only (clouds.cover_vs_modis baseline, substituting for MODIS MOD08_D3/MYD08_D3 whose downloads require an Earthdata login). Never read by the engine.",
+  "properties": {
+    "datetime": null,
+    "start_datetime": "2012-06-25T00:00:00Z",
+    "end_datetime": "2012-06-25T21:00:00Z",
+    "collected": ["2012-06-25T00:00:00Z", "2012-06-25T21:00:00Z"],
+    "published": "2017-06-08 (file Last-Modified at NCEI)",
+    "url": "https://www.ncei.noaa.gov/data/international-satellite-cloud-climate-project-isccp-h-series-data/access/isccp-basic/hgg/201206/",
+    "raw_path": "$STW_DATA/raw/isccp_h_hgg/20120625/",
+    "files": [
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.0000.GPC.10KM.CS00.EA1.00.nc", "sha256": "b516b1a45047add819f273dc241a5835397e080336d9df21c5be1c15a13ed88f", "bytes": 2995099},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.0300.GPC.10KM.CS00.EA1.00.nc", "sha256": "2f2d2e7327bd30fc544aa7ed1f607f3f78dafbdf415a3cab89ef3cabbc5db1d5", "bytes": 2950379},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.0600.GPC.10KM.CS00.EA1.00.nc", "sha256": "ade5597732a8586613375c71a9a6fd160c8fd90aed0124daf1ebd292d5285642", "bytes": 2946220},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.0900.GPC.10KM.CS00.EA1.00.nc", "sha256": "95e3e2f825af326123ee59474ba78b1332fdbc006f614add70a1cc775c7d2c07", "bytes": 2992321},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.1200.GPC.10KM.CS00.EA1.00.nc", "sha256": "f2ceb3b557a8535a52ed1a3e7ab1a60c04bb2765baf734163a0e8f0af9ba8280", "bytes": 3020769},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.1500.GPC.10KM.CS00.EA1.00.nc", "sha256": "96499b6ac851422a7fb85df14c9f5f9d16207eb8677511fc6e4521a246cb34da", "bytes": 2989340},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.1800.GPC.10KM.CS00.EA1.00.nc", "sha256": "afa43394602b8d42d7ac71e90c54dc326e52b1e79cbd0ebbdf799437b130b2ad", "bytes": 2940609},
+      {"name": "ISCCP-Basic.HGG.v01r00.GLOBAL.2012.06.25.2100.GPC.10KM.CS00.EA1.00.nc", "sha256": "bb3b4454b325628fee482a21e0b990df862e5ac3587ee89f7f68edb15da311b1", "bytes": 2988178}
+    ],
+    "license_class": "pd",
+    "license": "NOAA Climate Data Record, US government work, no restrictions on use",
+    "attribution": "Young, A. H., K. R. Knapp, A. Inamdar, W. Hankins, and W. B. Rossow, 2018: The International Satellite Cloud Climatology Project H-Series climate data record product. Earth Syst. Sci. Data, 10, 583-593. NOAA NCEI.",
+    "encoding_note": "cldamt int16, scale_factor 0.1, add_offset 50, no _FillValue attribute: raw 32767 is fill (decodes to 3326.7 %), so values outside 0 to 100 % are masked",
+    "datum": {
+      "horizontal": "1 x 1 deg equal-angle cells, centres -89.5 to 89.5 and 0.5 to 359.5 (geodetic)",
+      "vertical": "none (cloud amount)",
+      "pixel": "pixel-is-area",
+      "source_document": "https://www.ncei.noaa.gov/products/climate-data-records/international-satellite-cloud-climatology"
+    }
+  }
+}

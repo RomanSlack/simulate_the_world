@@ -5,6 +5,7 @@
 resolver = "3"
 members = [
     "layers/celestial",
+    "layers/clouds",
     "layers/core-coords",
     "layers/flight-camera",
     "layers/planet-shape",
@@ -30,9 +31,14 @@ toml = "0.9"
 libm = "0.2"
 s2 = "0.2" # dev-only: S2 oracle for procgen-core key topology tests
 winit = "0.30"
+ruzstd = "0.7" # pure-Rust zstd decoder (clouds weather snapshots)
 
 [workspace.lints.rust]
 unsafe_code = "deny"
 
 [profile.release]
 debug = 1
+
+# clouds tests build a 128^3 noise volume and 2^20-sample CDF tables (minutes unoptimized).
+[profile.dev.package.stw-clouds]
+opt-level = 3
