@@ -91,7 +91,7 @@
    "files": {
     "a": {
      "file": "exr/descent-sunbehind_a.exr",
-     "sha256": "55f774150e897420485e60af02b22378142a83b6107c562d8dee514a9afb48ae"
+     "sha256": "54fcac26173e70730ed83b5195659dc9691ba25a3ad63dec50477959fd25a051"
     },
     "b": {
      "file": "exr/descent-sunbehind_b.exr",
@@ -99,7 +99,7 @@
     },
     "mean": {
      "file": "exr/descent-sunbehind_mean.exr",
-     "sha256": "260cffeec1f44a9d0ee0ee98a50c4beeaac37578a1c30e035d9b1993ff4fb6a1"
+     "sha256": "ebdfd73ac87bec753572e3349bd1557f21446c21292638afc6a1df8fb63c505d"
     },
     "line_of_sight_tau": {
      "file": "exr/descent-sunbehind_tau.exr",
@@ -124,20 +124,72 @@
     540
    ],
    "spp_per_set": [
-    256,
+    416,
     256
    ],
-   "render_seconds": 366.9,
+   "render_seconds": 447.1,
    "noise": {
-    "flip_hdr_a_vs_b": 0.05894465371966362,
-    "flip_ldr_a_vs_b": 0.03798380121588707,
-    "ldr_tonemap_key": 26.217157143959124,
-    "lum_rel_rmse_cloud_px_a_vs_b": 0.48085734963132953,
+    "flip_hdr_a_vs_b": 0.056365542113780975,
+    "flip_ldr_a_vs_b": 0.037301547825336456,
+    "ldr_tonemap_key": 26.40568015591685,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.48457544509517136,
     "cloud_px_fraction": 0.10451774691358025,
     "cloud_px_definition": "line-of-sight optical depth > 0.1",
     "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
    },
-   "mean_luminance": 13.550251706559303
+   "mean_luminance": 13.549784974222042
+  },
+  "side-sun": {
+   "files": {
+    "a": {
+     "file": "exr/side-sun_a.exr",
+     "sha256": "5a4969c9a920b9821e1366cb00d87fe7ad0de0f70e26708db9014da880138941"
+    },
+    "b": {
+     "file": "exr/side-sun_b.exr",
+     "sha256": "b55774cbd3bf7436408b42a0d6e5ae579e8a23368e401c1ec1ad24dde17d0601"
+    },
+    "mean": {
+     "file": "exr/side-sun_mean.exr",
+     "sha256": "eacb0e5afe6b7e1e3c7650cd98d64fbb2dd8c87c225fd77ce762400c38e4fc48"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/side-sun_tau.exr",
+     "sha256": "d417050d748a1c7e9f917394f623bc435de9eee080f6c4775a31a3b809450431"
+    }
+   },
+   "camera": {
+    "origin": [
+     -7.000000000000006,
+     12.124355652982137,
+     4.0
+    ],
+    "target": [
+     0,
+     0,
+     4.0
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    256,
+    256
+   ],
+   "render_seconds": 859.8,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.04099154844880104,
+    "flip_ldr_a_vs_b": 0.024192452430725098,
+    "ldr_tonemap_key": 10.787517603998188,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.3731409022794798,
+    "cloud_px_fraction": 0.07379436728395061,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 10.111423599768068
   },
   "backlit": {
    "files": {
@@ -245,6 +297,33 @@
   }
  },
  "ground_irradiance": {
+  "ground-irradiance-el30": {
+   "files": {
+    "a": {
+     "file": "exr/ground-irradiance-el30_a.exr",
+     "sha256": "ce98e6a84b233a75bce7041f21f356c1c1370655219ebfe0e18430223ca794a2"
+    },
+    "b": {
+     "file": "exr/ground-irradiance-el30_b.exr",
+     "sha256": "d69c0e3561434ac6fc58d78cfd7a1453f7d06177fecc2af694d564e6de9692bd"
+    },
+    "mean": {
+     "file": "exr/ground-irradiance-el30_mean.exr",
+     "sha256": "c3e0aaa400c2d2ff5a33e8282216fb2a7dee48abfc2829e1916b3cfcc6efadb8"
+    }
+   },
+   "sun_elevation_deg": 30.0,
+   "spp_per_set": [
+    128,
+    128
+   ],
+   "render_seconds": 137.2,
+   "note": "E = pi L / 0.3 from an orthographic camera 50 m above the ground; Y channel in W m^-2 (Y-normalised)",
+   "mean_E": 96.7930921456404,
+   "clear_sky_E_libradtran_no_cloud": 98.14903236502417,
+   "noise_rel_rms_per_pixel_one_set": 0.8305595512685314,
+   "noise_rel_mean_between_sets": 0.0025902465550957645
+  },
   "ground-irradiance-el60": {
    "files": {
     "a": {

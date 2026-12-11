@@ -8,7 +8,8 @@ Ground truth for the clouds layer's physics and lighting metrics (`clouds.slab_r
 | `slab_disort_rgb.csv` | the same at 680 / 550 / 440 nm, one row per (case, quantity, direction): the file a fitting script reads | 0.31 MB |
 | `mie_phase.json` | Mie phase functions at 0.1 deg (3 radii x 3 wavelengths), Jendersie and d'Eon parameters and fit errors, libRadtran g, ssa, extinction at 41 wavelengths | 0.19 MB |
 | `mc_crosscheck.json` | independent CPU Monte Carlo vs DISORT | 0.05 MB |
-| `cumulus_box_manifest.json` | Mitsuba cumulus-box renders: volume hash, cameras, EXR paths and checksums, render times, noise per view, ground irradiance | pending |
+| `cumulus_box_manifest.json` | Mitsuba cumulus-box renders: volume hash, cameras, EXR paths and checksums, render times, noise per view, ground irradiance; rewritten after every render tier (`complete_tier`) | 0.02 MB |
+| `cumulus_box_lum_vs_tau.csv` | per view: pixel luminance (mean, p10, p50, p90) binned by line-of-sight cloud optical depth, from the reference mean | 0.01 MB |
 
 Large outputs (EXRs, the `.vol` grid, Mie netCDF tables, raw uvspec runs) live under `$STW_DATA` (default `/data/stw`): `bench-refs/clouds/` (renders and volume) and `refs/clouds/` (work files). Regenerate everything with:
 
@@ -92,9 +93,13 @@ These radiance differences are Monte Carlo noise (rms z near 1), except at exact
 
 **Views** (960 x 540, vertical field of view 60 deg as S9; position and target in km, x east, y north, z up):
 
-| View | S9 segment / task case | Camera | Render time (2 x 2,048 spp) | Noise: FLIP HDR / LDR (a vs b) | Luminance RMSE over cloud pixels (a vs b) |
-|---|---|---|---|---|---|
-| (pending) | descent-sunbehind (C), side-sun, backlit, valley-up (F), inside (D) | | renders queued on the shared GPU; this table is filled from `cumulus_box_manifest.json` when `render_all.sh` finishes | | |
+| View | S9 segment / task case | Camera (km; x east, y north, z up) | Tier 1/2 noise, a vs b at 2 x 256 spp: FLIP HDR / LDR, luminance RMSE over cloud pixels |
+|---|---|---|---|
+| `descent-sunbehind` | C, descent at 10 km; sun behind the camera | 12 km from the box centre toward the sun azimuth, 10 km up, looking at (0, 0, 4) | 0.059 / 0.038, 48% |
+| `side-sun` | side sun | 14 km out at sun azimuth + 90 deg, 4 km up, looking at (0, 0, 4) | 0.041 / 0.024, 37% |
+| `backlit` | silver lining | 12 km out opposite the sun, 2.5 km up, looking toward the sun 20 deg up | 0.025 / 0.016, 38% |
+| `valley-up` | F, valley floor; the task's "from below" | (0, -6, 0.0017), pitch 30 deg toward north | 0.084 / 0.050, 39% |
+| `inside` | D, inside the cumulus | (-1, 0, 3.5) inside sigma_t = 0.05 /m, looking east | re-rendering (see below) |
 
 **Render order, and sharing the GPU.** Passes of 32 spp, in three tiers, each usable on its own (`finish` runs when a tier completes; `complete_tier` in the manifest says which):
 
@@ -110,7 +115,13 @@ The published reference is `<view>_mean.exr` (4,096 spp). `a` and `b` are indepe
 
 **Ground irradiance** (`clouds.ground_irradiance_err`): orthographic camera 50 m above the ground looking down over the 8 x 8 km box (320 x 320, 25 m pixels), E = pi L / 0.3. Sun elevation 30 and 60 deg (azimuth 240), 2 x 512 spp.
 
-Ground irradiance results: pending (same render queue).
+Ground irradiance at 2 x 128 spp: sun elevation 60, mean E (Y) 100.9 W m^-2 under the cloud vs 174.0 clear sky; sun elevation 30, 96.8 vs 98.2, because a cloud at 2 to 6 km casts its shadow 3.5 to 10 km down-sun, mostly outside the 8 km box (the metric still applies, but at sun 30 it mostly tests diffuse light). The box means of the two seed sets agree to 0.04 and 0.26%; single 25 m pixels are noisy (83 to 106% rms at 128 spp), so compare box means or heavily binned maps.
+
+**Findings from tiers 1 and 2 (2026-12-11):**
+- **Noise:** at 2 x 256 spp the per-pixel luminance difference between the independent halves is 37 to 48% rms over cloud pixels (FLIP 0.025 to 0.084): deep multiple-scattering paths make heavy-tailed noise. Extrapolating as 1/sqrt(spp), the full 4,096 spp mean keeps about 8% per-pixel noise, about half of the provisional `clouds.flip_vs_pathtraced` luminance-RMSE threshold (15%). So the reference cannot drop below 4,096 spp, and that metric should be computed on binned pixels (4 x 4 binning cuts the noise about 4x) or against the noise floor in the manifest.
+- **The cloud is box-shaped from the side.** S9's density fills 86% of the box's columns, so the 400 m wall taper cannot round the cloud off, and the top is flat at 5.4 km (the flat-lid finding above). The engine's bench scene uses the same box and taper, so the comparison is like for like, but this is not a natural cumulus; re-export when clouds-0005 lands.
+- **The `inside` view was invalid in its first 2 x 256 spp and is being re-rendered:** Mitsuba only applies a medium to camera rays if the sensor declares it, so the camera inside the box saw straight out of it (sky, ground, shadow). Fixed: a camera inside the box now starts in the cloud medium. It costs about 6 times a view from outside (every path starts deep in the cloud).
+- **Blocky circumsolar sky:** the libRadtran sky dome is sampled every 5 deg in zenith and 10 deg in azimuth, so the bright region around the sun is a bilinear rectangle in `backlit`. It affects the sky pixels near the sun, not the cloud pixels, which are lit mostly by the direct sun.
 
 
 ## Deviations from the task text, and why
