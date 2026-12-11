@@ -86,7 +86,7 @@ fn parse_args() -> Args {
     let has = |name: &str| a.iter().any(|x| x == name);
     let headless = has("--headless");
     Args {
-        path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley".into()),
+        path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley-wgs84".into()),
         fly: has("--fly"),
         once: has("--once") || headless,
         step: val("--step").map_or(1, |s| s.parse().unwrap()),
