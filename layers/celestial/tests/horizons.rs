@@ -222,9 +222,9 @@ fn per_frame_cost() {
         s.sun.ra + s.moon.dec
     });
     let (moon, _) = best_of(|t| stw_celestial::moon::moon_geocentric(t).x);
-    let (earth, _) = best_of(|t| stw_celestial::sun::earth_heliocentric_with_rates(t).0.0);
+    let (sun, _) = best_of(|t| stw_celestial::sun::sun_geocentric_geometric(t).0.x);
     println!(
         "SkyState::compute: {all:.2} us per call, best of 200 batches of 20 (mean {all_mean:.2}); \
-         of which Moon (ELP/MPP02) {moon:.2} us, Earth VSOP87D with rates {earth:.2} us"
+         of which Moon (DE440 fit) {moon:.2} us, Sun (DE440 fit) with rate {sun:.2} us"
     );
 }

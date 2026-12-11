@@ -1,0 +1,26 @@
+{
+ "source": "https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de440.bsp",
+ "retrieved": "2026-12-11",
+ "reference": "Park, Folkner, Williams and Boggs 2021, AJ 161:105",
+ "licence": "Public domain by JPL statement: 'The data provided on this site are considered public domain' (https://ssd.jpl.nasa.gov/faq.html, checked 2026-12-11); NAIF permits redistribution of unmodified kernels (https://naif.jpl.nasa.gov/naif/rules.html)",
+ "used_for": "celestial-0009: input of tools/fit_de440.py, which generates src/de440_series.rs (Sun and Moon series); extrapolation check 1550 to 2650",
+ "span": "1549-12-31 to 2650-01-25 TDB",
+ "path": "$STW_DATA/raw/celestial/jpl_de440/",
+ "files": {
+  "de440.bsp": {
+   "bytes": 119799808,
+   "sha256": "a4ce9bf9b3282becc9f4b2ac3cebe03a2ae7599981aabd7265fd8482fff7c4b5"
+  }
+ },
+ "evaluation_files": {
+  "source": "JPL Horizons API (DE441), geometric geocentric vectors, ICRF, TDB, every 1,111 days over 1400-1550 and 2650-2800, Moon (301) and Sun (10); retrieved 2026-12-11; public domain (same JPL statement)",
+  "used_for": "fit_de440.py check: error beyond the DE440 span",
+  "path": "$STW_DATA/raw/celestial/horizons/de441_outside/",
+  "files": {
+   "vec_10_hi.txt": {"sha256": "6bbb3d5f6e8ea399e2612883e1008e18a5179a062cad37b0ada84e9c757b6112"},
+   "vec_10_lo.txt": {"sha256": "e3bad8a97161b5834b11b6fe0c57a2bd7ef8ce1b8989dca0ab3ea7c3d3ed21c9"},
+   "vec_301_hi.txt": {"sha256": "4ca79162f400887094c4cab2dcfbcfca33b15d6bdb7f2e25d1d648298aed87f5"},
+   "vec_301_lo.txt": {"sha256": "9d5ef6b2a534df08fed0d02d30f3bbc123d7a2d3780d6fdf7e7c47f7f3ec5bab"}
+  }
+ }
+}

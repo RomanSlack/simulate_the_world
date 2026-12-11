@@ -14,20 +14,18 @@ mod cie1931;
 pub mod earth;
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
 #[rustfmt::skip]
-mod elpmpp02_moon;
+mod de440_series;
 mod fastmath;
 pub mod moon;
 pub mod solar;
 #[allow(clippy::excessive_precision)]
 #[rustfmt::skip]
 mod solar_data;
+mod series;
 pub mod spectral;
 pub mod stars;
 pub mod sun;
 pub mod time;
-#[allow(clippy::approx_constant, clippy::excessive_precision)]
-#[rustfmt::skip]
-mod vsop87_earth;
 
 use glam::{DMat3, DVec3};
 use stw_planet_shape::{enu_basis, normal_from_geodetic};
@@ -89,9 +87,9 @@ impl SkyState {
         let rot_gast = DMat3::from_rotation_z(-gast);
         let icrs_to_tod = stars::icrs_to_tod(t.centuries(), dpsi, eps_mean, eps);
         let icrs_to_ecef = rot_gast * icrs_to_tod;
-        let (earth_lbr, earth_rates) = sun::earth_heliocentric_with_rates(t);
-        let aberration_ecef =
-            rot_gast * earth_velocity_tod(earth_lbr, earth_rates, eps) / C_AU_PER_DAY;
+        // Geometric geocentric Sun and its rate, minus the Earth's heliocentric velocity.
+        let (sun_x, sun_v) = sun::sun_geocentric_geometric(t);
+        let aberration_ecef = rot_gast * (icrs_to_tod * -sun_v) / sun::C_M_S;
 
         let body = |pos_tod: DVec3| {
             let dist = pos_tod.length();
@@ -105,15 +103,17 @@ impl SkyState {
             }
         };
 
-        let (slon, slat, sr) = sun::sun_apparent_from_earth(t, earth_lbr, dpsi);
-        let (sra, sdec) = earth::ecliptic_to_equatorial(slon, slat, eps);
+        // Apparent direction at the geometric distance (Horizons' Sun range
+        // differs from the geometric distance by under 10 km).
+        let sun_dist = sun_x.length();
+        let sun_app = icrs_to_tod * sun::sun_apparent_from_geometric(sun_x, sun_v);
         SkyState {
             t,
             earth_orientation: eo,
             gast,
-            sun: body(earth::radec_to_unit(sra, sdec) * (sr * AU_M)),
+            sun: body(sun_app * (sun_dist / sun_app.length())),
             moon: body(icrs_to_tod * moon::moon_geocentric(t)),
-            sun_irradiance_toa: solar::sun_disc().irradiance_at(sr * AU_M).map(|e| e as f32),
+            sun_irradiance_toa: solar::sun_disc().irradiance_at(sun_dist).map(|e| e as f32),
             icrs_to_ecef,
             aberration_ecef,
         }
@@ -172,26 +172,4 @@ pub fn az_el(lat: f64, lon: f64, observer: DVec3, target: DVec3) -> (f64, f64) {
     let az = enu.x.atan2(enu.y).rem_euclid(std::f64::consts::TAU);
     let el = enu.z.atan2(enu.x.hypot(enu.y));
     (az, el)
-}
-
-/// Speed of light in au per day.
-const C_AU_PER_DAY: f64 = 86_400.0 * 299_792_458.0 / AU_M;
-
-/// Earth's heliocentric velocity (au/day) in the true equator and equinox of
-/// date, from VSOP87D and its analytic time derivative (the barycentric
-/// correction, about 0.01 km/s, is ignored: under 0.01 arcsec).
-fn earth_velocity_tod(
-    (l, b, r): (f64, f64, f64),
-    (dl, db, dr): (f64, f64, f64),
-    eps_true: f64,
-) -> DVec3 {
-    let (sl, cl) = l.sin_cos();
-    let (sb, cb) = b.sin_cos();
-    let v_ecl = DVec3::new(
-        dr * cb * cl - r * sb * db * cl - r * cb * sl * dl,
-        dr * cb * sl - r * sb * db * sl + r * cb * cl * dl,
-        dr * sb + r * cb * db,
-    );
-    // Ecliptic of date to equator of date: rotate by -eps about x (passive R1(-eps)).
-    DMat3::from_rotation_x(eps_true) * v_ecl
 }
