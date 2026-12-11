@@ -10,8 +10,12 @@ description = "Clear-air light transport: transmittance and multiple-scattering 
 # "spirv": Slang SPIR-V enters through naga's SPIR-V frontend (ADR 0001).
 wgpu = { workspace = true, features = ["spirv"] }
 bytemuck.workspace = true
+glam.workspace = true
+rayon.workspace = true
 serde_json.workspace = true
 stw-render-core = { path = "../render-core" }
+# Top-of-atmosphere solar irradiance per channel (TSIS-1), published interface `solar::sun_disc`.
+stw-celestial = { path = "../celestial" }
 
 [lints]
 workspace = true

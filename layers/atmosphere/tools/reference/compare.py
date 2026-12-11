@@ -78,6 +78,8 @@ def main():
             r = np.array(entry["disort"]["rgb"], dtype=float)
             out["sky"][ek] = {"all": dome_stats(g, r, vza, raz, e),
                               "outside_aureole_10deg": dome_stats(g, r, vza, raz, e, 10.0)}
+        # Irradiance needs the direct beam, which `sky-bench dome` (sky pixels only) omits.
+        if "disort" in entry and "direct_transmittance_lut" in eng["dome"][ek]:
             # Ground irradiance: engine diffuse from its grid; the same quadrature on the
             # DISORT grid is compared with DISORT's own edn to show the quadrature error.
             mu0 = math.sin(math.radians(e))
@@ -196,6 +198,29 @@ def figures(gal, eng_dir, eng, ref, limb_ref, eng_limb, vza, raz):
     fig.savefig(gal / "180-atmosphere-sky-domes.jpg", dpi=110, facecolor="black", pil_kwargs={"quality": 88})
     plt.close(fig)
 
+    # Error chart: engine / reference luminance along three azimuths, per elevation.
+    fig, axes = plt.subplots(1, 3, figsize=(11, 3.4))
+    for j, a in enumerate((0.0, 90.0, 180.0)):
+        ax = axes[j]
+        ai = list(raz).index(a)
+        for c, k in enumerate(elevs):
+            e = float(k)
+            entry = ref["dome"][k]
+            src = "disort" if "disort" in entry and e >= 5 else "mystic"
+            r = np.array(entry[src]["rgb"], dtype=float)[:, ai] @ LUMA
+            g = np.array(eng["dome"][f"{e:g}"]["rgb"])[:, ai] @ LUMA
+            ax.plot(vza, g / r, f"C{c}-", label=f"{e:+g} deg ({src.upper()})")
+        ax.axhline(1, color="k", lw=0.5)
+        ax.set_ylim(0, 2)
+        ax.set_xlabel("view zenith (deg)", fontsize=8)
+        ax.set_title(f"relative azimuth {a:g} deg from the sun", fontsize=8)
+        ax.tick_params(labelsize=7)
+    axes[0].set_ylabel("engine / libRadtran luminance", fontsize=8)
+    axes[0].legend(fontsize=6)
+    fig.tight_layout()
+    fig.savefig(gal / "182-atmosphere-error-vs-libradtran.png", dpi=100)
+    plt.close(fig)
+
     if not eng_limb["cut"]:
         return
     # Limb image and profile.
@@ -218,29 +243,6 @@ def figures(gal, eng_dir, eng, ref, limb_ref, eng_limb, vza, raz):
     ax.tick_params(labelsize=7)
     ax.legend(fontsize=7)
     fig.savefig(gal / "181-atmosphere-limb-400km.jpg", dpi=110, pil_kwargs={"quality": 88})
-    plt.close(fig)
-
-    # Error chart: engine / reference luminance along three azimuths, per elevation.
-    fig, axes = plt.subplots(1, 3, figsize=(11, 3.4))
-    for j, a in enumerate((0.0, 90.0, 180.0)):
-        ax = axes[j]
-        ai = list(raz).index(a)
-        for c, k in enumerate(elevs):
-            e = float(k)
-            entry = ref["dome"][k]
-            src = "disort" if "disort" in entry and e >= 5 else "mystic"
-            r = np.array(entry[src]["rgb"], dtype=float)[:, ai] @ LUMA
-            g = np.array(eng["dome"][f"{e:g}"]["rgb"])[:, ai] @ LUMA
-            ax.plot(vza, g / r, f"C{c}-", label=f"{e:+g} deg ({src.upper()})")
-        ax.axhline(1, color="k", lw=0.5)
-        ax.set_ylim(0, 2)
-        ax.set_xlabel("view zenith (deg)", fontsize=8)
-        ax.set_title(f"relative azimuth {a:g} deg from the sun", fontsize=8)
-        ax.tick_params(labelsize=7)
-    axes[0].set_ylabel("engine / libRadtran luminance", fontsize=8)
-    axes[0].legend(fontsize=6)
-    fig.tight_layout()
-    fig.savefig(gal / "182-atmosphere-error-vs-libradtran.png", dpi=100)
     plt.close(fig)
 
 

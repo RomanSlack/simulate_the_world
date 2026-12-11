@@ -161,3 +161,85 @@ float hg_phase(float g, float c)
     float k = 1.0 + g * g - 2.0 * g * c;
     return (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
 }
+
+// Aerosol phase table `atmosphere.mie_phase_lut` (N x 1, rgb in 1/sr): texel i holds the
+// phase at scattering angle theta_i = pi (i / (N - 1))^2, which puts a quarter of the
+// texels inside 9 deg for the diffraction peak (src/params.rs, MiePhaseTable).
+float3 mie_phase_from_lut(Texture2D<float4> lut, SamplerState s, float cos_theta)
+{
+    uint w, h;
+    lut.GetDimensions(w, h);
+    float x = sqrt(acos(clamp(cos_theta, -1.0, 1.0)) / PI);
+    return lut.SampleLevel(s, float2((x * float(w - 1) + 0.5) / float(w), 0.5), 0.0).rgb;
+}
+
+// ---- Rays from a point at height h (km above the local ground), without cancellation ----
+
+// r(t)^2 - bottom^2 along the ray (r = bottom + h, r_mu = r * mu) at distance t.
+float rho2_along(AtmosphereGpu a, float h, float r_mu, float t)
+{
+    return max(h * (2.0 * a.radii.x + h) + t * (t + 2.0 * r_mu), 0.0);
+}
+
+// Height above the ground from rho^2 = r^2 - bottom^2.
+float height_from_rho2(AtmosphereGpu a, float rho2)
+{
+    return rho2 / (sqrt(rho2 + a.radii.x * a.radii.x) + a.radii.x);
+}
+
+// Whether the ray from height h along mu hits the ground; the distance when it does.
+bool ground_hit_h(AtmosphereGpu a, float h, float mu, out float dist)
+{
+    float r = a.radii.x + h;
+    float disc = r * r * mu * mu - h * (2.0 * a.radii.x + h);
+    dist = max(0.0, -r * mu - sqrt(max(disc, 0.0)));
+    return mu < 0.0 && disc >= 0.0;
+}
+
+// ---- Sky-view LUT parameterisation (Hillaire 2020, non-linear in elevation) ----
+// x: relative azimuth from the sun, 0 to 180 deg, cos(az) = 1 - 2 u^2 (the sky is
+// symmetric about the sun's vertical plane on a sphere). y: view zenith angle, horizon at
+// v = 0.5, quadratic towards it on both sides (texels are 0.03 deg apart at the horizon).
+
+// Zenith angle of the horizon seen from height h, and the angle beta below it to the nadir.
+void horizon_angles(AtmosphereGpu a, float h, out float zenith_horizon, out float beta)
+{
+    float r = a.radii.x + h;
+    float cos_beta = sqrt(h * (2.0 * a.radii.x + h)) / r;
+    beta = acos(clamp(cos_beta, 0.0, 1.0));
+    zenith_horizon = PI - beta;
+}
+
+float2 sky_view_uv(AtmosphereGpu a, float h, float cos_view_zenith, float cos_az, float2 size)
+{
+    float zh, beta;
+    horizon_angles(a, h, zh, beta);
+    float vz = acos(clamp(cos_view_zenith, -1.0, 1.0));
+    float v = vz < zh ? 0.5 * (1.0 - sqrt(max(1.0 - vz / zh, 0.0)))
+                      : 0.5 + 0.5 * sqrt(clamp((vz - zh) / beta, 0.0, 1.0));
+    float u = sqrt(clamp(0.5 - 0.5 * cos_az, 0.0, 1.0));
+    return float2(texel_from_unit(u, size.x), texel_from_unit(v, size.y));
+}
+
+// Texel -> (cos view zenith, cos azimuth from the sun); `ground` is true below the horizon.
+void sky_view_params(AtmosphereGpu a, float h, float2 uv, float2 size, out float cos_view_zenith, out float cos_az, out bool ground)
+{
+    float u = unit_from_texel(uv.x, size.x);
+    float v = unit_from_texel(uv.y, size.y);
+    float zh, beta;
+    horizon_angles(a, h, zh, beta);
+    ground = v >= 0.5;
+    float vz;
+    if (!ground)
+    {
+        float c = 1.0 - 2.0 * v;
+        vz = zh * (1.0 - c * c);
+    }
+    else
+    {
+        float c = 2.0 * v - 1.0;
+        vz = zh + beta * c * c;
+    }
+    cos_view_zenith = cos(vz);
+    cos_az = 1.0 - 2.0 * u * u;
+}

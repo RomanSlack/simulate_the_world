@@ -20,6 +20,7 @@ pub struct Model {
     pub mie_ext: Rgb,
     pub mie_h: f64,
     pub mie_g: f64,
+    pub mie_table: Option<&'static crate::params::MiePhaseTable>,
     pub oz_abs: Rgb,
     pub oz_peak: f64,
     pub oz_half: f64,
@@ -50,6 +51,7 @@ impl Model {
             mie_ext: f3(p.mie_extinction),
             mie_h: p.mie_scale_height_m as f64,
             mie_g: p.mie_g as f64,
+            mie_table: p.mie_phase_table,
             oz_abs: f3(p.ozone_absorption),
             oz_peak: p.ozone_peak_m as f64,
             oz_half: p.ozone_half_width_m as f64,
@@ -345,18 +347,51 @@ pub fn hg_phase(g: f64, c: f64) -> f64 {
     (1.0 - g * g) / (4.0 * PI * k * k.sqrt())
 }
 
+impl Model {
+    /// Aerosol phase function (1/sr) per channel at scattering-angle cosine `c`.
+    pub fn mie_phase(&self, c: f64) -> Rgb {
+        match self.mie_table {
+            Some(t) => t.eval(c),
+            None => [hg_phase(self.mie_g, c); 3],
+        }
+    }
+}
+
+/// Sky radiance split so the aerosol phase function can be applied afterwards:
+/// radiance = `rest` + `mie_phase(cos theta)` * `mie`. The sun is at infinity, so the
+/// scattering angle of sunlight is the same at every point of a view ray and single
+/// aerosol scattering factors exactly into phase times an integral. `rest` holds
+/// Rayleigh single scattering (with its phase), multiple scattering and the ground.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SkyParts {
+    pub rest: Rgb,
+    pub mie: Rgb,
+}
+
+impl SkyParts {
+    pub fn radiance(&self, mie_phase: Rgb) -> Rgb {
+        [0, 1, 2].map(|c| self.rest[c] + mie_phase[c] * self.mie[c])
+    }
+}
+
 /// Radiance per unit top-of-atmosphere solar irradiance arriving at `pos` (metres from
 /// the sphere centre) from direction `-view` (i.e. looking along `view`), using the
 /// LUTs for sun transmittance and multiple scattering (Hillaire 2020 sky ray march).
 /// Rays that hit the ground add the sunlit Lambertian ground (direct sun only).
 /// `steps` midpoint samples. Works from inside or outside the atmosphere.
 pub fn sky_radiance(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: [f64; 3], steps: usize) -> Rgb {
+    let parts = sky_radiance_parts(m, luts, pos, view, sun, steps);
+    parts.radiance(m.mie_phase(dot(view, sun)))
+}
+
+/// [`sky_radiance`] with the aerosol phase function factored out ([`SkyParts`]).
+pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: [f64; 3], steps: usize) -> SkyParts {
     let mut o = pos;
     let (r0, mu0) = r_mu(pos, view);
     if r0 > m.top {
         let disc = r0 * r0 * (mu0 * mu0 - 1.0) + m.top * m.top;
         if mu0 >= 0.0 || disc < 0.0 {
-            return [0.0; 3];
+            return SkyParts::default();
         }
         let t = -r0 * mu0 - disc.sqrt();
         o = [pos[0] + view[0] * t, pos[1] + view[1] * t, pos[2] + view[2] * t];
@@ -366,8 +401,8 @@ pub fn sky_radiance(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: 
     let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, mu));
     let cos_theta = dot(view, sun);
     let ph_r = rayleigh_phase(cos_theta);
-    let ph_m = hg_phase(m.mie_g, cos_theta);
     let mut lum = [0.0; 3];
+    let mut mie = [0.0; 3];
     let mut thr = [1.0; 3];
     // Non-uniform steps: denser near the start, where the camera's own air is densest.
     let n = steps as f64;
@@ -384,9 +419,11 @@ pub fn sky_radiance(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: 
         let ts = luts.sun_transmittance(m, rp, mu_s);
         let ms = luts.multiscatter(m, rp, mu_s);
         for c in 0..3 {
-            let s_in = ts[c] * (med.sca_ray[c] * ph_r + med.sca_mie[c] * ph_m) + ms[c] * (med.sca_ray[c] + med.sca_mie[c]);
+            let s_in = ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + med.sca_mie[c]);
             let st = (-med.extinction[c] * dt).exp();
-            lum[c] += thr[c] * s_in * (1.0 - st) / med.extinction[c].max(1e-12);
+            let w = thr[c] * (1.0 - st) / med.extinction[c].max(1e-12);
+            lum[c] += w * s_in;
+            mie[c] += w * ts[c] * med.sca_mie[c];
             thr[c] *= st;
         }
     }
@@ -399,5 +436,5 @@ pub fn sky_radiance(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: 
             lum[c] += thr[c] * ts[c] * mu_sg.max(0.0) * m.albedo[c] / PI;
         }
     }
-    lum
+    SkyParts { rest: lum, mie }
 }

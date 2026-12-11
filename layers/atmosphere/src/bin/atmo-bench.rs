@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use stw_atmosphere::lut_pass::{self, LutPass, MULTISCATTER_LUT, TRANSMITTANCE_LUT, import_luts, read_lut, shared_state};
-use stw_atmosphere::model::{Luts, Model, dot, sky_radiance};
+use stw_atmosphere::model::{Luts, Model, dot, sky_radiance, sky_radiance_parts};
 use stw_atmosphere::AtmosphereParams;
 use stw_render_core::testing::BusyPass;
 use stw_render_core::{FrameGraph, GpuContext, ResourceId, register_pass};
@@ -277,7 +277,12 @@ fn view_dir(vza_deg: f64, raz_deg: f64) -> [f64; 3] {
 
 fn dump(dir: &Path, quick: bool) {
     std::fs::create_dir_all(dir).unwrap();
-    let gpu = GpuContext::headless().expect("GPU");
+    // STW_SOFTWARE=1: the LUT pass on llvmpipe (same SPIR-V, no GPU lock needed).
+    let gpu = if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
+        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
+    } else {
+        GpuContext::headless().expect("GPU")
+    };
     let refdir = repo_root().join("bench/refs/public/atmosphere");
     let dome_ref = load_json(&refdir.join("sky_dome_slc.json"));
     let meta = &dome_ref["meta"];
@@ -296,15 +301,23 @@ fn dump(dir: &Path, quick: bool) {
     for &e in &elevs {
         let sun = sun_dir(e);
         let mut grid = Vec::new();
+        let mut parts_rest = Vec::new();
+        let mut parts_mie = Vec::new();
         for &z in &vza {
-            let row: Vec<[f64; 3]> = raz
-                .iter()
-                .map(|&a| {
-                    let l = sky_radiance(&m, &luts, obs, view_dir(z, a), sun, steps);
-                    [l[0] * sun_rgb[0], l[1] * sun_rgb[1], l[2] * sun_rgb[2]]
-                })
-                .collect();
+            let mut row = Vec::new();
+            let mut row_rest = Vec::new();
+            let mut row_mie = Vec::new();
+            for &a in &raz {
+                let v = view_dir(z, a);
+                let pt = sky_radiance_parts(&m, &luts, obs, v, sun, steps);
+                let l = pt.radiance(m.mie_phase(dot(v, sun)));
+                row.push([l[0] * sun_rgb[0], l[1] * sun_rgb[1], l[2] * sun_rgb[2]]);
+                row_rest.push([0, 1, 2].map(|c| pt.rest[c] * sun_rgb[c]));
+                row_mie.push([0, 1, 2].map(|c| pt.mie[c] * sun_rgb[c]));
+            }
             grid.push(row);
+            parts_rest.push(row_rest);
+            parts_mie.push(row_mie);
         }
         // Direct-beam transmittance from the observer towards the sun (LUT and exact).
         let mu_s = dot(obs, sun) / dot(obs, obs).sqrt();
@@ -312,6 +325,7 @@ fn dump(dir: &Path, quick: bool) {
         let t_exact = stw_atmosphere::transmittance(obs, sun, &p);
         dome.insert(format!("{e}"), serde_json::json!({
             "rgb": grid, "direct_transmittance_lut": t_lut, "direct_transmittance_cpu": t_exact,
+            "parts": {"rest": parts_rest, "mie_without_phase": parts_mie},
         }));
         // Fisheye (equidistant, zenith at the centre, sun to the right), for the gallery.
         let n = if quick { 96 } else { 384 };
