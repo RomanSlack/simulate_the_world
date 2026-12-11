@@ -2,9 +2,9 @@
 id: lighting-gi-0001
 layer: lighting-gi
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-light
-branch:
+branch: lighting-gi/0001-write-layer-spec
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/lighting-gi (M0 to M1)
