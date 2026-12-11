@@ -2,9 +2,9 @@
 id: spikes-s2
 layer: spikes
 title: "S2: Slang inside wgpu, wgpu vs raw Vulkan cost, experimental feature probe"
-status: claimed
+status: done
 owner: claude-agent-s2
-branch:
+branch: worktree-agent-ab83156c58ea18be3
 claimed_at: 2026-12-10
 depends: [spikes-s0]
 metric: per-pass GPU ms wgpu vs ash; Slang pipeline works yes/no

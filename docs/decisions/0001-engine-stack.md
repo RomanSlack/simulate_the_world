@@ -1,6 +1,6 @@
 # ADR 0001: Engine stack is Rust + wgpu + WGSL, with Python for offline tools
 
-**Status:** Proposed (blocked on spikes S1 and S2, see journal 2026-12-10)
+**Status:** Accepted 2026-12-10 (evidence: spikes S0, S1, S2; see journal 2026-12-10 and spikes/s2-stack/README.md)
 **Date:** 2026-12-10
 **Affects:** everything
 
@@ -12,7 +12,9 @@ The engine must hit 10 ms frames on an RTX 4070 SUPER, run headless for automate
 
 - Engine in **Rust** (stable toolchain pinned in `rust-toolchain.toml`).
 - GPU through **wgpu 31.x**, Vulkan backend as primary. A `wgpu-hal` escape hatch to raw Vulkan is allowed for an individual pass that needs it, behind an ADR.
-- Shaders in **Slang** if spike S2 confirms it works through wgpu on the reference machine; otherwise **WGSL** organized with **WESL**. Reason: shader code is the most expensive code to port, so it should not be tied to one GPU API.
+- Shaders in **Slang**, compiled to SPIR-V and loaded through naga (validated). Raw SPIR-V passthrough only for features naga cannot ingest yet, behind a per-pass note. S2 measured all Slang and WGSL paths producing bit-identical output; naga's only measurable cost (about 18% on a compute kernel) is its loop-bounding safety check, which is configurable. Slang toolchain pinned at 2026.23.1 in `/data/stw/tools/slang`.
+- Ray query and mesh shaders work on the reference machine (driver 580) as wgpu experimental features: allowed behind a feature flag, but nothing at M2 may depend on them. Shader execution reordering is unavailable (wgpu needs the EXT extension; driver 580 exposes only the NV one).
+- **Few, large dispatches are mandatory.** S2 measured 1 to 6 ms of CPU (p95 up to 12 ms) to encode 2,000 tiny dispatches versus 0.07 ms for the same work as one dispatch. GPU-driven design (ARCHITECTURE.md section 6) is required, not optional.
 - No custom abstraction layer over wgpu until a measured need exists (see ARCHITECTURE.md section 2).
 - Offline data pipeline and bench scoring in **Python**. The runtime engine never links Python.
 

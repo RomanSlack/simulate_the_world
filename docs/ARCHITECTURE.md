@@ -19,13 +19,13 @@ This document explains how the pieces fit together so that hundreds of agents ca
 
 No shipped system spans this range. Pieces exist: planet-to-ground (Outerra, Microsoft Flight Simulator, Google Earth, Cesium), ground-to-hand (Ghost of Tsushima grass, Nanite foliage), molecule-to-cell (cellVIEW). **Our novel contribution is stitching them together under one consistency contract.** See [research/02-multiscale-rendering.md](research/02-multiscale-rendering.md).
 
-## 2. The stack *(ADR 0001, Proposed)*
+## 2. The stack *(ADR 0001, Accepted 2026-12-10)*
 
 | Concern | Choice | Why |
 |---|---|---|
 | Engine language | **Rust** (stable, pinned in `rust-toolchain.toml`) | Native performance; the strict compiler catches the class of mistakes agent swarms make most (memory, threading, type mismatches) before they reach a GPU hang |
 | GPU API | **wgpu 31.x** on Vulkan (primary), with a `wgpu-hal` escape hatch to raw Vulkan for the rare pass that needs it | Bindless, 64-bit atomics, subgroups, timestamps, f16, multi-draw-indirect-count are stable. Ray tracing and mesh shaders are experimental but present. Same code reaches Windows, macOS, and a reduced web tier |
-| Shaders | **Slang, pending spike S2**; fallback **WGSL + WESL** | Shader code is the most valuable and most expensive code to port, so it should outlive the GPU API. Slang compiles to SPIR-V, WGSL, HLSL, Metal, and CUDA, and has autodiff (useful for fitting procedural parameters to measurements). Risk: no official wgpu integration, SPIR-V passthrough skips naga validation. S2 decides |
+| Shaders | **Slang** -> SPIR-V -> naga (ADR 0001, accepted after spike S2) | Shader code outlives the GPU API. S2: Slang and WGSL paths bit-identical; naga costs about 18% only through a configurable loop-bounding check; raw SPIR-V passthrough reserved for features naga cannot read |
 | Offline data pipeline | **Python** (GDAL, PDAL, PROJ, rasterio) | The geospatial ecosystem lives there. Output is engine tiles; the engine never links Python |
 | Bench scoring | **Python** (PyTorch for learned metrics) driving the Rust headless renderer | Metric models (DINOv2, CLIP, LPIPS) are Python-native |
 | Profiling | wgpu-profiler + Tracy, RenderDoc (Python API for agents) | Agent-readable traces on Linux |
