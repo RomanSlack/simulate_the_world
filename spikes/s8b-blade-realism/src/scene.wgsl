@@ -27,6 +27,9 @@ struct Draw {
 };
 @group(0) @binding(0) var<uniform> G: Globals;
 @group(1) @binding(0) var<uniform> D: Draw;
+// Half-resolution relief prepass result: march distance t (um) per coarse pixel,
+// 1e9 where there is no relief. Read only by fs_blade (G.ext.y > 0.5).
+@group(2) @binding(0) var coarse_t: texture_2d<f32>;
 
 struct VsIn {
     @location(0) pos: vec3<f32>,
@@ -98,7 +101,7 @@ fn shade(n: vec3<f32>, ng: vec3<f32>, v: vec3<f32>, alb: vec3<f32>, trans: vec3<
     // light entering the far side of the blade and diffusing through it
     let tr = trans * max(-gl, 0.0);
     let amb = alb * sky_amb(n.z) * ao;
-    let spec = ggx(n, v, l, rough, 0.045) * lit * gloss;
+    let spec = select(ggx(n, v, l, rough, 0.045) * lit * gloss, 0.0, (u32(G.ext.z) & 8u) != 0u);
     return (diff + tr + vec3<f32>(spec)) * sun_rad() + amb;
 }
 
@@ -312,6 +315,10 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
     g_cf = 1.0 - smoothstep(3.0, 9.0, fp);
     g_fp = fp;
     g_pf = 1.0 - smoothstep(15.0, 45.0, fp);
+    // debug switches (G.ext.z bits, diagnostics only): 1 no cells, 2 no prickles
+    let dbg = u32(G.ext.z);
+    if ((dbg & 1u) != 0u) { g_cf = 0.0; }
+    if ((dbg & 2u) != 0u) { g_pf = 0.0; }
     g_rf = select(0.25, 1.0, top) * (1.0 - smoothstep(60.0, 200.0, fp));
     let zf = 1.0 - smoothstep(120.0, 400.0, fp);  // pale vein stripes
 
@@ -321,7 +328,22 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
     if (relief) {
         let d = normalize(vec3<f32>(dot(vd, tg), dot(vd, bt), dot(vd, n)));
         let eps = max(0.006, 0.3 * fp);
-        let h = march(vec3<f32>(r, v, G.fx.w), d, eps);
+        var t0 = 0.0;
+        if (G.ext.y > 0.5) {
+            // start at the nearest hit of the 3x3 coarse neighbourhood, backed
+            // off by a few pixel footprints along the ray
+            let cp = vec2<i32>(i.clip.xy * 0.5);
+            let cd = vec2<i32>(textureDimensions(coarse_t)) - 1;
+            var tm = 1e9;
+            for (var dy = -1; dy <= 1; dy++) {
+                for (var dx = -1; dx <= 1; dx++) {
+                    tm = min(tm, textureLoad(coarse_t, clamp(cp + vec2<i32>(dx, dy), vec2<i32>(0), cd), 0).x);
+                }
+            }
+            if (tm < 1e8) { t0 = max(tm - 3.0 * fp / max(-d.z, 0.2) - 0.5, 0.0); }
+        }
+        var h = march(vec3<f32>(r, v, G.fx.w) + d * t0, d, eps);
+        h.t += t0;
         let c = h.c;
         let rb = rib(h.p.y);
         var nts: vec3<f32>;
@@ -351,7 +373,8 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
         }
         let nw = normalize(tg * nts.x + bt * nts.y + n * nts.z);
         let ls = vec3<f32>(dot(G.sun.xyz, tg), dot(G.sun.xyz, bt), dot(G.sun.xyz, n));
-        let sh = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ls);
+        var sh = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ls);
+        if ((u32(G.ext.z) & 4u) != 0u) { sh = 1.0; }
         var alb = cell_albedo(c) * mix(1.0, 1.2, vein_zone(h.p.y) * zf) * meso_mottle(h.p.x, h.p.y);
         var gloss = 1.0;
         var rough = 0.48;
@@ -440,6 +463,34 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
     o.color = vec4<f32>(col, 1.0);
     o.depth = depth;
     return o;
+}
+
+
+// Half-resolution prepass: the same relief march, distance only. Footprints are
+// taken at full resolution (half the coarse pixel) so the fades match fs_blade.
+@fragment
+fn fs_pre(i: VsOut) -> @location(0) vec4<f32> {
+    set_seed(bitcast<u32>(G.lat.z));
+    g_au = G.lat.x;
+    let v = f32(G.lat.y) + i.uv.y;
+    let fp = 0.5 * max(max(length(dpdx(i.uv)), length(dpdy(i.uv))), 1e-4);
+    if (!(i.face > 0.0 && G.cam.y > 0.5 && fp < G.cam.w)) { return vec4<f32>(1e9); }
+    let n = normalize(i.nrm);
+    let tg = normalize(i.tng - n * dot(i.tng, n));
+    let bt = cross(n, tg);
+    let vd = normalize(i.crel);
+    g_cf = 1.0 - smoothstep(3.0, 9.0, fp);
+    g_fp = fp;
+    g_pf = 1.0 - smoothstep(15.0, 45.0, fp);
+    // debug switches (G.ext.z bits, diagnostics only): 1 no cells, 2 no prickles
+    let dbg = u32(G.ext.z);
+    if ((dbg & 1u) != 0u) { g_cf = 0.0; }
+    if ((dbg & 2u) != 0u) { g_pf = 0.0; }
+    g_rf = 1.0 - smoothstep(60.0, 200.0, fp);
+    let d = normalize(vec3<f32>(dot(vd, tg), dot(vd, bt), dot(vd, n)));
+    let eps = max(0.006, 0.3 * fp);
+    let h = march(vec3<f32>(i.uv.x, v, G.fx.w), d, eps);
+    return vec4<f32>(h.t);
 }
 
 // ---- ground and sky ----------------------------------------------------------

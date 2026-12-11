@@ -268,6 +268,10 @@ struct Gpu {
     blade: wgpu::RenderPipeline,
     ground: wgpu::RenderPipeline,
     post: wgpu::RenderPipeline,
+    pre: wgpu::RenderPipeline,
+    coarse_view: wgpu::TextureView,
+    coarse_z_view: wgpu::TextureView,
+    coarse_bg: wgpu::BindGroup,
     gbuf: wgpu::Buffer,
     gbg: wgpu::BindGroup,
     post_bg: wgpu::BindGroup,
@@ -299,6 +303,9 @@ fn heat(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
+/// Diagnostic switches (--debug N): 1 no cells, 2 no prickles, 4 no sun shadow, 8 no specular.
+static DEBUG_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 const EPI: &str = include_str!("epidermis.wgsl");
 
 #[derive(Clone, Copy)]
@@ -308,6 +315,7 @@ struct Look {
     dof: f32,
     steps: i32,
     sem: f32,
+    halfres: bool, // half-resolution relief prepass
     jit: (f64, f64), // subpixel projection offset (px), for supersampled references
     focus_look: bool, // focus on the look point instead of the target stoma
 }
@@ -361,6 +369,22 @@ impl Gpu {
         let dep_view = dep.create_view(&Default::default());
         let zbuf_view = zbuf.create_view(&Default::default());
         let out_view = out_tex.create_view(&Default::default());
+        let ctex = |fmt, usage, label| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: w.div_ceil(2), height: h.div_ceil(2), depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: fmt,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let coarse_view = ctex(wgpu::TextureFormat::R32Float, rt, "coarse-t").create_view(&Default::default());
+        let coarse_z_view =
+            ctex(wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::RENDER_ATTACHMENT, "coarse-z").create_view(&Default::default());
 
         let scene_src = format!("{EPI}\n{}", include_str!("scene.wgsl"));
         let scene = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -398,7 +422,13 @@ impl Gpu {
             label: None,
             entries: &[ubo(0, vf), texe(1), texe(2)],
         });
+        let c_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[texe(0)] });
         let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&g_bgl), Some(&d_bgl), Some(&c_bgl)],
+            ..Default::default()
+        });
+        let pre_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&g_bgl), Some(&d_bgl)],
             ..Default::default()
@@ -469,6 +499,38 @@ impl Gpu {
             cache: None,
         });
 
+        let pre = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pre"),
+            layout: Some(&pre_layout),
+            vertex: wgpu::VertexState {
+                module: &scene,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &vbufs,
+            },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &scene,
+                entry_point: Some("fs_pre"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::R32Float.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let coarse_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &c_bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&coarse_view) }],
+        });
         let gbuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -581,6 +643,10 @@ impl Gpu {
             blade,
             ground,
             post,
+            pre,
+            coarse_view,
+            coarse_z_view,
+            coarse_bg,
             gbuf,
             gbg,
             post_bg,
@@ -627,7 +693,7 @@ impl Gpu {
             lat: [sc.au, sc.av, SEED as i32, look.steps],
             fx: [look.dof, if look.focus_look { cam.dist } else { (sc.anchor - cam.pos).length() } as f32, 1.25, shell as f32],
             res: [self.w as f32, self.h as f32, 1.0 / self.w as f32, 1.0 / self.h as f32],
-            ext: [look.sem, 0.0, 0.0, 0.0],
+            ext: [look.sem, if look.halfres && look.relief { 1.0 } else { 0.0 }, DEBUG_BITS.load(std::sync::atomic::Ordering::Relaxed) as f32, 0.0],
         };
         self.queue.write_buffer(&self.gbuf, 0, bytemuck::bytes_of(&g));
         let off = |a: DVec3| {
@@ -659,7 +725,41 @@ impl Gpu {
             cp.set_bind_group(0, &self.heat_bg, &[]);
             cp.dispatch_workgroups(256, 1, 1);
         }
+        let pre_on = look.halfres && look.relief;
         for r in 0..reps {
+            if pre_on {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("pre"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.coarse_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color { r: 1e9, g: 0.0, b: 0.0, a: 0.0 }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.coarse_z_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
+                        query_set: &self.qs,
+                        beginning_of_pass_write_index: Some(4 * r),
+                        end_of_pass_write_index: None,
+                    }),
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let m = &self.meshes[2];
+                pass.set_pipeline(&self.pre);
+                pass.set_bind_group(0, &self.gbg, &[]);
+                pass.set_bind_group(1, &self.draw_bgs[2], &[]);
+                pass.set_vertex_buffer(0, m.vb.slice(..));
+                pass.set_index_buffer(m.ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..m.n, 0, 0..1);
+            }
             {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("main"),
@@ -687,7 +787,7 @@ impl Gpu {
                     }),
                     timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
                         query_set: &self.qs,
-                        beginning_of_pass_write_index: Some(4 * r),
+                        beginning_of_pass_write_index: if pre_on { None } else { Some(4 * r) },
                         end_of_pass_write_index: Some(4 * r + 1),
                     }),
                     occlusion_query_set: None,
@@ -695,6 +795,7 @@ impl Gpu {
                 });
                 pass.set_bind_group(0, &self.gbg, &[]);
                 pass.set_bind_group(1, &self.draw_bgs[2], &[]);
+                pass.set_bind_group(2, &self.coarse_bg, &[]);
                 pass.set_pipeline(&self.sky);
                 pass.draw(0..3, 0..1);
                 // hero first: it covers most of the screen up close, so the
@@ -967,13 +1068,14 @@ struct Opts {
     microscope: bool,
     tag: String,
     steps: i32,
+    halfres: bool,
 }
 
 fn look_at(o: &Opts, t: f64, dist: f64) -> Look {
     let micro = if o.microscope { smoothstep(0.78, 0.92, t) as f32 } else { 0.0 };
     // macro-lens depth of field grows with magnification; strong for the microscope look
     let dof = (3.0 * smoothstep(0.25, 0.6, t)) as f32 + 9.0 * micro;
-    Look { relief: o.relief && dist < o.handoff_m, micro, dof, steps: o.steps, sem: 0.0, jit: (0.0, 0.0), focus_look: false }
+    Look { relief: o.relief && dist < o.handoff_m, micro, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false }
 }
 
 fn mode_zoom(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
@@ -1106,8 +1208,8 @@ fn mode_closeups(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
     let lay = layout::Layout { au: sc.au, seed: SEED };
     let (pu, pv) = lay.find_prickle(sc.target_uv.0 - 400.0, 3);
     let pr = (pu - sc.target_uv.0 + 12.0, pv - sc.target_uv.1);
-    let sunlit = |dof: f32| Look { relief: true, micro: 0.0, dof, steps: o.steps, sem: 0.0, jit: (0.0, 0.0), focus_look: false };
-    let micro = |dof: f32| Look { relief: true, micro: 1.0, dof, steps: o.steps, sem: 0.0, jit: (0.0, 0.0), focus_look: false };
+    let sunlit = |dof: f32| Look { relief: true, micro: 0.0, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false };
+    let micro = |dof: f32| Look { relief: true, micro: 1.0, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false };
     let shots: Vec<(&str, Cam, Look)> = vec![
         ("ribs-5mm", local_cam(sc, (0.0, -300.0), 5e-3, 50.0, 200.0), sunlit(2.0)),
         ("cells-500um", local_cam(sc, (0.0, -120.0), 500e-6, 45.0, 200.0), sunlit(2.5)),
@@ -1226,7 +1328,7 @@ fn mode_determinism(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
     let area_mm2 = (span as f64 / 1000.0).powi(2);
     // image repeatability: render the same frame twice
     let cam = local_cam(sc, (0.0, 0.0), 70e-6, 40.0, 200.0);
-    let look = Look { relief: true, micro: 0.0, dof: 3.0, steps: o.steps, sem: 0.0, jit: (0.0, 0.0), focus_look: false };
+    let look = Look { relief: true, micro: 0.0, dof: 3.0, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false };
     let a = gpu.render(sc, &cam, look, 1, true).1.unwrap();
     let b = gpu.render(sc, &cam, look, 1, true).1.unwrap();
     let hash = a.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3));
@@ -1263,7 +1365,7 @@ fn mode_micro(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf, jobs: &str) {
         let (s, du, dv, tilt, az) = (num(2), num(3), num(4), num(5), num(6));
         let d = s * 1e-6 / pix;
         let cam = local_cam(sc, (du, dv), d, tilt, az);
-        let mut look = Look { relief: true, micro: 0.0, dof: 0.0, steps: o.steps, sem: 0.0, jit: (0.0, 0.0), focus_look: true };
+        let mut look = Look { relief: true, micro: 0.0, dof: 0.0, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: true };
         match f[1] {
             "sem" => look.sem = 1.0,
             "lm" => {
@@ -1401,9 +1503,11 @@ fn main() {
         microscope: has("--microscope"),
         tag: val("--tag").map(|t| format!("-{t}")).unwrap_or_default(),
         steps: val("--steps").and_then(|s| s.parse().ok()).unwrap_or(96),
+        halfres: !has("--no-halfres"),
     };
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s8b");
     std::fs::create_dir_all(&out).unwrap();
+    DEBUG_BITS.store(val("--debug").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
     let mut gpu = Gpu::new(w, h, 8);
     let sc = build_scene(&mut gpu);
     eprintln!(
