@@ -1,0 +1,133 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "usfs-fia-datamart-ut",
+ "bbox": [
+  -114.05,
+  37.0,
+  -109.04,
+  42.0
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -114.05,
+     37.0
+    ],
+    [
+     -109.04,
+     37.0
+    ],
+    [
+     -109.04,
+     42.0
+    ],
+    [
+     -114.05,
+     42.0
+    ],
+    [
+     -114.05,
+     37.0
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "USFS FIA DataMart, Utah: PLOT, COND, TREE, SEEDLING, P2VEG_SUBPLOT_SPP, REF_SPECIES (plot coordinates perturbed up to about 1 mile)",
+  "stw:product": "vegetation-plots",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2000-01-01",
+   "2026-12-11"
+  ],
+  "stw:published": "2026-12-11",
+  "stw:license_class": "pd",
+  "stw:license": "US Government work (USDA Forest Service), public domain",
+  "stw:license_source": "https://www.usda.gov/policies-and-links (US Government work, 17 U.S.C. 105) ; https://research.fs.usda.gov/programs/fia",
+  "stw:attribution": "USDA Forest Service, Forest Inventory and Analysis Program, FIA DataMart",
+  "stw:datum": {
+   "horizontal_frame": "NAD83",
+   "horizontal_crs": "EPSG:4269",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "none",
+   "sources": {
+    "horizontal_frame": "FIA public coordinates are NAD83 lat/lon, perturbed; compared per community only",
+    "horizontal_crs": "FIA public coordinates are NAD83 lat/lon, perturbed; compared per community only",
+    "vertical_datum": "FIA public coordinates are NAD83 lat/lon, perturbed; compared per community only",
+    "geoid_model": "FIA public coordinates are NAD83 lat/lon, perturbed; compared per community only",
+    "pixel_registration": "FIA public coordinates are NAD83 lat/lon, perturbed; compared per community only"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "UT_PLOT.csv": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_PLOT.csv",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/UT_PLOT.csv",
+   "file:size": 6558726,
+   "file:checksum_sha256": "9324a698619584b00809c5aa957048447de9006768898f47b069a82dfade1d23",
+   "roles": [
+    "data"
+   ]
+  },
+  "UT_COND.csv": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_COND.csv",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/UT_COND.csv",
+   "file:size": 10060741,
+   "file:checksum_sha256": "db71063165303a250db8563e4769ba2d6143e9710bbecefdaa921b3478ca81bd",
+   "roles": [
+    "data"
+   ]
+  },
+  "UT_TREE.zip": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_TREE.zip",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/UT_TREE.zip",
+   "file:size": 22647949,
+   "file:checksum_sha256": "9bb20abcfa7e4b66f1ffa95e26a117d84de958465b837238c71347d912e61c58",
+   "roles": [
+    "data"
+   ]
+  },
+  "UT_SEEDLING.csv": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_SEEDLING.csv",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/UT_SEEDLING.csv",
+   "file:size": 2577363,
+   "file:checksum_sha256": "e86d2c1ee3da4d4087c8a503fe934713b62218aa7586ca2a0dd003912f503b70",
+   "roles": [
+    "data"
+   ]
+  },
+  "UT_P2VEG_SUBPLOT_SPP.csv": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_P2VEG_SUBPLOT_SPP.csv",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/UT_P2VEG_SUBPLOT_SPP.csv",
+   "file:size": 5743725,
+   "file:checksum_sha256": "5e54c54b50275054bbf148a1ee0e984e9ba9f8c2f95c382f089f6a3a7863cb01",
+   "roles": [
+    "data"
+   ]
+  },
+  "ENTIRE_REF_SPECIES.csv": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/ENTIRE_REF_SPECIES.csv",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/ENTIRE_REF_SPECIES.csv",
+   "file:size": 626265,
+   "file:checksum_sha256": "8794a332ca5f1257f568ed23d0679d5f415059f89bdbf174de2073e73ee7104f",
+   "roles": [
+    "data"
+   ]
+  },
+  "REF_PLANT_DICTIONARY.csv": {
+   "href": "https://apps.fs.usda.gov/fia/datamart/CSV/REF_PLANT_DICTIONARY.csv",
+   "stw:local_path": "$STW_DATA/raw/ecology/fia/REF_PLANT_DICTIONARY.csv",
+   "file:size": 21949043,
+   "file:checksum_sha256": "840c6ea87a88ba5cdb5561fdc508f86454e8124c2a389d710218843172452388",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

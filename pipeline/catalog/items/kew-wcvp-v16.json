@@ -1,0 +1,79 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "kew-wcvp-v16",
+ "bbox": [
+  -180,
+  -90,
+  180,
+  90
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -180,
+     -90
+    ],
+    [
+     180,
+     -90
+    ],
+    [
+     180,
+     90
+    ],
+    [
+     -180,
+     90
+    ],
+    [
+     -180,
+     -90
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "World Checklist of Vascular Plants (WCVP) version 16: names and distributions (native or introduced per TDWG area)",
+  "stw:product": "taxonomy",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2026-06-04",
+   "2026-06-04"
+  ],
+  "stw:published": "2026-06-04",
+  "stw:license_class": "cc-by",
+  "stw:license": "CC BY 3.0",
+  "stw:license_source": "$STW_DATA/raw/ecology/wcvp/wcvp.zip README_WCVP.xlsx (Licensed under http://creativecommons.org/licenses/by/3.0)",
+  "stw:attribution": "WCVP (2026). World Checklist of Vascular Plants, version 16. Facilitated by the Royal Botanic Gardens, Kew. Published on the Internet; http://wcvp.science.kew.org/",
+  "stw:datum": {
+   "horizontal_frame": "none",
+   "horizontal_crs": "none",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "none",
+   "sources": {
+    "horizontal_frame": "taxonomic checklist, no coordinates",
+    "horizontal_crs": "taxonomic checklist, no coordinates",
+    "vertical_datum": "taxonomic checklist, no coordinates",
+    "geoid_model": "taxonomic checklist, no coordinates",
+    "pixel_registration": "taxonomic checklist, no coordinates"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "wcvp.zip": {
+   "href": "https://sftp.kew.org/pub/data-repositories/WCVP/wcvp.zip",
+   "stw:local_path": "$STW_DATA/raw/ecology/wcvp/wcvp.zip",
+   "file:size": 88179649,
+   "file:checksum_sha256": "d32ea2b3a85e489b14e83bcc9eae7274532e1d113753f7be290d4b2dfde573fa",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

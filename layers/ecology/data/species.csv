@@ -1,0 +1,1172 @@
+symbol,sci_name,status,reason,growth_habit
+2FA,other annual forbs,group,functional-group code,
+2FA1,,group,functional-group code,
+2FB,,group,functional-group code,
+2FDA,,group,functional-group code,
+2FDP,,group,functional-group code,
+2FORB,,group,functional-group code,
+2FP,other perennial forbs,group,functional-group code,
+2GA,,group,functional-group code,
+2GP,other perennial grasses,group,functional-group code,
+2GRAM,,group,functional-group code,
+2SD,other  shrubs,group,functional-group code,
+2TREE,other trees,group,functional-group code,
+ABCO,Abies concolor,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+ABLA,Abies lasiocarpa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+ABLAL,Abies bifolia,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Tree
+ACAR14,Achnatherum aridum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACGL,Acer glabrum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+ACGR3,Acer grandidentatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+ACGRG,Acer grandidentatum var. grandidentatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+ACHNA,Achnatherum,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+ACHY,Achnatherum hymenoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACLE8,Achnatherum lemmonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACLE9,Achnatherum lettermanii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACMI2,Achillea millefolium,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native; AIM NATIVE",Forb/herb
+ACMIA,Achillea millefolium var. alpicola,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ACNE2,Acer negundo,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+ACNE9,Achnatherum nelsonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACNED,Achnatherum nelsonii ssp. dorei,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ACNEN2,Achnatherum nelsonii ssp. nelsonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ACOC3,Achnatherum occidentale,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACPI2,Achnatherum pinetorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ACRE3,Acroptilon repens,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ACRU2,Actaea rubra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ACSAG2,Acer saccharum subsp. grandidentatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+ACTH7,Achnatherum thurberianum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+AF00,,group,AIM unknown-species code,
+AF01,,group,AIM unknown-species code,
+AF02,,group,AIM unknown-species code,
+AF02000,,group,AIM unknown-species code,
+AF03,,group,AIM unknown-species code,
+AF05,,group,AIM unknown-species code,
+AF05015,,group,AIM unknown-species code,
+AF06,,group,AIM unknown-species code,
+AF06010,,group,AIM unknown-species code,
+AF06011,,group,AIM unknown-species code,
+AF09000,,group,AIM unknown-species code,
+AF09119,,group,AIM unknown-species code,
+AF10,,group,AIM unknown-species code,
+AF10000,,group,AIM unknown-species code,
+AF11,,group,AIM unknown-species code,
+AF11000,,group,AIM unknown-species code,
+AF11015,,group,AIM unknown-species code,
+AF11016,,group,AIM unknown-species code,
+AF11023,,group,AIM unknown-species code,
+AF11026,,group,AIM unknown-species code,
+AF11027,,group,AIM unknown-species code,
+AF11029,,group,AIM unknown-species code,
+AF11031,,group,AIM unknown-species code,
+AF11037,,group,AIM unknown-species code,
+AF11040,,group,AIM unknown-species code,
+AF11082,,group,AIM unknown-species code,
+AF11087,,group,AIM unknown-species code,
+AF11088,,group,AIM unknown-species code,
+AF11089,,group,AIM unknown-species code,
+AF11090,,group,AIM unknown-species code,
+AF12001,,group,AIM unknown-species code,
+AF12002,,group,AIM unknown-species code,
+AF15,,group,AIM unknown-species code,
+AF15000,,group,AIM unknown-species code,
+AF15011,,group,AIM unknown-species code,
+AF15015,,group,AIM unknown-species code,
+AF15016,,group,AIM unknown-species code,
+AF15018,,group,AIM unknown-species code,
+AF16,,group,AIM unknown-species code,
+AF17,,group,AIM unknown-species code,
+AF19,,group,AIM unknown-species code,
+AF21000,,group,AIM unknown-species code,
+AF22000,,group,AIM unknown-species code,
+AF23000,,group,AIM unknown-species code,
+AF54005,,group,AIM unknown-species code,
+AF666,,group,AIM unknown-species code,
+AF99006,,group,AIM unknown-species code,
+AG00,,group,AIM unknown-species code,
+AG09000,,group,AIM unknown-species code,
+AG11008,,group,AIM unknown-species code,
+AG11016,,group,AIM unknown-species code,
+AG11018,,group,AIM unknown-species code,
+AG11019,,group,AIM unknown-species code,
+AG11020,,group,AIM unknown-species code,
+AG11023,,group,AIM unknown-species code,
+AG11030,,group,AIM unknown-species code,
+AG11031,,group,AIM unknown-species code,
+AG11032,,group,AIM unknown-species code,
+AG11062,,group,AIM unknown-species code,
+AG12002,,group,AIM unknown-species code,
+AG666,,group,AIM unknown-species code,
+AGAU2,Agoseris aurantiaca,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+AGCR,Agropyron cristatum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+AGDE2,Agropyron desertorum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Graminoid
+AGGI2,Agrostis gigantea,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+AGGL,Agoseris glauca,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub, Shrub"
+AGGLL,Agoseris parviflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub, Shrub"
+AGOSE,Agoseris,genus,"genus-level record, PLANTS L48 N",Forb/herb
+AGRE,Agoseris retrorsa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+AGROS2,Agrostis,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+AGSC5,Agrostis scabra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+AGSM,Agropyron smithii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+AGSP,Agropyron spicatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+AGST2,Agrostis stolonifera,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+AGTR,Agropyron trachycaulum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+AGUR,Agastache urticifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+ALAC,Albizia acle,introduced,PLANTS (FIA dictionary) L48 I,Tree
+ALAC4,Allium acuminatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ALAL3,Alyssum alyssoides,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ALBR,Allium brandegeei,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ALCE2,Allium cernuum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ALDE,Alyssum desertorum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ALIN2,Alnus incana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+ALINT,Alnus incana ssp. tenuifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+ALLE7,Aliciella leptomeria,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ALLIU,Allium,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+ALMA4,Allium macropetalum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ALNE,Allium nevadense,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ALNUS,Alnus,genus,"genus-level record, PLANTS L48 I,N",Tree
+ALOC2,Allenrolfea occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ALOPE,Alopecurus,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+ALPE4,Alliaria petiolata,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ALPR3,Alopecurus pratensis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Graminoid
+ALSI8,Alyssum simplex,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ALTR14,Aliciella triodon,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ALYSS,Alyssum,genus,"genus-level record, PLANTS L48 I",Forb/herb
+AMAC2,Ambrosia acanthicarpa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+AMAL,Amaranthus albus,introduced,PLANTS (FIA dictionary) L48 I; AIM EXOTIC; WCVP UTA native,Forb/herb
+AMAL2,Amelanchier alnifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+AMAR2,Ambrosia artemisiifolia,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native; AIM NATIVE",Forb/herb
+AMBRO,Ambrosia,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+AMDU2,Ambrosia dumosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+AMELA,Amelanchier,genus,"genus-level record, PLANTS L48 N",Tree
+AMMO,Amberboa moschata,introduced,PLANTS (FIA dictionary) L48 I; AIM EXOTIC,Forb/herb
+AMPS,Ambrosia psilostachya,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+AMTE3,Amsinckia tessellata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+AMUT,Amelanchier utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+ANBR4,Androstephium breviflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ANDI2,Antennaria dimorpha,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ANMA,Anaphalis margaritacea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ANME2,Antennaria media,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ANMI3,Antennaria parvifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ANPA,Anemone parviflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ANPA4,Antennaria parvifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ANPI,Anemone piperi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ANRO2,Antennaria rosea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ANRO3,Antennaria rosulata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ANTEN,Antennaria,genus,"genus-level record, PLANTS L48 N",Forb/herb
+ANUM,Antennaria umbrinella,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+APIAC,,unknown,no source,
+AQCO,Aquilegia coerulea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARAC2,Arenaria aculeata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARAM2,Arnica amplexicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ARAN7,Argentina anserina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARAR8,Artemisia arbuscula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ARARA,Artemisia arbuscula subsp. arbuscula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARARL,Artemisia arbuscula ssp. longiloba,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+ARARN,Artemisia arbuscula var. nova,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+ARBI3,Artemisia bigelovii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+ARCA13,Artemisia cana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARCA14,Artemisia carruthii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARCAV2,Artemisia cana subsp. viscidula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARCO5,Arenaria congesta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARCO9,Arnica cordifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARDI3,Arceuthobium divaricatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARDR,Arabis drummondii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARDR4,Artemisia dracunculus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+AREL3,Arrhenatherum elatius,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+ARFE,Arabis fendleri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+ARFE3,Arenaria fendleri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARFEF3,Arenaria fendleri var. fendleri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARFI2,Artemisia filifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARFR4,Artemisia frigida,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Subshrub
+ARGL,Arabis glabra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARHIP,Arabis pycnocarpa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARHO2,Arabis holboellii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARHOR,Boechera retrofracta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARIST,Aristida,genus,"genus-level record, PLANTS L48 N",Graminoid
+ARKI,Arenaria kingii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARKIU2,Eremogone kingii subsp. uintahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+ARLA8,Arnica latifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ARLO6,Arnica longifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ARLO7,Artemisia longifolia,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Subshrub
+ARLU,Artemisia ludoviciana,native,WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARMI2,Arctium minus,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ARMU,Argemone munita,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARNO4,Artemisia nova,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARPA6,Arctostaphylos patula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+ARPE2,Arabis perennans,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARPER,Arabis pendulina var. russeola,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARPU2,Arabis pulchra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARPU5,Arctostaphylos pungens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARPU9,Aristida purpurea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ARPY2,Artemisia pygmaea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ARSE,Arabis selbyi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ARSP,Arabis sparsiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ARTEM,Artemisia,genus,"genus-level record, PLANTS L48 I,N",Subshrub
+ARTR2,Artemisia tridentata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+ARTR4,Artemisia tripartita,native,PLANTS (FIA dictionary) L48 N,Shrub
+ARTRR2,Artemisia tripartita subsp. rupicola,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Shrub
+ARTRS2,Artemisia tridentata ssp. spiciformis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+ARTRT,Artemisia tridentata ssp. tridentata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+ARTRV,Artemisia tridentata ssp. vaseyana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+ARTRW8,Artemisia tridentata ssp. wyomingensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Tree"
+ARUV,Arctostaphylos uva-ursi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+ARVA2,Artemisia vaseyana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+ASAG2,Astragalus agrestis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASAL7,Astragalus alpinus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ASAM3,Astragalus americanus,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+ASAR4,Astragalus argophyllus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASAS,Asclepias asperula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASBE3,Astragalus beckwithii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASCA9,Astragalus calycosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASCE,Astragalus ceramicus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASCI2,Astragalus cibarius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASCI4,Astragalus cicer,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ASCO12,Astragalus convallarius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASEU4,Astragalus eurekensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASFA,Asclepias fascicularis,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+ASFL,Astragalus flavus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASGE,Astragalus geyeri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASKE,Astragalus kentrophyta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ASLA,Asclepias labriformis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ASLE8,Astragalus lentiginosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub, Forb/herb"
+ASLEC,Astragalus lentiginosus var. chartaceus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASLO3,Astragalus lonchocarpus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASMI9,Astragalus miser,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ASMO7,Astragalus mollissimus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASMOT,Astragalus mollissimus var. thompsoniae,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASNE6,Astragalus newberryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASOO3,Astragalus oöphorus,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+ASPU9,Astragalus purshii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASSC7,Astragalus scopulorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASTER,Aster,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+ASTRA,Astragalus,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+ASUT,Astragalus utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ASZI,Astragalus zionis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ATCA2,Atriplex canescens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ATCO,Atriplex confertifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ATCO4,Atriplex corrugata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ATFA,Atriplex falcata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ATFI,Athyrium filix-femina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ATGA,Atriplex gardneri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ATRIP,Atriplex,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+ATTR,Atriplex truncata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ATTR3,Atriplex tridentata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+BAAM4,Bassia americana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Subshrub
+BAHO,Balsamorhiza hookeri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+BAHY,Bassia hyssopifolia,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+BALSA,Balsamorhiza,genus,"genus-level record, PLANTS L48 N",Forb/herb
+BAMA4,Balsamorhiza macrophylla,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+BAPR5,Bassia prostrata,introduced,PLANTS (FIA dictionary) L48 I; AIM EXOTIC,Subshrub
+BASA,Baccharis salicina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+BASA3,Balsamorhiza sagittata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+BASC,Bartlettia scaposa,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+BASC5,Kochia scoparia,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+BELY,Berlandiera incisa,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+BEOC2,Betula occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+BERE,Berberis repens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+BLTR,Blepharoneuron tricholepis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+BOGR2,Bouteloua gracilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+BORAG,Borago,genus,"genus-level record, PLANTS L48 I",Forb/herb
+BRAN,Bromus anomalus,native,PLANTS (FIA dictionary) L48 N,Graminoid
+BRAR5,Bromus arvensis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+BRASS2,Brassica,genus,"genus-level record, PLANTS L48 I",Forb/herb
+BRBR5,Bromus briziformis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+BRCA3,Brickellia californica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+BRCA5,Bromus carinatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+BRCI2,Bromus ciliatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+BRFR2,Bromus frondosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+BRHO2,Bromus hordeaceus,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+BRIN2,Bromus inermis,introduced,research 03 exclusion list: smooth brome,Graminoid
+BRINI,Bromus inermis ssp. inermis,introduced,research 03 exclusion list: bromus inermis,Graminoid
+BRMA4,Bromus marginatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+BRNI,Brassica nigra,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+BROMU,Bromus,introduced,genus contains an excluded species (research 03),Graminoid
+BRPO2,Bromus porteri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+BRRU2,Bromus rubens,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+BRSQ2,Bromus squarrosus,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+BRST2,Bromus sterilis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+BRTE,Bromus tectorum,introduced,research 03 exclusion list: cheatgrass,Graminoid
+BRVU,Bromus vulgaris,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+BUAR3,Buglossoides arvensis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CAAN7,Castilleja angustifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CAAND,Castilleja angustifolia var. dubia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+CAAQ,Carex aquatilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CAAT3,Carex athrostachya,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CABO7,Camissonia boothii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CABR4,Calochortus bruneaunis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CACA4,Calamagrostis canadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CACH42,Cardaria chalepensis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Shrub
+CACR11,Caulanthus crassicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CADO2,Carex douglasii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+CADR,Cardaria draba,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CADU6,Carex duriuscula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+CAGA3,Carex garberi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CAGE2,Carex geyeri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+CAHI3,Cardamine hirsuta,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CAHO5,Carex hoodii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CALE4,Caltha leptosepala,native,PLANTS (FIA dictionary) L48 N,Forb/herb
+CALI4,Castilleja linariifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CALOC,Calochortus,genus,"genus-level record, PLANTS L48 N",Forb/herb
+CAME7,Cassiope mertensiana,native,PLANTS (FIA dictionary) L48 N,"Subshrub, Shrub"
+CAMI12,Castilleja miniata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CAMI2,Camelina microcarpa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CAMI23,Camissonia minor,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CAMI7,Carex microptera,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CAMU13,Camissonia multijuga,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CANE2,Carex nebrascensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CANO2,Carex norvegica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CANU2,Calochortus nudus,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+CANU3,Calochortus nuttallii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CANU4,Carduus nutans,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CAPA7,Calycoseris parryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CAPE42,Carex pellita,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CAPR5,Carex praegracilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CAREX,Carex,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+CARH4,Castilleja rhexiifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CARO5,Carex rossii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CARU,Calamagrostis rubescens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CASI12,Carex siccata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CASTI2,Castilleja,genus,"genus-level record, PLANTS L48 N",Forb/herb
+CAUT,Carex utriculata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+CEDI3,Centaurea diffusa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CEGR,Ceanothus greggii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+CEIN7,Cercocarpus intricatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+CELE3,Cercocarpus ledifolius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+CEMA2,Ceanothus martinii,native,PLANTS (FIA dictionary) L48 N,Shrub
+CEMO,Centaurea montana,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CEMO2,Cercocarpus montanus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+CEMOG,Cercocarpus montanus var. glaber,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+CERCO,Cercocarpus,genus,"genus-level record, PLANTS L48 N",Tree
+CEST8,Centaurea stoebe,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CETE5,Ranunculus testiculatus,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CEVE,Ceanothus velutinus,native,PLANTS (FIA dictionary) L48 N,"Tree, Shrub"
+CEVI,Centaurea virgata,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CEVIS2,Centaurea squarrosa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CHAL7,Chenopodium album,native,"PLANTS (FIA dictionary) L48 I,N; AIM NATIVE",Forb/herb
+CHAL9,Chrysothamnus albidus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+CHAN9,Chamerion angustifolium,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHAT,Chenopodium atrovirens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHDE2,Chrysothamnus depressus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Subshrub
+CHDO,Chaenactis douglasii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHER2,Chaetopappa ericoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CHFE3,Chamaesyce fendleri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CHFR3,Chenopodium fremontii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHGR6,Chrysothamnus greenei,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+CHLE4,Chenopodium leptophyllum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHMA,Chaenactis macrantha,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHMI2,Chamaebatiaria millefolium,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+CHNA2,Chrysothamnus nauseosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+CHOC,Chamaesyce ocellata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHOCA,Chamaesyce ocellata subsp. arenicola,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHRYS,Chrysactinia,genus,"genus-level record, PLANTS L48 N",Subshrub
+CHRYS9,Chrysothamnus,genus,"genus-level record, PLANTS L48 N",Shrub
+CHST,Chaenactis stevioides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CHTE2,Chorispora tenella,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CHUM,Chimaphila umbellata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Subshrub
+CHVA2,Chrysothamnus vaseyi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+CHVE2,Chloris verticillata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+CHVI4,Chloris virgata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+CHVI8,Chrysothamnus viscidiflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+CHVIL4,Chrysothamnus viscidiflorus ssp. lanceolatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+CHVIV4,Chrysothamnus viscidiflorus ssp. viscidiflorus var. viscidiflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+CIAL,Circaea alpina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+CIAR4,Cirsium arvense,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CICA10,Cirsium calcareum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CICA6,Cirsium canovirens,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+CINE,Cirsium neomexicanum var. utahense,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CIRSI,Cirsium,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+CISC2,Cirsium scariosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CISU,Cirsium subniveum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CIUN,Cirsium undulatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CIVU,Cirsium vulgare,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CLCO2,Clematis columbiana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Vine
+CLHI,Clematis hirsutissima,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+CLLA2,Claytonia lanceolata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CLLU2,Cleome lutea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CLPE,Claytonia perfoliata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+CLSE,Cleome serrulata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COAR4,Convolvulus arvensis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,"Vine, Forb/herb"
+COCA5,Conyza canadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COGR4,Collomia grandiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COLI2,Collomia linearis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COMA7,Convallaria majalis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Forb/herb
+CONIFER,,group,functional-group code,
+COOR,Conringia orientalis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+COPA3,Collinsia parviflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CORA5,Cordylanthus ramosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COSC2,Conioselinum scopulorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COSE16,Cornus sericea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+COTE,Collomia tenella,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+COUM,Comandra umbellata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRAC2,Crepis acuminata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRAM3,Cryptantha ambigua,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRCI2,Cryptantha circumscissa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRCI3,Cryptantha cinerea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRCO12,Cryptantha confertiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRCR3,Cryptantha crassisepala,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CREPI,Crepis,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+CRFL5,Cryptantha flava,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRFL6,Cryptantha flavoculata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+CRFU,Cryptantha fulvocanescens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+CRGR3,Cryptantha gracilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRHU2,Cryptantha humilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRIN4,Crepis intermedia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRMO4,Crepis modocensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CROC,Crepis occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRPT,Cryptantha pterocarya,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRRA2,Cryptantha racemosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRRO6,Cryptantha rollinsii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRRU3,Crepis runcinata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRSC2,Cryptantha scoparia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CRTR5,Cressa truxillensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+CRYP,,unknown,no source,
+CRYPT,Cryptantha,genus,"genus-level record, PLANTS L48 N",Forb/herb
+CYAC8,Opuntia acanthocarpa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+CYGL2,Cymopterus globosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CYIB,Cymopterus ibapensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CYLO,Cymopterus longipes,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CYMOP2,Cymopterus,genus,"genus-level record, PLANTS L48 N",Forb/herb
+CYNE,Cymopterus newberryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CYOF,Cynoglossum officinale,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+CYPU,Cymopterus purpurascens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+CYPU2,Cymopterus purpureus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DAGL,Dactylis glomerata,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+DAPA2,Danthonia parryi,native,PLANTS (FIA dictionary) L48 N,Graminoid
+DAPU7,Dasyochloa pulchella,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+DASE3,Dalea searlsiae,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DEAN,Delphinium andersonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DEBA2,Delphinium barbeyi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DEBIB,Delphinium bicolor subsp. bicolor,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DECA18,Deschampsia caespitosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+DECA6,Descurainia californica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DECE,Deschampsia cespitosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+DEGL3,Delphinium glaucum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+DEINI2,Descurainia incisa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DELPH,Delphinium,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+DENU2,Delphinium nuttallianum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DEOC,Delphinium occidentale,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DEPI,Descurainia pinnata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DEPIO2,Sophia ochroleuca,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+DESCU,Descurainia,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+DESO2,Descurainia sophia,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+DESO3,Descurainia sophioides,native,AIM NATIVE,Forb/herb
+DISA,Digitaria sanguinalis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Graminoid
+DISP,Distichlis spicata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+DISTI,Distichlis,genus,"genus-level record, PLANTS L48 N",Graminoid
+DRAL4,Draba albertina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+DRIN4,Dryas integrifolia,native,PLANTS (FIA dictionary) L48 N,"Subshrub, Shrub, Forb/herb"
+DROC,Dryas octopetala,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub, Forb/herb"
+DRPA2,Dracocephalum parviflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ECCO5,Echinocereus coccineus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ECEN,Echinocereus engelmannii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ECHIN3,Echinocereus,genus,"genus-level record, PLANTS L48 N",Shrub
+ECMO,Echinocereus mojavensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ECTR,Echinocereus triglochidiatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ELAL7,Elymus lanceolatus subsp. albicans,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ELALL,Elymus violaceus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ELAM3,Elatine triandra,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+ELBR5,Elatine triandra var. brachysperma,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+ELCA11,Elymus caninus,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Graminoid
+ELCA4,Elymus canadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ELCI2,Elymus cinereus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ELEL5,Elymus elymoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ELELE,Elymus elymoides ssp. elymoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ELGL,Elymus glaucus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ELLA3,Elymus lanceolatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ELRE4,Elymus repens,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+ELTR7,Elymus trachycaulus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+ELTRT,Elymus trachycaulus ssp. trachycaulus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ELYMU,Elymus,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+ENRE,Encelia resinifera,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+EPAN4,Epilobium anagallidifolium,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+EPBR3,Epilobium brachycarpum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+EPCIG,Epilobium ciliatum ssp. glandulosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+EPHED,Ephedra,genus,"genus-level record, PLANTS L48 I,N",Shrub
+EPHO,Epilobium hornemannii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+EPLE2,Epilobium leptophyllum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+EPNE,Ephedra nevadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+EPNE2,Epilobium nevadense,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Forb/herb, Subshrub"
+EPTO,Ephedra torreyana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Subshrub"
+EPVI,Ephedra viridis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+EQAR,Equisetum arvense,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERAN4,Eriogonum annuum,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+ERAR3,Erigeron argentatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERBR5,Eriogonum brevicaule,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ERBRL,Eriogonum nanum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ERCA14,Erysimum capitatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+ERCA2,Erigeron caespitosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERCA8,Eriogonum caespitosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+ERCE2,Eriogonum cernuum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERCI,Eragrostis cilianensis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+ERCI6,Erodium cicutarium,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ERCIC,Erodium cicutarium subsp. cicutarium,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ERCO14,Eriogonum corymbosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ERCO27,Erigeron concinnus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ERCO3,Erigeron compactus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERCO4,Erigeron compositus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERDE11,Eriogonum desertorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERDE6,Eriogonum deflexum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERDI4,Erigeron divergens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+EREA,Erigeron eatonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+EREMO5,Eremopyrum,genus,"genus-level record, PLANTS L48 I",Graminoid
+EREN,Erigeron engelmannii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+EREX4,Erigeron eximius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+ERFA2,Eriogonum fasciculatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ERFO,Eragrostis fosbergii,unknown,no source,Graminoid
+ERGO,Eriogonum gordonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERGR9,Erythronium grandiflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERHE2,Eriogonum heracleoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+ERHO6,Eriogonum hookeri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERIGE2,Erigeron,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+ERIOG,Eriogonum,genus,"genus-level record, PLANTS L48 N",Forb/herb
+ERLA12,Ericameria laricifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ERMA2,Eriogonum maculatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERMI4,Eriogonum microthecum,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Subshrub, Shrub"
+ERNA,Eritrichium nanum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERNA10,Ericameria nauseosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ERNAB2,Ericameria nauseosa ssp. nauseosa var. bigelovii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Subshrub"
+ERNAN3,Ericameria nauseosa var. nauseosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+ERNAN5,Ericameria nauseosa ssp. nauseosa var. nauseosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+ERNAO,Ericameria nauseosa var. oreophila,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ERNI4,Eriogonum nidularium,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERNU4,Eriogonum nummulare,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+ERODI,Erodium,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+EROV,Eriogonum ovalifolium,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ERPA30,Ericameria parryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ERPAP10,Ericameria parryi var. parryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+ERPE3,Erigeron peregrinus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ERPU2,Erigeron pumilus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERRA3,Eriogonum racemosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ERSH,Eriogonum shockleyi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERSP4,Erigeron speciosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+ERTE18,Ericameria teretifolia,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Shrub
+ERTE6,Erigeron tener,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ERTR13,Eremopyrum triticeum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+ERUI,Erigeron uintahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ERUM,Eriogonum umbellatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub, Forb/herb"
+ESVI2,Escobaria vivipara,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+EUEN,Eucephalus engelmannii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Forb/herb, Subshrub"
+EUGL19,Eurybia glauca,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+EUIN9,Eurybia integrifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+EUOC4,Euthamia occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+FEAR2,Festuca arizonica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+FEID,Festuca idahoensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+FEMI3,Festuca minutiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+FEOV,Festuca ovina,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Graminoid
+FERU2,Festuca rubra,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native",Graminoid
+FESTU,Festuca,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+FETH,Festuca thurberi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+FEWI,Ferocactus wislizeni,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Tree, Shrub"
+FRAN2,Fraxinus anomala,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+FRAT,Fritillaria atropurpurea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+FRPU2,Fritillaria pudica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+FRSP,Frasera speciosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+FRVE,Fragaria vesca,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+FRVEB2,Fragaria vesca ssp. bracteata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+FRVI,Fragaria virginiana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+Forbs,,unknown,no source,
+GAAP2,Galium aparine,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Forb/herb, Vine"
+GABI,Galium bifolium,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+GABO2,Galium boreale,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+GADI2,Gayophytum diffusum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GARA,Gayophytum racemosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GARA2,Gayophytum ramosissimum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GATR3,Galium triflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Vine, Forb/herb"
+GEBI2,Geranium bicknellii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+GEFR,Gentiana fremontii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GERAN,Geranium,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+GERI,Geranium richardsonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+GEVI2,Geranium viscosissimum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GEVII,Geranium viscosissimum var. incisum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+GIBR,Gilia brecciarum,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+GIIN2,Gilia inconspicua,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GIOP,Gilia ophthalmoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GISI,Gilia sinuata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GLSP,Glossopetalon spinescens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+GRNU,Grindelia nuda,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GRSP,Grayia spinosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+GRSQ,Grindelia squarrosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+GUMI,Gutierrezia microcephala,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+GUSA2,Gutierrezia sarothrae,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub, Forb/herb"
+HACKE,Hackelia,genus,"genus-level record, PLANTS L48 N",Forb/herb
+HAFL2,Hackelia floribunda,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+HAGL,Halogeton glomeratus,introduced,research 03 exclusion list: halogeton,Forb/herb
+HAMI,Hackelia micrantha,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HAPA,Hackelia patens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HEAN3,Helianthus annuus,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+HEAN4,Helianthus anomalus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HEBO,Hedysarum boreale,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HECO10,Heteropogon contortus,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Graminoid
+HECO26,Hesperostipa comata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+HECOC8,Hesperostipa comata ssp. comata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+HELEN,Helenium,genus,"genus-level record, PLANTS L48 N",Forb/herb
+HELIA3,Helianthus,genus,"genus-level record, PLANTS L48 N",Forb/herb
+HEMA80,Heracleum maximum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+HEMI2,Helianthella microcephala,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HEMU3,Heliomeris multiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+HEMUM,Heliomeris multiflora var. multiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+HENU,Helianthus nuttallii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HEPE,Helianthus petiolaris,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HESPE11,Hesperostipa,genus,"genus-level record, PLANTS L48 N",Graminoid
+HEUN,Helianthella uniflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HEVI4,Heterotheca villosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+HIHI,Hierochloe hirta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+HOBR2,Hordeum brachyantherum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+HODU,Holodiscus dumosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+HOJU,Hordeum jubatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+HOLOD,Holodiscus,genus,"genus-level record, PLANTS L48 N",Shrub
+HOMUM,Hordeum murinum subsp. murinum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+HYCA4,Hydrophyllum capitatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+HYFI,Hymenopappus filifolius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+HYFIP,Hymenopappus pauciflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+HYHO,Hymenoxys hoopesii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+HYOC,Hydrophyllum occidentale,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ILRI,Iliamna rivularis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+IOAL,Ionactis alpina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+IPAG,Ipomopsis aggregata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+IPCO5,Ipomopsis congesta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+IPCOC3,Ipomopsis congesta subsp. congesta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+IPPO2,Ipomopsis polycladon,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ISTI,Isatis tinctoria,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Forb/herb
+IVAX,Iva axillaris,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+JOPU,Johanneshowellia puberula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+JUAR2,Juncus arcticus,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native",Graminoid
+JUARL,Juncus arcticus ssp. littoralis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+JUBA,Juncus balticus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+JUBAM,Juncus balticus var. montanus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+JUCO6,Juniperus communis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+JUDR,Juncus drummondii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+JUMO,Juniperus monosperma,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+JUNCU,Juncus,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+JUNIP,Juniperus,genus,"genus-level record, PLANTS L48 I,N",Tree
+JUOC,Juniperus occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+JUOS,Juniperus osteosperma,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+JUSC2,Juniperus scopulorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+KOMA,Koeleria macrantha,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+KRLA,Krameria lanceolata,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Subshrub, Forb/herb"
+KRLA2,Krascheninnikovia lanata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Subshrub"
+LABR,Lathyrus brachycalyx,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Vine, Forb/herb"
+LALA3,Lathyrus lanszwertii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Vine, Forb/herb"
+LALA4,Lathyrus latifolius,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,"Forb/herb, Vine"
+LALA6,Lathyrus laetivirens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Vine, Forb/herb"
+LALAL3,Lathyrus lanszwertii var. leucanthus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Vine, Forb/herb"
+LALE2,Lathyrus leucanthus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Vine, Forb/herb"
+LAOC,Larix occidentalis,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Tree
+LAOC3,Lappula occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LAOCO,Lappula redowskii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LAPA5,Lathyrus pauciflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Vine"
+LASE,Lactuca serriola,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+LATA,Lactuca tatarica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LATE6,Lathrocasis tenerrima,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LATHY,Lathyrus,genus,"genus-level record, PLANTS L48 I,N",Vine
+LECA5,Lepidium campestre,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Forb/herb
+LECI4,Leymus cinereus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+LEDE,Lepidium densiflorum,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native; AIM NATIVE",Forb/herb
+LEDI2,Lepidium dictyotum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LEFR2,Lepidium fremontii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+LEKI,Lesquerella kingii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LEKI2,Leucopoa kingii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+LELA,Lepidium lasiocarpum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LELA2,Lepidium latifolium,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+LEMO2,Lepidium montanum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+LENU8,Leptosiphon nuttallii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+LEPE2,Lepidium perfoliatum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+LERE7,Lewisia rediviva,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LESA4,Leymus salinus,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Graminoid
+LESAS,Leymus salinus ssp. salinus,native,PLANTS (FIA dictionary) L48 N,Graminoid
+LESE17,Leptosiphon septentrionalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LETR5,Leymus triticoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+LEVI3,Lepidium virginicum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LIDA,Linaria dalmatica,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+LILE3,Linum lewisii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+LILEL2,Linum lewisii var. lewisii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+LINUM,Linum,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+LIPA5,Lithophragma parviflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LIPE2,Linum perenne,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,"Forb/herb, Subshrub"
+LIPO,Ligusticum porteri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LIPU11,Linanthus pungens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+LIRU4,Lithospermum ruderale,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LITHO3,Lithospermum,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+LIVU2,Linaria vulgaris,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+LIWA4,Linanthus watsonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+LOAM,Lomatium ambiguum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LOBI,Lomatium bicolor,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LODI,Lomatium dissectum,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+LOGR,Lomatium grayi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LOGRG,Lomatium graveolens var. graveolens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LOIN5,Lonicera involucrata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+LOMA3,Lomatium macrocarpum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LOMAT,Lomatium,genus,"genus-level record, PLANTS L48 N",Forb/herb
+LONEN,Lomatium nevadense var. nevadense,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LOPE,Lolium perenne,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+LOTR2,Lomatium triternatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LOUT2,Lonicera utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+LUAR3,Lupinus argenteus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+LUBR2,Lupinus brevicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LUCA,PF00,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+LUKI,Lupinus kingii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LUPAP4,Lupinus parviflorus ssp. parviflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+LUPE,Luetkea pectinata,native,PLANTS (FIA dictionary) L48 N,Subshrub
+LUPIN,Lupinus,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+LUPO2,Lupinus polyphyllus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LUPR2,Lupinus prunophilus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LUSE4,Lupinus sericeus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+LUSES4,Lupinus sericeus ssp. sericeus var. sericeus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+LYAN,Lycium andersonii,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Shrub
+LYGR,Lygodesmia grandiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+LYJU,Lygodesmia juncea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MAAF,Malcolmia africana,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+MACA2,Machaeranthera canescens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MACHA,Machaeranthera,genus,"genus-level record, PLANTS L48 N",Forb/herb
+MARA7,Maianthemum racemosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MARE11,Mahonia repens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+MASO,Malacothrix sonchoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MAST4,Maianthemum stellatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MATA2,Machaeranthera tanacetifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MAVU,Marrubium vulgare,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,"Subshrub, Forb/herb"
+MEAL6,Mentzelia albicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MEAR6,Mertensia arizonica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MEBR,Mertensia brevistyla,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MEBU,Melica bulbosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+MECI3,Mertensia ciliata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MEDI,Mentzelia dispersa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MEFR2,Mertensia franciscana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MELA2,Mentzelia laevicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MELA3,Mertensia lanceolata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MELIC,Melica,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+MELU,Medicago lupulina,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+MEMO4,Mentzelia montana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MENTZ,Mentzelia,genus,"genus-level record, PLANTS L48 N",Forb/herb
+MEOB,Mertensia oblongifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MEOF,Melilotus officinalis,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+MEPA,Mertensia paniculata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+MERTE,Mertensia,genus,"genus-level record, PLANTS L48 N",Forb/herb
+MESA,Medicago sativa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+MESP2,Menodora spinescens,native,PLANTS (FIA dictionary) L48 N,Shrub
+MESP3,Mentha spicata,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Forb/herb
+MIAL5,Mirabilis alipes,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+MIGR,Microsteris gracilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MIGU,Mimulus guttatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MILE2,Mimulus lewisii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MINU,Microseris nutans,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MIOB2,Minuartia obtusiloba,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+MOGL,Monardella glauca,native,PLANTS (FIA dictionary) L48 N,"Forb/herb, Subshrub"
+MONU,Monolepis nuttalliana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+MOOD,Monardella odoratissima,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+MOUN2,Moneses uniflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+MUAS,Muhlenbergia asperifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+MUMO,Muhlenbergia montana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+NADE2,Nama densum,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+NAVI4,Nassella viridula,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+NEBR,Nemophila breviflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+NIAT,Nicotiana attenuata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+NOFE3,Noccaea fendleri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+NOTHO5,Nothocalaïs,genus,"genus-level record, PLANTS L48 N",Forb/herb
+NOTR2,Nothocalaïs troximoides,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+OEAL,Oenothera albicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+OECA10,Oenothera caespitosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+OECO2,Oenothera coronopifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+OENOT,Oenothera,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+OEPA,Oenothera pallida,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ONAC,Onopordum acanthium,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+ONOBR,Onobrychis,genus,"genus-level record, PLANTS L48 I",Forb/herb
+OPFR,Opuntia fragilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+OPPH,Opuntia phaeacantha,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+OPPO,Opuntia polyacantha,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+OPUNT,Opuntia,genus,"genus-level record, PLANTS L48 I,N",Shrub
+ORCOC3,Orobanche corymbosa subsp. corymbosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ORHY,Oryzopsis hymenoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+ORPA3,Oreochrysum parryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+ORSE,Orthilia secunda,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Subshrub
+OSBE,Osmorhiza berteroi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+OSDE,Osmorhiza depauperata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+OSOC,Osmorhiza occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+OXDE2,Oxytropis deflexa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+OXSE,Oxytropis sericea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PACA15,Packera cana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Forb/herb, Subshrub"
+PAMU11,Packera multilobata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PAMY,Paxistima myrsinites,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+PASM,Pascopyrum smithii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+PAST10,Packera streptanthifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PECO7,Penstemon confusus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PECY2,Penstemon cyananthus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PEEA,Penstemon eatonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PEFL15,Pentaphylloides floribunda,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+PEHU,Penstemon humilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PENST,Penstemon,genus,"genus-level record, PLANTS L48 N",Forb/herb
+PEPA8,Penstemon palmeri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PEPR2,Penstemon procerus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PEPU7,Petradoria pumila,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+PERA,Pedicularis racemosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Forb/herb, Subshrub"
+PERY,Penstemon rydbergii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PESI,Pediocactus simpsonii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+PEST2,Penstemon strictus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PEUT,Penstemon utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PF00,,group,AIM unknown-species code,
+PF02000,,group,AIM unknown-species code,
+PF02002,,group,AIM unknown-species code,
+PF02003,,group,AIM unknown-species code,
+PF02006,,group,AIM unknown-species code,
+PF02010,,group,AIM unknown-species code,
+PF05016,,group,AIM unknown-species code,
+PF06,,group,AIM unknown-species code,
+PF07,,group,AIM unknown-species code,
+PF08,,group,AIM unknown-species code,
+PF09,,group,AIM unknown-species code,
+PF09115,,group,AIM unknown-species code,
+PF11,,group,AIM unknown-species code,
+PF11000,,group,AIM unknown-species code,
+PF13,,group,AIM unknown-species code,
+PF15000,,group,AIM unknown-species code,
+PF15002,,group,AIM unknown-species code,
+PF15017,,group,AIM unknown-species code,
+PF15018,,group,AIM unknown-species code,
+PF15019,,group,AIM unknown-species code,
+PF15020,,group,AIM unknown-species code,
+PF15024,,group,AIM unknown-species code,
+PF15025,,group,AIM unknown-species code,
+PF15027,,group,AIM unknown-species code,
+PF21014,,group,AIM unknown-species code,
+PF21015,,group,AIM unknown-species code,
+PF21020,,group,AIM unknown-species code,
+PF21043,,group,AIM unknown-species code,
+PF23002,,group,AIM unknown-species code,
+PF54001,,group,AIM unknown-species code,
+PF54003,,group,AIM unknown-species code,
+PF54004,,group,AIM unknown-species code,
+PF54005,,group,AIM unknown-species code,
+PF54006,,group,AIM unknown-species code,
+PF54007,,group,AIM unknown-species code,
+PF54008,,group,AIM unknown-species code,
+PF54012,,group,AIM unknown-species code,
+PF54013,,group,AIM unknown-species code,
+PF54014,,group,AIM unknown-species code,
+PF54015,,group,AIM unknown-species code,
+PF54028,,group,AIM unknown-species code,
+PF54030,,group,AIM unknown-species code,
+PF54031,,group,AIM unknown-species code,
+PF54034,,group,AIM unknown-species code,
+PF666,,group,AIM unknown-species code,
+PF99003,,group,AIM unknown-species code,
+PF99004,,group,AIM unknown-species code,
+PF99005,,group,AIM unknown-species code,
+PG00,,group,AIM unknown-species code,
+PG09000,,group,AIM unknown-species code,
+PG21003,,group,AIM unknown-species code,
+PG23000,,group,AIM unknown-species code,
+PG23002,,group,AIM unknown-species code,
+PG666,,group,AIM unknown-species code,
+PG99007,,group,AIM unknown-species code,
+PHAC4,Physaria acutifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHAL2,Phleum alpinum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+PHALA2,Phalaris,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+PHAU,Phacelia austromontana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHAU3,Phlox austromontana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PHCH2,Physaria chambersii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHDI3,Phlox diffusa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+PHHA,Phacelia hastata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHHE2,Phacelia heterophylla,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHHO,Phlox hoodii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHIV,Phacelia ivesiana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PHLO,Phacelia longipes,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+PHLO2,Phlox longifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PHLOX,Phlox,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+PHMA5,Physocarpus malvaceus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+PHPR3,Phleum pratense,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+PHPU12,Phlox pungens,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Subshrub, Forb/herb"
+PHRAG,Phragmites,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+PHYSO,Physocarpus,genus,"genus-level record, PLANTS L48 N",Shrub
+PIAL,Pinus albicaulis,native,PLANTS (FIA dictionary) L48 N,Tree
+PICEA,Picea,genus,"genus-level record, PLANTS L48 I,N",Tree
+PICO,Pinus contorta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+PIDE4,Picrothamnus desertorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+PIED,Pinus edulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+PIEN,Picea engelmannii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+PIFL2,Pinus flexilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+PILO,Pinus longaeva,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+PIMO,Pinus monophylla,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+PINUS,Pinus,genus,"genus-level record, PLANTS L48 I,N",Tree
+PIPO,Pinus ponderosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+PIPU,Picea pungens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+PLAGI,Plagiobothrys,genus,"genus-level record, PLANTS L48 N",Forb/herb
+PLEUR12,Pleuraphis,genus,"genus-level record, PLANTS L48 N",Graminoid
+PLJA,Pleuraphis jamesii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+PLLE,Plagiobothrys leptocladus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PLSP7,Pleiacanthus spinosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+POA,Poa,genus,"genus-level record, PLANTS L48 I,N",Graminoid
+POAC2,Polygala acanthoclada,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+POAL2,Poa alpina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+POAN3,Populus angustifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+POAR2,Poa arctica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+POAV,Polygonum aviculare,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+POBI6,Polygonum bistortoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+POBU,Poa bulbosa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+POCO,Poa compressa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+PODO4,Polygonum douglasii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+POFE,Poa fendleriana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+POFO,Polemonium foliosissimum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+POFR2,Populus fremontii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+POFR4,Potentilla fruticosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+POGL,Poa glauca,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+POGR9,Potentilla gracilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+POLER,Poa leptocoma var. reflexa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+PONE2,Poa nervosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+PONE3,Poa nevadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+POPR,Poa pratensis,introduced,research 03 exclusion list: Kentucky bluegrass (contested native status),Graminoid
+POPRP2,Poa pratensis ssp. pratensis,introduced,research 03 exclusion list: poa pratensis,Graminoid
+POPU9,Potentilla pulcherrima,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+POPUL,Populus,genus,"genus-level record, PLANTS L48 I,N",Tree
+PORE,Poa reflexa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+POSE,Poa secunda,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+POSU2,Polygala subspinosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+POTR,Poa tracyi,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Graminoid
+POTR5,Populus tremuloides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+POTRT,Populus tremula subsp. tremuloides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Tree
+POVI3,Bistorta vivipara,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PREX,Prenanthella exigua,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PRUNU,Prunus,genus,"genus-level record, PLANTS L48 I,N",Tree
+PRVI,Prunus virginiana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+PSEUD7,Pseudotsuga,genus,"genus-level record, PLANTS L48 N",Tree
+PSJA2,Pseudostellaria jamesiana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PSJU3,Psathyrostachys juncea,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+PSME,Pseudotsuga menziesii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+PSMO,Pseudocymopterus montanus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PSSP,Psilostrophe sparsiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+PSSP6,Pseudoroegneria spicata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+PSSPI,Pseudoroegneria spicata ssp. inermis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+PSSPS,Pseudoroegneria spicata ssp. spicata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+PSTE5,Psoralidium tenuiflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PTAQ,Pteridium aquilinum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+PTTEA,Pteryxia terebinthina var. albiflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PTTET,Pteryxia terebinthina var. terebinthina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+PUAN,Puccinellia triflora,native,AIM NATIVE,Graminoid
+PUDI,Puccinellia distans,introduced,"WCVP UTA introduced; PLANTS (FIA dictionary) L48 I,N",Graminoid
+PUFA,Puccinellia fasciculata,introduced,WCVP UTA introduced; PLANTS (FIA dictionary) L48 N,Graminoid
+PUME,Purshia mexicana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+PURSH,Purshia,genus,"genus-level record, PLANTS L48 N",Shrub
+PUST,Purshia stansburiana,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Tree, Shrub"
+PUTR2,Purshia tridentata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+PYLA,Pyrrocoma lanceolata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+QUGA,Quercus gambelii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Tree"
+QUTU2,Quercus turbinella,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Tree"
+RACY,Ranunculus cymbalaria,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+RHAR4,Rhus aromatica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+RHGL,Rhus glabra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+RHTR,Rhus trilobata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+RHUS,Rhus,genus,"genus-level record, PLANTS L48 I,N",Shrub
+RIAU,Ribes aureum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+RIBES,Ribes,genus,"genus-level record, PLANTS L48 I,N",Shrub
+RICE,Ribes cereum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+RIHU,Ribes hudsonianum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+RIIN2,Ribes inerme,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+RIMO2,Ribes montigenum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+RIVI3,Ribes viscosissimum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+RIWO,Ribes wolfii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+ROWO,Rosa woodsii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Subshrub
+RUDBE,Rudbeckia,genus,"genus-level record, PLANTS L48 N",Forb/herb
+RUHI2,Rudbeckia hirta,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+RUID,Rubus idaeus,introduced,"WCVP UTA introduced; PLANTS (FIA dictionary) L48 I,N",Subshrub
+RULA3,Rudbeckia laciniata,native,PLANTS (FIA dictionary) L48 N,"Subshrub, Forb/herb"
+RUOC2,Rudbeckia occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+RUPA,Rubus parviflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Subshrub
+RUPA6,Rumex paucifolius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+RUPAP,Rumex paucifolius subsp. paucifolius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+RUPAP2,Rubus parviflorus var. parviflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Subshrub
+RUTR2,Rudbeckia triloba,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+RUVE2,Rumex venosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SAAR27,Salix arctica,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Subshrub"
+SABA14,Sarcobatus vermiculatus var. baileyi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+SABO2,Salix boothii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SADO4,Salvia dorrii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+SAEX,Salix exigua,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Tree, Shrub"
+SAKA,Salsola kali,introduced,research 03 exclusion list: Russian thistle,Forb/herb
+SALIX,Salix,genus,"genus-level record, PLANTS L48 I,N",Shrub
+SALSO,Salsola,introduced,research 03 exclusion list: Russian thistle,Forb/herb
+SAMBU,Sambucus,genus,"genus-level record, PLANTS L48 I,N",Tree
+SAMI3,Sanguisorba minor,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SANI,Salix nigra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Tree
+SANI4,Sambucus nigra,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native","Tree, Shrub"
+SANI8,Salix nivalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+SANIC5,Sambucus nigra ssp. cerulea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+SAPA8,Salsola paulsenii,introduced,research 03 exclusion list: salsola,Forb/herb
+SARA2,Sambucus racemosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+SARCO,Sarcobatus,genus,"genus-level record, PLANTS L48 N",Shrub
+SARU,Salicornia rubra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SASC,Salix scouleriana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+SATR12,Salsola tragus,introduced,research 03 exclusion list: Russian thistle,Forb/herb
+SAUT2,Sarcocornia utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SAVE4,Sarcobatus vermiculatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+SAWO,Salix wolfii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SCIRP,Scirpus,genus,"genus-level record, PLANTS L48 N",Graminoid
+SCLA6,Scorzonera laciniata,introduced,PLANTS (FIA dictionary) L48 I; AIM EXOTIC,Forb/herb
+SCLI,Schoenocrambe linifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SCLI12,Sisymbrium linearifolium,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Subshrub, Forb/herb"
+SCPA9,Sclerocactus parviflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+SCROP,Scrophularia,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+SEAT,Senecio atratus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SECE,Secale cereale,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+SEDE,Sedum debile,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SEERK,Senecio eremophilus var. kingii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+SEIN2,Senecio integerrimus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SENEC,Senecio,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+SESE,Selaginella selaginoides,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+SESE2,Senecio serra,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+SEST2,Sedum stenopetalum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+SETR,Senecio triangularis,native,PLANTS (FIA dictionary) L48 N,"Subshrub, Forb/herb"
+SEVU,Senecio vulgaris,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SH00,,group,AIM unknown-species code,
+SH01,,group,AIM unknown-species code,
+SH05000,,group,AIM unknown-species code,
+SH09000,,group,AIM unknown-species code,
+SH11010,,group,AIM unknown-species code,
+SH11014,,group,AIM unknown-species code,
+SH11023,,group,AIM unknown-species code,
+SH11025,,group,AIM unknown-species code,
+SH11026,,group,AIM unknown-species code,
+SH11028,,group,AIM unknown-species code,
+SH11029,,group,AIM unknown-species code,
+SH15000,,group,AIM unknown-species code,
+SH21000,,group,AIM unknown-species code,
+SH22000,,group,AIM unknown-species code,
+SH23000,,group,AIM unknown-species code,
+SH54005,,group,AIM unknown-species code,
+SH666,,group,AIM unknown-species code,
+SHAR,Shepherdia argentea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+SHCA,Shepherdia canadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SHRO,Shepherdia rotundifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SIAL2,Sisymbrium altissimum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SIDO,Silene douglasii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SIDR,Silene drummondii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SIHY,Sitanion hystrix,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+SIIR,Sisymbrium irio,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SILA21,Silene latifolia,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SILO3,Sisymbrium loeselii,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SIOF,Sisymbrium officinale,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+SOAL6,Solidago altissima,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+SOCA6,Solidago canadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SOLID,Solidago,genus,"genus-level record, PLANTS L48 N",Forb/herb
+SOMI2,Solidago missouriensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SOMU,Solidago multiradiata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SOSC2,Sorbus scopulina,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Tree, Shrub"
+SOTR,Solanum triflorum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SOVE6,Solidago velutina,native,PLANTS (FIA dictionary) L48 N,"Forb/herb, Subshrub"
+SPAI,Sporobolus airoides,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+SPAM2,Sphaeralcea ambigua,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SPAR2,Sphaeromeria argentea,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,"Subshrub, Forb/herb"
+SPCO,Sphaeralcea coccinea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SPCO4,Sporobolus contractus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+SPCR,Sporobolus cryptandrus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+SPGR,Spartina gracilis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+SPGR2,Sphaeralcea grossulariifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SPHAE,Sphaeralcea,genus,"genus-level record, PLANTS L48 I,N",Subshrub
+SPMU2,Sphaeralcea munroana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SPPA2,Sphaeralcea parvifolia,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+STAC,Stenotus acaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+STACA,Stenotus acaulis var. acaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Forb/herb"
+STAM2,Streptopus amplexifolius,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native",Forb/herb
+STANL,Stanleya,genus,"genus-level record, PLANTS L48 N",Subshrub
+STCO3,Stipa columbiana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+STCO4,Stipa comata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+STCO6,Streptanthus cordatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+STEX,Stephanomeria exigua,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+STIPA,Stipa,genus,"genus-level record, PLANTS L48 None",Graminoid
+STLE4,Stipa lettermanii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+STLO4,Streptanthella longirostris,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+STLOL7,Stellaria longipes var. longipes,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+STPA4,Stephanomeria pauciflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+STPI,Stanleya pinnata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+SU01,,group,AIM unknown-species code,
+SUAED,Suaeda,genus,"genus-level record, PLANTS L48 I,N",Subshrub
+SUCA2,Suaeda calceoliformis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Subshrub"
+SUMO,Suaeda moquinii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Shrub, Forb/herb, Subshrub"
+SYAL,Symphoricarpos albus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+SYAS3,Symphyotrichum ascendens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+SYCH4,Symphyotrichum chilense,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+SYCHC,Symphyotrichum chilense var. chilense,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+SYLO,Symphoricarpos longiflorus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SYMPH,Symphoricarpos,genus,"genus-level record, PLANTS L48 N",Shrub
+SYMPH4,Symphyotrichum,genus,"genus-level record, PLANTS L48 N",Forb/herb
+SYOC,Symphoricarpos occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+SYOR,Symphoricarpos orbiculatus,introduced,WCVP UTA introduced; PLANTS (FIA dictionary) L48 N,Shrub
+SYOR2,Symphoricarpos oreophilus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+SYORO,Symphoricarpos oreophilus var. oreophilus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SYORU,Symphoricarpos oreophilus var. utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Shrub
+SYRO,Symphoricarpos rotundifolius,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Shrub
+SYSP,Symphyotrichum spathulatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+TAMAR2,Tamarix,introduced,research 03 exclusion list: tamarisk,Tree
+TAOF,Taraxacum officinale,introduced,research 03 exclusion list: common dandelion,Forb/herb
+TAOFC,Taraxacum officinale ssp. ceratophorum,introduced,research 03 exclusion list: taraxacum officinale,Forb/herb
+TARA,Tamarix ramosissima,introduced,research 03 exclusion list: tamarisk,"Tree, Shrub"
+TEAC,Tetraneuris acaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+TEAX,Tetradymia axillaris,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+TECA2,Tetradymia canescens,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+TEGL,Tetradymia glabrata,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+TENU2,Tetradymia nuttallii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+TESP2,Tetradymia spinosa,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Shrub"
+THAL,Thalictrum alpinum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+THALI2,Thalictrum,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+THAR5,Thlaspi arvense,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+THFE,Thalictrum fendleri,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+THIN6,Thinopyrum intermedium,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Graminoid
+THPO7,Thinopyrum ponticum,introduced,PLANTS (FIA dictionary) L48 I; AIM EXOTIC,Graminoid
+THVE,Thalictrum venulosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+TOFL5,Townsendia florifer,native,PLANTS (FIA dictionary) L48 N; AIM NATIVE,Forb/herb
+TOIN,Townsendia incana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+TOJO,Townsendia jonesii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+TOKI,Tonestus kingii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+TOPAP3,Torreyochloa pallida var. pauciflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+TR00,,group,AIM unknown-species code,
+TR09000,,group,AIM unknown-species code,
+TR666,,group,AIM unknown-species code,
+TR99008,,group,AIM unknown-species code,
+TRAGO,Tragopogon,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+TRDU,Tragopogon dubius,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+TRFR2,Trifolium fragiferum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+TRGY,Trifolium gymnocarpon,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Subshrub, Forb/herb"
+TRHY,Trifolium hybridum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+TRIFO,Trifolium,genus,"genus-level record, PLANTS L48 I,N",Forb/herb
+TRMA20,Triglochin maritima,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+TRPA5,Trifolium parryi,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Forb/herb, Subshrub"
+TRPO,Tragopogon porrifolius,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+TRPR2,Trifolium pratense,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+TRRE3,Trifolium repens,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced,Forb/herb
+TRSP2,Trisetum spicatum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Graminoid
+TRWO,Trifolium wormskioldii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+UN06005,,unknown,no source,
+UN06017,,unknown,no source,
+UN06022,,unknown,no source,
+UN15001,,unknown,no source,
+UN99001,,unknown,no source,
+UN99003,,unknown,no source,
+UN99004,,unknown,no source,
+UN99005,,unknown,no source,
+UNKNOWN,unknown scientific name,unknown,no source,
+URDI,Urtica dioica,native,"PLANTS (FIA dictionary) L48 I,N; WCVP UTA native",Forb/herb
+URDIH,Urtica dioica ssp. holosericea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+VACCI,Vaccinium,genus,"genus-level record, PLANTS L48 N",Shrub
+VACE,Vaccinium cespitosum,native,PLANTS (FIA dictionary) L48 N,"Shrub, Subshrub"
+VAED,Valeriana edulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+VAMY2,Vaccinium myrtillus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Subshrub"
+VAMYO,Vaccinium myrtillus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Shrub, Subshrub"
+VAOC2,Valeriana occidentalis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+VASC,Vaccinium scoparium,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+VAUL,Vaccinium uliginosum,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,"Subshrub, Shrub"
+VEAN2,Veronica anagallis-aquatica,introduced,WCVP UTA introduced; AIM EXOTIC; PLANTS (FIA dictionary) L48 N,Forb/herb
+VEBI2,Veronica biloba,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+VEBL,Verbascum blattaria,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+VECA2,Veratrum californicum,native,PLANTS (FIA dictionary) L48 N,Forb/herb
+VETH,Verbascum thapsus,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+VEVI2,Verbascum virgatum,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,Forb/herb
+VIAD,Viola adunca,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+VIAM,Vicia americana,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,"Forb/herb, Vine"
+VICA4,Viola canadensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native,Forb/herb
+VINU2,Viola nuttallii,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+VIOLA,Viola,genus,"genus-level record, PLANTS L48 None",Forb/herb
+VIPU4,Viola purpurea,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+VIUT,Viola utahensis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+VIVI,Vicia villosa,introduced,PLANTS (FIA dictionary) L48 I; WCVP UTA introduced; AIM EXOTIC,"Forb/herb, Vine"
+VUOC,Vulpia octoflora,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Graminoid
+WYAM,Wyethia amplexicaulis,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ZIEL2,Zigadenus elegans,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ZIGAD,Zigadenus,genus,"genus-level record, PLANTS L48 N",Forb/herb
+ZIPA2,Zigadenus paniculatus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb
+ZIVE,Zigadenus venenosus,native,PLANTS (FIA dictionary) L48 N; WCVP UTA native; AIM NATIVE,Forb/herb

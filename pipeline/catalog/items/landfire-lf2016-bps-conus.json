@@ -1,0 +1,79 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "landfire-lf2016-bps-conus",
+ "bbox": [
+  -125,
+  24,
+  -66,
+  50
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -125,
+     24
+    ],
+    [
+     -66,
+     24
+    ],
+    [
+     -66,
+     50
+    ],
+    [
+     -125,
+     50
+    ],
+    [
+     -125,
+     24
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "LANDFIRE LF 2016 Remap Biophysical Settings (CONUS; carried unchanged as LF 2020 and LF 2023 BpS), 30 m",
+  "stw:product": "vegetation-potential",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2016-01-01",
+   "2020-12-31"
+  ],
+  "stw:published": "2020-10-01",
+  "stw:license_class": "pd",
+  "stw:license": "US Government work (USGS EROS / USFS); metadata access and use constraints: None",
+  "stw:license_source": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits ; $STW_DATA/raw/landfire/models/LC16_BPS_200.xml (accconst None, useconst None)",
+  "stw:attribution": "LANDFIRE, U.S. Department of the Interior, Geological Survey, and U.S. Department of Agriculture",
+  "stw:datum": {
+   "horizontal_frame": "NAD83",
+   "horizontal_crs": "NAD83 / Conus Albers (EPSG:5070 parameters)",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "area",
+   "sources": {
+    "horizontal_frame": "GeoTIFF WKT (NAD83, North_American_Datum_1983)",
+    "horizontal_crs": "GeoTIFF WKT 'NAD83 / Conus Albers'",
+    "vertical_datum": "class raster, no heights",
+    "geoid_model": "class raster, no heights",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "LF2016_BPS_CONUS.zip": {
+   "href": "https://landfire.gov/data-downloads/CONUS_LF2016/LF2016_BPS_CONUS.zip",
+   "stw:local_path": "$STW_DATA/raw/landfire/lf2016_bps/LF2016_BPS_CONUS.zip",
+   "file:size": 2000596959,
+   "file:checksum_sha256": "8ed48bad11fe778128d2870f2b4fb1b25ae4cb3f257077a044c73e0b4e05b344",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

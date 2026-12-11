@@ -1,0 +1,544 @@
+{
+ "task": "ecology-0003",
+ "aoi_wgs84": [
+  -112.25,
+  40.42,
+  -111.55,
+  40.85
+ ],
+ "grid": "LANDFIRE CONUS Albers 30 m (NAD83)",
+ "code_commit_at_build": "b16bf1511d1a14acb19fc8e55b4be1c7f21f506d",
+ "aoi_km2": 2827.67,
+ "land_km2": 2709.18,
+ "water_km2": 118.49,
+ "metrics": {
+  "ecology/community_table_coverage_pct": 100.0,
+  "community_table_coverage_vegetated_only_pct": 100.0,
+  "ecology/introduced_species_count": 0
+ },
+ "un_humaning": {
+  "nlcd_developed_or_cultivated_km2": 862.64,
+  "nlcd_developed_or_cultivated_with_vegetated_bps_share": 0.99408,
+  "by_class": {
+   "developed": {
+    "km2": 799.73,
+    "vegetated_bps_share": 0.99392,
+    "water_bps_share": 0.00111,
+    "barren_bps_share": 0.00498
+   },
+   "cultivated": {
+    "km2": 62.91,
+    "vegetated_bps_share": 0.99617,
+    "water_bps_share": 0.0023,
+    "barren_bps_share": 0.00153
+   }
+  },
+  "ssurgo_components_without_ecosite_km2": 828.48,
+  "ssurgo_human_made_components_km2": {
+   "Urban land": 57.62,
+   "Pits, mine": 31.58,
+   "Mine wash": 26.33,
+   "Made land": 22.07,
+   "Gravel pits": 7.42,
+   "Dumps": 7.34,
+   "Loamy borrow pits": 6.45,
+   "Slickens and mine dumps": 3.03,
+   "Sandy borrow pits": 1.84,
+   "Pits": 1.06
+  },
+  "ssurgo_no_ecosite_top": {
+   "Rock outcrop": 162.12,
+   "Urban land": 57.62,
+   "Rock land": 54.27,
+   "Stony terrace escarpments": 35.13,
+   "Pits, mine": 31.58,
+   "Unnamed soils": 31.08,
+   "Mine wash": 26.33,
+   "Gappmayer": 25.63,
+   "Fitzgerald": 22.82,
+   "Made land": 22.07,
+   "Water": 21.17,
+   "Gullied land": 20.25,
+   "Daybell": 17.39,
+   "Henefer": 15.26,
+   "Harkers": 12.83
+  },
+  "mapunit_comppct_sum_lt_100": 0
+ },
+ "species_dropped_from_composition": {
+  "rows": 320,
+  "symbols": [
+   "AGGI2",
+   "ALPR3",
+   "CAHO3",
+   "ELCA11",
+   "FEOV",
+   "GAFL2",
+   "PHPR3",
+   "POPR",
+   "PUDI",
+   "PUFA",
+   "SARE2",
+   "SYOR",
+   "TETRA3",
+   "UNKNOWN"
+  ],
+  "by_status": {
+   "introduced": 9,
+   "unknown": 5
+  },
+  "max_removed_share_in_a_community_source": 0.1455
+ },
+ "plots": {
+  "fia_region_plots_forested": 1707,
+  "fia_used_purity_ge_0_5": 376,
+  "fia_purity_median": 0.294,
+  "aim_region_plots": 579,
+  "aim_used_purity_ge_0_5": 363,
+  "aim_introduced_cover_share_median": 0.4444,
+  "heldout_rule": "sha256 of the 0.25-degree cell index, 30% held out"
+ },
+ "docs_missing": [
+  "10160_16_23_24_25"
+ ],
+ "succession_age_label_mismatch": [],
+ "sources": [
+  {
+   "url": "https://landfire.gov/data-downloads/zip/LANDFIRE_CONUS_Reference_Condition_Table_August_2020.zip",
+   "path": "$STW_DATA/raw/landfire/models/refcon_conus_aug2020.zip",
+   "bytes": 19149,
+   "sha256": "afcdc4bd03dc4c1cf363484c2e1002b759724964f116171ffab5fbee1e5ea96c",
+   "fetched": "2026-12-11T17:57:38Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/data-downloads/documents/LF_CONUS_SuccessionClassMappingRules_09262023_2.xls",
+   "path": "$STW_DATA/raw/landfire/models/sclass_rules_conus_20230926.xls",
+   "bytes": 2914816,
+   "sha256": "26891448fcba504323726c118b073deeb9b489180c32405044f23d8929aa98a8",
+   "fetched": "2026-12-11T17:57:40Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/data-downloads/documents/Succession_Class_Mapping_Rules_Readme_2019.pdf",
+   "path": "$STW_DATA/raw/landfire/models/sclass_rules_readme_2019.pdf",
+   "bytes": 172290,
+   "sha256": "080c5395ccdf74d8e67630588ca7df7a0d8295ff9658fcf905e7a996e995cab5",
+   "fetched": "2026-12-11T17:57:41Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/data-downloads/zip/LANDFIRE_BpS-model-description_metadata_02Nov2024.zip",
+   "path": "$STW_DATA/raw/landfire/models/bps_description_metadata_20241102.zip",
+   "bytes": 11355,
+   "sha256": "eef9681ddfec3c9a043bef6dfe520b41f57c42bd9c6cc4c1e6117a1050dd85bc",
+   "fetched": "2026-12-11T17:57:41Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/data-downloads/zip/LANDFIRE_CONUS-HI_BpS_Descriptions_Jan2023.zip",
+   "path": "$STW_DATA/raw/landfire/models/bps_descriptions_conus_hi_jan2023.zip",
+   "bytes": 27609796,
+   "sha256": "1d5bbbfc86e849331a5e9c89937e0f873886eeda2c59f61ea6560422288f1593",
+   "fetched": "2026-12-11T17:57:46Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/sites/default/files/CSV/LF2016/LF16_BPS.csv",
+   "path": "$STW_DATA/raw/landfire/models/LF16_BPS.csv",
+   "bytes": 341753,
+   "sha256": "c046f497442c8d19b065264e74ed829d843f1be4408e6647aaae21b3aea44249",
+   "fetched": "2026-12-11T17:57:47Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/sites/default/files/metadata/lf2016/CONUS/LC16_BPS_200.xml",
+   "path": "$STW_DATA/raw/landfire/models/LC16_BPS_200.xml",
+   "bytes": 23775,
+   "sha256": "18498c5fb7be000f270ae424f6f15d01e0a8c261cf5098aa81861862f97bf103",
+   "fetched": "2026-12-11T17:57:47Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://landfire.gov/data-downloads/CONUS_LF2016/LF2016_BPS_CONUS.zip",
+   "path": "$STW_DATA/raw/landfire/lf2016_bps/LF2016_BPS_CONUS.zip",
+   "bytes": 2000596959,
+   "sha256": "8ed48bad11fe778128d2870f2b4fb1b25ae4cb3f257077a044c73e0b4e05b344",
+   "fetched": "2026-12-11T17:59:21Z",
+   "source": "LANDFIRE",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://www.mrlc.gov/geoserver/mrlc_download/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageid=mrlc_download__NLCD_2021_Land_Cover_L48&format=image/geotiff&subset=X(-1360425.0,-1294485.0)&subset=Y(2040795.0,2098095.0)",
+   "path": "$STW_DATA/raw/ecology/nlcd/nlcd2021_aoi.tif",
+   "bytes": 5244972,
+   "sha256": "9f4aa51553efbd0ff327f2fe718ad6410a60c786233f899e54bd104085a63c10",
+   "fetched": "2026-12-11T18:00:20Z",
+   "source": "NLCD 2021 Land Cover L48 (MRLC WCS)",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://soils.blob.core.windows.net/gnatsgo/july2020/tiles/conus_-1373115_2236065_-1209275_2072225/mukey_conus_-1373115_2236065_-1209275_2072225.tif",
+   "path": "$STW_DATA/raw/ecology/gnatsgo/mukey_conus_-1373115_2236065_-1209275_2072225_aoi.tif",
+   "bytes": 688968,
+   "sha256": "837a5242d3223b75c12f523851ab223bafc70e49e054b2c65ba26eb4c7989eaf",
+   "fetched": "2026-12-11T18:01:31Z",
+   "source": "NRCS gNATSGO July 2020 mukey (Planetary Computer gnatsgo-rasters)",
+   "license_class": "pd",
+   "note": "collection licence CC0-1.0; window (-1360425.0, 2040795.0, -1294485.0, 2098095.0)"
+  },
+  {
+   "url": "https://soils.blob.core.windows.net/gnatsgo/july2020/tiles/conus_-1373115_2072225_-1209275_1908385/mukey_conus_-1373115_2072225_-1209275_1908385.tif",
+   "path": "$STW_DATA/raw/ecology/gnatsgo/mukey_conus_-1373115_2072225_-1209275_1908385_aoi.tif",
+   "bytes": 882616,
+   "sha256": "08b4bb923c3d32b0ee61cb7477ff67a9185b2f29facabead039ad6680fd3581b",
+   "fetched": "2026-12-11T18:01:34Z",
+   "source": "NRCS gNATSGO July 2020 mukey (Planetary Computer gnatsgo-rasters)",
+   "license_class": "pd",
+   "note": "collection licence CC0-1.0; window (-1360425.0, 2040795.0, -1294485.0, 2098095.0)"
+  },
+  {
+   "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n41w112/USGS_13_n41w112.tif",
+   "path": "$STW_DATA/raw/ecology/3dep13/USGS_13_n41w112.tif",
+   "bytes": 403454436,
+   "sha256": "36bb19112bcf046242a59d30ada0d61886dcb7ea22815de84bf6ba2f776cfe64",
+   "fetched": "2026-12-11T18:01:50Z",
+   "source": "USGS 3DEP 1/3 arc-second DEM",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/n41w113/USGS_13_n41w113.tif",
+   "path": "$STW_DATA/raw/ecology/3dep13/USGS_13_n41w113.tif",
+   "bytes": 340985302,
+   "sha256": "41af1578a15bd713e4c4d272f10bddb0c683198056fede4ded028b051a6a46fc",
+   "fetched": "2026-12-11T18:02:04Z",
+   "source": "USGS 3DEP 1/3 arc-second DEM",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/components_00000.json",
+   "bytes": 132045,
+   "sha256": "5f55e35a62799ed8e6665eeb05e921cba413cfef220015288e1577ea48feb2f7",
+   "fetched": "2026-12-11T18:04:07Z",
+   "source": "NRCS Soil Data Access (SSURGO/gNATSGO tables)",
+   "license_class": "pd",
+   "query_mukeys": "481532..482872"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/components_00150.json",
+   "bytes": 119018,
+   "sha256": "288c01bc6d63865e611c8831b0ef980c883d6e4f6ed6d41817c11426550c7fc6",
+   "fetched": "2026-12-11T18:04:15Z",
+   "source": "NRCS Soil Data Access (SSURGO/gNATSGO tables)",
+   "license_class": "pd",
+   "query_mukeys": "482873..483310"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/components_00300.json",
+   "bytes": 94980,
+   "sha256": "2dff50d0f9274c2c894b00f5690df8670cab8a8a78c2fb044c35b254a30c9dd0",
+   "fetched": "2026-12-11T18:04:16Z",
+   "source": "NRCS Soil Data Access (SSURGO/gNATSGO tables)",
+   "license_class": "pd",
+   "query_mukeys": "483312..506517"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/components_00450.json",
+   "bytes": 176686,
+   "sha256": "dcd36aee10137087903d98f2d7c6ba59e534f3a8b521f3c61e49ea219b0bf5fc",
+   "fetched": "2026-12-11T18:04:20Z",
+   "source": "NRCS Soil Data Access (SSURGO/gNATSGO tables)",
+   "license_class": "pd",
+   "query_mukeys": "506518..2981385"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/components_00600.json",
+   "bytes": 18693,
+   "sha256": "f6a66c01511067c4aa25a23e5324a1a0aa56b6c9c82249b2d68b19635608da22",
+   "fetched": "2026-12-11T18:04:21Z",
+   "source": "NRCS Soil Data Access (SSURGO/gNATSGO tables)",
+   "license_class": "pd",
+   "query_mukeys": "2981386..2981401"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coeplants_00000.json",
+   "bytes": 174049,
+   "sha256": "d1964e15f1ca23acd6a72f9008b64f0e6d78e0c2764803bbb0003d458febc14d",
+   "fetched": "2026-12-11T18:05:08Z",
+   "source": "NRCS Soil Data Access (coeplants)",
+   "license_class": "pd",
+   "query_mukeys": "481532..482872"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coeplants_00150.json",
+   "bytes": 174065,
+   "sha256": "d7625a3b18906405eb1d6ded145151a2021b5473670448b5430a15362fe94235",
+   "fetched": "2026-12-11T18:05:09Z",
+   "source": "NRCS Soil Data Access (coeplants)",
+   "license_class": "pd",
+   "query_mukeys": "482873..483310"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coeplants_00300.json",
+   "bytes": 165566,
+   "sha256": "84f7735d39fdf3677dc67ba292d0f11ff6dcf1dcf3fdb4d4a229876e1da0202e",
+   "fetched": "2026-12-11T18:05:10Z",
+   "source": "NRCS Soil Data Access (coeplants)",
+   "license_class": "pd",
+   "query_mukeys": "483312..506517"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coeplants_00450.json",
+   "bytes": 340253,
+   "sha256": "34ebbc19dde7f452ffc5a2a8dd6c4d901cef1baf197fa81cc483ee8319044f07",
+   "fetched": "2026-12-11T18:05:11Z",
+   "source": "NRCS Soil Data Access (coeplants)",
+   "license_class": "pd",
+   "query_mukeys": "506518..2981385"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coeplants_00600.json",
+   "bytes": 30947,
+   "sha256": "67d734fdcab60407a7340de8cfcbf0eb9e1283fb9dce74872ef42fc734d08a6a",
+   "fetched": "2026-12-11T18:05:12Z",
+   "source": "NRCS Soil Data Access (coeplants)",
+   "license_class": "pd",
+   "query_mukeys": "2981386..2981401"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coforprod_00000.json",
+   "bytes": 6932,
+   "sha256": "c0a0cbb35f58fadfe8b64d3688175c47f25e2f527b3462906212ac2d8d75a2ab",
+   "fetched": "2026-12-11T18:05:13Z",
+   "source": "NRCS Soil Data Access (coforprod)",
+   "license_class": "pd",
+   "query_mukeys": "481532..482872"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coforprod_00150.json",
+   "bytes": 1709,
+   "sha256": "f1b9a67de7d4aff0c177316bf2e29d9cfd1d75c2f290c8948c03e6041c01796c",
+   "fetched": "2026-12-11T18:05:16Z",
+   "source": "NRCS Soil Data Access (coforprod)",
+   "license_class": "pd",
+   "query_mukeys": "482873..483310"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coforprod_00300.json",
+   "bytes": 2314,
+   "sha256": "256febe2d765092337d8bcda749a9a8de9bf3341f24ad613f2f00664c7c4f1a6",
+   "fetched": "2026-12-11T18:05:31Z",
+   "source": "NRCS Soil Data Access (coforprod)",
+   "license_class": "pd",
+   "query_mukeys": "483312..506517"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coforprod_00450.json",
+   "bytes": 8351,
+   "sha256": "4f65bc9aa9cd823140dc9b19a6edc02e9862bebc9dc41d95e37c51f1658a28de",
+   "fetched": "2026-12-11T18:05:34Z",
+   "source": "NRCS Soil Data Access (coforprod)",
+   "license_class": "pd",
+   "query_mukeys": "506518..2981385"
+  },
+  {
+   "url": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "path": "$STW_DATA/raw/ecology/sda/coforprod_00600.json",
+   "bytes": 2,
+   "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "fetched": "2026-12-11T18:05:34Z",
+   "source": "NRCS Soil Data Access (coforprod)",
+   "license_class": "pd",
+   "query_mukeys": "2981386..2981401"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_PLOT.csv",
+   "path": "$STW_DATA/raw/ecology/fia/UT_PLOT.csv",
+   "bytes": 6558726,
+   "sha256": "9324a698619584b00809c5aa957048447de9006768898f47b069a82dfade1d23",
+   "fetched": "2026-12-11T18:06:18Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_COND.csv",
+   "path": "$STW_DATA/raw/ecology/fia/UT_COND.csv",
+   "bytes": 10060741,
+   "sha256": "db71063165303a250db8563e4769ba2d6143e9710bbecefdaa921b3478ca81bd",
+   "fetched": "2026-12-11T18:06:31Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_TREE.zip",
+   "path": "$STW_DATA/raw/ecology/fia/UT_TREE.zip",
+   "bytes": 22647949,
+   "sha256": "9bb20abcfa7e4b66f1ffa95e26a117d84de958465b837238c71347d912e61c58",
+   "fetched": "2026-12-11T18:07:08Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_SEEDLING.csv",
+   "path": "$STW_DATA/raw/ecology/fia/UT_SEEDLING.csv",
+   "bytes": 2577363,
+   "sha256": "e86d2c1ee3da4d4087c8a503fe934713b62218aa7586ca2a0dd003912f503b70",
+   "fetched": "2026-12-11T18:07:10Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/UT_P2VEG_SUBPLOT_SPP.csv",
+   "path": "$STW_DATA/raw/ecology/fia/UT_P2VEG_SUBPLOT_SPP.csv",
+   "bytes": 5743725,
+   "sha256": "5e54c54b50275054bbf148a1ee0e984e9ba9f8c2f95c382f089f6a3a7863cb01",
+   "fetched": "2026-12-11T18:07:51Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/ENTIRE_REF_SPECIES.csv",
+   "path": "$STW_DATA/raw/ecology/fia/ENTIRE_REF_SPECIES.csv",
+   "bytes": 626265,
+   "sha256": "8794a332ca5f1257f568ed23d0679d5f415059f89bdbf174de2073e73ee7104f",
+   "fetched": "2026-12-11T18:07:53Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  },
+  {
+   "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "path": "$STW_DATA/raw/ecology/aim/species_000000.json",
+   "bytes": 982349,
+   "sha256": "91775e418fadeaa71fc3f1cbfb0a801879ebff18e44bd7433767dac758458567",
+   "fetched": "2026-12-11T18:08:32Z",
+   "source": "BLM AIM Terrestrial Species Indicators (public)",
+   "license_class": "pd",
+   "box": [
+    -113.5,
+    39.8,
+    -111.4,
+    41.3
+   ],
+   "offset": 0
+  },
+  {
+   "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "path": "$STW_DATA/raw/ecology/aim/species_002000.json",
+   "bytes": 1014487,
+   "sha256": "d4c609f5b10416b6d686cb46d78562e041a6af258692ab029a3d159c0429fc5c",
+   "fetched": "2026-12-11T18:08:33Z",
+   "source": "BLM AIM Terrestrial Species Indicators (public)",
+   "license_class": "pd",
+   "box": [
+    -113.5,
+    39.8,
+    -111.4,
+    41.3
+   ],
+   "offset": 2000
+  },
+  {
+   "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "path": "$STW_DATA/raw/ecology/aim/species_004000.json",
+   "bytes": 1019081,
+   "sha256": "a613695876177988f91950a9e47ff20e292a70c0f132f12f8cd953fc8b7d38a5",
+   "fetched": "2026-12-11T18:08:34Z",
+   "source": "BLM AIM Terrestrial Species Indicators (public)",
+   "license_class": "pd",
+   "box": [
+    -113.5,
+    39.8,
+    -111.4,
+    41.3
+   ],
+   "offset": 4000
+  },
+  {
+   "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "path": "$STW_DATA/raw/ecology/aim/species_006000.json",
+   "bytes": 998310,
+   "sha256": "5d859d053fef5391776789b4ebf272c6bb36216b230bf3262774691852d93a6e",
+   "fetched": "2026-12-11T18:08:35Z",
+   "source": "BLM AIM Terrestrial Species Indicators (public)",
+   "license_class": "pd",
+   "box": [
+    -113.5,
+    39.8,
+    -111.4,
+    41.3
+   ],
+   "offset": 6000
+  },
+  {
+   "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "path": "$STW_DATA/raw/ecology/aim/species_008000.json",
+   "bytes": 934778,
+   "sha256": "0369b1d2b3056a85e42b63fd1f12a20b1f89659a3fdd5c17e853003998da3c04",
+   "fetched": "2026-12-11T18:08:36Z",
+   "source": "BLM AIM Terrestrial Species Indicators (public)",
+   "license_class": "pd",
+   "box": [
+    -113.5,
+    39.8,
+    -111.4,
+    41.3
+   ],
+   "offset": 8000
+  },
+  {
+   "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "path": "$STW_DATA/raw/ecology/aim/species_010000.json",
+   "bytes": 351318,
+   "sha256": "d2005f8be7d1f7e3c8d282c9e0cd88e7800109ea44ebc2e68006910372a2c36c",
+   "fetched": "2026-12-11T18:08:37Z",
+   "source": "BLM AIM Terrestrial Species Indicators (public)",
+   "license_class": "pd",
+   "box": [
+    -113.5,
+    39.8,
+    -111.4,
+    41.3
+   ],
+   "offset": 10000
+  },
+  {
+   "url": "https://sftp.kew.org/pub/data-repositories/WCVP/wcvp.zip",
+   "path": "$STW_DATA/raw/ecology/wcvp/wcvp.zip",
+   "bytes": 88179649,
+   "sha256": "d32ea2b3a85e489b14e83bcc9eae7274532e1d113753f7be290d4b2dfde573fa",
+   "fetched": "2026-12-11T18:12:46Z",
+   "source": "WCVP (Royal Botanic Gardens, Kew)",
+   "license_class": "cc-by"
+  },
+  {
+   "url": "https://apps.fs.usda.gov/fia/datamart/CSV/REF_PLANT_DICTIONARY.csv",
+   "path": "$STW_DATA/raw/ecology/fia/REF_PLANT_DICTIONARY.csv",
+   "bytes": 21949043,
+   "sha256": "840c6ea87a88ba5cdb5561fdc508f86454e8124c2a389d710218843172452388",
+   "fetched": "2026-12-11T18:27:00Z",
+   "source": "USFS FIA DataMart",
+   "license_class": "pd"
+  }
+ ]
+}

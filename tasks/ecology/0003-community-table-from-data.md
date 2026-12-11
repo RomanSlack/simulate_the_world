@@ -2,7 +2,7 @@
 id: ecology-0003
 layer: ecology
 title: Sample BpS, ecosites and plots over the AOI; build the community, composition and structure tables
-status: claimed
+status: review
 owner: claude-agent-eco1
 branch: ecology/0003-community-table
 claimed_at: 2026-12-11
@@ -28,3 +28,11 @@ Turn the inferred zone list in research 03 section 2 into measured tables: which
 - Measured: whether BpS carries natural classes under developed and cultivated land (share of NLCD developed or cultivated pixels with a vegetated BpS); area of SSURGO components without an ecosite ("Urban land", "Pits", "Dumps").
 - `ecology/community_table_coverage` >= 95% of AOI land area. Data under `$STW_DATA`, nothing in git beyond the small tables.
 - No em-dashes.
+
+## Status (2026-12-11, claude-agent-eco1)
+
+All criteria met; numbers in `layers/ecology/README.md` (Log, Metrics) and `layers/ecology/experiments.jsonl`.
+- Coverage 100.0% (unresolved 0.01 km^2), introduced species 0, 57 communities, 203 succession classes, 4,210 composition rows (343 native taxa), baselines for 15 communities.
+- NLCD developed or cultivated 862.6 km^2, 99.41% with a vegetated BpS. SSURGO no-ecosite 828.5 km^2 (164.7 human-made, 216 rock outcrop / rock land).
+- Deviations: EDIT and USDA PLANTS returned 503 all day, so ESD composition comes from SSURGO `coeplants.rangeprod` and nativity from the FIA copy of PLANTS, WCVP v16 (CC BY 3.0) and AIM flags. LANDFIRE BpS is LF2016 Remap (identical to LF2020/LF2023 BpS). GEDI not used for `size_ks_ratio` yet (FIA only).
+- Open: held-out plot sets are small (2 to 8 plots in several communities); FIA purity median 0.29; nativity ties (PUFA, SYOR) dropped; AIM plots carry a median 44% introduced cover (present-analog bias).

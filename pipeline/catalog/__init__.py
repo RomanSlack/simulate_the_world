@@ -6,7 +6,7 @@ Item = STAC Feature. Required in `properties`:
   title, stw:license_class (pd | cc0 | cc-by | nc | sa | unverified), stw:license (text),
   stw:license_source (URL of the document the class was read from), stw:attribution,
   stw:collected [start, end], stw:published, stw:product (dsm | dtm | geoid | landcover |
-  catalog-meta), stw:hydro_flattened (bool or null for non-elevation), stw:datum (record).
+  catalog-meta | vegetation-potential | soil-survey | vegetation-plots | taxonomy | dem-ancillary), stw:hydro_flattened (bool or null for non-elevation), stw:datum (record).
 Assets: either `assets` (each with href, file:size, file:checksum_sha256, stw:local_path) or
 `stw:asset_manifest` for large collections (a JSONL in $STW_DATA with one row per file: name,
 url, bytes, sha256; the item stores the manifest's own sha256, row count and byte total).
@@ -27,7 +27,9 @@ ITEMS = Path(__file__).resolve().parent / "items"
 LICENSE_CLASSES = ("pd", "cc0", "cc-by", "nc", "sa", "unverified")
 OPEN_CLASSES = ("pd", "cc0", "cc-by")
 PROFILES = ("open", "research")
-PRODUCTS = ("dsm", "dtm", "geoid", "landcover", "catalog-meta")
+PRODUCTS = ("dsm", "dtm", "geoid", "landcover", "catalog-meta",
+            # ecology-0003: potential vegetation, soil survey, plots, taxonomy, DEM used only for statistics
+            "vegetation-potential", "soil-survey", "vegetation-plots", "taxonomy", "dem-ancillary")
 DATUM_FIELDS = ("horizontal_frame", "horizontal_crs", "coordinate_epoch", "vertical_datum",
                 "geoid_model", "pixel_registration")
 

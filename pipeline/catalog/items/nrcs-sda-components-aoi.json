@@ -1,0 +1,205 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "nrcs-sda-components-aoi",
+ "bbox": [
+  -112.25,
+  40.42,
+  -111.55,
+  40.85
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -112.25,
+     40.42
+    ],
+    [
+     -111.55,
+     40.42
+    ],
+    [
+     -111.55,
+     40.85
+    ],
+    [
+     -112.25,
+     40.85
+    ],
+    [
+     -112.25,
+     40.42
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "NRCS Soil Data Access: mapunit, component, coecoclass (ecological site), coeplants (reference production by species) and coforprod for the 616 AOI map units",
+  "stw:product": "soil-survey",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2026-12-11",
+   "2026-12-11"
+  ],
+  "stw:published": "2026-12-11",
+  "stw:license_class": "pd",
+  "stw:license": "US Government work (USDA NRCS), public domain",
+  "stw:license_source": "https://www.usda.gov/policies-and-links (US Government work, 17 U.S.C. 105)",
+  "stw:attribution": "Soil Survey Staff, Natural Resources Conservation Service, USDA. Soil Survey Geographic (SSURGO) Database, Soil Data Access",
+  "stw:datum": {
+   "horizontal_frame": "none",
+   "horizontal_crs": "none",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "none",
+   "sources": {
+    "horizontal_frame": "tabular, keyed by mukey/cokey",
+    "horizontal_crs": "tabular, keyed by mukey/cokey",
+    "vertical_datum": "tabular, keyed by mukey/cokey",
+    "geoid_model": "tabular, keyed by mukey/cokey",
+    "pixel_registration": "tabular, keyed by mukey/cokey"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "components_00000.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/components_00000.json",
+   "file:size": 132045,
+   "file:checksum_sha256": "5f55e35a62799ed8e6665eeb05e921cba413cfef220015288e1577ea48feb2f7",
+   "roles": [
+    "data"
+   ]
+  },
+  "components_00150.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/components_00150.json",
+   "file:size": 119018,
+   "file:checksum_sha256": "288c01bc6d63865e611c8831b0ef980c883d6e4f6ed6d41817c11426550c7fc6",
+   "roles": [
+    "data"
+   ]
+  },
+  "components_00300.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/components_00300.json",
+   "file:size": 94980,
+   "file:checksum_sha256": "2dff50d0f9274c2c894b00f5690df8670cab8a8a78c2fb044c35b254a30c9dd0",
+   "roles": [
+    "data"
+   ]
+  },
+  "components_00450.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/components_00450.json",
+   "file:size": 176686,
+   "file:checksum_sha256": "dcd36aee10137087903d98f2d7c6ba59e534f3a8b521f3c61e49ea219b0bf5fc",
+   "roles": [
+    "data"
+   ]
+  },
+  "components_00600.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/components_00600.json",
+   "file:size": 18693,
+   "file:checksum_sha256": "f6a66c01511067c4aa25a23e5324a1a0aa56b6c9c82249b2d68b19635608da22",
+   "roles": [
+    "data"
+   ]
+  },
+  "coeplants_00000.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coeplants_00000.json",
+   "file:size": 174049,
+   "file:checksum_sha256": "d1964e15f1ca23acd6a72f9008b64f0e6d78e0c2764803bbb0003d458febc14d",
+   "roles": [
+    "data"
+   ]
+  },
+  "coeplants_00150.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coeplants_00150.json",
+   "file:size": 174065,
+   "file:checksum_sha256": "d7625a3b18906405eb1d6ded145151a2021b5473670448b5430a15362fe94235",
+   "roles": [
+    "data"
+   ]
+  },
+  "coeplants_00300.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coeplants_00300.json",
+   "file:size": 165566,
+   "file:checksum_sha256": "84f7735d39fdf3677dc67ba292d0f11ff6dcf1dcf3fdb4d4a229876e1da0202e",
+   "roles": [
+    "data"
+   ]
+  },
+  "coeplants_00450.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coeplants_00450.json",
+   "file:size": 340253,
+   "file:checksum_sha256": "34ebbc19dde7f452ffc5a2a8dd6c4d901cef1baf197fa81cc483ee8319044f07",
+   "roles": [
+    "data"
+   ]
+  },
+  "coeplants_00600.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coeplants_00600.json",
+   "file:size": 30947,
+   "file:checksum_sha256": "67d734fdcab60407a7340de8cfcbf0eb9e1283fb9dce74872ef42fc734d08a6a",
+   "roles": [
+    "data"
+   ]
+  },
+  "coforprod_00000.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coforprod_00000.json",
+   "file:size": 6932,
+   "file:checksum_sha256": "c0a0cbb35f58fadfe8b64d3688175c47f25e2f527b3462906212ac2d8d75a2ab",
+   "roles": [
+    "data"
+   ]
+  },
+  "coforprod_00150.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coforprod_00150.json",
+   "file:size": 1709,
+   "file:checksum_sha256": "f1b9a67de7d4aff0c177316bf2e29d9cfd1d75c2f290c8948c03e6041c01796c",
+   "roles": [
+    "data"
+   ]
+  },
+  "coforprod_00300.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coforprod_00300.json",
+   "file:size": 2314,
+   "file:checksum_sha256": "256febe2d765092337d8bcda749a9a8de9bf3341f24ad613f2f00664c7c4f1a6",
+   "roles": [
+    "data"
+   ]
+  },
+  "coforprod_00450.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coforprod_00450.json",
+   "file:size": 8351,
+   "file:checksum_sha256": "4f65bc9aa9cd823140dc9b19a6edc02e9862bebc9dc41d95e37c51f1658a28de",
+   "roles": [
+    "data"
+   ]
+  },
+  "coforprod_00600.json": {
+   "href": "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest",
+   "stw:local_path": "$STW_DATA/raw/ecology/sda/coforprod_00600.json",
+   "file:size": 2,
+   "file:checksum_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

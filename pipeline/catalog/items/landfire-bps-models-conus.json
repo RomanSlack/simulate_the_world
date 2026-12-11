@@ -1,0 +1,133 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "landfire-bps-models-conus",
+ "bbox": [
+  -125,
+  24,
+  -66,
+  50
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -125,
+     24
+    ],
+    [
+     -66,
+     24
+    ],
+    [
+     -66,
+     50
+    ],
+    [
+     -125,
+     50
+    ],
+    [
+     -125,
+     24
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "LANDFIRE BpS models: Reference Condition Table (Aug 2020), succession-class mapping rules (2023-09-26), BpS descriptions CONUS-HI (Jan 2023), LF16 BpS attribute table",
+  "stw:product": "vegetation-potential",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2016-01-01",
+   "2023-09-26"
+  ],
+  "stw:published": "2023-09-26",
+  "stw:license_class": "pd",
+  "stw:license": "No access or use constraints (model metadata: Access_Constraints None, Metadata_Use_Constraints None). Produced by The Nature Conservancy for the federal LANDFIRE program; ecology uses only factual values (percentages, ranges, species names). Judgement call, flagged: not an explicit public-domain statement.",
+  "stw:license_source": "$STW_DATA/raw/landfire/models/bps_description_metadata_20241102.zip",
+  "stw:attribution": "LANDFIRE. 2020. Biophysical settings models and descriptions. USDA Forest Service; US Department of the Interior; USGS; The Nature Conservancy",
+  "stw:datum": {
+   "horizontal_frame": "none",
+   "horizontal_crs": "none",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "none",
+   "sources": {
+    "horizontal_frame": "aspatial tables and documents",
+    "horizontal_crs": "aspatial tables and documents",
+    "vertical_datum": "aspatial tables and documents",
+    "geoid_model": "aspatial tables and documents",
+    "pixel_registration": "aspatial tables and documents"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "refcon_conus_aug2020.zip": {
+   "href": "https://landfire.gov/data-downloads/zip/LANDFIRE_CONUS_Reference_Condition_Table_August_2020.zip",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/refcon_conus_aug2020.zip",
+   "file:size": 19149,
+   "file:checksum_sha256": "afcdc4bd03dc4c1cf363484c2e1002b759724964f116171ffab5fbee1e5ea96c",
+   "roles": [
+    "data"
+   ]
+  },
+  "sclass_rules_conus_20230926.xls": {
+   "href": "https://landfire.gov/data-downloads/documents/LF_CONUS_SuccessionClassMappingRules_09262023_2.xls",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/sclass_rules_conus_20230926.xls",
+   "file:size": 2914816,
+   "file:checksum_sha256": "26891448fcba504323726c118b073deeb9b489180c32405044f23d8929aa98a8",
+   "roles": [
+    "data"
+   ]
+  },
+  "sclass_rules_readme_2019.pdf": {
+   "href": "https://landfire.gov/data-downloads/documents/Succession_Class_Mapping_Rules_Readme_2019.pdf",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/sclass_rules_readme_2019.pdf",
+   "file:size": 172290,
+   "file:checksum_sha256": "080c5395ccdf74d8e67630588ca7df7a0d8295ff9658fcf905e7a996e995cab5",
+   "roles": [
+    "data"
+   ]
+  },
+  "bps_description_metadata_20241102.zip": {
+   "href": "https://landfire.gov/data-downloads/zip/LANDFIRE_BpS-model-description_metadata_02Nov2024.zip",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/bps_description_metadata_20241102.zip",
+   "file:size": 11355,
+   "file:checksum_sha256": "eef9681ddfec3c9a043bef6dfe520b41f57c42bd9c6cc4c1e6117a1050dd85bc",
+   "roles": [
+    "data"
+   ]
+  },
+  "bps_descriptions_conus_hi_jan2023.zip": {
+   "href": "https://landfire.gov/data-downloads/zip/LANDFIRE_CONUS-HI_BpS_Descriptions_Jan2023.zip",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/bps_descriptions_conus_hi_jan2023.zip",
+   "file:size": 27609796,
+   "file:checksum_sha256": "1d5bbbfc86e849331a5e9c89937e0f873886eeda2c59f61ea6560422288f1593",
+   "roles": [
+    "data"
+   ]
+  },
+  "LF16_BPS.csv": {
+   "href": "https://landfire.gov/sites/default/files/CSV/LF2016/LF16_BPS.csv",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/LF16_BPS.csv",
+   "file:size": 341753,
+   "file:checksum_sha256": "c046f497442c8d19b065264e74ed829d843f1be4408e6647aaae21b3aea44249",
+   "roles": [
+    "data"
+   ]
+  },
+  "LC16_BPS_200.xml": {
+   "href": "https://landfire.gov/sites/default/files/metadata/lf2016/CONUS/LC16_BPS_200.xml",
+   "stw:local_path": "$STW_DATA/raw/landfire/models/LC16_BPS_200.xml",
+   "file:size": 23775,
+   "file:checksum_sha256": "18498c5fb7be000f270ae424f6f15d01e0a8c261cf5098aa81861862f97bf103",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

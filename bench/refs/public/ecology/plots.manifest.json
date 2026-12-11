@@ -1,0 +1,59 @@
+{
+ "id": "ecology_plots",
+ "metrics": [
+  "ecology/composition_bc_ratio",
+  "ecology/size_ks_ratio"
+ ],
+ "location": "$STW_DATA/refs/ecology/{public,heldout}/ (not in git)",
+ "rebuild": "/data/stw/tools/venv-eco/bin/python -I layers/ecology/tools/build_tables.py (after the fetch_*.py and clip_rasters.py scripts)",
+ "description": "FIA plots (Utah DataMart, latest visit, forested) and BLM AIM plots (TerrADat + LMF, latest visit) in (-113.6, 39.3, -110.5, 41.9) placed on LANDFIRE BpS; a plot counts for a community when at least 50% of the 1-mile disc around it is that BpS (FIA coordinates are perturbed up to about 1 mile). Per-community plot-to-plot baselines are in layers/ecology/data/plot_baselines.csv. Introduced species are removed from the AIM relative cover and their share kept per plot (introduced_cover_share).",
+ "split": "held out = whole 0.25-degree cells selected by sha256 of the cell index (30%); held-out checksums are not published here",
+ "licence": "US Government works (USDA Forest Service FIA, DOI BLM AIM), public domain",
+ "files": {
+  "heldout/aim_plots.csv": {
+   "rows": 56,
+   "bytes": 9494
+  },
+  "heldout/aim_species.csv": {
+   "rows": 605,
+   "bytes": 110070
+  },
+  "heldout/fia_plots.csv": {
+   "rows": 279,
+   "bytes": 38608
+  },
+  "heldout/fia_trees.csv": {
+   "rows": 5368,
+   "bytes": 496378
+  },
+  "heldout/fia_understory.csv": {
+   "rows": 1455,
+   "bytes": 151741
+  },
+  "public/aim_plots.csv": {
+   "rows": 523,
+   "bytes": 94982,
+   "sha256": "29d4a1c12e8e9d6d36649fd7ff6b14a0d986e9c6e77ea7f57a38dfa510c0092d"
+  },
+  "public/aim_species.csv": {
+   "rows": 9337,
+   "bytes": 1769579,
+   "sha256": "24c232088d73833950b56283487396fd200ca4804f70571626a8aa425be5bbf9"
+  },
+  "public/fia_plots.csv": {
+   "rows": 1428,
+   "bytes": 199280,
+   "sha256": "dd7d76a1bfc63367b5d44ef99f450b68abad11539e8e5ad374a71cf9b4faf5dc"
+  },
+  "public/fia_trees.csv": {
+   "rows": 27728,
+   "bytes": 2578347,
+   "sha256": "f7c13c0c08d1bbe06dbeee0c2c14558ba4c4d16a2deecf43d6fa2b2d8b3b9075"
+  },
+  "public/fia_understory.csv": {
+   "rows": 7788,
+   "bytes": 812350,
+   "sha256": "5ec4905059f832293ce08964b254fc29bcb89ca5f95a90ece0bbff719152c1a6"
+  }
+ }
+}

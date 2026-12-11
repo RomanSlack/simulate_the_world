@@ -1,0 +1,805 @@
+model,ecoclassid,ecoclassname,km2,share_of_community
+10010,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.42,0.12
+10010,R028AY132UT,Desert Salty Silt (Iodinebush),0.4061,0.1161
+10010,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.4006,0.1145
+10010,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.2606,0.07446
+10010,R028AY001UT,Alkali Bottom (Alkali Sacaton),0.2311,0.06605
+10010,R028AY004UT,Alkali Flat (Black Greasewood),0.09367,0.02677
+10010,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.0846,0.02418
+10010,R028AY024UT,Wet Saline Meadow (Saltgrass),0.02049,0.005857
+10010,R028AY025UT,Lakeshore Marsh,0.01756,0.005018
+10010,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.01094,0.003125
+10010,R028AY332UT,Upland Alkali Loam (Wyoming Big Sagebrush),0.01064,0.00304
+10060,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.1104,0.04376
+10060,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.08732,0.0346
+10060,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.04351,0.01724
+10060,R047XA430UT,Mountain Loam (mountain big sagebrush),0.03492,0.01384
+10060,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.03447,0.01366
+10060,R047XA432UT,Mountain Loam (oak),0.03434,0.0136
+10060,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.0343,0.01359
+10060,R047XA310UT,Upland Loam (basin wildrye),0.02925,0.01159
+10060,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.02905,0.01151
+10060,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.02754,0.01091
+10060,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01156,0.004582
+10110_16_23_24,F047XA531UT,High Mountain Stony Loam (quaking aspen),31.18,0.2031
+10110_16_23_24,F047XA508UT,High Mountain Loam (quaking aspen),12.9,0.08403
+10110_16_23_24,F047XA532UT,High Mountain Stony Loam (Douglas-fir),8.348,0.05439
+10110_16_23_24,R047XA432UT,Mountain Loam (oak),7.391,0.04815
+10110_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),7.317,0.04767
+10110_16_23_24,R047XA516UT,High Mountain Loam (mountain big sagebrush),5.331,0.03473
+10110_16_23_24,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),4.824,0.03143
+10110_16_23_24,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),3.023,0.01969
+10110_16_23_24,R047XA463UT,Mountain Stony Loam (Gambel oak),2.586,0.01685
+10110_16_23_24,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),1.679,0.01094
+10110_16_23_24,R047XA434UT,Mountain Loam (shrub),1.535,0.009998
+10110_16_23_24,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.989,0.006444
+10110_16_23_24,R047XA430UT,Mountain Loam (mountain big sagebrush),0.8075,0.005261
+10110_16_23_24,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.7064,0.004602
+10110_16_23_24,R047XA410UT,Mountain Gravelly Loam (oak),0.5918,0.003856
+10110_16_23_24,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.3116,0.00203
+10110_16_23_24,F047XA512UT,High Mountain Loam (Douglas-fir),0.07047,0.0004591
+10110_16_23_24,R047XA504UT,High Mountain Clay (slender wheatgrass),0.03564,0.0002322
+10110_16_23_24,R047XA528UT,High Mountain Stony Clay (slender wheatgrass),0.03119,0.0002032
+10110_16_23_24,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.02592,0.0001689
+10110_16_23_24,R047XA517UT,High Mountain Loam (silver sagebrush),0.0135,8.795e-05
+10110_16_23_24,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.01296,8.444e-05
+10110_16_23_24,R047XA402UT,Mountain Clay (slender wheatgrass),0.01215,7.916e-05
+10110_6_10_12_17_18_19,R047XA410UT,Mountain Gravelly Loam (oak),7.622,0.2286
+10110_6_10_12_17_18_19,R028BY520UT,High Mountain Stony Loam (Conifer),3.797,0.1139
+10110_6_10_12_17_18_19,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),3.796,0.1138
+10110_6_10_12_17_18_19,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),3.411,0.1023
+10110_6_10_12_17_18_19,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),1.646,0.04936
+10110_6_10_12_17_18_19,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),1.636,0.04907
+10110_6_10_12_17_18_19,F047XA508UT,High Mountain Loam (quaking aspen),1.398,0.04192
+10110_6_10_12_17_18_19,R028AY418UT,Mountain Loam (Bigtooth Maple),1.286,0.03857
+10110_6_10_12_17_18_19,F047XA531UT,High Mountain Stony Loam (quaking aspen),1.012,0.03036
+10110_6_10_12_17_18_19,R047XA432UT,Mountain Loam (oak),0.8078,0.02423
+10110_6_10_12_17_18_19,R047XA463UT,Mountain Stony Loam (Gambel oak),0.1477,0.004431
+10110_6_10_12_17_18_19,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.1473,0.004419
+10110_6_10_12_17_18_19,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.1172,0.003514
+10110_6_10_12_17_18_19,R028AY430UT,Mountain Windswept Ridge,0.1143,0.003429
+10110_6_10_12_17_18_19,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.04176,0.001252
+10110_6_10_12_17_18_19,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.01557,0.000467
+10120_16_27,R047XA432UT,Mountain Loam (oak),46.65,0.2412
+10120_16_27,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),19.89,0.1028
+10120_16_27,F047XA531UT,High Mountain Stony Loam (quaking aspen),15.25,0.07887
+10120_16_27,R047XA430UT,Mountain Loam (mountain big sagebrush),10.91,0.05639
+10120_16_27,R047XA434UT,Mountain Loam (shrub),8.762,0.0453
+10120_16_27,F047XA508UT,High Mountain Loam (quaking aspen),8.189,0.04234
+10120_16_27,R047XA410UT,Mountain Gravelly Loam (oak),7.906,0.04088
+10120_16_27,R047XA463UT,Mountain Stony Loam (Gambel oak),6.701,0.03465
+10120_16_27,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),5.08,0.02627
+10120_16_27,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),4.17,0.02156
+10120_16_27,F047XA532UT,High Mountain Stony Loam (Douglas-fir),2.971,0.01536
+10120_16_27,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),2.785,0.0144
+10120_16_27,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),2.594,0.01341
+10120_16_27,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),2.32,0.01199
+10120_16_27,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),1.234,0.006379
+10120_16_27,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.9091,0.0047
+10120_16_27,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.8469,0.004379
+10120_16_27,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.5557,0.002873
+10120_16_27,R047XA402UT,Mountain Clay (slender wheatgrass),0.4074,0.002107
+10120_16_27,R028AY022UT,Wet Fresh Streambank,0.3334,0.001724
+10120_16_27,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.227,0.001174
+10120_16_27,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.2228,0.001152
+10120_16_27,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.2197,0.001136
+10120_16_27,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.1652,0.0008544
+10120_16_27,R047XA310UT,Upland Loam (basin wildrye),0.08951,0.0004628
+10120_16_27,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.08883,0.0004593
+10120_16_27,R047XA334UT,Upland Stony Loam (mountain big sagebrush),0.05215,0.0002697
+10120_16_27,R047XA308UT,Upland Loam (basin big sagebrush),0.05193,0.0002685
+10120_16_27,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.04716,0.0002438
+10120_16_27,R028AY006UT,Loamy Bottom (basin wildrye),0.0378,0.0001954
+10120_16_27,R028AY014UT,Semiwet Fresh Streambank,0.0342,0.0001768
+10120_16_27,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.02034,0.0001052
+10120_16_27,R028AY024UT,Wet Saline Meadow (Saltgrass),0.01868,9.656e-05
+10120_17_18_21,R047XA410UT,Mountain Gravelly Loam (oak),15.88,0.2325
+10120_17_18_21,R047XA432UT,Mountain Loam (oak),13.71,0.2008
+10120_17_18_21,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),9.091,0.1331
+10120_17_18_21,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),5.424,0.0794
+10120_17_18_21,R028BY520UT,High Mountain Stony Loam (Conifer),4.092,0.0599
+10120_17_18_21,F047XA508UT,High Mountain Loam (quaking aspen),1.598,0.02339
+10120_17_18_21,R028AY325UT,Upland Shallow Loam (Black Sagebrush),1.469,0.0215
+10120_17_18_21,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),1.274,0.01866
+10120_17_18_21,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.9189,0.01345
+10120_17_18_21,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.8626,0.01263
+10120_17_18_21,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.8034,0.01176
+10120_17_18_21,R028AY418UT,Mountain Loam (Bigtooth Maple),0.6434,0.009418
+10120_17_18_21,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.6125,0.008967
+10120_17_18_21,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.5808,0.008502
+10120_17_18_21,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.2388,0.003495
+10120_17_18_21,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.2001,0.002929
+10120_17_18_21,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),0.1208,0.001768
+10120_17_18_21,R028AY308UT,Upland Gravelly Loam (Singleleaf Pinyon-Utah Juniper),0.1138,0.001667
+10120_17_18_21,R047XA430UT,Mountain Loam (mountain big sagebrush),0.09355,0.00137
+10120_17_18_21,R047XA463UT,Mountain Stony Loam (Gambel oak),0.06835,0.001001
+10120_17_18_21,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.05908,0.000865
+10120_17_18_21,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),0.05364,0.0007853
+10120_17_18_21,R028AY022UT,Wet Fresh Streambank,0.04286,0.0006274
+10120_17_18_21,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.03276,0.0004796
+10120_17_18_21,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.02479,0.000363
+10120_17_18_21,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.02056,0.0003011
+10160_16_23_24_25,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.1589,0.06663
+10160_16_23_24_25,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.1019,0.04272
+10160_16_23_24_25,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.09002,0.03774
+10160_16_23_24_25,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.08735,0.03662
+10160_16_23_24_25,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.06202,0.026
+10160_16_23_24_25,R047XA432UT,Mountain Loam (oak),0.05046,0.02116
+10160_16_23_24_25,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.03892,0.01632
+10160_16_23_24_25,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.03284,0.01377
+10160_16_23_24_25,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.0234,0.009811
+10160_16_23_24_25,R047XA463UT,Mountain Stony Loam (Gambel oak),0.01755,0.007358
+10160_16_23_24_25,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.01622,0.0068
+10160_16_23_24_25,R047XA430UT,Mountain Loam (mountain big sagebrush),0.01269,0.005321
+10160_17,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01849,0.09341
+10160_17,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.0103,0.05205
+10190_6_7_9_12_16_17_18_19,R047XA410UT,Mountain Gravelly Loam (oak),4.041,0.154
+10190_6_7_9_12_16_17_18_19,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),3.754,0.143
+10190_6_7_9_12_16_17_18_19,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),3.439,0.131
+10190_6_7_9_12_16_17_18_19,R047XA432UT,Mountain Loam (oak),2.197,0.08371
+10190_6_7_9_12_16_17_18_19,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),1.709,0.06511
+10190_6_7_9_12_16_17_18_19,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),1.287,0.04903
+10190_6_7_9_12_16_17_18_19,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),0.7051,0.02686
+10190_6_7_9_12_16_17_18_19,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.648,0.02469
+10190_6_7_9_12_16_17_18_19,R028AY308UT,Upland Gravelly Loam (Singleleaf Pinyon-Utah Juniper),0.6361,0.02424
+10190_6_7_9_12_16_17_18_19,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.6013,0.02291
+10190_6_7_9_12_16_17_18_19,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.5059,0.01928
+10190_6_7_9_12_16_17_18_19,R028BY520UT,High Mountain Stony Loam (Conifer),0.305,0.01162
+10190_6_7_9_12_16_17_18_19,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.1696,0.006461
+10190_6_7_9_12_16_17_18_19,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.1446,0.005509
+10190_6_7_9_12_16_17_18_19,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.08766,0.00334
+10190_6_7_9_12_16_17_18_19,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.07664,0.00292
+10190_6_7_9_12_16_17_18_19,F047XA508UT,High Mountain Loam (quaking aspen),0.06692,0.00255
+10190_6_7_9_12_16_17_18_19,R028AY320UT,Upland Shallow Hardpan (Pinyon-Utah Juniper),0.06579,0.002507
+10190_6_7_9_12_16_17_18_19,R047XA430UT,Mountain Loam (mountain big sagebrush),0.0648,0.002469
+10190_6_7_9_12_16_17_18_19,R028AY418UT,Mountain Loam (Bigtooth Maple),0.03825,0.001457
+10190_6_7_9_12_16_17_18_19,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.03676,0.001401
+10190_6_7_9_12_16_17_18_19,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.0351,0.001337
+10190_6_7_9_12_16_17_18_19,R047XA463UT,Mountain Stony Loam (Gambel oak),0.03024,0.001152
+10190_6_7_9_12_16_17_18_19,R028AY430UT,Mountain Windswept Ridge,0.02425,0.0009242
+10190_6_7_9_12_16_17_18_19,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.02187,0.0008333
+10190_6_7_9_12_16_17_18_19,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),0.01764,0.0006721
+10190_6_7_9_12_16_17_18_19,R047XA434UT,Mountain Loam (shrub),0.01458,0.0005555
+10200_6_9_12_17,R047XA410UT,Mountain Gravelly Loam (oak),0.1788,0.2781
+10200_6_9_12_17,R028BY520UT,High Mountain Stony Loam (Conifer),0.1083,0.1685
+10200_6_9_12_17,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.03024,0.04703
+10200_6_9_12_17,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.01525,0.02372
+10200_6_9_12_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.01422,0.02212
+10200_6_9_12_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.01377,0.02142
+10200_6_9_12_17,F047XA508UT,High Mountain Loam (quaking aspen),0.01224,0.01904
+10200_6_9_12_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.0121,0.01883
+10510_15_16_17_22_23_24_25,F047XA532UT,High Mountain Stony Loam (Douglas-fir),5.527,0.1344
+10510_15_16_17_22_23_24_25,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),4.428,0.1076
+10510_15_16_17_22_23_24_25,F047XA531UT,High Mountain Stony Loam (quaking aspen),3.171,0.0771
+10510_15_16_17_22_23_24_25,R047XA432UT,Mountain Loam (oak),2.346,0.05703
+10510_15_16_17_22_23_24_25,R047XA516UT,High Mountain Loam (mountain big sagebrush),1.921,0.0467
+10510_15_16_17_22_23_24_25,R047XA410UT,Mountain Gravelly Loam (oak),1.063,0.02585
+10510_15_16_17_22_23_24_25,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.7999,0.01945
+10510_15_16_17_22_23_24_25,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.7111,0.01729
+10510_15_16_17_22_23_24_25,F047XA508UT,High Mountain Loam (quaking aspen),0.3355,0.008157
+10510_15_16_17_22_23_24_25,R047XA434UT,Mountain Loam (shrub),0.3209,0.007803
+10510_15_16_17_22_23_24_25,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.2238,0.005441
+10510_15_16_17_22_23_24_25,R047XA430UT,Mountain Loam (mountain big sagebrush),0.1977,0.004807
+10510_15_16_17_22_23_24_25,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.1433,0.003484
+10510_15_16_17_22_23_24_25,R028BY520UT,High Mountain Stony Loam (Conifer),0.1193,0.0029
+10510_15_16_17_22_23_24_25,R047XA463UT,Mountain Stony Loam (Gambel oak),0.117,0.002845
+10510_15_16_17_22_23_24_25,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.07999,0.001945
+10510_15_16_17_22_23_24_25,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.07902,0.001921
+10510_15_16_17_22_23_24_25,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.07101,0.001726
+10510_15_16_17_22_23_24_25,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.0396,0.0009628
+10510_15_16_17_22_23_24_25,F047XA512UT,High Mountain Loam (Douglas-fir),0.03726,0.0009059
+10510_15_16_17_22_23_24_25,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.02592,0.0006302
+10510_15_16_17_22_23_24_25,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.01674,0.000407
+10520_16_23_24,F047XA531UT,High Mountain Stony Loam (quaking aspen),16.26,0.1453
+10520_16_23_24,F047XA532UT,High Mountain Stony Loam (Douglas-fir),11.02,0.09848
+10520_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),7.594,0.06783
+10520_16_23_24,F047XA508UT,High Mountain Loam (quaking aspen),7.404,0.06614
+10520_16_23_24,R047XA432UT,Mountain Loam (oak),6.47,0.0578
+10520_16_23_24,R047XA516UT,High Mountain Loam (mountain big sagebrush),2.488,0.02222
+10520_16_23_24,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),1.932,0.01725
+10520_16_23_24,R047XA463UT,Mountain Stony Loam (Gambel oak),1.543,0.01379
+10520_16_23_24,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),1.451,0.01296
+10520_16_23_24,F047XA533UT,High Mountain Stony Loam (mixed conifer),1.415,0.01264
+10520_16_23_24,R047XA434UT,Mountain Loam (shrub),1.268,0.01133
+10520_16_23_24,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.8547,0.007635
+10520_16_23_24,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.7875,0.007035
+10520_16_23_24,R047XA430UT,Mountain Loam (mountain big sagebrush),0.6969,0.006225
+10520_16_23_24,R047XA410UT,Mountain Gravelly Loam (oak),0.5689,0.005082
+10520_16_23_24,F047XA512UT,High Mountain Loam (Douglas-fir),0.1377,0.00123
+10520_16_23_24,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.1178,0.001052
+10520_16_23_24,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.06741,0.0006022
+10520_16_23_24,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.05855,0.0005231
+10520_16_23_24,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.02511,0.0002243
+10520_16_23_24,R047XA517UT,High Mountain Loam (silver sagebrush),0.02376,0.0002122
+10520_16_23_24,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01728,0.0001544
+10520_16_23_24,R028AY022UT,Wet Fresh Streambank,0.01197,0.0001069
+10520_17,R028BY520UT,High Mountain Stony Loam (Conifer),7.53,0.3092
+10520_17,R047XA410UT,Mountain Gravelly Loam (oak),5.288,0.2171
+10520_17,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),3.754,0.1541
+10520_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.7614,0.03127
+10520_17,F047XA508UT,High Mountain Loam (quaking aspen),0.7126,0.02926
+10520_17,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.5615,0.02306
+10520_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.308,0.01265
+10520_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.2825,0.0116
+10520_17,R028AY418UT,Mountain Loam (Bigtooth Maple),0.1622,0.00666
+10520_17,R028AY430UT,Mountain Windswept Ridge,0.1424,0.005847
+10520_17,R047XA432UT,Mountain Loam (oak),0.1206,0.004952
+10520_17,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.09693,0.00398
+10520_17,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.02241,0.0009203
+10550_16_23_24,R047XA516UT,High Mountain Loam (mountain big sagebrush),9.161,0.1165
+10550_16_23_24,F047XA532UT,High Mountain Stony Loam (Douglas-fir),9.114,0.1159
+10550_16_23_24,F047XA531UT,High Mountain Stony Loam (quaking aspen),5.366,0.06826
+10550_16_23_24,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),3.642,0.04633
+10550_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.6998,0.008902
+10550_16_23_24,R047XA432UT,Mountain Loam (oak),0.5591,0.007112
+10550_16_23_24,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.5328,0.006778
+10550_16_23_24,F047XA508UT,High Mountain Loam (quaking aspen),0.4009,0.0051
+10550_16_23_24,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.3666,0.004664
+10550_16_23_24,F047XA512UT,High Mountain Loam (Douglas-fir),0.2503,0.003184
+10550_16_23_24,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.2501,0.003182
+10550_16_23_24,R047XA410UT,Mountain Gravelly Loam (oak),0.02686,0.0003417
+10550_16_23_24,R047XA434UT,Mountain Loam (shrub),0.02466,0.0003137
+10550_16_23_24,R047XA430UT,Mountain Loam (mountain big sagebrush),0.014,0.000178
+10550_16_23_24,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.01147,0.000146
+10550_17,R028BY520UT,High Mountain Stony Loam (Conifer),1.845,0.3344
+10550_17,R047XA410UT,Mountain Gravelly Loam (oak),0.9548,0.1731
+10550_17,F047XA508UT,High Mountain Loam (quaking aspen),0.6678,0.1211
+10550_17,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.3079,0.05582
+10550_17,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.2608,0.04728
+10550_17,R028AY430UT,Mountain Windswept Ridge,0.1849,0.03352
+10550_17,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.0887,0.01608
+10550_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.03483,0.006313
+10550_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.02002,0.00363
+10550_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.01377,0.002496
+10560_16_23,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.4346,0.1734
+10560_16_23,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.2204,0.08792
+10560_16_23,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.1286,0.05131
+10560_16_23,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.1052,0.04197
+10560_16_23,F047XA508UT,High Mountain Loam (quaking aspen),0.07798,0.03111
+10560_16_23,R047XA432UT,Mountain Loam (oak),0.05767,0.023
+10560_16_23,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.04948,0.01974
+10560_16_23,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.04158,0.01659
+10560_16_23,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.02722,0.01086
+10560_16_23,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.01445,0.005765
+10560_16_23,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.01156,0.004613
+10560_16_23,F047XA512UT,High Mountain Loam (Douglas-fir),0.01134,0.004523
+10610_8_9_17,R047XA410UT,Mountain Gravelly Loam (oak),11.13,0.2862
+10610_8_9_17,R028BY520UT,High Mountain Stony Loam (Conifer),7.767,0.1997
+10610_8_9_17,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),2.208,0.05675
+10610_8_9_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),2.035,0.0523
+10610_8_9_17,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),1.751,0.04502
+10610_8_9_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),1.449,0.03725
+10610_8_9_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),1.317,0.03385
+10610_8_9_17,R028AY430UT,Mountain Windswept Ridge,1.079,0.02773
+10610_8_9_17,R028AY418UT,Mountain Loam (Bigtooth Maple),0.5516,0.01418
+10610_8_9_17,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.5103,0.01312
+10610_8_9_17,F047XA508UT,High Mountain Loam (quaking aspen),0.2156,0.005542
+10610_8_9_17,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.07461,0.001918
+10610_8_9_17,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.04383,0.001127
+10610_8_9_17,R047XA432UT,Mountain Loam (oak),0.03829,0.0009844
+10611_16_23_24,F047XA531UT,High Mountain Stony Loam (quaking aspen),7.039,0.1706
+10611_16_23_24,F047XA532UT,High Mountain Stony Loam (Douglas-fir),2.769,0.06712
+10611_16_23_24,R047XA432UT,Mountain Loam (oak),1.975,0.04786
+10611_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),1.866,0.04522
+10611_16_23_24,F047XA508UT,High Mountain Loam (quaking aspen),1.735,0.04206
+10611_16_23_24,R047XA463UT,Mountain Stony Loam (Gambel oak),1.016,0.02463
+10611_16_23_24,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.9721,0.02356
+10611_16_23_24,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.7046,0.01708
+10611_16_23_24,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.4112,0.009966
+10611_16_23_24,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.2659,0.006444
+10611_16_23_24,R047XA430UT,Mountain Loam (mountain big sagebrush),0.256,0.006206
+10611_16_23_24,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.1894,0.00459
+10611_16_23_24,R047XA434UT,Mountain Loam (shrub),0.1811,0.00439
+10611_16_23_24,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.1293,0.003134
+10611_16_23_24,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.1231,0.002984
+10611_16_23_24,R047XA410UT,Mountain Gravelly Loam (oak),0.06291,0.001525
+10611_16_23_24,R047XA517UT,High Mountain Loam (silver sagebrush),0.05184,0.001256
+10611_16_23_24,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.03386,0.0008206
+10611_16_23_24,R047XA504UT,High Mountain Clay (slender wheatgrass),0.01836,0.000445
+10611_16_23_24,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.01615,0.0003915
+10611_16_23_24,R047XA528UT,High Mountain Stony Clay (slender wheatgrass),0.01606,0.0003894
+10612_16_23,F047XA531UT,High Mountain Stony Loam (quaking aspen),24.83,0.1794
+10612_16_23,F047XA532UT,High Mountain Stony Loam (Douglas-fir),13.02,0.09409
+10612_16_23,R047XA516UT,High Mountain Loam (mountain big sagebrush),10.1,0.07295
+10612_16_23,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),9.502,0.06865
+10612_16_23,F047XA508UT,High Mountain Loam (quaking aspen),4.199,0.03034
+10612_16_23,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),3.784,0.02734
+10612_16_23,R047XA432UT,Mountain Loam (oak),3.512,0.02537
+10612_16_23,F047XA533UT,High Mountain Stony Loam (mixed conifer),1.393,0.01007
+10612_16_23,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.4594,0.003319
+10612_16_23,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.3539,0.002557
+10612_16_23,R047XA430UT,Mountain Loam (mountain big sagebrush),0.3211,0.00232
+10612_16_23,R047XA463UT,Mountain Stony Loam (Gambel oak),0.2352,0.001699
+10612_16_23,R047XA410UT,Mountain Gravelly Loam (oak),0.2346,0.001695
+10612_16_23,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.1249,0.0009022
+10612_16_23,F047XA512UT,High Mountain Loam (Douglas-fir),0.1126,0.0008135
+10612_16_23,R047XA434UT,Mountain Loam (shrub),0.07969,0.0005758
+10612_16_23,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.07488,0.000541
+10612_16_23,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.05904,0.0004266
+10612_16_23,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.04356,0.0003147
+10612_16_23,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.03729,0.0002694
+10612_16_23,R047XA517UT,High Mountain Loam (silver sagebrush),0.02106,0.0001522
+10612_16_23,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01071,7.738e-05
+10620_16_23,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),4.933,0.251
+10620_16_23,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),1.521,0.0774
+10620_16_23,F047XA531UT,High Mountain Stony Loam (quaking aspen),1.251,0.06366
+10620_16_23,R047XA432UT,Mountain Loam (oak),1.158,0.05893
+10620_16_23,R047XA434UT,Mountain Loam (shrub),0.8468,0.04309
+10620_16_23,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.3933,0.02001
+10620_16_23,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.2908,0.0148
+10620_16_23,F047XA508UT,High Mountain Loam (quaking aspen),0.2628,0.01337
+10620_16_23,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.1176,0.005983
+10620_16_23,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.07379,0.003755
+10620_16_23,R047XA430UT,Mountain Loam (mountain big sagebrush),0.06804,0.003462
+10620_16_23,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.05685,0.002893
+10620_16_23,R047XA463UT,Mountain Stony Loam (Gambel oak),0.04446,0.002262
+10620_16_23,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.04081,0.002077
+10620_16_23,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.03281,0.00167
+10620_16_23,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.02518,0.001281
+10620_16_23,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.01534,0.0007808
+10620_16_23,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.01071,0.000545
+10620_16_23,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.01004,0.0005111
+10620_6_12_17_18,R047XA410UT,Mountain Gravelly Loam (oak),0.2628,0.06807
+10620_6_12_17_18,R028AY418UT,Mountain Loam (Bigtooth Maple),0.2088,0.05409
+10620_6_12_17_18,F047XA508UT,High Mountain Loam (quaking aspen),0.2058,0.0533
+10620_6_12_17_18,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.1315,0.03406
+10620_6_12_17_18,R028BY520UT,High Mountain Stony Loam (Conifer),0.1273,0.03296
+10620_6_12_17_18,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.1185,0.03069
+10620_6_12_17_18,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.1001,0.02592
+10620_6_12_17_18,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.09801,0.02538
+10620_6_12_17_18,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.09216,0.02387
+10620_6_12_17_18,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.08672,0.02246
+10620_6_12_17_18,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),0.08199,0.02124
+10620_6_12_17_18,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.05899,0.01528
+10620_6_12_17_18,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.05571,0.01443
+10620_6_12_17_18,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.0405,0.01049
+10620_6_12_17_18,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.03649,0.009452
+10620_6_12_17_18,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.02862,0.007413
+10620_6_12_17_18,R028AY430UT,Mountain Windswept Ridge,0.02268,0.005874
+10620_6_12_17_18,R047XA432UT,Mountain Loam (oak),0.0221,0.005723
+10620_6_12_17_18,R028AY308UT,Upland Gravelly Loam (Singleleaf Pinyon-Utah Juniper),0.01953,0.005058
+10620_6_12_17_18,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01282,0.003319
+10620_6_12_17_18,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.01116,0.00289
+10640_15_16_17_23_24_27_28,R028AY004UT,Alkali Flat (Black Greasewood),0.2131,0.3153
+10640_15_16_17_23_24_27_28,R028AY001UT,Alkali Bottom (Alkali Sacaton),0.1718,0.2541
+10640_15_16_17_23_24_27_28,R028AY132UT,Desert Salty Silt (Iodinebush),0.1197,0.1771
+10640_15_16_17_23_24_27_28,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.04374,0.0647
+10640_15_16_17_23_24_27_28,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.01453,0.0215
+10640_15_16_17_23_24_27_28,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.01085,0.01604
+10640_15_16_17_23_24_27_28,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01053,0.01558
+10700_16,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.09583,0.06151
+10700_16,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.07999,0.05134
+10700_16,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.05112,0.03281
+10700_16,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.04351,0.02793
+10700_16,R047XA432UT,Mountain Loam (oak),0.04205,0.02699
+10700_16,R047XA410UT,Mountain Gravelly Loam (oak),0.02079,0.01334
+10700_16,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.01732,0.01111
+10700_16,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.01103,0.007076
+10790_6_9_10_12_16_17_18,R047XA410UT,Mountain Gravelly Loam (oak),0.04356,0.134
+10790_6_9_10_12_16_17_18,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.04275,0.1315
+10790_6_9_10_12_16_17_18,R047XA432UT,Mountain Loam (oak),0.02817,0.08668
+10790_6_9_10_12_16_17_18,R028BY520UT,High Mountain Stony Loam (Conifer),0.013,0.04002
+10804_6_12_15_16_17_18_23_24_25,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,10.01,0.2286
+10804_6_12_15_16_17_18_23_24_25,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),4.669,0.1067
+10804_6_12_15_16_17_18_23_24_25,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),4.206,0.09608
+10804_6_12_15_16_17_18_23_24_25,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),3.149,0.07193
+10804_6_12_15_16_17_18_23_24_25,R047XA410UT,Mountain Gravelly Loam (oak),1.731,0.03954
+10804_6_12_15_16_17_18_23_24_25,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",1.72,0.03929
+10804_6_12_15_16_17_18_23_24_25,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.9803,0.0224
+10804_6_12_15_16_17_18_23_24_25,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.7645,0.01747
+10804_6_12_15_16_17_18_23_24_25,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),0.5884,0.01344
+10804_6_12_15_16_17_18_23_24_25,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.5071,0.01159
+10804_6_12_15_16_17_18_23_24_25,R047XA432UT,Mountain Loam (oak),0.3892,0.008891
+10804_6_12_15_16_17_18_23_24_25,R028AY022UT,Wet Fresh Streambank,0.3102,0.007087
+10804_6_12_15_16_17_18_23_24_25,R028AY001UT,Alkali Bottom (Alkali Sacaton),0.3083,0.007043
+10804_6_12_15_16_17_18_23_24_25,R028AY004UT,Alkali Flat (Black Greasewood),0.1954,0.004463
+10804_6_12_15_16_17_18_23_24_25,R028AY024UT,Wet Saline Meadow (Saltgrass),0.1658,0.003788
+10804_6_12_15_16_17_18_23_24_25,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),0.1415,0.003232
+10804_6_12_15_16_17_18_23_24_25,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.1165,0.002662
+10804_6_12_15_16_17_18_23_24_25,R028AY132UT,Desert Salty Silt (Iodinebush),0.1063,0.002428
+10804_6_12_15_16_17_18_23_24_25,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.1003,0.002291
+10804_6_12_15_16_17_18_23_24_25,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.06449,0.001473
+10804_6_12_15_16_17_18_23_24_25,R028AY012UT,Semiwet Fresh Meadow,0.06282,0.001435
+10804_6_12_15_16_17_18_23_24_25,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.0486,0.00111
+10804_6_12_15_16_17_18_23_24_25,R028BY520UT,High Mountain Stony Loam (Conifer),0.04752,0.001086
+10804_6_12_15_16_17_18_23_24_25,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.04293,0.0009807
+10804_6_12_15_16_17_18_23_24_25,R047XA463UT,Mountain Stony Loam (Gambel oak),0.03195,0.0007299
+10804_6_12_15_16_17_18_23_24_25,R047XA430UT,Mountain Loam (mountain big sagebrush),0.03172,0.0007248
+10804_6_12_15_16_17_18_23_24_25,R028AY308UT,Upland Gravelly Loam (Singleleaf Pinyon-Utah Juniper),0.02592,0.0005921
+10804_6_12_15_16_17_18_23_24_25,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.02425,0.0005539
+10804_6_12_15_16_17_18_23_24_25,R028AY418UT,Mountain Loam (Bigtooth Maple),0.02371,0.0005418
+10804_6_12_15_16_17_18_23_24_25,R028AY006UT,Loamy Bottom (basin wildrye),0.02344,0.0005354
+10804_6_12_15_16_17_18_23_24_25,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.01777,0.0004061
+10804_6_12_15_16_17_18_23_24_25,R028AY128UT,Desert Oolitic Dunes (Black Greasewood),0.01701,0.0003886
+10804_6_12_15_16_17_18_23_24_25,R028AY025UT,Lakeshore Marsh,0.01659,0.0003789
+10804_6_12_15_16_17_18_23_24_25,R028AY014UT,Semiwet Fresh Streambank,0.01453,0.0003321
+10804_6_12_15_16_17_18_23_24_25,F047XA508UT,High Mountain Loam (quaking aspen),0.01184,0.0002704
+10810_6_12_13_17,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.07548,0.1454
+10810_6_12_13_17,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.06871,0.1324
+10810_6_12_13_17,R028AY132UT,Desert Salty Silt (Iodinebush),0.05951,0.1147
+10810_6_12_13_17,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.05755,0.1109
+10810_6_12_13_17,R028AY004UT,Alkali Flat (Black Greasewood),0.03547,0.06834
+10810_6_12_13_17,R028AY001UT,Alkali Bottom (Alkali Sacaton),0.03298,0.06354
+10810_6_12_13_17,R047XA410UT,Mountain Gravelly Loam (oak),0.01431,0.02757
+10810_6_12_13_17,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.01152,0.0222
+10860_13_16_17_18_21_23,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.1731,0.09507
+10860_13_16_17_18_21_23,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.1003,0.0551
+10860_13_16_17_18_21_23,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.07263,0.03988
+10860_13_16_17_18_21_23,F047XA508UT,High Mountain Loam (quaking aspen),0.05463,0.03
+10860_13_16_17_18_21_23,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.03513,0.01929
+10860_13_16_17_18_21_23,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.03422,0.01879
+10860_13_16_17_18_21_23,R047XA432UT,Mountain Loam (oak),0.02279,0.01251
+10860_13_16_17_18_21_23,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.01638,0.008995
+10860_13_16_17_18_21_23,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.01386,0.007611
+10860_13_16_17_18_21_23,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.01237,0.006796
+11020_13_15_16_23_24,R047XA432UT,Mountain Loam (oak),0.03379,0.1198
+11020_13_15_16_23_24,R047XA434UT,Mountain Loam (shrub),0.02475,0.08777
+11020_13_15_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.0203,0.07197
+11070_17,R047XA410UT,Mountain Gravelly Loam (oak),28.99,0.1247
+11070_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),20.45,0.08795
+11070_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),12.39,0.05328
+11070_17,R047XA432UT,Mountain Loam (oak),11.61,0.04994
+11070_17,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,7.894,0.03395
+11070_17,R028BY520UT,High Mountain Stony Loam (Conifer),6.027,0.02592
+11070_17,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),5.65,0.0243
+11070_17,R028AY325UT,Upland Shallow Loam (Black Sagebrush),5.441,0.0234
+11070_17,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),4.942,0.02126
+11070_17,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),4.07,0.01751
+11070_17,R028AY132UT,Desert Salty Silt (Iodinebush),2.655,0.01142
+11070_17,R028AY004UT,Alkali Flat (Black Greasewood),2.352,0.01012
+11070_17,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),2.345,0.01009
+11070_17,R028AY001UT,Alkali Bottom (Alkali Sacaton),2.157,0.009276
+11070_17,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),1.368,0.005882
+11070_17,R047XA442UT,Mountain Shallow Loam (low sagebrush),1.36,0.005848
+11070_17,R028AY430UT,Mountain Windswept Ridge,1.217,0.005237
+11070_17,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),1.208,0.005196
+11070_17,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),1.101,0.004735
+11070_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.9581,0.004121
+11070_17,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.8978,0.003862
+11070_17,F047XA508UT,High Mountain Loam (quaking aspen),0.8474,0.003645
+11070_17,R028AY024UT,Wet Saline Meadow (Saltgrass),0.7872,0.003386
+11070_17,R028AY025UT,Lakeshore Marsh,0.7511,0.003231
+11070_17,R028AY418UT,Mountain Loam (Bigtooth Maple),0.5607,0.002412
+11070_17,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.4793,0.002061
+11070_17,R047XA463UT,Mountain Stony Loam (Gambel oak),0.3326,0.001431
+11070_17,R028AY308UT,Upland Gravelly Loam (Singleleaf Pinyon-Utah Juniper),0.2016,0.0008671
+11070_17,R028AY014UT,Semiwet Fresh Streambank,0.1513,0.0006509
+11070_17,R028AY332UT,Upland Alkali Loam (Wyoming Big Sagebrush),0.0967,0.0004159
+11070_17,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.072,0.0003097
+11070_17,R028AY022UT,Wet Fresh Streambank,0.06556,0.000282
+11070_17,R028AY012UT,Semiwet Fresh Meadow,0.02921,0.0001256
+11071_16,F047XA531UT,High Mountain Stony Loam (quaking aspen),1.603,0.04121
+11071_16,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),1.396,0.03589
+11071_16,R047XA432UT,Mountain Loam (oak),1.259,0.03235
+11071_16,R047XA463UT,Mountain Stony Loam (Gambel oak),0.8418,0.02164
+11071_16,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.6807,0.0175
+11071_16,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.4233,0.01088
+11071_16,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.3742,0.00962
+11071_16,F047XA508UT,High Mountain Loam (quaking aspen),0.3181,0.008176
+11071_16,R047XA430UT,Mountain Loam (mountain big sagebrush),0.2798,0.007193
+11071_16,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.2241,0.00576
+11071_16,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.2053,0.005276
+11071_16,R047XA434UT,Mountain Loam (shrub),0.1838,0.004725
+11071_16,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.1836,0.004721
+11071_16,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.1825,0.004692
+11071_16,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.07389,0.001899
+11071_16,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.06746,0.001734
+11071_16,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.06413,0.001648
+11071_16,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.04976,0.001279
+11071_16,R047XA410UT,Mountain Gravelly Loam (oak),0.04473,0.00115
+11071_16,R047XA402UT,Mountain Clay (slender wheatgrass),0.02673,0.0006871
+11071_16,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.0252,0.0006478
+11071_16,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.01795,0.0004616
+11072_16,R047XA432UT,Mountain Loam (oak),25.47,0.2477
+11072_16,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),20.35,0.1979
+11072_16,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),3.667,0.03566
+11072_16,R047XA434UT,Mountain Loam (shrub),3.603,0.03504
+11072_16,R047XA463UT,Mountain Stony Loam (Gambel oak),3.185,0.03098
+11072_16,R047XA430UT,Mountain Loam (mountain big sagebrush),3.169,0.03082
+11072_16,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),2.697,0.02623
+11072_16,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),2.288,0.02225
+11072_16,F047XA531UT,High Mountain Stony Loam (quaking aspen),2.199,0.02139
+11072_16,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),2.043,0.01987
+11072_16,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),1.911,0.01858
+11072_16,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,1.601,0.01557
+11072_16,F047XA532UT,High Mountain Stony Loam (Douglas-fir),1.235,0.01201
+11072_16,R047XA410UT,Mountain Gravelly Loam (oak),1.233,0.01199
+11072_16,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.6861,0.006672
+11072_16,F047XA508UT,High Mountain Loam (quaking aspen),0.3523,0.003426
+11072_16,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.2991,0.002909
+11072_16,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.2834,0.002756
+11072_16,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.2651,0.002579
+11072_16,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.2178,0.002118
+11072_16,R047XA310UT,Upland Loam (basin wildrye),0.2012,0.001957
+11072_16,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.1862,0.001811
+11072_16,R028AY022UT,Wet Fresh Streambank,0.1599,0.001555
+11072_16,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.1158,0.001126
+11072_16,R028AY014UT,Semiwet Fresh Streambank,0.1035,0.001006
+11072_16,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.06449,0.0006271
+11072_16,R047XA334UT,Upland Stony Loam (mountain big sagebrush),0.06129,0.0005961
+11072_16,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.05616,0.0005462
+11072_16,R047XA402UT,Mountain Clay (slender wheatgrass),0.03564,0.0003466
+11072_16,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.03173,0.0003085
+11072_16,R047XA308UT,Upland Loam (basin big sagebrush),0.02814,0.0002737
+11072_16,R028AY024UT,Wet Saline Meadow (Saltgrass),0.01679,0.0001632
+11150_17,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.041,0.179
+11150_17,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.03807,0.1662
+11150_17,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.02871,0.1254
+11150_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.01233,0.05384
+11150_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.01134,0.04952
+11240_10_12_17_18_19_21,R047XA410UT,Mountain Gravelly Loam (oak),0.1221,0.2193
+11240_10_12_17_18_19_21,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.1119,0.2008
+11240_10_12_17_18_19_21,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.04041,0.07255
+11240_10_12_17_18_19_21,R028BY520UT,High Mountain Stony Loam (Conifer),0.03784,0.06794
+11240_10_12_17_18_19_21,R047XA432UT,Mountain Loam (oak),0.03564,0.06399
+11240_10_12_17_18_19_21,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.01786,0.03207
+11240_10_12_17_18_19_21,R047XA463UT,Mountain Stony Loam (Gambel oak),0.01575,0.02828
+11240_10_12_17_18_19_21,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.01174,0.02109
+11250_6_12_13_15_16_17_18_23_24_25_28,R047XA430UT,Mountain Loam (mountain big sagebrush),0.05656,0.3387
+11250_6_12_13_15_16_17_18_23_24_25_28,R047XA432UT,Mountain Loam (oak),0.04097,0.2453
+11250_6_12_13_15_16_17_18_23_24_25_28,F047XA508UT,High Mountain Loam (quaking aspen),0.0162,0.09701
+11250_6_12_13_15_16_17_18_23_24_25_28,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.01222,0.07319
+11260_6_12_17_18_28,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,260.4,0.3763
+11260_6_12_17_18_28,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),146.3,0.2113
+11260_6_12_17_18_28,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),33.62,0.04858
+11260_6_12_17_18_28,R028AY001UT,Alkali Bottom (Alkali Sacaton),24.8,0.03583
+11260_6_12_17_18_28,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",21.28,0.03074
+11260_6_12_17_18_28,R028AY012UT,Semiwet Fresh Meadow,14.93,0.02157
+11260_6_12_17_18_28,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),13.65,0.01972
+11260_6_12_17_18_28,R047XA410UT,Mountain Gravelly Loam (oak),12.8,0.01849
+11260_6_12_17_18_28,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),11.07,0.016
+11260_6_12_17_18_28,R028AY022UT,Wet Fresh Streambank,8.893,0.01285
+11260_6_12_17_18_28,R047XA432UT,Mountain Loam (oak),8.593,0.01242
+11260_6_12_17_18_28,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),5.092,0.007357
+11260_6_12_17_18_28,R028AY024UT,Wet Saline Meadow (Saltgrass),3.461,0.005
+11260_6_12_17_18_28,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),3.269,0.004724
+11260_6_12_17_18_28,R028AY006UT,Loamy Bottom (basin wildrye),2.081,0.003007
+11260_6_12_17_18_28,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),1.862,0.002691
+11260_6_12_17_18_28,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),1.392,0.002011
+11260_6_12_17_18_28,R028AY308UT,Upland Gravelly Loam (Singleleaf Pinyon-Utah Juniper),0.9568,0.001382
+11260_6_12_17_18_28,R028BY520UT,High Mountain Stony Loam (Conifer),0.7854,0.001135
+11260_6_12_17_18_28,R028AY430UT,Mountain Windswept Ridge,0.6102,0.0008816
+11260_6_12_17_18_28,R028AY014UT,Semiwet Fresh Streambank,0.49,0.0007081
+11260_6_12_17_18_28,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),0.3588,0.0005185
+11260_6_12_17_18_28,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.3486,0.0005037
+11260_6_12_17_18_28,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.2779,0.0004015
+11260_6_12_17_18_28,R028AY132UT,Desert Salty Silt (Iodinebush),0.2225,0.0003215
+11260_6_12_17_18_28,R047XA430UT,Mountain Loam (mountain big sagebrush),0.1567,0.0002265
+11260_6_12_17_18_28,R047XA002UT,Semi-moist Streambank (narrowleaf cottonwood),0.1386,0.0002003
+11260_6_12_17_18_28,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.133,0.0001922
+11260_6_12_17_18_28,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.1226,0.0001772
+11260_6_12_17_18_28,R028AY004UT,Alkali Flat (Black Greasewood),0.119,0.000172
+11260_6_12_17_18_28,R028AY320UT,Upland Shallow Hardpan (Pinyon-Utah Juniper),0.1148,0.0001658
+11260_6_12_17_18_28,F047XA508UT,High Mountain Loam (quaking aspen),0.05652,8.167e-05
+11260_6_12_17_18_28,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.04698,6.788e-05
+11260_6_12_17_18_28,R028AY418UT,Mountain Loam (Bigtooth Maple),0.03748,5.416e-05
+11260_6_12_17_18_28,R047XA463UT,Mountain Stony Loam (Gambel oak),0.03622,5.234e-05
+11260_6_12_17_18_28,028AY334UT,Upland Stony Loam (Mountain Big Sagebrush),0.03575,5.165e-05
+11260_6_12_17_18_28,R028AY025UT,Lakeshore Marsh,0.02384,3.445e-05
+11260_6_12_17_18_28,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.01282,1.853e-05
+11261_16_23_24,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),21.17,0.1797
+11261_16_23_24,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,13.48,0.1145
+11261_16_23_24,R047XA430UT,Mountain Loam (mountain big sagebrush),13.12,0.1114
+11261_16_23_24,R047XA432UT,Mountain Loam (oak),9.213,0.07823
+11261_16_23_24,R047XA434UT,Mountain Loam (shrub),8.818,0.07487
+11261_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),7.412,0.06293
+11261_16_23_24,R047XA410UT,Mountain Gravelly Loam (oak),5.625,0.04776
+11261_16_23_24,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),5.369,0.04559
+11261_16_23_24,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),3.646,0.03095
+11261_16_23_24,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),3.423,0.02906
+11261_16_23_24,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),3.389,0.02878
+11261_16_23_24,R047XA463UT,Mountain Stony Loam (Gambel oak),1.784,0.01515
+11261_16_23_24,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",1.34,0.01138
+11261_16_23_24,F047XA531UT,High Mountain Stony Loam (quaking aspen),1.039,0.008817
+11261_16_23_24,F047XA508UT,High Mountain Loam (quaking aspen),0.5071,0.004306
+11261_16_23_24,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.4558,0.00387
+11261_16_23_24,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.4239,0.003599
+11261_16_23_24,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.4018,0.003411
+11261_16_23_24,R028AY022UT,Wet Fresh Streambank,0.3565,0.003027
+11261_16_23_24,R047XA002UT,Semi-moist Streambank (narrowleaf cottonwood),0.3537,0.003003
+11261_16_23_24,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.3156,0.00268
+11261_16_23_24,R047XA310UT,Upland Loam (basin wildrye),0.2954,0.002508
+11261_16_23_24,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.2736,0.002323
+11261_16_23_24,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.1831,0.001554
+11261_16_23_24,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.1701,0.001444
+11261_16_23_24,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.162,0.001375
+11261_16_23_24,R047XA402UT,Mountain Clay (slender wheatgrass),0.1579,0.001341
+11261_16_23_24,R028AY006UT,Loamy Bottom (basin wildrye),0.1353,0.001149
+11261_16_23_24,R047XA334UT,Upland Stony Loam (mountain big sagebrush),0.1221,0.001037
+11261_16_23_24,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.1147,0.0009735
+11261_16_23_24,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.06282,0.0005334
+11261_16_23_24,R047XA308UT,Upland Loam (basin big sagebrush),0.05858,0.0004974
+11261_16_23_24,028AY334UT,Upland Stony Loam (Mountain Big Sagebrush),0.05432,0.0004612
+11261_16_23_24,R047XA504UT,High Mountain Clay (slender wheatgrass),0.02844,0.0002415
+11261_16_23_24,R047XA528UT,High Mountain Stony Clay (slender wheatgrass),0.02488,0.0002113
+11261_16_23_24,R028AY014UT,Semiwet Fresh Streambank,0.02223,0.0001887
+11261_16_23_24,R028AY024UT,Wet Saline Meadow (Saltgrass),0.01917,0.0001628
+11262_16_23,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.06574,0.2751
+11262_16_23,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.02241,0.09377
+11270_10_12_13_17_18,R047XA410UT,Mountain Gravelly Loam (oak),0.06678,0.3008
+11270_10_12_13_17_18,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.04977,0.2242
+11270_10_12_13_17_18,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.04338,0.1954
+11270_10_12_13_17_18,R047XA432UT,Mountain Loam (oak),0.02268,0.1022
+11350_16_23_24,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.1177,0.2871
+11350_16_23_24,R047XA310UT,Upland Loam (basin wildrye),0.05675,0.1384
+11350_16_23_24,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.0405,0.09878
+11350_16_23_24,R047XA430UT,Mountain Loam (mountain big sagebrush),0.03078,0.07507
+11350_16_23_24,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.02619,0.06388
+11350_16_23_24,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.01697,0.04138
+11350_16_23_24,R047XA432UT,Mountain Loam (oak),0.0144,0.03512
+11350_7_8_9_10_12_17_18,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,3.271,0.5101
+11350_7_8_9_10_12_17_18,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.9103,0.142
+11350_7_8_9_10_12_17_18,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.6264,0.09769
+11350_7_8_9_10_12_17_18,R028AY001UT,Alkali Bottom (Alkali Sacaton),0.3847,0.05999
+11350_7_8_9_10_12_17_18,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.3742,0.05836
+11350_7_8_9_10_12_17_18,R028AY024UT,Wet Saline Meadow (Saltgrass),0.0671,0.01047
+11350_7_8_9_10_12_17_18,R028AY022UT,Wet Fresh Streambank,0.04316,0.006732
+11350_7_8_9_10_12_17_18,R028AY012UT,Semiwet Fresh Meadow,0.04212,0.006569
+11350_7_8_9_10_12_17_18,R028AY006UT,Loamy Bottom (basin wildrye),0.02452,0.003825
+11350_7_8_9_10_12_17_18,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.01449,0.00226
+11350_7_8_9_10_12_17_18,R047XA432UT,Mountain Loam (oak),0.01309,0.002042
+11450_16,R047XA430UT,Mountain Loam (mountain big sagebrush),0.2418,0.08045
+11450_16,R047XA402UT,Mountain Clay (slender wheatgrass),0.2001,0.06656
+11450_16,R047XA432UT,Mountain Loam (oak),0.1694,0.05636
+11450_16,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.1031,0.03429
+11450_16,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.08362,0.02782
+11450_16,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.04176,0.01389
+11450_16,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.04149,0.0138
+11450_16,F047XA508UT,High Mountain Loam (quaking aspen),0.03605,0.01199
+11450_16,R047XA463UT,Mountain Stony Loam (Gambel oak),0.031,0.01031
+11450_16,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.0284,0.009449
+11450_16,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.02341,0.007787
+11460_15_16_23_24_25_28,R047XA432UT,Mountain Loam (oak),0.1921,0.06934
+11460_15_16_23_24_25_28,R047XA434UT,Mountain Loam (shrub),0.1876,0.06771
+11460_15_16_23_24_25_28,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.1795,0.06481
+11460_15_16_23_24_25_28,R047XA430UT,Mountain Loam (mountain big sagebrush),0.1278,0.04612
+11460_15_16_23_24_25_28,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.0774,0.02794
+11460_15_16_23_24_25_28,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.07048,0.02544
+11460_15_16_23_24_25_28,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.05803,0.02095
+11460_15_16_23_24_25_28,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.02682,0.009682
+11460_15_16_23_24_25_28,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.02334,0.008425
+11460_15_16_23_24_25_28,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.02298,0.008295
+11460_15_16_23_24_25_28,F047XA508UT,High Mountain Loam (quaking aspen),0.01818,0.006563
+11460_15_16_23_24_25_28,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.01363,0.004922
+11530_6_10_12_13_17_18_19_21,R028AY001UT,Alkali Bottom (Alkali Sacaton),95.81,0.3523
+11530_6_10_12_13_17_18_19_21,R028AY132UT,Desert Salty Silt (Iodinebush),30.16,0.1109
+11530_6_10_12_13_17_18_19_21,R028AY004UT,Alkali Flat (Black Greasewood),26.01,0.09565
+11530_6_10_12_13_17_18_19_21,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,16.91,0.06217
+11530_6_10_12_13_17_18_19_21,R028AY024UT,Wet Saline Meadow (Saltgrass),7.863,0.02891
+11530_6_10_12_13_17_18_19_21,R028AY012UT,Semiwet Fresh Meadow,7.477,0.02749
+11530_6_10_12_13_17_18_19_21,R028AY025UT,Lakeshore Marsh,5.578,0.02051
+11530_6_10_12_13_17_18_19_21,R028AY022UT,Wet Fresh Streambank,4.25,0.01563
+11530_6_10_12_13_17_18_19_21,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",1.583,0.005821
+11530_6_10_12_13_17_18_19_21,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),1.349,0.004962
+11530_6_10_12_13_17_18_19_21,R028AY332UT,Upland Alkali Loam (Wyoming Big Sagebrush),0.9313,0.003424
+11530_6_10_12_13_17_18_19_21,R028AY128UT,Desert Oolitic Dunes (Black Greasewood),0.1094,0.0004021
+11530_6_10_12_13_17_18_19_21,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.09153,0.0003365
+11530_6_10_12_13_17_18_19_21,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.06196,0.0002278
+11530_6_10_12_13_17_18_19_21,R028AY020UT,Wet Fresh Meadow,0.0171,6.288e-05
+11540_6_12_16_17,R028AY001UT,Alkali Bottom (Alkali Sacaton),19.5,0.3027
+11540_6_12_16_17,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,8.442,0.1311
+11540_6_12_16_17,R028AY022UT,Wet Fresh Streambank,3.993,0.06199
+11540_6_12_16_17,R028AY132UT,Desert Salty Silt (Iodinebush),3.683,0.05719
+11540_6_12_16_17,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),2.699,0.04191
+11540_6_12_16_17,R028AY004UT,Alkali Flat (Black Greasewood),2.603,0.04042
+11540_6_12_16_17,R028AY024UT,Wet Saline Meadow (Saltgrass),2.374,0.03686
+11540_6_12_16_17,R028AY012UT,Semiwet Fresh Meadow,1.988,0.03087
+11540_6_12_16_17,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.5941,0.009224
+11540_6_12_16_17,R047XA432UT,Mountain Loam (oak),0.3074,0.004773
+11540_6_12_16_17,R028AY025UT,Lakeshore Marsh,0.2898,0.0045
+11540_6_12_16_17,R028AY014UT,Semiwet Fresh Streambank,0.2896,0.004496
+11540_6_12_16_17,R047XA410UT,Mountain Gravelly Loam (oak),0.2321,0.003603
+11540_6_12_16_17,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.2141,0.003324
+11540_6_12_16_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.1633,0.002535
+11540_6_12_16_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.1161,0.001802
+11540_6_12_16_17,R028AY006UT,Loamy Bottom (basin wildrye),0.08612,0.001337
+11540_6_12_16_17,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.08181,0.00127
+11540_6_12_16_17,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.06453,0.001002
+11540_6_12_16_17,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.05818,0.0009034
+11540_6_12_16_17,R028AY332UT,Upland Alkali Loam (Wyoming Big Sagebrush),0.05094,0.0007909
+11540_6_12_16_17,F047XA508UT,High Mountain Loam (quaking aspen),0.05049,0.0007839
+11540_6_12_16_17,R028BY520UT,High Mountain Stony Loam (Conifer),0.04118,0.0006393
+11540_6_12_16_17,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),0.03096,0.0004807
+11540_6_12_16_17,R028AY418UT,Mountain Loam (Bigtooth Maple),0.02371,0.0003682
+11540_6_12_16_17,R047XA463UT,Mountain Stony Loam (Gambel oak),0.02016,0.000313
+11540_6_12_16_17,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.02012,0.0003123
+11540_6_12_16_17,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.01912,0.0002969
+11540_6_12_16_17,R047XA002UT,Semi-moist Streambank (narrowleaf cottonwood),0.0189,0.0002935
+11540_6_12_16_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.01701,0.0002641
+11590_12_17,R047XA410UT,Mountain Gravelly Loam (oak),1.162,0.2026
+11590_12_17,R028BY520UT,High Mountain Stony Loam (Conifer),0.4897,0.08539
+11590_12_17,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.4325,0.07542
+11590_12_17,R047XA432UT,Mountain Loam (oak),0.4234,0.07384
+11590_12_17,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.3144,0.05482
+11590_12_17,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.2188,0.03816
+11590_12_17,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.2108,0.03676
+11590_12_17,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.176,0.03069
+11590_12_17,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.1431,0.02494
+11590_12_17,R028AY325UT,Upland Shallow Loam (Black Sagebrush),0.1147,0.02001
+11590_12_17,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.09963,0.01737
+11590_12_17,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.09207,0.01605
+11590_12_17,R028AY022UT,Wet Fresh Streambank,0.08721,0.01521
+11590_12_17,F047XA508UT,High Mountain Loam (quaking aspen),0.08329,0.01452
+11590_12_17,R028AY338UT,Upland Stony  Loam (Pinyon-Utah Juniper),0.07421,0.01294
+11590_12_17,R028AY006UT,Loamy Bottom (basin wildrye),0.04986,0.008694
+11590_12_17,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),0.04752,0.008286
+11590_12_17,R028AY324UT,Upland Shallow Loam (Utah Juniper - Singleleaf Pinyon),0.04014,0.006999
+11590_12_17,R028AY014UT,Semiwet Fresh Streambank,0.02993,0.005218
+11590_12_17,R028AY418UT,Mountain Loam (Bigtooth Maple),0.02371,0.004135
+11590_12_17,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.01458,0.002542
+11590_12_17,R047XA463UT,Mountain Stony Loam (Gambel oak),0.01165,0.002032
+11590_16_23_24_26,F047XA531UT,High Mountain Stony Loam (quaking aspen),6.23,0.1538
+11590_16_23_24_26,R047XA432UT,Mountain Loam (oak),4.113,0.1015
+11590_16_23_24_26,F047XA532UT,High Mountain Stony Loam (Douglas-fir),2.557,0.06309
+11590_16_23_24_26,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),1.992,0.04916
+11590_16_23_24_26,F047XA508UT,High Mountain Loam (quaking aspen),1.887,0.04657
+11590_16_23_24_26,R047XA430UT,Mountain Loam (mountain big sagebrush),1.353,0.03338
+11590_16_23_24_26,R047XA434UT,Mountain Loam (shrub),1.197,0.02954
+11590_16_23_24_26,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.9297,0.02294
+11590_16_23_24_26,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.7293,0.018
+11590_16_23_24_26,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.6643,0.01639
+11590_16_23_24_26,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.6355,0.01568
+11590_16_23_24_26,R047XA410UT,Mountain Gravelly Loam (oak),0.6114,0.01509
+11590_16_23_24_26,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.6096,0.01504
+11590_16_23_24_26,R028AY022UT,Wet Fresh Streambank,0.5891,0.01454
+11590_16_23_24_26,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,0.5371,0.01326
+11590_16_23_24_26,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.495,0.01221
+11590_16_23_24_26,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.4697,0.01159
+11590_16_23_24_26,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.4181,0.01032
+11590_16_23_24_26,R047XA310UT,Upland Loam (basin wildrye),0.3785,0.009341
+11590_16_23_24_26,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.3216,0.007936
+11590_16_23_24_26,R047XA463UT,Mountain Stony Loam (Gambel oak),0.2574,0.006352
+11590_16_23_24_26,R047XA406UT,Mountain Gravelly Loam (mountain big sagebrush),0.2375,0.005861
+11590_16_23_24_26,F047XA533UT,High Mountain Stony Loam (mixed conifer),0.1516,0.003743
+11590_16_23_24_26,R028AY014UT,Semiwet Fresh Streambank,0.1043,0.002574
+11590_16_23_24_26,R047XA465UT,Mountain Stony Loam (Rocky Mountain juniper),0.06399,0.001579
+11590_16_23_24_26,R047XA002UT,Semi-moist Streambank (narrowleaf cottonwood),0.0594,0.001466
+11590_16_23_24_26,R028AY006UT,Loamy Bottom (basin wildrye),0.04275,0.001055
+11590_16_23_24_26,R047XA308UT,Upland Loam (basin big sagebrush),0.04063,0.001003
+11590_16_23_24_26,R028AY024UT,Wet Saline Meadow (Saltgrass),0.03501,0.000864
+11590_16_23_24_26,F047XA512UT,High Mountain Loam (Douglas-fir),0.02835,0.0006996
+11590_16_23_24_26,F047XA610UT,Subalpine Gravelly Loam (subalpine fir/Engelmann spruce),0.0252,0.0006219
+11590_16_23_24_26,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.02142,0.0005286
+11590_16_23_24_26,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.01845,0.0004553
+11590_16_23_24_26,R047XA517UT,High Mountain Loam (silver sagebrush),0.01728,0.0004264
+11590_16_23_24_26,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.01638,0.0004042
+11590_16_23_24_26,R047XA334UT,Upland Stony Loam (mountain big sagebrush),0.01624,0.0004009
+11600_16,R047XA310UT,Upland Loam (basin wildrye),0.1568,0.1855
+11600_16,R047XA008UT,Interzonal Wet Fresh Meadow (sedge),0.1436,0.17
+11600_16,R047XA430UT,Mountain Loam (mountain big sagebrush),0.1354,0.1602
+11600_16,R047XA006UT,Semi-wet Fresh Streambank (narrowleaf cottonwood),0.1134,0.1342
+11600_16,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.05536,0.06551
+11600_16,R047XA432UT,Mountain Loam (oak),0.01963,0.02323
+11600_16,R047XA004UT,Interzonal Cold Semi-wet Fresh Meadow (meadow sedge/tufted hairgrass),0.01948,0.02306
+11600_16,R047XA461UT,Mountain Stony Loam (mountain big sagebrush),0.01857,0.02197
+11600_16,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.01638,0.01938
+11600_16,R047XA516UT,High Mountain Loam (mountain big sagebrush),0.01101,0.01303
+11600_16,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.01088,0.01288
+31,R028AY132UT,Desert Salty Silt (Iodinebush),21.04,0.2384
+31,R028AY001UT,Alkali Bottom (Alkali Sacaton),4.757,0.0539
+31,R028AY004UT,Alkali Flat (Black Greasewood),1.604,0.01818
+31,R028AY310UT,Upland Loam (Bonneville Big Sagebrush) North,1.339,0.01517
+31,R028AY024UT,Wet Saline Meadow (Saltgrass),1.144,0.01296
+31,R047XA516UT,High Mountain Loam (mountain big sagebrush),1.079,0.01223
+31,R028AY306UT,Upland Gravelly Loam (Bonneville Big Sagebrush),0.8874,0.01006
+31,R047XA446UT,Mountain Shallow Loam (mountain big sagebrush),0.5801,0.006573
+31,R028AY330UT,"Upland Sand (Black Greasewood, Indian Ricegrass)",0.5532,0.006269
+31,R028AY025UT,Lakeshore Marsh,0.5257,0.005956
+31,R047XA432UT,Mountain Loam (oak),0.4526,0.005129
+31,F047XA531UT,High Mountain Stony Loam (quaking aspen),0.4376,0.004958
+31,R028AY334UT,Upland Stony Loam (Wyoming Big Sagebrush),0.4215,0.004776
+31,R028AY332UT,Upland Alkali Loam (Wyoming Big Sagebrush),0.3013,0.003414
+31,F047XA532UT,High Mountain Stony Loam (Douglas-fir),0.2555,0.002895
+31,R028AY456UT,Mountain Stony Loam (Antelope Bitterbrush),0.2206,0.0025
+31,R047XA410UT,Mountain Gravelly Loam (oak),0.1711,0.001939
+31,R047XA320UT,Upland Shallow Loam (Wyoming big sagebrush),0.1669,0.001892
+31,R047XA560UT,High Mountain Gravelly Loam (mountain big sagebrush),0.1503,0.001703
+31,R028AY430UT,Mountain Windswept Ridge,0.1411,0.001599
+31,R047XA442UT,Mountain Shallow Loam (low sagebrush),0.1257,0.001424
+31,R047XA456UT,Mountain Stony Loam (antelope bitterbrush),0.07866,0.0008913
+31,R028AY307UT,Upland Gravelly Loam (Wyoming Big Sagebrush),0.07488,0.0008485
+31,R028AY022UT,Wet Fresh Streambank,0.07051,0.0007989
+31,R028BY520UT,High Mountain Stony Loam (Conifer),0.04923,0.0005578
+31,R028AY012UT,Semiwet Fresh Meadow,0.03596,0.0004074
+31,R047XA440UT,Mountain Shallow Loam (curl-leaf mountain mahogany),0.01098,0.0001244
+31,F047XA508UT,High Mountain Loam (quaking aspen),0.01071,0.0001214
