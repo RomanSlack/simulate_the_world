@@ -2,10 +2,10 @@
 id: spikes-s11
 layer: spikes
 title: "S11: sun visibility from 1 km to a grass blade on live, wind-animated clusters: ray query vs raster cascades within 0.80 ms p99"
-status: open
-owner:
-branch:
-claimed_at:
+status: done
+owner: claude-agent-light2
+branch: worktree-agent-aad875f3b86118748
+claimed_at: 2026-12-10
 depends: []
 metric: pass.lighting.sun GPU ms p99 per segment (including acceleration-structure maintenance); lighting.sun_vis_err; CPU ms per frame; acceleration-structure VRAM
 ---
@@ -42,3 +42,5 @@ A standalone wgpu + Slang program like S1, S1b and S8 (throwaway; `spikes/s11-su
   - If neither fits, propose the budget change with numbers.
 - **Write-up:** results in `spikes/s11-sun-visibility/README.md` with rerun steps; contact sheet (ground truth vs arms, error maps) in `gallery/YYYY-MM-DD/`; a journal entry; recommendation for lighting-gi Decision 1 and for the `wgpu-hal` question (ADR 0001).
 - No em-dashes.
+
+Result (2026-12-11): spikes/s11-shadows/README.md. Neither arm fits 0.80 ms as specified; B (wgpu ray query) rejected on CPU and memory; A stays with cached scrolling cascades. Claimed through the duplicate file `s11-shadows-rayquery-vs-cascades.md`.
