@@ -313,12 +313,14 @@ impl Engine {
         let sky = sky_pass::shared_sky_state(lut);
         let (sv, comp) = sky_pass::sky_passes(gpu, sky.clone());
         graph.add_pass(Box::new(sv));
+        // Between the sky pass and the composite: after the composite's raster pass the
+        // copy's timestamps absorbed the wait for it (p99 0.33 ms for 144 bytes).
+        let sh9 = Sh9Ring::new(gpu);
+        graph.add_pass(Box::new(Sh9Readback(sh9.clone())));
         graph.add_pass(Box::new(comp));
         for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::COMPOSITE_PASS] {
             graph.set_timing_group(p, "atmosphere");
         }
-        let sh9 = Sh9Ring::new(gpu);
-        graph.add_pass(Box::new(Sh9Readback(sh9.clone())));
         add_slot(&mut graph, "clouds.march");
         add_slot(&mut graph, "celestial.sky");
         add_slot(&mut graph, "render.taau");
