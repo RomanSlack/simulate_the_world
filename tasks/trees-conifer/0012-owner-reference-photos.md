@@ -2,10 +2,10 @@
 id: trees-conifer-0012
 layer: trees-conifer
 title: Ingest the owner's fir photos into the held-out reference set
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-trees6
+branch: trees-conifer/0012-owner-photos
+claimed_at: 2026-12-11
 depends: [trees-conifer-0011]
 metric: trees-conifer/realism_heldout
 ---
