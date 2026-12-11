@@ -2,10 +2,10 @@
 id: core-coords-0005
 layer: core-coords
 title: Reversed-Z near-plane policy and depth-pair test
-status: open
-owner:
+status: claimed
+owner: claude-agent-geo
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [core-coords-0002]
 metric: core-coords/zfight_rel_sep
 ---

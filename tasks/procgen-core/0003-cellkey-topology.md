@@ -2,10 +2,10 @@
 id: procgen-core-0003
 layer: procgen-core
 title: CellKey topology with an S2 oracle
-status: open
-owner:
+status: claimed
+owner: claude-agent-procgen
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0001]
 metric: procgen-core/key_topology_s2_mismatch
 ---

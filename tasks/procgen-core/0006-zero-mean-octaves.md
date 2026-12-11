@@ -2,10 +2,10 @@
 id: procgen-core-0006
 layer: procgen-core
 title: Zero-mean octave transforms and the bias test
-status: open
-owner:
+status: claimed
+owner: claude-agent-procgen
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0005]
 metric: procgen-core/octave_mean_bias
 ---

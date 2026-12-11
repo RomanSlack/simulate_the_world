@@ -2,10 +2,10 @@
 id: procgen-core-0002
 layer: procgen-core
 title: ADR: cell key format, 32 levels, S2-compatible geometry without S2 ids
-status: open
-owner:
+status: claimed
+owner: claude-agent-procgen
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0001]
 metric: decision/addressing (Proposed to Accepted)
 ---

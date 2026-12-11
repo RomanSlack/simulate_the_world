@@ -2,10 +2,10 @@
 id: procgen-core-0005
 layer: procgen-core
 title: Integer-lattice gradient noise with derivatives (S1 generalized)
-status: open
-owner:
+status: claimed
+owner: claude-agent-procgen
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0004]
 metric: procgen-core/noise_cpu_gpu_max_err
 ---
