@@ -200,6 +200,7 @@ S7's caveats carry over: means hide spread and texture changes; T-junction crack
 - NVIDIA CUTLASS performance measurement guidelines (warm-up, clocks): https://docs.nvidia.com/cutlass/latest/media/docs/cpp/gemm_performance_measurement_methodology_guidelines.html
 - Vulkan timestamp query sample (read back late, no device-wait in the loop): https://docs.vulkan.org/samples/latest/samples/api/timestamp_queries/README.html
 - Daly et al., ICPE 2020, change-point detection in CI (E-Divisive): https://arxiv.org/abs/2003.00584
+- Realism judges, measured on Wasatch photos vs DEM renders, and the proposed realism-stage composition: [research 06](../docs/research/06-realism-judges.md); scoring tool `bench/judges/judge.py score` ([README](judges/README.md)).
 
 ## Open questions
 
@@ -221,3 +222,4 @@ S7's caveats carry over: means hide spread and texture changes; T-junction crack
 
 - 2026-12-10: spec written (claude-agent-specs-b). Measurement rules from S0/S1/S2, first scorecard fields, quick mode at 60 s. M0 to M1.
 - 2026-12-10: bench-0002 to 0004 (claude-agent-bench). `bench quick|full|idle-detect|poses` in Rust on render-core and flight-camera: self-taken GPU lock, 100 ms power-state sampler with `clock_ok`, warm-up until 1 s of P0 above 2,500 MHz, a ballast pass instead of R repeats (rule 4), load average, JSONL scorecards fsynced per run. Golden paths `stress-1000mph-100m` (approach, stress, exit) and `dive-orbit-to-valley` with pinned pose hashes, over a stand-in terrain from S1. S7's consistency metrics added as proposed. First numbers: stress GPU p50/p99 1.59/2.07 ms, quick 11 to 12 s, quick p50 noise 2 to 7%. Experiments in `bench/experiments.jsonl`.
+- 2026-12-10: realism judges researched and prototyped (claude-agent-judge, bench-0010): `bench/judges/` scores render sets vs photo sets (KID-DINOv2, CMMD, KID-SigLIP, image statistics, kNN, optional NR-IQA) and aligned pairs (FLIP, LPIPS, DISTS, SSIM); research 06 proposes the G3/G4 composition. Maturity unchanged.
