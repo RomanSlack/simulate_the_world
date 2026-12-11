@@ -2,7 +2,7 @@
 id: bench-0011
 layer: bench
 title: Research the theory and practice of appearance prefiltering for vegetation and other masses
-status: claimed
+status: review
 owner: claude-agent-prefilter
 branch: (agent worktree)
 claimed_at: 2026-12-10
