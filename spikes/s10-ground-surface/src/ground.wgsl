@@ -94,6 +94,7 @@ const OPT_INSIDE_EO: u32 = 64u;     // height() returns as soon as the point is 
 const OPT_BAKE: u32 = 128u;         // per-frame relief bake + max pyramid: march, shadow and AO trace the bake
 const OPT_BAKE_TOP: u32 = 256u;     // the bake also stores each texel's top grain; shading re-evaluates only that grain
 const OPT_TERRAIN_GRAD: u32 = 512u; // terrain gradient for the normal from analytic gnoise derivatives (no finite differences)
+const OPT_NORMAL_BAKE: u32 = 4096u; // normal by central differences of the baked H (step = footprint, as S10's normal)
 const OPT_SURF_EO: u32 = 1024u;     // surface() and height() stop once the top grain is above every finer octave's maximum (exact)
 // pipeline-overridable, so each option set compiles its own pipeline and unused
 // paths cost nothing (G.imode.z carries the same bits for the host)
@@ -389,6 +390,12 @@ fn normal_top(s: Surf, p: vec2f, foot: f32) -> vec3f {
 }
 
 fn surf_normal(s: Surf, p: vec2f, foot: f32) -> vec3f {
+    if (opt(OPT_NORMAL_BAKE) && opt(OPT_BAKE)) {
+        let e = foot;
+        let hx = bake_height(p + vec2f(e, 0.0)) - bake_height(p - vec2f(e, 0.0));
+        let hy = bake_height(p + vec2f(0.0, e)) - bake_height(p - vec2f(0.0, e));
+        return normalize(vec3f(-hx / (2.0 * e), -hy / (2.0 * e), 1.0));
+    }
     if (opt(OPT_NORMAL_TOP)) { return normal_top(s, p, foot); }
     let e = foot;
     let hx = height(p + vec2f(e, 0.0), foot, -1e9) - height(p - vec2f(e, 0.0), foot, -1e9);
