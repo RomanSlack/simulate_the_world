@@ -16,7 +16,7 @@ Gathered for this spike; VERIFIED means the number was read in the source text, 
 | Leaf | wedge-shaped, three tip lobes; mountain 1 to 2.5 cm long, about 3x longer than wide | Tilley et al. 2008; FEIS ARTTRIW (VERIFIED) |
 | Hair layer | T-shaped hairs, a mat about 200 um thick over the whole leaf (the silvery look) | Welch 2005 p. 17 quoting Diettert 1938 (VERIFIED) |
 | Canopy cover | mountain big sagebrush 15 to 40% (target 25%); Wyoming 6 to 20% at 90% of 107 intact sites, mean 12.3% | FEIS ARTTRIV; Davies, Bates, Miller 2006, Rangeland Ecol. Manage. 59:567 (VERIFIED) |
-| Crown leaf area index | 2.0 (leaf area / crown projected area) | none found (UNVERIFIED estimate; Clark and Seyfried 2001 is the paper to check) |
+| Crown leaf area index | 2.5 (leaf area / crown projected area) | none found (UNVERIFIED estimate; Clark and Seyfried 2001 is the paper to check) |
 | Gambel oak clump | diameter 7.2 to 18 m, 1.6 to 5.5 stems/m2 (mean 3.0), clumps 28 to 107 m apart, 9 of 10 clumps one genet | Chalmers, Mock, Kohl, Madsen, Nadkarni 2015, Forest Science 61 (VERIFIED) |
 | Oak stem height | mean 2.3 to 4.0 m in stands; dense patches 0.9 to 6.1 m | Clary and Tiedemann 1986 and Harper et al. 1985, via FEIS QUEGAM (VERIFIED, secondary) |
 | Oak leaf | about 13 cm (7 to 13), 3 to 4 deep rounded lobes per side, glossy above, paler below | USU Extension, Range Plants of Utah (VERIFIED) |

@@ -34,6 +34,18 @@ fn mean4(v: &[[f32; 4]]) -> [f64; 4] {
     }
     m.map(|x| x / v.len() as f64)
 }
+/// `key=value` command-line option.
+fn opt<'a>(a: &[&'a str], k: &str) -> Option<&'a str> {
+    a.iter().find_map(|s| s.strip_prefix(k).and_then(|r| r.strip_prefix('=')))
+}
+/// Results are written per chunk (each chunk is its own short GPU-lock hold): replace the rows
+/// of a JSON array file that match `row` on `keys`, then append `row`.
+fn upsert(p: &std::path::Path, keys: &[&str], row: serde_json::Value) {
+    let mut v: Vec<serde_json::Value> = std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    v.retain(|r| !keys.iter().all(|k| r[*k] == row[*k]));
+    v.push(row);
+    std::fs::write(p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
 fn lum3(c: [f64; 3]) -> f64 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
@@ -102,13 +114,20 @@ pub fn cmd_gonio(a: &[&str]) {
     load_material(&gpu);
     let dirs = adr_dirs(quick);
     let (n, spp) = if a.contains(&"smoke") { (8u32, 1u32) } else if quick { (48u32, 8u32) } else { (96, 16) };
-    let levels: Vec<u32> = if have_material() { vec![0, 1, 2, 3] } else { vec![0, 1, 2] };
-    let mut out = serde_json::Map::new();
+    let mut levels: Vec<u32> = if have_material() { vec![0, 1, 2, 3] } else { vec![0, 1, 2] };
+    if let Some(l) = opt(a, "level") {
+        levels = vec![l.parse().unwrap()];
+    }
+    let p = out_dir().join(if quick { "gonio-quick.json" } else { "gonio.json" });
+    let mut out: serde_json::Map<String, serde_json::Value> = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     for (name, com, half, rad) in tiles(quick) {
+        if opt(a, "only").is_some_and(|o| o != name) {
+            continue;
+        }
         let inst = tile_inst(&lib, com, rad, 1.0);
         eprintln!("gonio {name}: {} plants in window", inst.len());
         load_scene(&mut gpu, &lib, &inst);
-        let mut per_level = serde_json::Map::new();
+        let mut per_level = out.get(name).and_then(|v| v.as_object().cloned()).unwrap_or_default();
         for &lv in &levels {
             let t0 = std::time::Instant::now();
             let rows: Vec<serde_json::Value> = dirs
@@ -124,7 +143,6 @@ pub fn cmd_gonio(a: &[&str]) {
         }
         out.insert(name.to_string(), json!(per_level));
     }
-    let p = out_dir().join(if quick { "gonio-quick.json" } else { "gonio.json" });
     std::fs::write(&p, serde_json::to_string_pretty(&json!(out)).unwrap()).unwrap();
     println!("{}", p.display());
 }
@@ -148,13 +166,24 @@ pub fn cmd_bake(a: &[&str]) {
     let lib = library();
     let mut gpu = Gpu::new(&lib);
     let (n, spp) = if a.contains(&"smoke") { (8u32, 1u32) } else if quick { (32u32, 4u32) } else { (64, 16) };
-    let mut m = vec![0f32; gpu::MAT_LEN];
+    // chunked: only=<community> frac=<k> update the existing table in place
+    let mut m: Vec<f32> = std::fs::read(mat_path())
+        .ok()
+        .filter(|b| b.len() == gpu::MAT_LEN * 4)
+        .map(|b| bytemuck::cast_slice(&b).to_vec())
+        .unwrap_or_else(|| vec![0f32; gpu::MAT_LEN]);
     let per = gpu::MAT_PER;
     let skyoff = 2 * 5 * per;
     let t0 = std::time::Instant::now();
     for (ci, (name, com, half, rad)) in tiles(quick).into_iter().enumerate() {
         let gnd = if ci == 0 { GND_SAGE } else { GND_OAK };
+        if opt(a, "only").is_some_and(|o| o != name) {
+            continue;
+        }
         for k in 0..5usize {
+            if k > 0 && opt(a, "frac").is_some_and(|f| f.parse::<usize>().unwrap() != k) {
+                continue;
+            }
             let frac = k as f32 / 4.0;
             let cb = ci * 5 + k;
             if k == 0 {
@@ -230,7 +259,10 @@ pub fn cmd_bands(a: &[&str]) {
     let blk = (16.0 * scale) as u32;
     // spp per (scaled) pixel: a 16 x 16 full-res block gets blk^2 * spp samples
     let (spp_e, spp_r) = if smoke { (1u32, 2u32) } else if quick { (16u32, 64u32) } else { (32, 128) };
-    let mut results = vec![];
+    let dists: Vec<f32> = match opt(a, "dist") {
+        Some(d) => vec![d.parse().unwrap()],
+        None => vec![0.3, 5.0, 50.0, 300.0, 2000.0, 10000.0],
+    };
     let od = out_dir().join("bands");
     std::fs::create_dir_all(&od).unwrap();
     for which in targets {
@@ -239,7 +271,7 @@ pub fn cmd_bands(a: &[&str]) {
             if only_sun.is_some_and(|s| s != sun) {
                 continue;
             }
-            for &d in &[0.3f32, 5.0, 50.0, 300.0, 2000.0, 10000.0] {
+            for &d in &dists {
                 let cam = look(tg, d, w, h);
                 let t0 = std::time::Instant::now();
                 let inst = view_instances(&lib, &cam, if d >= 2000.0 { LOD.d23.1 * 1.05 } else { 2500.0 }, Community::Mixed);
@@ -270,9 +302,8 @@ pub fn cmd_bands(a: &[&str]) {
                     std::fs::write(od.join(format!("{tag}.f32")), bytemuck::cast_slice(&raw)).unwrap();
                 }
                 eprintln!("{tag}: {} plants, {:.1} s  {}", inst.len(), t0.elapsed().as_secs_f64(), row.get("all").map(|v| v.to_string()).unwrap_or_default());
-                results.push(row);
                 let p = out_dir().join(if quick { "bands-quick.json" } else { "bands.json" });
-                std::fs::write(&p, serde_json::to_string_pretty(&json!(results)).unwrap()).unwrap();
+                upsert(&p, &["target", "dist", "sun"], row);
             }
         }
     }
@@ -290,13 +321,18 @@ pub fn cmd_handoff(a: &[&str]) {
     let (w, h) = ((1920.0 * scale) as u32, (1080.0 * scale) as u32);
     let blk = (16.0 * scale) as u32;
     let spp = if smoke { 1u32 } else if quick { 32u32 } else { 96 };
-    let mut out = vec![];
     let od = out_dir().join("handoff");
     std::fs::create_dir_all(&od).unwrap();
     let pairs = [(0u32, 1u32, LOD.d01), (1, 2, LOD.d12), (2, 3, LOD.d23)];
     for which in ["sage", "oak"] {
+        if opt(a, "target").is_some_and(|t| t != which) {
+            continue;
+        }
         let tg = target(&lib, which);
         for sun in [Sun::Side, Sun::Hot] {
+            if opt(a, "sun").is_some_and(|t| t != format!("{sun:?}")) {
+                continue;
+            }
             for &(la, lb, (d0, d1)) in &pairs {
                 let dm = (d0 * d1).sqrt();
                 let cam = look(tg, dm, w, h);
@@ -335,9 +371,8 @@ pub fn cmd_handoff(a: &[&str]) {
                 save_png(&od.join(format!("{which}-{sun:?}-L{la}.png")), w, h, &ia);
                 save_png(&od.join(format!("{which}-{sun:?}-L{lb}.png")), w, h, &ib);
                 eprintln!("{row}");
-                out.push(row);
                 let p = out_dir().join(if quick { "handoff-quick.json" } else { "handoff.json" });
-                std::fs::write(&p, serde_json::to_string_pretty(&json!(out)).unwrap()).unwrap();
+                upsert(&p, &["target", "sun", "pair"], row);
             }
         }
     }
@@ -360,13 +395,26 @@ pub fn cmd_bench(a: &[&str]) {
     let smoke = a.contains(&"smoke");
     let nf = if smoke { 4 } else if quick { 20 } else { 60 };
     let reps = if smoke { 1 } else if quick { 3 } else { 5 };
+    // chunked: target=, sun=, frames=a..b; rows are appended (bench.sh removes the file first)
+    let (f0, f1) = opt(a, "frames")
+        .map(|r| {
+            let (x, y) = r.split_once("..").unwrap();
+            (x.parse::<usize>().unwrap(), y.parse::<usize>().unwrap().min(nf))
+        })
+        .unwrap_or((0, nf));
     let p = out_dir().join(format!("bench-{tag}.jsonl"));
-    let mut f = std::fs::File::create(&p).unwrap();
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p).unwrap();
     use std::io::Write;
     for which in ["sage", "oak"] {
+        if opt(a, "target").is_some_and(|t| t != which) {
+            continue;
+        }
         let tg = target(&lib, which);
         for sun in [Sun::Side, Sun::Hot] {
-            for i in 0..nf {
+            if opt(a, "sun").is_some_and(|t| t != format!("{sun:?}")) {
+                continue;
+            }
+            for i in f0..f1 {
                 let d = 10000.0f32 * (0.3f32 / 10000.0).powf(i as f32 / (nf - 1) as f32);
                 let cam = look(tg, d, w, h);
                 let inst = view_instances(&lib, &cam, LOD.d23.1 * 1.05, Community::Mixed);
