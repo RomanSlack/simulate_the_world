@@ -2,10 +2,10 @@
 id: procgen-core-0001
 layer: procgen-core
 title: Write the layer spec (reach M1)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-specs-a
+branch: worktree-agent-aaf533d79663ff5f6
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/procgen-core (M0 to M1)
 ---
