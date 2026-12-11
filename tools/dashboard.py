@@ -111,7 +111,7 @@ def gallery(n=8):
                 if m:
                     caps[m.group(1)] = re.sub(r"[!\[\]()`*]|\S+\.(jpg|jpeg|png|webp|gif|pdf|mp4)", "", line).strip(" -:|")[:160]
         for f in d.iterdir():
-            if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf"):
+            if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf", ".mp4"):
                 items.append((f.stat().st_mtime, d.name, f.name, caps.get(f.name, "")))
         if len(items) > 60:
             break
@@ -168,7 +168,9 @@ def page():
     needs_html = "".join(f'<li><b>{E(i["title"])}</b><div class=dim>{E(i["do"])}</div></li>' for i in nd) or "<li class=dim>Nothing.</li>"
     gal = "".join(
         f'<figure><a href="/gallery/{E(day)}/{E(name)}">'
-        + (f'<img loading=lazy src="/gallery/{E(day)}/{E(name)}">' if not name.endswith(".pdf") else f'<div class=pdf>PDF<br>{E(name)}</div>')
+        + (f'<div class=pdf>PDF<br>{E(name)}</div>' if name.endswith(".pdf")
+           else f'<video controls muted playsinline preload=none src="/gallery/{E(day)}/{E(name)}"></video>' if name.endswith(".mp4")
+           else f'<img loading=lazy src="/gallery/{E(day)}/{E(name)}">')
         + f'</a><figcaption>{E(cap or name)}</figcaption></figure>'
         for _, day, name, cap in gallery())
     lay = "".join(f'<span class="chip {l["level"]}" title="{E(l["name"])}">{E(l["id"])} <b>{l["level"]}</b></span>' for l in dive)
@@ -184,7 +186,7 @@ main{{max-width:1150px;margin:auto;padding:1.2em}} h1{{font-size:1.4em;margin:.2
 table{{width:100%;border-collapse:collapse}} td{{padding:.45em .4em;border-bottom:1px solid #222733;vertical-align:top;overflow-wrap:anywhere}}
 td:nth-child(2){{width:28%}} td:nth-child(3){{width:9em;text-align:right}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:.7em}} figure{{margin:0;background:#161a22;border-radius:6px;overflow:hidden}}
-figure img{{width:100%;height:130px;object-fit:cover;display:block}} figcaption{{font-size:.78em;padding:.4em .5em;color:#aab}}
+figure img,figure video{{width:100%;height:130px;object-fit:cover;display:block}} figcaption{{font-size:.78em;padding:.4em .5em;color:#aab}}
 .pdf{{height:130px;display:flex;align-items:center;justify-content:center;text-align:center;background:#232838;color:#cde;font-size:.8em}}
 .chip{{display:inline-block;margin:.15em;padding:.15em .5em;border-radius:4px;background:#222733;font-size:.82em}} .chip.M2{{background:#2b4a3a}} .chip.M3,.chip.M4{{background:#2f6b4a}}
 ul{{padding-left:1.1em}} li{{margin:.3em 0}} a{{color:#8cf}} .cols{{display:grid;grid-template-columns:1fr 1fr;gap:1.5em}}
