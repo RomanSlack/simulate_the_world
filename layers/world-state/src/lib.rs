@@ -16,13 +16,15 @@ pub mod check;
 pub mod event;
 pub mod index;
 pub mod json;
-pub mod layers;
 pub mod log;
 pub mod merge;
 pub mod pool;
 pub mod replay;
 pub mod toy;
 pub mod world;
+
+/// The layer id table moved to `procgen-core` (ADR 0015); re-exported here for compatibility.
+pub use stw_procgen_core::layers;
 
 pub use cache::Cache;
 pub use event::{Anchor, B3, Event, EventId, InputMode, Inputs, Kind, SimId, SimTime, StateHash, StateId, TICKS_PER_YEAR, Target};

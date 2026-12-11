@@ -18,11 +18,10 @@ pub use density::{CloudParams, CloudSample, cloud_column, cloud_density};
 pub use noise::CloudNoise;
 pub use snapshot::{CloudColumn, Snapshot};
 
-use stw_procgen_core::LayerSeed;
+use stw_procgen_core::{LayerSeed, layer_id};
 
-/// Provisional layer id for seeds: the row of `clouds` in LAYERS.md (19) until a workspace
-/// layer table exists.
-pub const CLOUDS_LAYER_ID: u16 = 19;
+/// Layer id for seeds, from procgen-core's layer id table (ADR 0015): 19.
+pub const CLOUDS_LAYER_ID: u16 = layer_id("clouds").unwrap();
 /// Generator version of the cloud noise (bump on any change to `noise.rs` output).
 pub const NOISE_VERSION: u32 = 1;
 
