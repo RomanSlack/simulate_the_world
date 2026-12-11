@@ -1,0 +1,659 @@
+//! `stw`: The Dive skeleton (render-core-0009). One window, one render-core frame graph,
+//! every shipped layer through its published contract, placeholders for the rest.
+//! See apps/stw/README.md for what each layer contributes and how to run it.
+//!
+//! ```text
+//! stw [--path NAME|FILE] [--fly] [--once] [--step N] [--frames A:B]
+//!     [--size WxH] [--window WxH] [--headless] [--record OUT.mp4] [--record-fps F]
+//!     [--stats OUT.jsonl] [--sync-select] [--target-px PX] [--margin M]
+//!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
+//!     [--page-uploads N] [--max-seconds S]
+//! ```
+
+mod camera;
+mod engine;
+mod glue;
+mod overlay;
+mod selection;
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use stw_flight_camera::{CameraMode, CameraState, PathFile};
+use stw_render_core::{ContextDesc, FrameTimings, GpuContext, TimingMode, WindowSurface};
+use stw_terrain::Terrain;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Window, WindowId};
+
+use camera::{Controller, Mode};
+use engine::{Engine, EngineDesc, FrameInfo, group_budget};
+use overlay::{TextGrid, Tone};
+use selection::{SelectMode, TerrainSurface};
+
+struct Args {
+    path: String,
+    fly: bool,
+    once: bool,
+    step: u64,
+    frames: Option<(u64, u64)>,
+    size: (u32, u32),
+    window: Option<(u32, u32)>,
+    headless: bool,
+    record: Option<PathBuf>,
+    record_fps: u32,
+    stats: Option<PathBuf>,
+    select: SelectMode,
+    target_px: f64,
+    margin: f64,
+    placeholders: bool,
+    per_pass: bool,
+    utc: Option<(i32, u32, u32, u32, u32, f64)>,
+    hud: bool,
+    page_uploads: u32,
+    max_seconds: Option<f64>,
+    shots: Vec<u64>,
+    planet: String,
+    shots_dir: PathBuf,
+    warm: u32,
+}
+
+fn parse_wh(s: &str) -> (u32, u32) {
+    let (a, b) = s.split_once('x').expect("size as WxH");
+    (a.parse().expect("width"), b.parse().expect("height"))
+}
+
+fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
+    // YYYY-MM-DDTHH:MM[:SS]
+    let (d, t) = s.split_once('T').expect("utc as YYYY-MM-DDTHH:MM");
+    let d: Vec<&str> = d.split('-').collect();
+    let t: Vec<&str> = t.split(':').collect();
+    (
+        d[0].parse().unwrap(),
+        d[1].parse().unwrap(),
+        d[2].parse().unwrap(),
+        t[0].parse().unwrap(),
+        t[1].parse().unwrap(),
+        t.get(2).map_or(0.0, |x| x.parse().unwrap()),
+    )
+}
+
+fn parse_args() -> Args {
+    let a: Vec<String> = std::env::args().collect();
+    let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
+    let has = |name: &str| a.iter().any(|x| x == name);
+    let headless = has("--headless");
+    Args {
+        path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley".into()),
+        fly: has("--fly"),
+        once: has("--once") || headless,
+        step: val("--step").map_or(1, |s| s.parse().unwrap()),
+        frames: val("--frames").map(|s| {
+            let (x, y) = s.split_once(':').expect("--frames A:B");
+            (x.parse().unwrap(), y.parse().unwrap())
+        }),
+        size: val("--size").map_or((1920, 1080), |s| parse_wh(&s)),
+        window: val("--window").map(|s| parse_wh(&s)),
+        headless,
+        record: val("--record").map(PathBuf::from),
+        record_fps: val("--record-fps").map_or(50, |s| s.parse().unwrap()),
+        stats: val("--stats").map(PathBuf::from),
+        select: if has("--sync-select") { SelectMode::Sync } else { SelectMode::Async },
+        target_px: val("--target-px").map_or(4.0, |s| s.parse().unwrap()),
+        margin: val("--margin").map_or(1.25, |s| s.parse().unwrap()),
+        placeholders: !has("--no-placeholders"),
+        per_pass: has("--per-pass"),
+        utc: val("--utc").map(|s| parse_utc(&s)),
+        hud: !has("--no-hud"),
+        page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
+        max_seconds: val("--max-seconds").map(|s| s.parse().unwrap()),
+        planet: val("--planet").unwrap_or_else(|| "wgs84".into()),
+        shots: val("--shots").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
+        shots_dir: val("--shots-dir").map_or_else(|| PathBuf::from("out/stw/shots"), PathBuf::from),
+        warm: val("--warm").map_or(24, |s| s.parse().unwrap()),
+    }
+}
+
+/// Loads a path. `planet` overrides the file's planet: the bench's dive path names
+/// none, so flight-camera evaluates it on the R = 6,371 km sphere, which puts its
+/// Twin Peaks target about 1.9 km off the WGS84 terrain; the app defaults to `wgs84`.
+fn load_path(name: &str, planet: &str) -> PathFile {
+    let file = if name.ends_with(".toml") {
+        PathBuf::from(name)
+    } else {
+        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bench/paths")).join(format!("{name}.path.toml"))
+    };
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+    let planet = stw_flight_camera::planet::by_name(planet).expect("--planet sphere|wgs84");
+    PathFile::parse_with_planet(&text, planet).unwrap_or_else(|e| panic!("parse {}: {e}", file.display()))
+}
+
+/// Everything a run needs besides the window.
+struct Run {
+    args: Args,
+    engine: Engine,
+    ctl: Controller,
+    surface: TerrainSurface,
+    hud: TextGrid,
+    last_info: FrameInfo,
+    last_cs: Option<CameraState>,
+    stats_out: Option<std::io::BufWriter<std::fs::File>>,
+    all_frame_ms: Vec<f64>,
+    all_gpu: Vec<FrameTimings>,
+    started: Instant,
+    last_frame: Instant,
+    frames: u64,
+    gpu_name: String,
+}
+
+impl Run {
+    fn new(gpu: &GpuContext, args: Args, target_format: wgpu::TextureFormat) -> Run {
+        let t0 = Instant::now();
+        let terrain = Arc::new(Terrain::open_default().expect("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py)"));
+        eprintln!("stw: terrain pages {} levels, {:.0} MB, {:.1} s", terrain.store.levels.len(), terrain.store.bytes() as f64 / 1e6, t0.elapsed().as_secs_f64());
+        let desc = EngineDesc {
+            width: args.size.0,
+            height: args.size.1,
+            target_format,
+            placeholders: args.placeholders,
+            select_mode: args.select,
+            target_px: args.target_px,
+            margin: args.margin,
+            timing: if args.per_pass { TimingMode::PerPass } else { TimingMode::Groups },
+            page_uploads: args.page_uploads,
+        };
+        let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
+        if let Some(u) = args.utc {
+            engine.set_utc(u).expect("utc");
+        }
+        engine.overlay_on.set(args.hud);
+        eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
+        for s in glue::SLOTS {
+            eprintln!("stw: placeholder {:<22} {:5.2} ms ({}), owners {}: {}", s.name, s.budget_ms, s.source, s.owners, s.status);
+        }
+        let path = load_path(&args.path, &args.planet);
+        let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
+        let mut ctl = Controller::new(path, first, end, args.step, !args.once);
+        let surface = TerrainSurface(terrain);
+        if args.fly {
+            ctl.next(0.0, &surface);
+            ctl.toggle_mode();
+            // Scripted check of interactive flight without injecting input on the desktop.
+            ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
+        }
+        let stats_out = args.stats.as_ref().map(|p| {
+            if let Some(d) = p.parent() {
+                std::fs::create_dir_all(d).ok();
+            }
+            std::io::BufWriter::new(std::fs::File::create(p).expect("stats file"))
+        });
+        Run {
+            args,
+            engine,
+            ctl,
+            surface,
+            hud: TextGrid::default(),
+            last_info: FrameInfo::default(),
+            last_cs: None,
+            stats_out,
+            all_frame_ms: Vec::new(),
+            all_gpu: Vec::new(),
+            started: Instant::now(),
+            last_frame: Instant::now(),
+            frames: 0,
+            gpu_name: gpu.adapter_info.name.clone(),
+        }
+    }
+
+    /// One frame into `target`. Returns false when the run is over.
+    fn frame(&mut self, gpu: &GpuContext, target: (wgpu::TextureView, u32, u32)) -> bool {
+        let now = Instant::now();
+        let wall_dt = (now - self.last_frame).as_secs_f64();
+        self.last_frame = now;
+        if self.frames > 0 {
+            self.engine.stats.frame_ms.push(wall_dt * 1e3);
+            self.all_frame_ms.push(wall_dt * 1e3);
+        }
+        if self.args.max_seconds.is_some_and(|m| self.started.elapsed().as_secs_f64() > m) {
+            return false;
+        }
+        let Some((cs, sim_dt)) = self.ctl.next(wall_dt, &self.surface) else { return false };
+        self.build_hud(&cs);
+        let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
+            Ok(i) => i,
+            Err(e) => {
+                eprintln!("stw: frame failed: {e}");
+                return false;
+            }
+        };
+        for e in gpu.take_errors() {
+            eprintln!("stw: wgpu error: {e}");
+        }
+        let timings = self.engine.drain_timings();
+        self.write_stats(&cs, &info, wall_dt, &timings);
+        self.all_gpu.extend(timings);
+        self.last_info = info;
+        self.last_cs = Some(cs);
+        self.frames += 1;
+        true
+    }
+
+    fn write_stats(&mut self, cs: &CameraState, info: &FrameInfo, wall_dt: f64, timings: &[FrameTimings]) {
+        let Some(out) = self.stats_out.as_mut() else { return };
+        let (path_id, seg) = match &cs.mode {
+            CameraMode::Playback { path_id, segment } => (path_id.as_str(), *segment as i64),
+            CameraMode::Interactive => ("interactive", -1),
+        };
+        let rec = serde_json::json!({
+            "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
+            "wall_ms": wall_dt * 1e3, "cpu_record_ms": info.report.cpu_ms_record, "engine_cpu_ms": info.engine_cpu_ms,
+            "select_ms": info.select_ms, "select_age": info.select_age, "prepare_ms": info.prepare_ms,
+            "clusters": info.terrain.clusters, "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads,
+            "page_fallbacks": info.terrain.page_fallbacks, "stale_page_draws": info.terrain.stale_page_draws, "holes": info.terrain.holes,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100,
+            "guard_violations": info.report.guard_violations.len(),
+        });
+        let _ = writeln!(out, "{rec}");
+        for t in timings {
+            let passes: serde_json::Map<String, serde_json::Value> = t.passes.iter().map(|(n, ms)| (n.to_string(), (*ms).into())).collect();
+            let rec = serde_json::json!({"type": "gpu", "graph_frame": t.frame_index, "gpu_ms_total": t.gpu_ms_total, "cpu_ms_frame": t.cpu_ms_frame, "cpu_ms_record": t.cpu_ms_record, "passes": passes});
+            let _ = writeln!(out, "{rec}");
+        }
+        let _ = out.flush();
+    }
+
+    fn build_hud(&mut self, cs: &CameraState) {
+        let h = &mut self.hud;
+        h.clear();
+        let s = &self.engine.stats;
+        let i = &self.last_info;
+        let fps = 1e3 / s.frame_ms.mean();
+        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE SKELETON (RENDER-CORE-0009)   TAB FLY/PLAYBACK  H HUD  SPACE PAUSE  T/G TIME  L LEVELS  ESC QUIT");
+        h.line(
+            Tone::White,
+            &format!(
+                "FPS {:5.1}   FRAME P50 {:6.2} P99 {:6.2} MS   GPU {:5.2} MS   CPU RECORD {:4.2} MS   {}X{}  {}",
+                fps,
+                s.frame_ms.pct(0.5),
+                s.frame_ms.pct(0.99),
+                s.gpu_total.pct(0.5),
+                s.cpu_record.pct(0.5),
+                self.engine.width,
+                self.engine.height,
+                self.gpu_name
+            ),
+        );
+        let mode = match self.ctl.mode {
+            Mode::Playback => {
+                let seg = match &cs.mode {
+                    CameraMode::Playback { segment, .. } => self.ctl.path.segments[*segment as usize].name.clone(),
+                    _ => String::new(),
+                };
+                format!(
+                    "PLAYBACK {}  FRAME {}/{}  SEG {}  STEP {}{}",
+                    self.ctl.path.name,
+                    cs.frame_index,
+                    self.ctl.path.frame_count(),
+                    seg,
+                    self.ctl.step,
+                    if self.ctl.paused { "  PAUSED" } else { "" }
+                )
+            }
+            Mode::Fly => {
+                let k = self.ctl.fly.as_ref().map_or(0.0, |f| f.speed.k());
+                format!("FLY  WASD MOVE  E/Q UP/DOWN  RIGHT-DRAG LOOK  WHEEL SPEED  K {k:.3}/S")
+            }
+        };
+        h.line(Tone::White, &mode);
+        let (y, mo, d, hh, mi, _) = self.engine.utc;
+        h.line(
+            Tone::White,
+            &format!(
+                "HEIGHT {} GROUND {:.0} M  D {}  BAND {:?}  V {}  UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  EV100 {:.1}",
+                fmt_m(i.height_m),
+                i.ground_m,
+                fmt_m(cs.d_raw_m),
+                cs.band,
+                fmt_speed(cs.speed()),
+                i.sun_el_deg,
+                i.sun_az_deg,
+                i.ev100
+            ),
+        );
+        h.blank();
+        h.line(Tone::Cyan, "GPU PASS GROUP            P50 MS  P99 MS  BUDGET  OWNER");
+        let groups: Vec<(&'static str, f64, f64)> = s.groups.iter().map(|(n, r)| (*n, r.pct(0.5), r.pct(0.99))).collect();
+        for (name, p50, p99) in groups {
+            let (budget, owner) = group_budget(name).map_or((f64::NAN, ""), |(b, src)| (b, src));
+            let tone = if !budget.is_finite() {
+                Tone::White
+            } else if p99 <= budget {
+                Tone::Green
+            } else if p99 <= budget * 1.25 {
+                Tone::Yellow
+            } else {
+                Tone::Red
+            };
+            let b = if budget.is_finite() { format!("{budget:6.2}") } else { "     -".into() };
+            h.line(tone, &format!("{name:<24} {p50:7.3} {p99:7.3}  {b}  {owner}"));
+        }
+        h.blank();
+        let sel = &self.engine.selector;
+        h.line(
+            Tone::Yellow,
+            &format!(
+                "CPU TERRAIN SELECT {:.0} MS ({:?} FOV X{:.2}, {} FRAMES OLD, {} DONE)  PREPARE {:.1} MS  CLUSTERS {}  NEW {}  PAGES {}  FALLBACK {}  HOLES {}",
+                i.select_ms,
+                sel.mode,
+                sel.margin,
+                i.select_age,
+                i.selections,
+                i.prepare_ms,
+                i.terrain.clusters,
+                i.terrain.generated,
+                i.terrain.page_uploads,
+                i.terrain.page_fallbacks,
+                i.terrain.holes
+            ),
+        );
+        h.blank();
+        h.line(Tone::Cyan, "PLACEHOLDER SLOTS (IN THE GRAPH, EMPTY)      BUDGET  OWNERS / STATUS");
+        for slot in glue::SLOTS {
+            h.line(Tone::Grey, &format!("  {:<28} {:9.2}  {} - {}", slot.name, slot.budget_ms, slot.owners, slot.status));
+        }
+        h.line(Tone::Grey, "  materials: app.surface_resolve stands in   streaming (M0): no slot, CPU residency lives in terrain");
+    }
+
+    fn summary(&mut self) -> serde_json::Value {
+        let pct = |v: &mut Vec<f64>, p: f64| {
+            if v.is_empty() {
+                return f64::NAN;
+            }
+            v.sort_by(|a, b| a.total_cmp(b));
+            v[((v.len() - 1) as f64 * p).round() as usize]
+        };
+        let mut groups: std::collections::BTreeMap<&str, Vec<f64>> = Default::default();
+        let mut total = Vec::new();
+        for t in &self.all_gpu {
+            total.push(t.gpu_ms_total);
+            for (n, ms) in &t.passes {
+                groups.entry(n).or_default().push(*ms);
+            }
+        }
+        let mut fm = self.all_frame_ms.clone();
+        let mut g = serde_json::Map::new();
+        for (n, v) in groups.iter_mut() {
+            g.insert(n.to_string(), serde_json::json!({"p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
+        }
+        serde_json::json!({
+            "frames": self.frames, "gpu_frames": self.all_gpu.len(), "wall_s": self.started.elapsed().as_secs_f64(),
+            "frame_ms": {"p50": pct(&mut fm, 0.5), "p99": pct(&mut fm, 0.99), "max": pct(&mut fm, 1.0)},
+            "fps_mean": self.all_frame_ms.len() as f64 / (self.all_frame_ms.iter().sum::<f64>() / 1e3),
+            "gpu_ms_total": {"p50": pct(&mut total, 0.5), "p99": pct(&mut total, 0.99), "max": pct(&mut total, 1.0)},
+            "groups": g,
+            "selections": self.engine.selector.completed, "select_mode": format!("{:?}", self.engine.selector.mode),
+            "gpu": self.gpu_name, "size": [self.engine.width, self.engine.height],
+            "path": self.ctl.path.name, "step": self.ctl.step,
+        })
+    }
+
+    fn finish(&mut self, gpu: &GpuContext) {
+        self.engine.finish(gpu);
+        let t = self.engine.drain_timings();
+        self.all_gpu.extend(t);
+        let s = self.summary();
+        eprintln!("stw: summary {}", serde_json::to_string_pretty(&s).unwrap());
+        if let Some(p) = &self.args.stats {
+            let _ = std::fs::write(p.with_extension("summary.json"), serde_json::to_string_pretty(&s).unwrap());
+        }
+    }
+
+    fn key(&mut self, code: KeyCode, down: bool) -> bool {
+        let h = &mut self.ctl.held;
+        match code {
+            KeyCode::KeyW => h.forward = down,
+            KeyCode::KeyS => h.back = down,
+            KeyCode::KeyA => h.left = down,
+            KeyCode::KeyD => h.right = down,
+            KeyCode::KeyE => h.up = down,
+            KeyCode::KeyQ => h.down = down,
+            KeyCode::ArrowLeft => h.turn_left = down,
+            KeyCode::ArrowRight => h.turn_right = down,
+            KeyCode::ArrowUp => h.turn_up = down,
+            KeyCode::ArrowDown => h.turn_down = down,
+            _ if !down => {}
+            KeyCode::Escape => return false,
+            KeyCode::Tab => self.ctl.toggle_mode(),
+            KeyCode::KeyH => self.engine.overlay_on.set(!self.engine.overlay_on.get()),
+            KeyCode::Space => self.ctl.paused = !self.ctl.paused,
+            KeyCode::KeyT => self.engine.shift_minutes(30),
+            KeyCode::KeyG => self.engine.shift_minutes(-30),
+            KeyCode::KeyL => self.engine.debug_levels = !self.engine.debug_levels,
+            KeyCode::Equal => self.ctl.scroll += 1,
+            KeyCode::Minus => self.ctl.scroll -= 1,
+            KeyCode::BracketRight => self.ctl.step = (self.ctl.step * 2).min(64),
+            KeyCode::BracketLeft => self.ctl.step = (self.ctl.step / 2).max(1),
+            _ => {}
+        }
+        true
+    }
+}
+
+fn fmt_m(m: f64) -> String {
+    if m.abs() >= 10_000.0 { format!("{:.1} KM", m / 1e3) } else { format!("{m:.1} M") }
+}
+
+fn fmt_speed(v: f64) -> String {
+    if v >= 1_000.0 { format!("{:.2} KM/S", v / 1e3) } else { format!("{v:.1} M/S") }
+}
+
+// ------------------------------------------------------------------ window
+
+struct Windowed {
+    window: Arc<Window>,
+    gpu: GpuContext,
+    surface: WindowSurface<'static>,
+    run: Run,
+    look: bool,
+}
+
+struct App {
+    args: Option<Args>,
+    state: Option<Windowed>,
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.state.is_some() {
+            return;
+        }
+        let args = self.args.take().unwrap();
+        let (ww, wh) = args.window.unwrap_or(args.size);
+        let attrs = Window::default_attributes()
+            .with_title("Simulate the World: Dive skeleton")
+            .with_inner_size(winit::dpi::PhysicalSize::new(ww, wh));
+        let window = Arc::new(el.create_window(attrs).expect("window"));
+        let size = window.inner_size();
+        let (gpu, surface) = GpuContext::windowed(window.clone(), size.width, size.height, &ContextDesc::reference()).expect("device");
+        eprintln!(
+            "stw: {} ({:?}), surface {:?} {}x{} {:?}",
+            gpu.adapter_info.name, gpu.adapter_info.backend, surface.config.format, surface.config.width, surface.config.height, surface.config.present_mode
+        );
+        let run = Run::new(&gpu, args, surface.config.format);
+        el.set_control_flow(ControlFlow::Poll);
+        window.request_redraw();
+        self.state = Some(Windowed { window, gpu, surface, run, look: false });
+    }
+
+    fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        let Some(s) = self.state.as_mut() else { return };
+        if let DeviceEvent::MouseMotion { delta } = event
+            && s.look
+        {
+            s.run.ctl.mouse.0 += delta.0;
+            s.run.ctl.mouse.1 += delta.1;
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        let Some(s) = self.state.as_mut() else { return };
+        match event {
+            WindowEvent::CloseRequested => {
+                s.run.finish(&s.gpu);
+                el.exit();
+            }
+            WindowEvent::Resized(sz) if sz.width > 0 && sz.height > 0 => {
+                s.surface.config.width = sz.width;
+                s.surface.config.height = sz.height;
+                s.surface.surface.configure(&s.gpu.device, &s.surface.config);
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key
+                    && !s.run.key(code, event.state == ElementState::Pressed)
+                {
+                    s.run.finish(&s.gpu);
+                    el.exit();
+                }
+            }
+            WindowEvent::MouseInput { state, button: MouseButton::Right | MouseButton::Left, .. } => {
+                s.look = state == ElementState::Pressed;
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
+                    MouseScrollDelta::PixelDelta(p) => (p.y / 40.0).round() as i32,
+                };
+                s.run.ctl.scroll += steps;
+            }
+            WindowEvent::RedrawRequested => {
+                let frame = match s.surface.surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+                    other => {
+                        eprintln!("stw: skipping frame: {other:?}");
+                        s.surface.surface.configure(&s.gpu.device, &s.surface.config);
+                        s.window.request_redraw();
+                        return;
+                    }
+                };
+                let view = frame.texture.create_view(&Default::default());
+                let (w, h) = (frame.texture.width(), frame.texture.height());
+                let go = s.run.frame(&s.gpu, (view, w, h));
+                s.gpu.queue.present(frame);
+                if go {
+                    s.window.request_redraw();
+                } else {
+                    s.run.finish(&s.gpu);
+                    el.exit();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ------------------------------------------------------------------ headless
+
+/// Renders the path offscreen (no window); with `--record`, pipes frames to ffmpeg.
+/// Recording reads every frame back and blocks on it, so its timings are not valid.
+fn headless(args: Args) {
+    let gpu = GpuContext::headless().expect("gpu");
+    eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
+    let (w, h) = args.size;
+    let fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let target = glue::texture(&gpu, "app.offscreen", w, h, fmt, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+    let record = args.record.clone();
+    let fps = args.record_fps;
+    let mut run = Run::new(&gpu, args, fmt);
+    let mut ff = record.map(|out| {
+        std::process::Command::new("nice")
+            .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
+            .arg(format!("{w}x{h}"))
+            .args(["-r", &fps.to_string(), "-i", "-", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "4"])
+            .arg(out)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("ffmpeg")
+    });
+    let row = (w * 4).div_ceil(256) * 256;
+    let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("app.readback"),
+        size: row as u64 * h as u64,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    let read = |pixels: &mut Vec<u8>| {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        gpu.queue.submit([enc.finish()]);
+        readback.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        {
+            let data = readback.slice(..).get_mapped_range().expect("mapped");
+            for y in 0..h as usize {
+                pixels[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(&data[y * row as usize..y * row as usize + w as usize * 4]);
+            }
+        }
+        readback.unmap();
+    };
+    if !run.args.shots.is_empty() {
+        // Stills: hold each listed path frame for `warm` frames (selection, pages and
+        // exposure settle), then write the presented image as PPM.
+        std::fs::create_dir_all(&run.args.shots_dir).expect("shots dir");
+        run.ctl.looping = true;
+        for f in run.args.shots.clone() {
+            run.ctl.path_frame = f;
+            run.ctl.paused = true;
+            for _ in 0..run.args.warm {
+                let view = target.create_view(&Default::default());
+                run.frame(&gpu, (view, w, h));
+            }
+            read(&mut pixels);
+            let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
+            let mut out = std::io::BufWriter::new(std::fs::File::create(&p).expect("ppm"));
+            write!(out, "P6\n{w} {h}\n255\n").unwrap();
+            for px in pixels.chunks(4) {
+                out.write_all(&px[..3]).unwrap();
+            }
+            let i = &run.last_info;
+            eprintln!("stw: shot {} -> {} (height {:.0} m, d {:.1} m, clusters {}, holes {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.terrain.clusters, i.terrain.holes, i.ev100);
+        }
+    }
+    while run.args.shots.is_empty() {
+        let view = target.create_view(&Default::default());
+        if !run.frame(&gpu, (view, w, h)) {
+            break;
+        }
+        if let Some(ff) = ff.as_mut() {
+            read(&mut pixels);
+            ff.stdin.as_mut().unwrap().write_all(&pixels).expect("ffmpeg stdin");
+        }
+        if run.frames.is_multiple_of(200) {
+            eprintln!("stw: frame {} path frame {}", run.frames, run.ctl.path_frame);
+        }
+    }
+    run.finish(&gpu);
+    if let Some(mut ff) = ff {
+        drop(ff.stdin.take());
+        let _ = ff.wait();
+    }
+}
+
+fn main() {
+    let args = parse_args();
+    if args.headless {
+        headless(args);
+        return;
+    }
+    let event_loop = EventLoop::new().expect("event loop");
+    let mut app = App { args: Some(args), state: None };
+    event_loop.run_app(&mut app).expect("run");
+}
