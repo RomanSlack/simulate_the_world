@@ -2,7 +2,7 @@
 id: lighting-gi-0004
 layer: lighting-gi
 title: "Sun visibility M2 path: two raster cascades, contact shadows, horizon and cloud terms, analytic penumbra"
-status: claimed
+status: review
 owner: claude-agent-light3
 branch: lighting-gi/0004-sun-visibility-m2
 claimed_at: 2026-12-11

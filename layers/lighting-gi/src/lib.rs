@@ -9,15 +9,18 @@
 //!   `reflect_radiance`, `resolved_scale`);
 //! - [`LightingMode`] and the deterministic sample sequences ([`samples`]).
 //!
-//! The five passes ([`add_lighting`]) are **stubs** today: sun visibility 1, resolved
-//! scale 0, sky visibility 1 with an open cone, the environment filled from a constant
-//! SH9 sky, no water reflection. They exist so the frame order, bindings and determinism
-//! are fixed before the real estimators land (tasks lighting-gi-0002 to 0008, spike S11).
+//! Passes ([`add_lighting`]): `lighting.sun` is real when [`LightingDesc::sun`] is set
+//! ([`sun`], lighting-gi-0004: cached cascades, contact shadows, horizon and cloud terms,
+//! analytic penumbra); otherwise it is a stub writing visibility 1. The other four are
+//! still **stubs**: sky visibility 1 with an open cone, the environment filled from a
+//! constant SH9 sky, no water reflection, horizon pages written by `horizon_gpu` callers.
 
 pub mod atomics;
 pub mod horizon;
 pub mod horizon_gpu;
 pub mod samples;
+pub mod sun;
+pub mod sun_scenes;
 
 use bytemuck::{Pod, Zeroable};
 use stw_render_core::vis::{VIS_BUFFER, VIS_DEPTH};
@@ -32,8 +35,13 @@ pub mod spirv {
     pub const TEST_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/test_probe.spv"));
     /// `cs_horizon`: horizon pages (lighting-gi-0002).
     pub const HORIZON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/horizon.spv"));
+    /// `cs_cull`, `vs_clear`, `vs_caster`: the cached sun cascades (lighting-gi-0004).
+    pub const SUN_CASCADE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun_cascade.spv"));
+    /// `vs_full`, `fs_sun`: per-pixel sun visibility (lighting-gi-0004).
+    pub const SUN_VIS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sun_vis.spv"));
     /// Every compiled module, for the float-atomic guard.
-    pub const ALL: &[(&str, &[u8])] = &[("test_probe", TEST_PROBE), ("horizon", HORIZON)];
+    pub const ALL: &[(&str, &[u8])] =
+        &[("test_probe", TEST_PROBE), ("horizon", HORIZON), ("sun_cascade", SUN_CASCADE), ("sun_vis", SUN_VIS)];
 }
 
 /// Contract resource names (spec "Outputs"). Formats are part of the contract.
@@ -197,6 +205,7 @@ pub struct Lighting {
     pub world_seed: u64,
     sky_sh9: [[f32; 3]; 9],
     sampler: wgpu::Sampler,
+    sun: Option<sun::SharedSun>,
 }
 
 /// Configuration of [`add_lighting`].
@@ -210,6 +219,8 @@ pub struct LightingDesc {
     pub horizon_pages: u32,
     /// Sky radiance SH9 (rgb) until `atmosphere.sky_sh9` exists.
     pub sky_sh9: [[f32; 3]; 9],
+    /// The real `lighting.sun` ([`sun::SunDesc`]); `None` keeps the stub (visibility 1).
+    pub sun: Option<sun::SunDesc>,
 }
 
 /// A uniform overcast-like sky of radiance `l` (W m^-2 sr^-1): only the DC term.
@@ -278,7 +289,18 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
     gpu.queue.write_buffer(&bn, 0, bytemuck::cast_slice(&ranks));
     graph.import_buffer(LIGHTING_BLUE_NOISE, bn);
 
+    let mut sun_state = None;
     for pass in stub_passes() {
+        if pass.0.name == "lighting.sun"
+            && let Some(sd) = &desc.sun
+        {
+            let (state, passes) = sun::create(graph, gpu, sd, desc.width, desc.height, desc.mode, desc.world_seed);
+            for p in passes {
+                graph.add_pass(p);
+            }
+            sun_state = Some(state);
+            continue;
+        }
         graph.add_pass(Box::new(pass));
     }
     let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
@@ -295,6 +317,7 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
         world_seed: desc.world_seed,
         sky_sh9: desc.sky_sh9,
         sampler,
+        sun: sun_state,
     };
     l.set_sky_sh9(graph, gpu, desc.sky_sh9);
     l
@@ -304,6 +327,28 @@ impl Lighting {
     /// Writes `light.key` for the next frame.
     pub fn write_frame(&self, graph: &FrameGraph, gpu: &GpuContext, f: &LightFrame) {
         gpu.queue.write_buffer(graph.resources().buffer(LIGHT_KEY), 0, bytemuck::bytes_of(&self.uniform(f)));
+    }
+
+    /// Plans the cached cascades and writes `lighting.sun`'s inputs for the next frame
+    /// (call once per frame, before `run_frame`). Panics if the real sun pass is off.
+    pub fn write_sun(&self, gpu: &GpuContext, f: &sun::SunFrame) -> sun::CascadePlan {
+        self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut().write_frame(gpu, f)
+    }
+
+    /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).
+    pub fn reset_sun_cache(&self) {
+        if let Some(s) = &self.sun
+            && let Some(p) = s.borrow_mut().planner.as_mut()
+        {
+            p.reset();
+        }
+    }
+
+    /// Replaces the cloud transmittance input map (provisional until clouds-0006 publishes
+    /// `cloud_sun_transmittance`). Linear filterable float format, values in [0, 1];
+    /// placed by [`sun::SunFrame::cloud`].
+    pub fn set_cloud_map(&self, graph: &mut FrameGraph, texture: wgpu::Texture) {
+        graph.import_texture(sun::CLOUD_TRANSMITTANCE_INPUT, texture);
     }
 
     /// The `light.key` contents for frame `f`.
