@@ -2,7 +2,7 @@
 id: atmosphere-0006
 layer: atmosphere
 title: "Orbit view: per-pixel ray march above 100 km, nadir-fitted sphere, limb test"
-status: review
+status: done
 owner: claude-agent-sky5, claude-agent-sky6 (0006b)
 branch: atmosphere/0006b-orbit-fix (was atmosphere/0006-orbit-limb)
 claimed_at: 2026-12-11
