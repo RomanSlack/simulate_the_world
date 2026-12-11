@@ -53,7 +53,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 |---|---|---|---|---|---|
 | [x] | `atmosphere` | Physically based scattering, aerial perspective, haze | all | yes | M1 |
 | [ ] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M0 |
-| [ ] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 | yes | M0 |
+| [x] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 (seen as sky from all) | yes | M1 |
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
 | [ ] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M0 |
 | [ ] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur | B3-B6 | yes | M0 |
