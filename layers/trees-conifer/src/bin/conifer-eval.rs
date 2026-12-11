@@ -13,6 +13,11 @@
 //!       world-state open question 3 for growth@2/3/4: centre tree of a 5x5 grow-stand vs the
 //!       same tree with the other 24 captured as neighbour cones at each foliage density
 //!       (mm of shoot per voxel), plus open grown. One JSON line per run.
+//!   conifer-eval crownprofile [--seeds 1|2 | --addrs a,b,..] [--base growth@N] [--bin-mm 250]
+//!       trees-conifer-0013: crown profile of the open-grown 80-year measure trees for the
+//!       lower-crown evidence: per height bin, foliated shoot length and the 95th
+//!       percentile / max horizontal distance of foliated shoot ends from the stem axis
+//!       (Ferrarese et al. 2015's crown envelope). One JSON line per tree.
 
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
@@ -74,8 +79,9 @@ fn main() {
         Some("cold") => cold(),
         Some("compare") => compare(),
         Some("nbprofile") => nbprofile(),
+        Some("crownprofile") => crownprofile(),
         _ => {
-            eprintln!("usage: conifer-eval measure|golden-author|golden-check|cold|compare|nbprofile (see source header)");
+            eprintln!("usage: conifer-eval measure|golden-author|golden-check|cold|compare|nbprofile|crownprofile (see source header)");
             std::process::exit(2);
         }
     }
@@ -397,6 +403,91 @@ fn cold() {
     }
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
     println!("{{\"cold_replay_s_median\":{:.3},\"cold_replay_s_min\":{:.3},\"reps\":{reps},\"loadavg_end\":\"{}\"}}", times[times.len() / 2], times[0], loadavg());
+}
+
+// ------------------------------------------------------------- crownprofile (trees-conifer-0013)
+
+/// Crown envelope and foliage by height of the `measure` trees (same addresses, same
+/// table, year 80), for comparison with published crown profiles (Ferrarese et al.
+/// 2015, terrestrial lidar: 95th percentile distance from the bole per 0.25 m bin) and
+/// crown bulk density by section (Brown 1978). Evaluation only; growth is untouched.
+fn crownprofile() {
+    let alt = flag("--seeds").as_deref() == Some("2");
+    let addrs: Vec<u64> = if let Some(a) = flag("--addrs") {
+        a.split(',').map(|x| x.parse().expect("--addrs a,b,..")).collect()
+    } else if alt {
+        vec![21, 22, 23, 24]
+    } else {
+        vec![7, 8, 9, 10]
+    };
+    let bin_um: i64 = flag("--bin-mm").and_then(|b| b.parse::<i64>().ok()).unwrap_or(250) * 1000;
+    let base_name = base_name();
+    let rows: Vec<String> = addrs
+        .par_iter()
+        .map(|&addr| {
+            let sp = table(&base_name);
+            let mut s = Stand::seeded(S5_SEED, &square_stand(addr, 1, 2_500_000), sp);
+            while s.year < YEARS as u16 {
+                s.step();
+            }
+            let (t, y) = (&s.trees[0], s.year);
+            let a = arch::measure(t, y, &s.sp, &Optics::default());
+            let base = t.nodes[0].pos;
+            let nb = ((a.height_m * 1e6) as i64 / bin_um + 1) as usize;
+            // Stem axis per bin: mean xy of order-0 node ends in the bin (base xy if none).
+            let mut axis = vec![(0f64, 0f64, 0u32); nb];
+            for nd in &t.nodes {
+                if nd.order == 0 {
+                    let k = (((nd.pos[2] - base[2]) as i64).max(0) / bin_um) as usize;
+                    if k < nb {
+                        axis[k].0 += (nd.pos[0] - base[0]) as f64 / 1e6;
+                        axis[k].1 += (nd.pos[1] - base[1]) as f64 / 1e6;
+                        axis[k].2 += 1;
+                    }
+                }
+            }
+            let mut d: Vec<Vec<f64>> = vec![Vec::new(); nb];
+            let mut len = vec![0f64; nb];
+            for nd in t.nodes.iter().skip(1) {
+                if !arch::foliated(nd, y, &s.sp) {
+                    continue;
+                }
+                let z = ((nd.pos[2] - base[2]) as i64).max(0);
+                let k = ((z / bin_um) as usize).min(nb - 1);
+                let (ax, ay) = if axis[k].2 > 0 { (axis[k].0 / axis[k].2 as f64, axis[k].1 / axis[k].2 as f64) } else { (0.0, 0.0) };
+                let (x, yy) = ((nd.pos[0] - base[0]) as f64 / 1e6 - ax, (nd.pos[1] - base[1]) as f64 / 1e6 - ay);
+                d[k].push((x * x + yy * yy).sqrt());
+                let p = t.nodes[nd.parent as usize].pos;
+                let (dx, dy, dz) = ((nd.pos[0] - p[0]) as f64, (nd.pos[1] - p[1]) as f64, (nd.pos[2] - p[2]) as f64);
+                len[k] += (dx * dx + dy * dy + dz * dz).sqrt() / 1e6;
+            }
+            let mut r95 = Vec::with_capacity(nb);
+            let mut rmax = Vec::with_capacity(nb);
+            let mut n = Vec::with_capacity(nb);
+            for v in d.iter_mut() {
+                v.sort_by(|p, q| p.partial_cmp(q).unwrap());
+                n.push(v.len());
+                r95.push(if v.is_empty() { 0.0 } else { v[(v.len() * 95 / 100).min(v.len() - 1)] });
+                rmax.push(v.last().copied().unwrap_or(0.0));
+            }
+            let f = |x: &[f64]| x.iter().map(|v| format!("{v:.4}")).collect::<Vec<_>>().join(",");
+            format!(
+                "{{\"base\":\"{base_name}\",\"address\":{addr},\"year\":{y},\"height_m\":{:.4},\"dbh_cm\":{:.3},\"crown_radius95_m\":{:.4},\"hash\":\"{}\",\"bin_m\":{},\"r95_m\":[{}],\"rmax_m\":[{}],\"shoot_len_m\":[{}],\"n_ends\":{:?}}}",
+                a.height_m,
+                a.dbh_cm,
+                a.crown_radius95_m,
+                s.spike_hash(),
+                bin_um as f64 / 1e6,
+                f(&r95),
+                f(&rmax),
+                f(&len),
+                n
+            )
+        })
+        .collect();
+    for r in rows {
+        println!("{r}");
+    }
 }
 
 // ------------------------------------------------------------- nbprofile (trees-conifer-0010)
