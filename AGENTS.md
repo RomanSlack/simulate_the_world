@@ -81,6 +81,10 @@ Followed by: goal, context, acceptance criteria (measurable), and notes.
 
 Anything visual you produce (renders, contact sheets, charts, videos) gets a copy in `gallery/YYYY-MM-DD/` with a one-line caption in that day's `index.md`, as soon as it exists. The owner watches progress there. Size rules in [gallery/README.md](gallery/README.md).
 
+## Needs the owner
+
+Anything only the owner can do (field photos, sudo commands, decisions reserved for a human) goes in [docs/needs-you.json](docs/needs-you.json), not only in a report. `tools/needs-you.py` renders it every minute to `$STW_DATA/inbox/index.html`, with a drop folder per item under `$STW_DATA/inbox/` (never in git). Close an item by removing it once its folder or answer is used.
+
 ## Journal
 
 Append to `journal/YYYY-MM-DD.md` (today's date) at the end of every working session and whenever something surprising turns up: findings with numbers, decisions and where they are recorded, anything we changed our minds about, open questions, next steps. Format in [journal/README.md](journal/README.md). Read the last few entries before starting work.
