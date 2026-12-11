@@ -364,6 +364,45 @@ fn hotj(@builtin(global_invocation_id) gid: vec3u) {
     if (a && b) { atomicAdd(&acc[j * 4u + 3u], 1u); }
 }
 
+// sunlit fraction of the first-visible surface by height, measured vs the statistical model J / P_v
+// (uncorrected). 36 geometries j: sun zenith node (0, 20, 40, 60, 75, 85 deg) x view zenith 40/70/85 x
+// view azimuth 90/180 deg from the sun. acc[(j * (NL + 1) + layer) * 3]: hits, +1 sunlit, +2 sum of
+// model J / P_v x 1e3; layer NL = soil.
+@compute @workgroup_size(64)
+fn sunlit(@builtin(global_invocation_id) gid: vec3u) {
+    let nr = u.ctl.z;
+    let j = gi(gid) / nr;
+    if (j >= 36u) { return; }
+    rs = h4(gi(gid), u.ctl.y, 0x5011u, 4u);
+    g_ovr = u.ovr.xy;
+    let tw = rnd() * 100.0;
+    let ths = radians(array<f32, 6>(0.0, 20.0, 40.0, 60.0, 75.0, 85.0)[j / 6u]);
+    let thv = radians(array<f32, 3>(40.0, 70.0, 85.0)[(j / 2u) % 3u]);
+    let dp = radians(select(90.0, 180.0, (j % 2u) == 1u));
+    let s = vec3f(sin(ths), 0.0, cos(ths));
+    let v = vec3f(sin(thv) * cos(dp), sin(thv) * sin(dp), cos(thv));
+    let o = vec3f(rand_xy(), 0.0) + v * ((HTOP + 0.01) / v.z);
+    let h = trace(o, -v, 1e9, false, tw, 0u);
+    if (h.kind == 0u) { return; }
+    let x = o - v * h.t;
+    var li = NL;
+    var skip = 0u;
+    var xs = x + vec3f(0.0, 0.0, 1e-4);
+    if (h.kind == 1u) {
+        li = min(u32(max(x.z, 0.0) / DZ), NL - 1u);
+        skip = h.id;
+        xs = x;
+    }
+    let lit = trace(xs, s, 1e9, true, tw, skip).kind == 0u;
+    let dn = dnode(g_ovr.x);
+    let bn = bnode(g_ovr.y);
+    let g = gaps(max(x.z, 0.0), v, s, kdir(v, dn, bn), kdir(s, dn, bn), lai_at(dn), bn);
+    let k = (j * (NL + 1u) + li) * 3u;
+    atomicAdd(&acc[k], 1u);
+    if (lit) { atomicAdd(&acc[k + 1u], 1u); }
+    atomicAdd(&acc[k + 2u], u32(round(1e3 * clamp(g.y / max(g.x, 1e-6), 0.0, 1.0))));
+}
+
 // hero blade: u.ctl.w == 0: the tallest wide blade rooted within 0.5 m of the origin; else the blade with id u.ctl.w.
 // outb[0..2] = (root, hw), (q1, q2), (eu, len, id)
 @compute @workgroup_size(64)

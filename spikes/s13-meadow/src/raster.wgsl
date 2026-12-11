@@ -248,7 +248,7 @@ fn fs_blade(i: VO) -> @location(0) vec4f {
     let st = stat_at(w, v, 0.0);
     let z = max(w.z, 0.0);
     let g = gaps(z, v, s, st.kv, st.ks, st.lai, st.bn);
-    var vis = g.y / max(g.x, 1e-6);
+    var vis = g.y / max(g.x, 1e-6) * sunc_z(s, z);
     // normal-offset lookup (2 texels toward the lit face): a blade must not shadow itself through the
     // 3x3 filter footprint, which spans its own width
     let sm = sm_vis(w + select(-nf, nf, dot(nf, s) > 0.0) * 0.003);
@@ -371,6 +371,7 @@ fn logmean(a: f32, b: f32) -> f32 {
 fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
     let st = stat_at(w, v, fw);
     let s = u.sun.xyz;
+    let scn = sz_node(s);
     let mv = max(v.z, 0.035);
     // Per layer: leaf area da_i, sun-and-view gap J_i and view gap P_i, integrated exactly over the layer
     // (log-mean of the boundary values; a midpoint rule is far off at grazing views where one layer is
@@ -386,7 +387,7 @@ fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
     for (var i = 0u; i < NL; i++) {
         let da = st.lai * lad_frac(st.bn, i);
         if (da <= 0.0) { continue; }
-        let jm = da * logmean(ga[i + 1u].y, ga[i].y);
+        let jm = da * logmean(ga[i + 1u].y, ga[i].y) * sunc_l(scn, i);
         let pm = da * logmean(ga[i + 1u].x, ga[i].x);
         let g = mix(lut_get(la, st.bn.i0, i), lut_get(la, st.bn.i1, i), st.bn.f);
         gam += jm * g.rgb;

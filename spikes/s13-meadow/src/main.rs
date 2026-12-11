@@ -34,7 +34,9 @@ const T_MISC: usize = 6230;
 const T_VSKY: usize = 6238;
 const T_VF: usize = 6463; // sky irradiance on a face with normal z = -1 + k/4, per height: [ND][NB][NL+1][9]
 const T_VL: usize = 8488; // sky irradiance on the leaves of a layer, both faces averaged: [ND][NB][NL]
-const T_SIZE: usize = 8688;
+const T_SUNC: usize = 8688; // sunlit-fraction correction [NSZ][NL] (measured)
+const NSZ: usize = 6;
+const T_SIZE: usize = 8736;
 const HTOP: f64 = 0.42;
 const THMAX: f64 = 1.53589;
 const PA1: u32 = 0x2C1B3C6D;
@@ -429,7 +431,7 @@ impl Tracer {
         let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
         let sm = shader(d, "trace", include_str!("trace.wgsl"));
         let mut pipes = std::collections::HashMap::new();
-        for e in ["refr", "kgap", "stats", "recol", "hotj", "pick"] {
+        for e in ["refr", "kgap", "stats", "recol", "hotj", "sunlit", "pick"] {
             pipes.insert(
                 e,
                 d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -812,6 +814,10 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
     }
     log.insert("hotspot_meas".into(), serde_json::json!(meas.iter().map(|m| [m.0, m.1 .0, m.1 .1, m.2, m.3, m.4, model(hp, m.1, m.2, m.3), model((single.1, single.1, 1.0, 1.0), m.1, m.2, m.3)]).collect::<Vec<_>>()));
     log.insert("hotspot_fit".into(), serde_json::json!({"l1": hp.0, "l2": hp.1, "a": hp.2, "across_over_along": hp.3, "rms_rel": best.0.sqrt(), "single_l": single.1, "single_rms_rel": single.0.sqrt(), "theta_s_deg": 40.0, "density": 0.68, "bend": 0.3}));
+    // 5. sunlit fraction of blade surface vs the random-point model (clumping in tussocks)
+    let (sc_tab, sc_rows) = measure_sunlit(g, tr, &tab, if quick { 32768 } else { 262144 });
+    tab[T_SUNC..T_SUNC + NSZ * NL].copy_from_slice(&sc_tab);
+    log.insert("sunlit_meas".into(), serde_json::json!(sc_rows));
     log.insert("lai1".into(), serde_json::json!(lai1));
     log.insert("pmin".into(), serde_json::json!(pmin));
     log.insert("seconds".into(), serde_json::json!(t0.elapsed().as_secs_f64()));
@@ -820,6 +826,48 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
     std::fs::write(od.join("structure.json"), serde_json::to_string_pretty(&serde_json::Value::Object(log)).unwrap()).unwrap();
     std::fs::write(od.join("structure.bin"), bytemuck::cast_slice(&tab)).unwrap();
     Structure { tab, lai1, hot_l }
+}
+/// Sunlit fraction of visible blade surface vs the uncorrected model J / P_v, per sun zenith node and
+/// layer (averaged over 6 view directions, at density 0.68, bend 0.3). Returns (ratios [NSZ][NL], log rows).
+fn measure_sunlit(g: &Gpu, tr: &Tracer, tab: &[f32], n: u32) -> (Vec<f32>, Vec<serde_json::Value>) {
+    let sc = scene("a");
+    let cam = look(DVec3::new(0.0, -5.0, 2.0), DVec3::ZERO, 60.0);
+    let mut u = make_uni(&sc, &cam, cam.pos, 0.0, 64, 64, &Opts::default());
+    let mut t = tab.to_vec();
+    for x in &mut t[T_SUNC..T_SUNC + NSZ * NL] {
+        *x = 1.0;
+    }
+    tr.set_tab(g, &t);
+    u.ctl[2] = n;
+    u.ovr = [0.68, 0.3, 0.0, 0.0];
+    tr.clear(g);
+    tr.run1d(g, "sunlit", &u, 36 * n as u64, 1);
+    let r = tr.acc_u32(g, 36 * (NL + 1) * 3);
+    let mut out = vec![1f32; NSZ * NL];
+    let mut rows = vec![];
+    for iz in 0..NSZ {
+        let mut line = format!("sunlit vs model, sun zenith {:2}:", [0, 20, 40, 60, 75, 85][iz]);
+        for l in 0..=NL {
+            let (mut c, mut lit, mut md) = (0f64, 0f64, 0f64);
+            for jv in 0..6 {
+                let k = ((iz * 6 + jv) * (NL + 1) + l) * 3;
+                c += r[k] as f64;
+                lit += r[k + 1] as f64;
+                md += r[k + 2] as f64 / 1e3;
+            }
+            if c < 400.0 || md <= 0.0 {
+                line += "    -   ";
+                continue;
+            }
+            line += &format!(" {:.3}", lit / md);
+            if l < NL {
+                out[iz * NL + l] = (lit / md) as f32;
+            }
+            rows.push({ let zd = [0, 20, 40, 60, 75, 85][iz]; serde_json::json!([zd, l, c, lit / c, md / c]) });
+        }
+        eprintln!("{line}");
+    }
+    (out, rows)
 }
 fn load_structure() -> Structure {
     let raw = std::fs::read(out_dir().join("structure.bin")).expect("run `structure` first");
@@ -1410,6 +1458,11 @@ fn main() {
     let fov = if a.has("--eye") { FOV_EYE } else { FOV_CAM };
     let obs = if a.has("--eye") { "eye" } else { "cam" };
     match mode.as_str() {
+        "sunlit" => {
+            let n: u32 = a.get("--n", if quick { 32768 } else { 262144 });
+            let (_, rows) = measure_sunlit(&g, &tr, &tabv, n);
+            std::fs::write(od.join("sunlit.json"), serde_json::to_string(&rows).unwrap()).unwrap();
+        }
         "still" => {
             let dist: f64 = a.v.get(1).and_then(|s| s.parse().ok()).unwrap_or(50.0);
             let t: f64 = a.get("--t", 0.0);

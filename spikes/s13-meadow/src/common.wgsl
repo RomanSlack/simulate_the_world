@@ -27,7 +27,9 @@ const T_MISC: u32 = 6230u;  // hotspot: [0] l1 (m), [1] l2 (m), [2] weight of l1
 const T_VSKY: u32 = 6238u;  // runtime light input: sky visibility at layer boundaries [ND][NB][NL+1]
 const T_VF: u32 = 6463u;   // runtime light input: sky irradiance on a face (normal z = -1 + k/4) per height [ND][NB][NL+1][9]
 const T_VL: u32 = 8488u;   // runtime light input: sky irradiance on both faces of a layer's leaves [ND][NB][NL]
-const T_SIZE: u32 = 8688u;
+const T_SUNC: u32 = 8688u; // sunlit-fraction correction of blade surface vs the random-point model: [NSZ sun zeniths][NL]
+const NSZ: u32 = 6u;
+const T_SIZE: u32 = 8736u;
 const NEAR: f32 = 0.002;
 fn cam_ray(pix: vec2f) -> vec3f {
     let asp = u.res.x / u.res.y;
@@ -425,4 +427,26 @@ fn vleaf_at(dn: DB, bn: DB, i: u32) -> f32 {
         acc += wgt * tab[T_VL + (id * NB + ib) * NL + i];
     }
     return acc;
+}
+
+// Sun zenith nodes of the sunlit correction (degrees): 0, 20, 40, 60, 75, 85.
+fn sz_node(s: vec3f) -> DB {
+    let th = degrees(acos(clamp(s.z, 0.0, 1.0)));
+    var x: f32;
+    if (th < 60.0) { x = th / 20.0; } else { x = 3.0 + min((th - 60.0) / 15.0, 1.0) + max(th - 75.0, 0.0) / 10.0; }
+    return node(x, NSZ);
+}
+// Measured ratio of the sunlit fraction of visible blade surface to the model J / P_v, per layer:
+// blades sit in tussocks, so a point on a blade is shaded by its own tussock more than a random point
+// at the same height. 0 in the table (not measured) reads as 1.
+fn sunc_l(sn: DB, li: u32) -> f32 {
+    let a = tab[T_SUNC + sn.i0 * NL + li];
+    let b = tab[T_SUNC + sn.i1 * NL + li];
+    return mix(select(a, 1.0, a <= 0.0), select(b, 1.0, b <= 0.0), sn.f);
+}
+fn sunc_z(s: vec3f, z: f32) -> f32 {
+    let sn = sz_node(s);
+    let x = clamp(z / DZ - 0.5, 0.0, f32(NL - 1u));
+    let i = u32(floor(x));
+    return mix(sunc_l(sn, i), sunc_l(sn, min(i + 1u, NL - 1u)), x - f32(i));
 }

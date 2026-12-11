@@ -117,10 +117,25 @@ def compare(eng, ref, mask, obs, meta):
         out["blocks"] = int(full.sum())
     ye, le_ab = observe(eng, obs, meta)
     yr, lr_ab = observe(ref, obs, meta)
-    out["luma_step"] = float(ye[m].mean() - yr[m].mean())  # 8-bit levels (cam) or L* (eye)
+    # pixel-mean display step: includes the tone curve's bias on per-pixel noise and texture (Jensen),
+    # so a noisy reference reads darker than its mean; kept for information only
+    out["luma_step_px"] = float(ye[m].mean() - yr[m].mean())
+    # footprint step (the gated number): display value of the linear mean over 8 x 8 reference-pixel
+    # blocks (masked), engine minus reference, weighted by meadow pixels per block
+    b8 = 8
+    mb = blocks(m.astype(float), b8)
+    cnt = mb.sum((1, 3))
+    ok = cnt >= 0.25 * b8 * b8
+    if ok.sum() >= 1:
+        me = (blocks(eng, b8) * mb[..., None]).sum((1, 3)) / np.maximum(cnt, 1)[..., None]
+        mr = (blocks(ref, b8) * mb[..., None]).sum((1, 3)) / np.maximum(cnt, 1)[..., None]
+        ybe, lbe = observe(me, obs, meta)
+        ybr, lbr = observe(mr, obs, meta)
+        wgt = cnt[ok]
+        out["luma_step"] = float(((ybe - ybr)[ok] * wgt).sum() / wgt.sum())  # 8-bit levels (cam) or L* (eye)
+        out["luma_step_abs_p95"] = float(np.percentile(np.abs(ybe - ybr)[ok], 95))
+        out["dE_block_mean"] = float((np.linalg.norm(lbe - lbr, axis=-1)[ok] * wgt).sum() / wgt.sum())
     if full.sum() >= 1:
-        ab_e, ab_r = blocks(le_ab).mean((1, 3)), blocks(lr_ab).mean((1, 3))
-        out["dE_block_mean"] = float(np.linalg.norm(ab_e - ab_r, axis=-1)[full].mean())
         sd_e = blocks(ye).std((1, 3))[full].mean()
         sd_r = blocks(yr).std((1, 3))[full].mean()
         out["texture_ratio"] = float(sd_e / max(sd_r, 1e-6))
