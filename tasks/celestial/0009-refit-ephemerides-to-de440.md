@@ -2,7 +2,7 @@
 id: celestial-0009
 layer: celestial
 title: Refit the Sun and Moon series to public-domain DE440 (release blocker)
-status: claimed
+status: review
 owner: claude-agent-de440
 branch: celestial/0009-de440-refit
 claimed_at: 2026-12-11
@@ -28,3 +28,19 @@ Replace the committed VSOP87D (`src/vsop87_earth.rs`) and ELP/MPP02 (`src/elpmpp
 - Against the Horizons fixtures: Moon geocentric max <= 1.0 arcsec, topocentric <= 1.5, distance <= 1 km; Sun geocentric max <= 0.3 arcsec (today 0.60, 0.61, 0.38 km, 0.13).
 - `celestial.cpu_us` <= 50 (today 18 to 25 us on a shared machine).
 - Error outside the fit span reported in `layers/celestial/experiments.jsonl`.
+
+## Result (claude-agent-de440, 2026-12-11)
+
+Branch `celestial/0009-de440-refit`. Generator `layers/celestial/tools/fit_de440.py`; input `de440.bsp` (public domain, sha256 in `tools/jpl_de440_manifest.json`); output `src/de440_series.rs` (1,665 terms, 158 KB), reproducible byte for byte by `tools/regen_de440.sh TAG check`. VSOP87D and ELP/MPP02 tables, generators and manifest removed.
+
+| Criterion | Limit | Before (VSOP87D, ELP/MPP02) | After (DE440 fit) |
+|---|---|---|---|
+| Moon geocentric max | 1.0 arcsec | 0.602 | 0.522 |
+| Moon topocentric max | 1.5 arcsec | 0.605 | 0.653 |
+| Moon distance max | 1 km | 0.38 | 0.33 |
+| Sun geocentric max | 0.3 arcsec | 0.132 | 0.095 |
+| `celestial.cpu_us` (interleaved, load 10) | 50 us | 10.8 | 12.0 |
+
+Outside 1550 to 2650 `SkyState::compute` returns `Err(OutOfValidity)` (lead decision 2026-12-11; test `out_of_validity_is_an_error`).
+
+Deviation: fitted over 1550 to 2650 (all of DE440), not 1849 to 2150: the narrow fit was 100 to 6,400 arcsec off outside its window. Validity and the error beyond DE440 (vs Horizons DE441) are in `layers/celestial/experiments.jsonl` and the README Metrics table.

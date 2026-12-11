@@ -1,101 +1,61 @@
-//! Apparent geocentric position of the Sun.
+//! Geocentric position of the Sun.
 //!
-//! Method: Meeus 1998, ch. 25 "higher accuracy": heliocentric Earth from
-//! VSOP87D (truncated, see `tools/gen_vsop87.py`: truncation error under
-//! 0.05 arcsec over 1000 to 3000 CE), reversed to geocentric, corrected to the
-//! FK5 frame, plus nutation in longitude and annual aberration
-//! (-20.4898 arcsec / R, which also accounts for light time).
+//! Method: series fitted to JPL DE440 (Park et al. 2021, public domain) by
+//! `tools/fit_de440.py` (celestial-0009): the Sun's geocentric longitude,
+//! latitude and distance in a fixed J2000 ecliptic frame, so the Earth's
+//! motion about the Earth-Moon barycentre (6.4 arcsec) is included.
+//!
+//! Apparent place: for a geocentric observer, light time plus annual
+//! aberration is S(t) + tau (v_earth - v_sun) = S(t) - tau dS/dt to first
+//! order, with S the geometric geocentric Sun and tau = |S| / c (499 s). The
+//! Earth's heliocentric velocity -dS/dt also drives the stars' aberration.
 
-use crate::earth::ARCSEC;
-use crate::fastmath;
+use glam::DVec3;
+
+use crate::de440_series as s;
+use crate::series::{Coordinate, geocentric};
 use crate::time::Tt;
-use crate::vsop87_earth::{EARTH_B, EARTH_L, EARTH_R};
 
-/// Sum of A cos(B + C tau) and its derivative over one group. Four partial
-/// sums, so the compiler can evaluate several terms at once.
-fn group_sum(group: &[(f64, f64, f64)], tau: f64) -> (f64, f64) {
-    let term = |&(a, b, c): &(f64, f64, f64)| {
-        let (sn, cs) = fastmath::sin_cos(b + c * tau);
-        (a * cs, -a * c * sn)
-    };
-    let (mut s, mut ds) = ([0.0; 4], [0.0; 4]);
-    let chunks = group.chunks_exact(4);
-    let (mut rs, mut rds) = (0.0, 0.0);
-    for x in chunks.remainder() {
-        let (v, d) = term(x);
-        rs += v;
-        rds += d;
-    }
-    for c in chunks {
-        for k in 0..4 {
-            let (v, d) = term(&c[k]);
-            s[k] += v;
-            ds[k] += d;
-        }
-    }
-    (
-        (s[0] + s[1]) + (s[2] + s[3]) + rs,
-        (ds[0] + ds[1]) + (ds[2] + ds[3]) + rds,
-    )
+/// Speed of light (m/s).
+pub(crate) const C_M_S: f64 = 299_792_458.0;
+const ARCSEC: f64 = std::f64::consts::PI / 648_000.0;
+
+static LON: Coordinate = Coordinate {
+    poly: &s::SUN_LON_POLY,
+    scale: ARCSEC,
+    t0: &s::SUN_LON_T0,
+    t1: &s::SUN_LON_T1,
+    t2: &s::SUN_LON_T2,
+    rate_terms: s::SUN_LON_RATE_TERMS,
+};
+static LAT: Coordinate = Coordinate {
+    poly: &s::SUN_LAT_POLY,
+    scale: ARCSEC,
+    t0: &s::SUN_LAT_T0,
+    t1: &s::SUN_LAT_T1,
+    t2: &s::SUN_LAT_T2,
+    rate_terms: s::SUN_LAT_RATE_TERMS,
+};
+static DIST: Coordinate = Coordinate {
+    poly: &s::SUN_DIST_POLY,
+    scale: 1.0,
+    t0: &s::SUN_DIST_T0,
+    t1: &s::SUN_DIST_T1,
+    t2: &s::SUN_DIST_T2,
+    rate_terms: s::SUN_DIST_RATE_TERMS,
+};
+
+/// Geometric geocentric position of the Sun at TT `t` (metres, ICRS axes) and
+/// its rate of change (m/s), which is minus the Earth's heliocentric velocity.
+/// TDB is taken equal to TT (under 2 ms).
+pub fn sun_geocentric_geometric(t: Tt) -> (DVec3, DVec3) {
+    geocentric(&LON, &LAT, &DIST, t)
 }
 
-/// Value and derivative (per millennium) of sum_alpha tau^alpha sum A cos(B + C tau).
-fn series(terms: &[&[(f64, f64, f64)]], tau: f64) -> (f64, f64) {
-    let (mut total, mut rate) = (0.0, 0.0);
-    let (mut power, mut dpower) = (1.0, 0.0); // tau^alpha, alpha tau^(alpha-1)
-    for (alpha, group) in terms.iter().enumerate() {
-        let (s, ds) = group_sum(group, tau);
-        total += s * power;
-        rate += s * dpower + ds * power;
-        dpower = (alpha + 1) as f64 * power;
-        power *= tau;
-    }
-    (total, rate)
-}
-
-/// Heliocentric ecliptic longitude, latitude (radians, dynamical ecliptic and
-/// equinox of date) and distance (au) of the Earth, VSOP87D truncated.
-pub fn earth_heliocentric(t: Tt) -> (f64, f64, f64) {
-    earth_heliocentric_with_rates(t).0
-}
-
-/// [`earth_heliocentric`] and its time derivatives (rad/day, rad/day, au/day),
-/// from one pass over the series.
-pub fn earth_heliocentric_with_rates(t: Tt) -> ((f64, f64, f64), (f64, f64, f64)) {
-    let tau = t.centuries() / 10.0; // TDB taken equal to TT (under 2 ms apart)
-    let (l, dl) = series(&EARTH_L, tau);
-    let (b, db) = series(&EARTH_B, tau);
-    let (r, dr) = series(&EARTH_R, tau);
-    const DAYS_PER_MILLENNIUM: f64 = 365_250.0;
-    (
-        (l, b, r),
-        (
-            dl / DAYS_PER_MILLENNIUM,
-            db / DAYS_PER_MILLENNIUM,
-            dr / DAYS_PER_MILLENNIUM,
-        ),
-    )
-}
-
-/// Apparent geocentric ecliptic longitude and latitude of the Sun (radians,
-/// FK5, true equinox of date) and its distance (au), given the nutation in
-/// longitude `dpsi` (radians).
-pub fn sun_apparent_ecliptic(t: Tt, dpsi: f64) -> (f64, f64, f64) {
-    sun_apparent_from_earth(t, earth_heliocentric(t), dpsi)
-}
-
-/// [`sun_apparent_ecliptic`] from an already evaluated heliocentric Earth
-/// position `(l, b, r)` at `t`.
-pub fn sun_apparent_from_earth(t: Tt, (l, b, r): (f64, f64, f64), dpsi: f64) -> (f64, f64, f64) {
-    let tc = t.centuries();
-    let theta = l + std::f64::consts::PI;
-    let beta = -b;
-    // FK5 correction (Meeus eq. 32.3).
-    let lp = theta - (1.397 * tc + 0.000_31 * tc * tc).to_radians();
-    let theta = theta - 0.090_33 * ARCSEC;
-    let beta = beta + 0.039_16 * ARCSEC * (lp.cos() - lp.sin());
-    let lon = theta + dpsi - 20.4898 * ARCSEC / r;
-    (lon.rem_euclid(std::f64::consts::TAU), beta, r)
+/// Apparent geocentric position of the Sun (metres, ICRS axes, light time and
+/// annual aberration applied), from [`sun_geocentric_geometric`]'s output.
+pub fn sun_apparent_from_geometric(x: DVec3, v: DVec3) -> DVec3 {
+    x - v * (x.length() / C_M_S)
 }
 
 #[cfg(test)]
@@ -103,29 +63,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn truncation_vs_full_vsop87() {
-        // Date of Meeus 1998 example 25.b (1992 October 13.0 TD). Reference is
-        // the full VSOP87D series (2,425 terms) evaluated by tools/gen_vsop87.py:
-        // L = -43.634849268 rad, B = -3.6067e-6 rad, R = 0.997608520 au.
-        // (Meeus' own values differ by 0.3 arcsec: his example uses his
-        // abridged appendix series.)
-        let (l, b, r) = earth_heliocentric(Tt::from_jd_tt(2_448_908.5));
-        assert!((l + 43.634_849_268).abs() < 1e-7, "{l}");
-        assert!((b + 3.606_652e-6).abs() < 1e-7, "{b}");
-        assert!((r - 0.997_608_520).abs() < 3e-7, "{r}");
+    fn matches_de440_sample() {
+        // DE440 (jplephem: 0->10 minus 0->3 minus 3->399) at JD 2461000.5 TDB,
+        // km, ICRS. 0.05 arcsec at 1 au is 36 km.
+        let want = DVec3::new(
+            -77_083_767.258_622,
+            -115_707_540.678_237,
+            -50_157_175.173_159,
+        ) * 1e3;
+        let (x, _) = sun_geocentric_geometric(Tt::from_jd_tt(2_461_000.5));
+        assert!((x - want).length() < 40e3, "{x} vs {want}");
     }
 
     #[test]
-    fn rates_match_finite_difference() {
+    fn rate_matches_finite_difference() {
         let t = Tt::from_jd_tt(2_461_000.5);
-        let (_, (dl, db, dr)) = earth_heliocentric_with_rates(t);
-        // Central difference over 0.01 day (864 s).
-        let (h, h_us) = (0.01, 864_000_000i64);
-        let (l0, b0, r0) = earth_heliocentric(Tt(t.0 - h_us / 2));
-        let (l1, b1, r1) = earth_heliocentric(Tt(t.0 + h_us / 2));
-        let close = |fd: f64, d: f64| (fd / h - d).abs() <= 1e-6 * d.abs() + 1e-12;
-        assert!(close(l1 - l0, dl), "{} {dl}", (l1 - l0) / h);
-        assert!(close(b1 - b0, db), "{} {db}", (b1 - b0) / h);
-        assert!(close(r1 - r0, dr), "{} {dr}", (r1 - r0) / h);
+        let (_, v) = sun_geocentric_geometric(t);
+        // Central difference over 864 s.
+        let h_us = 864_000_000i64;
+        let (a, _) = sun_geocentric_geometric(Tt(t.0 - h_us / 2));
+        let (b, _) = sun_geocentric_geometric(Tt(t.0 + h_us / 2));
+        let fd = (b - a) / 864.0;
+        assert!((fd - v).length() < 2e-3 * v.length(), "{fd} vs {v}");
     }
 }

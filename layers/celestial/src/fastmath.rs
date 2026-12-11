@@ -59,12 +59,6 @@ pub(crate) fn cos(x: f64) -> f64 {
     s * cos_poly(r)
 }
 
-#[inline(always)]
-pub(crate) fn sin_cos(x: f64) -> (f64, f64) {
-    let (r, s) = reduce(x);
-    (s * sin_poly(r), s * cos_poly(r))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,9 +68,8 @@ mod tests {
         let (mut ws, mut wc) = (0.0f64, 0.0f64);
         let mut x = -1.0e6;
         while x < 1.0e6 {
-            let (s, c) = sin_cos(x);
-            ws = ws.max((s - x.sin()).abs()).max((sin(x) - s).abs());
-            wc = wc.max((c - x.cos()).abs()).max((cos(x) - c).abs());
+            ws = ws.max((sin(x) - x.sin()).abs());
+            wc = wc.max((cos(x) - x.cos()).abs());
             x += 0.987_654_321;
         }
         for x in [

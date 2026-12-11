@@ -65,7 +65,8 @@ fn apparent_places_match_erfa_atco13() {
     // light deflection, diurnal aberration). Expected under 1 arcsec.
     let data = rows(include_str!("fixtures/stars_erfa_altaz.csv"));
     let t = instant();
-    let sky = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t));
+    let sky = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t))
+        .expect("inside ephemeris validity");
     let (lat, lon) = (40.659f64.to_radians(), (-111.660f64).to_radians());
     let obs = geodetic_to_ecef(lat, lon, 3_456.0);
     let mut worst: f64 = 0.0;

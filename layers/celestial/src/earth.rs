@@ -83,19 +83,6 @@ pub fn tod_to_ecef(v: DVec3, gast: f64) -> DVec3 {
     DVec3::new(c * v.x + s * v.y, -s * v.x + c * v.y, v.z)
 }
 
-/// Ecliptic longitude and latitude (of date) to right ascension and
-/// declination for obliquity `eps` (all radians).
-pub fn ecliptic_to_equatorial(lon: f64, lat: f64, eps: f64) -> (f64, f64) {
-    let (sl, cl) = lon.sin_cos();
-    let (sb, cb) = lat.sin_cos();
-    let (se, ce) = eps.sin_cos();
-    let ra = (sl * ce * cb - sb * se)
-        .atan2(cl * cb)
-        .rem_euclid(std::f64::consts::TAU);
-    let dec = (sb * ce + cb * se * sl).asin();
-    (ra, dec)
-}
-
 /// IAU 1980 nutation (Meeus 1998, table 22.A): multipliers of D, M, M', F,
 /// Omega; then psi sine coefficients (constant, per century) and epsilon
 /// cosine coefficients, in units of 0.0001 arcsec.
