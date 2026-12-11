@@ -2,9 +2,9 @@
 id: celestial-0001
 layer: celestial
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-celestial
-branch:
+branch: worktree-agent-aae0777bb668b0f28
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/celestial (M0 to M1)

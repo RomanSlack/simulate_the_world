@@ -52,7 +52,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
 | [x] | `atmosphere` | Physically based scattering, aerial perspective, haze | all | yes | M1 |
-| [ ] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M0 |
+| [x] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M1 |
 | [ ] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 | yes | M0 |
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
 | [ ] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M0 |
