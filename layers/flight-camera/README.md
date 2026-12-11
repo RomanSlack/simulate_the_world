@@ -1,6 +1,6 @@
 # Layer: Flight camera (`flight-camera`)
 
-**Maturity:** M1 (Specced)
+**Maturity:** M1 (Specced; crate `stw-flight-camera` implements playback and the speed model, not yet wired into an engine Dive, so not M2)
 **Bands:** all (B0 to B6)
 **Depends on:** `core-coords` (f64 ECEF, local frames, sim clock), `planet-shape` (ellipsoid, geodetic conversion), a nearest-surface distance query (from `terrain` at B0 to B4, from the hero object at B5 to B6; see Inputs)
 **Depended on by:** `render-core` (view and projection), `streaming` (predicted poses for prefetch), `bench` (path playback), `camera-optics` (FOV, focus distance), `app` (interactive flight)
@@ -75,18 +75,28 @@ d_eff      = d_raw                                        if d_raw < d_eff_prev 
 d_eff      = max(d_eff, 10 um)
 speed      = min(k, R_max) * d_eff                        // k eased over 0.25 s when the user changes it
 velocity   = speed * input_direction (unit, from keys/mouse; zero when idle)
+step       = velocity * dt, shortened so d(position + step) >= 10 um        // floor clamp, below
 ```
 
-Approaching a surface at `v = k * d` decays exponentially, so the camera never touches it. There is no collision system. Rotation is mouse-look (yaw, pitch, roll about the camera axes); roll is levelled to the local up vector unless the user disables it. Inputs are sampled once per frame; the camera has no wall-clock dependence (rule 3). In playback the sim clock is frame N at t = N / 100 s (research 04 section 4).
+Approaching a surface at `v = k * d` decays exponentially, so the camera never touches it, but it does pass below 10 um: from 1 m at k = 0.46 /s it reaches 10 um after 25 s, and `max(d_eff, 10 um)` keeps a non-zero speed there, so without a clamp the camera tunnels through the floor at 0.45 um per frame. The implementation clamps the step: if |step| <= d_raw - 10 um nothing can go wrong (the query is a distance, so it is 1-Lipschitz; no extra query); otherwise it queries the target point and shortens the step to land on 10 um (it may stop up to one frame's step, 4.5%, above it). This is the only "collision" logic. The query contract therefore requires a true distance or a lower bound of it; a vertical height above a heightfield is not 1-Lipschitz at cliffs.
+
+Per frame the camera queries d at its current position, publishes the state (so the near plane uses this frame's d), then moves. Fixed dt = 0.01 s. Rotation is mouse-look (yaw, pitch, roll about the camera axes); roll is levelled to the local up vector unless the user disables it. Inputs are sampled once per frame; the camera has no wall-clock dependence (rule 3). In playback the sim clock is frame N at t = N / 100 s (research 04 section 4).
 
 ## Path format and playback (`stw.path/1`)
 
 Path files live in `bench/paths/<name>.path.toml` (owned by `bench`). This layer parses and evaluates them. A path is a list of segments; each segment is one of two kinds:
 
-- `orbit`: keyframes `{ t, target = [lat_deg, lon_deg, h_ellipsoid_m], range_m, heading_deg, pitch_deg, roll_deg, fov_y_deg }`. Camera = target + range along minus the view direction. `ln(range)` is interpolated with a monotone cubic (Fritsch-Carlson, no overshoot), so a dive is linear in log distance like S0's. Target moves by centripetal Catmull-Rom in ECEF.
-- `fly`: keyframes `{ t, position = [lat_deg, lon_deg, h_ellipsoid_m], heading_deg, pitch_deg, roll_deg, fov_y_deg }`. Position by centripetal Catmull-Rom in ECEF. Constant-speed segments are written as keyframes every 1 s with exact spacing.
+- `orbit`: keyframes `{ t, target = [lat_deg, lon_deg, h_ellipsoid_m], range_m, heading_deg, pitch_deg, roll_deg, fov_y_deg }`. Camera = target + range along minus the view direction. `ln(range)` is interpolated with a monotone cubic (Fritsch-Carlson, no overshoot), so a dive is linear in log distance like S0's. Target moves by Catmull-Rom in ECEF with time knots (see below). Heading and pitch are in the local frame at the target.
+- `fly`: keyframes `{ t, position = [lat_deg, lon_deg, h_ellipsoid_m], heading_deg, pitch_deg, roll_deg, fov_y_deg }`. Position by Catmull-Rom in ECEF with time knots; heading and pitch in the local frame at the camera. Constant-speed segments are written as keyframes every 1 s with exact spacing.
 
-Orientation is quaternion slerp in both kinds. All evaluation is f64; the pose for frame N is a pure function of (path file bytes, N). The path loader rejects a file where adjacent segments do not join in position and velocity within 1e-6 relative.
+Orientation: heading (unwrapped, shortest turn), pitch, roll and FOV each by a monotone cubic over the keys, then one rotation built from them. All evaluation is f64; the pose for frame N is a pure function of (path file bytes, N). Format details (TOML layout, validation) are in `src/path.rs`; fixtures and their generator are in `testdata/`.
+
+Joins: segment i+1 starts at exactly segment i's end time. The loader rejects a join whose position gap exceeds 1e-6 of the camera's height above the planet (1e-6 rad, about 0.001 px on screen) or whose velocity differs by more than 1e-6 of the larger speed. A segment may declare `velocity_break = true` to skip the velocity check (position is always checked).
+
+Changed from the first draft of this spec (2026-12-10, flight-camera-0002), with reasons:
+- **Time knots, not centripetal knots.** With explicit key times, centripetal (sqrt-chord) knots make d(position)/dt jump at every key whose time spacing is not proportional to sqrt(chord): velocity would be discontinuous inside a segment, the property the loader enforces between segments. Time-knot Catmull-Rom is C1 in time; two keys give exact constant velocity.
+- **Per-angle monotone cubic, not slerp.** Slerp between keys has an angular-velocity jump at every key. In an orbit segment the camera sits at `range` from the target, so that becomes a position velocity jump of range x delta-omega, kilometres per second at 10^7 m. Angles also cannot overshoot their keys. Cost: heading is degenerate only for display at pitch +-90 (heading then sets the image rotation, which is well defined).
+- **`velocity_break`.** Every golden path in this spec violates the "position and velocity" join rule as written: a hover followed by a log-rate dive jumps from 0 to 0.46 x 10^7 m/s, and the stress path's approach ends at 176 m/s (stand-in) going down before 447 m/s level. Either a path eases in (the Dive fixture does: a first interval that drops only 0.02 decades gives the monotone cubic a zero start slope) or it declares the cut.
 
 ### The bench stress path: `stress-1000mph-100m`
 
@@ -97,7 +107,7 @@ This is the definition `bench` uses (bench/README.md links here):
 | warm | 0 to 299 (3 s) | hover at 30 km above the start point, nadir view | excluded (clock and cache warm-up) |
 | approach | 300 to 1,299 (10 s) | `orbit` dive from 30 km to 100 m AGL at log rate (2.48 decades in 10 s) | `approach` |
 | **stress** | 1,300 to 2,299 (10 s) | `fly`: level, **447.04 m/s at 100 m AGL**, heading 180 deg (south), pitch -15 deg, FOV 60 deg vertical; 4.47 km | `stress` |
-| exit | 2,300 to 2,599 (3 s) | decelerate at constant `v / d` to 2 m AGL | `exit` |
+| exit | 2,300 to 2,599 (3 s) | decelerate at constant `v / d` to 2 m AGL (inconsistent as written, see open question 6) | `exit` |
 
 - Start of the stress segment: 40.700 N, 111.960 W (Salt Lake Valley floor, west of the Jordan River, about 1,300 m elevation per research 03 anchors). Provisional: the bake task checks that terrain along the 4.47 km track stays within 1,280 to 1,400 m on Copernicus GLO-30.
 - AGL is baked: ellipsoidal heights in the file are DEM height (GLO-30, the `open` profile) plus geoid undulation plus 100 m, smoothed to keep heading and pitch constant. AGL at runtime is measured and logged, never assumed. Accept AGL within 100 +/- 10 m on the engine's own terrain.
@@ -107,7 +117,7 @@ This is the definition `bench` uses (bench/README.md links here):
 
 ### Phase 1 Dive path: `dive-orbit-to-valley`
 
-`orbit` segment, target Twin Peaks (40.5958 N, 111.7311 W), range from 10^7 m to 2 m above the summit at k = 0.46 /s (6.7 decades, 33.5 s), pitch easing from -85 deg to -20 deg. Plus 3 s warm-up hover. The full `dive-orbit-to-grass` (to 10 um, 60 s) extends the same segment when B5 and B6 exist.
+`orbit` segment, target Twin Peaks (40.5958 N, 111.7311 W), range from 10^7 m to 2 m above the summit at k = 0.46 /s (6.7 decades, 33.5 s), pitch easing from -85 deg to -20 deg. Plus 3 s warm-up hover. Draft fixture: `testdata/dive-orbit-to-valley.path.toml` (43 s with ease-in and ease-out; bench-0003 owns the real file). Two findings from it: (1) "2 m above the summit" and "range 2 m" differ: at pitch -20 deg a 2 m range is 0.68 m above the summit. (2) The Dive's v/d is not k: `k` applies to range, d is height, so v/d = k / sin(-pitch), 0.5 to 0.8 /s as the pitch flattens (would be 1.34 at -20 deg). The full `dive-orbit-to-grass` (to 10 um, 60 s) extends the same segment when B5 and B6 exist.
 
 ## Inputs
 
@@ -160,12 +170,12 @@ Guarantees: `evaluate_path` is bit-identical for the same file and frame on any 
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| `flight.pose_hash_stable` (determinism, physics/data class) | `dive-orbit-to-valley`, `stress-1000mph-100m`: evaluate twice in separate processes, and on llvmpipe CI vs the reference machine | identical hash, 100% | not measured |
-| `flight.stress_v_over_d_err` (data accuracy) | `stress-1000mph-100m`, stress segment | measured v/d within 4.47 /s +/- 2%, AGL within 100 +/- 10 m | not measured |
-| `flight.v_over_d_max_interactive` | scripted input replay `bench/scenes/flight-camera/cliff-dive.input` (full throttle off the Wasatch front, then into the valley floor) | max v/d <= R_max = 4.47 /s; speed ramp after the cliff edge reaches 63% in 0.5 +/- 0.05 s | not measured |
+| `flight.pose_hash_stable` (determinism, physics/data class) | `dive-orbit-to-valley`, `stress-1000mph-100m`: evaluate twice in separate processes, and on llvmpipe CI vs the reference machine | identical hash, 100% | identical: 2 processes, and debug vs release vs `target-cpu=native` builds (x86_64, FMA available), on the draft fixtures (Dive `3ec2406d1defd301`). Not yet other OS/arch. llvmpipe is irrelevant: CPU only |
+| `flight.stress_v_over_d_err` (data accuracy) | `stress-1000mph-100m`, stress segment | measured v/d within 4.47 /s +/- 2%, AGL within 100 +/- 10 m | stand-in over flat 1,300 m (no DEM bake yet): v/d error 2.3e-5, AGL error 2.3 mm |
+| `flight.v_over_d_max_interactive` | scripted input replay `bench/scenes/flight-camera/cliff-dive.input` (full throttle off the Wasatch front, then into the valley floor) | max v/d <= R_max = 4.47 /s; speed ramp after the cliff edge reaches 63% in 0.5 +/- 0.05 s | 4.47 /s (at the cap, + 2 ulp rounding); 63.2% in 0.50 s; floor held at 10.1 um. Stand-in vertical cliff |
 | `flight.frame_switch_jump_px` | `macro-blade` path through the B4 to B5 hero-frame switch | worst on-screen jump of fixed world points <= 0.01 px (S0 measured 6e-4 px within one frame) | not measured |
 | `flight.predict_err_rel` | `dive-orbit-to-valley` played with interactive predictor (not the exact path) | position error at +20 frames <= 1% of d | not measured |
-| `pass.flight_camera_cpu_ms` p99 | all golden paths | <= 0.05 ms | not measured |
+| `pass.flight_camera_cpu_ms` p99 | all golden paths | <= 0.05 ms | playback evaluate: 0.45 to 0.53 us per frame (release, mean over all frames, CPU only, load average 11 to 15; not a bench number) |
 
 ## Reference material for evaluation
 
@@ -182,7 +192,13 @@ Guarantees: `evaluate_path` is bit-identical for the same file and frame on any 
 3. The nearest-surface query at B5 and B6 depends on a hero-object contract that does not exist yet (`core-coords`, `grass`, `micro-plant`). Until it does, the camera falls back to terrain distance, which is wrong below about 1 m in grass.
 4. FOV default of 60 deg vertical (research 02 used it) gives 91.5 deg horizontal at 16:9, wide for a landscape photo. `camera-optics` may want a narrower default for photo-matched views; the bench must record FOV in every scorecard.
 5. Who owns the sun position for bench paths: the path file (as above) or `celestial`'s defaults? Proposed: the path file names a UTC time, `celestial` computes the direction.
+6. **The stress path's exit segment is inconsistent.** "Constant v/d = 4.47 to 2 m AGL" takes ln(50)/4.47 = 0.88 s straight down, not 3 s, and with forward motion v/d says nothing about the descent rate. S1 used 100 m to 2 m and 447 to 0.5 m/s log-linear over 3 s (v/d falling to 0.25). Proposed: adopt S1's exit, fix in bench-0003.
+7. **`CameraState` name clash.** `stw-core-coords` also defines a `CameraState` (render camera: pos, rot, fov, viewport, near, cell). Proposed: this layer's type becomes `FlightState` with a `to_core(viewport, cell)` conversion, or core-coords renames its type to `RenderCamera`. Needs agreement before `render-core` consumes either.
+8. **Band overlap widths** are not defined anywhere (ARCHITECTURE.md section 3 says only that bands overlap), so `band_blend` is always 0.
+9. **Playback distance is unfiltered** (`d_eff = max(d_raw, 10 um)`): the filter needs history and playback must be a pure function of N. So near plane and v/d in playback follow terrain steps instantly. Fine for the bench; noted in case render-core sees near-plane popping.
+10. Planet is a sphere (R = 6,371 km) behind the `PlanetShape` trait. Swapping in WGS84 changes every pose hash: treat it as a path-version change.
 
 ## Log
 
 - 2026-12-10: spec written (claude-agent-specs-b). Speed model recommendation and stress-path definition. M0 to M1.
+- 2026-12-10: flight-camera-0002 and 0003 (claude-agent-camera). Crate `stw-flight-camera`: `CameraState`, `pose_hash`, `stw.path/1` parser and evaluator, speed model, `stw.input/1` scripted input, `stw-flight-path` tool (digest, csv, replay). Spec changes above (time knots, per-angle cubic, `velocity_break`, floor clamp). Determinism by construction: f64 math only through IEEE ops and the pure-Rust `libm` crate (platform libm differs in the last bits across glibc, musl, macOS, Windows). Local stand-ins until other layers land: `Ecef` and `near_plane` mirror core-coords; `Sphere` for planet-shape; flat and cliff surfaces for terrain. Visual: gallery/2026-12-10/110-flight-camera-speed-model.png. Maturity stays M1 (no engine to run in yet).

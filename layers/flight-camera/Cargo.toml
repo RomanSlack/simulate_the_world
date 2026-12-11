@@ -1,0 +1,16 @@
+[package]
+name = "stw-flight-camera"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Flight camera: deterministic camera state, stw.path/1 playback, v = k d speed model"
+
+[dependencies]
+glam = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+libm = { workspace = true }
+
+[lints]
+workspace = true
