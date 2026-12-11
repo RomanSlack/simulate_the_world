@@ -94,6 +94,7 @@ const OPT_INSIDE_EO: u32 = 64u;     // height() returns as soon as the point is 
 const OPT_BAKE: u32 = 128u;         // per-frame relief bake + max pyramid: march, shadow and AO trace the bake
 const OPT_BAKE_TOP: u32 = 256u;     // the bake also stores each texel's top grain; shading re-evaluates only that grain
 const OPT_TERRAIN_GRAD: u32 = 512u; // terrain gradient for the normal from analytic gnoise derivatives (no finite differences)
+const OPT_FUSED: u32 = 8192u;       // host: surface, shadow, AO and final in one pass (no G-buffer round trips)
 const OPT_NORMAL_BAKE: u32 = 4096u; // normal by central differences of the baked H (step = footprint, as S10's normal)
 const OPT_SURF_EO: u32 = 1024u;     // surface() and height() stop once the top grain is above every finer octave's maximum (exact)
 // pipeline-overridable, so each option set compiles its own pipeline and unused
@@ -1249,6 +1250,49 @@ fn k_final(@builtin(global_invocation_id) gid: vec3u) {
     }
     if (G.imode.w == 1u) {
         // linear float output for measurements (as main_img); alpha 0 marks sky
+        probe_out[i] = select(vec4f(c, 1.0), vec4f(0.0), c.x < 0.0);
+        return;
+    }
+    let sky = vec3f(0.5, 0.6, 0.8) * G.sun.w * 0.25;
+    textureStore(out_img, vec2i(gid.xy), vec4f(tonemap(select(c, sky, c.x < 0.0)), 1.0));
+}
+
+// S10b OPT_FUSED: k_surf + k_shadow + k_ao + k_final in one pass, values kept
+// in registers (same arithmetic as the split passes)
+@compute @workgroup_size(8, 8)
+fn k_shade(@builtin(global_invocation_id) gid: vec3u) {
+    let w = u32(G.res.x);
+    if (gid.x >= w || gid.y >= u32(G.res.y)) { return; }
+    let i = gid.y * w + gid.x;
+    let m = gb[4u * i];
+    var c = vec3f(-1.0);
+    if (m.y > 0.5) {
+        let rd = pix_ray(gid);
+        let p = G.cam_pos.xyz + rd * m.x;
+        let foot = max(m.x, 1e-7) * G.cam_pos.w * G.cam_fwd.w;
+        var s: Surf;
+        if (opt(OPT_BAKE_TOP)) { s = surface_from_bake(p.xy, foot); } else { s = surface(p.xy, foot); }
+        let n = surf_normal(s, p.xy, foot);
+        let alb = composite(s, p.xy, foot);
+        let fl = G.iflags.z;
+        c = vec3f(0.0);
+        if ((fl & FLAG_NO_SUN) == 0u) {
+            let ndl = max(dot(n, G.sun.xyz), 0.0);
+            var vis = 1.0;
+            if (ndl > 0.0) {
+                if (opt(OPT_BAKE)) { vis = bake_sun_vis(vec3f(p.xy, s.h), n, foot); }
+                else { vis = sun_vis(vec3f(p.xy, s.h), n, foot); }
+            }
+            c += alb[0] * G.sun.w * ndl * vis * vec3f(1.0, 0.97, 0.92);
+        }
+        if ((fl & FLAG_NO_SKY) == 0u) {
+            var ao: f32;
+            if (opt(OPT_BAKE)) { ao = bake_ao(vec3f(p.xy, s.h), s.h, foot); }
+            else { ao = ambient_occ(vec3f(p.xy, s.h), s.h, foot); }
+            c += alb[1] * G.sky.w * ao * (0.5 + 0.5 * n.z) * vec3f(0.82, 0.9, 1.0);
+        }
+    }
+    if (G.imode.w == 1u) {
         probe_out[i] = select(vec4f(c, 1.0), vec4f(0.0), c.x < 0.0);
         return;
     }

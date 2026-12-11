@@ -403,7 +403,8 @@ fn run_opt() -> u32 {
     static O: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *O.get_or_init(|| Args::parse().u("opt", OPT_DEFAULT))
 }
-const SPLIT_PASSES: [&str; 8] = ["k_cone", "k_march", "k_surf", "k_shadow", "k_ao", "k_final", "k_bake", "k_bake_mip"];
+const SPLIT_PASSES: [&str; 9] = ["k_cone", "k_march", "k_surf", "k_shadow", "k_ao", "k_final", "k_bake", "k_bake_mip", "k_shade"];
+const OPT_FUSED: u32 = 8192;
 const OPT_BAKE: u32 = 128;
 const MAX_LEVELS: usize = 16;
 const NO_LVL: u32 = u32::MAX;
@@ -761,7 +762,8 @@ impl Gpu {
                 v.push((7, d.0.div_ceil(8), d.1.div_ceil(8), k as u32));
             }
         }
-        for k in 1..6 {
+        let ks: &[usize] = if opt & OPT_FUSED != 0 { &[1, 8] } else { &[1, 2, 3, 4, 5] };
+        for &k in ks {
             v.push((k, self.w.div_ceil(8), self.h.div_ceil(8), NO_LVL));
         }
         v
