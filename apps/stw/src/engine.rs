@@ -28,9 +28,10 @@ use std::time::Instant;
 
 use glam::{DVec3, UVec2};
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{self, LutPass};
+use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
+use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
-use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, metered_luminance};
+use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
 use stw_camera_optics::{CameraObserver, CameraOptics, Observer, ViewParams};
 use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
@@ -116,9 +117,34 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
     })
 }
 
+/// Below this luminance (cd m^-2) a pixel counts as black space for metering: the
+/// darkest natural ground or sky the Dive shows in daylight is far brighter, and the
+/// star field and Milky Way are about 1e-4 to 1e-3.
+const SPACE_LUMINANCE: f64 = 0.01;
+/// Share of the frame that must be brighter than `SPACE_LUMINANCE` for the meter to
+/// leave the darker pixels out (else the whole frame is metered: night scenes).
+const SPACE_METER_MIN_SHARE: f64 = 0.02;
+
+/// What the meter reads from camera-optics' histogram: the 5 to 95% geometric mean of
+/// the pixels brighter than black space, so a sunlit Earth seen from orbit is exposed
+/// like an astronaut's photo instead of being blown out by the black around it
+/// (atmosphere-0006 made space exactly black). When almost nothing is that bright
+/// (night) the whole frame is metered, as before.
+pub fn meter(hist: &[u32]) -> Option<f64> {
+    let cut = hist_bin(SPACE_LUMINANCE);
+    let total: u64 = hist.iter().map(|&c| c as u64).sum();
+    let lit: u64 = hist[cut..].iter().map(|&c| c as u64).sum();
+    if total > 0 && lit as f64 >= SPACE_METER_MIN_SHARE * total as f64 && lit < total {
+        let mut h = hist.to_vec();
+        h[..cut].fill(0);
+        return metered_luminance(&h, 0.05, 0.95);
+    }
+    metered_luminance(hist, 0.05, 0.95)
+}
+
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
-/// (absolute luminance) arrives a few frames late; its 5 to 95% geometric mean drives
-/// an aperture-priority handheld program, smoothed in log space.
+/// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
+/// aperture-priority handheld program, smoothed in log space.
 pub struct Exposure {
     pub program: ExposureProgram,
     pub metered: f64,
@@ -143,7 +169,7 @@ impl Exposure {
     }
 
     pub fn update(&mut self, hist: Option<&[u32]>, dt_s: f64) {
-        if let Some(m) = hist.and_then(|h| metered_luminance(h, 0.05, 0.95)) {
+        if let Some(m) = hist.and_then(meter) {
             self.metered = m;
         }
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
@@ -232,6 +258,8 @@ pub struct FrameInfo {
     pub e_sky_g: f64,
     /// What `celestial.sky` drew in its last recorded frame (one frame behind).
     pub celestial: Drawn,
+    /// Frames so far on which the atmosphere LUTs were rebuilt (nadir radius changes).
+    pub lut_recomputes: u64,
     pub pre_exposure: f64,
     pub ev100: f64,
 }
@@ -246,7 +274,11 @@ pub struct Engine {
     /// Latest selection counters read back from the GPU.
     pub sel: SelCounters,
     sky: SharedSkyState,
+    /// Preset parameters, and this frame's copy on the nadir sphere (atmosphere-0006:
+    /// `bottom_radius_m` is the Gaussian radius under the camera, whole km).
     params: AtmosphereParams,
+    frame_params: AtmosphereParams,
+    lut: SharedLutState,
     optics: CameraOptics,
     pub exposure: Exposure,
     resolve_params: wgpu::Buffer,
@@ -318,7 +350,7 @@ impl Engine {
         sky_pass::import_sky(&mut graph, gpu);
         let lut = lut_pass::shared_state(params);
         graph.add_pass(Box::new(LutPass::new(gpu, lut.clone())));
-        let sky = sky_pass::shared_sky_state(lut);
+        let sky = sky_pass::shared_sky_state(lut.clone());
         let (sv, comp) = sky_pass::sky_passes(gpu, sky.clone());
         graph.add_pass(Box::new(sv));
         // Between the sky pass and the composite: after the composite's raster pass the
@@ -382,6 +414,8 @@ impl Engine {
             sel: SelCounters::default(),
             sky,
             params,
+            frame_params: params,
+            lut,
             optics,
             exposure: Exposure::new(3_000.0),
             resolve_params,
@@ -439,8 +473,8 @@ impl Engine {
         } else {
             sun
         };
-        let pos = up * (self.params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.params);
+        let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
+        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
         let e = e.map(|x| x as f64);
@@ -479,6 +513,16 @@ impl Engine {
         if let Some(sh) = self.sh9.poll(gpu) {
             self.sky_sh = Some(sh);
         }
+        // Atmosphere on the nadir sphere (atmosphere-0006 integration note): the LUT pass
+        // rebuilds only when the km-quantised radius changes; `up` is the same geodetic
+        // normal, `ns.height_m` the height above the atmosphere's ground.
+        let ns = nadir_sphere(cam.pos, self.params.ground_altitude_m as f64);
+        self.frame_params = ns.apply(self.params);
+        {
+            let mut l = self.lut.lock().unwrap();
+            l.params = self.frame_params;
+            info.lut_recomputes = l.recomputes;
+        }
         let (e_ref, fade) = self.ground_irradiance(up, sun);
         let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         let light = Lighting::new(e_ref, fade, e_sky);
@@ -514,8 +558,8 @@ impl Engine {
         {
             let mut st = self.sky.lock().unwrap();
             st.frame.view_proj = view_proj_rte_f64(&cam);
-            st.frame.up = up;
-            st.frame.height_m = (h - self.params.ground_altitude_m as f64).max(1.0);
+            st.frame.up = ns.up;
+            st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
             st.frame.solar_irradiance = self.celestial.sun_irradiance_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
@@ -619,6 +663,26 @@ mod tests {
                 assert!(rel < 0.01, "sun {el} channel {c}: got {} want {} ({rel})", got[c], want);
             }
         }
+    }
+
+    #[test]
+    fn meter_ignores_black_space_but_not_night() {
+        use stw_camera_optics::exposure::HIST_BINS;
+        let mut h = vec![0u32; HIST_BINS];
+        h[hist_bin(0.0)] = 700; // space
+        h[hist_bin(4_000.0)] = 300; // sunlit Earth
+        let m = meter(&h).unwrap();
+        assert!((m / 4_000.0).log2().abs() < 0.5, "{m}");
+        // Night: almost nothing above the space cut, so the whole frame is metered.
+        let mut n = vec![0u32; HIST_BINS];
+        n[hist_bin(1e-3)] = 990;
+        n[hist_bin(1.0)] = 10;
+        assert_eq!(meter(&n), metered_luminance(&n, 0.05, 0.95));
+        // Daylight ground: unchanged.
+        let mut d = vec![0u32; HIST_BINS];
+        d[hist_bin(300.0)] = 500;
+        d[hist_bin(3_000.0)] = 500;
+        assert_eq!(meter(&d), metered_luminance(&d, 0.05, 0.95));
     }
 
     #[test]
