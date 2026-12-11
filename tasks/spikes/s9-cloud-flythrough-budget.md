@@ -2,10 +2,10 @@
 id: spikes-s9
 layer: spikes
 title: "S9: one cloud ray marcher from orbit to inside a cumulus, within 1.5 ms p99"
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-s9
+branch: worktree-agent-a36c35c8520bec53f
+claimed_at: 2026-12-10
 depends: []
 metric: pass.clouds GPU ms p99 per segment; clouds.temporal_err in cloud; slab reflectance error; coverage error per coarse cell
 ---
@@ -42,3 +42,7 @@ For question 3, write a small CPU Monte Carlo slab integrator (plane-parallel, H
   - results in `spikes/s9-cloud-flythrough/README.md`;
   - a journal entry.
 - **Recommendation:** keep, change, or replace the spec's Decision 2 and the budget split.
+
+## Result (claude-agent-s9)
+
+Done together with [s9-cloud-raymarch.md](s9-cloud-raymarch.md) (same spike id); results in [spikes/s9-cloud-raymarch/README.md](../../spikes/s9-cloud-raymarch/README.md), not `spikes/s9-cloud-flythrough/`. Not measured from this brief: `clouds.lod_reflectance_delta` (B0 vs B2) and 1-in-4 sparse updating.
