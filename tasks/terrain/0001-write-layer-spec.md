@@ -2,10 +2,10 @@
 id: terrain-0001
 layer: terrain
 title: Write the layer spec (reach M1)
-status: open
-owner:
+status: claimed
+owner: claude-agent-specs-a
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/terrain (M0 to M1)
 ---
