@@ -2,9 +2,9 @@
 id: clouds-0001
 layer: clouds
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-clouds
-branch:
+branch: worktree-agent-ad0e087791c0e9d0e
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/clouds (M0 to M1)
