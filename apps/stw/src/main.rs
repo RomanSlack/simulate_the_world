@@ -311,17 +311,20 @@ impl Run {
         h.line(
             Tone::White,
             &format!(
-                "HEIGHT {} GROUND {:.0} M  D {}  BAND {:?}  V {}  UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  E SUN {:.0} SKY {:.0} W/M2  EV100 {:.1}",
+                "HEIGHT {} GROUND {:.1} M  D {}  BAND {:?}  V {}  EV100 {:.1}",
                 fmt_m(i.height_m),
                 i.ground_m,
                 fmt_m(cs.d_raw_m),
                 cs.band,
                 fmt_speed(cs.speed()),
-                i.sun_el_deg,
-                i.sun_az_deg,
-                i.e_sun_g,
-                i.e_sky_g,
                 i.ev100
+            ),
+        );
+        h.line(
+            Tone::White,
+            &format!(
+                "UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  GROUND LIGHT (G): SUN {:.1} SKY {:.2} W/M2 (ATMOSPHERE, SH9)",
+                i.sun_el_deg, i.sun_az_deg, i.e_sun_g, i.e_sky_g
             ),
         );
         h.blank();
@@ -346,7 +349,7 @@ impl Run {
         h.line(
             if s.terrain_cpu_ms.pct(0.99) <= 0.2 { Tone::Green } else { Tone::Yellow },
             &format!(
-                "TERRAIN GPU SELECT  CPU {:.2} MS (P99 {:.2}, BUDGET 0.2)  DRAWN {}  LEAVES {}  ANCESTOR {}  STALE {}  CAPPED {}  NEW {}  PAGES {}  RESIDENT {}{}",
+                "TERRAIN CPU {:.2} P99 {:.2} MS (0.2)  DRAWN {} LEAF {} ANC {} STALE {} CAP {} NEW {} PG {} RES {}{}",
                 i.terrain_cpu_ms,
                 s.terrain_cpu_ms.pct(0.99),
                 c.drawn,
@@ -357,7 +360,7 @@ impl Run {
                 i.terrain.generated,
                 i.terrain.page_uploads,
                 i.terrain.resident,
-                if c.overflow != 0 { format!("  OVERFLOW {:#x}", c.overflow) } else { String::new() }
+                if c.overflow != 0 { format!(" OVF {:#x}", c.overflow) } else { String::new() }
             ),
         );
         h.blank();
