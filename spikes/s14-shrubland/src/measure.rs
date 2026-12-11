@@ -431,9 +431,12 @@ pub fn cmd_bench(a: &[&str]) {
                     if est == "primary" {
                         u.mode[3] = 2; // no shadow rays: primary visibility and shading only
                     }
-                    // warm-up: heat + discarded frames
-                    for _ in 0..3 {
-                        gpu.timed(&u, &bufs, 4.0);
+                    // warm-up: at least 0.5 s of continuous GPU work (heat passes of about 40 ms
+                    // plus discarded frames) so the clock is at full speed after the CPU-side
+                    // scene load; 3 frames with 4 ms of heat left most frames at 780 MHz (e04).
+                    let tw = std::time::Instant::now();
+                    while tw.elapsed().as_secs_f64() < 0.5 {
+                        gpu.timed(&u, &bufs, 40.0);
                     }
                     for r in 0..reps {
                         let wall = now_ms();
