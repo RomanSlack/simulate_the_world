@@ -261,10 +261,17 @@ def scene_dict(mi, sun_el, cam, seed, spp, max_depth=MAX_DEPTH, cloud=True):
         "sky": {"type": "envmap", "bitmap": mi.Bitmap(bmp), "to_world": T(ENV_TO_WORLD.tolist())},
     }
     if cloud:
+        o = np.array(cam["to_world"].matrix)[:3, 3]
+        if abs(o[0]) < 4.0 and abs(o[1]) < 4.0 and 2.0 < o[2] < 6.0:
+            # camera inside the box: its rays start in the cloud medium (Mitsuba only knows this if
+            # the sensor says so; without it the "inside" view saw straight out of the box)
+            d["sensor"]["medium"] = {"type": "ref", "id": "cloud_medium"}
         d["cloud"] = {
             "type": "cube", "to_world": T().translate([0, 0, 4.0]).scale([4.0, 4.0, 2.0]),
             "bsdf": {"type": "null"},
-            "interior": {
+            "interior": {"type": "ref", "id": "cloud_medium"},
+        }
+        d["cloud_medium"] = {
                 "type": "heterogeneous",
                 "sigma_t": {"type": "gridvolume", "filename": str(VOL), "filter_type": "trilinear",
                             "to_world": T().translate([-4.0, -4.0, 2.0]).scale([8.0, 8.0, 4.0])},
@@ -272,7 +279,6 @@ def scene_dict(mi, sun_el, cam, seed, spp, max_depth=MAX_DEPTH, cloud=True):
                 "albedo": {"type": "constvolume", "value": SSA},
                 "phase": {"type": "tabphase", "values": ",".join(f"{x:.6e}" for x in tabphase_values())},
                 "sample_emitters": True,
-            },
         }
     return d
 
@@ -307,7 +313,13 @@ TIER_SPP = {1: 256, 2: 256, 3: SPP}
 TIER_GROUND_SPP = {1: 128, 2: 128, 3: GROUND_SPP}
 
 
-def jobs(tier=3):
+# Tier 3 is parked (lead decision 2026-12-11: pod budget goes to integration work); it needs a
+# lead go with a pod-hour estimate. STW_MAX_TIER=3 renders it.
+MAX_TIER = int(os.environ.get("STW_MAX_TIER", "2"))
+
+
+def jobs(tier=None):
+    tier = MAX_TIER if tier is None else tier
     """Jobs with their pass targets, in render order, up to and including `tier`."""
     out = []
     for t in range(1, tier + 1):
@@ -324,15 +336,20 @@ def jobs(tier=3):
 
 
 def gpu_busy(inside_lock):
-    """True if another agent waits for the GPU (any flock process blocked on the gpu-lock gate or
-    lock) or holds the GPU lock besides us. Lets the reference renders use only an idle GPU."""
-    if subprocess.run(["pgrep", "-x", "flock"], capture_output=True).returncode == 0:
+    """True if an exclusive timing run waits for the GPU lock, or (unless STW_RENDER_SOLO=0)
+    anyone else holds it besides us. Lets the reference renders use only an idle GPU."""
+    # An exclusive (timing) run waiting for the lock shows as `flock -x 9` (it already holds the
+    # gate). Shared users never wait for us, and every gpu-lock call starts short-lived flock
+    # processes, so a plain "any flock" test yields after every pass for nothing.
+    if subprocess.run(["pgrep", "-fx", "flock -x 9"], capture_output=True).returncode == 0:
         return True
     ino = os.stat("/tmp/stw-gpu.lock").st_ino
     holders = 0
     for line in Path("/proc/locks").read_text().splitlines():
         if f":{ino} " in line and "->" not in line:
             holders += 1
+    if os.environ.get("STW_RENDER_SOLO", "1") == "0":
+        return False  # rented pod: share the GPU with other shared users, yield only to waiters
     return holders > (1 if inside_lock else 0)
 
 
@@ -358,6 +375,8 @@ def stage_render(budget_s=240.0):
     mi.set_variant("cuda_ad_rgb")
     (WORK / "acc").mkdir(parents=True, exist_ok=True)
     t_start = time.time()
+    passes = 0
+    last_dt = 0.0
     for j in jobs():
         total = j["spp"] // PASS_SPP
         s, done, secs = acc_state(j["name"])
@@ -366,9 +385,13 @@ def stage_render(budget_s=240.0):
         cam = persp(j["cam"][1]) if j["cam"][0] == "persp" else ortho_ground()
         scene = None
         while done < total:
-            if time.time() - t_start > budget_s:
+            # stay inside the lock budget (AGENTS.md: holds of about 5 minutes): start a pass only
+            # if it should end in time, judged by the previous pass (scene loads count too)
+            if passes and time.time() - t_start + last_dt > budget_s:
                 return
-            if gpu_busy(True):
+            # after the first pass of a hold, yield at once to a waiting timing run; the one pass
+            # per hold keeps the renders moving on a busy pod
+            if passes and gpu_busy(True):
                 print("yield: GPU wanted by another agent", flush=True)
                 return
             seed = SETS[j["set"]] + done
@@ -377,6 +400,8 @@ def stage_render(budget_s=240.0):
             t0 = time.time()
             img = np.array(mi.render(scene, spp=PASS_SPP, seed=seed), dtype=np.float64)
             dt = time.time() - t0
+            last_dt = dt
+            passes += 1
             s = img if s is None else s + img
             done += 1
             secs += dt

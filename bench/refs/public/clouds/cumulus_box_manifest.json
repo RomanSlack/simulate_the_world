@@ -1,0 +1,407 @@
+{
+ "task": "clouds-0003",
+ "generator": "layers/clouds/tools/reference/cumulus_ref.py",
+ "exporter": "layers/clouds/tools/cumulus-export (frozen copy of the S9 CPU density, see s9_density.rs)",
+ "mitsuba": "3.9.1",
+ "variant": "cuda_ad_rgb (renders)",
+ "integrator": "volpath max_depth 20000, no Russian roulette",
+ "volume": {
+  "path": "/data/stw/bench-refs/clouds/cumulus-box.vol",
+  "sha256": "62dbb341fb6d0f23ad33c32c62048d72e8377a25f0ccbdcc6d95d29fbe57a791",
+  "sha256_quantised_1em4_per_m": "b0bf5226e75a6d9a3ac13151f6f4b59557d72547fe07f293c33b5cae79bbe156",
+  "dims": [
+   320,
+   320,
+   160
+  ],
+  "voxel_m": 25.0,
+  "box_km": [
+   [
+    -4,
+    4
+   ],
+   [
+    -4,
+    4
+   ],
+   [
+    2,
+    6
+   ]
+  ],
+  "stats": {
+   "voxels_nonzero": 6849338,
+   "sigma_max_per_m": 0.05,
+   "column_cloud_fraction_tau_gt_0.1": 0.8642,
+   "column_tau_p50": 59.371,
+   "column_tau_p90": 132.1,
+   "column_tau_max": 135.172,
+   "seconds": 31.2
+  },
+  "seed": "0x5339 (S9)",
+  "centre": "40.668 N, 111.660 W (S9 descent column), ENU frame",
+  "taper": "smoothstep(0, 400 m, distance to the nearest side wall)"
+ },
+ "sun": {
+  "elevation_deg": 35.0,
+  "azimuth_deg": 240.0
+ },
+ "sun_and_sky_source": "libradtran (not Bruneton): uvspec 2.0.6, atmosphere-0002 reference atmosphere, Kurucz solar, DISORT 16 streams pseudo-spherical; sun = direct normal irradiance at 4 km, sky = radiance dome at the ground, envmap lower hemisphere = clear-sky ground radiance 0.3 (E_dir + E_dif) / pi",
+ "ground": "Lambertian albedo 0.3, 400 x 400 km plane",
+ "medium": "heterogeneous, albedo 0.99999, tabphase from Mie r_eff 10 um at 550 nm (bench/refs/public/clouds/mie_phase.json)",
+ "depth_test": {
+  "descent-sunbehind": {
+   "1000": {
+    "mean": 13.032515525817871,
+    "seconds": 39.63485765457153
+   },
+   "20000": {
+    "mean": 13.052475929260254,
+    "seconds": 13.475166082382202
+   },
+   "rel_loss_at_1000": 0.0015292426931534653
+  },
+  "side-sun": {
+   "1000": {
+    "mean": 10.385108947753906,
+    "seconds": 10.151174545288086
+   },
+   "20000": {
+    "mean": 10.392552375793457,
+    "seconds": 10.435366153717041
+   },
+   "rel_loss_at_1000": 0.0007162271375112939
+  },
+  "backlit": {
+   "1000": {
+    "mean": 17.321779251098633,
+    "seconds": 7.692126989364624
+   },
+   "20000": {
+    "mean": 17.33509063720703,
+    "seconds": 7.886778831481934
+   },
+   "rel_loss_at_1000": 0.0007678867325808802
+  }
+ },
+ "units": "linear Rec.709 RGB radiance, Y-normalised W m^-2 sr^-1 (x683 = cd/m^2)",
+ "complete_tier": 2,
+ "views": {
+  "descent-sunbehind": {
+   "files": {
+    "a": {
+     "file": "exr/descent-sunbehind_a.exr",
+     "sha256": "54fcac26173e70730ed83b5195659dc9691ba25a3ad63dec50477959fd25a051"
+    },
+    "b": {
+     "file": "exr/descent-sunbehind_b.exr",
+     "sha256": "a610b8ede6890f1420271cc238d05a0d53f8c6d67040a941c5cf6eb4a57f29e6"
+    },
+    "mean": {
+     "file": "exr/descent-sunbehind_mean.exr",
+     "sha256": "ebdfd73ac87bec753572e3349bd1557f21446c21292638afc6a1df8fb63c505d"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/descent-sunbehind_tau.exr",
+     "sha256": "282e5ebf943f69baf2e9d5fe74e332c2852f2073a551df8ac6626be83157d71a"
+    }
+   },
+   "camera": {
+    "origin": [
+     -10.39230484541326,
+     -6.000000000000005,
+     10.0
+    ],
+    "target": [
+     0,
+     0,
+     4.0
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    416,
+    256
+   ],
+   "render_seconds": 447.1,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.056365542113780975,
+    "flip_ldr_a_vs_b": 0.037301547825336456,
+    "ldr_tonemap_key": 26.40568015591685,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.48457544509517136,
+    "cloud_px_fraction": 0.10451774691358025,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 13.549784974222042
+  },
+  "side-sun": {
+   "files": {
+    "a": {
+     "file": "exr/side-sun_a.exr",
+     "sha256": "5a4969c9a920b9821e1366cb00d87fe7ad0de0f70e26708db9014da880138941"
+    },
+    "b": {
+     "file": "exr/side-sun_b.exr",
+     "sha256": "b55774cbd3bf7436408b42a0d6e5ae579e8a23368e401c1ec1ad24dde17d0601"
+    },
+    "mean": {
+     "file": "exr/side-sun_mean.exr",
+     "sha256": "eacb0e5afe6b7e1e3c7650cd98d64fbb2dd8c87c225fd77ce762400c38e4fc48"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/side-sun_tau.exr",
+     "sha256": "d417050d748a1c7e9f917394f623bc435de9eee080f6c4775a31a3b809450431"
+    }
+   },
+   "camera": {
+    "origin": [
+     -7.000000000000006,
+     12.124355652982137,
+     4.0
+    ],
+    "target": [
+     0,
+     0,
+     4.0
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    256,
+    256
+   ],
+   "render_seconds": 859.8,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.04099154844880104,
+    "flip_ldr_a_vs_b": 0.024192452430725098,
+    "ldr_tonemap_key": 10.787517603998188,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.3731409022794798,
+    "cloud_px_fraction": 0.07379436728395061,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 10.111423599768068
+  },
+  "backlit": {
+   "files": {
+    "a": {
+     "file": "exr/backlit_a.exr",
+     "sha256": "e705494bc91c904cf1d18c50c4d6b3aae3d25307a4cd7fcb7bd77c286089f810"
+    },
+    "b": {
+     "file": "exr/backlit_b.exr",
+     "sha256": "b5dff7e5e424af9a804dbbe2471edd22b06c5447123810173f71708aa94d649b"
+    },
+    "mean": {
+     "file": "exr/backlit_mean.exr",
+     "sha256": "c36c23be12d3e45eb83d7b1a7039c8e81d0980a53f79790aa919af535b131df1"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/backlit_tau.exr",
+     "sha256": "2000862bc579e5b96bf493b001ab6936c4498a8043c5196f29f4ac921c6b83e3"
+    }
+   },
+   "camera": {
+    "origin": [
+     10.392304845413266,
+     5.9999999999999964,
+     2.5
+    ],
+    "target": [
+     1.732050807568882,
+     0.999999999999992,
+     6.139702342662023
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    256,
+    256
+   ],
+   "render_seconds": 253.5,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.02456662245094776,
+    "flip_ldr_a_vs_b": 0.016091225668787956,
+    "ldr_tonemap_key": 44.822302265286766,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.37792234482696047,
+    "cloud_px_fraction": 0.09755401234567901,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 16.808212737104398
+  },
+  "valley-up": {
+   "files": {
+    "a": {
+     "file": "exr/valley-up_a.exr",
+     "sha256": "f85ada88bac7de20c76e41bbd33b6b57d7ee707d96137c3ebf25a854b7310d9b"
+    },
+    "b": {
+     "file": "exr/valley-up_b.exr",
+     "sha256": "f0a464cf69dd9cfc373cd92267a498b9ae470ee6c5fbb0ace0eb2ed5b8cedf22"
+    },
+    "mean": {
+     "file": "exr/valley-up_mean.exr",
+     "sha256": "cdde3458d4b03c4bb509fc4edb14e082a7ca13d4701159a5860cb3232618fb33"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/valley-up_tau.exr",
+     "sha256": "86a07de4a37fbcfc3c9d3693191983f6a38c8a6da2963b2c2586556a8f186727"
+    }
+   },
+   "camera": {
+    "origin": [
+     0.0,
+     -6.0,
+     0.0017
+    ],
+    "target": [
+     0.0,
+     -5.133974596215562,
+     0.5016999999999999
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    256,
+    256
+   ],
+   "render_seconds": 1228.6,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.08379420638084412,
+    "flip_ldr_a_vs_b": 0.05007822439074516,
+    "ldr_tonemap_key": 37.508207291305546,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.3851109591059701,
+    "cloud_px_fraction": 0.45710069444444446,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 12.461715570801381
+  },
+  "inside": {
+   "files": {
+    "a": {
+     "file": "exr/inside_a.exr",
+     "sha256": "4ec18056d285c44bb51f310eb6a4ac1700192f7c4f7fcae5206fa40e13fb60ba"
+    },
+    "b": {
+     "file": "exr/inside_b.exr",
+     "sha256": "7d6515aad98c7c7071cef8ed37bbe0847f21f35cb74d78785c753ff6650cec17"
+    },
+    "mean": {
+     "file": "exr/inside_mean.exr",
+     "sha256": "00c497d8137a85fca7de979bedbdb9aa8c707c2183a9e9f6767594a2afb7c6ea"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/inside_tau.exr",
+     "sha256": "957fb3c383ded8094000104669de4473f1df6a473c9b6e65744332e96172d552"
+    }
+   },
+   "camera": {
+    "origin": [
+     -1.0,
+     0.0,
+     3.5
+    ],
+    "target": [
+     0.0,
+     0.0,
+     3.5
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    256,
+    256
+   ],
+   "render_seconds": 4076.2,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.20979200303554535,
+    "flip_ldr_a_vs_b": 0.1310834139585495,
+    "ldr_tonemap_key": 53.25029463876348,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.4199556955761568,
+    "cloud_px_fraction": 1.0,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 17.457389723673494
+  }
+ },
+ "ground_irradiance": {
+  "ground-irradiance-el30": {
+   "files": {
+    "a": {
+     "file": "exr/ground-irradiance-el30_a.exr",
+     "sha256": "ce98e6a84b233a75bce7041f21f356c1c1370655219ebfe0e18430223ca794a2"
+    },
+    "b": {
+     "file": "exr/ground-irradiance-el30_b.exr",
+     "sha256": "d69c0e3561434ac6fc58d78cfd7a1453f7d06177fecc2af694d564e6de9692bd"
+    },
+    "mean": {
+     "file": "exr/ground-irradiance-el30_mean.exr",
+     "sha256": "c3e0aaa400c2d2ff5a33e8282216fb2a7dee48abfc2829e1916b3cfcc6efadb8"
+    }
+   },
+   "sun_elevation_deg": 30.0,
+   "spp_per_set": [
+    128,
+    128
+   ],
+   "render_seconds": 137.2,
+   "note": "E = pi L / 0.3 from an orthographic camera 50 m above the ground; Y channel in W m^-2 (Y-normalised)",
+   "mean_E": 96.7930921456404,
+   "clear_sky_E_libradtran_no_cloud": 98.14903236502417,
+   "noise_rel_rms_per_pixel_one_set": 0.8305595512685314,
+   "noise_rel_mean_between_sets": 0.0025902465550957645
+  },
+  "ground-irradiance-el60": {
+   "files": {
+    "a": {
+     "file": "exr/ground-irradiance-el60_a.exr",
+     "sha256": "30865cdb5412a7236a77de2297ca3fca13dc490e491841a2d049dd07f1454fa0"
+    },
+    "b": {
+     "file": "exr/ground-irradiance-el60_b.exr",
+     "sha256": "db845b013025bd4fe74783f95c0b857b119e76f476c34bc4b41c40d51c58223e"
+    },
+    "mean": {
+     "file": "exr/ground-irradiance-el60_mean.exr",
+     "sha256": "496fc81b1274a9c611094bebef30c7b509cb0de93c38994ad44c84797982295d"
+    }
+   },
+   "sun_elevation_deg": 60.0,
+   "spp_per_set": [
+    128,
+    128
+   ],
+   "render_seconds": 415.0,
+   "note": "E = pi L / 0.3 from an orthographic camera 50 m above the ground; Y channel in W m^-2 (Y-normalised)",
+   "mean_E": 100.94163810628177,
+   "clear_sky_E_libradtran_no_cloud": 174.03729164551237,
+   "noise_rel_rms_per_pixel_one_set": 1.055586516035123,
+   "noise_rel_mean_between_sets": 0.00039653083295632807
+  }
+ }
+}
