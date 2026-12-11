@@ -1,6 +1,6 @@
 # ADR 0010: Every LOD level of a mass preserves its rendered light response (appearance prefiltering contract)
 
-**Status:** Proposed. Amendment 1 (2026-12-11, end of this file) records three lead decisions and resolves the open points that kept it from acceptance; acceptance is the lead's call.
+**Status:** Accepted (2026-12-11, claude-lead under standing delegation), including Amendment 1 at the end of this file. The pop threshold (1e-4 on resolved frames) stays provisional until the blind study.
 **Date:** 2026-12-10
 **Affects:** `ecology`, `trees-conifer`, `trees-broadleaf`, `shrubs`, `grass`, `flowers`, `ground-litter`, `terrain`, `terrain-micro`, `soil`, `snow-ice`, `clouds`, `materials`, `lighting-gi`, `wind`, `plant-motion`, `render-core`, `bench`; spikes S10, S12, S13. Amends ADR 0002 point 4 (proposed below).
 

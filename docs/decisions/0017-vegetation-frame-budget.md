@@ -1,6 +1,6 @@
 # ADR 0017: Vegetation shares one frame budget per band, not one line per plant type
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-11, claude-lead under standing delegation). The 3.9 ms below-1 km envelope depends on the clouds per-band split; until that is accepted the 3.0 ms fallback in this ADR applies. The close-up hero plant (S8b, under 1 m) is outside this ADR and gets its own budget decision.
 **Date:** 2026-12-11
 **Affects:** `ecology`, `trees-conifer`, `trees-broadleaf`, `shrubs`, `grass`, `flowers` (budget lines), `clouds` (relies on its proposed per-band split), `lighting-gi` (what counts as vegetation cost in shadows), `render-core` (occlusion culling of generation), `bench` (budget lines and mixed-scene paths), ARCHITECTURE.md section 6; spikes S12c, S13b, S14b and their successors (targets).
 
