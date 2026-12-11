@@ -29,6 +29,6 @@ Point sources for stars brighter than V = 8 and a cube map of all fainter catalo
 - Propagated positions vs ERFA for 100 random stars <= 0.01 arcsec.
 - Preview image (all-sky over Twin Peaks at a stated UTC instant) in `gallery/` under 1 MB.
 
-## ADR 0012 outcome (pending)
+## ADR 0014 outcome (pending)
 
-celestial-0008 proposed ADR 0012 on 2026-12-11. Its licence audit confirms Gaia DR3, Hipparcos and Tycho-2 are CC BY-NC 3.0 IGO (`research`), Yale BSC5 is probably Yale copyright and SKY2000 has no statement, so the `open` profile still has no star source. Record the human decision on ADR 0012 here.
+celestial-0008 proposed ADR 0014 on 2026-12-11. Its licence audit confirms Gaia DR3, Hipparcos and Tycho-2 are CC BY-NC 3.0 IGO (`research`), Yale BSC5 is probably Yale copyright and SKY2000 has no statement, so the `open` profile still has no star source. Record the human decision on ADR 0014 here.

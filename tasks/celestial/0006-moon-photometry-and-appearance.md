@@ -26,6 +26,6 @@ metric: celestial.moon_irradiance_err
 - Sub-observer libration point vs Horizons (observer quantity 14) within 0.1 deg.
 - Earthshine-to-sunlit surface brightness ratio near new Moon within a factor 1.5 of 10^-4 (spec computation), with the formula documented.
 
-## ADR 0012 outcome (pending)
+## ADR 0014 outcome (pending)
 
-celestial-0008 proposed ADR 0012 on 2026-12-11: Moon maps only as calibrated reflectance (stated wavelength and photometric normalisation) and elevation in metres, fetched from PDS (LROC website products are copyrighted), with a reflectance vs incidence-angle correlation check (|r| <= 0.1). The ROLO coefficients' licence is unresolved (AAS copyright on the article), so ROLO is evaluation-only until decided. Record the human decision on ADR 0012 here.
+celestial-0008 proposed ADR 0014 on 2026-12-11: Moon maps only as calibrated reflectance (stated wavelength and photometric normalisation) and elevation in metres, fetched from PDS (LROC website products are copyrighted), with a reflectance vs incidence-angle correlation check (|r| <= 0.1). The ROLO coefficients' licence is unresolved (AAS copyright on the article), so ROLO is evaluation-only until decided. Record the human decision on ADR 0014 here.

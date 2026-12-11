@@ -1,6 +1,6 @@
-# ADR 0012: Measured Sun, Moon and sky data, the Moon-map line, and licences of celestial sources
+# ADR 0014: Measured Sun, Moon and sky data, the Moon-map line, and licences of celestial sources
 
-**Status:** Proposed
+**Status:** Proposed (lead decisions of 2026-12-11 incorporated: facts clause provisional, items 4 to 7)
 **Date:** 2026-12-11
 **Affects:** `celestial`, `data-pipeline`, `bench` (references), the ADR 0003 allowed-data list
 
@@ -32,9 +32,11 @@ Two facts forced this ADR now:
 3. **Mechanical check for (b):** the pipeline step that ingests a reflectance map reports the correlation between reflectance and the cosine of the incidence angle implied by the map's own source illumination (from LOLA slopes). |r| above 0.1 means shading is baked in and the map is rejected.
 4. **Licence profiles are unchanged from ADR 0003** (`open`: public domain, CC0, CC BY; `research`: non-commercial or share-alike), with three additions:
    - **A generated table committed to git is redistribution.** It may be committed only if its source allows redistribution in the `open` profile. Otherwise the generator is committed, the table is generated into `$STW_DATA`, and the build uses the `research` profile.
-   - **Coefficients of published analytic theories (VSOP87, ELP/MPP02) without a licence statement** are treated as `open` on the basis that numerical results of a physical theory are facts, **only if a human accepts this ADR with that clause**. The alternative, if the clause is rejected, is item 5.
+   - **Coefficients of published analytic theories (VSOP87, ELP/MPP02) without a licence statement** are treated as `open` on the basis that numerical results of a physical theory are facts. **This "facts clause" is provisional** (lead decision, 2026-12-11): both generated tables stay in git for development, but no binary release may depend on it. Item 5 removes the dependency.
    - Every dataset row in a layer README states the licence with a link and the date checked, or says **blocking** in bold.
-5. **Licence-clean fallback for the ephemerides:** JPL DE440 (public domain by JPL's statement; NAIF permits redistribution of unmodified kernels). If the facts clause is rejected, the Sun and Moon series are refitted: same argument structure, amplitudes fitted by least squares to DE440 over 1849 to 2150, so every committed number derives from public-domain data. Task to be opened by the lead if needed.
+5. **Licence-clean ephemerides, required before any binary release:** task `celestial-0009` refits the Sun and Moon series to JPL DE440 (public domain by JPL's statement; NAIF permits redistribution of unmodified kernels): same argument structure, amplitudes fitted by least squares to DE440 over 1849 to 2150, so every committed number derives from public-domain data. When it lands, the facts clause is no longer needed for the ephemerides.
+6. **Owner options for the theory licences** (outward contact is the owner's call; agents do not contact data providers): (a) ask LTE, the laboratory that absorbed IMCCE in 2025, for an explicit open licence for VSOP87 and ELP/MPP02; (b) rely on `celestial-0009` alone; (c) take legal advice on the facts argument (US: Feist v. Rural, 1991; EU: the sui generis database right may still apply).
+7. **Open-profile star source, to be verified, not assumed:** task `celestial-0010` checks US Naval Observatory catalogues (UCAC4, UCAC5, USNO-B1.0) and other US-government works, which may be public domain under 17 USC 105. Starting evidence, not yet a claim: the UCAC4 ReadMe has no licence statement ("comes free of charge", citation requested); data.gov's NASA-harvested records for UCAC4 and USNO-B1.0 list `https://www.usa.gov/government-works` as the licence, but that is catalogue metadata, not USNO's own statement. Known traps: UCAC4 merges third-party data (Hipparcos and Tycho-2 for bright stars, both CC BY-NC; APASS and 2MASS photometry), UCAC5 is reduced onto Gaia DR1 positions (Gaia licence is CC BY-NC), and USNO-B1.0 is measured from Schmidt survey plates whose own terms are unchecked. A catalogue counts as `open` only after its own statement (or USNO's) is found and every merged third-party column is either licensed open or dropped.
 
 ## Alternatives considered
 
@@ -49,12 +51,13 @@ Two facts forced this ADR now:
 ## Consequences
 
 - celestial-0006 can start: it must use PDS-archived LROC WAC Hapke reflectance and LOLA/SLDEM2015 elevation (public domain through PDS; LROC's own website products are copyrighted), never the website mosaics, and it must implement the check in item 3.
-- The `open` profile currently has **no star source** (all three catalogues are CC BY-NC; Yale BSC5 is probably Yale copyright; SKY2000 has no statement). The night sky in `open` is blocked until a public-domain or CC BY catalogue is confirmed or someone builds one from public-domain survey data.
-- If the facts clause in item 4 is rejected, VSOP87 and ELP/MPP02 tables must leave git and item 5 becomes a task before the next public build.
+- The `open` profile currently has **no star source** (all three catalogues are CC BY-NC; Yale BSC5 is probably Yale copyright; SKY2000 has no statement). The night sky in `open` is blocked until `celestial-0010` confirms a public-domain or CC BY catalogue, or someone builds one from public-domain survey data.
+- `celestial-0009` is a release blocker: no binary release while the Sun or Moon series depends on the provisional facts clause.
 - Every new sky dataset needs a licence link and check date in its README row; reviewers reject rows that say only "freely available".
 
 ## How we would know we were wrong
 
 - A celestial metric cannot pass in the `open` profile without a dataset this rule excludes (today: star photometry and astrometry have no open source). Then find or build an open source; do not widen the profile.
 - The item 3 check rejects every available albedo map, or passes one that a blind comparison against a ROLO disc integral shows to carry shading (phase-curve error above 10% that disappears when the map is flattened).
-- IMCCE (now LTE) or a court says theory coefficients are protected; then item 5 replaces them.
+- IMCCE (now LTE) or a court says theory coefficients are protected; then the provisional tables leave git at once, ahead of `celestial-0009` if it has not landed.
+- `celestial-0009` cannot reach the current accuracy (0.6 arcsec Moon, 0.13 arcsec Sun vs Horizons) with a DE440 refit at similar cost; then the release plan needs the owner's option 6(a) or 6(c).
