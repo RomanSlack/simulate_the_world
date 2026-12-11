@@ -10,6 +10,8 @@ members = [
     "layers/planet-shape",
     "layers/procgen-core",
     "layers/render-core",
+    "layers/trees-conifer",
+    "layers/world-state",
 ]
 
 [workspace.package]
@@ -29,9 +31,22 @@ toml = "0.9"
 libm = "0.2"
 s2 = "0.2" # dev-only: S2 oracle for procgen-core key topology tests
 winit = "0.30"
+blake3 = "1"
+rayon = "1"
+zstd = "0.13"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
 
 [profile.release]
 debug = 1
+
+# Growth replay is about 30x slower unoptimized, and the world-state tests
+# (10^5-event round trip, 10^6-key index oracle, Two Trees replays of 80-year
+# trees) run in `cargo test`, so optimize these crates in dev/test builds.
+[profile.dev.package.stw-trees-conifer]
+opt-level = 3
+[profile.dev.package.stw-world-state]
+opt-level = 3
+[profile.dev.package.blake3]
+opt-level = 3

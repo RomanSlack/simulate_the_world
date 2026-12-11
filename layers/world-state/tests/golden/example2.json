@@ -1,0 +1,7 @@
+{"schema":"stw.event/1","id":"b3:2af254e45e3542329c15d859b7e9166063ef5a4b0445c728146e8e3130f5a632",
+ "target":{"part":{"object":{"cell":[4,20,30930,271673],"layer":"trees-conifer","index":37},
+                   "path":"17","surf_level":0,"u":0,"v":0}},
+ "t":"-252504000000000","kind":"break-limb","sim":"trees-conifer/breakage@1",
+ "params":{"cause":"snow-load","keep_q16":0,"snag_years":15},
+ "inputs":{"mode":"hermetic"},
+ "after":["b3:ba88d3a6e04dd4b259bf3fa38422353b22da198b12d29b7f960834754061edf8"],"author":"roman"}
