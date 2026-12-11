@@ -10,6 +10,7 @@ members = [
     "layers/clouds",
     "layers/core-coords",
     "layers/flight-camera",
+    "layers/lighting-gi",
     "layers/ocean",
     "layers/planet-shape",
     "layers/procgen-core",

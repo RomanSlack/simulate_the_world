@@ -1,0 +1,25 @@
+[package]
+name = "stw-lighting-gi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Lighting: light-input contract (sun and sky visibility, environment, reflections), sample sequences, stub passes"
+
+[dependencies]
+# "spirv": Slang SPIR-V enters through naga's SPIR-V frontend (ADR 0001).
+wgpu = { workspace = true, features = ["spirv"] }
+bytemuck.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-procgen-core = { path = "../procgen-core" }
+
+[build-dependencies]
+libm.workspace = true
+# pcg4d for the seeded initial pattern of the blue-noise mask.
+stw-procgen-core = { path = "../procgen-core" }
+
+[dev-dependencies]
+pollster.workspace = true
+
+[lints]
+workspace = true
