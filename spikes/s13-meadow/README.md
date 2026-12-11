@@ -83,6 +83,21 @@ Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the bo
 | Leaf optics | green leaf reflectance about 0.05 / 0.10-0.13 / 0.05 and transmittance 0.01-0.02 / 0.08-0.12 / 0.02-0.04 at 450 / 550 / 650 nm (typical PROSPECT values, UNVERIFIED) | S8 hero optics (above) |
 | Hotspot width | half-widths mostly 1 to 2 degrees, 1 to 5 over forest and desert (Breon, Maignan, Leroy, Grant 2002, JGR, POLDER) | correlation lengths 3.0 mm and 90 mm; the ray-cast joint gap at the ground (sun 40 deg) loses half its excess over independent gaps 1.3 deg from the antisolar point (principal plane) |
 
+## Limits
+
+- **No GPU timing yet** where marked; see Results. Without it the frame budget question (proposed 2.0 ms grass slice) is open.
+- **The E0/E1 handoff fails the 0.5-level gate by about 8x** (CPU driver). The mean levels are each within about 3% of the reference, but on opposite sides: E0 is 2 to 5% bright, E1 2 to 4% dark. The sun term carries the split; the sky term agrees within 3.5% after s13-023. Candidates not yet tested: the 8 x 8 normal bins (45 deg in azimuth) behind E1's leaf scattering; correlation between a face's orientation and whether it is sunlit, which neither E0 nor E1 models; E0's widened blades at the edge of their range.
+- **E1 has no per-pixel texture.** The ADR 0010 contract preserves means (R, C, T, J), not variance; the reference and E0 have strong pixel-scale texture where a pixel holds a few blades. The edge where E0 ends shows as a texture change. Path: a hash-driven per-pixel variance term in E1 scaled by the expected blade count per footprint.
+- **Popping in the blade bands** (12 to 17% of pixels over 2 levels per frame at 480 x 270, S7 gate 1e-4): continuous widening of sub-pixel blades flips MSAA samples. Paths: widen in discrete hash-dithered steps only when a pruning level changes; or draw blades thinner than a pixel as coverage into a resolve buffer (S1b's compute rasterizer).
+- Structure tables are measured at a fixed sun for the hotspot (40 deg), at density 0.68 and bend 0.3 for the hotspot and the sunlit correction, and from 32 samples per blade. Varying density or bend changes them by an unmeasured amount.
+- Single scattering through the canopy is exact per layer, multiple scattering is one recollision factor; the reference stops at second order (about 2% missing in green).
+- The 1080p and eye-observer chains, the sun-b hotspot ladder at 1080p, shimmer and wind coherence vs reference need the GPU runs (`run-all.sh`). Wind coherence across levels holds by construction (one gust field; E1 reads it through the bend node, cut to the pixel footprint) but was not measured against the reference here.
+- Species mix and some dimensions are UNVERIFIED (table above); optics are S8's hero blade tinted per species.
+
+## Verdict
+
+Not yet. A meadow can be drawn from 10 km to 0.1 m with every level prefiltered from the blades and no hand tuning, and the mean brightness of each level stays within about 3.6% of brute-force ray casting through every blade, but the handoffs are far from invisible: the E0 to E1 step is about 4 to 7 levels against a 0.5-level gate, E1 lacks pixel texture, and thinned blades shimmer. Each of these has a measured cause or a short list of candidates (Limits). The measured-structure approach itself worked: every fix in this spike (adaptive K at grazing angles, per-layer normals, log-mean integration, face-resolved sky, anisotropic two-scale hotspot, sunlit correction) came from comparing a level with the reference and measuring the missing quantity from the blades, never from a tuned constant.
+
 ## Rerun
 
 ```sh

@@ -251,7 +251,7 @@ fn fs_blade(i: VO) -> @location(0) vec4f {
     var vis = g.y / max(g.x, 1e-6) * sunc_z(s, z);
     // normal-offset lookup (2 texels toward the lit face): a blade must not shadow itself through the
     // 3x3 filter footprint, which spans its own width
-    let sm = sm_vis(w + select(-nf, nf, dot(nf, s) > 0.0) * 0.003);
+    let sm = sm_vis(w + select(-nf, nf, dot(nf, s) > 0.0) * 0.0015);
     vis = mix(vis, sm.x, sm.y);
     var l = u.esun.xyz * leaf_bsdf_cos(nf, s, v, rho, tau) * vis;
     // sky on the visible face (reflected) and on the far face (transmitted), through the canopy above
