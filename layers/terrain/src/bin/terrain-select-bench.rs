@@ -148,6 +148,12 @@ fn main() {
             let tc = Instant::now();
             select(&t, &cam, &params, &mut sel);
             let cpu_ms = tc.elapsed().as_secs_f64() * 1e3;
+            if arg("--dump").and_then(|s| s.parse::<usize>().ok()) == Some(si) {
+                // leaves (face, level, i, j, page level, drawn as itself) of this sample for a debug view
+                let dset: FxHashSet<CellKey> = tg.read_selection(&gpu, &mut graph).1.into_iter().collect();
+                let v: Vec<[u32; 6]> = leaves.iter().map(|l| [l.key.face as u32, l.key.level as u32, l.key.i, l.key.j, l.page_level as u32, dset.contains(&l.key) as u32]).collect();
+                std::fs::write(format!("out/terrain-0003/leaves-frame{fi}.json"), serde_json::to_string(&serde_json::json!({"frame": fi, "eye": [poses[fi].lat, poses[fi].lon, poses[fi].alt], "leaves": v})).unwrap()).unwrap();
+            }
             let gset: FxHashMap<CellKey, u8> = leaves.iter().map(|l: &Leaf| (l.key, l.page_level)).collect();
             let cset: FxHashMap<CellKey, u8> = sel.iter().map(|s| (s.key, s.page.level)).collect();
             let only_gpu: Vec<CellKey> = gset.keys().filter(|k| !cset.contains_key(k)).copied().collect();
@@ -366,6 +372,11 @@ fn main() {
         "util_p50": pct(&parsed.iter().map(|x| x.2).collect::<Vec<_>>(), 0.5),
         "resident_clusters_end": tg.resident_clusters(),
         "segments": segs,
+        // per frame: path frame, GPU select ms (NaN if not timed), full clock, visited, leaves, drawn, fallback, cap
+        "frames": rows.iter().map(|r| {
+            let c = counters.get(&r.7).cloned().unwrap_or_default();
+            serde_json::json!([r.0, gpu_ms.get(&r.6).and_then(|m| m.get("terrain.select")).copied(), full(r.5), c.visited, c.leaves, c.drawn, c.fallback, c.cap])
+        }).collect::<Vec<_>>(),
     });
     let text = serde_json::to_string_pretty(&res).unwrap();
     if let Some(p) = arg("--json") {

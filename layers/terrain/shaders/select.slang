@@ -213,7 +213,7 @@ void cs_reset(uint3 gid : SV_DispatchThreadID)
     if (t < 32u)
     {
         // indirect args per level: even levels in args_w, odd in args_w2
-        args_w[t * 4u] = (t == 2u) ? 6u : 0u; // 96 nodes x 4 threads / 64
+        args_w[t * 4u] = (t == 2u) ? 32u : 0u; // 96 nodes, 3 per workgroup
         args_w[t * 4u + 1u] = 1u;
         args_w[t * 4u + 2u] = 1u;
         args_w[t * 4u + 3u] = 0u;
@@ -260,6 +260,8 @@ void cs_page_bounds(uint3 gid : SV_GroupID, uint li : SV_GroupIndex)
 
 // ---------------------------------------------------------------- traversal
 
+// Side-effect free (grandchildren are evaluated speculatively): statistics, the page
+// request and the page stamp are applied by `apply_eval` for nodes that exist.
 struct ChildEval
 {
     bool visible;
@@ -267,6 +269,10 @@ struct ChildEval
     uint ps;     // page slot
     uint P;      // page level
     float cell_m;
+    uint stat;   // 0 visible, 1 out of reach, 2 frustum, 3 horizon
+    bool capped; // would split but sits at the cap
+    bool preq;   // a finer page exists but is not resident
+    uint4 preq_rec;
 };
 
 float3 place(uint face, uint I, uint J, float hr)
@@ -325,7 +331,10 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     r.ps = parent_ps;
     r.P = 0u;
     r.cell_m = 0.0;
-    InterlockedAdd(counters[C_VISITED], 1u);
+    r.stat = 1u;
+    r.capped = false;
+    r.preq = false;
+    r.preq_rec = uint4(0u, 0u, 0u, 0u);
     uint s = 32u - C;
     // reach of the face anchor: every corner within 2^31 finest units (core-coords-0004)
     AnchorGpu a = sp.faces.anchor[face];
@@ -333,10 +342,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     int di = int(ci) - int(a.ij.x >> s);
     int dj = int(cj) - int(a.ij.y >> s);
     if (sp.faces.in_cell[face].w == 0.0 || abs(di) > limit || abs(dj) > limit)
-    {
-        InterlockedAdd(counters[C_REACH], 1u);
         return r;
-    }
     uint i0 = ci << s, j0 = cj << s;
     uint half = 1u << (s - 1u);
     uint ic = i0 + half, jc = j0 + half;
@@ -356,17 +362,14 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         uint s2 = page_probe(P + 1u, face, cpi, cpj);
         if (s2 == INVALID)
         {
-            uint k;
-            InterlockedAdd(counters[C_PAGE_REQ], 1u, k);
-            if (k < sp.caps.z) page_requests[k] = uint4(face | (V << 8u) | (P << 16u), ic, jc, 0u);
-            else InterlockedOr(counters[C_OVERFLOW], 4u);
+            r.preq = true;
+            r.preq_rec = uint4(face | (V << 8u) | (P << 16u), ic, jc, 0u);
             break;
         }
         ps = s2;
         pg = page_info[ps];
         P += 1u;
     }
-    page_used[ps] = sp.q.y;
     r.ps = ps;
     r.P = P;
 
@@ -454,7 +457,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         float4 pl = sp.planes[k];
         if (dot(pl.xyz, c) + pl.w < -rad)
         {
-            InterlockedAdd(counters[C_FRUSTUM], 1u);
+            r.stat = 2u;
             return r;
         }
     }
@@ -466,15 +469,15 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     float beyond = (x_r > 0.0) ? sqrt(x_r * (x_r + 2.0 * OCCLUDER_R)) : 0.0;
     if (dist - rad > sp.cam_e.w + beyond)
     {
-        InterlockedAdd(counters[C_HORIZON], 1u);
+        r.stat = 3u;
         return r;
     }
     float dd = max(dist - rad, 1e-3);
     r.cell_m = edge / 8.0;
     bool want = r.cell_m / dd * sp.p.x > sp.p.y;
     r.split = C < sp.q.x && want;
-    if (want && C >= sp.q.x && C < sp.l6b.z)
-        InterlockedAdd(counters[C_CAPPED], 1u);
+    r.capped = want && C >= sp.q.x && C < sp.l6b.z;
+    r.stat = 0u;
     r.visible = true;
     return r;
 }
@@ -503,87 +506,170 @@ void request(uint face, uint level, uint i, uint j, uint P, uint stale, float ce
         InterlockedOr(counters[C_OVERFLOW], 2u);
 }
 
-groupshared uint g_missing[16];
-
-[shader("compute")]
-[numthreads(64, 1, 1)]
-void cs_expand(uint3 gid : SV_DispatchThreadID, uint li : SV_GroupIndex)
+// Statistics, page request and page stamp of a node that exists.
+void apply_eval(ChildEval ev)
 {
-    uint L = lv.v.x;
-    uint n = min(counters[L], LIST_CAP);
-    uint ni = gid.x >> 2u;
-    uint c = gid.x & 3u;
-    uint ln = li >> 2u;
-    if (li < 16u)
-        g_missing[li] = 0u;
-    GroupMemoryBarrierWithGroupSync();
-    bool live = ni < n;
-    uint4 rec = live ? lists[(L & 1u) * LIST_CAP + ni] : uint4(0u, 0u, 0u, INVALID);
-    uint face = rec.x & 7u;
-    bool drawable = (rec.x & 8u) != 0u;
-    uint parent_ps = rec.x >> 4u;
-    uint pslot = rec.w;
-    uint C = L + 1u;
-    uint ci = 2u * rec.y + (c & 1u);
-    uint cj = 2u * rec.z + (c >> 1u);
-    ChildEval ev;
-    ev.visible = false;
-    uint cslot = INVALID;
-    if (live)
+    InterlockedAdd(counters[C_VISITED], 1u);
+    if (ev.stat == 1u)
     {
-        ev = eval_child(face, C, ci, cj, parent_ps);
-        if (L == 2u) cslot = root_slots[face * 64u + cj * 8u + ci];
-        else if (pslot != INVALID) cslot = child[pslot * 4u + c];
-        if (ev.visible && cslot == INVALID)
-            InterlockedAdd(g_missing[ln], 1u);
-    }
-    GroupMemoryBarrierWithGroupSync();
-    if (!live)
+        InterlockedAdd(counters[C_REACH], 1u);
         return;
-    bool all_ok = (drawable || L == 2u) && g_missing[ln] == 0u;
-    if (c == 0u && drawable && !all_ok)
+    }
+    page_used[ev.ps] = sp.q.y;
+    if (ev.preq)
     {
-        emit_draw(face, L, rec.y, rec.z, pslot);
-        InterlockedAdd(counters[C_FALLBACK], 1u);
+        uint k;
+        InterlockedAdd(counters[C_PAGE_REQ], 1u, k);
+        if (k < sp.caps.z) page_requests[k] = ev.preq_rec;
+        else InterlockedOr(counters[C_OVERFLOW], 4u);
     }
-    if (!ev.visible)
-        return;
+    if (ev.stat == 2u) InterlockedAdd(counters[C_FRUSTUM], 1u);
+    if (ev.stat == 3u) InterlockedAdd(counters[C_HORIZON], 1u);
+    if (ev.capped) InterlockedAdd(counters[C_CAPPED], 1u);
+}
+
+// Requests, leaf and draw of a visible node (level C, slot cslot) whose parent's
+// children are all resident iff `all_ok`; true if it splits.
+bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, bool all_ok)
+{
     bool stale = false;
     if (cslot != INVALID)
     {
         slot_used[cslot] = sp.q.y;
         stale = slot_meta[cslot].y < ev.P;
         if (stale)
-            request(face, C, ci, cj, ev.P, 1u, ev.cell_m);
+            request(face, C, i, j, ev.P, 1u, ev.cell_m);
     }
     else
     {
         InterlockedAdd(counters[C_MISSING], 1u);
-        request(face, C, ci, cj, ev.P, 0u, ev.cell_m);
+        request(face, C, i, j, ev.P, 0u, ev.cell_m);
     }
-    if (!ev.split)
+    if (ev.split)
+        return true;
+    uint k;
+    InterlockedAdd(counters[C_LEAF], 1u, k);
+    if (k < sp.caps.w) leaves[k] = uint4(face << 8u | C | (ev.P << 16u), i, j, 0u);
+    else InterlockedOr(counters[C_OVERFLOW], 8u);
+    if (all_ok)
     {
-        uint k;
-        InterlockedAdd(counters[C_LEAF], 1u, k);
-        if (k < sp.caps.w) leaves[k] = uint4(face << 8u | C | (ev.P << 16u), ci, cj, 0u);
-        else InterlockedOr(counters[C_OVERFLOW], 8u);
-        if (all_ok)
+        emit_draw(face, C, i, j, cslot);
+        if (stale) InterlockedAdd(counters[C_STALE], 1u);
+    }
+    return false;
+}
+
+// Lists alternate between two halves of `lists`: dispatch L (even) reads lslot(L) and
+// writes list L + 2 to the other half.
+uint lslot(uint level)
+{
+    return ((level >> 1u) + 1u) & 1u;
+}
+
+static const uint NODES_PER_GROUP = 3u; // 20 threads per node: 4 children, 16 grandchildren
+
+groupshared uint g_missing[3];  // visible children without a cluster, per node
+groupshared uint g_missing2[12]; // visible grandchildren without a cluster, per child
+groupshared uint g_split[12];    // child exists, is visible and splits
+
+// One dispatch per two levels. Each node of list L gets 20 threads: 4 evaluate its
+// children (level L + 1) and 16 its grandchildren (level L + 2) at the same time,
+// speculatively; after one barrier a grandchild counts only if its parent child is
+// visible and splits. Per level the cost is the critical-path latency of one node
+// evaluation, so evaluating two levels side by side halves it (the GPU is mostly
+// idle here; the 4x extra evaluations are cheap). Same decisions as one level at a
+// time: the grandchild's page walk from the node's page ends on the same page.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
+{
+    uint L = lv.v.x;
+    uint n = min(counters[L], LIST_CAP);
+    uint g = li / 20u;
+    uint r = li % 20u;
+    uint ni = grp.x * NODES_PER_GROUP + g;
+    if (li < 3u)
+        g_missing[li] = 0u;
+    if (li < 12u)
+        g_missing2[li] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    bool live = g < NODES_PER_GROUP && ni < n;
+    uint4 rec = live ? lists[lslot(L) * LIST_CAP + ni] : uint4(0u, 0u, 0u, INVALID);
+    uint face = rec.x & 7u;
+    bool drawable = (rec.x & 8u) != 0u;
+    uint parent_ps = rec.x >> 4u;
+    uint pslot = rec.w;
+    bool is_child = r < 4u;
+    uint c = is_child ? r : (r - 4u) >> 2u;
+    uint q = (r - 4u) & 3u;
+    uint C = L + 1u;
+    uint ci = 2u * rec.y + (c & 1u);
+    uint cj = 2u * rec.z + (c >> 1u);
+    uint G = L + 2u;
+    uint gi = 2u * ci + (q & 1u);
+    uint gj = 2u * cj + (q >> 1u);
+    ChildEval ev;
+    ev.visible = false;
+    ev.split = false;
+    uint cslot = INVALID;
+    uint gslot = INVALID;
+    if (live)
+    {
+        if (L == 2u) cslot = root_slots[face * 64u + cj * 8u + ci];
+        else if (pslot != INVALID) cslot = child[pslot * 4u + c];
+        if (is_child)
         {
-            emit_draw(face, C, ci, cj, cslot);
-            if (stale) InterlockedAdd(counters[C_STALE], 1u);
+            ev = eval_child(face, C, ci, cj, parent_ps);
+            if (ev.visible && cslot == INVALID)
+                InterlockedAdd(g_missing[g], 1u);
+            g_split[g * 4u + c] = (ev.visible && ev.split) ? 1u : 0u;
+        }
+        else
+        {
+            ev = eval_child(face, G, gi, gj, parent_ps);
+            if (cslot != INVALID)
+                gslot = child[cslot * 4u + q];
+            if (ev.visible && gslot == INVALID)
+                InterlockedAdd(g_missing2[g * 4u + c], 1u);
         }
     }
-    else
+    GroupMemoryBarrierWithGroupSync();
+    if (!live)
+        return;
+    bool all_ok = (drawable || L == 2u) && g_missing[g] == 0u;
+    if (is_child)
+    {
+        apply_eval(ev);
+        if (c == 0u && drawable && !all_ok)
+        {
+            emit_draw(face, L, rec.y, rec.z, pslot);
+            InterlockedAdd(counters[C_FALLBACK], 1u);
+        }
+        if (ev.visible && visible_node(face, C, ci, cj, cslot, ev, all_ok))
+            InterlockedAdd(counters[C], 1u); // level C is expanded in this dispatch; statistics only
+        return;
+    }
+    // grandchild of a child that splits: the child is drawable iff all_ok
+    if (g_split[g * 4u + c] == 0u)
+        return;
+    apply_eval(ev);
+    bool all_ok_c = all_ok && g_missing2[g * 4u + c] == 0u;
+    if (q == 0u && all_ok && !all_ok_c)
+    {
+        emit_draw(face, C, ci, cj, cslot);
+        InterlockedAdd(counters[C_FALLBACK], 1u);
+    }
+    if (ev.visible && visible_node(face, G, gi, gj, gslot, ev, all_ok_c))
     {
         uint k;
-        InterlockedAdd(counters[C], 1u, k);
+        InterlockedAdd(counters[G], 1u, k);
         if (k >= LIST_CAP)
         {
             InterlockedOr(counters[C_OVERFLOW], 1u);
             return;
         }
-        lists[(C & 1u) * LIST_CAP + k] = uint4(face | (all_ok ? 8u : 0u) | (ev.ps << 4u), ci, cj, cslot);
-        if ((k & 15u) == 0u)
-            InterlockedMax(args_w[C * 4u], k / 16u + 1u);
+        lists[lslot(G) * LIST_CAP + k] = uint4(face | (all_ok_c ? 8u : 0u) | (ev.ps << 4u), gi, gj, gslot);
+        if (k % NODES_PER_GROUP == 0u)
+            InterlockedMax(args_w[G * 4u], k / NODES_PER_GROUP + 1u);
     }
 }
