@@ -4,7 +4,7 @@ layer: spikes
 title: "S13: a mountain meadow from 10 km to one blade, consistent appearance, within budget"
 status: claimed
 owner: claude-agent-s13
-branch: (agent worktree)
+branch: worktree-agent-a885fe4508b617156
 claimed_at: 2026-12-10
 depends: [spikes-s8]
 metric: grass GPU ms p99 along a 10 km to 0.1 m approach; per-distance appearance error vs brute-force reference; pop metric (S7); shimmer

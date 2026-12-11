@@ -1,0 +1,1520 @@
+//! Spike S13: a Wasatch subalpine meadow from 10 km to one blade.
+//!
+//! Representations (one generator, src/common.wgsl):
+//!   E0  explicit blades; all blades near, hash-pruned and widened farther (Cook et al. 2007)
+//!   E1  canopy-layer material: runtime SAILH-type integral over structure tables measured from E0
+//!   REF brute-force ray casting through every blade at true width, many samples per pixel
+//!
+//! Modes (outputs under ../../out/s13):
+//!   structure                       measure structure tables from the blades (gap, LAD, normals, recollision, hotspot)
+//!   still <D> [--sun a|b] [--eye]   one engine frame at path distance D (m)
+//!   ladder [--quick]                engine vs reference at 10 km .. 0.1 m, both suns, both observers
+//!   bench [--quick] [--tag t]       GPU timings along the 10 km -> 0.1 m approach (run under tools/gpu-lock)
+//!   pop [--quick]                   S7 pop metric and E0/E1 handoff step along the path
+//!   shimmer                         frame-to-frame change vs a supersampled engine reference
+//!   wind                            gust response of E0 vs E1 vs reference at the handoff distance
+//! Options: --wmin px (1.0) --l0 m (0.12) --l1 m (0.25) --res WxH
+use glam::DVec3;
+use std::io::Write;
+use std::path::PathBuf;
+
+// ---- layout mirrors common.wgsl ---------------------------------------------------------
+const NT: usize = 12;
+const NF: usize = 12;
+const ND: usize = 5;
+const NB: usize = 5;
+const NL: usize = 8;
+const NNB: usize = 64;
+const T_K: usize = 0;
+const T_LAD: usize = 3600;
+const T_LAI: usize = 3640;
+const T_NRM: usize = 3645;
+const T_REC: usize = 3965;
+const T_MISC: usize = 3990;
+const T_VSKY: usize = 3998;
+const T_SIZE: usize = 4223;
+const HTOP: f64 = 0.42;
+const THMAX: f64 = 1.53589;
+const PA1: u32 = 0x2C1B3C6D;
+const PA2: u32 = 0x297A2D39;
+const CAPS: [u32; 5] = [4194304, 2097152, 1048576, 262144, 1048576];
+const NSEG: [u32; 5] = [1, 3, 7, 15, 7];
+const F_E0: u32 = 1;
+const F_E1: u32 = 2;
+const F_SM: u32 = 4;
+const F_ONLY0: u32 = 8;
+const F_ONLY1: u32 = 16;
+const F_NOHOT: u32 = 32;
+// species: weight, width (m), length (m), tint; mirrors common.wgsl
+const SPECIES: [(f64, f64, f64, [f64; 3]); 5] = [
+    (0.30, 0.0060, 0.18, [1.10, 1.08, 0.95]),
+    (0.25, 0.0035, 0.15, [1.00, 1.00, 1.12]),
+    (0.15, 0.0015, 0.16, [1.15, 1.05, 1.35]),
+    (0.15, 0.0020, 0.18, [1.05, 1.00, 0.90]),
+    (0.15, 0.0040, 0.22, [0.92, 1.00, 0.92]),
+];
+const RHO0: [f64; 3] = [0.040, 0.095, 0.038];
+const TAU0: [f64; 3] = [0.045, 0.120, 0.020];
+const SOIL: [f32; 3] = [0.11, 0.09, 0.07];
+
+fn out_dir() -> PathBuf {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s13");
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+fn modinv(a: u32) -> u32 {
+    let mut x = a;
+    for _ in 0..5 {
+        x = x.wrapping_mul(2u32.wrapping_sub(a.wrapping_mul(x)));
+    }
+    x
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uni {
+    cam: [f32; 4],
+    right: [f32; 4],
+    up: [f32; 4],
+    fwd: [f32; 4],
+    lodcam: [f32; 4],
+    sun: [f32; 4],
+    esun: [f32; 4],
+    skyz: [f32; 4],
+    skyh: [f32; 4],
+    esky: [f32; 4],
+    rho: [f32; 4],
+    tau: [f32; 4],
+    soil: [f32; 4],
+    res: [f32; 4],
+    lod: [f32; 4],
+    ctl: [u32; 4],
+    wind: [f32; 4],
+    ovr: [f32; 4],
+    smc: [f32; 4],
+    sml: [f32; 4],
+    smu: [f32; 4],
+    crop: [u32; 4],
+    lvl: [[i32; 4]; 7],
+}
+
+// ---- scene ---------------------------------------------------------------------------------
+#[derive(Clone)]
+struct Scene {
+    name: &'static str,
+    sun: DVec3,
+    esun: [f64; 3],
+    skyz: [f64; 3],
+    skyh: [f64; 3],
+    esky: [f64; 3],
+    exposure: f64,
+}
+const HEADING_DEG: f64 = 20.0; // approach heading (from north, clockwise); x = east, y = north
+fn dir_from(az_deg: f64, el_deg: f64) -> DVec3 {
+    let (a, e) = (az_deg.to_radians(), el_deg.to_radians());
+    DVec3::new(e.cos() * a.sin(), e.cos() * a.cos(), e.sin())
+}
+fn sky_rad(sc: &Scene, d: DVec3) -> [f64; 3] {
+    let z = d.z.max(0.0).sqrt();
+    [0, 1, 2].map(|c| sc.skyh[c] + (sc.skyz[c] - sc.skyh[c]) * z)
+}
+fn scene(which: &str) -> Scene {
+    let mut s = match which {
+        // late-June morning: sun 45 deg high in the east-south-east, side-front light
+        "a" => Scene { name: "a", sun: dir_from(110.0, 45.0), esun: [3.0, 2.9, 2.7], skyz: [0.10, 0.17, 0.33], skyh: [0.25, 0.30, 0.38], esky: [0.0; 3], exposure: 4.0 },
+        // sun 18 deg high directly behind the approach: the antisolar point (hotspot) sits at the view centre far out
+        _ => Scene { name: "b", sun: dir_from(HEADING_DEG + 180.0, 18.0), esun: [2.2, 1.95, 1.6], skyz: [0.09, 0.15, 0.30], skyh: [0.24, 0.27, 0.33], esky: [0.0; 3], exposure: 5.0 },
+    };
+    let mut e = [0.0; 3];
+    let n = 200;
+    for i in 0..n {
+        for j in 0..2 * n {
+            let th = (i as f64 + 0.5) / n as f64 * std::f64::consts::FRAC_PI_2;
+            let ph = (j as f64 + 0.5) / (2 * n) as f64 * std::f64::consts::TAU;
+            let d = DVec3::new(th.sin() * ph.cos(), th.sin() * ph.sin(), th.cos());
+            let l = sky_rad(&s, d);
+            let dw = th.sin() * (std::f64::consts::FRAC_PI_2 / n as f64) * (std::f64::consts::TAU / (2 * n) as f64);
+            for c in 0..3 {
+                e[c] += l[c] * th.cos() * dw;
+            }
+        }
+    }
+    s.esky = e;
+    s
+}
+fn mean_optics() -> ([f64; 3], [f64; 3]) {
+    let (mut r, mut t, mut wsum) = ([0.0; 3], [0.0; 3], 0.0);
+    for (w, wd, ln, tint) in SPECIES {
+        let a = w * wd * ln;
+        wsum += a;
+        for c in 0..3 {
+            r[c] += a * RHO0[c] * tint[c];
+            t[c] += a * TAU0[c] * tint[c];
+        }
+    }
+    (r.map(|x| x / wsum), t.map(|x| x / wsum))
+}
+fn mean_width() -> f64 {
+    SPECIES.iter().map(|s| s.0 * s.1).sum()
+}
+
+// ---- camera ---------------------------------------------------------------------------------
+#[derive(Clone, Copy)]
+struct Cam {
+    pos: DVec3,
+    fwd: DVec3,
+    right: DVec3,
+    up: DVec3,
+    fov_deg: f64,
+}
+fn look(pos: DVec3, target: DVec3, fov_deg: f64) -> Cam {
+    let fwd = (target - pos).normalize();
+    let right = fwd.cross(DVec3::Z).normalize();
+    let up = right.cross(fwd);
+    Cam { pos, fwd, right, up, fov_deg }
+}
+#[derive(Clone, Copy)]
+struct Hero {
+    root: DVec3,
+    q1: [f64; 2],
+    q2: [f64; 2],
+    eu: [f64; 2],
+    id: u32,
+}
+impl Hero {
+    fn point(&self, s: f64) -> DVec3 {
+        let qu = s * 2.0 * self.q1[0] + s * s * (self.q2[0] - 2.0 * self.q1[0]);
+        let qz = s * 2.0 * self.q1[1] + s * s * (self.q2[1] - 2.0 * self.q1[1]);
+        self.root + DVec3::new(self.eu[0] * qu, self.eu[1] * qu, qz)
+    }
+    fn normal(&self, s: f64) -> DVec3 {
+        let du = 2.0 * self.q1[0] + 2.0 * s * (self.q2[0] - 2.0 * self.q1[0]);
+        let dz = 2.0 * self.q1[1] + 2.0 * s * (self.q2[1] - 2.0 * self.q1[1]);
+        let t = DVec3::new(self.eu[0] * du, self.eu[1] * du, dz);
+        let side = DVec3::new(-self.eu[1], self.eu[0], 0.0);
+        t.cross(side).normalize()
+    }
+}
+const EL_FAR: f64 = 18.0;
+/// Camera at distance d (m) from the hero blade's point at s = 0.7.
+fn path_cam(d: f64, hero: &Hero, fov: f64) -> Cam {
+    let tgt = hero.point(0.7);
+    let far = -dir_from(HEADING_DEG, -EL_FAR); // from target back to the camera
+    let mut n = hero.normal(0.7);
+    if n.dot(far) < 0.0 {
+        n = -n;
+    }
+    let near = (n + DVec3::new(0.0, 0.0, 0.7)).normalize();
+    let x = ((3.0f64.ln() - d.ln()) / (3.0f64.ln() - 0.3f64.ln())).clamp(0.0, 1.0);
+    let w = x * x * (3.0 - 2.0 * x);
+    let dir = (far * (1.0 - w) + near * w).normalize();
+    look(tgt + dir * d, tgt, fov)
+}
+pub const BANDS: [(f64, f64, &str); 6] = [
+    (10000.0, 2000.0, "10 km-2 km"),
+    (2000.0, 300.0, "2 km-300 m"),
+    (300.0, 50.0, "300-50 m"),
+    (50.0, 5.0, "50-5 m"),
+    (5.0, 0.5, "5-0.5 m"),
+    (0.5, 0.1, "0.5-0.1 m"),
+];
+fn band_of(d: f64) -> usize {
+    BANDS.iter().position(|b| d <= b.0 && d > b.1).unwrap_or(5)
+}
+
+#[derive(Clone, Copy)]
+struct Opts {
+    wmin: f64,
+    l0: f64,
+    l1: f64,
+    flags: u32,
+    ovr: [f32; 2],
+}
+impl Default for Opts {
+    fn default() -> Self {
+        Opts { wmin: 1.0, l0: 0.12, l1: 0.25, flags: F_E0 | F_E1 | F_SM, ovr: [-1.0, -1.0] }
+    }
+}
+
+fn v4(v: DVec3, w: f64) -> [f32; 4] {
+    [v.x as f32, v.y as f32, v.z as f32, w as f32]
+}
+fn a4(v: [f64; 3], w: f64) -> [f32; 4] {
+    [v[0] as f32, v[1] as f32, v[2] as f32, w as f32]
+}
+fn make_uni(sc: &Scene, cam: &Cam, lodcam: DVec3, t: f64, w: u32, h: u32, o: &Opts) -> Uni {
+    let tanh = (cam.fov_deg.to_radians() * 0.5).tan();
+    let ppr = h as f64 * 0.5 / tanh;
+    let d0 = mean_width() * ppr / o.wmin;
+    let (rho, tau) = mean_optics();
+    let mut lvl = [[0i32; 4]; 7];
+    let rmax_e0 = o.l1 * ppr;
+    let mut flags = o.flags;
+    for k in 0..7usize {
+        let sk = 0.125 * (1u32 << k) as f64;
+        let r = if k < 6 { (1.3 * d0 * (2u32 << k) as f64).min(rmax_e0) } else { rmax_e0 } + 0.3;
+        if lodcam.z - HTOP > r || flags & F_E0 == 0 {
+            continue;
+        }
+        let bx = ((lodcam.x - r) / sk).floor() as i32;
+        let by = ((lodcam.y - r) / sk).floor() as i32;
+        let g = (2.0 * r / sk).ceil() as i32 + 1;
+        lvl[k] = [bx, by, g, 1];
+    }
+    if lvl.iter().all(|l| l[3] == 0) {
+        flags &= !F_E0;
+    }
+    // near-field shadow map: on while the camera is low
+    let ch = cam.pos.z;
+    let smw = 1.0 - ((ch - 2.5) / 1.5).clamp(0.0, 1.0);
+    let mut fh = DVec3::new(cam.fwd.x, cam.fwd.y, 0.0);
+    if fh.length() < 1e-6 {
+        fh = DVec3::X;
+    }
+    let dist_t = (ch / (-cam.fwd.z).max(0.05)).min(1.5);
+    let smc = DVec3::new(cam.pos.x, cam.pos.y, 0.0) + fh.normalize() * dist_t;
+    let s = sc.sun;
+    let lr = DVec3::Z.cross(s).normalize();
+    let lu = s.cross(lr);
+    if smw <= 0.0 {
+        flags &= !F_SM;
+    }
+    Uni {
+        cam: v4(cam.pos, t),
+        right: v4(cam.right, 0.0),
+        up: v4(cam.up, 0.0),
+        fwd: v4(cam.fwd, tanh),
+        lodcam: v4(lodcam, ppr),
+        sun: v4(s, 0.00465),
+        esun: a4(sc.esun, 0.0),
+        skyz: a4(sc.skyz, 0.0),
+        skyh: a4(sc.skyh, 0.0),
+        esky: a4(sc.esky, 0.0),
+        rho: a4(rho, 0.0),
+        tau: a4(tau, 0.0),
+        soil: [SOIL[0], SOIL[1], SOIL[2], sc.exposure as f32],
+        res: [w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32],
+        lod: [d0 as f32, o.l0 as f32, o.l1 as f32, 1.0],
+        ctl: [flags, 0, 1, 0],
+        wind: [1.0, 0.0, 4.0, 0.04],
+        ovr: [o.ovr[0], o.ovr[1], 0.0, 0.0],
+        smc: v4(smc, 3.0),
+        sml: v4(lr, smw),
+        smu: v4(lu, 0.0),
+        crop: [0, 0, w, h],
+        lvl,
+    }
+}
+
+// ---- GPU -------------------------------------------------------------------------------------
+fn shader(device: &wgpu::Device, name: &str, body: &str) -> wgpu::ShaderModule {
+    let src = format!(
+        "const PA1I: u32 = {}u;\nconst PA2I: u32 = {}u;\n{}\n{}",
+        modinv(PA1),
+        modinv(PA2),
+        include_str!("common.wgsl"),
+        body
+    );
+    device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(name), source: wgpu::ShaderSource::Wgsl(src.into()) })
+}
+fn bgl_entry(binding: u32, vis: wgpu::ShaderStages, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry { binding, visibility: vis, ty, count: None }
+}
+fn buf_ty(read_only: bool) -> wgpu::BindingType {
+    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None }
+}
+fn uni_ty() -> wgpu::BindingType {
+    wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }
+}
+fn be(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource }
+}
+
+struct Gpu {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    ts_period: f64,
+}
+fn gpu() -> Gpu {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::VULKAN, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    }))
+    .expect("no Vulkan adapter");
+    let info = adapter.get_info();
+    eprintln!("adapter: {} ({:?}, driver {})", info.name, info.backend, info.driver_info);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("s13"),
+        required_features: wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS,
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("device");
+    let ts_period = queue.get_timestamp_period() as f64;
+    Gpu { device, queue, ts_period }
+}
+impl Gpu {
+    fn buffer(&self, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false })
+    }
+    fn wait(&self) {
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    }
+    fn read(&self, src: &wgpu::Buffer, size: u64) -> Vec<u8> {
+        let rb = self.buffer(size, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(src, 0, &rb, 0, size);
+        self.queue.submit([enc.finish()]);
+        rb.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        self.wait();
+        let v = rb.slice(..).get_mapped_range().unwrap().to_vec();
+        rb.unmap();
+        v
+    }
+}
+
+// ---- brute-force tracer and structure kernels ------------------------------------------------
+struct Tracer {
+    ubuf: wgpu::Buffer,
+    tab: wgpu::Buffer,
+    acc: wgpu::Buffer,
+    outb: wgpu::Buffer,
+    bg: wgpu::BindGroup,
+    pipes: std::collections::HashMap<&'static str, wgpu::ComputePipeline>,
+}
+const ACC_LEN: u64 = 1 << 20;
+const OUTB_LEN: u64 = 1920 * 1080;
+impl Tracer {
+    fn new(g: &Gpu) -> Tracer {
+        let d = &g.device;
+        let cs = wgpu::ShaderStages::COMPUTE;
+        let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[bgl_entry(0, cs, uni_ty()), bgl_entry(1, cs, buf_ty(true)), bgl_entry(2, cs, buf_ty(false)), bgl_entry(3, cs, buf_ty(false))],
+        });
+        let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
+        let sm = shader(d, "trace", include_str!("trace.wgsl"));
+        let mut pipes = std::collections::HashMap::new();
+        for e in ["refr", "kgap", "stats", "recol", "hotj", "pick"] {
+            pipes.insert(
+                e,
+                d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(e),
+                    layout: Some(&pl),
+                    module: &sm,
+                    entry_point: Some(e),
+                    compilation_options: Default::default(),
+                    cache: None,
+                }),
+            );
+        }
+        let st = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+        let ubuf = g.buffer(std::mem::size_of::<Uni>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let tab = g.buffer((T_SIZE * 4) as u64, st);
+        let acc = g.buffer(ACC_LEN * 4, st);
+        let outb = g.buffer(OUTB_LEN * 16, st);
+        let bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &bgl,
+            entries: &[be(0, ubuf.as_entire_binding()), be(1, tab.as_entire_binding()), be(2, acc.as_entire_binding()), be(3, outb.as_entire_binding())],
+        });
+        Tracer { ubuf, tab, acc, outb, bg, pipes }
+    }
+    fn clear(&self, g: &Gpu) {
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        enc.clear_buffer(&self.acc, 0, None);
+        enc.clear_buffer(&self.outb, 0, None);
+        g.queue.submit([enc.finish()]);
+    }
+    fn dispatch(&self, g: &Gpu, entry: &str, u: &Uni, groups: (u32, u32)) {
+        g.queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(u));
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        {
+            let mut cp = enc.begin_compute_pass(&Default::default());
+            cp.set_pipeline(&self.pipes[entry]);
+            cp.set_bind_group(0, &self.bg, &[]);
+            cp.dispatch_workgroups(groups.0, groups.1, 1);
+        }
+        g.queue.submit([enc.finish()]);
+        g.wait();
+    }
+    /// 1D kernel over `threads` threads, split into submits of at most `CHUNK` threads (short submits on a desktop GPU)
+    fn run1d(&self, g: &Gpu, entry: &str, u: &Uni, threads: u64, _rounds: u32) {
+        const CHUNK: u64 = 1 << 19;
+        let mut off = 0u64;
+        while off < threads {
+            let n = CHUNK.min(threads - off);
+            let mut uu = *u;
+            uu.crop[0] = off as u32;
+            let groups = n.div_ceil(64) as u32;
+            self.dispatch(g, entry, &uu, (groups.min(65535), groups.div_ceil(65535)));
+            off += n;
+        }
+    }
+    fn acc_u32(&self, g: &Gpu, n: usize) -> Vec<u32> {
+        bytemuck::cast_slice(&g.read(&self.acc, (n * 4) as u64)).to_vec()
+    }
+    fn set_tab(&self, g: &Gpu, t: &[f32]) {
+        g.queue.write_buffer(&self.tab, 0, bytemuck::cast_slice(t));
+    }
+    fn pick(&self, g: &Gpu, sc: &Scene, t: f64, id: u32) -> Hero {
+        let cam = look(DVec3::new(0.0, -5.0, 2.0), DVec3::ZERO, 60.0);
+        let mut u = make_uni(sc, &cam, cam.pos, t, 64, 64, &Opts::default());
+        u.ctl[3] = id;
+        self.clear(g);
+        self.dispatch(g, "pick", &u, (1, 1));
+        let o: Vec<f32> = bytemuck::cast_slice(&g.read(&self.outb, 48)).to_vec();
+        Hero {
+            root: DVec3::new(o[0] as f64, o[1] as f64, o[2] as f64),
+            q1: [o[4] as f64, o[5] as f64],
+            q2: [o[6] as f64, o[7] as f64],
+            eu: [o[8] as f64, o[9] as f64],
+            id: o[11].to_bits(),
+        }
+    }
+    /// Brute-force reference: `scale` full-res pixels per reference pixel, `spp` samples per pixel.
+    fn reference(&self, g: &Gpu, u0: &Uni, spp: u32, scale: u32) -> (Vec<f32>, u32, u32, f64) {
+        let (w, h) = (u0.res[0] as u32 / scale, u0.res[1] as u32 / scale);
+        self.clear(g);
+        let t0 = std::time::Instant::now();
+        let mut band = 32u32.min(h);
+        let mut chunk = 1u32;
+        let mut done = 0u32;
+        while done < spp {
+            let c = chunk.min(spp - done);
+            let mut y = 0;
+            let mut slow = 0.0f64;
+            while y < h {
+                let bh = band.min(h - y);
+                let mut u = *u0;
+                u.lod[3] = scale as f32;
+                u.crop = [0, y, w, bh];
+                u.ctl[1] = done * 131 + 17;
+                u.ctl[2] = c;
+                // the tile writes outb[(row - y) * w + x]; offset rows by rendering into a band-sized window
+                let ts = std::time::Instant::now();
+                self.dispatch_band(g, &u, y, w, bh);
+                slow = slow.max(ts.elapsed().as_secs_f64());
+                y += bh;
+            }
+            done += c;
+            // aim for <= 0.25 s per submit
+            if slow < 0.08 && chunk < 64 {
+                chunk *= 2;
+            } else if slow > 0.4 && chunk > 1 {
+                chunk /= 2;
+            } else if slow > 0.4 && band > 4 {
+                band /= 2;
+            }
+        }
+        let secs = t0.elapsed().as_secs_f64();
+        let raw: Vec<f32> = bytemuck::cast_slice(&g.read(&self.outb, (w * h * 16) as u64)).to_vec();
+        let mut img = vec![0f32; (w * h * 3) as usize];
+        for i in 0..(w * h) as usize {
+            let n = raw[4 * i + 3].max(1.0);
+            for c in 0..3 {
+                img[3 * i + c] = raw[4 * i + c] / n;
+            }
+        }
+        (img, w, h, secs)
+    }
+    fn dispatch_band(&self, g: &Gpu, u: &Uni, y: u32, w: u32, bh: u32) {
+        // refr indexes outb by (gid.y * crop.z + gid.x) within the band: shift with a buffer offset
+        let mut uu = *u;
+        uu.crop = [0, y, w, bh];
+        g.queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(&uu));
+        let bg = g.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.pipes["refr"].get_bind_group_layout(0),
+            entries: &[
+                be(0, self.ubuf.as_entire_binding()),
+                be(1, self.tab.as_entire_binding()),
+                be(2, self.acc.as_entire_binding()),
+                be(3, wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.outb, offset: (y * w * 16) as u64, size: Some(std::num::NonZeroU64::new((w * bh * 16) as u64).unwrap()) })),
+            ],
+        });
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        {
+            let mut cp = enc.begin_compute_pass(&Default::default());
+            cp.set_pipeline(&self.pipes["refr"]);
+            cp.set_bind_group(0, &bg, &[]);
+            cp.dispatch_workgroups(w.div_ceil(8), bh.div_ceil(8), 1);
+        }
+        g.queue.submit([enc.finish()]);
+        g.wait();
+    }
+}
+
+// ---- structure tables (geometry only) ---------------------------------------------------------
+struct Structure {
+    tab: Vec<f32>, // static part filled, VSKY zero
+    lai1: f64,
+    hot_l: f64,
+}
+fn bend_node(i: usize) -> f64 {
+    0.15 * i as f64
+}
+fn dens_node(i: usize) -> f64 {
+    0.2 + 0.2 * i as f64
+}
+fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
+    let sc = scene("a");
+    let cam = look(DVec3::new(0.0, -5.0, 2.0), DVec3::ZERO, 60.0);
+    let base = make_uni(&sc, &cam, cam.pos, 0.0, 64, 64, &Opts::default());
+    let mut tab = vec![0f32; T_SIZE];
+    let mut log = serde_json::Map::new();
+    let t0 = std::time::Instant::now();
+    // 1. leaf area profile, normals, LAI (density 1)
+    tr.clear(g);
+    tr.run1d(g, "stats", &base, (NB * 8 * 256) as u64, 1);
+    let a = tr.acc_u32(g, NB * NL + NB * NNB + NB);
+    let patch_area = 8.0 * 4.0;
+    let mut lai_b = vec![];
+    for b in 0..NB {
+        let tot: f64 = (0..NL).map(|i| a[b * NL + i] as f64).sum();
+        lai_b.push(tot * 1e-8 / patch_area);
+        for i in 0..NL {
+            tab[T_LAD + b * NL + i] = (a[b * NL + i] as f64 / tot) as f32;
+        }
+        let nt: f64 = (0..NNB).map(|i| a[NB * NL + b * NNB + i] as f64).sum();
+        for i in 0..NNB {
+            tab[T_NRM + b * NNB + i] = (a[NB * NL + b * NNB + i] as f64 / nt) as f32;
+        }
+    }
+    let lai1 = lai_b.iter().sum::<f64>() / NB as f64;
+    for i in 0..ND {
+        tab[T_LAI + i] = (lai1 * dens_node(i)) as f32;
+    }
+    eprintln!("stats: LAI at density 1 per bend node {lai_b:.3?}; blades per m^2 {:.0}", a[NB * NL + NB * NNB] as f64 / patch_area);
+    log.insert("lai_density1_per_bend".into(), serde_json::json!(lai_b));
+    log.insert("blades_per_m2_density1".into(), serde_json::json!(a[NB * NL + NB * NNB] as f64 / patch_area));
+    log.insert("lad_fraction".into(), serde_json::json!(tab[T_LAD..T_LAD + NB * NL].to_vec()));
+    // 2. directional gap fraction through the canopy -> K = -cos(theta) ln P / LAI
+    let nr: u32 = if quick { 256 } else { 2048 };
+    let cells = (ND * NB * NT * NF) as u64;
+    tr.clear(g);
+    let mut u = base;
+    u.ctl[2] = nr;
+    let per = 65535 * 64 / nr as u64; // cells per dispatch
+    let mut c0 = 0;
+    let mut gap = vec![0u32; cells as usize];
+    while c0 < cells {
+        // run all cells with gid offset via repeated full runs is wasteful; instead dispatch all once if small enough
+        let _ = per;
+        tr.run1d(g, "kgap", &u, cells * nr as u64, 1);
+        gap = tr.acc_u32(g, cells as usize);
+        c0 = cells;
+    }
+    let mut pmin = 1.0f64;
+    for id in 0..ND {
+        for ib in 0..NB {
+            for it in 0..NT {
+                for ip in 0..NF {
+                    let c = ((id * NB + ib) * NT + it) * NF + ip;
+                    let p = (gap[c] as f64).max(0.5) / nr as f64;
+                    pmin = pmin.min(p);
+                    let th = it as f64 * THMAX / (NT - 1) as f64;
+                    tab[T_K + c] = (-th.cos() * p.ln() / (lai1 * dens_node(id))) as f32;
+                }
+            }
+        }
+    }
+    let k_nadir: Vec<f32> = (0..ND).map(|id| tab[T_K + (id * NB + 2) * NT * NF]).collect();
+    eprintln!("kgap: K at nadir, bend 0.3, per density {k_nadir:.3?}");
+    log.insert("gap_counts".into(), serde_json::json!(gap));
+    log.insert("gap_rays".into(), serde_json::json!(nr));
+    // 3. recollision probability
+    let nrr: u32 = if quick { 4096 } else { 32768 };
+    tr.clear(g);
+    let mut u = base;
+    u.ctl[2] = nrr;
+    tr.run1d(g, "recol", &u, (ND * NB) as u64 * nrr as u64, 1);
+    let r = tr.acc_u32(g, ND * NB * 2);
+    for c in 0..ND * NB {
+        tab[T_REC + c] = (r[2 * c + 1] as f64 / (r[2 * c] as f64).max(1.0)) as f32;
+    }
+    eprintln!("recollision p per (density, bend): {:.3?}", &tab[T_REC..T_REC + ND * NB]);
+    log.insert("recollision".into(), serde_json::json!(tab[T_REC..T_REC + ND * NB].to_vec()));
+    // 4. hotspot: joint gap at the ground near the hotspot, fit the correlation length l
+    let nh: u32 = if quick { 16384 } else { 131072 };
+    tr.clear(g);
+    let mut u = base;
+    u.ctl[2] = nh;
+    let ths: f64 = 40f64.to_radians();
+    u.sun = v4(DVec3::new(ths.sin(), 0.0, ths.cos()), 0.0);
+    u.ovr = [0.68, 0.3, 0.0, 0.0];
+    tr.run1d(g, "hotj", &u, 16 * nh as u64, 1);
+    let hj = tr.acc_u32(g, 64);
+    let mut meas = vec![];
+    for j in 0..16 {
+        let n = hj[4 * j] as f64;
+        let dl = if j == 0 { 0.0 } else { 0.0087266 * 2f64.powf(j as f64 * 0.5 - 1.0) };
+        meas.push((dl, hj[4 * j + 1] as f64 / n, hj[4 * j + 2] as f64 / n, hj[4 * j + 3] as f64 / n));
+    }
+    // model: ln J = ln Ps + ln Pv + sqrt(ln Ps ln Pv) * sum_i f_i exp(-dso h_i / l), bend 0.3 = node 2
+    let f: Vec<f64> = (0..NL).map(|i| tab[T_LAD + 2 * NL + i] as f64).collect();
+    let model = |l: f64, dl: f64, ps: f64, pv: f64| -> f64 {
+        let dso = ((ths + dl).tan() - ths.tan()).abs();
+        let c: f64 = (0..NL).map(|i| f[i] * (-dso * (i as f64 + 0.5) * HTOP / NL as f64 / l).exp()).sum();
+        (ps.ln() + pv.ln() + (ps.ln() * pv.ln()).sqrt() * c).exp()
+    };
+    let mut best = (f64::MAX, 0.0);
+    for k in 0..400 {
+        let l = 2e-4 * 1.02f64.powi(k);
+        let e: f64 = meas.iter().skip(1).map(|&(dl, ps, pv, j)| (model(l, dl, ps, pv) - j).powi(2)).sum();
+        if e < best.0 {
+            best = (e, l);
+        }
+    }
+    let hot_l = best.1;
+    tab[T_MISC] = hot_l as f32;
+    eprintln!("hotspot: fitted correlation length l = {:.2} mm (rms err {:.4})", hot_l * 1e3, (best.0 / 15.0).sqrt());
+    for &(dl, ps, pv, j) in &meas {
+        eprintln!("  offset {:6.3} deg: Ps {ps:.4} Pv {pv:.4} J {j:.4} indep {:.4} model {:.4}", dl.to_degrees(), ps * pv, model(hot_l, dl, ps, pv));
+    }
+    log.insert("hotspot_meas".into(), serde_json::json!(meas.iter().map(|m| [m.0.to_degrees(), m.1, m.2, m.3, model(hot_l, m.0, m.1, m.2)]).collect::<Vec<_>>()));
+    log.insert("hotspot_l_m".into(), serde_json::json!(hot_l));
+    log.insert("lai1".into(), serde_json::json!(lai1));
+    log.insert("pmin".into(), serde_json::json!(pmin));
+    log.insert("seconds".into(), serde_json::json!(t0.elapsed().as_secs_f64()));
+    eprintln!("structure measured in {:.1} s", t0.elapsed().as_secs_f64());
+    let od = out_dir();
+    std::fs::write(od.join("structure.json"), serde_json::to_string_pretty(&serde_json::Value::Object(log)).unwrap()).unwrap();
+    std::fs::write(od.join("structure.bin"), bytemuck::cast_slice(&tab)).unwrap();
+    Structure { tab, lai1, hot_l }
+}
+fn load_structure() -> Structure {
+    let raw = std::fs::read(out_dir().join("structure.bin")).expect("run `structure` first");
+    let tab: Vec<f32> = bytemuck::cast_slice(&raw).to_vec();
+    let lai1 = tab[T_LAI + 4] as f64;
+    let hot_l = tab[T_MISC] as f64;
+    Structure { tab, lai1, hot_l }
+}
+/// Runtime light input (not stored in any level): sky visibility at layer boundaries for this sky.
+fn tab_for(st: &Structure, sc: &Scene) -> Vec<f32> {
+    let mut t = st.tab.clone();
+    let kat = |id: usize, ib: usize, th: f64, ph: f64| -> f64 {
+        let x = (th / (THMAX / (NT - 1) as f64)).clamp(0.0, (NT - 1) as f64 - 1e-6);
+        let i0 = x.floor() as usize;
+        let fx = x - i0 as f64;
+        let y = (ph / (std::f64::consts::TAU / NF as f64)).rem_euclid(NF as f64);
+        let j0 = y.floor() as usize % NF;
+        let j1 = (j0 + 1) % NF;
+        let fy = y - y.floor();
+        let k = |it: usize, ip: usize| st.tab[T_K + ((id * NB + ib) * NT + it) * NF + ip] as f64;
+        let a = k(i0, j0) * (1.0 - fy) + k(i0, j1) * fy;
+        let b = k((i0 + 1).min(NT - 1), j0) * (1.0 - fy) + k((i0 + 1).min(NT - 1), j1) * fy;
+        a * (1.0 - fx) + b * fx
+    };
+    let lum = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let esky = lum(sc.esky);
+    for id in 0..ND {
+        for ib in 0..NB {
+            let lai = st.lai1 * dens_node(id);
+            for j in 0..=NL {
+                let above: f64 = (j..NL).map(|i| st.tab[T_LAD + ib * NL + i] as f64).sum::<f64>() * lai;
+                let (n, m) = (60, 24);
+                let mut e = 0.0;
+                for a in 0..n {
+                    let th = (a as f64 + 0.5) / n as f64 * std::f64::consts::FRAC_PI_2;
+                    for b in 0..m {
+                        let ph = (b as f64 + 0.5) / m as f64 * std::f64::consts::TAU;
+                        // wind is +x, so the azimuth relative to the wind equals the world azimuth from +x
+                        let d = DVec3::new(th.sin() * ph.cos(), th.sin() * ph.sin(), th.cos());
+                        let k = kat(id, ib, th.min(THMAX), ph);
+                        let p = (-k * above / th.cos().max(0.035)).exp();
+                        let dw = th.sin() * (std::f64::consts::FRAC_PI_2 / n as f64) * (std::f64::consts::TAU / m as f64);
+                        e += lum(sky_rad(sc, d)) * th.cos() * p * dw;
+                    }
+                }
+                t[T_VSKY + (id * NB + ib) * (NL + 1) + j] = (e / esky) as f32;
+            }
+        }
+    }
+    t
+}
+
+// ---- engine ------------------------------------------------------------------------------------
+struct Engine {
+    w: u32,
+    h: u32,
+    ubuf: wgpu::Buffer,
+    tab: wgpu::Buffer,
+    args: wgpu::Buffer,
+    args_init: wgpu::Buffer,
+    gen_p: wgpu::ComputePipeline,
+    gen_bg: wgpu::BindGroup,
+    blade: wgpu::RenderPipeline,
+    blade_bgs: Vec<wgpu::BindGroup>,
+    shadow: wgpu::RenderPipeline,
+    shadow_bg: wgpu::BindGroup,
+    ground: wgpu::RenderPipeline,
+    comp: wgpu::ComputePipeline,
+    comp_bg: wgpu::BindGroup,
+    heat: wgpu::ComputePipeline,
+    heat_bg: wgpu::BindGroup,
+    msaa_v: wgpu::TextureView,
+    resolve_v: wgpu::TextureView,
+    depth_v: wgpu::TextureView,
+    sm_v: wgpu::TextureView,
+    lin: wgpu::Buffer,
+    ldr: wgpu::Texture,
+    qs: wgpu::QuerySet,
+    ts_resolve: wgpu::Buffer,
+    ts_read: wgpu::Buffer,
+    args_read: wgpu::Buffer,
+    lin_read: wgpu::Buffer,
+    ldr_read: wgpu::Buffer,
+    heat_iters: std::cell::Cell<u32>,
+    heat_ms: f64,
+}
+const MAXREP: u32 = 3;
+impl Engine {
+    fn new(g: &Gpu, w: u32, h: u32) -> Engine {
+        let d = &g.device;
+        let cs = wgpu::ShaderStages::COMPUTE;
+        let vf = wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT;
+        let st = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+        let sm = shader(d, "raster", include_str!("raster.wgsl"));
+        let ubuf = g.buffer(std::mem::size_of::<Uni>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let tab = g.buffer((T_SIZE * 4) as u64, st);
+        let args = g.buffer(80, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
+        let init: Vec<u32> = (0..5).flat_map(|b| [2 * (NSEG[b] + 1), 0, 0, 0]).collect();
+        let args_init = g.buffer(80, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST);
+        g.queue.write_buffer(&args_init, 0, bytemuck::cast_slice(&init));
+        let total: u64 = CAPS.iter().map(|&c| c as u64).sum();
+        let recs = g.buffer(total * 48, wgpu::BufferUsages::STORAGE);
+        let lay = |entries: &[wgpu::BindGroupLayoutEntry]| {
+            let bgl = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries });
+            let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
+            (bgl, pl)
+        };
+        let cpipe = |pl: &wgpu::PipelineLayout, e: &str| {
+            d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(pl), module: &sm, entry_point: Some(e), compilation_options: Default::default(), cache: None })
+        };
+        // generation
+        let (gbgl, gpl) = lay(&[bgl_entry(0, cs, uni_ty()), bgl_entry(1, cs, buf_ty(true)), bgl_entry(2, cs, buf_ty(false)), bgl_entry(3, cs, buf_ty(false))]);
+        let gen_p = cpipe(&gpl, "gen");
+        let gen_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &gbgl,
+            entries: &[be(0, ubuf.as_entire_binding()), be(1, tab.as_entire_binding()), be(2, args.as_entire_binding()), be(3, recs.as_entire_binding())],
+        });
+        // textures
+        let tex = |label: &str, fmt: wgpu::TextureFormat, size: (u32, u32), samples: u32, usage: wgpu::TextureUsages| {
+            d.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: fmt,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        use wgpu::TextureFormat as F;
+        use wgpu::TextureUsages as TU;
+        let msaa = tex("msaa", F::Rgba16Float, (w, h), 4, TU::RENDER_ATTACHMENT);
+        let resolve = tex("resolve", F::Rgba16Float, (w, h), 1, TU::RENDER_ATTACHMENT | TU::TEXTURE_BINDING);
+        let depth = tex("depth", F::Depth32Float, (w, h), 4, TU::RENDER_ATTACHMENT);
+        let smt = tex("shadowmap", F::Depth32Float, (4096, 4096), 1, TU::RENDER_ATTACHMENT | TU::TEXTURE_BINDING);
+        let ldr = tex("ldr", F::Rgba8Unorm, (w, h), 1, TU::STORAGE_BINDING | TU::COPY_SRC);
+        let v = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let (msaa_v, resolve_v, depth_v, sm_v, ldr_v) = (v(&msaa), v(&resolve), v(&depth), v(&smt), v(&ldr));
+        let cmp = d.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        // blade + ground pipelines (with shadow map), shadow pipeline (without)
+        let tex_depth = wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+        let (rbgl, rpl) = lay(&[
+            bgl_entry(0, vf, uni_ty()),
+            bgl_entry(1, vf, buf_ty(true)),
+            bgl_entry(10, vf, buf_ty(true)),
+            bgl_entry(11, vf, uni_ty()),
+            bgl_entry(4, wgpu::ShaderStages::FRAGMENT, tex_depth),
+            bgl_entry(5, wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
+        ]);
+        let (sbgl, spl) = lay(&[bgl_entry(0, vf, uni_ty()), bgl_entry(10, vf, buf_ty(true)), bgl_entry(11, vf, uni_ty())]);
+        let mut bkbufs = vec![];
+        let mut base = 0u32;
+        for b in 0..5 {
+            let bb = g.buffer(16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+            g.queue.write_buffer(&bb, 0, bytemuck::cast_slice(&[NSEG[b], CAPS[b], base, 0]));
+            base += CAPS[b];
+            bkbufs.push(bb);
+        }
+        let blade_bgs: Vec<_> = (0..4)
+            .map(|b| {
+                d.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &rbgl,
+                    entries: &[
+                        be(0, ubuf.as_entire_binding()),
+                        be(1, tab.as_entire_binding()),
+                        be(10, recs.as_entire_binding()),
+                        be(11, bkbufs[b].as_entire_binding()),
+                        be(4, wgpu::BindingResource::TextureView(&sm_v)),
+                        be(5, wgpu::BindingResource::Sampler(&cmp)),
+                    ],
+                })
+            })
+            .collect();
+        let shadow_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &sbgl,
+            entries: &[be(0, ubuf.as_entire_binding()), be(10, recs.as_entire_binding()), be(11, bkbufs[4].as_entire_binding())],
+        });
+        let ms = wgpu::MultisampleState { count: 4, mask: !0, alpha_to_coverage_enabled: false };
+        let rp = |vs: &str, fs: &str, topo: wgpu::PrimitiveTopology| {
+            d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(fs),
+                layout: Some(&rpl),
+                vertex: wgpu::VertexState { module: &sm, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: topo, cull_mode: None, ..Default::default() },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: F::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: ms,
+                fragment: Some(wgpu::FragmentState { module: &sm, entry_point: Some(fs), compilation_options: Default::default(), targets: &[Some(F::Rgba16Float.into())] }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let blade = rp("vs_blade", "fs_blade", wgpu::PrimitiveTopology::TriangleStrip);
+        let ground = rp("vs_full", "fs_ground", wgpu::PrimitiveTopology::TriangleList);
+        let shadow = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow"),
+            layout: Some(&spl),
+            vertex: wgpu::VertexState { module: &sm, entry_point: Some("vs_shadow"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: F::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState { constant: 2, slope_scale: 1.5, clamp: 0.0 },
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        // composite
+        let (cbgl, cpl) = lay(&[
+            bgl_entry(0, cs, uni_ty()),
+            bgl_entry(1, cs, buf_ty(true)),
+            bgl_entry(6, cs, wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }),
+            bgl_entry(7, cs, buf_ty(false)),
+            bgl_entry(8, cs, wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: F::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D2 }),
+        ]);
+        let comp = cpipe(&cpl, "composite");
+        let lin = g.buffer((w * h * 16) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let comp_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &cbgl,
+            entries: &[
+                be(0, ubuf.as_entire_binding()),
+                be(1, tab.as_entire_binding()),
+                be(6, wgpu::BindingResource::TextureView(&resolve_v)),
+                be(7, lin.as_entire_binding()),
+                be(8, wgpu::BindingResource::TextureView(&ldr_v)),
+            ],
+        });
+        let (hbgl, hpl) = lay(&[bgl_entry(0, cs, uni_ty()), bgl_entry(9, cs, buf_ty(false))]);
+        let heat = cpipe(&hpl, "heat");
+        let hbuf = g.buffer(65536 * 4, wgpu::BufferUsages::STORAGE);
+        let heat_ubuf = g.buffer(std::mem::size_of::<Uni>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let heat_bg = d.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &hbgl, entries: &[be(0, heat_ubuf.as_entire_binding()), be(9, hbuf.as_entire_binding())] });
+        // heater uniform lives in its own buffer: ctl.w = iterations
+        let nq = 8 * MAXREP + 2;
+        let qs = d.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: nq });
+        let ts_resolve = g.buffer(8 * nq as u64, wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC);
+        let ts_read = g.buffer(8 * nq as u64, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let args_read = g.buffer(80, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let lin_read = g.buffer((w * h * 16) as u64, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let ldr_read = g.buffer((w * h * 4) as u64, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let e = Engine {
+            w,
+            h,
+            ubuf,
+            tab,
+            args,
+            args_init,
+            gen_p,
+            gen_bg,
+            blade,
+            blade_bgs,
+            shadow,
+            shadow_bg,
+            ground,
+            comp,
+            comp_bg,
+            heat,
+            heat_bg,
+            msaa_v,
+            resolve_v,
+            depth_v,
+            sm_v,
+            lin,
+            ldr,
+            qs,
+            ts_resolve,
+            ts_read,
+            args_read,
+            lin_read,
+            ldr_read,
+            heat_iters: std::cell::Cell::new(2000),
+            heat_ms: 3.0,
+        };
+        HEAT_UBUF.with(|c| *c.borrow_mut() = Some(heat_ubuf));
+        e
+    }
+    fn set_tab(&self, g: &Gpu, t: &[f32]) {
+        g.queue.write_buffer(&self.tab, 0, bytemuck::cast_slice(t));
+    }
+    /// One frame: optional heater, then `reps` x [gen, shadow, main, composite].
+    /// Returns per-rep ms [gen, shadow, main, composite, span], blade counts, linear image, ldr image.
+    fn frame(&self, g: &Gpu, u: &Uni, reps: u32, heat: bool, capture: bool) -> (Vec<[f64; 5]>, [u32; 5], Option<Vec<f32>>, Option<Vec<u8>>) {
+        g.queue.write_buffer(&self.ubuf, 0, bytemuck::bytes_of(u));
+        let reps = reps.min(MAXREP);
+        let hq = 8 * MAXREP;
+        let mut hu = *u;
+        hu.ctl[3] = self.heat_iters.get();
+        HEAT_UBUF.with(|c| g.queue.write_buffer(c.borrow().as_ref().unwrap(), 0, bytemuck::bytes_of(&hu)));
+        let mut enc = g.device.create_command_encoder(&Default::default());
+        if heat {
+            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("heat"),
+                timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(hq), end_of_pass_write_index: Some(hq + 1) }),
+            });
+            cp.set_pipeline(&self.heat);
+            cp.set_bind_group(0, &self.heat_bg, &[]);
+            cp.dispatch_workgroups(256, 1, 1);
+        }
+        let e0 = u.ctl[0] & F_E0 != 0;
+        let sm = u.ctl[0] & F_SM != 0;
+        let mut groups = 0u32;
+        for l in &u.lvl {
+            if l[3] != 0 {
+                groups += (l[2] * l[2]) as u32;
+            }
+        }
+        for r in 0..reps {
+            let q = 8 * r;
+            enc.copy_buffer_to_buffer(&self.args_init, 0, &self.args, 0, 80);
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("gen"),
+                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(q), end_of_pass_write_index: Some(q + 1) }),
+                });
+                if e0 && groups > 0 {
+                    cp.set_pipeline(&self.gen_p);
+                    cp.set_bind_group(0, &self.gen_bg, &[]);
+                    cp.dispatch_workgroups(groups.min(65535), groups.div_ceil(65535), 1);
+                }
+            }
+            {
+                let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("shadow"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.sm_v,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: Some(wgpu::RenderPassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(q + 2), end_of_pass_write_index: Some(q + 3) }),
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if e0 && sm {
+                    rp.set_pipeline(&self.shadow);
+                    rp.set_bind_group(0, &self.shadow_bg, &[]);
+                    rp.draw_indirect(&self.args, 64);
+                }
+            }
+            {
+                let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("main"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.msaa_v,
+                        depth_slice: None,
+                        resolve_target: Some(&self.resolve_v),
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_v,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: Some(wgpu::RenderPassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(q + 4), end_of_pass_write_index: Some(q + 5) }),
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if e0 {
+                    rp.set_pipeline(&self.ground);
+                    rp.set_bind_group(0, &self.blade_bgs[0], &[]);
+                    rp.draw(0..3, 0..1);
+                    rp.set_pipeline(&self.blade);
+                    for b in 0..4 {
+                        rp.set_bind_group(0, &self.blade_bgs[b], &[]);
+                        rp.draw_indirect(&self.args, 16 * b as u64);
+                    }
+                }
+            }
+            {
+                let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("composite"),
+                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(q + 6), end_of_pass_write_index: Some(q + 7) }),
+                });
+                cp.set_pipeline(&self.comp);
+                cp.set_bind_group(0, &self.comp_bg, &[]);
+                cp.dispatch_workgroups(self.w.div_ceil(8), self.h.div_ceil(8), 1);
+            }
+        }
+        let nq = 8 * MAXREP + 2;
+        enc.resolve_query_set(&self.qs, 0..nq, &self.ts_resolve, 0);
+        enc.copy_buffer_to_buffer(&self.ts_resolve, 0, &self.ts_read, 0, 8 * nq as u64);
+        enc.copy_buffer_to_buffer(&self.args, 0, &self.args_read, 0, 80);
+        if capture {
+            enc.copy_buffer_to_buffer(&self.lin, 0, &self.lin_read, 0, (self.w * self.h * 16) as u64);
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo { texture: &self.ldr, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyBufferInfo { buffer: &self.ldr_read, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.w * 4), rows_per_image: None } },
+                wgpu::Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 },
+            );
+        }
+        g.queue.submit([enc.finish()]);
+        self.ts_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        self.args_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        if capture {
+            self.lin_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            self.ldr_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        }
+        g.wait();
+        let ticks: Vec<u64> = bytemuck::cast_slice::<u8, u64>(&self.ts_read.slice(..).get_mapped_range().unwrap()).to_vec();
+        self.ts_read.unmap();
+        let a: Vec<u32> = bytemuck::cast_slice::<u8, u32>(&self.args_read.slice(..).get_mapped_range().unwrap()).to_vec();
+        self.args_read.unmap();
+        let counts = [a[1], a[5], a[9], a[13], a[17]];
+        let ms = |x: u64, y: u64| y.saturating_sub(x) as f64 * g.ts_period / 1e6;
+        if heat && self.heat_ms > 0.0 {
+            let hm = ms(ticks[hq as usize], ticks[hq as usize + 1]).max(0.01);
+            let k = (self.heat_ms / hm).clamp(0.5, 2.0);
+            self.heat_iters.set(((self.heat_iters.get() as f64 * k) as u32).clamp(16, 400_000));
+        }
+        let times = (0..reps as usize)
+            .map(|r| {
+                let b = 8 * r;
+                [ms(ticks[b], ticks[b + 1]), ms(ticks[b + 2], ticks[b + 3]), ms(ticks[b + 4], ticks[b + 5]), ms(ticks[b + 6], ticks[b + 7]), ms(ticks[b], ticks[b + 7])]
+            })
+            .collect();
+        let (mut lin, mut ldr) = (None, None);
+        if capture {
+            let raw: Vec<f32> = bytemuck::cast_slice::<u8, f32>(&self.lin_read.slice(..).get_mapped_range().unwrap()).to_vec();
+            self.lin_read.unmap();
+            lin = Some(raw.chunks(4).flat_map(|c| [c[0], c[1], c[2]]).collect());
+            ldr = Some(self.ldr_read.slice(..).get_mapped_range().unwrap().to_vec());
+            self.ldr_read.unmap();
+        }
+        (times, counts, lin, ldr)
+    }
+}
+thread_local! { static HEAT_UBUF: std::cell::RefCell<Option<wgpu::Buffer>> = const { std::cell::RefCell::new(None) }; }
+
+// ---- output helpers -------------------------------------------------------------------------------
+fn save_ldr(path: &std::path::Path, rgba: &[u8], w: u32, h: u32) {
+    let img = image::RgbaImage::from_raw(w, h, rgba.to_vec()).unwrap();
+    image::DynamicImage::ImageRgba8(img).to_rgb8().save(path).unwrap();
+}
+fn tonemap(lin: &[f32], exposure: f64) -> Vec<u8> {
+    let f = |x: f64| -> u8 {
+        let x = x * exposure;
+        let a = ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0);
+        let s = if a <= 0.0031308 { 12.92 * a } else { 1.055 * a.powf(1.0 / 2.4) - 0.055 };
+        (s * 255.0 + 0.5) as u8
+    };
+    lin.chunks(3).flat_map(|c| [f(c[0] as f64), f(c[1] as f64), f(c[2] as f64), 255]).collect()
+}
+fn save_raw(path: &std::path::Path, lin: &[f32]) {
+    std::fs::write(path, bytemuck::cast_slice(lin)).unwrap();
+}
+
+struct Args {
+    v: Vec<String>,
+}
+impl Args {
+    fn has(&self, f: &str) -> bool {
+        self.v.iter().any(|a| a == f)
+    }
+    fn get<T: std::str::FromStr>(&self, f: &str, d: T) -> T {
+        self.v.iter().position(|a| a == f).and_then(|i| self.v.get(i + 1)).and_then(|s| s.parse().ok()).unwrap_or(d)
+    }
+    fn gets(&self, f: &str, d: &str) -> String {
+        self.v.iter().position(|a| a == f).and_then(|i| self.v.get(i + 1)).cloned().unwrap_or(d.to_string())
+    }
+}
+fn opts_from(a: &Args) -> Opts {
+    let mut o = Opts::default();
+    o.wmin = a.get("--wmin", o.wmin);
+    o.l0 = a.get("--l0", o.l0);
+    o.l1 = a.get("--l1", o.l1);
+    if a.has("--nosm") {
+        o.flags &= !F_SM;
+    }
+    if a.has("--nohot") {
+        o.flags |= F_NOHOT;
+    }
+    if a.has("--only0") {
+        o.flags |= F_ONLY0;
+    }
+    if a.has("--only1") {
+        o.flags |= F_ONLY1;
+    }
+    o
+}
+fn res_from(a: &Args, quick: bool) -> (u32, u32) {
+    let r = a.gets("--res", if quick { "960x540" } else { "1920x1080" });
+    let (x, y) = r.split_once('x').unwrap();
+    (x.parse().unwrap(), y.parse().unwrap())
+}
+const FOV_CAM: f64 = 60.0;
+const FOV_EYE: f64 = 18.0; // 1 arcmin per pixel at 1080 rows
+
+pub const LADDER: [f64; 7] = [10000.0, 2000.0, 300.0, 50.0, 5.0, 0.5, 0.1];
+
+fn main() {
+    let a = Args { v: std::env::args().skip(1).collect() };
+    let mode = a.v.first().cloned().unwrap_or_default();
+    let quick = a.has("--quick");
+    let g = gpu();
+    let tr = Tracer::new(&g);
+    if mode == "structure" {
+        measure_structure(&g, &tr, quick);
+        return;
+    }
+    let st = load_structure();
+    eprintln!("structure: LAI(density 1) {:.3}, hotspot l {:.2} mm", st.lai1, st.hot_l * 1e3);
+    let od = out_dir();
+    let (w, h) = res_from(&a, quick);
+    let o = opts_from(&a);
+    let sc = scene(&a.gets("--sun", "a"));
+    let tabv = tab_for(&st, &sc);
+    tr.set_tab(&g, &tabv);
+    let hero0 = tr.pick(&g, &sc, 0.0, 0);
+    eprintln!("hero blade id {:08x} root ({:.3}, {:.3}) tip height {:.3} m", hero0.id, hero0.root.x, hero0.root.y, hero0.q2[1]);
+    let fov = if a.has("--eye") { FOV_EYE } else { FOV_CAM };
+    let obs = if a.has("--eye") { "eye" } else { "cam" };
+    match mode.as_str() {
+        "still" => {
+            let dist: f64 = a.v.get(1).and_then(|s| s.parse().ok()).unwrap_or(50.0);
+            let t: f64 = a.get("--t", 0.0);
+            let eng = Engine::new(&g, w, h);
+            eng.set_tab(&g, &tabv);
+            let hero = tr.pick(&g, &sc, t, hero0.id);
+            let cam = path_cam(dist, &hero, fov);
+            let u = make_uni(&sc, &cam, cam.pos, t, w, h, &o);
+            let (times, counts, lin, ldr) = eng.frame(&g, &u, 2, true, true);
+            eprintln!("still D={dist} m: ms {:?} blades {:?}", times.last().unwrap(), counts);
+            let tag = a.gets("--tag", &format!("still-{}-{obs}-{dist}", sc.name));
+            save_ldr(&od.join(format!("{tag}.png")), &ldr.unwrap(), w, h);
+            save_raw(&od.join(format!("{tag}.f32")), &lin.unwrap());
+            if a.has("--ref") {
+                let spp: u32 = a.get("--spp", 64);
+                let scale: u32 = a.get("--scale", 2);
+                let (img, rw, rh, secs) = tr.reference(&g, &u, spp, scale);
+                eprintln!("reference {rw}x{rh} {spp} spp in {secs:.1} s");
+                save_ldr(&od.join(format!("{tag}-ref.png")), &tonemap(&img, sc.exposure), rw, rh);
+                save_raw(&od.join(format!("{tag}-ref.f32")), &img);
+            }
+        }
+        "ladder" => ladder(&g, &tr, &st, &a, quick),
+        "bench" => bench(&g, &tr, &st, &a, quick),
+        "pop" => pop(&g, &tr, &st, &a, quick),
+        "shimmer" => shimmer(&g, &tr, &st, &a, quick),
+        "wind" => wind(&g, &tr, &st, &a, quick),
+        _ => eprintln!("unknown mode; see the header of src/main.rs"),
+    }
+}
+
+fn meta(path: &std::path::Path, v: serde_json::Value) {
+    std::fs::write(path, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+}
+fn cam_json(c: &Cam, w: u32, h: u32) -> serde_json::Value {
+    serde_json::json!({"pos": [c.pos.x, c.pos.y, c.pos.z], "fwd": [c.fwd.x, c.fwd.y, c.fwd.z], "right": [c.right.x, c.right.y, c.right.z], "up": [c.up.x, c.up.y, c.up.z], "fov": c.fov_deg, "w": w, "h": h})
+}
+
+/// Engine and brute-force reference at each ladder distance, both suns, both observers.
+fn ladder(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
+    let od = out_dir().join("ladder");
+    std::fs::create_dir_all(&od).unwrap();
+    let (w, h) = res_from(a, quick);
+    let o = opts_from(a);
+    let eng = Engine::new(g, w, h);
+    let spp: u32 = a.get("--spp", if quick { 16 } else { 128 });
+    let scale: u32 = a.get("--scale", 2);
+    let suns = a.gets("--suns", "a,b");
+    let obsl = a.gets("--obs", "cam,eye");
+    let dists: Vec<f64> = a.gets("--dists", "").split(',').filter_map(|s| s.parse().ok()).collect();
+    let dists = if dists.is_empty() { LADDER.to_vec() } else { dists };
+    let t = 1.0;
+    for sn in suns.split(',') {
+        let sc = scene(sn);
+        let tabv = tab_for(st, &sc);
+        tr.set_tab(g, &tabv);
+        eng.set_tab(g, &tabv);
+        let hero0 = tr.pick(g, &sc, 0.0, 0);
+        let hero = tr.pick(g, &sc, t, hero0.id);
+        for ob in obsl.split(',') {
+            let fov = if ob == "eye" { FOV_EYE } else { FOV_CAM };
+            for &dist in &dists {
+                let cam = path_cam(dist, &hero, fov);
+                let tag = format!("{sn}-{ob}-{dist}");
+                let mut variants: Vec<(&str, Opts)> = vec![("eng", o)];
+                let mut o0 = o;
+                o0.flags |= F_ONLY0;
+                let mut o1 = o;
+                o1.flags |= F_ONLY1;
+                variants.push(("e0", o0));
+                variants.push(("e1", o1));
+                let mut info = serde_json::Map::new();
+                for (vn, vo) in &variants {
+                    let u = make_uni(&sc, &cam, cam.pos, t, w, h, vo);
+                    if *vn != "eng" && u.ctl[0] & F_E0 == 0 && *vn == "e0" {
+                        continue;
+                    }
+                    let (times, counts, lin, ldr) = eng.frame(g, &u, 1, false, true);
+                    save_ldr(&od.join(format!("{tag}-{vn}.png")), &ldr.unwrap(), w, h);
+                    save_raw(&od.join(format!("{tag}-{vn}.f32")), &lin.unwrap());
+                    info.insert(format!("{vn}_blades"), serde_json::json!(counts));
+                    info.insert(format!("{vn}_ms_unlocked"), serde_json::json!(times[0]));
+                }
+                let u = make_uni(&sc, &cam, cam.pos, t, w, h, &o);
+                let sp = if dist >= 1000.0 { spp * 2 } else { spp };
+                let (img, rw, rh, secs) = tr.reference(g, &u, sp, scale);
+                save_ldr(&od.join(format!("{tag}-ref.png")), &tonemap(&img, sc.exposure), rw, rh);
+                save_raw(&od.join(format!("{tag}-ref.f32")), &img);
+                info.insert("ref_w".into(), serde_json::json!(rw));
+                info.insert("ref_h".into(), serde_json::json!(rh));
+                info.insert("ref_spp".into(), serde_json::json!(sp));
+                info.insert("ref_seconds".into(), serde_json::json!(secs));
+                info.insert("cam".into(), cam_json(&cam, w, h));
+                info.insert("dist".into(), serde_json::json!(dist));
+                info.insert("sun".into(), serde_json::json!([sc.sun.x, sc.sun.y, sc.sun.z]));
+                info.insert("esun".into(), serde_json::json!(sc.esun));
+                info.insert("esky".into(), serde_json::json!(sc.esky));
+                info.insert("exposure".into(), serde_json::json!(sc.exposure));
+                info.insert("d0".into(), serde_json::json!(u.lod[0]));
+                meta(&od.join(format!("{tag}.json")), serde_json::Value::Object(info));
+                eprintln!("ladder {tag}: reference {rw}x{rh} {sp} spp in {secs:.1} s");
+            }
+        }
+    }
+}
+
+fn path_frames(n: usize) -> Vec<(f64, f64)> {
+    // (distance, time): log approach 10 km -> 0.1 m, 60 fps time base
+    (0..n).map(|i| (10f64.powf(4.0 - 5.0 * i as f64 / (n - 1) as f64), i as f64 / 60.0)).collect()
+}
+
+fn bench(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
+    let od = out_dir();
+    let (w, h) = res_from(a, quick);
+    let o = opts_from(a);
+    let sc = scene(&a.gets("--sun", "a"));
+    let tabv = tab_for(st, &sc);
+    tr.set_tab(g, &tabv);
+    let eng = Engine::new(g, w, h);
+    eng.set_tab(g, &tabv);
+    let fov = if a.has("--eye") { FOV_EYE } else { FOV_CAM };
+    let n: usize = a.get("--frames", if quick { 300 } else { 1200 });
+    let tag = a.gets("--tag", "base");
+    let hero0 = tr.pick(g, &sc, 0.0, 0);
+    let mut f = std::fs::File::create(od.join(format!("bench-{tag}.jsonl"))).unwrap();
+    let t0 = std::time::SystemTime::now();
+    // warm-up
+    for _ in 0..30 {
+        let cam = path_cam(10000.0, &hero0, fov);
+        let u = make_uni(&sc, &cam, cam.pos, 0.0, w, h, &o);
+        eng.frame(g, &u, 1, true, false);
+    }
+    for (i, &(dist, t)) in path_frames(n).iter().enumerate() {
+        let hero = if dist < 2.0 { tr.pick(g, &sc, t, hero0.id) } else { hero0 };
+        let cam = path_cam(dist, &hero, fov);
+        let u = make_uni(&sc, &cam, cam.pos, t, w, h, &o);
+        let (times, counts, _, _) = eng.frame(g, &u, 2, true, false);
+        let best = times.iter().skip(1).fold([f64::MAX; 5], |m, x| [0, 1, 2, 3, 4].map(|k| m[k].min(x[k])));
+        let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1e3;
+        writeln!(
+            f,
+            "{}",
+            serde_json::json!({"frame": i, "dist": dist, "band": band_of(dist), "wall_ms": wall, "gen": best[0], "shadow": best[1], "main": best[2], "comp": best[3], "total": best[0] + best[1] + best[2] + best[3], "span": best[4], "blades": counts, "flags": u.ctl[0]})
+        )
+        .unwrap();
+        if i % 100 == 0 {
+            eprintln!("{tag} frame {i} D {dist:.2} m: {:.3} ms (gen {:.3} sh {:.3} main {:.3} comp {:.3}) blades {:?}", best[0] + best[1] + best[2] + best[3], best[0], best[1], best[2], best[3], counts);
+        }
+    }
+    eprintln!("{tag}: {} frames in {:.1} s", n, t0.elapsed().unwrap().as_secs_f64());
+}
+
+/// S7 pop: each path frame rendered with this frame's LOD camera (B) and last frame's (A);
+/// pop = |Y'(B) - Y'(A)| on meadow pixels; motion baseline = |Y'(B_prev) - Y'(A)|.
+fn pop(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
+    let od = out_dir();
+    let (w, h) = res_from(a, quick);
+    let o = opts_from(a);
+    let sc = scene(&a.gets("--sun", "a"));
+    let tabv = tab_for(st, &sc);
+    tr.set_tab(g, &tabv);
+    let eng = Engine::new(g, w, h);
+    eng.set_tab(g, &tabv);
+    let fov = if a.has("--eye") { FOV_EYE } else { FOV_CAM };
+    let n: usize = a.get("--frames", if quick { 300 } else { 1200 });
+    let tag = a.gets("--tag", if a.has("--eye") { "eye" } else { "cam" });
+    let hero0 = tr.pick(g, &sc, 0.0, 0);
+    let luma = |rgba: &[u8]| -> Vec<f32> { rgba.chunks(4).map(|c| 0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32).collect() };
+    let mut f = std::fs::File::create(od.join(format!("pop-{tag}.jsonl"))).unwrap();
+    let mut prev_cam: Option<Cam> = None;
+    let mut prev_b: Option<Vec<f32>> = None;
+    for (i, &(dist, t)) in path_frames(n).iter().enumerate() {
+        let hero = if dist < 2.0 { tr.pick(g, &sc, t, hero0.id) } else { hero0 };
+        let cam = path_cam(dist, &hero, fov);
+        let ub = make_uni(&sc, &cam, cam.pos, t, w, h, &o);
+        let (_, _, _, lb) = eng.frame(g, &ub, 1, false, true);
+        let yb = luma(&lb.unwrap());
+        if let Some(pc) = prev_cam {
+            let ua = make_uni(&sc, &cam, pc.pos, t, w, h, &o);
+            let (_, _, _, la) = eng.frame(g, &ua, 1, false, true);
+            let ya = luma(&la.unwrap());
+            let yp = prev_b.as_ref().unwrap();
+            let (mut pop, mut big, mut mot) = (0.0f64, 0usize, 0.0f64);
+            for k in 0..yb.len() {
+                let d = (yb[k] - ya[k]).abs() as f64;
+                pop += d;
+                if d > 2.0 {
+                    big += 1;
+                }
+                mot += (yp[k] - ya[k]).abs() as f64;
+            }
+            let np = yb.len() as f64;
+            writeln!(f, "{}", serde_json::json!({"frame": i, "dist": dist, "band": band_of(dist), "pop_mean": pop / np, "pop_gt2_frac": big as f64 / np, "motion_mean": mot / np})).unwrap();
+        }
+        prev_cam = Some(cam);
+        prev_b = Some(yb);
+        if i % 100 == 0 {
+            eprintln!("pop {tag} frame {i}");
+        }
+    }
+}
+
+/// Temporal stability: 16 frames with a sub-pixel lateral camera drift and frozen time; compare the
+/// frame-to-frame luma change of 1-sample frames with that of 16x supersampled frames.
+fn shimmer(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
+    let od = out_dir();
+    let (w, h) = res_from(a, quick);
+    let o = opts_from(a);
+    let sc = scene(&a.gets("--sun", "a"));
+    let tabv = tab_for(st, &sc);
+    tr.set_tab(g, &tabv);
+    let eng = Engine::new(g, w, h);
+    eng.set_tab(g, &tabv);
+    let fov = if a.has("--eye") { FOV_EYE } else { FOV_CAM };
+    let hero = tr.pick(g, &sc, 0.0, 0);
+    let mut res = vec![];
+    let luma = |rgba: &[u8]| -> Vec<f64> { rgba.chunks(4).map(|c| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64).collect() };
+    for &dist in &LADDER {
+        let base = path_cam(dist, &hero, fov);
+        let px = 2.0 * (fov.to_radians() * 0.5).tan() * dist / h as f64; // one pixel at the target, metres
+        let render = |shift: f64, ss: u32| -> Vec<f64> {
+            let mut accum = vec![0.0f64; (w * h) as usize];
+            for s in 0..ss {
+                let jx = if ss > 1 { ((s % 4) as f64 + 0.5) / 4.0 - 0.5 } else { 0.0 };
+                let jy = if ss > 1 { ((s / 4) as f64 + 0.5) / 4.0 - 0.5 } else { 0.0 };
+                let mut c = base;
+                c.pos += base.right * (shift + jx) * px + base.up * jy * px;
+                let u = make_uni(&sc, &c, c.pos, 0.0, w, h, &o);
+                let (_, _, _, l) = eng.frame(g, &u, 1, false, true);
+                for (k, y) in luma(&l.unwrap()).into_iter().enumerate() {
+                    accum[k] += y / ss as f64;
+                }
+            }
+            accum
+        };
+        let (mut d1, mut d16, mut p95v) = (0.0, 0.0, vec![]);
+        let mut prev1 = render(0.0, 1);
+        let mut prev16 = render(0.0, 16);
+        let nf = if quick { 4 } else { 8 };
+        for fi in 1..=nf {
+            let shift = 0.37 * fi as f64;
+            let c1 = render(shift, 1);
+            let c16 = render(shift, 16);
+            let mut ex = vec![];
+            for k in 0..c1.len() {
+                let a1 = (c1[k] - prev1[k]).abs();
+                let a16 = (c16[k] - prev16[k]).abs();
+                d1 += a1;
+                d16 += a16;
+                ex.push((a1 - a16).max(0.0));
+            }
+            ex.sort_by(|x, y| x.partial_cmp(y).unwrap());
+            p95v.push(ex[ex.len() * 95 / 100]);
+            prev1 = c1;
+            prev16 = c16;
+        }
+        let npx = (w * h) as f64 * nf as f64;
+        let r = serde_json::json!({"dist": dist, "change_1spp": d1 / npx, "change_16spp": d16 / npx, "excess_mean": (d1 - d16) / npx, "excess_p95": p95v.iter().sum::<f64>() / nf as f64});
+        eprintln!("shimmer {r}");
+        res.push(r);
+    }
+    meta(&od.join(format!("shimmer-{}{}.json", sc.name, if a.has("--eye") { "-eye" } else { "" })), serde_json::json!(res));
+}
+
+/// Gust response at the E0/E1 handoff: block-mean luma time series of E0-only, E1-only and the reference.
+fn wind(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
+    let od = out_dir();
+    let (w, h) = res_from(a, true);
+    let o = opts_from(a);
+    let sc = scene(&a.gets("--sun", "a"));
+    let tabv = tab_for(st, &sc);
+    tr.set_tab(g, &tabv);
+    let eng = Engine::new(g, w, h);
+    eng.set_tab(g, &tabv);
+    let hero = tr.pick(g, &sc, 0.0, 0);
+    let dist: f64 = a.get("--dist", 120.0);
+    let cam = path_cam(dist, &hero, FOV_CAM);
+    let nfr: usize = a.get("--frames", if quick { 12 } else { 40 });
+    let spp: u32 = a.get("--spp", if quick { 4 } else { 16 });
+    let mut out = vec![];
+    for fi in 0..nfr {
+        let t = fi as f64 * 0.1;
+        let mut row = serde_json::Map::new();
+        for (vn, fl) in [("e0", F_ONLY0), ("e1", F_ONLY1)] {
+            let mut oo = o;
+            oo.flags |= fl;
+            let u = make_uni(&sc, &cam, cam.pos, t, w, h, &oo);
+            let (_, _, lin, _) = eng.frame(g, &u, 1, false, true);
+            save_raw(&od.join(format!("wind-{vn}-{fi:03}.f32")), &lin.unwrap());
+        }
+        let u = make_uni(&sc, &cam, cam.pos, t, w, h, &o);
+        let (img, rw, rh, _) = tr.reference(g, &u, spp, 2);
+        save_raw(&od.join(format!("wind-ref-{fi:03}.f32")), &img);
+        row.insert("t".into(), serde_json::json!(t));
+        row.insert("ref_w".into(), serde_json::json!(rw));
+        row.insert("ref_h".into(), serde_json::json!(rh));
+        out.push(serde_json::Value::Object(row));
+        eprintln!("wind frame {fi}");
+    }
+    meta(&od.join("wind.json"), serde_json::json!({"dist": dist, "w": w, "h": h, "frames": out, "cam": cam_json(&cam, w, h), "exposure": sc.exposure}));
+}
