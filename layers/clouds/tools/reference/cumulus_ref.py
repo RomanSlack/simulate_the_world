@@ -297,16 +297,47 @@ def ortho_ground():
             "film": {"type": "hdrfilm", "width": GROUND_RES, "height": GROUND_RES, "rfilter": {"type": "box"}, "pixel_format": "rgb"}}
 
 
-def jobs():
-    """(name, sun_el, sensor factory, spp, seed set); all of set a first, so a usable
-    2,048 spp reference of every view exists early."""
+# Render order in tiers. Tier 1 is the minimal subset clouds-0008 needs and is usable on its own:
+# the three views that test what S9's octave model got wrong (thick cloud seen from below, the
+# forward-scattering silver lining, the sunlit top) plus ground irradiance at sun 60, two
+# independent seed sets each so the noise is measured. Tier 2 adds the other views at the same
+# counts; tier 3 continues every job to the clouds-0003 count (2 x 2,048 spp, 2 x 512 for ground).
+PRIORITY_VIEWS = ["valley-up", "backlit", "descent-sunbehind"]
+TIER_SPP = {1: 256, 2: 256, 3: SPP}
+TIER_GROUND_SPP = {1: 128, 2: 128, 3: GROUND_SPP}
+
+
+def jobs(tier=3):
+    """Jobs with their pass targets, in render order, up to and including `tier`."""
     out = []
-    for s in SETS:
-        for view in VIEWS:
-            out.append(dict(name=f"{view}_{s}", sun_el=SUN_EL, cam=("persp", view), spp=SPP, set=s))
-        for el in GROUND_SUN_EL:
-            out.append(dict(name=f"ground-irradiance-el{el:02.0f}_{s}", sun_el=el, cam=("ortho", None), spp=GROUND_SPP, set=s))
+    for t in range(1, tier + 1):
+        views = PRIORITY_VIEWS if t == 1 else [v for v in VIEWS if v not in PRIORITY_VIEWS] if t == 2 else list(VIEWS)
+        els = [60.0] if t == 1 else [30.0] if t == 2 else GROUND_SUN_EL
+        for view in views:
+            for st in SETS:
+                out.append(dict(name=f"{view}_{st}", sun_el=SUN_EL, cam=("persp", view), spp=TIER_SPP[t], set=st, tier=t))
+        for el in els:
+            for st in SETS:
+                out.append(dict(name=f"ground-irradiance-el{el:02.0f}_{st}", sun_el=el, cam=("ortho", None),
+                                spp=TIER_GROUND_SPP[t], set=st, tier=t))
     return out
+
+
+def gpu_busy(inside_lock):
+    """True if another agent waits for the GPU (any flock process blocked on the gpu-lock gate or
+    lock) or holds the GPU lock besides us. Lets the reference renders use only an idle GPU."""
+    if subprocess.run(["pgrep", "-x", "flock"], capture_output=True).returncode == 0:
+        return True
+    ino = os.stat("/tmp/stw-gpu.lock").st_ino
+    holders = 0
+    for line in Path("/proc/locks").read_text().splitlines():
+        if f":{ino} " in line and "->" not in line:
+            holders += 1
+    return holders > (1 if inside_lock else 0)
+
+
+def stage_idle():
+    sys.exit(1 if gpu_busy(False) else 0)
 
 
 def acc_path(name):
@@ -337,6 +368,9 @@ def stage_render(budget_s=240.0):
         while done < total:
             if time.time() - t_start > budget_s:
                 return
+            if gpu_busy(True):
+                print("yield: GPU wanted by another agent", flush=True)
+                return
             seed = SETS[j["set"]] + done
             if scene is None:
                 scene = mi.load_dict(scene_dict(mi, j["sun_el"], cam, seed, PASS_SPP))
@@ -352,10 +386,22 @@ def stage_render(budget_s=240.0):
             print(f"{j['name']}: pass {done}/{total} {dt:.1f} s", flush=True)
 
 
+def tier_complete(tier):
+    return all(acc_state(j["name"])[1] >= j["spp"] // PASS_SPP for j in jobs(tier))
+
+
 def stage_done():
-    left = sum(j["spp"] // PASS_SPP - acc_state(j["name"])[1] for j in jobs())
-    print(f"{left} passes left")
+    target = {}
+    for j in jobs():
+        target[j["name"]] = max(target.get(j["name"], 0), j["spp"] // PASS_SPP)
+    left = sum(max(0, n - acc_state(k)[1]) for k, n in target.items())
+    print(f"{left} passes left; complete tiers: {[t for t in (1, 2, 3) if tier_complete(t)]}")
     sys.exit(0 if left == 0 else 1)
+
+
+def stage_tier():
+    """Print the highest complete tier (0 if none)."""
+    print(max([t for t in (1, 2, 3) if tier_complete(t)], default=0))
 
 
 def stage_depthtest():
@@ -417,16 +463,22 @@ def stage_finish():
                     ground="Lambertian albedo 0.3, 400 x 400 km plane",
                     medium=f"heterogeneous, albedo {SSA}, tabphase from Mie r_eff 10 um at 550 nm (bench/refs/public/clouds/mie_phase.json)",
                     depth_test=json.loads((WORK / "depthtest.json").read_text()) if (WORK / "depthtest.json").exists() else None, units="linear Rec.709 RGB radiance, Y-normalised W m^-2 sr^-1 (x683 = cd/m^2)",
+                    complete_tier=max([t for t in (1, 2, 3) if tier_complete(t)], default=0),
                     views={}, ground_irradiance={})
     (OUT / "exr").mkdir(parents=True, exist_ok=True)
     tiles = []
     lumtau = ["view,tau_lo,tau_hi,pixels,Y_mean,Y_p10,Y_p50,Y_p90"]
     for view in list(VIEWS) + [f"ground-irradiance-el{el:02.0f}" for el in GROUND_SUN_EL]:
-        imgs, secs = [], 0.0
+        imgs, secs, spp_sets = [], 0.0, []
         for s in SETS:
             sm, n, sc = acc_state(f"{view}_{s}")
+            if n == 0:
+                break
             imgs.append((sm / n).astype(np.float32))
             secs += sc
+            spp_sets.append(n * PASS_SPP)
+        if len(imgs) < len(SETS):
+            continue  # not rendered yet (tiers)
         ref = 0.5 * (imgs[0] + imgs[1])
         files = {}
         for nm, im in (("a", imgs[0]), ("b", imgs[1]), ("mean", ref)):
@@ -440,7 +492,7 @@ def stage_finish():
             sky = sky_one(el)
             clear = float(lum(np.array(sky["dni_rgb"])) * math.sin(math.radians(el)) + lum(spec_to_rgb(sky["wl"], np.array(sky["e_dif_ground"]))))
             manifest["ground_irradiance"][view] = dict(
-                files=files, sun_elevation_deg=el, spp_per_set=GROUND_SPP, render_seconds=round(secs, 1),
+                files=files, sun_elevation_deg=el, spp_per_set=spp_sets, render_seconds=round(secs, 1),
                 note="E = pi L / 0.3 from an orthographic camera 50 m above the ground; Y channel in W m^-2 (Y-normalised)",
                 mean_E=float(E.mean()), clear_sky_E_libradtran_no_cloud=clear,
                 noise_rel_rms_per_pixel_one_set=float(np.sqrt(np.mean((Ea - Eb) ** 2) / 2) / E.mean()),
@@ -455,12 +507,12 @@ def stage_finish():
         mask = np.load(WORK / f"tau_{view}.npy") > 0.1
         rel = (lum(imgs[0]) - lum(imgs[1]))[mask] / np.maximum(lum(ref)[mask], 1e-9)
         manifest["views"][view] = dict(
-            files=files, camera=VIEWS[view], fov_y_deg=FOV_Y, resolution=[W, H], spp_per_set=SPP, render_seconds=round(secs, 1),
+            files=files, camera=VIEWS[view], fov_y_deg=FOV_Y, resolution=[W, H], spp_per_set=spp_sets, render_seconds=round(secs, 1),
             noise=dict(flip_hdr_a_vs_b=float(fa), flip_ldr_a_vs_b=float(fl), ldr_tonemap_key=key,
                        lum_rel_rmse_cloud_px_a_vs_b=float(np.sqrt(np.mean(rel**2))), cloud_px_fraction=float(mask.mean()),
                        cloud_px_definition="line-of-sight optical depth > 0.1",
-                       note="a vs b compares two independent 2,048 spp renders (FLIP and RMSE of a vs b); the published 4,096 spp mean has "
-                            "about half the rms noise of a vs b"),
+                       note="a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean "
+                            "has about half the rms noise of a vs b"),
             mean_luminance=float(lum(ref).mean()))
         tiles.append((view, tonemap(ref, key)))
         tau = np.load(WORK / f"tau_{view}.npy")
@@ -556,7 +608,7 @@ def stage_masks():
         print(view, "cloud pixel fraction (tau > 0.1):", round(float((tau > 0.1).mean()), 4), flush=True)
 
 
-STAGES = {"masks": stage_masks, "export": stage_export, "sky": stage_sky, "depthtest": stage_depthtest, "finish": stage_finish, "done": stage_done}
+STAGES = {"idle": stage_idle, "tier": stage_tier, "masks": stage_masks, "export": stage_export, "sky": stage_sky, "depthtest": stage_depthtest, "finish": stage_finish, "done": stage_done}
 
 if __name__ == "__main__":
     which = sys.argv[1]

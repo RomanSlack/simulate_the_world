@@ -18,9 +18,7 @@ T=layers/clouds/tools/reference
 $PY $T/slab_ref.py all          # mie, phase, run, mc, assemble, plot (CPU; resumable)
 $PY $T/cumulus_ref.py export    # cargo build of layers/clouds/tools/cumulus-export, writes the .vol
 $PY $T/cumulus_ref.py sky       # libRadtran clear-sky sun and sky for the Mitsuba emitters
-$T/render_all.sh                # Mitsuba passes under tools/gpu-lock --shared, 4 min per lock hold
-$PY $T/cumulus_ref.py masks     # line-of-sight cloud optical depth per pixel (CPU), defines "cloud pixels"
-$PY $T/cumulus_ref.py finish    # EXRs, FLIP noise, manifest, gallery (CPU)
+$T/render_all.sh                # Mitsuba passes in tiers, only on an idle GPU (tools/gpu-lock --shared); runs masks and finish per tier
 ```
 
 ## What a replacement multiple-scattering model must match (for clouds-0008)
@@ -96,6 +94,16 @@ These radiance differences are Monte Carlo noise (rms z near 1), except at exact
 | View | S9 segment / task case | Camera | Render time (2 x 2,048 spp) | Noise: FLIP HDR / LDR (a vs b) | Luminance RMSE over cloud pixels (a vs b) |
 |---|---|---|---|---|---|
 | (pending) | descent-sunbehind (C), side-sun, backlit, valley-up (F), inside (D) | | renders queued on the shared GPU; this table is filled from `cumulus_box_manifest.json` when `render_all.sh` finishes | | |
+
+**Render order, and sharing the GPU.** Passes of 32 spp, in three tiers, each usable on its own (`finish` runs when a tier completes; `complete_tier` in the manifest says which):
+
+| Tier | Jobs | spp per seed set (a, b) | Passes | Why |
+|---|---|---|---|---|
+| 1 | valley-up, backlit, descent-sunbehind; ground irradiance at sun elevation 60 | 256 views, 128 ground | 56 | the minimal set for clouds-0008: thick cloud seen from below (where S9's octave model was 85 to 94% too dark), the forward-scattering silver lining, the sunlit top, and light reaching the ground |
+| 2 | side-sun, inside; ground irradiance at sun elevation 30 | 256, 128 | 40 | the other task views |
+| 3 | every job continued to the clouds-0003 count | 2,048, 512 | 608 more | the literal 4,096 spp criterion |
+
+The loop uses only an idle GPU: it waits until nobody waits for or holds `tools/gpu-lock`, checks again before every pass and releases the lock at once if anyone queues, and never holds it longer than 200 s plus one pass (26 s per pass on an idle GPU). Tier 3 is kept because the criterion asks for 4,096 spp; it costs other agents nothing beyond one pass of latency. If the a-vs-b noise measured at tiers 1 and 2 is already well under the `clouds.flip_vs_pathtraced` thresholds (say FLIP under 0.02 and luminance RMSE under 3%, a fifth of 0.10 and 15%), a reviewer can accept the lower count as a documented deviation and the loop can simply be stopped.
 
 The published reference is `<view>_mean.exr` (4,096 spp). `a` and `b` are independent 2,048 spp renders (seeds 1,000,000+ and 2,000,000+); their FLIP is the noise floor any `clouds.flip_vs_pathtraced` threshold must sit above (the mean itself has about half that rms noise). The task asked for 4,096 spp renders and a noise estimate from two independent renders; two 4,096 spp renders per view would double the GPU time on a card shared by a dozen agents, so the reference is the mean of two 2,048 spp halves and the noise is measured between the halves (conservative by about sqrt 2). Orbit: the 8 km box is a few pixels from orbit, so there is no orbit view; from orbit a pixel covers 0.4 to 10 km and clouds there are tested by the slab tables (the atmosphere case has top-of-atmosphere radiance) and, later, by `clouds.lod_reflectance_delta`.
 
