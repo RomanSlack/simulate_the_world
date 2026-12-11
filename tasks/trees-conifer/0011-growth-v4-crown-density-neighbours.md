@@ -2,7 +2,7 @@
 id: trees-conifer-0011
 layer: trees-conifer
 title: growth@4, crown density on the fixed ruler plus captured-neighbour model
-status: review
+status: done
 owner: claude-agent-trees5
 branch: trees-conifer/0011-growth-v4
 claimed_at: 2026-12-11
