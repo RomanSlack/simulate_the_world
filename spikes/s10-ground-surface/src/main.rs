@@ -670,7 +670,7 @@ impl Gpu {
         let reps = reps.clamp(1, self.max_reps);
         let nq = 2 * self.max_reps.max(SPLIT_PASSES.len() as u32 + MAX_LEVELS as u32) + 2;
         let hq = nq - 2;
-        let split = (g.imode[2] & OPT_SPLIT) != 0 && g.iflags[3] <= 1 && g.imode[3] == 0 && g.iflags[2] & (64 | 128) == 0;
+        let split = (g.imode[2] & OPT_SPLIT) != 0 && g.iflags[3] <= 1 && g.iflags[2] & (64 | 128) == 0;
         self.queue.write_buffer(&self.heat_ub, 0, bytemuck::cast_slice(&[self.heat_iters.get(), 0, 0, 0]));
         let mut enc = self.device.create_command_encoder(&Default::default());
         if self.heat_ms > 0.0 {
@@ -748,7 +748,8 @@ impl Gpu {
     /// S10b split frame: (pipeline index, workgroups x, y) per pass for options `opt`.
     fn passes(&self, opt: u32) -> Vec<(usize, u32, u32, u32)> {
         let mut v = Vec::new();
-        if opt & OPT_CONE != 0 {
+        // (the bake replaces the cone march: k_march ignores tcone under OPT_BAKE)
+        if opt & OPT_CONE != 0 && opt & OPT_BAKE == 0 {
             v.push((0, self.w.div_ceil(4).div_ceil(8), self.h.div_ceil(4).div_ceil(8), NO_LVL));
         }
         if opt & OPT_BAKE != 0 {
@@ -976,7 +977,8 @@ fn globals(site: &Site, gpu: &Gpu, cam: &Cam, o: &Opts) -> Globals {
     let (s, m) = run_bake();
     let (bw, bh, dims, offs, _) = bake_layout(gpu.w, gpu.h);
     g.bake = [site.slope_tan as f32, (cam.target.z - site.slope_tan * cam.target.x) as f32, m as f32, s as f32];
-    g.bdim = [bw, bh, dims.len() as u32, 0];
+    // margin warp ratio q (--bake-q, 1 = uniform texels), carried as f32 bits
+    g.bdim = [bw, bh, dims.len() as u32, (Args::parse().f("bake-q", 1.0) as f32).to_bits()];
     for (k, (d, o)) in dims.iter().zip(offs.iter()).enumerate() {
         g.boff[k / 4][k % 4] = *o;
         g.bldim[k / 4][k % 4] = d.0 | (d.1 << 16);

@@ -17,7 +17,7 @@ shift || true
 for site in talus oak fan; do
   echo "== $site $TAG load: $(cut -d' ' -f1-3 /proc/loadavg)"
   $LOCK bash -c '
-    nvidia-smi --query-gpu=timestamp,pstate,clocks.gr,clocks.max.gr,utilization.gpu --format=csv,noheader -lms 100 > "$1" &
+    nvidia-smi --query-gpu=timestamp,pstate,clocks.gr,clocks.max.gr,utilization.gpu,power.draw,clocks_event_reasons.active --format=csv,noheader -lms 100 > "$1" &
     smi=$!
     "${@:2}" 2>&1 | grep -E "^descent" || true
     kill $smi' _ "$OUT/pstate-$site-$TAG.csv" "$BIN" descent --site "$site" $Q --tag "$TAG" "$@"

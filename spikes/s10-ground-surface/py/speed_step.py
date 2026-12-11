@@ -29,7 +29,7 @@ SITES = ["talus", "oak", "fan"]
 LOCK = os.path.join(REPO, "tools", "gpu-lock")
 
 
-def quality(tag, extra):
+def quality(tag, extra, cons_on=True):
     for site in SITES:
         subprocess.run([LOCK, "--shared", BIN, "views", "--site", site, "--tag", tag, "--w", "1024", "--h", "576", *extra],
                        cwd=SPIKE, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -39,7 +39,7 @@ def quality(tag, extra):
                        stdout=subprocess.DEVNULL)
         sc[split] = json.load(open(os.path.join(OUT, f"score_{tag}_{split}.json")))
     cons = {}
-    for site in SITES:
+    for site in (SITES if cons_on else []):
         subprocess.run([LOCK, "--shared", BIN, "consistency", "--site", site, "--tail", "3", "--w", "512", "--h", "288",
                         "--tag", f"{tag}-tail3", *extra], cwd=SPIKE, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
@@ -62,6 +62,15 @@ def quality(tag, extra):
         mse = float((d ** 2).mean())
         imgdiff = {"mean_abs_luma": round(float(d.mean()), 3), "psnr_db": round(10 * np.log10(255.0 ** 2 / max(mse, 1e-9)), 2),
                    "frac_px_over_8": round(float((d > 8).mean()), 5)}
+    res = {
+        "realism_dev": round(sc["dev"]["realism_score"], 4),
+        "realism_heldout": round(sc["heldout"]["realism_score"], 4),
+        "mean_D_dev": round(sc["dev"]["mean_D"], 4),
+        "D_heldout": {k: round(v["D"], 3) for k, v in sc["heldout"]["sites"].items()},
+        "img_diff_vs_base": imgdiff,
+    }
+    if not cons_on:
+        return res
     b = [abs(r["bias"]) for s in SITES for r in cons[s][:6]]
     p = [r["abs_p95"] for s in SITES for r in cons[s][:6]]
     return {
@@ -108,7 +117,7 @@ def main():
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
         row = {"step": tag, "task": "spikes-s10b", "commit": commit, "hypothesis": hyp, "args": extra, "timing_quick": timing(tag)}
         if "--skip-quality" not in argv:
-            row.update(quality(tag, extra))
+            row.update(quality(tag, extra, "--no-cons" not in argv))
         row["load_avg"] = open("/proc/loadavg").read().split()[:3]
     json.dump(row, open(cache, "w"), indent=1)
     print(json.dumps(row, indent=1))

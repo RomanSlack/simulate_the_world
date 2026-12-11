@@ -88,12 +88,13 @@ const OPT_BISECT_EO: u32 = 1u;      // bisection uses the early-out bound (exact
 const OPT_NORMAL_TOP: u32 = 2u;     // normal from terrain + the top grain only (gradient of the max), not 4 full evaluations
 const OPT_SHADOW_SHELL: u32 = 4u;   // shadow ray stops once above every grain (terrain-scale cast shadows belong to lighting-gi)
 const OPT_SPLIT: u32 = 8u;          // host: the frame runs as split passes (march, surface, shadow, AO, final)
-const OPT_CONE: u32 = 16u;
-const OPT_MARCH1: u32 = 32u;
+const OPT_CONE: u32 = 16u;          // quarter-res cone march gives each 4x4 tile a safe start t (needs OPT_SPLIT)
+const OPT_MARCH1: u32 = 32u;        // march with a single height() call site (state machine), implies bisect early out
 const OPT_INSIDE_EO: u32 = 64u;     // height() returns as soon as the point is known to be below the surface
 const OPT_BAKE: u32 = 128u;         // per-frame relief bake + max pyramid: march, shadow and AO trace the bake
+const OPT_BAKE_TOP: u32 = 256u;     // the bake also stores each texel's top grain; shading re-evaluates only that grain
 const OPT_TERRAIN_GRAD: u32 = 512u; // terrain gradient for the normal from analytic gnoise derivatives (no finite differences)
-const OPT_BAKE_TOP: u32 = 256u;     // the bake also stores each texel's top grain; shading re-evaluates only that grain        // march with a single height() call site (state machine), implies bisect early out          // quarter-res cone march gives each 4x4 tile a safe start t (needs OPT_SPLIT)
+const OPT_SURF_EO: u32 = 1024u;     // surface() and height() stop once the top grain is above every finer octave's maximum (exact)
 // pipeline-overridable, so each option set compiles its own pipeline and unused
 // paths cost nothing (G.imode.z carries the same bits for the host)
 override OPTS: u32 = 0u;
@@ -416,12 +417,13 @@ fn height(p: vec2f, foot: f32, zray: f32) -> f32 {
         if (w <= 0.0) { break; }
         // remaining octaves are finer; their max height is at most od.kx.z (sorted by d)
         if (zray - t > max(m, od.kx.z * 1.05) ) { eo_oct = o; return t + max(m, od.kx.z * 1.05); }
+        if (opt(OPT_SURF_EO) && m > od.kx.z * 1.05) { return t + m; }
         if (!active_oct(o)) { continue; }
         let g = octave_eval(o, p, m / w);
         m = max(m, w * g.h);
         // already below a coarser grain by a margin: finer octaves can only raise H,
         // and every caller only needs "below by more than 0.05 px" here
-        if (opt(OPT_INSIDE_EO) && t + m > zray + 0.05 * foot) { return t + m; }
+        if (opt(OPT_INSIDE_EO) && zray > -1e8 && t + m > zray + 0.05 * foot) { return t + m; }
     }
     return t + m;
 }
@@ -459,6 +461,7 @@ fn surface(p: vec2f, foot: f32) -> Surf {
         let od = S.oct[o];
         let w = wfoot(od.a.x, foot);
         if (w <= 0.0) { break; }
+        if (opt(OPT_SURF_EO) && m > od.kx.z * 1.05) { break; }
         if (!active_oct(o)) { continue; }
         let g = octave_eval(o, p, m / w);
         if (w * g.h > m) { m = w * g.h; best.top = i32(o); best.g = g; }
@@ -842,13 +845,31 @@ fn bake_traj(ro: vec3f, rd: vec3f) -> BakeTraj {
                     ro.z - sl * ro.x - G.bake.y, rd.z - sl * rd.x);
 }
 
+// Margin warp: inside the screen one texel is s px; in the margin texel n (from
+// the screen edge) spans s q^n px, so M texels reach s (q^M - 1)/(q - 1) px
+// beyond the edge (q = bitcast(G.bdim.w); q = 1: uniform). a: unwarped texel
+// units from the screen's left/top edge (a = px / s); e: warped, same origin.
+fn bake_q() -> f32 { return bitcast<f32>(G.bdim.w); }
+fn warp_fwd(a: f32, ws: f32) -> f32 {
+    let q = bake_q();
+    if (q <= 1.0001 || (a >= 0.0 && a <= ws)) { return a; }
+    if (a > ws) { return ws + log(1.0 + (a - ws) * (q - 1.0)) / log(q); }
+    return -log(1.0 - a * (q - 1.0)) / log(q);
+}
+fn warp_inv(e: f32, ws: f32) -> f32 {
+    let q = bake_q();
+    if (q <= 1.0001 || (e >= 0.0 && e <= ws)) { return e; }
+    if (e > ws) { return ws + (pow(q, e - ws) - 1.0) / (q - 1.0); }
+    return -(pow(q, -e) - 1.0) / (q - 1.0);
+}
+
 // texel coordinates (texel centres at integers) of a camera-space point on P
 fn bake_tc(c: vec3f) -> vec2f {
     let s = G.bake.w;
     let m = G.bake.z;
     let u = 0.5 * G.res.x * (1.0 + c.x / (c.z * G.cam_right.w));
     let v = 0.5 * G.res.y * (1.0 - c.y / (c.z * G.cam_up.w));
-    return vec2f(u, v) / s + m - 0.5;
+    return vec2f(warp_fwd(u / s, G.res.x / s), warp_fwd(v / s, G.res.y / s)) + m - 0.5;
 }
 
 fn bake_tc_world(xy: vec2f) -> vec2f {
@@ -886,11 +907,11 @@ fn bake_t_at(tj: BakeTraj, axis: u32, tcb: f32) -> f32 {
     let s = G.bake.w;
     let m = G.bake.z;
     if (axis == 0u) {
-        let q = ((tcb - m + 0.5) * s / (0.5 * G.res.x) - 1.0) * G.cam_right.w;     // = X / Z
+        let q = (warp_inv(tcb - m + 0.5, G.res.x / s) * s / (0.5 * G.res.x) - 1.0) * G.cam_right.w;     // = X / Z
         let den = tj.xb.x - q * tj.xb.z;
         return select((q * tj.xa.z - tj.xa.x) / den, 1e30, abs(den) < 1e-30);
     }
-    let q = (1.0 - (tcb - m + 0.5) * s / (0.5 * G.res.y)) * G.cam_up.w;           // = Y / Z
+    let q = (1.0 - warp_inv(tcb - m + 0.5, G.res.y / s) * s / (0.5 * G.res.y)) * G.cam_up.w;           // = Y / Z
     let den = tj.xb.y - q * tj.xb.z;
     return select((q * tj.xa.z - tj.xa.y) / den, 1e30, abs(den) < 1e-30);
 }
@@ -996,7 +1017,8 @@ fn k_bake(@builtin(global_invocation_id) gid: vec3u) {
     if (gid.x >= bw || gid.y >= G.bdim.y) { return; }
     let s = G.bake.w;
     let m = G.bake.z;
-    let px = (vec2f(gid.xy) + 0.5 - m) * s;
+    let e = vec2f(gid.xy) + 0.5 - m;
+    let px = vec2f(warp_inv(e.x, G.res.x / s), warp_inv(e.y, G.res.y / s)) * s;
     let ndc = vec2f(px.x * G.res.z * 2.0 - 1.0, 1.0 - px.y * G.res.w * 2.0);
     let rd = normalize(G.cam_fwd.xyz + ndc.x * G.cam_right.w * G.cam_right.xyz + ndc.y * G.cam_up.w * G.cam_up.xyz);
     let ro = G.cam_pos.xyz;
@@ -1217,6 +1239,11 @@ fn k_final(@builtin(global_invocation_id) gid: vec3u) {
         if ((fl & FLAG_NO_SKY) == 0u) {
             c += g2.rgb * G.sky.w * g3.w * (0.5 + 0.5 * n.z) * vec3f(0.82, 0.9, 1.0);
         }
+    }
+    if (G.imode.w == 1u) {
+        // linear float output for measurements (as main_img); alpha 0 marks sky
+        probe_out[i] = select(vec4f(c, 1.0), vec4f(0.0), c.x < 0.0);
+        return;
     }
     let sky = vec3f(0.5, 0.6, 0.8) * G.sun.w * 0.25;
     textureStore(out_img, vec2i(gid.xy), vec4f(tonemap(select(c, sky, c.x < 0.0)), 1.0));

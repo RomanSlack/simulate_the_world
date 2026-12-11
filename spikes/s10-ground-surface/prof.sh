@@ -17,7 +17,7 @@ for site in ${S10_SITES:-talus oak fan}; do
   echo "== $site load: $(cut -d' ' -f1-3 /proc/loadavg)"
   $LOCK bash -c '
     log=$1; bin=$2; site=$3; common=$4; shift 4
-    nvidia-smi --query-gpu=timestamp,pstate,clocks.gr,clocks.max.gr,utilization.gpu --format=csv,noheader -lms 100 > "$log" &
+    nvidia-smi --query-gpu=timestamp,pstate,clocks.gr,clocks.max.gr,utilization.gpu,power.draw,clocks_event_reasons.active --format=csv,noheader -lms 100 > "$log" &
     smi=$!
     for cfg in "$@"; do
       tag=${cfg%% *}; rest=${cfg#* }
@@ -25,5 +25,5 @@ for site in ${S10_SITES:-talus oak fan}; do
       $bin profile --site "$site" --tag "$tag" $common $rest 2>&1 | grep -E "^profile" || true
     done
     kill $smi' _ "$OUT/pstate-prof-$site-$first.csv" "$BIN" "$site" "$COMMON" "$@"
-  awk -F', ' '{n++; c[n]=$3+0; p[n]=$2} END {s=41; lo=1e9; hi=0; np0=0; for(i=s;i<=n;i++){if(c[i]<lo)lo=c[i]; if(c[i]>hi)hi=c[i]; if(p[i]=="P0")np0++} printf "   clocks after first 4 s: %d..%d MHz, P0 %d/%d samples\n", lo, hi, np0, n-s+1}' "$OUT/pstate-prof-$site-$first.csv"
+  awk -F', ' '{n++; c[n]=$3+0; p[n]=$2; r[n]=$7} END {s=41; lo=1e9; hi=0; np0=0; nlow=0; nthr=0; for(i=s;i<=n;i++){if(c[i]<lo)lo=c[i]; if(c[i]>hi)hi=c[i]; if(p[i]=="P0")np0++; if(c[i]<2400)nlow++; if(r[i]!~/^0x0+$/)nthr++} printf "   clocks after first 4 s: %d..%d MHz, P0 %d/%d samples, below 2400 MHz %d, throttle reason set %d\n", lo, hi, np0, n-s+1, nlow, nthr}' "$OUT/pstate-prof-$site-$first.csv"
 done
