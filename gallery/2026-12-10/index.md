@@ -60,3 +60,4 @@
 - `140-s8-chart-handoff.png`: switch difference vs one frame of camera motion at each candidate handoff distance (100 mm to 0.3 mm).
 - `140-s8-chart-pop.png`: frame-to-frame change along the recorded zoom: no spike at the 40 mm handoff; the hump between 10 mm and 0.1 mm is sub-pixel cell-wall shimmer (1 spp, no TAA).
 - `140-s8-zoom.mp4` (local only, 36 MB): the 20 s 1 m to 10 um zoom.
+- `230-s8b-baseline-sheet.jpg`: Spike S8b **baseline** (S8 as-is, before any climb step). Top: sunlit zoom frames at 10 mm, 1.6 mm, 320 um, 63 um and 13 um. Bottom: the same blade rendered top-down at the scales of the evaluation-only reference micrographs, in an SEM look (left three) and a light-microscope look (right three), centre crops. Main-pass GPU p99 along the zoom 7.66 ms (1080p, full clock); temporal shimmer 9.0 (mean second-difference RMS, 1080p).
