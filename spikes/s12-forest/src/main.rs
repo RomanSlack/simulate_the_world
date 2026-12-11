@@ -358,7 +358,7 @@ fn ftab_path() -> PathBuf {
 ///   rendered output), on the first tile. Per direction for the sun term, per mu_v for the sky term.
 /// Structure and optics only: the sun direction and sky radiance stay runtime inputs (rule 4).
 fn cmd_bake(a: &[String]) {
-    let o = Opts::parse(a);
+    let o = Opts::parse(&a.iter().enumerate().filter(|(i, x)| *x != "--merge" && *x != "--row" && (*i == 0 || a[*i - 1] != "--row")).map(|(_, x)| x.clone()).collect::<Vec<_>>());
     let lib = library();
     let n: u32 = std::env::var("S12_BAKE_N").ok().and_then(|s| s.parse().ok()).unwrap_or(768);
     let g = Gpu::new(&lib, n, n);
@@ -476,7 +476,43 @@ fn cmd_bake(a: &[String]) {
         println!("bake test n {n}: G0 mean {:?} V mean {:?} crown ratio {:?}", mean(&g0), mean(&v), ratio(&g0, &v));
         return;
     }
+    let rows_dir = data_dir().join("bake-rows-v4");
+    std::fs::create_dir_all(&rows_dir).unwrap();
+    let only: Option<u32> = a.iter().position(|x| x == "--row").map(|i| a[i + 1].parse().unwrap());
+    if a.iter().any(|x| x == "--merge") {
+        // row file = full (tab, ws) arrays in which only that row's entries were written
+        for iv in 0..F_NV {
+            let Ok(b) = std::fs::read(rows_dir.join(format!("row-{iv}.bin"))) else {
+                eprintln!("bake --merge: row {iv} missing");
+                return;
+            };
+            let rt: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&b[..tab.len() * 16]);
+            let rw: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&b[tab.len() * 16..]);
+            for (i, v) in rt.iter().enumerate() {
+                if (i % nt) as u32 / F_NS % F_NV == iv {
+                    tab[i] = *v;
+                }
+            }
+            for (i, v) in rw.iter().enumerate() {
+                if i as u32 % F_NV == iv {
+                    ws[i] = *v;
+                }
+            }
+            log.push_str(&std::fs::read_to_string(rows_dir.join(format!("row-{iv}.jsonl"))).unwrap_or_default());
+        }
+        std::fs::write(data_dir().join("bake.jsonl"), &log).unwrap();
+        let mut b = Vec::new();
+        b.extend(bytemuck::cast_slice(&tab));
+        b.extend(bytemuck::cast_slice(&ws));
+        std::fs::write(ftab_path(), b).unwrap();
+        eprintln!("bake merged {} rows", F_NV);
+        return;
+    }
     for iv in 0..F_NV {
+        if only.is_some_and(|r| r != iv) {
+            continue;
+        }
+        log.clear();
         let muv = (iv as f64 + 0.5) / F_NV as f64;
         let g0 = render(0.5, muv, 0.0, false, 0.0, s0, 2);
         let s = mean(&g0);
@@ -502,7 +538,14 @@ fn cmd_bake(a: &[String]) {
             }
         }
         eprintln!("bake mu_v {muv:.3}: white-sky {:?}  sky cal per mip {:?}  {:.0} s", ws[iv as usize], (0..nm).map(|m| ws[F_NV as usize * (1 + m) + iv as usize]).collect::<Vec<_>>(), t0.elapsed().as_secs_f64());
-        std::fs::write(data_dir().join("bake.jsonl"), &log).unwrap();
+        let mut b = Vec::new();
+        b.extend(bytemuck::cast_slice(&tab));
+        b.extend(bytemuck::cast_slice(&ws));
+        std::fs::write(rows_dir.join(format!("row-{iv}.bin")), b).unwrap();
+        std::fs::write(rows_dir.join(format!("row-{iv}.jsonl")), &log).unwrap();
+    }
+    if only.is_some() {
+        return;
     }
     let mut b = Vec::new();
     b.extend(bytemuck::cast_slice(&tab));
@@ -598,6 +641,7 @@ fn cmd_bench(tag: &str, a: &[String]) {
 fn cmd_pop(tag: &str, a: &[String]) {
     let mut k = 7.0f64;
     let mut nf = 730usize;
+    let mut range: Option<(usize, usize)> = None;
     let mut rest = Vec::new();
     let mut i = 0;
     while i < a.len() {
@@ -605,6 +649,10 @@ fn cmd_pop(tag: &str, a: &[String]) {
             "--k" => {
                 k = a[i + 1].parse().unwrap();
                 i += 2;
+            }
+            "--range" => {
+                range = Some((a[i + 1].parse().unwrap(), a[i + 2].parse().unwrap()));
+                i += 3;
             }
             "--n" => {
                 nf = a[i + 1].parse().unwrap();
@@ -638,12 +686,16 @@ fn cmd_pop(tag: &str, a: &[String]) {
     let mut prev: Option<Vec<f32>> = None;
     let mut csv = String::from("frame,dist,pop_mean,pop_frac2,motion_mean\n");
     let mut fr = Vec::new();
+    let (fa, fb) = range.unwrap_or((0, path.len()));
     for (f, d) in path.iter().enumerate() {
+        if f + 1 < fa || f >= fb {
+            continue;
+        }
         ou.dist = *d;
         ou.lod_dist = None;
         g.run(false, &make_uni(&g, tgt, &ou), 0, 1);
         let cur = luma(&g.readback());
-        if f > 0 {
+        if f > 0 && f >= fa {
             ou.lod_dist = Some(path[f - 1]);
             g.run(false, &make_uni(&g, tgt, &ou), 0, 1);
             let old = luma(&g.readback());
@@ -659,7 +711,11 @@ fn cmd_pop(tag: &str, a: &[String]) {
             eprintln!("pop {f}/{nf} d {d:.2}");
         }
     }
-    std::fs::write(data_dir().join(format!("pop-{tag}.csv")), csv).unwrap();
+    let name = match range {
+        Some((x, y)) => format!("pop-{tag}-{x}-{y}.csv"),
+        None => format!("pop-{tag}.csv"),
+    };
+    std::fs::write(data_dir().join(name), csv).unwrap();
     println!("{tag}: pixels with pop > 2 levels: p99 over frames {:.2e}, max {:.2e}, mean {:.2e}", pct(&fr, 0.99), pct(&fr, 1.0), fr.iter().sum::<f64>() / fr.len() as f64);
 }
 

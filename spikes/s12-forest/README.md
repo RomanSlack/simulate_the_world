@@ -17,20 +17,21 @@ L=../../tools/gpu-lock
 $B lib            # grow 9 S5c firs, needles, pruned levels, voxels, visible wood share (about 45 s, cached)
 $B kfit           # volume coverage fit against full geometry (about 3 min CPU, cached)
 $B sfit           # visible-facet shading tables of the volume level (about 1 min CPU, cached)
-$L --shared $B bake                                   # far-field BRF + per-mip volume calibration from G0 tiles (GPU)
+for r in 0 1 2 3 4 5 6 7; do $L --shared $B bake --row $r; done   # far-field BRF + per-mip V calibration from G0 tiles, one view-zenith row per short GPU hold (about 2.5 min each)
+$B bake --merge
 $L --shared ./refs.sh 32 side60 cam                   # brute-force references (any suns/observers/distances)
 $L --shared ./ladder.sh eng 64 side60 cam             # engine at the same views
 python3 analyze.py cmp ref-cam-side60-200 eng-cam-side60-200 --log results.jsonl
 python3 analyze.py grid ladder.jpg 16km=ref-cam-side60-16000:eng-cam-side60-16000 ...
 $L ./bench.sh base           # timing: exclusive lock, nvidia-smi every 100 ms, 2 x 700 frames
 python3 report.py bench base --chart frametime.png   # keeps only frames whose window was all P0 at >= 2,500 MHz
-$L --shared $B pop pop1      # S7 pop metric along the approach
+$L --shared $B pop pop3 --range 0 120   # S7 pop metric along the approach, in frame chunks (0..730)
 $B ctest 3                   # per-tree directional coverage, geometry vs volume per mip (CPU)
 # CPU smoke tests without the GPU (llvmpipe, 1 of 9 variants because of its 128 MB binding limit):
 S12_CPU=1 S12_NVAR=1 $B eng t --dist 30 --res 320x180 --nof --frames 16
 ```
 
-Outputs go to `$STW_DATA/spikes/s12/` (`img/` holds `.f32` with 8 floats per pixel: rgb, 1, coverage, J, ground flag, 0).
+The whole GPU sequence as short lock holds is `run_gpu.sh`. Outputs go to `$STW_DATA/spikes/s12/` (`img/` holds `.f32` with 8 floats per pixel: rgb, 1, coverage, J, ground flag, 0).
 
 ## What was built
 
@@ -60,7 +61,15 @@ RESULTS
 
 ## Limits (what this spike did not show)
 
-LIMITS
+- **The F handoff blends two full representations** (V and F, linearly over 2.5 to 4 km): a known ADR 0010 rule 5 violation. A hash-based tree-to-material handoff (each tree switches at its own hashed distance, F holds the rest) is the fix, not built.
+- **The volume level needs a large fitted correction.** Its own shading (measured visible-facet tables, cone shadows at 4 opacity quantiles) is still 10 to 25% too bright at fine mips and up to 2.5x at coarse mips for some directions; the per-mip calibration against G0 (`bake`) carries the difference. It is fitted against the finer level as ADR 0010 rule 9 allows, but it means the V model itself is not right: an exponential volume of independent voxels cannot hold the correlation between facet orientation, depth in the crown and sun visibility. Vicini et al. 2021's non-exponential transmittance, or a per-voxel visible-radiance prefilter (Loubet and Neyret 2017), is the next step.
+- **Hash transitions pop.** Elements cross the hash threshold abruptly (no per-element fade), so the S7 pop gate (pixels with pop > 2 levels <= 1e-4 at p99) fails by two orders of magnitude between 3 and 100 m. Cook et al. 2007 fade each element over a short hash window; not built.
+- **No multiple scattering in the engine.** The single-scattering reference is 5.4% darker than the full one at 30 m; G0 with contact shadows happens to land on the full reference.
+- **Sky light** at geometry levels has no contact occlusion (4 cones from d0); at V it is calibrated.
+- **The F table (8 x 8 x 9 directions) cannot resolve the hotspot** (half-width 1 to 5 degrees, Breon et al. 2002), and F writes no sunlit-ground AOV, so J is 0 beyond 4 km by construction.
+- **Reference noise:** at 32 samples per pixel the 16 x 16 block-mean noise of the reference is 1.0 8-bit level (two seeds), above ADR 0010's 0.5-level per-handoff gate, so the handoff gate cannot be confirmed at this sample count; the cumulative and mean gates can.
+- **One stand:** flat ground, one species, 9 variants, uniform sky, no atmosphere, no wind. Stand LAI 4.3 against 5.1 to 6.7 measured for subalpine fir; S5c trunks thick.
+- **f32 precision:** primary hit points beyond 20 m are re-traced from 2 cm before the hit (e14). Without it every reference beyond a few metres was too dark; anything in the engine that derives positions from long camera rays needs the same care.
 
 ## Research used
 
