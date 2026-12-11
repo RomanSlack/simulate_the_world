@@ -28,7 +28,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | [x] | `core-coords` | Coordinates, precision, floating origin, time | all | yes | M1 |
 | [x] | `render-core` | GPU device, frame graph, visibility, culling, upscaling | all | yes | M1 |
 | [ ] | `streaming` | Tile/chunk lifecycle, caches, async generation, VRAM budget | all | yes | M0 |
-| [ ] | `data-pipeline` | Ingest real Earth data into engine tiles | B0-B3 | yes | M0 |
+| [x] | `data-pipeline` | Ingest real Earth data into engine tiles (spec in [pipeline/README.md](pipeline/README.md), not `layers/`) | B0-B3 | yes | M1 |
 | [x] | `bench` | Headless runner, camera paths, scorecards, gate (spec in [bench/README.md](bench/README.md), not `layers/`) | all | yes | M1 |
 | [x] | `procgen-core` | Deterministic coordinate-seeded noise and hashing, shared by all layers | all | yes | M1 |
 | [ ] | `world-state` | Persistent changes: event log keyed by address, deterministic replay, bookmarks (ADR 0007) | all | | M0 |
