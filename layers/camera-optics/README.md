@@ -194,7 +194,7 @@ The post line in ARCHITECTURE.md section 6 is 0.7 ms; render-core takes 0.3 ms f
 | DOF (task 0006, B4 to B6 only) or motion blur (camera only, at speed) | never both in one band at once | 0.13 |
 | **Total** | | **0.40** |
 
-Measured in this slice: see Metrics. VRAM: 2 transient `Rgba16Float` targets at 1080p (16.6 MB, pooled by the frame graph), `color.display` 8.3 MB, histogram and readback 2.5 KB. Disk: 0 (CIE tables 9 KB of generated Rust).
+Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.19 ms p50, 0.29 to 0.35 ms p99; the p99 spread comes from the blur passes on a loaded machine (blur_h p50 0.03 ms, p99 up to 0.15 ms). Inside the 0.4 ms line, but the two unbuilt rows (0.23 ms) will not fit on top of today's p99: they must come in under budget or the blur moves to half resolution. VRAM: 2 transient `Rgba16Float` targets at 1080p (16.6 MB, pooled by the frame graph), `color.display` 8.3 MB, histogram and readback 2.5 KB. Disk: 0 (CIE tables 9 KB of generated Rust).
 
 ## Metrics
 
@@ -209,7 +209,7 @@ Measured in this slice: see Metrics. VRAM: 2 transient `Rgba16Float` targets at 
 | `optics.glare_veil_err` (physics): veiling luminance around a point source vs CIE 146 at 1, 3, 10, 30 deg | `bench/scenes/camera-optics/glare-point` | <= 10% | analytic sources: exact by construction; image convolution not built |
 | `optics.motion_blur_len_err`: rendered blur length vs analytic (angular rate x shutter) | `stress-1000mph-100m`, camera at 1/1000 and 1/60 s | <= 0.5 px | not measured (task 0006) |
 | `optics.microscope_cutoff_err`: MTF cutoff of the rendered PSF vs 2 NA / lambda | `bench/scenes/camera-optics/microscope-target` | <= 5% | not measured (task 0007) |
-| `pass.camera_optics` GPU ms p99 (sum of passes) | `dive-orbit-to-grass`, `stress-1000mph-100m` | <= 0.4 ms | demo scene, see Log |
+| `pass.camera_optics` GPU ms p99 (sum of passes) | `dive-orbit-to-grass`, `stress-1000mph-100m` | <= 0.4 ms | paths not built. Demo frame, 1080p: camera **0.12 / 0.31 ms** p50 / p99; eye with Sun glare **0.11 / 0.29**; eye at night with 15-px acuity blur **0.19 / 0.35** (see Log for conditions) |
 
 ## Reference material for evaluation
 
@@ -235,4 +235,4 @@ Measured in this slice: see Metrics. VRAM: 2 transient `Rgba16Float` targets at 
 
 ## Log
 
-- 2026-12-10: spec written and first slice implemented (claude-agent-optics). M0 to M1. Crate `stw-camera-optics`: CIE 1931 and 1951 tables (CVRL), photometry with measured RGB-to-rod error, ISO exposure and metering, two-mechanism eye adaptation model, CIE disability glare, Ferwerda threshold mapping, six render-core passes. Tests: 12 unit, 3 device tests on llvmpipe (exposure 0.06% error, deterministic noise, night tint). Gallery 270 (camera vs eye from afternoon to moonless night) and 271 (dark adaptation curves).
+- 2026-12-10: spec written and first slice implemented (claude-agent-optics). M0 to M1. Crate `stw-camera-optics`: CIE 1931 and 1951 tables (CVRL), photometry with measured RGB-to-rod error, ISO exposure and metering, two-mechanism eye adaptation model, CIE disability glare, Ferwerda threshold mapping, six render-core passes. Tests: 12 unit, 3 device tests on llvmpipe (exposure 0.06% error, deterministic noise, night tint). Gallery 270 (camera vs eye from afternoon to moonless night) and 271 (dark adaptation curves). Timing: `tools/gpu-lock optics-demo bench --frames 600 --ballast 3000`, RTX 4070 SUPER, 57 of 57 NVML samples at P0, 2,700 to 2,820 MHz, GPU busy median 74% (a 1.5 ms ballast pass keeps the clock up; below the bench's 90% rule, so treat as indicative), load average 35 to 62 from other agents, desktop in use. Per pass p50: meter 0.019, observe 0.021 to 0.023, blur_h 0.033 (0.078 with the night blur), finish 0.024 to 0.056, clears and copies 0.009 ms.
