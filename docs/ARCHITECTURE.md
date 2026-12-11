@@ -182,7 +182,7 @@ Starter datasets (details, licenses, URLs in [research/03-earth-data-salt-lake-v
 
 | Need | Dataset |
 |---|---|
-| Global land elevation | Copernicus GLO-30; GEDTM30 for bare earth (CC BY) |
+| Global land elevation | Copernicus GLO-90 global (71.1 GB as distributed, re-encoded to fit the 60 GB terrain budget), GLO-30 per region on demand, lidar for showcase regions (see storage strategy below); GEDTM30 for bare earth (CC BY) |
 | Oceans | GEBCO 2026 (public domain) |
 | Salt Lake Valley terrain | UGRC 0.5 m lidar, USGS 3DEP 1 m |
 | Great Salt Lake basin | USGS half-meter lakebed model (set any natural lake level) |

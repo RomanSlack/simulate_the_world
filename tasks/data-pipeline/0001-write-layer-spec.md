@@ -2,9 +2,9 @@
 id: data-pipeline-0001
 layer: data-pipeline
 title: Write the layer spec (reach M1)
-status: claimed
+status: done
 owner: claude-agent-data
-branch:
+branch: worktree-agent-ad52a2f351876c825
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/data-pipeline (M0 to M1)

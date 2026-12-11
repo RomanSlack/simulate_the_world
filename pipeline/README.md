@@ -1,0 +1,188 @@
+# Layer: Data pipeline (`data-pipeline`)
+
+> Location note: per [ARCHITECTURE.md section 10](../docs/ARCHITECTURE.md) and [LAYERS.md](../LAYERS.md), the data pipeline is an offline Python tool, not a runtime layer, so its spec and code live in `pipeline/` rather than `layers/data-pipeline/`. The task file `data-pipeline-0001` says `layers/data-pipeline/README.md`; ARCHITECTURE.md wins. Template: [layers/_TEMPLATE.md](../layers/_TEMPLATE.md).
+
+**Maturity:** M1 (Specced)
+**Bands:** B0-B3 (data exists down to the 0.5 m lidar limit, which `terrain` reaches at about 120 m camera distance, the B3/B4 boundary)
+**Depends on:** `planet-shape` (cube-sphere mapping, cell metrics and areas, EGM2008 grid), `procgen-core` (`CellKey`, face-edge canonicalization), `core-coords` (world frame: ITRF2020 at epoch 2020.0, proposed)
+**Depended on by:** `terrain` (height pages, roughness classes), `streaming` (page files and manifest), `ocean` and `water-lakes` (bathymetry, lake level), `ecology`, `soil`, `geology` (class rasters, later), `atmosphere` (later: aerosol climatology), `bench` (build manifests make results reproducible; held-out lidar checkpoints), `world-state` (build id that events are recorded against)
+
+## Purpose
+
+The pipeline turns **measured Earth** into **engine pages**: it fetches open datasets, records exactly what they are (version, checksum, license, datum), puts them into one geodetic frame, blends them, removes human landforms, derives the fields other layers need, and writes content-addressed, cell-aligned pages plus a build manifest. It runs offline (a batch or background job), never at frame time, and is deterministic: the same catalog, code version and parameters give bit-identical pages.
+
+It is **not** responsible for: anything below data resolution (`terrain`'s procedural refinement, `terrain-micro`), paging pages into memory at runtime (`streaming`), the ellipsoid, geoid and cube mapping math (`planet-shape`; the pipeline calls the same functions or a tested Python port), key topology (`procgen-core`), or deciding which plant grows where (`ecology`; the pipeline only supplies BpS, soil and climate rasters).
+
+## What reality looks like (what the data is, measured)
+
+All numbers from [spike S4](../spikes/s4-earth-data/README.md) unless marked; S4 ran on Copernicus tile N40 W112 and 3DEP 1 m tile x43y450 (Big and Little Cottonwood mouths).
+
+**Sizes.**
+
+| Dataset | Measured size | Source of the number |
+|---|---|---|
+| Copernicus GLO-30, global | 26,450 tiles, 589 GB DEM layer as distributed (1,384 GB with auxiliary layers) | S4, AWS bucket listing |
+| Copernicus GLO-90, global | 26,475 tiles, **71.1 GB** DEM layer (185 GB with auxiliary layers) | this spec, `pipeline/studies/glo90_size.py` (listing of `copernicus-dem-90m`, 2026-12-10) |
+| Copernicus 30 m, re-encoded | 2,931 B/km^2 zstd float, 2,010 (LERC 1 cm), 1,457 (LERC 10 cm) | S4, one tile at 40.6 N |
+| Lidar 1 m, re-encoded | 1.69 MB/km^2 zstd float, 1.06 (LERC 1 cm), 0.51 (LERC 10 cm) | S4 |
+| Salt Lake Valley (1,300 km^2) | 1.4 GB at 1 m, about 5.5 GB at 0.5 m (LERC 1 cm; 0.5 m is an upper bound scaled from 1 m) | S4 |
+
+**Accuracy and datums.**
+
+- Copernicus minus lidar, open ground, correct datum chain: valley median +1.05 m, NMAD 1.23 m; mountains median +1.39 m, NMAD 3.16 m, RMSE 16.9 m, 10.8% of pixels off by more than 15 m. A 0.85 km^2 patch in Big Cottonwood Canyon is +42 m and is flagged as original TanDEM-X data.
+- Copernicus geolocation vs lidar: about 2 m (+1.75 E, +0.5 N valley; +2.5, +0.75 mountains), consistent between sites.
+- Lidar vs lidar (2020 QL1 vs 2023 Salt Lake County, overlap 2.4 km^2): 11 cm step on flat pavement (NMAD 2.8 cm) after each project's geoid is applied.
+- Datum terms at the site: EGM2008 N = -16.8 to -15.8 m; GEOID18 minus GEOID12B = +2.4 cm; NAD83(2011) to ITRF2014 at 2013.5 = 1.35 m horizontal, -0.71 m vertical. Cost of single mistakes: one side left orthometric -16 m; NAD83 = WGS84 1.35 m horizontal; Copernicus read as pixel-is-area about 19 m horizontal.
+- **File headers lie by omission.** 3DEP GeoTIFFs say only EPSG:26912 (no realization, no vertical datum); the geoid appears only in project reports (GEOID12B for 2020, GEOID18 for 2023 on the *same* tile). PROJ silently returns null "ballpark" transforms unless the network is off, `only_best=True`, and the target frame and epoch are explicit.
+- **Agreement with Copernicus cannot validate the datum chain**: the naive raw-value comparison gives median +0.50 m against +1.05 m for the correct chain, so it looks better. Datum code is tested by known-offset injection and geodetic control only.
+
+**Roughness** ([research 05](../docs/research/05-wasatch-roughness-spectrum.md), terrain-0007, measured on 0.5 m lidar, natural land cover only):
+
+- Steep and alpine terrain: one power law from 1 m to 256 m, PSD slope beta = 3.9 to 4.2 (H about 1); median slope 35 to 36 deg at every resolution from 0.5 to 32 m, 90th percentile rising 6 to 7 deg from 32 m to 1 m.
+- Fans, foothills and valley floor flatten below 4 m (fan beta 3.09 at 1-4 m vs 4.04 at 4-32 m); valley floor at 1-4 m is at the lidar noise level (1 cm RMS per octave).
+- A 1 m product of the same collection carries 30% less 2-4 m amplitude than the 0.5 m product.
+
+**Human landforms** ([research 03 section 4](../docs/research/03-earth-data-salt-lake-valley.md), quarry spike `data-pipeline-0009`):
+
+- Bingham Canyon pit about 4 km wide and 1.2 km deep; tailings, gravel pits, freeways, causeways, evaporation ponds survive bare-earth lidar.
+- The gravel pit at the Big Cottonwood mouth (433.3 km E, 4,497.1 km N, UTM 12N) is up to **82 m lower today than in the 2013 lidar** and 76.5 m lower than Copernicus (2011-2015, 10 m grid comparison); 32 ha of a 1.2 km box moved more than 1.5 m in ten years. The 2013 surface already contains an older pit complex, so no available DEM shows natural ground there. Reconstruction results: see Un-humaning track.
+
+## Representation per scale band
+
+What the pipeline produces for each band, and how adjacent sources meet. Levels are `CellKey` cell levels (`procgen-core`); local cell sizes at the Salt Lake Valley from the terrain spec (level 24 = 0.51 x 0.53 m at Twin Peaks; each level up doubles it).
+
+| Band | Data levels (sample cells) | Source | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | pyramid levels up to about 13, area-weighted means of finer pages | GLO-90 land, GEBCO 2026 ocean (15 arc-seconds, about 460 m) | Pyramid: every coarser sample is the area-weighted mean of its four children, so B0 is consistent with B1 by construction |
+| B1 (200 to 10 km) | GLO-90 sampled at level 17 (about 70 m); 3DEP 10 m in the US where a region needs it | GLO-90 everywhere (stored locally); GLO-30 per region on demand | When GLO-30 is ingested for a region, the GLO-90-derived pages over it are **rebuilt from the GLO-30 pages** (area-weighted), and the rebuild is a new page version. Otherwise the coarse levels would disagree with the fine ones and terrain would pop. A feathered border of 16 samples blends GLO-30 into GLO-90 outside the region, after bias removal (Fuse) |
+| B2 (10 to 1 km) | GLO-30 at level 19 (about 17 m) per region; lidar 1 m at level 23 (about 1.05 m) in showcase regions | GLO-30 regional cache; 3DEP 1 m | Same pyramid and feathering rule at the lidar boundary; Copernicus is shifted and bias-corrected to the lidar first (S4: about 2 m and +1 m) |
+| B3 (1 km to 100 m) | lidar 0.5 m at level 24 (showcase regions, `research` profile until the UGRC license is verified) | UGRC 0.5 m | Below the finest data level `terrain` refines procedurally, using the pipeline's roughness class page and the per-class amplitude table (Derive). Where cells were reconstructed by un-humaning, the provenance page says so |
+
+**Sample level rule:** a source is sampled at the coarsest level whose local mean cell edge is at most 1.1 x the source post spacing (no loss of resolution, at most about 2x oversampling per axis). Measured consequence to check in `data-pipeline-0004`: 1 m lidar at level 23 instead of 24 avoids a 4x storage blow-up.
+
+## Stages (normative)
+
+The ARCHITECTURE.md section 8 pipeline, with what S4 and the 2026-12-10 studies taught us.
+
+1. **Catalog.** One STAC item per source file or collection, JSON in git under `pipeline/catalog/`, data under `$STW_DATA/raw`. Fields: `url`, `sha256`, `bytes`, `license_class` (`pd`, `cc0`, `cc-by`, `nc`, `sa`, `unverified`), attribution string, `collected` (date range), `published`, product type (`dsm` or `dtm`, hydro-flattened or not), and a **datum record**: horizontal frame and realization (e.g. NAD83(2011)), coordinate epoch if any, vertical datum, geoid model, pixel-is-point or pixel-is-area, and the document each field was read from (project report URL). A missing datum field is a build error.
+2. **Ingest.** AOI-windowed HTTP range reads (GDAL `/vsicurl/`, as S4 did for WorldCover and the 2026-12-10 studies did for the UGRC 0.5 m VRT and NED). Each file or window is written to `<name>.part`, renamed when complete, and recorded in a manifest immediately; reruns skip what exists. Raw files are immutable. Before a large job, check free space on `/data` and stop below 20 GB.
+3. **Normalize.** Into the world frame: ITRF2020 at epoch 2020.0, ellipsoidal heights (the `core-coords` proposal; S4 used ITRF2014 at 2013.5 because it was comparing with TanDEM-X, which is not the build frame). NAD83(2011) coordinates are plate-fixed, so lidar from any year goes through the same time-dependent Helmert to ITRF2020 at 2020.0. Copernicus (WGS84-G1150, about epoch 2013) is propagated to 2020.0 (centimetres, negligible at 30 m, recorded anyway). PROJ runs with network off and `only_best=True`; grids come from the catalog. Nodata, units and pixel convention are resolved here.
+4. **Fuse.** Per collection, estimate vertical bias (and for Copernicus, horizontal shift) against the best collection on **stable surfaces** (flat pavement and rooftops are human but they do not move: the right control for bias, never terrain), excluding the epoch-change mask. Then blend with feathered weights (16 samples) where collections overlap. Newest collection wins for terrain shape, except where Un-human chooses an older epoch.
+5. **Un-human.** See the track below. Output: modified height samples, a provenance class per sample, and the versioned mask.
+6. **Derive.** At data levels: slope, aspect, curvature, flow direction and accumulation, wetness index, roughness class (per [research 05](../docs/research/05-wasatch-roughness-spectrum.md) classes, `data-pipeline-0008`), and class rasters (geology, soil, BpS) as palette ids. Climate and insolation come later.
+7. **Tile.** `stw.hpage/1` pages per (layer, `CellKey`), pyramid built bottom-up with area weights from `planet-shape`'s cell areas (they differ by up to 2.087x across a face).
+8. **Package.** Content-addressed page blobs (`sha256` of the compressed bytes) in a per-region archive with an index, a build manifest, and a generated `ATTRIBUTION`.
+
+## Un-humaning track
+
+The baseline epoch "Natural Present" (ADR 0004) needs today's terrain without human landforms. This is the hardest part of the pipeline and has its own tasks: `data-pipeline-0007` (mask), `0009` (quarry spike), later Bingham, freeways, lake works, river un-flattening.
+
+**Mask** (versioned, recorded in every build manifest), union of:
+- **epoch differencing** between collections (2013, 2020, 2023 on tile x43y450; anything that moved more than 1.5 m in ten years is human here, measured on the quarry);
+- **vectors**: NLCD developed and impervious, UGRC roads, rail and canals, USGS USMIN mines; never OpenStreetMap in the `open` profile (ODbL);
+- **a geometric detector** for engineered ground (very smooth planes on slopes, benches, sharp cut and fill breaklines).
+
+**Reconstruction** by feature size (research 03 section 4, refined by the quarry spike):
+- small features (under about 150 m): mask, biharmonic inpaint from the surrounding natural ring, plus conditional roughness with the measured class spectrum (noise minus its own boundary interpolation, so the boundary does not move); re-cut drainage through former embankments;
+- recent excavations: where an older collection predates the change, splice the older surface in (older data as guide); it is still a human surface wherever the older collection already contained the feature;
+- large excavations and fills (Bingham, tailings, airport): historical topographic maps (USGS 1:24,000 from 1952 exist for Draper and Sugar House) plus a geomorphic model; a future task.
+
+**What the quarry spike measured** (`data-pipeline-0009`, 58.8 ha mask, `gallery/2026-12-10/150-data-unhuman-*.png`):
+- Epoch differencing is the reliable mask signal. The geometric detector is not: it caught 0.1% of the freshly dug area and flags 60% of natural alluvial fan ground (17% foothill, 2% steep).
+- Biharmonic inpainting alone: hold-out RMSE 4.5 to 15.4 m (mean 10.4 m) on natural steep ground, roughness at 2-8 m only 21 to 25% of real, and up to 28,700 m^3 of artificial closed depressions. Obviously fake.
+- Plus measured roughness (class spectrum, amplitude from the ring) and depression filling: roughness ratio 0.74 to 1.37, no sinks, but slopes 2.7 to 5.4 deg too steep and an isotropic texture that does not look like a hillslope. **A radial spectrum is necessary, not sufficient**: natural slopes have downslope-aligned gullies.
+- 2013 splice: best where the older epoch was natural; it brings back pre-2013 human benches where it was not.
+- Next: drainage-aware synthesis (stream power plus diffusion) and the 1952 topographic sheets as the large-scale guide.
+
+**Validation without ground truth** (the quarry spike measured each of these):
+- **hold-out on natural ground**: copy the real mask shape onto natural slopes of the same class, reconstruct, compare with the real lidar (RMSE, bias, roughness ratio per octave, slope distribution, sinks);
+- **older-epoch truth**: reconstruct an area dug between two collections from the newer surroundings only and compare with the older surface;
+- **plausibility inside the real mask**: roughness per octave and slope distribution vs a natural ring around it, no closed depressions (sinks) on hillslopes, continuous drainage;
+- photos and historical maps in `bench/references/` for human review only.
+
+## Build profiles
+
+- `open` (default, the community build): only `pd`, `cc0`, `cc-by` sources. A build that would read an `nc`, `sa` or `unverified` item fails, with the item named.
+- `research`: may add non-commercial or share-alike sources (FABDEM, WorldClim, MERIT Hydro) and not-yet-verified ones (the UGRC 0.5 m lidar today). Its packages carry `profile: research` in the manifest and are never published as the community build.
+- License state of today's inputs: Copernicus DEM free with attribution (open); USGS 3DEP and NED public domain (open); ESA WorldCover CC BY 4.0 (open); UGRC 0.5 m not stated on the UGRC page (UNVERIFIED, so `research` only). The 3DEP 1 m product of the same 2013 collection is public domain, so the `open` build can still have the Wasatch at 1 m.
+
+## Caching and disk
+
+- Every derived artifact is keyed by `sha256(input checksums, stage code version, parameters)`; a rebuild skips cached keys. The raw store is never edited.
+- **Global baseline: GLO-90**, 71.1 GB as distributed: that alone exceeds `terrain`'s 60 GB disk budget, so it must be re-encoded into pages. Target at most 35 GB (`data-pipeline-0005`; LERC at 1 cm was 0.51x of the distributed size for GLO-30 in S4, not yet measured for GLO-90).
+- **GLO-30 per region on demand**, from the AWS cloud-optimized copy by range reads, as a background job; LRU cache with a 15 GB budget; regions on golden camera paths pinned.
+- **Lidar for showcase regions only**: Salt Lake Valley at 1 m about 1.4 GB, at 0.5 m about 5.5 GB.
+- Disk plan inside terrain's 60 GB: GLO-90 pages 35 + GLO-30 cache 15 + SLV lidar 6 + derived class pages and headroom 4. Raw downloads are separate and deletable after a build (S4 left 1.9 GB of test encodings; `$STW_DATA` is 6.9 GB today including tools and spike builds, raw data 0.8 GB).
+
+## Inputs
+
+- Remote open datasets (catalogued; see the starter table in ARCHITECTURE.md section 8 and [research 03](../docs/research/03-earth-data-salt-lake-valley.md)).
+- `planet-shape`: `key_point`, `cell_metrics` (cell area for pyramid weights), EGM2008 undulation (same grid the engine uses). Python port must agree with the Rust functions within 1 mm on a shared test vector file.
+- `procgen-core`: `CellKey`, parent/children, neighbour canonicalization across face edges (for border samples).
+- `core-coords`: the world frame definition (ITRF2020, epoch 2020.0, proposed).
+
+## Outputs (contract)
+
+**Page files**, format `stw.hpage/1` (one per layer and `CellKey`):
+
+```text
+header (little-endian, 64 bytes):
+  magic "STWP", version u16 = 1, layer u16 (1 = height, 2 = roughness class, 3 = provenance, ...)
+  key: face u8, level u8, i u32, j u32          // page key P; samples are cells of level P.level + 8
+  n u16 = 256, border u16 = 2                  // (n + 2*border)^2 samples, row-major, j outer
+  dtype u8 (1 = u16, 2 = u8, 3 = f32), codec u8 (1 = zstd)
+  offset f64, scale f64                        // height layer: h = offset + scale * q, metres, ellipsoidal, world frame
+  build_id hash u64, source_mask u32           // which catalog sources contributed (index into manifest)
+payload: zstd-compressed samples
+```
+
+- Height samples are **area-weighted cell means** (not point samples) in ellipsoidal metres in the world frame; `scale = max(range / 65535, 0.001 m)` and must be at most a quarter of the source's 1-sigma vertical accuracy (checked per page).
+- Border samples are copies of the neighbours' samples (across face edges via `procgen-core` canonicalization), so a C1 interpolant and normals need no neighbour fetch.
+- Coarser pages: every sample is the area-weighted mean of its four children (`terrain` guarantee 4 depends on this).
+- Roughness class page (u8): class id per sample (valley floor, alluvial fan, foothill, steep, alpine, later more). Amplitude table per class in the manifest: RMS height per octave from 1 m to 512 m and the spectral slope below data resolution (research 05 values until `data-pipeline-0008` replaces them).
+- Provenance page (u8): 0 measured, 1 measured older epoch spliced in, 2 inpainted, 3 inpainted plus synthetic roughness, 4 historical map, 5 procedural fill. Lets `terrain`, `ecology` and the bench know which ground is reconstructed.
+
+**Build manifest** (`manifest.json`, small, may be committed for golden builds): build id (`NP-1991-2020/<region>/<version>`), profile, code version, every source item with checksum and datum record, fuse bias table, un-human mask version, page index (key, layer, hash, bytes), attribution.
+
+**Python API** (for bench and tools): `pipeline.read_page(build, layer, key) -> ndarray`, `pipeline.height_at(build, lat, lon, level) -> float` (bilinear on cell means; reference for tests only, not the engine's interpolant).
+
+Guarantees: deterministic (rebuild gives identical page hashes); no page mixes profiles; no runtime dependency on the network.
+
+## Budgets
+
+- **GPU and CPU per frame:** 0 ms. The pipeline never runs at frame time. Page decode and upload belong to `streaming`.
+- **Disk:** within `terrain`'s 60 GB (plan above); raw store at most 20 GB outside builds.
+- **Build time (targets, not measured):** Salt Lake Valley showcase (1,300 km^2 at 1 m, all stages) at most 2 hours on the reference machine; one GLO-30 region of 1 x 1 degree at most 10 minutes after download; global GLO-90 at most 12 hours.
+- **Network:** global GLO-90 is a one-time 71 GB download; GLO-30 regions are about 22 MB per 1 x 1 degree tile (589 GB / 26,450).
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `pipeline/datum_injection_err_m` (data accuracy) | unit suite: S4 single-mistake injections plus random shifts on S4 tiles; 5+ NGS control marks in the valley | <= 0.01 m recovered; control residual <= 0.02 m | S4 recovered injected horizontal shifts to its 0.25 m search step; no suite yet |
+| `pipeline/seam_step_m` (data accuracy) | `valley-flyover` area: median step across collection boundaries on stable surfaces | <= 0.02 m | 0.11 m (S4, 2020 vs 2023) |
+| `terrain/lidar_rmse_m` (shared with terrain; data accuracy) | `valley-flyover`, held-out lidar checkpoints, surface at data level from pipeline pages | RMSE <= 0.15 m, abs(bias) <= 0.05 m | not measured |
+| `pipeline/pyramid_consistency_err` (consistency contract) | all pages of a build, `dive-orbit-to-grass` footprint first | <= 1 quantization step | not measured |
+| `pipeline/unhuman_holdout_rmse_m`, with roughness ratio 2-8 m, slope median error and closed-depression volume | quarry spike hold-out placements (6 natural steep spots, 58.8 ha mask); later every un-humaned feature on `valley-flyover` | RMSE <= 5 m at this mask size, roughness ratio 0.8 to 1.25, slope error <= 2 deg, depressions <= the real ground's (1 to 74 m^3) | biharmonic: 10.4 m mean, 0.21 to 0.25, <= 2.4 deg, up to 28,700 m^3; plus roughness and fill: 10.7 m, 0.74 to 1.37, +2.7 to +5.4 deg, 0 |
+| `pipeline/human_mask_recall` | hand-labelled feature set in the Salt Lake Valley | >= 0.95 by area, false positives <= 2% on natural windows | not measured |
+| `pipeline/global_bytes_gb` (disk) | global GLO-90 build | <= 35 GB | 71.1 GB as distributed (measured) |
+| `pipeline/build_reproducible` | any build twice from scratch | identical page hashes | not measured |
+
+## Reference material for evaluation
+
+- NGS datasheets and NCAT for geodetic control; GeographicLib for geoid reference values.
+- Held-out lidar tiles (never used as inputs for pages they test).
+- USGS Historical Topographic Map Collection (e.g. Draper 1952, Sugar House 1952 at 1:24,000) for un-humaned areas; NAIP and early aerial photos under `bench/references/` (evaluation only).
+
+## Open questions
+
+1. **World frame.** `core-coords` proposes ITRF2020 at epoch 2020.0; S4 used ITRF2014 at 2013.5. The pipeline adopts the `core-coords` proposal; it needs an ADR because every page depends on it.
+2. **Global 30 m vs 90 m.** Settled for Phase 1 (GLO-90 local, ARCHITECTURE.md section 8), but ARCHITECTURE.md section 8's own starter table and ROADMAP Phase 1 still say global GLO-30. Those lines should be edited to match the decision.
+3. **Bare earth outside lidar.** GLO-90/GLO-30 are surface models (+3 to +4 m under trees, S4). GEDTM30 (CC BY) vs FABDEM (NC) vs Copernicus minus canopy height, benchmarked on tile x43y450 (research 03 open question 8). Until then, forests sit 3 to 4 m too high outside the lidar area.
+4. **UGRC license.** Until verified, 0.5 m is `research` only and the `open` build stops at 1 m in the Wasatch.
+5. **Lake level and hydro-flattening.** Both lidar products hydro-flatten rivers and reservoirs; the natural lake level (4,200 to 4,207 ft) and river beds need their own derive step.
+6. **What counts as human.** The 1840s valley already had Indigenous trails and burning; we only remove landforms (ADR 0004). Old mine dumps in the canyons: remove, or keep as "natural enough"? Owner call.
+
+## Log
+
+- 2026-12-10: Spec written, M0 to M1 (claude-agent-data). Grounded in S4 (datums, sizes, Copernicus errors), the GLO-90 bucket listing (71.1 GB), terrain-0007 roughness spectra, and the quarry un-humaning spike. Follow-up tasks `data-pipeline-0002` to `0008`; spike `0009`. Study code (not pipeline code yet) in `pipeline/studies/`.
