@@ -1,0 +1,58 @@
+id,model_code,bps_code,raster_values,name,nonvegetated,cover_tree_q16,cover_tall_shrub_q16,cover_shrub_q16,cover_herb_q16,cover_litter_q16,cover_crust_q16,cover_bare_soil_q16,cover_rock_q16
+0,11260_6_12_17_18_28,11260,1103,Inter-Mountain Basins Montane Sagebrush Steppe,False,3038,0,6170,8326,0,0,0,0
+1,11530_6_10_12_13_17_18_19_21,11530,1107,Inter-Mountain Basins Greasewood Flat,False,15892,0,15892,983,0,0,0,0
+2,11070_17,11070,1098,Rocky Mountain Gambel Oak-Mixed Montane Shrubland,False,9830,0,17465,1147,0,0,0,0
+3,10120_16_27,10120,966,Rocky Mountain Bigtooth Maple Ravine Woodland,False,16566,0,16566,874,0,0,0,0
+4,10110_16_23_24,10110,965,Rocky Mountain Aspen Forest and Woodland,False,22555,0,5352,5352,0,0,0,0
+5,10612_16_23,10612,978,Inter-Mountain Basins Aspen-Mixed Conifer Forest and Woodland-High Elevation,False,27054,0,1420,1420,0,0,0,0
+6,11261_16_23_24,11261,995,Inter-Mountain Basins Montane Sagebrush Steppe-Mountain Big Sagebrush,False,3627,0,8169,8326,0,0,0,0
+7,10520_16_23_24,10520,972,Southern Rocky Mountain Mesic Montane Mixed Conifer Forest and Woodland,False,25665,0,1748,1748,0,0,0,0
+8,11072_16,11072,991,Rocky Mountain Gambel Oak-Mixed Montane Shrubland-Patchy,False,9830,0,26224,1147,0,0,0,0
+9,31,31,31,Barren-Rock/Sand/Clay,True,0,0,0,0,0,0,0,0
+10,10550_16_23_24,10550,974,Rocky Mountain Subalpine Dry-Mesic Spruce-Fir Forest and Woodland,False,33808,0,2403,2403,0,0,0,0
+11,10120_17_18_21,10120,1079,Rocky Mountain Bigtooth Maple Ravine Woodland,False,15947,0,15947,874,0,0,0,0
+12,11540_6_12_16_17,11540,1003;1108,Inter-Mountain Basins Montane Riparian Systems,False,8847,0,22154,3604,0,0,0,0
+13,10804_6_12_15_16_17_18_23_24_25,10804,2707;2709,Inter-Mountain Basins Big Sagebrush Shrubland-Upland,False,5571,0,7366,4221,0,0,0,0
+14,10611_16_23_24,10611,977,Inter-Mountain Basins Aspen-Mixed Conifer Forest and Woodland-Low Elevation,False,17480,0,6335,6335,0,0,0,0
+15,10510_15_16_17_22_23_24_25,10510,971;1083,Southern Rocky Mountain Dry-Mesic Montane Mixed Conifer Forest and Woodland,False,15252,0,2512,2512,0,0,0,0
+16,11590_16_23_24_26,11590,1004,Rocky Mountain Montane Riparian Systems,False,6062,0,16384,10322,0,0,0,0
+17,11071_16,11071,990,Rocky Mountain Gambel Oak-Mixed Montane Shrubland -Continuous,False,8847,0,21955,1966,0,0,0,0
+18,10610_8_9_17,10610,1087,Inter-Mountain Basins Aspen-Mixed Conifer Forest and Woodland,False,37623,0,1529,1529,0,0,0,0
+19,10110_6_10_12_17_18_19,10110,1078,Rocky Mountain Aspen Forest and Woodland,False,40933,0,1529,1529,0,0,0,0
+20,10190_6_7_9_12_16_17_18_19,10190,968;1081,Great Basin Pinyon-Juniper Woodland,False,13009,0,2589,1180,0,0,0,0
+21,10520_17,10520,1084,Southern Rocky Mountain Mesic Montane Mixed Conifer Forest and Woodland,False,26040,0,1529,1529,0,0,0,0
+22,10620_16_23,10620,979,Inter-Mountain Basins Curl-leaf Mountain Mahogany Woodland and Shrubland,False,30045,0,983,983,0,0,0,0
+23,11350_7_8_9_10_12_17_18,11350,1105,Inter-Mountain Basins Semi-Desert Grassland,False,6717,0,6717,2949,0,0,0,0
+24,11590_12_17,11590,1109,Rocky Mountain Montane Riparian Systems,False,17203,0,11960,3604,0,0,0,0
+25,10550_17,10550,1086,Rocky Mountain Subalpine Dry-Mesic Spruce-Fir Forest and Woodland,False,32244,0,3604,3604,0,0,0,0
+26,10620_6_12_17_18,10620,1088,Inter-Mountain Basins Curl-leaf Mountain Mahogany Woodland and Shrubland,False,25728,0,3168,874,0,0,0,0
+27,10010,10010,963;1077,Inter-Mountain Basins Sparsely Vegetated Systems,False,0,0,1638,1638,0,0,0,0
+28,11450_16,11450,1000,Rocky Mountain Subalpine-Montane Mesic Meadow,False,7864,0,7864,17039,0,0,0,0
+29,11460_15_16_23_24_25_28,11460,1001,Southern Rocky Mountain Montane-Subalpine Grassland,False,5243,0,5243,18032,0,0,0,0
+30,10060,10060,964,Rocky Mountain Alpine/Montane Sparsely Vegetated Systems,False,0,0,1638,1638,0,0,0,0
+31,10560_16_23,10560,975,Rocky Mountain Subalpine Mesic-Wet Spruce-Fir Forest and Woodland,False,33808,0,2403,2403,0,0,0,0
+32,10160_16_23_24_25,10160,967,Colorado Plateau Pinyon-Juniper Woodland,False,0,0,0,0,0,0,0,0
+33,10860_13_16_17_18_21_23,10860,986;1094,Rocky Mountain Lower Montane-Foothill Shrubland,False,590,0,32801,983,0,0,0,0
+34,10700_16,10700,981,Rocky Mountain Alpine Dwarf-Shrubland,False,14254,0,14254,4260,0,0,0,0
+35,11600_16,11600,1005,Rocky Mountain Subalpine/Upper Montane Riparian Systems,False,6062,0,16384,10322,0,0,0,0
+36,10640_15_16_17_23_24_27_28,10640,980;1089,Colorado Plateau Mixed Low Sagebrush Shrubland,False,3441,0,8028,2949,0,0,0,0
+37,10200_6_9_12_17,10200,1082,Inter-Mountain Basins Subalpine Limber-Bristlecone Pine Woodland,False,17228,0,1038,1038,0,0,0,0
+38,11240_10_12_17_18_19_21,11240,1101,Columbia Plateau Low Sagebrush Steppe,False,1819,0,7641,541,0,0,0,0
+39,10810_6_12_13_17,10810,1092,Inter-Mountain Basins Mixed Salt Desert Scrub,False,2949,0,8326,197,0,0,0,0
+40,11350_16_23_24,11350,998,Inter-Mountain Basins Semi-Desert Grassland,False,328,0,18684,12190,0,0,0,0
+41,10790_6_9_10_12_16_17_18,10790,983;1090,Great Basin Xeric Mixed Sagebrush Shrubland,False,2097,0,5177,1704,0,0,0,0
+42,11020_13_15_16_23_24,11020,988,Colorado Plateau Pinyon-Juniper Shrubland,False,25326,0,1638,983,0,0,0,0
+43,11262_16_23,11262,996,Inter-Mountain Basins Montane Sagebrush Steppe-Low Sagebrush,False,2802,0,4964,2621,0,0,0,0
+44,11150_17,11150,1100,Inter-Mountain Basins Juniper Savanna,False,14700,0,1530,655,0,0,0,0
+45,11270_10_12_13_17_18,11270,1104,Inter-Mountain Basins Semi-Desert Shrub-Steppe,False,11633,0,11633,9503,0,0,0,0
+46,10160_17,10160,1080,Colorado Plateau Pinyon-Juniper Woodland,False,21525,0,1475,1475,0,0,0,0
+47,11250_6_12_13_15_16_17_18_23_24_25_28,11250,994,Inter-Mountain Basins Big Sagebrush Steppe,False,0,0,14911,10566,0,0,0,0
+48,10540_16_23_24,10540,973,Southern Rocky Mountain Ponderosa Pine Woodland,False,14844,0,1966,1966,0,0,0,0
+49,10500_16_23_28,10500,970,Rocky Mountain Lodgepole Pine Forest,False,38612,0,2075,2075,0,0,0,0
+50,11170_16_23_24,11170,993,Southern Rocky Mountain Ponderosa Pine Savanna,False,12864,0,546,546,0,0,0,0
+51,10540_17,10540,1085,Southern Rocky Mountain Ponderosa Pine Woodland,False,26447,0,2130,2130,0,0,0,0
+52,11040_17,11040,1097,Mogollon Chaparral,False,13599,0,16384,2785,0,0,0,0
+53,11150_15_16_23_24,11150,992,Inter-Mountain Basins Juniper Savanna,False,16872,0,1671,918,0,0,0,0
+54,11030_6_7_12_13_16_17_23,11030,989,Great Basin Semi-Desert Chaparral,False,13599,0,16384,2785,0,0,0,0
+55,11270_16_23_24_25,11270,997,Inter-Mountain Basins Semi-Desert Shrub-Steppe,False,6390,0,11370,1638,0,0,0,0
+56,11530_16_23_24_25_27,11530,1002,Inter-Mountain Basins Greasewood Flat,False,11141,0,19330,492,0,0,0,0

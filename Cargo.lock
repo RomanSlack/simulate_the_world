@@ -1912,6 +1912,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-ecology"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "pollster",
+ "serde_json",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-flight-camera"
 version = "0.1.0"
 dependencies = [
