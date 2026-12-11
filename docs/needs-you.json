@@ -3,8 +3,8 @@
   "items": [
     {
       "id": "fir-photos-lower",
-      "title": "Fir photos showing the LOWER crown against sky",
-      "why": "Thanks for the last batch: 2 of 4 were usable, but only their upper crowns are clean (forest or grass sits behind the lower branches). The lower crown is exactly where the model and photos disagree, so it is still judged on only 3 photos.",
+      "title": "(Optional) Fir photos showing the LOWER crown against sky",
+      "why": "Thanks for the last batch: 2 of 4 were usable, but only their upper crowns are clean (forest or grass sits behind the lower branches). The lower crown is exactly where the model and photos disagree, so it is still judged on only 3 photos. Optional now: an agent is searching public-domain government photo archives and published crown measurements instead. Your own photos would still be the best data.",
       "do": "Photograph subalpine firs that stand alone, from the side and slightly below, so the whole tree including the lowest branches and the trunk base has open sky or snow behind it (a ridge or meadow edge works well). Whole tree in frame, one tree per photo, full resolution from your phone (not web thumbnails). 3 or more.",
       "drop": "fir-photos-lower",
       "need_files": 3
