@@ -9,6 +9,7 @@ members = [
     "layers/planet-shape",
     "layers/procgen-core",
     "layers/render-core",
+    "bench",
 ]
 
 [workspace.package]
