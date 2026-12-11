@@ -2,7 +2,7 @@
 id: world-state-0004
 layer: world-state
 title: Sim trait, world-time replay, state ids, prefix checkpoints and disk cache
-status: review
+status: done
 owner: claude-agent-ws2
 branch: world-state/0002-0005-chain
 claimed_at: 2026-12-10

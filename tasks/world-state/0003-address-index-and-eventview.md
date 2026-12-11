@@ -2,7 +2,7 @@
 id: world-state-0003
 layer: world-state
 title: Morton address index, subtree_has_events and EventView
-status: review
+status: done
 owner: claude-agent-ws2
 branch: world-state/0002-0005-chain
 claimed_at: 2026-12-10

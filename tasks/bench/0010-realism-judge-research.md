@@ -2,7 +2,7 @@
 id: bench-0010
 layer: bench
 title: Research and prototype automated realism judges for hill-climbing
-status: review
+status: done
 owner: claude-agent-judge
 branch: worktree-agent-a1fef4b1c86fc40df
 claimed_at: 2026-12-10

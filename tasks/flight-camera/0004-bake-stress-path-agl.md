@@ -2,7 +2,7 @@
 id: flight-camera-0004
 layer: flight-camera
 title: "Bake stress-1000mph-100m heights from the DEM"
-status: review
+status: done
 owner: claude-agent-coords3
 branch: core-coords/0004-camera-cell-stress-path
 claimed_at: 2026-12-10

@@ -2,7 +2,7 @@
 id: ocean-0003
 layer: ocean
 title: "Bio-optical upwelling model from chlorophyll, tested against NOMAD in situ data"
-status: review
+status: done
 owner: claude-agent-ocean
 branch: ocean/0002-0003-glint-and-colour
 claimed_at: 2026-12-10

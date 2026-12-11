@@ -2,7 +2,7 @@
 id: world-state-0002
 layer: world-state
 title: Crate stw-world-state with the stw.event/1 schema, canonical JSON and BLAKE3 ids
-status: review
+status: done
 owner: claude-agent-ws2
 branch: world-state/0002-0005-chain
 claimed_at: 2026-12-10

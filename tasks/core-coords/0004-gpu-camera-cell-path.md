@@ -2,7 +2,7 @@
 id: core-coords-0004
 layer: core-coords
 title: GPU-driven path: camera cell uniform and key-relative positions
-status: review
+status: done
 owner: claude-agent-coords3
 branch: core-coords/0004-camera-cell-stress-path
 claimed_at: 2026-12-10

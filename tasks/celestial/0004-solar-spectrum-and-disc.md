@@ -2,7 +2,7 @@
 id: celestial-0004
 layer: celestial
 title: Solar spectrum, top-of-atmosphere irradiance per channel, limb-darkened disc radiance
-status: review
+status: done
 owner: claude-agent-sky2
 branch: celestial/0004-0005-sun-and-stars
 claimed_at: 2026-12-10
