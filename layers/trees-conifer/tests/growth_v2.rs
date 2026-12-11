@@ -185,7 +185,9 @@ fn remove_ends_the_tree() {
     let (w, g) = small_world(|g| vec![at(g, 12, Kind::Remove, &[]), at(g, 14, Kind::BreakLimb, &[("whorl", 5), ("limb", 0)])]);
     let r = w.replay(&reg, &Cache::memory(), &g.target, w.present).unwrap();
     assert_eq!(r.summary.height_mm, 0);
-    assert_eq!(r.orphans.len(), 1, "events after remove are orphans");
+    // Since world-state-0006 the merge may exclude the event before replay (conflict or
+    // rejection) instead of replay orphaning it; either way it must be accounted once.
+    assert_eq!(r.orphans.len() + w.merge.excluded.len(), 1, "an event after remove is orphaned or excluded");
     let early = w.replay(&reg, &Cache::memory(), &g.target, SimTime(11 * TICKS_PER_YEAR)).unwrap();
     assert!(early.summary.height_mm > 0);
 }
