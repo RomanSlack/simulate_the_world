@@ -2,7 +2,7 @@
 id: render-core-0010
 layer: render-core
 title: Dive app integration round 1, terrain GPU selection, near-ground fix, atmosphere aerial perspective and sky light
-status: review
+status: done
 owner: claude-agent-skeleton2
 branch: render-core/0010-dive-integration-1
 claimed_at: 2026-12-11
