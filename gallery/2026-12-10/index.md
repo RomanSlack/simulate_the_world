@@ -22,3 +22,16 @@
 - `71-s1b-cost-chart.png`: cost per frame. Left: CPU time drops from 10 to 100 ms (S1) to about 0.5 to 1 ms (S1b, whole frame). Right: GPU tile selection about 0.2 ms; drawing 10 to 15 M triangles costs about 0.9 to 1.3 ms in hardware and 0.7 to 0.9 ms with the compute rasterizer. The orange line is what S1 reported for the same drawing: its GPU was mostly at 660 MHz instead of 2,835 MHz.
 - `72-s1b-compute-raster-crop.jpg`: full-resolution crop of a compute-rasterized frame at 2 px triangles (about 10 M triangles on screen, all drawn by our own compute shader with 64-bit atomics).
 - `73-s1b-flight-compute-raster.mp4` (local only, 11 MB): the whole flight at the 2 px target, drawn entirely by the compute rasterizer.
+- `140-s8-contact-sheet.jpg`: Spike S8, one hero grass blade from 1 m down to 10 um above a stoma, every half decade at 1080p (last tile: the same 10 um view in the brightfield microscope look). Shading on the mesh above 40 mm, relief ray-march with SDF guard cells and prickles below.
+- `140-s8-ribs-5mm.jpg`: 5 mm away: vein ribs, costal files, stomatal rows beside the furrows (relief march).
+- `140-s8-cells-500um.jpg`: 500 um oblique: sinuous long cells, straight narrow costal files, stomata, prickle hairs leaning towards the tip. Reads as plastic next to a real SEM (no wax crystals).
+- `140-s8-stoma-sunlit.jpg`: one stomatal complex in sunlight: dumbbell guard cells, subsidiary cells, pore about 14 x 2.5 um.
+- `140-s8-stoma-microscope.jpg`: the same stoma in the brightfield microscope look (transmitted light, thin walls, guard-cell chloroplasts, shallow depth of field).
+- `140-s8-cells-microscope.jpg`: epidermal peel look at about 300 um: the closest of the S8 images to a real micrograph.
+- `140-s8-prickle.jpg`: a prickle hair over the vein, 30 to 60 um long, round-cone SDF.
+- `140-s8-pore-10um.jpg`: 10 um from the pore between two guard cells.
+- `140-s8-handoff.jpg`: handoff test. Top: at 25 mm, shading vs relief vs difference x8 (MAD 0.52, invisible). Bottom: at 4 mm (MAD 13, rib parallax and shadows a normal map cannot fake).
+- `140-s8-chart-cost.png`: GPU ms per 1080p frame along the zoom, full-clock frames only: shading only p99 1.5 ms, relief below 40 mm p99 7.7 ms (peak at 1 to 2 mm).
+- `140-s8-chart-handoff.png`: switch difference vs one frame of camera motion at each candidate handoff distance (100 mm to 0.3 mm).
+- `140-s8-chart-pop.png`: frame-to-frame change along the recorded zoom: no spike at the 40 mm handoff; the hump between 10 mm and 0.1 mm is sub-pixel cell-wall shimmer (1 spp, no TAA).
+- `140-s8-zoom.mp4` (local only, 36 MB): the 20 s 1 m to 10 um zoom.
