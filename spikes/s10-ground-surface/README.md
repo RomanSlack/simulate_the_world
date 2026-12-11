@@ -2,7 +2,7 @@
 
 Question ([task](../../tasks/spikes/s10-ground-surface.md)): can bare ground (soil, gravel, cobbles, boulders, crust, leaf litter) be generated with no textures from measured soil data, stay consistent with the measured terrain spectrum (research 05), and stay continuous from 10 m down to 1 mm within the frame budget?
 
-**Short answer:** yes for the representation, not yet for the cost. One sieve curve drives the ground at every scale. Grains above the pixel are integer-keyed objects. Grains below it are a calibrated aggregate that keeps both their mean and their count fluctuation. The realism score went from 0.871 to 0.942 on the dev photos (held-out: 0.908 to 0.969). The fine-to-coarse brightness bias averages 1.1 to 1.4 8-bit levels over the three sites (worst block-mean bias 5). Cost is the open problem: the 10 m to 1 mm descent at 1080p takes p99 243 to 299 ms GPU per frame. That is 25 to 30 times the whole 10 ms frame budget.
+**Short answer:** yes for the representation, not yet for the cost. One sieve curve drives the ground at every scale. Grains above the pixel are integer-keyed objects. Grains below it are a calibrated aggregate that keeps both their mean and their count fluctuation. The realism score went from 0.871 to 0.942 on the dev photos (held-out: 0.908 to 0.969). The fine-to-coarse brightness bias averages 1.1 to 1.4 8-bit levels over the three sites (worst block-mean bias 5). Cost is the open problem: the 10 m to 1 mm descent at 1080p takes p99 243 to 299 ms GPU per frame. That is 25 to 30 times the whole 10 ms frame budget. **S10b (below):** a per-frame relief bake brings the same descent to p99 3.1 to 6.7 ms (or 2.1 to 3.0 ms with a half-resolution bake) on an L40S at unchanged realism; not yet at the 1.5 ms target.
 
 ## How it works
 
@@ -220,6 +220,141 @@ for s in talus oak fan; do ../../tools/gpu-lock --shared $B determinism --site $
 ```
 
 Quick mode: `--quick` (fewer frames) on `descent`; `render --w 640 --h 360` for a look.
+
+## S10b: speed (claude-agent-ground2, 2026-12-11)
+
+Task: [spikes-s10b](../../tasks/spikes/s10b-ground-speed.md). Goal 1.5 ms p99 per 1080p frame. Realism must stay within 0.01 of held-out 0.969, and cross-scale agreement must be no worse than S10.
+
+**Short answer:** p99 at 1080p on the L40S cloud GPU drops 18x to 37x (candidate A) or 39x to 62x (candidate B). Realism is unchanged. Agreement is mixed: worst bias and block p95 are the same or better, mean |bias| is 0.35 levels worse. Not yet at 1.5 ms:
+- Candidate A: p99 3.1 to 6.7 ms.
+- Candidate B (half-resolution bake): p99 2.1 to 3.0 ms, with somewhat worse agreement.
+
+The change that did it is a per-frame relief bake with a max pyramid. Rays trace the bake instead of evaluating every grain octave at every step. The lead accepted the bake in principle.
+
+### Method
+
+- **Profiling mode** (`profile`, `./prof.sh`):
+  - `shade()` is split into passes (march, surface + normal + composite, shadow, AO, final), each with GPU timestamps.
+  - It runs at the 9 descent contact distances, median of 5 frames, with the 3 ms heater pass and a 3 s timed warm-up.
+  - Clock, power and throttle reasons are logged every 100 ms; one exclusive lock per site.
+  - Per-pixel counters: height() calls, octave evaluations, march steps, bake parallax and fallback fraction.
+  - The split image is byte-identical to `main_img`, checked every run.
+- **Every speed change is one `--opt` bit**, compiled in as a WGSL pipeline constant (`override OPTS`), so unused paths cost nothing. The bits are listed at the top of `src/ground.wgsl`.
+- **Quality per step** (`py/speed_step.py`, run on the pod by `remote_quality.sh`):
+  - realism on dev and held-out photos (the S10 score views);
+  - image difference against the S10 renderer;
+  - two tail-3 consistency measures at 512x288 over 9 distances. Summaries are mean |bias|, worst |bias| and mean block p95 over 10 m to 3 cm, as in S10.
+- **The two consistency measures:**
+  - **vs S10:** the reference is S10's own (S10 renderer, 4x4 spp, 4x finer LOD).
+  - **self:** the reference is the same renderer and options at 4x resolution, averaged in linear light (`consistency --refres 4`). This measures whether the fast renderer agrees with itself across scales, which is what scale consistency asks.
+  - On the S10 renderer the two agree: 1.39 / 5.13 / 8.02 vs 1.40 / 5.16 / 8.05.
+- **Machines:**
+  - Quality, the 1080p profiles and the descent bench ran on the rented L40S pod (`tools/remote`).
+  - The 960x540 profiles of the first 14 steps ran on the reference RTX 4070 SUPER before the move to the cloud.
+  - L40S numbers are not reference-machine numbers.
+
+### Steps
+
+Timing: 960x540 frame ms on the RTX 4070 SUPER, mean / max over the 9 distances. Quality: L40S.
+
+| Step | change | talus | oak | fan | held-out | agreement self (mean / worst / p95) | verdict |
+|---|---|---|---|---|---|---|---|
+| p00 | S10 as is | 39.0 / 51.8 | 49.3 / 72.8 | 37.7 / 54.7 | 0.9686 | 1.40 / 5.16 / 8.05 | baseline |
+| p01 | split passes (profiling) | 40.1 / 64.4 | 53.0 / 66.5 | 43.9 / 63.9 | identical image | = | keep |
+| p02 | march with one height() call site, bisection early out | 34.4 / 51.4 | 46.4 / 64.1 | 28.9 / 41.2 | identical image | = | keep |
+| p03 | quarter-res cone march start | 31.4 / 46.4 | 47.8 / 66.0 | 28.3 / 38.6 | 0.9685 | vs S10 1.39 / 5.11 / 8.05 | keep, superseded |
+| p04 | height() exits once the point is known below the surface | 28.2 / 38.4 | 38.0 / 51.1 | 32.0 / 48.0 | 0.9685 | vs S10 1.39 / 5.11 / 8.05 | keep |
+| p05 | normal from the top grain only (exact gradient of the max) | 26.7 / 36.7 | 32.7 / 47.0 | 32.3 / 48.7 | 0.9692 | 1.84 / 4.61 / 7.73 | replaced (p14) |
+| p06 | shadow ray stops above the grain shell | 26.7 / 36.8 | 37.0 / 54.9 | 32.6 / 49.7 | 0.9692 | = p05 | keep |
+| p07 | exact early exit in surface()/height() (top above every finer octave max) | 24.1 / 32.9 | 33.4 / 41.8 | 29.7 / 45.2 | 0.9692 | 1.84 / 4.61 / 7.73 | keep |
+| p08 | **relief bake + max pyramid**; march, shadow, AO trace it | 2.12 / 3.10 | 5.77 / 26.3 | 2.10 / 3.50 | 0.9687 | vs S10 2.84 / 5.66 / 9.93 | keep |
+| p09 | bake stores each texel's top grain; shading re-evaluates only it | 1.82 / 2.76 | 4.56 / 17.0 | 1.96 / 3.44 | 0.9704 | vs S10 3.32 / 7.66 / 10.8 | keep |
+| p10 | analytic terrain gradient | 1.69 / 2.77 | 5.29 / 21.5 | 1.77 / 3.03 | 0.9703 | vs S10 3.31 / 7.66 / 10.8 | superseded |
+| p11 | margin texels grow geometrically (q 1.025) | 1.55 / 1.79 | 2.70 / 7.68 | 1.69 / 1.85 | 0.9705 | 2.17 / 4.68 / 8.08 | keep |
+| p12 | q 1.05 | 1.61 / 1.97 | | | 0.9708 | vs S10 3.35 / 7.68 / 10.9 | keep |
+| p13 | bake at 2 px per texel | 1.03 / 1.22 | | | 0.9787 | 2.43 / 6.55 / 9.62 | B only |
+| p14 | **normal by central differences of the baked H** (as S10's normal) | | | | 0.9695 | 1.75 / 4.76 / 7.61 | keep |
+| p16 | **fused shading pass**, margin 512 px, q 1.05 (candidate A) | see below | | | 0.9702 | 1.76 / 4.74 / 7.75 | keep |
+| p17 | as p16, bake 2 px per texel (candidate B) | see below | | | 0.9703 | 1.92 / 6.73 / 8.74 | lead decides |
+
+Notes:
+- The non-bake rows vary by about ±20% between batches (load average 5 to 77, clock dips between processes). p01 and p02 render byte-identical images, so their differences are noise plus the measured march gain.
+- A first version of p04 also cut the exact evaluations (normals, AO, bake, confirm step) after one octave. It looked 3x faster in the surface and AO passes. It was a bug: fixed by applying the exit only to real ray heights, and re-measured.
+- p05 made agreement worse: 1-spp pixels darker by 1 to 4 levels at 1 to 10 m. The exact gradient of the top grain is not the 2-pixel finite difference that S10's calibration tables were built with. p14 restores that finite difference from the bake at almost no cost.
+
+### Result at 1080p (L40S, `./bench.sh`, 600-frame descent 10 m to 1 mm, exclusive pod lock per site)
+
+| Site | S10 p50 / p99 / max | A p50 / p99 / max | B p50 / p99 / max |
+|---|---|---|---|
+| talus | 73.2 / 118.9 / 121.3 | 2.98 / 6.74 / 9.37 | 1.91 / 3.03 / 4.63 |
+| oak | 97.2 / 140.3 / 143.1 | 3.37 / 4.02 / 4.07 | 2.08 / 2.28 / 2.35 |
+| fan | 70.6 / 115.7 / 117.9 | 2.92 / 3.12 / 3.15 | 1.84 / 2.11 / 2.14 |
+
+Measurement conditions:
+- The A and B runs held 2,355 to 2,520 MHz on every frame (the L40S peaks at 2,520). The S10 runs sat at 2,265 to 2,310 MHz median under the power cap.
+- `py/analyze.py` needs `TZ=UTC` for pod clock logs: the pod's nvidia-smi timestamps are UTC.
+- Pod load average 8 to 26.
+
+Configurations:
+- **A:** `--opt 14334 --bake-q 1.05 --margin 512`.
+- **B:** A plus `--bake-s 2`.
+
+Where B's 1080p time goes (talus, max over distances): shade 1.05, march 0.48, bake 0.46, mip 0.06 ms.
+
+Quality, A vs B:
+
+| | A | B | S10 |
+|---|---|---|---|
+| realism held-out / dev | 0.9702 / 0.9394 | 0.9703 / 0.9476 | 0.9686 / 0.9424 |
+| agreement, self (mean / worst / p95) | 1.76 / 4.74 / 7.75 | 1.92 / 6.73 / 8.74 | 1.40 / 5.16 / 8.05 |
+| agreement, vs S10's reference | 2.10 / 6.81 / 9.78 | 2.62 / 7.60 / 11.3 | 1.39 / 5.13 / 8.02 |
+| image difference to S10 (mean abs luma, px over 8 levels) | 5.2, 9.6% | 7.9, 15.6% | |
+
+The comparison sheet (gallery 245) shows no visible difference at viewing size.
+
+### What the bake is
+
+Once per frame, the exact H (the full octave loop, LOD from the footprint) is evaluated on a grid of points of a reference plane through the camera target, parallel to the site slope. The grid points project to the pixel grid: one texel per s px. The margin is 512 px, and its texels grow by q = 1.05 per texel, so 256 margin texels at s = 2 reach far off-screen.
+
+- **Storage:** relief r = H - plane, plus each texel's top grain (octave, id, centre).
+- **Pyramid:** max over bilinear patches.
+- **Tracing:** a ray's height above the plane is linear in t, and its texel trajectory is projective in t. So the march walks the pyramid with exact cell exits, then 4 sub-steps and a secant in the leaf patch. Shadow rays do the same.
+- **Shading:** AO taps the bake. The normal is the 2-footprint central difference of the bake. Albedo re-evaluates only the top grain from the nearest texel.
+- **Fallback:** rays that leave the bake fall back to the exact march from where the bake knew the ray was free.
+- **Determinism:** all discrete decisions (grain ids, octaves) still come from the integer hashes. The bake is a camera-dependent cache of the same function.
+
+### Limits and what is left (honest list)
+
+- **Not at 1.5 ms on the L40S:**
+  - B is 2.1 to 3.0 ms p99, A is 3.1 to 6.7.
+  - Reference-machine (RTX 4070 SUPER) timing of A and B is still to do. The lead scheduled it later.
+- **The largest pass is now shading (about 1 ms at 1080p).** It covers the composite over all octaves, the top-grain albedo, the bake shadow trace and the AO taps. Next levers:
+  1. Sun visibility once per bake texel instead of per pixel.
+  2. A per-frame table of the octave composite over log footprint (it depends only on the footprint and the top octave).
+  3. Skipping the fBm-free terrain octaves already in the bake.
+- **Talus spikes:** A reaches 9.4 ms at 2.1 cm, and B 4.6 ms at 5 mm. A few large-parallax rays still leave the bake there and take the exact fallback. A bigger margin or q only at those frames, or a bounded fallback, would fix it.
+- **Agreement:**
+  - Mean |bias| is 0.35 (A) to 0.5 (B) levels worse than S10.
+  - The pattern is oak and fan 1-spp frames 3 to 5 levels darker at 1 to 3 m.
+  - Worst and p95 are no worse for A.
+  - Below 1 cm both measures move a lot for every config, S10 included: oak at 1 mm is -21 vs S10's reference, talus at 1 mm is +16 self.
+- **The calibration tables were not re-fitted** for the bake path; `calib` still uses the S10 renderer.
+- **Option bits that are dead in the final set:**
+  - TERRAIN_GRAD (512) only feeds the top-grain normal, which the bake normal now overrides.
+  - CONE (16) is skipped under the bake.
+  - They stay as separate bits so every experiment can be reproduced.
+
+### Rerun (S10b)
+
+```sh
+cd spikes/s10-ground-surface
+S10_BIN=... ./prof.sh "TAG --opt N [--bake-q Q --bake-s S --margin PX]" ...   # per-pass profile, exclusive lock per site
+python3 py/prof_table.py TAG ...                                                  # mean / max per site and top passes
+../../tools/remote spikes/s10-ground-surface/remote_quality.sh COMMIT "TAG|hypothesis|--opt N ..."   # quality on the pod
+../../tools/remote bash -c 'cd spikes/s10-ground-surface && S10_BIN=$CARGO_TARGET_DIR/release/s10-ground-surface ./bench.sh TAG --frames 600 --opt 14334 --bake-q 1.05 --margin 512'
+TZ=UTC S10_FULL_MHZ=2300 python3 py/analyze.py TAG                               # pod clock logs are UTC
+$B validate                                                                       # offline WGSL validation (naga)
+```
 
 ## Sources
 

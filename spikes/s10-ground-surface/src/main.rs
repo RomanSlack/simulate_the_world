@@ -35,6 +35,10 @@ struct Globals {
     imode: [u32; 4],
     matrix: [f32; 4],
     probe: [f32; 4],
+    bake: [f32; 4],
+    bdim: [u32; 4],
+    boff: [[u32; 4]; 4],
+    bldim: [[u32; 4]; 4],
 }
 
 #[repr(C)]
@@ -352,7 +356,13 @@ struct Gpu {
     h: u32,
     ts_period: f64,
     img_pipe: wgpu::ComputePipeline,
+    /// S10b: the S10 renderer (options 0) for supersampled references (spp > 1)
+    img_pipe_ref: wgpu::ComputePipeline,
     probe_pipe: wgpu::ComputePipeline,
+    split_pipes: Vec<wgpu::ComputePipeline>,
+    mip_bgs: Vec<wgpu::BindGroup>,
+    stats_buf: wgpu::Buffer,
+    stats_read: wgpu::Buffer,
     bg: wgpu::BindGroup,
     gbuf: wgpu::Buffer,
     sbuf: wgpu::Buffer,
@@ -384,6 +394,50 @@ fn heat(@builtin(global_invocation_id) id: vec3<u32>) {
 "#;
 
 const PROBE_MAX: u64 = 2048 * 2048;
+/// S10b profiling: shade() split into these passes, each timed separately.
+/// S10b speed options kept by measurement (see README and experiments.jsonl).
+const OPT_DEFAULT: u32 = 0;
+/// The option set of this run (--opt), fixed for the process: the shader gets it as
+/// a pipeline constant. Globals.imode[2] must carry the same value.
+fn run_opt() -> u32 {
+    static O: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *O.get_or_init(|| Args::parse().u("opt", OPT_DEFAULT))
+}
+const SPLIT_PASSES: [&str; 9] = ["k_cone", "k_march", "k_surf", "k_shadow", "k_ao", "k_final", "k_bake", "k_bake_mip", "k_shade"];
+const OPT_FUSED: u32 = 8192;
+const OPT_BAKE: u32 = 128;
+const MAX_LEVELS: usize = 16;
+const NO_LVL: u32 = u32::MAX;
+/// Bake grid of this run: (s px per texel, margin M in texels); --bake-s, --margin (px).
+fn run_bake() -> (u32, u32) {
+    static B: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+    *B.get_or_init(|| {
+        let a = Args::parse();
+        let s = a.u("bake-s", 1).max(1);
+        (s, a.u("margin", 128).div_ceil(s))
+    })
+}
+/// Bake texture size and pyramid (dims, offsets) for a w x h frame.
+fn bake_layout(w: u32, h: u32) -> (u32, u32, Vec<(u32, u32)>, Vec<u32>, u64) {
+    let (s, m) = run_bake();
+    let bw = w.div_ceil(s) + 2 * m;
+    let bh = h.div_ceil(s) + 2 * m;
+    let mut dims = vec![(bw - 1, bh - 1)];
+    while *dims.last().unwrap() != (1, 1) {
+        let (x, y) = *dims.last().unwrap();
+        dims.push((x.div_ceil(2), y.div_ceil(2)));
+    }
+    assert!(dims.len() <= MAX_LEVELS);
+    let mut offs = Vec::new();
+    let mut o = (bw * bh) as u64;
+    for d in &dims {
+        offs.push(o as u32);
+        o += (d.0 * d.1) as u64;
+    }
+    (bw, bh, dims, offs, o)
+}
+const OPT_SPLIT: u32 = 8; // keep equal to the shader constants
+const OPT_CONE: u32 = 16;
 
 impl Gpu {
     fn new(w: u32, h: u32, max_reps: u32) -> Gpu {
@@ -401,8 +455,10 @@ impl Gpu {
         let info = adapter.get_info();
         eprintln!("adapter: {} ({:?}, driver {})", info.name, info.backend, info.driver_info);
         let mut limits = wgpu::Limits::default();
-        limits.max_storage_buffer_binding_size = PROBE_MAX * 16;
-        limits.max_buffer_size = PROBE_MAX * 16;
+        // S10b: the split passes keep 64 B per pixel (132 MB at 1080p): ask for what that needs
+        let need = (PROBE_MAX * 16).max(w as u64 * h as u64 * 64);
+        limits.max_storage_buffer_binding_size = need.min(adapter.limits().max_storage_buffer_binding_size);
+        limits.max_buffer_size = need.min(adapter.limits().max_buffer_size);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("s10"),
             required_features: wgpu::Features::TIMESTAMP_QUERY,
@@ -438,21 +494,52 @@ impl Gpu {
                     count: None,
                 },
                 buf_entry(3, wgpu::BufferBindingType::Storage { read_only: false }),
+                buf_entry(4, wgpu::BufferBindingType::Storage { read_only: false }),
+                buf_entry(5, wgpu::BufferBindingType::Storage { read_only: false }),
+                buf_entry(6, wgpu::BufferBindingType::Storage { read_only: false }),
+                buf_entry(7, wgpu::BufferBindingType::Storage { read_only: false }),
+                buf_entry(8, wgpu::BufferBindingType::Storage { read_only: false }),
             ],
         });
+        let bgl1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[buf_entry(0, wgpu::BufferBindingType::Uniform)] });
+        let pl_mip = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl), Some(&bgl1)], ..Default::default() });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&bgl)], ..Default::default() });
         let mk = |ep: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(ep),
-                layout: Some(&pl),
+                layout: Some(if ep == "k_bake_mip" { &pl_mip } else { &pl }),
                 module: &sm,
                 entry_point: Some(ep),
-                compilation_options: Default::default(),
+                compilation_options: wgpu::PipelineCompilationOptions { constants: &[("OPTS", run_opt() as f64)], ..Default::default() },
                 cache: None,
             })
         };
         let img_pipe = mk("main_img");
+        let img_pipe_ref = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("main_img_ref"),
+            layout: Some(&pl),
+            module: &sm,
+            entry_point: Some("main_img"),
+            compilation_options: wgpu::PipelineCompilationOptions { constants: &[("OPTS", 0.0)], ..Default::default() },
+            cache: None,
+        });
         let probe_pipe = mk("main_probe");
+        let split_pipes: Vec<_> = SPLIT_PASSES.iter().map(|ep| mk(ep)).collect();
+        let gbuf_px = device.create_buffer(&wgpu::BufferDescriptor { label: Some("gb"), size: (w as u64) * (h as u64) * 64, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let stats_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("stats"), size: (w as u64) * (h as u64) * 16, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        let bake_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("bake"), size: bake_layout(w, h).4 * 4, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let (bw0, bh0, _, _, _) = bake_layout(w, h);
+        let btop_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("btop"), size: (bw0 as u64) * (bh0 as u64) * 16, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let mip_bgs: Vec<wgpu::BindGroup> = (0..MAX_LEVELS as u32)
+            .map(|k| {
+                let ub = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: true });
+                ub.slice(..).get_mapped_range_mut().unwrap().copy_from_slice(bytemuck::cast_slice(&[k, 0u32, 0, 0]));
+                ub.unmap();
+                device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &bgl1, entries: &[wgpu::BindGroupEntry { binding: 0, resource: ub.as_entire_binding() }] })
+            })
+            .collect();
+        let tcone_buf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("tcone"), size: (w.div_ceil(4) as u64) * (h.div_ceil(4) as u64) * 4, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let stats_read = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (w as u64) * (h as u64) * 16, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let gbuf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -497,6 +584,11 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 1, resource: sbuf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
                 wgpu::BindGroupEntry { binding: 3, resource: probe_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: gbuf_px.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: stats_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 6, resource: tcone_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 7, resource: bake_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 8, resource: btop_buf.as_entire_binding() },
             ],
         });
         let px_read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -505,7 +597,7 @@ impl Gpu {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let nq = 2 * max_reps + 2;
+        let nq = 2 * max_reps.max(SPLIT_PASSES.len() as u32 + MAX_LEVELS as u32) + 2;
         let qs = device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: nq });
         let ts_resolve = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -545,7 +637,12 @@ impl Gpu {
             h,
             ts_period,
             img_pipe,
+            img_pipe_ref,
             probe_pipe,
+            split_pipes,
+            mip_bgs,
+            stats_buf,
+            stats_read,
             bg,
             gbuf,
             sbuf,
@@ -574,7 +671,9 @@ impl Gpu {
     fn render(&self, g: &Globals, reps: u32, capture: bool) -> (Vec<f64>, Option<Vec<u8>>) {
         self.queue.write_buffer(&self.gbuf, 0, bytemuck::bytes_of(g));
         let reps = reps.clamp(1, self.max_reps);
-        let hq = 2 * self.max_reps;
+        let nq = 2 * self.max_reps.max(SPLIT_PASSES.len() as u32 + MAX_LEVELS as u32) + 2;
+        let hq = nq - 2;
+        let split = (g.imode[2] & OPT_SPLIT) != 0 && g.iflags[3] <= 1 && g.iflags[2] & (64 | 128) == 0;
         self.queue.write_buffer(&self.heat_ub, 0, bytemuck::cast_slice(&[self.heat_iters.get(), 0, 0, 0]));
         let mut enc = self.device.create_command_encoder(&Default::default());
         if self.heat_ms > 0.0 {
@@ -587,15 +686,36 @@ impl Gpu {
             cp.dispatch_workgroups(256, 1, 1);
         }
         for r in 0..reps {
+            if split {
+                // S10b: the frame as split passes, timed from the first pass start to the last pass end
+                let ps = self.passes(g.imode[2]);
+                for (j, &(k, wx, wy, lvl)) in ps.iter().enumerate() {
+                    let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some(SPLIT_PASSES[k]),
+                        // (a pass with neither index must not carry timestamp writes)
+                        timestamp_writes: (j == 0 || j == ps.len() - 1).then_some(wgpu::ComputePassTimestampWrites {
+                            query_set: &self.qs,
+                            beginning_of_pass_write_index: (j == 0).then_some(2 * r),
+                            end_of_pass_write_index: (j == ps.len() - 1).then_some(2 * r + 1),
+                        }),
+                    });
+                    cp.set_pipeline(&self.split_pipes[k]);
+                    cp.set_bind_group(0, &self.bg, &[]);
+                    if lvl != NO_LVL {
+                        cp.set_bind_group(1, &self.mip_bgs[lvl as usize], &[]);
+                    }
+                    cp.dispatch_workgroups(wx, wy, 1);
+                }
+                continue;
+            }
             let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("ground"),
                 timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(2 * r), end_of_pass_write_index: Some(2 * r + 1) }),
             });
-            cp.set_pipeline(&self.img_pipe);
+            cp.set_pipeline(if g.iflags[3] > 1 { &self.img_pipe_ref } else { &self.img_pipe });
             cp.set_bind_group(0, &self.bg, &[]);
             cp.dispatch_workgroups(self.w.div_ceil(8), self.h.div_ceil(8), 1);
         }
-        let nq = 2 * self.max_reps + 2;
         enc.resolve_query_set(&self.qs, 0..nq, &self.ts_resolve, 0);
         enc.copy_buffer_to_buffer(&self.ts_resolve, 0, &self.ts_read, 0, 8 * nq as u64);
         if capture {
@@ -628,7 +748,136 @@ impl Gpu {
         (times, img)
     }
 
+    /// S10b split frame: (pipeline index, workgroups x, y) per pass for options `opt`.
+    fn passes(&self, opt: u32) -> Vec<(usize, u32, u32, u32)> {
+        let mut v = Vec::new();
+        // (the bake replaces the cone march: k_march ignores tcone under OPT_BAKE)
+        if opt & OPT_CONE != 0 && opt & OPT_BAKE == 0 {
+            v.push((0, self.w.div_ceil(4).div_ceil(8), self.h.div_ceil(4).div_ceil(8), NO_LVL));
+        }
+        if opt & OPT_BAKE != 0 {
+            let (bw, bh, dims, _, _) = bake_layout(self.w, self.h);
+            v.push((6, bw.div_ceil(8), bh.div_ceil(8), NO_LVL));
+            for (k, d) in dims.iter().enumerate() {
+                v.push((7, d.0.div_ceil(8), d.1.div_ceil(8), k as u32));
+            }
+        }
+        let ks: &[usize] = if opt & OPT_FUSED != 0 { &[1, 8] } else { &[1, 2, 3, 4, 5] };
+        for &k in ks {
+            v.push((k, self.w.div_ceil(8), self.h.div_ceil(8), NO_LVL));
+        }
+        v
+    }
+
+    /// S10b profiling: one frame as the split passes, per-pass GPU ms; optional
+    /// per-pixel counters (height evals, octave evals for march and surface)
+    /// averaged over all pixels, and the image.
+    fn render_split(&self, g: &Globals, want_stats: bool, capture: bool) -> (Vec<f64>, Option<[f64; 5]>, Option<Vec<u8>>) {
+        self.queue.write_buffer(&self.gbuf, 0, bytemuck::bytes_of(g));
+        let ps = self.passes(g.imode[2]);
+        let np = ps.len() as u32;
+        let nq = 2 * self.max_reps.max(SPLIT_PASSES.len() as u32 + MAX_LEVELS as u32) + 2;
+        let hq = nq - 2;
+        self.queue.write_buffer(&self.heat_ub, 0, bytemuck::cast_slice(&[self.heat_iters.get(), 0, 0, 0]));
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        if self.heat_ms > 0.0 {
+            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("heat"),
+                timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(hq), end_of_pass_write_index: Some(hq + 1) }),
+            });
+            cp.set_pipeline(&self.heat);
+            cp.set_bind_group(0, &self.heat_bg, &[]);
+            cp.dispatch_workgroups(256, 1, 1);
+        }
+        for (j, &(k, wx, wy, lvl)) in ps.iter().enumerate() {
+            let j = j as u32;
+            let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some(SPLIT_PASSES[k]),
+                timestamp_writes: Some(wgpu::ComputePassTimestampWrites { query_set: &self.qs, beginning_of_pass_write_index: Some(2 * j), end_of_pass_write_index: Some(2 * j + 1) }),
+            });
+            cp.set_pipeline(&self.split_pipes[k]);
+            cp.set_bind_group(0, &self.bg, &[]);
+            if lvl != NO_LVL {
+                cp.set_bind_group(1, &self.mip_bgs[lvl as usize], &[]);
+            }
+            cp.dispatch_workgroups(wx, wy, 1);
+        }
+        enc.resolve_query_set(&self.qs, 0..nq, &self.ts_resolve, 0);
+        enc.copy_buffer_to_buffer(&self.ts_resolve, 0, &self.ts_read, 0, 8 * nq as u64);
+        let cnt = (self.w as u64) * (self.h as u64);
+        if want_stats {
+            enc.copy_buffer_to_buffer(&self.stats_buf, 0, &self.stats_read, 0, cnt * 16);
+        }
+        if capture {
+            enc.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo { texture: &self.out_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyBufferInfo { buffer: &self.px_read, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(self.w * 4), rows_per_image: None } },
+                wgpu::Extent3d { width: self.w, height: self.h, depth_or_array_layers: 1 },
+            );
+        }
+        self.queue.submit([enc.finish()]);
+        self.ts_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        if want_stats {
+            self.stats_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        }
+        if capture {
+            self.px_read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        }
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+        let ticks: Vec<u64> = bytemuck::cast_slice::<u8, u64>(&self.ts_read.slice(..).get_mapped_range().unwrap()).to_vec();
+        self.ts_read.unmap();
+        let ms = |a: u64, b: u64| b.saturating_sub(a) as f64 * self.ts_period / 1e6;
+        if self.heat_ms > 0.0 {
+            let hm = ms(ticks[hq as usize], ticks[hq as usize + 1]).max(0.01);
+            let k = (self.heat_ms / hm).clamp(0.5, 2.0);
+            self.heat_iters.set(((self.heat_iters.get() as f64 * k) as u32).clamp(16, 400_000));
+        }
+        let mut times = vec![0.0; SPLIT_PASSES.len()];
+        for (j, &(k, _, _, _)) in ps.iter().enumerate() {
+            times[k] += ms(ticks[2 * j], ticks[2 * j + 1]);
+        }
+        let _ = np;
+        let st = want_stats.then(|| {
+            let mut acc = [0.0f64; 4];
+            let mut mx0 = 0.0f64;
+            {
+                let m = self.stats_read.slice(..).get_mapped_range().unwrap();
+                for px in bytemuck::cast_slice::<u8, [f32; 4]>(&m) {
+                    for c in 0..4 {
+                        acc[c] += px[c] as f64;
+                    }
+                    mx0 = mx0.max(px[0] as f64);
+                }
+            }
+            self.stats_read.unmap();
+            let a = acc.map(|x| x / cnt as f64);
+            [a[0], a[1], a[2], a[3], mx0]
+        });
+        let img = capture.then(|| {
+            let d = self.px_read.slice(..).get_mapped_range().unwrap().to_vec();
+            self.px_read.unmap();
+            d
+        });
+        (times, st, img)
+    }
+
     /// Linear float render (imode.w = 1): mean rgb over hit pixels, hit fraction.
+    /// S10b: linear float image (alpha 0 = sky), w x h.
+    fn render_linear_img(&self, g: &Globals) -> Vec<[f32; 4]> {
+        let mut gl = *g;
+        gl.imode[3] = 1;
+        self.render(&gl, 1, false);
+        let cnt = (self.w * self.h) as u64;
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(&self.probe_buf, 0, &self.probe_read, 0, cnt * 16);
+        self.queue.submit([enc.finish()]);
+        self.probe_read.slice(..cnt * 16).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+        let v = bytemuck::cast_slice::<u8, [f32; 4]>(&self.probe_read.slice(..cnt * 16).get_mapped_range().unwrap()).to_vec();
+        self.probe_read.unmap();
+        v
+    }
+
     fn render_linear(&self, g: &Globals) -> ([f64; 3], f64) {
         let mut gl = *g;
         gl.imode[3] = 1;
@@ -679,6 +928,7 @@ impl Gpu {
 // ---------------------------------------------------------------- camera ----
 #[derive(Clone, Copy)]
 struct Cam {
+    target: DVec3,
     pos: DVec3,
     fwd: DVec3,
     up: DVec3,
@@ -698,7 +948,7 @@ fn cam_at(site: &Site, target: DVec3, d: f64, elev: f64, az: f64) -> Cam {
     let pos = target + dir * d;
     let fwd = -dir;
     let up = (np - fwd * np.dot(fwd)).normalize();
-    Cam { pos, fwd, up, dist: d, elev: e }
+    Cam { target, pos, fwd, up, dist: d, elev: e }
 }
 
 fn pix_angle(h: u32) -> f64 {
@@ -716,6 +966,8 @@ struct Opts {
     shadow_steps: u32,
     linear: bool,
     solo: u32,
+    /// S10b speed options (bitmask, shader OPT_* constants)
+    opt: u32,
 }
 
 fn globals(site: &Site, gpu: &Gpu, cam: &Cam, o: &Opts) -> Globals {
@@ -733,12 +985,23 @@ fn globals(site: &Site, gpu: &Gpu, cam: &Cam, o: &Opts) -> Globals {
         res: [gpu.w as f32, gpu.h as f32, 1.0 / gpu.w as f32, 1.0 / gpu.h as f32],
         lod: [o.c0 as f32, o.c1 as f32, cam.elev as f32, o.shadow_steps as f32],
         iflags: [site.n_oct, o.seed, o.flags, o.spp],
-        imode: [o.tail, o.solo, 0, if o.linear { 1 } else { 0 }],
+        imode: [o.tail, o.solo, o.opt, if o.linear { 1 } else { 0 }],
         matrix: [site.matrix[0], site.matrix[1], site.matrix[2], if fbm { site.fbm_amp } else { 0.0 }],
         probe: [0.0, 0.0, std::env::var("S10_TVAR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0), std::env::var("S10_AO").ok().and_then(|v| v.parse().ok()).unwrap_or(0.6)],
+        ..Default::default()
     };
     if fbm {
         g.iflags[0] = 0;
+    }
+    // S10b bake: reference plane through the camera target, parallel to the slope
+    let (s, m) = run_bake();
+    let (bw, bh, dims, offs, _) = bake_layout(gpu.w, gpu.h);
+    g.bake = [site.slope_tan as f32, (cam.target.z - site.slope_tan * cam.target.x) as f32, m as f32, s as f32];
+    // margin warp ratio q (--bake-q, 1 = uniform texels), carried as f32 bits
+    g.bdim = [bw, bh, dims.len() as u32, (Args::parse().f("bake-q", 1.0) as f32).to_bits()];
+    for (k, (d, o)) in dims.iter().zip(offs.iter()).enumerate() {
+        g.boff[k / 4][k % 4] = *o;
+        g.bldim[k / 4][k % 4] = d.0 | (d.1 << 16);
     }
     g
 }
@@ -755,6 +1018,7 @@ fn opts(a: &Args) -> Opts {
         shadow_steps: a.u("shadow", 24),
         linear: a.has("linear"),
         solo: a.u("solo", 999),
+        opt: a.u("opt", OPT_DEFAULT),
     }
 }
 
@@ -894,6 +1158,13 @@ fn main() {
         "consistency" => consistency(&a, &site_name, w, h),
         "views" => views(&a, &site_name, w, h),
         "determinism" => determinism(&a, &site_name),
+        "profile" => profile(&a, &site_name, w, h),
+        "validate" => {
+            // S10b: WGSL parse + validation without a GPU (the GPU queue is often locked)
+            let m = naga::front::wgsl::parse_str(include_str!("ground.wgsl")).unwrap_or_else(|e| panic!("{}", e.emit_to_string(include_str!("ground.wgsl"))));
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&m).unwrap_or_else(|e| panic!("{}", e.emit_to_string(include_str!("ground.wgsl"))));
+            println!("ground.wgsl valid");
+        }
         m => panic!("unknown mode {m}"),
     }
 }
@@ -1029,11 +1300,15 @@ fn descent(a: &Args, site_name: &str, w: u32, h: u32, quick: bool) {
         None
     };
     let expo = { let g0 = globals(&site, &gpu, &cams[0], &o); auto_exposure(&gpu, &g0) };
-    // warm-up: untimed frames at the start pose
-    for _ in 0..30 {
+    // warm-up: untimed frames at the start pose, at least `warm` seconds (S10b:
+    // fast frames need a time-based warm-up for the clocks to settle)
+    let tw = std::time::Instant::now();
+    let mut nw = 0;
+    while nw < 30 || tw.elapsed().as_secs_f64() < a.f("warm", 4.0) {
         let mut g = globals(&site, &gpu, &cams[0], &o);
         g.sky[0] = expo;
         gpu.render(&g, 1, false);
+        nw += 1;
     }
     let contact_d = [10.0, 3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001];
     let mut contact_done = vec![false; contact_d.len()];
@@ -1102,6 +1377,12 @@ fn consistency(a: &Args, site_name: &str, w: u32, h: u32) {
     let (tx, ty) = find_target(&gpu, &site, &o0);
     let n = a.u("n", 9);
     let spp = a.u("refspp", 4);
+    let refres = a.u("refres", 0);
+    let gref = (refres > 1).then(|| {
+        let g2 = Gpu::new(w * refres, h * refres, 2);
+        g2.set_site(&site);
+        g2
+    });
     let mut out = Vec::new();
     let tag = a.s("tag", &format!("tail{}", o0.tail));
     for k in 0..n {
@@ -1111,11 +1392,44 @@ fn consistency(a: &Args, site_name: &str, w: u32, h: u32) {
         g.sky[0] = auto_exposure(&gpu, &g);
         let (_, img) = gpu.render(&g, 1, true);
         let img = img.unwrap();
-        let oref = Opts { spp, ..opts(a) };
-        let mut gr = globals(&site, &gpu, &cam, &oref);
-        gr.sky[0] = g.sky[0];
-        let (_, rimg) = gpu.render(&gr, 1, true);
-        let rimg = rimg.unwrap();
+        let rimg = if let Some(gr_gpu) = &gref {
+            // S10b --refres K: the same renderer (same options) at K x the resolution,
+            // 1 spp, box-averaged in linear radiance, then tonemapped as the shader does
+            let kk = gr_gpu.w / w;
+            let mut gr = globals(&site, gr_gpu, &cam, &o0);
+            gr.sky[0] = g.sky[0];
+            let px = gr_gpu.render_linear_img(&gr);
+            let sky = [0.5 * gr.sun[3] * 0.25, 0.6 * gr.sun[3] * 0.25, 0.8 * gr.sun[3] * 0.25];
+            let mut out = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let mut c = [0.0f64; 3];
+                    for j in 0..kk {
+                        for i in 0..kk {
+                            let q = px[((y * kk + j) * gr_gpu.w + x * kk + i) as usize];
+                            for ch in 0..3 {
+                                c[ch] += if q[3] > 0.5 { q[ch] } else { sky[ch] } as f64 / (kk * kk) as f64;
+                            }
+                        }
+                    }
+                    let o = ((y * w + x) * 4) as usize;
+                    for ch in 0..3 {
+                        let xx = c[ch] * gr.sky[0] as f64;
+                        let aa = ((xx * (2.51 * xx + 0.03)) / (xx * (2.43 * xx + 0.59) + 0.14)).clamp(0.0, 1.0);
+                        let e = if aa <= 0.0031308 { aa * 12.92 } else { 1.055 * aa.powf(1.0 / 2.4) - 0.055 };
+                        out[o + ch] = (e * 255.0).round().clamp(0.0, 255.0) as u8;
+                    }
+                    out[o + 3] = 255;
+                }
+            }
+            out
+        } else {
+            let oref = Opts { spp, ..opts(a) };
+            let mut gr = globals(&site, &gpu, &cam, &oref);
+            gr.sky[0] = g.sky[0];
+            let (_, rimg) = gpu.render(&gr, 1, true);
+            rimg.unwrap()
+        };
         let b1 = luma_blocks(&img, w, h, 16);
         let b2 = luma_blocks(&rimg, w, h, 16);
         let diffs: Vec<f64> = b1.iter().zip(b2.iter()).map(|(x, y)| x - y).collect();
@@ -1182,4 +1496,76 @@ fn determinism(a: &Args, site_name: &str) {
     let p2 = gpu.probe(&g, 1024);
     let ids_equal = p1.iter().zip(p2.iter()).all(|(a, b)| a[1] == b[1] && a[2].to_bits() == b[2].to_bits());
     println!("determinism {site_name}: repeat renders identical {same}/{n}; grain ids on 1024^2 probe identical: {ids_equal}");
+}
+
+/// S10b profiling mode: per-pass GPU ms (split passes) at fixed descent
+/// distances, plus per-pixel evaluation counts. Untimed warm-up first (time
+/// based), heater pass before each frame, `reps` frames per distance, the
+/// median per pass is reported. Also checks the split image equals main_img.
+fn profile(a: &Args, site_name: &str, w: u32, h: u32) {
+    let site = load_site(site_name, true);
+    let reps = a.u("reps", 5);
+    let mut gpu = Gpu::new(w, h, 2);
+    gpu.heat_ms = a.f("heat", 3.0);
+    gpu.set_site(&site);
+    let o = opts(a);
+    let tag = a.s("tag", "prof");
+    let (tx, ty) = find_target(&gpu, &site, &o);
+    let dists: Vec<f64> = a.s("dists", "10,3,1,0.3,0.1,0.03,0.01,0.003,0.001").split(',').map(|x| x.parse().unwrap()).collect();
+    let cam0 = descent_cam(&site, &gpu, &o, tx, ty, 0.0);
+    let expo = auto_exposure(&gpu, &globals(&site, &gpu, &cam0, &o));
+    // warm-up: untimed, at least `warm` seconds
+    let t0 = std::time::Instant::now();
+    let mut g0 = globals(&site, &gpu, &cam0, &o);
+    g0.sky[0] = expo;
+    while t0.elapsed().as_secs_f64() < a.f("warm", 4.0) {
+        gpu.render_split(&g0, false, false);
+    }
+    // the split passes must reproduce main_img (checked at the first distance)
+    let mut gm = g0;
+    gm.imode[2] &= !(OPT_SPLIT | OPT_CONE);
+    let (_, img_mono) = gpu.render(&gm, 1, true);
+    let (_, _, img_split) = gpu.render_split(&g0, false, true);
+    let same = img_mono == img_split;
+    let ndiff = img_mono.as_ref().unwrap().chunks(4).zip(img_split.as_ref().unwrap().chunks(4)).filter(|(a, b)| a != b).count();
+    let frac_diff = ndiff as f64 / (w * h) as f64;
+    let mut rows = Vec::new();
+    for &d in &dists {
+        let t = (-(d / 10.0).log10() / 4.0).clamp(0.0, 1.0);
+        let cam = descent_cam(&site, &gpu, &o, tx, ty, t);
+        let mut g = globals(&site, &gpu, &cam, &o);
+        g.sky[0] = expo;
+        let (_, st, _) = gpu.render_split(&g, true, false);
+        let st = st.unwrap();
+        let mut per: Vec<Vec<f64>> = vec![Vec::new(); SPLIT_PASSES.len()];
+        let mut mono = Vec::new();
+        for _ in 0..reps {
+            let (tm, _, _) = gpu.render_split(&g, false, false);
+            for (k, x) in tm.iter().enumerate() {
+                per[k].push(*x);
+            }
+            let (tmono, _) = gpu.render(&g, 1, false);
+            mono.push(tmono[0]);
+        }
+        let med = |v: &mut Vec<f64>| {
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            v[v.len() / 2]
+        };
+        let pm: Vec<f64> = per.iter_mut().map(med).collect();
+        let mm = med(&mut mono);
+        let wall_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1e3;
+        println!(
+            "profile {site_name} {tag} {w}x{h} d={d:<6} frame {mm:8.3} ms | split {} | sum {:8.3} | per px: march hev {:.1} (max {:.0}) oev {:.3} steps {:.1}, surf oev {:.1}",
+            SPLIT_PASSES.iter().zip(pm.iter()).map(|(n, x)| format!("{}={x:.3}", &n[2..])).collect::<Vec<_>>().join(" "),
+            pm.iter().sum::<f64>(),
+            st[0],
+            st[4],
+            st[1],
+            st[3],
+            st[2]
+        );
+        rows.push(json!({"dist": d, "mono_ms": mm, "pass_ms": SPLIT_PASSES.iter().zip(pm.iter()).map(|(n, x)| (n.to_string(), json!(x))).collect::<serde_json::Map<_, _>>(), "stats": st, "wall_ms": wall_ms}));
+    }
+    println!("profile {site_name} {tag}: split image identical to main_img: {same} (pixels differing {:.4}%)", frac_diff * 100.0);
+    std::fs::write(format!("{OUT}/profile_{site_name}_{tag}.json"), serde_json::to_string_pretty(&json!({"site": site_name, "tag": tag, "w": w, "h": h, "reps": reps, "split_equals_mono": same, "frac_px_differ": frac_diff, "rows": rows, "adapter": gpu.adapter})).unwrap()).unwrap();
 }

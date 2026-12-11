@@ -32,3 +32,4 @@
 - `396-s12b-ladder-low20.jpg`: the same ladder with the sun 20 deg up, behind and to the side. S12b is darker than the reference at 200 m and 30 m (-7.5% and -13.8%): the light atlas's low-sun bias.
 - `397-s12b-luminance-error.png`: mean luminance error vs brute force per distance for 3 suns, S12 vs S12b. The worst case per sun drops from 25/18/16% to 8/14/10%; 7 of 21 cases are within the 3% gate in both.
 - `398-s12b-frametime-l40s.png`: forest pass p99 per band at 1080p on the L40S pod (not the reference GPU): S12 vs S12b with F from 2.5 km and from 1 km. 16 km and 4 km are under 1 ms; 1 km to 0.3 m are still 25 to 99 ms.
+- `245-s10b-ground-fast-vs-s10.jpg`: spikes-s10b, S10 score views (near and close, talus / oak / fan): the S10 renderer vs S10b candidate A (relief bake, 1080p descent p99 3.1 to 6.7 ms on the L40S, was 116 to 140) vs candidate B (half-res bake, p99 2.1 to 3.0 ms); held-out realism 0.9686 / 0.9702 / 0.9703.
