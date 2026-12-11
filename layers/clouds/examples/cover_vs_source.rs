@@ -122,7 +122,7 @@ fn main() {
     let path = args.get(1).map(std::path::PathBuf::from).unwrap_or_else(|| {
         data_dir().join("derived/clouds/snapshots/era5-2012-06-25T18.stwc")
     });
-    let iterations: usize = args.get(2).map(|a| a.parse().unwrap()).unwrap_or(2);
+    let iterations: usize = args.get(2).map(|a| a.parse().unwrap()).unwrap_or(4);
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
     let t0 = Instant::now();
     let mut s = Snapshot::read_file(&path).expect("read snapshot");

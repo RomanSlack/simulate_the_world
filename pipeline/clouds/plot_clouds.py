@@ -4,6 +4,8 @@
                                                  total (1 - (1-l)(1-m)(1-h)) from one snapshot
   plot_clouds.py xsect   XSECTION.json OUT.png   Wasatch density cross-sections written by
                                                  layers/clouds/examples/wasatch_xsection.rs
+  plot_clouds.py polar   BEFORE.f32 AFTER.f32 OUT.png   north-cap cover_vs_source error maps
+                                                 written by layers/clouds/examples/polar_diag.rs
 """
 import json
 import os
@@ -86,5 +88,36 @@ def xsect(json_path, out):
     print("wrote", out, os.path.getsize(out), "bytes")
 
 
+def polar(before, after, out):
+    """North-cap maps of per-cell max |generated - snapshot cover| over the 3 layers, before
+    and after a calibration change (f32 rows x 1440 from examples/polar_diag.rs DIAG_OUT)."""
+    from matplotlib.colors import BoundaryNorm
+    levels = [0, 0.025, 0.05, 0.075, 0.10, 0.15, 0.20, 0.30]
+    norm = BoundaryNorm(levels, 256)
+    fig, ax = plt.subplots(1, 2, figsize=(12, 6.2), subplot_kw={"projection": "polar"})
+    for a, (path, title) in zip(ax, [(before, "before: global slope, 3 iterations"),
+                                     (after, "after: realized cell slope, pole-row stencil, 4 iterations")]):
+        e = np.fromfile(path, dtype="<f4").reshape(-1, 1440)
+        rows = e.shape[0]
+        r_edges = np.clip(np.arange(rows + 1) * 0.25 - 0.125, 0, None)
+        t_edges = np.radians(np.arange(1441) * 0.25 - 0.125)
+        im = a.pcolormesh(t_edges, r_edges, e, cmap="magma_r", norm=norm, shading="flat",
+                          rasterized=True)
+        a.set_ylim(0, rows * 0.25)
+        a.set_yticks([5, 10, 15, 20])
+        a.set_yticklabels(["85N", "80N", "75N", "70N"], fontsize=7)
+        a.tick_params(labelsize=7)
+        n_bad = int((e > 0.10).sum())
+        a.set_title(f"{title}\nmax {e.max():.3f}, {n_bad} cells above 0.10", fontsize=10)
+    fig.colorbar(im, ax=ax, shrink=0.7, label="max over layers of |generated - snapshot cover|")
+    fig.suptitle("clouds-0009: clouds.cover_vs_source per 0.25 deg cell north of 69.5 N, "
+                 "era5-2012-06-25T18 (limit 0.10)", fontsize=11)
+    fig.savefig(out, dpi=80)
+    print("wrote", out, os.path.getsize(out), "bytes")
+
+
 if __name__ == "__main__":
-    {"cover": cover, "xsect": xsect}[sys.argv[1]](sys.argv[2], sys.argv[3])
+    if sys.argv[1] == "polar":
+        polar(sys.argv[2], sys.argv[3], sys.argv[4])
+    else:
+        {"cover": cover, "xsect": xsect}[sys.argv[1]](sys.argv[2], sys.argv[3])

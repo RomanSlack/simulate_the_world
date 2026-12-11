@@ -323,8 +323,13 @@ impl CloudNoise {
 
     /// Density of D_0 at x (central difference of its CDF table), for calibration steps.
     pub fn pdf0(&self, x: f64) -> f64 {
-        let h = 2.0 * self.cdf[0].r / (CDF_N - 1) as f64 * 4.0;
-        (self.cdf[0].eval(x + h) - self.cdf[0].eval(x - h)) / (2.0 * h)
+        self.pdf(0, x)
+    }
+
+    /// Density of D_s at x (central difference over 4 entries of its CDF table).
+    pub fn pdf(&self, s: usize, x: f64) -> f64 {
+        let h = 2.0 * self.cdf[s].r / (CDF_N - 1) as f64 * 4.0;
+        (self.cdf[s].eval(x + h) - self.cdf[s].eval(x - h)) / (2.0 * h)
     }
 
     /// Inverse CDF of D_0 (piecewise linear).
@@ -371,11 +376,12 @@ impl CloudNoise {
             return 1.0;
         }
         let mut out = [0.0];
-        self.coverage_states(l, x_cov, fc0, &[fc], off, &w, s, &mut out);
+        self.coverage_states(l, x_cov, fc0, &[fc], off, &w, s, &mut out, None);
         out[0]
     }
 
-    /// p_s (blended towards p_{s+1} by w[s]) for each target fraction in `fcs`.
+    /// p_s (blended towards p_{s+1} by w[s]) for each target fraction in `fcs`; with `dout`,
+    /// also -dp/d(delta) for a shift delta added to both offset slots (calibration's slope).
     #[allow(clippy::too_many_arguments)]
     fn coverage_states(
         &self,
@@ -387,6 +393,7 @@ impl CloudNoise {
         w: &[f64; 4],
         s: usize,
         out: &mut [f64],
+        mut dout: Option<&mut [f64]>,
     ) {
         let mut partial = 0.0;
         for k in 0..s {
@@ -399,7 +406,7 @@ impl CloudNoise {
         } else {
             None
         };
-        for (&fc, p) in fcs.iter().zip(out.iter_mut()) {
+        for (n, (&fc, p)) in fcs.iter().zip(out.iter_mut()).enumerate() {
             let thr = |st: usize| {
                 if fc <= 0.0 {
                     f64::INFINITY
@@ -418,11 +425,21 @@ impl CloudNoise {
                 Some(nx) => p_s + (1.0 - self.cdf[s + 1].eval(thr(s + 1) - nx) - p_s) * w[s],
                 None => p_s,
             };
+            if let Some(d) = dout.as_deref_mut() {
+                let finite = fc > 0.0 && fc < 1.0;
+                let d_s = if s == 0 || !finite { 0.0 } else { self.pdf(s, thr(s) - partial) };
+                d[n] = match next {
+                    Some(nx) if finite => d_s + (self.pdf(s + 1, thr(s + 1) - nx) - d_s) * w[s],
+                    _ => d_s,
+                };
+            }
         }
     }
 
     /// `coverage` for several target fractions at one point (shared octave sums), for
     /// footprints where at least the coarsest octave is fully resolved (calibration only).
+    /// With `dout`, also the local slope -dp/d(offset) per target fraction.
+    #[allow(clippy::too_many_arguments)]
     pub fn coverage_resolved_many(
         &self,
         l: usize,
@@ -431,11 +448,12 @@ impl CloudNoise {
         off: [f64; 2],
         footprint_m: f64,
         out: &mut [f64],
+        dout: Option<&mut [f64]>,
     ) {
         let w: [f64; 4] = std::array::from_fn(|k| octave_weight(COVER_LAMBDA_M[k], footprint_m));
         let s = w.iter().take_while(|&&x| x >= 1.0).count();
         assert!(s >= 1, "coverage_resolved_many needs the coarsest octave resolved");
-        self.coverage_states(l, x_cov, 0.0, fcs, off, &w, s, out);
+        self.coverage_states(l, x_cov, 0.0, fcs, off, &w, s, out, dout);
     }
 
     /// Erosion factor 1 + sum w_j a_j n_j (always > 0; mean 1 at every footprint).

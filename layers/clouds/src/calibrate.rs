@@ -13,9 +13,11 @@
 //!   footprint), slot 1 at state 2 (8 and 4 km, the 1 km reference footprint), reused by the
 //!   finer states whose octaves average out within a cell (residual 0.35% at 500 m). One
 //!   offset for all states left a 1.4% mean-extinction step at the 2 km footprint over a
-//!   4 x 4 cell box, from the realized mean of the 4 km octave. Newton steps with the slope
-//!   from the D_0 density; each step's per-cell correction is deconvolved through the
-//!   bilinear cell-mean stencil so neighbouring nodes do not fight.
+//!   4 x 4 cell box, from the realized mean of the 4 km octave. Newton steps with each cell's
+//!   realized slope (measured in the same pass), floored at the global D_0 density; each
+//!   step's per-cell correction is deconvolved through the bilinear cell-mean stencil so
+//!   neighbouring nodes do not fight. Four iterations per state reach max 0.060 over all
+//!   cells of era5-2012-06-25T18, poles included (clouds-0009).
 //! * `cover_lod0` (f#): the cover used where no coverage octave is resolved (state 0, where
 //!   p = f# c exactly). Solved so that state 0 has the same mean extinction per cell as the
 //!   generated field: its bilinear cell mean equals (1/C) integral of the generated cell
@@ -58,11 +60,45 @@ fn idx(i: usize, j: usize) -> usize {
     i * NLON + j
 }
 
-/// Bilinear-interpolant mean over cell (i, j): separable [1/8, 3/4, 1/8] stencil.
+/// Latitude weights (north neighbour, own row, south neighbour) of the bilinear interpolant's
+/// mean over a cell of row `i`, with the metric's cos(lat) area weight over lat_c +- 0.125 deg
+/// (clamped at the poles). Within 0.003 of [1/8, 3/4, 1/8] equatorward of 85 deg; [0.083,
+/// 0.75, 0.167] in row 1 and [0, 0.67, 0.33] in the pole row, whose cells are half cells that
+/// shrink to a point (clouds-0009: the flat stencil left the pole row the globe's worst).
+fn lat_stencil(i: usize) -> [f64; 3] {
+    static T: std::sync::OnceLock<Vec<[f64; 3]>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        (0..NLAT)
+            .map(|i| {
+                const N: usize = 512;
+                let lat_c = 90.0 - GRID_DEG * i as f64;
+                let (mut sw, mut wn, mut ws) = (0.0, 0.0, 0.0);
+                for a in 0..N {
+                    let t = (a as f64 + 0.5) / N as f64 - 0.5; // cell units, north positive
+                    let lat = lat_c + GRID_DEG * t;
+                    if lat.abs() > 90.0 {
+                        continue;
+                    }
+                    let w = lat.to_radians().cos();
+                    sw += w;
+                    if t > 0.0 {
+                        wn += w * t;
+                    } else {
+                        ws -= w * t;
+                    }
+                }
+                [wn / sw, 1.0 - (wn + ws) / sw, ws / sw]
+            })
+            .collect()
+    })[i]
+}
+
+/// Bilinear-interpolant mean over cell (i, j): separable stencil, [1/8, 3/4, 1/8] in
+/// longitude and `lat_stencil` in latitude.
 fn stencil_mean(g: &[f64], i: usize, j: usize) -> f64 {
     let w = [0.125, 0.75, 0.125];
     let mut m = 0.0;
-    for (a, wa) in w.iter().enumerate() {
+    for (a, wa) in lat_stencil(i).iter().enumerate() {
         let ii = (i + a).saturating_sub(1).min(NLAT - 1);
         for (b, wb) in w.iter().enumerate() {
             let jj = (j + NLON + b - 1) % NLON;
@@ -105,7 +141,9 @@ fn trivial_cover(s: &Snapshot, l: usize, i: usize, j: usize) -> Option<f64> {
 
 /// Generated cell fraction per layer over cell (i, j) at `footprint_m` for each height-profile
 /// factor in `cs` (target fraction cover x c), sampled on the grid of `metrics::cell_cover`
-/// with spacing `spacing_m`. Layers with `active[l] == false` are not evaluated.
+/// with spacing `spacing_m`. Layers with `active[l] == false` are not evaluated. Entry
+/// `cs.len()` of each layer is the cell's realized slope -d(fraction)/d(offset) at `cs[0]`
+/// (offset shifted uniformly over the cell).
 #[allow(clippy::too_many_arguments)]
 fn cell_fractions(
     s: &Snapshot,
@@ -122,9 +160,10 @@ fn cell_fractions(
     let deg_m = 111_195.0;
     let n_lat = ((GRID_DEG * deg_m / spacing_m).round() as usize).max(1);
     let mut sum_w = 0.0;
-    let mut sum: [Vec<f64>; N_LAYERS] = std::array::from_fn(|_| vec![0.0; cs.len()]);
+    let mut sum: [Vec<f64>; N_LAYERS] = std::array::from_fn(|_| vec![0.0; cs.len() + 1]);
     let mut fcs = vec![0.0; cs.len()];
     let mut out = vec![0.0; cs.len()];
+    let mut dout = vec![0.0; cs.len()];
     for a in 0..n_lat {
         let lat = (lat_c - GRID_DEG / 2.0 + GRID_DEG * (a as f64 + 0.5) / n_lat as f64).clamp(-90.0, 90.0);
         let cl = lat.to_radians().cos();
@@ -150,10 +189,11 @@ fn cell_fractions(
                 for (f, cv) in fcs.iter_mut().zip(cs) {
                     *f = cover * cv;
                 }
-                noise.coverage_resolved_many(l, x, &fcs, off, footprint_m, &mut out);
+                noise.coverage_resolved_many(l, x, &fcs, off, footprint_m, &mut out, Some(&mut dout));
                 for (a, p) in acc.iter_mut().zip(&out) {
                     *a += w * p;
                 }
+                acc[cs.len()] += w * dout[0];
             }
         }
     }
@@ -196,11 +236,12 @@ fn measure(
                         let mut r = if active.iter().any(|&a| a) {
                             cell_fractions(s, noise, i, j, cs, footprint_m, spacing_m, active)
                         } else {
-                            std::array::from_fn(|_| vec![0.0; cs.len()])
+                            std::array::from_fn(|_| vec![0.0; cs.len() + 1])
                         };
                         for (l, t) in triv.iter().enumerate() {
                             if let Some(v) = t {
-                                r[l] = vec![*v; cs.len()];
+                                r[l] = vec![*v; cs.len() + 1];
+                                r[l][cs.len()] = 0.0;
                             }
                         }
                         *res[n].lock().unwrap() = r;
@@ -255,13 +296,21 @@ pub fn calibrate(
             if it == iterations {
                 continue;
             }
-            // Raising the threshold by d lowers the cover by about pdf(thr) d.
+            // Raising the threshold by d lowers the cell's cover by its realized slope x d. The
+            // global slope pdf_D0(thr) is right on average but not per cell: a small cell (near
+            // the poles, 28 km x under 2.4 km) sees a narrow sample of the coarse octaves, and
+            // its realized slope reached 3.5x the global one, so the step overshot by more than
+            // 2x and never converged (clouds-0009). Use the realized slope, but never below the
+            // global one: a cell in a flat tail (slope near 0) would otherwise jump to the
+            // opposite tail (experiments.jsonl).
             let rhs: Vec<f64> = nodes
                 .iter()
+                .zip(&m)
                 .zip(&errs)
-                .map(|(&(i, j), e)| {
+                .map(|((&(i, j), r), e)| {
                     let t = (s.layers[l].cover[idx(i, j)] as f64).clamp(0.02, 0.98);
-                    e / noise.pdf0(noise.inv_cdf(1.0 - t)).max(0.05)
+                    let global = noise.pdf0(noise.inv_cdf(1.0 - t)).max(0.05);
+                    e / r[l][1].max(global)
                 })
                 .collect();
             let mut delta = vec![0.0; NLAT * NLON];
