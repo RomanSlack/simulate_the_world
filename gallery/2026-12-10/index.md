@@ -60,3 +60,4 @@
 - `140-s8-chart-handoff.png`: switch difference vs one frame of camera motion at each candidate handoff distance (100 mm to 0.3 mm).
 - `140-s8-chart-pop.png`: frame-to-frame change along the recorded zoom: no spike at the 40 mm handoff; the hump between 10 mm and 0.1 mm is sub-pixel cell-wall shimmer (1 spp, no TAA).
 - `140-s8-zoom.mp4` (local only, 36 MB): the 20 s 1 m to 10 um zoom.
+- `240-s10-interim-first-ground.jpg`: **interim** (S10, first light): ground generated from measured soil data, no textures, camera 3 m from the ground. Left: alpine talus under Twin Peaks (Big Cottonwood Fm shale, siltstone, quartzite; Weibull block sizes). Middle: Gambel oak litter over Hades loam (Ferguson Canyon). Right: Little Cottonwood fan, rounded granite and quartzite clasts on dark Harkers loam. Uncalibrated, colours and leaf shapes not yet tuned.
