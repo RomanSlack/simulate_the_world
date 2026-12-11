@@ -185,7 +185,22 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
     let cl = (c + view.eye).length();
     let beyond = ((cl + rad).max(OCCLUDER_R).powi(2) - OCCLUDER_R * OCCLUDER_R).sqrt();
     let horizon_slack = (view.dh + beyond - (dist - rad)) / rad;
-    let mut ev = NodeEval { page, hmin, hmax, cell_m, dist: (dist - rad).max(1e-3), fate: Fate::CulledFrustum, frustum_slack, horizon_slack };
+    // terrain-0004: also the distance to the vertical cylinder around the same points (the
+    // GPU's `eval_child`): a tall pad (240 m on level 11 data) no longer splits every node
+    // near a camera flying below it. Both shapes contain the node.
+    let up = (c + view.eye).normalize();
+    let (mut hv, mut hh) = (0.0f64, 0.0f64);
+    for q in &pts {
+        let d = *q - c;
+        let v = d.dot(up);
+        hv = hv.max(v.abs());
+        hh = hh.max((d - v * up).length());
+    }
+    let sag = edge * edge / (4.0 * 6.3e6);
+    let qv = -c.dot(up);
+    let qh = (-c - qv * up).length();
+    let cyl = (qh - hh - sag).max(0.0).hypot((qv.abs() - hv - sag).max(0.0));
+    let mut ev = NodeEval { page, hmin, hmax, cell_m, dist: (dist - rad).max(cyl).max(1e-3), fate: Fate::CulledFrustum, frustum_slack, horizon_slack };
     if frustum_slack < 0.0 {
         return ev;
     }

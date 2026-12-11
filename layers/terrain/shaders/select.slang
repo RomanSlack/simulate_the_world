@@ -474,7 +474,25 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         r.stat = 3u;
         return r;
     }
-    float dd = max(dist - rad, 1e-3);
+    // terrain-0004: also the distance to the vertical cylinder around the same 18 points.
+    // Where the refinement pad dwarfs the node (coarse data: 240 m at level 11 data) the
+    // sphere swallows a camera flying 150 m above ground and every node near it splits to
+    // the cap (10^7 nodes, list overflow, holes). Both shapes contain the node, so the
+    // larger distance is still a lower bound.
+    float3 up = normalize(sp.cam_e.xyz + c);
+    float hv = 0.0, hh = 0.0;
+    for (uint k = 0u; k < 18u; k++)
+    {
+        float3 q = pts[k] - c;
+        float v = dot(q, up);
+        hv = max(hv, abs(v));
+        hh = max(hh, length(q - v * up));
+    }
+    float sag = edge * edge / (4.0 * 6.3e6);
+    float qv = -dot(c, up);
+    float qh = length(-c - qv * up);
+    float2 cyl = max(float2(qh - hh - sag, abs(qv) - hv - sag), float2(0.0, 0.0));
+    float dd = max(max(dist - rad, length(cyl)), 1e-3);
     r.cell_m = edge / 8.0;
     bool want = r.cell_m / dd * sp.p.x > sp.p.y;
     r.split = C < sp.q.x && want;

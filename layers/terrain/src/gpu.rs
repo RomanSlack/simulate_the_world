@@ -1,9 +1,11 @@
 //! GPU side: page pool, cluster vertex pool, the generation pass and a forward debug
 //! draw pass, both registered in render-core's frame graph.
 //!
-//! - `terrain.generate` (compute, 1 dispatch): new clusters' 81 vertices, 8 bytes each.
+//! - `terrain.generate` (compute, 1 dispatch): new clusters' 81 vertices, 12 bytes each
+//!   (height, normal, and the parent level's height and normal for the morph).
 //! - `terrain.draw_forward` (raster, 1 indexed instanced draw): all selected clusters,
-//!   positions from `rel_offset`, Lambert sun plus sky light and haze. This is a stand-in
+//!   positions from `rel_offset`, heights and normals morphed toward the parent level's
+//!   (CDLOD-style, terrain-0004, [`crate::morph`]), Lambert sun plus sky light and haze. This is a stand-in
 //!   until materials and the visibility-buffer resolve exist; it writes its own colour and
 //!   depth targets (`terrain.color`, `terrain.depth`).
 //!
@@ -45,8 +47,9 @@ pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
 pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// Bytes per vertex in the pool (budget: at most 12).
-pub const VERTEX_BYTES: u64 = 8;
+/// Bytes per vertex in the pool (budget: at most 12): height f32, normal and parent-level
+/// normal as octahedral 12 + 12 bits, parent-level height minus height as f16.
+pub const VERTEX_BYTES: u64 = 12;
 pub const VERTS_PER_CLUSTER: u32 = 81;
 pub const MAX_JOBS: u32 = 1 << 16;
 
@@ -60,6 +63,11 @@ pub struct GenJob {
     pub info: [u32; 4],
     /// Slot record written by the generation pass: (skirt depth m, h_ref, geoid N, 0).
     pub misc: [f32; 4],
+    /// The level V - 1 page when the cluster's page level P equals its vertex level V
+    /// (the parent level's surface for the morph), as `page_base`; slot -1 if none.
+    pub cpage_base: [i32; 4],
+    /// (offset - h_ref, scale, 0, 0) of that page.
+    pub cpage_q: [f32; 4],
 }
 
 #[repr(C)]
@@ -85,7 +93,12 @@ pub struct DrawUniforms {
     pub sun: [f32; 4],
     pub sky: [f32; 4],
     pub haze: [f32; 4],
+    /// (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 0; 0)
     pub tint: [f32; 4],
+    /// (px per radian / target px, S0, S1, 1 = morph on)
+    pub morph: [f32; 4],
+    /// Selection camera minus projection camera, ECEF metres (metrics only).
+    pub eye: [f32; 4],
 }
 
 /// Lighting and output settings of a view.
@@ -173,6 +186,16 @@ pub struct TerrainGpu {
     pub(crate) page_events: Vec<(u32, PageKey, Option<PageKey>)>,
     /// GPU-driven selection state (terrain-0003), if enabled.
     pub(crate) gsel: Option<Box<crate::gpu_select::GpuSelect>>,
+    /// Morph toward the parent level (terrain-0004). Off draws every cluster at its
+    /// own level, as before terrain-0004 (metrics only).
+    pub morph: bool,
+    /// Target px of the selection that chose the clusters (the morph factor depends
+    /// on it); `prepare_gpu` sets it from its `SelectParams`, `prepare` uses it as is.
+    pub morph_target_px: f64,
+    /// Skirt depth scale: 1 normal, 0 no skirts (metrics only).
+    pub skirt_scale: f32,
+    /// Write normals instead of shaded colour (metrics only).
+    pub show_normals: bool,
 }
 
 fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -257,6 +280,10 @@ impl TerrainGpu {
             instances: Vec::new(),
             page_events: Vec::new(),
             gsel: None,
+            morph: true,
+            morph_target_px: 4.0,
+            skirt_scale: 1.0,
+            show_normals: false,
         }
     }
 
@@ -312,6 +339,19 @@ impl TerrainGpu {
         panic!("no resident ancestor page for {want:?} (pin_coarse not called?)");
     }
 
+    /// The parent level's page of a cluster with vertex level `v` drawn from page `pk`:
+    /// needed only when `pk` is at level `v` (otherwise the parent level uses `pk`
+    /// too), and not for the coarsest pages (the roots have no parent level).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn coarse_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, pk: PageKey, v: u32, ic: u64, jc: u64, uploads: &mut u32, budget: Option<u32>) -> Option<(PageKey, u32)> {
+        if pk.level as u32 != v || pk.level <= MIN_PAGE_LEVEL {
+            return None;
+        }
+        let want = PageStore::key_at(pk.level - 1, pk.face, ic, jc);
+        let (k, s, _) = self.page_slot(gpu, graph, t, want, ic, jc, uploads, budget);
+        Some((k, s))
+    }
+
     /// Builds this frame's generation jobs and instance list, writes the buffers.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, cam: &CameraState, sel: &[Selected], look: &Look, budget: Budget) -> FrameStats {
@@ -325,6 +365,7 @@ impl TerrainGpu {
             let (face, i0, j0, size) = s.key.footprint();
             let (ic, jc) = (i0 + size / 2, j0 + size / 2);
             let (pk, pslot, fb) = self.page_slot(gpu, graph, t, s.page, ic, jc, &mut uploads, budget.page_uploads);
+            let coarse = self.coarse_page(gpu, graph, t, pk, s.key.level as u32 + 3, ic, jc, &mut uploads, budget.page_uploads);
             st.page_fallbacks += fb as u32;
             let ck = (s.key, pk.level);
             let slot = if let Some(&v) = self.slot_map.get(&ck) {
@@ -347,7 +388,7 @@ impl TerrainGpu {
                 self.slots.keys[v] = Some(ck);
                 self.slot_map.insert(ck, v as u32);
                 let v = v as u32;
-                self.jobs.push(make_job(t, s, pk, pslot, v));
+                self.jobs.push(make_job(t, s, pk, pslot, v, coarse));
                 v
             };
             self.slots.used[slot as usize] = self.frame;
@@ -369,9 +410,33 @@ impl TerrainGpu {
         }
         let gp = GenParams { ls: t.ls.state, counts: [self.jobs.len() as u32, 0, 0, 0] };
         q.write_buffer(r.buffer(GEN_PARAMS), 0, bytemuck::bytes_of(&gp));
-        q.write_buffer(r.buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&draw_uniforms(cam, look)));
+        q.write_buffer(r.buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&self.draw_uniforms(cam, cam, look)));
         self.counts.set((self.jobs.len() as u32, self.instances.len() as u32));
         st
+    }
+
+    /// Rewrites the draw uniforms for a repeat of the last frame (`graph.run_frame`
+    /// without a new `prepare`/`prepare_gpu`: the same clusters, morph factors from
+    /// `cam_sel`, the selection camera) seen from `cam_proj`. With `cam_proj ==
+    /// cam_sel` this applies changed `skirt_scale`, `morph` or `show_normals`.
+    /// Metrics only (cracks and pops, `terrain-crack-bench`).
+    pub fn redraw(&self, gpu: &GpuContext, graph: &FrameGraph, cam_proj: &CameraState, cam_sel: &CameraState, look: &Look) {
+        gpu.queue.write_buffer(graph.resources().buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&self.draw_uniforms(cam_proj, cam_sel, look)));
+    }
+
+    /// Draw uniforms: projection from `cam_proj`, positions, haze and morph factors
+    /// relative to `cam_sel` (the camera the clusters were selected for).
+    pub(crate) fn draw_uniforms(&self, cam_proj: &CameraState, cam_sel: &CameraState, look: &Look) -> DrawUniforms {
+        let mut du = draw_uniforms(cam_proj, look);
+        du.haze = draw_uniforms(cam_sel, look).haze;
+        if self.show_normals {
+            du.tint[0] = 2.0;
+        }
+        du.tint[1] = self.skirt_scale;
+        du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
+        let e = cam_sel.pos - cam_proj.pos;
+        du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
+        du
     }
 
     /// Slot of a resident cluster (tests and metrics).
@@ -380,7 +445,7 @@ impl TerrainGpu {
     }
 
     /// Reads back the 81 vertices of `slots` (blocks; tests and metrics only).
-    pub fn read_vertices(&self, gpu: &GpuContext, graph: &mut FrameGraph, slots: &[u32]) -> Vec<[u32; 2]> {
+    pub fn read_vertices(&self, gpu: &GpuContext, graph: &mut FrameGraph, slots: &[u32]) -> Vec<[u32; 3]> {
         graph.finish(gpu);
         let src = graph.resources().buffer(VERTICES);
         let per = VERTS_PER_CLUSTER as u64 * VERTEX_BYTES;
@@ -397,7 +462,7 @@ impl TerrainGpu {
         gpu.queue.submit([enc.finish()]);
         dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        let out = bytemuck::cast_slice::<u8, [u32; 2]>(&dst.slice(..).get_mapped_range().expect("mapped")).to_vec();
+        let out = bytemuck::cast_slice::<u8, [u32; 3]>(&dst.slice(..).get_mapped_range().expect("mapped")).to_vec();
         dst.unmap();
         out
     }
@@ -437,8 +502,9 @@ impl TerrainGpu {
 }
 
 /// The generation job (including the slot record the pass writes) of a selected
-/// cluster using page `pk`.
-pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u32) -> GenJob {
+/// cluster using page `pk`, and the parent level's page `coarse` (see
+/// [`TerrainGpu::coarse_page`]).
+pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u32, coarse: Option<(PageKey, u32)>) -> GenJob {
     let (face, i0, j0, size) = s.key.footprint();
     let (ic, jc) = (i0 + size / 2, j0 + size / 2);
     let v = s.key.level as u32 + 3;
@@ -446,7 +512,7 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
     let sv = v as i64 - sh;
     assert!((0..=22).contains(&sv), "V - P = {sv} out of range");
     let page = t.store.get(pk).unwrap();
-    let base = |c0: u64, p: u32| -> i32 {
+    let base = |c0: u64, p: u32, sv: i64| -> i32 {
         let vertex0 = (c0 >> (32 - v)) as i64;
         let origin = (p as i64 * 64 - 2) << sv;
         i32::try_from(vertex0 - origin).expect("page base fits i32")
@@ -455,14 +521,24 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
     let n = stw_planet_shape::cube::finest_to_normal(face, ic, jc);
     let (lat, lon) = geodetic_from_normal(n);
     let gn = if geoid::global_grid().is_some() { geoid::geoid_n(lat, lon) } else { 0.0 };
-    GenJob {
+    let mut job = GenJob {
         anchor,
-        page_base: [base(i0, pk.pi), base(j0, pk.pj), sv as i32, pslot as i32],
+        page_base: [base(i0, pk.pi, sv), base(j0, pk.pj, sv), sv as i32, pslot as i32],
         page_q: [(page.dir.offset as f64 - s.h_ref) as f32, page.dir.scale, page_finest_m(pk) as f32, 0.0],
         lattice: [face as u32, i0 as u32, j0 as u32, v],
         info: [out_slot, pk.level as u32, 0, 0],
         misc: [(3.0 * s.cell_m).max(0.05) as f32, s.h_ref as f32, gn as f32, 0.0],
+        cpage_base: [0, 0, 0, -1],
+        cpage_q: [0.0; 4],
+    };
+    if let Some((ck, cslot)) = coarse {
+        let sc = v as i64 - ck.level as i64;
+        assert!((1..=22).contains(&sc), "V - P_c = {sc} out of range");
+        let cp = t.store.get(ck).unwrap();
+        job.cpage_base = [base(i0, ck.pi, sc), base(j0, ck.pj, sc), sc as i32, cslot as i32];
+        job.cpage_q = [(cp.dir.offset as f64 - s.h_ref) as f32, cp.dir.scale, 0.0, 0.0];
     }
+    job
 }
 
 /// Reference heights are rounded to 1/256 m so they are exact in f32 (|h| < 2^16 m):
@@ -471,7 +547,7 @@ pub fn quantize_href(h: f64) -> f64 {
     (h * 256.0).round() / 256.0
 }
 
-pub(crate) fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
+fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
     let vp: Mat4 = view_proj_rte(cam);
     let mut face = [[0.0f32; 4]; 18];
     for f in 0..6u8 {
@@ -491,7 +567,9 @@ pub(crate) fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         sun: [s.x, s.y, s.z, look.sun_intensity],
         sky: [look.sky[0], look.sky[1], look.sky[2], look.ambient],
         haze: [look.haze_sigma0, look.haze_scale_h, (h_cam - gn) as f32, 0.0],
-        tint: [look.debug_levels as u32 as f32, 0.0, 0.0, 0.0],
+        tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
+        morph: [0.0; 4],
+        eye: [0.0; 4],
     }
 }
 
