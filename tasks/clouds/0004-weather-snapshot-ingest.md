@@ -2,10 +2,10 @@
 id: clouds-0004
 layer: clouds
 title: "Weather snapshot: pick the default Natural Present day and ingest ERA5 cloud columns"
-status: open
-owner:
+status: claimed
+owner: claude-agent-clouds2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [clouds-0001]
 metric: clouds.cover_vs_source (source side), clouds.cover_vs_modis (baseline)
 ---

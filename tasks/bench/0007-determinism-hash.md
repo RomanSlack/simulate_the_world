@@ -2,10 +2,10 @@
 id: bench-0007
 layer: bench
 title: "Determinism hash over node payloads, poses, and per-GPU image hashes"
-status: open
-owner:
+status: claimed
+owner: claude-agent-bench2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [bench-0003]
 metric: bench.determinism_pass
 ---

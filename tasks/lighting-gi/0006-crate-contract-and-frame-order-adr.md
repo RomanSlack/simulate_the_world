@@ -2,10 +2,10 @@
 id: lighting-gi-0006
 layer: lighting-gi
 title: "Crate stw-lighting-gi, light-input contract, history-free mode, and the frame-order ADR"
-status: open
-owner:
+status: claimed
+owner: claude-agent-light2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0003]
 metric: lighting.determinism
 ---

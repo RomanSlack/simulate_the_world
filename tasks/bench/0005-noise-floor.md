@@ -2,10 +2,10 @@
 id: bench-0005
 layer: bench
 title: "Measure the perf noise floor and write noise.json"
-status: open
-owner:
+status: claimed
+owner: claude-agent-bench2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [bench-0003]
 metric: bench.perf_noise_p50_pct
 ---

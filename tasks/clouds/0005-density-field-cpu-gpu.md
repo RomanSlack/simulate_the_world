@@ -2,10 +2,10 @@
 id: clouds-0005
 layer: clouds
 title: "Cloud density function: CPU reference and Slang, coverage-preserving downscaling"
-status: open
-owner:
+status: claimed
+owner: claude-agent-clouds2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [clouds-0001]
 metric: clouds.cover_vs_source, clouds.size_distribution_slope, clouds.determinism
 ---

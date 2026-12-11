@@ -2,10 +2,10 @@
 id: ocean-0002
 layer: ocean
 title: "Water BRDF (Cox-Munk glint, Fresnel, slope budget) on CPU and GPU, with the glint physics test"
-status: open
-owner:
+status: claimed
+owner: claude-agent-ocean
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [ocean-0001]
 metric: ocean.glint_radiance_err
 ---
