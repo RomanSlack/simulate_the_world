@@ -33,6 +33,8 @@ cargo build --release
 
 CPU selection (naive, single-threaded, full traversal every frame): 5 ms during descent, 10 to 14 ms p50 and up to 60 ms in stress and landing. **Unreliable as absolute numbers**: the machine was under heavy unrelated load (load average about 46 on 16 threads) during all runs. The scaling (cost grows with visited nodes) is what matters.
 
+> **Correction (from spike S1b, same day):** even the "final run under the lock" below was taken with the GPU mostly at 660 MHz instead of 2,835 MHz (the repeat trick was not enough to wake it). S1b re-measured with the GPU verified at full clock in 274 of 278 power-state samples: drawing 2 px terrain (10 to 14 M triangles) costs about 0.9 to 1.3 ms with hardware rasterization, not 4 to 8 ms. Treat the draw timings in this file as roughly 4x too high. See [../s1b-gpu-selection/README.md](../s1b-gpu-selection/README.md).
+
 ## Verdict
 
 - **The feared risk is retired for heightfield terrain.** Generating clusters live costs about 0.04 ms per frame at the stress case, 1 to 3% of the 1.5 ms generation budget. Nanite's offline simplification step is not needed when the generator produces each level of detail directly.
