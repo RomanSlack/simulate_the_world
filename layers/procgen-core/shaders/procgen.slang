@@ -165,3 +165,134 @@ float rand01(uint s)
 {
     return float(s >> 8u) * (1.0 / 16777216.0);
 }
+
+// ---------------------------------------------------------------- noise
+// Mirrors src/noise.rs (gnoise, fbm). Octave w has wavelength 2^w finest
+// units, w in 1..32. Face-local lattice (face seams: procgen-core-0007).
+
+static const float2 GRAD16[16] = {
+    float2(1.0, 0.0), float2(0.9238795, 0.38268343), float2(0.70710677, 0.70710677), float2(0.38268343, 0.9238795),
+    float2(0.0, 1.0), float2(-0.38268343, 0.9238795), float2(-0.70710677, 0.70710677), float2(-0.9238795, 0.38268343),
+    float2(-1.0, 0.0), float2(-0.9238795, -0.38268343), float2(-0.70710677, -0.70710677), float2(-0.38268343, -0.9238795),
+    float2(0.0, -1.0), float2(0.38268343, -0.9238795), float2(0.70710677, -0.70710677), float2(0.9238795, -0.38268343)
+};
+static const float NOISE_NORM = 1.4142135;
+static const uint NOISE_TAG = 65536u; // reserved upper bits of key word 0
+static const float E_ABS = 0.249008;
+static const float E_ONE_MINUS_ABS_SQ = 0.594931;
+
+static const uint T_PLAIN = 0u;
+static const uint T_RIDGED = 1u;
+static const uint T_BILLOW = 2u;
+static const uint T_RIDGED_SQUARED = 3u;
+static const uint T_S1_RIDGED = 4u; // negative control only, not zero-mean
+
+struct LatticePoint
+{
+    uint face;
+    uint i;
+    uint j;
+    float2 sub; // sub-unit offset in [0, 1), finest units
+};
+
+uint2 pcg2d(uint2 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v = v ^ (v >> 16u);
+    v.x += v.y * 1664525u;
+    v.y += v.x * 1664525u;
+    v = v ^ (v >> 16u);
+    return v;
+}
+
+// Per-octave seed; ls = seed_layer_state(.., 3) of the calling layer.
+uint2 noise_octave_seed(uint4 ls, uint face, uint w, uint stream)
+{
+    return seed4_cell(ls, uint3(NOISE_TAG | (face << 8u) | w, 0u, 0u), stream).xy;
+}
+
+float2 noise_grad(uint ix, uint iy, uint2 s)
+{
+    return GRAD16[pcg2d(uint2(ix ^ s.x, iy ^ s.y)).x >> 28u];
+}
+
+// 2^-w, exact.
+float noise_inv_size(uint w)
+{
+    return asfloat((127u - w) << 23u);
+}
+
+// In-cell fraction: exact for w <= 24, top 24 bits of the remainder above.
+float noise_fraction(uint c, uint w, float sub)
+{
+    float inv = noise_inv_size(w);
+    uint rem = c & (0xffffffffu >> ((32u - w) & 31u));
+    float base = (w <= 24u) ? float(rem) * inv : float(rem >> ((w - 24u) & 31u)) * (1.0 / 16777216.0);
+    return base + sub * inv;
+}
+
+// Quintic fade, evaluated on the half nearer its own endpoint: near t = 1 the
+// direct form cancels (-9 + 10) and loses 1e-6; 1 - t is exact for t >= 0.5.
+float fade_poly(float s) { return s * s * s * (s * (s * 6.0 - 15.0) + 10.0); }
+float fade(float t) { return (t <= 0.5) ? fade_poly(t) : 1.0 - fade_poly(1.0 - t); }
+float dfade(float t) { float q = t * (1.0 - t); return 30.0 * q * q; }
+
+// Gradient noise: (value in about [-1, 1], d/dI, d/dJ per finest unit).
+float3 gnoise(LatticePoint p, uint w, uint2 s)
+{
+    uint ix = (w >= 32u) ? 0u : (p.i >> (w & 31u));
+    uint iy = (w >= 32u) ? 0u : (p.j >> (w & 31u));
+    float fx = noise_fraction(p.i, w, p.sub.x);
+    float fy = noise_fraction(p.j, w, p.sub.y);
+    float2 ga = noise_grad(ix, iy, s);
+    float2 gb = noise_grad(ix + 1u, iy, s);
+    float2 gc = noise_grad(ix, iy + 1u, s);
+    float2 gd = noise_grad(ix + 1u, iy + 1u, s);
+    float va = ga.x * fx + ga.y * fy;
+    float vb = gb.x * (fx - 1.0) + gb.y * fy;
+    float vc = gc.x * fx + gc.y * (fy - 1.0);
+    float vd = gd.x * (fx - 1.0) + gd.y * (fy - 1.0);
+    float ux = fade(fx);
+    float uy = fade(fy);
+    float dux = dfade(fx);
+    float duy = dfade(fy);
+    float k1 = vb - va;
+    float k2 = vc - va;
+    float k3 = va - vb - vc + vd;
+    float x0 = va + (vb - va) * ux;
+    float x1 = vc + (vd - vc) * ux;
+    float v = x0 + (x1 - x0) * uy; // nested lerps
+    float dx = ga.x + (gb.x - ga.x) * ux + (gc.x - ga.x) * uy + (ga.x - gb.x - gc.x + gd.x) * ux * uy + dux * (k1 + k3 * uy);
+    float dy = ga.y + (gb.y - ga.y) * ux + (gc.y - ga.y) * uy + (ga.y - gb.y - gc.y + gd.y) * ux * uy + duy * (k2 + k3 * ux);
+    float inv = noise_inv_size(w);
+    return float3(v * NOISE_NORM, dx * NOISE_NORM * inv, dy * NOISE_NORM * inv);
+}
+
+// Transformed value and derivative factor (see Transform in src/noise.rs).
+float2 noise_transform(uint t, float n)
+{
+    float sgn = (n < 0.0) ? -1.0 : 1.0;
+    if (t == T_RIDGED) return float2(E_ABS - abs(n), -sgn);
+    if (t == T_BILLOW) return float2(abs(n) - E_ABS, sgn);
+    if (t == T_RIDGED_SQUARED)
+    {
+        float a = 1.0 - abs(n);
+        return float2(a * a - E_ONE_MINUS_ABS_SQ, -2.0 * a * sgn);
+    }
+    if (t == T_S1_RIDGED) return float2(0.55 - abs(n), -sgn);
+    return float2(n, 1.0);
+}
+
+// One fbm term: amp * weight * transform(gnoise), with the fbm band-limit rule
+// (skip w < vertex_spacing_w + 1, weight the shortest included octave by morph).
+float3 fbm_term(uint4 ls, LatticePoint p, uint w, float amp, uint transform, uint vertex_spacing_w, float morph, uint stream)
+{
+    if (w < vertex_spacing_w + 1u) return float3(0.0, 0.0, 0.0);
+    float weight = (w == vertex_spacing_w + 1u) ? morph : 1.0;
+    float3 n = gnoise(p, w, noise_octave_seed(ls, p.face, w, stream));
+    float2 t = noise_transform(transform, n.x);
+    float a = amp * weight;
+    return float3(a * t.x, a * t.y * n.y, a * t.y * n.z);
+}

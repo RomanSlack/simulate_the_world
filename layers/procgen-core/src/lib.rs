@@ -5,6 +5,7 @@
 //! twin with identical integer semantics (tests in `tests/gpu_*.rs`).
 
 pub mod key;
+pub mod noise;
 pub mod seed;
 
 pub use key::{CanonPoint, CellKey, Dir, Neighbor, ObjectKey, PartKey, canonicalize};

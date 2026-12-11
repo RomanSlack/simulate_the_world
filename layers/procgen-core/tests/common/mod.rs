@@ -103,6 +103,20 @@ pub fn golden_cell_keys() -> Vec<CellKey> {
         .collect()
 }
 
+/// Sample point g of the noise parity runs (identical to test_noise.slang).
+pub fn sample_point(g: u32) -> stw_procgen_core::noise::LatticePoint {
+    let h = stw_procgen_core::pcg4d([g, 0x9e37_79b9, 0x7f4a_7c15, 0x51ed_270b]);
+    stw_procgen_core::noise::LatticePoint {
+        face: (h[0] % 6) as u8,
+        i: h[1],
+        j: h[2],
+        sub: [
+            (h[3] & 0xffff) as f32 / 65536.0,
+            (h[3] >> 16) as f32 / 65536.0,
+        ],
+    }
+}
+
 /// FNV-1a 64 over a word stream (fixture digests).
 pub fn fnv1a64(words: impl IntoIterator<Item = u32>) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
