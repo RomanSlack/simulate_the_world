@@ -9,6 +9,7 @@ members = [
     "layers/celestial",
     "layers/clouds",
     "layers/core-coords",
+    "layers/ecology",
     "layers/flight-camera",
     "layers/lighting-gi",
     "layers/ocean",
@@ -56,6 +57,9 @@ debug = 1
 [profile.dev.package.stw-trees-conifer]
 opt-level = 3
 [profile.dev.package.stw-world-state]
+opt-level = 3
+# ecology tests check the pyramid and CPU vs GPU over 10^6 points on real pages.
+[profile.dev.package.stw-ecology]
 opt-level = 3
 [profile.dev.package.blake3]
 # clouds tests build a 128^3 noise volume and 2^20-sample CDF tables (minutes unoptimized).

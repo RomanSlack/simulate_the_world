@@ -1,0 +1,20 @@
+[package]
+name = "stw-ecology"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ecology: what grows where. Community fields (BpS downscaled on terrain), stratum cover, area-weighted pyramid"
+
+[lints]
+workspace = true
+
+[dependencies]
+stw-procgen-core = { path = "../procgen-core" }
+
+[dev-dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+pollster.workspace = true
+bytemuck.workspace = true
+serde_json.workspace = true
+stw-planet-shape = { path = "../planet-shape" }
