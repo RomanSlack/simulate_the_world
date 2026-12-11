@@ -1,0 +1,33 @@
+# Bench scene: celestial/night-sky-twin-peaks (celestial-0007).
+# Moonless winter night on Twin Peaks: the worst case for pass celestial.sky (every star
+# and the Milky Way drawn) and the photometry and astrometry check of the star splats.
+# Engine path (shipping): atmosphere.lut, atmosphere.sky, atmosphere.composite, then
+# celestial.sky (discs, Milky Way cube, star splats) added into color.hdr; vis.depth all
+# sky. Star data: research profile (Hipparcos and Tycho-2 points V < 8, Gaia DR3 Milky
+# Way; CC BY-NC 3.0 IGO) from $STW_DATA/derived/celestial, never in git.
+
+name = "celestial/night-sky-twin-peaks"
+generator = "layers/celestial/examples/celestial-gpu.rs (stars, timing night)"
+utc = "2026-01-18T06:00:00"  # UT1 = UTC assumed (1.2 arcsec of hour angle in 2026)
+site = "Twin Peaks, 40.659 N, 111.660 W, 3,456 m (WGS84)"
+sky = "Moon at -69 deg elevation, 0.5% lit (JPL Horizons); Sun below -18 deg (astronomical night)"
+atmosphere = "AtmosphereParams::natural_present_slc (ground 1,300 m)"
+refraction = "Saemundsson 1986 / Bennett 1982 at the standard atmosphere's pressure and temperature at the camera (scale 0.70)"
+
+[metric.photometry]
+name = "celestial.star_photometry_err"
+definition = "luminance magnitude difference between the splat energy (7 x 7 px, ring background removed, times the exact pixel solid angle, over pre_exposure) and the catalogue irradiance times the atmosphere's LUT transmittance along the apparent direction; RMS over all isolated stars in 150 fields of 1 deg (1920 x 1080) centred near random V < 7 stars above 20 deg"
+threshold = { mag_rms = 0.05 }
+run = "tools/gpu-lock --shared $CARGO_TARGET_DIR/release/examples/celestial-gpu stars $STW_DATA/derived/celestial/erfa_altaz_night_twin_peaks.csv"
+
+[metric.astrometry]
+name = "celestial.star_astrometry_err_px"
+definition = "distance between each splat's luminance centroid and the ERFA atco13 place (IAU 2006/2000A, airless) refracted by the engine's formula and projected in f64; same stars and fields"
+threshold = { px = 0.1 }
+reference = "layers/celestial/tools/erfa_night_altaz.py (pyerfa 2.0.1.5) -> $STW_DATA/derived/celestial/erfa_altaz_night_twin_peaks.csv"
+
+[metric.timing]
+name = "pass.celestial"
+definition = "GPU ms p99 of celestial.sky at 1920 x 1080, per-pass timestamps, busy pass ahead, 24 views (pitch 30 and 60 deg at 60 deg fov, zenith at 90 deg fov, 8 azimuths each), pre_exposure of a 1e-3 cd/m^2 adaptation"
+threshold = { ms_p99 = 0.08 }
+run = "tools/gpu-lock $CARGO_TARGET_DIR/release/examples/celestial-gpu timing night"

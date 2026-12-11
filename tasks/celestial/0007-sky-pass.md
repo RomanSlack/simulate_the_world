@@ -2,7 +2,7 @@
 id: celestial-0007
 layer: celestial
 title: GPU pass celestial.sky (discs, stars, Milky Way, refraction) in the frame graph
-status: claimed
+status: review
 owner: claude-agent-celestial3
 branch: celestial/0007-sky-pass
 claimed_at: 2026-12-11

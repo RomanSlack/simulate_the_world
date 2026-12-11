@@ -4,11 +4,29 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Sun and Moon ephemeris (series fitted to JPL DE440), Earth orientation, topocentric directions, solar spectrum, stars"
+description = "Sun and Moon ephemeris (series fitted to JPL DE440), Earth orientation, topocentric directions, solar spectrum, stars, and the celestial.sky GPU pass"
 
 [dependencies]
 glam = { workspace = true }
 stw-planet-shape = { path = "../planet-shape" }
+# SimTime (core-coords-0006): Tt converts to and from it.
+stw-core-coords = { path = "../core-coords" }
+# celestial.sky (celestial-0007): a render-core pass; Slang SPIR-V through naga (ADR 0001).
+stw-render-core = { path = "../render-core" }
+wgpu = { workspace = true, features = ["spirv"] }
+bytemuck = { workspace = true }
+
+[dev-dependencies]
+# The GPU bench example and tests build the atmosphere passes around celestial.sky.
+# A dev-dependency cycle (stw-atmosphere depends on this crate) is allowed by Cargo.
+stw-atmosphere = { path = "../atmosphere" }
+# Bench path poses for the dive timing.
+stw-flight-camera = { path = "../flight-camera" }
+serde_json = { workspace = true }
+
+[[example]]
+name = "celestial-gpu"
+path = "examples/celestial-gpu.rs"
 
 [lints]
 workspace = true
