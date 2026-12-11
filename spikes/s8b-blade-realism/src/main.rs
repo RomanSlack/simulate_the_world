@@ -56,6 +56,16 @@ struct Draw {
     kind: [u32; 4],
 }
 
+fn halton(mut i: u32, b: u32) -> f64 {
+    let (mut f, mut r) = (1.0, 0.0);
+    while i > 0 {
+        f /= b as f64;
+        r += f * (i % b) as f64;
+        i /= b;
+    }
+    r
+}
+
 fn lowbias32(mut x: u32) -> u32 {
     x ^= x >> 16;
     x = x.wrapping_mul(0x7feb352d);
@@ -275,6 +285,14 @@ struct Gpu {
     gbuf: wgpu::Buffer,
     gbg: wgpu::BindGroup,
     post_bg: wgpu::BindGroup,
+    // S8b temporal accumulation: ping-pong history, post reads the TAA output
+    taa: wgpu::RenderPipeline,
+    taa_ub: wgpu::Buffer,
+    hist_views: [wgpu::TextureView; 2],
+    taa_bgs: [wgpu::BindGroup; 2],  // [i]: reads history i, written into 1 - i
+    post_taa_bgs: [wgpu::BindGroup; 2], // [i]: post reading history i
+    taa_state: std::cell::RefCell<Option<(DMat4, DVec3)>>, // previous unjittered view-proj, camera position
+    taa_frame: std::cell::Cell<u32>,
     draw_bufs: Vec<wgpu::Buffer>,
     draw_bgs: Vec<wgpu::BindGroup>,
     meshes: Vec<Mesh>, // 0 ground, 1 background blades, 2 hero
@@ -318,6 +336,7 @@ struct Look {
     steps: i32,
     sem: f32,
     halfres: bool, // half-resolution relief prepass
+    taa: bool,     // temporal accumulation
     jit: (f64, f64), // subpixel projection offset (px), for supersampled references
     focus_look: bool, // focus on the look point instead of the target stoma
 }
@@ -501,6 +520,58 @@ impl Gpu {
             cache: None,
         });
 
+        let taa_sm = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("taa"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("taa.wgsl").into()),
+        });
+        let t_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[ubo(0, wgpu::ShaderStages::FRAGMENT), texe(1), texe(2), texe(3)],
+        });
+        let taa_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&t_bgl)],
+            ..Default::default()
+        });
+        let taa = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("taa"),
+            layout: Some(&taa_layout),
+            vertex: wgpu::VertexState { module: &taa_sm, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &taa_sm,
+                entry_point: Some("fs_taa"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let taa_ub = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("taa"),
+            size: 160,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let hist_views = [
+            tex(wgpu::TextureFormat::Rgba16Float, rt, "hist0").create_view(&Default::default()),
+            tex(wgpu::TextureFormat::Rgba16Float, rt, "hist1").create_view(&Default::default()),
+        ];
+        let mk_taa_bg = |src: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &t_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: taa_ub.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&hdr_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dep_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(src) },
+                ],
+            })
+        };
+        let taa_bgs = [mk_taa_bg(&hist_views[0]), mk_taa_bg(&hist_views[1])];
         let pre = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("pre"),
             layout: Some(&pre_layout),
@@ -553,6 +624,18 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dep_view) },
             ],
         });
+        let mk_post_bg = |src: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &p_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: gbuf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(src) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dep_view) },
+                ],
+            })
+        };
+        let post_taa_bgs = [mk_post_bg(&hist_views[0]), mk_post_bg(&hist_views[1])];
         let mut draw_bufs = Vec::new();
         let mut draw_bgs = Vec::new();
         for _ in 0..3 {
@@ -652,6 +735,13 @@ impl Gpu {
             gbuf,
             gbg,
             post_bg,
+            taa,
+            taa_ub,
+            hist_views,
+            taa_bgs,
+            post_taa_bgs,
+            taa_state: std::cell::RefCell::new(None),
+            taa_frame: std::cell::Cell::new(0),
             draw_bufs,
             draw_bgs,
             meshes: Vec::new(),
@@ -680,7 +770,35 @@ impl Gpu {
 
     /// Render one frame `reps` times; returns per-rep (main ms, post ms) and the
     /// final image if requested.
+    fn taa_reset(&self) {
+        *self.taa_state.borrow_mut() = None;
+    }
+
     fn render(&self, sc: &Scene, cam: &Cam, look: Look, reps: u32, capture: bool) -> (Vec<(f64, f64)>, Option<Vec<u8>>) {
+        let mut look = look;
+        let (mut tsrc, mut tdst) = (0usize, 1usize);
+        if look.taa {
+            // Halton (2, 3) sub-pixel jitter, 8-frame cycle; history ping-pong
+            let k = self.taa_frame.get();
+            self.taa_frame.set(k + 1);
+            look.jit = (halton(k % 8 + 1, 2) - 0.5, halton(k % 8 + 1, 3) - 0.5);
+            tsrc = (k % 2) as usize;
+            tdst = 1 - tsrc;
+            let vp0 = view_proj(cam, self.w, self.h, (0.0, 0.0));
+            let prev = *self.taa_state.borrow();
+            let (pvp, pc, valid) = match prev {
+                Some((m, c)) => (m, c, 1.0f32),
+                None => (vp0, cam.pos, 0.0),
+            };
+            let mut u = [0f32; 40];
+            u[0..16].copy_from_slice(&pvp.as_mat4().to_cols_array());
+            u[16..32].copy_from_slice(&vp0.inverse().as_mat4().to_cols_array());
+            let dlt = (cam.pos - pc).as_vec3();
+            u[32..36].copy_from_slice(&[dlt.x, dlt.y, dlt.z, 0.0]);
+            u[36..40].copy_from_slice(&[0.1, valid, look.jit.0 as f32, look.jit.1 as f32]);
+            self.queue.write_buffer(&self.taa_ub, 0, bytemuck::cast_slice(&u));
+            *self.taa_state.borrow_mut() = Some((vp0, cam.pos));
+        }
         let vp = view_proj(cam, self.w, self.h, look.jit);
         let pix = 2.0 * (FOV_Y_DEG.to_radians() * 0.5).tan() / self.h as f64;
         // The relief shell must stay between the camera and the surface: at
@@ -811,6 +929,28 @@ impl Gpu {
                     pass.draw_indexed(0..m.n, 0, 0..1);
                 }
             }
+            if look.taa {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("taa"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.hist_views[tdst],
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
+                        query_set: &self.qs,
+                        beginning_of_pass_write_index: Some(4 * r + 2),
+                        end_of_pass_write_index: None,
+                    }),
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.taa);
+                pass.set_bind_group(0, &self.taa_bgs[tsrc], &[]);
+                pass.draw(0..3, 0..1);
+            }
             {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("post"),
@@ -823,14 +963,14 @@ impl Gpu {
                     depth_stencil_attachment: None,
                     timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
                         query_set: &self.qs,
-                        beginning_of_pass_write_index: Some(4 * r + 2),
+                        beginning_of_pass_write_index: if look.taa { None } else { Some(4 * r + 2) },
                         end_of_pass_write_index: Some(4 * r + 3),
                     }),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
                 pass.set_pipeline(&self.post);
-                pass.set_bind_group(0, &self.post_bg, &[]);
+                pass.set_bind_group(0, if look.taa { &self.post_taa_bgs[tdst] } else { &self.post_bg }, &[]);
                 pass.draw(0..3, 0..1);
             }
         }
@@ -1071,13 +1211,15 @@ struct Opts {
     tag: String,
     steps: i32,
     halfres: bool,
+    shimmer_mm: Option<f64>,
+    taa: bool,
 }
 
 fn look_at(o: &Opts, t: f64, dist: f64) -> Look {
     let micro = if o.microscope { smoothstep(0.78, 0.92, t) as f32 } else { 0.0 };
     // macro-lens depth of field grows with magnification; strong for the microscope look
     let dof = (3.0 * smoothstep(0.25, 0.6, t)) as f32 + 9.0 * micro;
-    Look { relief: o.relief && dist < o.handoff_m, micro, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false }
+    Look { relief: o.relief && dist < o.handoff_m, micro, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, taa: o.taa, jit: (0.0, 0.0), focus_look: false }
 }
 
 fn mode_zoom(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
@@ -1210,8 +1352,8 @@ fn mode_closeups(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
     let lay = layout::Layout { au: sc.au, seed: SEED };
     let (pu, pv) = lay.find_prickle(sc.target_uv.0 - 400.0, 3);
     let pr = (pu - sc.target_uv.0 + 12.0, pv - sc.target_uv.1);
-    let sunlit = |dof: f32| Look { relief: true, micro: 0.0, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false };
-    let micro = |dof: f32| Look { relief: true, micro: 1.0, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false };
+    let sunlit = |dof: f32| Look { relief: true, micro: 0.0, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, taa: o.taa, jit: (0.0, 0.0), focus_look: false };
+    let micro = |dof: f32| Look { relief: true, micro: 1.0, dof, steps: o.steps, sem: 0.0, halfres: o.halfres, taa: o.taa, jit: (0.0, 0.0), focus_look: false };
     let shots: Vec<(&str, Cam, Look)> = vec![
         ("ribs-5mm", local_cam(sc, (0.0, -300.0), 5e-3, 50.0, 200.0), sunlit(2.0)),
         ("cells-500um", local_cam(sc, (0.0, -120.0), 500e-6, 45.0, 200.0), sunlit(2.5)),
@@ -1330,7 +1472,7 @@ fn mode_determinism(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
     let area_mm2 = (span as f64 / 1000.0).powi(2);
     // image repeatability: render the same frame twice
     let cam = local_cam(sc, (0.0, 0.0), 70e-6, 40.0, 200.0);
-    let look = Look { relief: true, micro: 0.0, dof: 3.0, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: false };
+    let look = Look { relief: true, micro: 0.0, dof: 3.0, steps: o.steps, sem: 0.0, halfres: o.halfres, taa: o.taa, jit: (0.0, 0.0), focus_look: false };
     let a = gpu.render(sc, &cam, look, 1, true).1.unwrap();
     let b = gpu.render(sc, &cam, look, 1, true).1.unwrap();
     let hash = a.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3));
@@ -1367,7 +1509,7 @@ fn mode_micro(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf, jobs: &str) {
         let (s, du, dv, tilt, az) = (num(2), num(3), num(4), num(5), num(6));
         let d = s * 1e-6 / pix;
         let cam = local_cam(sc, (du, dv), d, tilt, az);
-        let mut look = Look { relief: true, micro: 0.0, dof: 0.0, steps: o.steps, sem: 0.0, halfres: o.halfres, jit: (0.0, 0.0), focus_look: true };
+        let mut look = Look { relief: true, micro: 0.0, dof: 0.0, steps: o.steps, sem: 0.0, halfres: o.halfres, taa: false, jit: (0.0, 0.0), focus_look: true };
         match f[1] {
             "sem" => look.sem = 1.0,
             "lm" => {
@@ -1388,7 +1530,10 @@ fn mode_micro(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf, jobs: &str) {
 /// (box-filtered) reference of the same content. Sub-pixel motion of well-filtered
 /// content is nearly linear in time (small second difference); aliasing flickers.
 fn mode_shimmer(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
-    let dists_mm = [10.0, 4.0, 1.5, 0.6, 0.25, 0.1];
+    let dists_mm: Vec<f64> = match &o.shimmer_mm {
+        Some(d) => vec![*d],
+        None => vec![10.0, 4.0, 1.5, 0.6, 0.25, 0.1],
+    };
     let nf = 10;
     let pix = 2.0 * (FOV_Y_DEG.to_radians() * 0.5).tan() / gpu.h as f64;
     let npx = (gpu.w * gpu.h) as usize;
@@ -1400,6 +1545,15 @@ fn mode_shimmer(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
         let right = cam0.fwd.cross(cam0.up).normalize();
         let base = look_at(o, t, cam0.dist);
         let (mut l1, mut lss) = (Vec::new(), Vec::new());
+        if base.taa {
+            // history warm-up: 16 frames of the same motion before the measured ones
+            gpu.taa_reset();
+            for fi in -16..0 {
+                let mut cam = cam0;
+                cam.pos += right * (fi as f64 * 0.25 * pix * cam0.dist);
+                gpu.render(sc, &cam, base, 1, false);
+            }
+        }
         for fi in 0..nf {
             let mut cam = cam0;
             cam.pos += right * (fi as f64 * 0.25 * pix * cam0.dist);
@@ -1411,6 +1565,7 @@ fn mode_shimmer(gpu: &Gpu, sc: &Scene, o: &Opts, out: &PathBuf) {
             let mut acc = vec![0f32; npx];
             for k in 0..16 {
                 let mut lk = base;
+                lk.taa = false;
                 lk.jit = (((k % 4) as f64 + 0.5) / 4.0 - 0.5, ((k / 4) as f64 + 0.5) / 4.0 - 0.5);
                 let im = gpu.render(sc, &cam, lk, 1, true).1.unwrap();
                 for (a, l) in acc.iter_mut().zip(luma(&im)) {
@@ -1506,6 +1661,8 @@ fn main() {
         tag: val("--tag").map(|t| format!("-{t}")).unwrap_or_default(),
         steps: val("--steps").and_then(|s| s.parse().ok()).unwrap_or(96),
         halfres: has("--halfres"),
+        shimmer_mm: val("--dist-mm").and_then(|s| s.parse().ok()),
+        taa: has("--taa"),
     };
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s8b");
     std::fs::create_dir_all(&out).unwrap();

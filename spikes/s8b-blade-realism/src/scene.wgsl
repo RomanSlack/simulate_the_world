@@ -269,7 +269,7 @@ fn prickles_direct(r: f32, v: f32) -> f32 {
     return prickles(c, v, 0.0, false);
 }
 
-fn sun_shadow(p: vec3<f32>, ls: vec3<f32>) -> f32 {
+fn sun_shadow(p: vec3<f32>, ls: vec3<f32>, c0: Cell, use_c0: bool) -> f32 {
     if (ls.z <= 0.02) { return 0.0; }
     // opt 1: cell-scale relief leaves the shadow march once its shadows
     // (about 1.5 um) are about a pixel; ribs and prickles stay
@@ -280,7 +280,13 @@ fn sun_shadow(p: vec3<f32>, ls: vec3<f32>) -> f32 {
         let q = p + ls * t;
         if (q.z > h_bound(q.y)) { break; }
         var hs: f32;
-        if (gsc >= 1.0) {
+        // opt 8: samples still well inside the hit cell reuse it (no lookup)
+        let c1 = cell_shift(c0, q.x - p.x, q.y - p.y);
+        let inside = use_c0 && (u32(G.ext.w) & 8u) != 0u && c1.d_side > 1.5 && c1.d_end > 1.5
+            && c0.d_side + dot(c0.g_side, vec2<f32>(q.x - p.x, q.y - p.y)) > 1.5;
+        if (gsc >= 1.0 && inside) {
+            hs = rib(q.y) + cell_height(c1, q.y, true);
+        } else if (gsc >= 1.0) {
             hs = surf(q.x, q.y, true);
         } else {
             var hc = 0.0;
@@ -377,6 +383,11 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
         let e = max(0.05, 0.7 * fp);
         if ((u32(G.ext.z) & 16u) != 0u) {
             nts = vec3<f32>(0.0, 0.0, 1.0);
+        } else if (h.obj == 0u && (u32(G.ext.w) & 4u) != 0u) {
+            let h0 = rb + cell_height(c, h.p.y, false);
+            let hu = rb + cell_height(cell_shift(c, e, 0.0), h.p.y, false);
+            let hv = rib(h.p.y + e) + cell_height(cell_shift(c, 0.0, e), h.p.y + e, false);
+            nts = normalize(vec3<f32>(-(hu - h0) / e, -(hv - h0) / e, 1.0));
         } else if (h.obj == 0u) {
             let h0 = rb + cell_height(c, h.p.y, false);
             let hu = surf(h.p.x + e, h.p.y, false);
@@ -403,7 +414,7 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
         let nw = normalize(tg * nts.x + bt * nts.y + n * nts.z);
         let ls = vec3<f32>(dot(G.sun.xyz, tg), dot(G.sun.xyz, bt), dot(G.sun.xyz, n));
         var sh = 1.0;
-        if ((u32(G.ext.z) & 4u) == 0u) { sh = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ls); }
+        if ((u32(G.ext.z) & 4u) == 0u) { sh = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ls, c, h.obj == 0u && cells_needed(h.p.y)); }
         var alb = cell_albedo(c) * mix(1.0, 1.2, vein_zone(h.p.y) * zf) * meso_mottle(h.p.x, h.p.y);
         var gloss = 1.0;
         var rough = 0.48;
@@ -433,7 +444,7 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
             let cb = clamp(dot(nw, vv), 0.08, 1.0);
             let ldt = normalize(vec3<f32>(0.45, 0.35, 0.82));
             let ldw = normalize(tg * ldt.x + bt * ldt.y + n * ldt.z);
-            let shd = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ldt);
+            let shd = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ldt, c, h.obj == 0u && cells_needed(h.p.y));
             let y = min(0.22 / pow(cb, 0.9), 1.6);
             let det = 0.5 + 0.5 * shd * clamp(0.5 + 0.5 * dot(nw, ldw), 0.0, 1.0);
             let sem = y * det * mix(1.0, ao, 0.8);

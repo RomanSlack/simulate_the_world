@@ -181,6 +181,9 @@ struct Cell {
     ks: i32,      // slot index
     sx: f32,      // position inside the slot
     rn: f32,      // per-cell random in [0,1)
+    g_side: vec2<f32>, // gradient of d_side over (u, v) (S8b: cheap normals)
+    s_sm: f32,    // d(d_sm)/dv
+    s_end: f32,   // d(d_end)/du
 }
 
 fn bnd_l(f: u32, k: i32) -> f32 {
@@ -194,6 +197,19 @@ fn has_prickle(fc: u32, k: i32) -> bool { return rnd(hc(fc, bitcast<u32>(k), g_c
 fn has_st(f: u32, k: i32) -> bool { return emod(k, 5) == 0 || rnd(hc(f, bitcast<u32>(k), g_c31)) < 0.9; }
 fn off_s(f: u32, k: i32) -> f32 { return 20.0 + 22.0 * rnd(hc(f, bitcast<u32>(k), g_c32)); }
 
+fn end2(a: f32, b: f32) -> vec2<f32> { return vec2<f32>(min(a, b), select(-1.0, 1.0, a < b)); }
+// The same cell seen from a point (du, dv) away: distances moved along their
+// gradients, no lookups (S8b opt 4: normals by finite differences without
+// re-running cell_at; exact inside the cell, approximate across a wall).
+fn cell_shift(c: Cell, du: f32, dv: f32) -> Cell {
+    var o = c;
+    o.d_end = max(c.d_end + c.s_end * du, 0.0);
+    o.d_side = max(c.d_side + dot(c.g_side, vec2<f32>(du, dv)), 0.0);
+    o.d_sm = max(c.d_sm + c.s_sm * dv, 0.0);
+    o.fu = c.fu + du;
+    o.sx = c.sx + du;
+    return o;
+}
 fn cell_at(r: f32, v: f32) -> Cell {
     // file: nominal guess, then correct by at most one using the real walls
     let i = i32(floor((v + VEIN_H) / VEIN_P));
@@ -215,10 +231,14 @@ fn cell_at(r: f32, v: f32) -> Cell {
     c.pi = pi;
     c.vc = 0.5 * (lo.vs + hi.vs);
     c.d_sm = min(abs(v - lo.vs), abs(v - hi.vs));
+    c.s_sm = select(sign(v - hi.vs), sign(v - lo.vs), abs(v - lo.vs) < abs(hi.vs - v));
     c.w = hi.v - lo.v;
     let dlo = (v - lo.v) * inverseSqrt(1.0 + lo.dv * lo.dv);
     let dhi = (hi.v - v) * inverseSqrt(1.0 + hi.dv * hi.dv);
     c.d_side = max(min(dlo, dhi), 0.0);
+    let klo = inverseSqrt(1.0 + lo.dv * lo.dv);
+    let khi = inverseSqrt(1.0 + hi.dv * hi.dv);
+    c.g_side = select(vec2<f32>(hi.dv * khi, -khi), vec2<f32>(-lo.dv * klo, klo), dlo < dhi);
     c.fu = 0.0;
     let ft = file_type(k);
     if (ft == 0u) {
@@ -237,7 +257,7 @@ fn cell_at(r: f32, v: f32) -> Cell {
             let b = bnd_l(f, s.k + j);
             if (b >= 0.0 && b + f32(j) * sl > s.x) { next = b + f32(j) * sl; break; }
         }
-        c.d_end = min(s.x - prev, next - s.x);
+        let e2_1 = end2(s.x - prev, next - s.x); c.d_end = e2_1.x; c.s_end = e2_1.y;
         c.ckey = hc(f, bitcast<u32>(pk), g_c13);
         c.ck = select(K_LONG, K_BULLIFORM, k == 0 || k == 20);
     } else if (ft == 2u) {
@@ -248,17 +268,17 @@ fn cell_at(r: f32, v: f32) -> Cell {
         let o = off_c(f, s.k);
         if (s.x < o) {
             let pe = off_c(f, s.k - 1) + L_SILICA - sl;
-            c.d_end = min(s.x - pe, o - s.x);
+            let e2_2 = end2(s.x - pe, o - s.x); c.d_end = e2_2.x; c.s_end = e2_2.y;
             c.ckey = hc(f, bitcast<u32>(s.k), g_c22);
             c.ck = K_COSTAL;
         } else if (s.x < o + L_SILICA) {
-            c.d_end = min(s.x - o, o + L_SILICA - s.x);
+            let e2_3 = end2(s.x - o, o + L_SILICA - s.x); c.d_end = e2_3.x; c.s_end = e2_3.y;
             c.ckey = hc(f, bitcast<u32>(s.k), g_c24);
             c.ck = select(K_SILICA, K_PRICKLE, k == 10 && has_prickle(f, s.k));
             c.fu = s.x - (o + 0.5 * L_SILICA);
         } else {
             let ns = off_c(f, s.k + 1) + sl;
-            c.d_end = min(s.x - o - L_SILICA, ns - s.x);
+            let e2_4 = end2(s.x - o - L_SILICA, ns - s.x); c.d_end = e2_4.x; c.s_end = e2_4.y;
             c.ckey = hc(f, bitcast<u32>(s.k + 1), g_c22);
             c.ck = K_COSTAL;
         }
@@ -272,7 +292,7 @@ fn cell_at(r: f32, v: f32) -> Cell {
         if (st0 && s.x >= o0 && s.x < o0 + L_STOMA) {
             c.ck = K_STOMA;
             c.fu = s.x - (o0 + 0.5 * L_STOMA);
-            c.d_end = min(s.x - o0, o0 + L_STOMA - s.x);
+            let e2_5 = end2(s.x - o0, o0 + L_STOMA - s.x); c.d_end = e2_5.x; c.s_end = e2_5.y;
             c.ckey = hc(f, bitcast<u32>(s.k), g_c33);
         } else {
             var prev = -1e9;
@@ -290,7 +310,7 @@ fn cell_at(r: f32, v: f32) -> Cell {
                     if (has_st(f, s.k + j)) { next = off_s(f, s.k + j) + f32(j) * sl; break; }
                 }
             }
-            c.d_end = min(s.x - prev, next - s.x);
+            let e2_6 = end2(s.x - prev, next - s.x); c.d_end = e2_6.x; c.s_end = e2_6.y;
             c.ckey = hc(f, bitcast<u32>(pk), g_c34);
             c.ck = K_INTERST;
         }
@@ -336,7 +356,9 @@ const GC_S: f32 = 11.4;   // guard cells about 28.5 um long in a 34 um complex
 fn gc_bulb(s: f32) -> f32 { return smoothstep(4.8, 8.6, abs(s)); }
 fn gc_r(s: f32) -> f32 { return 1.6 + 1.2 * gc_bulb(s); }
 fn gc_g(s: f32) -> f32 { return 2.85 - 0.15 * gc_bulb(s); }
-fn gc_z() -> f32 { return -0.6 - 4.5 * (1.0 - g_cf); }
+// S8b S4: guard cells (3 um tubes) fade by their own size, 1.2 to 3 um/px
+fn stoma_fade() -> f32 { return min(g_cf, 1.0 - smoothstep(1.2, 3.0, g_fp)); }
+fn gc_z() -> f32 { return -0.6 - 4.5 * (1.0 - stoma_fade()); }
 fn gc_sdf(fu: f32, dv: f32, z: f32) -> f32 {
     let s = clamp(fu, -GC_S, GC_S);
     let q = vec3<f32>(fu - s, abs(dv) - gc_g(s), z - gc_z());
@@ -442,7 +464,11 @@ fn cell_height(c: Cell, v: f32, with_gc: bool) -> f32 {
         let flr = mix(H_MIN + 2.0, -2.2, smoothstep(0.6, 1.3, e));
         h = select(flr, sub, adv > 5.0);
     }
-    h *= g_cf;
+    // S8b S4: each cell's relief fades by its own width (2 to 4 px across),
+    // stomata by the guard-cell size
+    var wf = 1.0 - smoothstep(0.25 * c.w, 0.5 * c.w, g_fp);
+    if (c.ck == K_STOMA) { wf = stoma_fade(); }
+    h *= g_cf * wf;
     if (with_gc && c.ck == K_STOMA) { h = max(h, gc_top(c.fu, v - c.vc)); }
     if (with_gc && file_type(c.fk) == 2u) {
         h = max(h, prickles(c, v, 0.0, false));
