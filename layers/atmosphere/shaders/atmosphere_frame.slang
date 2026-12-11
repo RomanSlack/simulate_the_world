@@ -99,21 +99,14 @@ bool clip_to_atmosphere(float3 dir, inout float t0, inout float t1)
     return t1 > t0;
 }
 
-// Per-pixel marches place their n segments over [t0, t1] densest at the ray's lowest point
-// in it (t_low; the end for a view down to the ground), where the medium changes fastest:
-// cubic spacing on each side. Uniform spacing put a 625 km grazing transmittance from
-// 90 km 2.8% off with 16 segments.
-uint ap_split(uint n, float t0, float t_low, float t1)
-{
-    if (t_low <= t0)
-        return 0;
-    if (t_low >= t1)
-        return n;
-    return clamp(uint(round(float(n) * (t_low - t0) / (t1 - t0))), 1u, n - 1u);
-}
-
-// Boundary i (0..n) of the segments; ap_split gave na, the number before t_low. Uniform
-// when `dense` is false.
+// Per-pixel marches place their n segments over [t0, t1] with cubic spacing towards the
+// ray's lowest point when that is an end (the far end for a view down to the ground),
+// where the medium changes fastest; uniform spacing put a 625 km grazing transmittance
+// from 90 km 2.8% off with 16 segments. When the lowest point is inside (a tangent),
+// height is flattest there and spacing stays uniform: cubic spacing towards it put a
+// 280 km grazing transmittance 1.5% off with 12.
+// Boundary i (0..n) of the segments; na = n when the lowest point is t1, 0 when t0.
+// Uniform when `dense` is false.
 float ap_boundary(uint i, uint n, uint na, float t0, float t_low, float t1, bool dense)
 {
     if (!dense)
@@ -141,7 +134,8 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
     float r = atmo.radii.x + h;
     float r_mu = r * dot(dir, atmo_frame.up.xyz);
     float t_low = clamp(-r_mu, t0, t1);
-    uint na = ap_split(n, t0, t_low, t1);
+    bool dense_here = t_low <= t0 || t_low >= t1;
+    uint na = t_low >= t1 ? n : 0;
     float mu_s0 = atmo_frame.sun.w;
     float nu = dot(dir, atmo_frame.sun.xyz);
     float ph_r = rayleigh_phase(nu);
@@ -150,7 +144,7 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
     float ta = t0;
     for (uint s = 1; s <= n; s++)
     {
-        float tb = ap_boundary(s, n, na, t0, t_low, t1, dense);
+        float tb = ap_boundary(s, n, na, t0, t_low, t1, dense && dense_here);
         float dt = tb - ta;
         float t = 0.5 * (ta + tb);
         ta = tb;
@@ -179,13 +173,14 @@ float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
     float h = atmo_frame.cam.x;
     float r_mu = (atmo.radii.x + h) * dot(dir, atmo_frame.up.xyz);
     float t_low = clamp(-r_mu, t0, t1);
-    uint na = ap_split(n, t0, t_low, t1);
+    bool dense_here = t_low <= t0 || t_low >= t1;
+    uint na = t_low >= t1 ? n : 0;
     float ta = t0;
     float3 d0 = max(medium_densities(atmo, height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t0))), float3(1e-30, 1e-30, 0.0));
     float3 col = float3(0.0, 0.0, 0.0); // km x relative density, per component
     for (uint s = 1; s <= n; s++)
     {
-        float t = ap_boundary(s, n, na, t0, t_low, t1, true);
+        float t = ap_boundary(s, n, na, t0, t_low, t1, dense_here);
         float dt = t - ta;
         ta = t;
         float3 d1 = max(medium_densities(atmo, height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t))), float3(1e-30, 1e-30, 0.0));
@@ -207,9 +202,11 @@ void ap_froxel(float2 uv, float d_km, out float3 l, out float3 t)
     t = atmo_ap_transmittance.SampleLevel(atmo_sampler, c, 0.0).rgb;
     if (s < 1.0)
     {
-        // Below the first slice (125 m): towards no atmosphere at the camera.
-        l *= s;
-        t = lerp(float3(1.0, 1.0, 1.0), t, s);
+        // Below the first slice (125 m): linear in distance (d / 125 m = s^2) towards no
+        // atmosphere at the camera. Linear in s put 25x the in-scatter at 0.2 m.
+        float f = s * s;
+        l *= f;
+        t = lerp(float3(1.0, 1.0, 1.0), t, f);
     }
 }
 

@@ -55,7 +55,7 @@ pub const AP_SIZE: u32 = 32;
 pub const AP_RANGE_M: f64 = 128_000.0;
 /// Per-pixel march: segments of the transmittance from the camera to the surface, and
 /// samples of the in-scatter beyond `AP_RANGE_M`, both clipped to the atmosphere shell.
-pub const AP_PIXEL_STEPS: u32 = 16;
+pub const AP_PIXEL_STEPS: u32 = 12;
 /// Workgroups of the sky-view dispatch, each writing 9 SH9 partial sums.
 const SKY_VIEW_GROUPS: u32 = SKY_VIEW_SIZE[0].div_ceil(8) * SKY_VIEW_SIZE[1].div_ceil(8);
 

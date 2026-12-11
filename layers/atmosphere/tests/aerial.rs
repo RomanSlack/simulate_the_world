@@ -6,7 +6,7 @@ use glam::{DMat4, DVec3, DVec4};
 use stw_atmosphere::AtmosphereParams;
 use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_lut_layer};
 use stw_atmosphere::model::{Luts, Model, aerial_perspective};
-use stw_atmosphere::sky_pass::{COLOR_HDR, ConsumerQuery, SharedSkyState, VIS_DEPTH, probe_consumer, standalone_graph};
+use stw_atmosphere::sky_pass::{AP_PIXEL_STEPS, COLOR_HDR, ConsumerQuery, SharedSkyState, VIS_DEPTH, probe_consumer, standalone_graph};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, register_pass};
 
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
@@ -246,32 +246,42 @@ fn slant_views_vs_cpu() {
     let (up, _, _) = frame();
     let mut worst: f64 = 0.0;
     let mut rows = Vec::new();
-    for h_km in [1.0, 3.0, 10.0, 12.5, 20.0, 40.0, 90.0] {
-        for pitch in [-10.0, -30.0, -60.0, -85.0] {
-            let vp = setup(&sky, h_km * 1e3, pitch, 35.0, 1.0);
-            g.run_frame(&gpu).unwrap();
-            g.finish(&gpu);
-            let luts = cpu_luts(&gpu, &g);
-            // Direction through a froxel column centre near the screen centre.
-            let uv = [16.5f32 / 32.0, 16.5 / 32.0];
-            let w = vp.inverse() * DVec4::new(uv[0] as f64 * 2.0 - 1.0, 1.0 - uv[1] as f64 * 2.0, 1.0, 1.0);
-            let d = (w.truncate() / w.w).normalize();
-            let r0 = m.bottom + h_km * 1e3;
-            let mu = d.dot(up);
-            let disc = r0 * r0 * mu * mu - (r0 * r0 - m.bottom * m.bottom);
-            if mu >= 0.0 || disc < 0.0 {
-                continue;
+    // Error against march length; asserted at the shipping AP_PIXEL_STEPS.
+    for steps in [8, 12, 16] {
+        sky.lock().unwrap().ap_pixel_steps = steps;
+        let (mut worst_t, mut worst_l) = (0.0f64, 0.0f64);
+        for h_km in [1.0, 3.0, 10.0, 12.5, 20.0, 40.0, 90.0] {
+            for pitch in [-10.0, -30.0, -60.0, -85.0] {
+                let vp = setup(&sky, h_km * 1e3, pitch, 35.0, 1.0);
+                g.run_frame(&gpu).unwrap();
+                g.finish(&gpu);
+                let luts = cpu_luts(&gpu, &g);
+                // Direction through a froxel column centre near the screen centre.
+                let uv = [16.5f32 / 32.0, 16.5 / 32.0];
+                let w = vp.inverse() * DVec4::new(uv[0] as f64 * 2.0 - 1.0, 1.0 - uv[1] as f64 * 2.0, 1.0, 1.0);
+                let d = (w.truncate() / w.w).normalize();
+                let r0 = m.bottom + h_km * 1e3;
+                let mu = d.dot(up);
+                let disc = r0 * r0 * mu * mu - (r0 * r0 - m.bottom * m.bottom);
+                if mu >= 0.0 || disc < 0.0 {
+                    continue;
+                }
+                let dist = -r0 * mu - disc.sqrt();
+                let pos = d * dist;
+                let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
+                let sun = dir(35.0, 200.0);
+                let (l_cpu, t_cpu) = aerial_perspective(&m, &luts, (up * r0).to_array(), d.to_array(), sun.to_array(), dist, 4096);
+                let (et, el) = (rel(v[0], t_cpu), rel(v[1], l_cpu));
+                println!("{{\"steps\": {steps}, \"h_km\": {h_km}, \"pitch\": {pitch}, \"dist_km\": {:.1}, \"T_rel_err\": {:.4}, \"L_rel_err\": {el:?}}}", dist * 1e-3, max_abs(et));
+                worst_t = worst_t.max(max_abs(et));
+                worst_l = worst_l.max(max_abs(el));
+                if steps == AP_PIXEL_STEPS {
+                    worst = worst.max(max_abs(el));
+                    rows.push((h_km, pitch, max_abs(et), max_abs(el)));
+                }
             }
-            let dist = -r0 * mu - disc.sqrt();
-            let pos = d * dist;
-            let v = probe_consumer(&gpu, &g, &[ConsumerQuery::ApTransmittance { uv, pos: f3(pos) }, ConsumerQuery::ApInscatter { uv, pos: f3(pos) }]);
-            let sun = dir(35.0, 200.0);
-            let (l_cpu, t_cpu) = aerial_perspective(&m, &luts, (up * r0).to_array(), d.to_array(), sun.to_array(), dist, 4096);
-            let (et, el) = (rel(v[0], t_cpu), rel(v[1], l_cpu));
-            println!("{{\"h_km\": {h_km}, \"pitch\": {pitch}, \"dist_km\": {:.1}, \"T_rel_err\": {:.4}, \"L_rel_err\": {el:?}}}", dist * 1e-3, max_abs(et));
-            worst = worst.max(max_abs(el));
-            rows.push((h_km, pitch, max_abs(et), max_abs(el)));
         }
+        println!("{{\"steps\": {steps}, \"slant_T_max_rel\": {worst_t:.4}, \"slant_L_max_rel\": {worst_l:.4}}}");
     }
     let e = gpu.take_errors();
     assert!(e.is_empty(), "{e:?}");
