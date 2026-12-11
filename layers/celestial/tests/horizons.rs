@@ -10,6 +10,12 @@
 //!
 //! Metric: angular separation between our direction and Horizons'. Run with
 //! `--nocapture` to print the error statistics reported in the README.
+//!
+//! Horizons' `delta` is the light-time range |body_bary(t - tau) -
+//! earth_bary(t)|, not the geocentric distance: for the Moon the two differ by
+//! the Earth's orbital motion during the light time, v_earth tau, up to 38 km
+//! (checked against DE440s to 0.004 km by `tools/moon_paths_check.py`). The
+//! Moon distance test converts our geocentric position to that quantity.
 
 use glam::DVec3;
 use stw_celestial::earth::radec_to_unit;
@@ -58,7 +64,15 @@ fn geocentric(text: &str, moon: bool) -> (Stats, f64) {
         let ours = radec_to_unit(b.ra, b.dec);
         let theirs = radec_to_unit(r[1].to_radians(), r[2].to_radians());
         errs.push(sep(ours, theirs) / ARCSEC);
-        max_dist_err = max_dist_err.max((b.distance_m - r[3] * AU_M).abs());
+        let range = if moon {
+            // Horizons' light-time range: subtract the Earth's motion during
+            // the light time, v tau, with aberration_ecef = v / c and
+            // tau = distance / c.
+            (b.pos_ecef - s.aberration_ecef * b.pos_ecef.length()).length()
+        } else {
+            b.distance_m
+        };
+        max_dist_err = max_dist_err.max((range - r[3] * AU_M).abs());
     }
     (stats(&errs), max_dist_err)
 }
@@ -111,8 +125,8 @@ fn moon_geocentric_vs_horizons() {
         d / 1e3
     );
     assert_eq!(s.n, 501);
-    assert!(s.max < 12.0, "max {:.3} arcsec", s.max);
-    assert!(d < 60e3, "distance {d} m");
+    assert!(s.max <= 1.0, "max {:.3} arcsec", s.max);
+    assert!(d <= 1e3, "distance {d} m");
 }
 
 #[test]
@@ -140,7 +154,7 @@ fn moon_topocentric_twin_peaks_vs_horizons() {
         s.n, s.max, s.rms
     );
     assert_eq!(s.n, 435);
-    assert!(s.max < 12.0, "max {:.3} arcsec", s.max);
+    assert!(s.max <= 1.5, "max {:.3} arcsec", s.max);
 }
 
 #[test]
@@ -185,14 +199,32 @@ fn moon_phase_and_disc_sizes_are_physical() {
 
 #[test]
 fn per_frame_cost() {
-    // Not a gate (debug builds are slow); prints the cost for the README.
-    let n = 2_000;
-    let start = std::time::Instant::now();
-    let mut acc = 0.0;
-    for i in 0..n {
-        let s = SkyState::compute(Tt(i * 10_000), EarthOrientation { delta_t_s: 69.2 });
-        acc += s.sun.ra + s.moon.dec;
+    // Not a gate (debug builds are slow, and the reference machine is shared);
+    // prints the cost for the README. Best of 200 batches of 20 calls (one per
+    // simulated hour), so other processes inflate it less than a plain mean.
+    fn best_of(f: impl Fn(Tt) -> f64) -> (f64, f64) {
+        let (mut best, mut total, mut acc) = (f64::MAX, 0.0, 0.0);
+        for batch in 0..200i64 {
+            let start = std::time::Instant::now();
+            for i in 0..20i64 {
+                acc += f(Tt((batch * 20 + i) * 3_600_000_000));
+            }
+            let us = start.elapsed().as_secs_f64() * 1e6 / 20.0;
+            best = best.min(us);
+            total += us;
+        }
+        assert!(acc.is_finite());
+        (best, total / 200.0)
     }
-    let us = start.elapsed().as_secs_f64() * 1e6 / n as f64;
-    println!("SkyState::compute: {us:.2} us per call (checksum {acc:.3})");
+    let eo = EarthOrientation { delta_t_s: 69.2 };
+    let (all, all_mean) = best_of(|t| {
+        let s = SkyState::compute(t, eo);
+        s.sun.ra + s.moon.dec
+    });
+    let (moon, _) = best_of(|t| stw_celestial::moon::moon_geocentric(t).x);
+    let (earth, _) = best_of(|t| stw_celestial::sun::earth_heliocentric_with_rates(t).0.0);
+    println!(
+        "SkyState::compute: {all:.2} us per call, best of 200 batches of 20 (mean {all_mean:.2}); \
+         of which Moon (ELP/MPP02) {moon:.2} us, Earth VSOP87D with rates {earth:.2} us"
+    );
 }

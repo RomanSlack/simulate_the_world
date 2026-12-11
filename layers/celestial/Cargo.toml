@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Sun and Moon ephemeris (VSOP87D, ELP-2000/82 truncated), Earth orientation, topocentric directions"
+description = "Sun and Moon ephemeris (VSOP87D, ELP/MPP02 truncated), Earth orientation, topocentric directions, solar spectrum, stars"
 
 [dependencies]
 glam = { workspace = true }
