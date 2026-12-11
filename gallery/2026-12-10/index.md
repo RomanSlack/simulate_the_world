@@ -81,3 +81,4 @@
 - `220-s9-strip-13k.jpg`: S9 four consecutive frames at 13.4 km/s just after leaving cloud: temporal reuse removes the step-jitter banding that the no-reuse row shows.
 - `220-s9-chart-slab.png`: S9 Wrenninge multiple-scattering octaves vs Monte Carlo slabs: 85 to 94% too dark at optical depth 16 to 64 for every (a, b, c) tried; fitting alone cannot reach the 10% target.
 - `220-s9-flight.mp4` (local only, 14 MB): the whole S9 path in real time, 29 s at 50 fps (every second frame).
+- `400-s13-first.jpg`: S13 first meadow render (smoke run on the CPU Vulkan driver, 480x270, 50 m from the hero blade, sun 45 deg): engine (left, explicit blades near, canopy-layer material beyond about 25 m) vs brute-force ray casting through every blade (right, 4 samples per pixel, half resolution). Row-band means agree within 2% in the canopy-layer zone and 4 to 5% (too dark) in the blade zone.

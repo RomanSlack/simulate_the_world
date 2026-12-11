@@ -239,7 +239,9 @@ fn fs_blade(i: VO) -> @location(0) vec4f {
     let z = max(w.z, 0.0);
     let g = gaps(z, v, s, st.kv, st.ks, st.lai, st.bn);
     var vis = g.y / max(g.x, 1e-6);
-    let sm = sm_vis(w);
+    // normal-offset lookup (2 texels toward the lit face): a blade must not shadow itself through the
+    // 3x3 filter footprint, which spans its own width
+    let sm = sm_vis(w + select(-nf, nf, dot(nf, s) > 0.0) * 0.003);
     vis = mix(vis, sm.x, sm.y);
     var l = u.esun.xyz * leaf_bsdf_cos(nf, s, v, rho, tau) * vis;
     let vs = vsky_at(st.dn, st.bn, z);
@@ -288,7 +290,7 @@ fn fs_ground(i: GO) -> FO {
     let dl = length(w - u.lodcam.xyz);
     if (footprint(dl, -d.z) > u.lod.z && (u.ctl.x & F_ONLY0) == 0u) { discard; }
     let st = stat_at(w, -d, 0.0);
-    o.c = vec4f(soil_radiance(w, -d, st, sm_vis(w)), 1.0);
+    o.c = vec4f(soil_radiance(w, -d, st, sm_vis(w + vec3f(0.0, 0.0, 0.003))), 1.0);
     o.depth = NEAR / max(t * dot(d, u.fwd.xyz), NEAR);
     return o;
 }

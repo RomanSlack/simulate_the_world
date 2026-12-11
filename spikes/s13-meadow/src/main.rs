@@ -1563,7 +1563,9 @@ fn shimmer(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
     let hero = tr.pick(g, &sc, 0.0, 0);
     let mut res = vec![];
     let luma = |rgba: &[u8]| -> Vec<f64> { rgba.chunks(4).map(|c| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64).collect() };
-    for &dist in &LADDER {
+    let dl: Vec<f64> = a.gets("--dists", "").split(',').filter_map(|s| s.parse().ok()).collect();
+    let dl = if dl.is_empty() { LADDER.to_vec() } else { dl };
+    for &dist in &dl {
         let base = path_cam(dist, &hero, fov);
         let px = 2.0 * (fov.to_radians() * 0.5).tan() * dist / h as f64; // one pixel at the target, metres
         let render = |shift: f64, ss: u32| -> Vec<f64> {
@@ -1607,7 +1609,9 @@ fn shimmer(g: &Gpu, tr: &Tracer, st: &Structure, a: &Args, quick: bool) {
         eprintln!("shimmer {r}");
         res.push(r);
     }
-    meta(&od.join(format!("shimmer-{}{}.json", sc.name, if a.has("--eye") { "-eye" } else { "" })), serde_json::json!(res));
+    // one file per call; chunked runs (one distance per gpu-lock hold) each write their own
+    let dtag = if dl.len() == 1 { format!("-{}", dl[0]) } else { String::new() };
+    meta(&od.join(format!("shimmer-{}{}{dtag}.json", sc.name, if a.has("--eye") { "-eye" } else { "" })), serde_json::json!(res));
 }
 
 /// Gust response at the E0/E1 handoff: block-mean luma time series of E0-only, E1-only and the reference.

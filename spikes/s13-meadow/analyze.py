@@ -71,6 +71,23 @@ def ground_mask(meta, w, h):
     return dz < -1e-4
 
 
+def footprint_map(meta, w, h):
+    """per-pixel E0/E1 footprint (m) as in raster.wgsl: dist / (P sqrt(sin(grazing)))"""
+    c = meta["cam"]
+    fwd, right, up, pos = np.array(c["fwd"]), np.array(c["right"]), np.array(c["up"]), np.array(c["pos"])
+    tanh = np.tan(np.radians(c["fov"]) / 2)
+    asp = c["w"] / c["h"]
+    ppr = c["h"] * 0.5 / tanh
+    xs = (2 * (np.arange(w) + 0.5) / w - 1) * tanh * asp
+    ys = (1 - 2 * (np.arange(h) + 0.5) / h) * tanh
+    d = fwd[None, None, :] + xs[None, :, None] * right[None, None, :] + ys[:, None, None] * up[None, None, :]
+    d /= np.linalg.norm(d, axis=-1, keepdims=True)
+    dz = np.minimum(d[..., 2], -1e-6)
+    t = -pos[2] / dz
+    dist = t
+    return dist / (ppr * np.sqrt(np.maximum(-dz, 0.02)))
+
+
 def down(img, s):
     h, w = img.shape[0] // s, img.shape[1] // s
     return img[: h * s, : w * s].reshape(h, s, w, s, -1).mean((1, 3))
@@ -133,7 +150,10 @@ def ladder():
         p0, p1 = os.path.join(LAD, f"{tag}-e0.f32"), os.path.join(LAD, f"{tag}-e1.f32")
         if os.path.exists(p0) and os.path.exists(p1):
             e0, e1 = down(load_f32(p0, w, h), s), down(load_f32(p1, w, h), s)
-            r["e1_vs_e0"] = compare(e1, e0, mask, obs, meta)
+            fp = footprint_map(meta, rw, rh)
+            blend = mask & (fp >= 0.12) & (fp <= 0.25)
+            r["e1_vs_e0"] = compare(e1, e0, blend, obs, meta)
+            r["blend_px"] = int(blend.sum())
         res[tag] = r
         def f(x, k):
             return "-" if not x or k not in x else f"{x[k]:+.2f}"
