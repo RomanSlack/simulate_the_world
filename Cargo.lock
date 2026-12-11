@@ -857,9 +857,12 @@ dependencies = [
 name = "stw-planet-shape"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "glam",
+ "pollster",
  "serde_json",
  "stw-core-coords",
+ "wgpu",
 ]
 
 [[package]]

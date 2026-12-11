@@ -53,7 +53,7 @@ pub struct GpuClipProbe {
 
 /// Headless Vulkan device. `Err` if no adapter is available (tests that need
 /// the GPU skip in that case). Returns (device, queue, adapter name, driver).
-pub(crate) fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, String, String), String> {
+pub fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, String, String), String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -76,7 +76,7 @@ pub(crate) fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, String, St
 
 /// Loads Slang-compiled SPIR-V through naga; panics with naga's message if
 /// it is rejected (that is a bug, not a missing GPU).
-pub(crate) fn load_spirv(device: &wgpu::Device, label: &str, spv: &[u8]) -> wgpu::ShaderModule {
+pub fn load_spirv(device: &wgpu::Device, label: &str, spv: &[u8]) -> wgpu::ShaderModule {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
