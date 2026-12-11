@@ -34,6 +34,7 @@ Options:
 | `--present fifo\|fifo-relaxed\|mailbox\|immediate` | window present mode (default `fifo`, vsync; `immediate` for windowed GPU timing runs). Headless never presents |
 | `--frame-latency N` | swapchain frames in flight in the window (default 1, see "Smoothness") |
 | `--frame-locked` | windowed playback advances one path frame per rendered frame, as headless runs do (default: real time) |
+| `--clouds` | volumetric clouds (clouds-0006: `clouds.march`, `.reconstruct`, `.composite` in place of the placeholder) from the ERA5 2012-06-25T18 snapshot; needs the calibration cache in `$STW_DATA/derived/clouds/calibration` (copied from the pod; a missing cache is an error, solving it takes minutes of CPU). Off by default: over budget |
 | `--no-sun-vis` | ignore `light.sun_vis` in the resolve (the lighting passes still run): before/after views |
 | `--sun-vis-debug combined\|contact\|horizon` | show one `lighting.sun` term as grey (0.3 albedo) instead of the shaded terrain |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
@@ -75,7 +76,7 @@ Registration order equals execution order (the graph orders passes from declared
 | `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, SH9 and aerial-perspective froxels; the composite writes the sky where `vis.depth == 0` and applies aerial perspective (per-pixel transmittance, froxel or marched in-scatter) to every geometry pixel (atmosphere-0005, -0007). Layered density profile; above 100 km the sky is marched per pixel, so space is black and the limb is drawn (atmosphere-0006). Each frame the app puts the atmosphere on the nadir sphere (`nadir::nadir_sphere`: Gaussian radius under the camera, whole km), sets the LUT pass's params (rebuilt only when that radius changes) and `frame.up` / `frame.height_m` from it; the CPU sun transmittance uses the same params (render-core-0011). |
 | `app.sky_sh9_readback` | app glue | Copies the 144-byte `atmosphere.sky_sh9` into a 3-buffer mapped ring for the CPU (terrain takes its sky light as a `Look` constant). |
 | `celestial.sky` | celestial | Sun and Moon discs, 45,585 star splats and the Gaia Milky Way cube, added into sky pixels after `atmosphere.composite` and attenuated by the atmosphere's LUT transmittance (bound through `stw_atmosphere::sky_pass::consumer_layout`, injected as `AtmosphereLink`). Fed per frame with the same camera-relative view-projection as the atmosphere, `pre_exposure`, and the `SkyState` the sun direction comes from. Star data from `$STW_DATA/derived/celestial/*_research.*` (CC BY-NC, never in git); missing data falls back to `SkyData::none()` (discs only), printed at start-up. Stars and the Milky Way skip themselves when they would be under 10^-4 of display white, so daylight frames draw only the discs (render-core-0011). |
-| `clouds.march`, `render.taau` | placeholders | Empty. |
+| `clouds.march`, `render.taau` | placeholders | Empty. With `--clouds`, `clouds.march` is replaced by clouds-0006's three passes (after `celestial.sky`, so clouds cover the discs and stars), fed per frame with the camera, the camera-relative view-projection, `pre_exposure`, velocity, `dt` and seconds since the snapshot (sum of `dt`); the history resets on the first frame and on jumps over 50 km. |
 | `camera_optics.*` (6 passes) | camera-optics | GPU luminance histogram (read back 2 to 3 frames late), observer, bloom blur, sensor response and sRGB into `color.display`. The app meters the histogram (`engine::meter`: 5 to 95% geometric mean of the pixels brighter than black space, 0.01 cd m^-2, when at least 2% of the frame is; else the whole frame, so night is unchanged; render-core-0011, because atmosphere-0006's black space blew the orbit Earth out to white), smooths it in log space (tau 0.4 s) and feeds `ExposureProgram::handheld()`; the same `pre_exposure` goes to the sky, the resolve and the optics. |
 | `app.present` | app glue | Scales `color.display` to the window and draws the overlay (5x7 code font, one storage buffer of text cells). |
 
@@ -195,6 +196,10 @@ RTX 4070 SUPER, desktop in use (load average 4 to 15), headless 1920x1080, exclu
 - Stills (gallery 860, sunset 00:45 UTC, sun 3.7 deg): ridges throw long shadows across sunlit slopes. Near the ground the 38 m L18 texels show as stair-steps along the shadow edge (190 m above the slope); finer levels cost more pages per frame and a shorter reach (7 levels of 9 pages fill the 64 descriptors).
 - No casters: trees and rocks do not shadow yet (cascades need geometry in render-core's pools, lighting-gi integration note item 5).
 
+### clouds-0006 behind `--clouds`
+
+Same machine, exclusive lock, load average 27 to 37 (desktop busy), 56% of samples at 2,500 MHz or more, default UTC, whole golden dive: frame p50 3.58 ms, p99 10.17; GPU p50 3.49, p99 9.86. **clouds p50 1.89, p99 8.45, max 38 ms** (budget 1.5). By height: above 100 km p50 0.96 / p99 6.26; 15 to 100 km 2.75 / 3.85; 1 to 15 km 3.63 / 9.67; near the ground 2.12 / 3.65. clouds-0006 measured 3.61 ms p99 on the L40S; clouds-0010 (baked density volume) is the fix. Gallery 861.
+
 ## Bottlenecks, in order
 
 1. **CPU contention, not the engine**: with terrain CPU at 0.3 to 0.4 ms p99 the remaining frame spikes on this machine come from the scheduler (nice 19 at load 13 to 46). The gate needs the lead's reference-machine run.
@@ -227,7 +232,7 @@ RTX 4070 SUPER, desktop in use (load average 4 to 15), headless 1920x1080, exclu
 1. Terrain into `vis.*` plus the surface-material contract (requests 1 and 2); replace `app.surface_resolve` with real material resolve and per-pixel `sun_radiance` / `sky_irradiance`.
 2. lighting-gi sky occlusion, env and reflections (sun visibility is in, render-core-0011; cascades wait for casters in render-core's pools).
 3. Done: atmosphere-0006 orbit and celestial-0007 (render-core-0011).
-4. clouds-0006.
+4. Done behind `--clouds` (clouds-0006, render-core-0011); default on once clouds-0010 fits 1.5 ms.
 5. Vegetation envelope from the S12, S13 and S14 spikes (the largest slot, 3.0 ms).
 6. Water (ocean-0005), TAAU.
 7. A graminoid landing site for the WGS84 dive (ecology-0003).

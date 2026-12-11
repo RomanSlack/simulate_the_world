@@ -1828,6 +1828,7 @@ dependencies = [
  "stw-atmosphere",
  "stw-camera-optics",
  "stw-celestial",
+ "stw-clouds",
  "stw-core-coords",
  "stw-flight-camera",
  "stw-lighting-gi",

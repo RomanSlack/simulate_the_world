@@ -16,7 +16,9 @@
 //!                                             aerial perspective on geometry, 0005/0007)
 //! app.sky_sh9_readback                        glue: atmosphere.sky_sh9 to the CPU
 //! celestial.sky                               celestial (discs, stars, Milky Way, 0007)
-//! clouds.march, render.taau                   placeholders
+//! clouds.march, clouds.reconstruct,           clouds-0006 with `--clouds` (over budget, off
+//!   clouds.composite                          by default: else the clouds.march placeholder)
+//! render.taau                                 placeholder
 //! camera_optics.* (6 passes)                  exposure, sensor, sRGB -> color.display
 //! app.present                                 to the window, with the overlay
 //! ```
@@ -34,6 +36,7 @@ use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
 use stw_camera_optics::{CameraObserver, CameraOptics, Observer, ViewParams};
+use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
 use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
@@ -105,6 +108,9 @@ pub struct EngineDesc {
     pub target_px: f64,
     pub timing: TimingMode,
     pub page_uploads: u32,
+    /// Volumetric clouds (clouds-0006): 1.5 ms budget, 3.6 ms p99 measured, so off by
+    /// default until clouds-0010.
+    pub clouds: bool,
 }
 
 /// Budget lines (GPU ms) shown next to each timing group, with their source.
@@ -115,6 +121,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "celestial" => (celestial_pass::BUDGET_MS, "celestial README (0.08 from headroom, proposed)"),
         "lighting.sun" => (0.80, "lighting-gi README: lighting.sun"),
         "lighting.horizon" => (0.10, "lighting-gi README: lighting.horizon"),
+        "clouds" => (1.5, "ARCHITECTURE 6 (0.6 below 1 km proposed)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -302,6 +309,11 @@ pub struct Engine {
     /// Show one `lighting.sun` term as grey instead of the shaded terrain
     /// (`--sun-vis-debug combined|contact|horizon`).
     pub sun_vis_debug: Option<SunDebugTerm>,
+    /// clouds-0006 state when `--clouds`; seconds since the weather snapshot (advects
+    /// the noise; runs with the frames' `dt`), and the last camera for history resets.
+    clouds: Option<SharedCloudState>,
+    cloud_time_s: f64,
+    cloud_last_pos: Option<DVec3>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -420,7 +432,10 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        add_slot(&mut graph, "clouds.march");
+        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h)?) } else { None };
+        if clouds.is_none() {
+            add_slot(&mut graph, "clouds.march");
+        }
         add_slot(&mut graph, "render.taau");
 
         // Camera optics: meter, observe, blur, finish -> color.display.
@@ -468,6 +483,9 @@ impl Engine {
             horizon,
             sun_vis: true,
             sun_vis_debug: None,
+            clouds,
+            cloud_time_s: 0.0,
+            cloud_last_pos: None,
             star_profile,
             utc,
             sun_cache: None,
@@ -660,6 +678,27 @@ impl Engine {
             info.celestial = st.drawn;
         }
 
+        // Clouds (clouds-0006, `--clouds`): history reset on the first frame and on jumps
+        // (more than 50 km in one frame: path wrap, fly toggle at a different place).
+        if let Some(c) = &self.clouds {
+            self.cloud_time_s += dt_s;
+            let reset = self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
+            self.cloud_last_pos = Some(cam.pos);
+            let mut st = c.lock().unwrap();
+            st.frame = CloudFrameInput {
+                camera_ecef: cam.pos,
+                view_proj: view_proj_rte_f64(&cam),
+                fov_y_rad: cam.fov_y,
+                width: self.width,
+                height: self.height,
+                pre_exposure: pre,
+                seconds_since_snapshot: self.cloud_time_s,
+                velocity_mps: cs.velocity,
+                frame_dt_s: dt_s,
+                reset,
+            };
+        }
+
         // Observer.
         let r = cam.rot;
         let view = ViewParams {
@@ -693,6 +732,41 @@ impl Engine {
     pub fn finish(&mut self, gpu: &GpuContext) {
         self.graph.finish(gpu);
     }
+}
+
+/// clouds-0006 integration note: the ERA5 snapshot, the noise, the cached calibration
+/// (`$STW_DATA/derived/clouds/calibration`; solving it takes minutes of CPU, so a missing
+/// cache is an error here instead), the field, and the three passes after the atmosphere.
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) -> Result<SharedCloudState, String> {
+    use stw_clouds::{CloudNoise, CloudParams, NP_WORLD_SEED, Snapshot, calibrate, field::CloudField, layer_seed};
+    let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+    let path = data.join("derived/clouds/snapshots/era5-2012-06-25T18.stwc");
+    let t0 = Instant::now();
+    let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
+    let noise = CloudNoise::new(&layer_seed(NP_WORLD_SEED));
+    let cal = data.join("derived/clouds/calibration");
+    let has_cache = std::fs::read_dir(&cal).is_ok_and(|mut d| d.next().is_some());
+    if !has_cache {
+        return Err(format!("clouds: no calibration cache in {} (run `clouds_bench calibrate` first)", cal.display()));
+    }
+    let cached = calibrate::calibrate_cached(&mut snap, &noise, &cal, 4, 4).map_err(|e| format!("clouds calibration: {e}"))?;
+    if !cached {
+        eprintln!("stw: clouds calibration was solved (cache did not match)");
+    }
+    let field = CloudField::new(gpu, &snap, &noise);
+    eprintln!("stw: clouds {} loaded in {:.1} s", snap.id, t0.elapsed().as_secs_f64());
+    clouds_pass::import_clouds(graph, gpu, w, h);
+    let state = clouds_pass::shared_state(field, Arc::new(noise), CloudParams::default());
+    {
+        let mut st = state.lock().unwrap();
+        st.frame.width = w;
+        st.frame.height = h;
+    }
+    for (p, name) in clouds_pass::cloud_passes(gpu, state.clone()).into_iter().zip(clouds_pass::PASSES) {
+        graph.add_pass(p);
+        graph.set_timing_group(name, clouds_pass::TIMING_GROUP);
+    }
+    Ok(state)
 }
 
 fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {

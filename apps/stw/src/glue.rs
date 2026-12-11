@@ -325,7 +325,7 @@ pub const SLOTS: &[Slot] = &[
         owners: "clouds",
         budget_ms: 1.5,
         source: "ARCHITECTURE 6 (0.6 below 1 km proposed)",
-        status: "clouds-0006 open",
+        status: "clouds-0006 merged: --clouds (over budget, off by default)",
         reads: &[VIS_DEPTH, COLOR_HDR],
         writes: &[COLOR_HDR],
     },
