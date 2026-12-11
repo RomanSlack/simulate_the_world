@@ -2,10 +2,10 @@
 id: render-core-0004
 layer: render-core
 title: "Visibility buffer (64-bit atomics) with the hardware raster path and a CPU reference rasterizer"
-status: open
-owner:
+status: claimed
+owner: claude-agent-render
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0003]
 metric: render.vis_mismatch_frac
 ---

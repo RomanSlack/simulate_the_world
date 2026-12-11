@@ -2,10 +2,10 @@
 id: render-core-0002
 layer: render-core
 title: "GPU context (headless + windowed) and per-pass timestamp timer"
-status: open
-owner:
+status: claimed
+owner: claude-agent-render
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0001]
 metric: render.timer_coverage
 ---

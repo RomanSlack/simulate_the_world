@@ -2,10 +2,10 @@
 id: flight-camera-0003
 layer: flight-camera
 title: "Interactive speed model: v = k d, v/d cap, asymmetric distance filter"
-status: open
-owner:
+status: claimed
+owner: claude-agent-camera
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [flight-camera-0002]
 metric: flight.v_over_d_max_interactive
 ---

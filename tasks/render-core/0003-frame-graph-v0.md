@@ -2,10 +2,10 @@
 id: render-core-0003
 layer: render-core
 title: "Frame graph v0: pass registration, ordering, transient resources, dispatch guard"
-status: open
-owner:
+status: claimed
+owner: claude-agent-render
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0002]
 metric: render.cpu_record_ms
 ---
