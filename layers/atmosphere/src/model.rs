@@ -62,6 +62,32 @@ impl Model {
     /// Medium at height `h` above the local ground.
     pub fn medium(&self, h: f64) -> Medium {
         let alt = h + self.ground_alt;
+        if let Some(prof) = diag_profile() {
+            let mut m = self.medium_analytic(h);
+            let z = alt * 1e-3;
+            let i = prof.z.partition_point(|&zb| zb <= z).saturating_sub(1);
+            let above = z >= prof.z[prof.z.len() - 1] + prof.dz[prof.z.len() - 1];
+            for c in 0..3 {
+                let (ray, asca, aext, oz) = if above { (0.0, 0.0, 0.0, 0.0) } else { (prof.ray[c][i], prof.asca[c][i], prof.aext[c][i], prof.oz[c][i]) };
+                let mut ext = m.extinction[c];
+                if prof.parts.contains("ray") { ext += ray - m.sca_ray[c]; m.sca_ray[c] = ray; }
+                if prof.parts.contains("aer") {
+                    let old_ext = self.mie_ext[c] * (-h.max(0.0) / self.mie_h).exp();
+                    ext += aext - old_ext; m.sca_mie[c] = asca;
+                }
+                if prof.parts.contains("oz") {
+                    let d_oz = (1.0 - (alt - self.oz_peak).abs() / self.oz_half).max(0.0);
+                    ext += oz - self.oz_abs[c] * d_oz;
+                }
+                m.extinction[c] = ext.max(0.0);
+            }
+            return m;
+        }
+        self.medium_analytic(h)
+    }
+
+    fn medium_analytic(&self, h: f64) -> Medium {
+        let alt = h + self.ground_alt;
         let d_ray = (-alt / self.ray_h).exp();
         let d_mie = (-h.max(0.0) / self.mie_h).exp();
         let d_oz = (1.0 - (alt - self.oz_peak).abs() / self.oz_half).max(0.0);
@@ -105,7 +131,9 @@ impl Model {
             } else {
                 2.0
             };
-            let e = self.medium(ri - self.bottom).extinction;
+            let md = self.medium(ri - self.bottom);
+            let fdm = if DM_TRANS.with(|c| c.get()) { diag_dm("sun") } else { 0.0 };
+            let e = [0, 1, 2].map(|c| md.extinction[c] - fdm * md.sca_mie[c]);
             for c in 0..3 {
                 tau[c] += w * e[c];
             }
@@ -201,7 +229,7 @@ impl Model {
     }
 
     pub fn multiscatter_uv(&self, r: f64, mu_s: f64, w: f64, h: f64) -> (f64, f64) {
-        let x = (mu_s * 0.5 + 0.5).clamp(0.0, 1.0);
+        let x = ms_unit_from_mu(mu_s.clamp(-1.0, 1.0)).clamp(0.0, 1.0);
         let y = ((r - self.bottom) / (self.top - self.bottom)).clamp(0.0, 1.0);
         (texel_from_unit(x, w), texel_from_unit(y, h))
     }
@@ -285,20 +313,44 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
     let luts = Luts { transmittance: trans.clone(), multiscatter: Lut2 { width: 1, height: 1, data: vec![[0.0; 4]] } };
     let mut data = Vec::with_capacity(w * h);
     let iso = 1.0 / (4.0 * PI);
+    let diag_phase = std::env::var("STW_DIAG_MS_PHASE").is_ok();
+    let diag_ground_f = std::env::var("STW_DIAG_GROUND_F").is_ok();
     for y in 0..h {
         for x in 0..w {
-            let mu_s = unit_from_texel((x as f64 + 0.5) / w as f64, w as f64) * 2.0 - 1.0;
+            let mu_s = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64));
             let r = (m.bottom + unit_from_texel((y as f64 + 0.5) / h as f64, h as f64) * (m.top - m.bottom))
                 .clamp(m.bottom + 1.0, m.top - 1.0);
             let sun = [(1.0 - mu_s * mu_s).max(0.0).sqrt(), 0.0, mu_s];
+            // Sun-aligned frame for the real-phase variant.
+            let ax = sun;
+            let bx = [-mu_s, 0.0, (1.0 - mu_s * mu_s).max(0.0).sqrt()];
+            let cx = [0.0, 1.0, 0.0];
             let mut l_sum = [0.0; 3];
             let mut f_sum = [0.0; 3];
+            let mut w_sum = 0.0;
             for k in 0..dirs_sqrt * dirs_sqrt {
                 let (i, j) = (k % dirs_sqrt, k / dirs_sqrt);
                 let phi = 2.0 * PI * (i as f64 + 0.5) / dirs_sqrt as f64;
-                let ct = 1.0 - 2.0 * (j as f64 + 0.5) / dirs_sqrt as f64;
-                let st = (1.0 - ct * ct).max(0.0).sqrt();
-                let dir = [st * phi.cos(), st * phi.sin(), ct];
+                let (dir, wgt) = if diag_phase {
+                    // theta from the sun, quadratic in u (dense near the sun, where the
+                    // aerosol phase peaks); weight = solid angle of the cell.
+                    let n = dirs_sqrt as f64;
+                    let th = |u: f64| PI * u * u;
+                    let (ta, tb) = (th(j as f64 / n), th((j as f64 + 1.0) / n));
+                    let tc = th((j as f64 + 0.5) / n);
+                    let wgt = 2.0 * PI / n * (ta.cos() - tb.cos());
+                    let (st, ct) = (tc.sin(), tc.cos());
+                    let d = [0, 1, 2].map(|a| ax[a] * ct + (bx[a] * phi.cos() + cx[a] * phi.sin()) * st);
+                    (d, wgt)
+                } else {
+                    let ct = 1.0 - 2.0 * (j as f64 + 0.5) / dirs_sqrt as f64;
+                    let st = (1.0 - ct * ct).max(0.0).sqrt();
+                    ([st * phi.cos(), st * phi.sin(), ct], 4.0 * PI / (dirs_sqrt * dirs_sqrt) as f64)
+                };
+                w_sum += wgt;
+                let ct = dir[2];
+                let c_sun = dot(dir, sun);
+                let (ph_r, ph_m) = if diag_phase { (rayleigh_phase(c_sun), m.mie_phase(c_sun)) } else { (iso, [iso; 3]) };
                 let ground = m.distance_to_ground(r, ct);
                 let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, ct));
                 let dt = t_max / steps as f64;
@@ -310,11 +362,13 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
                     let med = m.medium(rp - m.bottom);
                     let ts = luts.sun_transmittance(&m, rp, dot(pp, sun) / rp);
                     for c in 0..3 {
-                        let sca = med.sca_ray[c] + med.sca_mie[c];
-                        let st = (-med.extinction[c] * dt).exp();
-                        let ext = med.extinction[c].max(1e-12);
-                        l_sum[c] += thr[c] * ts[c] * sca * iso * (1.0 - st) / ext;
-                        f_sum[c] += thr[c] * sca * (1.0 - st) / ext;
+                        let fdm = diag_dm("ms");
+                        let sca = med.sca_ray[c] + med.sca_mie[c] * (1.0 - fdm);
+                        let ext = (med.extinction[c] - fdm * med.sca_mie[c]).max(1e-12);
+                        let st = (-ext * dt).exp();
+                        let s1 = med.sca_ray[c] * ph_r + med.sca_mie[c] * ph_m[c] * (1.0 - fdm);
+                        l_sum[c] += wgt * iso * 4.0 * PI * thr[c] * ts[c] * s1 * (1.0 - st) / ext;
+                        f_sum[c] += wgt * thr[c] * sca * (1.0 - st) / ext;
                         thr[c] *= st;
                     }
                 }
@@ -324,16 +378,38 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
                     let mu_sg = dot(pg, sun) / n;
                     let ts = luts.sun_transmittance(&m, m.bottom, mu_sg);
                     for c in 0..3 {
-                        l_sum[c] += thr[c] * ts[c] * mu_sg.max(0.0) * m.albedo[c] / PI;
+                        l_sum[c] += wgt * thr[c] * ts[c] * mu_sg.max(0.0) * m.albedo[c] / PI;
+                        if diag_ground_f {
+                            f_sum[c] += wgt * thr[c] * m.albedo[c];
+                        }
                     }
                 }
             }
-            let nd = (dirs_sqrt * dirs_sqrt) as f64;
-            let psi: Vec<f32> = (0..3).map(|c| ((l_sum[c] / nd) / (1.0 - f_sum[c] / nd)) as f32).collect();
+            // Mean over the sphere (weights sum to 4 pi).
+            let psi: Vec<f32> = (0..3).map(|c| ((l_sum[c] / w_sum) / (1.0 - f_sum[c] / w_sum)) as f32).collect();
             data.push([psi[0], psi[1], psi[2], 1.0]);
         }
     }
     Lut2 { width: w, height: h, data }
+}
+
+/// Multiple-scattering LUT: cos sun zenith from the unit texture coordinate.
+pub fn ms_mu_from_unit(x: f64) -> f64 {
+    if std::env::var("STW_DIAG_MS_SQRT").is_ok() {
+        let t = 2.0 * x - 1.0;
+        t * t.abs()
+    } else {
+        x * 2.0 - 1.0
+    }
+}
+
+/// Inverse of [`ms_mu_from_unit`].
+pub fn ms_unit_from_mu(mu_s: f64) -> f64 {
+    if std::env::var("STW_DIAG_MS_SQRT").is_ok() {
+        0.5 + 0.5 * mu_s.signum() * mu_s.abs().sqrt()
+    } else {
+        mu_s * 0.5 + 0.5
+    }
 }
 
 // ---------------------------------------------------------------- sky ray march
@@ -420,8 +496,9 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         let ms = luts.multiscatter(m, rp, mu_s);
         for c in 0..3 {
             let s_in = ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + med.sca_mie[c]);
-            let st = (-med.extinction[c] * dt).exp();
-            let w = thr[c] * (1.0 - st) / med.extinction[c].max(1e-12);
+            let ext_v = if diag_dm("view") > 0.0 { med.extinction[c] - diag_dm("view") * med.sca_mie[c] } else { med.extinction[c] };
+            let st = (-ext_v * dt).exp();
+            let w = thr[c] * (1.0 - st) / ext_v.max(1e-12);
             lum[c] += w * s_in;
             mie[c] += w * ts[c] * med.sca_mie[c];
             thr[c] *= st;
@@ -437,4 +514,55 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         }
     }
     SkyParts { rest: lum, mie }
+}
+
+/// Diagnostic (atmosphere-0009): tabulated libRadtran layer profile from the JSON file named
+/// by `STW_DIAG_PROFILE`, replacing the parts listed in `STW_DIAG_PROFILE_PARTS`
+/// ("ray,aer,oz").
+pub struct DiagProfile {
+    z: Vec<f64>,
+    dz: Vec<f64>,
+    ray: Vec<Vec<f64>>,
+    asca: Vec<Vec<f64>>,
+    aext: Vec<Vec<f64>>,
+    oz: Vec<Vec<f64>>,
+    parts: String,
+}
+
+fn diag_profile() -> Option<&'static DiagProfile> {
+    static P: std::sync::OnceLock<Option<DiagProfile>> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        let path = std::env::var("STW_DIAG_PROFILE").ok()?;
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        let f = |k: &str| -> Vec<f64> { v[k].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
+        let g = |k: &str| -> Vec<Vec<f64>> {
+            v[k].as_array().unwrap().iter().map(|c| c.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect()).collect()
+        };
+        Some(DiagProfile {
+            z: f("z_bottom_km_asl"),
+            dz: f("dz_km"),
+            ray: g("ray"),
+            asca: g("aer_sca"),
+            aext: g("aer_ext"),
+            oz: g("mol_abs"),
+            parts: std::env::var("STW_DIAG_PROFILE_PARTS").unwrap_or_else(|_| "ray,aer,oz".into()),
+        })
+    })
+    .as_ref()
+}
+
+thread_local! {
+    /// Diagnostic: build the transmittance LUT with delta-M scaled extinction.
+    pub static DM_TRANS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Diagnostic (atmosphere-0009): delta-M forward fraction `STW_DIAG_DM` applied where
+/// `STW_DIAG_DM_MODE` (comma list of view, ms, sun) says; 0 otherwise.
+pub fn diag_dm(part: &str) -> f64 {
+    static F: std::sync::OnceLock<(f64, String)> = std::sync::OnceLock::new();
+    let (f, mode) = F.get_or_init(|| {
+        (std::env::var("STW_DIAG_DM").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0),
+         std::env::var("STW_DIAG_DM_MODE").unwrap_or_else(|_| "view,ms,sun".into()))
+    });
+    if mode.contains(part) { *f } else { 0.0 }
 }

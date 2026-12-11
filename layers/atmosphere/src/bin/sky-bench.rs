@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 use stw_atmosphere::lut_pass::read_lut;
-use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
+use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, dot, sky_radiance};
 use stw_atmosphere::params::{MIE_PHASE_TABLE_SIZE, MiePhaseTable};
 use stw_atmosphere::sky_pass::{COLOR_HDR, COMPOSITE_PASS, SKY_PASS, SKY_VIEW_STEPS, probe_sky, standalone_graph};
 use stw_atmosphere::AtmosphereParams;
@@ -43,6 +43,7 @@ fn main() {
         Some("timing") => timing(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(400)),
         Some("spectral") => spectral(Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
         Some("cpu-dome") => cpu_dome(Path::new(args.get(2).expect("cpu-dome <dir>"))),
+        Some("second-order") => second_order(args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8192)),
         _ => eprintln!("usage: sky-bench dome <dir> [--quick] | render <dir> [--quick] | timing [frames] | spectral <params> <phase> <out>"),
     }
 }
@@ -371,8 +372,15 @@ fn cpu_dome(dir: &Path) {
     let raz = f64s(&refm["meta"]["raz_deg"]);
     let p = AtmosphereParams::natural_present_slc();
     let m = Model::new(&p);
+    if stw_atmosphere::model::diag_dm("sun") > 0.0 {
+        stw_atmosphere::model::DM_TRANS.with(|c| c.set(true));
+    }
     let t = build_transmittance_lut(&p, 512, 128, 500);
-    let mut ms = build_multiscatter_lut(&p, &t, 32, 32, 8, 20);
+    stw_atmosphere::model::DM_TRANS.with(|c| c.set(false));
+    // Diagnostics (atmosphere-0009): STW_MS_W / STW_MS_H / STW_MS_DIRS / STW_MS_STEPS
+    // override the multiple-scattering LUT size, directions per side and ray samples.
+    let env = |k: &str, d: usize| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let mut ms = build_multiscatter_lut(&p, &t, env("STW_MS_W", 32), env("STW_MS_H", 32), env("STW_MS_DIRS", 8), env("STW_MS_STEPS", 20));
     // Diagnostic: STW_NO_MS=1 drops multiple scattering (single scattering and ground only).
     let no_ms = std::env::var("STW_NO_MS").is_ok_and(|v| v == "1");
     if no_ms {
@@ -520,4 +528,164 @@ fn spectral(params: &Path, phase: &Path, out: &Path) {
         "spectral": spec, "rgb3_per_unit_irradiance": rgb3,
     }).to_string()).unwrap();
     println!("{}", serde_json::json!({"spectral": out.display().to_string(), "wavelengths": wl.len()}));
+}
+
+// ---------------------------------------------------------------- second order (CPU)
+
+/// Diagnostic (atmosphere-0009): brute-force second-order scattering along a few view
+/// rays of the dome, with the real phase functions at both scatterings, against
+/// Hillaire's isotropic treatment (iso phase at both) and the mixed cases. Prints, per
+/// view ray, the view-ray integrals of each second-order source and of the engine's
+/// single and multiple scattering. `n_dirs` Fibonacci directions per point.
+fn second_order(n_dirs: usize) {
+    let p = AtmosphereParams::natural_present_slc();
+    let m = Model::new(&p);
+    let t = build_transmittance_lut(&p, 512, 128, 500);
+    let ms = build_multiscatter_lut(&p, &t, 512, 128, 8, 20);
+    let luts = Luts { transmittance: t, multiscatter: ms };
+    let obs = [0.0, 0.0, m.bottom + 1.0];
+    let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
+    let dirs: Vec<[f64; 3]> = (0..n_dirs)
+        .map(|i| {
+            let z = 1.0 - 2.0 * (i as f64 + 0.5) / n_dirs as f64;
+            let rr = (1.0 - z * z).max(0.0).sqrt();
+            let ph = golden * i as f64;
+            [rr * ph.cos(), rr * ph.sin(), z]
+        })
+        .collect();
+    let d_omega = 4.0 * std::f64::consts::PI / n_dirs as f64;
+    let iso = 1.0 / (4.0 * std::f64::consts::PI);
+    // First-order radiance arriving at `x` from direction `w` (looking along w): sunlight
+    // scattered once on the ray, real phase and isotropic phase, plus the sunlit ground.
+    let l1 = |x: [f64; 3], w: [f64; 3], sun: [f64; 3]| -> ([f64; 3], [f64; 3]) {
+        let r = dot(x, x).sqrt();
+        let mu = dot(x, w) / r;
+        let ground = m.distance_to_ground(r, mu);
+        let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, mu));
+        let n = 24usize;
+        let c = dot(w, sun);
+        let (pr, pm) = (stw_atmosphere::model::rayleigh_phase(c), m.mie_phase(c));
+        let (mut lt, mut li, mut thr) = ([0.0; 3], [0.0; 3], [1.0; 3]);
+        let mut t_prev = 0.0;
+        for s in 0..n {
+            let t1 = t_max * ((s as f64 + 1.0) / n as f64).powi(2);
+            let dt = t1 - t_prev;
+            let tt = t_prev + 0.5 * dt;
+            t_prev = t1;
+            let q = [x[0] + w[0] * tt, x[1] + w[1] * tt, x[2] + w[2] * tt];
+            let rq = dot(q, q).sqrt();
+            let med = m.medium(rq - m.bottom);
+            let ts = luts.sun_transmittance(&m, rq, dot(q, sun) / rq);
+            for k in 0..3 {
+                let st = (-med.extinction[k] * dt).exp();
+                let wgt = thr[k] * (1.0 - st) / med.extinction[k].max(1e-12) * ts[k];
+                lt[k] += wgt * (med.sca_ray[k] * pr + med.sca_mie[k] * pm[k]);
+                li[k] += wgt * (med.sca_ray[k] + med.sca_mie[k]) * iso;
+                thr[k] *= st;
+            }
+        }
+        if let Some(dg) = ground {
+            let q = [x[0] + w[0] * dg, x[1] + w[1] * dg, x[2] + w[2] * dg];
+            let mu_sg = dot(q, sun) / dot(q, q).sqrt();
+            let ts = luts.sun_transmittance(&m, m.bottom, mu_sg);
+            for k in 0..3 {
+                let g = thr[k] * ts[k] * mu_sg.max(0.0) * m.albedo[k] / std::f64::consts::PI;
+                lt[k] += g;
+                li[k] += g;
+            }
+        }
+        (lt, li)
+    };
+    let luma = |v: [f64; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    for e in [-4.0f64, 2.0, 5.0, 30.0] {
+        let er = e.to_radians();
+        let sun = [er.cos(), 0.0, er.sin()];
+        for (vz, az) in [(0.0, 0.0), (45.0, 0.0), (45.0, 180.0), (75.0, 0.0), (75.0, 90.0), (75.0, 180.0), (85.0, 0.0), (85.0, 90.0), (85.0, 180.0), (89.5, 90.0)] {
+            let (zr, ar) = (f64::to_radians(vz), f64::to_radians(az));
+            let v = [zr.sin() * ar.cos(), zr.sin() * ar.sin(), zr.cos()];
+            let r0 = obs[2];
+            let mu0 = v[2];
+            let t_max = m.distance_to_ground(r0, mu0).unwrap_or_else(|| m.distance_to_top(r0, mu0));
+            let n = 32usize;
+            // Per view-ray sample: weight (transmittance * (1 - st) / ext), and sources.
+            let samples: Vec<[f64; 18]> = (0..n)
+                .into_par_iter()
+                .map(|s| {
+                    let f0 = s as f64 / n as f64;
+                    let f1 = (s as f64 + 1.0) / n as f64;
+                    let (ta, tb) = (t_max * f0 * f0, t_max * f1 * f1);
+                    let tt = 0.5 * (ta + tb);
+                    let x = [obs[0] + v[0] * tt, obs[1] + v[1] * tt, obs[2] + v[2] * tt];
+                    let rx = dot(x, x).sqrt();
+                    let med = m.medium(rx - m.bottom);
+                    let (mut j_true, mut j_mixed, mut j_iso, mut c1) = ([0.0; 3], [0.0; 3], [0.0; 3], [[0.0; 3]; 3]);
+                    let mut norm_m = [0.0; 3];
+                    let mut norm_r = 0.0;
+                    for w in &dirs {
+                        let (lt, li) = l1(x, *w, sun);
+                        let c = dot(*w, v);
+                        let pr = stw_atmosphere::model::rayleigh_phase(c);
+                        let pm = m.mie_phase(c);
+                        norm_r += pr * d_omega;
+                        for k in 0..3 {
+                            norm_m[k] += pm[k] * d_omega;
+                            j_true[k] += lt[k] * (med.sca_ray[k] * pr + med.sca_mie[k] * pm[k]) * d_omega;
+                            j_mixed[k] += lt[k] * iso * d_omega;
+                            j_iso[k] += li[k] * iso * d_omega;
+                            for a in 0..3 {
+                                c1[k][a] += 3.0 * iso * lt[k] * w[a] * d_omega;
+                            }
+                        }
+                    }
+                    let mut o = [0.0; 18];
+                    for k in 0..3 {
+                        let sca = med.sca_ray[k] + med.sca_mie[k];
+                        o[k] = j_true[k] / 1.0; // un-normalised quadrature (norm reported)
+                        o[3 + k] = j_mixed[k] * sca;
+                        o[6 + k] = j_iso[k] * sca;
+                        // Dipole model: sigma_s c0 + sigma_M g c1.v (g per channel from the table).
+                        let g = [0.676, 0.685, 0.698][k];
+                        o[9 + k] = j_mixed[k] * sca + med.sca_mie[k] * g * dot(c1[k], v);
+                        let msl = luts.multiscatter(&m, rx, dot(x, sun) / rx);
+                        o[12 + k] = msl[k] * sca;
+                        o[15 + k] = norm_m[k];
+                    }
+                    let _ = norm_r;
+                    o
+                })
+                .collect();
+            // View-ray integration (same weights for all sources).
+            let mut acc = [0.0f64; 15];
+            let mut thr = [1.0; 3];
+            for s in 0..n {
+                let f0 = s as f64 / n as f64;
+                let f1 = (s as f64 + 1.0) / n as f64;
+                let (ta, tb) = (t_max * f0 * f0, t_max * f1 * f1);
+                let dt = tb - ta;
+                let tt = 0.5 * (ta + tb);
+                let x = [obs[0] + v[0] * tt, obs[1] + v[1] * tt, obs[2] + v[2] * tt];
+                let med = m.medium(dot(x, x).sqrt() - m.bottom);
+                for k in 0..3 {
+                    let st = (-med.extinction[k] * dt).exp();
+                    let wgt = thr[k] * (1.0 - st) / med.extinction[k].max(1e-12);
+                    for q in 0..5 {
+                        acc[q * 3 + k] += wgt * samples[s][q * 3 + k];
+                    }
+                    thr[k] *= st;
+                }
+            }
+            let ss = stw_atmosphere::model::sky_radiance(&m, &Luts { transmittance: luts.transmittance.clone(), multiscatter: Lut2zero() }, obs, v, sun, 128);
+            let get = |q: usize| luma([acc[q * 3], acc[q * 3 + 1], acc[q * 3 + 2]]);
+            let (j2t, j2m, j2i, j2d, msl) = (get(0), get(1), get(2), get(3), get(4));
+            let norm = samples.iter().map(|o| o[16]).sum::<f64>() / n as f64;
+            println!("{}", serde_json::json!({"sun": e, "vza": vz, "raz": az, "ss": luma(ss), "j2_true": j2t, "j2_mixed": j2m,
+                "j2_iso": j2i, "j2_dipole": j2d, "ms_engine": msl, "true_over_iso": j2t / j2i, "mixed_over_iso": j2m / j2i,
+                "dipole_over_iso": j2d / j2i, "ms_engine_over_j2iso": msl / j2i, "mie_phase_quadrature_norm_g": norm}));
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+fn Lut2zero() -> stw_atmosphere::model::Lut2 {
+    stw_atmosphere::model::Lut2 { width: 1, height: 1, data: vec![[0.0; 4]] }
 }
