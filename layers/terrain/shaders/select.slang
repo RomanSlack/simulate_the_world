@@ -1,0 +1,579 @@
+// terrain-0003: GPU-driven cluster selection on the cube-sphere.
+// Spec: layers/terrain/README.md ("How heights are produced", point 8; Implementation).
+// CPU reference: src/select.rs (same rule in f64; the bench compares the leaf sets).
+//
+// A cluster is keyed by its footprint cell at level L and holds the 8 x 8 cells of
+// level V = L + 3. Per frame, in one compute pass:
+//
+// cs_reset (1 dispatch): applies the CPU's table edits (child table, page hash table,
+//   page records), clears counters and indirect arguments, and writes the 96 virtual
+//   level-2 nodes whose children are the 384 pinned level-3 roots.
+// cs_expand (one indirect dispatch per level L = 2 .. max_level - 1): list L holds the
+//   visible nodes of level L that split. Four threads per node, one per child. Each
+//   child finds its data page (deepest resident page <= V holding its centre, walking
+//   down from the parent's page through the hash table), bounds its height from the
+//   page's precomputed min/max tables, builds the CPU's bounding sphere (3 x 3 points
+//   at both heights, placed with planet_shape.camera_rel from integers), culls against
+//   the frustum and the horizon sphere, and applies the screen-space split rule.
+//   Residency (the S1b scheme): a parent splits for drawing only if every visible
+//   child's cluster is resident (child table); otherwise it draws itself (fallback to
+//   the nearest resident ancestor, never a hole) and the children continue as
+//   non-drawable nodes, so the whole missing path is requested in one frame.
+// cs_page_bounds (separate pass, once per uploaded page): the min/max tables.
+//
+// Bounds (identical integer ranges on the CPU): a node covering n = 2^(P - L) page
+// samples uses the min/max of the samples it covers plus the 2-sample Catmull-Rom
+// support on each side: precomputed for n = 8 and n = 4, read directly for n <= 2.
+// The interpolant can overshoot the samples by up to 0.28125 of their range (negative
+// Catmull-Rom lobes, 2 x 0.125 x 1.125 in 2D), the refinement octaves by `pad`.
+// Nodes within 4 samples also bound the interpolant at their 3 x 3 node points with a
+// quarter-node margin (S1 near-camera fix, terrain-0002).
+
+import planet_shape;
+
+static const uint SIDE = 68u;
+static const uint PAGE_WORDS = 2312u;
+static const uint INVALID = 0xffffffffu;
+static const uint LIST_CAP = 65536u;    // nodes per ping-pong list
+static const uint BOUNDS_WORDS = 320u;  // per page slot: 8 x 8 (n = 8) then 16 x 16 (n = 4)
+static const float OCCLUDER_R = 6345752.3; // polar radius minus 11 km (select.rs)
+static const float CR_OVERSHOOT = 0.28125;
+static const uint MAX_PAGE_LEVEL = 26u;
+
+// counters[] layout (u32). 0 .. 31: list sizes per level.
+static const uint C_REQ = 32u;        // cluster requests
+static const uint C_LEAF = 33u;       // desired leaves
+static const uint C_DRAWN = 34u;      // drawn clusters
+static const uint C_FALLBACK = 35u;   // parents drawn because a visible child is not resident
+static const uint C_OVERFLOW = 36u;   // bit 0 list, 1 requests, 2 page requests, 3 leaves
+static const uint C_VISITED = 37u;    // child evaluations
+static const uint C_PAGE_REQ = 38u;   // page requests
+static const uint C_STALE = 39u;      // drawn clusters generated from a coarser page than wanted
+static const uint C_FRUSTUM = 40u;
+static const uint C_HORIZON = 41u;
+static const uint C_REACH = 42u;
+static const uint C_MISSING = 43u;    // visible nodes without a resident cluster
+
+struct SelParams
+{
+    CameraFacesGpu faces; // per-face camera anchors (core-coords-0004)
+    float4 planes[4];     // frustum side planes in the cell basis: inside if dot(xyz, c) + w >= -r
+    float4 cam_e;         // camera position (cell basis, from ECEF origin), w = dh (horizon distance to the occluder)
+    float4 basis[3];      // cell basis columns in ECEF axes (instance offsets for the draw pass)
+    float4 p;             // (px per rad, target px, h_ref of the face anchors, dh^2)
+    uint4 q;              // (max level, frame, page table mask, edit count)
+    uint4 l6a;            // level-6 page slot of faces 0 .. 3
+    uint4 l6b;            // faces 4, 5; (z, w) unused
+    uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
+};
+
+struct LevelU
+{
+    uint4 v; // (level, 0, 0, 0); one per 256-byte stride
+};
+
+struct PageInfo
+{
+    float4 f; // (offset, scale, finest-unit length m, refinement pad m)
+    uint4 u;  // (level, face, pi, pj)
+    uint4 m;  // (child mask: bit (cj & 1) * 2 + (ci & 1) set if that level P + 1 page exists, 0, 0, 0)
+};
+
+struct Edit
+{
+    uint4 h; // (kind, index, 0, 0): 0 child entry, 1 page table entry, 2 page record
+    uint4 a;
+    uint4 b;
+    uint4 c;
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<SelParams> sp;
+[[vk::binding(1, 0)]] ConstantBuffer<LevelU> lv;
+[[vk::binding(2, 0)]] StructuredBuffer<uint> pages;
+[[vk::binding(3, 0)]] RWStructuredBuffer<uint4> page_table;
+[[vk::binding(4, 0)]] RWStructuredBuffer<PageInfo> page_info;
+[[vk::binding(5, 0)]] RWStructuredBuffer<uint> page_bounds;
+[[vk::binding(6, 0)]] RWStructuredBuffer<uint> child;
+[[vk::binding(7, 0)]] StructuredBuffer<uint2> slot_meta; // (h_ref bits, page level), written by cs_generate
+[[vk::binding(8, 0)]] RWStructuredBuffer<uint4> lists;
+[[vk::binding(9, 0)]] RWStructuredBuffer<uint> counters;
+[[vk::binding(10, 0)]] RWStructuredBuffer<uint> args_w;  // expand: next level's parity; reset: even levels
+[[vk::binding(11, 0)]] RWStructuredBuffer<uint> args_w2; // reset only: odd levels
+[[vk::binding(12, 0)]] RWStructuredBuffer<float4> instances;
+[[vk::binding(13, 0)]] RWStructuredBuffer<uint> draw_args;
+[[vk::binding(14, 0)]] RWStructuredBuffer<uint4> requests;
+[[vk::binding(15, 0)]] RWStructuredBuffer<uint4> page_requests;
+[[vk::binding(16, 0)]] RWStructuredBuffer<uint4> leaves;
+[[vk::binding(17, 0)]] RWStructuredBuffer<uint> slot_used;
+[[vk::binding(18, 0)]] RWStructuredBuffer<uint> page_used;
+[[vk::binding(19, 0)]] StructuredBuffer<Edit> edits;
+[[vk::binding(20, 0)]] StructuredBuffer<uint> root_slots; // 384 level-3 cluster slots, face-major, j-major
+[[vk::binding(21, 0)]] StructuredBuffer<uint> bounds_list; // page slots whose tables to build
+
+// ---------------------------------------------------------------- pages
+
+uint page_q(uint slot, int x, int y)
+{
+    uint idx = uint(clamp(y, 0, 67)) * SIDE + uint(clamp(x, 0, 67));
+    uint w = pages[slot * PAGE_WORDS + (idx >> 1u)];
+    return ((idx & 1u) != 0u) ? (w >> 16u) : (w & 0xffffu);
+}
+
+// Must match `page_hash` in src/gpu_select.rs.
+uint page_hash(uint k0, uint k1)
+{
+    uint h = k0 * 0x9E3779B1u ^ (k1 * 0x85EBCA77u + 0x632BE5ABu);
+    h ^= h >> 15u;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12u;
+    return h;
+}
+
+uint page_probe(uint level, uint face, uint pi, uint pj)
+{
+    uint k0 = level | (face << 5u) | (pi << 8u);
+    uint mask = sp.q.z;
+    uint h = page_hash(k0, pj) & mask;
+    for (uint t = 0u; t <= mask; t++)
+    {
+        uint4 e = page_table[h];
+        if (e.x == k0 && e.y == pj)
+            return e.z;
+        if (e.x == INVALID)
+            return INVALID;
+        h = (h + 1u) & mask;
+    }
+    return INVALID;
+}
+
+// Catmull-Rom weights at t in [0, 1).
+float4 cr_w(float t)
+{
+    float t2 = t * t, t3 = t2 * t;
+    return 0.5 * float4(-t3 + 2.0 * t2 - t, 3.0 * t3 - 5.0 * t2 + 2.0, -3.0 * t3 + 4.0 * t2 + t, t3 - t2);
+}
+
+// Page-sample coordinate of finest unit i0 + off: floor x0 and fraction t of
+// x = (I - origin) / 2^sh - 1/2 (origin = (p * 64 - 2) << sh), with I = 2^32 allowed.
+void sample_coord(uint i0, uint off, uint sh, uint p, out int x0, out float t)
+{
+    uint I = i0 + off;
+    uint cell;
+    float frac;
+    if (I < i0) { cell = 1u << (32u - sh); frac = 0.0; }
+    else { cell = I >> sh; frac = float(I & ((1u << sh) - 1u)) * asfloat((127u - sh) << 23u); }
+    int c = int(cell) - (int(p) * 64 - 2);
+    if (frac >= 0.5) { x0 = c; t = frac - 0.5; }
+    else { x0 = c - 1; t = frac + 0.5; }
+}
+
+// Data interpolant (q units) at finest point (i0 + oi, j0 + oj) on page slot `ps`.
+float cr_q(uint ps, uint i0, uint j0, uint oi, uint oj, uint sh, uint ppi, uint ppj)
+{
+    int x0, y0;
+    float tx, ty;
+    sample_coord(i0, oi, sh, ppi, x0, tx);
+    sample_coord(j0, oj, sh, ppj, y0, ty);
+    float4 wx = cr_w(tx), wy = cr_w(ty);
+    float hq = 0.0;
+    for (int j = 0; j < 4; j++)
+    {
+        float r = 0.0;
+        for (int i = 0; i < 4; i++)
+            r += wx[i] * float(page_q(ps, x0 - 1 + i, y0 - 1 + j));
+        hq += wy[j] * r;
+    }
+    return hq;
+}
+
+// ---------------------------------------------------------------- reset
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_reset(uint3 gid : SV_DispatchThreadID)
+{
+    uint t = gid.x;
+    if (t < sp.q.w)
+    {
+        Edit e = edits[t];
+        if (e.h.x == 0u) child[e.h.y] = e.a.x;
+        else if (e.h.x == 1u) page_table[e.h.y] = e.a;
+        else
+        {
+            PageInfo pi;
+            pi.f = asfloat(e.a);
+            pi.u = e.b;
+            pi.m = e.c;
+            page_info[e.h.y] = pi;
+        }
+    }
+    if (t < 64u)
+        counters[t] = (t == 2u) ? 96u : 0u;
+    if (t < 32u)
+    {
+        // indirect args per level: even levels in args_w, odd in args_w2
+        args_w[t * 4u] = (t == 2u) ? 6u : 0u; // 96 nodes x 4 threads / 64
+        args_w[t * 4u + 1u] = 1u;
+        args_w[t * 4u + 2u] = 1u;
+        args_w[t * 4u + 3u] = 0u;
+        args_w2[t * 4u] = 0u;
+        args_w2[t * 4u + 1u] = 1u;
+        args_w2[t * 4u + 2u] = 1u;
+        args_w2[t * 4u + 3u] = 0u;
+    }
+    if (t < 5u)
+        draw_args[t] = (t == 0u) ? 576u : 0u;
+    if (t < 96u)
+    {
+        // virtual level-2 nodes (4 x 4 per face): not drawable, cluster slot unused
+        uint face = t / 16u;
+        uint k = t % 16u;
+        uint ps = (face < 4u) ? sp.l6a[face] : sp.l6b[face - 4u];
+        lists[t] = uint4(face | (ps << 4u), k % 4u, k / 4u, INVALID);
+    }
+}
+
+// ---------------------------------------------------------------- page bounds
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_page_bounds(uint3 gid : SV_GroupID, uint li : SV_GroupIndex)
+{
+    uint ps = bounds_list[gid.x];
+    for (uint e = li; e < BOUNDS_WORDS; e += 64u)
+    {
+        int x0, y0, n;
+        if (e < 64u) { x0 = int(e % 8u) * 8; y0 = int(e / 8u) * 8; n = 12; }
+        else { uint f = e - 64u; x0 = int(f % 16u) * 4; y0 = int(f / 16u) * 4; n = 8; }
+        uint lo = 0xffffu, hi = 0u;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                uint q = page_q(ps, x0 + x, y0 + y);
+                lo = min(lo, q);
+                hi = max(hi, q);
+            }
+        page_bounds[ps * BOUNDS_WORDS + e] = lo | (hi << 16u);
+    }
+}
+
+// ---------------------------------------------------------------- traversal
+
+struct ChildEval
+{
+    bool visible;
+    bool split;
+    uint ps;     // page slot
+    uint P;      // page level
+    float cell_m;
+};
+
+float3 place(uint face, uint I, uint J, float hr)
+{
+    return camera_rel(sp.faces, face, I, J, float2(0.0, 0.0), hr);
+}
+
+// camera_rel at two heights of one lattice point: planet_shape's rel_offset is
+// linear in h_rel (l = dp + dn (h_ref + h) + n0 h), so the mapping runs once.
+// Same algebra as planet_shape.slang rel_offset (keep in step).
+float du_axis2(float x0, float dx)
+{
+    float x = x0 + dx;
+    if ((x >= 0.0) == (x0 >= 0.0))
+        return (4.0 / 3.0) * dx * (1.0 + abs(x) + abs(x0));
+    return (4.0 / 3.0) * (dx + x * abs(x) - x0 * abs(x0));
+}
+
+void place2(uint face, uint I, uint J, float h0, float h1, out float3 p0, out float3 p1)
+{
+    AnchorGpu a = sp.faces.anchor[face];
+    float dx = float(int(I - a.ij.x)) * 2.3283064365386963e-10;
+    float dy = float(int(J - a.ij.y)) * 2.3283064365386963e-10;
+    float x0 = a.xy0.x, y0 = a.xy0.y, u0 = a.xy0.z, v0 = a.xy0.w;
+    float3 zrow = a.zrow.xyz;
+    float z0 = a.zrow.w, r0 = a.misc.x, h_ref = a.misc.y, sw0 = a.misc.z;
+    float du = du_axis2(x0, dx);
+    float dv = du_axis2(y0, dy);
+    float3 c0 = float3(1.0, u0, v0);
+    float3 dc = float3(0.0, du, dv);
+    float delta = du * (2.0 * u0 + du) + dv * (2.0 * v0 + dv);
+    float r = sqrt(r0 * r0 + delta);
+    float k = -delta / (r * r0 * (r + r0));
+    float3 dn = dc / r + c0 * k;
+    float3 n0 = c0 / r0;
+    float dz = dot(zrow, dn);
+    float dw = -0.00669437999014132 * dz * (2.0 * z0 + dz);
+    float sw = sqrt(sw0 * sw0 + dw);
+    float dg = -(dw / (sw + sw0)) / (sw * sw0);
+    float g = 1.0 / sw;
+    float3 dir = dn * g + n0 * dg;
+    float3 dp = (dir - zrow * (0.00669437999014132 * dot(zrow, dir))) * 6378137.0;
+    float3 lb = dp + dn * h_ref;
+    float3 lh = dn + n0;
+    float3 base = a.m[0].xyz * lb.x + a.m[1].xyz * lb.y + a.m[2].xyz * lb.z - sp.faces.in_cell[face].xyz;
+    float3 up = a.m[0].xyz * lh.x + a.m[1].xyz * lh.y + a.m[2].xyz * lh.z;
+    p0 = base + up * h0;
+    p1 = base + up * h1;
+}
+
+ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
+{
+    ChildEval r;
+    r.visible = false;
+    r.split = false;
+    r.ps = parent_ps;
+    r.P = 0u;
+    r.cell_m = 0.0;
+    InterlockedAdd(counters[C_VISITED], 1u);
+    uint s = 32u - C;
+    // reach of the face anchor: every corner within 2^31 finest units (core-coords-0004)
+    AnchorGpu a = sp.faces.anchor[face];
+    int limit = (1 << (C - 1u)) - 2;
+    int di = int(ci) - int(a.ij.x >> s);
+    int dj = int(cj) - int(a.ij.y >> s);
+    if (sp.faces.in_cell[face].w == 0.0 || abs(di) > limit || abs(dj) > limit)
+    {
+        InterlockedAdd(counters[C_REACH], 1u);
+        return r;
+    }
+    uint i0 = ci << s, j0 = cj << s;
+    uint half = 1u << (s - 1u);
+    uint ic = i0 + half, jc = j0 + half;
+    uint V = C + 3u;
+
+    // data page: walk down from the parent's page while a finer page exists
+    uint ps = parent_ps;
+    PageInfo pg = page_info[ps];
+    uint P = pg.u.x;
+    while (P < V && P < MAX_PAGE_LEVEL)
+    {
+        uint shc = 37u - P; // 32 - (P + 1) + 6
+        uint cpi = ic >> shc, cpj = jc >> shc;
+        uint bit = (cpi & 1u) | ((cpj & 1u) << 1u);
+        if (((pg.m.x >> bit) & 1u) == 0u)
+            break;
+        uint s2 = page_probe(P + 1u, face, cpi, cpj);
+        if (s2 == INVALID)
+        {
+            uint k;
+            InterlockedAdd(counters[C_PAGE_REQ], 1u, k);
+            if (k < sp.caps.z) page_requests[k] = uint4(face | (V << 8u) | (P << 16u), ic, jc, 0u);
+            else InterlockedOr(counters[C_OVERFLOW], 4u);
+            break;
+        }
+        ps = s2;
+        pg = page_info[ps];
+        P += 1u;
+    }
+    page_used[ps] = sp.q.y;
+    r.ps = ps;
+    r.P = P;
+
+    // height bounds (metres, ellipsoidal)
+    uint sh = 32u - P;
+    int ppi = int(pg.u.z), ppj = int(pg.u.w);
+    int pxa = int(i0 >> sh) - ppi * 64 + 2;
+    int pya = int(j0 >> sh) - ppj * 64 + 2;
+    int d = int(P) - int(C);
+    uint qlo, qhi;
+    if (d == 3)
+    {
+        uint w = page_bounds[ps * BOUNDS_WORDS + uint((pxa - 2) >> 3) + 8u * uint((pya - 2) >> 3)];
+        qlo = w & 0xffffu;
+        qhi = w >> 16u;
+    }
+    else if (d == 2)
+    {
+        uint w = page_bounds[ps * BOUNDS_WORDS + 64u + uint((pxa - 2) >> 2) + 16u * uint((pya - 2) >> 2)];
+        qlo = w & 0xffffu;
+        qhi = w >> 16u;
+    }
+    else
+    {
+        int pxb = int((i0 + (2u * half - 1u)) >> sh) - ppi * 64 + 2;
+        int pyb = int((j0 + (2u * half - 1u)) >> sh) - ppj * 64 + 2;
+        qlo = 0xffffu;
+        qhi = 0u;
+        for (int y = max(pya - 2, 0); y <= min(pyb + 2, 67); y++)
+            for (int x = max(pxa - 2, 0); x <= min(pxb + 2, 67); x++)
+            {
+                uint q = page_q(ps, x, y);
+                qlo = min(qlo, q);
+                qhi = max(qhi, q);
+            }
+    }
+    float off = pg.f.x, scale = pg.f.y, fm = pg.f.z, pad = pg.f.w;
+    float hmin = off + scale * float(qlo);
+    float hmax = off + scale * float(qhi);
+    float over = CR_OVERSHOOT * (hmax - hmin);
+    hmin -= over + pad;
+    hmax += over + pad;
+    if (d <= 2)
+    {
+        float lo = 1e30, hi = -1e30;
+        for (uint b = 0u; b < 3u; b++)
+            for (uint a2 = 0u; a2 < 3u; a2++)
+            {
+                float h = off + scale * cr_q(ps, i0, j0, a2 * half, b * half, sh, uint(ppi), uint(ppj));
+                lo = min(lo, h);
+                hi = max(hi, h);
+            }
+        float node_m = float(2u * half) * fm;
+        hmin = max(hmin, lo - pad - 0.25 * node_m);
+        hmax = min(hmax, hi + pad + 0.25 * node_m);
+    }
+
+    // bounding sphere: 3 x 3 node points at both heights, plus the sagitta
+    float hr0 = hmin - sp.p.z, hr1 = hmax - sp.p.z;
+    float3 pts[18];
+    float3 csum = float3(0.0, 0.0, 0.0);
+    for (uint b = 0u; b < 3u; b++)
+        for (uint a2 = 0u; a2 < 3u; a2++)
+        {
+            uint n = 2u * (b * 3u + a2);
+            pts[n] = place(face, i0 + a2 * half, j0 + b * half, hr0);
+            pts[n + 1u] = place(face, i0 + a2 * half, j0 + b * half, hr1);
+            csum += pts[n] + pts[n + 1u];
+        }
+    float3 c = csum / 18.0;
+    float edge = max(length(pts[4] - pts[0]), length(pts[12] - pts[0]));
+    float rad = 0.0;
+    for (uint k = 0u; k < 18u; k++)
+        rad = max(rad, length(pts[k] - c));
+    rad += edge * edge / (4.0 * 6.3e6);
+
+    for (uint k = 0u; k < 4u; k++)
+    {
+        float4 pl = sp.planes[k];
+        if (dot(pl.xyz, c) + pl.w < -rad)
+        {
+            InterlockedAdd(counters[C_FRUSTUM], 1u);
+            return r;
+        }
+    }
+    // horizon: |c_ecef|^2 - R^2 from the camera's (dh^2 + 2 e.c + |c|^2), no absolute f32 radius
+    float dist = length(c);
+    float g = sp.p.w + 2.0 * dot(sp.cam_e.xyz, c) + dist * dist; // |c_ecef|^2 - R^2
+    float cl = sqrt(OCCLUDER_R * OCCLUDER_R + g);
+    float x_r = g / (cl + OCCLUDER_R) + rad; // (cl + rad) - R
+    float beyond = (x_r > 0.0) ? sqrt(x_r * (x_r + 2.0 * OCCLUDER_R)) : 0.0;
+    if (dist - rad > sp.cam_e.w + beyond)
+    {
+        InterlockedAdd(counters[C_HORIZON], 1u);
+        return r;
+    }
+    float dd = max(dist - rad, 1e-3);
+    r.cell_m = edge / 8.0;
+    r.split = C < sp.q.x && r.cell_m / dd * sp.p.x > sp.p.y;
+    r.visible = true;
+    return r;
+}
+
+void emit_draw(uint face, uint level, uint i, uint j, uint slot)
+{
+    uint s = 32u - level;
+    uint half = 1u << (s - 1u);
+    float href = asfloat(slot_meta[slot].x);
+    float3 v = place(face, (i << s) + half, (j << s) + half, href - sp.p.z);
+    float3 e = sp.basis[0].xyz * v.x + sp.basis[1].xyz * v.y + sp.basis[2].xyz * v.z;
+    uint k;
+    InterlockedAdd(draw_args[1], 1u, k);
+    if (k < sp.caps.x)
+        instances[k] = float4(e, asfloat(slot));
+    InterlockedAdd(counters[C_DRAWN], 1u);
+}
+
+void request(uint face, uint level, uint i, uint j, uint P, uint stale, float cell_m)
+{
+    uint k;
+    InterlockedAdd(counters[C_REQ], 1u, k);
+    if (k < sp.caps.y)
+        requests[k] = uint4(face << 8u | level | (P << 16u) | (stale << 24u), i, j, asuint(cell_m));
+    else
+        InterlockedOr(counters[C_OVERFLOW], 2u);
+}
+
+groupshared uint g_missing[16];
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_expand(uint3 gid : SV_DispatchThreadID, uint li : SV_GroupIndex)
+{
+    uint L = lv.v.x;
+    uint n = min(counters[L], LIST_CAP);
+    uint ni = gid.x >> 2u;
+    uint c = gid.x & 3u;
+    uint ln = li >> 2u;
+    if (li < 16u)
+        g_missing[li] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    bool live = ni < n;
+    uint4 rec = live ? lists[(L & 1u) * LIST_CAP + ni] : uint4(0u, 0u, 0u, INVALID);
+    uint face = rec.x & 7u;
+    bool drawable = (rec.x & 8u) != 0u;
+    uint parent_ps = rec.x >> 4u;
+    uint pslot = rec.w;
+    uint C = L + 1u;
+    uint ci = 2u * rec.y + (c & 1u);
+    uint cj = 2u * rec.z + (c >> 1u);
+    ChildEval ev;
+    ev.visible = false;
+    uint cslot = INVALID;
+    if (live)
+    {
+        ev = eval_child(face, C, ci, cj, parent_ps);
+        if (L == 2u) cslot = root_slots[face * 64u + cj * 8u + ci];
+        else if (pslot != INVALID) cslot = child[pslot * 4u + c];
+        if (ev.visible && cslot == INVALID)
+            InterlockedAdd(g_missing[ln], 1u);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (!live)
+        return;
+    bool all_ok = (drawable || L == 2u) && g_missing[ln] == 0u;
+    if (c == 0u && drawable && !all_ok)
+    {
+        emit_draw(face, L, rec.y, rec.z, pslot);
+        InterlockedAdd(counters[C_FALLBACK], 1u);
+    }
+    if (!ev.visible)
+        return;
+    bool stale = false;
+    if (cslot != INVALID)
+    {
+        slot_used[cslot] = sp.q.y;
+        stale = slot_meta[cslot].y < ev.P;
+        if (stale)
+            request(face, C, ci, cj, ev.P, 1u, ev.cell_m);
+    }
+    else
+    {
+        InterlockedAdd(counters[C_MISSING], 1u);
+        request(face, C, ci, cj, ev.P, 0u, ev.cell_m);
+    }
+    if (!ev.split)
+    {
+        uint k;
+        InterlockedAdd(counters[C_LEAF], 1u, k);
+        if (k < sp.caps.w) leaves[k] = uint4(face << 8u | C | (ev.P << 16u), ci, cj, 0u);
+        else InterlockedOr(counters[C_OVERFLOW], 8u);
+        if (all_ok)
+        {
+            emit_draw(face, C, ci, cj, cslot);
+            if (stale) InterlockedAdd(counters[C_STALE], 1u);
+        }
+    }
+    else
+    {
+        uint k;
+        InterlockedAdd(counters[C], 1u, k);
+        if (k >= LIST_CAP)
+        {
+            InterlockedOr(counters[C_OVERFLOW], 1u);
+            return;
+        }
+        lists[(C & 1u) * LIST_CAP + k] = uint4(face | (all_ok ? 8u : 0u) | (ev.ps << 4u), ci, cj, cslot);
+        if ((k & 15u) == 0u)
+            InterlockedMax(args_w[C * 4u], k / 16u + 1u);
+    }
+}

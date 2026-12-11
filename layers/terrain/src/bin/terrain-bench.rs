@@ -14,74 +14,16 @@
 use std::io::BufRead;
 use std::time::Instant;
 
-use glam::{DVec3, UVec2};
-use stw_core_coords::{CameraState, near_plane};
-use stw_planet_shape::{enu_basis, geodetic_to_ecef, normal_from_geodetic};
 use stw_render_core::testing::BusyPass;
 use stw_render_core::{FrameGraph, GpuContext, ResourceId};
 use stw_terrain::gpu::{Budget, FrameStats, TerrainGpu};
-use stw_terrain::view::{TWIN_PEAKS, by_name};
+use stw_terrain::view::{FRAMES, HEADING_DEG, by_name, camera, path};
 use stw_terrain::{SelectParams, Terrain, select};
 
-const FRAMES: usize = 1100;
-const DT: f64 = 0.01;
-const HEADING_DEG: f64 = 112.0;
 /// (frame on the path, CPU select ms, CPU prepare ms, stats)
 type Row = (usize, f64, f64, FrameStats);
 
 const BALLAST: ResourceId = ResourceId::Shared("bench.ballast");
-
-struct Pose {
-    lat: f64,
-    lon: f64,
-    alt: f64,
-    pitch: f64,
-}
-
-fn path(t: &Terrain) -> Vec<Pose> {
-    // distance flown at each frame (S1's speeds), then placed so the last frame
-    // is 60 m short of the summit along the heading
-    let mut xs = Vec::with_capacity(FRAMES);
-    let mut x = 0.0;
-    let mut spec = Vec::with_capacity(FRAMES);
-    for i in 0..FRAMES {
-        let (alt, speed, pitch) = if i < 300 {
-            let u = i as f64 / 299.0;
-            (30_000.0 * (100.0f64 / 30_000.0).powf(u), 447.0, -60.0 + 45.0 * u)
-        } else if i < 800 {
-            (100.0, 447.0, -15.0)
-        } else {
-            let u = (i - 800) as f64 / 299.0;
-            (100.0 * (2.0f64 / 100.0).powf(u), 447.0 * (0.5f64 / 447.0).powf(u), -15.0 - 15.0 * u)
-        };
-        x += speed * DT;
-        xs.push(x);
-        spec.push((alt, pitch));
-    }
-    let total = x + 60.0;
-    let (lat0, lon0) = TWIN_PEAKS;
-    let (az, m, n) = (HEADING_DEG.to_radians(), 6_363_000.0, 6_387_000.0);
-    xs.iter()
-        .zip(spec)
-        .map(|(&x, (alt, pitch))| {
-            let back = total - x; // metres before the summit
-            let lat = lat0 - (back * az.cos() / m).to_degrees();
-            let lon = lon0 - (back * az.sin() / (n * lat0.to_radians().cos())).to_degrees();
-            // a smooth ground (level 20, about 6 m) at 100 m and above; the rendered
-            // surface itself (vertex level 32) on landing, so the camera never ends below it
-            let ground = if alt >= 100.0 { t.height_at(lat, lon, 20).0 } else { t.height_at(lat, lon, 20).0.max(t.height_at(lat, lon, 32).0) };
-            Pose { lat, lon, alt: ground + alt, pitch }
-        })
-        .collect()
-}
-
-fn camera(p: &Pose, agl: f64, w: u32, h: u32) -> CameraState {
-    let pos = geodetic_to_ecef(p.lat.to_radians(), p.lon.to_radians(), p.alt);
-    let b = enu_basis(normal_from_geodetic(p.lat.to_radians(), p.lon.to_radians()));
-    let (az, pi) = (HEADING_DEG.to_radians(), p.pitch.to_radians());
-    let dir: DVec3 = b.x_axis * (az.sin() * pi.cos()) + b.y_axis * (az.cos() * pi.cos()) + b.z_axis * pi.sin();
-    CameraState::look_to(pos, dir, b.z_axis, 60f64.to_radians(), UVec2::new(w, h), near_plane(agl))
-}
 
 fn pct(v: &[f64], p: f64) -> f64 {
     let mut s: Vec<f64> = v.iter().cloned().filter(|x| x.is_finite()).collect();

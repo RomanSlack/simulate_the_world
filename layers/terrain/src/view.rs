@@ -143,3 +143,66 @@ impl View {
         }
     }
 }
+
+// ---------------------------------------------------------------- S1 path at Twin Peaks
+
+/// S1's camera path (spikes/s1-live-geometry, `camera_path`) transplanted to Twin
+/// Peaks: 1,100 frames at 0.01 s; descent from 30 km to 100 m above ground at 447 m/s
+/// (frames 0 to 299), 447 m/s at 100 m above ground (300 to 799, the stress case),
+/// landing to 2 m above ground while slowing to 0.5 m/s (800 to 1,099). Heading
+/// azimuth 112 degrees (up Broads Fork from the valley), ending next to the summit.
+pub const FRAMES: usize = 1100;
+pub const DT: f64 = 0.01;
+pub const HEADING_DEG: f64 = 112.0;
+
+pub struct Pose {
+    pub lat: f64,
+    pub lon: f64,
+    pub alt: f64,
+    pub pitch: f64,
+}
+
+pub fn path(t: &Terrain) -> Vec<Pose> {
+    // distance flown at each frame (S1's speeds), then placed so the last frame
+    // is 60 m short of the summit along the heading
+    let mut xs = Vec::with_capacity(FRAMES);
+    let mut x = 0.0;
+    let mut spec = Vec::with_capacity(FRAMES);
+    for i in 0..FRAMES {
+        let (alt, speed, pitch) = if i < 300 {
+            let u = i as f64 / 299.0;
+            (30_000.0 * (100.0f64 / 30_000.0).powf(u), 447.0, -60.0 + 45.0 * u)
+        } else if i < 800 {
+            (100.0, 447.0, -15.0)
+        } else {
+            let u = (i - 800) as f64 / 299.0;
+            (100.0 * (2.0f64 / 100.0).powf(u), 447.0 * (0.5f64 / 447.0).powf(u), -15.0 - 15.0 * u)
+        };
+        x += speed * DT;
+        xs.push(x);
+        spec.push((alt, pitch));
+    }
+    let total = x + 60.0;
+    let (lat0, lon0) = TWIN_PEAKS;
+    let (az, m, n) = (HEADING_DEG.to_radians(), 6_363_000.0, 6_387_000.0);
+    xs.iter()
+        .zip(spec)
+        .map(|(&x, (alt, pitch))| {
+            let back = total - x; // metres before the summit
+            let lat = lat0 - (back * az.cos() / m).to_degrees();
+            let lon = lon0 - (back * az.sin() / (n * lat0.to_radians().cos())).to_degrees();
+            // a smooth ground (level 20, about 6 m) at 100 m and above; the rendered
+            // surface itself (vertex level 32) on landing, so the camera never ends below it
+            let ground = if alt >= 100.0 { t.height_at(lat, lon, 20).0 } else { t.height_at(lat, lon, 20).0.max(t.height_at(lat, lon, 32).0) };
+            Pose { lat, lon, alt: ground + alt, pitch }
+        })
+        .collect()
+}
+
+pub fn camera(p: &Pose, agl: f64, w: u32, h: u32) -> CameraState {
+    let pos = geodetic_to_ecef(p.lat.to_radians(), p.lon.to_radians(), p.alt);
+    let b = enu_basis(normal_from_geodetic(p.lat.to_radians(), p.lon.to_radians()));
+    let (az, pi) = (HEADING_DEG.to_radians(), p.pitch.to_radians());
+    let dir: DVec3 = b.x_axis * (az.sin() * pi.cos()) + b.y_axis * (az.cos() * pi.cos()) + b.z_axis * pi.sin();
+    CameraState::look_to(pos, dir, b.z_axis, 60f64.to_radians(), UVec2::new(w, h), near_plane(agl))
+}
