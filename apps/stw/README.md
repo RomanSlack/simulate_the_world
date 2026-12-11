@@ -31,8 +31,31 @@ Options:
 | `--page-uploads N` | terrain page uploads per frame (default 256) |
 | `--no-placeholders` | leave the empty slots out (to measure their cost) |
 | `--headless` | no window; `--record OUT.mp4` pipes frames to ffmpeg (readback makes its timings invalid), `--shots 200,4277 --warm 30` writes PPM stills |
+| `--present fifo\|fifo-relaxed\|mailbox\|immediate` | window present mode (default `fifo`, vsync; `immediate` for windowed GPU timing runs). Headless never presents |
+| `--frame-latency N` | swapchain frames in flight in the window (default 1, see "Smoothness") |
+| `--frame-locked` | windowed playback advances one path frame per rendered frame, as headless runs do (default: real time) |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
+
+## Smoothness (render-core-0011)
+
+The owner found interactive flight "super choppy" (85,553 frames at 625 fps mean, p99 6.0 ms, max 144 ms). Three causes, fixed or attributed here:
+
+1. **Camera time was frame-locked.** Flight took at least one 10 ms step per rendered frame (`n = floor(acc / DT).clamp(1, 10)`), so at 1.4 ms frames the camera moved about 7x too fast and its speed followed the frame time; playback advanced one path frame (10 ms) per rendered frame, 6x real time at 600 fps. Now flight runs a fixed-step accumulator on wall time (10 ms steps, at most 25 per frame) and draws the pose interpolated between the last two steps (`camera::lerp_state`: position, orientation slerp, distances, velocity); windowed playback runs path time on the wall clock and interpolates between path frames. Headless runs (stills, recordings, timing) keep one path frame per rendered frame. Unit tests `flight_moves_with_wall_time_at_any_frame_rate` (frame times jumping between 1 and 16.7 ms, motion within 2% of speed x dt) and `realtime_playback_follows_the_wall_clock`.
+2. **No vsync.** render-core configures windows with `Immediate` for timing. The app now reconfigures its window to `Fifo` (vsync) with `desired_maximum_frame_latency = 1`. On this desktop (X11, NVIDIA, four 60 Hz monitors; Mailbox is not offered: `[Fifo, FifoRelaxed, Immediate]`) Fifo `present` sometimes blocks for exactly 4 vsyncs (66 ms): with latency 2 on 23 of 852 frames, latency 3 on 36 of 673, latency 1 on 3 to 6 of about 680 (one run under heavier desktop load: 57 of 678). `--present immediate` restores the old behaviour.
+3. **Hitches are the scheduler, not terrain.** The app now logs per frame the render thread's run-queue wait (`/proc/thread-self/schedstat`), its CPU time, the camera update, swapchain acquire and present. In a 20 s low-level headless flight (22,231 frames) the 3 frames over 25 ms spent 202 of 206 ms waiting for a CPU inside `graph.run_frame` (nice 19, desktop load average 5 to 20); terrain residency never exceeded 1 ms once the camera moved at its real speed (the old 7x-fast camera pulled pages in 7x faster: residency 40 to 122 ms in the old runs, not separable from scheduler wait then). **`/data/stw/throttle.sh` renices every process whose cwd or arguments contain `simulate_the_world`, so the owner's own windowed `stw` also runs at nice 19 and idle I/O within 30 s**: under agent load that alone produces 50 to 140 ms stalls. Needs an exemption for the owner's interactive run (reported to the lead; the script is outside the repo).
+
+Measured, scripted flight (`--fly --fly-forward`, 15 s from the path start, RTX 4070 SUPER, shared lock, desktop in use, load average 4 to 24), smoothness r = camera displacement per frame / (camera speed x wall dt), ideal 1:
+
+| Run | r mean | r CV | Frame p50 / p99 / max ms | Frames > 50 ms |
+|---|---|---|---|---|
+| before, headless | 5.09 | 0.526 | 1.64 / 48.3 / 140 | 29 of 3,030 |
+| after, headless | 1.003 | **0.001** | 1.24 / 2.81 / 20.3 | 0 of 11,356 |
+| before, window (Immediate) | 4.50 | 0.475 | 1.89 / 52.5 / 274 | 35 of 2,684 |
+| after, window (Fifo, latency 1) | 1.006 | **0.001** | 16.66 / **17.96** / 66.5 | 3 of 681 |
+| after, window playback (Fifo, latency 1) | 0.994 | 0.039 | 16.66 / 18.53 / 66.2 | 2 of 679 |
+
+Playback before: 317 path frames per wall second (3.2x real time at 1 kHz render, varying with frame time); after: 100.0. Raw data: `out/stw/smooth/` (local).
 
 ## The frame
 

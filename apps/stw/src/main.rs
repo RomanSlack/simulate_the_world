@@ -8,6 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S]
+//!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //! ```
 
 mod camera;
@@ -55,6 +56,12 @@ struct Args {
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
     page_uploads: u32,
+    /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
+    present: wgpu::PresentMode,
+    /// Windowed playback advances one path frame per rendered frame (as headless).
+    frame_locked: bool,
+    /// Swapchain frames in flight (window).
+    frame_latency: u32,
     max_seconds: Option<f64>,
     shots: Vec<u64>,
     planet: String,
@@ -109,12 +116,27 @@ fn parse_args() -> Args {
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
+        present: match val("--present").as_deref() {
+            None | Some("fifo") => wgpu::PresentMode::Fifo,
+            Some("mailbox") => wgpu::PresentMode::Mailbox,
+            Some("fifo-relaxed") => wgpu::PresentMode::FifoRelaxed,
+            Some("immediate") => wgpu::PresentMode::Immediate,
+            Some(x) => panic!("--present fifo|fifo-relaxed|mailbox|immediate, not {x}"),
+        },
+        frame_locked: has("--frame-locked"),
+        frame_latency: val("--frame-latency").map_or(1, |s| s.parse().unwrap()),
         max_seconds: val("--max-seconds").map(|s| s.parse().unwrap()),
         planet: val("--planet").unwrap_or_else(|| "wgs84".into()),
         shots: val("--shots").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
         shots_dir: val("--shots-dir").map_or_else(|| PathBuf::from("out/stw/shots"), PathBuf::from),
         warm: val("--warm").map_or(24, |s| s.parse().unwrap()),
     }
+}
+
+/// The calling thread's total time waiting on a run queue (ns), from
+/// `/proc/thread-self/schedstat` (Linux; None elsewhere).
+fn sched_wait_ns() -> Option<u64> {
+    std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// Loads a path. `planet` overrides the file's planet: the bench's dive path names
@@ -146,6 +168,15 @@ struct Run {
     all_gpu: Vec<FrameTimings>,
     started: Instant,
     last_frame: Instant,
+    frame_start: Instant,
+    /// Camera update this frame (flight steps, path evaluation, distance queries).
+    camera_ms: f64,
+    /// Window only: waiting for the swapchain image this frame, and presenting the
+    /// previous one (vsync and compositor stalls show up here).
+    acquire_ms: f64,
+    present_ms: f64,
+    /// Main thread's total run-queue wait so far (/proc schedstat), ns.
+    sched_wait_ns: Option<u64>,
     frames: u64,
     gpu_name: String,
 }
@@ -180,6 +211,7 @@ impl Run {
         let path = load_path(&args.path, &args.planet);
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
+        ctl.realtime = !args.headless && !args.frame_locked;
         let surface = TerrainSurface(terrain);
         if args.fly {
             ctl.next(0.0, &surface);
@@ -207,6 +239,11 @@ impl Run {
             all_gpu: Vec::new(),
             started: Instant::now(),
             last_frame: Instant::now(),
+            frame_start: Instant::now(),
+            camera_ms: 0.0,
+            acquire_ms: 0.0,
+            present_ms: 0.0,
+            sched_wait_ns: sched_wait_ns(),
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
         }
@@ -215,6 +252,7 @@ impl Run {
     /// One frame into `target`. Returns false when the run is over.
     fn frame(&mut self, gpu: &GpuContext, target: (wgpu::TextureView, u32, u32)) -> bool {
         let now = Instant::now();
+        self.frame_start = now;
         let wall_dt = (now - self.last_frame).as_secs_f64();
         self.last_frame = now;
         if self.frames > 0 {
@@ -224,7 +262,9 @@ impl Run {
         if self.args.max_seconds.is_some_and(|m| self.started.elapsed().as_secs_f64() > m) {
             return false;
         }
+        let tc = Instant::now();
         let Some((cs, sim_dt)) = self.ctl.next(wall_dt, &self.surface) else { return false };
+        self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
             Ok(i) => i,
@@ -252,7 +292,20 @@ impl Run {
             CameraMode::Playback { path_id, segment } => (path_id.as_str(), *segment as i64),
             CameraMode::Interactive => ("interactive", -1),
         };
+        // Camera motion since the previous rendered frame against the camera's own speed
+        // (smoothness: moved_m / (speed x wall dt) should stay near 1 in steady flight).
+        let moved_m = self.last_cs.as_ref().map_or(0.0, |p| (cs.position - p.position).length());
+        // Where a slow frame went: this frame's CPU on the render thread, and the time the
+        // thread waited for a CPU (scheduler, e.g. nice 19 under load) since the last one.
+        let frame_cpu_ms = self.frame_start.elapsed().as_secs_f64() * 1e3;
+        let w = sched_wait_ns();
+        let sched_wait_ms = match (w, self.sched_wait_ns) {
+            (Some(a), Some(b)) => a.saturating_sub(b) as f64 * 1e-6,
+            _ => f64::NAN,
+        };
+        self.sched_wait_ns = w;
         let rec = serde_json::json!({
+            "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
             "wall_ms": wall_dt * 1e3, "cpu_record_ms": info.report.cpu_ms_record, "engine_cpu_ms": info.engine_cpu_ms,
             "terrain_cpu_ms": info.terrain_cpu_ms, "terrain_residency_ms": info.terrain.cpu_residency_ms, "terrain_select_cpu_ms": info.terrain.cpu_select_ms,
@@ -500,7 +553,18 @@ impl ApplicationHandler for App {
             .with_inner_size(winit::dpi::PhysicalSize::new(ww, wh));
         let window = Arc::new(el.create_window(attrs).expect("window"));
         let size = window.inner_size();
-        let (gpu, surface) = GpuContext::windowed(window.clone(), size.width, size.height, &ContextDesc::reference()).expect("device");
+        let (gpu, mut surface) = GpuContext::windowed(window.clone(), size.width, size.height, &ContextDesc::reference()).expect("device");
+        // render-core picks Immediate (no vsync) for timing; a window people watch wants
+        // vsync: ~600 uncapped fps tear on the desktop's monitors (render-core-0011).
+        let modes = surface.surface.get_capabilities(&gpu.adapter).present_modes;
+        eprintln!("stw: present modes {modes:?}, asked {:?}", args.present);
+        if modes.contains(&args.present) {
+            surface.config.present_mode = args.present;
+        }
+        // Fifo with 1 frame of latency: on the reference desktop (X11, four 60 Hz monitors)
+        // latency 2 stalled `present` for 4 vsyncs on 23 of 852 frames, 1 on 3 of 681.
+        surface.config.desired_maximum_frame_latency = args.frame_latency;
+        surface.surface.configure(&gpu.device, &surface.config);
         eprintln!(
             "stw: {} ({:?}), surface {:?} {}x{} {:?}",
             gpu.adapter_info.name, gpu.adapter_info.backend, surface.config.format, surface.config.width, surface.config.height, surface.config.present_mode
@@ -552,7 +616,10 @@ impl ApplicationHandler for App {
                 s.run.ctl.scroll += steps;
             }
             WindowEvent::RedrawRequested => {
-                let frame = match s.surface.surface.get_current_texture() {
+                let ta = Instant::now();
+                let acquired = s.surface.surface.get_current_texture();
+                s.run.acquire_ms = ta.elapsed().as_secs_f64() * 1e3;
+                let frame = match acquired {
                     wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
                     other => {
                         eprintln!("stw: skipping frame: {other:?}");
@@ -564,7 +631,9 @@ impl ApplicationHandler for App {
                 let view = frame.texture.create_view(&Default::default());
                 let (w, h) = (frame.texture.width(), frame.texture.height());
                 let go = s.run.frame(&s.gpu, (view, w, h));
+                let tp = Instant::now();
                 s.gpu.queue.present(frame);
+                s.run.present_ms = tp.elapsed().as_secs_f64() * 1e3;
                 if go {
                     s.window.request_redraw();
                 } else {

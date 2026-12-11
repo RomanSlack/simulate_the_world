@@ -1,6 +1,13 @@
 //! Camera control through flight-camera's published API: golden-path playback
 //! (`evaluate_path_with`, a pure function of the frame index) and interactive flight
 //! (`InteractiveCamera`, fixed 10 ms steps, `v = k d`).
+//!
+//! Timing (render-core-0011): flight runs a fixed-step accumulator on wall time and
+//! draws the state interpolated between the last two 10 ms steps, so the image moves
+//! at the camera's speed at any frame rate. Windowed playback does the same with path
+//! time (`realtime`): path frames are 10 ms apart and the drawn pose is interpolated
+//! between the two around the wall-clock path time. Headless runs keep one path frame
+//! per rendered frame (deterministic stills, recordings and timing runs).
 
 use std::sync::Arc;
 
@@ -46,6 +53,34 @@ pub struct Controller {
     pub scroll: i32,
     acc: f64,
     pub last: Option<CameraState>,
+    /// Playback follows the wall clock (windowed) instead of one path frame per
+    /// rendered frame (headless).
+    pub realtime: bool,
+    /// Path time in path frames (realtime playback).
+    path_t: f64,
+    /// The two latest 10 ms flight steps (previous, current).
+    steps: Option<(CameraState, CameraState)>,
+    /// Recently evaluated path frames (realtime playback evaluates two per frame).
+    cache: Vec<(u64, CameraState)>,
+}
+
+/// Most fixed steps taken in one rendered frame (0.25 s); time beyond it is dropped.
+const MAX_STEPS: u32 = 25;
+
+/// `a` to `b` at `t` in 0..1: position, orientation, distances, velocity and field of
+/// view interpolated; discrete fields from `b`.
+pub fn lerp_state(a: &CameraState, b: &CameraState, t: f64) -> CameraState {
+    let l = |x: f64, y: f64| x + (y - x) * t;
+    let mut s = b.clone();
+    s.position = a.position.lerp(b.position, t);
+    s.orientation = a.orientation.slerp(b.orientation, t);
+    s.fov_y_rad = l(a.fov_y_rad as f64, b.fov_y_rad as f64) as f32;
+    s.near_m = l(a.near_m, b.near_m);
+    s.d_raw_m = l(a.d_raw_m, b.d_raw_m);
+    s.d_eff_m = l(a.d_eff_m, b.d_eff_m);
+    s.velocity = a.velocity.lerp(b.velocity, t);
+    s.v_over_d = l(a.v_over_d, b.v_over_d);
+    s
 }
 
 /// Heading (clockwise from north) and pitch of a camera orientation at `pos`.
@@ -73,7 +108,23 @@ impl Controller {
             scroll: 0,
             acc: 0.0,
             last: None,
+            realtime: false,
+            path_t: first as f64,
+            steps: None,
+            cache: Vec::new(),
         }
+    }
+
+    fn eval(&mut self, frame: u64, surface: &dyn SurfaceQuery) -> CameraState {
+        if let Some((_, cs)) = self.cache.iter().find(|(f, _)| *f == frame) {
+            return cs.clone();
+        }
+        let cs = evaluate_path_with(&self.path, frame, surface);
+        if self.cache.len() >= 3 {
+            self.cache.remove(0);
+        }
+        self.cache.push((frame, cs.clone()));
+        cs
     }
 
     /// Switches to interactive flight from the current pose (or back to playback).
@@ -87,15 +138,37 @@ impl Controller {
                     self.mode = Mode::Fly;
                 }
             }
-            Mode::Fly => self.mode = Mode::Playback,
+            Mode::Fly => {
+                self.mode = Mode::Playback;
+                self.path_t = self.path_frame as f64;
+            }
         }
         self.acc = 0.0;
+        self.steps = None;
     }
 
     /// Camera for the next frame, with the simulated time it covers. `None` when the
     /// path has ended and the controller does not loop.
     pub fn next(&mut self, wall_dt_s: f64, surface: &dyn SurfaceQuery) -> Option<(CameraState, f64)> {
         let out = match self.mode {
+            Mode::Playback if self.realtime => {
+                let last = self.end_frame.saturating_sub(1).max(self.first_frame);
+                if !self.paused {
+                    self.path_t += wall_dt_s.min(0.25) / DT * self.step as f64;
+                }
+                if self.path_t >= last as f64 {
+                    if !self.looping {
+                        return None;
+                    }
+                    self.path_t = self.first_frame as f64;
+                    self.cache.clear();
+                }
+                let i = self.path_t.floor() as u64;
+                self.path_frame = i;
+                let a = self.eval(i, surface);
+                let b = self.eval((i + 1).min(last), surface);
+                (lerp_state(&a, &b, self.path_t - i as f64), wall_dt_s.min(0.25))
+            }
             Mode::Playback => {
                 if self.path_frame >= self.end_frame {
                     if !self.looping {
@@ -126,18 +199,111 @@ impl Controller {
                     move_dir: DVec3::new(axis(h.right, h.left), axis(h.up, h.down), axis(h.back, h.forward)),
                     turn_deg_s: [axis(h.turn_right, h.turn_left) * 60.0, axis(h.turn_up, h.turn_down) * 45.0],
                 };
-                // Real time: as many fixed 10 ms steps as wall time allows (at most 10).
-                self.acc += wall_dt_s.min(0.1);
-                let n = ((self.acc / DT).floor() as u32).clamp(1, 10);
-                self.acc = (self.acc - n as f64 * DT).max(0.0);
-                let mut cs = cam.step(&input, surface);
-                for _ in 1..n {
-                    cs = cam.step(&input, surface);
+                // Fixed 10 ms steps on wall time; the drawn pose is interpolated between
+                // the last two steps by the time left over (Fiedler, "Fix your timestep").
+                let dt = wall_dt_s.min(0.25);
+                self.acc += dt;
+                let (mut prev, mut cur) = match self.steps.take() {
+                    Some(p) => p,
+                    None => {
+                        let s = cam.step(&input, surface);
+                        (s.clone(), s)
+                    }
+                };
+                let mut n = 0;
+                while self.acc >= DT && n < MAX_STEPS {
+                    prev = cur;
+                    cur = cam.step(&input, surface);
+                    self.acc -= DT;
+                    n += 1;
                 }
-                (cs, n as f64 * DT)
+                self.acc = self.acc.min(DT);
+                let cs = lerp_state(&prev, &cur, (self.acc / DT).min(1.0));
+                self.steps = Some((prev, cur));
+                (cs, dt)
             }
         };
         self.last = Some(out.0.clone());
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stw_flight_camera::surface::PlanetHeight;
+
+    const PATH: &str = r#"format = "stw.path/1"
+name = "hold"
+planet = "wgs84"
+description = "test"
+
+[[segment]]
+kind = "orbit"
+name = "hold"
+
+[[segment.key]]
+t = 0.0
+target = [40.6, -111.7, 3000.0]
+range_m = 1000.0
+heading_deg = 90.0
+pitch_deg = -10.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 1.0
+target = [40.6, -111.7, 3000.0]
+range_m = 100.0
+heading_deg = 90.0
+pitch_deg = -10.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+"#;
+
+    fn controller() -> Controller {
+        let planet = stw_flight_camera::planet::by_name("wgs84").unwrap();
+        let path = PathFile::parse_with_planet(PATH, planet).unwrap();
+        let end = path.frame_count();
+        Controller::new(path, 0, end, 1, false)
+    }
+
+    /// Image motion must follow wall time at any frame rate: displacement per rendered
+    /// frame / (speed x frame time) stays 1 while frame times jump between 1 and 16 ms.
+    /// The old code took at least one 10 ms step per frame (7x too fast at 1.4 ms).
+    #[test]
+    fn flight_moves_with_wall_time_at_any_frame_rate() {
+        let surface = PlanetHeight(Arc::new(Wgs84));
+        let mut c = controller();
+        let p = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 2_000.0);
+        c.fly = Some(InteractiveCamera::new(Arc::new(Wgs84), p, 0.5, 0.0, 0.46));
+        c.mode = Mode::Fly;
+        c.held.forward = true;
+        let dts = [0.001, 0.0014, 0.016, 0.004, 0.0167, 0.001, 0.009, 0.0123];
+        let mut prev = c.next(0.0, &surface).unwrap().0;
+        for i in 0..400 {
+            let dt = dts[i % dts.len()];
+            let cs = c.next(dt, &surface).unwrap().0;
+            if i > 20 {
+                let r = (cs.position - prev.position).length() / (cs.speed() * dt);
+                assert!((r - 1.0).abs() < 0.02, "frame {i} dt {dt}: r {r}");
+            }
+            prev = cs;
+        }
+    }
+
+    /// Windowed playback runs at 100 path frames per wall second, whatever the frame rate.
+    #[test]
+    fn realtime_playback_follows_the_wall_clock() {
+        let surface = PlanetHeight(Arc::new(Wgs84));
+        let mut c = controller();
+        c.realtime = true;
+        let mut t = 0.0;
+        for i in 0..200 {
+            let dt = if i % 2 == 0 { 0.001 } else { 0.004 };
+            t += dt;
+            c.next(dt, &surface).unwrap();
+        }
+        assert_eq!(c.path_frame, (t / DT).floor() as u64);
     }
 }
