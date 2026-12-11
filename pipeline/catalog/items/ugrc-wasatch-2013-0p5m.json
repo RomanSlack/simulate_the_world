@@ -1,0 +1,594 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "ugrc-wasatch-2013-0p5m",
+ "bbox": [
+  -112.0,
+  40.0,
+  -111.6,
+  41.0
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -112.0,
+     40.0
+    ],
+    [
+     -111.6,
+     40.0
+    ],
+    [
+     -111.6,
+     41.0
+    ],
+    [
+     -112.0,
+     41.0
+    ],
+    [
+     -112.0,
+     40.0
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "UGS/UGRC 2013-2014 Wasatch Front lidar 0.5 m bare earth, windows read from OpenTopography's public VRT",
+  "stw:product": "dtm",
+  "stw:hydro_flattened": true,
+  "stw:collected": [
+   "2013-10-18",
+   "2014-05-31"
+  ],
+  "stw:published": "2014-09-17",
+  "stw:license_class": "unverified",
+  "stw:license": "Not stated on the UGRC or OpenTopography pages read on 2026-12-10; research profile only until verified",
+  "stw:license_source": "https://gis.utah.gov/products/sgid/elevation/lidar/ (no license statement found)",
+  "stw:attribution": "Utah Geological Survey and Utah Geospatial Resource Center, 2013-2014 Wasatch Front lidar (Quantum Spatial), via OpenTopography https://doi.org/10.5069/G9TH8JNQ",
+  "stw:vertical_sigma_m": 0.1,
+  "stw:vertical_sigma_source": "QL1 specification RMSEz <= 10 cm",
+  "stw:datum": {
+   "horizontal_frame": "NAD83(2011)",
+   "horizontal_crs": "EPSG:6341",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "NAVD88",
+   "geoid_model": "GEOID12A",
+   "pixel_registration": "area",
+   "units": "m",
+   "sources": {
+    "horizontal_frame": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf",
+    "horizontal_crs": "GeoTIFF EPSG:26912 (NAD83 / UTM 12N; realization from the project report)",
+    "vertical_datum": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf",
+    "geoid_model": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf ('NAVD88 by applying a Geoid 12A correction')",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area; USGS 3DEP 1 m DEM product specification (pixel-is-area, corners on whole metres)"
+   }
+  }
+ },
+ "assets": {
+  "alluvial_fan_419_4473": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (419000, 4473000, 420000, 4474000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/alluvial_fan_419_4473.tif",
+   "file:size": 4286550,
+   "file:checksum_sha256": "9116758dcc5b145c340e768e366a3782edb2e86e281a55c4ac8be1a5feefa123",
+   "roles": [
+    "data"
+   ]
+  },
+  "alluvial_fan_421_4463": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (421000, 4463000, 422000, 4464000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/alluvial_fan_421_4463.tif",
+   "file:size": 4020418,
+   "file:checksum_sha256": "50533fce78f6097af2154dccb3a6ebfa602afa127b2a7a0aa4b18296bc79fef6",
+   "roles": [
+    "data"
+   ]
+  },
+  "alluvial_fan_422_4462": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (422000, 4462000, 423000, 4463000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/alluvial_fan_422_4462.tif",
+   "file:size": 3776362,
+   "file:checksum_sha256": "dc4f2323ea456b58ad7b4ddf41df13cc4dd41f00127a9aadc16f9e38c2261022",
+   "roles": [
+    "data"
+   ]
+  },
+  "alluvial_fan_427_4437": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (427000, 4437000, 428000, 4438000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/alluvial_fan_427_4437.tif",
+   "file:size": 4297059,
+   "file:checksum_sha256": "500cc9551f1c4fabfac9099af19c50a68bff6e064852fdd63628caa12acd2633",
+   "roles": [
+    "data"
+   ]
+  },
+  "alluvial_fan_427_4438": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (427000, 4438000, 428000, 4439000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/alluvial_fan_427_4438.tif",
+   "file:size": 4229064,
+   "file:checksum_sha256": "798c71ecd57246aa998ae97929e929e524386830ae36a99eba9add326a89f227",
+   "roles": [
+    "data"
+   ]
+  },
+  "alluvial_fan_431_4438": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (431000, 4438000, 432000, 4439000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/alluvial_fan_431_4438.tif",
+   "file:size": 4310919,
+   "file:checksum_sha256": "89de45d920d832b682af9782978adbe0566ce72402797c44acfc405d25bfa012",
+   "roles": [
+    "data"
+   ]
+  },
+  "foothill_424_4518": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (424000, 4518000, 425000, 4519000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/foothill_424_4518.tif",
+   "file:size": 4919866,
+   "file:checksum_sha256": "225edc9bcac4352b9b3818533b7404bde866091624685411efc0c855a78703b7",
+   "roles": [
+    "data"
+   ]
+  },
+  "foothill_427_4530": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (427000, 4530000, 428000, 4531000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/foothill_427_4530.tif",
+   "file:size": 5127663,
+   "file:checksum_sha256": "f32c38695edb32ba0f0a2fcd812e08d5bc26646c4c06c68621f4a9c81935b010",
+   "roles": [
+    "data"
+   ]
+  },
+  "foothill_432_4480": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (432000, 4480000, 433000, 4481000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/foothill_432_4480.tif",
+   "file:size": 5009648,
+   "file:checksum_sha256": "f97897125e0685456dde7db4604e09afa53d7d9e652f66cfcad9270fbabbbc77",
+   "roles": [
+    "data"
+   ]
+  },
+  "foothill_438_4428": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (438000, 4428000, 439000, 4429000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/foothill_438_4428.tif",
+   "file:size": 5156079,
+   "file:checksum_sha256": "400bbf6e0a205b50796aab684d9d15a2f697fe499a36653cc92ef3e21f19d85a",
+   "roles": [
+    "data"
+   ]
+  },
+  "foothill_442_4467": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (442000, 4467000, 443000, 4468000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/foothill_442_4467.tif",
+   "file:size": 4200255,
+   "file:checksum_sha256": "f29a51c51563762ebff98c122b4cd14ff41ce3649cc9bb740203636fe907e57e",
+   "roles": [
+    "data"
+   ]
+  },
+  "quarry": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (432500, 4496300, 434300, 4498100)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/quarry.tif",
+   "file:size": 16645649,
+   "file:checksum_sha256": "062b2db4ae8b8d2eebca4385f1ccb4c57b4031d1e48f43d232d6a3d245ae5f7b",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_433_4499": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (433000, 4499000, 434000, 4500000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_433_4499.tif",
+   "file:size": 5853647,
+   "file:checksum_sha256": "abdafc1e468cd632fee7c907f920aee2d20d1ef3d22f67fc8192c67a76f9cfaa",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_433_4520": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (433000, 4520000, 434000, 4521000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_433_4520.tif",
+   "file:size": 3263441,
+   "file:checksum_sha256": "d82121cc809d2d3315dccc847ca525598bc85b201a45bd3bc7114b43957ced65",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_435_4501": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (435000, 4501000, 436000, 4502000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_435_4501.tif",
+   "file:size": 5065005,
+   "file:checksum_sha256": "00cd7e35e25e3b05687ceaaab50b2183eaf62f396b944586bfe7a71b2d51e2aa",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_438_4474": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (438000, 4474000, 439000, 4475000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_438_4474.tif",
+   "file:size": 509929,
+   "file:checksum_sha256": "580193d5785add94bc26c4d49145ad18b9852b555b6b8547bd83695a629f7c7e",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_445_4428": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (445000, 4428000, 446000, 4429000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_445_4428.tif",
+   "file:size": 5127196,
+   "file:checksum_sha256": "8b01d3ae53c9ccafa0b8a89dcc22f6b0db81d9802691308751829f1e1fd57b07",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_446_4428": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (446000, 4428000, 447000, 4429000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_446_4428.tif",
+   "file:size": 946725,
+   "file:checksum_sha256": "30e496705314860b43d003401263c4d725ba581265ea5e9f6a99f41c1cdd3553",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_446_4429": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (446000, 4429000, 447000, 4430000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_446_4429.tif",
+   "file:size": 3258217,
+   "file:checksum_sha256": "f20d814ba276ac0f429e2a5fe1ba2489cfa38d043c2a1556ca460d0ba6fc1569",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_446_4430": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (446000, 4430000, 447000, 4431000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_446_4430.tif",
+   "file:size": 4644956,
+   "file:checksum_sha256": "7fccc4db727d85de2d9f60288e18a8c15a3d6ef37be90098954f595468b7c361",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4428": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4428000, 448000, 4429000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4428.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "1d2f214717c024ffadb53373784488207823e6cb78b5b413d695725f23a5997e",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4429": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4429000, 448000, 4430000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4429.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "49c0f1bda33956e67d63b2a31190b7add4728ec91de9dc7303cd2ab87383d021",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4431": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4431000, 448000, 4432000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4431.tif",
+   "file:size": 1070608,
+   "file:checksum_sha256": "6ece680d1ad2fb2cbbec3e230ab95ba602904ad9b61f7e324621df3b47997c78",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4432": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4432000, 448000, 4433000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4432.tif",
+   "file:size": 509045,
+   "file:checksum_sha256": "c55aaa6639e540d8e9418443c4b0ec6359aaf5d1a61e0720a76b21b552a8d51e",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4433": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4433000, 448000, 4434000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4433.tif",
+   "file:size": 1440793,
+   "file:checksum_sha256": "8127392b71e97259c5e656f760a808f5154e8228536ac5becbf935d998940c57",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4434": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4434000, 448000, 4435000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4434.tif",
+   "file:size": 3919928,
+   "file:checksum_sha256": "c8ba13e2f75fe81ad2f6baf8c631fa956e059736ead4f9205245748e84b54e82",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4453": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4453000, 448000, 4454000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4453.tif",
+   "file:size": 5704314,
+   "file:checksum_sha256": "e0764b4e8caf2f1a510dc7187130207d099614b1895849121e7dda32c4361b33",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_447_4454": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (447000, 4454000, 448000, 4455000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_447_4454.tif",
+   "file:size": 5230673,
+   "file:checksum_sha256": "9336b29032e35d732ad4440392907ce93c53754db02f6621210125277ee4d5b6",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_448_4434": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (448000, 4434000, 449000, 4435000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_448_4434.tif",
+   "file:size": 29052,
+   "file:checksum_sha256": "d6a24fff443e71823085d39df1457ad758fc7b4fc2ce6405f308dbad45abfdd5",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_448_4450": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (448000, 4450000, 449000, 4451000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_448_4450.tif",
+   "file:size": 5293602,
+   "file:checksum_sha256": "ffdb498cea2e36069466cff4bc4372ba09bbb850f1a74a98ec979f0f982c09cd",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_449_4434": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (449000, 4434000, 450000, 4435000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_449_4434.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "bd81a23853fcbafd67ee039375fc8ab30ad96c48c10f57137c70e33de1f3f634",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_449_4449": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (449000, 4449000, 450000, 4450000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_449_4449.tif",
+   "file:size": 4800879,
+   "file:checksum_sha256": "0db8f606cc3c70d80f689fe2f13b3530b030b5034a42a00ebae8d3a639db751d",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_449_4450": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (449000, 4450000, 450000, 4451000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_449_4450.tif",
+   "file:size": 837247,
+   "file:checksum_sha256": "07b0571385ce8efe6941b4e49d69b0401124fd3378d698be028448ed64092fc4",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_449_4451": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (449000, 4451000, 450000, 4452000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_449_4451.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "17d21a5fc12ebb64556f791b1e287fa6139a993f1f70931b921c2132718cf4d6",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_450_4447": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (450000, 4447000, 451000, 4448000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_450_4447.tif",
+   "file:size": 4352031,
+   "file:checksum_sha256": "89744605fa25d5a5445598ee72068e7015d9e493c99afeab51ae50e03dc11bbe",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_450_4449": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (450000, 4449000, 451000, 4450000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_450_4449.tif",
+   "file:size": 174248,
+   "file:checksum_sha256": "f86738a845ebf80ab40e7ad38486564a457fdbbf0c982ef1ccbc93f91b248bfe",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_451_4436": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (451000, 4436000, 452000, 4437000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_451_4436.tif",
+   "file:size": 3951641,
+   "file:checksum_sha256": "6e7de3b6e96d186d2456c50fe771a9fc4f52a2eda7e46c8552aa2669a247482d",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_451_4447": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (451000, 4447000, 452000, 4448000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_451_4447.tif",
+   "file:size": 1892668,
+   "file:checksum_sha256": "e81d447272f938ad7f7e2cef6d76598c8591c5739d52355107aa968ab8178cff",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_452_4437": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (452000, 4437000, 453000, 4438000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_452_4437.tif",
+   "file:size": 1324563,
+   "file:checksum_sha256": "4a0c14c5a7df330ac1f7eb79d709837944d3edd0c4868d3d00212b6a872e673f",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_452_4438": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (452000, 4438000, 453000, 4439000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_452_4438.tif",
+   "file:size": 1771062,
+   "file:checksum_sha256": "1ad2271da905de6331969637a1c3c419da832255d5c6546837d1668591c48192",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_452_4439": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (452000, 4439000, 453000, 4440000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_452_4439.tif",
+   "file:size": 4641338,
+   "file:checksum_sha256": "2530ad0d9dc1704644f16163cff2895e1f135332007b5128a57d91147ad8aa14",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_452_4446": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (452000, 4446000, 453000, 4447000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_452_4446.tif",
+   "file:size": 1169004,
+   "file:checksum_sha256": "340f30ff007c0a8509c6db64818e54dcb11129b17784b319805024e3a63d0cd0",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_453_4437": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (453000, 4437000, 454000, 4438000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_453_4437.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "07aa57c455df67342f03fa86e27bbc42763cbbd4a18da60b75cfea9bc9d1ae32",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_453_4438": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (453000, 4438000, 454000, 4439000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_453_4438.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "1b89f678669f4b1e0bf49e31d6d2fc7fd1b2e35abba7a538ddd56ac3f5d240a4",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_453_4439": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (453000, 4439000, 454000, 4440000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_453_4439.tif",
+   "file:size": 255362,
+   "file:checksum_sha256": "33a872850a15086c3db274d5f11e86625608ac54497a47e6ab8bafef61dd00e5",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_453_4440": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (453000, 4440000, 454000, 4441000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_453_4440.tif",
+   "file:size": 2922778,
+   "file:checksum_sha256": "23a9b554049dc55744feb65c259183e90614e786d0e059c4988b4dde48dc4f09",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_453_4441": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (453000, 4441000, 454000, 4442000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_453_4441.tif",
+   "file:size": 4074086,
+   "file:checksum_sha256": "f8cd071b2a275b1c6326690fe59f9ccb7d01463b04cd3c5d1d331c10cfc8f3db",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_454_4443": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (454000, 4443000, 455000, 4444000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_454_4443.tif",
+   "file:size": 318112,
+   "file:checksum_sha256": "6903440881d56a67b7c8d90db4553205531101a6e1a700ae96c79c1211905ec5",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_454_4444": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (454000, 4444000, 455000, 4445000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_454_4444.tif",
+   "file:size": 69747,
+   "file:checksum_sha256": "c5188dcc9219cbc27d204ce617a7a8a84fc2eb5a8b6ae5076563074052d2fe3e",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_455_4442": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (455000, 4442000, 456000, 4443000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_455_4442.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "56e834ccf25a180e2479454d47b37b6af49ffaa80d759efe2b7bd88fe3478e55",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_455_4443": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (455000, 4443000, 456000, 4444000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_455_4443.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "65d536b882435f71a514df6081c2c97b6fec7da01469e9fd879dbe189e2d60b2",
+   "roles": [
+    "data"
+   ]
+  },
+  "steep_mountain_455_4444": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (455000, 4444000, 456000, 4445000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/steep_mountain_455_4444.tif",
+   "file:size": 4034,
+   "file:checksum_sha256": "8e9cecad97485a90f8c451ae33421cadbb539f202e35d3438106e469504b5b27",
+   "roles": [
+    "data"
+   ]
+  },
+  "valley_floor_420_4446": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (420000, 4446000, 421000, 4447000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/valley_floor_420_4446.tif",
+   "file:size": 3690423,
+   "file:checksum_sha256": "7f8cdd01d6ded35279d67503b6fe41f6cf0b6373b43c151d74dea195c072745d",
+   "roles": [
+    "data"
+   ]
+  },
+  "valley_floor_422_4434": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (422000, 4434000, 423000, 4435000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/valley_floor_422_4434.tif",
+   "file:size": 3252829,
+   "file:checksum_sha256": "42968823eabf041166311633c21c73865cbb7301abe50a8dd60c6dc0f764d034",
+   "roles": [
+    "data"
+   ]
+  },
+  "valley_floor_424_4430": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (424000, 4430000, 425000, 4431000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/valley_floor_424_4430.tif",
+   "file:size": 3310253,
+   "file:checksum_sha256": "bedf57ceac19e49cd925a4d2ec5f8172c1321885be042918c2d134a02db0d7dc",
+   "roles": [
+    "data"
+   ]
+  },
+  "valley_floor_425_4430": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (425000, 4430000, 426000, 4431000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/valley_floor_425_4430.tif",
+   "file:size": 2324508,
+   "file:checksum_sha256": "652fca7b8c3ca9508e498264214ad9f12155f118f43032e4409ba76c97b46b4a",
+   "roles": [
+    "data"
+   ]
+  },
+  "valley_floor_425_4431": {
+   "href": "https://opentopography.s3.sdsc.edu/raster/UGS_Wasatch/UGS_Wasatch_be.vrt window (425000, 4431000, 426000, 4432000)",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/valley_floor_425_4431.tif",
+   "file:size": 3229605,
+   "file:checksum_sha256": "47ea64f7ca2da766c3babb6f8efa78f967dc293012c3d2d294b7422e16dc0763",
+   "roles": [
+    "data"
+   ]
+  },
+  "project_report": {
+   "href": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/meta/WF_Report.pdf",
+   "file:size": 2804780,
+   "file:checksum_sha256": "8341b1551be39574f5b04879ce7155e856ef07bcb8c8af0280df117e24ec6f2e",
+   "roles": [
+    "metadata"
+   ]
+  }
+ }
+}

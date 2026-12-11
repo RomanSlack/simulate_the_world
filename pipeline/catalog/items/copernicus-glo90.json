@@ -1,0 +1,111 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "copernicus-glo90",
+ "bbox": [
+  -180.0,
+  -90.0,
+  180.0,
+  90.0
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -180.0,
+     -90.0
+    ],
+    [
+     180.0,
+     -90.0
+    ],
+    [
+     180.0,
+     90.0
+    ],
+    [
+     -180.0,
+     90.0
+    ],
+    [
+     -180.0,
+     -90.0
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "Copernicus DEM GLO-90 (COP-DEM-GLO-90-F), global, DEM layer",
+  "stw:product": "dsm",
+  "stw:hydro_flattened": true,
+  "stw:collected": [
+   "2010-12-01",
+   "2015-01-31"
+  ],
+  "stw:published": "2022-05-09",
+  "stw:license_class": "cc-by",
+  "stw:license": "Licence for COP-DEM-GLO-90-F Global 90m Full, Free & Open (Licence for the use of the Copernicus WorldDEM-90): reproduction, distribution, communication to the public, adaptation, free of charge, with notice and liability disclaimer (Art. 4 and 6). Note: the eula_F.pdf shipped in the AWS bucket is the restricted GLO-30-R / EEA-10-R licence, not this one.",
+  "stw:license_source": "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf",
+  "stw:attribution": "produced using Copernicus WorldDEM-90 \u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "stw:attribution_notice": "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-90.",
+  "stw:vertical_sigma_m": 1.23,
+  "stw:vertical_sigma_source": "spike S4 GLO-30 NMAD on open ground; GLO-90 is the same TanDEM-X data at coarser posting (not separately measured)",
+  "stw:datum": {
+   "horizontal_frame": "WGS84(G1150)",
+   "horizontal_crs": "EPSG:4326",
+   "coordinate_epoch": 2013.0,
+   "vertical_datum": "EGM2008",
+   "geoid_model": "EGM2008",
+   "pixel_registration": "point",
+   "units": "m",
+   "horizontal_residual_m": 0.2,
+   "note": "Epoch 2013.0 is the approximate middle of the TanDEM-X acquisitions (Dec 2010 to Jan 2015). The WGS84(G1150) epoch-2013 to ITRF2020 epoch-2020.0 difference (plate motion about 2.5 cm/yr over 7 years plus centimetre frame offsets, at most about 0.2 m) is recorded, not applied.",
+   "sources": {
+    "horizontal_frame": "tile XML (Copernicus_DSM_10_N40_00_W112_00.xml, Copernicus_DSM_30_N40_00_W112_00.xml) and the Copernicus DEM Product Handbook https://spacedata.copernicus.eu/documents/20123/122407/GEO1988-CopernicusDEM-SPE-002_ProductHandbook_I5.0+%281%29.pdf",
+    "horizontal_crs": "tile XML and GeoTIFF EPSG:4326",
+    "vertical_datum": "tile XML: EGM2008 heights; Product Handbook https://spacedata.copernicus.eu/documents/20123/122407/GEO1988-CopernicusDEM-SPE-002_ProductHandbook_I5.0+%281%29.pdf",
+    "geoid_model": "Product Handbook https://spacedata.copernicus.eu/documents/20123/122407/GEO1988-CopernicusDEM-SPE-002_ProductHandbook_I5.0+%281%29.pdf",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Point, verified by spike S4 (posts on whole arc-seconds; reading as area costs about 19 m, spikes/s4-earth-data/README.md)"
+   }
+  },
+  "stw:asset_manifest": {
+   "path": "$STW_DATA/raw/copernicus_glo90/manifest.jsonl",
+   "subdir": "tiles",
+   "sha256": "bd1a31fec4d6cb8280994e6d2f4c742e64f46627dcdc343068da7bf76e66ae0e",
+   "count": 26475,
+   "bytes": 71064817393,
+   "listing": "$STW_DATA/raw/copernicus_glo90/listing.jsonl",
+   "verification": "byte count and S3 ETag (single-part MD5) checked per tile before rename"
+  }
+ },
+ "assets": {
+  "licence": {
+   "href": "https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf",
+   "stw:local_path": "$STW_DATA/raw/copernicus_glo90/meta/cop_dem_licenses_v2.pdf",
+   "file:size": 499914,
+   "file:checksum_sha256": "bb4a01dcd7f61acefa81c9ccd76af975e12096158169acf0d7b5c44c26c8701f",
+   "roles": [
+    "license"
+   ]
+  },
+  "bucket_eula": {
+   "href": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N40_00_W112_00_DEM/INFO/eula_F.pdf",
+   "stw:local_path": "$STW_DATA/raw/copernicus_glo90/meta/eula_F.pdf",
+   "file:size": 91158,
+   "file:checksum_sha256": "89ab641c75c1b64f1dacb069d419da5bdfae9501a060ca0337a2af9786a17e16",
+   "roles": [
+    "metadata"
+   ]
+  },
+  "tile_xml": {
+   "href": "https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N40_00_W112_00_DEM/Copernicus_DSM_30_N40_00_W112_00.xml",
+   "stw:local_path": "$STW_DATA/raw/copernicus_glo90/meta/Copernicus_DSM_30_N40_00_W112_00.xml",
+   "file:size": 44719,
+   "file:checksum_sha256": "ce5e9a14f5805c638f214683c2a120fd2d0f9fa8ffa971d71f7a620e30f3a340",
+   "roles": [
+    "metadata"
+   ]
+  }
+ }
+}

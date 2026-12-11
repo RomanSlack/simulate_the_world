@@ -2,9 +2,9 @@
 id: data-pipeline-0005
 layer: data-pipeline
 title: Global GLO-90 baseline ingested and re-encoded within the disk budget
-status: claimed
+status: review
 owner: claude-agent-pipe
-branch:
+branch: data-pipeline/0002-0005-chain
 claimed_at: 2026-12-10
 depends: [data-pipeline-0004]
 metric: pipeline/global_bytes_gb

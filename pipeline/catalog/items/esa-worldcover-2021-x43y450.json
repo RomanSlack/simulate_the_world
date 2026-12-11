@@ -1,0 +1,78 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "esa-worldcover-2021-x43y450",
+ "bbox": [
+  -111.86,
+  40.54,
+  -111.68,
+  40.67
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -111.86,
+     40.54
+    ],
+    [
+     -111.68,
+     40.54
+    ],
+    [
+     -111.68,
+     40.67
+    ],
+    [
+     -111.86,
+     40.67
+    ],
+    [
+     -111.86,
+     40.54
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "ESA WorldCover 2021 v200, window over tile x43y450",
+  "stw:product": "landcover",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2021-01-01",
+   "2021-12-31"
+  ],
+  "stw:published": "2022-10-28",
+  "stw:license_class": "cc-by",
+  "stw:license": "CC BY 4.0",
+  "stw:license_source": "https://esa-worldcover.org/en/data-access",
+  "stw:attribution": "\u00a9 ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+  "stw:datum": {
+   "horizontal_frame": "WGS84",
+   "horizontal_crs": "EPSG:4326",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "area",
+   "sources": {
+    "horizontal_frame": "WorldCover product user manual v2.0",
+    "horizontal_crs": "GeoTIFF EPSG:4326",
+    "vertical_datum": "class raster, no heights",
+    "geoid_model": "class raster, no heights",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area"
+   }
+  }
+ },
+ "assets": {
+  "window": {
+   "href": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N39W114_Map.tif (window (-111.86, 40.54, -111.68, 40.67))",
+   "stw:local_path": "$STW_DATA/raw/esa_worldcover/worldcover2021_aoi_x43y450.tif",
+   "file:size": 313711,
+   "file:checksum_sha256": "90401d519abcbd3e8cc1776a867c74fc84b4875f6fb2654bbf69a229296e3eea",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

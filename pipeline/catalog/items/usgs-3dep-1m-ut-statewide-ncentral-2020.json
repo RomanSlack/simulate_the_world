@@ -1,0 +1,99 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "usgs-3dep-1m-ut-statewide-ncentral-2020",
+ "bbox": [
+  -111.83,
+  40.53,
+  -111.7,
+  40.65
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -111.83,
+     40.53
+    ],
+    [
+     -111.7,
+     40.53
+    ],
+    [
+     -111.7,
+     40.65
+    ],
+    [
+     -111.83,
+     40.65
+    ],
+    [
+     -111.83,
+     40.53
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "stw:product": "dtm",
+  "stw:hydro_flattened": true,
+  "stw:license_class": "pd",
+  "stw:license": "Public domain (US Government work, USGS 3DEP)",
+  "stw:license_source": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "stw:attribution": "U.S. Geological Survey 3D Elevation Program 1 m DEM",
+  "title": "USGS 3DEP 1 m DEM, UT_StatewideNCentral_2020_A20 (QL1), tile x43y450",
+  "stw:collected": [
+   "2020-04-01",
+   "2020-08-31"
+  ],
+  "stw:published": "2021",
+  "stw:vertical_sigma_m": 0.1,
+  "stw:vertical_sigma_source": "QL1 specification RMSEz <= 10 cm (USGS Lidar Base Specification)",
+  "stw:datum": {
+   "horizontal_frame": "NAD83(2011)",
+   "horizontal_crs": "EPSG:6341",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "NAVD88",
+   "geoid_model": "GEOID12B",
+   "pixel_registration": "area",
+   "units": "m",
+   "sources": {
+    "horizontal_frame": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_StatewideNCentral_2020_A20/UT_StatewideNCentral_2_2020/reports/USGS_UT_StatewideNCentral_2_2020_FINAL_DEM_Report.txt (COMPD_CS)",
+    "horizontal_crs": "GeoTIFF EPSG:26912 (NAD83 / UTM 12N; realization from the project report)",
+    "vertical_datum": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_StatewideNCentral_2020_A20/UT_StatewideNCentral_2_2020/reports/USGS_UT_StatewideNCentral_2_2020_FINAL_DEM_Report.txt (COMPD_CS)",
+    "geoid_model": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_StatewideNCentral_2020_A20/UT_StatewideNCentral_2_2020/reports/AGRC2020_QL1_FinalReport.pdf (GEOID12B) and the DEM report COMPD_CS",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area; USGS 3DEP 1 m DEM product specification (pixel-is-area, corners on whole metres)"
+   }
+  }
+ },
+ "assets": {
+  "dem": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/UT_StatewideNCentral_2020_A20/TIFF/USGS_1M_12_x43y450_UT_StatewideNCentral_2020_A20.tif",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/USGS_1M_12_x43y450_UT_StatewideNCentral_2020_A20.tif",
+   "file:size": 182218318,
+   "file:checksum_sha256": "c09f1422c0fe2fc32e5d4034d2054f7483a9cb5a2c5e8317dc35288be2f501eb",
+   "roles": [
+    "data"
+   ]
+  },
+  "dem_report": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_StatewideNCentral_2020_A20/UT_StatewideNCentral_2_2020/reports/USGS_UT_StatewideNCentral_2_2020_FINAL_DEM_Report.txt",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/meta/USGS_UT_StatewideNCentral_2_2020_FINAL_DEM_Report.txt",
+   "file:size": 270769,
+   "file:checksum_sha256": "0203eb2b679636eafdee50892c14f97bc67dd25bc4cd811a53192e6b358e5830",
+   "roles": [
+    "metadata"
+   ]
+  },
+  "project_report": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_StatewideNCentral_2020_A20/UT_StatewideNCentral_2_2020/reports/AGRC2020_QL1_FinalReport.pdf",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/meta/AGRC2020_QL1_FinalReport.pdf",
+   "file:size": 2446651,
+   "file:checksum_sha256": "346d6771fc72f14c74e0e4652ebb3c720c49e8fe3967f8a232d60e2b8282004e",
+   "roles": [
+    "metadata"
+   ]
+  }
+ }
+}

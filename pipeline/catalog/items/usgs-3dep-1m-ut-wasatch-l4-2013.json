@@ -1,0 +1,99 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "usgs-3dep-1m-ut-wasatch-l4-2013",
+ "bbox": [
+  -111.83,
+  40.53,
+  -111.7,
+  40.65
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -111.83,
+     40.53
+    ],
+    [
+     -111.7,
+     40.53
+    ],
+    [
+     -111.7,
+     40.65
+    ],
+    [
+     -111.83,
+     40.65
+    ],
+    [
+     -111.83,
+     40.53
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "stw:product": "dtm",
+  "stw:hydro_flattened": true,
+  "stw:license_class": "pd",
+  "stw:license": "Public domain (US Government work, USGS 3DEP)",
+  "stw:license_source": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "stw:attribution": "U.S. Geological Survey 3D Elevation Program 1 m DEM",
+  "title": "USGS 3DEP 1 m DEM, UT_Wasatch_L4_2013 (2013-2014 Wasatch Front QL1 collection), tile x43y450",
+  "stw:collected": [
+   "2013-10-18",
+   "2014-03-22"
+  ],
+  "stw:published": "2015",
+  "stw:vertical_sigma_m": 0.1,
+  "stw:vertical_sigma_source": "QL1 specification RMSEz <= 10 cm",
+  "stw:datum": {
+   "horizontal_frame": "NAD83(2011)",
+   "horizontal_crs": "EPSG:6341",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "NAVD88",
+   "geoid_model": "GEOID12A",
+   "pixel_registration": "area",
+   "units": "m",
+   "sources": {
+    "horizontal_frame": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf (Quantum Spatial/WSI 2014 report: NAD83(2011), NAVD88)",
+    "horizontal_crs": "GeoTIFF EPSG:26912 (NAD83 / UTM 12N; realization from the project report)",
+    "vertical_datum": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf (Quantum Spatial/WSI 2014 report: NAD83(2011), NAVD88)",
+    "geoid_model": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf (report: 'NAVD88 by applying a Geoid 12A correction'); the tile XML names NAVD88 only",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area; USGS 3DEP 1 m DEM product specification (pixel-is-area, corners on whole metres)"
+   }
+  }
+ },
+ "assets": {
+  "dem": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/UT_Wasatch_L4_2013/TIFF/USGS_one_meter_x43y450_UT_Wasatch_L4_2013.tif",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/USGS_one_meter_x43y450_UT_Wasatch_L4_2013.tif",
+   "file:size": 197505585,
+   "file:checksum_sha256": "3af9d1ff1437015b52a14d1b857e24700e2d0d01feec99666871a51e2df829ec",
+   "roles": [
+    "data"
+   ]
+  },
+  "tile_xml": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/UT_Wasatch_L4_2013/metadata/USGS_one_meter_x43y450_UT_Wasatch_L4_2013_meta.xml",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/meta/USGS_one_meter_x43y450_UT_Wasatch_L4_2013_meta.xml",
+   "file:size": 12294,
+   "file:checksum_sha256": "8d5ca109328f7d471eb233f4435b9bbb2151fd9f2fb4bbba128c1c43915ff279",
+   "roles": [
+    "metadata"
+   ]
+  },
+  "project_report": {
+   "href": "https://geology.utah.gov/docs/lidar/pdf/WF_Report.pdf",
+   "stw:local_path": "$STW_DATA/raw/ugrc_wasatch_2013_0p5m/meta/WF_Report.pdf",
+   "file:size": 2804780,
+   "file:checksum_sha256": "8341b1551be39574f5b04879ce7155e856ef07bcb8c8af0280df117e24ec6f2e",
+   "roles": [
+    "metadata"
+   ]
+  }
+ }
+}
