@@ -2,10 +2,10 @@
 id: trees-conifer-0001
 layer: trees-conifer
 title: Write the layer spec (reach M1)
-status: deferred
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-trees
+branch: worktree-agent-a713c7e2fec596629
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/trees-conifer (M0 to M1)
 ---
