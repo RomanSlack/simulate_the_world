@@ -552,10 +552,10 @@ fn sunvis_cmd(t: &Terrain, args: &[String]) -> serde_json::Value {
             let mut d: Vec<f64> = rows.iter().map(|(hp, hr)| (sun_visibility(e, *hp, r) - sun_visibility(e, *hr, r)).abs()).collect();
             let mean = d.iter().sum::<f64>() / d.len() as f64;
             let partial = rows.iter().filter(|(_, hr)| (e - hr).abs() < r).count();
-            let (p99, max) = (pct(&mut d, 0.99), pct(&mut d, 1.0));
+            let (p95, p99, max) = (pct(&mut d, 0.95), pct(&mut d, 0.99), pct(&mut d, 1.0));
             let over = d.iter().filter(|&&x| x > 0.05).count() as f64 / d.len() as f64;
-            line += &format!(" {el:>2} deg mean {mean:.4} p99 {p99:.3} max {max:.2} (>0.05: {:.2}%)", 100.0 * over);
-            per.insert(format!("{el}"), serde_json::json!({"mean": mean, "p99": p99, "max": max, "frac_over_0.05": over, "ref_partial_points": partial}));
+            line += &format!(" {el:>2} deg mean {mean:.4} p95 {p95:.3} p99 {p99:.3} max {max:.2} (>0.05: {:.2}%)", 100.0 * over);
+            per.insert(format!("{el}"), serde_json::json!({"mean": mean, "p95": p95, "p99": p99, "max": max, "frac_over_0.05": over, "ref_partial_points": partial}));
         }
         println!("{line} ({} points, {:.0} s)", pts.len(), t0.elapsed().as_secs_f64());
         res.insert(level.to_string(), serde_json::Value::Object(per));
