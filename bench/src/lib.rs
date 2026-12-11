@@ -4,7 +4,9 @@
 //!
 //! Spec: `bench/README.md`. Binary: `target/release/bench` (see `src/main.rs`).
 
+pub mod compare;
 pub mod cond;
+pub mod det;
 pub mod manifest;
 pub mod play;
 pub mod standin;

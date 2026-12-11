@@ -30,7 +30,42 @@ pub struct PathEntry {
     /// `pose_hash` (FNV-64, hex) over every played frame, and over the determinism frames.
     pub pose_hash_all: String,
     pub pose_hash_det: String,
+    /// Node hash (bench-0007, `det::node_hash`, folded over the determinism frames at
+    /// 1920x1080). Cross-machine: the same on every GPU and on llvmpipe.
+    pub node_hash_det: Option<String>,
     pub terrain: TerrainConfig,
+}
+
+/// `bench/paths/image-hashes.toml`: image hashes pinned per (path, GPU model, driver),
+/// because GPU float results are not bit-identical across devices (S2).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImagePins {
+    #[serde(default)]
+    pub pin: Vec<ImagePin>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImagePin {
+    pub path: String,
+    pub gpu: String,
+    pub driver: String,
+    pub image_hash: String,
+}
+
+impl ImagePins {
+    /// Missing file: no pins.
+    pub fn load() -> ImagePins {
+        let p = bench_dir().join("paths/image-hashes.toml");
+        match std::fs::read_to_string(&p) {
+            Ok(text) => toml::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display())),
+            Err(_) => ImagePins::default(),
+        }
+    }
+    pub fn get(&self, path: &str, gpu: &str, driver: &str) -> Option<&str> {
+        self.pin.iter().find(|p| p.path == path && p.gpu == gpu && p.driver == driver).map(|p| p.image_hash.as_str())
+    }
 }
 
 /// `bench/` in the source tree (overridable with `STW_BENCH_DIR`).

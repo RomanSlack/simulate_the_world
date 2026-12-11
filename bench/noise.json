@@ -1,0 +1,1000 @@
+{
+ "schema": "stw.noise/1",
+ "date": "2026-12-11",
+ "machine": "reference (RTX 4070 SUPER, i7-11700)",
+ "definition": "spread = (max - min) / median of per-run stress GPU p50 (p99) over runs of unchanged main",
+ "targets": {
+  "bench.perf_noise_p50_pct": 2.0,
+  "bench.perf_noise_p99_pct": 5.0
+ },
+ "full_contended": {
+  "runs": 5,
+  "valid": 0,
+  "clean": 0,
+  "all_gpu_p50": {
+   "n": 5,
+   "spread_pct": 12.91,
+   "robust_sd_pct": 3.86,
+   "median": 1.5714,
+   "min": 1.5305,
+   "max": 1.7333
+  },
+  "all_gpu_p99": {
+   "n": 5,
+   "spread_pct": 172.17,
+   "robust_sd_pct": 10.15,
+   "median": 1.8618,
+   "min": 1.7213,
+   "max": 4.9268
+  },
+  "corr_clock_vs_gpu_p50": -0.937,
+  "all_gpu_p50_clock_normalised_spread_pct": 6.09,
+  "runs_detail": [
+   {
+    "run_id": "2026-12-11T07:25:06Z-e345d5c-full-3326736",
+    "gpu_p50": 1.7333,
+    "gpu_p99": 4.9268,
+    "clock_p50": 2415.0,
+    "temp_max": 73.0,
+    "load": [
+     50.3,
+     45.03
+    ],
+    "invalid": [
+     "clock_not_ok",
+     "gpu_starved",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:26:07Z-e345d5c-full-3329203",
+    "gpu_p50": 1.5305,
+    "gpu_p99": 1.7344,
+    "clock_p50": 2790.0,
+    "temp_max": 74.0,
+    "load": [
+     44.15,
+     39.6
+    ],
+    "invalid": [
+     "clock_not_ok",
+     "gpu_starved",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:26:59Z-e345d5c-full-3331250",
+    "gpu_p50": 1.5531,
+    "gpu_p99": 1.7213,
+    "clock_p50": 2805.0,
+    "temp_max": 76.0,
+    "load": [
+     39.6,
+     16.19
+    ],
+    "invalid": [
+     "clock_never_warm",
+     "clock_not_ok",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:28:00Z-e345d5c-full-3333937",
+    "gpu_p50": 1.667,
+    "gpu_p99": 1.9082,
+    "clock_p50": 2475.0,
+    "temp_max": 73.0,
+    "load": [
+     16.19,
+     50.09
+    ],
+    "invalid": [
+     "clock_never_warm",
+     "clock_not_ok",
+     "gpu_starved",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:29:21Z-e345d5c-full-3336643",
+    "gpu_p50": 1.5714,
+    "gpu_p99": 1.8618,
+    "clock_p50": 2610.0,
+    "temp_max": 73.0,
+    "load": [
+     50.09,
+     62.9
+    ],
+    "invalid": [
+     "clock_never_warm",
+     "clock_not_ok",
+     "other_gpu_compute"
+    ]
+   }
+  ]
+ },
+ "quick": {
+  "runs": 13,
+  "valid": 0,
+  "clean": 8,
+  "all_gpu_p50": {
+   "n": 13,
+   "spread_pct": 6.64,
+   "robust_sd_pct": 0.81,
+   "median": 1.5456,
+   "min": 1.5344,
+   "max": 1.637
+  },
+  "all_gpu_p99": {
+   "n": 13,
+   "spread_pct": 45.0,
+   "robust_sd_pct": 0.92,
+   "median": 1.7313,
+   "min": 1.7205,
+   "max": 2.4996
+  },
+  "clean_gpu_p50": {
+   "n": 8,
+   "spread_pct": 1.62,
+   "robust_sd_pct": 0.44,
+   "median": 1.54315,
+   "min": 1.5357,
+   "max": 1.5607
+  },
+  "clean_gpu_p99": {
+   "n": 8,
+   "spread_pct": 2.48,
+   "robust_sd_pct": 0.32,
+   "median": 1.72655,
+   "min": 1.7217,
+   "max": 1.7645
+  },
+  "corr_clock_vs_gpu_p50": -0.96,
+  "all_gpu_p50_clock_normalised_spread_pct": 5.31,
+  "runs_detail": [
+   {
+    "run_id": "2026-12-11T07:30:18Z-e345d5c-quick-3338869",
+    "gpu_p50": 1.5461,
+    "gpu_p99": 1.7964,
+    "clock_p50": 2775.0,
+    "temp_max": 77.0,
+    "load": [
+     62.9,
+     57.04
+    ],
+    "invalid": [
+     "clock_never_warm",
+     "clock_not_ok",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:30:40Z-e345d5c-quick-3339516",
+    "gpu_p50": 1.5456,
+    "gpu_p99": 1.726,
+    "clock_p50": 2790.0,
+    "temp_max": 76.0,
+    "load": [
+     57.04,
+     53.88
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:30:57Z-e345d5c-quick-3340028",
+    "gpu_p50": 1.5372,
+    "gpu_p99": 1.7239,
+    "clock_p50": 2775.0,
+    "temp_max": 77.0,
+    "load": [
+     52.29,
+     48.25
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:31:09Z-e345d5c-quick-3340380",
+    "gpu_p50": 1.5607,
+    "gpu_p99": 1.7645,
+    "clock_p50": 2790.0,
+    "temp_max": 77.0,
+    "load": [
+     48.25,
+     50.96
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:31:23Z-e345d5c-quick-3341012",
+    "gpu_p50": 1.5442,
+    "gpu_p99": 1.7313,
+    "clock_p50": 2790.0,
+    "temp_max": 76.0,
+    "load": [
+     50.96,
+     50.16
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:31:38Z-e345d5c-quick-3341541",
+    "gpu_p50": 1.5369,
+    "gpu_p99": 1.7267,
+    "clock_p50": 2790.0,
+    "temp_max": 77.0,
+    "load": [
+     50.16,
+     49.66
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:31:51Z-e345d5c-quick-3341926",
+    "gpu_p50": 1.5357,
+    "gpu_p99": 1.7264,
+    "clock_p50": 2775.0,
+    "temp_max": 77.0,
+    "load": [
+     49.61,
+     49.68
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:32:05Z-e345d5c-quick-3342444",
+    "gpu_p50": 1.5421,
+    "gpu_p99": 1.7217,
+    "clock_p50": 2790.0,
+    "temp_max": 76.0,
+    "load": [
+     49.68,
+     48.28
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:32:19Z-e345d5c-quick-3342868",
+    "gpu_p50": 1.5464,
+    "gpu_p99": 1.75,
+    "clock_p50": 2790.0,
+    "temp_max": 77.0,
+    "load": [
+     48.28,
+     48.23
+    ],
+    "invalid": [
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:32:32Z-e345d5c-quick-3343289",
+    "gpu_p50": 1.5344,
+    "gpu_p99": 1.7205,
+    "clock_p50": 2790.0,
+    "temp_max": 76.0,
+    "load": [
+     48.23,
+     49.78
+    ],
+    "invalid": [
+     "gpu_starved",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:33:09Z-e345d5c-quick-3344752",
+    "gpu_p50": 1.6278,
+    "gpu_p99": 2.2554,
+    "clock_p50": 2535.0,
+    "temp_max": 75.0,
+    "load": [
+     50.47,
+     48.88
+    ],
+    "invalid": [
+     "clock_never_warm",
+     "clock_not_ok",
+     "other_gpu_compute",
+     "determinism_failed"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:33:41Z-e345d5c-quick-3345756",
+    "gpu_p50": 1.637,
+    "gpu_p99": 2.4996,
+    "clock_p50": 2580.0,
+    "temp_max": 75.0,
+    "load": [
+     48.88,
+     48.32
+    ],
+    "invalid": [
+     "clock_never_warm",
+     "clock_not_ok",
+     "other_gpu_compute"
+    ]
+   },
+   {
+    "run_id": "2026-12-11T07:34:12Z-e345d5c-quick-3346532",
+    "gpu_p50": 1.5471,
+    "gpu_p99": 1.7888,
+    "clock_p50": 2790.0,
+    "temp_max": 74.0,
+    "load": [
+     47.98,
+     48.63
+    ],
+    "invalid": [
+     "clock_not_ok",
+     "determinism_failed"
+    ]
+   }
+  ]
+ },
+ "compare_aa": {
+  "runs": 20,
+  "verdicts": {
+   "worse": 1,
+   "unknown": 16,
+   "same": 3
+  },
+  "effect_pct": {
+   "median": -0.2425,
+   "sd": 0.769,
+   "min": -1.975,
+   "max": 1.636
+  },
+  "ci_width_pct_median": 1.8784999999999998,
+  "sd_log_pct_median": 1.5455,
+  "mde_pct_median": 1.271,
+  "mwu_rule_worse": 1,
+  "block_corr_clock_vs_gpu": -0.908,
+  "block_gpu_robust_sd_pct": 1.658,
+  "runs_detail": [
+   {
+    "run_id": "2026-12-11T09:53:08Z-e345d5c-compare-3681345",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "worse",
+    "effect_pct": 1.636,
+    "ci_pct": [
+     0.875,
+     3.435
+    ],
+    "p_mwu": 0.006634,
+    "p_wsr": 0.001953,
+    "sd_log_pct": 1.667,
+    "mde_pct": 1.774,
+    "mwu_rule_worse": true,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 2.295,
+    "valid_pairs": 11,
+    "load": {
+     "end": 64.95,
+     "start": 57.16
+    },
+    "desktop_idle_s": {
+     "end": 4304.281,
+     "start": 4249.923
+    },
+    "invalid": [],
+    "wall_s": 54.4286
+   },
+   {
+    "run_id": "2026-12-11T09:54:03Z-e345d5c-compare-3683724",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": 0.201,
+    "ci_pct": [
+     -0.624,
+     1.345
+    ],
+    "p_mwu": 0.887386,
+    "p_wsr": 0.423828,
+    "sd_log_pct": 1.226,
+    "mde_pct": 1.245,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 0.974,
+    "valid_pairs": 12,
+    "load": {
+     "end": 61.11,
+     "start": 64.39
+    },
+    "desktop_idle_s": {
+     "end": 4359.249,
+     "start": 4304.567
+    },
+    "invalid": [],
+    "wall_s": 54.976
+   },
+   {
+    "run_id": "2026-12-11T09:54:58Z-e345d5c-compare-3686420",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": 0.709,
+    "ci_pct": [
+     -0.031,
+     0.789
+    ],
+    "p_mwu": 0.441803,
+    "p_wsr": 0.195313,
+    "sd_log_pct": 0.541,
+    "mde_pct": 0.671,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 0.92,
+    "valid_pairs": 8,
+    "load": {
+     "end": 60.85,
+     "start": 61.58
+    },
+    "desktop_idle_s": {
+     "end": 4418.146,
+     "start": 4359.856
+    },
+    "invalid": [],
+    "wall_s": 58.3833
+   },
+   {
+    "run_id": "2026-12-11T09:55:57Z-e345d5c-compare-3689096",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": 0.035,
+    "ci_pct": [
+     -0.16,
+     1.237
+    ],
+    "p_mwu": 0.212005,
+    "p_wsr": 0.225323,
+    "sd_log_pct": 1.575,
+    "mde_pct": 1.271,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 0.64,
+    "valid_pairs": 19,
+    "load": {
+     "end": 63.02,
+     "start": 60.85
+    },
+    "desktop_idle_s": {
+     "end": 4467.795,
+     "start": 4418.947
+    },
+    "invalid": [],
+    "wall_s": 48.9795
+   },
+   {
+    "run_id": "2026-12-11T09:56:47Z-e345d5c-compare-3693216",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": 0.203,
+    "ci_pct": [
+     -0.821,
+     0.675
+    ],
+    "p_mwu": 0.719269,
+    "p_wsr": 0.966118,
+    "sd_log_pct": 1.51,
+    "mde_pct": 1.253,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 0.767,
+    "valid_pairs": 18,
+    "load": {
+     "end": 55.8,
+     "start": 63.02
+    },
+    "desktop_idle_s": {
+     "end": 4518.366,
+     "start": 4468.308
+    },
+    "invalid": [],
+    "wall_s": 50.1752
+   },
+   {
+    "run_id": "2026-12-11T09:57:37Z-e345d5c-compare-3695868",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.55,
+    "ci_pct": [
+     -1.294,
+     -0.4
+    ],
+    "p_mwu": 0.047307,
+    "p_wsr": 0.000977,
+    "sd_log_pct": 0.609,
+    "mde_pct": 0.644,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -0.257,
+    "valid_pairs": 11,
+    "load": {
+     "end": 37.73,
+     "start": 55.8
+    },
+    "desktop_idle_s": {
+     "end": 4574.965,
+     "start": 4518.985
+    },
+    "invalid": [],
+    "wall_s": 56.048
+   },
+   {
+    "run_id": "2026-12-11T09:58:34Z-e345d5c-compare-3701464",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": 1.074,
+    "ci_pct": [
+     -2.106,
+     3.054
+    ],
+    "p_mwu": 0.484848,
+    "p_wsr": 0.4375,
+    "sd_log_pct": 1.307,
+    "mde_pct": null,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 2.018,
+    "valid_pairs": 6,
+    "load": {
+     "end": 59.38,
+     "start": 37.73
+    },
+    "desktop_idle_s": {
+     "end": 4636.672,
+     "start": 4575.257
+    },
+    "invalid": [
+     "valid_pairs_6_of_20"
+    ],
+    "wall_s": 61.4824
+   },
+   {
+    "run_id": "2026-12-11T09:59:36Z-e345d5c-compare-3704861",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -1.11,
+    "ci_pct": [
+     -3.712,
+     0.309
+    ],
+    "p_mwu": 0.113492,
+    "p_wsr": 0.097656,
+    "sd_log_pct": 2.113,
+    "mde_pct": 2.493,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -1.908,
+    "valid_pairs": 9,
+    "load": {
+     "end": 54.0,
+     "start": 59.38
+    },
+    "desktop_idle_s": {
+     "end": 4692.671,
+     "start": 4637.188
+    },
+    "invalid": [],
+    "wall_s": 55.5641
+   },
+   {
+    "run_id": "2026-12-11T10:00:31Z-e345d5c-compare-3707549",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.059,
+    "ci_pct": [
+     -1.26,
+     0.715
+    ],
+    "p_mwu": 0.809125,
+    "p_wsr": 0.820892,
+    "sd_log_pct": 1.86,
+    "mde_pct": 1.64,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -0.051,
+    "valid_pairs": 16,
+    "load": {
+     "end": 59.55,
+     "start": 54.0
+    },
+    "desktop_idle_s": {
+     "end": 4743.768,
+     "start": 4692.948
+    },
+    "invalid": [],
+    "wall_s": 50.9406
+   },
+   {
+    "run_id": "2026-12-11T10:01:23Z-e345d5c-compare-3710287",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": 0.216,
+    "ci_pct": [
+     -0.286,
+     1.535
+    ],
+    "p_mwu": 0.322616,
+    "p_wsr": 0.231201,
+    "sd_log_pct": 1.788,
+    "mde_pct": 1.575,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -0.809,
+    "valid_pairs": 16,
+    "load": {
+     "end": 66.01,
+     "start": 59.55
+    },
+    "desktop_idle_s": {
+     "end": 4795.41,
+     "start": 4744.487
+    },
+    "invalid": [],
+    "wall_s": 51.0387
+   },
+   {
+    "run_id": "2026-12-11T10:40:30Z-e345d5c-compare-3987265",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -1.975,
+    "ci_pct": [
+     -3.079,
+     -0.479
+    ],
+    "p_mwu": 0.008463,
+    "p_wsr": 0.002136,
+    "sd_log_pct": 1.873,
+    "mde_pct": 1.651,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -1.381,
+    "valid_pairs": 16,
+    "load": {
+     "end": 47.4,
+     "start": 27.78
+    },
+    "desktop_idle_s": {
+     "end": 165.766,
+     "start": 110.602
+    },
+    "invalid": [],
+    "wall_s": 55.2993
+   },
+   {
+    "run_id": "2026-12-11T10:41:26Z-e345d5c-compare-3996293",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "same",
+    "effect_pct": -0.6,
+    "ci_pct": [
+     -0.966,
+     -0.043
+    ],
+    "p_mwu": 0.047085,
+    "p_wsr": 0.020813,
+    "sd_log_pct": 0.782,
+    "mde_pct": 0.647,
+    "mwu_rule_worse": false,
+    "p99_verdict": "same",
+    "p99_effect_pct": -0.461,
+    "valid_pairs": 18,
+    "load": {
+     "end": 55.57,
+     "start": 47.4
+    },
+    "desktop_idle_s": {
+     "end": 217.238,
+     "start": 166.398
+    },
+    "invalid": [],
+    "wall_s": 51.0359
+   },
+   {
+    "run_id": "2026-12-11T10:42:18Z-e345d5c-compare-4006367",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.248,
+    "ci_pct": [
+     -0.949,
+     0.122
+    ],
+    "p_mwu": 0.148558,
+    "p_wsr": 0.297852,
+    "sd_log_pct": 0.877,
+    "mde_pct": 0.77,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -0.827,
+    "valid_pairs": 16,
+    "load": {
+     "end": 66.78,
+     "start": 55.57
+    },
+    "desktop_idle_s": {
+     "end": 269.146,
+     "start": 218.196
+    },
+    "invalid": [],
+    "wall_s": 51.1789
+   },
+   {
+    "run_id": "2026-12-11T10:43:09Z-e345d5c-compare-4015538",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.462,
+    "ci_pct": [
+     -1.196,
+     0.479
+    ],
+    "p_mwu": 0.270713,
+    "p_wsr": 0.225323,
+    "sd_log_pct": 1.475,
+    "mde_pct": 1.191,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -1.353,
+    "valid_pairs": 19,
+    "load": {
+     "end": 63.1,
+     "start": 66.78
+    },
+    "desktop_idle_s": {
+     "end": 320.58,
+     "start": 269.758
+    },
+    "invalid": [],
+    "wall_s": 50.9414
+   },
+   {
+    "run_id": "2026-12-11T10:44:01Z-e345d5c-compare-4025272",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.272,
+    "ci_pct": [
+     -1.468,
+     1.5
+    ],
+    "p_mwu": 0.932301,
+    "p_wsr": 0.909668,
+    "sd_log_pct": 2.096,
+    "mde_pct": 2.138,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -1.964,
+    "valid_pairs": 12,
+    "load": {
+     "end": 66.44,
+     "start": 63.1
+    },
+    "desktop_idle_s": {
+     "end": 375.089,
+     "start": 321.498
+    },
+    "invalid": [],
+    "wall_s": 53.8901
+   },
+   {
+    "run_id": "2026-12-11T10:44:56Z-e345d5c-compare-4035397",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.417,
+    "ci_pct": [
+     -2.209,
+     0.182
+    ],
+    "p_mwu": 0.153383,
+    "p_wsr": 0.273438,
+    "sd_log_pct": 2.36,
+    "mde_pct": 2.316,
+    "mwu_rule_worse": false,
+    "p99_verdict": "same",
+    "p99_effect_pct": -0.131,
+    "valid_pairs": 13,
+    "load": {
+     "end": 62.54,
+     "start": 66.44
+    },
+    "desktop_idle_s": {
+     "end": 432.792,
+     "start": 375.951
+    },
+    "invalid": [],
+    "wall_s": 56.9299
+   },
+   {
+    "run_id": "2026-12-11T10:45:53Z-e345d5c-compare-4045949",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.237,
+    "ci_pct": [
+     -1.579,
+     0.357
+    ],
+    "p_mwu": 0.246045,
+    "p_wsr": 0.210117,
+    "sd_log_pct": 2.007,
+    "mde_pct": 1.624,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": -1.106,
+    "valid_pairs": 19,
+    "load": {
+     "end": 59.11,
+     "start": 62.54
+    },
+    "desktop_idle_s": {
+     "end": 482.196,
+     "start": 433.27
+    },
+    "invalid": [],
+    "wall_s": 49.0556
+   },
+   {
+    "run_id": "2026-12-11T10:46:42Z-e345d5c-compare-4054561",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "same",
+    "effect_pct": 0.531,
+    "ci_pct": [
+     -0.528,
+     1.276
+    ],
+    "p_mwu": 0.221065,
+    "p_wsr": 0.245487,
+    "sd_log_pct": 1.516,
+    "mde_pct": 1.193,
+    "mwu_rule_worse": false,
+    "p99_verdict": "same",
+    "p99_effect_pct": 0.919,
+    "valid_pairs": 20,
+    "load": {
+     "end": 30.08,
+     "start": 59.11
+    },
+    "desktop_idle_s": {
+     "end": 531.44,
+     "start": 482.71
+    },
+    "invalid": [],
+    "wall_s": 48.8574
+   },
+   {
+    "run_id": "2026-12-11T10:47:32Z-e345d5c-compare-4063468",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "same",
+    "effect_pct": -0.306,
+    "ci_pct": [
+     -1.282,
+     -0.144
+    ],
+    "p_mwu": 0.270326,
+    "p_wsr": 0.009186,
+    "sd_log_pct": 0.811,
+    "mde_pct": 0.712,
+    "mwu_rule_worse": false,
+    "p99_verdict": "same",
+    "p99_effect_pct": 0.22,
+    "valid_pairs": 16,
+    "load": {
+     "end": 16.24,
+     "start": 30.08
+    },
+    "desktop_idle_s": {
+     "end": 581.489,
+     "start": 532.081
+    },
+    "invalid": [],
+    "wall_s": 49.521
+   },
+   {
+    "run_id": "2026-12-11T10:48:22Z-e345d5c-compare-4072523",
+    "arms": [
+     "self",
+     "self"
+    ],
+    "verdict": "unknown",
+    "effect_pct": -0.487,
+    "ci_pct": [
+     -2.451,
+     0.204
+    ],
+    "p_mwu": 0.061458,
+    "p_wsr": 0.050659,
+    "sd_log_pct": 1.604,
+    "mde_pct": 1.412,
+    "mwu_rule_worse": false,
+    "p99_verdict": "unknown",
+    "p99_effect_pct": 0.116,
+    "valid_pairs": 16,
+    "load": {
+     "end": 32.98,
+     "start": 16.24
+    },
+    "desktop_idle_s": {
+     "end": 633.655,
+     "start": 582.108
+    },
+    "invalid": [],
+    "wall_s": 51.6284
+   }
+  ]
+ },
+ "notes": {
+  "clock_lock": "nvidia-smi -lgc: no permission without root; -ac: not supported. Clocks unlocked (rule 7).",
+  "power_cap": "clocks_event_reasons 0x4 (SW power cap) at 216 of 220 W with the 3.0 ms ballast; clock_ok blocks range 2,520 to 2,865 MHz",
+  "conditions_runs": "baseline 00:25-00:33 in one exclusive hold: load 16 to 63, desktop idle 53 to 68 min (GNOME idle monitor) for every run, other_gpu_compute in every run (agents running GPU tests and CUDA scripts without the lock); full runs saw P2 at 2,475 MHz while a CUDA process ran",
+  "conditions_compare": "block A 02:53-03:02 load 57 to 66, desktop idle 71 to 80 min; block B 03:40-03:49 load 16 to 67, desktop last used 2 min before the block, idle during it; block C see compare_inj rows. Each block one tools/gpu-lock call",
+  "targets_verdict": "quick p50 1.7% meets 2% (contended); quick p99 4.4% meets 5%; full p50 12.9% and p99 172% miss, because other agents' unlocked CUDA work pulled the GPU to P2 and 1,500 to 2,500 MHz during 4 of 5 full runs (gpu_samples.jsonl of each run; corr clock vs p50 -0.94). A quiet full repeat was dropped at the lead's request (GPU queue). Separate runs are not how changes are judged any more: bench compare is.",
+  "compare_mde": "within-run MDE median 1.3% (20 x 200-frame pairs, alpha 0.01, 80% power), but A/A effects vary with SD 0.6 to 0.8% across runs (per-process offset), so the default threshold is 2%: changes under 2% come out same or unknown, not better or worse"
+ }
+}

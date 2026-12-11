@@ -13,6 +13,10 @@ quick_segment = "stress"
 determinism_frames = [1300, 1800, 2299]
 pose_hash_all = "365d365b5abc7c42"
 pose_hash_det = "2d1084236b38d583"
+# bench-0007: GPU-selected nodes by stable identity plus CPU reference heights,
+# folded over the determinism frames at 1920x1080. Same on the RTX 4070 SUPER and
+# llvmpipe (`cargo test -p stw-bench --test det`). Update with `bench det`.
+node_hash_det = "540f1e7e1c6152cf"
 
 # STAND-IN terrain until terrain exists (src/standin.rs): S1's heightfield on a
 # clipmap. Flat valley floor at 1,300 m within 50 m of the track (stress start to
@@ -34,6 +38,7 @@ warm_segment = "warm"
 determinism_frames = [300, 2000, 4000]
 pose_hash_all = "09f25c97de087703"
 pose_hash_det = "c3705b2185acc00f"
+node_hash_det = "23592edf5eeb5e2a"
 
 # STAND-IN terrain: Twin Peaks summit at 3,453 m with S1's mountains around it,
 # flattened within 300 m (coarse) and 5 m (fine) of the summit so the final pose,
