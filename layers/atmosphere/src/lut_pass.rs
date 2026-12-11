@@ -1,4 +1,4 @@
-//! Pass `atmosphere.lut`: transmittance (512 x 128) and multiple-scattering (32 x 32) LUTs,
+//! Pass `atmosphere.lut`: transmittance (512 x 128) and multiple-scattering (64 x 32 x 2) LUTs,
 //! registered in render-core's frame graph. Recomputed only when the parameters change
 //! (or the LUT textures are re-imported); on other frames the pass records nothing.
 
@@ -21,7 +21,11 @@ pub const MIE_PHASE_LUT: ResourceId = ResourceId::Shared("atmosphere.mie_phase_l
 /// 512 x 128 rather than the spec's first guess of 256 x 64: needed for the 0.5% max
 /// transmittance error (experiments.jsonl, atmosphere-0003).
 pub const TRANSMITTANCE_SIZE: [u32; 2] = [512, 128];
-pub const MULTISCATTER_SIZE: [u32; 2] = [32, 32];
+/// (cos sun zenith, height). 64 texels on a quadratic cos-sun-zenith axis (atmosphere-0009):
+/// within 1% of a 512-texel table at sun -4 deg; 32 linear texels made it 35% too bright.
+pub const MULTISCATTER_SIZE: [u32; 2] = [64, 32];
+/// Layer 0: psi at ground albedo 0; layer 1: d psi / d albedo (ADR 0016).
+pub const MULTISCATTER_LAYERS: u32 = 2;
 /// ln(optical depth) per channel; f16 cannot hold ln(tau) finely enough (3% error).
 pub const TRANSMITTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -71,13 +75,13 @@ pub fn import_luts(graph: &mut FrameGraph, gpu: &GpuContext) {
         texture_binding_view_dimension: None,
     });
     graph.import_texture(MIE_PHASE_LUT, phase);
-    for (id, size, format) in [
-        (TRANSMITTANCE_LUT, TRANSMITTANCE_SIZE, TRANSMITTANCE_FORMAT),
-        (MULTISCATTER_LUT, MULTISCATTER_SIZE, MULTISCATTER_FORMAT),
+    for (id, size, layers, format) in [
+        (TRANSMITTANCE_LUT, TRANSMITTANCE_SIZE, 1, TRANSMITTANCE_FORMAT),
+        (MULTISCATTER_LUT, MULTISCATTER_SIZE, MULTISCATTER_LAYERS, MULTISCATTER_FORMAT),
     ] {
         let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(id.name()),
-            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: layers },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -88,6 +92,11 @@ pub fn import_luts(graph: &mut FrameGraph, gpu: &GpuContext) {
         });
         graph.import_texture(id, t);
     }
+}
+
+/// A 2D-array view of a layered LUT (`atmosphere.multiscatter_lut`, `atmosphere.sky_view_lut`).
+pub fn array_view(t: &wgpu::Texture) -> wgpu::TextureView {
+    t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
 
 /// Bilinear clamp-to-edge sampler for the LUTs (what consuming passes use).
@@ -118,6 +127,7 @@ pub struct LutPass {
     uniform: wgpu::Buffer,
     transmittance: wgpu::ComputePipeline,
     multiscatter: wgpu::ComputePipeline,
+    sampler: wgpu::Sampler,
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
     built: Option<(u64, u64)>, // (params hash, graph generation)
 }
@@ -135,6 +145,7 @@ impl LutPass {
             }),
             transmittance: compute_pipeline(gpu, &module, "transmittance_main"),
             multiscatter: compute_pipeline(gpu, &module, "multiscatter_main"),
+            sampler: lut_sampler(gpu),
             bind: None,
             built: None,
         }
@@ -168,6 +179,7 @@ impl Pass for LutPass {
         );
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let dev = &ctx.gpu.device;
+            let ms_view = array_view(ctx.resources.texture(MULTISCATTER_LUT));
             let t = dev.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("atmosphere.lut.transmittance"),
                 layout: &self.transmittance.get_bind_group_layout(0),
@@ -188,10 +200,14 @@ impl Pass for LutPass {
                         binding: 1,
                         resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)),
                     },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&ms_view) },
+                    // The aerosol phase for the first scattering (atmosphere-0009), uploaded
+                    // above in this same recompute.
                     wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(MULTISCATTER_LUT)),
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(MIE_PHASE_LUT)),
                     },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 ],
             });
             self.bind = Some((ctx.generation, t, m));
@@ -249,9 +265,14 @@ pub fn f16_to_f32(h: u16) -> f32 {
     f32::from_bits(bits)
 }
 
-/// Reads an `Rgba16Float` or `Rgba32Float` texture back to the CPU (blocks). Values are
-/// returned as stored (the transmittance LUT holds ln(optical depth)).
+/// Reads layer 0 of an `Rgba16Float` or `Rgba32Float` texture back to the CPU (blocks).
+/// Values are returned as stored (the transmittance LUT holds ln(optical depth)).
 pub fn read_lut(gpu: &GpuContext, texture: &wgpu::Texture) -> Lut2 {
+    read_lut_layer(gpu, texture, 0)
+}
+
+/// Like [`read_lut`], for one layer of an array texture.
+pub fn read_lut_layer(gpu: &GpuContext, texture: &wgpu::Texture, layer: u32) -> Lut2 {
     let (w, h) = (texture.width(), texture.height());
     let texel = match texture.format() {
         wgpu::TextureFormat::Rgba16Float => 8,
@@ -267,7 +288,7 @@ pub fn read_lut(gpu: &GpuContext, texture: &wgpu::Texture) -> Lut2 {
     });
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     enc.copy_texture_to_buffer(
-        texture.as_image_copy(),
+        wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: 0, y: 0, z: layer }, ..texture.as_image_copy() },
         wgpu::TexelCopyBufferInfo {
             buffer: &buf,
             layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },

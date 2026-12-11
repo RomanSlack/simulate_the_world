@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use glam::{DMat4, DVec3};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 
-use crate::lut_pass::{MIE_PHASE_LUT, MULTISCATTER_LUT, MULTISCATTER_STEPS, SharedLutState, TRANSMITTANCE_LUT, TRANSMITTANCE_STEPS, lut_sampler};
-use crate::params::AtmosphereGpu;
+use crate::lut_pass::{MIE_PHASE_LUT, MULTISCATTER_LUT, MULTISCATTER_STEPS, SharedLutState, TRANSMITTANCE_LUT, TRANSMITTANCE_STEPS, array_view, lut_sampler};
+use crate::params::{AtmosphereGpu, DEFAULT_GROUND_ALBEDO};
 
 pub const SKY_PASS: &str = "atmosphere.sky";
 pub const COMPOSITE_PASS: &str = "atmosphere.composite";
@@ -51,6 +51,11 @@ pub struct SkyFrameInput {
     pub solar_irradiance: [f64; 3],
     /// `color.hdr` = radiance x `pre_exposure`.
     pub pre_exposure: f64,
+    /// Regional mean ground albedo under and around the camera, per Rec.709 channel, from
+    /// the surface layers (terrain, ocean, water-lakes); weights the albedo layer of the
+    /// multiple-scattering LUT and lights below-horizon sky-view texels (ADR 0016).
+    /// Changing it costs nothing: the LUTs are not rebuilt.
+    pub ground_albedo: [f32; 3],
     pub width: u32,
     pub height: u32,
 }
@@ -64,6 +69,7 @@ impl Default for SkyFrameInput {
             sun_dir: DVec3::new(0.5f64.sqrt(), 0.0, 0.5f64.sqrt()),
             solar_irradiance: [1.0; 3],
             pre_exposure: 1.0,
+            ground_albedo: DEFAULT_GROUND_ALBEDO,
             width: 1920,
             height: 1080,
         }
@@ -93,6 +99,7 @@ pub struct SkyFrameGpu {
     pub north: [f32; 4],
     pub sun: [f32; 4],
     pub solar: [f32; 4],
+    pub albedo: [f32; 4],
     pub size: [u32; 4],
 }
 
@@ -119,6 +126,7 @@ impl SkyFrameGpu {
             north: v4(north, 0.0),
             sun: v4(sun, sun.dot(up)),
             solar: [(f.solar_irradiance[0] * s) as f32, (f.solar_irradiance[1] * s) as f32, (f.solar_irradiance[2] * s) as f32, s as f32],
+            albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
             size: [f.width, f.height, steps, 0],
         }
     }
@@ -138,10 +146,6 @@ pub fn import_sky(graph: &mut FrameGraph, gpu: &GpuContext) {
         texture_binding_view_dimension: None,
     });
     graph.import_texture(SKY_VIEW_LUT, t);
-}
-
-fn array_view(t: &wgpu::Texture) -> wgpu::TextureView {
-    t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
 }
 
 /// The two uniform buffers both passes read, written once per frame by `atmosphere.sky`.
@@ -250,13 +254,14 @@ impl Pass for SkyViewPass {
         q.write_buffer(&self.uniforms.frame, 0, bytemuck::bytes_of(&frame));
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let out = array_view(ctx.resources.texture(SKY_VIEW_LUT));
+            let ms = array_view(ctx.resources.texture(MULTISCATTER_LUT));
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("atmosphere.sky"),
                 layout: &self.pipeline.get_bind_group_layout(0),
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: self.uniforms.atmo.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(ctx.resources.view(MULTISCATTER_LUT)) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&ms) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                     wgpu::BindGroupEntry { binding: 4, resource: self.uniforms.frame.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&out) },

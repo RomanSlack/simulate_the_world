@@ -112,6 +112,23 @@ def main():
             if "disort" in entry:
                 out["twilight"][ek]["disort_vs_mystic"] = dome_stats(np.array(entry["disort"]["rgb"]), r, vza, raz, e, 10.0)
 
+    # Low rows against MYSTIC at daylight elevations (atmosphere-0009; diagnostic, not gated):
+    # DISORT's diffuse field is plane-parallel, so the horizon band is checked against the
+    # spherical Monte Carlo too.
+    for key, entry in ref["dome"].items():
+        ek = f"{float(key):g}"
+        if "mystic_horizon" not in entry or ek not in eng["dome"]:
+            continue
+        rows = [list(vza).index(z) for z in entry["mystic_horizon"]["vza_deg"]]
+        g = np.array(eng["dome"][ek]["rgb"])[rows]
+        r = np.array(entry["mystic_horizon"]["rgb"], dtype=float)
+        hv = vza[rows]
+        band = hv >= 75
+        out.setdefault("horizon_vs_mystic", {})[ek] = {
+            "rows_45_to_89.5": dome_stats(g, r, hv, raz, float(key)),
+            "rows_75_to_89.5": dome_stats(g[band], r[band], hv[band], raz, float(key), 10.0),
+            "disort_vs_mystic_75_to_89.5": dome_stats(np.array(entry["disort"]["rgb"])[rows][band], r[band], hv[band], raz,
+                                                      float(key), 10.0) if "disort" in entry else None}
     sky = [out["sky"][k]["all"] for k in out["sky"] if float(k) >= 5]
     if sky:
         out["atmosphere.sky_radiance_rmse"] = {

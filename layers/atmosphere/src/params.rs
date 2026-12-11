@@ -6,6 +6,16 @@
 /// fitted parameter set uses those (atmosphere-0003, experiments.jsonl).
 pub const WAVELENGTHS_NM: [f64; 3] = [630.0, 550.0, 445.0];
 
+/// Ground albedo the sky uses when no surface layer supplies one (the reference scenes'
+/// Lambertian 0.3). Not part of [`AtmosphereParams`]: the albedo is per frame and the
+/// multiple-scattering LUT carries an albedo-proportional layer instead (ADR 0016).
+pub const DEFAULT_GROUND_ALBEDO: [f32; 3] = [0.3; 3];
+
+/// Half angle of the aerosol forward peak that the delta-M truncation treats as unscattered
+/// for multiply scattered light (atmosphere-0009): within 10 deg the sky radiance a ray
+/// scatters into itself is close to its own radiance, so that scattering changes nothing.
+pub const FORWARD_PEAK_DEG: f64 = 10.0;
+
 /// Number of entries of a [`MiePhaseTable`].
 pub const MIE_PHASE_TABLE_SIZE: usize = 256;
 
@@ -59,7 +69,6 @@ pub struct AtmosphereParams {
     pub ozone_absorption: [f32; 3],
     pub ozone_peak_m: f32,
     pub ozone_half_width_m: f32,
-    pub ground_albedo: [f32; 3],
 }
 
 impl AtmosphereParams {
@@ -68,7 +77,7 @@ impl AtmosphereParams {
     /// against the papers; not the Natural Present sky.
     pub fn hillaire2020() -> Self {
         Self {
-            version: 1,
+            version: 2,
             bottom_radius_m: 6_360_000.0,
             ground_altitude_m: 0.0,
             top_altitude_m: 100_000.0,
@@ -82,18 +91,17 @@ impl AtmosphereParams {
             ozone_absorption: [0.650e-6, 1.881e-6, 0.085e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
-            ground_albedo: [0.3; 3],
         }
     }
 
     /// Natural Present clear sky over the Salt Lake Valley floor (1,300 m), fitted to the
     /// libRadtran reference atmosphere of atmosphere-0002 (afglms gases, OPAC continental
-    /// clean aerosol at AOD 0.082 above the local ground, albedo 0.3) by
+    /// clean aerosol at AOD 0.082 above the local ground; reference ground albedo 0.3) by
     /// `STW_ATMO_WL=630,550,445 layers/atmosphere/tools/reference/derive_params.py`. Radius: libRadtran's 6,370 km
     /// plus the site altitude, so the reference comparison shares one geometry.
     pub fn natural_present_slc() -> Self {
         Self {
-            version: 1,
+            version: 2,
             bottom_radius_m: 6_371_300.0,
             ground_altitude_m: 1_300.0,
             top_altitude_m: 100_000.0,
@@ -109,7 +117,6 @@ impl AtmosphereParams {
             ozone_absorption: [2.50643e-6, 1.92271e-6, 0.35053e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
-            ground_albedo: [0.3; 3],
         }
     }
 
@@ -131,6 +138,30 @@ impl AtmosphereParams {
             let k = 1.0 + g * g - 2.0 * g * th.cos();
             [((1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt())) as f32; 3]
         })
+    }
+
+    /// Fraction of aerosol scattering within [`FORWARD_PEAK_DEG`] of the forward direction,
+    /// per channel: the part of the phase function the delta-M truncation keeps in the beam
+    /// (atmosphere-0009). 0.13 for the OPAC table.
+    pub fn mie_forward_fraction(&self) -> [f32; 3] {
+        let th_max = FORWARD_PEAK_DEG.to_radians();
+        let n = 2000;
+        let mut f = [0.0f64; 3];
+        for i in 0..n {
+            let th = th_max * (i as f64 + 0.5) / n as f64;
+            let p = match self.mie_phase_table {
+                Some(t) => t.eval(th.cos()),
+                None => {
+                    let g = self.mie_g as f64;
+                    let k = 1.0 + g * g - 2.0 * g * th.cos();
+                    [(1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt()); 3]
+                }
+            };
+            for c in 0..3 {
+                f[c] += 2.0 * std::f64::consts::PI * p[c] * th.sin() * th_max / n as f64;
+            }
+        }
+        f.map(|x| x as f32)
     }
 
     pub fn top_radius_m(&self) -> f64 {
@@ -175,7 +206,6 @@ impl AtmosphereParams {
             self.mie_scattering,
             self.mie_extinction,
             self.ozone_absorption,
-            self.ground_albedo,
         ] {
             v.extend_from_slice(&a);
         }
@@ -191,7 +221,8 @@ pub struct AtmosphereGpu {
     pub mie_sca: [f32; 4],
     pub mie_ext: [f32; 4],
     pub ozone: [f32; 4],
-    pub albedo: [f32; 4],
+    /// xyz: aerosol forward-peak fraction (delta-M, atmosphere-0009); w: ozone tent half width (km).
+    pub misc: [f32; 4],
     pub radii: [f32; 4],
     pub steps: [u32; 4],
 }
@@ -204,7 +235,10 @@ impl AtmosphereGpu {
             mie_sca: km(p.mie_scattering, p.mie_scale_height_m * 1e-3),
             mie_ext: km(p.mie_extinction, p.mie_g),
             ozone: km(p.ozone_absorption, p.ozone_peak_m * 1e-3),
-            albedo: [p.ground_albedo[0], p.ground_albedo[1], p.ground_albedo[2], p.ozone_half_width_m * 1e-3],
+            misc: {
+                let f = p.mie_forward_fraction();
+                [f[0], f[1], f[2], p.ozone_half_width_m * 1e-3]
+            },
             radii: [
                 p.bottom_radius_m * 1e-3,
                 (p.top_radius_m() * 1e-3) as f32,

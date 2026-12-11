@@ -22,12 +22,13 @@ struct SkyFrame
     float4 north;           // xyz: cross(up, east)
     float4 sun;             // xyz: unit direction to the sun; w: cos sun zenith
     float4 solar;           // rgb: TOA solar irradiance (W m^-2) times lut_scale; w: lut_scale
+    float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
     uint4 size;             // xy: render size; z: sky-view ray samples
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<AtmosphereGpu> atmo;
 [[vk::binding(1, 0)]] Texture2D<float4> transmittance_lut;
-[[vk::binding(2, 0)]] Texture2D<float4> multiscatter_lut;
+[[vk::binding(2, 0)]] Texture2DArray<float4> multiscatter_lut;
 [[vk::binding(3, 0)]] SamplerState lut_sampler;
 [[vk::binding(4, 0)]] ConstantBuffer<SkyFrame> frame;
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2DArray<float4> sky_view_out;
@@ -45,12 +46,24 @@ float3 sun_transmittance_h(float h, float mu_s)
     return transmittance_from_lut(transmittance_lut, atmo, h, mu_s);
 }
 
+// Delta-M version for sunlight that is scattered into the view (atmosphere-0009).
+float3 sun_transmittance_dm_h(float h, float mu_s)
+{
+    float d;
+    if (ground_hit_h(atmo, h, mu_s, d))
+        return float3(0.0, 0.0, 0.0);
+    return transmittance_dm_from_lut(transmittance_lut, atmo, h, mu_s);
+}
+
+// Multiple-scattering factor for the frame's ground albedo: layer 0 + albedo x layer 1.
 float3 multiscatter_h(float h, float mu_s)
 {
-    uint w, hh;
-    multiscatter_lut.GetDimensions(w, hh);
+    uint w, hh, layers;
+    multiscatter_lut.GetDimensions(w, hh, layers);
     float2 uv = multiscatter_uv(atmo, atmo.radii.x + h, mu_s, float2(w, hh));
-    return multiscatter_lut.SampleLevel(lut_sampler, uv, 0.0).rgb;
+    float3 a = multiscatter_lut.SampleLevel(lut_sampler, float3(uv, 0.0), 0.0).rgb;
+    float3 b = multiscatter_lut.SampleLevel(lut_sampler, float3(uv, 1.0), 0.0).rgb;
+    return a + frame.albedo.rgb * b;
 }
 
 // ---- atmosphere.sky: the sky-view LUT ----
@@ -84,6 +97,8 @@ void sky_view_main(uint3 id : SV_DispatchThreadID)
     float3 rest = float3(0.0, 0.0, 0.0);
     float3 mie = float3(0.0, 0.0, 0.0);
     float3 thr = float3(1.0, 1.0, 1.0);
+    float3 thr_dm = float3(1.0, 1.0, 1.0);
+    float3 fwd = atmo.misc.xyz;
     uint n = frame.size.z;
     float t_prev = 0.0;
     for (uint s = 0; s < n; s++)
@@ -99,19 +114,24 @@ void sky_view_main(uint3 id : SV_DispatchThreadID)
         float rs = atmo.radii.x + hs;
         float mu_s = (r * mu_s0 + t * nu) / rs;
         Medium m = sample_medium(atmo, hs);
-        float3 ts = sun_transmittance_h(hs, mu_s);
+        // Delta-M with the TMS correction (atmosphere-0009): the aerosol forward fraction
+        // leaves the extinction of the view ray and the sun path; single scattering keeps
+        // the full phase. `thr` (true extinction) only carries the ground.
+        float3 ts = sun_transmittance_dm_h(hs, mu_s);
         float3 ms = multiscatter_h(hs, mu_s);
-        float3 st = exp(-m.extinction * dt);
-        float3 wgt = thr * (1.0 - st) / max(m.extinction, float3(1e-9, 1e-9, 1e-9));
-        rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + m.sca_mie));
+        float3 ext_dm = max(m.extinction - fwd * m.sca_mie, float3(1e-9, 1e-9, 1e-9));
+        float3 st_dm = exp(-ext_dm * dt);
+        float3 wgt = thr_dm * (1.0 - st_dm) / ext_dm;
+        rest += wgt * (ts * m.sca_ray * ph_r + ms * (m.sca_ray + (1.0 - fwd) * m.sca_mie));
         mie += wgt * ts * m.sca_mie;
-        thr *= st;
+        thr *= exp(-m.extinction * dt);
+        thr_dm *= st_dm;
     }
     if (ground)
     {
         float3 pg = float3(0.0, 0.0, r) + d_ground * dir;
         float mu_sg = dot(normalize(pg), sun);
-        rest += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo.albedo.rgb / PI;
+        rest += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * frame.albedo.rgb / PI;
     }
     sky_view_out.Store(uint3(id.xy, 0), float4(rest * frame.solar.rgb, 1.0));
     sky_view_out.Store(uint3(id.xy, 1), float4(mie * frame.solar.rgb, 1.0));

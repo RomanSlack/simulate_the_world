@@ -3,7 +3,7 @@
 
 use glam::{DMat4, DVec3};
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut};
+use stw_atmosphere::lut_pass::{MULTISCATTER_LUT, TRANSMITTANCE_LUT, read_lut, read_lut_layer};
 use stw_atmosphere::model::{Luts, Model, dot, sky_radiance};
 use stw_atmosphere::sky_pass::{COLOR_HDR, SharedSkyState, VIS_DEPTH, probe_sky, standalone_graph};
 use stw_render_core::{
@@ -61,6 +61,7 @@ fn sky_view_matches_cpu_ray_march() {
         let luts = Luts {
             transmittance: read_lut(&gpu, g.resources().texture(TRANSMITTANCE_LUT)),
             multiscatter: read_lut(&gpu, g.resources().texture(MULTISCATTER_LUT)),
+            multiscatter_albedo: read_lut_layer(&gpu, g.resources().texture(MULTISCATTER_LUT), 1),
         };
         let mut dirs = Vec::new();
         let mut local = Vec::new();

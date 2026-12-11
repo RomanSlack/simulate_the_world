@@ -2,11 +2,21 @@
 //! `tools/gpu-lock --shared cargo test` (AGENTS.md).
 
 use stw_atmosphere::lut_pass::{
-    LutPass, MULTISCATTER_LUT, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, shared_state,
+    LutPass, MULTISCATTER_LUT, MULTISCATTER_SIZE, TRANSMITTANCE_LUT, import_luts, probe_transmittance, read_lut, read_lut_layer,
+    shared_state,
 };
 use stw_atmosphere::model::{Model, build_multiscatter_lut};
 use stw_atmosphere::AtmosphereParams;
 use stw_render_core::{FrameGraph, GpuContext, register_pass};
+
+/// The reference GPU, or llvmpipe with `STW_SOFTWARE=1` (no GPU lock needed).
+fn ctx() -> GpuContext {
+    if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
+        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
+    } else {
+        GpuContext::headless().expect("GPU")
+    }
+}
 
 /// SplitMix64: deterministic pseudo-random numbers for the sample set.
 struct Rng(u64);
@@ -33,7 +43,7 @@ fn graph_with_luts(gpu: &GpuContext, p: AtmosphereParams) -> (FrameGraph, stw_at
 /// not hit the ground (the LUT's domain). Heights uniform in [0, top), directions uniform
 /// on the sphere (rejecting ground hits).
 fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64, serde_json::Value) {
-    let gpu = GpuContext::headless().expect("GPU");
+    let gpu = ctx();
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);
@@ -98,7 +108,7 @@ fn transmittance_err_hillaire_constants() {
 
 #[test]
 fn pass_skips_when_params_unchanged() {
-    let gpu = GpuContext::headless().expect("GPU");
+    let gpu = ctx();
     let (mut g, st) = graph_with_luts(&gpu, AtmosphereParams::natural_present_slc());
     for _ in 0..4 {
         g.run_frame(&gpu).unwrap();
@@ -120,22 +130,29 @@ fn pass_skips_when_params_unchanged() {
 #[test]
 fn multiscatter_gpu_matches_cpu() {
     let p = AtmosphereParams::natural_present_slc();
-    let gpu = GpuContext::headless().expect("GPU");
+    let gpu = ctx();
     let (mut g, _) = graph_with_luts(&gpu, p);
     g.run_frame(&gpu).unwrap();
     g.finish(&gpu);
     let t = read_lut(&gpu, g.resources().texture(TRANSMITTANCE_LUT));
-    let ms_gpu = read_lut(&gpu, g.resources().texture(MULTISCATTER_LUT));
+    let tex = g.resources().texture(MULTISCATTER_LUT);
+    let ms_gpu = [read_lut_layer(&gpu, tex, 0), read_lut_layer(&gpu, tex, 1)];
     // CPU builder from the same (GPU) transmittance LUT, so only the MS kernel is compared.
-    let ms_cpu = build_multiscatter_lut(&p, &t, 32, 32, 8, 20);
-    let mut worst = 0.0f64;
-    let peak = ms_cpu.data.iter().map(|v| v[2]).fold(0.0f32, f32::max) as f64;
-    for (a, b) in ms_gpu.data.iter().zip(&ms_cpu.data) {
-        for c in 0..3 {
-            // Relative to the channel's peak: texels in the Earth's shadow are ~0.
-            worst = worst.max((a[c] as f64 - b[c] as f64).abs() / peak);
+    let [w, h] = MULTISCATTER_SIZE;
+    let (l0, l1) = build_multiscatter_lut(&p, &t, w as usize, h as usize, 8, 20);
+    let (mut worst, mut at) = (0.0f64, [0; 4]);
+    // Both layers, each relative to its blue peak: texels in the Earth's shadow are ~0.
+    for (layer, (gpu_l, cpu_l)) in ms_gpu.iter().zip([&l0, &l1]).enumerate() {
+        let peak = cpu_l.data.iter().map(|v| v[2]).fold(0.0f32, f32::max) as f64;
+        for (i, (a, b)) in gpu_l.data.iter().zip(&cpu_l.data).enumerate() {
+            for c in 0..3 {
+                let e = (a[c] as f64 - b[c] as f64).abs() / peak;
+                if e > worst {
+                    (worst, at) = (e, [layer, i % w as usize, i / w as usize, c]);
+                }
+            }
         }
     }
-    println!("{{\"multiscatter_gpu_vs_cpu_max_rel_to_peak\": {worst}}}");
+    println!("{{\"multiscatter_gpu_vs_cpu_max_rel_to_peak\": {worst}, \"at_layer_x_y_channel\": {at:?}}}");
     assert!(worst < 0.005, "MS LUT GPU vs CPU {worst}");
 }

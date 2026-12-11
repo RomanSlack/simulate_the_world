@@ -8,6 +8,8 @@
 // atmosphere-0002).
 
 static const float PI = 3.14159265358979;
+// cos(FORWARD_PEAK_DEG = 10 deg): the delta-M truncation angle of the aerosol phase (src/params.rs).
+static const float FORWARD_PEAK_COS = 0.98480775301;
 
 struct AtmosphereGpu
 {
@@ -15,7 +17,7 @@ struct AtmosphereGpu
     float4 mie_sca;   // rgb: scattering at the ground (1/km); w: scale height (km)
     float4 mie_ext;   // rgb: extinction at the ground (1/km); w: Henyey-Greenstein g
     float4 ozone;     // rgb: absorption at the peak (1/km); w: peak altitude above sea level (km)
-    float4 albedo;    // rgb: ground albedo; w: ozone tent half width (km)
+    float4 misc;      // xyz: aerosol forward-peak fraction (delta-M, atmosphere-0009); w: ozone tent half width (km)
     float4 radii;     // x: bottom radius (km); y: top radius (km); z: ground altitude above sea level (km)
     uint4 steps;      // x: transmittance samples; y: multiscatter samples per ray
 };
@@ -32,7 +34,7 @@ Medium sample_medium(AtmosphereGpu a, float h)
     float alt = h + a.radii.z;
     float d_ray = exp(-alt / a.rayleigh.w);
     float d_mie = exp(-max(h, 0.0) / a.mie_sca.w);
-    float d_oz = max(0.0, 1.0 - abs(alt - a.ozone.w) / a.albedo.w);
+    float d_oz = max(0.0, 1.0 - abs(alt - a.ozone.w) / a.misc.w);
     Medium m;
     m.sca_ray = a.rayleigh.xyz * d_ray;
     m.sca_mie = a.mie_sca.xyz * d_mie;
@@ -143,11 +145,46 @@ float3 transmittance_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float heig
     return exp(-exp(ln_tau));
 }
 
+// Delta-M transmittance (atmosphere-0009): the aerosol forward peak (fraction misc.xyz)
+// stays in the beam, exp(-(tau - f sigma_M D)), D = aerosol density integral (km) stored as
+// ln(D) in the LUT's alpha. For light that is scattered again; never for the direct sun.
+float3 transmittance_dm_from_lut(Texture2D<float4> lut, AtmosphereGpu a, float height, float mu)
+{
+    uint w, h;
+    lut.GetDimensions(w, h);
+    float2 uv = transmittance_uv(a, height, mu, float2(w, h));
+    float2 xy = clamp(uv * float2(w, h) - 0.5, float2(0.0, 0.0), float2(w - 1, h - 1));
+    int2 i0 = int2(floor(xy));
+    int2 i1 = min(i0 + 1, int2(w - 1, h - 1));
+    float2 f = xy - float2(i0);
+    float4 a00 = lut.Load(int3(i0.x, i0.y, 0));
+    float4 a10 = lut.Load(int3(i1.x, i0.y, 0));
+    float4 a01 = lut.Load(int3(i0.x, i1.y, 0));
+    float4 a11 = lut.Load(int3(i1.x, i1.y, 0));
+    float4 v = lerp(lerp(a00, a10, f.x), lerp(a01, a11, f.x), f.y);
+    return exp(-max(exp(v.rgb) - a.misc.xyz * a.mie_sca.xyz * exp(v.a), float3(0.0, 0.0, 0.0)));
+}
+
 // ---- Multiple-scattering LUT parameterisation (Hillaire 2020): (cos sun zenith, height) ----
+// Two layers (ADR 0016): 0 = psi at ground albedo 0, 1 = d psi / d albedo. The cos sun
+// zenith axis is quadratic about the horizon, mu = t |t| with t = 2x - 1, so texels crowd
+// where psi falls by orders of magnitude at sunset (atmosphere-0009).
+
+float ms_mu_from_unit(float x)
+{
+    float t = 2.0 * x - 1.0;
+    return t * abs(t);
+}
+
+float ms_unit_from_mu(float mu_s)
+{
+    float m = clamp(mu_s, -1.0, 1.0);
+    return 0.5 + 0.5 * sign(m) * sqrt(abs(m));
+}
 
 float2 multiscatter_uv(AtmosphereGpu a, float r, float mu_s, float2 size)
 {
-    float x = clamp(mu_s * 0.5 + 0.5, 0.0, 1.0);
+    float x = ms_unit_from_mu(mu_s);
     float y = clamp((r - a.radii.x) / (a.radii.y - a.radii.x), 0.0, 1.0);
     return float2(texel_from_unit(x, size.x), texel_from_unit(y, size.y));
 }
