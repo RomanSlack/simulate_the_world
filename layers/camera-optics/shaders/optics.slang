@@ -1,0 +1,220 @@
+// camera-optics observer passes. Input: color.hdr = linear Rec.709 radiance
+// (W m^-2 sr^-1 per channel) times pre_exposure. Output: color.display, sRGB-encoded
+// bytes for the display. Constants and their sources: src/photometry.rs, src/eye.rs,
+// src/exposure.rs. Layout of OpticsParams must match src/pass.rs.
+
+struct OpticsParams
+{
+    uint4 dims;      // x width, y height, z mode (0 camera, 1 eye), w frame index
+    uint4 misc;      // x noise seed, y blur radius px (0 = none), z glare source count, w unused
+    float4 scale;    // x 1/pre_exposure, y camera: 683/L_sat; eye: cone scale m_c / display peak, z blur sigma px, w highlight knee
+    float4 scot;     // xyz scotopic cd/m^2 per unit Rec.709 radiance, w eye: rod scale m_r / display peak
+    float4 sensor;   // x full-well electrons at this ISO, y read noise e-, z vignetting on (1/0), w eye age
+    float4 view;     // x tan(half fov y), y aspect (w/h), z eye pigmentation p, w S:P ratio of glare light
+    float4 wb;       // xyz white-balance gains (camera) / scotopic tint (eye, luminance 1), w unused
+    float4 cam_fwd;  // xyz camera basis in any frame shared with glare_dir
+    float4 cam_right;
+    float4 cam_up;
+    float4 glare_dir[2]; // xyz unit direction to source, w illuminance at the eye (lux)
+    float4 glare_rgb[2]; // xyz luminance-normalised colour of the source
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
+
+static const float3 REC709_Y = float3(0.2126729, 0.7151522, 0.0721750);
+static const float KM = 683.0;
+
+// Meter histogram: 128 bins of log2(cd/m^2) from -20 to +34 (src/exposure.rs).
+static const uint HIST_BINS = 128;
+static const float HIST_LOG2_MIN = -20.0;
+static const float HIST_LOG2_STEP = 54.0 / 128.0;
+
+uint pcg(uint v)
+{
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+// Two independent standard normal samples from integer inputs (deterministic noise).
+float2 gauss2(uint2 px, uint frame, uint seed)
+{
+    uint h1 = pcg(px.x ^ pcg(px.y ^ pcg(frame ^ pcg(seed))));
+    uint h2 = pcg(h1 ^ 0x9e3779b9u);
+    float u1 = (float(h1 >> 8) + 0.5) * (1.0 / 16777216.0);
+    float u2 = float(h2 >> 8) * (1.0 / 16777216.0);
+    float r = sqrt(-2.0 * log(u1));
+    float a = 6.28318530718 * u2;
+    return float2(r * cos(a), r * sin(a));
+}
+
+float3 view_dir(uint2 px)
+{
+    float2 ndc = (float2(px) + 0.5) / float2(P.dims.xy) * 2.0 - 1.0;
+    float3 d = P.cam_fwd.xyz + ndc.x * P.view.x * P.view.y * P.cam_right.xyz - ndc.y * P.view.x * P.cam_up.xyz;
+    return normalize(d);
+}
+
+// CIE general disability glare equation (CIE 146:2002), sr^-1, theta in degrees.
+float glare_psf(float theta_deg, float age, float p)
+{
+    float t = clamp(theta_deg, 0.1, 100.0);
+    float a = 1.0 + pow(age / 62.5, 4.0);
+    return 10.0 / (t * t * t) + (5.0 / (t * t) + 0.1 * p / t) * a + 0.0025 * p;
+}
+
+float srgb_encode(float x)
+{
+    x = saturate(x);
+    return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+}
+
+// ---------------------------------------------------------------------------------
+// camera_optics.meter: log-luminance histogram of the frame (integer atomics, so the
+// result is independent of thread order).
+
+[[vk::binding(1, 0)]] Texture2D<float4> hdr_in;
+[[vk::binding(2, 0)]] RWStructuredBuffer<uint> hist;
+
+groupshared uint local_hist[HIST_BINS];
+
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void meter(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
+{
+    if (gi < HIST_BINS)
+        local_hist[gi] = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    if (all(id.xy < P.dims.xy))
+    {
+        float3 rad = hdr_in.Load(int3(id.xy, 0)).rgb * P.scale.x;
+        float l = max(KM * dot(rad, REC709_Y), 1e-30);
+        int b = int(floor((log2(l) - HIST_LOG2_MIN) / HIST_LOG2_STEP));
+        uint bin = uint(clamp(b, 0, int(HIST_BINS) - 1));
+        InterlockedAdd(local_hist[bin], 1u);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (gi < HIST_BINS && local_hist[gi] != 0u)
+        InterlockedAdd(hist[gi], local_hist[gi]);
+}
+
+// ---------------------------------------------------------------------------------
+// camera_optics.observe: scene radiance -> observer signal (linear).
+// Camera: fraction of sensor saturation (before noise). Eye: fraction of display peak.
+
+[[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> lin_out;
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void observe(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= P.dims.xy))
+        return;
+    float3 rad = hdr_in.Load(int3(id.xy, 0)).rgb * P.scale.x;
+    float3 c;
+    if (P.dims.z == 0u)
+    {
+        // Camera: exposure = 683 / L_sat, so a neutral at L_sat reaches 1.0.
+        c = rad * P.scale.y * P.wb.xyz;
+        if (P.sensor.z > 0.5)
+        {
+            float cos_t = dot(view_dir(id.xy), P.cam_fwd.xyz);
+            c *= cos_t * cos_t * cos_t * cos_t; // natural vignetting (cos^4 law)
+        }
+    }
+    else
+    {
+        // Eye: photopic colour (cd/m^2 per channel) and rod signal (scotopic cd/m^2).
+        float3 lum = KM * rad;
+        float ls = dot(rad, P.scot.xyz);
+        float3 dir = view_dir(id.xy);
+        for (uint k = 0u; k < P.misc.z; k++)
+        {
+            float cos_t = clamp(dot(dir, P.glare_dir[k].xyz), -1.0, 1.0);
+            float theta = degrees(acos(cos_t));
+            float veil = P.glare_dir[k].w * glare_psf(theta, P.sensor.w, P.view.z);
+            lum += veil * P.glare_rgb[k].xyz;
+            ls += veil * P.view.w;
+        }
+        float l = dot(lum, REC709_Y);
+        // Ferwerda et al. 1996: cone and rod signals each scaled by their threshold
+        // ratio to the display; rods weighted by their share at this luminance
+        // (Hunt 1995 via Krawczyk et al. 2005), drawn in the scotopic tint.
+        float sigma = 0.04 / (0.04 + l);
+        c = P.scale.y * lum + (sigma * P.scot.w * ls) * P.wb.xyz;
+    }
+    lin_out.Store(id.xy, float4(c, 1.0));
+}
+
+// ---------------------------------------------------------------------------------
+// camera_optics.blur_h and camera_optics.finish: separable Gaussian (lens or acuity),
+// then sensor noise and tone curve (camera) or highlight compression (eye), sRGB bytes.
+
+[[vk::binding(4, 0)]] Texture2D<float4> blur_src;
+[[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> blur_dst;
+[[vk::binding(6, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> display_out;
+
+float3 blur_line(int2 px, int2 axis)
+{
+    int r = int(P.misc.y);
+    if (r == 0)
+        return blur_src.Load(int3(px, 0)).rgb;
+    float inv = -0.5 / (P.scale.z * P.scale.z);
+    float3 acc = 0.0;
+    float wsum = 0.0;
+    int2 hi = int2(P.dims.xy) - 1;
+    for (int i = -r; i <= r; i++)
+    {
+        float w = exp(float(i * i) * inv);
+        acc += w * blur_src.Load(int3(clamp(px + i * axis, int2(0, 0), hi), 0)).rgb;
+        wsum += w;
+    }
+    return acc / wsum;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void blur_h(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= P.dims.xy))
+        return;
+    blur_dst.Store(id.xy, float4(blur_line(int2(id.xy), int2(1, 0)), 1.0));
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void finish(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= P.dims.xy))
+        return;
+    float3 c = blur_line(int2(id.xy), int2(0, 1));
+    if (P.dims.z == 0u)
+    {
+        // Sensor: photon shot noise (Poisson, Gaussian approximation) plus read noise,
+        // in electrons, seeded by (pixel, frame, seed) only.
+        float fwc = P.sensor.x;
+        float3 e = max(c, 0.0) * fwc;
+        float2 n0 = gauss2(id.xy, P.dims.w, P.misc.x);
+        float2 n1 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x68e31da4u);
+        float2 n2 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x1b873593u);
+        e += sqrt(e) * float3(n0.x, n0.y, n1.x) + P.sensor.y * float3(n1.y, n2.x, n2.y);
+        c = min(e / fwc, 1.0); // clip at saturation
+        // Standard camera response (stand-in for a measured curve, README): a shoulder
+        // that puts the meter's 10.4% of saturation at 18% display, saturation at 1.
+        c = (1.0 - exp(-1.4 * max(c, 0.0))) / (1.0 - exp(-1.4));
+    }
+    else
+    {
+        // Eye on a display: luminance above the knee rolls off towards peak white,
+        // hue kept; channels still over 1 clip.
+        float y = dot(c, REC709_Y);
+        float knee = P.scale.w;
+        if (y > knee)
+        {
+            float k = 1.0 - knee;
+            float yc = knee + k * (1.0 - exp(-(y - knee) / k));
+            c *= yc / y;
+        }
+    }
+    display_out.Store(id.xy, float4(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b), 1.0));
+}

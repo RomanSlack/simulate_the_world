@@ -1,0 +1,238 @@
+# Layer: Camera and eye optics (`camera-optics`)
+
+**Maturity:** M1 (Specced). First code slice in `src/` (crate `stw-camera-optics`): absolute exposure, a camera observer and an eye observer as render-core passes, demo pair in gallery 270 and 271.
+**Bands:** all (B0 to B6)
+**Depends on:** `render-core` (frame graph, `color.hdr`, `vis.depth`, `vis.motion`, `frame.uniforms`), `flight-camera` (FOV, focus distance, velocity), `celestial` (Sun and Moon direction, disc radiance and solid angle, for glare), `atmosphere` (nothing directly; its radiance arrives through `color.hdr`), `bench` (reference photos with EXIF, golden frames with a fixed observer state), `micro-plant` and `lighting-gi` (the B6 microscope's illumination, see Representation)
+**Depended on by:** `bench` (every realism metric runs on the camera observer's output), `render-core` (`pre_exposure` for the next frame), `xr` (the VR eye model), every layer that writes `color.hdr` (the units contract, and the proposed rod channel)
+
+## Purpose
+
+Turns the scene, one image of absolute radiance, into the pixels a particular **observer** would record or see: a **camera** (what made the bench's reference photographs), a **human eye** looking at a display or through a VR headset, or a **microscope** in B6. It owns exposure and adaptation, the observer's spectral response (cones, rods, sensor), its optics (lens or eye point-spread function, depth of field, diffraction, vignetting, glare), its temporal behaviour (shutter, adaptation time constants, sensor noise), and the final mapping to the display's real luminance range. It is **not** responsible for light transport in the scene (`atmosphere`, `clouds`, `lighting-gi`, `materials` produce radiance), the camera's pose and motion (`flight-camera`), upscaling (`render-core` TAAU, which runs before this layer), or the specimen and illumination under the microscope (`micro-plant`, `lighting-gi`; see B6).
+
+## The owner's question: camera, eye, or both?
+
+**Both, plus a microscope, as interchangeable observers on one scene image.** The lead proposed this; it holds, with five corrections found while testing it:
+
+1. **The shared image is radiometric, not cd/m^2.** The engine's contract (`atmosphere`, `celestial`, `render-core`) is radiance in W m^-2 sr^-1 per channel of linear Rec.709, from spectra through the CIE 1931 colour matching functions. Luminance is exact from that (`L = 683 * Y`, tested to 2e-4), and a single cd/m^2 number would throw colour away. So "absolute photometric units" means: radiometric RGB in absolute units, with luminance derivable exactly. What is *not* derivable is the rod signal (below).
+2. **The eye needs a fourth spectral channel that RGB cannot supply.** Night vision is rods, whose sensitivity V'(lambda) peaks at 507 nm and is not a combination of X, Y, Z. Measured in this slice (`photometry::tests::scotopic_from_rgb_error`): the best linear estimate from Rec.709 RGB is within 0.4 to 8.4% for broadband natural spectra (blackbodies 1,800 to 25,000 K, Rayleigh sky, leaf, soil, Moon, snow under sun and sunset light), but off by 30% to 29x for narrowband light. **The natural night sky's largest component is airglow, which is line emission** (557.7 nm oxygen green, 589 nm sodium, 630 nm oxygen red; celestial open question 4). So the RGB pipeline fails for rods exactly where rods matter. Proposal (task 0002, needs an ADR): `color.hdr`'s unused alpha channel carries scotopic radiance (V'-weighted, times `pre_exposure`); layers that compute spectra write it, the rest write the RGB estimate.
+3. **The bench cannot judge the eye observer against photographs.** Photos are camera observations by definition. Realism metrics (ADR 0005) run on the camera observer only; the eye observer is judged by psychophysics conformance tests (threshold vs intensity, acuity, dark adaptation, mesopic photometry, glare) and by human studies. Mixing them would let the eye model be tuned to look like photos, which is the opposite of its purpose.
+4. **The microscope is not a third post effect.** Below about 0.1 mm the unaided eye resolves nothing (1 arcmin at the 25 cm reading distance is 73 um, a third of an epidermal cell file), so in B6 "the eye" and "the camera" both look *through* a microscope. The microscope also changes the illumination (transmitted light from a condenser, or epi-illumination), which is a scene change owned by `lighting-gi` and `micro-plant`, not image processing. This layer owns only the instrument's optics: numerical aperture, point-spread function, depth of field, magnification.
+5. **Glare cannot be computed from `color.hdr` alone at noon.** The Sun disc (about 1.6 x 10^9 cd/m^2 through the air) is 3 x 10^5 times a bright sky; `Rgba16Float` holds that only with a carefully placed `pre_exposure` (see Outputs), and a disc of 9 pixels does not sample the veiling glare correctly anyway. Sources brighter than the image's reliable range (Sun, Moon, Venus) are passed analytically from `celestial` as glare sources; the rest of the image is convolved.
+
+What the lead got right and this spec keeps: one scene image; observers swap without touching scene layers; camera matched to each reference photo (exposure from EXIF, response, white balance, noise, lens MTF, vignetting); the eye with time-varying adaptation, mesopic and scotopic vision, glare and display-referred tone mapping; and fixed observer state per golden frame.
+
+## What reality looks like
+
+### Light levels the observer must span
+
+| Scene | Value | Source |
+|---|---|---|
+| Sun disc, top of atmosphere | 1.97 x 10^9 cd/m^2 mean | celestial README (Darula et al. 2005) |
+| Full Moon disc, top of atmosphere | about 4,900 cd/m^2 | celestial README |
+| Ground illuminance, Sun at 0 deg / -6 / -12 / -18 deg | 759 / 3.41 / 0.0081 / 0.00065 lx | Schlyter, "Radiometry and photometry in astronomy" (stjarnhimlen.se/comp/radfaq.html) |
+| Full Moon overhead; starlight plus airglow; starlight only | 0.267 lx; 0.002 lx; 0.0002 lx | same |
+| Moonless natural night sky at the zenith | about 1.7 x 10^-4 cd/m^2 (22.0 mag/arcsec^2) | Leinert et al. 1998 via celestial README |
+| Total range in one Dive (noon Sun disc to dark sky) | 1.2 x 10^13, 43 stops | arithmetic |
+| Range inside one daylight frame (Sun in view vs shadowed ground at 500 cd/m^2) | about 3 x 10^6, 22 stops | arithmetic |
+
+### The camera
+
+| Quantity | Value | Source |
+|---|---|---|
+| Saturation-based exposure | sensor saturates at L_sat = 78 / (S q) x N^2 / t cd/m^2, q = 0.65 | ISO 12232; Lagarde and de Rousiers 2014, "Moving Frostbite to PBR", section 5.1 |
+| Reflected-light meter | N^2 / t = L S / K, K = 12.5 (Canon, Nikon); puts the metered average at q K / 78 = 10.4% of saturation | ISO 2720; same |
+| Sunny 16 | f/16, 1/100 s, ISO 100 = EV100 14.6 for a sunlit scene | standard; `exposure::tests::sunny_16` |
+| Sensor spectral sensitivities | not colour matching functions (Luther condition fails); 28 cameras measured, a 2-dimensional principal subspace explains most of the variation | Jiang, Liu, Gu and Susstrunk 2013, WACV, pp. 168-179 |
+| Camera response (JPEG) | manufacturer-specific tone curves; 201 measured response curves span a low-dimensional space (EMoR) | Grossberg and Nayar 2003/2004, "What is the space of camera response functions?" / "Modeling the space of camera response functions", IEEE TPAMI 26(10) |
+| Sensor noise | Poisson photon noise plus Gaussian read noise, signal-dependent variance a x + b | Foi, Trimeche, Katkovnik and Egiazarian 2008, IEEE TIP 17(10):1737; characterisation standard EMVA 1288 |
+| Natural vignetting | cos^4 of the off-axis angle (40 deg corner of a 45 deg vertical FOV: 0.34, 1.6 stops); real lenses add mechanical and pupil effects, partly corrected in JPEGs | standard radiometry |
+| Diffraction | Airy disc diameter 2.44 lambda N_eff, N_eff = N (1 + m); 1:1 macro at f/16 at 550 nm: 43 um, 7 to 10 pixels of a modern sensor | standard optics |
+| Macro depth of field | about 2 N c (1 + m) / m^2: 1:1, f/16, c = 10 um gives 0.64 mm | standard approximation |
+| Lens flare, ghosts | real multi-element lenses do produce ghosts of the Sun along the optical axis; physically simulable | Hullin, Eisemann, Seidel and Lee 2011, ACM TOG 30(4):108 |
+
+### The eye
+
+| Quantity | Value | Source |
+|---|---|---|
+| Vision regimes | photopic above 5 cd/m^2, mesopic 0.005 to 5 cd/m^2, scotopic below 0.005 | CIE 191:2010 |
+| Luminous efficiency | photopic V(lambda) peak 555 nm, 683 lm/W; scotopic V'(lambda) peak 507 nm, 1,700 lm/W | CIE 1924 / 1951; tables from CVRL in `src/cie_tables.rs` |
+| S/P ratio | 1.41 for illuminant A (2,856 K), 2.45 for a 6,504 K blackbody, up to 3.5 for Rayleigh sky light | computed here; A matches the lighting-practice value |
+| Rod share of vision | sigma = 0.04 / (0.04 + L): 0.5 at 0.04 cd/m^2 | Hunt 1995, as used by Krawczyk, Myszkowski and Seidel 2005 (SCCG) |
+| Light adaptation time constants | cones 0.1 s, rods 0.4 s | Krawczyk et al. 2005 (via Krawczyk 2007 thesis) |
+| Dark adaptation | cone plateau after about 5 to 8 min; rod-cone break 12 to 13 min after the brightest pre-adaptation, earlier after dimmer light; textbook "complete" 30 to 40 min, 4 or more log units | Hecht, Haig and Chase 1937, J. Gen. Physiol. 20(6):831 |
+| Rod recovery rate | "S2" slope 0.24 log10 units per minute (rate-limited by the retinoid cycle) | Lamb and Pugh 2004, Prog. Retin. Eye Res. 23:307; 2006, IOVS 47:5138 |
+| Acuity vs adaptation | highest resolvable frequency 17.25 atan(1.4 log10 L + 0.35) + 25.72 cycles/deg: 47.5 at 100 cd/m^2, 4.3 at full-Moon level, 2.0 under a moonless sky | Larson, Rushmeier and Piatko 1997, IEEE TVCG 3(4) eq. 15, fit to Shlaer 1937 |
+| Threshold vs intensity | photopic (Blackwell) and scotopic (Hecht) piecewise fits; Weber's law (5.6% contrast) in daylight | Ferwerda, Pattanaik, Shirley and Greenberg 1996, SIGGRAPH |
+| Disability glare | L_veil / E = 10/theta^3 + (5/theta^2 + 0.1 p/theta)(1 + (A/62.5)^4) + 0.0025 p sr^-1, theta in deg (0.1 to 100), A age, p pigmentation 0 to 1 | CIE 146:2002 (Vos and van den Berg 1999) |
+| Glare in rendering | ciliary corona and lenticular halo from the eye's own optics; temporal flicker of the corona from pupil and lens fluctuation | Spencer, Shirley, Zimmerman and Greenberg 1995, SIGGRAPH pp. 325-334; Ritschel et al. 2009, CGF 28(2):183 |
+| Night colour | moonlit scenes look bluish to many observers; modelled as rod intrusion into colour pathways; graphics practice tints rod signal at about (x, y) = (0.25, 0.25) | Cao, Pokorny, Smith and Zele 2008, Vision Research 48(26):2586; Kirk and O'Brien 2011, ACM TOG 30(4); Jensen et al. 2000, "Night Rendering" (UUCS-00-016) |
+| Temporal integration | about 20 to 30 ms photopic, about 100 ms for rods (Bloch's law) | Webvision, "Temporal resolution" |
+| Smooth pursuit | gain about 0.9 up to roughly 90 deg/s | Lisberger, review (PMC3601599) |
+| Near point, unaided resolution | about 10 cm (young adult); 1 arcmin at 25 cm = 73 um per bar | standard optometry |
+
+### The microscope (B6)
+
+| Objective | Lateral resolution, Abbe lambda / (2 NA), 550 nm | Wave term of depth of field, lambda n / NA^2 |
+|---|---|---|
+| 4x / 0.10 | 2.75 um | 55 um |
+| 10x / 0.25 | 1.10 um | 8.8 um |
+| 20x / 0.40 | 0.69 um | 3.4 um |
+| 40x / 0.65 | 0.42 um | 1.3 um |
+| 100x / 1.40 oil | 0.20 um | 0.28 um (n = 1.515: 0.43 um) |
+
+Total depth of field adds the detector term n e / (M NA) (Inoue; Nikon MicroscopyU, whose own table does not match its formula, so compute rather than copy). Scale of the subject (S8): epidermal cells 10 to 20 um wide, stomatal pore about 14 x 2.5 um, 72 stomata per mm^2. A 10x/0.25 objective resolves the pore; its 9 um depth of field shows one cell layer sharp and the mesophyll below blurred, which is the "optical sectioning" S8 found missing.
+
+**What a microscope sees of an intact blade.** S8's convincing "brightfield" look is an *epidermal peel*: a single cell layer peeled off and viewed in transmitted light. An intact grass blade is several cell layers of light-scattering mesophyll (thickness UNVERIFIED, of order 0.2 mm); transmitted light through it is a diffuse green glow with dark veins, not crisp cells. Seeing the cells of *the same blade*, still on the plant, is reflected-light (epi-illumination or ring light) microscopy at low NA, or confocal autofluorescence. Peeling the epidermis would contradict "the same blade every time" unless it is an event (ADR 0007). Decision needed (open question 1).
+
+## Representation per scale band
+
+The observer model does not change with band; what changes is which optical effects are non-negligible and which instrument is physically required.
+
+| Band | Camera observer | Eye observer | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Exposure for a sunlit planet beside black space: metering must exclude space (a matrix meter would overexpose the Earth). Motion blur negligible (v/d capped). DOF none (hyperfocal). Glare from the Sun when in view | Adaptation to the sunlit disc; the eye adapts locally, so a global adaptation leaves space pure black, which is correct for a photopic observer (stars invisible beside the lit Earth) | none: same passes |
+| B1 to B3 (200 km to 100 m) | Aerial-perspective scenes: exposure, white balance (daylight by default), noise, vignetting; motion blur from shutter at speed (stress path below) | Adaptation, glare near the Sun, twilight mesopic shift; no rendered motion blur (see "Motion") | none |
+| B4 (100 m to 1 m) | DOF begins to matter (focus at 1 m, f/8, 24 mm: near limit 0.5 m) | Eye DOF exists (3 mm pupil, about 0.3 D tolerance: 0.77 to 1.4 m at 1 m focus) but is rendered only with gaze tracking | none |
+| B5 (1 m to 1 mm) | Macro: DOF under 1 mm at 1:1; diffraction at f/16 spans several pixels; the lens and sensor become the image | Unaided eye limit: 73 um at 25 cm; below about 1 mm the eye observer switches to a loupe (10x, eye-limited resolution 7 um) | At 1 mm the "eye" becomes eye + loupe; at 0.1 mm both observers switch to the microscope. The switch is a change of instrument, so it is announced to the user (no silent blend); `flight-camera` exposes the instrument state |
+| B6 (1 mm to 10 um) | Microscope with a camera on the trinocular port: NA-limited PSF, depth of field from the table above, camera noise and response | Microscope with eye at the eyepiece: same objective, eye adaptation to the eyepiece luminance | terminal |
+
+## Inputs
+
+- `color.hdr` (render-core): linear Rec.709 radiance x `pre_exposure`, `Rgba16Float`. **Proposed (task 0002):** alpha = scotopic radiance (sum of spectral radiance x V'(lambda) x 5 nm, in W m^-2 sr^-1, times `pre_exposure`), written by layers that have spectra and estimated from RGB (`photometry::SCOTOPIC_FROM_REC709`) by the rest.
+- `vis.depth`, `vis.motion` (render-core): depth of field and motion blur.
+- `CameraState` (flight-camera): FOV, focus distance, velocity; instrument (eye, loupe, microscope objective) once B5/B6 exist.
+- Glare sources (celestial): direction, illuminance at the observer after the atmosphere's transmittance, colour. At M2 the Sun and the Moon; later Venus and Jupiter for dark-adapted views.
+- Reference photo metadata (bench): EXIF (f-number, exposure time, ISO, focal length, white balance), camera model, and when available the RAW file (DNG) for a linear comparison.
+- Observer state per golden frame (bench path file): see Determinism.
+
+## Outputs (contract)
+
+**Units.** All observer inputs are absolute (W m^-2 sr^-1 per Rec.709 channel). Photopic luminance in cd/m^2 is `683 * dot(rgb, (0.2126729, 0.7151522, 0.0721750))`, exact for spectra integrated with the CIE 1931 2 deg functions.
+
+**`pre_exposure`** (written into render-core `frame.uniforms` for the next frame): `0.0625 * 683 / L_adapt`, L_adapt in cd/m^2 the camera's metered level or the eye's adaptation level. The adaptation level lands at 0.0625 in `color.hdr`, which keeps the noon Sun disc (1.2 x 10^9 cd/m^2, 2.4 x 10^5 times a 5,000 cd/m^2 adaptation level) at 1.5 x 10^4, under the f16 maximum of 65,504 with 3x margin, while 10^-4 of the adaptation level still has about 1% precision in f16 subnormals. Implemented: `Observer::pre_exposure`.
+
+**GPU resources:**
+
+| Resource | Format | Meaning |
+|---|---|---|
+| `color.display` | `Rgba8Unorm`, output resolution | final pixels, sRGB-encoded (written as bytes by a storage write, so the format is not `*Srgb`); what the bench scores and the window presents |
+| `camera_optics.histogram` | 128 x u32 | log2-luminance histogram, bins of 0.42 stop from 10^-6 to 1.7 x 10^10 cd/m^2, integer atomics (deterministic) |
+
+**CPU API** (`stw-camera-optics`, implemented in this slice):
+
+```rust
+pub enum Observer { Camera(CameraObserver), Eye(EyeObserver) }     // microscope: task 0007
+pub struct CameraObserver { settings: CameraSettings /* N, t, ISO */, white_balance: [f64; 3],
+    full_well_iso100: f64, read_noise_e: f64, vignetting: bool, lens_sigma_px: f64, seed: u32 }
+pub struct EyeObserver { state: EyeState, display: Display, age: f64, pigmentation: f64,
+    scotopic_tint_xy: [f64; 2], glare: Vec<GlareSource> }
+pub struct EyeState { adapt_log: f64, cone_limit_log: f64, rod_limit_log: f64 } // plain data, serialisable
+impl EyeState { fn steady(l) -> Self; fn step(&mut self, metered_l, dt_sim_s) }
+pub struct CameraOptics;   // registers passes into render-core's FrameGraph
+impl CameraOptics {
+    fn new(gpu, graph, w, h) -> Self;                         // imports color.display, histogram
+    fn set_frame(&mut self, gpu, &Observer, &ViewParams, pre_exposure, frame_index);
+    fn after_frame(&mut self);                                // starts the histogram readback
+    fn poll_histogram(&mut self, gpu) -> Option<(u64, Vec<u32>)>; // never waits
+}
+pub fn metered_luminance(hist, lo, hi) -> Option<f64>;       // geometric mean between percentiles
+impl ExposureProgram { fn settings_for(&self, metered_l) -> CameraSettings }  // shutter, then ISO, then underexpose
+```
+
+**Passes** (one dispatch each): `camera_optics.meter_clear` (copy), `camera_optics.meter` (histogram), `camera_optics.meter_readback` (copy into a 4-slot ring, mapped asynchronously; adaptation lags 1 to 3 frames, far below the 0.1 s fastest time constant), `camera_optics.observe` (radiance to observer signal: exposure, white balance and vignetting for the camera; cone and rod signals, Ferwerda threshold scaling and CIE glare for the eye), `camera_optics.blur_h` and `camera_optics.finish` (separable Gaussian: lens blur or night acuity; then sensor noise and response curve, or highlight roll-off; sRGB encode).
+
+### Determinism (bench)
+
+- Discrete decisions: none in the observer. Measured on the demo: the reference GPU and llvmpipe give the same bytes in smooth regions and noise (mean difference 0.02 to 0.06 of 255); only the demo scene's one-pixel stars and disc edges differ (a float inclusion test in the demo, not in the observer). Noise is a pure function of (pixel, frame index, seed) through integer hashing (test `camera_noise_is_deterministic`: identical bytes for the same frame index). The histogram uses integer atomics, so its counts do not depend on thread order; a pixel can still change bin between GPUs (continuous input), within the stated tolerance of rule 3.
+- **Time-varying state is never derived from wall clock.** `EyeState::step` takes simulation seconds. A golden frame names its observer state explicitly in the path file, either `observer = { kind = "eye", adapt_cd_m2 = 0.004, cone_limit = ..., rod_limit = ... }` or `observer = { kind = "camera", f_number = 8, shutter_s = 0.004, iso = 100 }`, or `observer_replay_from = <frame>` (state integrated at the path's fixed time step from a fixed start, like clouds' warm-up rule). The bench records the state it used in the scorecard. Auto-exposure feedback through the histogram therefore never makes a golden frame history-dependent.
+
+### What is physical and what is a game effect
+
+| Effect | Camera observer | Eye observer | Verdict |
+|---|---|---|---|
+| Exposure, response curve, white balance | yes, from EXIF or the auto program | adaptation instead | physical |
+| Sensor noise (shot + read) | yes | no (visual noise at absolute threshold is real but unmodelled: open question 4) | physical |
+| cos^4 vignetting, lens MTF, distortion, lateral chromatic aberration | per lens profile, only to match a reference photo's lens | none (the visual system compensates) | physical for the camera; **as a style effect it reduces realism** |
+| Lens flare (ghosts) | only from a modelled lens (Hullin 2011), only with the Sun in or near the frame | never (the eye has one lens; it has corona and halo instead) | physical when modelled; generic sprite flares are a game effect |
+| Bloom | replaced by the lens's veiling glare PSF (energy-conserving, a few % of energy) | replaced by the CIE 146 / Spencer glare PSF | **threshold-and-Gaussian bloom is a game effect: banned** |
+| Diffraction spikes | from the aperture's blade count, in proportion to source brightness | ciliary corona (fine radial needles, Spencer 1995) | physical |
+| Depth of field | thin lens from N, focus, focal length | only with gaze tracking (the viewer focuses where they look) | physical / conditional |
+| Motion blur | shutter: blur = image motion x exposure time | none rendered (see below) | physical / omitted on purpose |
+| Film grain, "cinematic" letterbox, heavy colour grading, sharpening halos | never | never | game effects: banned |
+
+### Motion at 1000 mph
+
+Stress path (flight-camera): 447 m/s, 100 m above ground, pitch -15 deg, 60 deg vertical FOV at 1080p (0.056 deg per pixel). The ground point at screen centre is 386 m away and sweeps at 17 deg/s; the ground at the bottom edge (45 deg down, 141 m away) at 128 deg/s.
+
+- **Camera:** blur length = angular rate x exposure time. At 1/1000 s: 0.3 px at the centre, 2.3 px at the bottom edge. At 1/60 s (video): 5 and 38 px. Rendered as a velocity-buffer blur (task 0006).
+- **Eye:** render no motion blur. The viewer's visual system integrates over 20 to 100 ms by itself, and it tracks what it looks at (pursuit up to about 90 deg/s), so pre-blurring would smear exactly the object the viewer follows. The cost is visible strobing (phantom arrays) at the bottom edge, where the image jumps 23 px per 10 ms frame. Whether a short "display shutter" blur (the gap between frames) looks more real is a measured question, not a default: human A/B study in task 0006.
+- **VR:** never render camera motion blur. Head rotation is stabilised on the retina by the vestibulo-ocular reflex; any rendered blur from head motion smears what the eye holds still.
+
+### VR (the `xr` layer will consume this)
+
+- The headset delivers about 100 cd/m^2 to the eye (Quest 3 about 100 nits by press measurement; Apple Vision Pro about 100 nits at the eye by optical estimate (Guttag 2024); both UNVERIFIED). The user's own eyes adapt to the headset, so they perform **light adaptation for every change the panel can reproduce**. Simulating fast light adaptation on top would double it. In VR the eye observer keeps only what the panel cannot reproduce: absolute level (photopic, mesopic, scotopic appearance via the threshold mapping), slow dark adaptation (minutes: the panel cannot produce scotopic luminance to train the user's rods), glare from sources far above panel peak, and acuity loss at night.
+- Depth of field only with eye tracking; the panel's fixed focal distance (vergence-accommodation conflict) is the `xr` layer's problem.
+- Rendered glare remains necessary: the eye's own glare from a 100 cd/m^2 panel is negligible next to the Sun's.
+
+### Spectral vs RGB (ARCHITECTURE.md open question 8), from the observer's side
+
+- Photopic luminance from RGB: exact (tested to 2e-4).
+- Rod signal from RGB: 0.4 to 8.4% error for broadband spectra, 30% to 29x for narrowband (airglow lines). Needs the proposed fourth channel; cheap (alpha exists), but every writer of `color.hdr` must follow it (ADR, task 0002).
+- Camera sensor from RGB: a 3x3 matrix per camera approximates its spectral sensitivities; the error must be measured against a spectral render (Mitsuba 3 with measured sensitivities, Jiang et al. 2013) on a colour chart before photo matching trusts colour (task 0003).
+- Conclusion: RGB real-time is enough for cones and for cameras within a measured matrix error; rods need one extra spectral channel, not a spectral renderer.
+
+## Budgets
+
+The post line in ARCHITECTURE.md section 6 is 0.7 ms; render-core takes 0.3 ms for TAAU, leaving **0.4 ms for camera-optics**.
+
+| Pass | Worst case | Target ms (1080p) |
+|---|---|---|
+| meter (histogram) + readback | every frame | 0.03 |
+| observe (exposure, cones, rods, analytic glare) | every frame | 0.06 |
+| blur_h + finish (acuity or lens blur, noise, curve, encode) | radius up to 24 px at night | 0.08 |
+| glare convolution of bright pixels (task 0005) | Sun in view | 0.10 |
+| DOF (task 0006, B4 to B6 only) or motion blur (camera only, at speed) | never both in one band at once | 0.13 |
+| **Total** | | **0.40** |
+
+Measured in this slice: see Metrics. VRAM: 2 transient `Rgba16Float` targets at 1080p (16.6 MB, pooled by the frame graph), `color.display` 8.3 MB, histogram and readback 2.5 KB. Disk: 0 (CIE tables 9 KB of generated Rust).
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `optics.exposure_err` (physics): display value of a uniform neutral scene at the metered luminance vs the analytic chain (ISO 12232 saturation, K = 12.5, q = 0.65, response curve) | `tests/gpu.rs::camera_exposure_is_absolute` (2,000 cd/m^2, f/8, ISO 100), llvmpipe | <= 2% | **0.06%** (0.1800 vs 0.1801 linear) |
+| `optics.scotopic_rgb_err` (physics): rod signal from RGB vs V'(lambda) integration | `photometry::tests::scotopic_from_rgb_error`, 27 broadband and 5 narrowband spectra | broadband <= 10% (gate), narrowband <= 5% once the rod channel exists | **broadband max 8.4%** (leaf under 2,500 K), typically 1 to 4%; narrowband 30% to 2,886% |
+| `optics.dark_adaptation_err` (psychophysics): rod-cone break time after bright light, and time to reach the dark-sky level | `eye::tests::dark_adaptation_landmarks` | break 12 to 13 min (Hecht 1937); full adaptation 30 to 40 min | break **12.1 min**; dark-sky level (1.7e-4 cd/m^2) after **17.8 min**; the model has no slow "S3" phase, so the absolute threshold is reached too early (open question 3) |
+| `optics.psychophysics_err` (psychophysics): rendered threshold contrast, acuity and colour loss vs TVI (Blackwell, Hecht), Shlaer acuity, CIE 191 mesopic photometry, Cao 2008 rod colour data | `bench/scenes/camera-optics/psychophysics` (gratings and patches at 10^-5 to 10^4 cd/m^2) | each within 0.1 log unit | not measured (task 0004) |
+| `optics.photo_luminance_err` (data accuracy): median absolute log2 error of rendered vs photographed luminance on sky and rock patches, after applying the photo's EXIF exposure, compared in linear RAW space | photo-matched views (research 04 section 6), clear-sky subset | <= 0.3 stop (provisional) | not measured (task 0003; needs atmosphere and terrain) |
+| `optics.photo_chroma_err`: mean Delta u'v' of the same patches | same | <= 0.01 | not measured |
+| `optics.glare_veil_err` (physics): veiling luminance around a point source vs CIE 146 at 1, 3, 10, 30 deg | `bench/scenes/camera-optics/glare-point` | <= 10% | analytic sources: exact by construction; image convolution not built |
+| `optics.motion_blur_len_err`: rendered blur length vs analytic (angular rate x shutter) | `stress-1000mph-100m`, camera at 1/1000 and 1/60 s | <= 0.5 px | not measured (task 0006) |
+| `optics.microscope_cutoff_err`: MTF cutoff of the rendered PSF vs 2 NA / lambda | `bench/scenes/camera-optics/microscope-target` | <= 5% | not measured (task 0007) |
+| `pass.camera_optics` GPU ms p99 (sum of passes) | `dive-orbit-to-grass`, `stress-1000mph-100m` | <= 0.4 ms | demo scene, see Log |
+
+## Reference material for evaluation
+
+- Lagarde and de Rousiers 2014, "Moving Frostbite to Physically Based Rendering", SIGGRAPH course notes v3.2, section 5.1 (exposure).
+- ISO 12232 (sensitivity), ISO 2720 (exposure meters), EMVA 1288 (sensor characterisation).
+- Jiang, Liu, Gu and Susstrunk 2013, WACV (camera spectral sensitivities database); Grossberg and Nayar, EMoR (camera response); Foi et al. 2008 (noise model).
+- Ferwerda, Pattanaik, Shirley and Greenberg 1996, "A model of visual adaptation for realistic image synthesis", SIGGRAPH; Larson, Rushmeier and Piatko 1997, IEEE TVCG 3(4):291; Ward 1994, Graphics Gems IV pp. 415-421; Pattanaik et al. 2000, "Time-dependent visual adaptation for fast realistic image display", SIGGRAPH; Irawan, Ferwerda and Marschner 2005, EGSR (adaptation state in tone mapping); Krawczyk, Myszkowski and Seidel 2005, SCCG; Kirk and O'Brien 2011, ACM TOG 30(4); Mantiuk, Daly and Kerofsky 2008, "Display adaptive tone mapping", SIGGRAPH.
+- Hecht, Haig and Chase 1937; Lamb and Pugh 2004 and 2006; Shlaer 1937; CIE 191:2010; CIE 146:2002 and Vos 2003, Clin. Exp. Optom. 86(6); Cao et al. 2008.
+- Spencer et al. 1995; Ritschel et al. 2009; Hullin et al. 2011; Thompson, Shirley and Ferwerda 2002, JGT 7(1) (night scenes: blue shift, noise, acuity).
+- Microscopy: Nikon MicroscopyU, "Depth of field and depth of focus" (formula only); Inoue and Spring, *Video Microscopy*.
+- Evaluation only, never runtime: RAW photographs (DNG) with EXIF from the Wasatch and Salt Lake Valley for photo-matched views; calibrated all-sky night photometry (NPS Night Skies program); real epidermal micrographs and SEM images of fescue and wheat leaves (for the B6 look).
+
+## Open questions
+
+1. **B6 instrument.** Reflected-light microscopy of the intact blade (consistent with "the same blade"), or transmitted brightfield of a peel (S8's look, a different specimen)? Proposed: reflected light at 10x/0.25 by default; a peel only as a recorded world event.
+2. **Display adaptation level.** Ward and Ferwerda put the viewer's adaptation at half the display peak; then a daylight scene's adaptation level shows at 50% of peak (sRGB 0.74), brighter than the 18% photographic convention (visible in gallery 270, right column). Which matches "being there" better is a human-study question; the eye's metric suite cannot answer it.
+3. **Dark adaptation beyond the S2 phase.** The model's linear rod recovery reaches the dark-sky level in 18 min; real recovery slows ("S3") and continues to 30 to 40 min. Add the rate-limited rhodopsin model of Lamb and Pugh instead of a slope.
+4. **Night visual noise** (Thompson et al. 2002 add it). Rod photon noise at absolute threshold is real; is it visible enough to render? Psychophysics first.
+5. **The blue shift** is a perceptual effect with mixed evidence (Cao 2008 finds rod contributions linear with rod contrast; not all observers report blue). Default tint (0.25, 0.25) follows graphics practice; task 0004 tests it against Cao's data.
+6. **Ferwerda TVI constants** were transcribed from later literature; the original PDF was unreachable on 2026-12-10 (task 0004 verifies them).
+7. **Metering zone for B0.** A camera would expose for the lit Earth with space excluded (spot or highlight-weighted). Which program does the Dive's camera observer use from orbit?
+8. **Should `pre_exposure` move to the GPU** (exposure computed and applied without readback, as many engines do)? Kept on the CPU for determinism and testability; revisit only if the 1 to 3 frame lag shows.
+
+## Log
+
+- 2026-12-10: spec written and first slice implemented (claude-agent-optics). M0 to M1. Crate `stw-camera-optics`: CIE 1931 and 1951 tables (CVRL), photometry with measured RGB-to-rod error, ISO exposure and metering, two-mechanism eye adaptation model, CIE disability glare, Ferwerda threshold mapping, six render-core passes. Tests: 12 unit, 3 device tests on llvmpipe (exposure 0.06% error, deterministic noise, night tint). Gallery 270 (camera vs eye from afternoon to moonless night) and 271 (dark adaptation curves).
