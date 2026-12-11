@@ -343,7 +343,7 @@ pub const F_NV: u32 = 8; // mu_v bins
 pub const F_NP: u32 = 9; // dphi bins
 
 fn ftab_path() -> PathBuf {
-    data_dir().join("ftab-v4.bin") // v3: F from 5 cm G0 tiles + V calibration per mip; v4: precise hit points
+    data_dir().join("ftab-v5.bin") // v3: F from 5 cm G0 tiles + V calibration per mip; v5: stable twig intersection
 }
 
 /// Far-field stand material and volume-level radiance calibration, from orthographic tile
@@ -371,14 +371,14 @@ fn cmd_bake(a: &[String]) {
     // per-pixel (rgb, coverage) of both tiles; `fp` = footprint used for LOD and cones
     let render = |mus: f64, muv: f64, dphi: f64, sun_on: bool, level: f32, fp: f64, tiles: usize| -> Vec<[f32; 4]> {
         let mut px_all = Vec::with_capacity(tiles * (n * n) as usize);
-        for off in [[0.0, 0.0], [517.3, -311.9]].iter().take(tiles) {
+        for off in [[0.0, 0.0], [117.3, -71.9]].iter().take(tiles) {
             let sv = (1.0 - muv * muv).max(0.0).sqrt();
             let d = [-sv, 0.0, -muv]; // camera looks along d; view direction v = -d has azimuth 0
             let ss = (1.0 - mus * mus).max(0.0).sqrt();
             let sun = [ss * dphi.cos(), ss * dphi.sin(), mus];
-            // camera 24 m above the tile centre along the view ray (orthographic, so only f32
+            // camera 10 m above the tile centre (16 m, over the canopy) along the view ray (orthographic, so only f32
             // precision depends on it; 3000 m darkened G0 by 25% through self-shadowing)
-            let dist: f64 = std::env::var("S12_BAKE_DIST").ok().and_then(|s| s.parse().ok()).unwrap_or(24.0 / muv);
+            let dist: f64 = std::env::var("S12_BAKE_DIST").ok().and_then(|s| s.parse().ok()).unwrap_or(10.0 / muv);
             let ctr = [off[0], off[1], 6.0];
             let cam = [ctr[0] - d[0] * dist, ctr[1] - d[1] * dist, ctr[2] - d[2] * dist];
             let mut right = [d[1], -d[0], 0.0]; // d x z
@@ -476,7 +476,7 @@ fn cmd_bake(a: &[String]) {
         println!("bake test n {n}: G0 mean {:?} V mean {:?} crown ratio {:?}", mean(&g0), mean(&v), ratio(&g0, &v));
         return;
     }
-    let rows_dir = data_dir().join("bake-rows-v4");
+    let rows_dir = data_dir().join("bake-rows-v5");
     std::fs::create_dir_all(&rows_dir).unwrap();
     let only: Option<u32> = a.iter().position(|x| x == "--row").map(|i| a[i + 1].parse().unwrap());
     if a.iter().any(|x| x == "--merge") {

@@ -77,7 +77,7 @@ fn inst(i: i32, j: i32) -> Inst {
     r.sn = sin(rot);
     r.scale = 0.85 + 0.3 * u01(cell_hash(i, j, 5u));
     r.key = cell_hash(i, j, 6u);
-    r.pos = vec2f((f32(i) + 0.5 + jx) * CELL, (f32(j) + 0.5 + jy) * CELL);
+    r.pos = vec2f((f32(i - ocell.x) + 0.5 + jx) * CELL, (f32(j - ocell.y) + 0.5 + jy) * CELL);
     return r;
 }
 fn to_local_p(t: Inst, p: vec3f) -> vec3f {
@@ -93,6 +93,8 @@ fn to_world_n(t: Inst, n: vec3f) -> vec3f {
 
 // random numbers for the path tracer
 var<private> rng: u32;
+// origin cell: positions are relative to ocell * CELL (reference only rebases; engine keeps 0)
+var<private> ocell: vec2<i32>;
 fn rnd() -> f32 {
     rng = pcg(rng);
     return f32(rng >> 8u) / 16777216.0;
@@ -133,7 +135,13 @@ fn hit_prim(p: Prim, o: vec3f, d: vec3f, tmax: f32, f: Filt) -> vec4f {
     if f.wood == 0u || (f.wood == 2u && p.h >= f.whi) { return vec4f(-1.0); }
     let ba = p.b - p.a;
     let r = p.c.x;
-    let oc = o - p.a;
+    // Solve from the ray's closest approach to the segment midpoint: from a far origin the
+    // quadratic's k0 = |ba|^2 |oc|^2 - (ba.oc)^2 - r^2 |ba|^2 cancels catastrophically in f32
+    // (|oc| = 30 m, r = 1 mm twig: rounding 100x larger than the r^2 term), which made twig hits
+    // essentially random beyond about 10 m (e15). The CPU version runs in f64.
+    let tm = max(dot((p.a + p.b) * 0.5 - o, d) / dot(d, d), 0.0);
+    let o1 = o + d * tm;
+    let oc = o1 - p.a;
     let baba = dot(ba, ba);
     let bard = dot(ba, d);
     let baoc = dot(ba, oc);
@@ -142,10 +150,11 @@ fn hit_prim(p: Prim, o: vec3f, d: vec3f, tmax: f32, f: Filt) -> vec4f {
     let k0 = baba * dot(oc, oc) - baoc * baoc - r * r * baba;
     let h = k1 * k1 - k2 * k0;
     if h < 0.0 || k2 < 1e-30 { return vec4f(-1.0); }
-    let t = (-k1 - sqrt(h)) / k2;
-    let y = baoc + t * bard;
+    let t1 = (-k1 - sqrt(h)) / k2;
+    let t = tm + t1;
+    let y = baoc + t1 * bard;
     if t <= 1e-5 || t >= tmax || y <= 0.0 || y >= baba { return vec4f(-1.0); }
-    let n = (oc + t * d - ba * y / baba) / r;
+    let n = (oc + t1 * d - ba * y / baba) / r;
     return vec4f(t, normalize(n));
 }
 
@@ -287,12 +296,12 @@ struct Walk { i: i32, j: i32, si: i32, sj: i32, tx: f32, ty: f32, dx: f32, dy: f
 fn walk_init(o: vec3f, d: vec3f, t0: f32) -> Walk {
     var w: Walk;
     let p = o + d * t0;
-    w.i = i32(floor(p.x / CELL));
-    w.j = i32(floor(p.y / CELL));
+    w.i = i32(floor(p.x / CELL)) + ocell.x;
+    w.j = i32(floor(p.y / CELL)) + ocell.y;
     w.si = select(-1, 1, d.x >= 0.0);
     w.sj = select(-1, 1, d.y >= 0.0);
-    let nx = (f32(w.i) + select(0.0, 1.0, d.x >= 0.0)) * CELL;
-    let ny = (f32(w.j) + select(0.0, 1.0, d.y >= 0.0)) * CELL;
+    let nx = (f32(w.i - ocell.x) + select(0.0, 1.0, d.x >= 0.0)) * CELL;
+    let ny = (f32(w.j - ocell.y) + select(0.0, 1.0, d.y >= 0.0)) * CELL;
     w.dx = select(1e30, CELL / abs(d.x), abs(d.x) > 1e-12);
     w.dy = select(1e30, CELL / abs(d.y), abs(d.y) > 1e-12);
     w.tx = select(1e30, (nx - o.x) / d.x, abs(d.x) > 1e-12);
@@ -425,22 +434,32 @@ fn camera_ray(px: vec2f) -> array<vec3f, 2> {
 }
 
 // ground (z = 0) distance along a ray, or 1e30
-// Precise primary hit point. Far from the camera, o + d t carries an f32 error of about
-// t x 1e-7 (1.6 mm at 16 km, more than a needle is wide, and well over the 0.1 to 0.2 mm
-// shadow-ray offset), so shadow rays self-intersect and far views come out too dark. Re-trace a
-// 4 cm segment that starts 2 cm before the hit: positions near the target are exact to a few
-// microns. Falls back to the original hit if the slightly shifted ray misses.
-struct RHit { h: Hit, p: vec3f }
-fn refine(o: vec3f, d: vec3f, h: Hit, use_lod: bool) -> RHit {
+// Precise primary hit point for the reference. Far from the origin, o + d t carries an f32
+// error of about |p| x 1e-7 (1.6 mm at 16 km, more than a needle is wide and well over the
+// 0.2 mm shadow-ray offset), so shadow rays self-intersect and far views come out too dark
+// (e14). Rebase the world origin to the hit's placement cell (integer, so placement hashes are
+// unchanged), then re-trace a 4 cm segment starting 2 cm before the hit: the new origin is
+// small, so the hit point is exact to microns. The rebased ray is shifted sideways by the
+// rounding of the far origin (mm), which only picks a neighbouring ray. Returns the rebased
+// origin of the primary ray in .o.
+struct RHit { h: Hit, p: vec3f, o: vec3f }
+fn refine(o: vec3f, d: vec3f, h: Hit, tg: f32) -> RHit {
     var r: RHit;
     r.h = h;
-    r.p = o + d * h.t;
-    if h.kind == 99u || h.t < 20.0 { return r; }
-    let o2 = o + d * (h.t - 0.02);
-    let h2 = trace_geom(o2, d, 0.04, false, use_lod);
+    r.o = o;
+    let t = select(tg, h.t, h.kind != 99u);
+    r.p = o + d * t;
+    if t >= 1e29 || t < 20.0 { return r; }
+    let pa = o + d * t;
+    ocell = vec2<i32>(i32(floor(pa.x / CELL)), i32(floor(pa.y / CELL)));
+    r.o = o - vec3f(vec2f(ocell) * CELL, 0.0);
+    r.p = r.o + d * t;
+    if h.kind == 99u { return r; }
+    let o2 = r.o + d * (t - 0.02);
+    let h2 = trace_geom(o2, d, 0.04, false, false);
     if h2.kind != 99u {
         r.h = h2;
-        r.h.t = h.t - 0.02 + h2.t;
+        r.h.t = t - 0.02 + h2.t;
         r.p = o2 + d * h2.t;
     }
     return r;
@@ -468,7 +487,14 @@ fn ref_main(@builtin(global_invocation_id) gid: vec3u) {
     var gnd = 0.0;
     for (var depth = 0u; depth < 12u; depth++) {
         let tg = ground_t(o, d);
-        let rh = refine(o, d, trace_geom(o, d, min(tg, 1e29), false, false), false);
+        let h0 = trace_geom(o, d, min(tg, 1e29), false, false);
+        var rh: RHit;
+        rh.h = h0;
+        rh.p = o + d * select(tg, h0.t, h0.kind != 99u);
+        if depth == 0u {
+            rh = refine(o, d, h0, tg); // rebases the origin (primary ray only)
+            o = rh.o;
+        }
         let h = rh.h;
         var n: vec3f;
         var rho: vec3f;
@@ -480,7 +506,7 @@ fn ref_main(@builtin(global_invocation_id) gid: vec3u) {
                 break;
             }
             if depth > 0u && (u.misc.z & FLAG_DIRECT_ONLY) != 0u { break; }
-            p = o + d * tg;
+            p = rh.p;
             n = vec3f(0.0, 0.0, 1.0);
             rho = RHO_G;
             if depth == 0u { gnd = 1.0; }
@@ -718,9 +744,8 @@ fn eng_main(@builtin(global_invocation_id) gid: vec3u) {
     g.t = tmax;
     var gp = vec3f(0.0);
     if fblend < 1.0 {
-        let rg = refine(o, d, trace_geom(o, d, tmax, false, true), true);
-        g = rg.h;
-        gp = rg.p;
+        g = trace_geom(o, d, tmax, false, true);
+        gp = o + d * g.t;
     }
     let tend = select(tmax, g.t, g.kind != 99u);
 
