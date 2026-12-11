@@ -1,0 +1,36 @@
+//! `stw-render-core`: owns the GPU for every layer.
+//!
+//! - [`GpuContext`]: device with the reference feature set, headless or windowed.
+//! - [`FrameGraph`]: layers register [`Pass`]es that declare reads, writes and a dispatch
+//!   budget; the graph orders them, opens one wgpu pass each with GPU timestamps, pools
+//!   transient resources, and delivers [`FrameTimings`] a few frames late without waiting.
+//! - [`vis`]: the 64-bit visibility buffer and its hardware raster path, plus the CPU
+//!   reference rasterizer the bench checks it against.
+//!
+//! Spec and contract: `layers/render-core/README.md`.
+
+mod context;
+mod graph;
+mod timer;
+
+pub mod scene;
+pub mod testing;
+pub mod vis;
+
+pub use context::{AdapterChoice, ContextDesc, GpuContext, REQUIRED_FEATURES, WindowSurface};
+pub use graph::{
+    ColorTarget, ComputeEncoder, DEFAULT_MAX_DISPATCHES, DepthTarget, FrameGraph, FrameReport, GuardMode, Pass,
+    PassContext, PassDesc, PassKind, RasterEncoder, RasterTargets, ResourceId, Resources, TransientDesc,
+    register_pass,
+};
+pub use timer::{FrameTimings, GpuTimer, PassQueries};
+
+/// SPIR-V modules compiled from `shaders/*.slang` by `build.rs`.
+pub mod spirv {
+    /// Test workload: a compute kernel that burns a configurable number of ALU iterations.
+    pub const BUSY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/busy.spv"));
+    /// `vs_main` / `fs_main`: hardware raster into `vis.buffer`.
+    pub const VIS_RASTER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vis_raster.spv"));
+    /// `vs_main` / `fs_main`: full-screen resolve to `vis.depth` and `vis.material_id`.
+    pub const VIS_RESOLVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vis_resolve.spv"));
+}

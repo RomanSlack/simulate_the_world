@@ -8,6 +8,7 @@ members = [
     "layers/flight-camera",
     "layers/planet-shape",
     "layers/procgen-core",
+    "layers/render-core",
 ]
 
 [workspace.package]
@@ -26,6 +27,7 @@ rustc-hash = "2"
 toml = "0.9"
 libm = "0.2"
 s2 = "0.2" # dev-only: S2 oracle for procgen-core key topology tests
+winit = "0.30"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

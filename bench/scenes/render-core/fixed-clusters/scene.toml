@@ -1,0 +1,20 @@
+# Bench scene: render-core/fixed-clusters (render-core-0004).
+# Reference scene for render.vis_mismatch_frac: the GPU visibility buffer against the
+# CPU reference rasterizer (stw_render_core::vis::cpu_reference), edge pixels excluded.
+# The geometry is generated, not stored: stw_render_core::scene::fixed_clusters(seed,
+# clusters, width, height) is a pure function of these parameters (integer hashing).
+
+name = "render-core/fixed-clusters"
+generator = "stw_render_core::scene::fixed_clusters"
+seed = 1
+clusters = 10000              # 128 triangles each (9 x 9 vertex patches), 1.28 M triangles
+resolution = [1920, 1080]
+triangle_edge_px = [0.5, 50.0] # log-uniform per cluster
+depth_m = [5.0, 1000.0]        # log-uniform per cluster
+tilt_deg_max = 60.0
+camera = "origin, looking down -Z, 60 deg vertical FOV, reversed-Z infinite projection, near 0.1 m"
+
+[metric]
+name = "render.vis_mismatch_frac"
+threshold = 0.001             # fraction of covered pixels
+run = "target/release/rc-bench vis"
