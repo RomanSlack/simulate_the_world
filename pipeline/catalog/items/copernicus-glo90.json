@@ -72,9 +72,9 @@
   "stw:asset_manifest": {
    "path": "$STW_DATA/raw/copernicus_glo90/manifest.jsonl",
    "subdir": "tiles",
-   "sha256": "d84a5ab86b6902b7711983a9d2a521424cd09a27913d3c85a3db080e64604b05",
-   "count": 3306,
-   "bytes": 12804311103,
+   "sha256": "bd1a31fec4d6cb8280994e6d2f4c742e64f46627dcdc343068da7bf76e66ae0e",
+   "count": 26475,
+   "bytes": 71064817393,
    "listing": "$STW_DATA/raw/copernicus_glo90/listing.jsonl",
    "verification": "byte count and S3 ETag (single-part MD5) checked per tile before rename"
   }

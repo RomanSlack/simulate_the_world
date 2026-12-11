@@ -124,13 +124,15 @@ def panel(root, plevel, centre, half_m, px=360):
 
 
 def fig_wasatch(out, glo90="glo90-global"):
+    # top row: one 26 km box at three pyramid levels (the pyramid coarsening);
+    # bottom row: zoom with one pixel per cell at each source's levels
     specs = [
-        (glo90, 5, 40_000, "GLO-90, page level 5 (cells ~1.06 km)"),
-        (glo90, 7, 40_000, "GLO-90, page level 7 (cells ~265 m)"),
-        (glo90, 9, 10_000, "GLO-90, page level 9 = sample level (cells ~66 m)"),
-        ("s4-glo30-n40w112", 10, 10_000, "GLO-30, page level 10 = sample level (cells ~33 m)"),
-        ("s4-lidar1m-x43y450", 13, 1_500, "3DEP lidar, page level 13 (cells ~4.1 m)"),
-        ("s4-lidar1m-x43y450", 15, 1_500, "3DEP lidar, page level 15 = sample level (cells ~1.03 m)"),
+        (glo90, 5, 13_000, "GLO-90, page level 5 (cells ~1.06 km)"),
+        (glo90, 7, 13_000, "GLO-90, page level 7 (cells ~265 m)"),
+        (glo90, 9, 13_000, "GLO-90, page level 9 = sample level (cells ~66 m)"),
+        ("s4-glo30-n40w112", 10, 6_600, "GLO-30, page level 10 = sample level (cells ~33 m)"),
+        ("s4-lidar1m-x43y450", 13, 820, "3DEP lidar, page level 13 (cells ~4.1 m)"),
+        ("s4-lidar1m-x43y450", 15, 206, "3DEP lidar, page level 15 = sample level (cells ~1.03 m)"),
     ]
     px = 400
     tiles = []
@@ -142,7 +144,7 @@ def fig_wasatch(out, glo90="glo90-global"):
         lo, hi = np.nanpercentile(h, 1), np.nanpercentile(h, 99.5)
         img = render(h, d, d, lo, hi + 1e-3, z=1.0)
         label(img, text)
-        label(img, f"{2 * half / 1000:g} km wide, {lo:.0f} to {hi:.0f} m", (6, px - 16))
+        label(img, f"{2 * half / 1000:g} km wide around Twin Peaks, {lo:.0f} to {hi:.0f} m ellipsoidal", (6, px - 16))
         tiles.append(img)
     sheet = Image.new("RGB", (3 * px + 8, 2 * px + 4), (0, 0, 0))
     for k, t in enumerate(tiles):
