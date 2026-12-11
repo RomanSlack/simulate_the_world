@@ -68,6 +68,12 @@ pub trait Sim: Send + Sync {
     fn validate(&self, ev: &Event) -> Result<CostEstimate, String>;
     /// Empty state for a target (before its first event).
     fn init(&self, target: &Target) -> State;
+    /// End of the process an event starts (`t + years` for `grow`); `t` for
+    /// instantaneous kinds. After every started process has ended, `advance`
+    /// must not change the state.
+    fn process_end(&self, ev: &Event) -> SimTime {
+        ev.t
+    }
     /// Advance processes to world time `to`, in whole steps from the target's first event.
     fn advance(&self, s: &mut State, to: SimTime);
     fn apply(&self, s: &mut State, ev: &Event) -> Result<(), Orphan>;
@@ -159,7 +165,8 @@ enum Op {
     Checkpoint(StateId),
 }
 
-/// `state_id = BLAKE3("stw.state/1" || target words || attempted event ids || T quantized)`.
+/// `state_id = BLAKE3("stw.state/1" || target words || attempted event ids || T)`, T quantized
+/// to the step and clamped to the end of the last started process.
 /// No live dependencies yet: every registered simulation is hermetic.
 pub fn state_id(target: &Target, ids: &[EventId], tq: SimTime) -> StateId {
     let mut h = blake3::Hasher::new();
@@ -200,9 +207,13 @@ impl Replayer<'_> {
         let every = step * sim.checkpoint_every().max(1) as i64;
         let ids: Vec<EventId> = events.iter().map(|e| e.id).collect();
 
-        // The plan.
+        // The plan. `horizon` is the end of every process started so far: past
+        // it the state is frozen (a Sim contract), so checkpoints stop there
+        // and state ids clamp their time to it (a tree grown to 80 has one
+        // state id for every later view time).
         let mut ops = Vec::new();
         let mut cur = t0;
+        let mut horizon = t0;
         let boundaries = |cur: i64, upto: i64, applied: usize, ops: &mut Vec<Op>| {
             let mut m = (cur - t0).div_euclid(every) + 1;
             while t0 + m * every <= upto {
@@ -213,15 +224,16 @@ impl Replayer<'_> {
             }
         };
         for (n, e) in events.iter().enumerate() {
-            boundaries(cur, e.t.0, n, &mut ops);
+            boundaries(cur, e.t.0.min(horizon), n, &mut ops);
             cur = cur.max(e.t.0);
             ops.push(Op::Advance(SimTime(cur)));
             ops.push(Op::Apply(n));
+            horizon = horizon.max(sim.process_end(e).0).max(cur);
             ops.push(Op::Checkpoint(state_id(target, &ids[..=n], q(cur))));
         }
-        boundaries(cur, to.0, events.len(), &mut ops);
+        boundaries(cur, to.0.min(horizon), events.len(), &mut ops);
         ops.push(Op::Advance(to));
-        let final_id = state_id(target, &ids, q(to.0));
+        let final_id = state_id(target, &ids, q(to.0.min(horizon)));
         ops.push(Op::Checkpoint(final_id));
         let plan_checkpoints = ops.iter().filter(|o| matches!(o, Op::Checkpoint(_))).count();
 

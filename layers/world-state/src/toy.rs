@@ -76,6 +76,12 @@ impl Sim for ToyWalk {
             k => Err(format!("{} does not accept {}", self.id(), k.name())),
         }
     }
+    fn process_end(&self, ev: &Event) -> SimTime {
+        match ev.kind {
+            Kind::Grow => SimTime(ev.t.0.saturating_add(ev.param_int("years").unwrap_or(0).saturating_mul(TICKS_PER_YEAR))),
+            _ => ev.t,
+        }
+    }
     fn init(&self, _target: &Target) -> State {
         Box::new(None::<Walk>)
     }
@@ -156,4 +162,38 @@ impl Sim for ToyWalk {
         let w = s.downcast_ref::<Option<Walk>>().unwrap().clone().unwrap_or_default();
         Summary { height_mm: w.pos, crown_radius_mm: w.done as i64, ..Summary::default() }
     }
+}
+
+/// A deterministic toy log: `n` objects, each with one `grow` of 20 to 200
+/// years and 0 to 3 `break-limb` events (some before the grow or on limbs
+/// that do not exist yet, so some are orphans).
+pub fn toy_events(n: usize, seed: u64) -> Vec<Event> {
+    use crate::event::Inputs;
+    use crate::json::{Map, Value};
+    use stw_procgen_core::{CellKey, ObjectKey};
+    let mut s = seed;
+    let mut rnd = move || {
+        s = s.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        mix64(s)
+    };
+    let sim = ToyWalk::sim_id();
+    let mut out = Vec::new();
+    for k in 0..n {
+        let cell = CellKey::new((rnd() % 6) as u8, 22, (rnd() >> 42) as u32, (rnd() >> 42) as u32);
+        let target = Target::Object(ObjectKey { cell, layer: 7, index: k as u32 });
+        let t0 = (rnd() % 1000) as i64 * TICKS_PER_YEAR;
+        let years = 20 + (rnd() % 181) as i64;
+        let mut p = Map::new();
+        p.insert("years".into(), Value::Int(years));
+        p.insert("salt".into(), Value::Int((rnd() % 4) as i64));
+        let grow = Event::new(target.clone(), SimTime(t0), Kind::Grow, sim.clone(), p, Inputs::hermetic(), vec![], "toy");
+        for _ in 0..rnd() % 4 {
+            let mut p = Map::new();
+            p.insert("limb".into(), Value::Int((rnd() % 150) as i64));
+            let t = t0 + ((rnd() % 220) as i64 - 10) * TICKS_PER_YEAR + (rnd() % 1000) as i64;
+            out.push(Event::new(target.clone(), SimTime(t), Kind::BreakLimb, sim.clone(), p, Inputs::hermetic(), vec![grow.id], "toy"));
+        }
+        out.push(grow);
+    }
+    out
 }
