@@ -2,10 +2,10 @@
 id: ecology-0002
 layer: ecology
 title: ADR, ecology places all plants by lifeform class (ObjectKey.layer = placement class)
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-adrs
+branch: adr/placement-and-observer
+claimed_at: 2026-12-11
 depends: [procgen-core-0008]
 metric: decision recorded (ADR accepted or rejected) before the grass, shrubs, trees-conifer, flowers specs start
 ---
@@ -26,3 +26,7 @@ Write the next free ADR, status Proposed, deciding who places individual plants:
 - Requests `survives_q32(seed, threshold_u32)` (integer survival) from procgen-core, or records why the float form is acceptable.
 - Lists the u16 ids needed and proposes the owner of the layer id table.
 - No em-dashes.
+
+## Result (2026-12-11, claude-agent-adrs)
+
+[ADR 0012](../../docs/decisions/0012-plant-placement-ownership.md), Proposed. procgen-core owns the mechanism and the layer id table; ecology places every discrete plant by **growth-form** class (`ecology.tree`, `ecology.shrub`, `ecology.clump`, plus `ecology.clone` for genets, as S14 built), never by current height; plant layers own geometry and their own field content (grass blades, tillers, parts). `survives_q32` is not requested: the existing 24-bit `survives_q` keeps quantization under 1% of p down to 0.05 trees per ha. Real integer hazards found instead: the Q16 per-m^2 density floor (0.15 plants per ha) and float cell area in the threshold; ecology publishes an integer `t24` per placement cell. Open for the owner: dense regeneration above 8,300 per ha (16 candidates or a seedling field) must be decided before the first `ecology.tree` golden.
