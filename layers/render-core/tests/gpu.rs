@@ -1,0 +1,170 @@
+//! GPU tests: device creation, timer, frame graph, visibility buffer.
+//! They need a Vulkan device (the reference GPU; llvmpipe for the software test).
+
+use stw_render_core::testing::BusyPass;
+use stw_render_core::{
+    ContextDesc, FrameGraph, GpuContext, GuardMode, REQUIRED_FEATURES, ResourceId, register_pass, scene, vis,
+};
+
+const A: ResourceId = ResourceId::Shared("test.a");
+const B: ResourceId = ResourceId::Shared("test.b");
+const C: ResourceId = ResourceId::Shared("test.c");
+
+#[test]
+fn headless_reference_device_has_required_features() {
+    let gpu = GpuContext::headless().expect("reference device");
+    assert!(gpu.features.contains(REQUIRED_FEATURES));
+    assert!(gpu.has_timestamps());
+    eprintln!("adapter: {} ({:?}) driver {}", gpu.adapter_info.name, gpu.adapter_info.device_type, gpu.adapter_info.driver_info);
+}
+
+#[test]
+fn headless_software_device() {
+    let gpu = GpuContext::new(&ContextDesc::software()).expect("software adapter (llvmpipe)");
+    assert_eq!(gpu.adapter_info.device_type, wgpu::DeviceType::Cpu, "{:?}", gpu.adapter_info);
+    eprintln!("software adapter: {}; reference features missing: {:?}", gpu.adapter_info.name, REQUIRED_FEATURES - gpu.features);
+    // A frame runs and delivers timings (GPU fields NaN if the adapter has no timestamps).
+    let mut g = FrameGraph::new(&gpu, 8);
+    BusyPass::import_buffer(&mut g, &gpu, A, 1024);
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.sw", A, &[], &[A], 1024, 16)));
+    g.run_frame(&gpu).unwrap();
+    g.finish(&gpu);
+    assert_eq!(g.drain_timings().len(), 1);
+    assert!(gpu.take_errors().is_empty());
+}
+
+fn three_pass_graph(gpu: &GpuContext, iterations: u32) -> FrameGraph {
+    let mut g = FrameGraph::new(gpu, 8);
+    for id in [A, B, C] {
+        BusyPass::import_buffer(&mut g, gpu, id, 1 << 20);
+    }
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "test.p1", A, &[], &[A], 1 << 20, iterations)));
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "test.p2", B, &[A], &[B], 1 << 20, iterations)));
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "test.p3", C, &[B], &[C], 1 << 20, iterations)));
+    g
+}
+
+#[test]
+fn timings_arrive_late_and_cover_the_frame() {
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = three_pass_graph(&gpu, 256);
+    let mut got = Vec::new();
+    for _ in 0..20 {
+        g.run_frame(&gpu).unwrap();
+        got.extend(g.drain_timings());
+    }
+    // Pacing allows 3 frames in flight, so at least the last 3 are still pending here.
+    assert!(got.len() <= 17, "{} timings delivered with 20 frames submitted", got.len());
+    g.finish(&gpu);
+    got.extend(g.drain_timings());
+    assert_eq!(got.len() as u64 + g.dropped_timings(), 20);
+    for (k, t) in got.iter().enumerate() {
+        assert_eq!(t.passes.iter().map(|p| p.0).collect::<Vec<_>>(), ["test.p1", "test.p2", "test.p3"]);
+        assert!(t.gpu_ms_total > 0.0);
+        let cov = t.timer_coverage();
+        // Sanity only; the 95-100% acceptance number is measured by the bench under gpu-lock.
+        assert!(cov > 0.5 && cov <= 1.0 + 1e-9, "frame {k}: coverage {cov}");
+        assert_eq!(t.dispatches, 3);
+    }
+    assert!(gpu.take_errors().is_empty());
+}
+
+#[test]
+fn dispatch_guard_reports_in_report_mode() {
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = FrameGraph::new(&gpu, 8);
+    g.guard = GuardMode::Report;
+    BusyPass::import_buffer(&mut g, &gpu, A, 256);
+    let mut p = BusyPass::new(&gpu, "test.greedy", A, &[], &[A], 256, 1);
+    p.dispatches = 9;
+    register_pass(&mut g, Box::new(p));
+    let r = g.run_frame(&gpu).unwrap();
+    assert_eq!(r.guard_violations, vec![("test.greedy", 9)]);
+    assert_eq!(r.dispatches, 9);
+}
+
+#[test]
+#[should_panic(expected = "over its max_dispatches")]
+fn dispatch_guard_panics_in_panic_mode() {
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = FrameGraph::new(&gpu, 8);
+    g.guard = GuardMode::Panic; // the debug default
+    BusyPass::import_buffer(&mut g, &gpu, A, 256);
+    let mut p = BusyPass::new(&gpu, "test.greedy", A, &[], &[A], 256, 1);
+    p.dispatches = 9;
+    register_pass(&mut g, Box::new(p));
+    let _ = g.run_frame(&gpu);
+}
+
+#[test]
+fn guard_default_depends_on_build() {
+    let gpu = GpuContext::headless().unwrap();
+    let g = FrameGraph::new(&gpu, 8);
+    let expected = if cfg!(debug_assertions) { GuardMode::Panic } else { GuardMode::Report };
+    assert_eq!(g.guard, expected);
+}
+
+#[test]
+fn transients_with_disjoint_lifetimes_alias() {
+    const T1: ResourceId = ResourceId::Transient("test.t1");
+    const T2: ResourceId = ResourceId::Transient("test.t2");
+    const T3: ResourceId = ResourceId::Transient("test.t3");
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = FrameGraph::new(&gpu, 8);
+    BusyPass::import_buffer(&mut g, &gpu, A, 4096);
+    g.declare_transient(T1, BusyPass::buffer_desc(1024));
+    g.declare_transient(T2, BusyPass::buffer_desc(4096));
+    g.declare_transient(T3, BusyPass::buffer_desc(512));
+    // Chain: t1 lives in passes 0-1, t3 in passes 1-2 (overlaps t1), t2 in passes 2-3.
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.w1", T1, &[], &[T1], 1024, 1)));
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.w3", T3, &[T1], &[T3], 512, 1)));
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.w2", T2, &[T3], &[T2], 4096, 1)));
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.out", A, &[T2], &[A], 4096, 1)));
+    g.run_frame(&gpu).unwrap();
+    g.finish(&gpu);
+    let r = g.resources();
+    assert_eq!(r.pool_slot(T1), r.pool_slot(T2), "t1 and t2 never live at the same time");
+    assert_ne!(r.pool_slot(T1), r.pool_slot(T3));
+    // The shared allocation is large enough for both, and t2's binding is its declared size.
+    assert!(r.buffer(T1).size() >= 4096 * 4);
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
+
+#[test]
+fn execution_order_follows_dependencies_not_registration() {
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = FrameGraph::new(&gpu, 8);
+    for id in [A, B, C] {
+        BusyPass::import_buffer(&mut g, &gpu, id, 256);
+    }
+    // Registered consumer first.
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.reads_b", C, &[B], &[C], 256, 1)));
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.reads_a", B, &[A], &[B], 256, 1)));
+    register_pass(&mut g, Box::new(BusyPass::new(&gpu, "test.writes_a", A, &[], &[A], 256, 1)));
+    assert_eq!(g.execution_order(&gpu).unwrap(), ["test.writes_a", "test.reads_a", "test.reads_b"]);
+}
+
+/// Small version of the bench check (the bench runs the full 10 k cluster scene at 1080p).
+#[test]
+fn visibility_buffer_matches_cpu_reference_and_is_deterministic() {
+    let (w, h) = (480, 270);
+    let gpu = GpuContext::headless().unwrap();
+    let (set, view_proj) = scene::fixed_clusters(7, 400, w, h);
+    let mut g = FrameGraph::new(&gpu, 8);
+    vis::add_visibility(&mut g, &gpu, w, h);
+    vis::upload_clusters(&mut g, &gpu, &set);
+    vis::write_uniforms(&g, &gpu, view_proj, w, h, 0);
+    assert_eq!(g.execution_order(&gpu).unwrap(), ["render.vis_clear", "render.vis_raster_hw", "render.vis_resolve"]);
+    g.run_frame(&gpu).unwrap();
+    let first = vis::read_vis_buffer(&mut g, &gpu);
+    g.run_frame(&gpu).unwrap();
+    let second = vis::read_vis_buffer(&mut g, &gpu);
+    assert_eq!(vis::hash(&first), vis::hash(&second), "same frame twice must give the same visibility buffer");
+    let (reference, st) = vis::cpu_reference(&set, view_proj, w, h);
+    assert_eq!(st.clipped, 0);
+    let c = vis::compare(&first, &reference, w, h);
+    eprintln!("{c:?} frac {:.5}", c.mismatch_frac());
+    assert!(c.covered > (w * h / 2) as u64, "scene should cover most of the screen");
+    assert!(c.mismatch_frac() <= 0.001, "{c:?}");
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
