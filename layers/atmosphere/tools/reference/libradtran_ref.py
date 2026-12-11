@@ -29,7 +29,8 @@ Reference atmosphere (the decisions are argued in layers/atmosphere/README.md):
   over each 5 nm band so the 5 nm samples are band means, not aliased line samples.
 - DISORT 16 streams, pseudo-spherical, for sun elevations >= 2 deg (2 deg is a
   cross-check against MYSTIC). MYSTIC 1D spherical, fixed seed, for -4 and 2 deg and
-  for the 400 km limb.
+  for the 400 km limb, and for the low rows (view zenith 45 to 89.5 deg) at sun 5 and
+  15 deg (atmosphere-0009: checks DISORT's plane-parallel diffuse field near the horizon).
 """
 
 import json
@@ -65,7 +66,10 @@ RAZ = [float(a) for a in range(0, 181, 15)]  # relative azimuth, 0 = towards the
 # relative azimuth 90 deg (4 seeds): sun -4 deg 6.6% at 1e5 photons, 1.2% at 1e6;
 # sun +2 deg 0.5% at 1e5. The real noise of these tables is measured by repeating a
 # subset with another seed (NOISE cases) and reported in the assembled tables.
-MYSTIC_PHOTONS = {-4: 4_000_000, 2: 1_000_000, "limb": 1_000_000}
+MYSTIC_PHOTONS = {-4: 4_000_000, 2: 1_000_000, 5: 1_000_000, 15: 1_000_000, "limb": 1_000_000}
+# Horizon rows at daylight sun elevations (atmosphere-0009), stored as `mystic_horizon`.
+MYSTIC_HORIZON_ELEV = [5, 15]
+MYSTIC_HORIZON_VZA = [45.0, 60.0, 70.0, 75.0, 80.0, 85.0, 89.5]
 MYSTIC_GRID_NM = 10  # MYSTIC internal grid; uvspec interpolates L/E0 to the 5 nm solar grid
 MYSTIC_SEED = 20261210
 
@@ -175,6 +179,11 @@ def cases():
             for raz in RAZ:
                 if vza == 0 and raz > 0:
                     continue  # zenith: azimuth is degenerate
+                out.append({"id": f"dome_mystic_e{e:+03d}_z{vza:04.1f}_a{raz:05.1f}", "kind": "dome_mystic",
+                            "elev": e, "vza": vza, "raz": raz})
+    for e in MYSTIC_HORIZON_ELEV:
+        for vza in MYSTIC_HORIZON_VZA:
+            for raz in RAZ:
                 out.append({"id": f"dome_mystic_e{e:+03d}_z{vza:04.1f}_a{raz:05.1f}", "kind": "dome_mystic",
                             "elev": e, "vza": vza, "raz": raz})
     for h in LIMB_TANGENT_KM:
@@ -428,6 +437,17 @@ def assemble():
                 entry["mystic"] = {"rgb": np.round(rgb, 7).tolist(), "Y": np.round(xyz[..., 1], 7).tolist(),
                                    "missing": missing}
                 spectral[f"mystic_e{e:+03d}"] = np.round(grid, 5).tolist()
+        if e in MYSTIC_HORIZON_ELEV:
+            grid = np.full((len(MYSTIC_HORIZON_VZA), len(RAZ), len(WL)), np.nan)
+            for i, vza in enumerate(MYSTIC_HORIZON_VZA):
+                for j, rz in enumerate(RAZ):
+                    f = runs / f"dome_mystic_e{e:+03d}_z{vza:04.1f}_a{rz:05.1f}.json"
+                    if f.exists():
+                        grid[i, j] = json.loads(f.read_text())["radiance"]
+            if not np.all(np.isnan(grid)):
+                xyz, rgb = to_rgb(grid)
+                entry["mystic_horizon"] = {"vza_deg": MYSTIC_HORIZON_VZA, "rgb": np.round(rgb, 7).tolist(),
+                                           "Y": np.round(xyz[..., 1], 7).tolist()}
         dome[str(e)] = entry
     limb = []
     for h in LIMB_TANGENT_KM:
