@@ -980,7 +980,7 @@ impl Pass for SelectPass {
                             e(7, SLOT_META),
                             e(8, LISTS),
                             e(9, COUNTERS),
-                            e(10, args_of(l + 2)),
+                            e(10, args_of(l + 3)),
                             e(12, INSTANCES),
                             e(13, DRAW_ARGS),
                             e(14, REQUESTS),
@@ -1003,18 +1003,18 @@ impl Pass for SelectPass {
         c.set_bind_group(0, reset_bg, &[]);
         c.dispatch_workgroups(edits.div_ceil(64).max(2), 1, 1);
         c.set_pipeline(&self.expand);
-        // one dispatch per two levels (children and grandchildren of list L, writes list L + 2)
-        for l in (2..max_level).step_by(2) {
+        // one dispatch per three levels (descendants of list L down to L + 3, writes list L + 3)
+        for l in (2..max_level).step_by(3) {
             c.set_bind_group(0, &level_bgs[l as usize], &[]);
             c.dispatch_workgroups_indirect(if args_of(l as u64) == ARGS_A { args_a } else { args_b }, l as u64 * 16);
         }
     }
 }
 
-/// Indirect arguments of list `level` (even): ARGS_A for 2, 6, 10, ..., ARGS_B for
-/// 4, 8, ...; a dispatch reads one and writes the other.
+/// Indirect arguments of list `level` (2 + 3 d): ARGS_A for even d, ARGS_B for odd;
+/// a dispatch reads one and writes the other.
 fn args_of(level: u64) -> ResourceId {
-    if (level / 2) % 2 == 1 { ARGS_A } else { ARGS_B }
+    if ((level - 2) / 3) % 2 == 0 { ARGS_A } else { ARGS_B }
 }
 
 struct ReadbackPass {

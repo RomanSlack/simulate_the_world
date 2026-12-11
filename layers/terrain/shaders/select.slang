@@ -559,39 +559,44 @@ bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, b
     return false;
 }
 
-// Lists alternate between two halves of `lists`: dispatch L (even) reads lslot(L) and
-// writes list L + 2 to the other half.
+// Lists alternate between two halves of `lists` by dispatch: dispatch d (level
+// L = 2 + 3 d) reads half d & 1 and writes list L + 3 to the other half.
 uint lslot(uint level)
 {
-    return ((level >> 1u) + 1u) & 1u;
+    return ((level - 2u) / 3u) & 1u;
 }
 
-static const uint NODES_PER_GROUP = 3u; // 20 threads per node: 4 children, 16 grandchildren
+static const uint NODES_PER_GROUP = 3u; // 84 threads per node: 4 children, 16 grandchildren, 64 great-grandchildren
 
-groupshared uint g_missing[3];  // visible children without a cluster, per node
+groupshared uint g_missing1[3];  // visible children without a cluster, per node
 groupshared uint g_missing2[12]; // visible grandchildren without a cluster, per child
-groupshared uint g_split[12];    // child exists, is visible and splits
+groupshared uint g_missing3[48]; // visible great-grandchildren without a cluster, per grandchild
+groupshared uint g_split1[12];   // child visible and splits
+groupshared uint g_split2[48];   // grandchild visible and splits
 
-// One dispatch per two levels. Each node of list L gets 20 threads: 4 evaluate its
-// children (level L + 1) and 16 its grandchildren (level L + 2) at the same time,
-// speculatively; after one barrier a grandchild counts only if its parent child is
-// visible and splits. Per level the cost is the critical-path latency of one node
-// evaluation, so evaluating two levels side by side halves it (the GPU is mostly
-// idle here; the 4x extra evaluations are cheap). Same decisions as one level at a
-// time: the grandchild's page walk from the node's page ends on the same page.
+// One dispatch per three levels. Each node of list L gets 84 threads, one per
+// descendant down to level L + 3 (4 + 16 + 64), all evaluated at the same time;
+// after one barrier a descendant counts only if every ancestor below the node is
+// visible and splits. The cost of a level is the latency of one node evaluation
+// (the GPU is mostly idle in this pass), so evaluating three levels side by side
+// costs about one; the extra speculative evaluations are cheap. The decisions are
+// the same as one level at a time: a descendant's page walk from the node's page
+// ends on the same page as a walk from its parent's.
 [shader("compute")]
-[numthreads(64, 1, 1)]
+[numthreads(256, 1, 1)]
 void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
 {
     uint L = lv.v.x;
     uint n = min(counters[L], LIST_CAP);
-    uint g = li / 20u;
-    uint r = li % 20u;
+    uint g = li / 84u;
+    uint r = li % 84u;
     uint ni = grp.x * NODES_PER_GROUP + g;
     if (li < 3u)
-        g_missing[li] = 0u;
+        g_missing1[li] = 0u;
     if (li < 12u)
         g_missing2[li] = 0u;
+    if (li < 48u)
+        g_missing3[li] = 0u;
     GroupMemoryBarrierWithGroupSync();
     bool live = g < NODES_PER_GROUP && ni < n;
     uint4 rec = live ? lists[lslot(L) * LIST_CAP + ni] : uint4(0u, 0u, 0u, INVALID);
@@ -599,77 +604,96 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
     bool drawable = (rec.x & 8u) != 0u;
     uint parent_ps = rec.x >> 4u;
     uint pslot = rec.w;
-    bool is_child = r < 4u;
-    uint c = is_child ? r : (r - 4u) >> 2u;
-    uint q = (r - 4u) & 3u;
+    // depth 1: r = c; depth 2: r = 4 + 4 c + q; depth 3: r = 20 + 16 c + 4 q + q2
+    uint depth = (r < 4u) ? 1u : ((r < 20u) ? 2u : 3u);
+    uint x = (depth == 1u) ? r * 16u : ((depth == 2u) ? (r - 4u) * 4u : (r - 20u));
+    uint c = x >> 4u, q = (x >> 2u) & 3u, q2 = x & 3u;
     uint C = L + 1u;
-    uint ci = 2u * rec.y + (c & 1u);
-    uint cj = 2u * rec.z + (c >> 1u);
-    uint G = L + 2u;
-    uint gi = 2u * ci + (q & 1u);
-    uint gj = 2u * cj + (q >> 1u);
+    uint ci = 2u * rec.y + (c & 1u), cj = 2u * rec.z + (c >> 1u);
+    uint gi = 2u * ci + (q & 1u), gj = 2u * cj + (q >> 1u);
+    uint hi = 2u * gi + (q2 & 1u), hj = 2u * gj + (q2 >> 1u);
+    uint lev = L + depth;
+    uint ni_ = (depth == 1u) ? ci : ((depth == 2u) ? gi : hi);
+    uint nj_ = (depth == 1u) ? cj : ((depth == 2u) ? gj : hj);
     ChildEval ev;
     ev.visible = false;
     ev.split = false;
-    uint cslot = INVALID;
-    uint gslot = INVALID;
+    uint cslot = INVALID, gslot = INVALID, hslot = INVALID;
     if (live)
     {
         if (L == 2u) cslot = root_slots[face * 64u + cj * 8u + ci];
         else if (pslot != INVALID) cslot = child[pslot * 4u + c];
-        if (is_child)
+        if (depth >= 2u && cslot != INVALID) gslot = child[cslot * 4u + q];
+        if (depth == 3u && gslot != INVALID) hslot = child[gslot * 4u + q2];
+        ev = eval_child(face, lev, ni_, nj_, parent_ps);
+        uint myslot = (depth == 1u) ? cslot : ((depth == 2u) ? gslot : hslot);
+        bool miss = ev.visible && myslot == INVALID;
+        bool splits = ev.visible && ev.split;
+        if (depth == 1u)
         {
-            ev = eval_child(face, C, ci, cj, parent_ps);
-            if (ev.visible && cslot == INVALID)
-                InterlockedAdd(g_missing[g], 1u);
-            g_split[g * 4u + c] = (ev.visible && ev.split) ? 1u : 0u;
+            if (miss) InterlockedAdd(g_missing1[g], 1u);
+            g_split1[g * 4u + c] = splits ? 1u : 0u;
         }
-        else
+        else if (depth == 2u)
         {
-            ev = eval_child(face, G, gi, gj, parent_ps);
-            if (cslot != INVALID)
-                gslot = child[cslot * 4u + q];
-            if (ev.visible && gslot == INVALID)
-                InterlockedAdd(g_missing2[g * 4u + c], 1u);
+            if (miss) InterlockedAdd(g_missing2[g * 4u + c], 1u);
+            g_split2[g * 16u + c * 4u + q] = splits ? 1u : 0u;
         }
+        else if (miss)
+            InterlockedAdd(g_missing3[g * 16u + c * 4u + q], 1u);
     }
     GroupMemoryBarrierWithGroupSync();
     if (!live)
         return;
-    bool all_ok = (drawable || L == 2u) && g_missing[g] == 0u;
-    if (is_child)
+    bool ok1 = (drawable || L == 2u) && g_missing1[g] == 0u; // node's children all resident
+    if (depth == 1u)
     {
         apply_eval(ev);
-        if (c == 0u && drawable && !all_ok)
+        if (c == 0u && drawable && !ok1)
         {
             emit_draw(face, L, rec.y, rec.z, pslot);
             InterlockedAdd(counters[C_FALLBACK], 1u);
         }
-        if (ev.visible && visible_node(face, C, ci, cj, cslot, ev, all_ok))
-            InterlockedAdd(counters[C], 1u); // level C is expanded in this dispatch; statistics only
+        if (ev.visible && visible_node(face, C, ci, cj, cslot, ev, ok1))
+            InterlockedAdd(counters[C], 1u); // statistics only (expanded in this dispatch)
         return;
     }
-    // grandchild of a child that splits: the child is drawable iff all_ok
-    if (g_split[g * 4u + c] == 0u)
+    if (g_split1[g * 4u + c] == 0u)
         return;
-    apply_eval(ev);
-    bool all_ok_c = all_ok && g_missing2[g * 4u + c] == 0u;
-    if (q == 0u && all_ok && !all_ok_c)
+    bool ok2 = ok1 && g_missing2[g * 4u + c] == 0u; // child c drawable and its children resident
+    if (depth == 2u)
     {
-        emit_draw(face, C, ci, cj, cslot);
+        apply_eval(ev);
+        if (q == 0u && ok1 && !ok2)
+        {
+            emit_draw(face, C, ci, cj, cslot);
+            InterlockedAdd(counters[C_FALLBACK], 1u);
+        }
+        if (ev.visible && visible_node(face, C + 1u, gi, gj, gslot, ev, ok2))
+            InterlockedAdd(counters[C + 1u], 1u); // statistics only
+        return;
+    }
+    if (g_split2[g * 16u + c * 4u + q] == 0u)
+        return;
+    bool ok3 = ok2 && g_missing3[g * 16u + c * 4u + q] == 0u;
+    apply_eval(ev);
+    if (q2 == 0u && ok2 && !ok3)
+    {
+        emit_draw(face, C + 1u, gi, gj, gslot);
         InterlockedAdd(counters[C_FALLBACK], 1u);
     }
-    if (ev.visible && visible_node(face, G, gi, gj, gslot, ev, all_ok_c))
+    uint H = L + 3u;
+    if (ev.visible && visible_node(face, H, hi, hj, hslot, ev, ok3))
     {
         uint k;
-        InterlockedAdd(counters[G], 1u, k);
+        InterlockedAdd(counters[H], 1u, k);
         if (k >= LIST_CAP)
         {
             InterlockedOr(counters[C_OVERFLOW], 1u);
             return;
         }
-        lists[lslot(G) * LIST_CAP + k] = uint4(face | (all_ok_c ? 8u : 0u) | (ev.ps << 4u), gi, gj, gslot);
+        lists[lslot(H) * LIST_CAP + k] = uint4(face | (ok3 ? 8u : 0u) | (ev.ps << 4u), hi, hj, hslot);
         if (k % NODES_PER_GROUP == 0u)
-            InterlockedMax(args_w[G * 4u], k / NODES_PER_GROUP + 1u);
+            InterlockedMax(args_w[H * 4u], k / NODES_PER_GROUP + 1u);
     }
 }
