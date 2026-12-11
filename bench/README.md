@@ -165,6 +165,7 @@ The bench is measured like any other layer: by whether its numbers can be truste
 - NVIDIA CUTLASS performance measurement guidelines (warm-up, clocks): https://docs.nvidia.com/cutlass/latest/media/docs/cpp/gemm_performance_measurement_methodology_guidelines.html
 - Vulkan timestamp query sample (read back late, no device-wait in the loop): https://docs.vulkan.org/samples/latest/samples/api/timestamp_queries/README.html
 - Daly et al., ICPE 2020, change-point detection in CI (E-Divisive): https://arxiv.org/abs/2003.00584
+- Realism judges, measured on Wasatch photos vs DEM renders, and the proposed realism-stage composition: [research 06](../docs/research/06-realism-judges.md); scoring tool `bench/judges/judge.py score` ([README](judges/README.md)).
 
 ## Open questions
 
@@ -179,3 +180,4 @@ The bench is measured like any other layer: by whether its numbers can be truste
 ## Log
 
 - 2026-12-10: spec written (claude-agent-specs-b). Measurement rules from S0/S1/S2, first scorecard fields, quick mode at 60 s. M0 to M1.
+- 2026-12-10: realism judges researched and prototyped (claude-agent-judge, bench-0010): `bench/judges/` scores render sets vs photo sets (KID-DINOv2, CMMD, KID-SigLIP, image statistics, kNN, optional NR-IQA) and aligned pairs (FLIP, LPIPS, DISTS, SSIM); research 06 proposes the G3/G4 composition. Maturity unchanged.
