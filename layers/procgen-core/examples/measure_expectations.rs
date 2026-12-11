@@ -38,9 +38,9 @@ fn main() {
                             LayerSeed::new(splitmix(&mut r), (splitmix(&mut r) % 64) as u16, 1, 3);
                         let face = (splitmix(&mut r) % 6) as u8;
                         let w = 4 + (splitmix(&mut r) % 25) as u32;
-                        let s = octave_seed(&ls, face, w, splitmix(&mut r) as u32);
+                        let s = octave_seed(&ls, w, splitmix(&mut r) as u32);
                         let (i, j) = (splitmix(&mut r) as u32, splitmix(&mut r) as u32);
-                        let v = gnoise_ref(i, j, [0.0, 0.0], w, s).v;
+                        let v = gnoise_ref(face, i, j, [0.0, 0.0], w, s).v;
                         let q = (1.0 - v.abs()).powi(2);
                         let x = [v, v * v, v.abs(), v * v, q, q * q];
                         for k in 0..6 {

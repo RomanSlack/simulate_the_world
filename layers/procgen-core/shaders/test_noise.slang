@@ -3,7 +3,10 @@
 //          morph_bits, then n_oct x (w, amp_bits, transform)]
 // Sample idx (global g = base + idx): h = pcg4d(g, 0x9e3779b9, 0x7f4a7c15, 0x51ed270b),
 // face = h.x % 6, I = h.y, J = h.z, sub = (h.w & 0xffff, h.w >> 16) / 65536,
-// w = 1 + g % 32. mode 0: gnoise at w; mode 1: fbm over the table.
+// w = 1 + g % 32. mode 0: gnoise at w; mode 1: fbm over the table; mode 2:
+// gnoise at w on points pushed to face edges and corners (procgen-core-0007):
+// sh = (h.w >> 8) & 31, I = h.y >> sh (inverted if h.w & 1), J = h.z >> sh if
+// h.w & 2 (then inverted if h.w & 4), same sub.
 // Output: 3 words per sample (value, d/dI, d/dJ as f32 bits).
 #include "procgen.slang"
 
@@ -27,11 +30,19 @@ void noise_main(uint3 tid: SV_DispatchThreadID)
     p.i = h.y;
     p.j = h.z;
     p.sub = float2(float(h.w & 0xffffu), float(h.w >> 16u)) * (1.0 / 65536.0);
+    if (params[6] == 2u)
+    {
+        uint sh = (h.w >> 8u) & 31u;
+        p.i = h.y >> sh;
+        if ((h.w & 1u) != 0u) p.i = ~p.i;
+        if ((h.w & 2u) != 0u) p.j = h.z >> sh;
+        if ((h.w & 6u) == 6u) p.j = ~p.j;
+    }
     float3 r;
-    if (params[6] == 0u)
+    if (params[6] != 1u)
     {
         uint w = 1u + g % 32u;
-        r = gnoise(p, w, noise_octave_seed(ls, p.face, w, stream));
+        r = gnoise(p, w, noise_octave_seed(ls, w, stream));
     }
     else
     {

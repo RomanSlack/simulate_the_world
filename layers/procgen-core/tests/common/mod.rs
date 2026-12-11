@@ -117,6 +117,24 @@ pub fn sample_point(g: u32) -> stw_procgen_core::noise::LatticePoint {
     }
 }
 
+/// Sample point g pushed onto face edges and corners (mode 2 of test_noise.slang).
+pub fn sample_point_edge(g: u32) -> stw_procgen_core::noise::LatticePoint {
+    let mut p = sample_point(g);
+    let h = stw_procgen_core::pcg4d([g, 0x9e37_79b9, 0x7f4a_7c15, 0x51ed_270b]);
+    let sh = (h[3] >> 8) & 31;
+    p.i = h[1] >> sh;
+    if h[3] & 1 != 0 {
+        p.i = !p.i;
+    }
+    if h[3] & 2 != 0 {
+        p.j = h[2] >> sh;
+    }
+    if h[3] & 6 == 6 {
+        p.j = !p.j;
+    }
+    p
+}
+
 /// FNV-1a 64 over a word stream (fixture digests).
 pub fn fnv1a64(words: impl IntoIterator<Item = u32>) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;

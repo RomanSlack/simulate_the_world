@@ -6,8 +6,8 @@ use common::*;
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise::*;
 
-fn seed(face: u8, w: u32) -> OctaveSeed {
-    octave_seed(&LayerSeed::new(GOLDEN_WORLD, 3, 1, 3), face, w, 0)
+fn seed(_face: u8, w: u32) -> OctaveSeed {
+    octave_seed(&LayerSeed::new(GOLDEN_WORLD, 3, 1, 3), w, 0)
 }
 
 #[test]
@@ -25,15 +25,15 @@ fn derivatives_match_central_differences() {
         let fy = 0.05 + 0.9 * rng.f64();
         let mask = (1u64 << w) - 1;
         let sub = [
-            fx * size - (i as u64 & mask) as f64,
-            fy * size - (j as u64 & mask) as f64,
+            fx * size - ((i as u64 & mask) ^ (mask + 1) >> 1) as f64,
+            fy * size - ((j as u64 & mask) ^ (mask + 1) >> 1) as f64,
         ];
         let s = seed(2, w);
         let h = 1e-3 * size;
-        let at = |dx: f64, dy: f64| gnoise_ref(i, j, [sub[0] + dx, sub[1] + dy], w, s).v;
+        let at = |dx: f64, dy: f64| gnoise_ref(2, i, j, [sub[0] + dx, sub[1] + dy], w, s).v;
         let cdx = (at(h, 0.0) - at(-h, 0.0)) / (2.0 * h);
         let cdy = (at(0.0, h) - at(0.0, -h)) / (2.0 * h);
-        let a = gnoise_ref(i, j, sub, w, s);
+        let a = gnoise_ref(2, i, j, sub, w, s);
         worst = worst
             .max((a.d_di - cdx).abs() * size)
             .max((a.d_dj - cdy).abs() * size);
@@ -49,13 +49,13 @@ fn continuous_across_lattice_cell_boundaries() {
     for _ in 0..20_000 {
         let w = 1 + (rng.next() % 31) as u32; // w = 32 has a single cell per face
         let k = 1 + rng.next() % ((1u64 << (32 - w)) - 1); // interior boundary index
-        let b = (k << w) as u32; // boundary in finest units
+        let b = ((k << w) - (1u64 << (w - 1))) as u32; // dual-lattice line in finest units
         let j = rng.next() as u32;
         let s = seed(1, w);
         // f64: the left cell evaluated exactly at its right edge (fraction 1)
         // equals the right cell at fraction 0.
-        let left = gnoise_ref(b - 1, j, [1.0, 0.0], w, s);
-        let right = gnoise_ref(b, j, [0.0, 0.0], w, s);
+        let left = gnoise_ref(1, b - 1, j, [1.0, 0.0], w, s);
+        let right = gnoise_ref(1, b, j, [0.0, 0.0], w, s);
         worst64 = worst64.max((left.v - right.v).abs());
         // f32: just left of the boundary (sub = 1 - 2^-20, distance d = 2^-20
         // units) and exactly on it. The true change is at most |slope| x d.
@@ -105,7 +105,7 @@ fn f32_path_matches_reference_on_cpu() {
         };
         let s = seed(p.face, w);
         let a = gnoise(&p, w, s);
-        let r = gnoise_ref(p.i, p.j, [p.sub[0] as f64, p.sub[1] as f64], w, s);
+        let r = gnoise_ref(p.face, p.i, p.j, [p.sub[0] as f64, p.sub[1] as f64], w, s);
         worst = worst.max((a.v as f64 - r.v).abs());
     }
     println!("CPU f32 vs f64 max error = {worst:.3e} (amplitude 1)");
@@ -119,8 +119,8 @@ fn value_range_and_zero_mean_plain() {
     let n = 200_000;
     for _ in 0..n {
         let w = 4 + (rng.next() % 20) as u32;
-        let s = octave_seed(&LayerSeed::new(rng.next(), 1, 1, 3), 0, w, 0);
-        let v = gnoise_ref(rng.next() as u32, rng.next() as u32, [0.0; 2], w, s).v;
+        let s = octave_seed(&LayerSeed::new(rng.next(), 1, 1, 3), w, 0);
+        let v = gnoise_ref(0, rng.next() as u32, rng.next() as u32, [0.0; 2], w, s).v;
         lo = lo.min(v);
         hi = hi.max(v);
         sum += v;
@@ -143,15 +143,12 @@ fn noise_golden_digest_unchanged() {
     for g in 0..100_000u32 {
         let p = sample_point(g);
         let w = 1 + g % 32;
-        let r = gnoise(&p, w, octave_seed(&ls, p.face, w, 0));
+        let r = gnoise(&p, w, octave_seed(&ls, w, 0));
         // Hash only the gradient indices and rounded values so the digest is
         // independent of FMA contraction: quantize to 1e-5.
         words.push((r.v as f64 * 1e5).round() as i64 as u32);
-        words.push(grad_index(
-            p.i >> (w & 31),
-            p.j >> (w & 31),
-            octave_seed(&ls, p.face, w, 0),
-        ) as u32);
+        let cell = octave_cell(p.face, p.i, p.j, w, octave_seed(&ls, w, 0));
+        words.push(cell.grad[3] as u32 | (cell.missing.map_or(4, |m| m) as u32) << 8);
     }
     let line = format!("{:016x}\n", fnv1a64(words));
     if std::env::var("STW_BLESS").is_ok_and(|v| v == "1") {

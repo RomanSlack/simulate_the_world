@@ -33,13 +33,13 @@ fn main() {
     let mut json = String::from("{\"samples\":1000000,\"rows\":[");
     for (k, (name, t)) in transforms.iter().enumerate() {
         for (m, w) in [4u32, 16, 26].iter().enumerate() {
-            let seeds: Vec<OctaveSeed> = (0..6).map(|f| octave_seed(&ls, f, *w, 0)).collect();
+            let seed = octave_seed(&ls, *w, 0);
             let mut r = 0x2e40_0006 ^ *w as u64;
             let mut sum = 0.0;
             for _ in 0..1_000_000 {
                 let face = (splitmix(&mut r) % 6) as usize;
                 let (i, j) = (splitmix(&mut r) as u32, splitmix(&mut r) as u32);
-                let n = gnoise_ref(i, j, [0.5, 0.5], *w, seeds[face]).v;
+                let n = gnoise_ref(face as u8, i, j, [0.5, 0.5], *w, seed).v;
                 sum += t.apply(n).0;
             }
             let sep = if k + m == 0 { "" } else { "," };

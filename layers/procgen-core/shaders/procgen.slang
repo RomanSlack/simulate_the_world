@@ -167,8 +167,12 @@ float rand01(uint s)
 }
 
 // ---------------------------------------------------------------- noise
-// Mirrors src/noise.rs (gnoise, fbm). Octave w has wavelength 2^w finest
-// units, w in 1..32. Face-local lattice (face seams: procgen-core-0007).
+// Mirrors src/noise.rs (gnoise, fbm). Octave w has wavelength S = 2^w finest
+// units, w in 1..32. Dual lattice: lattice points are the centres of the
+// level-(32 - w) cells, so corners one step off the face are CellKeys found by
+// key_neighbor, hashed on their owner face and rotated back (procgen-core-0007).
+// The cell around a cube corner has 3 lattice points; the missing diagonal
+// gets the virtual gradient (-g_x.x, -g_y.y) anchored at the cube corner.
 
 static const float2 GRAD16[16] = {
     float2(1.0, 0.0), float2(0.9238795, 0.38268343), float2(0.70710677, 0.70710677), float2(0.38268343, 0.9238795),
@@ -195,27 +199,64 @@ struct LatticePoint
     float2 sub; // sub-unit offset in [0, 1), finest units
 };
 
-uint2 pcg2d(uint2 v)
+uint3 pcg3d(uint3 v)
 {
     v = v * 1664525u + 1013904223u;
-    v.x += v.y * 1664525u;
-    v.y += v.x * 1664525u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
     v = v ^ (v >> 16u);
-    v.x += v.y * 1664525u;
-    v.y += v.x * 1664525u;
-    v = v ^ (v >> 16u);
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
     return v;
 }
 
-// Per-octave seed; ls = seed_layer_state(.., 3) of the calling layer.
-uint2 noise_octave_seed(uint4 ls, uint face, uint w, uint stream)
+// Per-octave seed, the same on every face; ls = seed_layer_state(.., 3).
+uint3 noise_octave_seed(uint4 ls, uint w, uint stream)
 {
-    return seed4_cell(ls, uint3(NOISE_TAG | (face << 8u) | w, 0u, 0u), stream).xy;
+    return seed4_cell(ls, uint3(NOISE_TAG | w, 0u, 0u), stream).xyz;
 }
 
-float2 noise_grad(uint ix, uint iy, uint2 s)
+// Gradient index of lattice point (face, ix, iy) in that face's axes.
+uint noise_grad_index(uint face, uint ix, uint iy, uint3 s)
 {
-    return GRAD16[pcg2d(uint2(ix ^ s.x, iy ^ s.y)).x >> 28u];
+    return pcg3d(uint3(ix ^ s.x, iy ^ s.y, face ^ s.z)).x >> 28u;
+}
+
+// High corner index of the dual-lattice cell containing c: (c >> w) + bit (w - 1).
+uint noise_high_index(uint c, uint w)
+{
+    uint base = (w >= 32u) ? 0u : (c >> (w & 31u));
+    return base + ((c >> (w - 1u)) & 1u);
+}
+
+// Gradient index of corner (a, b) of the level-`level` lattice in `face`'s
+// axes. offx: 0 on the face, 1 one step west (a = -1), 2 one step east
+// (a = 2^level); offy likewise (1 south, 2 north). Not both off.
+uint noise_corner_grad(uint face, uint level, uint a, uint b, uint offx, uint offy, uint3 s)
+{
+    if (offx == 0u && offy == 0u) return noise_grad_index(face, a, b, s);
+    uint nmax = key_nmax(level);
+    CellKey k;
+    k.face = face;
+    k.level = level;
+    uint dir;
+    if (offx != 0u)
+    {
+        k.i = (offx == 1u) ? 0u : nmax;
+        k.j = b;
+        dir = (offx == 1u) ? DIR_W : DIR_E;
+    }
+    else
+    {
+        k.i = a;
+        k.j = (offy == 1u) ? 0u : nmax;
+        dir = (offy == 1u) ? DIR_S : DIR_N;
+    }
+    uint rot;
+    CellKey nb = key_neighbor(k, dir, rot);
+    return (noise_grad_index(nb.face, nb.i, nb.j, s) + 16u - 4u * rot) & 15u;
 }
 
 // 2^-w, exact.
@@ -224,11 +265,12 @@ float noise_inv_size(uint w)
     return asfloat((127u - w) << 23u);
 }
 
-// In-cell fraction: exact for w <= 24, top 24 bits of the remainder above.
+// In-cell fraction on the dual lattice: ((c mod 2^w) xor 2^(w-1)) / 2^w;
+// exact for w <= 24, top 24 bits of the remainder above.
 float noise_fraction(uint c, uint w, float sub)
 {
     float inv = noise_inv_size(w);
-    uint rem = c & (0xffffffffu >> ((32u - w) & 31u));
+    uint rem = (c & (0xffffffffu >> ((32u - w) & 31u))) ^ (1u << ((w - 1u) & 31u));
     float base = (w <= 24u) ? float(rem) * inv : float(rem >> ((w - 24u) & 31u)) * (1.0 / 16777216.0);
     return base + sub * inv;
 }
@@ -240,20 +282,42 @@ float fade(float t) { return (t <= 0.5) ? fade_poly(t) : 1.0 - fade_poly(1.0 - t
 float dfade(float t) { float q = t * (1.0 - t); return 30.0 * q * q; }
 
 // Gradient noise: (value in about [-1, 1], d/dI, d/dJ per finest unit).
-float3 gnoise(LatticePoint p, uint w, uint2 s)
+float3 gnoise(LatticePoint p, uint w, uint3 s)
 {
-    uint ix = (w >= 32u) ? 0u : (p.i >> (w & 31u));
-    uint iy = (w >= 32u) ? 0u : (p.j >> (w & 31u));
+    uint level = 32u - w;
+    uint n = 1u << (level & 31u); // level <= 31
+    uint ixp = noise_high_index(p.i, w);
+    uint iyp = noise_high_index(p.j, w);
+    uint ox0 = (ixp == 0u) ? 1u : 0u; // low x corners one step west
+    uint ox1 = (ixp == n) ? 2u : 0u;  // high x corners one step east
+    uint oy0 = (iyp == 0u) ? 1u : 0u;
+    uint oy1 = (iyp == n) ? 2u : 0u;
+    bool ma = ox0 != 0u && oy0 != 0u;
+    bool mb = ox1 != 0u && oy0 != 0u;
+    bool mc = ox0 != 0u && oy1 != 0u;
+    bool md = ox1 != 0u && oy1 != 0u;
+    uint ia = ma ? 0u : noise_corner_grad(p.face, level, ixp - 1u, iyp - 1u, ox0, oy0, s);
+    uint ib = mb ? 0u : noise_corner_grad(p.face, level, ixp, iyp - 1u, ox1, oy0, s);
+    uint ic = mc ? 0u : noise_corner_grad(p.face, level, ixp - 1u, iyp, ox0, oy1, s);
+    uint id = md ? 0u : noise_corner_grad(p.face, level, ixp, iyp, ox1, oy1, s);
+    float2 ga = GRAD16[ia];
+    float2 gb = GRAD16[ib];
+    float2 gc = GRAD16[ic];
+    float2 gd = GRAD16[id];
+    float2 aa = float2(0.0, 0.0);
+    float2 ab = float2(1.0, 0.0);
+    float2 ac = float2(0.0, 1.0);
+    float2 ad = float2(1.0, 1.0);
+    if (ma) { ga = float2(-gc.x, -gb.y); aa = float2(0.5, 0.5); }
+    if (mb) { gb = float2(-gd.x, -ga.y); ab = float2(0.5, 0.5); }
+    if (mc) { gc = float2(-ga.x, -gd.y); ac = float2(0.5, 0.5); }
+    if (md) { gd = float2(-gb.x, -gc.y); ad = float2(0.5, 0.5); }
     float fx = noise_fraction(p.i, w, p.sub.x);
     float fy = noise_fraction(p.j, w, p.sub.y);
-    float2 ga = noise_grad(ix, iy, s);
-    float2 gb = noise_grad(ix + 1u, iy, s);
-    float2 gc = noise_grad(ix, iy + 1u, s);
-    float2 gd = noise_grad(ix + 1u, iy + 1u, s);
-    float va = ga.x * fx + ga.y * fy;
-    float vb = gb.x * (fx - 1.0) + gb.y * fy;
-    float vc = gc.x * fx + gc.y * (fy - 1.0);
-    float vd = gd.x * (fx - 1.0) + gd.y * (fy - 1.0);
+    float va = ga.x * (fx - aa.x) + ga.y * (fy - aa.y);
+    float vb = gb.x * (fx - ab.x) + gb.y * (fy - ab.y);
+    float vc = gc.x * (fx - ac.x) + gc.y * (fy - ac.y);
+    float vd = gd.x * (fx - ad.x) + gd.y * (fy - ad.y);
     float ux = fade(fx);
     float uy = fade(fy);
     float dux = dfade(fx);
@@ -291,7 +355,7 @@ float3 fbm_term(uint4 ls, LatticePoint p, uint w, float amp, uint transform, uin
 {
     if (w < vertex_spacing_w + 1u) return float3(0.0, 0.0, 0.0);
     float weight = (w == vertex_spacing_w + 1u) ? morph : 1.0;
-    float3 n = gnoise(p, w, noise_octave_seed(ls, p.face, w, stream));
+    float3 n = gnoise(p, w, noise_octave_seed(ls, w, stream));
     float2 t = noise_transform(transform, n.x);
     float a = amp * weight;
     return float3(a * t.x, a * t.y * n.y, a * t.y * n.z);

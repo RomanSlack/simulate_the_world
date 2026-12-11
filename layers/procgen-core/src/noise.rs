@@ -1,29 +1,54 @@
 //! Integer-lattice gradient noise with analytic derivatives (spec: Noise),
-//! generalized from spike S1's `generate.wgsl`.
+//! generalized from spike S1's `generate.wgsl`, seam-free across cube-face
+//! edges and corners (procgen-core-0007).
 //!
 //! * Position: a finest-unit lattice point (face, I, J) plus a sub-unit
-//!   offset. Octave `w` has a wavelength of 2^w finest units (w in 1..=32);
-//!   its lattice index is I >> w (exact) and the in-cell fraction is
-//!   (I mod 2^w) / 2^w. In f32 that fraction is exact for w <= 24; above, the
-//!   top 24 bits of the remainder are used (position error < 2^-24 of a
-//!   wavelength).
+//!   offset. Octave `w` has a wavelength of S = 2^w finest units (w in 1..=32).
+//! * **Dual lattice.** The lattice points of octave w are the centres of the
+//!   level-(32 - w) cells: (k + 1/2) S, k = 0..2^(32-w). Two reasons, both
+//!   measured in procgen-core-0007: (1) a lattice line of one octave is never
+//!   a lattice line of another (x = odd * 2^(w-1) has 2-adic valuation w - 1),
+//!   so the lattice-line ridges of ridged octaves no longer stack into long
+//!   straight creases (gallery 91); (2) offsets 0 and S/2 are the only ones
+//!   symmetric under the I -> 2^32 - I flips of the cube net, and S/2 makes
+//!   every lattice point a `CellKey`, so the tested cross-face `neighbor`
+//!   canonicalizes it.
+//! * The lattice cell containing a sample has corner indices {ixp - 1, ixp}
+//!   with ixp = (I >> w) + bit (w - 1) of I, and the in-cell fraction is
+//!   ((I mod S) xor S/2) / S (exact integer ops). Corner indices -1 and
+//!   2^(32-w) lie on the neighbouring face: their gradient is hashed there
+//!   (owner face, owner indices) and rotated back into this face's (i, j)
+//!   axes by the neighbour rotation (an exact index shift of the 16
+//!   gradients). A cell straddling a face edge is therefore one smooth cell in
+//!   the unfolded plane, seen identically from both faces.
+//! * **Cube corners** have valence 3: the cell around a cube corner has only 3
+//!   lattice points; the 4th (diagonal) does not exist. Its slot gets the
+//!   virtual contribution `-(g_x.x dx + g_y.y dy)` with (dx, dy) = position
+//!   minus the cube corner (cell-local (1/2, 1/2)), where g_x is the gradient
+//!   of the corner across this face's x edge and g_y the one across its y
+//!   edge. On each of the three face edges this cancels the third face's
+//!   contribution down to its value at the cube corner, which is the same
+//!   from every face, so the value is continuous (C0) on all three edges and
+//!   at the corner; its weight vanishes on the cell's outer lines, so the
+//!   field stays C1 there.
 //! * Gradients: 16 unit vectors at multiples of 22.5 degrees, picked by
-//!   `pcg2d(ix ^ s0, iy ^ s1)` (Jarzynski and Olano 2020), where (s0, s1) is a
-//!   per-octave seed from `seed4` with a domain-tagged key (no tables, nothing
-//!   uploaded). `pcg2d` is a permutation, so distinct lattice points of one
-//!   octave never share a hash input.
+//!   `pcg3d(ix ^ s0, iy ^ s1, face ^ s2)` (Jarzynski and Olano 2020), where
+//!   (s0, s1, s2) is a per-octave seed from `seed4` with a domain-tagged key
+//!   (no tables, nothing uploaded). `pcg3d` is a permutation, so distinct
+//!   lattice points (on any face) of one octave never share a hash input.
 //! * Value: quintic-faded gradient noise scaled by sqrt(2) to about [-1, 1];
-//!   derivatives d/dI, d/dJ are per finest unit.
+//!   derivatives d/dI, d/dJ are per finest unit, in the sample face's axes.
 //!
 //! `gnoise_ref` is the f64 reference; `gnoise` is the f32 path that the shader
 //! mirrors operation for operation (it may differ from the shader by FMA
-//! contraction only). Face edges are not handled here (procgen-core-0007):
-//! lattice indices are face-local.
+//! contraction only).
 
+use crate::key::{CellKey, Dir};
 use crate::seed::LayerSeed;
 
 /// Gradient directions: (cos, sin) of k x 22.5 degrees, as f32 literals that
-/// the shader repeats verbatim (`GRAD16` in procgen.slang).
+/// the shader repeats verbatim (`GRAD16` in procgen.slang). Index + 4 is the
+/// same vector turned a quarter turn counter-clockwise (exactly).
 pub const GRAD16: [[f32; 2]; 16] = [
     [1.0, 0.0],
     [0.923_879_5, 0.382_683_43],
@@ -60,38 +85,129 @@ pub struct LatticePoint {
     pub sub: [f32; 2],
 }
 
-/// Per-octave hash seed (s0, s1).
+/// Per-octave hash seed (s0, s1, s2); the same on every face (the face is a
+/// hash coordinate, so cross-face lattice points need no second seed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OctaveSeed(pub [u32; 2]);
+pub struct OctaveSeed(pub [u32; 3]);
 
-/// Seed of octave `w` on `face` for a layer and stream. `ls` must be a
-/// 3-word layer seed (`LayerSeed::new(.., 3)`).
-pub fn octave_seed(ls: &LayerSeed, face: u8, w: u32, stream: u32) -> OctaveSeed {
-    let s = ls.seed4_cell([NOISE_TAG | (face as u32) << 8 | w, 0, 0], stream);
-    OctaveSeed([s[0], s[1]])
+/// Seed of octave `w` for a layer and stream. `ls` must be a 3-word layer
+/// seed (`LayerSeed::new(.., 3)`).
+pub fn octave_seed(ls: &LayerSeed, w: u32, stream: u32) -> OctaveSeed {
+    let s = ls.seed4_cell([NOISE_TAG | w, 0, 0], stream);
+    OctaveSeed([s[0], s[1], s[2]])
 }
 
-/// Jarzynski and Olano 2020 `pcg2d`; a permutation of (Z/2^32)^2.
+/// Jarzynski and Olano 2020 `pcg3d`; a permutation of (Z/2^32)^3.
 #[inline]
-pub fn pcg2d(x: u32, y: u32) -> [u32; 2] {
-    const M: u32 = 1_664_525;
-    let mut x = x.wrapping_mul(M).wrapping_add(1_013_904_223);
-    let mut y = y.wrapping_mul(M).wrapping_add(1_013_904_223);
-    x = x.wrapping_add(y.wrapping_mul(M));
-    y = y.wrapping_add(x.wrapping_mul(M));
-    x ^= x >> 16;
-    y ^= y >> 16;
-    x = x.wrapping_add(y.wrapping_mul(M));
-    y = y.wrapping_add(x.wrapping_mul(M));
-    x ^= x >> 16;
-    y ^= y >> 16;
-    [x, y]
+pub fn pcg3d(v: [u32; 3]) -> [u32; 3] {
+    let mut v = v.map(|x| x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));
+    v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2]));
+    v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0]));
+    v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1]));
+    v = v.map(|x| x ^ (x >> 16));
+    v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2]));
+    v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0]));
+    v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1]));
+    v
 }
 
-/// Gradient index (0..16) of lattice point (ix, iy).
+/// Gradient index (0..16) of lattice point (face, ix, iy), in that face's
+/// axes. The lattice point is the centre of cell (face, 32 - w, ix, iy).
 #[inline]
-pub fn grad_index(ix: u32, iy: u32, s: OctaveSeed) -> usize {
-    (pcg2d(ix ^ s.0[0], iy ^ s.0[1])[0] >> 28) as usize
+pub fn grad_index(face: u8, ix: u32, iy: u32, s: OctaveSeed) -> usize {
+    (pcg3d([ix ^ s.0[0], iy ^ s.0[1], face as u32 ^ s.0[2]])[0] >> 28) as usize
+}
+
+/// Lattice index of the high corner of the dual-lattice cell containing
+/// coordinate `c`: (c >> w) + bit (w - 1) of c, in [0, 2^(32-w)].
+#[inline]
+pub fn high_index(c: u32, w: u32) -> u32 {
+    let base = if w >= 32 { 0 } else { c >> w };
+    base + ((c >> (w - 1)) & 1)
+}
+
+/// The lattice cell of octave `w` that contains finest unit (face, i, j).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OctaveCell {
+    /// Lattice index of corner a (low x, low y); -1 means off-face.
+    pub ix: i64,
+    pub iy: i64,
+    /// Gradient indices in this face's axes for corners a (0, 0), b (1, 0),
+    /// c (0, 1), d (1, 1) (index dx + 2 dy). Unused for `missing`.
+    pub grad: [usize; 4],
+    /// The corner that does not exist (cell around a cube corner).
+    pub missing: Option<usize>,
+}
+
+/// Gradient index of lattice corner (a, b) of a level-`level` lattice, in
+/// `face`'s axes. Indices may be -1 or 2^level (one step onto a neighbouring
+/// face): the gradient is hashed on the owner face and rotated back. None if
+/// off-face in both directions (the missing diagonal at a cube corner).
+pub fn corner_grad(face: u8, level: u8, a: i64, b: i64, s: OctaveSeed) -> Option<usize> {
+    let n = 1i64 << level;
+    let (offx, offy) = (a < 0 || a >= n, b < 0 || b >= n);
+    if !offx && !offy {
+        return Some(grad_index(face, a as u32, b as u32, s));
+    }
+    if offx && offy {
+        return None;
+    }
+    let dir = if a < 0 {
+        Dir::W
+    } else if a >= n {
+        Dir::E
+    } else if b < 0 {
+        Dir::S
+    } else {
+        Dir::N
+    };
+    let clamp = |c: i64| c.clamp(0, n - 1) as u32;
+    let nb = CellKey::new(face, level, clamp(a), clamp(b)).neighbor(dir);
+    let g = grad_index(nb.key.face, nb.key.i, nb.key.j, s);
+    // The gradient is defined in the owner's axes; rot maps ours onto the owner's.
+    Some((g + 16 - 4 * nb.rot as usize) & 15)
+}
+
+/// The octave-`w` lattice cell around finest unit (face, i, j).
+pub fn octave_cell(face: u8, i: u32, j: u32, w: u32, s: OctaveSeed) -> OctaveCell {
+    assert!((1..=32).contains(&w));
+    let level = (32 - w) as u8;
+    let ix = high_index(i, w) as i64 - 1;
+    let iy = high_index(j, w) as i64 - 1;
+    let mut grad = [0usize; 4];
+    let mut missing = None;
+    for (k, g) in grad.iter_mut().enumerate() {
+        match corner_grad(face, level, ix + (k & 1) as i64, iy + (k >> 1) as i64, s) {
+            Some(v) => *g = v,
+            None => missing = Some(k),
+        }
+    }
+    OctaveCell {
+        ix,
+        iy,
+        grad,
+        missing,
+    }
+}
+
+/// Gradient vectors and anchors of the four corners. Real corners use their
+/// gradient and their own position; the missing corner of a cube-corner cell
+/// uses (-g_x.x, -g_y.y) anchored at the cube corner (1/2, 1/2), where g_x is
+/// the corner off-face in x only (index k ^ 2) and g_y the one off in y only
+/// (index k ^ 1).
+pub fn corner_vectors(c: &OctaveCell) -> ([[f32; 2]; 4], [[f32; 2]; 4]) {
+    let mut g = [[0f32; 2]; 4];
+    let mut anchor = [[0f32; 2]; 4];
+    for k in 0..4 {
+        if c.missing == Some(k) {
+            g[k] = [-GRAD16[c.grad[k ^ 2]][0], -GRAD16[c.grad[k ^ 1]][1]];
+            anchor[k] = [0.5, 0.5];
+        } else {
+            g[k] = GRAD16[c.grad[k]];
+            anchor[k] = [(k & 1) as f32, (k >> 1) as f32];
+        }
+    }
+    (g, anchor)
 }
 
 /// Noise value and derivatives (per finest unit).
@@ -104,20 +220,21 @@ pub struct Sample<T> {
 
 /// f64 reference. `sub` may be any offset (not only [0, 1)) as long as the
 /// point stays in the lattice cell of (i, j); tests use that for exact
-/// boundary and derivative probes.
-pub fn gnoise_ref(i: u32, j: u32, sub: [f64; 2], w: u32, s: OctaveSeed) -> Sample<f64> {
+/// boundary, face-edge and derivative probes.
+pub fn gnoise_ref(face: u8, i: u32, j: u32, sub: [f64; 2], w: u32, s: OctaveSeed) -> Sample<f64> {
     assert!((1..=32).contains(&w));
     let size = (1u64 << w) as f64;
     let mask = (1u64 << w) - 1;
-    let (ix, iy) = ((i as u64 >> w) as u32, (j as u64 >> w) as u32);
-    let fx = ((i as u64 & mask) as f64 + sub[0]) / size;
-    let fy = ((j as u64 & mask) as f64 + sub[1]) / size;
-    let g = |dx: u32, dy: u32| {
-        let gr = GRAD16[grad_index(ix.wrapping_add(dx), iy.wrapping_add(dy), s)];
-        [gr[0] as f64, gr[1] as f64]
-    };
-    let (ga, gb, gc, gd) = (g(0, 0), g(1, 0), g(0, 1), g(1, 1));
-    let r = gradient_mix_f64(ga, gb, gc, gd, fx, fy);
+    let half = 1u64 << (w - 1);
+    let fx = (((i as u64 & mask) ^ half) as f64 + sub[0]) / size;
+    let fy = (((j as u64 & mask) ^ half) as f64 + sub[1]) / size;
+    let cell = octave_cell(face, i, j, w, s);
+    let (g32, a32) = corner_vectors(&cell);
+    let g = g32.map(|v| [v[0] as f64, v[1] as f64]);
+    let v: [f64; 4] = std::array::from_fn(|k| {
+        g[k][0] * (fx - a32[k][0] as f64) + g[k][1] * (fy - a32[k][1] as f64)
+    });
+    let r = gradient_mix_f64(g, v, fx, fy);
     let n = NORM as f64;
     Sample {
         v: r.0 * n,
@@ -126,18 +243,9 @@ pub fn gnoise_ref(i: u32, j: u32, sub: [f64; 2], w: u32, s: OctaveSeed) -> Sampl
     }
 }
 
-fn gradient_mix_f64(
-    ga: [f64; 2],
-    gb: [f64; 2],
-    gc: [f64; 2],
-    gd: [f64; 2],
-    fx: f64,
-    fy: f64,
-) -> (f64, f64, f64) {
-    let va = ga[0] * fx + ga[1] * fy;
-    let vb = gb[0] * (fx - 1.0) + gb[1] * fy;
-    let vc = gc[0] * fx + gc[1] * (fy - 1.0);
-    let vd = gd[0] * (fx - 1.0) + gd[1] * (fy - 1.0);
+fn gradient_mix_f64(g: [[f64; 2]; 4], v: [f64; 4], fx: f64, fy: f64) -> (f64, f64, f64) {
+    let [ga, gb, gc, gd] = g;
+    let [va, vb, vc, vd] = v;
     let fade = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     let dfade = |t: f64| 30.0 * t * t * (t * (t - 2.0) + 1.0);
     let (ux, uy, dux, duy) = (fade(fx), fade(fy), dfade(fx), dfade(fy));
@@ -156,11 +264,12 @@ fn gradient_mix_f64(
     (v, dx, dy)
 }
 
-/// In-cell fraction in f32: exact for w <= 24, top 24 bits of the remainder above.
+/// In-cell fraction on the dual lattice in f32: ((c mod 2^w) xor 2^(w-1)) / 2^w
+/// plus sub / 2^w; exact for w <= 24, top 24 bits of the remainder above.
 #[inline]
 pub fn fraction_f32(c: u32, w: u32, sub: f32) -> f32 {
     let inv = f32::from_bits((127 - w) << 23); // 2^-w, exact
-    let rem = if w >= 32 { c } else { c & ((1u32 << w) - 1) };
+    let rem = (if w >= 32 { c } else { c & ((1u32 << w) - 1) }) ^ (1u32 << (w - 1));
     let base = if w <= 24 {
         rem as f32 * inv
     } else {
@@ -172,19 +281,13 @@ pub fn fraction_f32(c: u32, w: u32, sub: f32) -> f32 {
 /// f32 noise, the shader's algorithm.
 pub fn gnoise(p: &LatticePoint, w: u32, s: OctaveSeed) -> Sample<f32> {
     assert!((1..=32).contains(&w));
-    let (ix, iy) = if w >= 32 {
-        (0, 0)
-    } else {
-        (p.i >> w, p.j >> w)
-    };
     let fx = fraction_f32(p.i, w, p.sub[0]);
     let fy = fraction_f32(p.j, w, p.sub[1]);
-    let g = |dx: u32, dy: u32| GRAD16[grad_index(ix.wrapping_add(dx), iy.wrapping_add(dy), s)];
-    let (ga, gb, gc, gd) = (g(0, 0), g(1, 0), g(0, 1), g(1, 1));
-    let va = ga[0] * fx + ga[1] * fy;
-    let vb = gb[0] * (fx - 1.0) + gb[1] * fy;
-    let vc = gc[0] * fx + gc[1] * (fy - 1.0);
-    let vd = gd[0] * (fx - 1.0) + gd[1] * (fy - 1.0);
+    let cell = octave_cell(p.face, p.i, p.j, w, s);
+    let (g, an) = corner_vectors(&cell);
+    let [ga, gb, gc, gd] = g;
+    let dot = |k: usize| g[k][0] * (fx - an[k][0]) + g[k][1] * (fy - an[k][1]);
+    let (va, vb, vc, vd) = (dot(0), dot(1), dot(2), dot(3));
     // Quintic fade, evaluated on the half nearer its own endpoint: near t = 1 the
     // direct form cancels (-9 + 10) and loses 1e-6; 1 - t is exact for t >= 0.5.
     let poly = |s: f32| s * s * s * (s * (s * 6.0 - 15.0) + 10.0);
@@ -324,8 +427,8 @@ pub fn fbm_ref(
         } else {
             1.0
         };
-        let s = octave_seed(ls, p.face, o.w, stream);
-        let n = gnoise_ref(p.i, p.j, [p.sub[0] as f64, p.sub[1] as f64], o.w, s);
+        let s = octave_seed(ls, o.w, stream);
+        let n = gnoise_ref(p.face, p.i, p.j, [p.sub[0] as f64, p.sub[1] as f64], o.w, s);
         let (t, dt) = o.transform.apply(n.v);
         let a = o.amp as f64 * weight;
         acc.v += a * t;
@@ -358,7 +461,7 @@ pub fn fbm(
         } else {
             1.0
         };
-        let s = octave_seed(ls, p.face, o.w, stream);
+        let s = octave_seed(ls, o.w, stream);
         let n = gnoise(p, o.w, s);
         let (t, dt) = o.transform.apply_f32(n.v);
         let a = o.amp * weight;
