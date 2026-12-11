@@ -1,0 +1,17 @@
+# Pinned determinism image hashes (bench-0007), one per (path, GPU model, driver).
+# image_hash = FNV-1a over the depth bits of every visibility-buffer pixel of the
+# path's 3 determinism frames at 1920x1080 (bench/README.md "Determinism"). A GPU or
+# driver not listed here only checks that two renders agree. Update from `bench det`
+# after an intended change to the stand-in, the paths or the renderer.
+
+[[pin]]
+path = "stress-1000mph-100m"
+gpu = "NVIDIA GeForce RTX 4070 SUPER"
+driver = "580.178.04"
+image_hash = "19c9db929e619fb3"
+
+[[pin]]
+path = "dive-orbit-to-valley"
+gpu = "NVIDIA GeForce RTX 4070 SUPER"
+driver = "580.178.04"
+image_hash = "8f6284f91dd05059"

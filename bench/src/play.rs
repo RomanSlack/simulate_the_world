@@ -16,7 +16,7 @@ use stw_render_core::testing::BusyPass;
 use stw_render_core::{FrameGraph, FrameTimings, GpuContext, ResourceId, register_pass, vis};
 
 use crate::cond::Sampler;
-use crate::standin::{Standin, Terrain};
+use crate::standin::{NodeId, Standin, Terrain};
 use crate::stats::{pct, round4, summary};
 
 /// Pass that keeps the GPU busy between frames on a loaded machine (see README
@@ -24,6 +24,11 @@ use crate::stats::{pct, round4, summary};
 pub const BALLAST_PASS: &str = "bench.ballast";
 const BALLAST_BUF: ResourceId = ResourceId::Shared("bench.ballast_buf");
 static BALLAST_WRITES: [ResourceId; 1] = [BALLAST_BUF];
+/// Injected regression for the A/B self-test (bench-0006): a busy pass that is part of
+/// `gpu_ms`, standing in for "a build that adds a 0.3 ms pass".
+pub const INJECT_PASS: &str = "bench.inject";
+const INJECT_BUF: ResourceId = ResourceId::Shared("bench.inject_buf");
+static INJECT_WRITES: [ResourceId; 1] = [INJECT_BUF];
 /// render-core measured 0.525 ms for a 1 M element, 1,024 iteration busy pass at full clock.
 const BALLAST_MS_PER_1024_ITER: f64 = 0.525;
 /// Rule 3: give up warming after this long.
@@ -39,10 +44,21 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(gpu: &GpuContext, terrain: Terrain, width: u32, height: u32, ballast_ms: f64, frames_in_flight: usize) -> Scene {
+        Scene::new_with(gpu, terrain, width, height, ballast_ms, frames_in_flight, 0.0)
+    }
+
+    /// As [`Scene::new`], plus an injected busy pass of about `inject_ms` that counts in
+    /// `gpu_ms` (A/B self-test only; 0 adds nothing).
+    pub fn new_with(gpu: &GpuContext, terrain: Terrain, width: u32, height: u32, ballast_ms: f64, frames_in_flight: usize, inject_ms: f64) -> Scene {
         let mut graph = FrameGraph::new(gpu, 8);
         graph.max_frames_in_flight = frames_in_flight;
         vis::add_visibility(&mut graph, gpu, width, height);
         let standin = Standin::add(&mut graph, gpu, terrain, width, height, 1 << 16);
+        if inject_ms > 0.0 {
+            let iterations = (inject_ms / BALLAST_MS_PER_1024_ITER * 1024.0).round().max(1.0) as u32;
+            BusyPass::import_buffer(&mut graph, gpu, INJECT_BUF, 1 << 20);
+            register_pass(&mut graph, Box::new(BusyPass::new(gpu, INJECT_PASS, INJECT_BUF, &[], &INJECT_WRITES, 1 << 20, iterations)));
+        }
         if ballast_ms > 0.0 {
             let iterations = (ballast_ms / BALLAST_MS_PER_1024_ITER * 1024.0).round().max(1.0) as u32;
             BusyPass::import_buffer(&mut graph, gpu, BALLAST_BUF, 1 << 20);
@@ -59,15 +75,28 @@ impl Scene {
         cam
     }
 
-    /// Renders frame `n` once and reads back the visibility buffer (blocking; not timed).
-    pub fn render_and_read(&mut self, gpu: &GpuContext, path: &PathFile, n: u64) -> (Vec<u64>, u32, u32) {
+    /// Renders frame `n` once and reads back the visibility buffer and the stable node
+    /// identity of every drawn pool slot (blocking; not timed).
+    pub fn render_and_read(&mut self, gpu: &GpuContext, path: &PathFile, n: u64) -> Readback {
         self.prepare(gpu, path, n);
         self.graph.run_frame(gpu).expect("frame");
         let (drawn, dropped) = self.standin.read_counts(&mut self.graph, gpu);
-        let buf = vis::read_vis_buffer(&mut self.graph, gpu);
+        let ids = self.standin.read_node_ids(&mut self.graph, gpu, drawn);
+        let vis = vis::read_vis_buffer(&mut self.graph, gpu);
         self.graph.drain_timings();
-        (buf, drawn, dropped)
+        Readback { vis, ids, drawn, dropped }
     }
+}
+
+/// One frame read back for determinism checks and images.
+pub struct Readback {
+    /// Visibility buffer: depth bits in the high word, `slot << 7 | triangle` in the low.
+    pub vis: Vec<u64>,
+    /// Stable identity of pool slots `0..drawn`.
+    pub ids: Vec<NodeId>,
+    pub drawn: u32,
+    /// Visible clusters that did not fit in the pool.
+    pub dropped: u32,
 }
 
 /// A run of consecutive measured frames (one repeat of one scored stretch).
@@ -162,6 +191,25 @@ struct Pending {
     meta: Option<Meta>,
 }
 
+/// Matches arrived GPU timings to submitted frames and streams their records.
+fn collect_timings(scene: &mut Scene, pending: &mut VecDeque<Pending>, frames: &mut Vec<FrameRec>, out: &mut FramesWriter, path: &PathFile, blocks: &[Block]) {
+    for t in scene.graph.drain_timings() {
+        while pending.front().is_some_and(|p| p.graph_frame < t.frame_index) {
+            pending.pop_front(); // timings dropped for this frame (no free query slot)
+        }
+        if let Some(p) = pending.front()
+            && p.graph_frame == t.frame_index
+        {
+            let p = pending.pop_front().unwrap();
+            if let Some(meta) = p.meta {
+                let r = to_rec(&t, &meta);
+                out.write(&path.name, &blocks[r.block].name, &r);
+                frames.push(r);
+            }
+        }
+    }
+}
+
 fn to_rec(t: &FrameTimings, m: &Meta) -> FrameRec {
     let (block, n, band, update, d, vod, ts) = (m.block, m.n, m.band, m.update_ms, m.d_m, m.v_over_d, m.t_submit_s);
     let segment = &m.segment;
@@ -200,26 +248,7 @@ pub fn play(
 ) -> Played {
     let mut pending: VecDeque<Pending> = VecDeque::new();
     let mut frames = Vec::new();
-    let mut guard_violations = 0;
-    let names: Vec<String> = path.segments.iter().map(|s| s.name.clone()).collect();
-
-    let collect = |scene: &mut Scene, pending: &mut VecDeque<Pending>, frames: &mut Vec<FrameRec>, out: &mut FramesWriter| {
-        for t in scene.graph.drain_timings() {
-            while pending.front().is_some_and(|p| p.graph_frame < t.frame_index) {
-                pending.pop_front(); // timings dropped for this frame (no free query slot)
-            }
-            if let Some(p) = pending.front()
-                && p.graph_frame == t.frame_index
-            {
-                let p = pending.pop_front().unwrap();
-                if let Some(meta) = p.meta {
-                    let r = to_rec(&t, &meta);
-                    out.write(&path.name, &blocks[r.block].name, &r);
-                    frames.push(r);
-                }
-            }
-        }
-    };
+    let guard_violations = 0;
 
     // Warm-up (unscored).
     let t_warm = Instant::now();
@@ -230,7 +259,7 @@ pub fn play(
         scene.prepare(gpu, path, n);
         let r = scene.graph.run_frame(gpu).expect("frame");
         pending.push_back(Pending { graph_frame: r.frame_index, meta: None });
-        collect(scene, &mut pending, &mut frames, out);
+        collect_timings(scene, &mut pending, &mut frames, out, path, blocks);
         i += 1;
         if i >= warm.len() && sampler.warm_for_1s() {
             warm_ok = true;
@@ -239,9 +268,36 @@ pub fn play(
     }
     let warm_s = t_warm.elapsed().as_secs_f64();
 
+    let now = || sampler.now();
+    let mut played = play_blocks(scene, gpu, path, &now, blocks, starve_ms, out, pending, frames, guard_violations);
+    played.warm_ok = warm_ok;
+    played.warm_s = warm_s;
+    played
+}
+
+/// Plays every block back to back with no warm-up (the caller warms the GPU) and
+/// returns the records; `now` is the clock for submit times and block windows.
+pub fn play_blocks_cold(scene: &mut Scene, gpu: &GpuContext, path: &PathFile, now: &dyn Fn() -> f64, blocks: &[Block], out: &mut FramesWriter) -> Played {
+    play_blocks(scene, gpu, path, now, blocks, 0.0, out, VecDeque::new(), Vec::new(), 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play_blocks(
+    scene: &mut Scene,
+    gpu: &GpuContext,
+    path: &PathFile,
+    now: &dyn Fn() -> f64,
+    blocks: &[Block],
+    starve_ms: f64,
+    out: &mut FramesWriter,
+    mut pending: VecDeque<Pending>,
+    mut frames: Vec<FrameRec>,
+    mut guard_violations: usize,
+) -> Played {
+    let names: Vec<String> = path.segments.iter().map(|s| s.name.clone()).collect();
     let mut windows = Vec::new();
     for (b, block) in blocks.iter().enumerate() {
-        let t0 = sampler.now();
+        let t0 = now();
         for &n in &block.frames {
             let t = Instant::now();
             let cam = scene.prepare(gpu, path, n);
@@ -265,15 +321,15 @@ pub fn play(
                     update_ms: update,
                     d_m: cam.d_raw_m,
                     v_over_d: cam.v_over_d,
-                    t_submit_s: sampler.now(),
+                    t_submit_s: now(),
                 }),
             });
-            collect(scene, &mut pending, &mut frames, out);
+            collect_timings(scene, &mut pending, &mut frames, out, path, blocks);
         }
-        windows.push((t0, sampler.now()));
+        windows.push((t0, now()));
     }
     scene.graph.finish(gpu);
-    collect(scene, &mut pending, &mut frames, out);
+    collect_timings(scene, &mut pending, &mut frames, out, path, blocks);
     out.flush();
 
     let busy = (0..blocks.len())
@@ -288,8 +344,8 @@ pub fn play(
         frames,
         windows,
         busy,
-        warm_ok,
-        warm_s,
+        warm_ok: true,
+        warm_s: 0.0,
         dropped_timings: scene.graph.dropped_timings(),
         guard_violations,
     }

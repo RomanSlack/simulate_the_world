@@ -20,7 +20,7 @@
 //! their AGL exact, relief fades in only away from the path's track (coarse octaves 0
 //! to 10 and fine octaves 11 to 22 each with their own distances, in `paths.toml`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -38,6 +38,8 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/standin_terra
 const MAX_LEVELS: usize = 24;
 const SPLIT: u32 = 11;
 const N_OCT: u32 = 23;
+/// Amplitude of octave 3, metres (S1). A generator constant: the node hash covers it.
+pub const AMP0_M: f64 = 900.0;
 /// Lattice units per metre (S1: 1/64 m finest unit).
 const UNITS_PER_M: f64 = 64.0;
 const ORIGIN_UNITS: f64 = 2_147_483_648.0; // 2^31
@@ -71,6 +73,9 @@ pub struct Terrain {
     basis: DMat3,
     radius: f64,
     track_b: DVec2,
+    /// Octave-3 amplitude used by the CPU mirror (`AMP0_M`; tests perturb it to show
+    /// that the node hash sees a one-ulp change in a generator constant).
+    pub amp0_m: f64,
 }
 
 impl Terrain {
@@ -78,7 +83,7 @@ impl Terrain {
         let origin = planet.geodetic_to_ecef(cfg.origin[0] * DEG, cfg.origin[1] * DEG, 0.0);
         let basis = planet.enu_basis(origin);
         let radius = origin.length();
-        let mut t = Terrain { cfg, origin, basis, radius, track_b: DVec2::ZERO };
+        let mut t = Terrain { cfg, origin, basis, radius, track_b: DVec2::ZERO, amp0_m: AMP0_M };
         let end = planet.geodetic_to_ecef(t.cfg.track_end[0] * DEG, t.cfg.track_end[1] * DEG, 0.0);
         let e = t.to_local(end);
         t.track_b = DVec2::new(e.x, e.y);
@@ -100,7 +105,8 @@ impl Terrain {
             if (2..=7).contains(&o) {
                 n = 0.55 - n.abs();
             }
-            if o < SPLIT { coarse += amp(o) * n } else { fine += amp(o) * n }
+            let a = amp(o) * (self.amp0_m / AMP0_M);
+            if o < SPLIT { coarse += a * n } else { fine += a * n }
         }
         let p = DVec2::new(x, y);
         let dist = seg_dist(p, DVec2::ZERO, self.track_b);
@@ -123,8 +129,10 @@ impl SurfaceQuery for Terrain {
     }
 }
 
+/// Octave amplitude, metres: 900 m at octave 3, halving per octave away from it.
+/// Exact powers of two (no libm), so the CPU mirror is the same on every machine.
 fn amp(o: u32) -> f64 {
-    900.0 * (-(o as f64 - 3.0).abs()).exp2()
+    AMP0_M / (1u64 << (o as i64 - 3).unsigned_abs()) as f64
 }
 
 fn smooth_mask(r: [f64; 2], d: f64) -> f64 {
@@ -221,7 +229,12 @@ pub struct Standin {
     pub terrain: Terrain,
     params: wgpu::Buffer,
     args: wgpu::Buffer,
+    /// Stable node identity per pool slot (`NodeId`), written by the generate pass.
+    node_ids: wgpu::Buffer,
     candidates: Rc<Cell<u32>>,
+    /// Per clipmap level of the last prepared frame: (shift, origin x, origin y) in
+    /// 64-bit lattice units, to turn the GPU's (level, ci, cj) into a `NodeId`.
+    level_origins: RefCell<Vec<(u32, i64, i64)>>,
     pub max_clusters: u32,
     /// Level-0 cells project to about this many pixels at nadir.
     pub target_px: f64,
@@ -275,6 +288,12 @@ impl Standin {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let node_ids = d.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bench.standin.node_ids"),
+            size: max_clusters as u64 * 16,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
         let candidates = Rc::new(Cell::new(0));
         register_pass(graph, Box::new(ResetPass { args: args.clone() }));
         let module = gpu.shader_module("standin_terrain", SPIRV);
@@ -288,9 +307,9 @@ impl Standin {
         });
         register_pass(
             graph,
-            Box::new(GeneratePass { pipeline, params: params.clone(), candidates: candidates.clone(), bind: None }),
+            Box::new(GeneratePass { pipeline, params: params.clone(), node_ids: node_ids.clone(), candidates: candidates.clone(), bind: None }),
         );
-        Standin { terrain, params, args, candidates, max_clusters, target_px: 4.0, width, height }
+        Standin { terrain, params, args, node_ids, candidates, level_origins: RefCell::new(Vec::new()), max_clusters, target_px: 4.0, width, height }
     }
 
     /// Writes this frame's parameters for camera state `cam`; returns the view-projection
@@ -322,6 +341,7 @@ impl Standin {
         let mut levels = [Level::default(); MAX_LEVELS];
         let mut n_levels = 0;
         let mut prev_origin: Option<(i64, i64)> = None;
+        let mut origins = Vec::new();
         while n_levels < MAX_LEVELS {
             let shift = k + n_levels as u32;
             if shift > 30 {
@@ -348,6 +368,7 @@ impl Standin {
                 d: [cell_m as f32, coarse as f32, fine as f32, 0.0],
             };
             prev_origin = Some((ox, oy));
+            origins.push((shift, ox, oy));
             n_levels += 1;
             // Stop once this level's outer edge is beyond the cull distance.
             if half * cs / UNITS_PER_M > max_dist {
@@ -371,6 +392,7 @@ impl Standin {
         };
         gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
         self.candidates.set(candidates);
+        *self.level_origins.borrow_mut() = origins;
         FrameSetup { view_proj, levels: n_levels as u32, candidates, level0_cell_m: (1u64 << k) as f64 / UNITS_PER_M }
     }
 
@@ -378,21 +400,65 @@ impl Standin {
     /// the last finished frame. Tests and determinism checks only, never in a timed loop.
     pub fn read_counts(&self, graph: &mut FrameGraph, gpu: &GpuContext) -> (u32, u32) {
         graph.finish(gpu);
-        let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bench.args.readback"),
-            size: 32,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(&self.args, 0, &dst, 0, 32);
-        gpu.queue.submit([enc.finish()]);
-        dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map args"));
-        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        let v: Vec<u32> = bytemuck::cast_slice(&dst.slice(..).get_mapped_range().expect("mapped")).to_vec();
-        dst.unmap();
+        let v = read_u32s(gpu, &self.args, 32);
         (v[1], v[4])
     }
+
+    /// Blocking read of the stable identity of pool slots `0..count` for the last
+    /// finished frame (determinism checks only, never in a timed loop).
+    pub fn read_node_ids(&self, graph: &mut FrameGraph, gpu: &GpuContext, count: u32) -> Vec<NodeId> {
+        graph.finish(gpu);
+        let count = count.min(self.max_clusters);
+        if count == 0 {
+            return Vec::new();
+        }
+        let v = read_u32s(gpu, &self.node_ids, count as u64 * 16);
+        let origins = self.level_origins.borrow();
+        v.chunks_exact(4)
+            .map(|c| {
+                let (shift, ox, oy) = origins.get(c[0] as usize).copied().unwrap_or((u32::MAX, i64::MIN, i64::MIN));
+                debug_assert_eq!(shift, c[3]);
+                let cs = (CELLS as i64) << shift;
+                NodeId { shift, x: ox + c[1] as i64 * cs, y: oy + c[2] as i64 * cs }
+            })
+            .collect()
+    }
+}
+
+/// Stable identity of a stand-in node (cluster): its cell size `2^shift` lattice units
+/// and the lattice coordinates of its corner (64-bit, path origin at 2^31). Unlike the
+/// pool slot it does not depend on the order in which GPU workgroups claim slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId {
+    pub shift: u32,
+    pub x: i64,
+    pub y: i64,
+}
+
+impl NodeId {
+    /// Render-frame (x, y) in metres of the node's centre vertex (vertex 40 of 81).
+    pub fn centre_m(&self) -> (f64, f64) {
+        let half = ((CELLS as i64 / 2) << self.shift) as f64;
+        let to_m = |u: i64| ((u - ORIGIN_UNITS as i64) as f64 + half) / UNITS_PER_M;
+        (to_m(self.x), to_m(self.y))
+    }
+}
+
+fn read_u32s(gpu: &GpuContext, src: &wgpu::Buffer, size: u64) -> Vec<u32> {
+    let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("bench.readback"),
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(src, 0, &dst, 0, size);
+    gpu.queue.submit([enc.finish()]);
+    dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    let v: Vec<u32> = bytemuck::cast_slice(&dst.slice(..).get_mapped_range().expect("mapped")).to_vec();
+    dst.unmap();
+    v
 }
 
 struct ResetPass {
@@ -413,6 +479,7 @@ impl Pass for ResetPass {
 struct GeneratePass {
     pipeline: wgpu::ComputePipeline,
     params: wgpu::Buffer,
+    node_ids: wgpu::Buffer,
     candidates: Rc<Cell<u32>>,
     bind: Option<(u64, wgpu::BindGroup)>,
 }
@@ -439,6 +506,7 @@ impl Pass for GeneratePass {
                     wgpu::BindGroupEntry { binding: 2, resource: r.binding(CLUSTER_HEADERS) },
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(CLUSTER_VERTICES) },
                     wgpu::BindGroupEntry { binding: 4, resource: r.binding(FRAME_ANCHORS) },
+                    wgpu::BindGroupEntry { binding: 5, resource: self.node_ids.as_entire_binding() },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

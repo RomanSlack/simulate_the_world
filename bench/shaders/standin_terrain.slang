@@ -57,6 +57,11 @@ struct Header
 [[vk::binding(2, 0)]] RWStructuredBuffer<Header> headers;
 [[vk::binding(3, 0)]] RWStructuredBuffer<float4> vertices;
 [[vk::binding(4, 0)]] RWStructuredBuffer<float4> anchors;
+// Stable node identity per pool slot (bench-0007): (level, ci, cj, shift). The CPU
+// turns it into 64-bit lattice coordinates with the level origins it computed (u32
+// lattice coordinates wrap at the coarse levels). Slots are claimed with atomics, so
+// slot order varies run to run; the identity does not.
+[[vk::binding(5, 0)]] RWStructuredBuffer<uint4> node_ids;
 
 uint hash3(uint x, uint y, uint o)
 {
@@ -264,6 +269,7 @@ void main(uint3 wg : SV_GroupID, uint li : SV_GroupIndex)
             h.triangle_count = 128u;
             h.material_layer = L;
             headers[slot] = h;
+            node_ids[slot] = uint4(L, ci, cj, shift);
         }
         GroupMemoryBarrierWithGroupSync();
     }

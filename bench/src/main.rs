@@ -6,9 +6,20 @@
 //! target/release/bench full --layer render-core        # every golden path, every segment
 //! target/release/bench idle-detect --runs 10           # bench.idle_detect_rate
 //! target/release/bench poses                           # pose hashes only (no GPU)
+//! target/release/bench compare A B                     # interleaved A/B with a verdict
+//! target/release/bench det [--software]                # determinism hashes only
 //! ```
 //! Options: `--no-lock` (perf: null, invalid), `--ballast-ms B` (default 3.0), `--fif N`
-//! frames in flight (default 6), `--task ID`, `--starve-ms S`.
+//! frames in flight (default 6), `--task ID`, `--starve-ms S`, `--inject-ms X` (adds a
+//! busy pass that counts in `gpu_ms`: the A/B self-test's fake regression).
+//! `compare` options: `--pairs N` (default 20), `--frames F` per block (default 200),
+//! `--lead L` unmeasured frames before each block (default 30), `--threshold-pct T`
+//! (default 2.0: A/A effects vary 0.8% run to run, see bench/README.md), `--no-fresh`
+//! (keep one scene per arm instead of rebuilding it every other block; see
+//! bench/README.md for why fresh is the default). An arm is a bench binary path, `self`,
+//! or a git revision (built into
+//! `$STW_DATA/bench/revs/`), optionally followed by extra arguments in the same quoted
+//! string, e.g. `bench compare main "target/release/bench --inject-ms 0.3"`.
 //! The binary takes the exclusive GPU lock itself; under `tools/gpu-lock <cmd>` it uses
 //! the parent's lock. One `stw.scorecard/1` line per run is appended and fsynced to
 //! `out/scorecards.jsonl`; per-frame records stream to `out/<run_id>/frames.jsonl`.
@@ -21,20 +32,24 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{Value, json};
+use stw_bench::compare::{self as cmp, Series, Verdict};
 use stw_bench::cond::{self, MAX_LOAD, Sampler};
-use stw_bench::manifest::{self, PathEntry, hash_hex, pose_hash_of, segment_frames};
+use stw_bench::det;
+use stw_bench::manifest::{self, ImagePins, PathEntry, hash_hex, pose_hash_of, segment_frames};
 use stw_bench::play::{self, Block, FrameRec, FramesWriter, Played, Scene, group_stats, pass_stats};
 use stw_bench::standin::SOURCE as TERRAIN_SOURCE;
-use stw_bench::stats::{pct, round4};
+use stw_bench::stats::{median, pct, round4};
 use stw_flight_camera::interactive::InputScript;
 use stw_flight_camera::speed::R_MAX;
 use stw_flight_camera::surface::by_name;
 use stw_flight_camera::{Band, PathFile, PlanetShape, Sphere, evaluate_path_with};
-use stw_render_core::{GpuContext, scene as rc_scene, vis};
+use stw_render_core::{ContextDesc, GpuContext, scene as rc_scene, vis};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const GATE_MS: f64 = 10.0;
 const BUSY_MIN: f64 = 0.90;
+/// Busy floor for one `bench compare` block (see `cmd_compare`).
+const COMPARE_BUSY_MIN: f64 = 0.80;
 const FULL_RES: (u32, u32) = (1920, 1080);
 
 struct Opts {
@@ -46,6 +61,16 @@ struct Opts {
     fif: usize,
     runs: usize,
     starve_ms: f64,
+    inject_ms: f64,
+    pairs: usize,
+    frames: usize,
+    lead: usize,
+    threshold: f64,
+    frames_out: Option<String>,
+    software: bool,
+    fresh: bool,
+    path: Option<String>,
+    pos: Vec<String>,
 }
 
 fn parse_args() -> Opts {
@@ -60,6 +85,29 @@ fn parse_args() -> Opts {
         fif: val("--fif").and_then(|s| s.parse().ok()).unwrap_or(6),
         runs: val("--runs").and_then(|s| s.parse().ok()).unwrap_or(10),
         starve_ms: val("--starve-ms").and_then(|s| s.parse().ok()).unwrap_or(5.0),
+        inject_ms: val("--inject-ms").and_then(|s| s.parse().ok()).unwrap_or(0.0),
+        pairs: val("--pairs").and_then(|s| s.parse().ok()).unwrap_or(20),
+        frames: val("--frames").and_then(|s| s.parse().ok()).unwrap_or(200),
+        lead: val("--lead").and_then(|s| s.parse().ok()).unwrap_or(30),
+        threshold: val("--threshold-pct").and_then(|s| s.parse::<f64>().ok()).unwrap_or(2.0) / 100.0,
+        frames_out: val("--frames-out"),
+        software: a.iter().any(|x| x == "--software"),
+        fresh: !a.iter().any(|x| x == "--no-fresh"),
+        path: val("--path"),
+        // Positional arguments after the mode (compare's A and B), skipping option values.
+        pos: {
+            let mut v = Vec::new();
+            let mut i = 2;
+            while i < a.len() {
+                if a[i].starts_with("--") {
+                    i += if matches!(a[i].as_str(), "--no-lock" | "--software" | "--no-fresh") { 1 } else { 2 };
+                } else {
+                    v.push(a[i].clone());
+                    i += 1;
+                }
+            }
+            v
+        },
     }
 }
 
@@ -74,17 +122,75 @@ fn append_line(path: &Path, v: &Value) {
     f.sync_all().expect("fsync scorecard");
 }
 
-fn depth_hash(buf: &[u64]) -> u64 {
-    // Depth bits only: the cluster index in the low word depends on the order in which
-    // GPU workgroups claim pool slots, which is not deterministic.
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for v in buf {
-        for b in ((v >> 32) as u32).to_le_bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+/// Determinism of one path (bench-0007): every determinism frame rendered twice; pose
+/// hash against `paths.toml`, node hash (cross-machine) against `node_hash_det`, image
+/// hash (per GPU and driver) against `image-hashes.toml`, and both renders against
+/// each other.
+struct Det {
+    json: Value,
+    pass: bool,
+    rgb: Vec<Vec<u8>>,
+    dropped: u32,
+}
+
+fn determinism(gpu: &GpuContext, scene: &mut Scene, e: &PathEntry, path: &PathFile, pins: &ImagePins, want_rgb: bool) -> Det {
+    let pose = hash_hex(pose_hash_of(path, &e.determinism_frames));
+    let (mut na, mut nb, mut ia, mut ib) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut ja, mut jb) = (Vec::new(), Vec::new());
+    let (mut drawn, mut dropped, mut dups, mut bad) = (Vec::new(), 0, 0, 0);
+    let mut rgb = Vec::new();
+    for &n in &e.determinism_frames {
+        let a = scene.render_and_read(gpu, path, n);
+        let b = scene.render_and_read(gpu, path, n);
+        for (r, nodes, images, idimg) in [(&a, &mut na, &mut ia, &mut ja), (&b, &mut nb, &mut ib, &mut jb)] {
+            let (h, d) = det::node_hash(&r.ids, &scene.standin.terrain);
+            let (i, j, x) = det::image_hash(&r.vis, &r.ids);
+            nodes.push(h);
+            images.push(i);
+            idimg.push(j);
+            dups += d;
+            bad += x;
+        }
+        if let Some(dir) = std::env::var_os("STW_BENCH_DUMP_DIR") {
+            // Diagnostics: per pixel (depth bits << 32 | triangle, stable id of the slot),
+            // both renders.
+            for (tag, r) in [("a", &a), ("b", &b)] {
+                let mut bytes = Vec::with_capacity(r.vis.len() * 16);
+                for &v in &r.vis {
+                    let id = r.ids.get(((v as u32) >> 7) as usize).map_or(u64::MAX, |i| (i.x as u64) ^ ((i.y as u64) << 20) ^ ((i.shift as u64) << 58));
+                    let id = if v == 0 { 0 } else { id };
+                    bytes.extend_from_slice(&((v >> 32) << 32 | (v & 127)).to_le_bytes());
+                    bytes.extend_from_slice(&id.to_le_bytes());
+                }
+                let _ = std::fs::write(Path::new(&dir).join(format!("{}-{n}-{}{tag}.bin", e.name, std::process::id())), bytes);
+            }
+        }
+        drawn.push(a.drawn);
+        dropped += a.dropped;
+        if want_rgb {
+            rgb.push(vis_rgb(&a.vis));
         }
     }
-    h
+    let (node, node_rep) = (hash_hex(det::fold(&na)), hash_hex(det::fold(&nb)));
+    let (image, image_rep) = (hash_hex(det::fold(&ia)), hash_hex(det::fold(&ib)));
+    let info = &gpu.adapter_info;
+    let image_expected = pins.get(&e.name, &info.name, &info.driver_info);
+    let pose_ok = pose == e.pose_hash_det;
+    let node_ok = node == node_rep && e.node_hash_det.as_ref().is_none_or(|x| *x == node);
+    let image_ok = image == image_rep && image_expected.is_none_or(|x| x == image);
+    let pass = pose_ok && node_ok && image_ok && dups == 0 && bad == 0;
+    let json = json!({
+        "frames": e.determinism_frames,
+        "pose_hash": pose, "pose_expected": e.pose_hash_det,
+        "node_hash": node, "node_hash_repeat": node_rep, "node_expected": e.node_hash_det,
+        "node_hash_frames": na.iter().map(|h| hash_hex(*h)).collect::<Vec<_>>(),
+        "image_hash": image, "image_hash_repeat": image_rep, "image_expected": image_expected,
+        "image_id_hash": hash_hex(det::fold(&ja)), "image_id_hash_repeat": hash_hex(det::fold(&jb)),
+        "duplicate_nodes": dups, "pixels_bad_slot": bad,
+        "clusters_drawn": drawn, "clusters_dropped": dropped,
+        "pass": pass,
+    });
+    Det { json, pass, rgb, dropped }
 }
 
 /// False-colour visibility image: hue from the cluster id, brightness from depth.
@@ -321,36 +427,29 @@ fn cmd_bench(o: &Opts) -> i32 {
     let stress = man.path.iter().find(|e| e.quick_segment.is_some()).expect("a path with quick_segment");
     let stress_path = stress.load_path();
 
-    // Determinism (3 frames): pose hash against paths.toml, image depth hash twice.
+    // Determinism (3 frames per golden path, bench-0007): pose, node and image hashes.
+    let pins = ImagePins::load();
     let mut stress_scene = Scene::new(&gpu, stress.terrain(&stress_path), w, h, o.ballast_ms, o.fif);
-    let det_pose = hash_hex(pose_hash_of(&stress_path, &stress.determinism_frames));
-    let mut img_a = Vec::new();
-    let mut img_b = Vec::new();
-    let mut drawn = Vec::new();
+    let mut det_paths = serde_json::Map::new();
+    let mut det_pass = true;
     let mut dropped_clusters = 0;
     let mut full_images = Vec::new();
-    for &n in &stress.determinism_frames {
-        let (a, d, x) = stress_scene.render_and_read(&gpu, &stress_path, n);
-        let (b, _, _) = stress_scene.render_and_read(&gpu, &stress_path, n);
-        img_a.push(depth_hash(&a));
-        img_b.push(depth_hash(&b));
-        drawn.push(d);
-        dropped_clusters += x;
-        if !quick {
-            full_images.push(vis_rgb(&a));
+    for e in &man.path {
+        let p = e.load_path();
+        let d = if e.name == stress.name {
+            determinism(&gpu, &mut stress_scene, e, &p, &pins, !quick)
+        } else {
+            let mut sc = Scene::new(&gpu, e.terrain(&p), w, h, 0.0, 3);
+            determinism(&gpu, &mut sc, e, &p, &pins, false)
+        };
+        det_pass &= d.pass;
+        dropped_clusters += d.dropped;
+        if e.name == stress.name {
+            full_images = d.rgb;
         }
+        det_paths.insert(e.name.clone(), d.json);
     }
-    let fold = |v: &[u64]| v.iter().fold(0u64, |h, x| h.rotate_left(5) ^ x);
-    let image_ok = img_a == img_b;
-    let pose_ok = det_pose == stress.pose_hash_det;
-    let determinism = json!({
-        "frames": stress.determinism_frames,
-        "pose_hash": det_pose, "pose_expected": stress.pose_hash_det,
-        "image_depth_hash": hash_hex(fold(&img_a)), "image_depth_hash_repeat": hash_hex(fold(&img_b)),
-        "image_expected": null,
-        "clusters_drawn": drawn, "clusters_dropped": dropped_clusters,
-        "pass": pose_ok && image_ok,
-    });
+    let determinism = json!({"paths": det_paths, "pass": det_pass});
 
     // Physics and data-accuracy metrics for the layer.
     let mut phys = serde_json::Map::new();
@@ -365,7 +464,7 @@ fn cmd_bench(o: &Opts) -> i32 {
     // Images: quick uses 50% resolution (never timed); full uses the full-resolution frames.
     let (iw, ih, mut images) = if quick {
         let mut half = Scene::new(&gpu, stress.terrain(&stress_path), w / 2, h / 2, 0.0, 3);
-        let imgs: Vec<Vec<u8>> = stress.determinism_frames.iter().map(|&n| vis_rgb(&half.render_and_read(&gpu, &stress_path, n).0)).collect();
+        let imgs: Vec<Vec<u8>> = stress.determinism_frames.iter().map(|&n| vis_rgb(&half.render_and_read(&gpu, &stress_path, n).vis)).collect();
         (w / 2, h / 2, imgs)
     } else {
         (w, h, full_images)
@@ -414,7 +513,7 @@ fn cmd_bench(o: &Opts) -> i32 {
             perf_paths.insert(e.name.clone(), path_perf(e, &p, &m));
             if !quick && e.name != stress.name {
                 // Images after timing (blocking readbacks).
-                images.extend(e.determinism_frames.iter().map(|&n| vis_rgb(&sc.render_and_read(&gpu, &p, n).0)));
+                images.extend(e.determinism_frames.iter().map(|&n| vis_rgb(&sc.render_and_read(&gpu, &p, n).vis)));
             }
             all_frames.extend(m.played.frames);
         }
@@ -513,7 +612,23 @@ fn cmd_bench(o: &Opts) -> i32 {
     for (k, v) in phys.iter() {
         println!("{k}: {} {} (pass {})", v["value"], v["unit"].as_str().unwrap_or(""), v["pass"]);
     }
-    println!("determinism: pose {}  image repeat {}  clusters drawn {:?}", if pose_ok { "ok" } else { "DIFFERS" }, if image_ok { "ok" } else { "DIFFERS" }, drawn);
+    for (name, d) in det_paths.iter() {
+        let ok = |a: &str, b: &str| if d[a] == d[b] { "ok" } else { "DIFFERS" };
+        let pinned = |x: &str, v: &str| match d[x].as_str() {
+            None => "unpinned",
+            Some(e) if Some(e) == d[v].as_str() => "ok",
+            Some(_) => "DIFFERS",
+        };
+        println!(
+            "determinism {name}: pose {}  node {} (repeat {})  image {} (repeat {})  drawn {}",
+            ok("pose_hash", "pose_expected"),
+            pinned("node_expected", "node_hash"),
+            ok("node_hash", "node_hash_repeat"),
+            pinned("image_expected", "image_hash"),
+            ok("image_hash", "image_hash_repeat"),
+            d["clusters_drawn"]
+        );
+    }
     if quick {
         println!("p99 is indicative in quick mode");
     }
@@ -577,14 +692,516 @@ fn cmd_idle_detect(o: &Opts) -> i32 {
     0
 }
 
+// ---- determinism only (bench-0007) -------------------------------------------------
+
+/// `bench det [--software] [--path NAME]`: determinism hashes of the golden paths on
+/// the reference GPU or on llvmpipe (`--software`), one JSON line per path. No timings,
+/// so no exclusive lock (wrap reference-GPU runs in `tools/gpu-lock --shared`).
+fn cmd_det(o: &Opts) -> i32 {
+    let desc = if o.software { ContextDesc::software() } else { ContextDesc::reference() };
+    let gpu = match GpuContext::new(&desc) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("bench det: {e}");
+            return 2;
+        }
+    };
+    let man = manifest::load();
+    let pins = ImagePins::load();
+    let mut all_pass = true;
+    for e in man.path.iter().filter(|e| o.path.as_ref().is_none_or(|p| *p == e.name)) {
+        let p = e.load_path();
+        let t = Instant::now();
+        let mut sc = Scene::new(&gpu, e.terrain(&p), FULL_RES.0, FULL_RES.1, 0.0, 3);
+        let mut d = determinism(&gpu, &mut sc, e, &p, &pins, false);
+        all_pass &= d.pass;
+        d.json["path"] = json!(e.name);
+        d.json["adapter"] = json!(gpu.adapter_info.name);
+        d.json["driver"] = json!(gpu.adapter_info.driver_info);
+        d.json["wall_s"] = round4(t.elapsed().as_secs_f64());
+        println!("{}", d.json);
+    }
+    if all_pass { 0 } else { 1 }
+}
+
+// ---- A/B comparison (bench-0006) ---------------------------------------------------
+
+/// `bench serve`: child process of `bench compare`. Plays blocks of the stress segment
+/// on request, one JSON reply line per command on stdout:
+/// `warm N` (N unmeasured frames), `block K F L` (L lead frames, then F measured
+/// frames: the first F of the stress segment; a trailing `1` rebuilds the scene after
+/// replying), `quit`. Takes no lock: the parent holds it.
+fn cmd_serve(o: &Opts) -> i32 {
+    use std::io::BufRead;
+    let gpu = GpuContext::headless().expect("reference GPU");
+    let man = manifest::load();
+    let e = man.path.iter().find(|e| e.quick_segment.is_some()).expect("a path with quick_segment");
+    let path = e.load_path();
+    let new_scene = || Scene::new_with(&gpu, e.terrain(&path), FULL_RES.0, FULL_RES.1, o.ballast_ms, o.fif, o.inject_ms);
+    let mut scene = new_scene();
+    // Padding allocation that shifts where a rebuilt scene's buffers land in VRAM.
+    let mut pad: Option<wgpu::Buffer> = None;
+    let seg = segment_frames(&path, e.quick_segment.as_ref().unwrap());
+    let mut out = FramesWriter::create(Path::new(o.frames_out.as_deref().unwrap_or("/dev/null")));
+    let t0 = Instant::now();
+    let now = || t0.elapsed().as_secs_f64();
+    let cycle = |start: usize, n: usize| -> Vec<u64> { (0..n).map(|i| seg[(start + i) % seg.len()]).collect() };
+    let reply = |v: Value| {
+        println!("{v}");
+        let _ = std::io::stdout().flush();
+    };
+    reply(json!({"ready": true, "pid": std::process::id(), "git": cond::git_info(), "inject_ms": o.inject_ms,
+                 "ballast_ms": o.ballast_ms, "gpu": gpu.adapter_info.name, "bench_version": VERSION}));
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let num = |i: usize| w.get(i).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
+        match w.first().copied() {
+            Some("warm") => {
+                let blocks = [Block { name: "warm".into(), frames: cycle(0, num(1).max(1)) }];
+                let p = play::play_blocks_cold(&mut scene, &gpu, &path, &now, &blocks, &mut out);
+                reply(json!({"ok": true, "busy": round4(p.busy[0])}));
+            }
+            Some("block") => {
+                let (k, f, l) = (num(1), num(2).clamp(1, seg.len()), num(3));
+                let blocks = [
+                    Block { name: format!("lead{k}"), frames: cycle(seg.len() - l.min(seg.len()), l.max(1)) },
+                    Block { name: format!("block{k}"), frames: cycle(0, f) },
+                ];
+                let p = play::play_blocks_cold(&mut scene, &gpu, &path, &now, &blocks, &mut out);
+                let r: Vec<&FrameRec> = p.frames.iter().filter(|r| r.block == 1).collect();
+                let g: Vec<f64> = r.iter().map(|r| r.gpu_ms).collect();
+                let c: Vec<f64> = r.iter().map(|r| r.cpu_ms).collect();
+                let mut passes = serde_json::Map::new();
+                for (name, v) in pass_stats(&r).as_object().into_iter().flatten() {
+                    passes.insert(name.clone(), v["p50"].clone());
+                }
+                reply(json!({
+                    "k": k, "frames": r.len(), "expected": f,
+                    "gpu_p50": median(&g), "gpu_p99": pct(&g, 0.99), "gpu_mean": g.iter().sum::<f64>() / g.len().max(1) as f64,
+                    "cpu_p50": median(&c), "cpu_p99": pct(&c, 0.99),
+                    "busy": p.busy[1], "passes": passes,
+                }));
+                if num(4) == 1 {
+                    // Fresh scene: allocate the new one (after a padding buffer of a size
+                    // that changes with k) before freeing the old, so it lands elsewhere.
+                    let mb = 1 + (k as u64 * 37) % 61;
+                    let new_pad = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("bench.serve.pad"),
+                        size: mb << 20,
+                        usage: wgpu::BufferUsages::STORAGE,
+                        mapped_at_creation: false,
+                    });
+                    let fresh = new_scene();
+                    scene = fresh;
+                    pad = Some(new_pad);
+                }
+            }
+            Some("quit") | None => break,
+            Some(other) => reply(json!({"error": format!("unknown command {other}")})),
+        }
+    }
+    out.flush();
+    drop(pad);
+    0
+}
+
+/// One side of a comparison: how to start it.
+struct ArmSpec {
+    label: String,
+    program: PathBuf,
+    args: Vec<String>,
+    bench_dir: Option<PathBuf>,
+}
+
+fn data_dir() -> PathBuf {
+    std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/data/stw"))
+}
+
+fn run_ok(c: &mut std::process::Command) -> Result<String, String> {
+    let o = c.output().map_err(|e| format!("{c:?}: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("{c:?} failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// Builds the bench at a git revision (cached by commit) and returns its binary and
+/// bench directory. Uses its own target dir so it never overwrites the caller's build.
+fn build_rev(rev: &str) -> Result<(PathBuf, PathBuf), String> {
+    use std::process::Command;
+    let root = repo_root();
+    let sha = run_ok(Command::new("git").args(["rev-parse", "--verify", &format!("{rev}^{{commit}}")]).current_dir(&root))?;
+    let dir = data_dir().join("bench/revs").join(&sha[..12]);
+    let (bin, src) = (dir.join("bench"), dir.join("src"));
+    if !bin.is_file() {
+        eprintln!("bench compare: building {rev} ({}) in {}", &sha[..12], dir.display());
+        let _ = std::fs::remove_dir_all(&src);
+        std::fs::create_dir_all(&src).map_err(|e| e.to_string())?;
+        let archive = dir.join("src.tar");
+        run_ok(Command::new("git").args(["archive", "--format=tar", "-o"]).arg(&archive).arg(&sha).current_dir(&root))?;
+        run_ok(Command::new("tar").arg("-xf").arg(&archive).arg("-C").arg(&src))?;
+        let _ = std::fs::remove_file(&archive);
+        let target = data_dir().join("cargo-target/bench-revs");
+        let st = Command::new("cargo")
+            .args(["build", "--release", "-p", "stw-bench"])
+            .env("CARGO_TARGET_DIR", &target)
+            .current_dir(&src)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !st.success() {
+            return Err(format!("cargo build of {rev} failed"));
+        }
+        std::fs::copy(target.join("release/bench"), &bin).map_err(|e| e.to_string())?;
+    }
+    Ok((bin, src.join("bench")))
+}
+
+fn arm_spec(spec: &str) -> Result<ArmSpec, String> {
+    let mut toks = spec.split_whitespace();
+    let first = toks.next().ok_or("empty arm")?;
+    let args: Vec<String> = toks.map(String::from).collect();
+    let (program, bench_dir) = if first == "self" {
+        (std::env::current_exe().map_err(|e| e.to_string())?, None)
+    } else if Path::new(first).is_file() {
+        (PathBuf::from(first), None)
+    } else {
+        let (b, d) = build_rev(first)?;
+        (b, Some(d))
+    };
+    Ok(ArmSpec { label: spec.to_string(), program, args, bench_dir })
+}
+
+/// A running `bench serve` child.
+struct Arm {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::io::BufReader<std::process::ChildStdout>,
+    ready: Value,
+}
+
+impl Arm {
+    fn start(spec: &ArmSpec, o: &Opts, frames_out: &Path, log: &Path) -> Result<Arm, String> {
+        use std::process::{Command, Stdio};
+        let mut c = Command::new(&spec.program);
+        c.arg("serve").args(["--frames-out"]).arg(frames_out);
+        c.args(["--ballast-ms", &o.ballast_ms.to_string(), "--fif", &o.fif.to_string()]);
+        c.args(&spec.args);
+        if let Some(d) = &spec.bench_dir {
+            c.env("STW_BENCH_DIR", d);
+        }
+        let err = std::fs::File::create(log).map_err(|e| e.to_string())?;
+        let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(err).spawn().map_err(|e| format!("{}: {e}", spec.program.display()))?;
+        let stdin = child.stdin.take().unwrap();
+        let stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut arm = Arm { child, stdin, stdout, ready: Value::Null };
+        arm.ready = arm.recv()?;
+        if arm.ready["ready"] != json!(true) {
+            return Err(format!("{} did not start: {}", spec.label, arm.ready));
+        }
+        Ok(arm)
+    }
+    fn recv(&mut self) -> Result<Value, String> {
+        use std::io::BufRead;
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).map_err(|e| e.to_string())?;
+        if line.is_empty() {
+            return Err("arm exited (does it support `bench serve`? see its log)".into());
+        }
+        serde_json::from_str(&line).map_err(|e| format!("bad reply {line:?}: {e}"))
+    }
+    fn ask(&mut self, cmd: &str) -> Result<Value, String> {
+        writeln!(self.stdin, "{cmd}").map_err(|e| e.to_string())?;
+        self.stdin.flush().map_err(|e| e.to_string())?;
+        self.recv()
+    }
+    fn pid(&self) -> u32 {
+        self.child.id()
+    }
+}
+
+impl Drop for Arm {
+    fn drop(&mut self) {
+        let _ = writeln!(self.stdin, "quit");
+        let _ = self.stdin.flush();
+        let _ = self.child.wait();
+    }
+}
+
+/// GNOME idle time in seconds (Mutter IdleMonitor over D-Bus), for `desktop.in_use`.
+fn desktop_idle_s() -> Option<f64> {
+    let o = std::process::Command::new("gdbus")
+        .args(["call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
+               "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"])
+        .output()
+        .ok()?;
+    let s = String::from_utf8_lossy(&o.stdout);
+    let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    // "(uint64 104291,)": strip the "64" of the type name.
+    digits.strip_prefix("64").and_then(|d| d.parse::<f64>().ok()).map(|ms| ms / 1000.0)
+}
+
+fn cmd_compare(o: &Opts) -> i32 {
+    if o.pos.len() != 2 {
+        eprintln!("usage: bench compare A B [--pairs N] [--frames F] [--lead L] [--threshold-pct T]");
+        return 2;
+    }
+    let specs: Vec<ArmSpec> = match o.pos.iter().map(|s| arm_spec(s)).collect() {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("bench compare: {e}");
+            return 2;
+        }
+    };
+    let lock = cond::acquire_lock(o.no_lock, "compare");
+    let run = new_run("compare");
+    let sampler = Sampler::start(&run.dir.join("gpu_samples.jsonl"));
+    let watch = cond::ProcWatch::start(sampler.t0());
+    let load_start = cond::loadavg_1m();
+    let idle_start = desktop_idle_s();
+    let mut arms = Vec::new();
+    for (i, s) in specs.iter().enumerate() {
+        let tag = ["A", "B"][i];
+        match Arm::start(s, o, &run.dir.join(format!("frames-{tag}.jsonl")), &run.dir.join(format!("arm-{tag}.log"))) {
+            Ok(a) => {
+                watch.exclude(a.pid());
+                arms.push(a)
+            }
+            Err(e) => {
+                eprintln!("bench compare: arm {tag} ({}): {e}", s.label);
+                return 2;
+            }
+        }
+    }
+    let t_measure = Instant::now();
+    // Warm both arms alternately until the clocks have been warm for 1 s (rule 3).
+    let t_warm = Instant::now();
+    let mut rounds = 0;
+    while t_warm.elapsed().as_secs_f64() < 2.0 * play::WARM_TIMEOUT_S {
+        for a in arms.iter_mut() {
+            if let Err(e) = a.ask("warm 100") {
+                eprintln!("bench compare: warm: {e}");
+                return 2;
+            }
+        }
+        rounds += 1;
+        if rounds >= 3 && sampler.warm_for_1s() {
+            break;
+        }
+    }
+    let warm_ok = sampler.warm_for_1s();
+    // Other GPU compute processes (rule 2) are polled in the background (`ProcWatch`); a
+    // pair with a sighting is dropped instead of invalidating the run.
+    let mut other: Vec<String> = Vec::new();
+    // Interleaved pairs: A B, B A, A B, ... (alternating order cancels order effects).
+    // With fresh scenes (default), an arm rebuilds its scene (new GPU allocations at a
+    // shifted place) right after a block whose successor is the other arm's, so the
+    // rebuild overlaps the other arm's measuring and the GPU never idles.
+    let order_of = |k: usize| if k.is_multiple_of(2) { [0usize, 1] } else { [1, 0] };
+    let mut rows: Vec<[Value; 2]> = Vec::new();
+    let mut pair_ok = Vec::new();
+    let mut pairs_with_intruders = 0;
+    for k in 0..o.pairs {
+        let order = order_of(k);
+        let mut row = [Value::Null, Value::Null];
+        let t_pair = sampler.now();
+        for (j, &i) in order.iter().enumerate() {
+            let next = if j == 0 { Some(order[1]) } else if k + 1 < o.pairs { Some(order_of(k + 1)[0]) } else { None };
+            let rebuild = o.fresh && next.is_some_and(|n| n != i);
+            let t0 = sampler.now();
+            let r = match arms[i].ask(&format!("block {k} {} {} {}", o.frames, o.lead, u8::from(rebuild))) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("bench compare: block {k}: {e}");
+                    return 2;
+                }
+            };
+            let t1 = sampler.now();
+            let clock = cond::clock_summary(&sampler.in_windows(&[(t0, t1)]), t1 - t0);
+            let mut r = r;
+            r["clock_ok"] = json!(clock.clock_ok);
+            r["gr_mhz_p50"] = clock.json["gr_clock_mhz"]["p50"].clone();
+            r["t"] = json!([round4(t0), round4(t1)]);
+            row[i] = r;
+        }
+        let seen = watch.seen_in(t_pair, sampler.now());
+        let clean = seen.is_empty();
+        if !clean {
+            pairs_with_intruders += 1;
+        }
+        for x in seen {
+            if !other.contains(&x) {
+                other.push(x);
+            }
+        }
+        // Busy >= 0.8 rather than the scorecard's 0.9: the per-block clock check is the
+        // direct test, and at load 40 single 500-frame blocks dip to 0.86 at full clock.
+        let ok = clean
+            && row.iter().all(|r| {
+                r["clock_ok"] == json!(true)
+                    && r["busy"].as_f64().unwrap_or(0.0) >= COMPARE_BUSY_MIN
+                    && r["frames"].as_u64().unwrap_or(0) * 100 >= r["expected"].as_u64().unwrap_or(1) * 99
+            });
+        row[0]["intruders"] = json!(!clean);
+        pair_ok.push(ok);
+        rows.push(row);
+    }
+    let measure_s = t_measure.elapsed().as_secs_f64();
+    let ready: Vec<Value> = arms.iter().map(|a| a.ready.clone()).collect();
+    drop(arms);
+    let load_end = cond::loadavg_1m();
+    let idle_end = desktop_idle_s();
+
+    // Statistics over valid pairs.
+    let valid: Vec<usize> = (0..rows.len()).filter(|&k| pair_ok[k]).collect();
+    let series = |key: &str, sub: Option<&str>| -> (Vec<f64>, Vec<f64>) {
+        let get = |r: &Value| match sub {
+            Some(p) => r["passes"][p].as_f64().unwrap_or(f64::NAN),
+            None => r[key].as_f64().unwrap_or(f64::NAN),
+        };
+        (valid.iter().map(|&k| get(&rows[k][0])).collect(), valid.iter().map(|&k| get(&rows[k][1])).collect())
+    };
+    let cpu_valid = load_start <= MAX_LOAD && load_end <= MAX_LOAD;
+    let mut metrics = serde_json::Map::new();
+    let mut table = Vec::new();
+    let mut verdicts: Vec<(String, Verdict, bool)> = Vec::new();
+    for (name, key, gated) in [("gpu_ms p50", "gpu_p50", true), ("gpu_ms p99", "gpu_p99", true), ("cpu_ms p50", "cpu_p50", cpu_valid), ("cpu_ms p99", "cpu_p99", cpu_valid)] {
+        let (a, b) = series(key, None);
+        let out = cmp::analyse(&Series { name, a: &a, b: &b }, o.threshold);
+        table.push((name.to_string(), cmp::outcome_json(&out, o.threshold), gated));
+        verdicts.push((name.to_string(), out.verdict.clone(), gated));
+        metrics.insert(name.to_string(), cmp::outcome_json(&out, o.threshold));
+    }
+    // Per-pass p50 (report only): the passes both arms have.
+    let pass_names: Vec<String> = rows.first().map_or(Vec::new(), |r| {
+        r[0]["passes"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).filter(|k| r[1]["passes"].get(k).is_some()).collect()
+    });
+    let mut pass_rows = Vec::new();
+    for p in &pass_names {
+        let (a, b) = series("", Some(p));
+        let out = cmp::analyse(&Series { name: p, a: &a, b: &b }, o.threshold);
+        metrics.insert(format!("pass {p} p50"), cmp::outcome_json(&out, o.threshold));
+        pass_rows.push((p.clone(), cmp::outcome_json(&out, o.threshold)));
+    }
+    pass_rows.sort_by(|x, y| y.1["effect"].as_f64().unwrap_or(0.0).abs().total_cmp(&x.1["effect"].as_f64().unwrap_or(0.0).abs()));
+
+    let mut invalid: Vec<String> = Vec::new();
+    if !lock.held() {
+        invalid.push("no_gpu_lock".into());
+    }
+    if !sampler.running() {
+        invalid.push("no_power_sampler".into());
+    }
+    if !warm_ok {
+        invalid.push("clock_never_warm".into());
+    }
+    let mut warnings: Vec<String> = Vec::new();
+    if !other.is_empty() {
+        warnings.push(format!("other_gpu_compute: {pairs_with_intruders} pairs dropped"));
+    }
+    if valid.len() < 8 {
+        invalid.push(format!("valid_pairs_{}_of_{}", valid.len(), rows.len()));
+    }
+    let primary = &verdicts[0].1;
+    let gated: Vec<&Verdict> = verdicts.iter().filter(|v| v.2).map(|v| &v.1).collect();
+    let verdict = if invalid.is_empty() { cmp::overall(primary, &gated) } else { Verdict::Unknown };
+    let wall_s = run.t_start.elapsed().as_secs_f64();
+    let report = json!({
+        "schema": "stw.compare/1",
+        "run_id": run.run_id,
+        "arms": [{"spec": specs[0].label, "program": specs[0].program, "ready": ready[0]}, {"spec": specs[1].label, "program": specs[1].program, "ready": ready[1]}],
+        "design": {"pairs": o.pairs, "frames_per_block": o.frames, "lead_frames": o.lead, "order": "AB,BA alternating", "fresh_scenes": o.fresh, "threshold": o.threshold, "alpha": cmp::ALPHA,
+                   "statistic": "per-block median (p99 for the p99 rows); effect = exp(median ln(B/A)) - 1 over pairs; CI = 95% percentile bootstrap over pairs"},
+        "conditions": {"gpu_lock": lock.describe(), "lock_wait_s": round4(lock.wait_s()), "clock_mode": "unlocked", "warm_ok": warm_ok,
+                       "loadavg_1m": {"start": load_start, "end": load_end}, "cpu_valid": cpu_valid, "other_gpu_compute": other,
+                       "desktop": {"idle_s": {"start": idle_start, "end": idle_end}, "in_use": idle_start.zip(idle_end).map(|(a, b)| a.min(b) < 60.0 + wall_s)},
+                       "valid_pairs": valid.len(), "pairs_with_intruders": pairs_with_intruders, "governor": cond::governor()},
+        "metrics": metrics,
+        "verdict": verdict.as_str(),
+        "invalid_reasons": invalid,
+        "warnings": warnings,
+        "pairs": rows,
+        "wall_s": round4(wall_s), "measure_s": round4(measure_s),
+    });
+    append_line(&repo_root().join("out/compares.jsonl"), &report);
+    std::fs::write(run.dir.join("compare.json"), serde_json::to_string_pretty(&report).unwrap()).expect("compare.json");
+
+    // Terminal summary: at most 20 lines.
+    let pctf = |v: &Value| v.as_f64().map_or("n/a".to_string(), |x| format!("{:+.2}%", x * 100.0));
+    println!("bench compare  run {}", run.run_id);
+    println!("A: {}\nB: {}", specs[0].label, specs[1].label);
+    println!(
+        "conditions: lock {}  valid pairs {}/{}  load {:.1}->{:.1}  desktop idle {}  wall {:.0} s",
+        lock.describe(),
+        valid.len(),
+        rows.len(),
+        load_start,
+        load_end,
+        idle_start.zip(idle_end).map_or("unknown".into(), |(a, b)| format!("{:.0} s", a.min(b))),
+        wall_s
+    );
+    println!("{:<26} {:>8} {:>8} {:>8} {:>19} {:>7} {:>7}  verdict", "metric (ms)", "A", "B", "effect", "95% CI", "p MWU", "p WSR");
+    let line = |name: &str, m: &Value, note: &str| {
+        println!(
+            "{:<26} {:>8.4} {:>8.4} {:>8} [{:>8},{:>8}] {:>7.4} {:>7.4}  {}{}",
+            name,
+            m["median_a"].as_f64().unwrap_or(f64::NAN),
+            m["median_b"].as_f64().unwrap_or(f64::NAN),
+            pctf(&m["effect"]),
+            pctf(&m["ci95"][0]),
+            pctf(&m["ci95"][1]),
+            m["p_mwu"].as_f64().unwrap_or(f64::NAN),
+            m["p_wsr"].as_f64().unwrap_or(f64::NAN),
+            m["verdict"].as_str().unwrap_or("?"),
+            note
+        )
+    };
+    for (name, m, gated) in &table {
+        line(name, m, if *gated { "" } else { " (not gated: cpu_loaded)" });
+    }
+    for (name, m) in pass_rows.iter().take(4) {
+        line(&format!("pass {name}"), m, " (report only)");
+    }
+    let m0 = &table[0].1;
+    println!(
+        "noise: paired SD {:.2}%  minimum detectable effect {} (80% power, alpha {}, {} pairs)  threshold {:.1}%",
+        m0["sd_log"].as_f64().unwrap_or(f64::NAN) * 100.0,
+        pctf(&m0["mde"]),
+        cmp::ALPHA,
+        valid.len(),
+        o.threshold * 100.0
+    );
+    println!(
+        "verdict: {}{}{}",
+        verdict.as_str(),
+        if invalid.is_empty() { String::new() } else { format!("  invalid {invalid:?}") },
+        if warnings.is_empty() { String::new() } else { format!("  warnings {warnings:?}") }
+    );
+    drop(lock);
+    if !invalid.is_empty() {
+        2
+    } else {
+        match verdict {
+            Verdict::Worse => 1,
+            Verdict::Unknown => 3,
+            _ => 0,
+        }
+    }
+}
+
 fn main() {
     let o = parse_args();
     let code = match o.mode.as_str() {
         "quick" | "full" => cmd_bench(&o),
         "idle-detect" => cmd_idle_detect(&o),
         "poses" => cmd_poses(),
+        "det" => cmd_det(&o),
+        "serve" => cmd_serve(&o),
+        "compare" => cmd_compare(&o),
         _ => {
-            eprintln!("usage: bench quick|full --layer <id> [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses");
+            eprintln!(
+                "usage: bench quick|full --layer <id> [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
+            );
             2
         }
     };

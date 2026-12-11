@@ -210,6 +210,11 @@ impl Sampler {
         self.t0.elapsed().as_secs_f64()
     }
 
+    /// The instant sample times are measured from.
+    pub fn t0(&self) -> Instant {
+        self.t0
+    }
+
     /// Rule 3: every sample in the last second is P0 at >= 2,500 MHz (and there are
     /// at least 5 of them, so a stalled sampler never counts as warm).
     pub fn warm_for_1s(&self) -> bool {
@@ -290,6 +295,83 @@ pub fn governor() -> String {
 }
 
 // ---- other GPU users (rule 2) ------------------------------------------------------
+
+/// One poll that saw other compute processes: (seconds since the sampler start, processes).
+type Sighting = (f64, Vec<String>);
+
+/// Background watcher of GPU compute processes (`nvidia-smi --query-compute-apps`
+/// every 500 ms), so the measuring loop never pauses for the query: a pause of a few
+/// hundred ms idles the GPU, and its clock then needs seconds to come back (bench-0006:
+/// querying between A/B pairs left the first block of every pair at 1,900 to 2,500 MHz).
+pub struct ProcWatch {
+    seen: Arc<Mutex<Vec<Sighting>>>,
+    exclude: Arc<Mutex<Vec<u32>>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl ProcWatch {
+    /// `now` must be the same clock the caller uses for windows (e.g. `Sampler::now`).
+    pub fn start(t0: Instant) -> ProcWatch {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let exclude = Arc::new(Mutex::new(vec![std::process::id()]));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s, x, f) = (seen.clone(), exclude.clone(), stop.clone());
+        let handle = std::thread::spawn(move || {
+            while !f.load(Ordering::Relaxed) {
+                let t = t0.elapsed().as_secs_f64();
+                let out = Command::new("nvidia-smi")
+                    .args(["--query-compute-apps=pid,process_name", "--format=csv,noheader"])
+                    .output()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                    .unwrap_or_default();
+                let ex = x.lock().unwrap().clone();
+                let others: Vec<String> = out
+                    .lines()
+                    .filter_map(|l| {
+                        let (pid, name) = l.split_once(',')?;
+                        let pid: u32 = pid.trim().parse().ok()?;
+                        let base = name.trim().rsplit('/').next().unwrap_or("").to_string();
+                        (!ex.contains(&pid)).then(|| format!("{pid} {base}"))
+                    })
+                    .collect();
+                s.lock().unwrap().push((t, others));
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        });
+        ProcWatch { seen, exclude, stop, handle: Some(handle) }
+    }
+
+    /// Processes of ours (A/B arms) that are not intruders.
+    pub fn exclude(&self, pid: u32) {
+        self.exclude.lock().unwrap().push(pid);
+    }
+
+    /// Other compute processes seen by polls in `[a, b]` (plus the last poll before `a`).
+    pub fn seen_in(&self, a: f64, b: f64) -> Vec<String> {
+        let s = self.seen.lock().unwrap();
+        let ex: Vec<String> = self.exclude.lock().unwrap().iter().map(|p| format!("{p} ")).collect();
+        let first = s.iter().rposition(|(t, _)| *t < a).unwrap_or(0);
+        let mut v: Vec<String> = s[first..]
+            .iter()
+            .filter(|(t, _)| *t <= b)
+            .flat_map(|(_, o)| o.iter().cloned())
+            .filter(|o| !ex.iter().any(|e| o.starts_with(e.as_str())))
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
+impl Drop for ProcWatch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
 
 /// `(compute processes other than us, graphics clients)` from `nvidia-smi`'s process table.
 /// wgpu processes show as type `C+G`; both `C` and `C+G` count as compute.
