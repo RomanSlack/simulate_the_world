@@ -1,0 +1,79 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "nlcd-2021-landcover-aoi",
+ "bbox": [
+  -112.25,
+  40.42,
+  -111.55,
+  40.85
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -112.25,
+     40.42
+    ],
+    [
+     -111.55,
+     40.42
+    ],
+    [
+     -111.55,
+     40.85
+    ],
+    [
+     -112.25,
+     40.85
+    ],
+    [
+     -112.25,
+     40.42
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "NLCD 2021 Land Cover L48 (MRLC WCS window over the Dive AOI); evaluation only (developed/cultivated check)",
+  "stw:product": "landcover",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2021-01-01",
+   "2021-12-31"
+  ],
+  "stw:published": "2023-06-30",
+  "stw:license_class": "pd",
+  "stw:license": "US Government work (USGS / MRLC), public domain",
+  "stw:license_source": "https://www.mrlc.gov/data ; https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "stw:attribution": "U.S. Geological Survey, National Land Cover Database 2021",
+  "stw:datum": {
+   "horizontal_frame": "NAD83",
+   "horizontal_crs": "NAD83 / Conus Albers (EPSG:5070 parameters)",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "area",
+   "sources": {
+    "horizontal_frame": "GeoTIFF WKT (NAD83, North_American_Datum_1983)",
+    "horizontal_crs": "GeoTIFF WKT 'NAD83 / Conus Albers'",
+    "vertical_datum": "class raster, no heights",
+    "geoid_model": "class raster, no heights",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "nlcd2021_aoi.tif": {
+   "href": "https://www.mrlc.gov/geoserver/mrlc_download/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageid=mrlc_download__NLCD_2021_Land_Cover_L48&format=image/geotiff&subset=X(-1360425.0,-1294485.0)&subset=Y(2040795.0,2098095.0)",
+   "stw:local_path": "$STW_DATA/raw/ecology/nlcd/nlcd2021_aoi.tif",
+   "file:size": 5244972,
+   "file:checksum_sha256": "9f4aa51553efbd0ff327f2fe718ad6410a60c786233f899e54bd104085a63c10",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

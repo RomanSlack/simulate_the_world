@@ -1,0 +1,124 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "blm-aim-species-wasatch",
+ "bbox": [
+  -113.5,
+  39.8,
+  -111.4,
+  41.3
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -113.5,
+     39.8
+    ],
+    [
+     -111.4,
+     39.8
+    ],
+    [
+     -111.4,
+     41.3
+    ],
+    [
+     -113.5,
+     41.3
+    ],
+    [
+     -113.5,
+     39.8
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "BLM AIM Terrestrial Species Indicators (TerrADat + LMF), public feature service, box around the AOI",
+  "stw:product": "vegetation-plots",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2011-01-01",
+   "2026-12-11"
+  ],
+  "stw:published": "2026-12-11",
+  "stw:license_class": "pd",
+  "stw:license": "US Government work (DOI BLM AIM program), public data service",
+  "stw:license_source": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer",
+  "stw:attribution": "US Department of the Interior, Bureau of Land Management, Assessment, Inventory, and Monitoring (AIM) Program",
+  "stw:datum": {
+   "horizontal_frame": "WGS84",
+   "horizontal_crs": "EPSG:4326",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "point",
+   "sources": {
+    "horizontal_frame": "ArcGIS query outSR=4326",
+    "horizontal_crs": "ArcGIS query outSR=4326",
+    "vertical_datum": "ArcGIS query outSR=4326",
+    "geoid_model": "ArcGIS query outSR=4326",
+    "pixel_registration": "ArcGIS query outSR=4326"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "species_000000.json": {
+   "href": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "stw:local_path": "$STW_DATA/raw/ecology/aim/species_000000.json",
+   "file:size": 982349,
+   "file:checksum_sha256": "91775e418fadeaa71fc3f1cbfb0a801879ebff18e44bd7433767dac758458567",
+   "roles": [
+    "data"
+   ]
+  },
+  "species_002000.json": {
+   "href": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "stw:local_path": "$STW_DATA/raw/ecology/aim/species_002000.json",
+   "file:size": 1014487,
+   "file:checksum_sha256": "d4c609f5b10416b6d686cb46d78562e041a6af258692ab029a3d159c0429fc5c",
+   "roles": [
+    "data"
+   ]
+  },
+  "species_004000.json": {
+   "href": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "stw:local_path": "$STW_DATA/raw/ecology/aim/species_004000.json",
+   "file:size": 1019081,
+   "file:checksum_sha256": "a613695876177988f91950a9e47ff20e292a70c0f132f12f8cd953fc8b7d38a5",
+   "roles": [
+    "data"
+   ]
+  },
+  "species_006000.json": {
+   "href": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "stw:local_path": "$STW_DATA/raw/ecology/aim/species_006000.json",
+   "file:size": 998310,
+   "file:checksum_sha256": "5d859d053fef5391776789b4ebf272c6bb36216b230bf3262774691852d93a6e",
+   "roles": [
+    "data"
+   ]
+  },
+  "species_008000.json": {
+   "href": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "stw:local_path": "$STW_DATA/raw/ecology/aim/species_008000.json",
+   "file:size": 934778,
+   "file:checksum_sha256": "0369b1d2b3056a85e42b63fd1f12a20b1f89659a3fdd5c17e853003998da3c04",
+   "roles": [
+    "data"
+   ]
+  },
+  "species_010000.json": {
+   "href": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_Natl_AIM_Terrestrial_Species_Indicators_Public/FeatureServer/6/query",
+   "stw:local_path": "$STW_DATA/raw/ecology/aim/species_010000.json",
+   "file:size": 351318,
+   "file:checksum_sha256": "d2005f8be7d1f7e3c8d282c9e0cd88e7800109ea44ebc2e68006910372a2c36c",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

@@ -1,0 +1,88 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "gnatsgo-2020-mukey-aoi",
+ "bbox": [
+  -112.25,
+  40.42,
+  -111.55,
+  40.85
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -112.25,
+     40.42
+    ],
+    [
+     -111.55,
+     40.42
+    ],
+    [
+     -111.55,
+     40.85
+    ],
+    [
+     -112.25,
+     40.85
+    ],
+    [
+     -112.25,
+     40.42
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "NRCS gNATSGO July 2020 map unit key raster, 10 m (Microsoft Planetary Computer gnatsgo-rasters), AOI windows",
+  "stw:product": "soil-survey",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2020-07-01",
+   "2020-07-31"
+  ],
+  "stw:published": "2020-07-31",
+  "stw:license_class": "pd",
+  "stw:license": "US Government work (USDA NRCS); Planetary Computer collection licence CC0-1.0",
+  "stw:license_source": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/gnatsgo-rasters (license: CC0-1.0)",
+  "stw:attribution": "Soil Survey Staff, Gridded National Soil Survey Geographic (gNATSGO) Database, USDA NRCS",
+  "stw:datum": {
+   "horizontal_frame": "NAD83",
+   "horizontal_crs": "EPSG:5070",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "area",
+   "sources": {
+    "horizontal_frame": "GeoTIFF WKT (NAD83, North_American_Datum_1983)",
+    "horizontal_crs": "COG CRS EPSG:5070",
+    "vertical_datum": "class raster, no heights",
+    "geoid_model": "class raster, no heights",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area"
+   }
+  },
+  "stw:used_by": "ecology-0003"
+ },
+ "assets": {
+  "mukey_conus_-1373115_2236065_-1209275_2072225_aoi.tif": {
+   "href": "https://soils.blob.core.windows.net/gnatsgo/july2020/tiles/conus_-1373115_2236065_-1209275_2072225/mukey_conus_-1373115_2236065_-1209275_2072225.tif",
+   "stw:local_path": "$STW_DATA/raw/ecology/gnatsgo/mukey_conus_-1373115_2236065_-1209275_2072225_aoi.tif",
+   "file:size": 688968,
+   "file:checksum_sha256": "837a5242d3223b75c12f523851ab223bafc70e49e054b2c65ba26eb4c7989eaf",
+   "roles": [
+    "data"
+   ]
+  },
+  "mukey_conus_-1373115_2072225_-1209275_1908385_aoi.tif": {
+   "href": "https://soils.blob.core.windows.net/gnatsgo/july2020/tiles/conus_-1373115_2072225_-1209275_1908385/mukey_conus_-1373115_2072225_-1209275_1908385.tif",
+   "stw:local_path": "$STW_DATA/raw/ecology/gnatsgo/mukey_conus_-1373115_2072225_-1209275_1908385_aoi.tif",
+   "file:size": 882616,
+   "file:checksum_sha256": "08b4bb923c3d32b0ee61cb7477ff67a9185b2f29facabead039ad6680fd3581b",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}
