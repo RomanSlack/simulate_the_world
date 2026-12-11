@@ -2,10 +2,10 @@
 id: render-core-0005
 layer: render-core
 title: "GPU culling: frustum plus two-pass Hi-Z occlusion per cluster"
-status: open
-owner:
+status: claimed
+owner: claude-agent-render2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0004]
 metric: render.cull_false_negative
 ---

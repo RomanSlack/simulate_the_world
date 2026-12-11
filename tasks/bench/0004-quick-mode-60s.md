@@ -2,10 +2,10 @@
 id: bench-0004
 layer: bench
 title: "bench quick under 60 s"
-status: open
-owner:
+status: claimed
+owner: claude-agent-bench
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [bench-0002, bench-0003]
 metric: bench.quick_wall_s
 ---

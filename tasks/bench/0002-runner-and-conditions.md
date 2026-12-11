@@ -2,10 +2,10 @@
 id: bench-0002
 layer: bench
 title: "Bench runner skeleton: GPU lock, power-state sampler, load average, scorecard writer"
-status: open
-owner:
+status: claimed
+owner: claude-agent-bench
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0002]
 metric: bench.idle_detect_rate
 ---

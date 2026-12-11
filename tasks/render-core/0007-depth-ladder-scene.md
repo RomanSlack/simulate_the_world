@@ -2,10 +2,10 @@
 id: render-core-0007
 layer: render-core
 title: "Depth-order test scene from 10^7 m to 10^-5 m"
-status: open
-owner:
+status: claimed
+owner: claude-agent-render2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [render-core-0004]
 metric: render.depth_order_errors
 ---

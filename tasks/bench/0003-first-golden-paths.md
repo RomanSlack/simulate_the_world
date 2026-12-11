@@ -2,10 +2,10 @@
 id: bench-0003
 layer: bench
 title: "First golden paths: stress-1000mph-100m and dive-orbit-to-valley"
-status: open
-owner:
+status: claimed
+owner: claude-agent-bench
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [flight-camera-0002]
 metric: bench.determinism_pass
 ---
