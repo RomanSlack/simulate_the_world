@@ -31,7 +31,7 @@ Goal: fly from orbit to the Salt Lake Valley floor over real terrain under a rea
 - `core-coords`: f64 ECEF, camera-relative rendering, reversed-Z
 - `procgen-core`: address keys, seeded hashing, determinism hash
 - `render-core`: wgpu device, frame graph, GPU timestamps per pass
-- `planet-shape` + `terrain`: cube-sphere quadtree, global 30 m data, Salt Lake Valley lidar subset, screen-space-error LOD
+- `planet-shape` + `terrain`: cube-sphere quadtree, global 90 m data, 30 m per region on demand, Salt Lake Valley lidar subset, screen-space-error LOD
 - `atmosphere` + `celestial`: physically based sky, sun at a given date and time
 - `flight-camera`: speed-adaptive flight
 - `pipeline`: catalog, ingest, tile for global coarse plus one Salt Lake Valley lidar area
