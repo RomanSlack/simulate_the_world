@@ -1,0 +1,25 @@
+[package]
+name = "s11-shadows"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Throwaway spike S11 (sun visibility: ray query vs raster cascades). Never imported by engine code.
+[workspace]
+
+[dependencies]
+wgpu = "31"
+# Only for acceleration-structure size queries (VRAM accounting) and the cluster-AS feasibility probe.
+wgpu-hal = { version = "31", features = ["vulkan"] }
+ash = "0.38"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+glam = "0.30"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde_json = "1"
+
+[dev-dependencies]
+naga = { version = "31", features = ["wgsl-in"] }
+
+[profile.release]
+debug = 1
