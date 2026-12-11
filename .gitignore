@@ -31,3 +31,6 @@ bench/references/heldout/
 # Gallery videos stay local (images under 1 MB are committed)
 gallery/**/*.mp4
 gallery/**/*.webm
+
+# Agent worktrees are local only
+.claude/worktrees/
