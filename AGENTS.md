@@ -97,7 +97,14 @@ Append to `journal/YYYY-MM-DD.md` (today's date) at the end of every working ses
 
 ## Commands
 
-The engine skeleton does not exist yet (Phase 0). When it does, this section will list the exact commands for building, testing, running the bench, and capturing a Dive video. Until then, Phase 0 work is research, specs, ADRs, and task files.
+```sh
+cargo build --release            # whole workspace (root Cargo.toml)
+cargo test                       # all layer tests
+cargo clippy --all-targets -- -D warnings
+tools/gpu-lock <cmd>             # wrap any run whose GPU timings you report
+```
+
+New layer crate: `layers/<id>/Cargo.toml` with `name = "stw-<id>"`, `edition.workspace = true`, `[lints] workspace = true`, dependencies from `[workspace.dependencies]`; then add `"layers/<id>"` to `members` in the root `Cargo.toml`. Toolchain is pinned in `rust-toolchain.toml`. The bench binary and Dive video commands will be added here when `bench` lands.
 
 ## Style
 

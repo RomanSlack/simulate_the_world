@@ -1,0 +1,26 @@
+# Simulate the World engine workspace.
+# Every layer is one crate under layers/<id>/ named stw-<id>; add it to `members`
+# when you create it. Spikes under spikes/ are standalone and NOT members.
+[workspace]
+resolver = "3"
+members = []
+
+[workspace.package]
+edition = "2024"
+license = "UNLICENSED" # code license not chosen yet (ARCHITECTURE.md open question 7)
+publish = false
+
+[workspace.dependencies]
+wgpu = "31"
+glam = "0.30"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rustc-hash = "2"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+debug = 1
