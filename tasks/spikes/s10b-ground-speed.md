@@ -2,10 +2,10 @@
 id: spikes-s10b
 layer: spikes
 title: S10b ground surface speed (250-300 ms to under 1.5 ms)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-ground2
+branch: spikes/s10b-ground-speed
+claimed_at: 2026-12-11
 depends: [spikes-s10]
 metric: ground/gpu_ms_p99
 ---

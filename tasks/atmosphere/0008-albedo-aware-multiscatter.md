@@ -2,10 +2,10 @@
 id: atmosphere-0008
 layer: atmosphere
 title: Ground albedo per surface in multiple scattering (water is 0.06, not 0.3)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky4
+branch: atmosphere/0008-0009-albedo-twilight
+claimed_at: 2026-12-11
 depends: [atmosphere-0004, ocean-0006]
 metric: ocean/toa_radiance_err
 ---

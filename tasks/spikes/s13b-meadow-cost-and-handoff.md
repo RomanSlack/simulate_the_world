@@ -2,10 +2,10 @@
 id: spikes-s13b
 layer: spikes
 title: S13b meadow cost and invisible handoff
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-meadow2
+branch: spikes/s13b-meadow
+claimed_at: 2026-12-11
 depends: [spikes-s13]
 metric: grass/gpu_ms_p99
 ---

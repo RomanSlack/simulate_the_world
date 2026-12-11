@@ -2,10 +2,10 @@
 id: atmosphere-0009
 layer: atmosphere
 title: "Twilight 35% too bright and the horizon band 10 to 15% dark"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky4
+branch: atmosphere/0008-0009-albedo-twilight
+claimed_at: 2026-12-11
 depends: [atmosphere-0004]
 metric: atmosphere.twilight_radiance_rmse
 ---
