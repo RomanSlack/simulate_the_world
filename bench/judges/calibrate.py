@@ -68,6 +68,8 @@ def _units(root, its, tag, metric, fn, budget, filt=None):
     if os.path.exists(final):
         return True
     sel = [r for r in its if filt is None or filt(r)]
+    if not sel:
+        return True
     pdir = os.path.join(res, "parts" + tag)
     os.makedirs(pdir, exist_ok=True)
     nb = (len(sel) + BATCH - 1) // BATCH
@@ -128,7 +130,8 @@ def stage_features(root, its, tag="", gpu=True, max_s=0):
     done = True
     if not gpu:
         done &= _units(root, its, tag, "stats", lambda recs, imgs: np.stack([J.stats_features(x) for x in imgs]), budget)
-        if not tag:
+        legacy = os.path.exists(os.path.join(root, "results", "fr.jsonl"))  # first-run format already holds FR
+        if not tag and not legacy:
             done &= _units(root, its, tag, "fr_flip", _fr_fn(root, ("flip",)), budget, _fr_filter)
         return done
     E = J.Embedder()
@@ -136,7 +139,7 @@ def stage_features(root, its, tag="", gpu=True, max_s=0):
         done &= _units(root, its, tag, "emb_" + b, lambda recs, imgs, b=b: E(b, imgs).cpu().numpy(), budget)
     for n in J.NR:
         done &= _units(root, its, tag, "nr_" + n, lambda recs, imgs, n=n: J.nr_score(n, imgs), budget)
-    if not tag:
+    if not tag and not os.path.exists(os.path.join(root, "results", "fr.jsonl")):
         done &= _units(root, its, tag, "fr_gpu", _fr_fn(root, FR_GPU), budget, _fr_filter)
     return done
 
