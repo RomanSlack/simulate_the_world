@@ -1,0 +1,19 @@
+[package]
+name = "s8b-blade-realism"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Throwaway spike. Never imported by engine code.
+[workspace]
+
+[dependencies]
+wgpu = "31"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+glam = "0.30"
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
+
+[profile.release]
+debug = 1
