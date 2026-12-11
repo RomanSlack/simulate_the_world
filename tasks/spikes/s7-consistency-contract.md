@@ -2,9 +2,9 @@
 id: spikes-s7
 layer: spikes
 title: "S7: measure appearance consistency across LOD (the consistency contract)"
-status: claimed
+status: review
 owner: claude-agent-s7
-branch: (agent worktree)
+branch: worktree-agent-a0051f9e5eb428c47
 claimed_at: 2026-12-10
 depends: [spikes-s1b]
 metric: per-level error in mean height, albedo, and normal distribution between a node and its children
