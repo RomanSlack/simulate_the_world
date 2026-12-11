@@ -1,0 +1,568 @@
+{
+ "schema": "stw.refmanifest/1",
+ "purpose": "evaluation-only references for ground/realism_score (spike S10); never read by the engine; images live in bench/references/heldout/ground/ (gitignored)",
+ "created": "2026-12-10",
+ "images": [
+  {
+   "file": "talus/gloppedalsura_1.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Gloppedalsura_by_Nevestv_20170423_P1.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a4/Gloppedalsura_by_Nevestv_20170423_P1.jpg/1280px-Gloppedalsura_by_Nevestv_20170423_P1.jpg",
+   "author": "O. Nevestveit",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    3072,
+    1728
+   ],
+   "view": "oblique",
+   "fov_m": 15.0,
+   "split": "dev",
+   "notes": "Gloppedalsura rockfall boulder field, Rogaland, Norway; bare branch at left edge; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/baraboo_quartzite.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Talus_from_bluff_of_Baraboo_Quartzite_(upper_Paleoproterozoic,_~1.7_Ga;_Tumbled_Rocks_Trail,_Devil%27s_Lake_State_Park,_Wisconsin,_USA)_1_(18629336449).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/Talus_from_bluff_of_Baraboo_Quartzite_%28upper_Paleoproterozoic%2C_~1.7_Ga%3B_Tumbled_Rocks_Trail%2C_Devil%27s_Lake_State_Park%2C_Wisconsin%2C_USA%29_1_%2818629336449%29.jpg/1280px-Talus_from_bluff_of_Baraboo_Quartzite_%28upper_Paleoproterozoic%2C_~1.7_Ga%3B_Tumbled_Rocks_Trail%2C_Devil%27s_Lake_State_Park%2C_Wisconsin%2C_USA%29_1_%2818629336449%29.jpg",
+   "author": "James St. John",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "original_size": [
+    4000,
+    2793
+   ],
+   "view": "oblique",
+   "fov_m": 6.0,
+   "split": "dev",
+   "notes": "Baraboo Quartzite talus, Tumbled Rocks, Devil's Lake State Park, Wisconsin, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/wasatch_sandstone_slabs.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Sandstones_(Wasatch_Formation,_Paleocene_to_Lower_Eocene;_Black_Rock,_Leucite_Hills,_Wyoming,_USA)_3_(48966417807).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Sandstones_%28Wasatch_Formation%2C_Paleocene_to_Lower_Eocene%3B_Black_Rock%2C_Leucite_Hills%2C_Wyoming%2C_USA%29_3_%2848966417807%29.jpg/1280px-Sandstones_%28Wasatch_Formation%2C_Paleocene_to_Lower_Eocene%3B_Black_Rock%2C_Leucite_Hills%2C_Wyoming%2C_USA%29_3_%2848966417807%29.jpg",
+   "author": "James St. John",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "original_size": [
+    4000,
+    3000
+   ],
+   "view": "top-down",
+   "fov_m": 1.0,
+   "split": "heldout",
+   "notes": "Platy sandstone rubble with lichen, Wasatch Formation, Black Rock, Leucite Hills, Wyoming, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/luzny_granite_blocks.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Luzn%C3%BD_-_detail_na_kameny_porostl%C3%A9_mechem.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9c/Luzn%C3%BD_-_detail_na_kameny_porostl%C3%A9_mechem.JPG/1280px-Luzn%C3%BD_-_detail_na_kameny_porostl%C3%A9_mechem.JPG",
+   "author": "Takmocsekretovanej!",
+   "licence": "CC0",
+   "licence_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+   "original_size": [
+    3648,
+    2736
+   ],
+   "view": "oblique",
+   "fov_m": 4.0,
+   "split": "dev",
+   "notes": "Granite block field with lichen, Luzny summit, Sumava, Czechia; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/straiture_eboulis.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:D%C3%A9fil%C3%A9_de_Straiture-Eboulis_(2).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/24/D%C3%A9fil%C3%A9_de_Straiture-Eboulis_%282%29.jpg/1280px-D%C3%A9fil%C3%A9_de_Straiture-Eboulis_%282%29.jpg",
+   "author": "Ji-Elle",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "original_size": [
+    3648,
+    2736
+   ],
+   "view": "oblique",
+   "fov_m": 10.0,
+   "split": "dev",
+   "notes": "Granite scree, Defile de Straiture, Vosges, France; some ferns and grass; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/strymba_stone_run.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Stone_run_Strymba.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Stone_run_Strymba.JPG/1280px-Stone_run_Strymba.JPG",
+   "author": "Andrnator",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "original_size": [
+    4592,
+    3056
+   ],
+   "view": "oblique",
+   "fov_m": 12.0,
+   "split": "heldout",
+   "notes": "Lichen-covered sandstone stone run (kurum), Strymba, Gorgany, Ukrainian Carpathians; about 10 percent sky at top; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/gloppedalsura_2.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Gloppedalsura_by_Nevestv_20170423_P4.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Gloppedalsura_by_Nevestv_20170423_P4.jpg/1280px-Gloppedalsura_by_Nevestv_20170423_P4.jpg",
+   "author": "O. Nevestveit",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    3072,
+    1728
+   ],
+   "view": "oblique",
+   "fov_m": 10.0,
+   "split": "dev",
+   "notes": "Gloppedalsura boulder field, Rogaland, Norway; rock slope in background; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/sywulja_stone_run.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Stone_run_Sywulja.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/Stone_run_Sywulja.JPG/1280px-Stone_run_Sywulja.JPG",
+   "author": "Andrnator",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "original_size": [
+    4592,
+    3056
+   ],
+   "view": "oblique",
+   "fov_m": 15.0,
+   "split": "dev",
+   "notes": "Sandstone stone run, Sywulja, Gorgany, Ukrainian Carpathians; hazy sky about 15 percent at top; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/val_fredda_scree.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Val_Fredda_-_Pietraia_03.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/66/Val_Fredda_-_Pietraia_03.jpg/1280px-Val_Fredda_-_Pietraia_03.jpg",
+   "author": "Syrio",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    6000,
+    4000
+   ],
+   "view": "oblique",
+   "fov_m": 10.0,
+   "split": "heldout",
+   "notes": "Porphyry scree (pietraia), Val Fredda, Lona-Lases, Trentino, Italy; larch at right edge; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/cima_desert_pavement.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Desert_Pavement_Mojave_2000.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Desert_Pavement_Mojave_2000.jpg/1280px-Desert_Pavement_Mojave_2000.jpg",
+   "author": "Leaflet",
+   "licence": "Public domain",
+   "licence_url": "",
+   "original_size": [
+    2400,
+    1800
+   ],
+   "view": "oblique",
+   "fov_m": 1.5,
+   "split": "dev",
+   "notes": "Desert pavement, Cima Volcanic Field, Mojave Desert, California, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/capitol_reef_crust.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:CryptobioticSoil-CapitolReefNP.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/CryptobioticSoil-CapitolReefNP.jpg/1280px-CryptobioticSoil-CapitolReefNP.jpg",
+   "author": "Albert Backer",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "original_size": [
+    3260,
+    1834
+   ],
+   "view": "oblique",
+   "fov_m": 4.0,
+   "split": "dev",
+   "notes": "Cryptobiotic soil crust, Golden Throne Trail, Capitol Reef NP, Utah, USA; shrubs at top edge; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/saguaro_crust_1.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Biological_soil_crust_(6541100737).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c3/Biological_soil_crust_%286541100737%29.jpg/1280px-Biological_soil_crust_%286541100737%29.jpg",
+   "author": "SonoranDesertNPS from Tucson, Arizona",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "original_size": [
+    4000,
+    3000
+   ],
+   "view": "top-down",
+   "fov_m": 0.25,
+   "split": "heldout",
+   "notes": "Biological soil crust on gravelly soil, Saguaro NP (Rincon Mountain District), Arizona, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/brewbooks_crust_1.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Cryptobiotic_soil_-_Flickr_-_brewbooks.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d7/Cryptobiotic_soil_-_Flickr_-_brewbooks.jpg/1280px-Cryptobiotic_soil_-_Flickr_-_brewbooks.jpg",
+   "author": "brewbooks from near Seattle, USA",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    3264,
+    2448
+   ],
+   "view": "oblique",
+   "fov_m": 2.0,
+   "split": "dev",
+   "notes": "Cryptobiotic soil crust, Colorado Plateau, USA (Flickr brewbooks); a few grass tufts; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/gibber_pavement_red.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Desert_pavement_2.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Desert_pavement_2.jpg/1280px-Desert_pavement_2.jpg",
+   "author": "Mark Marathon",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    3200,
+    2400
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "dev",
+   "notes": "Desert pavement (gibber), central Australia; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/hovenweep_crust.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Cryptobiotic.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Cryptobiotic.jpg/1280px-Cryptobiotic.jpg",
+   "author": "Original uploaded by Nationalparks (Transferred by Nihonjoe)",
+   "licence": "CC BY-SA 2.5",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.5",
+   "original_size": [
+    2560,
+    1920
+   ],
+   "view": "top-down",
+   "fov_m": 1.0,
+   "split": "heldout",
+   "notes": "Cryptobiotic soil crust, Hovenweep National Monument, Utah/Colorado, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/saguaro_crust_2.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Biological_soil_crust_(6541122093).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Biological_soil_crust_%286541122093%29.jpg/1280px-Biological_soil_crust_%286541122093%29.jpg",
+   "author": "SonoranDesertNPS from Tucson, Arizona",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "original_size": [
+    4000,
+    3000
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "dev",
+   "notes": "Gravel with biological soil crust, Saguaro NP (Rincon Mountain District), Arizona, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/boulia_gibber.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Gibber_stones_Selwyn_Road_Boulia_Central_Western_Queensland_P1080254.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Gibber_stones_Selwyn_Road_Boulia_Central_Western_Queensland_P1080254.jpg/1280px-Gibber_stones_Selwyn_Road_Boulia_Central_Western_Queensland_P1080254.jpg",
+   "author": "John Robert McPherson",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    4000,
+    3000
+   ],
+   "view": "oblique",
+   "fov_m": 1.5,
+   "split": "dev",
+   "notes": "Gibber stones on red soil, Selwyn Road, Boulia, Queensland, Australia; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/coxcomb_crust.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Biological_Soil_Crust_(54424796883).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/Biological_Soil_Crust_%2854424796883%29.jpg/1280px-Biological_Soil_Crust_%2854424796883%29.jpg",
+   "author": "Joshua Tree National Park",
+   "licence": "Public domain",
+   "licence_url": "",
+   "original_size": [
+    6000,
+    4000
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "heldout",
+   "notes": "Biological soil crust on gravelly granitic soil, Coxcomb Mountains, Joshua Tree NP, California, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/brewbooks_crust_2.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Cryptobiotic_soil_-_Flickr_-_brewbooks_(3).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Cryptobiotic_soil_-_Flickr_-_brewbooks_%283%29.jpg/1280px-Cryptobiotic_soil_-_Flickr_-_brewbooks_%283%29.jpg",
+   "author": "brewbooks from near Seattle, USA",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    3264,
+    2448
+   ],
+   "view": "oblique",
+   "fov_m": 3.0,
+   "split": "dev",
+   "notes": "Cryptobiotic soil crust with sagebrush-like shrub, Colorado Plateau, USA (Flickr brewbooks); resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/varnished_pavement.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Desert_pavement_with_varnish.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/Desert_pavement_with_varnish.jpg/1280px-Desert_pavement_with_varnish.jpg",
+   "author": "Mark Marathon",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    3200,
+    2400
+   ],
+   "view": "top-down",
+   "fov_m": 0.3,
+   "split": "dev",
+   "notes": "Desert pavement with desert varnish, close view; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "gravel_fan/saguaro_crust_3.jpg",
+   "class": "gravel_fan",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Biological_soil_crust_(6541103841).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2a/Biological_soil_crust_%286541103841%29.jpg/1280px-Biological_soil_crust_%286541103841%29.jpg",
+   "author": "SonoranDesertNPS from Tucson, Arizona",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "original_size": [
+    4000,
+    3000
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "heldout",
+   "notes": "Biological soil crust on gravelly soil, Saguaro NP (Rincon Mountain District), Arizona, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/gambel_oak_litter.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Gambel_oak_leaves_(94f78f9e-8ba6-4bcd-b979-81244dcbb176).JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Gambel_oak_leaves_%2894f78f9e-8ba6-4bcd-b979-81244dcbb176%29.JPG/1280px-Gambel_oak_leaves_%2894f78f9e-8ba6-4bcd-b979-81244dcbb176%29.JPG",
+   "author": "NPS Photo",
+   "licence": "Public domain",
+   "licence_url": "",
+   "original_size": [
+    3008,
+    2000
+   ],
+   "view": "top-down",
+   "fov_m": 1.0,
+   "split": "dev",
+   "notes": "Gambel oak (Quercus gambelii) leaf litter, NPS photo, US Southwest; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/stoutsburg_litter_grass.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Oak_leaf_litter_20-01-03_016.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/Oak_leaf_litter_20-01-03_016.jpg/1280px-Oak_leaf_litter_20-01-03_016.jpg",
+   "author": "Chris Light",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    4608,
+    3072
+   ],
+   "view": "oblique",
+   "fov_m": 2.0,
+   "split": "dev",
+   "notes": "Oak leaf litter over dry grass and soil, Stoutsburg Savanna Nature Preserve, New Jersey, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/geograph_oak_litter_1.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Fallen_oak_leaves_-_geograph.org.uk_-_7325274.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/Fallen_oak_leaves_-_geograph.org.uk_-_7325274.jpg/1280px-Fallen_oak_leaves_-_geograph.org.uk_-_7325274.jpg",
+   "author": "Richard Sutcliffe",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    1600,
+    1179
+   ],
+   "view": "top-down",
+   "fov_m": 1.0,
+   "split": "heldout",
+   "notes": "Fallen oak leaves, UK (geograph 7325274); resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/shakamak_oak_litter.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Leaf_litter_PB230031.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/13/Leaf_litter_PB230031.jpg/1280px-Leaf_litter_PB230031.jpg",
+   "author": "Chris Light",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    1984,
+    1488
+   ],
+   "view": "top-down",
+   "fov_m": 0.6,
+   "split": "dev",
+   "notes": "Dense oak leaf litter, Shakamak State Park, Indiana, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/duke_red_oak_acorns.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Quercus_rubra_N_red_oak_fallen_leaves.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/Quercus_rubra_N_red_oak_fallen_leaves.jpg/1280px-Quercus_rubra_N_red_oak_fallen_leaves.jpg",
+   "author": "Dcrjsr",
+   "licence": "CC BY 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0",
+   "original_size": [
+    3100,
+    2100
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "dev",
+   "notes": "Red oak (Quercus rubra) leaves and acorns, Duke Forest, North Carolina, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/geograph_oak_litter_2.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Fallen_oak_leaves_-_geograph.org.uk_-_7346200.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Fallen_oak_leaves_-_geograph.org.uk_-_7346200.jpg/1280px-Fallen_oak_leaves_-_geograph.org.uk_-_7346200.jpg",
+   "author": "Philip Halling",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    1600,
+    1063
+   ],
+   "view": "top-down",
+   "fov_m": 0.6,
+   "split": "heldout",
+   "notes": "Fallen oak leaves, UK (geograph 7346200); a few green sprigs; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/stoutsburg_pin_oak.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Oak_(Pin)_20-01-03_022.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Oak_%28Pin%29_20-01-03_022.jpg/1280px-Oak_%28Pin%29_20-01-03_022.jpg",
+   "author": "Chris Light",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    4608,
+    3072
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "dev",
+   "notes": "Pin oak leaves over dry grass litter, Stoutsburg Savanna Nature Preserve, New Jersey, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/ewing_red_oak_blanket.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:2023-12-24_10_43_09_Blanket_of_primarily_Red_Oak_leaves_in_early_winter_along_Forest_Lane_in_the_Mountainview_section_of_Ewing_Township,_Mercer_County,_New_Jersey.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/2023-12-24_10_43_09_Blanket_of_primarily_Red_Oak_leaves_in_early_winter_along_Forest_Lane_in_the_Mountainview_section_of_Ewing_Township%2C_Mercer_County%2C_New_Jersey.jpg/1280px-thumbnail.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    4032,
+    3024
+   ],
+   "view": "oblique",
+   "fov_m": 4.0,
+   "split": "dev",
+   "notes": "Blanket of red oak leaves, Ewing Township, New Jersey, USA; one sapling stem; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/geograph_oak_litter_3.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Fallen_oak_leaves_-_geograph.org.uk_-_7032162.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/Fallen_oak_leaves_-_geograph.org.uk_-_7032162.jpg/1280px-Fallen_oak_leaves_-_geograph.org.uk_-_7032162.jpg",
+   "author": "Bob Harvey",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    4080,
+    3072
+   ],
+   "view": "top-down",
+   "fov_m": 1.2,
+   "split": "heldout",
+   "notes": "Fallen oak leaves, UK (geograph 7032162); a little green; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "oak_litter/stoutsburg_scarlet_oak.jpg",
+   "class": "oak_litter",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Oak_(Scarlet)_20-01-03_026.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Oak_%28Scarlet%29_20-01-03_026.jpg/1280px-Oak_%28Scarlet%29_20-01-03_026.jpg",
+   "author": "Chris Light",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    4608,
+    3072
+   ],
+   "view": "top-down",
+   "fov_m": 0.4,
+   "split": "dev",
+   "notes": "Scarlet oak leaves in litter, Stoutsburg Savanna Nature Preserve, New Jersey, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/hickory_run_boulders_1.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Boulder_Field_rocks_Hickory_Run_State_Park.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Boulder_Field_rocks_Hickory_Run_State_Park.jpg/1280px-Boulder_Field_rocks_Hickory_Run_State_Park.jpg",
+   "author": "Ruhrfisch (talk)",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    2048,
+    1536
+   ],
+   "view": "oblique",
+   "fov_m": 3.0,
+   "split": "dev",
+   "notes": "Periglacial boulder field (subrounded sandstone and conglomerate), Hickory Run State Park, Pennsylvania, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  },
+  {
+   "file": "talus/hickory_run_boulders_2.jpg",
+   "class": "talus",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Bould_Field_Rocks_2_Hickory_Run_State_Park.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6b/Bould_Field_Rocks_2_Hickory_Run_State_Park.jpg/1280px-Bould_Field_Rocks_2_Hickory_Run_State_Park.jpg",
+   "author": "Ruhrfisch (talk)",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    2048,
+    1536
+   ],
+   "view": "oblique",
+   "fov_m": 3.0,
+   "split": "dev",
+   "notes": "Periglacial boulder field (subrounded sandstone and conglomerate), Hickory Run State Park, Pennsylvania, USA; resized locally from the 1280 px Commons thumbnail to 1024 px"
+  }
+ ]
+}

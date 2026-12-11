@@ -1,0 +1,1322 @@
+{
+ "schema": "s10.sites/1",
+ "generated_by": "py/derive_sites.py",
+ "sites": {
+  "talus": {
+   "label": "Alpine talus, Broads Fork Twin Peaks cirque (40.6050 N, 111.7215 W, about 3,000 m)",
+   "r05_class": "steep",
+   "terrain_rms": {
+    "1": 0.047,
+    "2": 0.098,
+    "4": 0.2,
+    "8": 0.43,
+    "16": 0.92,
+    "32": 1.8,
+    "64": 3.7,
+    "128": 9.8
+   },
+   "beta_1_4": 3.96,
+   "slope_deg": 34.0,
+   "matrix": {
+    "munsell": [
+     "10YR",
+     5,
+     3
+    ],
+    "rgb": [
+     0.2458,
+     0.1779,
+     0.1162
+    ],
+    "Y": 0.1879,
+    "post_albedo": 0.231,
+    "src": "OSD STARLEY A dry colour (alpine soil component of map unit 508207)",
+    "micro": 0.15
+   },
+   "crumbs": {
+    "d": 0.003,
+    "f": 0.35,
+    "src": "OSD Starley: strong fine granular structure (USDA fine granular 1-2 mm, medium 2-5 mm)"
+   },
+   "lith": [
+    {
+     "name": "grayish red siltstone",
+     "munsell": [
+      "10R",
+      4,
+      2
+     ],
+     "p": 0.3,
+     "rgb": [
+      0.1612,
+      0.1022,
+      0.0927
+     ],
+     "Y": 0.1141
+    },
+    {
+     "name": "olive/greenish gray shale",
+     "munsell": [
+      "5Y",
+      5,
+      2
+     ],
+     "p": 0.2,
+     "rgb": [
+      0.207,
+      0.1875,
+      0.1361
+     ],
+     "Y": 0.1879
+    },
+    {
+     "name": "blue gray siltstone",
+     "munsell": [
+      "5B",
+      5,
+      1
+     ],
+     "p": 0.2,
+     "rgb": [
+      0.1609,
+      0.1934,
+      0.2131
+     ],
+     "Y": 0.1879
+    },
+    {
+     "name": "tan quartzite (Big Cottonwood Fm interbeds)",
+     "munsell": [
+      "10YR",
+      7,
+      2
+     ],
+     "p": 0.3,
+     "rgb": [
+      0.4765,
+      0.398,
+      0.3236
+     ],
+     "Y": 0.4093
+    }
+   ],
+   "lichen": 0.18,
+   "lichen_src": "crustose lichen cover on alpine talus about 10-30% (UNVERIFIED estimate)",
+   "litter": null,
+   "crust": 0.0,
+   "octaves": [
+    {
+     "d": 1.0,
+     "kind": "rock",
+     "f": 0.0943,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.5,
+     "kind": "rock",
+     "f": 0.3106,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.25,
+     "kind": "rock",
+     "f": 0.4454,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.125,
+     "kind": "rock",
+     "f": 0.4752,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.0625,
+     "kind": "rock",
+     "f": 0.4296,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.03125,
+     "kind": "rock",
+     "f": 0.326,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.015625,
+     "kind": "rock",
+     "f": 0.2015,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.0078125,
+     "kind": "rock",
+     "f": 0.1036,
+     "h_ratio": 0.3,
+     "angular": 0.9,
+     "pe": 0.3,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      0.35
+     ],
+     "src": "Weibull d50 = 0.20 m, k = 1.3 (talus range 10-575 mm median b-axis, Weibull best fit: Verdian et al. 2021 ESurf 9:1073); platy shale/siltstone (Macrostrat); 95% fragment cover (SSURGO map unit 508207: Rock outcrop 90%)"
+    },
+    {
+     "d": 0.003,
+     "kind": "crumb",
+     "f": 0.35,
+     "h_ratio": 0.35,
+     "angular": 0.2,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.5
+     ],
+     "src": "OSD Starley: strong fine granular structure (USDA fine granular 1-2 mm, medium 2-5 mm)"
+    },
+    {
+     "d": 0.0015,
+     "kind": "sand",
+     "f": 0.0436,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 34.1% (0-5 cm), USDA subclass split typical for loam (UNVERIFIED; SDA unavailable)"
+    },
+    {
+     "d": 0.0015,
+     "kind": "crumb",
+     "f": 0.27999999999999997,
+     "h_ratio": 0.35,
+     "angular": 0.2,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.5
+     ],
+     "src": "OSD Starley: strong fine granular structure (USDA fine granular 1-2 mm, medium 2-5 mm)"
+    },
+    {
+     "d": 0.00075,
+     "kind": "sand",
+     "f": 0.0764,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 34.1% (0-5 cm), USDA subclass split typical for loam (UNVERIFIED; SDA unavailable)"
+    },
+    {
+     "d": 0.000375,
+     "kind": "sand",
+     "f": 0.1091,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 34.1% (0-5 cm), USDA subclass split typical for loam (UNVERIFIED; SDA unavailable)"
+    },
+    {
+     "d": 0.00019,
+     "kind": "sand",
+     "f": 0.18,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 34.1% (0-5 cm), USDA subclass split typical for loam (UNVERIFIED; SDA unavailable)"
+    },
+    {
+     "d": 0.0001,
+     "kind": "sand",
+     "f": 0.1364,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 34.1% (0-5 cm), USDA subclass split typical for loam (UNVERIFIED; SDA unavailable)"
+    }
+   ],
+   "sun": {
+    "elev_deg": 42.0,
+    "azim_deg": 215.0,
+    "sun_irr": 3.0,
+    "sky_irr": 0.55,
+    "src": "fixed bench sun: 42 deg elevation from SSW; diffuse fraction of global horizontal 0.55 / (3.0 sin 42 + 0.55) = 0.21 (clear sky, UNVERIFIED typical). s04 tried 0.33 (Erbs et al. 1982 fraction 0.14): scored worse, reverted"
+   },
+   "data": {
+    "soilgrids_0_5cm": {
+     "bdod": 1.11,
+     "cfvo": 25.8,
+     "clay": 23.7,
+     "sand": 34.1,
+     "silt": 42.2,
+     "soc": 108.0
+    },
+    "osd": {
+     "series": "STARLEY",
+     "hz": "A",
+     "dry": [
+      "10YR",
+      5,
+      3
+     ],
+     "texture": "loam",
+     "cf_class": "very cobbly",
+     "narrative": "A--0 to 9 inches; brown (10YR 5/3) very cobbly loam, dark brown (10YR 3/3) moist; strong fine granular structure; soft, very friable, moderately sticky and slightly plastic; 40 percent angular limesto"
+    },
+    "mapunit": "Rock outcrop"
+   }
+  },
+  "oak": {
+   "label": "Gambel oak foothill slope, Ferguson Canyon (40.6420 N, 111.7720 W)",
+   "r05_class": "foothill",
+   "terrain_rms": {
+    "1": 0.018,
+    "2": 0.034,
+    "4": 0.064,
+    "8": 0.13,
+    "16": 0.3,
+    "32": 0.77,
+    "64": 2.3,
+    "128": 7.6
+   },
+   "beta_1_4": 3.61,
+   "slope_deg": 28.0,
+   "matrix": {
+    "munsell": [
+     "10YR",
+     3,
+     2
+    ],
+    "rgb": [
+     0.0808,
+     0.0591,
+     0.0393
+    ],
+    "Y": 0.0623,
+    "post_albedo": 0.093,
+    "src": "OSD HADES A dry colour (50% of map unit 508180, ecological site Mountain Loam (oak))",
+    "micro": 0.2
+   },
+   "crumbs": {
+    "d": 0.0015,
+    "f": 0.45,
+    "src": "OSD Hades: weak fine subangular blocky parting to weak fine granular"
+   },
+   "lith": [
+    {
+     "name": "grayish red siltstone",
+     "munsell": [
+      "10R",
+      4,
+      2
+     ],
+     "p": 0.3,
+     "rgb": [
+      0.1612,
+      0.1022,
+      0.0927
+     ],
+     "Y": 0.1141
+    },
+    {
+     "name": "olive/greenish gray shale",
+     "munsell": [
+      "5Y",
+      5,
+      2
+     ],
+     "p": 0.2,
+     "rgb": [
+      0.207,
+      0.1875,
+      0.1361
+     ],
+     "Y": 0.1879
+    },
+    {
+     "name": "blue gray siltstone",
+     "munsell": [
+      "5B",
+      5,
+      1
+     ],
+     "p": 0.2,
+     "rgb": [
+      0.1609,
+      0.1934,
+      0.2131
+     ],
+     "Y": 0.1879
+    },
+    {
+     "name": "tan quartzite (Big Cottonwood Fm interbeds)",
+     "munsell": [
+      "10YR",
+      7,
+      2
+     ],
+     "p": 0.3,
+     "rgb": [
+      0.4765,
+      0.398,
+      0.3236
+     ],
+     "Y": 0.4093
+    }
+   ],
+   "lichen": 0.05,
+   "lichen_src": "estimate",
+   "litter": {
+    "leaf_munsell": [
+     [
+      "7.5YR",
+      4,
+      4
+     ],
+     [
+      "10YR",
+      5,
+      4
+     ],
+     [
+      "5YR",
+      3,
+      3
+     ],
+     [
+      "10YR",
+      6,
+      3
+     ]
+    ],
+    "src": "dry oak leaf colours, estimate (UNVERIFIED)",
+    "leaf_rgb": [
+     [
+      0.1807,
+      0.1003,
+      0.054
+     ],
+     [
+      0.2632,
+      0.1747,
+      0.0964
+     ],
+     [
+      0.1018,
+      0.0534,
+      0.0343
+     ],
+     [
+      0.3629,
+      0.2725,
+      0.1892
+     ]
+    ]
+   },
+   "crust": 0.0,
+   "octaves": [
+    {
+     "d": 0.25,
+     "kind": "rock",
+     "f": 0.073,
+     "h_ratio": 0.3,
+     "angular": 0.75,
+     "pe": 0.35,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.2,
+      0.6
+     ],
+     "src": "SoilGrids cfvo 21.8% (0-5 cm) as surface cover; Fuller n = 0.5, D = 0.25 m (OSD Agassiz very cobbly); Big Cottonwood Fm lithology (Macrostrat)"
+    },
+    {
+     "d": 0.16,
+     "kind": "twig",
+     "f": 0.06,
+     "h_ratio": 0.03,
+     "angular": 0.0,
+     "pe": 0.5,
+     "elong": [
+      0.03,
+      0.06
+     ],
+     "bury": [
+      0.0,
+      0.5
+     ],
+     "src": "fine woody litter (estimate)"
+    },
+    {
+     "d": 0.125,
+     "kind": "rock",
+     "f": 0.0557,
+     "h_ratio": 0.3,
+     "angular": 0.75,
+     "pe": 0.35,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.2,
+      0.6
+     ],
+     "src": "SoilGrids cfvo 21.8% (0-5 cm) as surface cover; Fuller n = 0.5, D = 0.25 m (OSD Agassiz very cobbly); Big Cottonwood Fm lithology (Macrostrat)"
+    },
+    {
+     "d": 0.11,
+     "kind": "leaf",
+     "f": 0.62,
+     "h_ratio": 0.05,
+     "angular": 0.0,
+     "pe": 0.5,
+     "elong": [
+      0.45,
+      0.65
+     ],
+     "bury": [
+      0.0,
+      1.0
+     ],
+     "src": "Gambel oak leaf 7.6-15 cm long, 5-9 lobes (VT dendrology factsheet 315); litter 2.3 cm deep and 37,348 kg/ha under oak (Simonin 2000, FEIS)"
+    },
+    {
+     "d": 0.0625,
+     "kind": "rock",
+     "f": 0.0417,
+     "h_ratio": 0.3,
+     "angular": 0.75,
+     "pe": 0.35,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.2,
+      0.6
+     ],
+     "src": "SoilGrids cfvo 21.8% (0-5 cm) as surface cover; Fuller n = 0.5, D = 0.25 m (OSD Agassiz very cobbly); Big Cottonwood Fm lithology (Macrostrat)"
+    },
+    {
+     "d": 0.055,
+     "kind": "leaf",
+     "f": 0.45,
+     "h_ratio": 0.05,
+     "angular": 0.0,
+     "pe": 0.5,
+     "elong": [
+      0.45,
+      0.7
+     ],
+     "bury": [
+      0.0,
+      1.0
+     ],
+     "src": "small leaves and leaf fragments (estimate)"
+    },
+    {
+     "d": 0.03125,
+     "kind": "rock",
+     "f": 0.0308,
+     "h_ratio": 0.3,
+     "angular": 0.75,
+     "pe": 0.35,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.2,
+      0.6
+     ],
+     "src": "SoilGrids cfvo 21.8% (0-5 cm) as surface cover; Fuller n = 0.5, D = 0.25 m (OSD Agassiz very cobbly); Big Cottonwood Fm lithology (Macrostrat)"
+    },
+    {
+     "d": 0.025,
+     "kind": "leaf",
+     "f": 0.3,
+     "h_ratio": 0.06,
+     "angular": 0.0,
+     "pe": 0.5,
+     "elong": [
+      0.5,
+      0.9
+     ],
+     "bury": [
+      0.0,
+      1.0
+     ],
+     "src": "fragmented leaf litter (estimate)"
+    },
+    {
+     "d": 0.015625,
+     "kind": "rock",
+     "f": 0.0224,
+     "h_ratio": 0.3,
+     "angular": 0.75,
+     "pe": 0.35,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.2,
+      0.6
+     ],
+     "src": "SoilGrids cfvo 21.8% (0-5 cm) as surface cover; Fuller n = 0.5, D = 0.25 m (OSD Agassiz very cobbly); Big Cottonwood Fm lithology (Macrostrat)"
+    },
+    {
+     "d": 0.0078125,
+     "kind": "rock",
+     "f": 0.0162,
+     "h_ratio": 0.3,
+     "angular": 0.75,
+     "pe": 0.35,
+     "elong": [
+      0.55,
+      0.9
+     ],
+     "bury": [
+      0.2,
+      0.6
+     ],
+     "src": "SoilGrids cfvo 21.8% (0-5 cm) as surface cover; Fuller n = 0.5, D = 0.25 m (OSD Agassiz very cobbly); Big Cottonwood Fm lithology (Macrostrat)"
+    },
+    {
+     "d": 0.0015,
+     "kind": "sand",
+     "f": 0.0325,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 33.9%, typical loam subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.0015,
+     "kind": "crumb",
+     "f": 0.45,
+     "h_ratio": 0.35,
+     "angular": 0.2,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.5
+     ],
+     "src": "OSD Hades: weak fine subangular blocky parting to weak fine granular"
+    },
+    {
+     "d": 0.00075,
+     "kind": "sand",
+     "f": 0.0651,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 33.9%, typical loam subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.00075,
+     "kind": "crumb",
+     "f": 0.36000000000000004,
+     "h_ratio": 0.35,
+     "angular": 0.2,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.5
+     ],
+     "src": "OSD Hades: weak fine subangular blocky parting to weak fine granular"
+    },
+    {
+     "d": 0.000375,
+     "kind": "sand",
+     "f": 0.1085,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 33.9%, typical loam subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.00019,
+     "kind": "sand",
+     "f": 0.1844,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 33.9%, typical loam subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.0001,
+     "kind": "sand",
+     "f": 0.1519,
+     "h_ratio": 0.25,
+     "angular": 0.5,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 33.9%, typical loam subclass split (UNVERIFIED)"
+    }
+   ],
+   "sun": {
+    "elev_deg": 42.0,
+    "azim_deg": 215.0,
+    "sun_irr": 3.0,
+    "sky_irr": 0.55,
+    "src": "fixed bench sun: 42 deg elevation from SSW; diffuse fraction of global horizontal 0.55 / (3.0 sin 42 + 0.55) = 0.21 (clear sky, UNVERIFIED typical). s04 tried 0.33 (Erbs et al. 1982 fraction 0.14): scored worse, reverted"
+   },
+   "data": {
+    "soilgrids_0_5cm": {
+     "bdod": 1.1,
+     "cfvo": 21.8,
+     "clay": 25.7,
+     "sand": 33.9,
+     "silt": 40.4,
+     "soc": 98.5
+    },
+    "osd": [
+     {
+      "series": "HADES",
+      "hz": "A",
+      "dry": [
+       "10YR",
+       3,
+       2
+      ],
+      "texture": "loam",
+      "cf_class": null,
+      "narrative": "A--0 to 26 inches; very dark grayish brown (10YR 3/2) loam, very dark brown (10YR 2/2) moist; weak fine subangular blocky structure parting to weak fine granular; soft, friable, slightly sticky and sl"
+     },
+     {
+      "series": "AGASSIZ",
+      "hz": "A1",
+      "dry": [
+       "7.5YR",
+       5,
+       3
+      ],
+      "texture": "silt loam",
+      "cf_class": "very cobbly",
+      "narrative": "A1--0 to 7 inches; brown (7.5YR 5/3) very cobbly silt loam, dark brown (10YR 3/3) moist; moderate medium granular structure; soft, very friable, slightly plastic; many fine and medium roots; neutral ("
+     }
+    ],
+    "mapunit": "Hades-Agassiz-Rock outcrop complex, 30 to 70 percent slopes"
+   }
+  },
+  "fan": {
+   "label": "Alluvial fan, Little Cottonwood Canyon mouth (40.5780 N, 111.7900 W)",
+   "r05_class": "fan",
+   "terrain_rms": {
+    "1": 0.013,
+    "2": 0.02,
+    "4": 0.046,
+    "8": 0.093,
+    "16": 0.18,
+    "32": 0.32,
+    "64": 0.45,
+    "128": 0.93
+   },
+   "beta_1_4": 3.09,
+   "slope_deg": 8.0,
+   "matrix": {
+    "munsell": [
+     "10YR",
+     3,
+     2
+    ],
+    "rgb": [
+     0.0808,
+     0.0591,
+     0.0393
+    ],
+    "Y": 0.0623,
+    "post_albedo": 0.093,
+    "src": "OSD HARKERS A dry colour (90% of map unit 482911, alluvial fans)",
+    "micro": 0.2
+   },
+   "crumbs": {
+    "d": 0.003,
+    "f": 0.5,
+    "src": "OSD Harkers: moderate medium granular (2-5 mm) parting to fine granular"
+   },
+   "lith": [
+    {
+     "name": "Little Cottonwood quartz monzonite (light gray, speckled)",
+     "munsell": [
+      "N",
+      7,
+      0
+     ],
+     "p": 0.6,
+     "speckle": 1.0,
+     "rgb": [
+      0.4093,
+      0.4094,
+      0.4093
+     ],
+     "Y": 0.4093
+    },
+    {
+     "name": "Big Cottonwood quartzite (tan to maroon)",
+     "munsell": [
+      "10YR",
+      6,
+      2
+     ],
+     "p": 0.25,
+     "rgb": [
+      0.3383,
+      0.2768,
+      0.2188
+     ],
+     "Y": 0.2857
+    },
+    {
+     "name": "grayish red siltstone",
+     "munsell": [
+      "10R",
+      4,
+      2
+     ],
+     "p": 0.15,
+     "rgb": [
+      0.1612,
+      0.1022,
+      0.0927
+     ],
+     "Y": 0.1141
+    }
+   ],
+   "lichen": 0.08,
+   "lichen_src": "estimate",
+   "litter": {
+    "leaf_munsell": [
+     [
+      "7.5YR",
+      4,
+      4
+     ],
+     [
+      "10YR",
+      5,
+      4
+     ],
+     [
+      "5YR",
+      3,
+      3
+     ],
+     [
+      "10YR",
+      6,
+      3
+     ]
+    ],
+    "src": "dry oak leaf colours, estimate (UNVERIFIED)",
+    "leaf_rgb": [
+     [
+      0.1807,
+      0.1003,
+      0.054
+     ],
+     [
+      0.2632,
+      0.1747,
+      0.0964
+     ],
+     [
+      0.1018,
+      0.0534,
+      0.0343
+     ],
+     [
+      0.3629,
+      0.2725,
+      0.1892
+     ]
+    ]
+   },
+   "crust": 0.06,
+   "crust_src": "biological soil crust patches; low cover expected under oak (Belnap et al. 2001: rolling crusts in the northern Great Basin); estimate",
+   "octaves": [
+    {
+     "d": 0.5,
+     "kind": "rock",
+     "f": 0.0734,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.25,
+     "kind": "rock",
+     "f": 0.058,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.125,
+     "kind": "rock",
+     "f": 0.045,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.09,
+     "kind": "leaf",
+     "f": 0.1,
+     "h_ratio": 0.05,
+     "angular": 0.0,
+     "pe": 0.5,
+     "elong": [
+      0.45,
+      0.65
+     ],
+     "bury": [
+      0.0,
+      1.0
+     ],
+     "src": "sparse oak litter (ecological site Mountain Loam (oak)); cover estimate"
+    },
+    {
+     "d": 0.0625,
+     "kind": "rock",
+     "f": 0.0345,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.03125,
+     "kind": "rock",
+     "f": 0.0262,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.015625,
+     "kind": "rock",
+     "f": 0.0197,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.012,
+     "kind": "crust",
+     "f": 0.7,
+     "h_ratio": 0.25,
+     "angular": 0.0,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.0,
+      0.3
+     ],
+     "mask": 0.06,
+     "src": "biological soil crust patches; low cover expected under oak (Belnap et al. 2001: rolling crusts in the northern Great Basin); estimate"
+    },
+    {
+     "d": 0.0078125,
+     "kind": "rock",
+     "f": 0.0147,
+     "h_ratio": 0.32,
+     "angular": 0.25,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.15,
+      0.5
+     ],
+     "src": "SoilGrids cfvo 16.2% x 1.5 surface lag enrichment (UNVERIFIED factor); Fuller n = 0.45 (FHWA), D = 0.6 m; Pinedale outwash 'poorly sorted gravel and sand' (Macrostrat); rounded (fluvial)"
+    },
+    {
+     "d": 0.003,
+     "kind": "crumb",
+     "f": 0.5,
+     "h_ratio": 0.35,
+     "angular": 0.2,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.5
+     ],
+     "src": "OSD Harkers: moderate medium granular (2-5 mm) parting to fine granular"
+    },
+    {
+     "d": 0.0015,
+     "kind": "sand",
+     "f": 0.0514,
+     "h_ratio": 0.25,
+     "angular": 0.4,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 32.1%, outwash-leaning subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.0015,
+     "kind": "crumb",
+     "f": 0.4,
+     "h_ratio": 0.35,
+     "angular": 0.2,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.5
+     ],
+     "src": "OSD Harkers: moderate medium granular (2-5 mm) parting to fine granular"
+    },
+    {
+     "d": 0.00075,
+     "kind": "sand",
+     "f": 0.0822,
+     "h_ratio": 0.25,
+     "angular": 0.4,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 32.1%, outwash-leaning subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.000375,
+     "kind": "sand",
+     "f": 0.113,
+     "h_ratio": 0.25,
+     "angular": 0.4,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 32.1%, outwash-leaning subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.00019,
+     "kind": "sand",
+     "f": 0.1541,
+     "h_ratio": 0.25,
+     "angular": 0.4,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 32.1%, outwash-leaning subclass split (UNVERIFIED)"
+    },
+    {
+     "d": 0.0001,
+     "kind": "sand",
+     "f": 0.113,
+     "h_ratio": 0.25,
+     "angular": 0.4,
+     "pe": 0.5,
+     "elong": [
+      0.6,
+      0.95
+     ],
+     "bury": [
+      0.1,
+      0.4
+     ],
+     "src": "SoilGrids sand 32.1%, outwash-leaning subclass split (UNVERIFIED)"
+    }
+   ],
+   "sun": {
+    "elev_deg": 42.0,
+    "azim_deg": 215.0,
+    "sun_irr": 3.0,
+    "sky_irr": 0.55,
+    "src": "fixed bench sun: 42 deg elevation from SSW; diffuse fraction of global horizontal 0.55 / (3.0 sin 42 + 0.55) = 0.21 (clear sky, UNVERIFIED typical). s04 tried 0.33 (Erbs et al. 1982 fraction 0.14): scored worse, reverted"
+   },
+   "data": {
+    "soilgrids_0_5cm": {
+     "bdod": 1.3,
+     "cfvo": 16.2,
+     "clay": 26.7,
+     "sand": 32.1,
+     "silt": 41.2,
+     "soc": 46.9
+    },
+    "osd": {
+     "series": "HARKERS",
+     "hz": "A",
+     "dry": [
+      "10YR",
+      3,
+      2
+     ],
+     "texture": "loam",
+     "cf_class": null,
+     "narrative": "A--0 to 14 inches (0 to 36 cm); very dark grayish brown (10YR 3/2) loam, very dark brown (10YR 2/2) moist; moderate medium granular structure that parts to fine granular structure; slightly hard, fria"
+    },
+    "mapunit": "Harkers soils, 6 to 40 percent slopes",
+    "geology": "Outwash deposits of Pinedale age"
+   }
+  }
+ }
+}

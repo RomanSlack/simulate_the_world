@@ -2,9 +2,9 @@
 id: spikes-s10
 layer: spikes
 title: "S10: natural ground from measured soil data (soil, gravel, rocks, litter) from 10 m to 1 mm"
-status: claimed
+status: review
 owner: claude-agent-s10
-branch: (agent worktree)
+branch: worktree-agent-a0bdd43300ba550df
 claimed_at: 2026-12-10
 depends: [terrain-0007]
 metric: ground/realism_score (defined in this task) and GPU ms p99 along a 10 m to 1 mm descent
