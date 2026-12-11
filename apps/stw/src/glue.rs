@@ -4,6 +4,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use stw_render_core::vis::VIS_DEPTH;
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
@@ -116,15 +118,15 @@ impl Pass for TerrainBridge {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ResolveParams {
-    /// rgb: radiance per unit of terrain's shaded value (sun irradiance at the ground / pi)
-    /// times `pre_exposure`.
+    /// rgb: radiance per unit of terrain's shaded value, times `pre_exposure`
+    /// (`engine::Lighting::scale`).
     pub scale: [f32; 4],
 }
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
-/// Turns terrain's display-referred Lambert shade into radiance by scaling it with
-/// the sun's irradiance at the ground (atmosphere CPU transmittance x celestial TOA
-/// irradiance). Sky pixels are written black; `atmosphere.composite` fills them.
+/// Turns terrain's 8-bit Lambert shade (sun plus sky light, set up per frame by
+/// `engine::Lighting`) into radiance: albedo / pi x (E_sun cos + E_sky). Sky pixels are
+/// written black; `atmosphere.composite` fills them and applies aerial perspective.
 pub struct SurfaceResolve {
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
@@ -172,6 +174,87 @@ impl Pass for SurfaceResolve {
         e.set_pipeline(&self.pipeline);
         e.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         e.draw(0..3, 0..1);
+    }
+}
+
+// ------------------------------------------------------------------ sky SH9 readback
+
+const FREE: u8 = 0;
+const COPIED: u8 = 1;
+const MAPPING: u8 = 2;
+const READY: u8 = 3;
+
+/// Three mapped copies of `atmosphere.sky_sh9` (9 x vec4, W m^-2 sr^-1 without
+/// `pre_exposure`), read 1 to 3 frames late without waiting, like camera-optics'
+/// histogram. The app needs the sky irradiance on the CPU because terrain's forward
+/// shade takes its sky light as a `Look` constant (contract request 2).
+pub struct Sh9Ring {
+    bufs: Vec<(wgpu::Buffer, Arc<AtomicU8>)>,
+    pending: Cell<Option<usize>>,
+}
+
+impl Sh9Ring {
+    pub fn new(gpu: &GpuContext) -> Rc<Self> {
+        let bufs = (0..3)
+            .map(|_| {
+                let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("app.sky_sh9_readback"),
+                    size: stw_atmosphere::sky_pass::SKY_SH9_BYTES,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                (b, Arc::new(AtomicU8::new(FREE)))
+            })
+            .collect();
+        Rc::new(Self { bufs, pending: Cell::new(None) })
+    }
+
+    /// Call after `run_frame`: maps the copy recorded this frame.
+    pub fn after_frame(&self) {
+        if let Some(k) = self.pending.take() {
+            let (buf, state) = &self.bufs[k];
+            state.store(MAPPING, Ordering::SeqCst);
+            let st = state.clone();
+            buf.slice(..).map_async(wgpu::MapMode::Read, move |r| st.store(if r.is_ok() { READY } else { FREE }, Ordering::SeqCst));
+        }
+    }
+
+    /// The newest coefficients that have arrived (rgb per coefficient), if any.
+    pub fn poll(&self, gpu: &GpuContext) -> Option<[[f32; 3]; 9]> {
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        let mut out = None;
+        for (buf, state) in &self.bufs {
+            if state.load(Ordering::SeqCst) == READY {
+                let v: Vec<[f32; 4]> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
+                out = Some(std::array::from_fn(|i| [v[i][0], v[i][1], v[i][2]]));
+                buf.unmap();
+                state.store(FREE, Ordering::SeqCst);
+            }
+        }
+        out
+    }
+}
+
+/// `app.sky_sh9_readback` (copy): `atmosphere.sky_sh9` into a free ring buffer.
+pub struct Sh9Readback(pub Rc<Sh9Ring>);
+
+impl Pass for Sh9Readback {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "app.sky_sh9_readback",
+            kind: PassKind::Copy,
+            reads: &[stw_atmosphere::sky_pass::SKY_SH9],
+            writes: &[],
+            max_dispatches: 0,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let Some(k) = self.0.bufs.iter().position(|(_, s)| s.load(Ordering::SeqCst) == FREE) else { return };
+        let (buf, state) = &self.0.bufs[k];
+        let src = ctx.resources.buffer(stw_atmosphere::sky_pass::SKY_SH9);
+        ctx.encoder().copy_buffer_to_buffer(src, 0, buf, 0, stw_atmosphere::sky_pass::SKY_SH9_BYTES);
+        state.store(COPIED, Ordering::SeqCst);
+        self.0.pending.set(Some(k));
     }
 }
 
@@ -229,15 +312,6 @@ pub const SLOTS: &[Slot] = &[
         source: "ADR 0017 frame plan",
         status: "ocean-0005 open",
         reads: &[LIGHT_INPUTS, VIS_DEPTH, COLOR_HDR],
-        writes: &[COLOR_HDR],
-    },
-    Slot {
-        name: "atmosphere.aerial",
-        owners: "atmosphere (0005)",
-        budget_ms: 0.0,
-        source: "inside atmosphere 0.5",
-        status: "atmosphere-0005 claimed",
-        reads: &[VIS_DEPTH, COLOR_HDR],
         writes: &[COLOR_HDR],
     },
     Slot {

@@ -11,8 +11,10 @@
 //! lighting.inputs                             placeholder (lighting-gi)
 //! app.surface_resolve                         material-resolve placeholder -> color.hdr
 //! water.surface                               placeholder
-//! atmosphere.lut, atmosphere.sky, atmosphere.composite   atmosphere (sky pixels)
-//! atmosphere.aerial, clouds.march, celestial.sky, render.taau   placeholders
+//! atmosphere.lut, atmosphere.sky, atmosphere.composite   atmosphere (sky pixels and
+//!                                             aerial perspective on geometry, 0005/0007)
+//! app.sky_sh9_readback                        glue: atmosphere.sky_sh9 to the CPU
+//! clouds.march, celestial.sky, render.taau    placeholders
 //! camera_optics.* (6 passes)                  exposure, sensor, sRGB -> color.display
 //! app.present                                 to the window, with the overlay
 //! ```
@@ -38,20 +40,53 @@ use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{SelectParams, Terrain};
 
-use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, SurfaceResolve, TerrainBridge};
+use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
 use crate::overlay::TextGrid;
 
-/// Terrain's shading constants for the M2 stand-in, in units of the sun's irradiance
-/// at the ground over pi (so `app.surface_resolve` can turn the shade into radiance).
-/// Sky light on a horizontal surface is about 0.12 of the direct beam in clear air at
-/// mid sun elevations; the haze colour is a horizon sky about 0.35 of E/pi. Both are
-/// placeholders for lighting-gi's sky inputs and atmosphere-0005's aerial perspective.
-const SKY_TINT: [f32; 3] = [0.30, 0.36, 0.45];
-const SKY_AMBIENT: f32 = 0.33;
-const HAZE_SIGMA0: f32 = 1.0 / 60_000.0;
-const HAZE_SCALE_H: f32 = 8_000.0;
-/// Below this sun elevation the ground irradiance fades out (crude night).
+/// Sun colour terrain's forward shade multiplies its direct term by (`fs_main` in
+/// layers/terrain/shaders/terrain.slang). The resolve divides it out: the sun's colour
+/// comes from the atmosphere's transmittance instead.
+const TERRAIN_SUN_TINT: [f64; 3] = [1.0, 0.96, 0.90];
+/// Largest albedo terrain's neutral stand-in uses (same shader), for 8-bit headroom.
+const TERRAIN_ALBEDO_MAX: f64 = 0.30;
+/// Below this sun elevation the direct sun fades out (the sun's disc is not modelled;
+/// sky light from `atmosphere.sky_sh9` carries on through twilight).
 const SUN_FADE_DEG: (f64, f64) = (-6.0, 2.0);
+
+/// How terrain's 8-bit forward shade is set up and turned back into radiance.
+///
+/// terrain shades `albedo x (sun_intensity x tint x max(n.l, 0) + sky x (0.6 + 0.4 n.up))`
+/// into an sRGB byte. With `sun_intensity = a x fade` and `sky = a x tint x E_sky / E_ref`
+/// that is `a x tint x albedo x (fade x max(n.l, 0) + E_sky / E_ref x f(n))`, and
+/// `scale = E_ref / (pi a tint)` turns it into `albedo / pi x (E_sun max(n.l, 0) +
+/// E_sky f(n))`: exactly `sun_radiance x cos + sky_irradiance(up)` on a horizontal
+/// surface (the atmosphere's ground-irradiance test), with `0.6 + 0.4 n.up` standing in
+/// for the SH9 lobe on tilted ground. `a` keeps the brightest albedo near 0.9 of the
+/// byte range. Contract request 2 (linear shading inputs) replaces all of this with a
+/// per-pixel `sun_radiance` and `sky_irradiance(n)` in the resolve.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lighting {
+    pub sun_intensity: f32,
+    pub sky: [f32; 3],
+    /// Radiance per unit of shade (before `pre_exposure`).
+    pub scale: [f64; 3],
+}
+
+impl Lighting {
+    /// `e_ref`: sun irradiance normal to the beam at the ground, with the sun lifted to at
+    /// least `SUN_FADE_DEG.1` (never 0); `fade`: how much of it reaches the ground (0..1);
+    /// `e_sky`: sky irradiance on a horizontal surface. All per channel, W m^-2.
+    pub fn new(e_ref: [f64; 3], fade: f64, e_sky: [f64; 3]) -> Self {
+        let ratio: [f64; 3] = std::array::from_fn(|c| TERRAIN_SUN_TINT[c] * e_sky[c] / e_ref[c].max(1e-12));
+        let m = ratio.iter().fold(0.0f64, |a, &b| a.max(b));
+        let a = (0.9 / (TERRAIN_ALBEDO_MAX * (fade + m))).min(1e4);
+        Self {
+            sun_intensity: (a * fade) as f32,
+            sky: ratio.map(|r| (a * r) as f32),
+            scale: std::array::from_fn(|c| e_ref[c] / (std::f64::consts::PI * a * TERRAIN_SUN_TINT[c])),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct EngineDesc {
@@ -188,6 +223,10 @@ pub struct FrameInfo {
     pub sun_az_deg: f64,
     pub ground_m: f64,
     pub height_m: f64,
+    /// Direct sun on a surface facing it, and sky light on a horizontal surface, at the
+    /// ground under the camera (W m^-2, green channel).
+    pub e_sun_g: f64,
+    pub e_sky_g: f64,
     pub pre_exposure: f64,
     pub ev100: f64,
 }
@@ -210,7 +249,10 @@ pub struct Engine {
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
     pub utc: (i32, u32, u32, u32, u32, f64),
-    sun_cache: Option<(DVec3, DVec3, [f64; 3])>,
+    sun_cache: Option<(DVec3, DVec3, [f64; 3], f64)>,
+    sh9: Rc<Sh9Ring>,
+    /// Latest `atmosphere.sky_sh9` (rgb per coefficient), 1 to 3 frames old.
+    sky_sh: Option<[[f32; 3]; 9]>,
     pub debug_levels: bool,
     pub budget: Budget,
     pub frame: u64,
@@ -275,7 +317,8 @@ impl Engine {
         for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::COMPOSITE_PASS] {
             graph.set_timing_group(p, "atmosphere");
         }
-        add_slot(&mut graph, "atmosphere.aerial");
+        let sh9 = Sh9Ring::new(gpu);
+        graph.add_pass(Box::new(Sh9Readback(sh9.clone())));
         add_slot(&mut graph, "clouds.march");
         add_slot(&mut graph, "celestial.sky");
         add_slot(&mut graph, "render.taau");
@@ -320,6 +363,8 @@ impl Engine {
             celestial,
             utc,
             sun_cache: None,
+            sh9,
+            sky_sh: None,
             debug_levels: false,
             budget: Budget { page_uploads: Some(d.page_uploads), generations: None },
             frame: 0,
@@ -346,14 +391,16 @@ impl Engine {
         let _ = self.set_utc((y, mo, d, (total / 60) as u32, (total % 60) as u32, s));
     }
 
-    /// Sun irradiance at the ground under the camera (atmosphere CPU transmittance times
-    /// celestial's top-of-atmosphere irradiance), faded out below the horizon. Cached.
-    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3) -> [f64; 3] {
-        if let Some((u, s, e)) = self.sun_cache
+    /// Sun irradiance normal to the beam at the ground under the camera (atmosphere CPU
+    /// transmittance times celestial's top-of-atmosphere irradiance) with the sun lifted
+    /// to at least `SUN_FADE_DEG.1`, and the fade (0..1) that takes it out below the
+    /// horizon. Cached.
+    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3) -> ([f64; 3], f64) {
+        if let Some((u, s, e, f)) = self.sun_cache
             && (u - up).length() < 1e-3
             && (s - sun).length() < 1e-4
         {
-            return e;
+            return (e, f);
         }
         let el = sun.dot(up).clamp(-1.0, 1.0).asin().to_degrees();
         let min = SUN_FADE_DEG.1.to_radians();
@@ -367,9 +414,9 @@ impl Engine {
         let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
-        let e = e.map(|x| x as f64 * fade);
-        self.sun_cache = Some((up, sun, e));
-        e
+        let e = e.map(|x| x as f64);
+        self.sun_cache = Some((up, sun, e, fade));
+        (e, fade)
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
@@ -396,13 +443,25 @@ impl Engine {
         info.pre_exposure = pre;
         info.ev100 = self.exposure.settings.ev100();
 
+        // Sun and sky light at the ground under the camera: atmosphere's transmittance
+        // (CPU twin of `sun_radiance`) and `atmosphere.sky_sh9` (read back, evaluated as
+        // `sky_irradiance(up)`). Haze is off in terrain: `atmosphere.composite` applies
+        // the aerial perspective to every geometry pixel.
+        if let Some(sh) = self.sh9.poll(gpu) {
+            self.sky_sh = Some(sh);
+        }
+        let (e_ref, fade) = self.ground_irradiance(up, sun);
+        let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
+        let light = Lighting::new(e_ref, fade, e_sky);
+        info.e_sun_g = e_ref[1] * fade;
+        info.e_sky_g = e_sky[1];
         let look = Look {
             sun,
-            sun_intensity: 1.0,
-            sky: SKY_TINT,
-            ambient: SKY_AMBIENT,
-            haze_sigma0: HAZE_SIGMA0,
-            haze_scale_h: HAZE_SCALE_H,
+            sun_intensity: light.sun_intensity,
+            sky: light.sky,
+            ambient: 1.0,
+            haze_sigma0: 0.0,
+            haze_scale_h: 8_000.0,
             clear: [0.0; 3],
             debug_levels: self.debug_levels,
         };
@@ -417,10 +476,9 @@ impl Engine {
         }
         info.sel = self.sel.clone();
 
-        // Material-resolve placeholder: terrain shade x E_sun / pi x pre_exposure.
-        let e = self.ground_irradiance(up, sun);
-        let k = pre / std::f64::consts::PI;
-        let rp = glue::ResolveParams { scale: [(e[0] * k) as f32, (e[1] * k) as f32, (e[2] * k) as f32, 0.0] };
+        // Material-resolve placeholder: terrain shade back to radiance x pre_exposure.
+        let k = light.scale.map(|x| (x * pre) as f32);
+        let rp = glue::ResolveParams { scale: [k[0], k[1], k[2], 0.0] };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
 
         // Atmosphere sky input.
@@ -451,6 +509,7 @@ impl Engine {
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
         info.report = self.graph.run_frame(gpu)?;
         self.tg.end_frame();
+        self.sh9.after_frame();
         self.optics.after_frame();
         self.frame += 1;
         Ok(info)
@@ -474,4 +533,55 @@ fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
     let (y, mo, d, h, mi, s) = utc;
     let t = Tt::from_utc(y, mo, d, h, mi, s);
     SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// terrain.slang `fs_main`'s lit colour (no haze), quantized to an sRGB byte as the
+    /// Rgba8UnormSrgb target stores it, then the resolve's scale.
+    fn shade(l: &Lighting, albedo: [f64; 3], ndl: f64, n_up: f64) -> [f64; 3] {
+        let enc = |x: f64| {
+            let x = x.clamp(0.0, 1.0);
+            let s = if x <= 0.0031308 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
+            let s = (s * 255.0).round() / 255.0;
+            if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        std::array::from_fn(|c| {
+            let lit = albedo[c] * (l.sun_intensity as f64 * TERRAIN_SUN_TINT[c] * ndl + l.sky[c] as f64 * (0.6 + 0.4 * n_up));
+            enc(lit) * l.scale[c]
+        })
+    }
+
+    #[test]
+    fn horizontal_ground_gets_sun_plus_sky_irradiance() {
+        let albedo = [0.30, 0.27, 0.20];
+        // sun 28 deg up (the default UTC), sun 3 deg up, twilight (direct sun gone)
+        let cases = [
+            ([1250.0, 1190.0, 1020.0], 1.0, [120.0, 160.0, 230.0], 28f64),
+            ([600.0, 450.0, 260.0], 1.0, [40.0, 50.0, 70.0], 3.0),
+            ([600.0, 450.0, 260.0], 0.0, [2.0, 3.0, 5.0], -4.0),
+        ];
+        for (e_ref, fade, e_sky, el) in cases {
+            let l = Lighting::new(e_ref, fade, e_sky);
+            let ndl = el.to_radians().sin().max(0.0);
+            let got = shade(&l, albedo, ndl, 1.0);
+            for c in 0..3 {
+                let want = albedo[c] / std::f64::consts::PI * (e_ref[c] * fade * ndl + e_sky[c]);
+                let rel = (got[c] - want).abs() / want;
+                // half an sRGB byte step is under 1% above code 25
+                assert!(rel < 0.01, "sun {el} channel {c}: got {} want {} ({rel})", got[c], want);
+            }
+        }
+    }
+
+    #[test]
+    fn brightest_albedo_fits_the_byte() {
+        let l = Lighting::new([600.0, 450.0, 260.0], 1.0, [400.0, 450.0, 500.0]);
+        for (tint, sky) in TERRAIN_SUN_TINT.iter().zip(l.sky) {
+            let lit = TERRAIN_ALBEDO_MAX * (l.sun_intensity as f64 * tint + sky as f64);
+            assert!(lit <= 0.95, "{lit}");
+        }
+    }
 }

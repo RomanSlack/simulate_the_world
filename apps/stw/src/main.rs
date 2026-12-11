@@ -252,7 +252,7 @@ impl Run {
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
             "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
-            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g,
             "guard_violations": info.report.guard_violations.len(),
         });
         let _ = writeln!(out, "{rec}");
@@ -311,7 +311,7 @@ impl Run {
         h.line(
             Tone::White,
             &format!(
-                "HEIGHT {} GROUND {:.0} M  D {}  BAND {:?}  V {}  UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  EV100 {:.1}",
+                "HEIGHT {} GROUND {:.0} M  D {}  BAND {:?}  V {}  UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  E SUN {:.0} SKY {:.0} W/M2  EV100 {:.1}",
                 fmt_m(i.height_m),
                 i.ground_m,
                 fmt_m(cs.d_raw_m),
@@ -319,6 +319,8 @@ impl Run {
                 fmt_speed(cs.speed()),
                 i.sun_el_deg,
                 i.sun_az_deg,
+                i.e_sun_g,
+                i.e_sky_g,
                 i.ev100
             ),
         );
