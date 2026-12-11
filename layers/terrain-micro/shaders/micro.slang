@@ -1,0 +1,426 @@
+// terrain-micro: ground detail on the terrain drawn this frame (terrain-micro-0002).
+//
+// The ground is H = T + max(0, max_o w_o h_o) - m(foot) (CPU twin: src/ground.rs):
+//   T    terrain: the surface in vis.depth, locally a plane through the pixel's terrain
+//        point whose slope is a depth finite difference over about 0.5 m (continuous
+//        from pixel to pixel, so rays never jump between neighbouring base planes)
+//   h_o  octave o's grains (S10), integer-keyed on a lattice of cell d_o in the region's
+//        tangent plane; the camera's lattice cell and offset come from the CPU in f64,
+//        so every position here is camera-relative and small (no absolute heights:
+//        S17's precision stripes)
+//   w_o  smoothstep(1 px, 4 px, d_o): an octave grows in from 1 px to full height
+//   m    mean of the max term at this footprint (table), so the detail is zero-mean
+// Because H is a max over octaves, the first hit of a ray with H is the earliest of
+// its hits with each octave alone: each octave is marched only through its own thin
+// shell, coarse to fine, and a finer octave is skipped once the ray has hit something
+// above its shell.
+
+static const float PI = 3.14159265;
+static const uint KIND_ROCK = 0;
+static const uint KIND_SAND = 1;
+static const uint KIND_CRUMB = 5;
+static const float LOG2_FOOT0 = -16.0;   // tables.rs
+static const float PER_OCTAVE = 4.0;
+static const int ENTRIES = 73;
+static const float FADE0 = 1.0;          // px, ground.rs FADE_PX
+static const float FADE1 = 4.0;
+
+struct Oct {
+    float4 a;   // d, cell, occupancy per slot, h_ratio
+    float4 b;   // angular, pe, kind, slots
+    float4 c;   // elong min, elong max, bury min, bury max
+    float4 x;   // hmax (m), 0, 0, 0
+};
+
+struct MicroFrame {
+    float4 c2e[3];   // rows: camera axes -> region ENU
+    float4 e2w[3];   // rows: region ENU -> ECEF axes
+    float4 proj;     // tan(fov_x / 2), tan(fov_y / 2), near (m), pixel angle (rad)
+    float4 res;      // w, h, 1 / w, 1 / h
+    float4 jit;      // jitter x, y (px), mode (0 off, 1 on), shadows (0 / 1)
+    float4 lod;      // xyz: camera the octave weights are computed from, minus the camera (ENU, m)
+    float4 sun;      // xyz: direction to the sun (ENU)
+    uint4 iflags;    // n octaves, region seed, n lithologies, max march steps
+    int4 cam[16];    // per octave: camera lattice cell xy, offset in the cell xy (f32 bits)
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<MicroFrame> F;
+[[vk::binding(1, 0)]] StructuredBuffer<Oct> octs;
+[[vk::binding(2, 0)]] StructuredBuffer<float4> rc;    // 0..3 lith (rgb, cumulative p), 4 (sat, val, var, lichen), 5 (matrix rgb, 0)
+[[vk::binding(3, 0)]] StructuredBuffer<float4> tbl;   // per footprint: mean height, 1 / mean albedo rgb
+[[vk::binding(4, 0)]] Texture2D<float> vis_depth;     // reversed Z, 0 = nothing drawn
+[[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> gb_surface;
+[[vk::binding(6, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> gb_material;
+[[vk::binding(7, 0)]] StructuredBuffer<float4> probe_in;     // x, y (camera-relative ENU, m), foot (<= 0: every weight 1), 0
+[[vk::binding(8, 0)]] RWStructuredBuffer<float4> probe_out;  // 2 per point: (h, top octave, id bits, 0), (albedo rgb, 0)
+
+// ---------------------------------------------------------------- hashing ----
+uint lowbias32(uint x0) {
+    uint x = x0;
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x;
+}
+uint hash4(uint a, int b, int c, uint d) {
+    return lowbias32(a ^ lowbias32(asuint(b) ^ lowbias32(asuint(c) ^ lowbias32(d))));
+}
+float u01(uint h) { return float(h >> 8) * (1.0 / 16777216.0); }
+float rnd(uint h, uint k) { return u01(lowbias32(h ^ (k * 0x9E3779B9u))); }
+float b8(uint h, uint k) { return float((h >> (8u * k)) & 255u) * (1.0 / 255.0); }
+
+float vnoise(float2 p, uint seed) {
+    float2 i = floor(p);
+    float2 f = p - i;
+    int2 ii = int2(i);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = rnd(hash4(seed, ii.x, ii.y, 3u), 0u);
+    float b = rnd(hash4(seed, ii.x + 1, ii.y, 3u), 0u);
+    float c = rnd(hash4(seed, ii.x, ii.y + 1, 3u), 0u);
+    float d = rnd(hash4(seed, ii.x + 1, ii.y + 1, 3u), 0u);
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+// ------------------------------------------------------------------ grains ---
+struct Grain {
+    float h;      // height above T (m, before the weight)
+    uint id;
+    float2 lq;    // local normalized coordinates
+    float hz;     // height scale (m)
+    float2 ctr;   // centre, camera-relative (m)
+    float2 rot;   // (cos, sin) of the rotation
+    bool found;
+};
+
+static const float2 FACET_DIRS[5] = { float2(1.0, 0.0), float2(0.309, 0.951), float2(-0.809, 0.588), float2(-0.809, -0.588), float2(0.309, -0.951) };
+
+float grain_shape(Oct od, uint gh, uint h2, float2 q) {
+    uint h3 = lowbias32(gh ^ 0x68E31DA4u);
+    uint kind = uint(od.b.z);
+    float e = lerp(od.c.x, od.c.y, b8(h2, 2u));
+    float2 v = float2(q.x, q.y / e);
+    float s = 1.0 - dot(v, v);
+    if (s <= 0.0) return -2.0;
+    float dome = pow(s, od.b.y);
+    float ang = od.b.x;
+    if (ang > 0.0) {
+        uint h4 = lowbias32(gh ^ 0x2C1B3C6Du);
+        float hp = 0.92 + 0.3 * ((b8(h3, 0u) - 0.5) * v.x + (b8(h3, 1u) - 0.5) * v.y);
+        uint nf = kind == KIND_ROCK ? 5u : 2u;
+        for (uint k = 0; k < nf; k++) {
+            float g = 0.9 + 1.6 * b8(h4, k & 3u);
+            float t = 0.85 + 0.3 * b8(h3, (k + 2u) & 3u);
+            hp = min(hp, t + g * 0.25 - g * dot(v, FACET_DIRS[k]));
+        }
+        dome = lerp(dome, min(dome * 1.25, hp), ang);
+    }
+    if (kind == KIND_CRUMB) {
+        dome *= 0.85 + 0.15 * (v.x * (b8(h3, 0u) - 0.5) + v.y * (b8(h3, 1u) - 0.5)) * 4.0;
+    }
+    return dome;
+}
+
+// Octave o at camera-relative x: the highest grain above thr (m) among the 4 quadrant
+// cells x slots.
+Grain octave_eval(uint o, float2 x, float thr) {
+    Oct od = octs[o];
+    Grain best;
+    best.h = thr; best.id = 0u; best.lq = float2(0.0); best.hz = 0.0; best.ctr = float2(0.0); best.rot = float2(1.0, 0.0); best.found = false;
+    int4 cc4 = F.cam[o];
+    float2 frac = float2(asfloat(cc4.z), asfloat(cc4.w));
+    float cell = od.a.y;
+    float2 q = (frac + x) / cell;
+    float2 fq = floor(q);
+    float2 fr = q - fq;
+    int ox = fr.x < 0.5 ? -1 : 0;
+    int oy = fr.y < 0.5 ? -1 : 0;
+    int2 ci = cc4.xy + int2(fq);
+    uint slots = uint(od.b.w);
+    uint seed_o = F.iflags.y ^ (o * 0x51ED27u);
+    float shmax = uint(od.b.z) == KIND_CRUMB ? 1.6 : 1.3;
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+            int2 off = int2(ox + i, oy + j);
+            int2 cc = ci + off;
+            for (uint s = 0; s < slots; s++) {
+                // no `continue` in Slang loops: it hangs after naga (journal 2026-12-10)
+                uint gh = hash4(seed_o, cc.x, cc.y, s);
+                if (u01(gh) < od.a.z) {
+                    uint h1 = lowbias32(gh ^ 0x9E3779B9u);
+                    uint h2 = lowbias32(gh ^ 0x85EBCA6Bu);
+                    float d = od.a.x * exp2(-b8(h2, 0u));
+                    float hz = od.a.w * d;
+                    float bury = lerp(od.c.z, od.c.w, b8(h2, 1u));
+                    float a = 0.5 * d;
+                    float2 jit = float2(float(h1 & 65535u), float(h1 >> 16u)) * (1.0 / 65536.0);
+                    float2 ctr = (fq + float2(off) + jit) * cell - frac;
+                    float2 rel = x - ctr;
+                    if (hz * (shmax - bury) > best.h && dot(rel, rel) < a * a) {
+                        float2 rv = float2(b8(h2, 3u) - 0.5 + 1e-3, b8(gh, 1u) - 0.5);
+                        float2 cs = rv / length(rv);
+                        float2 lq = float2(cs.x * rel.x + cs.y * rel.y, -cs.y * rel.x + cs.x * rel.y) / a;
+                        float sh = grain_shape(od, gh, h2, lq);
+                        float h = hz * (sh - bury);
+                        if (sh >= -1.0 && h > best.h) {
+                            best.h = h; best.id = gh; best.lq = lq; best.hz = hz; best.ctr = ctr; best.rot = cs; best.found = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return best;
+}
+
+float grain_h(uint o, Grain g, float2 x) {
+    Oct od = octs[o];
+    uint h2 = lowbias32(g.id ^ 0x85EBCA6Bu);
+    float d = od.a.x * exp2(-b8(h2, 0u));
+    float bury = lerp(od.c.z, od.c.w, b8(h2, 1u));
+    float2 rel = x - g.ctr;
+    float2 cs = g.rot;
+    float a = 0.5 * d;
+    float2 lq = float2(cs.x * rel.x + cs.y * rel.y, -cs.y * rel.x + cs.x * rel.y) / a;
+    float sh = grain_shape(od, g.id, h2, lq);
+    if (sh < -1.0) sh = 0.0;
+    return g.hz * (sh - bury);
+}
+
+float3 grain_albedo(uint o, Grain g, float2 x) {
+    uint kind = uint(octs[o].b.z);
+    if (kind == KIND_ROCK) {
+        float u = rnd(g.id, 70u);
+        uint nl = F.iflags.z;
+        uint li = 0u;
+        for (uint k = 0; k < nl; k++) { if (u >= rc[k].w) li = k + 1u; }
+        li = min(li, nl - 1u);
+        float3 fresh = rc[li].rgb;
+        float yl = dot(fresh, float3(0.2126, 0.7152, 0.0722));
+        float4 rx = rc[4];
+        float gain = rx.y * (1.0 - 0.5 * rx.z + rx.z * rnd(g.id, 71u));
+        float3 c = (yl + (fresh - yl) * rx.x) * gain;
+        float lc = rx.w;
+        if (lc > 0.0) {
+            float sc = g.hz * 1.2;
+            float2 pl = x - g.ctr;
+            float off = float(g.id & 255u);
+            float n1 = vnoise(pl / sc + float2(off, off), g.id) * 0.65 + vnoise(pl / (sc * 0.3), g.id ^ 5u) * 0.35;
+            float cover = smoothstep(1.0 - lc - 0.06, 1.0 - lc + 0.06, n1);
+            float3 lcol = rnd(g.id, 72u) > 0.5 ? float3(0.30, 0.33, 0.10) : float3(0.035, 0.035, 0.03);
+            c = lerp(c, lcol, cover);
+        }
+        return c;
+    }
+    if (kind == KIND_SAND) {
+        float r = rnd(g.id, 84u);
+        float3 m = r > 0.8 ? float3(0.10, 0.09, 0.08) : float3(0.42, 0.38, 0.32);
+        return m * (0.8 + 0.4 * rnd(g.id, 85u));
+    }
+    return rc[5].rgb * (0.75 + 0.5 * rnd(g.id, 86u));
+}
+
+float weight(uint o, float foot) {
+    return smoothstep(FADE0 * foot, FADE1 * foot, octs[o].a.x);
+}
+
+// mean height (x) and 1 / mean albedo (yzw) at a footprint
+float4 table_at(float foot) {
+    float x = clamp((log2(foot) - LOG2_FOOT0) * PER_OCTAVE, 0.0, float(ENTRIES - 1));
+    int i = min(int(floor(x)), ENTRIES - 2);
+    return lerp(tbl[i], tbl[i + 1], x - float(i));
+}
+
+// ------------------------------------------------------------- the pass ------
+float3 enu(float3 v) { return float3(dot(F.c2e[0].xyz, v), dot(F.c2e[1].xyz, v), dot(F.c2e[2].xyz, v)); }
+float3 to_ecef(float3 v) { return float3(dot(F.e2w[0].xyz, v), dot(F.e2w[1].xyz, v), dot(F.e2w[2].xyz, v)); }
+
+// camera-axes position of the terrain at pixel p (w = 0: nothing drawn)
+float4 pos_at(int2 p) {
+    float d = vis_depth.Load(int3(p, 0));
+    if (d <= 0.0) return float4(0.0);
+    float2 ndc = float2((float(p.x) + 0.5) * F.res.z * 2.0 - 1.0, 1.0 - (float(p.y) + 0.5) * F.res.w * 2.0);
+    float zf = F.proj.z / d;
+    return float4(ndc.x * F.proj.x * zf, ndc.y * F.proj.y * zf, -zf, 1.0);
+}
+
+// Base tangent from finite differences at +-r px; one-sided where a side is sky or a
+// depth jump (silhouette).
+float3 tangent(int2 p, float4 c, int2 step) {
+    int2 lim = int2(int(F.res.x) - 1, int(F.res.y) - 1);
+    float4 a = pos_at(clamp(p + step, int2(0), lim));
+    float4 b = pos_at(clamp(p - step, int2(0), lim));
+    float zc = -c.z;
+    bool okA = a.w > 0.0 && abs(-a.z - zc) < 0.5 * zc;
+    bool okB = b.w > 0.0 && abs(-b.z - zc) < 0.5 * zc;
+    if (okA && okB) return a.xyz - b.xyz;
+    if (okA) return a.xyz - c.xyz;
+    if (okB) return c.xyz - b.xyz;
+    return float3(0.0);
+}
+
+struct Hit {
+    float t;        // along the (normalized) ray
+    int top;        // octave of the top grain, -1 = matrix
+    Grain g;
+};
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void micro_main(uint3 gid: SV_DispatchThreadID) {
+    int2 px = int2(gid.xy);
+    if (px.x >= int(F.res.x) || px.y >= int(F.res.y)) return;
+    float4 c = pos_at(px);
+    if (c.w <= 0.0) {
+        gb_surface.Store(uint2(px), float4(0.0));
+        gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, 1.0));
+        return;
+    }
+    float zc = -c.z;
+    float pixang = F.proj.w;
+    // base plane: slope over about 0.5 m of ground, at most 64 px
+    int r = int(clamp(round(0.5 / (zc * pixang)), 2.0, 64.0));
+    float3 tx = tangent(px, c, int2(r, 0));
+    float3 ty = tangent(px, c, int2(0, -r));
+    float3 nb_cam = cross(tx, ty);
+    float3 p0 = enu(c.xyz);
+    float3 nb = float3(0.0, 0.0, 1.0);
+    if (dot(nb_cam, nb_cam) > 0.0) {
+        nb = normalize(enu(nb_cam));
+        if (dot(nb, p0) > 0.0) nb = -nb;   // face the camera
+    }
+    // jittered view ray (normalized, ENU)
+    float2 ndc = float2((float(px.x) + 0.5 + F.jit.x) * F.res.z * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5 + F.jit.y) * F.res.w * 2.0);
+    float3 dir = normalize(enu(float3(ndc.x * F.proj.x, ndc.y * F.proj.y, -1.0)));
+    float nd = dot(nb, dir);
+    float foot = length(p0 - F.lod.xyz) * pixang;
+    float steep = smoothstep(0.25, 0.45, nb.z);
+    bool on = F.jit.z > 0.5 && nd < -1e-6 && steep > 0.0;
+    float t0 = nd < -1e-6 ? dot(nb, p0) / nd : length(p0);
+    if (!on) {
+        gb_surface.Store(uint2(px), float4(to_ecef(nb), 0.0));
+        gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, -1.0));
+        return;
+    }
+    float a = nd / nb.z;                   // d(height above the base plane) / dt, < 0
+    float2 gneg = nb.xy / nb.z;            // minus the base slope
+    float lxy = length(dir.xy);
+    float4 tb4 = table_at(foot);
+    float m = tb4.x;
+    uint n = F.iflags.x;
+    int maxs = int(F.iflags.w);
+
+    Hit hit;
+    hit.t = t0 - m / a;                    // the matrix plane, m below the terrain
+    hit.top = -1;
+    for (uint o = 0; o < n; o++) {
+        float w = weight(o, foot) * steep;  // 0 for every finer octave once 0 (sorted coarse to fine)
+        Oct od = octs[o];
+        float te = t0 + (w * od.x.x - m) / a;
+        // Lateral step: at most 0.25 d, and at most 2 sqrt(d foot(t)) so a ray that grazes a
+        // block misses at most about one pixel of it (a step of 0.25 d drew sawtooth
+        // silhouettes on blocks within a metre of the camera). Steps never exceed `maxs`:
+        // when they would, they widen so the march still reaches the end of the shell.
+        bool live = te < hit.t && w > 0.0;
+        float tend = hit.t;
+        float tp = te;
+        bool done = false;
+        int i = 0;
+        for (; live && !done && tp < tend && i < maxs; i++) {
+            float ft = max(tp * pixang, 1e-6);
+            float stepl = min(0.25 * od.a.x, F.lod.w * sqrt(od.a.x * ft));
+            float dtt = max(stepl / max(lxy, 1e-4), (tend - tp) / float(maxs - i));
+            float t = min(tp + dtt, tend);
+            float hs = a * (t - t0) + m;
+            Grain g = octave_eval(o, (dir * t).xy, hs / w);
+            if (g.found) {
+                // bisect down to `bisect_px` pixels at this distance
+                int kb = clamp(int(ceil(log2((t - tp) * lxy / (F.sun.w * ft)))), 1, 8);
+                float lo = tp;
+                float hi = t;
+                Grain gb = g;
+                for (int k = 0; k < kb; k++) {
+                    float mid = 0.5 * (lo + hi);
+                    float hm = a * (mid - t0) + m;
+                    Grain g2 = octave_eval(o, (dir * mid).xy, hm / w);
+                    if (g2.found) { hi = mid; gb = g2; } else { lo = mid; }
+                }
+                hit.t = hi;
+                hit.top = int(o);
+                hit.g = gb;
+                done = true;
+            }
+            tp = t;
+        }
+    }
+
+    float3 xh = dir * hit.t;
+    float3 nrm = nb;
+    float3 alb = rc[5].rgb;
+    if (hit.top >= 0) {
+        uint o = uint(hit.top);
+        float w = weight(o, foot) * steep;
+        float e = max(foot, 1e-3 * octs[o].a.x);
+        float dhx = w * (grain_h(o, hit.g, xh.xy + float2(e, 0.0)) - grain_h(o, hit.g, xh.xy - float2(e, 0.0))) / (2.0 * e);
+        float dhy = w * (grain_h(o, hit.g, xh.xy + float2(0.0, e)) - grain_h(o, hit.g, xh.xy - float2(0.0, e))) / (2.0 * e);
+        nrm = normalize(float3(gneg.x - dhx, gneg.y - dhy, 1.0));
+        alb = lerp(rc[5].rgb, grain_albedo(o, hit.g, xh.xy), w);
+    }
+
+    // sun visibility through the grain shells (octaves above about 2 px cast shadows)
+    float vis = 1.0;
+    float as_ = dot(nb, F.sun.xyz) / nb.z;
+    if (F.jit.w > 0.5) {
+        if (as_ <= 0.0) {
+            vis = 0.0;
+        } else {
+            float hs0 = a * (hit.t - t0) + m;
+            float sxy = length(F.sun.xy);
+            for (uint o = 0; o < n; o++) {
+                float w = weight(o, foot) * steep;
+                Oct od = octs[o];
+                float sw = w * smoothstep(2.0 * foot, 8.0 * foot, od.a.x);
+                float topo = w * od.x.x;
+                float tex = (topo - hs0) / as_;
+                int steps = (sw <= 0.0 || hs0 >= topo || w <= 0.0) ? 0 : clamp(int(ceil(tex * sxy / (0.3 * od.a.x))), 1, 8);
+                float dtau = tex / float(max(steps, 1));
+                bool blocked = false;
+                for (int i = 1; i <= steps && !blocked; i++) {
+                    float tau = dtau * float(i);
+                    float hs = hs0 + as_ * tau;
+                    Grain g = octave_eval(o, xh.xy + F.sun.xy * tau, hs / w);
+                    if (g.found) { vis *= 1.0 - sw; blocked = true; }
+                }
+            }
+        }
+    }
+    gb_surface.Store(uint2(px), float4(to_ecef(nrm), hit.t - t0));
+    gb_material.Store(uint2(px), float4(alb * tb4.yzw, vis));
+}
+
+// CPU vs GPU parity (tests): the point sample of src/ground.rs at probe points.
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void probe_main(uint3 gid: SV_DispatchThreadID) {
+    uint i = gid.x;
+    uint count, stride;
+    probe_in.GetDimensions(count, stride);
+    if (i >= count) return;
+    float4 p = probe_in[i];
+    float mh = 0.0;
+    int top = -1;
+    Grain gt;
+    gt.id = 0u;
+    uint n = F.iflags.x;
+    for (uint o = 0; o < n; o++) {
+        float w = p.z <= 0.0 ? 1.0 : weight(o, p.z);
+        if (w > 0.0) {
+            Grain g = octave_eval(o, p.xy, mh / w);
+            if (g.found && w * g.h > mh) { mh = w * g.h; top = int(o); gt = g; }
+        }
+    }
+    float3 alb = rc[5].rgb;
+    if (top >= 0) {
+        float w = p.z <= 0.0 ? 1.0 : weight(uint(top), p.z);
+        alb = lerp(rc[5].rgb, grain_albedo(uint(top), gt, p.xy), w);
+    }
+    probe_out[2 * i] = float4(mh, float(top), asfloat(gt.id), 0.0);
+    probe_out[2 * i + 1] = float4(alb, 0.0);
+}

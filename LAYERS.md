@@ -39,7 +39,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 |---|---|---|---|---|---|
 | [x] | `planet-shape` | Ellipsoid, geoid, cube-sphere tiling | B0-B1 | yes | M1 |
 | [x] | `terrain` | Elevation surface from DEM/lidar plus procedural refinement | B0-B4 | yes | M1 |
-| [ ] | `terrain-micro` | Rocks, pebbles, talus, erosion detail below data resolution | B3-B5 | yes | M0 |
+| [x] | `terrain-micro` | Rocks, pebbles, talus, erosion detail below data resolution | B3-B5 | yes | M1 |
 | [ ] | `geology` | Rock types, strata, outcrops, color and texture of stone | B1-B5 | | M0 |
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
 | [ ] | `snow-ice` | Snowpack, snow line, seasonal cover | B0-B5 | | M0 |

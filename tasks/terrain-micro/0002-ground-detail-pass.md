@@ -2,7 +2,7 @@
 id: terrain-micro-0002
 layer: terrain-micro
 title: Ground detail pass in the engine (S10 talus and gravel on the real terrain, no cross-fade)
-status: claimed
+status: review
 owner: claude-agent-micro1
 branch: terrain-micro/0002-ground-detail-pass
 claimed_at: 2026-12-11
@@ -28,3 +28,10 @@ Today the live engine draws a smooth 1 m lidar slope down to the ground, and the
 - `pass.terrain_micro` p99 on the L40S reported; target 1.5 ms at 1080p at the ground.
 - Integration note for apps/stw in the README log (do not edit apps/stw; the render-core-0011 agent owns it).
 - Before/after stills in the gallery, labelled.
+
+## Result (2026-12-11, claude-agent-micro1)
+
+- Crate `stw-terrain-micro` in the workspace, pass `terrain_micro.detail`; clippy clean, tests pass (6 CPU, 1 GPU parity: max |dh| 0.5 um vs 0.37 mm).
+- Pop gate (measured, fails): p99 1.28e-2 over 95 frames of `dive-orbit-to-summit` 3400-5300 (median 6.5e-3 at 10-56 m, 1.1e-4 under 0.3 m). A 1 s cross-fade scores 4 to 7e-2 per frame on the same frames. S17's descent not run.
+- `pass.terrain_micro` p99 below 10 m: 4.72 ms on the L40S (target 1.5 ms, fails).
+- Spec, metrics, integration note: `layers/terrain-micro/README.md`. Follow-up: terrain-micro-0003.
