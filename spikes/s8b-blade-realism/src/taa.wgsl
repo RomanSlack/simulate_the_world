@@ -62,7 +62,8 @@ fn fs_taa(@builtin(position) fc: vec4<f32>) -> @location(0) vec4<f32> {
     let uvp = vec2<f32>(cp.x / cp.w * 0.5 + 0.5, 0.5 - cp.y / cp.w * 0.5) * res;
     if (cp.w <= 0.0 || any(uvp < vec2<f32>(0.0)) || any(uvp > res)) { return vec4<f32>(c0, 1.0); }
     let h = log(1.0 + load_hist(uvp, dims));
-    let hc = clamp(h, m1 - 1.25 * sd, m1 + 1.25 * sd);
+    let gam = select(1.25, T.cam_delta.w, T.cam_delta.w > 0.0);
+    let hc = clamp(h, m1 - gam * sd, m1 + gam * sd);
     let o = mix(hc, log(1.0 + c0), T.params.x);
     return vec4<f32>(exp(o) - 1.0, 1.0);
 }

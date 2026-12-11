@@ -323,7 +323,14 @@ fn heat(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// Diagnostic switches (--debug N): 1 no cells, 2 no prickles, 4 no sun shadow, 8 no specular.
 static DEBUG_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-/// Optimisation switches under test (--opt N): 1 cell-free sun shadow beyond 0.3-0.6 um/px, 2 tighter march slope bound.
+thread_local! {
+    // TAA neighbourhood clip width in standard deviations (--taa-gamma, default 1.25).
+    static TAA_GAMMA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
+    // TAA blend weight of the current frame (--taa-alpha, default 0.1).
+    static TAA_ALPHA: std::cell::Cell<f32> = const { std::cell::Cell::new(0.1) };
+}
+/// Optimisation switches (--opt N, default 11 = 1 + 2 + 8; --opt 0 is the S8 path): 1 cell-free sun shadow beyond 0.3-0.6 um/px, 2 tighter march slope
+/// bound, 4 normals from the hit cell, 8 shadow samples inside the hit cell reuse it.
 static OPT_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 const EPI: &str = include_str!("epidermis.wgsl");
@@ -794,8 +801,8 @@ impl Gpu {
             u[0..16].copy_from_slice(&pvp.as_mat4().to_cols_array());
             u[16..32].copy_from_slice(&vp0.inverse().as_mat4().to_cols_array());
             let dlt = (cam.pos - pc).as_vec3();
-            u[32..36].copy_from_slice(&[dlt.x, dlt.y, dlt.z, 0.0]);
-            u[36..40].copy_from_slice(&[0.1, valid, look.jit.0 as f32, look.jit.1 as f32]);
+            u[32..36].copy_from_slice(&[dlt.x, dlt.y, dlt.z, TAA_GAMMA.with(|g| g.get())]);
+            u[36..40].copy_from_slice(&[TAA_ALPHA.with(|a| a.get()), valid, look.jit.0 as f32, look.jit.1 as f32]);
             self.queue.write_buffer(&self.taa_ub, 0, bytemuck::cast_slice(&u));
             *self.taa_state.borrow_mut() = Some((vp0, cam.pos));
         }
@@ -1667,7 +1674,9 @@ fn main() {
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s8b");
     std::fs::create_dir_all(&out).unwrap();
     DEBUG_BITS.store(val("--debug").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
-    OPT_BITS.store(val("--opt").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    OPT_BITS.store(val("--opt").and_then(|s| s.parse().ok()).unwrap_or(11), std::sync::atomic::Ordering::Relaxed);
+    TAA_GAMMA.with(|g| g.set(val("--taa-gamma").and_then(|s| s.parse().ok()).unwrap_or(0.0)));
+    TAA_ALPHA.with(|g| g.set(val("--taa-alpha").and_then(|s| s.parse().ok()).unwrap_or(0.1)));
     let mut gpu = Gpu::new(w, h, 8);
     let sc = build_scene(&mut gpu);
     eprintln!(
