@@ -25,7 +25,8 @@ pub fn data_dir() -> PathBuf {
 }
 
 fn lib_path() -> PathBuf {
-    data_dir().join("library-v3.bin") // v2: wood share by projected area; v3: S5c growth
+    // v2: wood share by projected area; v3: S5c growth; v4: wood share of first hits (e12)
+    data_dir().join("library-v4.bin")
 }
 
 pub fn library() -> forest::Library {
@@ -33,7 +34,10 @@ pub fn library() -> forest::Library {
         return l;
     }
     let t0 = std::time::Instant::now();
-    let l = forest::build_library();
+    let mut l = forest::Library::load(&data_dir().join("library-v3.bin")).unwrap_or_else(forest::build_library);
+    for i in 0..l.variants.len() {
+        sfit::visible_wood(&l.variants[i], &mut l.vols[i]);
+    }
     eprintln!("library built in {:.1} s", t0.elapsed().as_secs_f64());
     l.save(&lib_path());
     l
@@ -339,38 +343,42 @@ pub const F_NV: u32 = 8; // mu_v bins
 pub const F_NP: u32 = 9; // dphi bins
 
 fn ftab_path() -> PathBuf {
-    data_dir().join("ftab-v2.bin") // v2: F from G0 tiles + V calibration
+    data_dir().join("ftab-v4.bin") // v3: F from 5 cm G0 tiles + V calibration per mip; v4: precise hit points
 }
 
 /// Far-field stand material and volume-level radiance calibration, from orthographic tile
-/// renders (120 m x 120 m, two tiles) for every (mu_s, mu_v, dphi) bin:
-/// - F table: G0 (every needle, contact shadows) radiance per unit sun irradiance (BRF / pi) and
-///   view coverage; sun off with a uniform sky gives the white-sky factor per mu_v.
-/// - V calibration: crown radiance of G0 over that of the volume level (forced level 3), on
-///   pixels fully covered in both, per direction for the sun term and per mu_v for the sky term
-///   (ADR 0010 rule 9: fitted against the finer level, on rendered output).
+/// renders (two 38.4 m tiles at 5 cm pixels, 768 x 768, one sample per pixel) for every
+/// (mu_s, mu_v, dphi) bin:
+/// - F table: tile mean radiance of G0 (every needle, contact shadows) per unit sun irradiance
+///   (BRF / pi) and view coverage; sun off with a uniform sky gives the white-sky factor per mu_v.
+/// - V calibration per mip m: the volume level is rendered at the same pixels with the
+///   footprint of mip m (pixel S0 2^m for mip choice and cone radius); both images are box
+///   filtered to S0 2^m pixels and the calibration is G0 / V crown radiance over coarse pixels
+///   fully covered in both (R per footprint, ADR 0010 rule 9: fitted against the finer level on
+///   rendered output), on the first tile. Per direction for the sun term, per mu_v for the sky term.
 /// Structure and optics only: the sun direction and sky radiance stay runtime inputs (rule 4).
 fn cmd_bake(a: &[String]) {
     let o = Opts::parse(a);
     let lib = library();
-    let (w, h) = (192u32, 192u32);
-    let g = Gpu::new(&lib, w, h);
-    let half = 60.0f64;
+    let n: u32 = std::env::var("S12_BAKE_N").ok().and_then(|s| s.parse().ok()).unwrap_or(768);
+    let g = Gpu::new(&lib, n, n);
+    let half = 0.5 * n as f64 * forest::S0 as f64;
     let t0 = std::time::Instant::now();
     let nt = (F_NS * F_NV * F_NP) as usize;
-    let mut tab = vec![[0f32; 4]; 2 * nt]; // F, then V calibration
-    let mut ws = vec![[0f32; 4]; 16]; // white-sky factor, then V sky calibration
-    // returns (mean radiance rgb, mean coverage, per-pixel (rgb, cov) of all tiles)
-    let render = |mus: f64, muv: f64, dphi: f64, sun_on: bool, level: f32| -> ([f64; 3], f64, Vec<[f32; 4]>) {
-        let mut acc = [0f64; 3];
-        let mut cov = 0.0;
-        let mut px_all = Vec::new();
-        for off in [[0.0, 0.0], [517.3, -311.9]] {
+    let nm = forest::NMIP;
+    let mut tab = vec![[1f32; 4]; (1 + nm) * nt]; // F, then V calibration per mip
+    let mut ws = vec![[1f32; 4]; F_NV as usize * (1 + nm)]; // white-sky factor, then sky calibration per mip
+    // per-pixel (rgb, coverage) of both tiles; `fp` = footprint used for LOD and cones
+    let render = |mus: f64, muv: f64, dphi: f64, sun_on: bool, level: f32, fp: f64, tiles: usize| -> Vec<[f32; 4]> {
+        let mut px_all = Vec::with_capacity(tiles * (n * n) as usize);
+        for off in [[0.0, 0.0], [517.3, -311.9]].iter().take(tiles) {
             let sv = (1.0 - muv * muv).max(0.0).sqrt();
             let d = [-sv, 0.0, -muv]; // camera looks along d; view direction v = -d has azimuth 0
             let ss = (1.0 - mus * mus).max(0.0).sqrt();
             let sun = [ss * dphi.cos(), ss * dphi.sin(), mus];
-            let dist = 3000.0;
+            // camera 24 m above the tile centre along the view ray (orthographic, so only f32
+            // precision depends on it; 3000 m darkened G0 by 25% through self-shadowing)
+            let dist: f64 = std::env::var("S12_BAKE_DIST").ok().and_then(|s| s.parse().ok()).unwrap_or(24.0 / muv);
             let ctr = [off[0], off[1], 6.0];
             let cam = [ctr[0] - d[0] * dist, ctr[1] - d[1] * dist, ctr[2] - d[2] * dist];
             let mut right = [d[1], -d[0], 0.0]; // d x z
@@ -383,8 +391,7 @@ fn cmd_bake(a: &[String]) {
             let up = [right[1] * d[2] - right[2] * d[1], right[2] * d[0] - right[0] * d[2], right[0] * d[1] - right[1] * d[0]];
             let f = |v: [f64; 3], x: f64| [v[0] as f32, v[1] as f32, v[2] as f32, x as f32];
             let mut u = g.base_uni();
-            let px = 2.0 * half / h as f64;
-            u.cam_pos = f(cam, px / dist);
+            u.cam_pos = f(cam, fp / dist);
             u.cam_fwd = f(d, 0.0);
             u.cam_right = f(right, 1.0);
             u.cam_up = f(up, half);
@@ -393,57 +400,108 @@ fn cmd_bake(a: &[String]) {
             u.sun_e = if sun_on { [1.0, 1.0, 1.0, 0.2666f32.to_radians()] } else { [0.0, 0.0, 0.0, 0.2666f32.to_radians()] };
             u.sky = if sun_on { [0.0; 4] } else { [1.0, 1.0, 1.0, 0.0] };
             u.lodp = [level, 1e9, 1.0, o.mipbias];
-            u.misc[2] = 1;
+            u.misc[2] = 1 | 64; // F off, V uncalibrated
             u.misc2[1] = o.step;
             u.misc2[3] = 0.0014;
-            g.run(false, &u, 0, 4);
-            let px = g.readback();
-            let n = (w * h) as f64;
-            for p in px.chunks(8) {
-                for c in 0..3 {
-                    acc[c] += p[c] as f64 / n / 2.0;
-                }
-                cov += p[4] as f64 / n / 2.0;
+            g.run(false, &u, 0, 1);
+            for p in g.readback().chunks(8) {
                 px_all.push([p[0], p[1], p[2], p[4]]);
             }
         }
-        (acc, cov, px_all)
+        px_all
     };
-    // crown radiance ratio G0 / V over pixels fully covered in both
-    let ratio = |a: &[[f32; 4]], b: &[[f32; 4]]| -> [f32; 4] {
-        let (mut sa, mut sb, mut n) = ([0f64; 3], [0f64; 3], 0usize);
+    // box filter by `f` per tile: (rgb, coverage) per coarse pixel
+    let down = |px: &[[f32; 4]], f: usize| -> Vec<[f32; 4]> {
+        let nn = n as usize;
+        let m = nn / f;
+        let nt = px.len() / (nn * nn);
+        let mut out = vec![[0f32; 4]; nt * m * m];
+        for t in 0..nt {
+            for y in 0..nn {
+                for x in 0..nn {
+                    let p = px[t * nn * nn + y * nn + x];
+                    let o = &mut out[t * m * m + (y / f) * m + x / f];
+                    for c in 0..4 {
+                        o[c] += p[c] / (f * f) as f32;
+                    }
+                }
+            }
+        }
+        out
+    };
+    let mean = |px: &[[f32; 4]]| -> [f64; 4] {
+        let mut a = [0f64; 4];
+        for p in px {
+            for c in 0..4 {
+                a[c] += p[c] as f64 / px.len() as f64;
+            }
+        }
+        a
+    };
+    // G0 / V crown radiance over coarse pixels covered > 0.99 in both; None if too few
+    let ratio = |a: &[[f32; 4]], b: &[[f32; 4]]| -> Option<[f32; 4]> {
+        let (mut sa, mut sb, mut k) = ([0f64; 3], [0f64; 3], 0usize);
         for (x, y) in a.iter().zip(b) {
             if x[3] > 0.99 && y[3] > 0.99 {
                 for c in 0..3 {
                     sa[c] += x[c] as f64;
                     sb[c] += y[c] as f64;
                 }
-                n += 1;
+                k += 1;
             }
         }
-        let r = |c: usize| if n > 50 && sb[c] > 0.0 { (sa[c] / sb[c]) as f32 } else { 1.0 };
-        [r(0), r(1), r(2), n as f32]
+        if k < 32 || sb.iter().any(|&v| v <= 0.0) {
+            return None;
+        }
+        Some([(sa[0] / sb[0]) as f32, (sa[1] / sb[1]) as f32, (sa[2] / sb[2]) as f32, k as f32])
     };
+    // calibration per mip for one direction; a mip without enough covered pixels takes the finer one
+    let cal = |mus: f64, muv: f64, dphi: f64, sun_on: bool, g0: &[[f32; 4]]| -> Vec<[f32; 4]> {
+        let mut out: Vec<[f32; 4]> = Vec::new();
+        for m in 0..nm {
+            let f = 1usize << m;
+            let fp = forest::S0 as f64 * f as f64;
+            let v = render(mus, muv, dphi, sun_on, 3.0, fp, 1);
+            let r = ratio(&down(&g0[..v.len()], f), &down(&v, f)).unwrap_or_else(|| out.last().map(|l| [l[0], l[1], l[2], 0.0]).unwrap_or([1.0, 1.0, 1.0, 0.0]));
+            out.push(r);
+        }
+        out
+    };
+    let s0 = forest::S0 as f64;
     let mut log = String::new();
+    if std::env::var("S12_BAKE_TEST").is_ok() {
+        // one direction: tile means and crown ratio (debug for bake precision and masks)
+        let g0 = render(0.8125, 0.6875, 1.5708, true, 0.0, s0, 1);
+        let v = render(0.8125, 0.6875, 1.5708, true, 3.0, s0, 1);
+        println!("bake test n {n}: G0 mean {:?} V mean {:?} crown ratio {:?}", mean(&g0), mean(&v), ratio(&g0, &v));
+        return;
+    }
     for iv in 0..F_NV {
         let muv = (iv as f64 + 0.5) / F_NV as f64;
-        let (s, _, pg) = render(0.5, muv, 0.0, false, 0.0);
-        let (_, _, pv) = render(0.5, muv, 0.0, false, 3.0);
+        let g0 = render(0.5, muv, 0.0, false, 0.0, s0, 2);
+        let s = mean(&g0);
         ws[iv as usize] = [s[0] as f32, s[1] as f32, s[2] as f32, 0.0];
-        ws[8 + iv as usize] = ratio(&pg, &pv);
+        let c = cal(0.5, muv, 0.0, false, &g0);
+        for m in 0..nm {
+            ws[F_NV as usize * (1 + m) + iv as usize] = c[m];
+        }
+        log.push_str(&format!("{}\n", serde_json::json!({"sky": true, "mu_v": muv, "white_sky": &ws[iv as usize][..3], "C_G0": s[3], "V_cal": c})));
         for is in 0..F_NS {
             let mus = (is as f64 + 0.5) / F_NS as f64;
             for ip in 0..F_NP {
                 let dphi = ip as f64 / (F_NP - 1) as f64 * std::f64::consts::PI;
-                let (r, c, pg) = render(mus, muv, dphi, true, 0.0);
-                let (_, cv, pv) = render(mus, muv, dphi, true, 3.0);
+                let g0 = render(mus, muv, dphi, true, 0.0, s0, 2);
+                let r = mean(&g0);
                 let i = (is + F_NS * (iv + F_NV * ip)) as usize;
-                tab[i] = [(r[0] / mus) as f32, (r[1] / mus) as f32, (r[2] / mus) as f32, c as f32];
-                tab[nt + i] = ratio(&pg, &pv);
-                log.push_str(&format!("{}\n", serde_json::json!({"mu_s": mus, "mu_v": muv, "dphi": dphi, "brf_pi": &tab[i][..3], "C_G0": c, "C_V": cv, "V_cal": tab[nt + i]})));
+                tab[i] = [(r[0] / mus) as f32, (r[1] / mus) as f32, (r[2] / mus) as f32, r[3] as f32];
+                let c = cal(mus, muv, dphi, true, &g0);
+                for m in 0..nm {
+                    tab[(1 + m) * nt + i] = c[m];
+                }
+                log.push_str(&format!("{}\n", serde_json::json!({"mu_s": mus, "mu_v": muv, "dphi": dphi, "brf_pi": &tab[i][..3], "C_G0": r[3], "V_cal": c})));
             }
         }
-        eprintln!("bake mu_v {muv:.3}: white-sky {:?} sky cal {:?}  {:.0} s", ws[iv as usize], ws[8 + iv as usize], t0.elapsed().as_secs_f64());
+        eprintln!("bake mu_v {muv:.3}: white-sky {:?}  sky cal per mip {:?}  {:.0} s", ws[iv as usize], (0..nm).map(|m| ws[F_NV as usize * (1 + m) + iv as usize]).collect::<Vec<_>>(), t0.elapsed().as_secs_f64());
         std::fs::write(data_dir().join("bake.jsonl"), &log).unwrap();
     }
     let mut b = Vec::new();
@@ -455,13 +513,14 @@ fn cmd_bake(a: &[String]) {
 
 pub fn load_ftab(g: &mut Gpu) -> bool {
     let Ok(b) = std::fs::read(ftab_path()) else { return false };
-    let n = 2 * (F_NS * F_NV * F_NP) as usize;
-    if b.len() != n * 16 + 16 * 16 {
+    let k = 1 + forest::NMIP;
+    let n = k * (F_NS * F_NV * F_NP) as usize;
+    if b.len() != (n + k * F_NV as usize) * 16 {
         return false;
     }
     let tab: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&b[..n * 16]);
     let ws: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&b[n * 16..]);
-    g.set_ftab([F_NS, F_NV, 2 * F_NP], &tab, &ws);
+    g.set_ftab([F_NS, F_NV, k as u32 * F_NP], &tab, &ws);
     true
 }
 

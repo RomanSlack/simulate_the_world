@@ -14,9 +14,10 @@ export CARGO_TARGET_DIR=/data/stw/cargo-target/s12
 cargo build --release --offline
 B=$CARGO_TARGET_DIR/release/s12-forest
 L=../../tools/gpu-lock
-$B lib            # grow 9 S5b firs, needles, pruned levels, voxels, phase table (about 90 s, cached)
-$B kfit           # volume coverage fit against full geometry (about 4 min CPU, cached)
-$L --shared $B bake                                   # far-field stand BRF table from volume tiles
+$B lib            # grow 9 S5c firs, needles, pruned levels, voxels, visible wood share (about 45 s, cached)
+$B kfit           # volume coverage fit against full geometry (about 3 min CPU, cached)
+$B sfit           # visible-facet shading tables of the volume level (about 1 min CPU, cached)
+$L --shared $B bake                                   # far-field BRF + per-mip volume calibration from G0 tiles (GPU)
 $L --shared ./refs.sh 32 side60 cam                   # brute-force references (any suns/observers/distances)
 $L --shared ./ladder.sh eng 64 side60 cam             # engine at the same views
 python3 analyze.py cmp ref-cam-side60-200 eng-cam-side60-200 --log results.jsonl
@@ -25,15 +26,15 @@ $L ./bench.sh base           # timing: exclusive lock, nvidia-smi every 100 ms, 
 python3 report.py bench base --chart frametime.png   # keeps only frames whose window was all P0 at >= 2,500 MHz
 $L --shared $B pop pop1      # S7 pop metric along the approach
 $B ctest 3                   # per-tree directional coverage, geometry vs volume per mip (CPU)
-# CPU smoke tests without the GPU (llvmpipe, 2 of 9 variants because of its 128 MB binding limit):
-S12_CPU=1 S12_NVAR=2 $B eng t --dist 30 --res 320x180 --nof --frames 16
+# CPU smoke tests without the GPU (llvmpipe, 1 of 9 variants because of its 128 MB binding limit):
+S12_CPU=1 S12_NVAR=1 $B eng t --dist 30 --res 320x180 --nof --frames 16
 ```
 
 Outputs go to `$STW_DATA/spikes/s12/` (`img/` holds `.f32` with 8 floats per pixel: rgb, 1, coverage, J, ground flag, 0).
 
 ## What was built
 
-**Trees.** S5b growth (`growth.rs` is a copy of S5b `lib.rs`, config `needles,ret`: 20 x 1.4 mm needles, 1,200 per m of shoot, retained 14 years) grows a 5 x 5 stand of subalpine fir at 2.5 m spacing for 80 years; the inner 3 x 3 trees become 9 variants, 10.8 to 13.7 m tall, 428k to 716k needles each. Needles are flat strips (S5b phyllotaxis), wood is cylinders. Placement: 2.5 m cells, a tree survives with probability 0.78 (1,248 stems/ha), jitter, rotation, scale 0.85 to 1.15, variant, all from integer hashes of the cell (identical in Rust and WGSL; stand-in for `ObjectKey` on level-22 cells).
+**Trees.** S5c growth (`growth.rs` is a copy of S5c `lib.rs` from branch `worktree-agent-a347950d40aa2e42e`, config `needles,ret,shade,fol`: shaded buds keep some vigour, retained needles count for branch retention). It grows a 5 x 5 stand of subalpine fir at 2.5 m spacing for 80 years; the inner 3 x 3 trees become 9 variants, 10.8 to 13.7 m tall, 1.04 M to 1.63 M needles each (12.4 M primitives in all). Stand LAI (one-sided needle area per ground area) is 4.3, against 1.8 with the S5b trees the spike started on (coordinator: S5b crowns too open) and 5.1 to 6.7 in the literature for subalpine fir. S5c trunks are a bit thick for their height (S5c's own caveat); not corrected here. Needles are flat strips (S5b phyllotaxis), wood is cylinders. Placement: 2.5 m cells, a tree survives with probability 0.78 (1,248 stems/ha), jitter, rotation, scale 0.85 to 1.15, variant, all from integer hashes of the cell (identical in Rust and WGSL; stand-in for `ObjectKey` on level-22 cells).
 
 **Renderer.** One WGSL compute shader, software BVH ray tracing for every level and for the reference (no rasterizer), so reference and engine share geometry, placement and optics exactly. Optics: needle reflectance (0.040, 0.085, 0.032), transmittance (0.012, 0.045, 0.008), bark 0.16/0.13/0.11, ground 0.12/0.10/0.075, sun 0.2666 deg radius, uniform sky.
 
@@ -46,12 +47,12 @@ Outputs go to `$STW_DATA/spikes/s12/` (`img/` holds `.f32` with 8 floats per pix
 | G0 | every needle | none | to 1.3 m |
 | G1 | 1/4 of needles by hash, widened 4x (area kept) | Cook et al. 2007 stochastic simplification | 1.3 to 5 m |
 | G2 | 1/16 of needles, widened 16x; wood kept | same | 5 to 21 m |
-| V | per-tree voxel volume, 5 cm to 1.6 m in 6 mips, SGGX diagonal, coverage-fitted | voxels measured by 8x8 rays per axis through G0 (keeps clumping inside a voxel); mips by the exact axis-ray transmittance prefilter; a sigma scale per (mip, zenith) fitted so each tree's directional coverage equals G0 (`kfit.rs`); phase table from G0 needle and wood facets | 21 to 84 m in, everything beyond |
-| F | stand material on the ground: BRF(sun zenith, view zenith, relative azimuth) + coverage + white-sky factor | baked from orthographic tile renders of V over all sun directions (structure and optics only, sun is a runtime input) | 2.5 to 4 km blend |
+| V | per-tree voxel volume, 5 cm to 1.6 m in 6 mips, SGGX diagonal, coverage-fitted | extinction measured by 8x8 rays per axis through G0 per voxel (keeps clumping inside a voxel); mips by the exact axis-ray transmittance prefilter; a sigma scale per (variant, mip, zenith) fitted so each tree's directional coverage equals G0 (`kfit.rs`); wood share from G0 first hits (`visible_wood`); shading from tables measured on G0 first hits (`sfit.rs`); radiance calibrated per (mip, sun and view direction) against G0 tiles (`bake`) | 21 to 84 m in, everything beyond |
+| F | stand material on the ground: BRF(sun zenith, view zenith, relative azimuth) + coverage + white-sky factor | baked from orthographic G0 tile renders at 5 cm pixels (two 51 m tiles) over 8 x 8 x 9 sun and view directions (structure and optics only, sun is a runtime input) | 2.5 to 4 km linear blend |
 
 Transitions: G0 to G1 and G1 to G2 are continuous by hash (non-survivors fade out by hash threshold, survivors widen with the blend); G2 to V moves an explicit fraction `e = 3 - l` of G2 by hash while the volume holds `(l - 2)` of the density (one representation per element at full weight). Inside V the mip follows the footprint continuously.
 
-**Shadows.** Sun visibility is a cone trace through the voxel mips with the sun's angular radius (penumbra comes out of the mip), sky visibility is 4 cones (Crassin et al. 2011). Every level, the ground and the far material are shadowed by the same volume, so camera and sun see consistent occluders at V and beyond.
+**Shadows.** Each occluder scale is counted once. Below the cone start d0 = max(footprint / 2, 5 cm), geometry levels trace an any-hit shadow ray through the trees' own LOD geometry (contact shadows; without them G0 was 15.5% too bright against the reference). Beyond d0, sun visibility is a cone trace through the voxel mips with the sun's angular radius (penumbra comes out of the mip), sky visibility is 4 cones (Crassin et al. 2011). The volume level replaces the sub-d0 part with the measured visible-facet tables, and evaluates its cones at 4 opacity-quantile points per pixel. Every level, the ground and the far material are shadowed by the same volume, so camera and sun see consistent occluders at V and beyond.
 
 ## Results
 

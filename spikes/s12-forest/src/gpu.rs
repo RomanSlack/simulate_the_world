@@ -252,7 +252,7 @@ impl Gpu {
         // visible-facet shading table (sfit.rs); S12_NOS=1: zeros (falls back to the facet phase table)
         let st = if std::env::var("S12_NOS").is_ok() { vec![0.0f32; (crate::sfit::SL * crate::sfit::SV * crate::sfit::SP * crate::sfit::SM + crate::sfit::SV) * 4] } else { crate::sfit::sfit(lib, 3, &crate::data_dir().join("sfit-v3.bin")) };
         let stab = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("stab"), contents: bytemuck::cast_slice(&st), usage: sto });
-        let fmeta = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("fmeta"), contents: bytemuck::cast_slice(&[[1f32; 4]; 16]), usage: sto });
+        let fmeta = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("fmeta"), contents: bytemuck::cast_slice(&[[1f32; 4]; 64]), usage: sto }); // 8 white-sky + 8 x 6 sky calibration
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,

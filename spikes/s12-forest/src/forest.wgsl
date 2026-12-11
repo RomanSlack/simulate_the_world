@@ -425,6 +425,27 @@ fn camera_ray(px: vec2f) -> array<vec3f, 2> {
 }
 
 // ground (z = 0) distance along a ray, or 1e30
+// Precise primary hit point. Far from the camera, o + d t carries an f32 error of about
+// t x 1e-7 (1.6 mm at 16 km, more than a needle is wide, and well over the 0.1 to 0.2 mm
+// shadow-ray offset), so shadow rays self-intersect and far views come out too dark. Re-trace a
+// 4 cm segment that starts 2 cm before the hit: positions near the target are exact to a few
+// microns. Falls back to the original hit if the slightly shifted ray misses.
+struct RHit { h: Hit, p: vec3f }
+fn refine(o: vec3f, d: vec3f, h: Hit, use_lod: bool) -> RHit {
+    var r: RHit;
+    r.h = h;
+    r.p = o + d * h.t;
+    if h.kind == 99u || h.t < 20.0 { return r; }
+    let o2 = o + d * (h.t - 0.02);
+    let h2 = trace_geom(o2, d, 0.04, false, use_lod);
+    if h2.kind != 99u {
+        r.h = h2;
+        r.h.t = h.t - 0.02 + h2.t;
+        r.p = o2 + d * h2.t;
+    }
+    return r;
+}
+
 fn ground_t(o: vec3f, d: vec3f) -> f32 {
     if d.z >= 0.0 { return 1e30; }
     return -o.z / d.z;
@@ -447,7 +468,8 @@ fn ref_main(@builtin(global_invocation_id) gid: vec3u) {
     var gnd = 0.0;
     for (var depth = 0u; depth < 12u; depth++) {
         let tg = ground_t(o, d);
-        let h = trace_geom(o, d, min(tg, 1e29), false, false);
+        let rh = refine(o, d, trace_geom(o, d, min(tg, 1e29), false, false), false);
+        let h = rh.h;
         var n: vec3f;
         var rho: vec3f;
         var tau = vec3f(0.0);
@@ -464,7 +486,7 @@ fn ref_main(@builtin(global_invocation_id) gid: vec3u) {
             if depth == 0u { gnd = 1.0; }
         } else {
             if depth > 0u && (u.misc.z & FLAG_DIRECT_ONLY) != 0u { break; }
-            p = o + d * h.t;
+            p = rh.p;
             n = h.n;
             if h.kind == 0u { rho = RHO_N * h.alb; tau = TAU_N * h.alb; } else { rho = RHO_W; }
             if depth == 0u { cov = 1.0; }
@@ -625,27 +647,37 @@ fn phase_n(l: vec3f, v: vec3f) -> vec4f {
 
 // far-field stand material: radiance per unit sun irradiance from a BRF table baked by
 // rendering the volume level over a tile (structure + optics only; sun is an input)
-// V calibration (bake): G0 / V crown radiance, rgb for the sun term (second half of the ftab
-// texture), and per mu_v for the sky term (fmeta[8..15]); 1 when no bake is loaded
-fn vcal_sun(v: vec3f) -> vec3f {
+// V calibration (bake): G0 / V crown radiance per mip, rgb for the sun term (texture blocks 1..6
+// of 9 dphi layers after the F table) and per mu_v for the sky term (fmeta[8 (1 + m) + i]);
+// 1 when no bake is loaded. Linear between mips.
+const NCALZ: f32 = 63.0; // 9 dphi layers x (F + 6 mips)
+fn vcal_sun1(v: vec3f, m: f32) -> vec3f {
     let lh = normalize(vec2f(u.sun.x, u.sun.y) + vec2f(1e-9, 0.0));
     let vh = normalize(vec2f(v.x, v.y) + vec2f(1e-9, 0.0));
     let dphi = acos(clamp(dot(lh, vh), -1.0, 1.0));
-    let tc = vec3f(clamp(u.sun.z, 0.0, 1.0), clamp(abs(v.z), 0.0, 1.0), (9.5 + dphi / PI * 8.0) / 18.0);
+    let tc = vec3f(clamp(u.sun.z, 0.0, 1.0), clamp(abs(v.z), 0.0, 1.0), (9.0 * (1.0 + m) + dphi / PI * 8.0 + 0.5) / NCALZ);
     return textureSampleLevel(ftab, samp, tc, 0.0).rgb;
 }
-fn vcal_sky(v: vec3f) -> vec3f {
+fn vcal_sun(v: vec3f, mip: f32) -> vec3f {
+    let m0 = floor(mip);
+    return mix(vcal_sun1(v, m0), vcal_sun1(v, min(m0 + 1.0, NMIP - 1.0)), mip - m0);
+}
+fn vcal_sky1(v: vec3f, m: u32) -> vec3f {
     let fi = clamp(abs(v.z) * 8.0 - 0.5, 0.0, 7.0);
     let i0 = u32(floor(fi));
     let i1 = min(i0 + 1u, 7u);
-    return mix(fmeta[8u + i0].xyz, fmeta[8u + i1].xyz, fi - f32(i0));
+    return mix(fmeta[8u * (1u + m) + i0].xyz, fmeta[8u * (1u + m) + i1].xyz, fi - f32(i0));
+}
+fn vcal_sky(v: vec3f, mip: f32) -> vec3f {
+    let m0 = u32(floor(mip));
+    return mix(vcal_sky1(v, m0), vcal_sky1(v, min(m0 + 1u, u32(NMIP) - 1u)), mip - floor(mip));
 }
 
 fn far_field(v: vec3f, sky: vec3f) -> vec4f {
     let lh = normalize(vec2f(u.sun.x, u.sun.y) + vec2f(1e-9, 0.0));
     let vh = normalize(vec2f(v.x, v.y) + vec2f(1e-9, 0.0));
     let dphi = acos(clamp(dot(lh, vh), -1.0, 1.0));
-    let tc = vec3f(clamp(u.sun.z, 0.0, 1.0), clamp(v.z, 0.0, 1.0), (dphi / PI * 8.0 + 0.5) / 18.0);
+    let tc = vec3f(clamp(u.sun.z, 0.0, 1.0), clamp(v.z, 0.0, 1.0), (dphi / PI * 8.0 + 0.5) / NCALZ);
     let b = textureSampleLevel(ftab, samp, tc, 0.0);   // rgb = sun BRF/pi (radiance per irradiance), a = coverage
     // sky term: radiance per unit uniform sky radiance, per mu_v bin (8 bins), from fmeta
     let fi = clamp(v.z * 8.0 - 0.5, 0.0, 7.0);
@@ -684,8 +716,11 @@ fn eng_main(@builtin(global_invocation_id) gid: vec3u) {
     var g: Hit;
     g.kind = 99u;
     g.t = tmax;
+    var gp = vec3f(0.0);
     if fblend < 1.0 {
-        g = trace_geom(o, d, tmax, false, true);
+        let rg = refine(o, d, trace_geom(o, d, tmax, false, true), true);
+        g = rg.h;
+        gp = rg.p;
     }
     let tend = select(tmax, g.t, g.kind != 99u);
 
@@ -780,8 +815,9 @@ fn eng_main(@builtin(global_invocation_id) gid: vec3u) {
             amb = (RHO_N * a.x + TAU_N * a.y) * wn[b] + RHO_W * a.z * ww[b];
         }
         if (u.misc.z & FLAG_NOCAL) == 0u {
-            sunr *= vcal_sun(v);
-            amb *= vcal_sky(v);
+            let cm = clamp(log2(2.0 * r0 / S0) + u.lodp.w, 0.0, NMIP - 1.0); // footprint mip at the hit
+            sunr *= vcal_sun(v, cm);
+            amb *= vcal_sky(v, cm);
         }
         col += sunE * vs * sunr + skyL * vk * amb;
     }
@@ -789,7 +825,7 @@ fn eng_main(@builtin(global_invocation_id) gid: vec3u) {
     var jv = 0.0;
     // background: geometry hit, ground, or sky
     if g.kind != 99u {
-        let p = o + d * g.t;
+        let p = gp;
         var n = g.n;
         if dot(n, d) > 0.0 { n = -n; }
         let r0 = max(g.t * pang * 0.5, S0 * 0.5);

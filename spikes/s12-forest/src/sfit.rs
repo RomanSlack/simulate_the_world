@@ -183,3 +183,78 @@ pub fn sfit(lib: &forest::Library, nv: usize, path: &std::path::Path) -> Vec<f32
     eprintln!("sfit done in {:.0} s", t0.elapsed().as_secs_f64());
     tab
 }
+
+/// Wood share of what is seen, per voxel and mip: the area share puts the trunk and branches
+/// inside a crown on equal footing with the needles that hide them, which makes the volume
+/// level too red (bark 0.16 vs needle 0.04 reflectance, e12). First hits of G0 from outside the
+/// tree (8 zenith bins above the horizon, 4 azimuths, 4 cm grid) are counted per mip-0 voxel
+/// by kind and summed up the mips; the stored share is (wood hits + area share) / (hits + 1),
+/// so voxels never hit first keep the area share.
+pub fn visible_wood(var: &forest::Variant, vol: &mut forest::Volume) {
+    let spacing = 0.04f32;
+    let d0 = vol.dims[0];
+    let mut cnt = vec![[0f32; 2]; d0[0] * d0[1] * d0[2]]; // wood hits, all hits
+    for iv in 0..8 {
+        let muv = (iv as f32 + 0.5) / 8.0;
+        let sv = (1.0 - muv * muv).sqrt();
+        for ia in 0..4 {
+            let ar = (ia as f32 * 90.0 + 22.5 * iv as f32).to_radians();
+            let vdir = [sv * ar.cos(), sv * ar.sin(), muv];
+            let d = [-vdir[0], -vdir[1], -vdir[2]];
+            let e1 = norm(cross(d, [0.0, 0.0, 1.0]));
+            let e2 = cross(e1, d);
+            let ctr = [0.0f32, 0.0, (var.bmin[2] + var.bmax[2]) * 0.5];
+            let ext = (var.bmax[2] - var.bmin[2]).max(var.bmax[0] - var.bmin[0]) * 0.6;
+            let nn = (2.0 * ext / spacing) as usize;
+            let hits: Vec<(usize, bool)> = (0..nn * nn)
+                .into_par_iter()
+                .filter_map(|k| {
+                    let a = -ext + ((k % nn) as f32 + 0.5) * spacing;
+                    let b = -ext + ((k / nn) as f32 + 0.5) * spacing;
+                    let o = [ctr[0] + e1[0] * a + e2[0] * b - d[0] * 40.0, ctr[1] + e1[1] * a + e2[1] * b - d[1] * 40.0, ctr[2] + e1[2] * a + e2[2] * b - d[2] * 40.0];
+                    let (t, pi) = closest(var, o, d, 1e9)?;
+                    let x = [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t];
+                    let mut idx = [0usize; 3];
+                    for k in 0..3 {
+                        idx[k] = (((x[k] - vol.origin[k]) / forest::S0).floor().max(0.0) as usize).min(d0[k] - 1);
+                    }
+                    Some((idx[0] + d0[0] * (idx[1] + d0[1] * idx[2]), var.prims[0][pi as usize].kind == 1))
+                })
+                .collect();
+            for (i, w) in hits {
+                cnt[i][1] += 1.0;
+                if w {
+                    cnt[i][0] += 1.0;
+                }
+            }
+        }
+    }
+    let (mut tw, mut th) = (0.0f64, 0.0f64);
+    for c in &cnt {
+        tw += c[0] as f64;
+        th += c[1] as f64;
+    }
+    let mut c = cnt;
+    for m in 0..vol.dims.len() {
+        let dm = vol.dims[m];
+        if m > 0 {
+            let pd = vol.dims[m - 1];
+            let mut nc = vec![[0f32; 2]; dm[0] * dm[1] * dm[2]];
+            for z in 0..pd[2] {
+                for y in 0..pd[1] {
+                    for x in 0..pd[0] {
+                        let s = c[x + pd[0] * (y + pd[1] * z)];
+                        let o = &mut nc[x / 2 + dm[0] * (y / 2 + dm[1] * (z / 2))];
+                        o[0] += s[0];
+                        o[1] += s[1];
+                    }
+                }
+            }
+            c = nc;
+        }
+        for (t, h) in vol.data[m].iter_mut().zip(&c) {
+            t[3] = (h[0] + t[3]) / (h[1] + 1.0);
+        }
+    }
+    eprintln!("visible wood: {:.3} of {} first hits", tw / th.max(1.0), th);
+}
