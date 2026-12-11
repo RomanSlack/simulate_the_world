@@ -2,9 +2,9 @@
 id: spikes-s5
 layer: spikes
 title: "S5: grow a real tree deterministically; measure cost, size, and replay exactness"
-status: claimed
+status: done
 owner: claude-agent-s5
-branch: (agent worktree)
+branch: worktree-agent-af2fac0fba4d5285d
 claimed_at: 2026-12-10
 depends: []
 metric: seconds to grow one 80-year conifer; MB of grown structure; replay hash equality
