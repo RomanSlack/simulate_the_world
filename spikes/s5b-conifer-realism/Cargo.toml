@@ -1,0 +1,18 @@
+[package]
+name = "s5b-conifer-realism"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Throwaway spike. Never imported by engine code.
+[workspace]
+
+[dependencies]
+rayon = "1"
+blake3 = "1"
+
+[profile.release]
+debug = 1
+
+[profile.test]
+opt-level = 3
