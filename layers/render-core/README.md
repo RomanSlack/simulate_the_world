@@ -1,6 +1,6 @@
 # Layer: Render core (`render-core`)
 
-**Maturity:** M1 (Specced), code present: crate `stw-render-core` (GPU context, frame graph v0 with per-pass timing, visibility buffer with the hardware raster path). Not yet in a Dive, so not M2.
+**Maturity:** M1 (Specced), code present: crate `stw-render-core` (GPU context, frame graph v0 with grouped or per-pass timing, visibility buffer with the hardware raster path, GPU frustum and two-pass Hi-Z culling, depth-order ladder). Not yet in a Dive, so not M2.
 **Bands:** all (B0 to B6)
 **Depends on:** `core-coords` (camera-relative f32 offsets, local frames), `flight-camera` (`CameraState`), `streaming` (cluster pools and residency), `procgen-core` (node keys)
 **Depended on by:** every layer that draws or computes on the GPU (`terrain`, `atmosphere`, `clouds`, `grass`, `materials`, `lighting-gi`, `camera-optics`, ...), `bench` (frame timings)
@@ -90,7 +90,9 @@ Frame graph guarantees (implemented, `src/graph.rs`):
 - **One wgpu pass per registered pass**, with timestamps at its begin and end (copy passes get encoder timestamps). The whole command buffer is bracketed by two encoder timestamps, so `gpu_ms_total` includes work outside passes and `render.timer_coverage` exposes it.
 - **Transients** declared with `declare_transient` are pooled by greedy interval assignment over their first and last use in execution order: buffers with disjoint lifetimes share one allocation (sized to the largest; bind with `resources.binding(id)` for the declared size); textures share only when size and format match, because wgpu cannot alias different textures without `wgpu-hal`.
 - **Dispatch guard.** Passes only see wrappers (`ComputeEncoder`, `RasterEncoder`) that count dispatches and draws. Over `max_dispatches`: panic in debug (`GuardMode::Panic`), listed in `FrameReport::guard_violations` in release (`GuardMode::Report`). Rules from S2: no pass loops many dispatches over one read-write buffer; use indirect dispatch, or split into passes.
-- **No readback waits.** Timestamps resolve into a ring of 8 query buffers mapped asynchronously; `run_frame` only polls. Frame pacing: before recording frame N the graph waits until frame N - `max_frames_in_flight` (default 3) has finished, as a swapchain would; it never waits on the previous frame. Windowed loops are paced by present as usual.
+- **No readback waits.** Timestamps resolve into a ring of 8 query buffers mapped asynchronously; `run_frame` only polls. Frame pacing: before recording frame N the graph waits until frame N - `max_frames_in_flight` (default 3) has finished, as a swapchain would; it never waits on the current or previous frame. Lead decision (2026-12-10): waiting on frame N-3's fence is allowed; the rule forbids blocking on the current frame. Windowed loops are paced by present as usual.
+- **Timing groups.** Each timestamp costs about 2 us of GPU time (render-core-0002), so normal frames time pass groups and full per-pass timing is a profiling mode (lead decision, 2026-12-10). `FrameGraph::set_timing_group(pass, group)` puts a pass in a group; with `timing = TimingMode::Groups` (the default) a run of adjacent passes of one group is one timed span reported under the group name (a split group reports the sum of its spans); passes without a group are timed alone, so graphs that declare no groups behave as before. `TimingMode::PerPass` times every pass. Name groups like budget lines: the culled visibility path is the group `render.cull_visbuffer`. A group span also covers the gaps between its passes, which per-pass timing does not see (0.02 ms on the culled path, see Metrics), so group numbers are the honest budget numbers.
+- **Ordering limit of v0.** The three-phase rule cannot express "read the state between two read-write passes" or "read last frame's contents before this frame's writer". The culled path works around it by declaring read-only uses as read-write (same-phase passes keep registration order; a test asserts the resulting order). An explicit ordering edge (`add_order(before, after)`) is the clean fix when a second layer needs it.
 
 ### Shared frame resources (names and formats are the contract)
 
@@ -98,12 +100,16 @@ Frame graph guarantees (implemented, `src/graph.rs`):
 |---|---|---|
 | `frame.uniforms` | uniform buffer | view rotation (f32, no translation), reversed-Z infinite projection, TAA jitter, frame index, sim time ticks, render and output resolution, `pre_exposure` |
 | `frame.anchors` | storage buffer of `vec4<f32>` | camera-relative anchor offsets, indexed by anchor slot |
-| `vis.buffer` | storage buffer, one `u64` per render pixel | high 32 bits: reversed-Z depth as float bits (larger is closer, written with `atomicMax`); low 32 bits: visible-cluster index (25 bits) and triangle index within the cluster (7 bits). 0 means sky |
+| `vis.buffer` | storage buffer, one `u64` per render pixel | high 32 bits: reversed-Z depth as float bits (larger is closer, written with `atomicMax`); low 32 bits: cluster pool index (25 bits) and triangle index within the cluster (7 bits). 0 means sky. Changed in render-core-0005 from "visible-cluster index": the pool index is stable across culling and frames, so a culled frame equals a brute-force frame bit for bit and `materials` reads the header directly |
 | `vis.depth` | `Depth32Float` | reversed-Z, for hardware raster and volumes; equals `vis.buffer` depth after resolve |
 | `vis.material_id` | `R16Uint` | per pixel material id from the cluster header, for `materials` to bin its resolve passes; `0xffff` where nothing was drawn |
 | `color.hdr` | `Rgba16Float` | linear scene radiance multiplied by `pre_exposure` (avoids f16 overflow: Lagarde and de Rousiers, "Moving Frostbite to PBR", 2014) |
 | `vis.motion` | `Rg16Float` | screen-space motion vectors for upscaling and temporal filters |
-| `cull.visible_clusters` | storage buffer + indirect args | visible cluster instances this frame (GPU-written). Today only `cull.draw_args` exists (`[384, cluster count, 0, 0]`, written by `vis::upload_clusters`); the visible-cluster index is the cluster index until culling (render-core-0005) lands |
+| `cull.candidates` | storage buffer of `u32` | input: cluster pool indices to consider this frame (selection's output). Uploaded by `cull::Culling::set_candidates` until GPU selection (render-core-0006) writes it |
+| `cull.visible_clusters`, `cull.draw_args` | storage buffer of `u32` + `[384, count, 0, 0]` | clusters drawn by the main raster pass (instance i draws `cull.visible_clusters[i]`), GPU-written by `render.cull_main`. Without culling (`vis::add_visibility`) only `cull.draw_args` exists, written by `vis::upload_clusters` with the cluster count |
+| `cull.visible_clusters_post`, `cull.draw_args_post` | same | clusters hidden in the previous frame's pyramid but visible in this frame's, drawn by the post raster pass |
+| `cull.hzb` | storage buffer of `u32` | Hi-Z pyramid of `vis.buffer` after the main raster pass: levels 1 to 6 (2 to 64 px blocks), minimum (farthest) reversed-Z depth per block as float bits, levels packed one after another. Read by the next frame's main cull |
+| `cull.status` | storage buffer of `u32` per candidate | 1 outside frustum, 2 drawn main, 3 drawn post, 4 occluded, 5 list overflow (must stay 0). For statistics and the debug view |
 | `select.requests` | readback ring, at most 4,096 node keys per frame | missing nodes in priority order (largest screen-space error first) for `streaming` **(S1b)** |
 
 ### Cluster format (what generator layers write into `streaming`'s pools)
@@ -123,9 +129,27 @@ Frame graph guarantees (implemented, `src/graph.rs`):
 
 Limits (128 triangles, 256 vertices, 8-bit local indices) are provisional until S1b and the first non-heightfield generator (grass) confirm them.
 
+### Culling (render-core-0005)
+
+```rust
+let mut c = cull::add_culled_visibility(&mut graph, &gpu, w, h, max_candidates); // registers the 8 passes below
+vis::upload_clusters(&mut graph, &gpu, &pool);          // pool buffers (unchanged API)
+c.set_candidates(&graph, &gpu, &indices);               // when the candidate list changes
+vis::write_anchors(&graph, &gpu, &anchors_rel);         // camera-relative anchors, per frame
+c.set_camera(&graph, &gpu, view_proj, cam_now - cam_prev, CullMode::FrustumOcclusion, frame); // once per frame
+c.reset_history();                                      // camera cut
+```
+
+Passes, in graph order, all in timing group `render.cull_visbuffer`: `render.vis_clear` (copy), `render.cull_reset` (copy: indirect arguments and counters), `render.cull_main` (1 dispatch: frustum, then the previous frame's pyramid reprojected with the previous view-projection and the f64 camera delta), `render.vis_raster_hw` (main list, clears depth), `render.cull_hzb` (1 dispatch: one 256-thread group per 64 x 64 tile builds levels 1 to 6), `render.cull_post` (1 indirect dispatch over the clusters the main cull hid, tested against this frame's pyramid), `render.vis_raster_hw_post` (post list, loads depth), `render.vis_resolve` (loads depth in this path). Three culling dispatches per frame.
+
+Rules the implementation keeps (shader comments in `shaders/cull.slang`):
+- No false negatives by construction: the post test uses depth drawn this frame, and the post draw only adds closer surfaces, so whatever it rejects is hidden in the final image too. The previous frame's pyramid only decides how much work lands in the post pass. Bounds are the cube around the bounding sphere, radius inflated by 0.1%; anything crossing the near plane, off screen, or wider than 64 px is treated as visible.
+- `CullMode::DrawAll` draws every candidate through the same passes (brute force, the reference for `render.cull_false_negative`); `CullMode::Frustum` skips occlusion.
+- Not yet: GPU-written candidate count (the main dispatch is sized on the CPU), per-instance transforms (clusters are culled by their own bounds; instanced content such as trees needs an instance level first), wave-aggregated atomics (one global atomic per visible cluster is 0.017 ms for 76 k candidates today).
+
 ### Timings for the bench
 
-`FrameTimings { frame_index, cpu_ms_frame, cpu_ms_record, gpu_ms_total, passes: Vec<(name, gpu_ms)>, dispatches, draws }`, delivered by `FrameGraph::drain_timings` once the GPU has finished the frame (typically 2 to 3 frames late with the default pacing), from a ring of query buffers mapped asynchronously (no waits in the frame loop). Without timestamp support (some software adapters) frames are delivered at once with NaN GPU times. This is what `bench` turns into scorecards.
+`FrameTimings { frame_index, cpu_ms_frame, cpu_ms_record, gpu_ms_total, passes: Vec<(name, gpu_ms)>, dispatches, draws }`, `passes` holds groups and ungrouped passes in `TimingMode::Groups` (default) and every pass in `TimingMode::PerPass`, delivered by `FrameGraph::drain_timings` once the GPU has finished the frame (typically 2 to 3 frames late with the default pacing), from a ring of query buffers mapped asynchronously (no waits in the frame loop). Without timestamp support (some software adapters) frames are delivered at once with NaN GPU times. This is what `bench` turns into scorecards.
 
 ### Upscaling
 

@@ -69,6 +69,34 @@ fn timings_arrive_late_and_cover_the_frame() {
 }
 
 #[test]
+fn timing_groups_share_one_span_and_per_pass_mode_times_everything() {
+    use stw_render_core::TimingMode;
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = three_pass_graph(&gpu, 256);
+    g.set_timing_group("test.p1", "test.group");
+    g.set_timing_group("test.p2", "test.group");
+    let run = |g: &mut FrameGraph| {
+        for _ in 0..4 {
+            g.run_frame(&gpu).unwrap();
+        }
+        g.finish(&gpu);
+        g.drain_timings()
+    };
+    let grouped = run(&mut g);
+    assert_eq!(g.timing, TimingMode::Groups, "groups are the default");
+    for t in &grouped {
+        assert_eq!(t.passes.iter().map(|p| p.0).collect::<Vec<_>>(), ["test.group", "test.p3"]);
+        let cov = t.timer_coverage();
+        assert!(cov > 0.5 && cov <= 1.0 + 1e-9, "coverage {cov}");
+    }
+    g.timing = TimingMode::PerPass;
+    for t in run(&mut g) {
+        assert_eq!(t.passes.iter().map(|p| p.0).collect::<Vec<_>>(), ["test.p1", "test.p2", "test.p3"]);
+    }
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
+
+#[test]
 fn dispatch_guard_reports_in_report_mode() {
     let gpu = GpuContext::headless().unwrap();
     let mut g = FrameGraph::new(&gpu, 8);

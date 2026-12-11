@@ -458,9 +458,7 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
     let t = Instant::now();
     let mut lists: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for &f in window.iter().chain(test_frames.iter().flat_map(|&f| (f - history..=f).collect::<Vec<_>>()).collect::<Vec<_>>().iter()) {
-        if !lists.contains_key(&f) {
-            lists.insert(f, pool.candidates(scene::stress_camera(f)));
-        }
+        lists.entry(f).or_insert_with(|| pool.candidates(scene::stress_camera(f)));
     }
     let gen_s = t.elapsed().as_secs_f64();
     let max_cand = lists.values().map(|l| l.len()).max().unwrap() as u32;
@@ -468,7 +466,7 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
     eprintln!(
         "cull: pool {} clusters ({} MB vertices), candidates per frame max {max_cand} mean {mean_cand:.0}, generated in {gen_s:.1} s",
         pool.set.headers.len(),
-        pool.set.vertices.len() * 16 >> 20
+        (pool.set.vertices.len() * 16) >> 20
     );
     let mut g = new_graph(gpu, 16);
     let mut c = cull::add_culled_visibility(&mut g, gpu, w, h, max_cand);
@@ -524,8 +522,11 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
 
     // Timing over the stress window, frames in path order, looping. The frame after
     // each wrap jumps back along the path (a camera cut) and is excluded.
+    // The CPU side of a stress frame (anchors for the whole 300 k cluster pool, about
+    // 5 MB, plus the candidate list) takes several ms on this loaded machine, so the
+    // ballast is about 3 ms to keep the GPU busy (bench rule 4).
     BusyPass::import_buffer(&mut g, gpu, TA, 1 << 20);
-    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 2048)));
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 6144)));
     let secs = if quick { 3.0 } else { 12.0 };
     let mut timing = serde_json::Map::new();
     for (name, mode, per_pass, secs) in [
@@ -539,7 +540,7 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
         let mut k = 0usize;
         let mut step = |g: &mut FrameGraph, c: &mut cull::Culling| {
             let f = window[k % window.len()];
-            let prev = (k % window.len() != 0).then(|| f - 1);
+            let prev = (!k.is_multiple_of(window.len())).then(|| f - 1);
             stress_frame(g, gpu, c, &pool, &lists[&f], f, prev, mode);
             let r = g.run_frame(gpu).unwrap();
             if prev.is_none() {
@@ -587,7 +588,52 @@ fn mode_cull(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> V
     }
     g.timing = stw_render_core::TimingMode::Groups;
     assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    drop(g);
+
+    // High depth complexity: fixed-clusters (10 k clusters, depth complexity 57), static
+    // camera, so the previous frame's pyramid is exact. Shows what Hi-Z buys when there
+    // is something to hide.
+    let (set, vp) = scene::fixed_clusters(1, 10_000, w, h);
+    let n = set.headers.len() as u32;
+    let mut g = new_graph(gpu, 16);
+    let mut c = cull::add_culled_visibility(&mut g, gpu, w, h, n);
+    vis::upload_clusters(&mut g, gpu, &set);
+    c.set_candidates(&g, gpu, &(0..n).collect::<Vec<_>>());
+    BusyPass::import_buffer(&mut g, gpu, TA, 1 << 20);
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 2048)));
+    let mut fixed = serde_json::Map::new();
+    let mut brute_buf = Vec::new();
+    for (name, mode) in [("brute_force", CullMode::DrawAll), ("culled", CullMode::FrustumOcclusion)] {
+        c.reset_history();
+        for f in 0..3 {
+            c.set_camera(&g, gpu, vp, glam::Vec3::ZERO, mode, f);
+            g.run_frame(gpu).unwrap();
+        }
+        let buf = vis::read_vis_buffer(&mut g, gpu);
+        let st = c.read_stats(&mut g, gpu);
+        if mode == CullMode::DrawAll {
+            brute_buf = buf.clone();
+        }
+        let fneg = brute_buf.iter().zip(&buf).filter(|(a, b)| a != b).count();
+        let warm = warm_up(&mut g, gpu, clk);
+        let t0 = clk.now();
+        let (timings, wall) = run_for(&mut g, gpu, if quick { 2.0 } else { 5.0 });
+        let t1 = clk.now();
+        let group: Vec<f64> = timings[5.min(timings.len())..]
+            .iter()
+            .map(|x| x.passes.iter().filter(|p| p.0 != "bench.ballast").map(|p| p.1).sum::<f64>())
+            .collect();
+        let busy = timings.iter().map(|x| x.gpu_ms_total).sum::<f64>() / wall;
+        eprintln!("cull fixed_clusters {name}: {st:?}, false negatives {fneg}, p50 {:.4} p99 {:.4}", pct(&group, 0.5), pct(&group, 0.99));
+        fixed.insert(
+            name.into(),
+            json!({ "false_negative_px": fneg, "stats": format!("{st:?}"), "cull_visbuffer_ms": stats(&group),
+                    "warm_before_measuring": warm, "power": clk.window(t0, t1), "gpu_busy_fraction": busy }),
+        );
+    }
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
     json!({
+        "fixed_clusters": fixed,
         "path": "stress-1000mph-100m stand-in: level 447.04 m/s at 100 m AGL over S1-style procedural terrain, 4 px cells, 30 km, all directions",
         "window_frames": [window[0], window[window.len() - 1]],
         "pool_clusters": pool.set.headers.len(), "candidates_max": max_cand, "candidates_mean": mean_cand,

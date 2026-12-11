@@ -1,0 +1,29 @@
+# Bench scene: render-core/depth-ladder (render-core-0007).
+# One pair of parallel surfaces per decade of camera distance d, 10^7 m down to 10^-5 m.
+# The far surface sits `separation` x d behind the near one and has the larger cluster
+# id, so an exact depth tie also counts as an error. Drawn through the engine path:
+# f64 ECEF anchors, stw_core_coords::rel (f64 difference, then f32),
+# stw_core_coords::view_proj_rte (reversed-Z infinite projection), the visibility raster
+# pass with its 64-bit atomicMax. Generated, not stored: stw_render_core::ladder::decade_scene.
+
+name = "render-core/depth-ladder"
+generator = "stw_render_core::ladder::decade_scene"
+decades = [-5, 7]             # exponents of the camera distance in metres
+separation = 0.001            # of the camera distance
+near_fraction = 0.05          # of the camera distance (fault injection: 1e-6)
+resolution = [1920, 1080]
+camera = "ECEF (6378137 + d, 0, 0) looking down -X, 60 deg vertical FOV"
+surfaces = "near: 9 x 9 grid, half-size 0.25 d, cluster 0; far: half-size 0.3 d, cluster 1"
+
+[metric]
+name = "render.depth_order_errors"
+definition = "interior pixels of the near surface (3 x 3 neighbourhood inside its CPU-reference footprint) where the far surface won; pixels showing nothing are reported as missing_px"
+threshold = 0
+run = "target/release/rc-bench ladder"
+
+[fault_injections]
+# Each must report errors > 0 at 1080p, proving the metric can fail.
+conventional_depth_near_1e-6 = "depth rounded to a conventional float depth buffer's 2^-24 spacing, near = 1e-6 d"
+f32_subtraction = "camera-relative offset formed in f32 instead of f64"
+# Reported, expected 0: reversed-Z float depth does not depend on the near plane.
+near_1e-6 = "reversed Z, near = 1e-6 d"

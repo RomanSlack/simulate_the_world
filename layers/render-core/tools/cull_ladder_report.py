@@ -30,7 +30,7 @@ def cull(run, out):
         x0, z0, s, st = line.split(",")
         rows.append((float(x0), float(z0), float(s), int(st)))
     fig = plt.figure(figsize=(16, 6.2), dpi=100)
-    ax = fig.add_axes([0.03, 0.08, 0.3, 0.84])
+    ax = fig.add_axes([0.06, 0.08, 0.28, 0.84])
     half = 1500.0
     for st, (label, color) in STATUS.items():
         patches = [Rectangle((x0, z0), s, s) for x0, z0, s, t in rows if t == st and abs(x0 - cam[0]) < half + s and abs(z0 - cam[2]) < half + s]
@@ -51,11 +51,11 @@ def cull(run, out):
     ax2.set_axis_off()
     t = r["timing"]["culled"]["cull_visbuffer_ms"]
     ax2.set_title(
-        f"stress-1000mph-100m stand-in, frame 1800, 1080p. Green: main pass, orange: post pass. "
-        f"False negatives vs brute force: {c['false_negative_px']} px. Cull + raster p50 {t['p50']:.3f} ms, p99 {t['p99']:.3f} ms",
+        f"stress-1000mph-100m stand-in, frame 1800, 1080p. Green: drawn in the main pass, orange: post pass.\n"
+        f"False negatives vs brute force: {c['false_negative_px']} px. Cull + raster (render.cull_visbuffer) p50 {t['p50']:.3f} ms, p99 {t['p99']:.3f} ms",
         fontsize=10,
     )
-    fig.savefig(out, quality=85) if str(out).endswith(".jpg") else fig.savefig(out)
+    fig.savefig(out, pil_kwargs={"quality": 85} if str(out).endswith(".jpg") else None)
     print("wrote", out, out.stat().st_size // 1024, "KB")
 
 
