@@ -1,0 +1,36 @@
+{
+  "stac_version": "1.0.0",
+  "type": "Feature",
+  "id": "era5-arco-2012-06-25",
+  "description": "ERA5 hourly reanalysis, 0.25 deg, 37 pressure levels plus single-level fields, for the default Natural Present weather day (clouds-0004). 16 variables x 24 hours = 384 Zarr chunks, read anonymously over HTTPS from Google's public ARCO-ERA5 store (no account, no credentials). Input of pipeline/clouds/build_snapshot.py.",
+  "properties": {
+    "datetime": null,
+    "start_datetime": "2012-06-25T00:00:00Z",
+    "end_datetime": "2012-06-25T23:00:00Z",
+    "collected": ["2012-06-25T00:00:00Z", "2012-06-25T23:00:00Z"],
+    "published": "2020 (Hersbach et al., QJRMS 146); ARCO-ERA5 store v3",
+    "url": "https://storage.googleapis.com/gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3",
+    "store_id": "gs://gcp-public-data-arco-era5/ar/full_37-1h-0p25deg-chunk-1.zarr-v3",
+    "time_index": "hours since 1900-01-01T00 (store time[0] = 0); 2012-06-25T00 = 985992, checked against the store's time coordinate by pipeline/clouds/arco.py",
+    "variables": ["cloud_base_height", "fraction_of_cloud_cover", "geopotential", "geopotential_at_surface", "high_cloud_cover", "land_sea_mask", "low_cloud_cover", "medium_cloud_cover", "specific_cloud_ice_water_content", "specific_cloud_liquid_water_content", "surface_pressure", "total_cloud_cover", "total_column_cloud_ice_water", "total_column_cloud_liquid_water", "u_component_of_wind", "v_component_of_wind"],
+    "raw_path": "$STW_DATA/raw/era5_arco/2012-06-25/",
+    "files": 384,
+    "bytes": 9857292613,
+    "sha256": "1c5733073296aedb789849e3f7385ceafdfb67c4d2186bd2b6e948ff56b0777f",
+    "sha256_definition": "sha256 over the sorted lines '<var> <time index> <sha256 of compressed chunk>\\n' of raw_path/manifest.jsonl (per-chunk checksums are in that manifest)",
+    "license_class": "cc-by",
+    "license": "CC BY 4.0, as listed for ERA5 on the Copernicus Climate Data Store dataset pages (doi:10.24381/cds.bd0915c6 pressure levels, 10.24381/cds.adbb2d47 single levels). Note: https://apps.ecmwf.int/datasets/licences/era5 showed a C3S licence page rather than CC BY text when checked on 2026-12-10; the CDS dataset pages are taken as authoritative. The Google ARCO pages state no separate licence.",
+    "attribution": "Contains modified Copernicus Climate Change Service information 2012 (ERA5, Hersbach et al. 2020). Neither the European Commission nor ECMWF is responsible for any use that may be made of the Copernicus information or data it contains.",
+    "datum": {
+      "horizontal": "ERA5 regular lat/lon 0.25 deg grid, point values at nodes, latitude 90 to -90, longitude 0 to 359.75; IFS model sphere (R = 6,371,229 m), treated as geodetic WGS84 latitude and longitude",
+      "vertical": "pressure levels (hPa) and geopotential (m^2/s^2); converted by build_snapshot.py to geometric height on the 6,371,229 m sphere, then to WGS84 ellipsoidal height with the EGM2008 undulation (raw/egm2008, 2.5 arcmin)",
+      "pixel": "pixel-is-point",
+      "source_document": "https://confluence.ecmwf.int/display/CKB/ERA5%3A+data+documentation"
+    }
+  },
+  "links": [
+    {"rel": "about", "href": "https://cloud.google.com/storage/docs/public-datasets/era5"},
+    {"rel": "cite-as", "href": "https://doi.org/10.24381/cds.bd0915c6"},
+    {"rel": "cite-as", "href": "https://doi.org/10.24381/cds.adbb2d47"}
+  ]
+}

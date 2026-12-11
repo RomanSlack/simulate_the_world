@@ -7,6 +7,7 @@ members = [
     "layers/atmosphere",
     "layers/camera-optics",
     "layers/celestial",
+    "layers/clouds",
     "layers/core-coords",
     "layers/flight-camera",
     "layers/ocean",
@@ -39,6 +40,7 @@ winit = "0.30"
 blake3 = "1"
 rayon = "1"
 zstd = "0.13"
+ruzstd = "0.7" # pure-Rust zstd decoder (clouds weather snapshots)
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -54,4 +56,6 @@ opt-level = 3
 [profile.dev.package.stw-world-state]
 opt-level = 3
 [profile.dev.package.blake3]
+# clouds tests build a 128^3 noise volume and 2^20-sample CDF tables (minutes unoptimized).
+[profile.dev.package.stw-clouds]
 opt-level = 3
