@@ -2,9 +2,9 @@
 id: ocean-0001
 layer: ocean
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-water
-branch:
+branch: worktree-agent-aa80c7800666d45ba
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/ocean (M0 to M1)

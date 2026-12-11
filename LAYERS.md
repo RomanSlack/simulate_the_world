@@ -43,9 +43,9 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | [ ] | `geology` | Rock types, strata, outcrops, color and texture of stone | B1-B5 | | M0 |
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
 | [ ] | `snow-ice` | Snowpack, snow line, seasonal cover | B0-B5 | | M0 |
-| [ ] | `water-lakes` | Great Salt Lake, ponds, marsh: shoreline, color, waves | B0-B4 | yes | M0 |
+| [x] | `water-lakes` | Great Salt Lake, ponds, marsh: shoreline, color, waves | B0-B4 | yes | M1 |
 | [ ] | `water-rivers` | Jordan River, canyon streams, flow | B1-B4 | | M0 |
-| [ ] | `ocean` | Global oceans as seen from orbit and coast | B0-B3 | yes | M0 |
+| [x] | `ocean` | Global oceans as seen from orbit and coast | B0-B3 | yes | M1 |
 
 ## Sky and Light
 
