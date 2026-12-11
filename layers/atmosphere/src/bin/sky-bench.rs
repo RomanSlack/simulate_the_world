@@ -310,10 +310,14 @@ fn timing(frames: usize) {
         st.frame.width = w;
         st.frame.height = h;
     };
-    // Untimed warm-up: pipelines, clocks.
-    for i in 0..300 {
+    // Untimed warm-up: pipelines, clocks. 300 frames (about 1 s) left the GPU at
+    // 1,440 MHz on 2026-12-11; boost takes several seconds of load.
+    let warm = std::time::Instant::now();
+    let mut i = 0;
+    while i < 300 || warm.elapsed().as_secs_f64() < 8.0 {
         set_frame(i);
         g.run_frame(&gpu).unwrap();
+        i += 1;
     }
     g.finish(&gpu);
     g.drain_timings();
