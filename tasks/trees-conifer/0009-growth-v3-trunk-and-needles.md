@@ -2,10 +2,10 @@
 id: trees-conifer-0009
 layer: trees-conifer
 title: growth@3, settle needle area per shoot metre, then trunk vs silhouette
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-trees3
+branch: trees-conifer/0009-growth-v3
+claimed_at: 2026-12-11
 depends: [trees-conifer-0002]
 metric: trees/realism_heldout
 ---

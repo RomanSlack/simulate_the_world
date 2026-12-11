@@ -2,10 +2,10 @@
 id: celestial-0009
 layer: celestial
 title: Refit the Sun and Moon series to public-domain DE440 (release blocker)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-de440
+branch: celestial/0009-de440-refit
+claimed_at: 2026-12-11
 depends: [celestial-0003, celestial-0008]
 metric: celestial.moon_pos_err_arcsec, celestial.sun_pos_err_arcsec (must not regress)
 ---
