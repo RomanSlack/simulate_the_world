@@ -57,7 +57,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
 | [x] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M1 |
 | [ ] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur | B3-B6 | yes | M0 |
-| [ ] | `camera-optics` | Exposure, tone mapping, lens, depth of field, microscope optics | all | yes | M0 |
+| [x] | `camera-optics` | Observers (camera, eye, microscope): exposure, adaptation, glare, lens, depth of field, display mapping | all | yes | M1 |
 
 ## Plants
 

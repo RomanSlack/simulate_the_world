@@ -2,9 +2,9 @@
 id: camera-optics-0001
 layer: camera-optics
 title: Write the layer spec (reach M1)
-status: claimed
+status: done
 owner: claude-agent-optics
-branch:
+branch: camera-optics/0001-write-layer-spec
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/camera-optics (M0 to M1)
