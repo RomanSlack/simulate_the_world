@@ -4,11 +4,9 @@
 [workspace]
 resolver = "3"
 members = [
-members = [
     "layers/atmosphere",
     "layers/camera-optics",
     "layers/celestial",
-]
     "layers/core-coords",
     "layers/flight-camera",
     "layers/planet-shape",
