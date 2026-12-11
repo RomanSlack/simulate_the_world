@@ -5,7 +5,8 @@
 Renders and arch.json come from `conifer-eval measure <tag>` under $TC_MEASURE (default
 $STW_DATA/trees-conifer/measure). Reference statistics are spike S5c's refstats-s5c.json
 (segmented once by `spikes/s5c-crown-density/score.py refs`), or with
-TC_REFSTATS=refstats-tc0010.json the extended set from `refs.py` (trees-conifer-0010);
+TC_REFSTATS=refstats-tc0010.json the extended set from `refs.py` (trees-conifer-0010;
+refstats-tc0012.json adds the owner-supplied photos of trees-conifer-0012);
 the photos and their statistics stay under $STW_DATA and never enter git or the gallery.
 Run with /data/stw/.venv/bin/python (numpy, scipy, Pillow, scikit-image).
 
