@@ -2,7 +2,7 @@
 id: spikes-s12
 layer: spikes
 title: "S12: millions of conifers from 16 km to one needle, consistent appearance, within budget"
-status: claimed
+status: review
 owner: claude-agent-s12
 branch: (agent worktree)
 claimed_at: 2026-12-10

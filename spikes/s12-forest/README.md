@@ -4,7 +4,7 @@ Throwaway code. Never imported by engine code. Task: [tasks/spikes/s12-forest-al
 
 **Question:** can one LOD chain render a fir forest from 16 km down to a single needle within budget, with brightness, colour, gaps and self-shadowing the same across every transition, for several sun angles and for the camera and eye observers?
 
-**Answer (short):** RESULTS_SHORT
+**Answer (short):** No, not yet. The chain is complete and continuous (G0 needles, hash-pruned G1/G2, per-tree voxel volume V, baked stand material F), with no popping beyond 100 m and luminance within 5% of brute-force path tracing at 16 km, 200 m, 30 m, 3 m and 0.3 m in side light. It fails three gates: (1) the volume is too open as a stand at 1 to 4 km, so 1 km is +16 to +25% too bright and coverage 0.08 low; (2) hash transitions pop (S7 p99 5.6e-2 against 1e-4, all at 3 to 100 m); (3) the software ray-traced forest costs 104 to 407 ms p99 at 1080p between 4 km and 0.3 m against a 10 ms whole frame. Paths for each are in Limits.
 
 ## Rerun
 
@@ -22,6 +22,8 @@ $B bake --merge
 $L --shared ./refs.sh 32 side60 cam                   # brute-force references (any suns/observers/distances)
 $L --shared ./ladder.sh eng 64 side60 cam             # engine at the same views
 python3 analyze.py cmp ref-cam-side60-200 eng-cam-side60-200 --log results.jsonl
+python3 table.py eng results.jsonl                    # whole table: every (observer, sun, distance) with refs
+python3 report.py errors results.jsonl errors.png
 python3 analyze.py grid ladder.jpg 16km=ref-cam-side60-16000:eng-cam-side60-16000 ...
 $L ./bench.sh base           # timing: exclusive lock, nvidia-smi every 100 ms, 2 x 700 frames
 python3 report.py bench base --chart frametime.png   # keeps only frames whose window was all P0 at >= 2,500 MHz
@@ -49,7 +51,7 @@ The whole GPU sequence as short lock holds is `run_gpu.sh`. Outputs go to `$STW_
 | G1 | 1/4 of needles by hash, widened 4x (area kept) | Cook et al. 2007 stochastic simplification | 1.3 to 5 m |
 | G2 | 1/16 of needles, widened 16x; wood kept | same | 5 to 21 m |
 | V | per-tree voxel volume, 5 cm to 1.6 m in 6 mips, SGGX diagonal, coverage-fitted | extinction measured by 8x8 rays per axis through G0 per voxel (keeps clumping inside a voxel); mips by the exact axis-ray transmittance prefilter; a sigma scale per (variant, mip, zenith) fitted so each tree's directional coverage equals G0 (`kfit.rs`); wood share from G0 first hits (`visible_wood`); shading from tables measured on G0 first hits (`sfit.rs`); radiance calibrated per (mip, sun and view direction) against G0 tiles (`bake`) | 21 to 84 m in, everything beyond |
-| F | stand material on the ground: BRF(sun zenith, view zenith, relative azimuth) + coverage + white-sky factor | baked from orthographic G0 tile renders at 5 cm pixels (two 51 m tiles) over 8 x 8 x 9 sun and view directions (structure and optics only, sun is a runtime input) | 2.5 to 4 km linear blend |
+| F | stand material on the ground: BRF(sun zenith, view zenith, relative azimuth) + coverage + white-sky factor | baked from orthographic G0 tile renders at 5 cm pixels (two 25.6 m tiles, 1 sample per pixel) over 8 x 8 x 9 sun and view directions (structure and optics only, sun is a runtime input) | 2.5 to 4 km linear blend |
 
 Transitions: G0 to G1 and G1 to G2 are continuous by hash (non-survivors fade out by hash threshold, survivors widen with the blend); G2 to V moves an explicit fraction `e = 3 - l` of G2 by hash while the volume holds `(l - 2)` of the density (one representation per element at full weight). Inside V the mip follows the footprint continuously.
 
@@ -57,7 +59,66 @@ Transitions: G0 to G1 and G1 to G2 are continuous by hash (non-survivors fade ou
 
 ## Results
 
-RESULTS
+All numbers from binary `s12-v7b` (built from commit a79aa34), data in `/data/stw/spikes/s12/results-v7.jsonl`, `pop-pop4-*.csv`, `bench-v7.csv`. Engine at 960x540 with LOD chosen for 1080p (each pixel = 2x2 of 1080p), 64 frames accumulated; reference 32 samples per pixel. Suns (elevation, azimuth from the view direction): side60 = 60 deg up, 90 deg to the side; low20 = 20 deg up, 135 deg (behind and to the side); hot40 = 40 deg up, directly behind the camera, so the hotspot sits at the image centre. The camera looks 40 deg down with a 60 deg vertical field of view at every distance; the eye observer has a 9 deg field of view.
+
+**Appearance per distance band** (mean_rel = engine / reference - 1 in luminance; dE = mean CIE76 colour difference; C = view coverage; J = sunlit visible ground; b16 = 16x16 block-mean error in 8-bit levels, reference noise 1.0; contr = block contrast ratio engine / reference):
+
+| obs | sun | dist | mean_rel | dE | C ref | C eng | J ref | J eng | b16 | contr |
+|---|---|---|---|---|---|---|---|---|---|---|
+| cam | side60 | 16 km | +0.023 | 2.88 | 0.885 | 0.842 | 0.030 | 0.000 | 3.1 | 0.88 |
+| cam | side60 | 4 km | +0.138 | 5.39 | 0.886 | 0.805 | 0.030 | 0.038 | 7.9 | 1.29 |
+| cam | side60 | 1 km | +0.247 | 6.94 | 0.886 | 0.801 | 0.030 | 0.076 | 15.1 | 0.90 |
+| cam | side60 | 200 m | -0.037 | 2.91 | 0.886 | 0.894 | 0.029 | 0.026 | 2.5 | 0.92 |
+| cam | side60 | 30 m | +0.046 | 1.76 | 0.877 | 0.884 | 0.030 | 0.027 | 5.8 | 1.00 |
+| cam | side60 | 3 m | -0.015 | 2.54 | 0.897 | 0.895 | 0.025 | 0.024 | 7.0 | 0.97 |
+| cam | side60 | 0.3 m | +0.034 | 3.28 | 0.982 | 0.982 | 0.006 | 0.006 | 19.4 | 1.00 |
+| cam | low20 | 16 km | -0.040 | 3.04 | 0.885 | 0.842 | 0.006 | 0.000 | 4.9 | 0.81 |
+| cam | low20 | 4 km | +0.009 | 3.52 | 0.886 | 0.805 | 0.006 | 0.016 | 8.0 | 0.76 |
+| cam | low20 | 1 km | +0.180 | 4.87 | 0.886 | 0.801 | 0.006 | 0.028 | 13.6 | 0.83 |
+| cam | low20 | 200 m | +0.066 | 2.51 | 0.886 | 0.894 | 0.006 | 0.005 | 7.5 | 0.90 |
+| cam | low20 | 30 m | +0.082 | 2.21 | 0.877 | 0.884 | 0.007 | 0.006 | 9.4 | 0.87 |
+| cam | low20 | 3 m | +0.038 | 2.19 | 0.897 | 0.895 | 0.004 | 0.004 | 11.9 | 0.86 |
+| cam | low20 | 0.3 m | -0.072 | 2.38 | 0.982 | 0.982 | 0.001 | 0.001 | 12.1 | 0.91 |
+| cam | hot40 | 16 km | -0.011 | 2.25 | 0.885 | 0.842 | 0.020 | 0.000 | 1.3 | 0.99 |
+| cam | hot40 | 4 km | +0.053 | 3.47 | 0.886 | 0.805 | 0.020 | 0.029 | 4.7 | 1.16 |
+| cam | hot40 | 1 km | +0.157 | 4.84 | 0.886 | 0.801 | 0.020 | 0.056 | 10.3 | 0.92 |
+| cam | hot40 | 200 m | +0.025 | 2.22 | 0.886 | 0.894 | 0.020 | 0.019 | 4.2 | 0.83 |
+| cam | hot40 | 30 m | +0.086 | 2.01 | 0.877 | 0.884 | 0.021 | 0.020 | 7.7 | 0.89 |
+| cam | hot40 | 3 m | +0.025 | 1.76 | 0.897 | 0.895 | 0.025 | 0.024 | 8.7 | 0.88 |
+| cam | hot40 | 0.3 m | -0.025 | 1.44 | 0.982 | 0.982 | 0.003 | 0.003 | 10.9 | 0.89 |
+| eye | side60 | 16 km | +0.014 | 2.44 | 0.850 | 0.835 | 0.039 | 0.000 | 2.7 | 0.63 |
+| eye | side60 | 4 km | +0.012 | 2.74 | 0.851 | 0.832 | 0.039 | 0.004 | 4.7 | 0.67 |
+| eye | side60 | 1 km | -0.015 | 2.83 | 0.852 | 0.858 | 0.038 | 0.035 | 4.5 | 0.85 |
+| eye | side60 | 200 m | +0.019 | 1.74 | 0.850 | 0.861 | 0.039 | 0.034 | 7.2 | 0.90 |
+
+Ladder images: `gallery/2026-12-10/392-s12-ladder-side60.jpg`; error chart `393-s12-errors.png`.
+
+**ADR 0010 gates:**
+
+| Gate | Result |
+|---|---|
+| Mean error <= 3%, worst <= 8% | Fails. Within 3% in 11 of 25 cells; worst +24.7% (1 km side60). The eye observer passes (within 2%) at every distance it was run. |
+| C within 0.01 or 5% | Passes at 200 m and below (within 0.01). Fails at 1 and 4 km (0.80 vs 0.89, -9.5%); 16 km -4.9% (passes on the relative test). |
+| J at the hotspot within 10% | Passes at 200 m to 0.3 m (-5%). Fails at 1 and 4 km (+45 to +180%, ground shows through the too-open volume); F writes no J. |
+| Block contrast 0.9 to 1.1 | Passes in 10 of 25 cells; low20 and hot40 near range sit at 0.83 to 0.91, 4 km side60 at 1.29. |
+| <= 0.5 levels per handoff, <= 2 cumulative (16x16 blocks) | Cannot be confirmed: reference block noise is 1.0 level at 32 spp (two seeds). Block error is 1.3 to 19 levels, far above 2, including at 0.3 m where engine and reference use the same geometry, so most of it is per-pixel shading difference (no multiple scattering, sky cones, trunk shading), not LOD. |
+| Each shadow scale once, no baked lighting | Holds by construction: contact rays below d0, cones above; F and V calibrations are ratios with the sun as a runtime input. |
+| One representation per element at full weight | Holds for G0 to V (hash split); violated by the V to F linear blend at 2.5 to 4 km. |
+| Hash transitions | Yes; but abrupt per element, hence the pop failure below. |
+| LOD a pure function of camera state | Yes, no hysteresis. |
+
+**Popping (S7 definition, 730-frame approach 16 km to 0.3 m, 960x540):** pixels with pop > 2 levels p99 over frames 5.6e-2, max 5.7e-2, gate 1e-4: fails by 560x. By band, mean fraction: 0.3 to 3 m 0.0008, 3 to 10 m 0.016, 10 to 30 m 0.046, 30 to 100 m 0.018, beyond 100 m exactly 0. Mean pop 0.18 levels against camera motion of 21 levels per frame.
+
+**Frame time** (forest pass, 1920x1080, RTX 4070 SUPER, exclusive gpu-lock, frames at full clock only: 989 of 1400, median 2730 MHz; desktop in use with four monitors): chart `394-s12-frametime.png`.
+
+| Band | 16 km | 4 km | 1 km | 200 m | 30 m | 3 m | 0.3 m |
+|---|---|---|---|---|---|---|---|
+| p50 ms | 0.17 | 107 | 187 | 252 | 329 | 103 | 91 (all frames) |
+| p99 ms | 0.17 | 139 | 206 | 353 | 407 | 144 | 104 (all frames) |
+
+No band between 4 km and 0.3 m is within budget; the far material alone (16 km) is. Not profiled per pass.
+
+**Verdict.** The representation chain holds up as a design: every level is derived from the one below by measurement, mean luminance at 200 m and closer (geometry levels and fine voxels) is within 9% of brute force for every sun, and the eye observer's narrow view passes the mean gate at every distance. It is not ready for the engine. Three things must change before an engine forest layer copies it: a stand-level volume fit (or non-exponential transmittance) for 0.5 to 4 km, per-element hash fades to clear S7, and a renderer that is 15 to 40x cheaper (hardware ray tracing or rasterized G levels plus a much shorter volume march). The far-field material is the one piece that is cheap and accurate enough to use as is, once its V blend is replaced by a per-tree hashed handoff.
 
 ## Limits (what this spike did not show)
 
@@ -69,7 +130,9 @@ RESULTS
 - **The F table (8 x 8 x 9 directions) cannot resolve the hotspot** (half-width 1 to 5 degrees, Breon et al. 2002), and F writes no sunlit-ground AOV, so J is 0 beyond 4 km by construction.
 - **Reference noise:** at 32 samples per pixel the 16 x 16 block-mean noise of the reference is 1.0 8-bit level (two seeds), above ADR 0010's 0.5-level per-handoff gate, so the handoff gate cannot be confirmed at this sample count; the cumulative and mean gates can.
 - **One stand:** flat ground, one species, 9 variants, uniform sky, no atmosphere, no wind. Stand LAI 4.3 against 5.1 to 6.7 measured for subalpine fir; S5c trunks thick.
-- **f32 precision:** primary hit points beyond 20 m are re-traced from 2 cm before the hit (e14). Without it every reference beyond a few metres was too dark; anything in the engine that derives positions from long camera rays needs the same care.
+- **f32 precision:** three bugs found, all fixed in the reference: shadow rays from hit points rounded at km distances self-intersected (e14); the textbook ray-cylinder quadratic cancels catastrophically for far ray origins, so twig and branch hits became random beyond about 10 m (e15, now solved from the ray's closest approach to the segment midpoint; any other code using the same formula, S5c included, should check); the reference rebases the world origin to the hit's placement cell and re-traces the last 4 cm (e16). The engine uses plain f32 traces and was not shown to need the rebase.
+- **The engine lighting model is 20 to 35% too bright even at full G0 geometry** against the path-traced reference when the contact-shadow radius is small (e17): the sky cones through the voxel mips are the larger part, the sun cone about 7%. V and F are calibrated against engine G0, so the chain is consistent with itself but carries this bias; the ladder hides it at 30 m to 3 m because contact shadows cover most of the crown there.
+- **The volume is too open as a stand at coarse voxels** (e19): each tree's mean directional coverage is fitted to G0, yet a stand of V trees seen at 1 to 4 km covers 0.80 against 0.89 (up to 0.16 lower in the farthest image rows), and the sunlit ground showing through makes 1 km +16 to +25% too bright. Matching the mean per tree does not match where in the crown the opacity sits; a stand-level fit against G0 tiles per (mip, view zenith) is the next step.
 
 ## Research used
 
