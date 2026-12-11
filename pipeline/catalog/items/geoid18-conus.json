@@ -1,0 +1,78 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "geoid18-conus",
+ "bbox": [
+  -130.0,
+  24.0,
+  -60.0,
+  58.0
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -130.0,
+     24.0
+    ],
+    [
+     -60.0,
+     24.0
+    ],
+    [
+     -60.0,
+     58.0
+    ],
+    [
+     -130.0,
+     58.0
+    ],
+    [
+     -130.0,
+     24.0
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "NGS GEOID18 CONUS (PROJ GeoTIFF)",
+  "stw:product": "geoid",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2018-01-01",
+   "2018-12-31"
+  ],
+  "stw:published": "2019",
+  "stw:license_class": "pd",
+  "stw:license": "NOAA NGS: US Government work (17 U.S.C. 105), public domain in the US; the redistributor states no license (inference, not a stated license)",
+  "stw:license_source": "https://geodesy.noaa.gov/GEOID/",
+  "stw:attribution": "NOAA National Geodetic Survey hybrid geoid model",
+  "stw:datum": {
+   "horizontal_frame": "NAD83(2011)",
+   "horizontal_crs": "EPSG:6318",
+   "coordinate_epoch": "n/a (model grid)",
+   "vertical_datum": "ellipsoidal",
+   "geoid_model": "none",
+   "pixel_registration": "point",
+   "sources": {
+    "horizontal_frame": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)",
+    "horizontal_crs": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)",
+    "vertical_datum": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)",
+    "geoid_model": "the grid is itself the geoid model",
+    "pixel_registration": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)"
+   }
+  }
+ },
+ "assets": {
+  "grid": {
+   "href": "https://cdn.proj.org/us_noaa_g2018u0.tif",
+   "stw:local_path": "$STW_DATA/proj/us_noaa_g2018u0.tif",
+   "file:size": 16742155,
+   "file:checksum_sha256": "fa9a407ac7ee3f5a3694008e4bcd09ce9cc250452f0c3b11700a4960340abce2",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}

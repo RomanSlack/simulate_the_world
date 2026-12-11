@@ -1,0 +1,99 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "usgs-3dep-1m-ut-2023-saltlakeco",
+ "bbox": [
+  -111.83,
+  40.53,
+  -111.7,
+  40.65
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -111.83,
+     40.53
+    ],
+    [
+     -111.7,
+     40.53
+    ],
+    [
+     -111.7,
+     40.65
+    ],
+    [
+     -111.83,
+     40.65
+    ],
+    [
+     -111.83,
+     40.53
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "stw:product": "dtm",
+  "stw:hydro_flattened": true,
+  "stw:license_class": "pd",
+  "stw:license": "Public domain (US Government work, USGS 3DEP)",
+  "stw:license_source": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "stw:attribution": "U.S. Geological Survey 3D Elevation Program 1 m DEM",
+  "title": "USGS 3DEP 1 m DEM, UT_2023SaltLakeCo_C24, tile x43y450",
+  "stw:collected": [
+   "2023-10-01",
+   "2023-11-30"
+  ],
+  "stw:published": "2024",
+  "stw:vertical_sigma_m": 0.1,
+  "stw:vertical_sigma_source": "QL1/QL2 specification RMSEz <= 10 cm (USGS Lidar Base Specification)",
+  "stw:datum": {
+   "horizontal_frame": "NAD83(2011)",
+   "horizontal_crs": "EPSG:6341",
+   "coordinate_epoch": "plate-fixed",
+   "vertical_datum": "NAVD88",
+   "geoid_model": "GEOID18",
+   "pixel_registration": "area",
+   "units": "m",
+   "sources": {
+    "horizontal_frame": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_2023SaltLakeCo_C24/UT_2023_SaltLakeCo_1_C24/reports/USGS_UT_2023_SaltLakeCo_1_C24_FINAL_DEM_Report.txt",
+    "horizontal_crs": "GeoTIFF EPSG:26912 (NAD83 / UTM 12N; realization from the project report)",
+    "vertical_datum": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_2023SaltLakeCo_C24/UT_2023_SaltLakeCo_1_C24/reports/USGS_UT_2023_SaltLakeCo_1_C24_FINAL_DEM_Report.txt",
+    "geoid_model": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_2023SaltLakeCo_C24/UT_2023_SaltLakeCo_1_C24/reports/vendor_provided_xml/Salt_Lake_Valley_DEM_Metadata.xml (vendor XML altdatum: GEOID18)",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area; USGS 3DEP 1 m DEM product specification (pixel-is-area, corners on whole metres)"
+   }
+  }
+ },
+ "assets": {
+  "dem": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/UT_2023SaltLakeCo_C24/TIFF/USGS_1M_12_x43y450_UT_2023SaltLakeCo_C24.tif",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/USGS_1M_12_x43y450_UT_2023SaltLakeCo_C24.tif",
+   "file:size": 131080070,
+   "file:checksum_sha256": "c480aa8b64546431119a59b2eef38b54331942d694b6588a5534097f20a0bd91",
+   "roles": [
+    "data"
+   ]
+  },
+  "dem_report": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_2023SaltLakeCo_C24/UT_2023_SaltLakeCo_1_C24/reports/USGS_UT_2023_SaltLakeCo_1_C24_FINAL_DEM_Report.txt",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/meta/USGS_UT_2023_SaltLakeCo_1_C24_FINAL_DEM_Report.txt",
+   "file:size": 78113,
+   "file:checksum_sha256": "f8d384ceabe21a41fdf230721462708f3c53d77e18190731bc293ce30b794da0",
+   "roles": [
+    "metadata"
+   ]
+  },
+  "vendor_xml": {
+   "href": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/UT_2023SaltLakeCo_C24/UT_2023_SaltLakeCo_1_C24/reports/vendor_provided_xml/Salt_Lake_Valley_DEM_Metadata.xml",
+   "stw:local_path": "$STW_DATA/raw/usgs_3dep_1m/meta/Salt_Lake_Valley_DEM_Metadata.xml",
+   "file:size": 8867,
+   "file:checksum_sha256": "5ddcac2fe91f94f63e0a64196f0fd72b3c48dd0641ed7191c02327c6b5f8fcf3",
+   "roles": [
+    "metadata"
+   ]
+  }
+ }
+}

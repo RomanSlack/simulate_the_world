@@ -58,7 +58,7 @@ What the pipeline produces for each band, and how adjacent sources meet. Levels 
 | B2 (10 to 1 km) | GLO-30 at level 19 (about 17 m) per region; lidar 1 m at level 23 (about 1.05 m) in showcase regions | GLO-30 regional cache; 3DEP 1 m | Same pyramid and feathering rule at the lidar boundary; Copernicus is shifted and bias-corrected to the lidar first (S4: about 2 m and +1 m) |
 | B3 (1 km to 100 m) | lidar 0.5 m at level 24 (showcase regions, `research` profile until the UGRC license is verified) | UGRC 0.5 m | Below the finest data level `terrain` refines procedurally, using the pipeline's roughness class page and the per-class amplitude table (Derive). Where cells were reconstructed by un-humaning, the provenance page says so |
 
-**Sample level rule:** a source is sampled at the coarsest level whose local mean cell edge is at most 1.1 x the source post spacing (no loss of resolution, at most about 2x oversampling per axis). Measured consequence to check in `data-pipeline-0004`: 1 m lidar at level 23 instead of 24 avoids a 4x storage blow-up.
+**Sample level rule:** a source is sampled at the coarsest level whose local mean cell edge is at most 1.1 x the source post spacing (no loss of resolution, at most about 2x oversampling per axis). Applied in `data-pipeline-0004` (`pipeline/tile/s4.py`): 1 m lidar at level 23 (1.03 m cells at Twin Peaks); GLO-30 at **level 18** (32.6 m cells against 30.9 m posts), not the 19 in the table above, which would oversample 4x; GLO-90 at level 17 globally (66 m at Twin Peaks; GLO-90 posts are 92.6 m north-south).
 
 ## Stages (normative)
 
@@ -130,13 +130,17 @@ header (little-endian, 64 bytes):
   magic "STWP", version u16 = 1, layer u16 (1 = height, 2 = roughness class, 3 = provenance, ...)
   key: face u8, level u8, i u32, j u32          // page key P; samples are cells of level P.level + 8
   n u16 = 256, border u16 = 2                  // (n + 2*border)^2 samples, row-major, j outer
-  dtype u8 (1 = u16, 2 = u8, 3 = f32), codec u8 (1 = zstd)
+  dtype u8 (1 = u16, 2 = u8, 3 = f32), codec u8 (1 = zstd, 2 = Lorenzo + byte planes + zstd, u16 only)
   offset f64, scale f64                        // height layer: h = offset + scale * q, metres, ellipsoidal, world frame
-  build_id hash u64, source_mask u32           // which catalog sources contributed (index into manifest)
-payload: zstd-compressed samples
+  build_id hash u64, source_mask u32           // which catalog sources contributed (bit k = manifest source k)
+  12 reserved zero bytes
+payload: zstd-compressed samples (codec 1) or codec 2 body
 ```
 
-- Height samples are **area-weighted cell means** (not point samples) in ellipsoidal metres in the world frame; `scale = max(range / 65535, 0.001 m)` and must be at most a quarter of the source's 1-sigma vertical accuracy (checked per page).
+Codec 2 and no data (added by `data-pipeline-0004`, normative; reference code `pipeline/tile/hpage.py`, round-trip tests in `pipeline/tests/test_hpage.py`): residual r = q[j,i] - q[j,i-1] - q[j-1,i] + q[j-1,i-1] (outside the page reads as 0) mod 2^16, zigzag to u16, stored as two byte planes (all high bytes, then all low bytes), then zstd. u16 q = 65535 means **no data** (no source covers the cell), f32 pages use NaN; when a page has no-data samples they are filled from the left neighbour for prediction and a packbits mask (1 = no data, row-major) follows the planes. Measured on GLO-90 (16 rugged Ethiopian pages, scale 1/8 m): codec 1 12 to 15 bits per sample, Lorenzo 8.2, Lorenzo plus byte planes 6.7 (order-0 entropy 6.6); zstd level 19 gains under 1% over level 9 at 10 to 25x the time, so builds use level 9.
+
+- Height samples are **area-weighted cell means** (not point samples) in ellipsoidal metres in the world frame.
+- **Quantization (changed from `scale = max(range / 65535, 0.001)`):** one power-of-two `scale` per build and layer, and every page's `offset` is a multiple of it, so all pages share one lattice h = k * scale. A border sample is then bit-identical to the owner page's sample (a per-page scale cannot guarantee that), and steps do not depend on page relief. `scale` is at most a quarter of the source's 1-sigma vertical accuracy: GLO-90 sigma 1.23 m (S4 NMAD) and scale 1/8 m; lidar sigma 0.1 m and 1/64 m. Pages whose valid range exceeds 65,534 steps are stored as f32 lattice values (dtype 3) instead (in the lidar pyramid: 25 of 2,166 pages, levels 3 to 12, where relief passes 1,024 m).
 - Border samples are copies of the neighbours' samples (across face edges via `procgen-core` canonicalization), so a C1 interpolant and normals need no neighbour fetch.
 - Coarser pages: every sample is the area-weighted mean of its four children (`terrain` guarantee 4 depends on this).
 - Roughness class page (u8): class id per sample (valley floor, alluvial fan, foothill, steep, alpine, later more). Amplitude table per class in the manifest: RMS height per octave from 1 m to 512 m and the spectral slope below data resolution (research 05 values until `data-pipeline-0008` replaces them).
@@ -144,7 +148,9 @@ payload: zstd-compressed samples
 
 **Build manifest** (`manifest.json`, small, may be committed for golden builds): build id (`NP-1991-2020/<region>/<version>`), profile, code version, every source item with checksum and datum record, fuse bias table, un-human mask version, page index (key, layer, hash, bytes), attribution.
 
-**Python API** (for bench and tools): `pipeline.read_page(build, layer, key) -> ndarray`, `pipeline.height_at(build, lat, lon, level) -> float` (bilinear on cell means; reference for tests only, not the engine's interpolant).
+**Package** (`$STW_DATA/builds/<name>/`): `packs/L<level>_<task>.pack` (concatenated page blobs), `index.bin` (64-byte records `<BBBBIIHHIQ32s4x`: layer, level, face, dtype, i, j, pack id, codec, length, offset, sha256 of the page bytes; sorted by layer, level, face, i, j), `packs.json` (pack id to file name), `manifest.json` (build hash and id, code version, profile, every source's catalog record with checksum and datum record, quantization, per-level pages, bytes, valid samples, f32 pages, worst quantization error, seconds; sha256 of `index.bin`), `ATTRIBUTION` (generated from the catalog), `verify.json`.
+
+**Python API** (for bench and tools): `pipeline.read_page(build, layer, key) -> ndarray`, `pipeline.height_at(build, lat, lon, level) -> float` (bilinear on cell means; reference for tests only, not the engine's interpolant). Run anything with `python -I pipeline/run.py <module> ...` from the repo root (`$STW_DATA/.venv`).
 
 Guarantees: deterministic (rebuild gives identical page hashes); no page mixes profiles; no runtime dependency on the network.
 

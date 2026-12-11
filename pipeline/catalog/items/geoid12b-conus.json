@@ -1,0 +1,96 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "geoid12b-conus",
+ "bbox": [
+  -130.0,
+  24.0,
+  -60.0,
+  58.0
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -130.0,
+     24.0
+    ],
+    [
+     -60.0,
+     24.0
+    ],
+    [
+     -60.0,
+     58.0
+    ],
+    [
+     -130.0,
+     58.0
+    ],
+    [
+     -130.0,
+     24.0
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "NGS GEOID12B CONUS (PROJ GeoTIFF); also used for GEOID12A, whose CONUS grid is byte-identical",
+  "stw:product": "geoid",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2012-01-01",
+   "2012-12-31"
+  ],
+  "stw:published": "2013",
+  "stw:license_class": "pd",
+  "stw:license": "NOAA NGS: US Government work (17 U.S.C. 105), public domain in the US; the redistributor states no license (inference, not a stated license)",
+  "stw:license_source": "https://geodesy.noaa.gov/GEOID/",
+  "stw:attribution": "NOAA National Geodetic Survey hybrid geoid model",
+  "stw:datum": {
+   "horizontal_frame": "NAD83(2011)",
+   "horizontal_crs": "EPSG:6318",
+   "coordinate_epoch": "n/a (model grid)",
+   "vertical_datum": "ellipsoidal",
+   "geoid_model": "none",
+   "pixel_registration": "point",
+   "sources": {
+    "horizontal_frame": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)",
+    "horizontal_crs": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)",
+    "vertical_datum": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)",
+    "geoid_model": "the grid is itself the geoid model",
+    "pixel_registration": "https://geodesy.noaa.gov/GEOID/ (NAD83(2011) to NAVD88 hybrid geoid)"
+   }
+  }
+ },
+ "assets": {
+  "grid": {
+   "href": "https://cdn.proj.org/us_noaa_g2012bu0.tif",
+   "stw:local_path": "$STW_DATA/proj/us_noaa_g2012bu0.tif",
+   "file:size": 17033175,
+   "file:checksum_sha256": "954b4959720955ba781a015b8001017ce0c3c0895953991fc731594d58db4af1",
+   "roles": [
+    "data"
+   ]
+  },
+  "g2012au0.bin": {
+   "href": "https://geodesy.noaa.gov/PC_PROD/GEOID12A/Format_unix/g2012au0.bin",
+   "stw:local_path": "$STW_DATA/raw/ngs_geoid/g2012au0.bin",
+   "file:size": 34297008,
+   "file:checksum_sha256": "06d3a210aa4b13a6f29232f166911d542b8b04ed30fc9b635e9a93068c98193d",
+   "roles": [
+    "source"
+   ]
+  },
+  "g2012bu0.bin": {
+   "href": "https://geodesy.noaa.gov/PC_PROD/GEOID12B/Format_unix/g2012bu0.bin",
+   "stw:local_path": "$STW_DATA/raw/ngs_geoid/g2012bu0.bin",
+   "file:size": 34297008,
+   "file:checksum_sha256": "06d3a210aa4b13a6f29232f166911d542b8b04ed30fc9b635e9a93068c98193d",
+   "roles": [
+    "source"
+   ]
+  }
+ }
+}

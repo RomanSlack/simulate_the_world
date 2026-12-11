@@ -1,0 +1,87 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "egm2008-2_5",
+ "bbox": [
+  -180.0,
+  -90.0,
+  180.0,
+  90.0
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -180.0,
+     -90.0
+    ],
+    [
+     180.0,
+     -90.0
+    ],
+    [
+     180.0,
+     90.0
+    ],
+    [
+     -180.0,
+     90.0
+    ],
+    [
+     -180.0,
+     -90.0
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "EGM2008 geoid undulation, 2.5' grid (GeographicLib egm2008-2_5.pgm); same grid as planet-shape geoid_n",
+  "stw:product": "geoid",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2008-01-01",
+   "2008-12-31"
+  ],
+  "stw:published": "2009-08-31",
+  "stw:license_class": "pd",
+  "stw:license": "NGA EGM2008: US Government work (17 U.S.C. 105), public domain in the US; the redistributor states no license (inference, not a stated license). GeographicLib's .pgm is a mechanical resampling (no license stated for data files on https://geographiclib.sourceforge.io/C++/doc/geoid.html).",
+  "stw:license_source": "https://earth-info.nga.mil/index.php?dir=wgs84&action=wgs84",
+  "stw:attribution": "NGA Earth Gravitational Model 2008; grid packaged by C. F. F. Karney (GeographicLib)",
+  "stw:datum": {
+   "horizontal_frame": "WGS84",
+   "horizontal_crs": "EPSG:4326",
+   "coordinate_epoch": "n/a (model grid)",
+   "vertical_datum": "ellipsoidal",
+   "geoid_model": "none",
+   "pixel_registration": "point",
+   "sources": {
+    "horizontal_frame": "https://geographiclib.sourceforge.io/C++/doc/geoid.html (rows from 90 N, columns from 0 E, posts at grid nodes, N above WGS84)",
+    "horizontal_crs": "https://geographiclib.sourceforge.io/C++/doc/geoid.html (rows from 90 N, columns from 0 E, posts at grid nodes, N above WGS84)",
+    "vertical_datum": "https://geographiclib.sourceforge.io/C++/doc/geoid.html (rows from 90 N, columns from 0 E, posts at grid nodes, N above WGS84)",
+    "geoid_model": "the grid is itself the geoid model",
+    "pixel_registration": "https://geographiclib.sourceforge.io/C++/doc/geoid.html (rows from 90 N, columns from 0 E, posts at grid nodes, N above WGS84)"
+   }
+  }
+ },
+ "assets": {
+  "archive": {
+   "href": "https://sourceforge.net/projects/geographiclib/files/geoids-distrib/egm2008-2_5.tar.bz2/download",
+   "stw:local_path": "$STW_DATA/raw/egm2008/egm2008-2_5.tar.bz2",
+   "file:size": 34927299,
+   "file:checksum_sha256": "d602e13446a4a4a23f39aecfe6a2a0760a1bc6c1b497482c2ebc9f7d513be699",
+   "roles": [
+    "source"
+   ]
+  },
+  "grid": {
+   "href": "geoids/egm2008-2_5.pgm inside the archive",
+   "stw:local_path": "$STW_DATA/raw/egm2008/geoids/egm2008-2_5.pgm",
+   "file:size": 74667284,
+   "file:checksum_sha256": "fab040a55dfabe782be89a89b2ba7e4a73183513a9813e24a3f80e7b6ed61dbf",
+   "roles": [
+    "data"
+   ]
+  }
+ }
+}
