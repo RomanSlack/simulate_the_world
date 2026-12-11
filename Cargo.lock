@@ -1727,6 +1727,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
+name = "stw-atmosphere"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "serde_json",
+ "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-core-coords"
 version = "0.1.0"
 dependencies = [

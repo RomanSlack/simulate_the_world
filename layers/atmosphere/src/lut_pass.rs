@@ -1,0 +1,304 @@
+//! Pass `atmosphere.lut`: transmittance (512 x 128) and multiple-scattering (32 x 32) LUTs,
+//! registered in render-core's frame graph. Recomputed only when the parameters change
+//! (or the LUT textures are re-imported); on other frames the pass records nothing.
+
+use std::sync::{Arc, Mutex};
+
+use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
+
+use crate::model::Lut2;
+use crate::params::{AtmosphereGpu, AtmosphereParams};
+
+pub const PASS_NAME: &str = "atmosphere.lut";
+/// Budget line when the LUTs are recomputed (spec, Budgets); 0 ms on other frames.
+pub const BUDGET_MS_RECOMPUTE: f64 = 0.05;
+
+pub const TRANSMITTANCE_LUT: ResourceId = ResourceId::Shared("atmosphere.transmittance_lut");
+pub const MULTISCATTER_LUT: ResourceId = ResourceId::Shared("atmosphere.multiscatter_lut");
+/// 512 x 128 rather than the spec's first guess of 256 x 64: needed for the 0.5% max
+/// transmittance error (experiments.jsonl, atmosphere-0003).
+pub const TRANSMITTANCE_SIZE: [u32; 2] = [512, 128];
+pub const MULTISCATTER_SIZE: [u32; 2] = [32, 32];
+/// ln(optical depth) per channel; f16 cannot hold ln(tau) finely enough (3% error).
+pub const TRANSMITTANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+pub const MULTISCATTER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Trapezoid samples per transmittance texel (experiments.jsonl, atmosphere-0003).
+pub const TRANSMITTANCE_STEPS: u32 = 500;
+/// Midpoint samples per multiple-scattering ray (Hillaire 2020 uses 20).
+pub const MULTISCATTER_STEPS: u32 = 20;
+
+const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT];
+
+/// SPIR-V compiled from shaders/*.slang by build.rs.
+pub mod spirv {
+    pub const LUT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lut.spv"));
+    pub const PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/probe.spv"));
+}
+
+/// Parameters shared between the application and the pass inside the graph.
+#[derive(Debug)]
+pub struct LutState {
+    pub params: AtmosphereParams,
+    /// Recompute on the next frame even if nothing changed (benches).
+    pub force: bool,
+    /// Number of frames on which the LUTs were recomputed.
+    pub recomputes: u64,
+}
+
+pub type SharedLutState = Arc<Mutex<LutState>>;
+
+pub fn shared_state(params: AtmosphereParams) -> SharedLutState {
+    Arc::new(Mutex::new(LutState { params, force: false, recomputes: 0 }))
+}
+
+/// Creates the two LUT textures and imports them into the graph.
+pub fn import_luts(graph: &mut FrameGraph, gpu: &GpuContext) {
+    for (id, size, format) in [
+        (TRANSMITTANCE_LUT, TRANSMITTANCE_SIZE, TRANSMITTANCE_FORMAT),
+        (MULTISCATTER_LUT, MULTISCATTER_SIZE, MULTISCATTER_FORMAT),
+    ] {
+        let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(id.name()),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        graph.import_texture(id, t);
+    }
+}
+
+/// Bilinear clamp-to-edge sampler for the LUTs (what consuming passes use).
+pub fn lut_sampler(gpu: &GpuContext) -> wgpu::Sampler {
+    gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("atmosphere.lut_sampler"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+fn compute_pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, entry: &str) -> wgpu::ComputePipeline {
+    gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(entry),
+        layout: None,
+        module,
+        entry_point: Some(entry),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+pub struct LutPass {
+    state: SharedLutState,
+    uniform: wgpu::Buffer,
+    transmittance: wgpu::ComputePipeline,
+    multiscatter: wgpu::ComputePipeline,
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+    built: Option<(u64, u64)>, // (params hash, graph generation)
+}
+
+impl LutPass {
+    pub fn new(gpu: &GpuContext, state: SharedLutState) -> Self {
+        let module = gpu.shader_module("atmosphere.lut", spirv::LUT);
+        Self {
+            state,
+            uniform: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("atmosphere.params"),
+                size: std::mem::size_of::<AtmosphereGpu>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            transmittance: compute_pipeline(gpu, &module, "transmittance_main"),
+            multiscatter: compute_pipeline(gpu, &module, "multiscatter_main"),
+            bind: None,
+            built: None,
+        }
+    }
+}
+
+impl Pass for LutPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[], writes: WRITES, max_dispatches: 2 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let mut st = self.state.lock().unwrap();
+        let key = (st.params.hash(), ctx.generation);
+        if self.built == Some(key) && !st.force {
+            return;
+        }
+        st.force = false;
+        st.recomputes += 1;
+        let gpu_params = AtmosphereGpu::new(&st.params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS);
+        drop(st);
+        ctx.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&gpu_params));
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let dev = &ctx.gpu.device;
+            let t = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("atmosphere.lut.transmittance"),
+                layout: &self.transmittance.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)),
+                    },
+                ],
+            });
+            let m = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("atmosphere.lut.multiscatter"),
+                layout: &self.multiscatter.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(TRANSMITTANCE_LUT)),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(ctx.resources.view(MULTISCATTER_LUT)),
+                    },
+                ],
+            });
+            self.bind = Some((ctx.generation, t, m));
+        }
+        let (_, bt, bm) = self.bind.as_ref().unwrap();
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.transmittance);
+        c.set_bind_group(0, bt, &[]);
+        c.dispatch_workgroups(TRANSMITTANCE_SIZE[0].div_ceil(8), TRANSMITTANCE_SIZE[1].div_ceil(8), 1);
+        c.set_pipeline(&self.multiscatter);
+        c.set_bind_group(0, bm, &[]);
+        c.dispatch_workgroups(MULTISCATTER_SIZE[0], MULTISCATTER_SIZE[1], 1);
+        self.built = Some(key);
+    }
+}
+
+// ---------------------------------------------------------------- test and bench helpers
+
+/// IEEE 754 half to f32.
+pub fn f16_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15) as u32) << 31;
+    let exp = ((h >> 10) & 0x1f) as u32;
+    let man = (h & 0x3ff) as u32;
+    let bits = match exp {
+        0 if man == 0 => sign,
+        0 => {
+            // Subnormal: value = man * 2^-24.
+            let v = man as f32 * (1.0 / 16_777_216.0);
+            return if sign != 0 { -v } else { v };
+        }
+        31 => sign | 0x7f80_0000 | (man << 13),
+        _ => sign | ((exp + 112) << 23) | (man << 13),
+    };
+    f32::from_bits(bits)
+}
+
+/// Reads an `Rgba16Float` or `Rgba32Float` texture back to the CPU (blocks). Values are
+/// returned as stored (the transmittance LUT holds ln(optical depth)).
+pub fn read_lut(gpu: &GpuContext, texture: &wgpu::Texture) -> Lut2 {
+    let (w, h) = (texture.width(), texture.height());
+    let texel = match texture.format() {
+        wgpu::TextureFormat::Rgba16Float => 8,
+        wgpu::TextureFormat::Rgba32Float => 16,
+        f => panic!("read_lut: unsupported format {f:?}"),
+    };
+    let row = (w * texel).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("atmosphere.lut.readback"),
+        size: (row * h) as u64,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buf,
+            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
+        },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    gpu.queue.submit([enc.finish()]);
+    buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    gpu.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    let bytes = buf.slice(..).get_mapped_range().unwrap().to_vec();
+    let mut data = Vec::with_capacity((w * h) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let o = (y * row + x * texel) as usize;
+            let c = |k: usize| {
+                if texel == 8 {
+                    f16_to_f32(u16::from_le_bytes([bytes[o + 2 * k], bytes[o + 2 * k + 1]]))
+                } else {
+                    f32::from_le_bytes(bytes[o + 4 * k..o + 4 * k + 4].try_into().unwrap())
+                }
+            };
+            data.push([c(0), c(1), c(2), c(3)]);
+        }
+    }
+    Lut2 { width: w as usize, height: h as usize, data }
+}
+
+/// Samples the transmittance LUT on the GPU with the shared shader function at
+/// `queries` = (height above the ground in km, mu), as a consuming pass would (blocks).
+pub fn probe_transmittance(gpu: &GpuContext, lut: &wgpu::Texture, params: &AtmosphereParams, queries: &[[f32; 2]]) -> Vec<[f32; 4]> {
+    use wgpu::util::DeviceExt;
+    let dev = &gpu.device;
+    let module = gpu.shader_module("atmosphere.probe", spirv::PROBE);
+    let pipe = compute_pipeline(gpu, &module, "probe_transmittance_main");
+    let uni = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::bytes_of(&AtmosphereGpu::new(params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS)),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let q = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        contents: bytemuck::cast_slice(queries),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let size = (queries.len() * 16) as u64;
+    let out = dev.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let read = dev.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let view = lut.create_view(&Default::default());
+    let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipe.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: uni.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            wgpu::BindGroupEntry { binding: 3, resource: q.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: out.as_entire_binding() },
+        ],
+    });
+    let mut enc = dev.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipe);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups((queries.len() as u32).div_ceil(64), 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&out, 0, &read, 0, size);
+    gpu.queue.submit([enc.finish()]);
+    read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    dev.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+    let v: Vec<[f32; 4]> = bytemuck::cast_slice(&read.slice(..).get_mapped_range().unwrap()).to_vec();
+    v
+}
