@@ -293,8 +293,13 @@ fn load_site(name: &str, calib: bool) -> Site {
     let hmax_all = if n > 0 { buf.oct[0].kx[2] } else { 0.0 };
     buf.misc = [s["lichen"].as_f64().unwrap_or(0.0) as f32, n_lith as f32, 0.0, hmax_all];
     let sun = &s["sun"];
-    let el = sun["elev_deg"].as_f64().unwrap().to_radians();
-    let az = sun["azim_deg"].as_f64().unwrap().to_radians();
+    let mut el = sun["elev_deg"].as_f64().unwrap().to_radians();
+    let mut az = sun["azim_deg"].as_f64().unwrap().to_radians();
+    // S16b: S10_SUN="elev,azim" (deg) puts the sun where the fly-in has it
+    if let Ok(v) = std::env::var("S10_SUN") {
+        let p: Vec<f64> = v.split(',').map(|x| x.trim().parse().unwrap()).collect();
+        (el, az) = (p[0].to_radians(), p[1].to_radians());
+    }
     let sun_dir = DVec3::new(az.sin() * el.cos(), az.cos() * el.cos(), el.sin());
     let slope_tan = s["slope_deg"].as_f64().unwrap().to_radians().tan();
     // fBm-only alternative: amplitude at 0.25 m continuing research 05 beta(1-4 m)
@@ -448,7 +453,8 @@ impl Gpu {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
-            force_fallback_adapter: false,
+            // S16b: S16B_SOFTWARE=1 runs on llvmpipe (no GPU, no lock) when the pod GPU queue is blocked
+            force_fallback_adapter: std::env::var_os("S16B_SOFTWARE").is_some(),
             apply_limit_buckets: false,
         }))
         .expect("no Vulkan adapter");
@@ -1155,6 +1161,7 @@ fn main() {
         }
         "calib" => calib(&a, &site_name),
         "descent" => descent(&a, &site_name, w, h, quick),
+        "s16b" => s16b(&a, &site_name, w, h),
         "consistency" => consistency(&a, &site_name, w, h),
         "views" => views(&a, &site_name, w, h),
         "determinism" => determinism(&a, &site_name),
@@ -1568,4 +1575,46 @@ fn profile(a: &Args, site_name: &str, w: u32, h: u32) {
     }
     println!("profile {site_name} {tag}: split image identical to main_img: {same} (pixels differing {:.4}%)", frac_diff * 100.0);
     std::fs::write(format!("{OUT}/profile_{site_name}_{tag}.json"), serde_json::to_string_pretty(&json!({"site": site_name, "tag": tag, "w": w, "h": h, "reps": reps, "split_equals_mono": same, "frac_px_differ": frac_diff, "rows": rows, "adapter": gpu.adapter})).unwrap()).unwrap();
+}
+
+/// S16b (the Dive below the valley floor): PNG frames along a camera path given on the
+/// command line, for the fly-in montage. Distance log-uniform from --d0 to --d1 (m), elevation
+/// above the slope and azimuth (camera side, deg) linear from --e0/--az0 to --e1/--az1, over
+/// --frames N frames of which --from..--to are written to --dir; skips existing frames.
+/// Exposure is fixed for the segment (auto exposure of frame 0, or --expo).
+fn s16b(a: &Args, site_name: &str, w: u32, h: u32) {
+    let site = load_site(site_name, true);
+    let gpu = Gpu::new(w, h, 2);
+    gpu.set_site(&site);
+    let o = opts(a);
+    let (tx, ty) = find_target(&gpu, &site, &o);
+    let n = a.u("frames", 120);
+    let (d0, d1) = (a.f("d0", 2.0), a.f("d1", 0.01));
+    let (e0, e1, az0, az1) = (a.f("e0", 60.0), a.f("e1", 80.0), a.f("az0", 275.0), a.f("az1", 275.0));
+    let dir = a.s("dir", &format!("{OUT}/s16b"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let cam_t = |t: f64| {
+        let d = d0 * (d1 / d0).powf(t);
+        let foot = d * pix_angle(h);
+        let z = height_at(&gpu, &site, &o, tx, ty, foot);
+        cam_at(&site, DVec3::new(tx, ty, z), d, e0 + (e1 - e0) * t, az0 + (az1 - az0) * t)
+    };
+    let expo = if a.kv.contains_key("expo") { a.f("expo", 1.0) as f32 } else { auto_exposure(&gpu, &globals(&site, &gpu, &cam_t(0.0), &o)) };
+    let mut times = Vec::new();
+    for i in a.u("from", 0)..a.u("to", n).min(n) {
+        let path = format!("{dir}/f{i:05}.png");
+        if std::path::Path::new(&path).exists() {
+            continue;
+        }
+        let t = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
+        let cam = cam_t(t);
+        let mut g = globals(&site, &gpu, &cam, &o);
+        g.sky[0] = expo;
+        let (tm, img) = gpu.render(&g, 1, true);
+        times.push(tm[0]);
+        save_png(&path, w, h, &img.unwrap());
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let p = |q: f64| if times.is_empty() { 0.0 } else { times[((q * times.len() as f64) as usize).min(times.len() - 1)] };
+    println!("s16b {site_name} {w}x{h} frames {} expo {expo} gpu ms p50 {:.3} max {:.3} (1 rep, shared GPU: not a timing run) ({})", times.len(), p(0.5), p(1.0), gpu.adapter);
 }

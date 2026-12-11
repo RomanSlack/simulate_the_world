@@ -1,0 +1,29 @@
+[package]
+name = "s16-dive-flyin"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Showcase spike: S15's composition (shipped layers' CPU reference paths) flown from orbit to
+# the valley floor as a video. Never imported by engine code.
+[workspace]
+
+[dependencies]
+stw-terrain = { path = "../../layers/terrain" }
+stw-atmosphere = { path = "../../layers/atmosphere" }
+stw-celestial = { path = "../../layers/celestial" }
+stw-clouds = { path = "../../layers/clouds" }
+stw-planet-shape = { path = "../../layers/planet-shape" }
+stw-camera-optics = { path = "../../layers/camera-optics" }
+stw-render-core = { path = "../../layers/render-core" }
+stw-ocean = { path = "../../layers/ocean" }
+glam = "0.30"
+rayon = "1"
+serde_json = "1"
+wgpu = { version = "31", features = ["spirv"] }
+half = { version = "2", features = ["bytemuck"] }
+bytemuck = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[profile.release]
+debug = 1

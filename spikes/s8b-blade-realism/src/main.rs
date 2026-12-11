@@ -357,7 +357,8 @@ impl Gpu {
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
-            force_fallback_adapter: false,
+            // S16b: S16B_SOFTWARE=1 runs on llvmpipe (no GPU, no lock) when the pod GPU queue is blocked
+            force_fallback_adapter: std::env::var_os("S16B_SOFTWARE").is_some(),
             apply_limit_buckets: false,
         }))
         .expect("no Vulkan adapter");
@@ -1050,8 +1051,13 @@ fn build_scene(gpu: &mut Gpu) -> Scene {
     let (p, tt, tn) = hero.surf(uc * 1e-6, vc * 1e-6);
     let anchor = p + tn * (0.5 * BLADE_TH);
     let tb = tn.cross(tt);
-    let el = 42f64.to_radians();
-    let saz = 115f64.to_radians();
+    let mut el = 42f64.to_radians();
+    let mut saz = 115f64.to_radians();
+    // S16b: S8_SUN="elev,azim" (deg, azimuth in the blade frame) for the fly-in montage
+    if let Ok(v) = std::env::var("S8_SUN") {
+        let p: Vec<f64> = v.split(',').map(|x| x.trim().parse().unwrap()).collect();
+        (el, saz) = (p[0].to_radians(), p[1].to_radians());
+    }
     let sun = DVec3::new(el.cos() * saz.cos(), el.cos() * saz.sin(), el.sin());
     let sc = Scene { hero, anchor, tn, tt, tb, au, av, target_uv: (uc, vc), sun };
     eprintln!(
@@ -1658,6 +1664,8 @@ fn main() {
     let val = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
     let quick = has("--quick");
     let (w, h) = if quick { (960, 540) } else { (1920, 1080) };
+    let w: u32 = val("--w").and_then(|s| s.parse().ok()).unwrap_or(w);
+    let h: u32 = val("--h").and_then(|s| s.parse().ok()).unwrap_or(h);
     let o = Opts {
         frames: val("--frames").and_then(|s| s.parse().ok()).unwrap_or(if quick { 240 } else { 1200 }),
         video: has("--video"),
@@ -1691,6 +1699,33 @@ fn main() {
         "micro" => mode_micro(&gpu, &sc, &o, &out, &val("--jobs").expect("--jobs FILE")),
         "shimmer" => mode_shimmer(&gpu, &sc, &o, &out),
         "anatomy" => mode_anatomy(&gpu, &sc, &out),
+        "s16b" => {
+            // S16b fly-in montage: PNG frames of the zoom path from t0 to t1 (zoom t, distance
+            // 10^(-5 t) m), frames --from..--to of --frames, into --dir; skips existing frames
+            let n: usize = o.frames.max(2);
+            let t0: f64 = val("--t0").and_then(|s| s.parse().ok()).unwrap_or(0.0);
+            let t1: f64 = val("--t1").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+            let dir = PathBuf::from(val("--dir").expect("--dir"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let from: usize = val("--from").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let to: usize = val("--to").and_then(|s| s.parse::<usize>().ok()).unwrap_or(n).min(n);
+            let mut ms = Vec::new();
+            for i in from..to {
+                let path = dir.join(format!("f{i:05}.png"));
+                if path.exists() {
+                    continue;
+                }
+                let t = t0 + (t1 - t0) * i as f64 / (n - 1) as f64;
+                let cam = zoom_cam(&sc, t);
+                let (times, img) = gpu.render(&sc, &cam, look_at(&o, t, cam.dist), 1, true);
+                ms.push(times[0].0 + times[0].1);
+                save_png(&path, w, h, img.unwrap());
+            }
+            ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            if !ms.is_empty() {
+                eprintln!("s16b: {} frames {w}x{h}, GPU ms p50 {:.3} max {:.3} (1 rep, shared GPU: not a timing run)", ms.len(), ms[ms.len() / 2], ms[ms.len() - 1]);
+            }
+        }
         "at" => {
             // single frame of the zoom path: at <t> [--no-relief ...]
             let t: f64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1.0);
