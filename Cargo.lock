@@ -1760,6 +1760,8 @@ dependencies = [
  "glam",
  "libm",
  "serde",
+ "serde_json",
+ "stw-planet-shape",
  "toml",
 ]
 

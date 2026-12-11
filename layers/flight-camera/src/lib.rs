@@ -23,7 +23,7 @@ pub mod state;
 pub mod surface;
 
 pub use path::{PathError, PathFile, evaluate_path, evaluate_path_with};
-pub use planet::{PlanetShape, Sphere};
+pub use planet::{PlanetShape, Sphere, Wgs84};
 pub use state::{Band, CameraMode, CameraState, DistanceSource, pose_hash};
 pub use surface::SurfaceQuery;
 
