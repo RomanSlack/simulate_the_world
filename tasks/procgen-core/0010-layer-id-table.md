@@ -2,7 +2,7 @@
 id: procgen-core-0010
 layer: procgen-core
 title: Move the layer id table into procgen-core (ADR 0015)
-status: review
+status: done
 owner: claude-agent-ids
 branch: procgen-core/0010-layer-id-table
 claimed_at: 2026-12-11
