@@ -10,11 +10,7 @@ struct Bk { ns: u32, cap: u32, base: u32, pad: u32 };
 // ---------------------------------------------------------------- generation (compute)
 @group(0) @binding(2) var<storage, read_write> args: array<atomic<u32>>; // 5 x DrawIndirectArgs
 @group(0) @binding(3) var<storage, read_write> recs: array<Rec>;          // all buckets, bucket b at caps[b] offset
-const CAP0: u32 = 4194304u;
-const CAP1: u32 = 2097152u;
-const CAP2: u32 = 1048576u;
-const CAP3: u32 = 262144u;
-const CAP4: u32 = 1048576u;
+// CAP0..CAP4 (bucket capacities) are injected by the host
 fn bucket_base(b: u32) -> u32 {
     switch b {
         case 0u: { return 0u; }
@@ -66,6 +62,27 @@ fn pack_blade(b: Blade, hw: f32) -> Rec {
     r.e = vec4u(pack2x16float(b.eu), pack4x8unorm(vec4f(b.rho * 4.0, 0.0)), pack4x8unorm(vec4f(b.tau * 4.0, 0.0)), 0u);
     return r;
 }
+// width factor that gives an ns-segment tapered strip the leaf area of the true ribbon
+// (a 1-segment strip is a triangle with about 60% of the area of the curved, 1 - s^3 tapered blade)
+fn strip_area(b: Blade, ns: u32) -> f32 {
+    var a = 0.0;
+    var p0 = bez(b, 0.0);
+    var w0 = 1.0;
+    for (var i = 1u; i <= ns; i++) {
+        let s = f32(i) / f32(ns);
+        let p1 = bez(b, s);
+        let w1 = taper(s);
+        a += 0.5 * (w0 + w1) * length(p1 - p0);
+        p0 = p1;
+        w0 = w1;
+    }
+    return a;
+}
+fn with_area(r0: Rec, b: Blade, ns: u32) -> Rec {
+    var r = r0;
+    r.e.w = bitcast<u32>(strip_area(b, 32u) / max(strip_area(b, ns), 1e-9));
+    return r;
+}
 fn emit(b: u32, r: Rec) {
     let i = atomicAdd(&args[b * 4u + 1u], 1u);
     if (i < bucket_cap(b)) { recs[bucket_base(b) + i] = r; }
@@ -115,7 +132,7 @@ fn gen(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u3
         let hw = bl.hw * fd / kept_fraction(d);
         let mid = bl.root + 0.5 * vec3f(bl.eu * bl.q2.x, bl.q2.y);
         let r = pack_blade(bl, hw);
-        if (shadow && all(abs(root - u.smc.xy) <= vec2f(u.smc.w + 0.3))) { emit(4u, r); }
+        if (shadow && all(abs(root - u.smc.xy) <= vec2f(u.smc.w + 0.3))) { emit(4u, with_area(r, bl, 7u)); }
         if (!in_frustum(mid, 0.5 * bl.len + hw)) { continue; }
         let dc = max(length(mid - u.cam.xyz) - 0.5 * bl.len, 1e-3);
         let px = bl.len * u.lodcam.w / dc;
@@ -123,7 +140,7 @@ fn gen(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u3
         if (px > 4.0) { bk = 1u; }
         if (px > 24.0) { bk = 2u; }
         if (px > 200.0) { bk = 3u; }
-        emit(bk, r);
+        emit(bk, with_area(r, bl, (2u << bk) - 1u));
     }
 }
 
@@ -159,7 +176,8 @@ fn blade_vertex(vi: u32, ii: u32) -> VO {
     var o: VO;
     if (ii >= bk.cap) { o.pos = vec4f(0.0, 0.0, -1.0, 1.0); return o; }
     let r = rin[bk.base + ii];
-    let b = unpack_rec(r);
+    var b = unpack_rec(r);
+    b.hw *= bitcast<f32>(r.e.w);
     let seg = vi / 2u;
     let sd = f32(vi & 1u) * 2.0 - 1.0;
     let s = f32(seg) / f32(bk.ns);
@@ -280,34 +298,96 @@ fn fs_ground(i: GO) -> FO {
 @group(0) @binding(7) var<storage, read_write> lin: array<vec4f>;
 @group(0) @binding(8) var ldr: texture_storage_2d<rgba8unorm, write>;
 
-fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
-    let st = stat_at(w, v, fw);
+// Per-frame leaf scattering LUT (runtime light input, rebuilt from the structure tables for the current
+// sun every frame; no level stores lighting): for bend node b, layer i and view direction node (theta, phi):
+// rgb = Gamma_i(sun, view) = sum over normal bins nd_i(n) f(n, sun, view) |n.view|, w = G_i(view)
+@group(0) @binding(12) var<storage, read_write> glut: array<vec4f>;
+const LT: u32 = 16u;  // view zenith nodes 0..88 deg
+const LP: u32 = 32u;  // view azimuth nodes (world, from +x, counter-clockwise)
+fn lut_dir(it: u32, ip: u32) -> vec3f {
+    let th = f32(it) * THMAX / f32(LT - 1u);
+    let ph = f32(ip) * 6.2831853 / f32(LP);
+    return vec3f(sin(th) * cos(ph), sin(th) * sin(ph), cos(th));
+}
+@compute @workgroup_size(64)
+fn glut_build(@builtin(global_invocation_id) gid: vec3u) {
+    let e = gid.x;
+    if (e >= NB * NL * LT * LP) { return; }
+    let ip = e % LP;
+    let it = (e / LP) % LT;
+    let li = (e / (LP * LT)) % NL;
+    let ib = e / (LP * LT * NL);
+    let v = lut_dir(it, ip);
     let s = u.sun.xyz;
-    let mv = max(v.z, 0.035);
-    // area scattering phase function and projection from the measured leaf normal distribution
     var gam = vec3f(0.0);
     var gv = 0.0;
+    let o = T_NRM + (ib * NL + li) * NNB;
     for (var b = 0u; b < NNB; b++) {
-        let wt = mix(tab[T_NRM + st.bn.i0 * NNB + b], tab[T_NRM + st.bn.i1 * NNB + b], st.bn.f);
+        let wt = tab[o + b];
         if (wt <= 0.0) { continue; }
         let th = (f32(b / 8u) + 0.5) * (PI / 16.0);
         let ph = (f32(b % 8u) + 0.5) * (6.2831853 / 8.0);
         let n = vec3f(sin(th) * cos(ph), sin(th) * sin(ph), cos(th));
-        gam += wt * leaf_bsdf_cos(n, s, v, u.rho.xyz, u.tau.xyz) * abs(dot(n, v));
-        gv += wt * abs(dot(n, v));
+        let pv = abs(dot(n, v));
+        gam += wt * leaf_bsdf_cos(n, s, v, u.rho.xyz, u.tau.xyz) * pv;
+        gv += wt * pv;
     }
-    let om_v = st.kv / max(gv, 1e-4);
-    var l = vec3f(0.0);
+    glut[e] = vec4f(gam, gv);
+}
+struct LutAt { i00: u32, i01: u32, i10: u32, i11: u32, ft: f32, fp: f32 };
+fn lut_at(v: vec3f) -> LutAt {
+    let th = acos(clamp(v.z, 0.0, 1.0));
+    let tn = node(th / (THMAX / f32(LT - 1u)), LT);
+    var pf = atan2(v.y, v.x) / (6.2831853 / f32(LP));
+    if (pf < 0.0) { pf += f32(LP); }
+    let p0 = u32(floor(pf)) % LP;
+    let p1 = (p0 + 1u) % LP;
+    return LutAt(tn.i0 * LP + p0, tn.i0 * LP + p1, tn.i1 * LP + p0, tn.i1 * LP + p1, tn.f, pf - floor(pf));
+}
+fn lut_get(la: LutAt, ib: u32, li: u32) -> vec4f {
+    let o = (ib * NL + li) * LT * LP;
+    let a = mix(glut[o + la.i00], glut[o + la.i01], la.fp);
+    let b = mix(glut[o + la.i10], glut[o + la.i11], la.fp);
+    return mix(a, b, la.ft);
+}
+fn logmean(a: f32, b: f32) -> f32 {
+    let la = log(max(a, 1e-30));
+    let lb2 = log(max(b, 1e-30));
+    if (abs(la - lb2) < 1e-4) { return 0.5 * (a + b); }
+    return (a - b) / (la - lb2);
+}
+fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
+    let st = stat_at(w, v, fw);
+    let s = u.sun.xyz;
+    let mv = max(v.z, 0.035);
+    // Per layer: leaf area da_i, sun-and-view gap J_i and view gap P_i, integrated exactly over the layer
+    // (log-mean of the boundary values; a midpoint rule is far off at grazing views where one layer is
+    // optically thick). The leaf normal distribution is measured per layer (drooping tips at the top are
+    // flatter than the bases), so the visible-weighted normal histograms are accumulated first and the
+    // leaf BSDF is evaluated once per normal bin.
+    let la = lut_at(v);
+    var gam = vec3f(0.0);
+    var gvp = 0.0;
+    var sp = 0.0;
+    var sky_l = vec3f(0.0);
+    let ga = gaps_all(v, s, st.kv, st.ks, st.lai, st.bn);
     for (var i = 0u; i < NL; i++) {
-        let zm = (f32(i) + 0.5) * DZ;
         let da = st.lai * lad_frac(st.bn, i);
         if (da <= 0.0) { continue; }
-        let g = gaps(zm, v, s, st.kv, st.ks, st.lai, st.bn);
-        l += u.esun.xyz * da * om_v * g.y * gam / mv;
-        l += (st.kv * da / mv) * g.x * (u.rho.xyz + u.tau.xyz) * u.esky.xyz * vsky_at(st.dn, st.bn, zm) / (2.0 * PI);
+        let jm = da * logmean(ga[i + 1u].y, ga[i].y);
+        let pm = da * logmean(ga[i + 1u].x, ga[i].x);
+        let g = mix(lut_get(la, st.bn.i0, i), lut_get(la, st.bn.i1, i), st.bn.f);
+        gam += jm * g.rgb;
+        gvp += pm * g.w;
+        sp += pm;
+        sky_l += pm * vsky_at(st.dn, st.bn, (f32(i) + 0.5) * DZ);
     }
+    // clumping: measured extinction over the projection of the leaves the view actually reaches
+    let om_v = st.kv * sp / max(gvp, 1e-6);
+    var l = u.esun.xyz * om_v * gam / mv;
+    l += (st.kv / mv) * sky_l * (u.rho.xyz + u.tau.xyz) * u.esky.xyz / (2.0 * PI);
     l *= 1.0 + (u.rho.xyz + u.tau.xyz) * recoll(st.dn, st.bn);
-    let g0 = gaps(0.0, v, s, st.kv, st.ks, st.lai, st.bn);
+    let g0 = ga[0];
     let ps = exp(-st.ks / max(s.z, 0.035) * st.lai);
     let om = u.rho.xyz + u.tau.xyz;
     let edown = u.esky.xyz * vsky_at(st.dn, st.bn, 0.0) + 0.5 * om * u.esun.xyz * max(s.z, 0.0) * (1.0 - ps);

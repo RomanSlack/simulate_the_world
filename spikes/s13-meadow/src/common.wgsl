@@ -21,11 +21,11 @@ const BENDMAX: f32 = 0.6;
 const T_K: u32 = 0u;        // K(view) = -cos(theta) ln P_gap / LAI   [ND][NB][NT][NF]
 const T_LAD: u32 = 3600u;   // leaf area fraction per layer            [NB][NL]
 const T_LAI: u32 = 3640u;   // LAI at density node                     [ND]
-const T_NRM: u32 = 3645u;   // leaf normal distribution weights        [NB][NNB]
-const T_REC: u32 = 3965u;   // recollision probability                 [ND][NB]
-const T_MISC: u32 = 3990u;  // [0] hotspot length l (m)
-const T_VSKY: u32 = 3998u;  // runtime light input: sky visibility at layer boundaries [ND][NB][NL+1]
-const T_SIZE: u32 = 4223u;
+const T_NRM: u32 = 3645u;   // leaf normal distribution weights per layer [NB][NL][NNB]
+const T_REC: u32 = 6205u;   // recollision probability                 [ND][NB]
+const T_MISC: u32 = 6230u;  // hotspot: [0] l1 (m), [1] l2 (m), [2] weight of l1
+const T_VSKY: u32 = 6238u;  // runtime light input: sky visibility at layer boundaries [ND][NB][NL+1]
+const T_SIZE: u32 = 6463u;
 const NEAR: f32 = 0.002;
 fn cam_ray(pix: vec2f) -> vec3f {
     let asp = u.res.x / u.res.y;
@@ -331,7 +331,9 @@ fn gaps(z: f32, v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> vec2f
     let ts = sqrt(max(1.0 - s.z * s.z, 0.0)) / ms;
     let cphi = dot(normalize(v.xy + vec2f(1e-9, 0.0)), normalize(s.xy + vec2f(1e-9, 0.0)));
     let dso = sqrt(max(tv * tv + ts * ts - 2.0 * tv * ts * cphi, 0.0));
-    let l = tab[T_MISC];
+    let l1 = tab[T_MISC];
+    let l2 = tab[T_MISC + 1u];
+    let ha = tab[T_MISC + 2u];
     var aa = 0.0;
     var corr = 0.0;
     for (var i = 0u; i < NL; i++) {
@@ -341,9 +343,46 @@ fn gaps(z: f32, v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> vec2f
         if (hi <= lo) { continue; }
         let da = lai * lad_frac(bn, i) * (hi - lo) / DZ;
         aa += da;
-        corr += da * exp(-dso * (0.5 * (lo + hi) - z) / l);
+        let x = dso * (0.5 * (lo + hi) - z);
+        corr += da * (ha * exp(-x / l1) + (1.0 - ha) * exp(-x / l2));
     }
     var lnj = -(kav + kas) * aa;
     if ((u.ctl.x & F_NOHOT) == 0u) { lnj += sqrt(kav * kas) * corr; }
     return vec2f(exp(-kav * aa), exp(lnj));
+}
+
+// (P_v, J) at all layer boundaries z_j = j DZ, j = 0..NL, in one pass from the top: the same model as
+// gaps(), with the correlation sums carried down recursively (exp(-dso (h - z) / l) is separable)
+fn gaps_all(v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> array<vec2f, 9> {
+    var out: array<vec2f, 9>;
+    let mv = max(abs(v.z), 0.035);
+    let ms = max(s.z, 0.035);
+    let kav = kv / mv;
+    let kas = ks / ms;
+    let tv = sqrt(max(1.0 - v.z * v.z, 0.0)) / mv;
+    let ts = sqrt(max(1.0 - s.z * s.z, 0.0)) / ms;
+    let cphi = dot(normalize(v.xy + vec2f(1e-9, 0.0)), normalize(s.xy + vec2f(1e-9, 0.0)));
+    let dso = sqrt(max(tv * tv + ts * ts - 2.0 * tv * ts * cphi, 0.0));
+    let l1 = tab[T_MISC];
+    let l2 = tab[T_MISC + 1u];
+    let ha = tab[T_MISC + 2u];
+    let e1 = exp(-dso * DZ / l1);
+    let e2 = exp(-dso * DZ / l2);
+    let h1 = exp(-0.5 * dso * DZ / l1);
+    let h2 = exp(-0.5 * dso * DZ / l2);
+    var hot = sqrt(kav * kas);
+    if ((u.ctl.x & F_NOHOT) != 0u) { hot = 0.0; }
+    var a = 0.0;
+    var c1 = 0.0;
+    var c2 = 0.0;
+    out[NL] = vec2f(1.0, 1.0);
+    for (var jj = 0u; jj < NL; jj++) {
+        let j = NL - 1u - jj;
+        let da = lai * lad_frac(bn, j);
+        a += da;
+        c1 = c1 * e1 + da * h1;
+        c2 = c2 * e2 + da * h2;
+        out[j] = vec2f(exp(-kav * a), exp(-(kav + kas) * a + hot * (ha * c1 + (1.0 - ha) * c2)));
+    }
+    return out;
 }

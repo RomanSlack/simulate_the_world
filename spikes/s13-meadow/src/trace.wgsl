@@ -164,7 +164,7 @@ fn shade2(o: vec3f, d: vec3f, h: Hit, tw: f32) -> vec3f {
         let f = leaf_bsdf_cos(nf, s, v, rho, tau);
         if (max(f.x, max(f.y, f.z)) > 0.0) {
             let side = select(-nf, nf, cs > 0.0);
-            if (trace(x + side * EPS, s, 1e9, true, tw, 0u).kind == 0u) { l += u.esun.xyz * f; }
+            if (trace(x + side * EPS, s, 1e9, true, tw, h.id).kind == 0u) { l += u.esun.xyz * f; }
         }
     }
     // one sky ray, front or back face with probability 1/2 (blades), front only (ground)
@@ -173,7 +173,7 @@ fn shade2(o: vec3f, d: vec3f, h: Hit, tw: f32) -> vec3f {
     if (h.kind == 1u) { front = rnd() < 0.5; wgt = 2.0; }
     let n2 = select(-nf, nf, front);
     let w = cos_dir(n2);
-    if (w.z > 0.0 && trace(x + n2 * EPS, w, 1e9, true, tw, 0u).kind == 0u) {
+    if (w.z > 0.0 && trace(x + n2 * EPS, w, 1e9, true, tw, h.id).kind == 0u) {
         l += wgt * select(tau, rho, front) * sky(w); // (f/pi) * pi * L
     }
     return l;
@@ -196,14 +196,14 @@ fn radiance(o: vec3f, d: vec3f, tw: f32) -> vec3f {
     let f = leaf_bsdf_cos(nf, s, v, rho, tau);
     if (max(f.x, max(f.y, f.z)) > 0.0) {
         let side = select(-nf, nf, cs > 0.0);
-        if (trace(x + side * EPS, s, 1e9, true, tw, 0u).kind == 0u) { l += u.esun.xyz * f; }
+        if (trace(x + side * EPS, s, 1e9, true, tw, h.id).kind == 0u) { l += u.esun.xyz * f; }
     }
     let nfaces = select(1u, 2u, h.kind == 1u);
     for (var fc = 0u; fc < nfaces; fc++) {
         let n2 = select(-nf, nf, fc == 0u);
         let w = cos_dir(n2);
         let alb = select(tau, rho, fc == 0u);
-        let h2 = trace(x + n2 * EPS, w, 1e9, false, tw, 0u);
+        let h2 = trace(x + n2 * EPS, w, 1e9, false, tw, h.id);
         if (h2.kind == 0u) {
             if (w.z > 0.0) { l += alb * sky(w); }
         } else {
@@ -256,23 +256,23 @@ fn kgap(@builtin(global_invocation_id) gid: vec3u) {
     let id = cell / (NF * NT * NB);
     g_ovr = vec2f(dens_node(id), bend_node(ib));
     let w = dir_node(it, ip);
-    let o = vec3f(rand_xy(), 1e-4);
+    let o = vec3f(rand_xy(), max(tab[T_K + cell], 1e-4)); // start height chosen by the host
     if (trace(o, w, 1e9, true, rnd() * 100.0, 0u).kind == 0u) { atomicAdd(&acc[cell], 1u); }
 }
 
 // leaf area profile and normal distribution per bend node: one thread per fine cell of 8 patches of 2 x 2 m
-// acc layout: [NB][NL] area (1e-8 m^2 units), then [NB][NNB] area by normal bin, then [NB] blade count
+// acc layout: [NB][NL] area (1e-7 m^2 units), then [NB][NL][NNB] area by layer and normal bin, then [NB] blade count
 @compute @workgroup_size(64)
 fn stats(@builtin(global_invocation_id) gid: vec3u) {
     let per = 8u * 256u;
     let ib = gi(gid) / per;
     if (ib >= NB) { return; }
     let r = gi(gid) % per;
-    let patch = r / 256u;
+    let pch = r / 256u;
     let fc = r % 256u;
     g_ovr = vec2f(1.0, bend_node(ib));
-    let fi = i32(fc % 16u) + i32(patch) * 1000;
-    let fj = i32(fc / 16u) - i32(patch) * 700;
+    let fi = i32(fc % 16u) + i32(pch) * 1000;
+    let fj = i32(fc / 16u) - i32(pch) * 700;
     var bl: Blade;
     for (var k = 0u; k <= KMAX; k++) {
         let ci = fi >> k;
@@ -287,14 +287,14 @@ fn stats(@builtin(global_invocation_id) gid: vec3u) {
             let root = (vec2f(f32(fi), f32(fj)) + vec2f(u01(hj), u01(lb(hj ^ 0x51u)))) * S0;
             let tw = 37.0 + 50.0 * u01(lb(hj ^ 0x99u));
             if (!slot_blade(k, n, ch, root, tw, &bl)) { continue; }
-            atomicAdd(&acc[NB * NL + NB * NNB + ib], 1u);
+            atomicAdd(&acc[NB * NL + NB * NL * NNB + ib], 1u);
             for (var j = 0u; j < 32u; j++) {
                 let s = (f32(j) + 0.5) / 32.0;
                 let tg = bezd(bl, s);
                 let da = 2.0 * bl.hw * taper(s) * length(tg) / 32.0;
                 let z = bez(bl, s).y;
                 let li = min(u32(max(z, 0.0) / DZ), NL - 1u);
-                let c = u32(round(da * 1e8));
+                let c = u32(round(da * 1e7));
                 atomicAdd(&acc[ib * NL + li], c);
                 var nn = blade_normal(bl, s);
                 if (nn.z < 0.0) { nn = -nn; }
@@ -302,7 +302,7 @@ fn stats(@builtin(global_invocation_id) gid: vec3u) {
                 var ph = atan2(nn.y, nn.x) / 6.2831853;
                 if (ph < 0.0) { ph += 1.0; }
                 let pb = min(u32(ph * 8.0), 7u);
-                atomicAdd(&acc[NB * NL + ib * NNB + tb * 8u + pb], c);
+                atomicAdd(&acc[NB * NL + (ib * NL + li) * NNB + tb * 8u + pb], c);
             }
         }
     }
@@ -364,7 +364,7 @@ fn pick(@builtin(global_invocation_id) gid: vec3u) {
     let fi = i32(gid.x % 8u) - 4;
     let fj = i32(gid.x / 8u) - 4;
     var bl: Blade;
-    for (var pass = 0u; pass < 2u; pass++) {
+    for (var ps2 = 0u; ps2 < 2u; ps2++) {
         for (var k = 0u; k <= KMAX; k++) {
             let ci = fi >> k;
             let cj = fj >> k;
@@ -378,10 +378,10 @@ fn pick(@builtin(global_invocation_id) gid: vec3u) {
                 if (!slot_blade(k, n, ch, root, u.cam.w, &bl)) { continue; }
                 var hit = false;
                 if (u.ctl.w != 0u) {
-                    hit = pass == 1u && bl.id == u.ctl.w;
+                    hit = ps2 == 1u && bl.id == u.ctl.w;
                 } else {
                     let sc = u32(max(bl.q2.y, 0.0) * 1e5);
-                    if (pass == 0u) {
+                    if (ps2 == 0u) {
                         if (bl.hw > 0.0025) { atomicMax(&acc[0], sc); }
                     } else {
                         hit = bl.hw > 0.0025 && sc == atomicLoad(&acc[0]);
