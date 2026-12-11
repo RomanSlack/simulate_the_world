@@ -1,0 +1,214 @@
+# Layer: Sun, Moon and stars (`celestial`)
+
+**Maturity:** M1 (Specced). First code slice in `src/` (Sun and Moon ephemeris, task `celestial-0002`), validated against JPL Horizons.
+**Bands:** all (B0 to B6)
+**Depends on:** `core-coords` (`SimTime`, the ECEF world frame, camera position), `planet-shape` (WGS84 geodetic observer, east-north-up basis), `atmosphere` (shader functions `transmittance_to_top`, and pressure and temperature at the camera for refraction), `render-core` (frame graph, `color.hdr`, `vis.depth`, `frame.uniforms` with `pre_exposure`), `data-pipeline` (star catalogues, solar spectrum, Moon maps under `$STW_DATA`)
+**Depended on by:** `atmosphere` (Sun direction and top-of-atmosphere irradiance, later the Moon), `lighting-gi` (Sun and Moon direction, angular radius for penumbrae, irradiance), `clouds` (same), `water-lakes` and `ocean` (sun glint uses the disc radiance), `materials` (specular highlights of a finite disc at B5), `camera-optics` (scene luminance from daylight to a moonless night), `flight-camera` and `bench` (a path names a UTC instant; this layer turns it into a sky), `data-pipeline` (offline insolation must use the same ephemeris)
+
+## Purpose
+
+Where the Sun, Moon, planets and stars are at any simulation time, seen from any point, and how much light each sends: direction, angular size, phase, spectrum, and radiance at the top of the atmosphere, in absolute units so one exposure system works from noon to a moonless night. It also draws them (discs, stars, the Milky Way) into sky pixels. It is **not** responsible for scattering or extinction in the air (`atmosphere`: this layer multiplies by the atmosphere's transmittance, never computes it), clouds (`clouds`), how light lands on surfaces and shadows (`lighting-gi`), exposure, tone mapping, glare and night vision (`camera-optics`), or the time scale itself (`core-coords` owns `SimTime`; this layer owns UT1, Earth rotation and everything astronomical).
+
+## What reality looks like
+
+### The Sun
+
+| Quantity | Value | Source |
+|---|---|---|
+| Total solar irradiance at 1 au | 1,360.8 +/- 0.5 W/m^2; solar-cycle variation about 0.1% peak to peak | Kopp and Lean 2011, GRL 38, L01706 |
+| Earth-Sun distance | 0.98329 au (early January) to 1.01671 au (early July) | VSOP87; Horizons |
+| Irradiance over the year | 1,407 W/m^2 (perihelion) to 1,316 W/m^2 (aphelion), 6.9% swing | inverse square, computed |
+| Radius; angular diameter | 695,700 km (IAU 2015 Resolution B3); 32.52' at perihelion, 31.97' at 1 au, 31.45' at aphelion | computed; this crate reports 32.50' on 2025-12-21 and 31.465' on 2026-06-21 |
+| Disc solid angle; mean radiance at 1 au | 6.79 x 10^-5 sr; 2.00 x 10^7 W m^-2 sr^-1 (independent of distance) | computed from the two rows above |
+| Mean disc luminance outside the atmosphere | about 1.97 x 10^9 cd/m^2 (solar illuminance constant 133.8 klx over 6.79 x 10^-5 sr) | Darula, Kittler and Gueymard 2005, Solar Energy 79, 559 (illuminance constant); arithmetic |
+| Limb darkening | the limb is much darker and redder than the centre; in a linear law I(mu)/I(1) = 1 - u (1 - mu), u is about 0.6 in the green and higher in the blue, so the centre is about 1.2x the disc mean | Neckel and Labs 1994, Sol. Phys. 153, 91 (fifth-order polynomials per wavelength, to be used verbatim); the single-number summary here is UNVERIFIED and pinned by celestial-0004 |
+| Spectrum outside the atmosphere | effective temperature 5,772 K (IAU 2015 B3); measured spectrum with Fraunhofer lines, 0.3% uncertainty class | TSIS-1 Hybrid Solar Reference Spectrum, Coddington et al. 2021, GRL 48, e2020GL091709 (202 to 2,730 nm) |
+| Peak elevation at Twin Peaks (40.659 N) | 25.90 deg (December solstice), 49.42 deg (March equinox), 72.78 deg (June solstice); solar noon about 12:24 to 12:34 MST | this crate, matching Horizons (gallery 190) |
+
+### The Moon
+
+| Quantity | Value | Source |
+|---|---|---|
+| Radius; distance | 1,737.4 km (IAU WGCCRE); 356,400 to 406,700 km between centres | Archinal et al. 2018, Celest. Mech. Dyn. Astron. 130:22; extremes of ELP |
+| Angular diameter | 33.5' (closest perigee) to 29.4' (farthest apogee) seen from Earth's centre; up to 1.7% larger when overhead (topocentric) | computed |
+| Horizontal parallax | 53.9' to 61.5': topocentric and geocentric directions differ by up to two Moon diameters, so the Moon's direction must come from the observer's position. From 10,000 km altitude (B0) the shift reaches 2.4 deg | computed |
+| Brightness | full Moon V = -12.74 at mean distance; illuminance about 0.32 lx outside the atmosphere; quarter Moon about 1/10 of full (opposition surge), not 1/2 | Allen's Astrophysical Quantities (4th ed., 2000); arithmetic with E(V = 0) = 2.54 x 10^-6 lx |
+| Mean disc luminance at full Moon | about 4,900 cd/m^2 outside the atmosphere (computed: 0.32 lx over 6.42 x 10^-5 sr). Commonly quoted ground values near 2,500 cd/m^2 include extinction and a non-zero phase angle (UNVERIFIED) | arithmetic |
+| Albedo | geometric albedo 0.12 (V); dark maria and bright highlands differ by about 2x | Allen 2000; LROC WAC normalized albedo, Sato et al. 2014, JGR Planets 119 |
+| Photometric standard | ROLO model: disc-integrated lunar irradiance vs phase and libration, about 1% relative precision | Kieffer and Stone 2005, AJ 129, 2887 |
+| Libration | about +/-7.9 deg in longitude, +/-6.7 deg in latitude; 59% of the surface is visible over time | standard; orientation model IAU WGCCRE (Archinal et al. 2018) |
+| Earthshine | Earth's apparent albedo 0.297; the dark side of a crescent Moon is lit about 30x more strongly than full moonlight lights Earth (Earth's disc has 13.4x the Moon's solid angle and about 2.5x its albedo), so earthshine is about 10^-4 of the sunlit surface's brightness | Goode et al. 2001, GRL 28, 1671; ratio computed |
+| Apparent motion | about 0.55 arcsec per second against the stars, one diameter per hour | ELP |
+
+### Stars, planets and the night sky
+
+| Quantity | Value | Source |
+|---|---|---|
+| Brightest star | Sirius, V = -1.46 (irradiance about 9.7 x 10^-6 lx) | Hipparcos |
+| Stars visible to the eye at a pristine site | about 9,100 to V = 6.5 over the whole sky; the limit at an ideal site is V 6.5 to 7. The Natural Present world (ADR 0004) has no light pollution, so Twin Peaks at night is an ideal site | Yale Bright Star Catalogue (9,110 entries) |
+| Catalogues | Hipparcos 118,218 stars, complete to V about 7.3, milliarcsecond astrometry; Tycho-2 2.54 million stars, 99% complete to V about 11.0; Gaia DR3 1.81 billion sources, G about 3 to 21 | ESA 1997 and van Leeuwen 2007; Hog et al. 2000, A&A 355, L27; Gaia Collaboration 2023, A&A 674, A1 |
+| Star colours | B-V from about -0.3 (hot, blue-white) to +2 (cool, red); the eye sees colour only in the brightest stars (rods at scotopic levels, `camera-optics`) | Hipparcos B-V |
+| Natural night sky at the zenith (dark site, moonless) | about 22.0 V mag/arcsec^2, which is about 1.7 x 10^-4 cd/m^2. Components: airglow (largest and variable), zodiacal light, integrated starlight, diffuse galactic light | Leinert et al. 1998, A&AS 127, 1; conversion 10.8 x 10^4 x 10^(-0.4 m) cd/m^2 |
+| The Milky Way | integrated light of stars too faint to resolve, cut by dust lanes; it is several times brighter than the sky near the galactic poles (factor UNVERIFIED; Leinert 1998 tables pinned by celestial-0005) | Leinert et al. 1998 |
+| Ground illuminance on a clear moonless night | of order 10^-3 lx, eight orders of magnitude below daylight (about 10^5 lx) | order of magnitude, UNVERIFIED |
+| Planets | Venus to about V -4.6, Jupiter -2.9, Mars to -2.9 at a perihelic opposition, Mercury to about -2.5, Saturn about 0 to +1. Venus casts visible shadows on a dark site | Mallama and Hilton 2018, Astronomy and Computing 25, 10 |
+
+### Time and Earth rotation
+
+| Quantity | Value | Source |
+|---|---|---|
+| TT - UTC | 69.184 s since 2017-01-01 (32.184 s + 37 leap seconds) | IERS Bulletin C; Horizons reports TDB-UT = 69.184 s in 2026 |
+| UT1 - UTC | kept within 0.9 s; +0.077 s (2025-12-21), +0.058 s (2026-03-20), +0.012 s (2026-06-21) | IERS finals2000A |
+| Effect of UT1 error | 1 s of error rotates the sky by 15 arcsec in hour angle | Earth rotation rate |
+| Sidereal day | 86,164.09 s | IERS Conventions 2010 |
+
+### How accurate does it need to be?
+
+At 1920 x 1080 with a 60 deg vertical field of view, one pixel is 200 arcsec; through a 1 deg telephoto it is 3.3 arcsec. A 1 arcmin error in the Sun's direction moves the shadow tip of a 14 m fir by about 4 mm. So the visual requirement is roughly 10 arcsec for the Moon (telephoto shots) and far looser for lighting. The targets below are tighter (1 arcsec for the Sun) because they cost nothing at runtime and they make the reference test sensitive: a transcription error in a coefficient table shows up as arcminutes, not as a subtle look.
+
+## Representation per scale band
+
+Nothing in the sky changes representation with camera distance to the surface: the Sun is the same object from orbit and from a leaf. What changes per band is the medium between the camera and the sky, and which outputs matter.
+
+| Band | What celestial does here | Representation | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Camera above the atmosphere: Sun disc and stars with no extinction above the limb, occluded by the planet; terminator from the Sun direction; Moon direction from the camera position (parallax up to 2.4 deg at 10,000 km) | Analytic limb-darkened discs; star point splats; Milky Way cube map; Moon disc shaded from albedo and topography maps | Crossing 100 km: transmittance along the view ray becomes non-trivial. No switch: the same `transmittance_to_top` multiplies sky objects in every band, so continuity is the atmosphere's `lut_switch_delta` metric |
+| B1 to B3 (200 km to 100 m) | Inside the atmosphere: discs and stars attenuated by the atmosphere's transmittance; refraction near the horizon (the Sun rises flattened, lifted by about 35 arcmin); stars vanish into the day sky by radiance alone, not by a switch | same, plus refraction applied to sky objects | none |
+| B4 (100 m to 1 m) | Mostly a light source: direction, angular radius (penumbrae), irradiance for `lighting-gi`; sky objects visible only when the camera looks up or in reflections (lakes) | same outputs; draw pass costs nothing when no sky pixel is on screen | none |
+| B5 (1 m to 1 mm) | Finite disc matters: a dew drop or a waxy cuticle reflects a 0.53 deg Sun disc, not a point; a 1 mm hair 1 cm above a leaf casts a 93 um penumbra | `sun_disc_radiance(mu)` for `materials` specular, angular radius for `lighting-gi` | none |
+| B6 (1 mm to 10 um) | Light source only (unless `camera-optics` simulates transmitted microscope light) | direction and irradiance | terminal |
+
+## Inputs
+
+- `core-coords`: `SimTime` (i64 microseconds since J2000.0 TT). **Until task `core-coords-0006` lands, this crate defines `Tt(i64)` with the identical representation**; the planned switch is a `From<SimTime>` (or re-export) with no change in meaning. World positions as f64 ECEF metres.
+- Earth orientation: `delta_t = TT - UT1`. Default: leap-second table with UT1 = UTC (error at most 13.5 arcsec in hour angle, measured 1.2 arcsec in 2026); bench and data-accuracy runs pass the measured IERS UT1-UTC.
+- `planet-shape`: WGS84 geodetic conversion and east-north-up basis (observer azimuth and elevation).
+- `atmosphere`: shader function `transmittance_to_top(height, cos_zenith)`; pressure and temperature at the camera for refraction (constant standard atmosphere scaled to camera height until `weather` exists).
+- `render-core`: `color.hdr`, `vis.depth` (sky = depth 0 in reversed-Z), `frame.uniforms` (`pre_exposure`, camera rotation).
+- `data-pipeline` (offline, `$STW_DATA`): solar spectrum, limb-darkening table, star catalogue extract, integrated-starlight map, Moon albedo and topography. See the dataset table below.
+
+## Outputs (contract)
+
+**Units and colour convention:** identical to `atmosphere`: radiance in W m^-2 sr^-1 and irradiance in W m^-2 per channel of linear Rec.709, from spectra integrated against the CIE 1931 2 deg colour matching functions; spectral functions also exposed for the offline reference renderer. Values written to `color.hdr` are multiplied by `pre_exposure`. All positions in the ECEF world frame (`core-coords`).
+
+CPU (`stw-celestial`). **Implemented** in this slice (`celestial-0002`):
+
+```rust
+pub struct Tt(pub i64);                        // us since J2000.0 TT; becomes core_coords::SimTime
+pub struct EarthOrientation { pub delta_t_s: f64 }          // TT - UT1
+impl EarthOrientation { fn from_utc_offsets(tai_minus_utc, ut1_minus_utc) -> Self; fn assume_ut1_eq_utc(t) -> Self }
+impl Tt { fn from_utc(y, mo, d, h, mi, s) -> Self; fn from_jd_utc(jd) -> Self; fn from_jd_tt(jd) -> Self }
+
+pub struct BodyState {
+    pub ra: f64, pub dec: f64,     // apparent, true equator and equinox of date, airless (rad)
+    pub distance_m: f64,           // geocentric
+    pub pos_ecef: DVec3,           // apparent geocentric position in the world frame (m)
+}
+pub struct SkyState { pub t: Tt, pub earth_orientation: EarthOrientation, pub gast: f64, pub sun: BodyState, pub moon: BodyState }
+impl SkyState {
+    fn compute(t: Tt, eo: EarthOrientation) -> Self;        // about 20 us, call once per frame
+    fn sun_dir_from(&self, p: DVec3) -> DVec3;              // unit, topocentric parallax exact
+    fn moon_dir_from(&self, p: DVec3) -> DVec3;
+    fn sun_angular_radius(&self, p: DVec3) -> f64;          // rad
+    fn moon_angular_radius(&self, p: DVec3) -> f64;
+    fn moon_phase(&self, p: DVec3) -> (f64, f64);           // (phase angle rad, illuminated fraction)
+}
+pub fn az_el(lat: f64, lon: f64, observer: DVec3, target: DVec3) -> (f64, f64); // geometric
+```
+
+Positions rather than directions are published on purpose: the direction from any point (the camera at 10,000 km, a leaf, a cloud voxel) is `normalize(pos_ecef - p)`, which carries the Moon's parallax exactly and the Sun's 8.8 arcsec parallax for free.
+
+**Planned** (M2, tasks `celestial-0004` to `0007`), added to `SkyState` without changing the fields above:
+
+```rust
+pub sun_irradiance_toa: [f32; 3],             // W/m^2 per Rec.709 channel at the actual distance
+pub fn sun_spectral_irradiance(lambda_nm: f64) -> f64;      // W m^-2 nm^-1 at 1 au (reference path)
+pub fn sun_disc_radiance(mu: f32) -> [f32; 3];               // limb-darkened; disc integral == irradiance
+pub moon_irradiance_toa: [f32; 3],            // disc-integrated, phase and libration dependent (ROLO-checked)
+pub moon_orientation: DQuat,                  // selenographic frame to ECEF (IAU WGCCRE)
+pub earthshine_irradiance: [f32; 3],          // at the Moon, from Earth's phase and albedo 0.297
+pub icrs_to_ecef: DMat3,                      // precession-nutation-rotation for stars (cast to f32 per frame)
+pub fn refraction(true_el: f64, pressure_pa: f64, temp_k: f64) -> f64; // Saemundsson 1986 form
+pub planets: [BodyState; 5],                  // Mercury to Saturn, VSOP87, magnitudes per Mallama and Hilton 2018
+```
+
+GPU resources (registered with `render-core`, readable after `celestial.update`):
+
+| Resource | Format | Content | Updated |
+|---|---|---|---|
+| `celestial.uniforms` | uniform buffer | Sun: camera-relative direction (f32 unit), angular radius, centre radiance rgb, limb-darkening coefficients. Moon: direction, angular radius, orientation, Sun direction at the Moon, earthshine irradiance. Stars: ICRS-to-view rotation (f32 3x3), annual aberration vector | every frame |
+| `celestial.stars` | storage buffer, 16 B per star | ICRS unit vector propagated to the simulation epoch (3 x f32), irradiance rgb (rgb9e5); stars brighter than V = 8, about 40,000 (count UNVERIFIED until the extract exists) | when the epoch moves by more than 1 year |
+| `celestial.milky_way` | cube map 6 x 512^2 `Rgba16Float` (10.5 arcmin per texel), 12.6 MB | radiance of all catalogue starlight fainter than the point-source cut, so nothing is counted twice | static per build |
+| `celestial.moon_albedo`, `celestial.moon_relief` | 2D 1024 x 512 R16 each (0.35 deg per texel) | normal albedo and LOLA-derived normals; higher resolution streamed later for telephoto views | static |
+
+Shader module `celestial` (Slang): `sun_disc_radiance(view_dir)`, `moon_radiance(view_dir)`, `sky_objects_radiance(view_dir)` (for reflections in water). Pass `celestial.sky`: writes top-of-atmosphere radiance of discs, planets, stars and the Milky Way into sky pixels of `color.hdr` (multiplied by `pre_exposure`).
+
+**Compositing order (request to `atmosphere` and `clouds`):** `celestial.sky` runs first and writes unattenuated top-of-atmosphere radiance; `atmosphere.composite` then multiplies each sky pixel's existing value by the transmittance to the top of the atmosphere and adds in-scattered light, and `clouds` does the same with its transmittance. This keeps every layer's job single and makes stars and discs fade physically into twilight. The atmosphere spec currently says "sky pixels plus aerial perspective"; it needs to state "attenuate, then add" for sky pixels (open question 3).
+
+## Budgets
+
+- **GPU time: 0.08 ms** at the worst point (a moonless night at Twin Peaks with the full star field, or the B0 orbit view with stars above the limb). Basis: about 40,000 point splats (S1b measured 10 to 15 million triangles in about 1 ms, so 40,000 sprites are about 0.01 ms), one cube-map fetch per sky pixel (2 million pixels x 8 B = 16 MB of reads, about 0.02 ms at 736 GB/s), two analytic discs. On daylight frames the star pass is skipped when the brightest star times `pre_exposure` is below 10^-4 of display white (it is physically present but invisible), saving most of the cost. The ARCHITECTURE.md section 6 table has no line for this layer; proposed: take 0.08 ms from the 0.3 ms headroom (leaving 0.22 ms). Needs owner acceptance.
+- **CPU time: 0.05 ms per frame.** Measured: `SkyState::compute` 19.5 us (release build, desktop busy; unit test `per_frame_cost`). Star epoch propagation runs off the frame path.
+- **VRAM: 20 MB** (Milky Way cube 12.6 MB, stars 0.6 MB, Moon maps 2 MB, uniforms negligible).
+- **Disk:** under 1 GB of raw catalogue and map extracts in `$STW_DATA/raw/celestial/` (Hipparcos and Tycho-2 extracts, Gaia aggregate query results, TSIS-1 spectrum, LROC/LOLA reduced maps); engine tiles under 50 MB. Repo: ephemeris coefficient tables (34 KB of generated Rust) and Horizons test fixtures (125 KB).
+
+## Metrics
+
+The data-accuracy tests against JPL Horizons are the primary metrics. Reference: Horizons observer tables, ephemeris DE441 (Park et al. 2021, AJ 161:105; lunar laser ranging fits the Moon to centimetres, so its error is negligible here), airless apparent places, fetched by `tools/fetch_horizons.py` into `tests/fixtures/`.
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `celestial.sun_pos_err_arcsec` (data accuracy): max angular error of the geocentric apparent RA/Dec vs Horizons | `tests/horizons.rs`, 501 instants 1950 to 2050 (73.04-day step) | <= 1.0 arcsec | **max 0.132, RMS 0.075** (2026-12-10) |
+| `celestial.moon_pos_err_arcsec` (data accuracy): same for the Moon | same | <= 10 arcsec at M2; <= 1 arcsec after `celestial-0003` | **max 9.82, RMS 2.97**; distance error max 46.8 km (0.012%) |
+| `celestial.topo_altaz_err_arcsec` (data accuracy): azimuth/elevation at Twin Peaks with measured UT1 | `tests/horizons.rs`, every 10 min on 2025-12-21, 2026-03-20, 2026-06-21 (435 samples per body) | Sun <= 1, Moon <= 10 arcsec | **Sun max 0.44 (RMS 0.25); Moon max 5.13 (RMS 3.40)**; with UT1 = UTC assumed, Sun max 1.2 |
+| `celestial.solar_irradiance_err` (physics): disc-integrated, distance-scaled Sun irradiance vs TSI 1,360.8 W/m^2 x (1 au / r)^2, and RGB channels vs direct spectral integration | unit bench | <= 0.1% | not measured |
+| `celestial.moon_irradiance_err` (physics): disc-integrated Moon irradiance vs the ROLO model | phases 5 to 90 deg, 20 instants | <= 10% (provisional) | not measured |
+| `celestial.star_photometry_err`: rendered energy summed over each star's splat vs catalogue irradiance | `bench/scenes/celestial/night-sky-twin-peaks` (2026-01-18 06:00 UTC, new Moon, Sun below -18 deg) | <= 0.05 mag RMS | not measured |
+| `celestial.star_astrometry_err_px`: rendered star centroids vs an ERFA (IAU SOFA, BSD) projection of the same catalogue | same scene with a 1 deg field of view | <= 0.1 px | not measured |
+| `celestial.night_sky_brightness_err`: zenith luminance on a moonless night (with airglow, see open question 4) vs a measured dark-site value | same scene | within 0.3 mag/arcsec^2 (provisional) | not measured |
+| `pass.celestial` GPU ms p99 | `night-sky-twin-peaks`, `dive-orbit-to-grass` | <= 0.08 ms | not measured |
+| `celestial.cpu_us` | unit bench | <= 50 us | 19.5 us |
+
+## Reference material for evaluation
+
+- JPL Horizons API and DE440/DE441: https://ssd.jpl.nasa.gov/horizons/ ; Park, Folkner, Williams and Boggs 2021, "The JPL Planetary and Lunar Ephemerides DE440 and DE441", AJ 161:105.
+- Meeus, J. 1998, *Astronomical Algorithms*, 2nd ed., Willmann-Bell (ch. 7 dates, 12 sidereal time, 22 nutation, 25 Sun, 47 Moon).
+- Bretagnon, P. and Francou, G. 1988, "Planetary theories in rectangular and spherical variables: VSOP87 solutions", A&A 202, 309. Files: https://ftp.imcce.fr/pub/ephem/planets/vsop87/
+- Chapront-Touze, M. and Chapront, J. 1983, "The lunar ephemeris ELP 2000", A&A 124, 50; Chapront, J. and Francou, G. 2003, "The lunar theory ELP revisited (ELP/MPP02)", A&A 404, 735.
+- Petit, G. and Luzum, B. (eds.) 2010, *IERS Conventions (2010)*, IERS Technical Note 36 (obliquity eq. 5.40, Earth rotation angle 5.15, GMST 5.32). IERS Bulletins A and C (EOP and leap seconds).
+- Kopp and Lean 2011 (TSI); Coddington et al. 2021 (TSIS-1 HSRS); Neckel and Labs 1994 (limb darkening); Darula, Kittler and Gueymard 2005 (solar illuminance constant).
+- Kieffer and Stone 2005 (ROLO lunar photometry); Goode et al. 2001 (earthshine); Archinal et al. 2018 (IAU WGCCRE rotation models); Sato et al. 2014 (LROC WAC Hapke normalized albedo); Barker et al. 2016, Icarus 273, 346 (SLDEM2015 lunar topography).
+- Leinert et al. 1998 (diffuse night sky brightness reference); Mallama and Hilton 2018 (planet magnitudes); Saemundsson 1986, Sky and Telescope 72, 70, and Bennett 1982, J. Navigation 35, 255 (refraction).
+- Jensen, Durand, Stark, Premoze, Dorsey and Shirley 2001, "A Physically-Based Night Sky Model", SIGGRAPH (rendering prior art: moon, stars, airglow, zodiacal light).
+- ERFA (BSD-licensed derivative of IAU SOFA), used offline only to produce star astrometry references.
+- Evaluation only, never runtime: calibrated all-sky night photometry from dark sites (for example the US National Park Service Night Skies program), photographs of the Moon and the Milky Way with known time and place.
+
+### Datasets and licences (build profiles per ADR 0003)
+
+| Dataset | Used for | Licence (as understood) | Profile |
+|---|---|---|---|
+| VSOP87D Earth series (IMCCE), truncated to 621 of 2,425 terms, embedded as generated code | Sun position | published scientific theory, freely distributed; numerical coefficients are facts. Formal licence statement UNVERIFIED | open |
+| Meeus tables 47.A/B (ELP-2000/82 truncation), IAU 1980 nutation | Moon position, nutation | facts from published theory; transcription source github.com/soniakeys/meeus is MIT | open |
+| IERS leap seconds, UT1-UTC (finals2000A) | time scales; fixtures | IERS products, free with citation (formal licence UNVERIFIED) | open |
+| JPL Horizons output (DE441) | test fixtures only (evaluation) | NASA/JPL, freely usable; 125 KB in `tests/fixtures/` | evaluation |
+| TSIS-1 HSRS | solar spectrum | NASA/LASP data, free with citation (UNVERIFIED) | open, pending check |
+| LRO LOLA (SLDEM2015 or LDEM) and LROC WAC normalized albedo | Moon relief and albedo | NASA PDS, US government work, public domain | open, **pending ADR 0003 scope** (open question 1) |
+| Hipparcos, Tycho-2 | bright stars (point sources) | ESA, via CDS; free for use with acknowledgement; compatibility with CC BY UNVERIFIED | open if confirmed |
+| Gaia DR3 (aggregate HEALPix query, no bulk download) | integrated faint starlight (Milky Way) | ESA Gaia archive; believed CC BY-SA 3.0 IGO (UNVERIFIED). If ShareAlike, ADR 0003 puts it in `research` only | research unless the licence check says otherwise |
+
+## Open questions
+
+1. **ADR 0003 says "measured observations of Earth".** Star catalogues, the solar spectrum and Moon maps are measured, but not of Earth. Proposed: amend ADR 0003 to "measured observations of the Earth, the Sun, the Moon and the sky", with the rule that a Moon map must be a calibrated physical quantity (normal albedo at a stated wavelength, elevation in metres), never a photograph used as a texture. Task `celestial-0008`.
+2. **Gaia's licence.** If Gaia DR3 is CC BY-SA, the open build needs another faint-starlight source: Tycho-2 aggregated (misses the stars fainter than V 11 that make most of the Milky Way's glow; the size of that deficit is unmeasured) or a published all-sky integrated-starlight model. Decide in `celestial-0005`.
+3. **Compositing order with `atmosphere`** (see Outputs). Needs a one-line change in the atmosphere spec: sky pixels are attenuated, then in-scatter is added.
+4. **Who owns airglow and zodiacal light?** Airglow (upper-atmosphere emission at 90 to 100 km) is usually the largest part of natural night-sky brightness. Proposed: `atmosphere` owns airglow (it is in the air), `celestial` owns zodiacal light and starlight. Without airglow, `night_sky_brightness_err` cannot pass.
+5. **Refraction and lighting.** Near the horizon the Sun's apparent position is up to about 35 arcmin above its geometric one. Proposed: below 100 km camera height every consumer uses the refracted (apparent) direction, because that is the direction sunlight arrives from; the atmosphere's straight-ray LUTs are evaluated along it. Needs `atmosphere` and `lighting-gi` agreement.
+6. **The bench's sun time.** `flight-camera` names 2026-06-21 18:00 UTC as "local noon MDT, high sun" for the stress path. In the Natural Present there are no time zones; at that instant the Sun is at azimuth 126 deg, elevation 64.7 deg, 1 h 28 min before solar noon (19:28 UTC, 72.8 deg south). Fine for the path, but the description should say so. Proposed: bench paths always name UTC; nothing in the engine uses civil time.
+7. **Deep time (`time-slider`).** VSOP87 and ELP are accurate for several thousand years; at 18,000 years ago (Lake Bonneville) delta T is uncertain by hours, precession needs a long-term model (Vondrak, Capitaine and Wallace 2011, A&A 534, A22, valid +/-200,000 years), and nearby stars move by degrees (Barnard's star at 10.4 arcsec/yr moves about 50 deg; linear propagation also fails). Out of scope for the baseline; the API takes any `SimTime` but this layer will report "out of validity" outside about 1000 to 3000 CE until handled.
+8. **Moon accuracy beyond 10 arcsec.** Invisible at normal fields of view. Worth doing only because it is cheap: truncated ELP/MPP02, or DE440 Chebyshev segments from the data pipeline (32 MB for 1849 to 2150). `celestial-0003`, low priority.
+9. **Eclipses.** A solar eclipse falls out of geometry only if both the disc renderer and the irradiance handed to `lighting-gi` account for the Moon covering part of the disc; a lunar eclipse needs Earth's shadow, reddened by refraction through Earth's atmosphere. 2026-03-03 had a total lunar eclipse visible from Utah. Not planned for M2; noted so nobody hard-codes "full Moon is bright".
+10. **Approximations accepted for now:** polar motion ignored (under 0.5 arcsec), TDB taken equal to TT (under 2 ms), IAU 1980 nutation instead of 2000A (tens of milliarcseconds), diurnal aberration ignored (0.3 arcsec). Each is far below the targets; listed so they are choices, not accidents.
+
+## Log
+
+- 2026-12-10: spec written (claude-agent-celestial). M0 to M1. First slice `stw-celestial`: Sun from truncated VSOP87D (621 terms, truncation error under 0.05 arcsec), Moon from Meeus ch. 47 (ELP-2000/82), IAU 1980 nutation, IAU 2006 obliquity and GMST. Against Horizons DE441: Sun geocentric max 0.132 arcsec, Moon max 9.82 arcsec (1950 to 2050); azimuth/elevation at Twin Peaks Sun max 0.44, Moon max 5.13 arcsec. 19.5 us per `SkyState::compute`. Chart: `gallery/2026-12-10/190-celestial-sun-moon-paths.png`.

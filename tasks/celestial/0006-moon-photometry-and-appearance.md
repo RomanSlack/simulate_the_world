@@ -1,0 +1,27 @@
+---
+id: celestial-0006
+layer: celestial
+title: Moon irradiance, orientation, albedo and relief maps, earthshine
+status: open
+owner:
+branch:
+claimed_at:
+depends: [celestial-0002, celestial-0008]
+metric: celestial.moon_irradiance_err
+---
+
+## Goal
+
+`moon_irradiance_toa`, `moon_orientation` (IAU WGCCRE, Archinal et al. 2018), `earthshine_irradiance`, and reduced LROC WAC normal-albedo and LOLA relief maps, so the Moon's disc is shaded from measured data with the right phase curve.
+
+## Context
+
+- Reflectance model: Hapke or Lommel-Seeliger with an opposition term, tuned only so the disc integral matches ROLO (Kieffer and Stone 2005). The full Moon must come out about 10x brighter than the quarter Moon, not 2x.
+- Earthshine from Earth's phase seen from the Moon and apparent albedo 0.297 (Goode et al. 2001).
+- Maps are calibrated physical quantities (albedo at a stated wavelength, elevation in metres), never photographs (ADR 0003 scope, celestial-0008).
+
+## Acceptance criteria
+
+- `celestial.moon_irradiance_err` <= 10% vs ROLO at 20 instants with phase angles 5 to 90 deg.
+- Sub-observer libration point vs Horizons (observer quantity 14) within 0.1 deg.
+- Earthshine-to-sunlit surface brightness ratio near new Moon within a factor 1.5 of 10^-4 (spec computation), with the formula documented.
