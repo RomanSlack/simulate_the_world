@@ -1,0 +1,33 @@
+{
+ "species": "Abies lasiocarpa (subalpine fir), open grown, age 80",
+ "note": "Scored metrics only where the central value is published. Band widths marked 'judgment' are our tolerance around a published mean, stated so they can be challenged. Diagnostics are reported but not scored because no published value was found (UNVERIFIED).",
+ "arch": {
+  "height_over_fvs": {
+   "lo": 0.75, "hi": 1.10,
+   "basis": "Height / FVS Utah variant height-diameter curve HT(ft) = 4.5 + exp(4.4717 - 6.7387/(DBH_in + 1)) for subalpine fir (USDA FS, FVS UT Variant Overview, rev. 2021). Band judgment: the curve is a stand-grown mean; open-grown trees are shorter for their diameter, so the band extends lower."
+  },
+  "crown_width_over_bechtold": {
+   "lo": 0.74, "hi": 1.50,
+   "basis": "Crown diameter (2 x 95th percentile foliage radius) / Bechtold 2004 eq. 3 LCW(ft) = 3.9629 + 0.6469 D(in), subalpine fir, CV 26% (WJAF 19(4):245-251). Lower bound = 1 - CV; upper bound extended because Bechtold's trees were stand grown (judgment)."
+  },
+  "tla_over_dbh2": {
+   "lo": 0.24, "hi": 0.45,
+   "basis": "Total (all-sided) needle area m^2 / DBH(cm)^2; Kaufmann, Edminster and Troendle 1982 (USDA FS RM-238): subalpine fir TLA = 0.343 DBH^2, total/projected needle area 3.21. Band +-30% is judgment (regression spread not retrieved)."
+  },
+  "crown_ratio": {
+   "lo": 0.90, "hi": 1.00,
+   "basis": "Live crown length / height. Open-grown subalpine fir keep branches to the ground (Uchytil 1991, FEIS Abies lasiocarpa)."
+  },
+  "branch_angle_mid_deg": {
+   "lo": 75.0, "hi": 105.0,
+   "basis": "Insertion angle from vertical (chord over the first 0.25 m) of live first-order branches at 0.33 to 0.67 of height. 'Primary branches stiff, whorled at right angles to axis' (Hunt 1993, Flora of North America vol. 2, via Gymnosperm Database). +-15 degrees is judgment."
+  }
+ },
+ "diagnostics_unscored": {
+  "branches_per_whorl": "UNVERIFIED: no published count found for Abies lasiocarpa (Gilmore and Seymour 1997 model per-whorl live branch counts for Abies balsamea; numbers not retrieved)",
+  "leader_increment_cv": "UNVERIFIED: no published interannual CV of leader growth found for subalpine fir",
+  "dead_branch_frac_lower": "qualitative only: 'lower limbs persist after death' (Alexander et al. 1990, Silvics)",
+  "branch_angle_upper_deg": "no source",
+  "stems_at_bh": "multiple stems are common in limber pine (45% of locations, Schoettle and Rochelle 2000), not quantified for subalpine fir"
+ }
+}

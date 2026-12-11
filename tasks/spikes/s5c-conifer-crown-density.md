@@ -2,9 +2,9 @@
 id: spikes-s5c
 layer: spikes
 title: "S5c: fix conifer crown density (gap fraction 0.6 vs 0.28-0.42 measured) and generalize the realism score"
-status: claimed
+status: review
 owner: claude-agent-s5c
-branch: (agent worktree)
+branch: worktree-agent-a347950d40aa2e42e
 claimed_at: 2026-12-10
 depends: [spikes-s5b]
 metric: crown gap fraction vs measured (0.28-0.42); held-out realism score (must improve, not only the tuning set)

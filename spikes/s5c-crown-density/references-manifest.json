@@ -1,0 +1,708 @@
+{
+ "about": "Evaluation-only reference photos for spikes S5b and S5c (trees-conifer). Files live under $STW_DATA/bench/refs/heldout/trees-conifer/ and are never committed, never used as textures, never put in the gallery. From Wikimedia Commons (S5b on 2026-12-10, S5c on 2026-12-10/11) as 1920 px thumbnails or originals; licences as stated by Commons at download time. Annotations are pixels in the downloaded file. clean_rel is the relative crown height range seen against clean sky (S5c).",
+ "photos": [
+  {
+   "file": "abla-01.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa near Alpine Colorado.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_near_Alpine_Colorado.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/Abies_lasiocarpa_near_Alpine_Colorado.jpg/1920px-Abies_lasiocarpa_near_Alpine_Colorado.jpg",
+   "author": "Paul Sableman",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    631,
+    120
+   ],
+   "base_xy": [
+    620,
+    1960
+   ],
+   "base_visible": false,
+   "left_x": 313,
+   "right_x": 1018,
+   "background": "sky",
+   "open_grown": true,
+   "notes": "Twin stems from near the base (two leaders or two fused trees) sharing one crown. Base hidden by young firs and shrubs; base_xy is the lowest visible crown. Lower crown reaches the understory, skirt hidden. Distant mountains only below y~1900. Partial neighbour tree at right edge (x>1700), separate.",
+   "split": "tune",
+   "clean_rel": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "file": "abla-02.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa 03.JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_03.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Abies_lasiocarpa_03.JPG/1920px-Abies_lasiocarpa_03.JPG",
+   "author": "Graaf van Vlaanderen",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "width": 1920,
+   "height": 2880,
+   "top_xy": [
+    950,
+    390
+   ],
+   "base_xy": [
+    1000,
+    2100
+   ],
+   "base_visible": false,
+   "left_x": 800,
+   "right_x": 1158,
+   "background": "mixed sky and forest",
+   "open_grown": false,
+   "notes": "Forest-edge tree on a slope. Crown is against sky only above y~1400; below that it merges with darker forest and mountains, so only the upper ~45% is cleanly segmentable. Base hidden in shrubs; base_xy approximate lowest visible crown. Neighbouring trees at left edge and right (x~1450-1700).",
+   "s5b_exclude": "lower crown merges with background forest (clean against sky only in the top 35 to 45%)",
+   "clean_rel": [
+    0.58,
+    1.0
+   ],
+   "split": "holdout"
+  },
+  {
+   "file": "abla-03.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa - subalpine fir - 53134457959.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_-_subalpine_fir_-_53134457959.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Abies_lasiocarpa_-_subalpine_fir_-_53134457959.jpg/1920px-Abies_lasiocarpa_-_subalpine_fir_-_53134457959.jpg",
+   "author": "Matt Lavin",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    882,
+    34
+   ],
+   "base_xy": [
+    900,
+    2560
+   ],
+   "base_visible": false,
+   "left_x": 242,
+   "right_x": 1331,
+   "background": "mixed sky and mountains",
+   "open_grown": true,
+   "notes": "Narrow spire with abundant upright cones near the top. Upper ~40% against sky, rest against bright rocky mountains and scree. Tree is cut by the bottom frame edge (base not visible; base_xy is frame bottom on the stem). Another young fir overlaps the lower right (x>1500).",
+   "split": "holdout",
+   "clean_rel": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "file": "abla-04.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa arizonica1.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_arizonica1.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Abies_lasiocarpa_arizonica1.jpg/1920px-Abies_lasiocarpa_arizonica1.jpg",
+   "author": "Dave Powell, USDA Forest Service",
+   "licence": "CC BY 3.0 us",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0/us/deed.en",
+   "width": 1920,
+   "height": 2790,
+   "top_xy": [
+    986,
+    31
+   ],
+   "base_xy": [
+    961,
+    2743
+   ],
+   "base_visible": true,
+   "left_x": 636,
+   "right_x": 1193,
+   "background": "mixed sky and forest",
+   "open_grown": false,
+   "notes": "subsp. arizonica (corkbark fir), Arizona/New Mexico form. Tall narrow tree in a stand; left side clean against sky down to y~1800, right side touches neighbouring firs from y~600 down. Trunk base visible; lower crown is self-pruned (no full skirt), younger trees behind lower crown.",
+   "exclude": "subsp. arizonica (corkbark fir), and the pale crown is lost against a bright background"
+  },
+  {
+   "file": "abla-05.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:2013-08-09 09 04 56 Subalpine Fir trees along the Jarbidge River Trail in the upper Jarbidge River Canyon in Nevada.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-08-09_09_04_56_Subalpine_Fir_trees_along_the_Jarbidge_River_Trail_in_the_upper_Jarbidge_River_Canyon_in_Nevada.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/2013-08-09_09_04_56_Subalpine_Fir_trees_along_the_Jarbidge_River_Trail_in_the_upper_Jarbidge_River_Canyon_in_Nevada.jpg/1920px-2013-08-09_09_04_56_Subalpine_Fir_trees_along_the_Jarbidge_River_Trail_in_the_upper_Jarbidge_River_Canyon_in_Nevada.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    1323,
+    63
+   ],
+   "base_xy": [
+    1536,
+    2446
+   ],
+   "base_visible": false,
+   "left_x": 1220,
+   "right_x": 1640,
+   "background": "mixed sky and forest",
+   "open_grown": false,
+   "notes": "Tallest tree of a stand along a trail. Only the upper ~35% (y<900) is against sky; lower crown overlaps other trees on both sides. Base area shaded; base_xy approximate. Use for top-of-crown shape only.",
+   "exclude": "background forest merges with the left of the crown"
+  },
+  {
+   "file": "abla-06.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:2013-08-09 14 31 44 Abies lasiocarpa sapling on the northwest slopes of Marys River Peak in Nevada.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-08-09_14_31_44_Abies_lasiocarpa_sapling_on_the_northwest_slopes_of_Marys_River_Peak_in_Nevada.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/2013-08-09_14_31_44_Abies_lasiocarpa_sapling_on_the_northwest_slopes_of_Marys_River_Peak_in_Nevada.jpg/1920px-2013-08-09_14_31_44_Abies_lasiocarpa_sapling_on_the_northwest_slopes_of_Marys_River_Peak_in_Nevada.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    990,
+    262
+   ],
+   "base_xy": [
+    780,
+    2361
+   ],
+   "base_visible": false,
+   "left_x": 484,
+   "right_x": 1564,
+   "background": "mixed sky and mountains",
+   "open_grown": true,
+   "notes": "Open-grown sapling on a rocky slope, full skirt to the ground. Upper crown against sky and distant ridges; lower crown against bright rocky soil and dead wood. Merges with another young fir on the left between y~1300 and 2100, so the left extreme is uncertain. Sparse whorled leader (young tree).",
+   "exclude": "mountains and neighbours merge with the crown; outline unreliable"
+  },
+  {
+   "file": "abla-07.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Yellow foliage in Ashley National Forest.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Yellow_foliage_in_Ashley_National_Forest.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/87/Yellow_foliage_in_Ashley_National_Forest.jpg/1920px-Yellow_foliage_in_Ashley_National_Forest.jpg",
+   "author": "FormalDude",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    890,
+    370
+   ],
+   "base_xy": [
+    910,
+    2247
+   ],
+   "base_visible": false,
+   "left_x": 711,
+   "right_x": 1138,
+   "background": "mixed sky and forest",
+   "open_grown": false,
+   "notes": "Single fir among aspens in autumn. Crown against blue sky above y~800, against yellow aspen foliage below (separable by colour, not by brightness). Base hidden in shadow; base_xy approximate lowest visible crown. Very narrow spire form.",
+   "exclude": "yellow aspens behind the right side merge with the crown"
+  },
+  {
+   "file": "abla-08.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Maintenance Employee - 44045785482.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Maintenance_Employee_-_44045785482.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Maintenance_Employee_-_44045785482.jpg/1920px-Maintenance_Employee_-_44045785482.jpg",
+   "author": "Mount Rainier NPS",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "width": 1920,
+   "height": 2898,
+   "top_xy": [
+    763,
+    48
+   ],
+   "base_xy": [
+    740,
+    2769
+   ],
+   "base_visible": true,
+   "left_x": 113,
+   "right_x": 1198,
+   "background": "sky",
+   "open_grown": true,
+   "notes": "Open-grown roadside fir, full skirt to ground. Two leaders (second top at about (596, 58)). Hazy pale sky background down to y~1500, meadow and distant forest below. A person trimming branches occludes the lower right of the crown (x 780-1500, y 1800-2700). Small neighbour tree at right edge, separate.",
+   "split": "tune",
+   "clean_rel": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "file": "abla-09.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa 5919.JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_5919.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Abies_lasiocarpa_5919.JPG/1920px-Abies_lasiocarpa_5919.JPG",
+   "author": "Walter Siegmund",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "width": 1920,
+   "height": 2880,
+   "top_xy": [
+    778,
+    314
+   ],
+   "base_xy": [
+    760,
+    2656
+   ],
+   "base_visible": false,
+   "left_x": 438,
+   "right_x": 1088,
+   "background": "mixed sky and mountains",
+   "open_grown": true,
+   "notes": "Best example: classic open-grown subalpine fir spire on a ridge. Clean sky background down to y~1800, distant blue mountains below, forest and slope at the bottom. Base hidden by slope and shrubs; base_xy is the lowest visible crown. Partial tree at right frame edge (x>1700), separate.",
+   "split": "holdout",
+   "clean_rel": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "file": "abla-10.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa 7458.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_7458.jpg",
+   "download_url": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Abies_lasiocarpa_7458.jpg",
+   "author": "Walter Siegmund",
+   "licence": "CC BY 2.5",
+   "licence_url": "https://creativecommons.org/licenses/by/2.5",
+   "width": 1200,
+   "height": 1600,
+   "top_xy": [
+    658,
+    53
+   ],
+   "base_xy": [
+    676,
+    1440
+   ],
+   "base_visible": false,
+   "left_x": 453,
+   "right_x": 871,
+   "background": "mixed sky and mountains",
+   "open_grown": true,
+   "notes": "Open-grown lakeshore fir, full skirt to ground. Sky behind the top ~25% only; middle crown against mountains and forest, lower crown against dark lake (good contrast). A smaller fir overlaps the lower right (x 800-980, y 1050-1450). Lower resolution (1200x1600).",
+   "split": "tune",
+   "clean_rel": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "file": "pien-01.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Engelmann spruce on the PCT, Washington.JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Engelmann_spruce_on_the_PCT,_Washington.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Engelmann_spruce_on_the_PCT%2C_Washington.JPG/1920px-Engelmann_spruce_on_the_PCT%2C_Washington.JPG",
+   "author": "Jsayre64",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    845,
+    51
+   ],
+   "base_xy": [
+    953,
+    2560
+   ],
+   "base_visible": false,
+   "left_x": 546,
+   "right_x": 1217,
+   "background": "mixed sky and mountains",
+   "open_grown": true,
+   "notes": "Engelmann spruce on a ridge (PCT, Washington). Clean sky to y~1350, then valley and mountains. Tree cut by bottom frame edge (trunk visible, base not); base_xy is frame bottom on the stem. Small trees overlap the lower right (x>1150, y>1900). ID from title and category; drooping branchlets consistent with spruce.",
+   "split": "tune",
+   "clean_rel": [
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "file": "pien-02.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Forest in Mount Revelstoke NP 1.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Forest_in_Mount_Revelstoke_NP_1.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/81/Forest_in_Mount_Revelstoke_NP_1.jpg/1920px-Forest_in_Mount_Revelstoke_NP_1.jpg",
+   "author": "Ymblanter",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "width": 1920,
+   "height": 2828,
+   "top_xy": [
+    650,
+    424
+   ],
+   "base_xy": [
+    597,
+    2749
+   ],
+   "base_visible": false,
+   "left_x": 204,
+   "right_x": 911,
+   "background": "mixed sky and forest",
+   "open_grown": true,
+   "notes": "Open-grown meadow-edge conifer, full skirt to ground, Mount Revelstoke NP. Sky behind to y~1650, forest behind below. ID DOUBT: titled 'Forest in Mount Revelstoke NP' and only categorised as Picea engelmannii; the narrow spire could also be subalpine fir (both dominate there). Base in meadow grass; base_xy approximate.",
+   "s5b_exclude": "lower crown merges with background forest; identification doubtful (may be subalpine fir)",
+   "clean_rel": [
+    0.45,
+    1.0
+   ],
+   "split": "holdout"
+  },
+  {
+   "file": "pien-03.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Picea engelmannii - engelmann spruce - 52978311587.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Picea_engelmannii_-_engelmann_spruce_-_52978311587.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Picea_engelmannii_-_engelmann_spruce_-_52978311587.jpg/1920px-Picea_engelmannii_-_engelmann_spruce_-_52978311587.jpg",
+   "author": "Matt Lavin",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "width": 1920,
+   "height": 2560,
+   "top_xy": [
+    967,
+    34
+   ],
+   "base_xy": [
+    853,
+    2503
+   ],
+   "base_visible": false,
+   "left_x": 427,
+   "right_x": 1337,
+   "background": "mixed sky and mountains",
+   "open_grown": true,
+   "notes": "Open-grown spruce on a rocky slope; overcast white sky to y~1000 (high contrast), then valley and dead trees. A dead whitebark-type snag overlaps the right side (x>1150, y 1000-2000). Lower crown dense, near ground; base hidden by shrubs and rocks.",
+   "s5b_exclude": "lower crown merges with ground and forest",
+   "clean_rel": [
+    0.58,
+    1.0
+   ],
+   "split": "tune"
+  },
+  {
+   "file": "pien-04.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Old-Growth Engelmann Spruce.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Old-Growth_Engelmann_Spruce.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Old-Growth_Engelmann_Spruce.jpg/960px-Old-Growth_Engelmann_Spruce.jpg",
+   "author": "Tkleeee",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "width": 960,
+   "height": 1280,
+   "top_xy": [
+    459,
+    7
+   ],
+   "base_xy": [
+    488,
+    1166
+   ],
+   "base_visible": true,
+   "left_x": 327,
+   "right_x": 666,
+   "background": "mixed sky and forest",
+   "open_grown": true,
+   "notes": "Old-growth Engelmann spruce in a yard; stormy grey sky behind upper crown, deciduous trees and a forested hill behind lower crown; a birch overlaps the lower left. Trunk base visible, lower crown self-pruned. Low resolution (960x1280, tree ~1160 px). Top touches the frame edge, may be slightly clipped.",
+   "s5b_exclude": "lower crown merges with ground; low resolution",
+   "clean_rel": [
+    0.42,
+    1.0
+   ],
+   "split": "holdout"
+  },
+  {
+   "file": "pien-05.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:2013-07-14 10 41 07 Engelmann Spruce and Aspen near the end of Wheeler Peak Scenic Drive.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-07-14_10_41_07_Engelmann_Spruce_and_Aspen_near_the_end_of_Wheeler_Peak_Scenic_Drive.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/2013-07-14_10_41_07_Engelmann_Spruce_and_Aspen_near_the_end_of_Wheeler_Peak_Scenic_Drive.jpg/1920px-2013-07-14_10_41_07_Engelmann_Spruce_and_Aspen_near_the_end_of_Wheeler_Peak_Scenic_Drive.jpg",
+   "exclude": "only the top 0.28 against sky; aspens behind"
+  },
+  {
+   "file": "pien-06.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:2014-06-29 17 08 45 A small grove of Engelmann Spruce trees (Picea engelmannii) located just south of the summit of Pilot Peak, Nevada.JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2014-06-29_17_08_45_A_small_grove_of_Engelmann_Spruce_trees_(Picea_engelmannii)_located_just_south_of_the_summit_of_Pilot_Peak,_Nevada.JPG",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/2014-06-29_17_08_45_A_small_grove_of_Engelmann_Spruce_trees_%28Picea_engelmannii%29_located_just_south_of_the_summit_of_Pilot_Peak%2C_Nevada.JPG/1920px-2014-06-29_17_08_45_A_small_grove_of_Engelmann_Spruce_trees_%28Picea_engelmannii%29_located_just_south_of_the_summit_of_Pilot_Peak%2C_Nevada.JPG",
+   "exclude": "grove of overlapping spruces"
+  },
+  {
+   "file": "pien-07.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:2014-06-29 17 09 16 A small grove of Engelmann Spruce trees (Picea engelmannii) located just south of the summit of Pilot Peak, Nevada.JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2014-06-29_17_09_16_A_small_grove_of_Engelmann_Spruce_trees_(Picea_engelmannii)_located_just_south_of_the_summit_of_Pilot_Peak,_Nevada.JPG",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/2014-06-29_17_09_16_A_small_grove_of_Engelmann_Spruce_trees_%28Picea_engelmannii%29_located_just_south_of_the_summit_of_Pilot_Peak%2C_Nevada.JPG/1920px-2014-06-29_17_09_16_A_small_grove_of_Engelmann_Spruce_trees_%28Picea_engelmannii%29_located_just_south_of_the_summit_of_Pilot_Peak%2C_Nevada.JPG",
+   "exclude": "same grove as pien-06"
+  },
+  {
+   "file": "pien-08.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Old Growth Interior Spruce.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Old_Growth_Interior_Spruce.jpg",
+   "author": "Treefender K",
+   "licence": "CC BY 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by/4.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Old_Growth_Interior_Spruce.jpg/1920px-Old_Growth_Interior_Spruce.jpg",
+   "exclude": "crown cut by the left image edge"
+  },
+  {
+   "file": "pien-09.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Picea engelmannii - Flickr - pellaea.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Picea_engelmannii_-_Flickr_-_pellaea.jpg",
+   "author": "Jason Hollinger",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/Picea_engelmannii_-_Flickr_-_pellaea.jpg/1920px-Picea_engelmannii_-_Flickr_-_pellaea.jpg",
+   "exclude": "crown cut by the bottom edge; base not visible"
+  },
+  {
+   "file": "pien-10.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Picea engelmannii - Flickr - pellaea (2).jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Picea_engelmannii_-_Flickr_-_pellaea_(2).jpg",
+   "author": "Jason Hollinger",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/Picea_engelmannii_-_Flickr_-_pellaea_%282%29.jpg/1920px-Picea_engelmannii_-_Flickr_-_pellaea_%282%29.jpg",
+   "exclude": "tops of a stand; base not visible"
+  },
+  {
+   "file": "pien-11.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Pike National Forest.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Pike_National_Forest.jpg",
+   "author": "Glennfcowan",
+   "licence": "CC BY 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0",
+   "download_url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Pike_National_Forest.jpg",
+   "exclude": "only the top 0.3 against sky; forest behind"
+  },
+  {
+   "file": "pien-12.jpg",
+   "species": "Picea engelmannii",
+   "commons_title": "File:Tree Identification - Spruce- Englemann - DPLA - af60d42c300f62e7e4fcea6586ea4a21.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Tree_Identification_-_Spruce-_Englemann_-_DPLA_-_af60d42c300f62e7e4fcea6586ea4a21.jpg",
+   "author": "Department of Agriculture. Forest Service. 7/1/1905",
+   "licence": "Public domain",
+   "licence_url": "",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/Tree_Identification_-_Spruce-_Englemann_-_DPLA_-_af60d42c300f62e7e4fcea6586ea4a21.jpg/1920px-Tree_Identification_-_Spruce-_Englemann_-_DPLA_-_af60d42c300f62e7e4fcea6586ea4a21.jpg",
+   "top_xy": [
+    947,
+    225
+   ],
+   "base_xy": [
+    1010,
+    1147
+   ],
+   "left_x": 618,
+   "right_x": 1360,
+   "clean_rel": [
+    0.0,
+    1.0
+   ],
+   "base_visible": true,
+   "background": "cloudy sky (black and white print), grass",
+   "open_grown": true,
+   "notes": "USFS print 492130, Hopewell Lake, Carson NF, 1959. Lone open-grown Engelmann spruce, whole crown against sky; horizon trees beyond the right edge are clipped.",
+   "split": "tune"
+  },
+  {
+   "file": "abla-11.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa 0804.JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_0804.JPG",
+   "author": "Walter Siegmund (talk)",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/aa/Abies_lasiocarpa_0804.JPG/1920px-Abies_lasiocarpa_0804.JPG",
+   "exclude": "only the top 0.3 of the crown is against sky (snowfield and forest behind)"
+  },
+  {
+   "file": "abla-12.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:2013-07-12 11 00 48 Fir trees and wildflowers on the west side of Coon Creek Summit.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-07-12_11_00_48_Fir_trees_and_wildflowers_on_the_west_side_of_Coon_Creek_Summit.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/2013-07-12_11_00_48_Fir_trees_and_wildflowers_on_the_west_side_of_Coon_Creek_Summit.jpg/1920px-2013-07-12_11_00_48_Fir_trees_and_wildflowers_on_the_west_side_of_Coon_Creek_Summit.jpg",
+   "exclude": "twin firs merge into one crown; lower crown against forest"
+  },
+  {
+   "file": "abla-13.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:2013-07-12 11 00 52 Subalpine fir and wild flowers near Coon Creek Summit, Nevada.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-07-12_11_00_52_Subalpine_fir_and_wild_flowers_near_Coon_Creek_Summit,_Nevada.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/80/2013-07-12_11_00_52_Subalpine_fir_and_wild_flowers_near_Coon_Creek_Summit%2C_Nevada.jpg/1920px-2013-07-12_11_00_52_Subalpine_fir_and_wild_flowers_near_Coon_Creek_Summit%2C_Nevada.jpg",
+   "exclude": "same scene as abla-12"
+  },
+  {
+   "file": "abla-14.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:2013-07-12 16 13 06 Windswept Subalpine Fir north of the summit of Copper Mountain, Nevada.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-07-12_16_13_06_Windswept_Subalpine_Fir_north_of_the_summit_of_Copper_Mountain,_Nevada.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/2013-07-12_16_13_06_Windswept_Subalpine_Fir_north_of_the_summit_of_Copper_Mountain%2C_Nevada.jpg/1920px-2013-07-12_16_13_06_Windswept_Subalpine_Fir_north_of_the_summit_of_Copper_Mountain%2C_Nevada.jpg",
+   "top_xy": [
+    1010,
+    219
+   ],
+   "base_xy": [
+    1000,
+    2400
+   ],
+   "left_x": 700,
+   "right_x": 1360,
+   "clean_rel": [
+    0.5,
+    1.0
+   ],
+   "base_visible": false,
+   "background": "sky above 0.5 of height, forest and dead snags below",
+   "open_grown": false,
+   "notes": "Windswept fir, Copper Mountain NV. Base hidden behind snags (estimated). Dead silver snags right of the crown below 0.5.",
+   "split": "tune"
+  },
+  {
+   "file": "abla-15.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:2013-08-02 16 23 43 Abies lasiocarpa on the western slopes of the main Jarbidge Mountain crest in Nevada.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:2013-08-02_16_23_43_Abies_lasiocarpa_on_the_western_slopes_of_the_main_Jarbidge_Mountain_crest_in_Nevada.jpg",
+   "author": "Famartin",
+   "licence": "CC BY-SA 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/3.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/2013-08-02_16_23_43_Abies_lasiocarpa_on_the_western_slopes_of_the_main_Jarbidge_Mountain_crest_in_Nevada.jpg/1920px-2013-08-02_16_23_43_Abies_lasiocarpa_on_the_western_slopes_of_the_main_Jarbidge_Mountain_crest_in_Nevada.jpg",
+   "exclude": "two firs overlap; left side merges with neighbours"
+  },
+  {
+   "file": "abla-16.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa bifolia1.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_bifolia1.jpg",
+   "author": "summitcheese at Flickr",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "download_url": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Abies_lasiocarpa_bifolia1.jpg",
+   "exclude": "crowns against a grey mountain face; base not visible"
+  },
+  {
+   "file": "abla-17.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Subalpine Fir (Abies lasiocarpa) in Logan Pass - Flickr - Jay Sturner.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Subalpine_Fir_(Abies_lasiocarpa)_in_Logan_Pass_-_Flickr_-_Jay_Sturner.jpg",
+   "author": "Jay Sturner from USA",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "download_url": "https://upload.wikimedia.org/wikipedia/commons/8/88/Subalpine_Fir_%28Abies_lasiocarpa%29_in_Logan_Pass_-_Flickr_-_Jay_Sturner.jpg",
+   "top_xy": [
+    591,
+    91
+   ],
+   "base_xy": [
+    594,
+    707
+   ],
+   "left_x": 478,
+   "right_x": 798,
+   "clean_rel": [
+    0.45,
+    1.0
+   ],
+   "base_visible": true,
+   "background": "sky and cumulus above 0.45, meadow and dead neighbours below",
+   "open_grown": true,
+   "notes": "Logan Pass, Glacier NP. A second, shorter leader on the right shares the crown. Dead firs at both sides touch the lower crown.",
+   "split": "holdout"
+  },
+  {
+   "file": "abla-18.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Abies lasiocarpa - subalpine fir - 53165701790.jpg",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Abies_lasiocarpa_-_subalpine_fir_-_53165701790.jpg",
+   "author": "Matt Lavin",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/Abies_lasiocarpa_-_subalpine_fir_-_53165701790.jpg/1920px-Abies_lasiocarpa_-_subalpine_fir_-_53165701790.jpg",
+   "exclude": "base not visible; lower crown merges with neighbours"
+  },
+  {
+   "file": "abla-19.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Subalpine fir grows on the slopes of McGregor Mountain. (c3ecc559b91849af8b72473aa49854cd).JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Subalpine_fir_grows_on_the_slopes_of_McGregor_Mountain._(c3ecc559b91849af8b72473aa49854cd).JPG",
+   "author": "NPS Staff",
+   "licence": "Public domain",
+   "licence_url": "",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/Subalpine_fir_grows_on_the_slopes_of_McGregor_Mountain._%28c3ecc559b91849af8b72473aa49854cd%29.JPG/1920px-Subalpine_fir_grows_on_the_slopes_of_McGregor_Mountain._%28c3ecc559b91849af8b72473aa49854cd%29.JPG",
+   "exclude": "three tops merge; forest behind"
+  },
+  {
+   "file": "abla-20.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Subalpine fir in front of Gibraltar Rock. Probably Paradise area. Mid August 2015. (4b05214079194d2aaa186368746c54b2).JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Subalpine_fir_in_front_of_Gibraltar_Rock._Probably_Paradise_area._Mid_August_2015._(4b05214079194d2aaa186368746c54b2).JPG",
+   "author": "Steve Redman (MORA)",
+   "licence": "Public domain",
+   "licence_url": "",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Subalpine_fir_in_front_of_Gibraltar_Rock._Probably_Paradise_area._Mid_August_2015._%284b05214079194d2aaa186368746c54b2%29.JPG/1920px-Subalpine_fir_in_front_of_Gibraltar_Rock._Probably_Paradise_area._Mid_August_2015._%284b05214079194d2aaa186368746c54b2%29.JPG",
+   "top_xy": [
+    1336,
+    231
+   ],
+   "base_xy": [
+    1336,
+    1090
+   ],
+   "left_x": 1230,
+   "right_x": 1420,
+   "clean_rel": [
+    0.3,
+    1.0
+   ],
+   "base_visible": false,
+   "background": "sky above 0.3, rock ridge and shrubs below",
+   "open_grown": true,
+   "notes": "Lone spire, Mount Rainier (Paradise). Lower crown merges with shrubs; base estimated at the ground line.",
+   "split": "tune"
+  },
+  {
+   "file": "abla-21.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:False helebore and subalpine firs. Early August, 2014. (88eefa5a5b7e432393237bb4c1519d88).JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:False_helebore_and_subalpine_firs._Early_August,_2014._(88eefa5a5b7e432393237bb4c1519d88).JPG",
+   "author": "Steve Redman (MORA)",
+   "licence": "Public domain",
+   "licence_url": "",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/False_helebore_and_subalpine_firs._Early_August%2C_2014._%2888eefa5a5b7e432393237bb4c1519d88%29.JPG/1920px-False_helebore_and_subalpine_firs._Early_August%2C_2014._%2888eefa5a5b7e432393237bb4c1519d88%29.JPG",
+   "exclude": "twin leaders; base hidden behind Veratrum"
+  }
+ ]
+}
