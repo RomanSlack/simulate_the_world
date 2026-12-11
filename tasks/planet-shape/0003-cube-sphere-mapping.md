@@ -2,7 +2,7 @@
 id: planet-shape-0003
 layer: planet-shape
 title: Cube-sphere mapping: S2 quadratic projection, geodetic-normal mapping, cell metrics
-status: claimed
+status: review
 owner: claude-agent-geo
 branch: worktree-agent-a6bd2ba4c6d432636
 claimed_at: 2026-12-10

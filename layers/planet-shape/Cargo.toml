@@ -1,0 +1,15 @@
+[package]
+name = "stw-planet-shape"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "WGS84 ellipsoid, geodetic conversions, S2-compatible cube-sphere mapping"
+
+[dependencies]
+glam = { workspace = true }
+serde_json = { workspace = true }
+stw-core-coords = { path = "../core-coords" }
+
+[lints]
+workspace = true

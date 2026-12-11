@@ -2,7 +2,7 @@
 id: planet-shape-0002
 layer: planet-shape
 title: WGS84 ellipsoid and geodetic conversions in f64
-status: claimed
+status: review
 owner: claude-agent-geo
 branch: worktree-agent-a6bd2ba4c6d432636
 claimed_at: 2026-12-10
