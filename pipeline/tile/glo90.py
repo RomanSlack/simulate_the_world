@@ -55,7 +55,7 @@ def main():
     ap.add_argument("--workers", type=int, default=build.workers_default())
     ap.add_argument("--profile", default="open")
     args = ap.parse_args()
-    check_free()
+    check_free(min_gb=build.MIN_FREE_BYTES / 1e9)   # the 20 GB rule is for downloads; builds use their own guard
     item = catalog.load("copernicus-glo90")
     geoid = catalog.load("egm2008-2_5")
     items = catalog.gate([item, geoid], args.profile)
