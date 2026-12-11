@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from PIL import Image
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../out/s13")
+OUT = os.environ.get("S13_OUT") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../out/s13")
 LAD = os.path.join(OUT, "ladder")
 FULL_CLOCK_MHZ = 2500
 BANDS = ["10 km-2 km", "2 km-300 m", "300-50 m", "50-5 m", "5-0.5 m", "0.5-0.1 m"]

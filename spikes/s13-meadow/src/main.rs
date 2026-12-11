@@ -69,7 +69,7 @@ const TAU0: [f64; 3] = [0.045, 0.120, 0.020];
 const SOIL: [f32; 3] = [0.11, 0.09, 0.07];
 
 fn out_dir() -> PathBuf {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s13");
+    let p = std::env::var("S13_OUT").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s13"));
     std::fs::create_dir_all(&p).unwrap();
     p
 }

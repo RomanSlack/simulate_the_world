@@ -21,7 +21,10 @@ for step in $STEPS; do
     ladder)
       say ladder; ./ladder.sh a,b cam,eye 10000,2000,300,50,5,0.5,0.1 2>&1 | tee -a "$LOG" ;;
     bench)
-      say bench; $LOCK ./bench.sh base "" eye "--eye" sunb "--sun b" 2>&1 | tee -a "$LOG" ;;
+      # one exclusive hold per configuration
+      say "bench base"; $LOCK ./bench.sh base "" 2>&1 | tee -a "$LOG"
+      say "bench eye"; $LOCK ./bench.sh eye "--eye" 2>&1 | tee -a "$LOG"
+      say "bench sunb"; $LOCK ./bench.sh sunb "--sun b" 2>&1 | tee -a "$LOG" ;;
     pop)
       for o in cam eye; do
         e=""; [ "$o" = eye ] && e="--eye"
