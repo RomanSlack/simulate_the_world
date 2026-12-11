@@ -1,4 +1,4 @@
-# stw: The Dive app (render-core-0009, -0010)
+# stw: The Dive app (render-core-0009, -0010, -0011)
 
 The one app the layers plug into. It opens a window and runs **one** render-core frame graph containing every shipped layer, connected only through each layer's published contract. Layers that do not exist yet have named, empty slots in the graph at their place in the frame and are listed on the overlay. Shading is crude on purpose: the point is that the pieces run together, live, inside the frame budget, and that each new layer has a socket to plug into.
 
@@ -31,6 +31,7 @@ Options:
 | `--page-uploads N` | terrain page uploads per frame (default 256) |
 | `--no-placeholders` | leave the empty slots out (to measure their cost) |
 | `--headless` | no window; `--record OUT.mp4` pipes frames to ffmpeg (readback makes its timings invalid), `--shots 200,4277 --warm 30` writes PPM stills |
+| `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
 
 ## The frame
@@ -47,11 +48,12 @@ Registration order equals execution order (the graph orders passes from declared
 | `water.surface` | placeholder | Empty, read-write `color.hdr`. |
 | `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, SH9 and aerial-perspective froxels; the composite writes the sky where `vis.depth == 0` and applies aerial perspective (per-pixel transmittance, froxel or marched in-scatter) to every geometry pixel (atmosphere-0005, -0007). |
 | `app.sky_sh9_readback` | app glue | Copies the 144-byte `atmosphere.sky_sh9` into a 3-buffer mapped ring for the CPU (terrain takes its sky light as a `Look` constant). |
-| `clouds.march`, `celestial.sky`, `render.taau` | placeholders | Empty. |
+| `celestial.sky` | celestial | Sun and Moon discs, 45,585 star splats and the Gaia Milky Way cube, added into sky pixels after `atmosphere.composite` and attenuated by the atmosphere's LUT transmittance (bound through `stw_atmosphere::sky_pass::consumer_layout`, injected as `AtmosphereLink`). Fed per frame with the same camera-relative view-projection as the atmosphere, `pre_exposure`, and the `SkyState` the sun direction comes from. Star data from `$STW_DATA/derived/celestial/*_research.*` (CC BY-NC, never in git); missing data falls back to `SkyData::none()` (discs only), printed at start-up. Stars and the Milky Way skip themselves when they would be under 10^-4 of display white, so daylight frames draw only the discs (render-core-0011). |
+| `clouds.march`, `render.taau` | placeholders | Empty. |
 | `camera_optics.*` (6 passes) | camera-optics | GPU luminance histogram (read back 2 to 3 frames late), observer, bloom blur, sensor response and sRGB into `color.display`. The app meters the histogram (5 to 95% geometric mean), smooths it in log space (tau 0.4 s) and feeds `ExposureProgram::handheld()`; the same `pre_exposure` goes to the sky, the resolve and the optics. |
 | `app.present` | app glue | Scales `color.display` to the window and draws the overlay (5x7 code font, one storage buffer of text cells). |
 
-Other layers used on the CPU: **flight-camera** (path playback via `evaluate_path_with`, interactive `InteractiveCamera`, `v = k d`, distance from the app's `TerrainSurface`: ellipsoidal height above terrain's `height_at` at vertex level 32, the surface drawn next to the camera), **celestial** (`SkyState` for the chosen UTC: sun direction from the camera position, azimuth and elevation, TOA irradiance), **core-coords** (camera conversion, reversed-Z infinite view-projection, relative to eye), **planet-shape** (geodetic conversions).
+Other layers used on the CPU: **flight-camera** (path playback via `evaluate_path_with`, interactive `InteractiveCamera`, `v = k d`, distance from the app's `TerrainSurface`: ellipsoidal height above terrain's `height_at` at vertex level 32, the surface drawn next to the camera), **celestial** (the `celestial.sky` pass above, and `SkyState` for the chosen UTC: sun direction from the camera position, azimuth and elevation, TOA irradiance), **core-coords** (camera conversion, reversed-Z infinite view-projection, relative to eye), **planet-shape** (geodetic conversions).
 
 The overlay shows FPS, frame p50/p99, GPU total, CPU record time, the camera (height, ground, distance, band, speed), sun, EV100, p50/p99 GPU ms per pass group against its budget (green within, yellow within 25%, red over), terrain selection and preparation, and the placeholder slots with their owners, budgets and status.
 
@@ -64,7 +66,6 @@ The overlay shows FPS, frame p50/p99, GPU total, CPU record time, the camera (he
 | `lighting.inputs` | 1.5 | lighting-gi: horizon pages merged, not wired |
 | `water.surface` | 0.4 | water-lakes, ocean: ocean-0005 open |
 | `clouds.march` | 1.5 | clouds-0006 open |
-| `celestial.sky` | 0.08 | celestial-0007 open (sun direction is already live) |
 | `render.taau` | 0.3 | render-core: render scale 1.0 at M2 |
 
 Material resolve has no slot: `app.surface_resolve` is the stand-in. Streaming (M0) has no slot: terrain keeps its own CPU residency.
@@ -118,6 +119,25 @@ Near ground (`dive-orbit-to-summit`, fixed path): ground drawn at every checked 
 
 Not yet measured: the reference-machine gate run (exclusive, desktop idle, not niced, windowed), L40S numbers (no build on the pod this round: the lead moved the work back to the local GPU, and the pod GPU was busy with another render).
 
+## Measured (render-core-0011, 2026-12-11)
+
+### celestial.sky
+
+RTX 4070 SUPER, **desktop in use** (owner session, four monitors, load average 12 to 19 falling from 39), headless 1920x1080, exclusive `gpu-lock`, `nice -n 19`, `dive-orbit-to-valley-wgs84` played once (4,279 frames). "Before" is main's render-core-0010 binary, "after" this branch; runs interleaved. nvidia-smi at 100 ms: 92 to 100% of samples P0, 51 to 79% at 2,500 MHz or more (median 2,715 to 2,820 MHz).
+
+| Run | Frame p50 / p99 ms | GPU total p50 / p99 | celestial p50 / p99 (budget 0.08) | at >= 2,500 MHz |
+|---|---|---|---|---|
+| before, day 1 | 1.01 / 1.90 | 0.866 / 1.599 | | 51% |
+| after, day 1 | 1.11 / 2.17 | 0.983 / 2.008 | 0.027 / 0.079 | 77% |
+| after, day 2 | 1.00 / 2.26 | 0.931 / 2.139 | 0.027 / 0.071 | 51% |
+| before, day 2 | 0.91 / 1.71 | 0.876 / 1.606 | | 79% |
+| after, night 06:00 UTC | 0.88 / 1.73 | 0.865 / 1.612 | 0.027 / 0.072 | 79% |
+| before, night | 0.83 / 1.63 | 0.809 / 1.573 | | 77% |
+
+`celestial.sky` is within its 0.08 ms in every run (max 0.079 in day 1; one 0.162 ms outlier in day 2). In the night runs stars and the Milky Way are drawn from 574 km down (`drawn` flags in the stats file); in daylight only the discs. The GPU p50 cost is the pass's 0.03 ms plus its timestamps. The higher GPU p99 in the two day "after" runs comes from groups the change does not touch (`app.surface_resolve` p99 0.12 and 0.21 against 0.03, `app.terrain_bridge` 0.13 and 0.21, `camera_optics` 0.39 and 0.83 against 0.13 and 0.27), so it is clock and desktop noise, not the pass; the night pair, at equal clocks, differs by 0.04 ms p99. Raw data: `out/stw/timing/` (local).
+
+Stills (gallery 820): in daylight, looking at the Sun, the atmosphere's Mie aureole already saturates a region larger than the 0.53 deg disc at the auto exposure, so the disc adds nothing visible (max one code value). At night the handheld program runs out at 1/30 s and ISO 12,800 (EV100 1.9): the stars are drawn (up to 47 codes on 3,203 pixels against the before frame) but sit in the sensor noise. With `--shutter-max 15` (EV100 -6.9) the star field and Milky Way show above the ridge. No validation errors, no panics.
+
 ## Bottlenecks, in order
 
 1. **CPU contention, not the engine**: with terrain CPU at 0.3 to 0.4 ms p99 the remaining frame spikes on this machine come from the scheduler (nice 19 at load 13 to 46). The gate needs the lead's reference-machine run.
@@ -147,7 +167,7 @@ Not yet measured: the reference-machine gate run (exclusive, desktop idle, not n
 
 1. Terrain into `vis.*` plus the surface-material contract (requests 1 and 2); replace `app.surface_resolve` with real material resolve and per-pixel `sun_radiance` / `sky_irradiance`.
 2. lighting-gi horizon pages into `lighting.inputs` (terrain shadows, sky occlusion).
-3. atmosphere-0006 orbit, celestial-0007 sun disc and stars.
+3. atmosphere-0006 orbit (celestial-0007 is in, render-core-0011).
 4. clouds-0006.
 5. Vegetation envelope from the S12, S13 and S14 spikes (the largest slot, 3.0 ms).
 6. Water (ocean-0005), TAAU.

@@ -324,15 +324,6 @@ pub const SLOTS: &[Slot] = &[
         writes: &[COLOR_HDR],
     },
     Slot {
-        name: "celestial.sky",
-        owners: "celestial",
-        budget_ms: 0.08,
-        source: "celestial README (from headroom)",
-        status: "celestial-0007 open; sun dir is live",
-        reads: &[VIS_DEPTH, COLOR_HDR],
-        writes: &[COLOR_HDR],
-    },
-    Slot {
         name: "render.taau",
         owners: "render-core",
         budget_ms: 0.3,
