@@ -2,7 +2,7 @@
 id: s12c-forest-raster-renderer
 layer: spikes
 title: S12c, forest renderer change: rasterized needles near, capped mid-range, stand material from 1 km
-status: review
+status: done
 owner: claude-agent-forest3
 branch: spikes/s12c-forest-raster
 claimed_at: 2026-12-11
@@ -49,3 +49,11 @@ Details in [spikes/s12c-forest-raster/README.md](../../spikes/s12c-forest-raster
    This is met as a measurement, not as the 5 to 10 ms milestone. The reference-machine run is for the lead to schedule.
 2. 6 of 21 cases are within 3% (S12b re-rendered: 6), so **not met**. The worst case is -9.2%, so **no case is worse than 10% (met)**. The remaining misses are the far F material (6 cases) and the low-sun light-atlas bias.
 3. Pop on resolved frames (8 fixed-jitter renders): p99 7.4e-2 abrupt and 4.25e-2 with fades, against the 1e-4 gate. Unchanged from S12b.
+
+## Lead decisions (2026-12-11)
+
+1. Tree ray table adopted as the 30 m to 1 km representation (per-sun visibility cache under ADR 0010 Amendment 1, error report in the README).
+2. Near geometry goes to the hardware rasterizer through render-core's visibility buffer next (new spike S12d), measured inside the Dive app (apps/stw), not standalone.
+3. The 14-of-21 accuracy gate stays; a stand-material accuracy task (coverage, sunlit gaps, per-crown texture) is opened.
+4. Reference-machine bench of the final config: night run, scheduled by the lead.
+5. Pod lock hogs were hung or CPU-starved workspace GPU tests (lead runs); the lead now runs pod test suites with a per-binary timeout.
