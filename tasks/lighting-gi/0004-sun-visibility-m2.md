@@ -2,7 +2,7 @@
 id: lighting-gi-0004
 layer: lighting-gi
 title: "Sun visibility M2 path: two raster cascades, contact shadows, horizon and cloud terms, analytic penumbra"
-status: review
+status: done
 owner: claude-agent-light3
 branch: lighting-gi/0004-sun-visibility-m2
 claimed_at: 2026-12-11
@@ -30,3 +30,11 @@ Spec Decision 1, Outputs, Budgets (0.80 ms). Cascades rasterize through `render-
 - HistoryFree and Live modes. Determinism test: the HistoryFree hash is identical across two runs.
 - Gallery images of each segment term and the combined mask.
 - No em-dashes.
+
+## Lead decision (2026-12-11)
+
+Merged with 4 gates still failing (10 deg tip 1.48 px, meadow sun_vis_err 41 to 62%, forest 30 m view 7.2%, cascade/horizon overlap 0.052 at 30 deg). The pass is additive, not yet wired into apps/stw, and within its 0.80 ms budget, so merging does not regress the Dive; the failing gates stay open as follow-ups. Layer stays M1.
+
+- Near cascade with grass (about 2 mm texels): allowed as a measured experiment, not a default. It contradicts S11 only if it costs more than the grass share of ADR 0017's budget; report its ms and meadow sun_vis_err together. The alternative (grass's statistical shadow term) is the default plan.
+- Repo-wide hazard: a Slang loop containing `continue` hung the L40S even at zero iterations. Avoid `continue` in shader loops until isolated (also seen as a hang in ecology-0005's blend function).
+- Next: wire into apps/stw with `cascades: None` + horizon pages (render-core-0011 queue).
