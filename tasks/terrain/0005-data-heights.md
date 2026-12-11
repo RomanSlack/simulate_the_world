@@ -2,9 +2,9 @@
 id: terrain-0005
 layer: terrain
 title: Heights from the data pipeline's pyramid, checked against lidar
-status: claimed
+status: review
 owner: claude-agent-terrain
-branch:
+branch: terrain/0002-0005-real-wasatch
 claimed_at: 2026-12-10
 depends: [terrain-0002, spikes-s4]
 metric: terrain/lidar_rmse_m

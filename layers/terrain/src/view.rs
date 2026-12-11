@@ -25,6 +25,8 @@ pub struct View {
     pub haze_sigma0: f32,
     pub sky: [f32; 3],
     pub clear: [f64; 3],
+    /// Eye and target heights are above the rendered ground (vertex level 32), not ellipsoidal.
+    pub agl: bool,
 }
 
 pub fn views() -> Vec<View> {
@@ -41,6 +43,7 @@ pub fn views() -> Vec<View> {
             haze_sigma0: 1.0 / 60_000.0,
             sky,
             clear: sky_clear,
+            agl: false,
         },
         View {
             name: "twin-peaks-500m",
@@ -51,6 +54,7 @@ pub fn views() -> Vec<View> {
             haze_sigma0: 1.0 / 60_000.0,
             sky,
             clear: sky_clear,
+            agl: false,
         },
         View {
             name: "wasatch-front-50km",
@@ -61,6 +65,7 @@ pub fn views() -> Vec<View> {
             haze_sigma0: 1.0 / 90_000.0,
             sky,
             clear: sky_clear,
+            agl: false,
         },
         View {
             name: "orbit-limb",
@@ -71,6 +76,7 @@ pub fn views() -> Vec<View> {
             haze_sigma0: 1.0 / 90_000.0,
             sky: [0.45, 0.60, 0.90],
             clear: [0.0, 0.0, 0.0],
+            agl: false,
         },
         View {
             name: "orbit-2200km",
@@ -81,6 +87,18 @@ pub fn views() -> Vec<View> {
             haze_sigma0: 1.0 / 90_000.0,
             sky: [0.45, 0.60, 0.90],
             clear: [0.0, 0.0, 0.0],
+            agl: false,
+        },
+        View {
+            name: "summit-0.6m",
+            eye: (tl - 0.000_015, tn - 0.000_020, 0.6),
+            target: (tl + 0.000_010, tn + 0.000_015, 0.0),
+            fov_deg: 70.0,
+            sun_az_el: (200.0, 32.0),
+            haze_sigma0: 1.0 / 60_000.0,
+            sky,
+            clear: sky_clear,
+            agl: true,
         },
     ]
 }
@@ -98,13 +116,17 @@ pub fn sun_dir(lat: f64, lon: f64, az_deg: f64, el_deg: f64) -> DVec3 {
 
 impl View {
     pub fn camera(&self, t: &Terrain, width: u32, height: u32) -> CameraState {
-        let (el, en, eh) = self.eye;
-        let (tl, tn, th) = self.target;
+        let (el, en, mut eh) = self.eye;
+        let (tl, tn, mut th) = self.target;
+        if self.agl {
+            eh += t.height_at(el, en, 32).0;
+            th += t.height_at(tl, tn, 32).0;
+        }
         let eye = geodetic_to_ecef(el.to_radians(), en.to_radians(), eh);
         let tgt = geodetic_to_ecef(tl.to_radians(), tn.to_radians(), th);
         let up = normal_from_geodetic(el.to_radians(), en.to_radians());
-        let ground = if eh < 100_000.0 { t.height_at(el, en, 20).0 } else { 0.0 };
-        let near = near_plane((eh - ground).max(1.0));
+        let ground = if eh < 100_000.0 { t.height_at(el, en, if self.agl { 32 } else { 20 }).0 } else { 0.0 };
+        let near = near_plane((eh - ground).max(0.1));
         CameraState::look_to(eye, tgt - eye, up, self.fov_deg.to_radians(), UVec2::new(width, height), near)
     }
 
