@@ -2,9 +2,9 @@
 id: bench-0004
 layer: bench
 title: "bench quick under 60 s"
-status: claimed
+status: review
 owner: claude-agent-bench
-branch:
+branch: bench/0002-0004-runner-paths-quick
 claimed_at: 2026-12-10
 depends: [bench-0002, bench-0003]
 metric: bench.quick_wall_s

@@ -7,6 +7,8 @@
       run directory (an idle-detect run), its starved frames are drawn alongside.
   python3 bench/tools/charts.py bands out/<run_id> OUT.png
       per-segment and per-band p50/p99 for every path of a full run.
+  python3 bench/tools/charts.py runs out/scorecards.jsonl OUT.png
+      scorecard history: GPU p50/p99 and busy fraction of every quick/full run with perf.
   python3 bench/tools/charts.py contact out/<run_id> OUT.jpg [WIDTH]
       contact.ppm downscaled to a JPG for the gallery.
 """
@@ -64,8 +66,12 @@ def timeline(run, out, starved=None):
             ax[1, 0].axvspan(s["t"] - 0.05, s["t"] + 0.05, color="#c53030", alpha=0.25, lw=0)
     ax[1, 0].axhline(2500, color="k", lw=0.8, ls="--")
     ax[1, 0].set_ylabel("graphics clock MHz")
-    ax[1, 0].set_xlabel("seconds since sampler start (red: not P0 at >= 2,500 MHz)")
-    ax[1, 0].set_xlim(ax[0, 0].get_xlim())
+    ax[1, 0].set_xlabel("seconds since sampler start (blue band: measured frames; red: sample not P0 at >= 2,500 MHz)")
+    xmax = max(ts[-1] if ts else 0, ax[0, 0].get_xlim()[1])
+    ax[0, 0].set_xlim(0, xmax)
+    ax[1, 0].set_xlim(0, xmax)
+    for a in (ax[0, 0], ax[1, 0]):
+        a.axvspan(min(t), max(t), color="#2b6cb0", alpha=0.06, lw=0)
     # Histograms.
     for key, col in (("gpu_ms", "#2b6cb0"), ("cpu_ms", "#c77c1e")):
         v = [f[key] for f in fr]
@@ -106,6 +112,30 @@ def bands(run, out):
     fig.savefig(out, dpi=90)
 
 
+def runs(path, out):
+    cards = [c for c in load_lines(path) if c.get("perf") and c["bench"]["mode"] in ("quick", "full")]
+    fig, ax = plt.subplots(2, 1, figsize=(12, 6), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
+    for i, c in enumerate(cards):
+        b = c["conditions"].get("ballast_ms_target")
+        col = {1.5: "#2b6cb0", 3.0: "#c77c1e"}.get(b, "#555")
+        for name, p in c["perf"]["paths"].items():
+            mk = "o" if name.startswith("stress") else "s"
+            ax[0].plot(i, p["gpu_ms"]["p50"], mk, color=col, ms=5)
+            ax[0].plot(i, p["gpu_ms"]["p99"], mk, color=col, ms=5, mfc="none")
+        busy = c["conditions"]["gpu_busy_frac"]
+        ax[1].plot([i] * len(busy), busy, "_", color=col, ms=10)
+        if c["invalid_reasons"]:
+            ax[0].annotate(",".join(c["invalid_reasons"]), (i, 0.5), rotation=90, fontsize=6, color="#c53030")
+    ax[0].set_ylabel("GPU ms (filled p50, open p99)")
+    ax[0].set_title("bench scorecards, stress (circles) and dive (squares); blue ballast 1.5 ms, orange 3.0 ms", fontsize=9)
+    ax[0].set_ylim(0, None)
+    ax[1].axhline(0.9, color="#c53030", lw=0.8, ls="--")
+    ax[1].set_ylabel("GPU busy per block")
+    ax[1].set_xlabel("run (oldest first)")
+    fig.tight_layout()
+    fig.savefig(out, dpi=90)
+
+
 def contact(run, out, width=1800):
     im = Image.open(run + "/contact.ppm")
     h = int(im.height * width / im.width)
@@ -118,5 +148,7 @@ if __name__ == "__main__":
         timeline(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)
     elif cmd == "bands":
         bands(sys.argv[2], sys.argv[3])
+    elif cmd == "runs":
+        runs(sys.argv[2], sys.argv[3])
     elif cmd == "contact":
         contact(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 1800)

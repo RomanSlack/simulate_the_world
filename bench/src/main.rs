@@ -7,7 +7,7 @@
 //! target/release/bench idle-detect --runs 10           # bench.idle_detect_rate
 //! target/release/bench poses                           # pose hashes only (no GPU)
 //! ```
-//! Options: `--no-lock` (perf: null, invalid), `--ballast-ms B` (default 1.5), `--fif N`
+//! Options: `--no-lock` (perf: null, invalid), `--ballast-ms B` (default 3.0), `--fif N`
 //! frames in flight (default 6), `--task ID`, `--starve-ms S`.
 //! The binary takes the exclusive GPU lock itself; under `tools/gpu-lock <cmd>` it uses
 //! the parent's lock. One `stw.scorecard/1` line per run is appended and fsynced to
@@ -56,7 +56,7 @@ fn parse_args() -> Opts {
         layer: val("--layer"),
         task: val("--task"),
         no_lock: a.iter().any(|x| x == "--no-lock"),
-        ballast_ms: val("--ballast-ms").and_then(|s| s.parse().ok()).unwrap_or(1.5),
+        ballast_ms: val("--ballast-ms").and_then(|s| s.parse().ok()).unwrap_or(3.0),
         fif: val("--fif").and_then(|s| s.parse().ok()).unwrap_or(6),
         runs: val("--runs").and_then(|s| s.parse().ok()).unwrap_or(10),
         starve_ms: val("--starve-ms").and_then(|s| s.parse().ok()).unwrap_or(5.0),
@@ -112,18 +112,21 @@ fn write_ppm(path: &Path, rgb: &[u8], w: u32, h: u32) {
     std::fs::write(path, out).expect("write ppm");
 }
 
-/// Side-by-side contact sheet of equally sized images.
-fn contact(images: &[Vec<u8>], w: u32, h: u32) -> Vec<u8> {
-    let n = images.len() as u32;
-    let mut out = vec![0u8; (w * n * h * 3) as usize];
+/// Contact sheet of equally sized images, 3 per row. Returns (rgb, width, height).
+fn contact(images: &[Vec<u8>], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
+    let cols = (images.len() as u32).clamp(1, 3);
+    let rows = (images.len() as u32).div_ceil(cols);
+    let sw = w * cols;
+    let mut out = vec![0u8; (sw * h * rows * 3) as usize];
     for (k, img) in images.iter().enumerate() {
+        let (cx, cy) = (k as u32 % cols, k as u32 / cols);
         for y in 0..h {
             let src = (y * w * 3) as usize;
-            let dst = ((y * w * n + k as u32 * w) * 3) as usize;
+            let dst = (((cy * h + y) * sw + cx * w) * 3) as usize;
             out[dst..dst + (w * 3) as usize].copy_from_slice(&img[src..src + (w * 3) as usize]);
         }
     }
-    out
+    (out, sw, h * rows)
 }
 
 /// One measured playback with its conditions verdict.
@@ -360,14 +363,13 @@ fn cmd_bench(o: &Opts) -> i32 {
     }
 
     // Images: quick uses 50% resolution (never timed); full uses the full-resolution frames.
-    let (iw, ih, images) = if quick {
+    let (iw, ih, mut images) = if quick {
         let mut half = Scene::new(&gpu, stress.terrain(&stress_path), w / 2, h / 2, 0.0, 3);
         let imgs: Vec<Vec<u8>> = stress.determinism_frames.iter().map(|&n| vis_rgb(&half.render_and_read(&gpu, &stress_path, n).0)).collect();
         (w / 2, h / 2, imgs)
     } else {
         (w, h, full_images)
     };
-    write_ppm(&run.dir.join("contact.ppm"), &contact(&images, iw, ih), iw * images.len() as u32, ih);
 
     // Perf (rules 3 to 9), only with the exclusive lock.
     let mut scene = Some(stress_scene);
@@ -410,9 +412,15 @@ fn cmd_bench(o: &Opts) -> i32 {
             busy_all.extend(&m.played.busy);
             clock_json = m.clock.json.clone();
             perf_paths.insert(e.name.clone(), path_perf(e, &p, &m));
+            if !quick && e.name != stress.name {
+                // Images after timing (blocking readbacks).
+                images.extend(e.determinism_frames.iter().map(|&n| vis_rgb(&sc.render_and_read(&gpu, &p, n).0)));
+            }
             all_frames.extend(m.played.frames);
         }
     }
+    let (sheet, sw, sh) = contact(&images, iw, ih);
+    write_ppm(&run.dir.join("contact.ppm"), &sheet, sw, sh);
     let load_end = cond::loadavg_1m();
     let (compute1, graphics1) = cond::gpu_processes();
     let mut other: Vec<String> = compute0.into_iter().chain(compute1).collect();
@@ -535,7 +543,9 @@ fn cmd_idle_detect(o: &Opts) -> i32 {
     let path = e.load_path();
     let mut scene = Scene::new(&gpu, e.terrain(&path), FULL_RES.0, FULL_RES.1, o.ballast_ms, o.fif);
     let mut out = FramesWriter::create(&run.dir.join("frames.jsonl"));
-    let frames: Vec<u64> = segment_frames(&path, "stress").into_iter().take(300).collect();
+    // The full stress segment (1,000 frames, as one quick-mode repeat): with 300 frames a
+    // single 128 ms scheduler stall on the loaded machine pushed the control run to 0.87.
+    let frames: Vec<u64> = segment_frames(&path, "stress");
     let mut rows = Vec::new();
     let mut flagged = 0;
     // Run 0 is the control (no starving); runs 1..=N are starved.
