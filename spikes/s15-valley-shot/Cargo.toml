@@ -1,0 +1,28 @@
+[package]
+name = "s15-valley-shot"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Showcase spike: composes shipped layers (their CPU reference paths) into one valley shot.
+# Never imported by engine code.
+[workspace]
+
+[dependencies]
+stw-terrain = { path = "../../layers/terrain" }
+stw-atmosphere = { path = "../../layers/atmosphere" }
+stw-celestial = { path = "../../layers/celestial" }
+stw-clouds = { path = "../../layers/clouds" }
+stw-planet-shape = { path = "../../layers/planet-shape" }
+stw-camera-optics = { path = "../../layers/camera-optics" }
+stw-render-core = { path = "../../layers/render-core" }
+glam = "0.30"
+rayon = "1"
+serde_json = "1"
+wgpu = { version = "31", features = ["spirv"] }
+half = { version = "2", features = ["bytemuck"] }
+bytemuck = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[profile.release]
+debug = 1

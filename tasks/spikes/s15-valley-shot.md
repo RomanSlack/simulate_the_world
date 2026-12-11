@@ -2,7 +2,7 @@
 id: s15-valley-shot
 layer: spikes
 title: S15, "standing in the valley": one composite shot of the world as it is today
-status: claimed
+status: review
 owner: claude-agent-valley
 branch: spikes/s15-valley-shot
 claimed_at: 2026-12-11
