@@ -32,7 +32,9 @@ const T_NRM: usize = 3645;
 const T_REC: usize = 6205;
 const T_MISC: usize = 6230;
 const T_VSKY: usize = 6238;
-const T_SIZE: usize = 6463;
+const T_VF: usize = 6463; // sky irradiance on a face with normal z = -1 + k/4, per height: [ND][NB][NL+1][9]
+const T_VL: usize = 8488; // sky irradiance on the leaves of a layer, both faces averaged: [ND][NB][NL]
+const T_SIZE: usize = 8688;
 const HTOP: f64 = 0.42;
 const THMAX: f64 = 1.53589;
 const PA1: u32 = 0x2C1B3C6D;
@@ -43,7 +45,11 @@ fn caps() -> [u32; 5] {
     let d: u32 = std::env::var("S13_CAPDIV").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
     CAPS0.map(|c| c / d)
 }
-const NSEG: [u32; 5] = [1, 3, 7, 15, 7];
+/// segments per blade strip by bucket (bucket 0: S13_NS0, default 1)
+fn nseg() -> [u32; 5] {
+    let n0: u32 = std::env::var("S13_NS0").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    [n0, 3, 7, 15, 7]
+}
 const F_E0: u32 = 1;
 const F_E1: u32 = 2;
 const F_SM: u32 = 4;
@@ -327,7 +333,8 @@ fn make_uni(sc: &Scene, cam: &Cam, lodcam: DVec3, t: f64, w: u32, h: u32, o: &Op
 // ---- GPU -------------------------------------------------------------------------------------
 fn shader(device: &wgpu::Device, name: &str, body: &str) -> wgpu::ShaderModule {
     let src = format!(
-        "const PA1I: u32 = {}u;\nconst PA2I: u32 = {}u;\nconst CAP0: u32 = {}u;\nconst CAP1: u32 = {}u;\nconst CAP2: u32 = {}u;\nconst CAP3: u32 = {}u;\nconst CAP4: u32 = {}u;\n{}\n{}",
+        "const NS0: u32 = {}u;\nconst PA1I: u32 = {}u;\nconst PA2I: u32 = {}u;\nconst CAP0: u32 = {}u;\nconst CAP1: u32 = {}u;\nconst CAP2: u32 = {}u;\nconst CAP3: u32 = {}u;\nconst CAP4: u32 = {}u;\n{}\n{}",
+        nseg()[0],
         modinv(PA1),
         modinv(PA2),
         caps()[0],
@@ -708,20 +715,29 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
     let ths: f64 = 40f64.to_radians();
     u.sun = v4(DVec3::new(ths.sin(), 0.0, ths.cos()), 0.0);
     u.ovr = [0.68, 0.3, 0.0, 0.0];
-    tr.run1d(g, "hotj", &u, 16 * nh as u64, 1);
-    let hj = tr.acc_u32(g, 64);
+    tr.run1d(g, "hotj", &u, 32 * nh as u64, 1);
+    let hj = tr.acc_u32(g, 128);
+    // (angle deg, dso, Ps, Pv, J): 16 offsets in the principal plane, 16 azimuth offsets at the sun's zenith
     let mut meas = vec![];
-    for j in 0..16 {
+    for j in 0..32 {
         let n = hj[4 * j] as f64;
-        let dl = if j == 0 { 0.0 } else { 0.0087266 * 2f64.powf(j as f64 * 0.5 - 1.0) };
-        meas.push((dl, hj[4 * j + 1] as f64 / n, hj[4 * j + 2] as f64 / n, hj[4 * j + 3] as f64 / n));
+        // horizontal separation per unit height of the view and sun rays, split along and across the sun azimuth
+        let (ang, dpar, dperp) = if j < 16 {
+            let dl = if j == 0 { 0.0 } else { 0.0087266 * 2f64.powf(j as f64 * 0.5 - 1.0) };
+            (dl.to_degrees(), ((ths + dl).tan() - ths.tan()).abs(), 0.0)
+        } else {
+            let dp = (0.0174533 * 2f64.powf((j - 16) as f64 * 0.5)).min(std::f64::consts::PI);
+            (dp.to_degrees(), ths.tan() * (1.0 - dp.cos()), ths.tan() * dp.sin().abs())
+        };
+        meas.push((ang, (dpar, dperp), hj[4 * j + 1] as f64 / n, hj[4 * j + 2] as f64 / n, hj[4 * j + 3] as f64 / n));
     }
     // model (Kuusk/SAILH correlated gaps, two correlation scales: blade width and tussock):
     // ln J = ln Ps + ln Pv + sqrt(ln Ps ln Pv) * sum_i f_i [a exp(-dso h_i / l1) + (1 - a) exp(-dso h_i / l2)]
-    // fitted in relative error to the ray-cast joint gaps; bend 0.3 = node 2
+    // fitted in relative error to the ray-cast joint gaps in both planes; bend 0.3 = node 2
     let f: Vec<f64> = (0..NL).map(|i| tab[T_LAD + 2 * NL + i] as f64).collect();
-    let model = |p: (f64, f64, f64), dl: f64, ps: f64, pv: f64| -> f64 {
-        let dso = ((ths + dl).tan() - ths.tan()).abs();
+    // anisotropic: the correlation length across the sun azimuth is r times the length along it
+    let model = |p: (f64, f64, f64, f64), d: (f64, f64), ps: f64, pv: f64| -> f64 {
+        let dso = (d.0 * d.0 + (d.1 / p.3) * (d.1 / p.3)).sqrt();
         let c: f64 = (0..NL)
             .map(|i| {
                 let h = (i as f64 + 0.5) * HTOP / NL as f64;
@@ -730,21 +746,44 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
             .sum();
         (ps.ln() + pv.ln() + (ps.ln() * pv.ln()).sqrt() * c).exp()
     };
-    let pts: Vec<_> = meas.iter().skip(1).filter(|m| m.3 > 0.01).cloned().collect();
-    let err = |p: (f64, f64, f64)| -> f64 { pts.iter().map(|&(dl, ps, pv, j)| ((model(p, dl, ps, pv) - j) / j).powi(2)).sum::<f64>() / pts.len() as f64 };
-    let mut best = (f64::MAX, (1e-3, 1e-2, 1.0));
-    for k1 in 0..120 {
-        let l1 = 1e-4 * 1.06f64.powi(k1);
-        for k2 in 0..120 {
-            let l2 = 1e-4 * 1.06f64.powi(k2);
-            if l2 <= l1 {
-                continue;
+    let pts: Vec<_> = meas.iter().filter(|m| m.1 .0 + m.1 .1 > 0.0 && m.4 > 0.01).cloned().collect();
+    let err = |p: (f64, f64, f64, f64)| -> f64 { pts.iter().map(|&(_, d, ps, pv, j)| ((model(p, d, ps, pv) - j) / j).powi(2)).sum::<f64>() / pts.len() as f64 };
+    let mut best = (f64::MAX, (1e-3, 1e-2, 1.0, 1.0));
+    for kr in 0..17 {
+        let r = 0.25 * 2f64.powf(kr as f64 * 0.25);
+        for k1 in 0..60 {
+            let l1 = 1e-4 * 1.12f64.powi(k1);
+            for k2 in 0..60 {
+                let l2 = 1e-4 * 1.12f64.powi(k2);
+                if l2 <= l1 {
+                    continue;
+                }
+                for ka in 0..=10 {
+                    let p = (l1, l2, ka as f64 / 10.0, r);
+                    let e = err(p);
+                    if e < best.0 {
+                        best = (e, p);
+                    }
+                }
             }
-            for ka in 0..=20 {
-                let p = (l1, l2, ka as f64 / 20.0);
-                let e = err(p);
-                if e < best.0 {
-                    best = (e, p);
+        }
+    }
+    // refine around the best point
+    for _ in 0..3 {
+        let c = best.1;
+        for d1 in -4..=4 {
+            for d2 in -4..=4 {
+                for da in -2..=2 {
+                    for dr in -2..=2 {
+                        let p = (c.0 * 1.03f64.powi(d1), c.1 * 1.03f64.powi(d2), (c.2 + 0.025 * da as f64).clamp(0.0, 1.0), c.3 * 1.04f64.powi(dr));
+                        if p.1 <= p.0 {
+                            continue;
+                        }
+                        let e = err(p);
+                        if e < best.0 {
+                            best = (e, p);
+                        }
+                    }
                 }
             }
         }
@@ -752,7 +791,7 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
     let mut single = (f64::MAX, 0.0);
     for k in 0..200 {
         let l = 1e-4 * 1.04f64.powi(k);
-        let e = err((l, l, 1.0));
+        let e = err((l, l, 1.0, 1.0));
         if e < single.0 {
             single = (e, l);
         }
@@ -762,15 +801,17 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
     tab[T_MISC] = hp.0 as f32;
     tab[T_MISC + 1] = hp.1 as f32;
     tab[T_MISC + 2] = hp.2 as f32;
+    tab[T_MISC + 3] = hp.3 as f32;
     eprintln!(
-        "hotspot: l1 = {:.2} mm, l2 = {:.1} mm, a = {:.2}: rms rel err {:.1}% (single scale l = {:.2} mm: {:.1}%)",
-        hp.0 * 1e3, hp.1 * 1e3, hp.2, 100.0 * best.0.sqrt(), single.1 * 1e3, 100.0 * single.0.sqrt()
+        "hotspot: l1 = {:.2} mm, l2 = {:.1} mm, a = {:.2}, across/along {:.2}: rms rel err {:.1}% (isotropic single scale l = {:.2} mm: {:.1}%)",
+        hp.0 * 1e3, hp.1 * 1e3, hp.2, hp.3, 100.0 * best.0.sqrt(), single.1 * 1e3, 100.0 * single.0.sqrt()
     );
-    for &(dl, ps, pv, j) in &meas {
-        eprintln!("  offset {:6.3} deg: Ps {ps:.4} Pv {pv:.4} J {j:.4} indep {:.4} model {:.4}", dl.to_degrees(), ps * pv, model(hp, dl, ps, pv));
+    for (k, &(ang, d, ps, pv, j)) in meas.iter().enumerate() {
+        let pl = if k < 16 { "zenith " } else { "azimuth" };
+        eprintln!("  {pl} offset {ang:7.3} deg (sep {:.4}, {:.4}): Ps {ps:.4} Pv {pv:.4} J {j:.4} indep {:.4} model {:.4}", d.0, d.1, ps * pv, model(hp, d, ps, pv));
     }
-    log.insert("hotspot_meas".into(), serde_json::json!(meas.iter().map(|m| [m.0.to_degrees(), m.1, m.2, m.3, model(hp, m.0, m.1, m.2), model((single.1, single.1, 1.0), m.0, m.1, m.2)]).collect::<Vec<_>>()));
-    log.insert("hotspot_fit".into(), serde_json::json!({"l1": hp.0, "l2": hp.1, "a": hp.2, "rms_rel": best.0.sqrt(), "single_l": single.1, "single_rms_rel": single.0.sqrt(), "theta_s_deg": 40.0, "density": 0.68, "bend": 0.3}));
+    log.insert("hotspot_meas".into(), serde_json::json!(meas.iter().map(|m| [m.0, m.1 .0, m.1 .1, m.2, m.3, m.4, model(hp, m.1, m.2, m.3), model((single.1, single.1, 1.0, 1.0), m.1, m.2, m.3)]).collect::<Vec<_>>()));
+    log.insert("hotspot_fit".into(), serde_json::json!({"l1": hp.0, "l2": hp.1, "a": hp.2, "across_over_along": hp.3, "rms_rel": best.0.sqrt(), "single_l": single.1, "single_rms_rel": single.0.sqrt(), "theta_s_deg": 40.0, "density": 0.68, "bend": 0.3}));
     log.insert("lai1".into(), serde_json::json!(lai1));
     log.insert("pmin".into(), serde_json::json!(pmin));
     log.insert("seconds".into(), serde_json::json!(t0.elapsed().as_secs_f64()));
@@ -782,7 +823,8 @@ fn measure_structure(g: &Gpu, tr: &Tracer, quick: bool) -> Structure {
 }
 fn load_structure() -> Structure {
     let raw = std::fs::read(out_dir().join("structure.bin")).expect("run `structure` first");
-    let tab: Vec<f32> = bytemuck::cast_slice(&raw).to_vec();
+    let mut tab: Vec<f32> = bytemuck::cast_slice(&raw).to_vec();
+    tab.resize(T_SIZE, 0.0); // light-input sections are filled per scene by tab_for
     let lai1 = tab[T_LAI + 4] as f64;
     let hot_l = tab[T_MISC] as f64;
     Structure { tab, lai1, hot_l }
@@ -805,26 +847,70 @@ fn tab_for(st: &Structure, sc: &Scene) -> Vec<f32> {
     };
     let lum = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     let esky = lum(sc.esky);
+    let (n, m) = (60, 24);
+    let mut dirs = vec![];
+    for a in 0..n {
+        let th = (a as f64 + 0.5) / n as f64 * std::f64::consts::FRAC_PI_2;
+        for b in 0..m {
+            let ph = (b as f64 + 0.5) / m as f64 * std::f64::consts::TAU;
+            let d = DVec3::new(th.sin() * ph.cos(), th.sin() * ph.sin(), th.cos());
+            let dw = th.sin() * (std::f64::consts::FRAC_PI_2 / n as f64) * (std::f64::consts::TAU / m as f64);
+            dirs.push((th, ph, d, dw, lum(sky_rad(sc, d))));
+        }
+    }
+    // face normals: z = -1 + k/4, 8 azimuths each (blade faces point every way)
+    let normals: Vec<Vec<DVec3>> = (0..9)
+        .map(|k| {
+            let nz = -1.0 + k as f64 / 4.0;
+            let r = (1.0 - nz * nz).max(0.0).sqrt();
+            (0..8).map(|q| {
+                let al = (q as f64 + 0.5) * std::f64::consts::TAU / 8.0;
+                DVec3::new(r * al.cos(), r * al.sin(), nz)
+            }).collect()
+        })
+        .collect();
     for id in 0..ND {
         for ib in 0..NB {
             let lai = st.lai1 * dens_node(id);
+            let mut ef = [[0f64; 9]; NL + 1];
             for j in 0..=NL {
                 let above: f64 = (j..NL).map(|i| st.tab[T_LAD + ib * NL + i] as f64).sum::<f64>() * lai;
-                let (n, m) = (60, 24);
-                let mut e = 0.0;
-                for a in 0..n {
-                    let th = (a as f64 + 0.5) / n as f64 * std::f64::consts::FRAC_PI_2;
-                    for b in 0..m {
-                        let ph = (b as f64 + 0.5) / m as f64 * std::f64::consts::TAU;
-                        // wind is +x, so the azimuth relative to the wind equals the world azimuth from +x
-                        let d = DVec3::new(th.sin() * ph.cos(), th.sin() * ph.sin(), th.cos());
-                        let k = kat(id, ib, th.min(THMAX), ph);
-                        let p = (-k * above / th.cos().max(0.035)).exp();
-                        let dw = th.sin() * (std::f64::consts::FRAC_PI_2 / n as f64) * (std::f64::consts::TAU / m as f64);
-                        e += lum(sky_rad(sc, d)) * th.cos() * p * dw;
-                    }
-                }
+                // sky radiance through the gaps above height z_j (wind is +x: world azimuth = azimuth from the wind)
+                let g: Vec<f64> = dirs
+                    .iter()
+                    .map(|&(th, ph, _, dw, l)| l * (-kat(id, ib, th.min(THMAX), ph) * above / th.cos().max(0.035)).exp() * dw)
+                    .collect();
+                let e: f64 = dirs.iter().zip(&g).map(|(d, gi)| gi * d.2.z).sum();
                 t[T_VSKY + (id * NB + ib) * (NL + 1) + j] = (e / esky) as f32;
+                for k in 0..9 {
+                    let mut s = 0.0;
+                    for nrm in &normals[k] {
+                        s += dirs.iter().zip(&g).map(|(d, gi)| gi * nrm.dot(d.2).max(0.0)).sum::<f64>();
+                    }
+                    ef[j][k] = s / 8.0 / esky;
+                    t[T_VF + ((id * NB + ib) * (NL + 1) + j) * 9 + k] = ef[j][k] as f32;
+                }
+            }
+            // per layer: both faces of the layer's leaves, averaged over its measured normal distribution
+            let efz = |z: f64, nz: f64| -> f64 {
+                let x = ((nz + 1.0) * 4.0).clamp(0.0, 8.0 - 1e-9);
+                let k0 = x.floor() as usize;
+                let f = x - k0 as f64;
+                let zz = (z / (HTOP / NL as f64)).clamp(0.0, NL as f64 - 1e-9);
+                let j0 = zz.floor() as usize;
+                let fz = zz - j0 as f64;
+                let at = |j: usize| ef[j][k0] * (1.0 - f) + ef[j][k0 + 1] * f;
+                at(j0) * (1.0 - fz) + at(j0 + 1) * fz
+            };
+            for i in 0..NL {
+                let zm = (i as f64 + 0.5) * HTOP / NL as f64;
+                let mut v = 0.0;
+                for b in 0..NNB {
+                    let wt = st.tab[T_NRM + (ib * NL + i) * NNB + b] as f64;
+                    let nz = ((b / 8) as f64 + 0.5) * std::f64::consts::PI / 16.0;
+                    v += wt * (efz(zm, nz.cos()) + efz(zm, -nz.cos()));
+                }
+                t[T_VL + (id * NB + ib) * NL + i] = v as f32;
             }
         }
     }
@@ -877,7 +963,7 @@ impl Engine {
         let ubuf = g.buffer(std::mem::size_of::<Uni>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let tab = g.buffer((T_SIZE * 4) as u64, st);
         let args = g.buffer(80, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
-        let init: Vec<u32> = (0..5).flat_map(|b| [2 * (NSEG[b] + 1), 0, 0, 0]).collect();
+        let init: Vec<u32> = (0..5).flat_map(|b| [2 * (nseg()[b] + 1), 0, 0, 0]).collect();
         let args_init = g.buffer(80, wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST);
         g.queue.write_buffer(&args_init, 0, bytemuck::cast_slice(&init));
         let total: u64 = caps().iter().map(|&c| c as u64).sum();
@@ -942,7 +1028,7 @@ impl Engine {
         let mut base = 0u32;
         for b in 0..5 {
             let bb = g.buffer(16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-            g.queue.write_buffer(&bb, 0, bytemuck::cast_slice(&[NSEG[b], caps()[b], base, 0]));
+            g.queue.write_buffer(&bb, 0, bytemuck::cast_slice(&[nseg()[b], caps()[b], base, 0]));
             base += caps()[b];
             bkbufs.push(bb);
         }
@@ -1285,6 +1371,9 @@ fn opts_from(a: &Args) -> Opts {
     }
     if a.has("--only1") {
         o.flags |= F_ONLY1;
+    }
+    if a.has("--noms") {
+        o.flags |= 64;
     }
     o
 }

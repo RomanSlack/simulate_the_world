@@ -23,9 +23,11 @@ const T_LAD: u32 = 3600u;   // leaf area fraction per layer            [NB][NL]
 const T_LAI: u32 = 3640u;   // LAI at density node                     [ND]
 const T_NRM: u32 = 3645u;   // leaf normal distribution weights per layer [NB][NL][NNB]
 const T_REC: u32 = 6205u;   // recollision probability                 [ND][NB]
-const T_MISC: u32 = 6230u;  // hotspot: [0] l1 (m), [1] l2 (m), [2] weight of l1
+const T_MISC: u32 = 6230u;  // hotspot: [0] l1 (m), [1] l2 (m), [2] weight of l1, [3] across/along length ratio
 const T_VSKY: u32 = 6238u;  // runtime light input: sky visibility at layer boundaries [ND][NB][NL+1]
-const T_SIZE: u32 = 6463u;
+const T_VF: u32 = 6463u;   // runtime light input: sky irradiance on a face (normal z = -1 + k/4) per height [ND][NB][NL+1][9]
+const T_VL: u32 = 8488u;   // runtime light input: sky irradiance on both faces of a layer's leaves [ND][NB][NL]
+const T_SIZE: u32 = 8688u;
 const NEAR: f32 = 0.002;
 fn cam_ray(pix: vec2f) -> vec3f {
     let asp = u.res.x / u.res.y;
@@ -66,6 +68,7 @@ const F_SM: u32 = 4u;
 const F_ONLY0: u32 = 8u;
 const F_ONLY1: u32 = 16u;
 const F_NOHOT: u32 = 32u;
+const F_NOMS: u32 = 64u;   // diagnostic: single scattering only (engine and reference)
 
 // ---- hashing -------------------------------------------------------------------
 fn lb(x0: u32) -> u32 {
@@ -294,6 +297,7 @@ fn kdir(w: vec3f, dn: DB, bn: DB) -> f32 {
 fn lai_at(dn: DB) -> f32 { return mix(tab[T_LAI + dn.i0], tab[T_LAI + dn.i1], dn.f); }
 fn lad_frac(bn: DB, i: u32) -> f32 { return mix(tab[T_LAD + bn.i0 * NL + i], tab[T_LAD + bn.i1 * NL + i], bn.f); }
 fn recoll(dn: DB, bn: DB) -> f32 {
+    if ((u.ctl.x & F_NOMS) != 0u) { return 0.0; }
     let a = mix(tab[T_REC + dn.i0 * NB + bn.i0], tab[T_REC + dn.i1 * NB + bn.i0], dn.f);
     let b = mix(tab[T_REC + dn.i0 * NB + bn.i1], tab[T_REC + dn.i1 * NB + bn.i1], dn.f);
     return mix(a, b, bn.f);
@@ -321,6 +325,16 @@ fn area_above(lai: f32, bn: DB, z: f32) -> f32 {
     }
     return a * lai;
 }
+// horizontal separation per unit height of the view and sun rays, with the across-sun-azimuth component
+// scaled by the measured anisotropy of the correlation (tab[T_MISC + 3] = across / along length)
+fn sep_eff(v: vec3f, s: vec3f, tv: f32, ts: f32) -> f32 {
+    let sh = normalize(s.xy + vec2f(1e-9, 0.0));
+    let vh = normalize(v.xy + vec2f(1e-9, 0.0));
+    let d = tv * vh - ts * sh;
+    let dpar = dot(d, sh);
+    let dperp = (d.x * sh.y - d.y * sh.x) / max(tab[T_MISC + 3u], 1e-3);
+    return sqrt(dpar * dpar + dperp * dperp);
+}
 // sun-and-view statistics at height z: (P_v, J) with the Kuusk/SAILH correlated-gap hotspot
 fn gaps(z: f32, v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> vec2f {
     let mv = max(abs(v.z), 0.035);
@@ -329,8 +343,7 @@ fn gaps(z: f32, v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> vec2f
     let kas = ks / ms;
     let tv = sqrt(max(1.0 - v.z * v.z, 0.0)) / mv;
     let ts = sqrt(max(1.0 - s.z * s.z, 0.0)) / ms;
-    let cphi = dot(normalize(v.xy + vec2f(1e-9, 0.0)), normalize(s.xy + vec2f(1e-9, 0.0)));
-    let dso = sqrt(max(tv * tv + ts * ts - 2.0 * tv * ts * cphi, 0.0));
+    let dso = sep_eff(v, s, tv, ts);
     let l1 = tab[T_MISC];
     let l2 = tab[T_MISC + 1u];
     let ha = tab[T_MISC + 2u];
@@ -361,8 +374,7 @@ fn gaps_all(v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> array<vec
     let kas = ks / ms;
     let tv = sqrt(max(1.0 - v.z * v.z, 0.0)) / mv;
     let ts = sqrt(max(1.0 - s.z * s.z, 0.0)) / ms;
-    let cphi = dot(normalize(v.xy + vec2f(1e-9, 0.0)), normalize(s.xy + vec2f(1e-9, 0.0)));
-    let dso = sqrt(max(tv * tv + ts * ts - 2.0 * tv * ts * cphi, 0.0));
+    let dso = sep_eff(v, s, tv, ts);
     let l1 = tab[T_MISC];
     let l2 = tab[T_MISC + 1u];
     let ha = tab[T_MISC + 2u];
@@ -385,4 +397,32 @@ fn gaps_all(v: vec3f, s: vec3f, kv: f32, ks: f32, lai: f32, bn: DB) -> array<vec
         out[j] = vec2f(exp(-kav * a), exp(-(kav + kas) * a + hot * (ha * c1 + (1.0 - ha) * c2)));
     }
     return out;
+}
+
+// sky irradiance (relative to the open-sky horizontal irradiance) on a face with normal z = nz at height z
+fn vface_at(dn: DB, bn: DB, z: f32, nz: f32) -> f32 {
+    let zn = node(z / (HTOP / f32(NL)), NL + 1u);
+    let kn = node((nz + 1.0) * 4.0, 9u);
+    var acc = 0.0;
+    for (var c = 0u; c < 4u; c++) {
+        let id = select(dn.i0, dn.i1, (c & 1u) == 1u);
+        let ib = select(bn.i0, bn.i1, (c & 2u) == 2u);
+        let wgt = select(1.0 - dn.f, dn.f, (c & 1u) == 1u) * select(1.0 - bn.f, bn.f, (c & 2u) == 2u);
+        let o0 = T_VF + ((id * NB + ib) * (NL + 1u) + zn.i0) * 9u;
+        let o1 = T_VF + ((id * NB + ib) * (NL + 1u) + zn.i1) * 9u;
+        let a = mix(tab[o0 + kn.i0], tab[o0 + kn.i1], kn.f);
+        let b = mix(tab[o1 + kn.i0], tab[o1 + kn.i1], kn.f);
+        acc += wgt * mix(a, b, zn.f);
+    }
+    return acc;
+}
+fn vleaf_at(dn: DB, bn: DB, i: u32) -> f32 {
+    var acc = 0.0;
+    for (var c = 0u; c < 4u; c++) {
+        let id = select(dn.i0, dn.i1, (c & 1u) == 1u);
+        let ib = select(bn.i0, bn.i1, (c & 2u) == 2u);
+        let wgt = select(1.0 - dn.f, dn.f, (c & 1u) == 1u) * select(1.0 - bn.f, bn.f, (c & 2u) == 2u);
+        acc += wgt * tab[T_VL + (id * NB + ib) * NL + i];
+    }
+    return acc;
 }

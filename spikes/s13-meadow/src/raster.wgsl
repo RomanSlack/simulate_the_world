@@ -64,14 +64,24 @@ fn pack_blade(b: Blade, hw: f32) -> Rec {
 }
 // width factor that gives an ns-segment tapered strip the leaf area of the true ribbon
 // (a 1-segment strip is a triangle with about 60% of the area of the curved, 1 - s^3 tapered blade)
+// strip vertex width: the mean of the true taper over the half segments around the vertex, so a coarse
+// strip keeps the width distribution along the blade (a triangle would move the area down to the base,
+// where neighbours hide it)
+fn taper_v(i: u32, ns: u32) -> f32 {
+    let h = 0.5 / f32(ns);
+    let s = f32(i) / f32(ns);
+    let a = max(s - h, 0.0);
+    let b = min(s + h, 1.0);
+    return 1.0 - (b * b * b * b - a * a * a * a) / (4.0 * (b - a));
+}
 fn strip_area(b: Blade, ns: u32) -> f32 {
     var a = 0.0;
     var p0 = bez(b, 0.0);
-    var w0 = 1.0;
+    var w0 = taper_v(0u, ns);
     for (var i = 1u; i <= ns; i++) {
         let s = f32(i) / f32(ns);
         let p1 = bez(b, s);
-        let w1 = taper(s);
+        let w1 = taper_v(i, ns);
         a += 0.5 * (w0 + w1) * length(p1 - p0);
         p0 = p1;
         w0 = w1;
@@ -140,7 +150,7 @@ fn gen(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u3
         if (px > 4.0) { bk = 1u; }
         if (px > 24.0) { bk = 2u; }
         if (px > 200.0) { bk = 3u; }
-        emit(bk, with_area(r, bl, (2u << bk) - 1u));
+        emit(bk, with_area(r, bl, select((2u << bk) - 1u, NS0, bk == 0u)));
     }
 }
 
@@ -183,7 +193,7 @@ fn blade_vertex(vi: u32, ii: u32) -> VO {
     let s = f32(seg) / f32(bk.ns);
     let q = bez(b, s);
     let es = side_of(b);
-    let p = b.root + vec3f(b.eu * q.x, q.y) + es * (b.hw * taper(s) * sd);
+    let p = b.root + vec3f(b.eu * q.x, q.y) + es * (b.hw * taper_v(seg, bk.ns) * sd);
     o.wp = p;
     o.n = blade_normal(b, s);
     o.rt = r.e.yz;
@@ -244,8 +254,8 @@ fn fs_blade(i: VO) -> @location(0) vec4f {
     let sm = sm_vis(w + select(-nf, nf, dot(nf, s) > 0.0) * 0.003);
     vis = mix(vis, sm.x, sm.y);
     var l = u.esun.xyz * leaf_bsdf_cos(nf, s, v, rho, tau) * vis;
-    let vs = vsky_at(st.dn, st.bn, z);
-    l += (rho * (1.0 + nf.z) + tau * (1.0 - nf.z)) * 0.5 * u.esky.xyz * vs / PI;
+    // sky on the visible face (reflected) and on the far face (transmitted), through the canopy above
+    l += (rho * vface_at(st.dn, st.bn, z, nf.z) + tau * vface_at(st.dn, st.bn, z, -nf.z)) * u.esky.xyz / PI;
     l *= 1.0 + (rho + tau) * recoll(st.dn, st.bn);
     return vec4f(l, 1.0);
 }
@@ -276,7 +286,7 @@ fn soil_radiance(w: vec3f, v: vec3f, st: Stat, vis_override: vec2f) -> vec3f {
     vis = mix(vis, vis_override.x, vis_override.y);
     let ps = exp(-st.ks / max(s.z, 0.035) * st.lai);
     let om = u.rho.xyz + u.tau.xyz;
-    let edown = u.esky.xyz * vsky_at(st.dn, st.bn, 0.0) + 0.5 * om * u.esun.xyz * max(s.z, 0.0) * (1.0 - ps);
+    let edown = u.esky.xyz * vsky_at(st.dn, st.bn, 0.0) + 0.5 * om * u.esun.xyz * select(1.0, 0.0, (u.ctl.x & F_NOMS) != 0u) * max(s.z, 0.0) * (1.0 - ps);
     return u.soil.xyz / PI * (u.esun.xyz * max(s.z, 0.0) * vis + edown);
 }
 @fragment
@@ -382,7 +392,7 @@ fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
         gam += jm * g.rgb;
         gvp += pm * g.w;
         sp += pm;
-        sky_l += pm * vsky_at(st.dn, st.bn, (f32(i) + 0.5) * DZ);
+        sky_l += pm * vleaf_at(st.dn, st.bn, i);
     }
     // clumping: measured extinction over the projection of the leaves the view actually reaches
     let om_v = st.kv * sp / max(gvp, 1e-6);
@@ -392,7 +402,7 @@ fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
     let g0 = ga[0];
     let ps = exp(-st.ks / max(s.z, 0.035) * st.lai);
     let om = u.rho.xyz + u.tau.xyz;
-    let edown = u.esky.xyz * vsky_at(st.dn, st.bn, 0.0) + 0.5 * om * u.esun.xyz * max(s.z, 0.0) * (1.0 - ps);
+    let edown = u.esky.xyz * vsky_at(st.dn, st.bn, 0.0) + 0.5 * om * u.esun.xyz * select(1.0, 0.0, (u.ctl.x & F_NOMS) != 0u) * max(s.z, 0.0) * (1.0 - ps);
     l += u.soil.xyz / PI * (u.esun.xyz * max(s.z, 0.0) * g0.y + g0.x * edown);
     return l;
 }

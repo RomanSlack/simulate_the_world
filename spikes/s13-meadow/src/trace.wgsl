@@ -206,7 +206,7 @@ fn radiance(o: vec3f, d: vec3f, tw: f32) -> vec3f {
         let h2 = trace(x + n2 * EPS, w, 1e9, false, tw, h.id);
         if (h2.kind == 0u) {
             if (w.z > 0.0) { l += alb * sky(w); }
-        } else {
+        } else if ((u.ctl.x & F_NOMS) == 0u) {
             l += alb * shade2(x + n2 * EPS, w, h2, tw);
         }
     }
@@ -336,16 +336,25 @@ fn recol(@builtin(global_invocation_id) gid: vec3u) {
 fn hotj(@builtin(global_invocation_id) gid: vec3u) {
     let nr = u.ctl.z;
     let j = gi(gid) / nr;
-    if (j >= 16u) { return; }
+    if (j >= 32u) { return; }
     rs = h4(gi(gid), u.ctl.y, 0x4075u, 3u);
     g_ovr = u.ovr.xy;
     let tw = rnd() * 100.0;
     let s = u.sun.xyz;
     let ths = acos(s.z);
-    let dl = select(0.0, 0.0087266 * pow(2.0, f32(j) * 0.5 - 1.0), j > 0u);
-    let az = normalize(s.xy);
-    let thv = ths + dl;
-    let v = vec3f(sin(thv) * az, cos(thv));
+    var v: vec3f;
+    if (j < 16u) {
+        // principal plane: view zenith offset by dl
+        let dl = select(0.0, 0.0087266 * pow(2.0, f32(j) * 0.5 - 1.0), j > 0u);
+        let az = normalize(s.xy);
+        let thv = ths + dl;
+        v = vec3f(sin(thv) * az, cos(thv));
+    } else {
+        // cross plane: same zenith, azimuth offset by 1 deg x 2^((j - 16) / 2), at most 180 deg
+        let dp = min(0.0174533 * pow(2.0, f32(j - 16u) * 0.5), 3.14159265);
+        let a0 = atan2(s.y, s.x) + dp;
+        v = vec3f(sin(ths) * cos(a0), sin(ths) * sin(a0), cos(ths));
+    }
     let o = vec3f(rand_xy(), 1e-4);
     let a = trace(o, s, 1e9, true, tw, 0u).kind == 0u;
     let b = trace(o, v, 1e9, true, tw, 0u).kind == 0u;
