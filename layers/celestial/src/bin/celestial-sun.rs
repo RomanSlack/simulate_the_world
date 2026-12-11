@@ -85,7 +85,10 @@ fn main() {
                 xyz[k] += mean * c[k] * step;
             }
         }
-        out.push(format!("\"hsrs_same_rule_rgb_1au\":{}", list(xyz_to_rec709(xyz))));
+        out.push(format!(
+            "\"hsrs_same_rule_rgb_1au\":{}",
+            list(xyz_to_rec709(xyz))
+        ));
     }
     println!("{{{}}}", out.join(",\n"));
 }

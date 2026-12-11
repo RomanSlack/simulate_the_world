@@ -141,8 +141,8 @@ fn sin2_radius_1au() -> f64 {
 /// heliocentric angle cosine `mu`. Independent of distance. Reference path.
 pub fn sun_spectral_radiance(lambda_nm: f64, mu: f64) -> f64 {
     let c = limb_darkening_coeffs(lambda_nm);
-    let centre =
-        sun_spectral_irradiance(lambda_nm) / (std::f64::consts::PI * sin2_radius_1au() * flux_over_centre(&c));
+    let centre = sun_spectral_irradiance(lambda_nm)
+        / (std::f64::consts::PI * sin2_radius_1au() * flux_over_centre(&c));
     centre * poly(&c, mu)
 }
 
@@ -229,13 +229,17 @@ mod tests {
     fn neckel_labs_rows_match_their_published_f_over_i() {
         // Transcription check: F/I column of Table I (independent of A_k).
         let published = [
-            0.6826, 0.6883, 0.6985, 0.7116, 0.7260, 0.7445, 0.7288, 0.7204, 0.7303, 0.7380,
-            0.7495, 0.7588, 0.7596, 0.7651, 0.7751, 0.7823, 0.7925, 0.8002, 0.8061, 0.8125,
-            0.8221, 0.8290, 0.8360, 0.8434, 0.8524, 0.8621, 0.8701, 0.8773, 0.8841, 0.8890,
+            0.6826, 0.6883, 0.6985, 0.7116, 0.7260, 0.7445, 0.7288, 0.7204, 0.7303, 0.7380, 0.7495,
+            0.7588, 0.7596, 0.7651, 0.7751, 0.7823, 0.7925, 0.8002, 0.8061, 0.8125, 0.8221, 0.8290,
+            0.8360, 0.8434, 0.8524, 0.8621, 0.8701, 0.8773, 0.8841, 0.8890,
         ];
         for ((l, a), fi) in NECKEL_LABS_1994.iter().zip(published) {
             let tol = if *l == 365.875 { 1.5e-3 } else { 1e-4 };
-            assert!((flux_over_centre(a) - fi).abs() < tol, "{l}: {}", flux_over_centre(a));
+            assert!(
+                (flux_over_centre(a) - fi).abs() < tol,
+                "{l}: {}",
+                flux_over_centre(a)
+            );
         }
     }
 }

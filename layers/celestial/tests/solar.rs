@@ -25,7 +25,9 @@ fn disc_integral(r_m: f64, n: usize, radiance: impl Fn(f64) -> [f64; 3]) -> [f64
             let q = 1.0 + x * x + y * y;
             let cos_t = 1.0 / q.sqrt();
             let theta = cos_t.acos();
-            let Some(mu) = disc_mu(theta, radius) else { continue };
+            let Some(mu) = disc_mu(theta, radius) else {
+                continue;
+            };
             // Solid angle of a gnomonic cell: dx dy / q^(3/2); dx = sec^2 * h.
             let ax = (-radius + (i as f64 + 0.5) * h).cos().powi(-2);
             let ay = (-radius + (j as f64 + 0.5) * h).cos().powi(-2);
@@ -43,7 +45,10 @@ fn disc_integral(r_m: f64, n: usize, radiance: impl Fn(f64) -> [f64; 3]) -> [f64
 fn total_irradiance_matches_tsi() {
     let total = sun_total_irradiance_1au();
     let err = total / TSI_1AU_W_M2 - 1.0;
-    println!("HSRS total {total:.3} W/m^2, vs TSI 1360.8: {:+.4}%", err * 100.0);
+    println!(
+        "HSRS total {total:.3} W/m^2, vs TSI 1360.8: {:+.4}%",
+        err * 100.0
+    );
     assert!(err.abs() <= 1e-3, "celestial.solar_irradiance_err {err}");
 }
 
@@ -56,7 +61,10 @@ fn channels_equal_direct_spectral_integration() {
     }
     // Plausibility: about 135 klx at 1 au (Darula et al. 2005: 133.8 klx).
     let lux = stw_celestial::spectral::rec709_to_photometric(disc.irradiance_1au);
-    println!("irradiance_1au rgb {:?} W/m^2, {lux:.0} lx", disc.irradiance_1au);
+    println!(
+        "irradiance_1au rgb {:?} W/m^2, {lux:.0} lx",
+        disc.irradiance_1au
+    );
     assert!((lux / 133_800.0 - 1.0).abs() < 0.03, "{lux}");
 }
 
@@ -70,7 +78,12 @@ fn disc_integral_of_radiance_equals_irradiance() {
         let want = disc.irradiance_at(r);
         for c in 0..3 {
             let err = e[c] / want[c] - 1.0;
-            println!("r {r_au} au channel {c}: disc integral {:.4} vs {:.4} ({:+.5}%)", e[c], want[c], err * 100.0);
+            println!(
+                "r {r_au} au channel {c}: disc integral {:.4} vs {:.4} ({:+.5}%)",
+                e[c],
+                want[c],
+                err * 100.0
+            );
             assert!(err.abs() < 1e-3, "channel {c} at {r_au} au: {err}");
         }
     }
@@ -115,7 +128,10 @@ fn centre_to_limb_matches_neckel_labs_at_450_550_650() {
             let pred = row_profile(&a0, mu) * (1.0 - f) + row_profile(&a1, mu) * f;
             worst = worst.max((pred / row_profile(&a, mu) - 1.0).abs());
         }
-        println!("{target} nm: held-out row {l} nm, max interpolation error {:.3}% (mu 0.1..1)", worst * 100.0);
+        println!(
+            "{target} nm: held-out row {l} nm, max interpolation error {:.3}% (mu 0.1..1)",
+            worst * 100.0
+        );
         assert!(worst < 0.01, "{target}: {worst}");
     }
 }
@@ -126,7 +142,10 @@ fn january_july_irradiance_ratio() {
     // 2026 perihelion 3 Jan 17 UT, aphelion 6 Jul 18 UT.
     let jan = Tt::from_utc(2026, 1, 3, 17, 0, 0.0);
     let jul = Tt::from_utc(2026, 7, 6, 18, 0, 0.0);
-    let (sj, sl) = (SkyState::compute(jan, eo(jan)), SkyState::compute(jul, eo(jul)));
+    let (sj, sl) = (
+        SkyState::compute(jan, eo(jan)),
+        SkyState::compute(jul, eo(jul)),
+    );
     let ratio = sj.sun_total_irradiance() / sl.sun_total_irradiance();
     println!(
         "Jan {:.1} W/m^2, Jul {:.1} W/m^2, ratio {ratio:.4}; rgb Jan {:?}",
