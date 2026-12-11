@@ -2,7 +2,7 @@
 id: bench-0007
 layer: bench
 title: "Determinism hash over node payloads, poses, and per-GPU image hashes"
-status: review
+status: done
 owner: claude-agent-bench2
 branch: worktree-agent-a0c78b65676cda5cc
 claimed_at: 2026-12-10

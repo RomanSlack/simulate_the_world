@@ -2,7 +2,7 @@
 id: atmosphere-0004
 layer: atmosphere
 title: "Sky-view LUT and sky rendering, checked against libRadtran"
-status: review
+status: done
 owner: claude-agent-sky3
 branch: atmosphere/0004-sky-view
 claimed_at: 2026-12-11

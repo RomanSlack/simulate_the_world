@@ -1,5 +1,5 @@
 ---
-id: atmosphere-0008
+id: atmosphere-0009
 layer: atmosphere
 title: "Twilight 35% too bright and the horizon band 10 to 15% dark"
 status: open

@@ -2,7 +2,7 @@
 id: bench-0005
 layer: bench
 title: "Measure the perf noise floor and write noise.json"
-status: review
+status: done
 owner: claude-agent-bench2
 branch: worktree-agent-a0c78b65676cda5cc
 claimed_at: 2026-12-10
