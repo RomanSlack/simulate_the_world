@@ -135,7 +135,7 @@ fn main() {
                     }
                     cold = Some((holes, over, c[35], c[34]));
                 }
-                if (c[32] == 0 && c[38] == 0) || iters >= 40 {
+                if (c[32] == 0 && c[38] == 0 && c[44] == 0) || iters >= 40 {
                     break (leaves, c);
                 }
             };
@@ -277,7 +277,7 @@ fn main() {
                 "frame {fi}: drawn {} leaves {} visited {} fallback {} missing {} stale {} req {} preq {} gen {} up {} cpu sel {:.3} res {:.3} ms",
                 c.drawn, c.leaves, c.visited, c.fallback, c.missing, c.stale, c.requests, c.page_requests, gf.generated, gf.page_uploads, gf.cpu_select_ms, gf.cpu_residency_ms
             );
-            eprintln!("  split lists per level: {:?}", c.per_level.iter().enumerate().filter(|x| *x.1 > 0).collect::<Vec<_>>());
+            eprintln!("  cap {} capped {}; split lists per level: {:?}", c.cap, c.capped, c.per_level.iter().enumerate().filter(|x| *x.1 > 0).collect::<Vec<_>>());
         }
     }
     graph.finish(&gpu);
@@ -353,6 +353,9 @@ fn main() {
                 "stale_draws_total": cs.iter().map(|c| c.stale as u64).sum::<u64>(),
                 "missing_total": cs.iter().map(|c| c.missing as u64).sum::<u64>(),
                 "overflow_frames": cs.iter().filter(|c| c.overflow != 0).count(),
+                "capped_frames": cs.iter().filter(|c| c.capped != 0).count(),
+                "capped_nodes_total": cs.iter().map(|c| c.capped as u64).sum::<u64>(),
+                "cap_levels": stats(&cf(&|c| c.cap as f64)),
                 "counter_frames": cs.len(),
             }),
         );

@@ -96,6 +96,9 @@ const C_FRUSTUM: usize = 40;
 const C_HORIZON: usize = 41;
 const C_REACH: usize = 42;
 const C_MISSING: usize = 43;
+const C_CAPPED: usize = 44;
+/// Levels dispatched beyond the deepest split list seen in the latest readback.
+const CAP_MARGIN: u32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -227,6 +230,10 @@ pub struct SelCounters {
     pub unreachable: u32,
     /// Bit 0 list, 1 requests, 2 page requests, 3 leaves.
     pub overflow: u32,
+    /// Nodes that wanted to split but sat at the frame's dispatch cap (drawn coarser).
+    pub capped: u32,
+    /// The frame's dispatch cap (split levels below it).
+    pub cap: u32,
 }
 
 /// What `prepare_gpu` did on the CPU this frame.
@@ -301,6 +308,8 @@ pub struct GpuSelect {
     pending_preq: Vec<[u32; 4]>,
     pending_stamps: Vec<(u32, Vec<u32>, u32, Vec<u32>)>,
     counters_in: Vec<SelCounters>,
+    /// Deepest non-empty split list in the latest readback.
+    deepest: Option<u32>,
     initialized: bool,
 }
 
@@ -398,6 +407,7 @@ impl GpuSelect {
             pending_preq: Vec::new(),
             pending_stamps: Vec::new(),
             counters_in: Vec::new(),
+            deepest: None,
             initialized: false,
         }
     }
@@ -469,6 +479,9 @@ impl GpuSelect {
             sc.culled_horizon = c[C_HORIZON];
             sc.unreachable = c[C_REACH];
             sc.missing = c[C_MISSING];
+            sc.capped = c[C_CAPPED];
+            sc.cap = c[63];
+            self.deepest = (2..32u32).rev().find(|&l| sc.per_level[l as usize] > 0);
             let nr = sc.requests.min(REQ_CAP) as usize;
             let np = sc.page_requests.min(PREQ_CAP) as usize;
             let req: &[[u32; 4]] = bytemuck::cast_slice(&data[RB_REQ as usize..RB_REQ as usize + nr * 16]);
@@ -645,6 +658,10 @@ impl TerrainGpu {
         let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let l6: Vec<u32> = (0..6u8).map(|f| self.page_map[&PageKey { level: 6, face: f, pi: 0, pj: 0 }]).collect();
         let gs = self.gsel.as_mut().unwrap();
+        // dispatch only the levels in use plus CAP_MARGIN (each costs a few us even when
+        // empty); a node at the cap that wants to split is counted (`capped`) and the cap
+        // follows next readback
+        let cap = gs.deepest.map_or(params.max_level as u32, |d| (d + CAP_MARGIN).max(4)).min(params.max_level as u32);
         assert!(gs.edits.len() <= MAX_EDITS, "too many selection edits in one frame: {}", gs.edits.len());
         let sp = SelParamsGpu {
             faces: cell.gpu(),
@@ -652,9 +669,9 @@ impl TerrainGpu {
             cam_e: [e.x as f32, e.y as f32, e.z as f32, view.dh as f32],
             basis: [col(b.x_axis), col(b.y_axis), col(b.z_axis)],
             p: [view.ppr as f32, params.target_px as f32, h_cam as f32, (view.dh * view.dh) as f32],
-            q: [params.max_level as u32, frame as u32, gs.pt.mask, gs.edits.len() as u32],
+            q: [cap, frame as u32, gs.pt.mask, gs.edits.len() as u32],
             l6a: [l6[0], l6[1], l6[2], l6[3]],
-            l6b: [l6[4], l6[5], 0, 0],
+            l6b: [l6[4], l6[5], params.max_level as u32, 0],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
         };
         let r = graph.resources();
@@ -673,7 +690,7 @@ impl TerrainGpu {
             let mut sh = gs.shared.borrow_mut();
             sh.edits = gs.edits.len() as u32;
             sh.bounds = nb as u32;
-            sh.max_level = params.max_level as u32;
+            sh.max_level = cap;
             let rb = &gs.ring[cur];
             assert_eq!(rb.state.load(Ordering::Acquire), 0, "readback ring entry still in use");
             sh.rb = Some((cur, gs.slot_ws, gs.page_ws));

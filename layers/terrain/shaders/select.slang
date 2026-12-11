@@ -53,6 +53,7 @@ static const uint C_FRUSTUM = 40u;
 static const uint C_HORIZON = 41u;
 static const uint C_REACH = 42u;
 static const uint C_MISSING = 43u;    // visible nodes without a resident cluster
+static const uint C_CAPPED = 44u;     // nodes that would split but sit at this frame's dispatch cap
 
 struct SelParams
 {
@@ -63,7 +64,7 @@ struct SelParams
     float4 p;             // (px per rad, target px, h_ref of the face anchors, dh^2)
     uint4 q;              // (max level, frame, page table mask, edit count)
     uint4 l6a;            // level-6 page slot of faces 0 .. 3
-    uint4 l6b;            // faces 4, 5; (z, w) unused
+    uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
 };
 
@@ -208,7 +209,7 @@ void cs_reset(uint3 gid : SV_DispatchThreadID)
         }
     }
     if (t < 64u)
-        counters[t] = (t == 2u) ? 96u : 0u;
+        counters[t] = (t == 2u) ? 96u : ((t == 63u) ? sp.q.x : 0u); // 63: this frame's cap
     if (t < 32u)
     {
         // indirect args per level: even levels in args_w, odd in args_w2
@@ -463,7 +464,10 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     }
     float dd = max(dist - rad, 1e-3);
     r.cell_m = edge / 8.0;
-    r.split = C < sp.q.x && r.cell_m / dd * sp.p.x > sp.p.y;
+    bool want = r.cell_m / dd * sp.p.x > sp.p.y;
+    r.split = C < sp.q.x && want;
+    if (want && C >= sp.q.x && C < sp.l6b.z)
+        InterlockedAdd(counters[C_CAPPED], 1u);
     r.visible = true;
     return r;
 }
