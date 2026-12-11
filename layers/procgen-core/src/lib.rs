@@ -6,7 +6,11 @@
 
 pub mod key;
 pub mod noise;
+pub mod placement;
 pub mod seed;
 
 pub use key::{CanonPoint, CellKey, Dir, Neighbor, ObjectKey, PartKey, canonicalize};
-pub use seed::{LayerSeed, WorldSeeds, pcg4d, rand01};
+pub use placement::{
+    Candidate, PlacementSpec, candidate, candidates, lod_weight, survives, survives_q,
+};
+pub use seed::{LayerSeed, PLACEMENT_DOMAIN, WorldSeeds, pcg4d, rand01};

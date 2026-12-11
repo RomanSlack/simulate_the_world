@@ -2,9 +2,9 @@
 id: procgen-core-0007
 layer: procgen-core
 title: Seam-free lattice noise across cube-face edges and corners
-status: claimed
+status: done
 owner: claude-agent-procgen2
-branch:
+branch: worktree-agent-a501f9e635bc44bf5
 claimed_at: 2026-12-10
 depends: [procgen-core-0005]
 metric: procgen-core/face_seam_jump

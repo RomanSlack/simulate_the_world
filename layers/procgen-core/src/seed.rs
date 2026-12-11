@@ -36,14 +36,28 @@ pub fn pcg4d(v: [u32; 4]) -> [u32; 4] {
     v
 }
 
-/// Per-world seed context: the world seed (one per world build, ADR 0004)
-/// and the generator version of every layer, indexed by layer id. Bump a
-/// layer's version on any change to its output; that changes only its seeds.
+/// Per-world seed context: the world seed (one per world build, ADR 0004),
+/// the generator version of every layer and its placement version, indexed
+/// by layer id.
+///
+/// * `generator_version`: bump on any change to a layer's output (shape,
+///   appearance); that changes only its generator seeds.
+/// * `placement_version`: drives only object placement (which candidate
+///   exists where, [`crate::placement`]). Kept separate so generators can
+///   evolve without moving any object or orphaning the world-state events and
+///   bookmarks that target `ObjectKey`s (ADR 0006 point 6, ADR 0007). Bumping
+///   it is a breaking change that needs an event-log migration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorldSeeds {
     pub world_seed: u64,
     pub generator_version: Vec<u32>,
+    pub placement_version: Vec<u32>,
 }
+
+/// Domain bit in the last word of a layer seed's initial state: set for
+/// placement seeds, so they never equal a generator seed of the same layer,
+/// key and stream even when the two versions are equal.
+pub const PLACEMENT_DOMAIN: u32 = 1 << 31;
 
 /// Precomputed absorbing state for one (world, layer, version, key length).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,12 +68,28 @@ pub struct LayerSeed {
 
 impl LayerSeed {
     pub fn new(world_seed: u64, layer: u16, version: u32, n_words: usize) -> LayerSeed {
-        assert!(n_words < 1 << 16, "key too long");
+        Self::with_domain(world_seed, layer, version, n_words, 0)
+    }
+
+    /// Placement seed state for `ObjectKey`s (5 words) of `layer` at its
+    /// `placement_version` (see [`WorldSeeds`]).
+    pub fn placement(world_seed: u64, layer: u16, placement_version: u32) -> LayerSeed {
+        Self::with_domain(world_seed, layer, placement_version, 5, PLACEMENT_DOMAIN)
+    }
+
+    fn with_domain(
+        world_seed: u64,
+        layer: u16,
+        version: u32,
+        n_words: usize,
+        domain: u32,
+    ) -> LayerSeed {
+        assert!(n_words < 1 << 15, "key too long");
         let state = pcg4d([
             world_seed as u32,
             (world_seed >> 32) as u32,
             version,
-            layer as u32 | (n_words as u32) << 16,
+            layer as u32 | (n_words as u32) << 16 | domain,
         ]);
         LayerSeed {
             state,
@@ -119,6 +149,18 @@ impl WorldSeeds {
 
     pub fn layer(&self, layer: u16, n_words: usize) -> LayerSeed {
         LayerSeed::new(self.world_seed, layer, self.version(layer), n_words)
+    }
+
+    pub fn placement_version(&self, layer: u16) -> u32 {
+        self.placement_version
+            .get(layer as usize)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Placement seed state of a layer (independent of `generator_version`).
+    pub fn placement(&self, layer: u16) -> LayerSeed {
+        LayerSeed::placement(self.world_seed, layer, self.placement_version(layer))
     }
 
     /// Four u32 of seed for a key (its hash words), a layer and a stream.

@@ -22,14 +22,14 @@ const SAMPLES: usize = 1_000_000;
 
 pub fn octave_mean(t: Transform, w: u32, seed_salt: u64) -> f64 {
     let ls = LayerSeed::new(GOLDEN_WORLD ^ seed_salt, 11, 1, 3);
-    let seeds: Vec<OctaveSeed> = (0..6).map(|f| octave_seed(&ls, f, w, 0)).collect();
+    let seed = octave_seed(&ls, w, 0);
     let mut rng = Rng::new(0x2e40_0006 ^ seed_salt ^ w as u64);
     let mut sum = 0.0;
     for _ in 0..SAMPLES {
         let face = (rng.next() % 6) as usize;
         let (i, j) = (rng.next() as u32, rng.next() as u32);
         let sub = [rng.f64(), rng.f64()];
-        let n = gnoise_ref(i, j, sub, w, seeds[face]).v;
+        let n = gnoise_ref(face as u8, i, j, sub, w, seed).v;
         sum += t.apply(n).0;
     }
     sum / SAMPLES as f64
