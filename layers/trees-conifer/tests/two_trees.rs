@@ -91,11 +91,14 @@ fn negative_controls() {
     assert_eq!(res.orphans.len(), 1);
     assert_eq!(res.orphans[0].0, orphan.id);
     assert_eq!(res.state_hash, expect, "the orphan is skipped, the tree is unchanged");
-    // 4. Conflicts (two genesis events on one target) are refused until world-state-0006 resolves them by log precedence.
+    // 4. Two genesis events on one target conflict (world-state-0006): within one log the
+    //    earlier t, then the smaller id, wins; the loser is reported, not applied.
     let mut g2 = base.clone();
     g2.params.insert("salt".into(), Value::Int(7));
     g2.reseal();
-    assert!(World::from_events(vec![base.clone(), g2], world.present, world.id()).is_err());
+    let w = World::from_events(vec![base.clone(), g2.clone()], world.present, world.id()).unwrap();
+    assert_eq!((w.events().len(), w.merge.conflicts.len()), (1, 1));
+    assert_eq!(w.merge.conflicts[0].winner, base.id.min(g2.id));
 }
 
 #[test]

@@ -1,17 +1,12 @@
 //! A world: base build plus an ordered list of logs (`stw.world/1`), merged
-//! per target, indexed by address, replayed on demand.
-//!
-//! Merging here is the minimum Two Trees needs: the union of all logs with
-//! duplicate ids collapsed. Conflict resolution between concurrent branches
-//! by log precedence is `world-state-0006`; until then [`World::open`]
-//! refuses a world with two genesis events (`grow`, `grow-stand`, `spawn`)
-//! on one target instead of guessing.
+//! per target ([`crate::merge`]), indexed by address, replayed on demand.
 
 use crate::cache::Cache;
-use crate::event::{B3, Event, EventId, Kind, SimTime, StateHash, StateId, Target};
+use crate::event::{B3, Event, EventId, InputMode, SimTime, StateHash, StateId, Target};
 use crate::index::{AddressIndex, AnyKey, NodeFlags};
 use crate::json::{self, Map, Value, parse_dec_i64};
-use crate::log::Log;
+use crate::log::{Log, LogHeader};
+use crate::merge::{self, Merged};
 use crate::replay::{ReplayError, ReplayResult, Replayer, SimRegistry, Summary};
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +14,97 @@ use std::sync::Arc;
 use stw_procgen_core::CellKey;
 
 pub const WORLD_SCHEMA: &str = "stw.world/1";
+
+/// Default per-event cost cap (spec: 60 CPU seconds on the reference machine).
+pub const DEFAULT_COST_CAP_CPU_MS: u64 = 60_000;
+
+/// One `[[logs]]` entry of a manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestLog {
+    /// Relative to the manifest's directory.
+    pub path: String,
+    /// The log's content hash ([`Log::content_hash`]); `None` only for
+    /// in-memory worlds built by tools and tests.
+    pub b3: Option<B3>,
+}
+
+/// A parsed `stw.world/1` manifest (TOML).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifest {
+    pub name: String,
+    /// Base world build, e.g. `"NP-1991-2020@<build>"`.
+    pub base: String,
+    /// World time the world is viewed at.
+    pub present: SimTime,
+    /// Events whose simulation estimates more than this are rejected.
+    pub cost_cap_cpu_ms: u64,
+    /// Lowest precedence first.
+    pub logs: Vec<ManifestLog>,
+}
+
+impl Manifest {
+    /// Keys: `schema`, `name`, `base`, `present` (decimal i64 ticks),
+    /// optional `cost_cap_cpu_ms` (integer, default 60000), and `[[logs]]`
+    /// with `path` and `b3`, lowest precedence first.
+    pub fn parse(text: &str) -> Result<Manifest, String> {
+        let doc: toml::Table = text.parse().map_err(|e| format!("{e}"))?;
+        for k in doc.keys() {
+            if !["schema", "name", "base", "present", "cost_cap_cpu_ms", "logs"].contains(&k.as_str()) {
+                return Err(format!("manifest: unknown key {k:?}"));
+            }
+        }
+        let s = |k: &str| doc.get(k).and_then(|v| v.as_str()).ok_or(format!("manifest: {k} must be a string"));
+        if s("schema")? != WORLD_SCHEMA {
+            return Err(format!("manifest schema must be {WORLD_SCHEMA:?}"));
+        }
+        let present = SimTime(parse_dec_i64(s("present")?).ok_or("manifest: present must be a decimal i64 string")?);
+        let cost_cap_cpu_ms = match doc.get("cost_cap_cpu_ms") {
+            None => DEFAULT_COST_CAP_CPU_MS,
+            Some(v) => v.as_integer().and_then(|n| u64::try_from(n).ok()).ok_or("manifest: cost_cap_cpu_ms must be a non-negative integer")?,
+        };
+        let mut logs = Vec::new();
+        for l in doc.get("logs").and_then(|v| v.as_array()).ok_or("manifest: [[logs]] missing")? {
+            let path = l.get("path").and_then(|v| v.as_str()).ok_or("manifest: logs.path must be a string")?;
+            let b3 = l.get("b3").and_then(|v| v.as_str()).and_then(B3::parse).ok_or("manifest: logs.b3 must be a b3 hash")?;
+            logs.push(ManifestLog { path: path.into(), b3: Some(b3) });
+        }
+        Ok(Manifest { name: s("name")?.into(), base: s("base")?.into(), present, cost_cap_cpu_ms, logs })
+    }
+
+    /// TOML that [`Manifest::parse`] reads back (an unpinned log is written without `b3`, which `parse` refuses).
+    pub fn to_toml(&self) -> String {
+        let q = |s: &str| toml::Value::String(s.into()).to_string();
+        let mut t = format!(
+            "schema = {}\nname = {}\nbase = {}\npresent = {}\ncost_cap_cpu_ms = {}\n",
+            q(WORLD_SCHEMA),
+            q(&self.name),
+            q(&self.base),
+            q(&self.present.0.to_string()),
+            self.cost_cap_cpu_ms
+        );
+        for l in &self.logs {
+            t.push_str(&format!("\n[[logs]]\npath = {}\n", q(&l.path)));
+            if let Some(b) = l.b3 {
+                t.push_str(&format!("b3 = {}\n", q(&b.to_string())));
+            }
+        }
+        t
+    }
+}
+
+/// What the world knows about one of its logs.
+#[derive(Clone, Debug)]
+pub struct LogInfo {
+    pub path: String,
+    pub header: LogHeader,
+    /// Content hash, as pinned.
+    pub b3: B3,
+    /// Event lines in the file.
+    pub lines: usize,
+    /// Distinct events in this log by input mode.
+    pub hermetic: usize,
+    pub live: usize,
+}
 
 /// Materialized state handed to generators.
 #[derive(Clone, Debug)]
@@ -50,6 +136,7 @@ impl EventView<'_> {
 }
 
 pub struct World {
+    /// Applied events (the merged history), sorted by id.
     events: Vec<Event>,
     index: AddressIndex,
     /// Replay groups (a part's events replay with its object), handles in replay order.
@@ -60,6 +147,11 @@ pub struct World {
     id: B3,
     pub dir: Option<PathBuf>,
     pub duplicates_collapsed: usize,
+    pub manifest: Manifest,
+    /// Logs in precedence order (lowest first).
+    pub logs: Vec<LogInfo>,
+    /// Everything the merge decided besides the applied events (`merge.applied` is moved out and empty).
+    pub merge: Merged,
 }
 
 /// The replay group of a target: parts replay with their object.
@@ -70,85 +162,126 @@ pub fn replay_key(t: &Target) -> Target {
     }
 }
 
-fn is_genesis(k: Kind) -> bool {
-    matches!(k, Kind::Grow | Kind::GrowStand | Kind::Spawn)
-}
-
 impl World {
-    /// A world from events (duplicates collapse), viewed at `present`.
+    /// A world from loose events treated as one log, viewed at `present`,
+    /// merged without registered simulations: nothing commutes and nothing
+    /// is validated (see [`crate::merge`]), so of two concurrent events on
+    /// one target the earlier `t`, then the smaller id, is applied.
     pub fn from_events(events: Vec<Event>, present: SimTime, id: B3) -> Result<World, String> {
-        let mut seen = rustc_hash::FxHashSet::default();
-        let mut uniq = Vec::with_capacity(events.len());
-        let mut dups = 0;
-        for e in events {
-            if seen.insert(e.id) {
-                uniq.push(e);
-            } else {
-                dups += 1;
-            }
+        World::from_events_with(events, present, id, &SimRegistry::new())
+    }
+
+    /// [`World::from_events`] merged with the simulations of `reg` (their
+    /// commute declarations and validation; no cost cap).
+    pub fn from_events_with(events: Vec<Event>, present: SimTime, id: B3, reg: &SimRegistry) -> Result<World, String> {
+        let header = LogHeader { log_id: "events".into(), author: String::new(), base: String::new() };
+        let lines = events.len();
+        let manifest = Manifest {
+            name: String::new(),
+            base: String::new(),
+            present,
+            cost_cap_cpu_ms: u64::MAX,
+            logs: vec![ManifestLog { path: String::new(), b3: None }],
+        };
+        let mut w = World::assemble(manifest, vec![(Log { header, events }, lines)], reg)?;
+        w.id = id;
+        Ok(w)
+    }
+
+    /// Load a manifest without registered simulations (the conservative
+    /// merge of [`World::from_events`]). Use [`World::open_with`] when the
+    /// world's simulations are registered.
+    pub fn open(manifest: &Path) -> Result<World, String> {
+        World::open_with(manifest, &SimRegistry::new())
+    }
+
+    /// Load a `stw.world/1` manifest, verify every log's content hash, and
+    /// merge with the commute declarations, validation and cost estimates
+    /// of the simulations registered in `reg`.
+    pub fn open_with(manifest: &Path, reg: &SimRegistry) -> Result<World, String> {
+        let text = std::fs::read_to_string(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
+        let m = Manifest::parse(&text).map_err(|e| format!("{}: {e}", manifest.display()))?;
+        let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let mut texts = Vec::new();
+        for l in &m.logs {
+            texts.push(std::fs::read_to_string(dir.join(&l.path)).map_err(|e| format!("{}: {e}", l.path))?);
         }
-        // Deterministic arena order regardless of file order: by id.
-        uniq.sort_by(|a, b| a.id.cmp(&b.id));
-        let index = AddressIndex::build(&uniq);
+        let mut w = World::build(m, &texts, reg)?;
+        w.dir = Some(dir);
+        Ok(w)
+    }
+
+    /// A world from a manifest and the text of each of its logs (same order).
+    pub fn build(manifest: Manifest, texts: &[String], reg: &SimRegistry) -> Result<World, String> {
+        if texts.len() != manifest.logs.len() {
+            return Err(format!("{} log texts for {} manifest logs", texts.len(), manifest.logs.len()));
+        }
+        let mut logs = Vec::new();
+        for (l, text) in manifest.logs.iter().zip(texts) {
+            let log = Log::parse(text).map_err(|e| format!("{}: {e}", l.path))?;
+            let lines = log.events.len();
+            logs.push((log, lines));
+        }
+        World::assemble(manifest, logs, reg)
+    }
+
+    fn assemble(manifest: Manifest, logs: Vec<(Log, usize)>, reg: &SimRegistry) -> Result<World, String> {
+        let mut infos = Vec::new();
+        for ((log, lines), ml) in logs.iter().zip(&manifest.logs) {
+            let b3 = log.content_hash();
+            if let Some(want) = ml.b3
+                && want != b3 {
+                    return Err(format!("{}: content hash {b3} differs from the manifest's {want}", ml.path));
+                }
+            let mut ids: Vec<(EventId, bool)> = log.events.iter().map(|e| (e.id, e.inputs.mode == InputMode::Live)).collect();
+            ids.sort();
+            ids.dedup();
+            let live = ids.iter().filter(|x| x.1).count();
+            infos.push(LogInfo { path: ml.path.clone(), header: log.header.clone(), b3, lines: *lines, hermetic: ids.len() - live, live });
+        }
+        // world_id: BLAKE3 of the canonical JSON of the manifest's meaning.
+        // File names are not part of it (a renamed log is the same world);
+        // log content hashes are, in precedence order.
+        let mut m = Map::new();
+        m.insert("schema".into(), Value::str(WORLD_SCHEMA));
+        m.insert("base".into(), Value::str(manifest.base.clone()));
+        m.insert("present".into(), Value::str(manifest.present.0.to_string()));
+        m.insert("cost_cap_cpu_ms".into(), Value::str(manifest.cost_cap_cpu_ms.to_string()));
+        m.insert("logs".into(), Value::Arr(infos.iter().map(|i| Value::str(i.b3.to_string())).collect()));
+        let id = B3::of(json::canonical(&Value::Obj(m)).as_bytes());
+
+        let logs: Vec<Log> = logs.into_iter().map(|(l, _)| l).collect();
+        let mut merged = merge::merge(&logs, reg, manifest.cost_cap_cpu_ms);
+        let events = std::mem::take(&mut merged.applied);
+        let index = AddressIndex::build(&events);
         let mut groups: FxHashMap<Target, Vec<u32>> = FxHashMap::default();
-        for (n, e) in uniq.iter().enumerate() {
+        for (n, e) in events.iter().enumerate() {
             groups.entry(replay_key(&e.target)).or_default().push(n as u32);
         }
-        for (t, h) in groups.iter_mut() {
-            sort_replay_order(&uniq, h);
-            let genesis = h.iter().filter(|&&n| is_genesis(uniq[n as usize].kind)).count();
-            if genesis > 1 {
-                return Err(format!("{genesis} genesis events on {t:?}: conflict resolution is world-state-0006"));
-            }
+        for h in groups.values_mut() {
+            sort_replay_order(&events, h);
         }
         let mut targets: Vec<Target> = groups.keys().cloned().collect();
         targets.sort();
-        Ok(World { events: uniq, index, histories: groups, targets, present, id, dir: None, duplicates_collapsed: dups })
-    }
-
-    /// Load a `stw.world/1` manifest (TOML): `schema`, `name`, `base`,
-    /// `present` (decimal i64 ticks), and `[[logs]]` with `path` and `b3`
-    /// (BLAKE3 of the file bytes), lowest precedence first.
-    pub fn open(manifest: &Path) -> Result<World, String> {
-        let text = std::fs::read_to_string(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
-        let doc: toml::Table = text.parse().map_err(|e| format!("{}: {e}", manifest.display()))?;
-        let s = |k: &str| doc.get(k).and_then(|v| v.as_str()).ok_or(format!("manifest: {k} must be a string"));
-        if s("schema")? != WORLD_SCHEMA {
-            return Err(format!("manifest schema must be {WORLD_SCHEMA:?}"));
-        }
-        let present = SimTime(parse_dec_i64(s("present")?).ok_or("manifest: present must be a decimal i64 string")?);
-        let dir = manifest.parent().unwrap_or(Path::new(".")).to_path_buf();
-        let mut logs_v = Vec::new();
-        let mut events = Vec::new();
-        for l in doc.get("logs").and_then(|v| v.as_array()).ok_or("manifest: [[logs]] missing")? {
-            let path = l.get("path").and_then(|v| v.as_str()).ok_or("manifest: logs.path")?;
-            let want = l.get("b3").and_then(|v| v.as_str()).and_then(B3::parse).ok_or("manifest: logs.b3")?;
-            let bytes = std::fs::read(dir.join(path)).map_err(|e| format!("{path}: {e}"))?;
-            if B3::of(&bytes) != want {
-                return Err(format!("{path}: content hash {} differs from the manifest's {want}", B3::of(&bytes)));
-            }
-            let log = Log::parse(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?).map_err(|e| format!("{path}: {e}"))?;
-            events.extend(log.events);
-            let mut m = Map::new();
-            m.insert("path".into(), Value::str(path));
-            m.insert("b3".into(), Value::str(want.to_string()));
-            logs_v.push(Value::Obj(m));
-        }
-        // world_id: BLAKE3 of the canonical JSON of the manifest's meaning.
-        let mut m = Map::new();
-        m.insert("schema".into(), Value::str(WORLD_SCHEMA));
-        m.insert("base".into(), Value::str(s("base")?));
-        m.insert("present".into(), Value::str(present.0.to_string()));
-        m.insert("logs".into(), Value::Arr(logs_v));
-        let id = B3::of(json::canonical(&Value::Obj(m)).as_bytes());
-        let mut w = World::from_events(events, present, id)?;
-        w.dir = Some(dir);
-        Ok(w)
+        Ok(World {
+            events,
+            index,
+            histories: groups,
+            targets,
+            present: manifest.present,
+            id,
+            dir: None,
+            duplicates_collapsed: merged.duplicates_collapsed,
+            manifest,
+            logs: infos,
+            merge: merged,
+        })
     }
 
     pub fn id(&self) -> B3 {
         self.id
     }
+    /// The merged history's events, sorted by id.
     pub fn events(&self) -> &[Event] {
         &self.events
     }
@@ -205,7 +338,9 @@ impl World {
     }
 }
 
-/// Sort handles by (t, topological rank in the `after` graph, id).
+/// Sort handles by (t, topological rank in the `after` graph, id). Only
+/// applied events count for the rank: a parent that lost a conflict or
+/// was excluded does not order its children.
 fn sort_replay_order(events: &[Event], h: &mut [u32]) {
     let pos: FxHashMap<EventId, u32> = h.iter().map(|&n| (events[n as usize].id, n)).collect();
     let mut rank: FxHashMap<u32, u32> = FxHashMap::default();
