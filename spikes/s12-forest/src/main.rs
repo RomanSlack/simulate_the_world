@@ -478,7 +478,8 @@ fn cmd_bake(a: &[String]) {
     }
     let rows_dir = data_dir().join("bake-rows-v5");
     std::fs::create_dir_all(&rows_dir).unwrap();
-    let only: Option<u32> = a.iter().position(|x| x == "--row").map(|i| a[i + 1].parse().unwrap());
+    // --row 3 or --row 1,2,3: only these view-zenith rows (one short GPU-lock hold per call)
+    let only: Option<Vec<u32>> = a.iter().position(|x| x == "--row").map(|i| a[i + 1].split(",").map(|v| v.parse().unwrap()).collect());
     if a.iter().any(|x| x == "--merge") {
         // row file = full (tab, ws) arrays in which only that row's entries were written
         for iv in 0..F_NV {
@@ -509,7 +510,7 @@ fn cmd_bake(a: &[String]) {
         return;
     }
     for iv in 0..F_NV {
-        if only.is_some_and(|r| r != iv) {
+        if only.as_ref().is_some_and(|r| !r.contains(&iv)) {
             continue;
         }
         log.clear();
