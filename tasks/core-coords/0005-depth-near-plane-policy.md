@@ -2,7 +2,7 @@
 id: core-coords-0005
 layer: core-coords
 title: Reversed-Z near-plane policy and depth-pair test
-status: claimed
+status: review
 owner: claude-agent-geo
 branch: worktree-agent-a6bd2ba4c6d432636
 claimed_at: 2026-12-10

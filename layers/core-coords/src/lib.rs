@@ -13,6 +13,7 @@
 //! - [`precision`] checks any position path against f64 truth in pixels;
 //!   [`gpu::GpuClipProbe`] reads the GPU's own result back from a render target.
 
+pub mod depth;
 pub mod gpu;
 pub mod precision;
 

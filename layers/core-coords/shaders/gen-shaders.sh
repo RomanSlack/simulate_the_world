@@ -10,4 +10,7 @@ mkdir -p gen
 "$SLANGC" precision_probe.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
   -entry vs_main -stage vertex -entry fs_main -stage fragment \
   -o gen/precision_probe.spv
+"$SLANGC" depth_pairs.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
+  -entry vs_main -stage vertex -entry fs_main -stage fragment \
+  -o gen/depth_pairs.spv
 ls -l gen

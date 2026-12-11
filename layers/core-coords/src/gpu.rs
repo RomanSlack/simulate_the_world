@@ -51,38 +51,51 @@ pub struct GpuClipProbe {
     pub driver: String,
 }
 
+/// Headless Vulkan device. `Err` if no adapter is available (tests that need
+/// the GPU skip in that case). Returns (device, queue, adapter name, driver).
+pub(crate) fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, String, String), String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+        apply_limit_buckets: false,
+    }))
+    .map_err(|e| format!("no Vulkan adapter: {e}"))?;
+    let info = adapter.get_info();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("core-coords probe"),
+        ..Default::default()
+    }))
+    .map_err(|e| format!("device: {e}"))?;
+    Ok((device, queue, info.name, info.driver_info))
+}
+
+/// Loads Slang-compiled SPIR-V through naga; panics with naga's message if
+/// it is rejected (that is a bug, not a missing GPU).
+pub(crate) fn load_spirv(device: &wgpu::Device, label: &str, spv: &[u8]) -> wgpu::ShaderModule {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::util::make_spirv(spv),
+    });
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        let info = pollster::block_on(module.get_compilation_info());
+        let msgs: Vec<String> = info.messages.iter().map(|m| m.message.clone()).collect();
+        panic!("{label} rejected by naga: {e}: {msgs:?}");
+    }
+    module
+}
+
 impl GpuClipProbe {
     /// Creates a Vulkan device. Returns `Err` if no adapter is available
     /// (tests that need the GPU skip in that case).
     pub fn new() -> Result<Self, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        }))
-        .map_err(|e| format!("no Vulkan adapter: {e}"))?;
-        let info = adapter.get_info();
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("core-coords precision probe"),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("device: {e}"))?;
-
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("precision_probe.slang"),
-            source: wgpu::util::make_spirv(PROBE_SPV),
-        });
-        if let Some(e) = pollster::block_on(scope.pop()) {
-            let info = pollster::block_on(module.get_compilation_info());
-            let msgs: Vec<String> = info.messages.iter().map(|m| m.message.clone()).collect();
-            panic!("probe shader rejected by naga: {e}: {msgs:?}");
-        }
+        let (device, queue, adapter, driver) = headless_device()?;
+        let module = load_spirv(&device, "precision_probe.slang", PROBE_SPV);
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX,
@@ -137,8 +150,8 @@ impl GpuClipProbe {
             queue,
             pipeline,
             bgl,
-            adapter: info.name,
-            driver: info.driver_info,
+            adapter,
+            driver,
         })
     }
 
