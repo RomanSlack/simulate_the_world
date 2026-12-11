@@ -2,7 +2,7 @@
 id: lighting-gi-0002
 layer: lighting-gi
 title: "Horizon pages: 16-sector terrain horizons per resident page, with an f64 reference"
-status: claimed
+status: review
 owner: claude-agent-horizon
 branch: lighting-gi/0002-horizon-pages
 claimed_at: 2026-12-11

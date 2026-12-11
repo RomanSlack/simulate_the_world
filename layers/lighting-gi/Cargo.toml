@@ -10,8 +10,13 @@ description = "Lighting: light-input contract (sun and sky visibility, environme
 # "spirv": Slang SPIR-V enters through naga's SPIR-V frontend (ADR 0001).
 wgpu = { workspace = true, features = ["spirv"] }
 bytemuck.workspace = true
+glam.workspace = true
 stw-render-core = { path = "../render-core" }
 stw-procgen-core = { path = "../procgen-core" }
+# Horizon pages: WGS84, the cube-sphere lattice and rel_offset (CPU and Slang).
+stw-planet-shape = { path = "../planet-shape" }
+# Horizon pages: the Sun's limb darkening for disc visibility.
+stw-celestial = { path = "../celestial" }
 
 [build-dependencies]
 libm.workspace = true
@@ -20,6 +25,14 @@ stw-procgen-core = { path = "../procgen-core" }
 
 [dev-dependencies]
 pollster.workspace = true
+# Horizon bench only (examples/horizon-bench.rs): the pyramid stand-in loader and
+# height_at (terrain), the Dive path (flight-camera), parallel f64 references.
+# Not a library dependency: terrain's materials will depend on this crate.
+stw-terrain = { path = "../terrain" }
+stw-flight-camera = { path = "../flight-camera" }
+stw-core-coords = { path = "../core-coords" }
+rayon.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

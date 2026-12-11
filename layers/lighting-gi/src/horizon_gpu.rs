@@ -1,0 +1,313 @@
+//! GPU generator of horizon pages (`cs_horizon` in `shaders/horizon.slang`; algorithm and
+//! f64 twin in [`crate::horizon`]).
+//!
+//! **Stand-in inputs.** `terrain.height_pages` is not a shared frame resource yet (request
+//! in the spec's Inputs), so this module keeps its own page pool and hash table, filled
+//! from any [`HeightPages`] source. When terrain publishes its pool and page table, the
+//! kernel's `find_slot` / `page_q` read those instead and the upload path disappears.
+//!
+//! **Residency need.** A horizon page of level L reads level L - n within K cells of
+//! level L - n around the page for every n down to the level where K/2 cells exceed
+//! `MAX_DIST_M` ([`needed_pages`]); missing pages fall back to coarser ones (lower
+//! accuracy, never a hole).
+
+use std::collections::HashMap;
+
+use bytemuck::{Pod, Zeroable};
+use stw_planet_shape::WGS84;
+use stw_planet_shape::offset::AnchorGpu;
+use stw_render_core::GpuContext;
+
+use crate::horizon::*;
+
+/// u32 words of one data page in the pool (68 x 68 u16).
+pub const PAGE_WORDS: usize = (PAGE_SIDE * PAGE_SIDE / 2) as usize;
+/// Output words per horizon texel (16 sectors x u16).
+pub const TEXEL_WORDS: usize = SECTORS / 2;
+const EMPTY: u32 = u32::MAX;
+
+/// `HzJob` in the shader. 160 bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct HzJob {
+    pub anchor: AnchorGpu,
+    pub page: [u32; 4],
+    pub geo: [f32; 4],
+    pub out: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct HzParams {
+    counts: [u32; 4],
+    kp: [f32; 4],
+    kp2: [f32; 4],
+}
+
+/// The job record of page frame `f`, writing output page slot `out_slot`.
+pub fn job(f: &PageFrame, out_slot: u32) -> HzJob {
+    let n = f.anchor.normal();
+    let lat = n.z.atan2(n.x.hypot(n.y));
+    let w = 1.0 - WGS84.e2 * lat.sin().powi(2);
+    let m = WGS84.a * (1.0 - WGS84.e2) / w.powf(1.5);
+    let nn = WGS84.a / w.sqrt();
+    HzJob {
+        anchor: f.anchor.gpu(),
+        page: [f.id.level as u32, f.id.face as u32, f.id.pi, f.id.pj],
+        geo: [f.cell_m as f32, (1.0 / m) as f32, (1.0 / nn) as f32, 0.0],
+        out: [out_slot, 0, 0, 0],
+    }
+}
+
+/// Pages a horizon page of `id` reads (see the module docs), each replaced by its deepest
+/// existing ancestor when absent. `exists` answers whether the pyramid has a page.
+pub fn needed_pages(id: PageId, cell_m: f64, kp: &KernelParams, exists: &dyn Fn(PageId) -> bool) -> Vec<PageId> {
+    let mut out = Vec::new();
+    let k = kp.band as i64;
+    let mut n = 0u32;
+    while id.level as i64 - n as i64 >= MIN_PAGE_LEVEL as i64 {
+        if n > 0 && (k / 2) as f64 * cell_m * (1u64 << n) as f64 > MAX_DIST_M {
+            break;
+        }
+        let l = id.level - n as u8;
+        let lo = |p: u32| ((p as i64 * PAGE_CELLS as i64) >> n) - k - 8;
+        let hi = |p: u32| (((p as i64 + 1) * PAGE_CELLS as i64) >> n) + k + 8;
+        let m = (1i64 << (l - 6)) - 1;
+        let (pi0, pi1) = ((lo(id.pi) >> 6).max(0), (hi(id.pi) >> 6).min(m));
+        let (pj0, pj1) = ((lo(id.pj) >> 6).max(0), (hi(id.pj) >> 6).min(m));
+        for pj in pj0..=pj1 {
+            for pi in pi0..=pi1 {
+                let mut p = PageId { level: l, face: id.face, pi: pi as u32, pj: pj as u32 };
+                while !exists(p) && p.level > MIN_PAGE_LEVEL {
+                    p = PageId { level: p.level - 1, face: p.face, pi: p.pi / 2, pj: p.pj / 2 };
+                }
+                out.push(p);
+            }
+        }
+        n += 1;
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Pool, hash table, jobs and output of the horizon generator.
+pub struct HorizonGpu {
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    pages: wgpu::Buffer,
+    dir: wgpu::Buffer,
+    table: wgpu::Buffer,
+    jobs: wgpu::Buffer,
+    items: wgpu::Buffer,
+    pub out: wgpu::Buffer,
+    params: wgpu::Buffer,
+    slots: HashMap<PageId, u32>,
+    pub page_slots: u32,
+    table_len: u32,
+    pub max_jobs: u32,
+    pub max_items: u32,
+    pub out_words: u64,
+}
+
+fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size.max(16),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | extra,
+        mapped_at_creation: false,
+    })
+}
+
+impl HorizonGpu {
+    /// `page_slots` data pages, up to `max_jobs` page jobs per dispatch, `max_items`
+    /// (job, texel) items in item mode, `out_pages` horizon pages of output (page mode).
+    pub fn new(gpu: &GpuContext, page_slots: u32, max_jobs: u32, max_items: u32, out_pages: u32) -> Self {
+        let module = gpu.shader_module("lighting.horizon", crate::spirv::HORIZON);
+        let ro = |b: u32| wgpu::BindGroupLayoutEntry {
+            binding: b,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let mut entries: Vec<_> = (0..5).map(ro).collect();
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 5,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        });
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 6,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        });
+        let layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("lighting.horizon"), entries: &entries });
+        let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("lighting.horizon"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("lighting.horizon"),
+            layout: Some(&pl),
+            module: &module,
+            entry_point: Some("cs_horizon"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let table_len = (2 * page_slots).next_power_of_two();
+        let out_words = (out_pages as u64 * 4096).max(max_items as u64) * TEXEL_WORDS as u64;
+        HorizonGpu {
+            pipeline,
+            layout,
+            pages: storage(gpu, "lighting.horizon.pages", page_slots as u64 * PAGE_WORDS as u64 * 4, wgpu::BufferUsages::empty()),
+            dir: storage(gpu, "lighting.horizon.dir", page_slots as u64 * 8, wgpu::BufferUsages::empty()),
+            table: storage(gpu, "lighting.horizon.table", table_len as u64 * 16, wgpu::BufferUsages::empty()),
+            jobs: storage(gpu, "lighting.horizon.jobs", max_jobs as u64 * std::mem::size_of::<HzJob>() as u64, wgpu::BufferUsages::empty()),
+            items: storage(gpu, "lighting.horizon.items", max_items as u64 * 8, wgpu::BufferUsages::empty()),
+            out: storage(gpu, "light.horizon_pages (stand-in)", out_words * 4, wgpu::BufferUsages::COPY_SRC),
+            params: gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("lighting.horizon.params"),
+                size: std::mem::size_of::<HzParams>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            slots: HashMap::new(),
+            page_slots,
+            table_len,
+            max_jobs,
+            max_items,
+            out_words,
+        }
+    }
+
+    pub fn resident(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub fn has(&self, id: PageId) -> bool {
+        self.slots.contains_key(&id)
+    }
+
+    /// Forgets every resident page (the buffers are overwritten by later uploads).
+    pub fn clear_pages(&mut self) {
+        self.slots.clear();
+    }
+
+    /// Uploads the pages of `ids` that are not resident yet, then rewrites the hash
+    /// table. Errors when the pool is full.
+    pub fn upload(&mut self, gpu: &GpuContext, src: &impl HeightPages, ids: &[PageId]) -> Result<usize, String> {
+        let mut n = 0;
+        for &id in ids {
+            if self.slots.contains_key(&id) {
+                continue;
+            }
+            let slot = self.slots.len() as u32;
+            if slot >= self.page_slots {
+                return Err(format!("horizon page pool full ({} slots)", self.page_slots));
+            }
+            let p = src.page(id).ok_or_else(|| format!("{id:?} missing"))?;
+            let words: Vec<u32> = p.q.chunks(2).map(|c| c[0] as u32 | ((c[1] as u32) << 16)).collect();
+            gpu.queue.write_buffer(&self.pages, slot as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
+            gpu.queue.write_buffer(&self.dir, slot as u64 * 8, bytemuck::cast_slice(&[p.offset, p.scale]));
+            self.slots.insert(id, slot);
+            n += 1;
+        }
+        let mut table = vec![[EMPTY, 0, 0, 0]; self.table_len as usize];
+        let mask = self.table_len - 1;
+        for (id, &slot) in &self.slots {
+            let k0 = id.pi | ((id.face as u32) << 24) | ((id.level as u32) << 27);
+            let mut i = hash2(k0, id.pj) & mask;
+            while table[i as usize][0] != EMPTY {
+                i = (i + 1) & mask;
+            }
+            table[i as usize] = [k0, id.pj, slot, 0];
+        }
+        gpu.queue.write_buffer(&self.table, 0, bytemuck::cast_slice(&table));
+        Ok(n)
+    }
+
+    fn params(&self, gpu: &GpuContext, jobs: u32, items: u32, mode: u32, kp: &KernelParams) {
+        let p = HzParams {
+            counts: [jobs, items, self.table_len - 1, mode],
+            kp: [kp.band as f32, kp.fine_step as f32, kp.step_cells as f32, R_H_CELLS as f32],
+            kp2: [kp.gc_from_m as f32, MAX_DIST_M as f32, (REFRACTION_K / (2.0 * R0)) as f32, (kp.fine_step * kp.fine_step / R_H_CELLS as f64) as f32],
+        };
+        gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+    }
+
+    fn bind(&self, gpu: &GpuContext) -> wgpu::BindGroup {
+        fn e(b: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry { binding: b, resource: buf.as_entire_binding() }
+        }
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lighting.horizon"),
+            layout: &self.layout,
+            entries: &[e(0, &self.pages), e(1, &self.dir), e(2, &self.table), e(3, &self.jobs), e(4, &self.items), e(5, &self.out), e(6, &self.params)],
+        })
+    }
+
+    /// Records whole-page generation for `jobs` (each writes its `out` slot). The job and
+    /// parameter uploads go through the queue, so one dispatch per submit.
+    pub fn dispatch_pages(&self, gpu: &GpuContext, enc: &mut wgpu::CommandEncoder, jobs: &[HzJob], kp: &KernelParams, ts: Option<wgpu::ComputePassTimestampWrites>) {
+        assert!(jobs.len() as u32 <= self.max_jobs);
+        gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
+        self.params(gpu, jobs.len() as u32, 0, 0, kp);
+        let bg = self.bind(gpu);
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("lighting.horizon"), timestamp_writes: ts });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        if !jobs.is_empty() {
+            pass.dispatch_workgroups(64, TEXEL_WORDS as u32, jobs.len() as u32);
+        }
+    }
+
+    /// Records generation of single texels: `items` are (job index, texel = ty * 64 + tx);
+    /// item i writes words `i * 8 .. i * 8 + 8` of the output.
+    pub fn dispatch_items(&self, gpu: &GpuContext, enc: &mut wgpu::CommandEncoder, jobs: &[HzJob], items: &[[u32; 2]], kp: &KernelParams) {
+        assert!(jobs.len() as u32 <= self.max_jobs && items.len() as u32 <= self.max_items);
+        gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
+        gpu.queue.write_buffer(&self.items, 0, bytemuck::cast_slice(items));
+        self.params(gpu, jobs.len() as u32, items.len() as u32, 1, kp);
+        let bg = self.bind(gpu);
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("lighting.horizon items"), timestamp_writes: None });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups((items.len() as u32).div_ceil(64), TEXEL_WORDS as u32, 1);
+    }
+
+    /// Reads back `words` output words from word `first` (blocking).
+    pub fn read_out(&self, gpu: &GpuContext, first: u64, words: u64) -> Vec<u32> {
+        let size = words * 4;
+        let rb = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("lighting.horizon.readback"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(&self.out, first * 4, &rb, 0, size);
+        gpu.queue.submit([enc.finish()]);
+        let slice = rb.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let v = bytemuck::cast_slice(&slice.get_mapped_range().expect("mapped")).to_vec();
+        rb.unmap();
+        v
+    }
+}
+
+/// Unpacks one texel's 8 output words into 16 elevations (radians).
+pub fn unpack_texel(words: &[u32]) -> [f64; SECTORS] {
+    std::array::from_fn(|k| crate::horizon_angle(((words[k / 2] >> (16 * (k % 2))) & 0xffff) as u16) as f64)
+}
+
+fn hash2(a: u32, b: u32) -> u32 {
+    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h
+}

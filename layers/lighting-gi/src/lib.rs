@@ -15,6 +15,8 @@
 //! are fixed before the real estimators land (tasks lighting-gi-0002 to 0008, spike S11).
 
 pub mod atomics;
+pub mod horizon;
+pub mod horizon_gpu;
 pub mod samples;
 
 use bytemuck::{Pod, Zeroable};
@@ -28,8 +30,10 @@ use stw_render_core::{
 pub mod spirv {
     /// `probe_main`: test-only material stand-in reading every light input (tests only).
     pub const TEST_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/test_probe.spv"));
+    /// `cs_horizon`: horizon pages (lighting-gi-0002).
+    pub const HORIZON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/horizon.spv"));
     /// Every compiled module, for the float-atomic guard.
-    pub const ALL: &[(&str, &[u8])] = &[("test_probe", TEST_PROBE)];
+    pub const ALL: &[(&str, &[u8])] = &[("test_probe", TEST_PROBE), ("horizon", HORIZON)];
 }
 
 /// Contract resource names (spec "Outputs"). Formats are part of the contract.
