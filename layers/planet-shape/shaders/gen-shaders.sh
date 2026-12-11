@@ -9,4 +9,6 @@ mkdir -p gen
 "$SLANGC" -v
 "$SLANGC" rel_offset_probe.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
   -entry cs_main -stage compute -o gen/rel_offset_probe.spv
+"$SLANGC" geoid_probe.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
+  -entry cs_main -stage compute -o gen/geoid_probe.spv
 ls -l gen

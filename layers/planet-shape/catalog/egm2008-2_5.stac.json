@@ -1,0 +1,52 @@
+{
+  "type": "Feature",
+  "stac_version": "1.0.0",
+  "id": "egm2008-2_5",
+  "properties": {
+    "title": "EGM2008 geoid undulation, 2.5 arc-minute grid (GeographicLib egm2008-2_5.pgm)",
+    "description": "NGA Earth Gravitational Model 2008 geoid heights above the WGS84 ellipsoid (tide-free), evaluated on a 2.5' global grid and packaged by C. Karney for GeographicLib: 8640 x 4321 big-endian u16 posts, pixel-is-point, rows 90 N to 90 S, columns 0 E eastward, N = -108 + 0.003 * value metres. GeographicLib states the grid's interpolation error against the full model as max 0.135 m / rms 0.003 m (bilinear) and max 0.031 m / rms 0.001 m (cubic). Used by planet-shape geoid_n (CPU, bicubic) and, subsampled to 5', by geoid_n_gpu.",
+    "datetime": "2009-08-31T06:54:07Z",
+    "model_version": "EGM2008 (NGA, 2008); grid file dated 2009-08-31",
+    "proj:epsg": 4326,
+    "vertical_datum": "WGS84 ellipsoid (N is ellipsoidal height of the geoid)",
+    "license": "proprietary",
+    "license_note": "EGM2008 is published by the US National Geospatial-Intelligence Agency for public use (S4 manifest records the PROJ copy as public domain; UNVERIFIED for this packaging). The .pgm packaging is by C. F. F. Karney for GeographicLib (GeographicLib code is MIT licensed; terms for its data files not checked, UNVERIFIED). Attribution: NGA EGM2008; grid by GeographicLib.",
+    "stw:layer": "planet-shape",
+    "stw:task": "planet-shape-0005",
+    "stw:reference_tool": "GeographicLib 2.5 GeoidEval, built from https://sourceforge.net/projects/geographiclib/files/distrib-C%2B%2B/GeographicLib-2.5.tar.gz (sha256 40a8cf17e9b13676048f74269640e77885e162bd9fdb241830083b78b2075aef) into /data/stw/tools/geographiclib-2.5"
+  },
+  "bbox": [-180.0, -90.0, 180.0, 90.0],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [[[-180.0, -90.0], [180.0, -90.0], [180.0, 90.0], [-180.0, 90.0], [-180.0, -90.0]]]
+  },
+  "links": [
+    {"rel": "about", "href": "https://earth-info.nga.mil/index.php?dir=wgs84&action=wgs84", "title": "NGA WGS84 and EGM2008"},
+    {"rel": "about", "href": "https://geographiclib.sourceforge.io/C++/doc/geoid.html", "title": "GeographicLib geoid data"}
+  ],
+  "assets": {
+    "archive": {
+      "href": "https://sourceforge.net/projects/geographiclib/files/geoids-distrib/egm2008-2_5.tar.bz2/download",
+      "stw:local_path": "$STW_DATA/raw/egm2008/egm2008-2_5.tar.bz2",
+      "file:size": 34927299,
+      "file:checksum_sha256": "d602e13446a4a4a23f39aecfe6a2a0760a1bc6c1b497482c2ebc9f7d513be699",
+      "type": "application/x-bzip2",
+      "roles": ["source"]
+    },
+    "grid": {
+      "href": "geoids/egm2008-2_5.pgm (inside the archive)",
+      "stw:local_path": "$STW_DATA/raw/egm2008/geoids/egm2008-2_5.pgm",
+      "file:size": 74667284,
+      "file:checksum_sha256": "fab040a55dfabe782be89a89b2ba7e4a73183513a9813e24a3f80e7b6ed61dbf",
+      "type": "image/x-portable-graymap",
+      "roles": ["data"]
+    },
+    "glo30_tile_list": {
+      "href": "https://copernicus-dem-30m.s3.amazonaws.com/tileList.txt",
+      "stw:local_path": "$STW_DATA/raw/copernicus_glo30/meta/tileList.txt",
+      "file:checksum_sha256": "10604e3052c98a09e9216f1a8f0a555a04148419757575f783d4937fd44316dc",
+      "description": "26,450 Copernicus GLO-30 tile names, fetched 2026-12-10; 1 x 1 degree cells without a tile are the ocean mask of the GPU geoid test",
+      "roles": ["metadata"]
+    }
+  }
+}

@@ -58,3 +58,65 @@ public float3 rel_offset(AnchorGpu a, int dI, int dJ, float2 sub, float h_rel)
     float3 l = dp + dn * (h_ref + h_rel) + n0 * h_rel;
     return a.m[0].xyz * l.x + a.m[1].xyz * l.y + a.m[2].xyz * l.z;
 }
+
+// ---------------------------------------------------------------------------
+// geoid_n_gpu (planet-shape-0005, Mapping point 5): EGM2008 undulation N from a
+// coarse grid of u16 posts (N = offset + scale * post), rows from 90 N
+// southward, columns from 0 E eastward, pixel-is-point, both poles included.
+// Same post access (longitude wrap, reflection across the poles) and the same
+// interpolation as src/geoid.rs.
+
+// 32 bytes; must match `GeoidGpu` in src/gpu.rs.
+public struct GeoidGpu
+{
+    public uint4 dims;    // (width, height, mode: 0 bilinear / 1 bicubic, 0)
+    public float4 params; // (offset m, scale m, posts per degree, 0)
+};
+
+float geoid_post(Texture2D<uint> grid, GeoidGpu g, int ix, int iy)
+{
+    int w = int(g.dims.x), h = int(g.dims.y);
+    if (iy < 0 || iy >= h)
+    {
+        iy = iy < 0 ? -iy : 2 * (h - 1) - iy;
+        ix += w / 2;
+    }
+    ix = ((ix % w) + w) % w;
+    return g.params.x + g.params.y * float(grid.Load(int3(ix, iy, 0)));
+}
+
+float4 catmull_rom(float t)
+{
+    float t2 = t * t, t3 = t2 * t;
+    return 0.5 * float4(-t3 + 2.0 * t2 - t, 3.0 * t3 - 5.0 * t2 + 2.0, -3.0 * t3 + 4.0 * t2 + t, t3 - t2);
+}
+
+// Geoid undulation N (metres) at the unit geodetic normal n (ECEF axes).
+public float geoid_n_gpu(Texture2D<uint> grid, GeoidGpu g, float3 n)
+{
+    float lat = degrees(atan2(n.z, length(n.xy)));
+    float lon = degrees(atan2(n.y, n.x));
+    float res = g.params.z;
+    float fx = (lon < 0.0 ? lon + 360.0 : lon) * res;
+    float fy = (90.0 - lat) * res;
+    float x0 = floor(fx);
+    float y0 = min(floor(fy), float(g.dims.y) - 2.0);
+    float tx = fx - x0, ty = fy - y0;
+    int ix = int(x0), iy = int(y0);
+    if (g.dims.z == 0u)
+    {
+        float a = lerp(geoid_post(grid, g, ix, iy), geoid_post(grid, g, ix + 1, iy), tx);
+        float b = lerp(geoid_post(grid, g, ix, iy + 1), geoid_post(grid, g, ix + 1, iy + 1), tx);
+        return lerp(a, b, ty);
+    }
+    float4 wx = catmull_rom(tx), wy = catmull_rom(ty);
+    float acc = 0.0;
+    for (int j = 0; j < 4; j++)
+    {
+        float row = 0.0;
+        for (int i = 0; i < 4; i++)
+            row += wx[i] * geoid_post(grid, g, ix - 1 + i, iy - 1 + j);
+        acc += wy[j] * row;
+    }
+    return acc;
+}
