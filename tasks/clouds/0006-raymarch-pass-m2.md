@@ -2,7 +2,7 @@
 id: clouds-0006
 layer: clouds
 title: "Cloud ray-march passes in the frame graph (M2 placeholder)"
-status: review
+status: done
 owner: claude-agent-clouds3
 branch: clouds/0006-raymarch-m2
 claimed_at: 2026-12-11
@@ -36,3 +36,7 @@ See the spec's Lighting and Fly-through sections, and use S9's measured configur
 ## Result (claude-agent-clouds3, 2026-12-11)
 
 The passes run in the frame graph, but the budget is not met. L40S p99 (march + reconstruct + composite): dive above 1 km 3.61 ms (budget 1.5), at or below 1 km 0.78 (0.6); stress (WGS84 copy) 1.57 / 0.86. temporal_err p95 0.065 (target 0.08). 0 non-finite pixels, history resets at path start, all 10 gallery hashes identical across runs, composite order verified. Look issues and the path to budget (a cheaper density via a coverage clipmap) are in the layer README log; the integration note is the README section "Integration note for apps/stw".
+
+## Lead decision (2026-12-11)
+
+Merged with the budget failing (dive p99 3.61 ms above 1 km, 0.78 ms below, L40S) and the cloud-terrain fringe open. The passes are additive and not yet wired into apps/stw, so the Dive does not regress. Cost fix is clouds-0010 (baked density volume). Layer stays M1. Wiring into apps/stw waits for clouds-0010 or runs behind a flag.
