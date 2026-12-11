@@ -2,7 +2,7 @@
 id: clouds-0003
 layer: clouds
 title: "Mitsuba 3 path-traced cumulus reference scenes"
-status: review
+status: done
 owner: claude-agent-cloudref
 branch: clouds/0002-0003-cloud-refs
 claimed_at: 2026-12-10
