@@ -1,189 +1,174 @@
 //! Geocentric position of the Moon.
 //!
-//! Method: Meeus 1998, ch. 47, a truncation of ELP-2000/82 (Chapront-Touze and
-//! Chapront 1983, A&A 124, 50): 60 terms in longitude and distance, 60 in
-//! latitude, plus the additive A1, A2, A3 terms. Meeus quotes about 10 arcsec
-//! in longitude and 4 arcsec in latitude. Coefficients transcribed from Meeus'
-//! tables 47.A and 47.B as reproduced in github.com/soniakeys/meeus (MIT),
-//! and checked against JPL Horizons by `tests/horizons.rs`.
+//! Method: ELP/MPP02 (Chapront and Francou 2003, A&A 404, 735) with the
+//! constants fitted to lunar laser ranging, truncated by amplitude
+//! (`tools/gen_elpmpp02.py`, table in `elpmpp02_moon.rs`). The series give the
+//! longitude V (mean ecliptic of date, from the departure point), latitude U
+//! and distance r; Laskar's P, Q rotate them to the mean ecliptic and equinox
+//! of J2000, and the IAU 2006 obliquity at J2000 to equatorial axes, which are
+//! ICRS to 0.03 arcsec (the frame tie fitted to DE440 in
+//! `tools/moon_paths_check.py` is 0.016 arcsec at most, so it is not applied).
+//!
+//! The full series matches JPL Horizons (DE441) to 0.105 arcsec over
+//! 1950-2050; see the layer README for the truncation error.
 
+use glam::DVec3;
+
+use crate::elpmpp02_moon as elp;
+use crate::fastmath;
 use crate::time::Tt;
 
-const DEG: f64 = std::f64::consts::PI / 180.0;
+const ARCSEC: f64 = std::f64::consts::PI / 648_000.0;
+/// Speed of light (m/s).
+const C_M_S: f64 = 299_792_458.0;
+const SECONDS_PER_CENTURY: f64 = 36_525.0 * 86_400.0;
+/// ELP/MPP02 distance scale: the series are in the theory's own unit, rescaled
+/// to the DE405 semi-major axis (as in the authors' ELPMPP02.for).
+const DIST_SCALE: f64 = 384_747.961_370_172_5 / 384_747.980_674_318;
+/// Mean longitude of the Moon W1 (rad, rad per century^k), LLR constants.
+const W1: [f64; 5] = [
+    3.810_343_920_321_909,
+    8_399.684_730_207_433,
+    -3.319_199_297_527_46e-5,
+    3.201_709_550_047_375e-8,
+    -1.536_374_555_436_12e-10,
+];
+/// Laskar (1986) P and Q polynomials (coefficients of T^1..T^5).
+const P: [f64; 5] = [
+    1.018_039_1e-5,
+    4.702_043_9e-7,
+    -5.417_367e-10,
+    -2.507_948e-12,
+    4.634_86e-15,
+];
+const Q: [f64; 5] = [
+    -1.134_690_02e-4,
+    1.237_267_4e-7,
+    1.265_417e-9,
+    -1.371_808e-12,
+    -3.203_34e-15,
+];
+/// IAU 2006 mean obliquity at J2000 (arcsec).
+const EPS0_ARCSEC: f64 = 84_381.406;
 
-fn poly(t: f64, c: &[f64]) -> f64 {
+/// Sum of A sin(f0 + f1 T + ... + f4 T^4) over a table. Four partial sums,
+/// so the compiler can evaluate several terms at once (IEEE addition is not
+/// reassociated on its own).
+#[inline]
+fn series(terms: &[elp::Term], t: f64) -> f64 {
+    let (t2, t3, t4) = (t * t, t * t * t, t * t * t * t);
+    let term =
+        |c: &elp::Term| c[0] * fastmath::sin(c[1] + c[2] * t + c[3] * t2 + c[4] * t3 + c[5] * t4);
+    let mut acc = [0.0; 4];
+    let chunks = terms.chunks_exact(4);
+    let rest: f64 = chunks.remainder().iter().map(term).sum();
+    for c in chunks {
+        for k in 0..4 {
+            acc[k] += term(&c[k]);
+        }
+    }
+    (acc[0] + acc[1]) + (acc[2] + acc[3]) + rest
+}
+
+/// Time derivative (per century) of the first `n` terms of a table: the
+/// largest ones, enough for the light-time correction (about 0.7 arcsec, so a
+/// 1% velocity error is 0.007 arcsec).
+fn series_rate(terms: &[elp::Term], n: usize, t: f64) -> f64 {
+    terms[..n]
+        .iter()
+        .map(|c| {
+            let y = c[1] + c[2] * t + c[3] * t * t;
+            c[0] * (c[2] + 2.0 * c[3] * t) * fastmath::cos(y)
+        })
+        .sum()
+}
+
+fn poly(c: &[f64], t: f64) -> f64 {
     c.iter().rev().fold(0.0, |acc, k| acc * t + k)
 }
 
-/// Geocentric ecliptic longitude and latitude of the Moon (radians, mean
-/// equinox of date, without nutation) and distance between centres (metres).
-pub fn moon_geocentric(t: Tt) -> (f64, f64, f64) {
-    let t = t.centuries();
-    let lp = poly(
-        t,
-        &[
-            218.316_447_7,
-            481_267.881_234_21,
-            -0.001_578_6,
-            1.0 / 538_841.0,
-            -1.0 / 65_194_000.0,
-        ],
-    ) * DEG;
-    let d = poly(
-        t,
-        &[
-            297.850_192_1,
-            445_267.111_403_4,
-            -0.001_881_9,
-            1.0 / 545_868.0,
-            -1.0 / 113_065_000.0,
-        ],
-    ) * DEG;
-    let m = poly(
-        t,
-        &[
-            357.529_109_2,
-            35_999.050_290_9,
-            -0.000_153_5,
-            1.0 / 24_490_000.0,
-        ],
-    ) * DEG;
-    let mp = poly(
-        t,
-        &[
-            134.963_396_4,
-            477_198.867_505_5,
-            0.008_741_4,
-            1.0 / 69_699.0,
-            -1.0 / 14_712_000.0,
-        ],
-    ) * DEG;
-    let f = poly(
-        t,
-        &[
-            93.272_095,
-            483_202.017_523_3,
-            -0.003_653_9,
-            -1.0 / 3_526_000.0,
-            1.0 / 863_310_000.0,
-        ],
-    ) * DEG;
-    let a1 = (119.75 + 131.849 * t) * DEG;
-    let a2 = (53.09 + 479_264.29 * t) * DEG;
-    let a3 = (313.45 + 481_266.484 * t) * DEG;
-    let e = poly(t, &[1.0, -0.002_516, -0.000_007_4]);
-    let e_pow = |mult: i8| match mult.abs() {
-        0 => 1.0,
-        1 => e,
-        _ => e * e,
-    };
+/// Geometric geocentric position of the Moon at TT `t` (metres), ICRS axes,
+/// with its velocity (m/s). TDB is taken equal to TT (under 2 ms).
+pub fn moon_geocentric_geometric(t: Tt) -> (DVec3, DVec3) {
+    let tc = t.centuries();
+    let v = (series(&elp::LON_T0, tc)
+        + tc * series(&elp::LON_T1, tc)
+        + tc * tc * series(&elp::LON_T2, tc)
+        + tc * tc * tc * series(&elp::LON_T3, tc))
+        * ARCSEC
+        + poly(&W1, tc);
+    let u = (series(&elp::LAT_T0, tc)
+        + tc * series(&elp::LAT_T1, tc)
+        + tc * tc * series(&elp::LAT_T2, tc))
+        * ARCSEC;
+    let r = (series(&elp::DIST_T0, tc)
+        + tc * series(&elp::DIST_T1, tc)
+        + tc * tc * series(&elp::DIST_T2, tc)
+        + tc * tc * tc * series(&elp::DIST_T3, tc))
+        * DIST_SCALE
+        * 1e3;
+    // Rates per second.
+    let w1_rate = W1[1] + 2.0 * W1[2] * tc;
+    let dv = (series_rate(&elp::LON_T0, elp::LON_T0_RATE_TERMS, tc) * ARCSEC + w1_rate)
+        / SECONDS_PER_CENTURY;
+    let du = series_rate(&elp::LAT_T0, elp::LAT_T0_RATE_TERMS, tc) * ARCSEC / SECONDS_PER_CENTURY;
+    let dr = series_rate(&elp::DIST_T0, elp::DIST_T0_RATE_TERMS, tc) * DIST_SCALE * 1e3
+        / SECONDS_PER_CENTURY;
 
-    let mut sl = 3958.0 * a1.sin() + 1962.0 * (lp - f).sin() + 318.0 * a2.sin();
-    let mut sr = 0.0;
-    let mut sb = -2235.0 * lp.sin()
-        + 382.0 * a3.sin()
-        + 175.0 * (a1 - f).sin()
-        + 175.0 * (a1 + f).sin()
-        + 127.0 * (lp - mp).sin()
-        - 115.0 * (lp + mp).sin();
-    for &(cd, cm, cmp, cf, l, r) in TABLE_47A.iter() {
-        let arg = cd as f64 * d + cm as f64 * m + cmp as f64 * mp + cf as f64 * f;
-        let (s, c) = arg.sin_cos();
-        let k = e_pow(cm);
-        sl += l * s * k;
-        sr += r * c * k;
-    }
-    for &(cd, cm, cmp, cf, b) in TABLE_47B.iter() {
-        let arg = cd as f64 * d + cm as f64 * m + cmp as f64 * mp + cf as f64 * f;
-        sb += b * arg.sin() * e_pow(cm);
-    }
-    let lon = (lp + sl * 1e-6 * DEG).rem_euclid(std::f64::consts::TAU);
-    let lat = sb * 1e-6 * DEG;
-    let dist_m = (385_000.56 + sr * 1e-3) * 1e3;
-    (lon, lat, dist_m)
+    let (sv, cv) = v.sin_cos();
+    let (su, cu) = u.sin_cos();
+    let x = DVec3::new(r * cu * cv, r * cu * sv, r * su);
+    let xdot = DVec3::new(
+        dr * cu * cv - r * su * du * cv - r * cu * sv * dv,
+        dr * cu * sv - r * su * du * sv + r * cu * cv * dv,
+        dr * su + r * cu * du,
+    );
+    let to_icrs = ecliptic_of_date_to_icrs(tc);
+    (to_icrs(x), to_icrs(xdot))
 }
 
-/// Meeus table 47.A: multipliers of D, M, M', F; longitude coefficient
-/// (1e-6 deg, sine) and distance coefficient (1e-3 km, cosine).
-#[rustfmt::skip]
-const TABLE_47A: [(i8, i8, i8, i8, f64, f64); 60] = [
-    (0, 0, 1, 0, 6_288_774.0, -20_905_355.0), (2, 0, -1, 0, 1_274_027.0, -3_699_111.0),
-    (2, 0, 0, 0, 658_314.0, -2_955_968.0), (0, 0, 2, 0, 213_618.0, -569_925.0),
-    (0, 1, 0, 0, -185_116.0, 48_888.0), (0, 0, 0, 2, -114_332.0, -3_149.0),
-    (2, 0, -2, 0, 58_793.0, 246_158.0), (2, -1, -1, 0, 57_066.0, -152_138.0),
-    (2, 0, 1, 0, 53_322.0, -170_733.0), (2, -1, 0, 0, 45_758.0, -204_586.0),
-    (0, 1, -1, 0, -40_923.0, -129_620.0), (1, 0, 0, 0, -34_720.0, 108_743.0),
-    (0, 1, 1, 0, -30_383.0, 104_755.0), (2, 0, 0, -2, 15_327.0, 10_321.0),
-    (0, 0, 1, 2, -12_528.0, 0.0), (0, 0, 1, -2, 10_980.0, 79_661.0),
-    (4, 0, -1, 0, 10_675.0, -34_782.0), (0, 0, 3, 0, 10_034.0, -23_210.0),
-    (4, 0, -2, 0, 8_548.0, -21_636.0), (2, 1, -1, 0, -7_888.0, 24_208.0),
-    (2, 1, 0, 0, -6_766.0, 30_824.0), (1, 0, -1, 0, -5_163.0, -8_379.0),
-    (1, 1, 0, 0, 4_987.0, -16_675.0), (2, -1, 1, 0, 4_036.0, -12_831.0),
-    (2, 0, 2, 0, 3_994.0, -10_445.0), (4, 0, 0, 0, 3_861.0, -11_650.0),
-    (2, 0, -3, 0, 3_665.0, 14_403.0), (0, 1, -2, 0, -2_689.0, -7_003.0),
-    (2, 0, -1, 2, -2_602.0, 0.0), (2, -1, -2, 0, 2_390.0, 10_056.0),
-    (1, 0, 1, 0, -2_348.0, 6_322.0), (2, -2, 0, 0, 2_236.0, -9_884.0),
-    (0, 1, 2, 0, -2_120.0, 5_751.0), (0, 2, 0, 0, -2_069.0, 0.0),
-    (2, -2, -1, 0, 2_048.0, -4_950.0), (2, 0, 1, -2, -1_773.0, 4_130.0),
-    (2, 0, 0, 2, -1_595.0, 0.0), (4, -1, -1, 0, 1_215.0, -3_958.0),
-    (0, 0, 2, 2, -1_110.0, 0.0), (3, 0, -1, 0, -892.0, 3_258.0),
-    (2, 1, 1, 0, -810.0, 2_616.0), (4, -1, -2, 0, 759.0, -1_897.0),
-    (0, 2, -1, 0, -713.0, -2_117.0), (2, 2, -1, 0, -700.0, 2_354.0),
-    (2, 1, -2, 0, 691.0, 0.0), (2, -1, 0, -2, 596.0, 0.0),
-    (4, 0, 1, 0, 549.0, -1_423.0), (0, 0, 4, 0, 537.0, -1_117.0),
-    (4, -1, 0, 0, 520.0, -1_571.0), (1, 0, -2, 0, -487.0, -1_739.0),
-    (2, 1, 0, -2, -399.0, 0.0), (0, 0, 2, -2, -381.0, -4_421.0),
-    (1, 1, 1, 0, 351.0, 0.0), (3, 0, -2, 0, -340.0, 0.0),
-    (4, 0, -3, 0, 330.0, 0.0), (2, -1, 2, 0, 327.0, 0.0),
-    (0, 2, 1, 0, -323.0, 1_165.0), (1, 1, -1, 0, 299.0, 0.0),
-    (2, 0, 3, 0, 294.0, 0.0), (2, 0, -1, -2, 0.0, 8_752.0),
-];
+/// Laskar's P, Q rotation from the mean ecliptic of date (ELP's V origin) to
+/// the J2000 ecliptic, followed by the J2000 obliquity rotation to equatorial
+/// (ICRS) axes. The rotation's own rate (under 0.5 arcsec per year) is
+/// negligible for velocities used over 1.3 s.
+fn ecliptic_of_date_to_icrs(tc: f64) -> impl Fn(DVec3) -> DVec3 {
+    let pw = poly(&P, tc) * tc;
+    let qw = poly(&Q, tc) * tc;
+    let ra = 2.0 * (1.0 - pw * pw - qw * qw).sqrt();
+    let (pw2, qw2, pwqw) = (1.0 - 2.0 * pw * pw, 1.0 - 2.0 * qw * qw, 2.0 * pw * qw);
+    let (se, ce) = (EPS0_ARCSEC * ARCSEC).sin_cos();
+    move |x: DVec3| {
+        let e = DVec3::new(
+            pw2 * x.x + pwqw * x.y + pw * ra * x.z,
+            pwqw * x.x + qw2 * x.y - qw * ra * x.z,
+            -pw * ra * x.x + qw * ra * x.y + (pw2 + qw2 - 1.0) * x.z,
+        );
+        DVec3::new(e.x, ce * e.y - se * e.z, se * e.y + ce * e.z)
+    }
+}
 
-/// Meeus table 47.B: multipliers of D, M, M', F; latitude coefficient
-/// (1e-6 deg, sine).
-#[rustfmt::skip]
-const TABLE_47B: [(i8, i8, i8, i8, f64); 60] = [
-    (0, 0, 0, 1, 5_128_122.0), (0, 0, 1, 1, 280_602.0), (0, 0, 1, -1, 277_693.0),
-    (2, 0, 0, -1, 173_237.0), (2, 0, -1, 1, 55_413.0), (2, 0, -1, -1, 46_271.0),
-    (2, 0, 0, 1, 32_573.0), (0, 0, 2, 1, 17_198.0), (2, 0, 1, -1, 9_266.0),
-    (0, 0, 2, -1, 8_822.0), (2, -1, 0, -1, 8_216.0), (2, 0, -2, -1, 4_324.0),
-    (2, 0, 1, 1, 4_200.0), (2, 1, 0, -1, -3_359.0), (2, -1, -1, 1, 2_463.0),
-    (2, -1, 0, 1, 2_211.0), (2, -1, -1, -1, 2_065.0), (0, 1, -1, -1, -1_870.0),
-    (4, 0, -1, -1, 1_828.0), (0, 1, 0, 1, -1_794.0), (0, 0, 0, 3, -1_749.0),
-    (0, 1, -1, 1, -1_565.0), (1, 0, 0, 1, -1_491.0), (0, 1, 1, 1, -1_475.0),
-    (0, 1, 1, -1, -1_410.0), (0, 1, 0, -1, -1_344.0), (1, 0, 0, -1, -1_335.0),
-    (0, 0, 3, 1, 1_107.0), (4, 0, 0, -1, 1_021.0), (4, 0, -1, 1, 833.0),
-    (0, 0, 1, -3, 777.0), (4, 0, -2, 1, 671.0), (2, 0, 0, -3, 607.0),
-    (2, 0, 2, -1, 596.0), (2, -1, 1, -1, 491.0), (2, 0, -2, 1, -451.0),
-    (0, 0, 3, -1, 439.0), (2, 0, 2, 1, 422.0), (2, 0, -3, -1, 421.0),
-    (2, 1, -1, 1, -366.0), (2, 1, 0, 1, -351.0), (4, 0, 0, 1, 331.0),
-    (2, -1, 1, 1, 315.0), (2, -2, 0, -1, 302.0), (0, 0, 1, 3, -283.0),
-    (2, 1, 1, -1, -229.0), (1, 1, 0, -1, 223.0), (1, 1, 0, 1, 223.0),
-    (0, 1, -2, -1, -220.0), (2, 1, -1, -1, -220.0), (1, 0, 1, 1, -185.0),
-    (2, -1, -2, -1, 181.0), (0, 1, 2, 1, -177.0), (4, 0, -2, -1, 176.0),
-    (4, -1, -1, -1, 166.0), (1, 0, 1, -1, -164.0), (4, 0, 1, -1, 132.0),
-    (1, 0, -1, -1, -119.0), (4, -1, 0, -1, 115.0), (2, -2, 0, 1, 107.0),
-];
+/// Geocentric position of the Moon as seen from the Earth's centre at TT `t`
+/// (metres, ICRS axes): the geometric position at t - tau, tau = r / c (light
+/// time, about 1.28 s, 0.7 arcsec). For a geocentric observer the Earth's
+/// own motion during tau cancels annual aberration to first order, so no
+/// aberration term is added (gravitational deflection by the Sun is a few
+/// milliarcseconds and is ignored).
+pub fn moon_geocentric(t: Tt) -> DVec3 {
+    let (x, v) = moon_geocentric_geometric(t);
+    x - v * (x.length() / C_M_S)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn meeus_example_47a() {
-        // Meeus 1998 example 47.a: 1992 April 12, 0h TD (JDE 2448724.5):
-        // lambda = 133.162655 deg, beta = -3.229126 deg, delta = 368409.7 km.
-        let (lon, lat, dist) = moon_geocentric(Tt::from_jd_tt(2_448_724.5));
-        assert!(
-            (lon.to_degrees() - 133.162_655).abs() < 2e-6,
-            "{}",
-            lon.to_degrees()
-        );
-        assert!(
-            (lat.to_degrees() + 3.229_126).abs() < 2e-6,
-            "{}",
-            lat.to_degrees()
-        );
-        assert!((dist / 1e3 - 368_409.7).abs() < 0.1, "{}", dist / 1e3);
+    fn velocity_matches_finite_difference() {
+        let t = Tt::from_jd_tt(2_461_000.5);
+        let (_, v) = moon_geocentric_geometric(t);
+        let (a, _) = moon_geocentric_geometric(Tt(t.0 - 500_000));
+        let (b, _) = moon_geocentric_geometric(Tt(t.0 + 500_000));
+        let fd = b - a; // over 1 s
+        assert!((fd - v).length() < 1e-3 * v.length(), "{fd} vs {v}");
     }
 }

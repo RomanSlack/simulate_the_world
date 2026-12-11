@@ -1,0 +1,14 @@
+{
+ "source": "https://ssd.jpl.nasa.gov/ftp/eph/planets/bsp/de440s.bsp",
+ "retrieved": "2026-12-11",
+ "reference": "Park, Folkner, Williams and Boggs 2021, AJ 161:105",
+ "licence": "Public domain by JPL statement: 'The data provided on this site are considered public domain' (https://ssd.jpl.nasa.gov/faq.html); NAIF permits redistribution of unmodified kernels (https://naif.jpl.nasa.gov/naif/rules.html)",
+ "used_for": "celestial-0003 comparison (tools/moon_paths_check.py, tools/plot_moon_error.py); evaluation only",
+ "path": "$STW_DATA/raw/celestial/jpl_de440s/",
+ "files": {
+  "de440s.bsp": {
+   "bytes": 32726016,
+   "sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2"
+  }
+ }
+}

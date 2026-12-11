@@ -12,6 +12,10 @@
 #[rustfmt::skip]
 mod cie1931;
 pub mod earth;
+#[allow(clippy::approx_constant, clippy::excessive_precision)]
+#[rustfmt::skip]
+mod elpmpp02_moon;
+mod fastmath;
 pub mod moon;
 pub mod solar;
 #[allow(clippy::excessive_precision)]
@@ -83,28 +87,32 @@ impl SkyState {
         let gast = earth::gast(t, eo, dpsi, eps);
         let eps_mean = earth::mean_obliquity(t);
         let rot_gast = DMat3::from_rotation_z(-gast);
-        let icrs_to_ecef = rot_gast * stars::icrs_to_tod(t.centuries(), dpsi, eps_mean, eps);
-        let aberration_ecef = rot_gast * earth_velocity_tod(t, eps) / C_AU_PER_DAY;
+        let icrs_to_tod = stars::icrs_to_tod(t.centuries(), dpsi, eps_mean, eps);
+        let icrs_to_ecef = rot_gast * icrs_to_tod;
+        let (earth_lbr, earth_rates) = sun::earth_heliocentric_with_rates(t);
+        let aberration_ecef =
+            rot_gast * earth_velocity_tod(earth_lbr, earth_rates, eps) / C_AU_PER_DAY;
 
-        let body = |lon: f64, lat: f64, dist: f64| {
-            let (ra, dec) = earth::ecliptic_to_equatorial(lon, lat, eps);
-            let pos_ecef = earth::tod_to_ecef(earth::radec_to_unit(ra, dec) * dist, gast);
+        let body = |pos_tod: DVec3| {
+            let dist = pos_tod.length();
+            let ra = pos_tod.y.atan2(pos_tod.x).rem_euclid(std::f64::consts::TAU);
+            let dec = (pos_tod.z / dist).asin();
             BodyState {
                 ra,
                 dec,
                 distance_m: dist,
-                pos_ecef,
+                pos_ecef: earth::tod_to_ecef(pos_tod, gast),
             }
         };
 
-        let (slon, slat, sr) = sun::sun_apparent_ecliptic(t, dpsi);
-        let (mlon, mlat, mdist) = moon::moon_geocentric(t);
+        let (slon, slat, sr) = sun::sun_apparent_from_earth(t, earth_lbr, dpsi);
+        let (sra, sdec) = earth::ecliptic_to_equatorial(slon, slat, eps);
         SkyState {
             t,
             earth_orientation: eo,
             gast,
-            sun: body(slon, slat, sr * AU_M),
-            moon: body(mlon + dpsi, mlat, mdist),
+            sun: body(earth::radec_to_unit(sra, sdec) * (sr * AU_M)),
+            moon: body(icrs_to_tod * moon::moon_geocentric(t)),
             sun_irradiance_toa: solar::sun_disc().irradiance_at(sr * AU_M).map(|e| e as f32),
             icrs_to_ecef,
             aberration_ecef,
@@ -170,16 +178,20 @@ pub fn az_el(lat: f64, lon: f64, observer: DVec3, target: DVec3) -> (f64, f64) {
 const C_AU_PER_DAY: f64 = 86_400.0 * 299_792_458.0 / AU_M;
 
 /// Earth's heliocentric velocity (au/day) in the true equator and equinox of
-/// date, by central difference of VSOP87D over +/- 0.5 day (the barycentric
+/// date, from VSOP87D and its analytic time derivative (the barycentric
 /// correction, about 0.01 km/s, is ignored: under 0.01 arcsec).
-fn earth_velocity_tod(t: Tt, eps_true: f64) -> DVec3 {
-    let h = 0.5;
-    let pos = |dt_days: f64| {
-        let ti = Tt(t.0 + (dt_days * 86_400e6) as i64);
-        let (l, b, r) = sun::earth_heliocentric(ti);
-        DVec3::new(r * b.cos() * l.cos(), r * b.cos() * l.sin(), r * b.sin())
-    };
-    let v_ecl = (pos(h) - pos(-h)) / (2.0 * h);
+fn earth_velocity_tod(
+    (l, b, r): (f64, f64, f64),
+    (dl, db, dr): (f64, f64, f64),
+    eps_true: f64,
+) -> DVec3 {
+    let (sl, cl) = l.sin_cos();
+    let (sb, cb) = b.sin_cos();
+    let v_ecl = DVec3::new(
+        dr * cb * cl - r * sb * db * cl - r * cb * sl * dl,
+        dr * cb * sl - r * sb * db * sl + r * cb * cl * dl,
+        dr * sb + r * cb * db,
+    );
     // Ecliptic of date to equator of date: rotate by -eps about x (passive R1(-eps)).
     DMat3::from_rotation_x(eps_true) * v_ecl
 }
