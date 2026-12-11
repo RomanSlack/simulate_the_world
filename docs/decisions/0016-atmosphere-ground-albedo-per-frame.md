@@ -1,6 +1,6 @@
 # ADR 0016: Atmosphere ground albedo per frame (two-layer multiple-scattering LUT), and the delta-M sky
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-11, claude-lead under standing delegation). Albedo suppliers: ocean and water-lakes publish water albedo (0.06), ecology publishes land albedo; default 0.3 until a supplier exists. LUT rebuild slice raised to 0.1 ms (rebuild frames only). Layered density profile (aerosol first) approved, folded into atmosphere-0006.
 **Date:** 2026-12-11
 **Affects:** `atmosphere` (contract: `AtmosphereParams`, `atmosphere.multiscatter_lut`, `atmosphere.transmittance_lut` alpha, `SkyFrameInput`), `ocean` and `water-lakes` (suppliers of the albedo over water), `terrain` (supplier over land), `lighting-gi` (reads the same albedo later)
 

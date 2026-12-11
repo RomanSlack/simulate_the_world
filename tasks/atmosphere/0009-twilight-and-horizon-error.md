@@ -2,7 +2,7 @@
 id: atmosphere-0009
 layer: atmosphere
 title: "Twilight 35% too bright and the horizon band 10 to 15% dark"
-status: review
+status: done
 owner: claude-agent-sky4
 branch: atmosphere/0008-0009-albedo-twilight
 claimed_at: 2026-12-11

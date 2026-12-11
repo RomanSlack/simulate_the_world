@@ -25,3 +25,7 @@ Spec representation (planet shape note) and open question 3: a sphere is exact n
 - Report the limb error at equator and pole views to answer whether the ellipsoid matters.
 - Any reported timing taken through `tools/gpu-lock` with the GPU kept busy and the power state recorded (AGENTS.md).
 - No em-dashes.
+
+## Lead note (2026-12-11)
+
+Approved by the lead: replace the single-exponential profiles with a layered density profile in the contract, aerosol first (high-altitude aerosol lights the twilight glow; libRadtran profiles take twilight from 19.5% to about 10%). Also re-measure the 3x3 colour matrix on the final model, and consider maritime aerosol over the sea.
