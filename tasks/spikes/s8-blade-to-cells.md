@@ -2,9 +2,9 @@
 id: spikes-s8
 layer: spikes
 title: "S8: zoom from a grass blade to its cells and stomata in real time"
-status: claimed
+status: done
 owner: claude-agent-s8
-branch: (agent worktree)
+branch: worktree-agent-a26966aa68c60a3e2
 claimed_at: 2026-12-10
 depends: []
 metric: GPU ms per frame along a 1 m to 10 um zoom; visual continuity across the handoffs
