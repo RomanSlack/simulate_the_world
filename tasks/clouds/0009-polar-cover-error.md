@@ -2,7 +2,7 @@
 id: clouds-0009
 layer: clouds
 title: Fix polar cover_vs_source cell-max error (0.28 vs 0.10)
-status: review
+status: done
 owner: claude-agent-polar
 branch: clouds/0009-polar-cover
 claimed_at: 2026-12-11
