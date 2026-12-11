@@ -1,25 +1,29 @@
 //! growth@2 evaluation and golden fixture (trees-conifer-0002), headless, CPU only.
 //!
-//!   conifer-eval measure <tag> [--seeds 1|2] [--quick] [--s5c] [--set k=v,...]
+//!   conifer-eval measure <tag> [--seeds 1|2] [--quick] [--s5c | --base growth@2] [--set k=v,...]
 //!       grow 4 open-grown 80-year firs (seed set 1: addresses 7-10, set 2: 21-24),
 //!       write arch.json and side-view coverage renders to $TC_MEASURE/<tag>
 //!       (default $STW_DATA/trees-conifer/measure); score with eval/score.py.
-//!       --s5c starts from spike S5c's final table instead of growth@2's;
+//!       the table is growth@3's unless --base growth@2 or --s5c;
 //!       --set overrides species parameters (exploration only, never replayed).
-//!   conifer-eval golden-author        write tests/golden/growth2.log.jsonl and growth2-expect.jsonl
-//!   conifer-eval golden-check [--threads N]   replay the golden log, one JSON line per (event, year)
+//!   conifer-eval golden-author [--version 2|3]   write tests/golden/growth<N>.log.jsonl and growth<N>-expect.jsonl
+//!   conifer-eval golden-check [--version 2|3] [--threads N]   replay the golden log, one JSON line per (event, year)
 //!   conifer-eval cold [--reps N]      cold replay of the golden open-grown tree on one thread
+//!   conifer-eval compare [--years N] [--spacing-mm S] [--foliage A,B,..] [--capture r95] [--base growth@2] [--set k=v,...]
+//!       world-state open question 3 for growth@2/3: centre tree of a 5x5 grow-stand vs the
+//!       same tree with the other 24 captured as neighbour cones at each foliage density
+//!       (mm of shoot per voxel), plus open grown. One JSON line per run.
 
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use stw_procgen_core::{CellKey, ObjectKey};
 use stw_trees_conifer::eval::{Optics, arch, render};
-use stw_trees_conifer::growth::v2::{S5_SEED, Species, Stand, square_stand, subalpine_fir};
-use stw_trees_conifer::GrowthSimV2;
+use stw_trees_conifer::growth::v2::{Neighbor, S5_SEED, Species, Stand, Tree, s5_key, square_stand, subalpine_fir};
+use stw_trees_conifer::{GrowthSimV2, GrowthSimV3};
 use stw_world_state::json::{Map, Value};
 use stw_world_state::layers::layer_id;
-use stw_world_state::{B3, Cache, Event, Inputs, Kind, Log, LogHeader, Sim, SimRegistry, SimTime, TICKS_PER_YEAR, Target, World};
+use stw_world_state::{B3, Cache, Event, Inputs, Kind, Log, LogHeader, Sim, SimId, SimRegistry, SimTime, TICKS_PER_YEAR, Target, World};
 
 /// 2020-01-01T12:00 TT (the Two Trees present).
 const PRESENT: i64 = 631_152_000_000_000;
@@ -40,6 +44,16 @@ fn has(name: &str) -> bool {
 fn loadavg() -> String {
     std::fs::read_to_string("/proc/loadavg").unwrap_or_default().split_whitespace().take(3).collect::<Vec<_>>().join(" ")
 }
+/// Growth version of the golden fixture (`--version`, default 2).
+fn golden_version() -> u32 {
+    flag("--version").map(|v| v.parse().expect("--version 2|3")).unwrap_or(2)
+}
+fn golden_sim(v: u32) -> SimId {
+    if v == 3 { GrowthSimV3::sim_id() } else { GrowthSimV2::sim_id() }
+}
+fn golden_author_name(v: u32) -> &'static str {
+    if v == 3 { "claude-agent-trees3" } else { AUTHOR }
+}
 fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
 }
@@ -50,8 +64,9 @@ fn main() {
         Some("golden-author") => golden_author(),
         Some("golden-check") => golden_check(),
         Some("cold") => cold(),
+        Some("compare") => compare(),
         _ => {
-            eprintln!("usage: conifer-eval measure|golden-author|golden-check|cold (see source header)");
+            eprintln!("usage: conifer-eval measure|golden-author|golden-check|cold|compare (see source header)");
             std::process::exit(2);
         }
     }
@@ -86,6 +101,14 @@ fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
             "leader_pm" => sp.leader_pm = n,
             "star_sun_pm" => op.star_sun = n as f64 / 1000.0,
             "star_shade_pm" => op.star_shade = n as f64 / 1000.0,
+            // One-sided needle area per metre of shoot in mm^2 per m, for growth and evaluation alike.
+            "needle_area_mm2" => {
+                sp.needle_area_per_m = n as f64 * 1e-6;
+                op.needle_area_per_m = sp.needle_area_per_m;
+            }
+            "tau_step_mm" => sp.tau_step_mm = n as u64,
+            "tip_radius_um" => sp.tip_radius_m = n as f64 * 1e-6,
+            "neighbor_foliage_mm" => sp.neighbor_foliage_mm = n as u32,
             _ => panic!("unknown --set key {k}"),
         }
     }
@@ -139,7 +162,13 @@ fn measure() {
     let alt = flag("--seeds").as_deref() == Some("2");
     let quick = has("--quick");
     let set = flag("--set").unwrap_or_default();
-    let base = if has("--s5c") { "s5c" } else { "growth@2" };
+    let base = if has("--s5c") {
+        "s5c"
+    } else if flag("--base").as_deref() == Some("growth@2") {
+        "growth@2"
+    } else {
+        "growth@3"
+    };
     let addrs: Vec<u64> = if quick { vec![7, 8] } else if alt { vec![21, 22, 23, 24] } else { vec![7, 8, 9, 10] };
     let root = std::env::var("TC_MEASURE").map(PathBuf::from).unwrap_or_else(|_| {
         PathBuf::from(std::env::var("STW_DATA").unwrap_or_else(|_| "/data/stw".into())).join("trees-conifer/measure")
@@ -153,7 +182,11 @@ fn measure() {
         .par_iter()
         .enumerate()
         .map(|(k, &addr)| {
-            let mut sp = if base == "s5c" { Species::s5c() } else { subalpine_fir() };
+            let mut sp = match base {
+                "s5c" => Species::s5c(),
+                "growth@2" => subalpine_fir(),
+                _ => stw_trees_conifer::growth::v3::subalpine_fir(),
+            };
             let mut op = Optics::default();
             apply_set(&mut sp, &mut op, &set);
             let t0 = Instant::now();
@@ -201,7 +234,7 @@ fn object(i: u32, j: u32, index: u32) -> Target {
     Target::Object(ObjectKey { cell: CellKey::new(4, 22, i, j), layer: layer_id("ecology").unwrap(), index })
 }
 
-fn grow_event(target: Target, salt: i64, neighbors: &[(i64, i64, i64, i64, &str, i64)]) -> Event {
+fn grow_event(v: u32, target: Target, salt: i64, neighbors: &[(i64, i64, i64, i64, &str, i64)]) -> Event {
     let mut params = Map::new();
     params.insert("species".into(), Value::str("abies-lasiocarpa"));
     params.insert("years".into(), Value::Int(YEARS));
@@ -215,17 +248,18 @@ fn grow_event(target: Target, salt: i64, neighbors: &[(i64, i64, i64, i64, &str,
     let mut prov = Map::new();
     prov.insert("fixture".into(), Value::str("trees-conifer-0002 golden: invented site, not a real tree"));
     inputs.fields.insert("provenance".into(), Value::Obj(prov));
-    Event::new(target, SimTime(PRESENT - YEARS * TICKS_PER_YEAR), Kind::Grow, GrowthSimV2::sim_id(), params, inputs, vec![], AUTHOR)
+    Event::new(target, SimTime(PRESENT - YEARS * TICKS_PER_YEAR), Kind::Grow, golden_sim(v), params, inputs, vec![], golden_author_name(v))
 }
 
 /// Tree A open grown with limb 1 of whorl 40 broken at year 52; tree B with three captured neighbours.
-fn golden_events() -> Vec<Event> {
-    let a = grow_event(object(123_604, 1_086_898, 70), 0, &[]);
+fn golden_events(v: u32) -> Vec<Event> {
+    let a = grow_event(v, object(123_604, 1_086_898, 70), 0, &[]);
     let mut p = Map::new();
     p.insert("whorl".into(), Value::Int(40));
     p.insert("limb".into(), Value::Int(1));
-    let brk = Event::new(a.target.clone(), SimTime(a.t.0 + 52 * TICKS_PER_YEAR), Kind::BreakLimb, GrowthSimV2::sim_id(), p, Inputs::hermetic(), vec![a.id], AUTHOR);
+    let brk = Event::new(a.target.clone(), SimTime(a.t.0 + 52 * TICKS_PER_YEAR), Kind::BreakLimb, golden_sim(v), p, Inputs::hermetic(), vec![a.id], golden_author_name(v));
     let b = grow_event(
+        v,
         object(125_694, 1_092_945, 80),
         3,
         &[(3200, 1500, 11800, 2400, "abies-lasiocarpa", 75), (-2600, -2900, 14600, 2900, "picea-engelmannii", 95), (500, -4100, 6200, 1500, "abies-lasiocarpa", 40)],
@@ -251,22 +285,23 @@ pub fn golden_hashes(world: &World, threads: usize) -> Vec<(String, i64, String)
     out
 }
 
-fn golden_world() -> World {
-    let log = Log::read(&golden_dir().join("growth2.log.jsonl")).unwrap();
+fn golden_world(v: u32) -> World {
+    let log = Log::read(&golden_dir().join(format!("growth{v}.log.jsonl"))).unwrap();
     World::from_events(log.events, SimTime(PRESENT), B3::default()).unwrap()
 }
 
 fn golden_author() {
-    let events = golden_events();
+    let v = golden_version();
+    let events = golden_events(v);
     let reg = registry();
     for e in &events {
         reg.resolve(&e.sim).unwrap().validate(e).unwrap();
         assert!(e.canonical_json().len() <= 1024);
     }
-    let log = Log { header: LogHeader { log_id: "trees-conifer-golden-growth2".into(), author: AUTHOR.into(), base: "NP-1991-2020@placeholder".into() }, events };
+    let log = Log { header: LogHeader { log_id: format!("trees-conifer-golden-growth{v}"), author: golden_author_name(v).into(), base: "NP-1991-2020@placeholder".into() }, events };
     std::fs::create_dir_all(golden_dir()).unwrap();
-    std::fs::write(golden_dir().join("growth2.log.jsonl"), log.to_jsonl()).unwrap();
-    let world = golden_world();
+    std::fs::write(golden_dir().join(format!("growth{v}.log.jsonl")), log.to_jsonl()).unwrap();
+    let world = golden_world(v);
     let mut text = String::new();
     for (ev, y, h) in golden_hashes(&world, std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)) {
         let mut m = Map::new();
@@ -276,13 +311,13 @@ fn golden_author() {
         text.push_str(&stw_world_state::json::canonical(&Value::Obj(m)));
         text.push('\n');
     }
-    std::fs::write(golden_dir().join("growth2-expect.jsonl"), &text).unwrap();
+    std::fs::write(golden_dir().join(format!("growth{v}-expect.jsonl")), &text).unwrap();
     print!("{text}");
 }
 
 fn golden_check() {
     let threads: usize = flag("--threads").and_then(|t| t.parse().ok()).unwrap_or(1);
-    for (ev, y, h) in golden_hashes(&golden_world(), threads) {
+    for (ev, y, h) in golden_hashes(&golden_world(golden_version()), threads) {
         let mut m = Map::new();
         m.insert("event".into(), Value::str(ev));
         m.insert("year".into(), Value::Int(y));
@@ -294,7 +329,7 @@ fn golden_check() {
 fn cold() {
     let reps: usize = flag("--reps").and_then(|t| t.parse().ok()).unwrap_or(3);
     // The golden open-grown tree alone (no break), replayed to the end of its grow.
-    let ev = golden_events().remove(0);
+    let ev = golden_events(2).remove(0);
     let end = GrowthSimV2.process_end(&ev);
     let world = World::from_events(vec![ev.clone()], SimTime(PRESENT), B3::default()).unwrap();
     let reg = registry();
@@ -310,4 +345,82 @@ fn cold() {
     }
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
     println!("{{\"cold_replay_s_median\":{:.3},\"cold_replay_s_min\":{:.3},\"reps\":{reps},\"loadavg_end\":\"{}\"}}", times[times.len() / 2], times[0], loadavg());
+}
+
+// ------------------------------------------------------------- compare (world-state open question 3)
+
+fn tree_nums(t: &Tree) -> (i64, i64, usize) {
+    let base = t.nodes[0].pos;
+    let (mut h, mut r2) = (0i64, 0i64);
+    for n in &t.nodes {
+        if n.order == 0 {
+            h = h.max((n.pos[2] - base[2]) as i64);
+        }
+        let (dx, dy) = ((n.pos[0] - base[0]) as i64, (n.pos[1] - base[1]) as i64);
+        r2 = r2.max(dx * dx + dy * dy);
+    }
+    (h / 1000, r2.isqrt() / 1000, t.nodes.len() - 1)
+}
+
+fn compare() {
+    let years: u16 = flag("--years").and_then(|y| y.parse().ok()).unwrap_or(80);
+    let spacing: i32 = flag("--spacing-mm").and_then(|y| y.parse().ok()).unwrap_or(2500);
+    let foliage: Vec<u32> = flag("--foliage").unwrap_or_else(|| "306".into()).split(',').map(|x| x.parse().expect("foliage mm")).collect();
+    let set = flag("--set").unwrap_or_default();
+    let g2 = flag("--base").as_deref() == Some("growth@2");
+    let table = || {
+        let mut sp = if g2 { subalpine_fir() } else { stw_trees_conifer::growth::v3::subalpine_fir() };
+        apply_set(&mut sp, &mut Optics::default(), &set);
+        sp
+    };
+    let base = if g2 { "growth@2" } else { "growth@3" };
+    let members = square_stand(7, 5, spacing * 1000);
+    let c = 12; // centre of 5x5
+    let la = loadavg();
+    let t0 = Instant::now();
+    let mut stand = Stand::seeded(S5_SEED, &members, table());
+    while stand.year < years {
+        stand.step();
+    }
+    let (sh, sr, ss) = tree_nums(&stand.trees[c]);
+    println!(
+        "{{\"run\":\"grow-stand\",\"base\":\"{base}\",\"set\":\"{set}\",\"spacing_mm\":{spacing},\"years\":{years},\"height_mm\":{sh},\"crown_r_mm\":{sr},\"segments\":{ss},\"secs\":{:.1},\"loadavg\":\"{la}\"}}",
+        t0.elapsed().as_secs_f64()
+    );
+    let (_, cx, cy) = members[c];
+    let key = s5_key(S5_SEED, members[c].0);
+    // Captured crown radius: the farthest node (growth@1's compare), or with
+    // `--capture r95` the 95th percentile foliage radius (closer to a crown-area radius).
+    let r95 = flag("--capture").as_deref() == Some("r95");
+    let captured: Vec<Neighbor> = (0..25)
+        .filter(|&k| k != c)
+        .map(|k| {
+            let (h, rmax, _) = tree_nums(&stand.trees[k]);
+            let r = if r95 { (arch::measure(&stand.trees[k], stand.year, &stand.sp, &Optics::default()).crown_radius95_m * 1000.0) as i64 } else { rmax };
+            Neighbor { de_um: ((members[k].1 - cx) as i64 / 1000) * 1000, dn_um: ((members[k].2 - cy) as i64 / 1000) * 1000, height_mm: h, crown_r_mm: r, species: 0, age_yr: years as u32 }
+        })
+        .collect();
+    let mut runs: Vec<(String, Vec<Neighbor>, u32)> = foliage.iter().map(|&f| (format!("captured-{f}"), captured.clone(), f)).collect();
+    runs.push(("open".into(), Vec::new(), 0));
+    for (name, nb, f) in runs {
+        let mut sp = table();
+        if f > 0 {
+            sp.neighbor_foliage_mm = f;
+        }
+        let t0 = Instant::now();
+        let mut s = Stand::with_species(&[(members[c].0, key, 0, 0)], nb, years, sp);
+        while s.year < years {
+            s.step();
+        }
+        let (h, r, n) = tree_nums(&s.trees[0]);
+        let pct = |a: i64, b: i64| 100.0 * (a - b) as f64 / b as f64;
+        println!(
+            "{{\"run\":\"{name}\",\"height_mm\":{h},\"crown_r_mm\":{r},\"segments\":{n},\"d_height_pct\":{:.1},\"d_crown_r_pct\":{:.1},\"d_segments_pct\":{:.1},\"secs\":{:.1},\"loadavg\":\"{}\"}}",
+            pct(h, sh),
+            pct(r, sr),
+            pct(n as i64, ss as i64),
+            t0.elapsed().as_secs_f64(),
+            loadavg()
+        );
+    }
 }

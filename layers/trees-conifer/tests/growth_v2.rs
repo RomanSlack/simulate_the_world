@@ -210,7 +210,7 @@ fn growth_code_uses_only_basic_ieee_ops() {
         "mul_add", ".sin(", ".cos(", ".tan(", ".exp(", ".exp2(", ".ln(", ".log(", ".log2(", ".log10(", ".powf(", ".powi(", ".atan(", ".atan2(", ".asin(",
         ".acos(", ".hypot(", ".cbrt(", ".sinh(", ".cosh(", ".tanh(", ".sin_cos(", ".exp_m1(", ".ln_1p(", "libm::", "f64::sin", "f64::exp",
     ];
-    for f in ["src/growth/v1.rs", "src/growth/v2.rs"] {
+    for f in ["src/growth/v1.rs", "src/growth/v2.rs", "src/growth/v3.rs"] {
         let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(f)).unwrap();
         // Code only: comments may name what is avoided.
         let code: String = src.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");

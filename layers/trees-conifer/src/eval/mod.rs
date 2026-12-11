@@ -10,11 +10,10 @@ pub mod render;
 /// widths (S5c values; sources in the layer README).
 #[derive(Clone, Copy, Debug)]
 pub struct Optics {
-    /// One-sided needle area per metre of foliated shoot, m^2 (S5 assumption).
+    /// One-sided (projected) needle area per metre of foliated shoot, m^2:
+    /// growth@3's measured value (Sanchez, Hughes and Smith 2016), used for
+    /// leaf area, the render's shoot widths and growth@3's sapwood alike.
     pub needle_area_per_m: f64,
-    pub needle_len_m: f64,
-    pub needle_w_m: f64,
-    pub needles_per_m: f64,
     /// Shoot silhouette to total needle area ratio (STAR), sun and shade shoots.
     pub star_sun: f64,
     pub star_shade: f64,
@@ -27,10 +26,7 @@ pub struct Optics {
 impl Default for Optics {
     fn default() -> Optics {
         Optics {
-            needle_area_per_m: 0.05,
-            needle_len_m: 0.020,
-            needle_w_m: 0.0014,
-            needles_per_m: 1200.0,
+            needle_area_per_m: crate::growth::v3::NEEDLE_AREA_PER_M,
             star_sun: 0.28,
             star_shade: 0.28,
             total_over_proj: 3.21,
