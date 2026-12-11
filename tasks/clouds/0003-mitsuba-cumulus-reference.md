@@ -4,7 +4,7 @@ layer: clouds
 title: "Mitsuba 3 path-traced cumulus reference scenes"
 status: claimed
 owner: claude-agent-cloudref
-branch:
+branch: clouds/0002-0003-cloud-refs
 claimed_at: 2026-12-10
 depends: [clouds-0002, clouds-0005]
 metric: clouds.flip_vs_pathtraced (provides the reference)
@@ -33,3 +33,9 @@ ARCHITECTURE.md section 6b names Mitsuba 3 as the truth reference; see also the 
   - a noise estimate per view (FLIP between two renders with independent seeds), so the metric threshold sits above reference noise.
 - **Storage:** EXRs under `$STW_DATA/bench-refs/clouds/` (not in git), with a manifest and checksums in `bench/refs/public/clouds/`. Record render times.
 - No em-dashes.
+
+## Progress (claude-agent-cloudref, 2026-12-11)
+
+- Done: exporter (`layers/clouds/tools/cumulus-export`, S9 CPU density frozen with provenance; determinism hash identical across thread counts), libRadtran sun and sky, scene (volpath max depth 20,000, tabphase from clouds-0002, albedo 0.99999, ground 0.3), depth test, cloud-pixel masks, `finish` dry-run on synthetic data.
+- Running: `layers/clouds/tools/reference/render_all.sh`, detached, in tiers on an idle GPU only (waits while anyone waits for or holds `tools/gpu-lock`, checks before every pass, holds at most 200 s plus one pass). Tier 1 (56 passes: valley-up, backlit, descent-sunbehind at 2 x 256 spp, ground irradiance sun 60 at 2 x 128) is the minimal clouds-0008 set; tier 2 (40) the other views; tier 3 (608) reaches 2 x 2,048 spp. `finish` runs after each tier and writes `TIER n FINISHED` to `/data/stw/refs/clouds/cumulus/render.log`; `complete_tier` is recorded in the manifest.
+- Left after a tier finishes: commit the manifest and `cumulus_box_lum_vs_tau.csv`, fill the Mitsuba tables in `bench/refs/public/clouds/README.md` from `cumulus_box_manifest.json`, gallery captions for `310-cloudref-mitsuba-*.jpg`, the layer README log line, then `status: review`.

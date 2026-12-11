@@ -1,0 +1,15 @@
+[package]
+name = "cumulus-export"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Offline reference tool for clouds-0003 (Mitsuba cumulus-box). Not an engine crate and
+# not a workspace member; never imported by engine code.
+[workspace]
+
+[dependencies]
+glam = "0.30"
+
+[profile.release]
+debug = 0

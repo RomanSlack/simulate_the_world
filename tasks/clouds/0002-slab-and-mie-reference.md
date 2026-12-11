@@ -2,9 +2,9 @@
 id: clouds-0002
 layer: clouds
 title: "libRadtran slab-cloud reference tables and Mie phase tables"
-status: claimed
+status: review
 owner: claude-agent-cloudref
-branch:
+branch: clouds/0002-0003-cloud-refs
 claimed_at: 2026-12-10
 depends: [clouds-0001]
 metric: clouds.slab_reflectance_err (provides the reference)
@@ -32,3 +32,10 @@ See the spec's Metrics section. `atmosphere-0002` already sets up libRadtran (GP
 - **Phase tables:** Mie phase functions (0 to 180 deg, 0.1 deg steps near the forward peak) for the three radii, and the fitted Jendersie and d'Eon parameters for each, with the fit error.
 - **Cross-check:** one case (tau 16, sun 0 deg) agrees within 2% with an independent CPU Monte Carlo slab integrator.
 - No em-dashes.
+
+## Outcome (claude-agent-cloudref, for review)
+
+- All cases run, plus extras for clouds-0008 (tau 10, 32, 100, 128; sun zenith 30; view zenith 0 to 75 deg x 5 azimuths). Tables 2.2 MB in `bench/refs/public/clouds/`; generator `layers/clouds/tools/reference/slab_ref.py`; README there has the inputs, the checks and what a replacement model must match.
+- **Deviation:** `wc_properties` crashes uvspec 2.0.6 for `mie`-tool tables, so the same MIEV0 Legendre moments go in through `wc_file moments` (identical physics). The atmosphere case is run twice (`gas`, and `aerosol` without intensity correction) because libRadtran refuses moment-based correction with OPAC.
+- **Cross-check:** fluxes 0.13 to 0.14%; 50 of 52 radiances within 1.5%; exact backscatter (nadir, glory) 2.1%, so the 2% criterion holds for everything except that one direction. DISORT's exact-forward transmitted radiance (scattering angle 0) is wrong for tau 4 to 16; the README gives the filtering rule, and `clouds.slab_reflectance_err` should use the 10 deg view for transmittance at sun zenith 0.
+- **Phase tables:** 0.1 deg everywhere; independent BHMIE vs MIEV0 median 0.5%. Jendersie and d'Eon published fit misplaces 13 to 14% of the energy; a refit 8%.
