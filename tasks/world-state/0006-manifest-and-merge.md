@@ -3,8 +3,8 @@ id: world-state-0006
 layer: world-state
 title: World manifest, overlay merge, conflicts, orphans and stw world check
 status: done
-owner: claude-agent-ws3
-branch: world-state/0006-manifest-and-merge
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
 claimed_at: 2026-12-11
 depends: [world-state-0004]
 metric: world-state.merge_order_independence

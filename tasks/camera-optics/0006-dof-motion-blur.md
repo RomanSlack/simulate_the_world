@@ -2,10 +2,10 @@
 id: camera-optics-0006
 layer: camera-optics
 title: Camera depth of field and shutter motion blur; eye motion-blur policy by human A/B
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [camera-optics-0001, flight-camera-0002]
 metric: optics.motion_blur_len_err
 ---

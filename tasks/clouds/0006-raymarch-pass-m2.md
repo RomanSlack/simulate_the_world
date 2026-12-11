@@ -2,10 +2,10 @@
 id: clouds-0006
 layer: clouds
 title: "Cloud ray-march passes in the frame graph (M2 placeholder)"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-clouds3
+branch: clouds/0006-raymarch-m2
+claimed_at: 2026-12-11
 depends: [spikes-s9, clouds-0005, render-core-0003, atmosphere-0005]
 metric: pass.clouds
 ---

@@ -2,10 +2,10 @@
 id: ecology-0005
 layer: ecology
 title: stw-ecology crate, community fields with terrain-conditioned downscaling of BpS
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-eco2
+branch: ecology/0005-community-field
+claimed_at: 2026-12-11
 depends: [ecology-0003, terrain-0005]
 metric: ecology/bps_agreement_30m
 ---

@@ -2,10 +2,10 @@
 id: trees-conifer-0006
 layer: trees-conifer
 title: Needle and bark surface lattices (B5) and the stomatal-band handoff to micro-plant (B6)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [trees-conifer-0002]
 metric: trees-conifer/needle_anatomy_err
 ---

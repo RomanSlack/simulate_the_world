@@ -2,10 +2,10 @@
 id: planet-shape-0006
 layer: planet-shape
 title: Orbit limb test: rendered silhouette against the analytic ellipsoid
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [planet-shape-0004, core-coords-0002]
 metric: planet-shape/limb_px_err
 ---

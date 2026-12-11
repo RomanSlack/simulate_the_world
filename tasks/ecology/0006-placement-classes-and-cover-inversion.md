@@ -2,10 +2,10 @@
 id: ecology-0006
 layer: ecology
 title: Placement classes on procgen-core placement, cover-density inversion, species and integer survival
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [ecology-0002, ecology-0005, procgen-core-0008]
 metric: ecology/aggregate_cover_err
 ---

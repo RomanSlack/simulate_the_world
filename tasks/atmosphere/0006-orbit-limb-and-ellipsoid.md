@@ -2,10 +2,10 @@
 id: atmosphere-0006
 layer: atmosphere
 title: "Orbit view: per-pixel ray march above 100 km, nadir-fitted sphere, limb test"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [atmosphere-0002, atmosphere-0005]
 metric: atmosphere.limb_profile_err
 ---

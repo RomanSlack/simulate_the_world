@@ -3,9 +3,9 @@ id: render-core-0006
 layer: render-core
 title: "Integrate GPU-driven node selection from spike S1b"
 status: blocked
-owner:
-branch:
-claimed_at:
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [spikes-s1b, render-core-0005]
 metric: render.cpu_selection_ms
 ---

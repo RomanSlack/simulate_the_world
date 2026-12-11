@@ -2,10 +2,10 @@
 id: celestial-0007
 layer: celestial
 title: GPU pass celestial.sky (discs, stars, Milky Way, refraction) in the frame graph
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-celestial3
+branch: celestial/0007-sky-pass
+claimed_at: 2026-12-11
 depends: [celestial-0004, celestial-0005, render-core-0003, atmosphere-0003, core-coords-0006]
 metric: pass.celestial
 ---

@@ -2,10 +2,10 @@
 id: terrain-0006
 layer: terrain
 title: Procedural refinement below data with the consistency test
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky5
+branch: atmosphere/0006-orbit-limb
+claimed_at: 2026-12-11
 depends: [terrain-0005, procgen-core-0006]
 metric: terrain/consistency_height_bias
 ---
