@@ -17,7 +17,11 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 
-const FOV_Y_DEG: f64 = 40.0;
+/// Vertical field of view (deg); `--fov` overrides (S17 matches the Dive app's 60).
+fn fov_y_deg() -> f64 {
+    static F: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| Args::parse().f("fov", 40.0))
+}
 const OUT: &str = "../../out/s10";
 
 #[repr(C)]
@@ -199,8 +203,10 @@ fn load_site(name: &str, calib: bool) -> Site {
     bands.push((0.5, r1 * ratio));
     const NOISE_RMS: f64 = 0.22; // RMS of gnoise with unit gradients (checked with the probe spectrum)
     let mut nt = 0;
+    // S17: --terr-max L drops terrain octaves with band period above L m (f32 height precision at mm range)
+    let terr_max = Args::parse().f("terr-max", 1e9);
     for (l, r) in &bands {
-        if nt < 12 {
+        if nt < 12 && *l <= terr_max {
             buf.terr[nt] = [(*l * 1.41) as f32, (*r / NOISE_RMS) as f32, 0.0, 0.0];
             nt += 1;
         }
@@ -293,8 +299,10 @@ fn load_site(name: &str, calib: bool) -> Site {
     let hmax_all = if n > 0 { buf.oct[0].kx[2] } else { 0.0 };
     buf.misc = [s["lichen"].as_f64().unwrap_or(0.0) as f32, n_lith as f32, 0.0, hmax_all];
     let sun = &s["sun"];
-    let el = sun["elev_deg"].as_f64().unwrap().to_radians();
-    let az = sun["azim_deg"].as_f64().unwrap().to_radians();
+    // S17: --sun-el / --sun-az (deg, azimuth from north clockwise) override the site's bench sun
+    let args = Args::parse();
+    let el = args.f("sun-el", sun["elev_deg"].as_f64().unwrap()).to_radians();
+    let az = args.f("sun-az", sun["azim_deg"].as_f64().unwrap()).to_radians();
     let sun_dir = DVec3::new(az.sin() * el.cos(), az.cos() * el.cos(), el.sin());
     let slope_tan = s["slope_deg"].as_f64().unwrap().to_radians().tan();
     // fBm-only alternative: amplitude at 0.25 m continuing research 05 beta(1-4 m)
@@ -952,7 +960,7 @@ fn cam_at(site: &Site, target: DVec3, d: f64, elev: f64, az: f64) -> Cam {
 }
 
 fn pix_angle(h: u32) -> f64 {
-    2.0 * (FOV_Y_DEG.to_radians() * 0.5).tan() / h as f64
+    2.0 * (fov_y_deg().to_radians() * 0.5).tan() / h as f64
 }
 
 struct Opts {
@@ -971,7 +979,7 @@ struct Opts {
 }
 
 fn globals(site: &Site, gpu: &Gpu, cam: &Cam, o: &Opts) -> Globals {
-    let th = (FOV_Y_DEG.to_radians() * 0.5).tan();
+    let th = (fov_y_deg().to_radians() * 0.5).tan();
     let aspect = gpu.w as f64 / gpu.h as f64;
     let right = cam.fwd.cross(cam.up).normalize();
     let fbm = (o.flags & 512) != 0;
@@ -1031,11 +1039,17 @@ fn find_target(gpu: &Gpu, site: &Site, o: &Opts) -> (f64, f64) {
     let sp = 0.02 / n as f64;
     g.probe = [-0.01, -0.01, sp as f32, n as f32];
     let v = gpu.probe(&g, n);
+    // S17: --target-kind KIND keeps only points whose top grain is of that kind (e.g. sand)
+    let kind = Args::parse().s("target-kind", "");
     let mut best = (f64::MIN, 0.0, 0.0);
     for (i, p) in v.iter().enumerate() {
         let x = -0.01 + (i as u32 % n) as f64 * sp;
         let y = -0.01 + (i as u32 / n) as f64 * sp;
         let rel = p[0] as f64 - site.slope_tan * x;
+        let top = p[1] as usize;
+        if !kind.is_empty() && site.kinds.get(top).map(|k| k != &kind).unwrap_or(true) {
+            continue;
+        }
         if rel > best.0 {
             best = (rel, x, y);
         }
@@ -1080,6 +1094,80 @@ fn descent_cam(site: &Site, gpu: &Gpu, o: &Opts, tx: f64, ty: f64, t: f64) -> Ca
     let foot = d * pix_angle(gpu.h);
     let z = height_at(gpu, site, o, tx, ty, foot);
     cam_at(site, DVec3::new(tx, ty, z), d, elev, az)
+}
+
+fn smooth01(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// S17 (orbit to rock): cameras matched to the Dive app at the handoff, one per
+/// video frame at `--fps`, until the slant distance reaches 1 mm. World heading and
+/// pitch (deg, x east, y north, z up). The vertical gap above the mean slope plane
+/// starts at `--h0` (the app's D at the first S10 frame) and shrinks at the app's
+/// measured rate `--rate0` (decades/s), easing to `--rate1` (the path's own decade
+/// per 5 s) over `--ramp` s. Pitch holds through the 1 s dissolve, then eases to `--pitch1`.
+fn s17_cams(a: &Args, site: &Site, gpu: &Gpu, o: &Opts, tx: f64, ty: f64) -> Vec<Cam> {
+    let fps = a.f("fps", 100.0);
+    let (r0, r1, ramp) = (a.f("rate0", 0.146), a.f("rate1", 0.2), a.f("ramp", 3.0));
+    let head = a.f("heading", 90.0).to_radians();
+    let (p0, p1) = (a.f("pitch0", -20.0), a.f("pitch1", -30.0));
+    let np = DVec3::new(-site.slope_tan, 0.0, 1.0).normalize();
+    let mut lh = a.f("h0", 2.8).log10();
+    let mut t = 0.0;
+    let mut cams = Vec::new();
+    loop {
+        let p = (p0 + (p1 - p0) * smooth01((t - 1.0) / 9.0)).to_radians();
+        let fwd = DVec3::new(p.cos() * head.sin(), p.cos() * head.cos(), p.sin());
+        // slant distance along the view to the plane z = slope_tan x, from h above it
+        let d = 10f64.powf(lh) / (site.slope_tan * fwd.x - fwd.z);
+        if d <= 0.001 {
+            break;
+        }
+        let z = height_at(gpu, site, o, tx, ty, d * pix_angle(gpu.h));
+        let target = DVec3::new(tx, ty, z);
+        let up = (DVec3::Z - fwd * fwd.z).normalize();
+        cams.push(Cam { target, pos: target - fwd * d, fwd, up, dist: d, elev: (-fwd.dot(np)).asin() });
+        lh -= (r0 + (r1 - r0) * smooth01(t / ramp)) / fps;
+        t += 1.0 / fps;
+    }
+    cams
+}
+
+/// Median Rec. 709 luma (8-bit display values) over the central region used to
+/// match the app's handoff frame: x 10 to 90%, y 25 to 95% (leaves out the app's
+/// sky corner at the top left).
+fn region_median_luma(rgb: &[u8], stride: usize, w: u32, h: u32) -> f64 {
+    let mut v = Vec::new();
+    for y in (h * 25 / 100)..(h * 95 / 100) {
+        for x in (w / 10)..(w * 9 / 10) {
+            let i = (y as usize * w as usize + x as usize) * stride;
+            v.push(0.2126 * rgb[i] as f64 + 0.7152 * rgb[i + 1] as f64 + 0.0722 * rgb[i + 2] as f64);
+        }
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[v.len() / 2]
+}
+
+/// S17: exposure so S10's frame `k` has the same median display luma as the app
+/// frame in `png` (bisection in log exposure). Returns (exposure, target, reached).
+fn match_exposure(gpu: &Gpu, site: &Site, o: &Opts, cam: &Cam, png: &str, auto: f32) -> (f32, f64, f64) {
+    let img = image::open(png).expect("match png").to_rgb8();
+    assert_eq!((img.width(), img.height()), (gpu.w, gpu.h), "match png size");
+    let target = region_median_luma(img.as_raw(), 3, gpu.w, gpu.h);
+    let at = |e: f64| {
+        let mut g = globals(site, gpu, cam, o);
+        g.sky[0] = e as f32;
+        let (_, im) = gpu.render(&g, 1, true);
+        region_median_luma(&im.unwrap(), 4, gpu.w, gpu.h)
+    };
+    let (mut lo, mut hi) = ((auto as f64 / 64.0).ln(), (auto as f64 * 64.0).ln());
+    for _ in 0..24 {
+        let mid = 0.5 * (lo + hi);
+        if at(mid.exp()) < target { lo = mid } else { hi = mid }
+    }
+    let e = (0.5 * (lo + hi)).exp();
+    (e as f32, target, at(e))
 }
 
 fn luma_blocks(img: &[u8], w: u32, h: u32, b: u32) -> Vec<f64> {
@@ -1285,13 +1373,19 @@ fn descent(a: &Args, site_name: &str, w: u32, h: u32, quick: bool) {
     let o = opts(a);
     let tag = a.s("tag", "base");
     let (tx, ty) = find_target(&gpu, &site, &o);
-    let cams: Vec<Cam> = (0..frames).map(|i| descent_cam(&site, &gpu, &o, tx, ty, i as f64 / (frames - 1) as f64)).collect();
+    let cams: Vec<Cam> = if a.has("s17") {
+        s17_cams(a, &site, &gpu, &o, tx, ty)
+    } else {
+        (0..frames).map(|i| descent_cam(&site, &gpu, &o, tx, ty, i as f64 / (frames - 1) as f64)).collect()
+    };
+    let frames = cams.len() as u32;
     let video = a.has("video");
     let mut ff = if video {
         let path = format!("{OUT}/descent_{site_name}_{tag}.mp4");
+        let (fps, crf) = (a.s("fps", "60"), a.s("crf", "20"));
         Some(
             std::process::Command::new("ffmpeg")
-                .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", "60", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", &path])
+                .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-r", &fps, "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", &crf, "-threads", "4", &path])
                 .stdin(std::process::Stdio::piped())
                 .spawn()
                 .expect("ffmpeg"),
@@ -1299,7 +1393,20 @@ fn descent(a: &Args, site_name: &str, w: u32, h: u32, quick: bool) {
     } else {
         None
     };
-    let expo = { let g0 = globals(&site, &gpu, &cams[0], &o); auto_exposure(&gpu, &g0) };
+    let auto = { let g0 = globals(&site, &gpu, &cams[0], &o); auto_exposure(&gpu, &g0) };
+    // S17: --expo fixes the exposure; --match-png APP.png solves it so frame
+    // --match-frame has the app frame's median display luma
+    let expo = if let Some(e) = a.kv.get("expo") {
+        e.parse().unwrap()
+    } else if let Some(png) = a.kv.get("match-png") {
+        let k = (a.u("match-frame", 50) as usize).min(cams.len() - 1);
+        let (e, target, got) = match_exposure(&gpu, &site, &o, &cams[k], png, auto);
+        println!("s17 exposure match: frame {k} d {:.3} m, app median luma {target:.1}, S10 {got:.1}, exposure {e:.4} vs auto {auto:.4} ({:+.2} stops)", cams[k].dist, (e / auto).log2());
+        e
+    } else {
+        auto
+    };
+    println!("descent {site_name} {tag}: {frames} frames, d {:.4} -> {:.4} m, exposure {expo:.4} (auto {auto:.4})", cams[0].dist, cams[cams.len() - 1].dist);
     // warm-up: untimed frames at the start pose, at least `warm` seconds (S10b:
     // fast frames need a time-based warm-up for the clocks to settle)
     let tw = std::time::Instant::now();

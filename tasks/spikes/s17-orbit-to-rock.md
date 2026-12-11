@@ -2,7 +2,7 @@
 id: s17-orbit-to-rock
 layer: spikes
 title: S17, orbit to a rock grain on the Twin Peaks summit, live engine plus S10 talus
-status: claimed
+status: review
 owner: claude-agent-dive2
 branch: spikes/s17-orbit-to-rock
 claimed_at: 2026-12-11
