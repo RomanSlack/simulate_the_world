@@ -172,6 +172,15 @@ def a_seeds(tag):
     return json.loads((OUT / tag / "arch.json").read_text())["addresses"]
 
 
+def seeds_label(addrs):
+    """Seed set name for the log: 1 (7-10), 2 (21-24), else the address list (climb set)."""
+    if addrs == [21, 22, 23, 24]:
+        return "2"
+    if addrs == [7, 8, 9, 10]:
+        return "1"
+    return "climb16 (101-116)" if addrs == list(range(101, 117)) else ",".join(map(str, addrs))
+
+
 def brief(res):
     t = res["tune"]
     return f"{res['tag']:24s} score {t['score']:6.2f} (A {t['groups']['A']:.1f} S {t['groups']['S']:.1f} I {t['groups']['I']:.1f}) holdout {res['holdout']['score']:6.2f}"
@@ -203,7 +212,7 @@ def main():
             "gaps_lower_mid_upper": [res["tune"]["metrics"][k]["value"] for k in ("gap_lower", "gap_mid", "gap_upper")],
             "fill_ratio": res["tune"]["metrics"]["fill_ratio"]["value"],
             "arch": {k: v["value"] for k, v in res["arch"].items()},
-            "seeds": "2" if a_seeds(tag) == [21, 22, 23, 24] else "1",
+            "seeds": seeds_label(a_seeds(tag)),
             "grow_s_median": round(float(np.median(res["grow_s"])), 3),
             "loadavg": res["loadavg"][0],
             "verdict": verdict,
