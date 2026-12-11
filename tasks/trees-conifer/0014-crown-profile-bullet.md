@@ -2,7 +2,7 @@
 id: trees-conifer-0014
 layer: trees-conifer
 title: growth@5, bullet-shaped crown profile (lower third near-columnar), without losing held-out realism
-status: review
+status: done
 owner: claude-agent-trees7
 branch: trees-conifer/0014-crown-bullet
 claimed_at: 2026-12-11
@@ -39,3 +39,11 @@ growth@5 (`growth::v5`, `GrowthSimV5`, golden `tests/golden/growth5.*`): first-o
 | density top third / rest (Brown 2.0) | 3.9 | 4.1 |
 
 Acceptance: (1) not met: shape 49 to 50, not 70; lower-third MAE 0.067, not 0.03 (the paper's trees are stand-grown and half the width, so a wider lower crown moves away). A run reaching 76 to 78 exists (`c03`) but costs 3.4 to 4.1 held-out points on all four tree sets. The photos' own median scores 63 against the beta curve, so 70 to 80 conflicts with the photo evidence above z 0.5. (2) met: held out up on both gate sets. (3) met within 0.01 (the 0.3 to 0.4 bin is 0.01 over). (4) reported, moved away (3.9 to 4.1). (5) done: experiments.jsonl, README log and metrics, gallery 660 to 662, journal.
+
+## Lead decisions (2026-12-11)
+
+- growth@5 accepted as the default: held-out realism rose (76.21 / 77.52 vs 75.57 / 77.28) and the lower crown is near-columnar. Acceptance 1 (shape 70) not met and not required: the target was set by the lead against the Ferrarese 2015 beta curve, which describes stand-grown trees about half as wide; for open-grown fir the held-out photos are the authority.
+- From now on crown shape is scored against the photos' median profile (58.4 now) as the primary shape evidence; the beta-curve score stays a secondary diagnostic.
+- c03 (shape 76 to 78) rejected: it costs 3.4 to 4.1 held-out points.
+- Height over FVS 0.733 vs the 0.75 bound: accepted as a known side cost; revisit with the neighbour refit.
+- Follow-ups: rustfmt.toml for the workspace (do not run cargo fmt on this crate until then), refit captured-neighbour constants for growth@5.
