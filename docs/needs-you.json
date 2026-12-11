@@ -8,20 +8,6 @@
       "do": "Photograph at least 3 subalpine firs that grow in the open (not in a dense stand), from the side, whole tree from base to tip, with plain sky behind it. Wasatch (Twin Peaks, Brighton, Alta) is ideal. Phone photos are fine. Several trees beat several angles of one tree. Put the location in the filename if you can.",
       "drop": "fir-photos",
       "need_files": 3
-    },
-    {
-      "id": "gpu-clocks",
-      "title": "Pin the GPU clock (one-time, needs your password)",
-      "why": "The GPU drops to a low power state between frames, which makes timings jump around by up to 4x. Locking the clock makes every speed number trustworthy.",
-      "do": "Run in a terminal: sudo nvidia-smi -pm 1 && sudo nvidia-smi -lgc 2500,2835   (undo any time with: sudo nvidia-smi -rgc)",
-      "check": "persistence"
-    },
-    {
-      "id": "microscope",
-      "title": "Decide: what the microscope shows of a grass blade",
-      "why": "At the cell level there are two honest looks. Reflected light shows the intact blade you flew down to (darker, mostly surface). A peel shows the pretty see-through cell layer, but that means cutting a layer off the blade (a recorded world event).",
-      "do": "Write 'microscope: reflected' or 'microscope: peel' in answers.txt (or tell me in chat). Default if you say nothing: reflected light at 10x.",
-      "answer_key": "microscope"
     }
   ]
 }
