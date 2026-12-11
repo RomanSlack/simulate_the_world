@@ -398,16 +398,22 @@ def stage_finish():
     import mitsuba as mi
     from PIL import Image
 
-    mi.set_variant("cuda_ad_rgb")
+    mi.set_variant("scalar_rgb")  # only writes EXRs; no GPU needed
     exp = json.loads((WORK / "export.json").read_text())
     manifest = dict(task="clouds-0003", generator="layers/clouds/tools/reference/cumulus_ref.py",
                     exporter="layers/clouds/tools/cumulus-export (frozen copy of the S9 CPU density, see s9_density.rs)",
-                    mitsuba=mi.__version__, variant="cuda_ad_rgb", integrator=f"volpath max_depth {MAX_DEPTH}, no Russian roulette",
+                    mitsuba=mi.__version__, variant="cuda_ad_rgb (renders)", integrator=f"volpath max_depth {MAX_DEPTH}, no Russian roulette",
                     volume=dict(path=str(VOL), sha256=exp["sha256_file"], sha256_quantised_1em4_per_m=exp["sha256_quantised_1em4_per_m"],
                                 dims=[320, 320, 160], voxel_m=25.0, box_km=[[-4, 4], [-4, 4], [2, 6]], stats=exp["stats"],
                                 seed="0x5339 (S9)", centre="40.668 N, 111.660 W (S9 descent column), ENU frame",
                                 taper="smoothstep(0, 400 m, distance to the nearest side wall)"),
-                    sun=dict(elevation_deg=SUN_EL, azimuth_deg=SUN_AZ), units="linear Rec.709 RGB radiance, Y-normalised W m^-2 sr^-1 (x683 = cd/m^2)",
+                    sun=dict(elevation_deg=SUN_EL, azimuth_deg=SUN_AZ),
+                    sun_and_sky_source="libradtran (not Bruneton): uvspec 2.0.6, atmosphere-0002 reference atmosphere, Kurucz solar, "
+                                       "DISORT 16 streams pseudo-spherical; sun = direct normal irradiance at 4 km, sky = radiance dome "
+                                       "at the ground, envmap lower hemisphere = clear-sky ground radiance 0.3 (E_dir + E_dif) / pi",
+                    ground="Lambertian albedo 0.3, 400 x 400 km plane",
+                    medium=f"heterogeneous, albedo {SSA}, tabphase from Mie r_eff 10 um at 550 nm (bench/refs/public/clouds/mie_phase.json)",
+                    depth_test=json.loads((WORK / "depthtest.json").read_text()) if (WORK / "depthtest.json").exists() else None, units="linear Rec.709 RGB radiance, Y-normalised W m^-2 sr^-1 (x683 = cd/m^2)",
                     views={}, ground_irradiance={})
     (OUT / "exr").mkdir(parents=True, exist_ok=True)
     tiles = []
@@ -441,14 +447,14 @@ def stage_finish():
         key = float(np.percentile(lum(ref), 99.5)) / 3
         la, lb = tonemap(imgs[0], key), tonemap(imgs[1], key)
         _, fl, _ = flip.evaluate(la, lb, "LDR", applyMagma=False)
-        # cloud mask: where the cloudy render differs from the clear render by > 2 %
-        clear = clear_render(view)
-        mask = np.abs(lum(ref) - lum(clear)) > 0.02 * np.maximum(lum(clear), 1e-6)
+        # cloud pixels: line-of-sight optical depth > 0.1 (stage masks)
+        mask = np.load(WORK / f"tau_{view}.npy") > 0.1
         rel = (lum(imgs[0]) - lum(imgs[1]))[mask] / np.maximum(lum(ref)[mask], 1e-9)
         manifest["views"][view] = dict(
             files=files, camera=VIEWS[view], fov_y_deg=FOV_Y, resolution=[W, H], spp_per_set=SPP, render_seconds=round(secs, 1),
             noise=dict(flip_hdr_a_vs_b=float(fa), flip_ldr_a_vs_b=float(fl), ldr_tonemap_key=key,
                        lum_rel_rmse_cloud_px_a_vs_b=float(np.sqrt(np.mean(rel**2))), cloud_px_fraction=float(mask.mean()),
+                       cloud_px_definition="line-of-sight optical depth > 0.1",
                        note="a vs b compares two independent 2,048 spp renders (FLIP and RMSE of a vs b); the published 4,096 spp mean has "
                             "about half the rms noise of a vs b"),
             mean_luminance=float(lum(ref).mean()))
@@ -469,22 +475,72 @@ def stage_finish():
     print("manifest and gallery written")
 
 
-def clear_render(view):
-    """Same view without the cloud (sky and ground only), 64 spp; cached."""
-    f = WORK / f"clear_{view}.npy"
-    if f.exists():
-        return np.load(f)
+def _march_kernel():
+    import numba
+
+    @numba.njit(parallel=True, cache=True)
+    def march(o, d, vol, step):
+        """Optical depth along each ray through the box [-4, 4] x [-4, 4] x [2, 6] km (nearest voxel)."""
+        n = o.shape[0]
+        tau = np.zeros(n)
+        lo = np.array([-4.0, -4.0, 2.0])
+        hi = np.array([4.0, 4.0, 6.0])
+        for i in numba.prange(n):
+            t0, t1 = 0.0, 1e9
+            for a in range(3):
+                if abs(d[i, a]) < 1e-12:
+                    if o[i, a] < lo[a] or o[i, a] > hi[a]:
+                        t0, t1 = 1.0, 0.0
+                    continue
+                ta = (lo[a] - o[i, a]) / d[i, a]
+                tb = (hi[a] - o[i, a]) / d[i, a]
+                t0 = max(t0, min(ta, tb))
+                t1 = min(t1, max(ta, tb))
+            t = t0 + 0.5 * step
+            acc = 0.0
+            while t < t1:
+                x = o[i, 0] + t * d[i, 0]
+                y = o[i, 1] + t * d[i, 1]
+                z = o[i, 2] + t * d[i, 2]
+                ix = min(max(int((x + 4.0) / 0.025), 0), 319)
+                iy = min(max(int((y + 4.0) / 0.025), 0), 319)
+                iz = min(max(int((z - 2.0) / 0.025), 0), 159)
+                acc += vol[iz, iy, ix] * step * 1000.0  # sigma in 1/m, step in km
+                t += step
+            tau[i] = acc
+        return tau
+
+    return march
+
+
+def stage_masks():
+    """Line-of-sight cloud optical depth per pixel, from Mitsuba's own camera rays (so pixel
+    orientation matches the renders) marched through the exported volume on the CPU.
+    'Cloud pixel' = tau > 0.1 (transmittance < 0.905), used for the luminance RMSE."""
+    os.environ.setdefault("DRJIT_LIBLLVM_PATH", "/usr/lib/x86_64-linux-gnu/libLLVM-20.so")  # system LLVM 14 is too old
     import mitsuba as mi
 
-    mi.set_variant("cuda_ad_rgb")
-    sc = mi.load_dict(scene_dict(mi, SUN_EL, persp(view), 3, 64, cloud=False))
-    img = np.array(mi.render(sc, spp=64, seed=3))
-    np.save(f, img)
-    mi.set_variant("cuda_ad_rgb")
-    return img
+    mi.set_variant("llvm_ad_rgb")
+
+    raw = VOL.read_bytes()
+    vol = np.frombuffer(raw[48:], "<f4").reshape(160, 320, 320).astype(np.float64)
+    march = _march_kernel()
+    for view in VIEWS:
+        f = WORK / f"tau_{view}.npy"
+        if f.exists():
+            continue
+        sensor = mi.load_dict(persp(view))
+        yy, xx = np.meshgrid((np.arange(H) + 0.5) / H, (np.arange(W) + 0.5) / W, indexing="ij")
+        pos = mi.Point2f(xx.ravel().astype(np.float32), yy.ravel().astype(np.float32))
+        ray, _ = sensor.sample_ray(0.0, 0.0, pos, mi.Point2f(0.5, 0.5))
+        o = np.stack([np.array(ray.o.x), np.array(ray.o.y), np.array(ray.o.z)], -1).astype(np.float64)
+        d = np.stack([np.array(ray.d.x), np.array(ray.d.y), np.array(ray.d.z)], -1).astype(np.float64)
+        tau = march(o, d, vol, 0.0125).reshape(H, W)
+        np.save(f, tau)
+        print(view, "cloud pixel fraction (tau > 0.1):", round(float((tau > 0.1).mean()), 4), flush=True)
 
 
-STAGES = {"export": stage_export, "sky": stage_sky, "depthtest": stage_depthtest, "finish": stage_finish, "done": stage_done}
+STAGES = {"masks": stage_masks, "export": stage_export, "sky": stage_sky, "depthtest": stage_depthtest, "finish": stage_finish, "done": stage_done}
 
 if __name__ == "__main__":
     which = sys.argv[1]

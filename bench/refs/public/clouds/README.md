@@ -19,7 +19,8 @@ $PY $T/slab_ref.py all          # mie, phase, run, mc, assemble, plot (CPU; resu
 $PY $T/cumulus_ref.py export    # cargo build of layers/clouds/tools/cumulus-export, writes the .vol
 $PY $T/cumulus_ref.py sky       # libRadtran clear-sky sun and sky for the Mitsuba emitters
 $T/render_all.sh                # Mitsuba passes under tools/gpu-lock --shared, 4 min per lock hold
-tools/gpu-lock --shared $PY $T/cumulus_ref.py finish   # EXRs, FLIP noise, manifest, gallery
+$PY $T/cumulus_ref.py masks     # line-of-sight cloud optical depth per pixel (CPU), defines "cloud pixels"
+$PY $T/cumulus_ref.py finish    # EXRs, FLIP noise, manifest, gallery (CPU)
 ```
 
 ## What a replacement multiple-scattering model must match (for clouds-0008)
