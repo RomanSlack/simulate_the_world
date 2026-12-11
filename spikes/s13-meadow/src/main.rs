@@ -1151,7 +1151,7 @@ impl Engine {
         ]);
         let comp = cpipe(&cpl, "composite");
         let glut_p = cpipe(&cpl, "glut_build");
-        let glut = g.buffer((NB * NL * 16 * 32 * 16) as u64, wgpu::BufferUsages::STORAGE);
+        let glut = g.buffer((2 * NB * NL * 16 * 32 * 16) as u64, wgpu::BufferUsages::STORAGE); // [Gamma, G], [seen-face n_z]
         let lin = g.buffer((w * h * 16) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let comp_bg = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,

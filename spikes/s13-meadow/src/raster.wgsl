@@ -333,6 +333,7 @@ fn glut_build(@builtin(global_invocation_id) gid: vec3u) {
     let s = u.sun.xyz;
     var gam = vec3f(0.0);
     var gv = 0.0;
+    var nzs = 0.0;
     let o = T_NRM + (ib * NL + li) * NNB;
     for (var b = 0u; b < NNB; b++) {
         let wt = tab[o + b];
@@ -343,8 +344,11 @@ fn glut_build(@builtin(global_invocation_id) gid: vec3u) {
         let pv = abs(dot(n, v));
         gam += wt * leaf_bsdf_cos(n, s, v, u.rho.xyz, u.tau.xyz) * pv;
         gv += wt * pv;
+        // z of the face normal turned towards the viewer (the face that reflects to the eye)
+        nzs += wt * pv * select(-n.z, n.z, dot(n, v) >= 0.0);
     }
     glut[e] = vec4f(gam, gv);
+    glut[e + NB * NL * LT * LP] = vec4f(nzs / max(gv, 1e-9), 0.0, 0.0, 0.0);
 }
 struct LutAt { i00: u32, i01: u32, i10: u32, i11: u32, ft: f32, fp: f32 };
 fn lut_at(v: vec3f) -> LutAt {
@@ -356,8 +360,9 @@ fn lut_at(v: vec3f) -> LutAt {
     let p1 = (p0 + 1u) % LP;
     return LutAt(tn.i0 * LP + p0, tn.i0 * LP + p1, tn.i1 * LP + p0, tn.i1 * LP + p1, tn.f, pf - floor(pf));
 }
-fn lut_get(la: LutAt, ib: u32, li: u32) -> vec4f {
-    let o = (ib * NL + li) * LT * LP;
+fn lut_get(la: LutAt, ib: u32, li: u32) -> vec4f { return lut_get_o(la, ib, li, 0u); }
+fn lut_get_o(la: LutAt, ib: u32, li: u32, half: u32) -> vec4f {
+    let o = (ib * NL + li) * LT * LP + half * NB * NL * LT * LP;
     let a = mix(glut[o + la.i00], glut[o + la.i01], la.fp);
     let b = mix(glut[o + la.i10], glut[o + la.i11], la.fp);
     return mix(a, b, la.ft);
@@ -393,12 +398,16 @@ fn canopy(w: vec3f, v: vec3f, fw: f32) -> vec3f {
         gam += jm * g.rgb;
         gvp += pm * g.w;
         sp += pm;
-        sky_l += pm * vleaf_at(st.dn, st.bn, i);
+        // sky: reflected from the face turned to the viewer, transmitted from the other face, each with
+        // the sky it sees through the canopy above (face-resolved table at the layer centre)
+        let nzs = mix(lut_get_o(la, st.bn.i0, i, 1u).x, lut_get_o(la, st.bn.i1, i, 1u).x, st.bn.f);
+        let zc = (f32(i) + 0.5) * DZ;
+        sky_l += pm * (u.rho.xyz * vface_at(st.dn, st.bn, zc, nzs) + u.tau.xyz * vface_at(st.dn, st.bn, zc, -nzs));
     }
     // clumping: measured extinction over the projection of the leaves the view actually reaches
     let om_v = st.kv * sp / max(gvp, 1e-6);
     var l = u.esun.xyz * om_v * gam / mv;
-    l += (st.kv / mv) * sky_l * (u.rho.xyz + u.tau.xyz) * u.esky.xyz / (2.0 * PI);
+    l += (st.kv / mv) * sky_l * u.esky.xyz / PI;
     l *= 1.0 + (u.rho.xyz + u.tau.xyz) * recoll(st.dn, st.bn);
     let g0 = ga[0];
     let ps = exp(-st.ks / max(s.z, 0.035) * st.lai);
