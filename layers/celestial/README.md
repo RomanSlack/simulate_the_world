@@ -20,9 +20,9 @@ Where the Sun, Moon, planets and stars are at any simulation time, seen from any
 | Irradiance over the year | 1,407 W/m^2 (perihelion) to 1,316 W/m^2 (aphelion), 6.9% swing | inverse square, computed |
 | Radius; angular diameter | 695,700 km (IAU 2015 Resolution B3); 32.52' at perihelion, 31.97' at 1 au, 31.45' at aphelion | computed; this crate reports 32.50' on 2025-12-21 and 31.465' on 2026-06-21 |
 | Disc solid angle; mean radiance at 1 au | 6.79 x 10^-5 sr; 2.00 x 10^7 W m^-2 sr^-1 (independent of distance) | computed from the two rows above |
-| Mean disc luminance outside the atmosphere | about 1.97 x 10^9 cd/m^2 (solar illuminance constant 133.8 klx over 6.79 x 10^-5 sr) | Darula, Kittler and Gueymard 2005, Solar Energy 79, 559 (illuminance constant); arithmetic |
-| Limb darkening | the limb is much darker and redder than the centre; in a linear law I(mu)/I(1) = 1 - u (1 - mu), u is about 0.6 in the green and higher in the blue, so the centre is about 1.2x the disc mean | Neckel and Labs 1994, Sol. Phys. 153, 91 (fifth-order polynomials per wavelength, to be used verbatim); the single-number summary here is UNVERIFIED and pinned by celestial-0004 |
-| Spectrum outside the atmosphere | effective temperature 5,772 K (IAU 2015 B3); measured spectrum with Fraunhofer lines, 0.3% uncertainty class | TSIS-1 Hybrid Solar Reference Spectrum, Coddington et al. 2021, GRL 48, e2020GL091709 (202 to 2,730 nm) |
+| Mean disc luminance outside the atmosphere | about 1.97 x 10^9 cd/m^2 (solar illuminance constant 133.8 klx over 6.79 x 10^-5 sr). This crate: 134.6 klx from the TSIS-1 spectrum (+0.6%), mean 1.98 x 10^9, centre 2.46 x 10^9 cd/m^2 | Darula, Kittler and Gueymard 2005, Solar Energy 79, 559 (illuminance constant); arithmetic; celestial-0004 |
+| Limb darkening | the limb is much darker and redder than the centre. Disc mean over centre (F/I): 0.760 at 445 nm, 0.800 at 542 nm, 0.829 at 641 nm. At mu = 0.1 (r/R = 0.995) the intensity is 28% of the centre at 445 nm, 38% at 542 nm, 45% at 641 nm. In Rec.709 the green-channel centre luminance is 1.24x the disc mean | Neckel and Labs 1994, Sol. Phys. 153, 91, Table I (fifth-order polynomials at 30 wavelengths, 303 to 1,099 nm), used verbatim in `src/solar.rs`; channel numbers computed by this crate (celestial-0004) |
+| Spectrum outside the atmosphere | effective temperature 5,772 K (IAU 2015 B3); measured spectrum with Fraunhofer lines, 0.3% uncertainty class (460 to 2,365 nm). The HSRS Extension (115 nm to 200 um) integrates to 1,361.49 W/m^2, 0.05% above Kopp and Lean's TSI (the TIM instruments' scales differ by that much). Linear Rec.709 at 1 au: [213.2, 193.3, 187.7] W/m^2 | TSIS-1 Hybrid Solar Reference Spectrum v2 and its Extension, Coddington et al. 2021, GRL 48, e2020GL091709; LASP LISIRD `tsis1_hsrs_binned_fs` |
 | Peak elevation at Twin Peaks (40.659 N) | 25.90 deg (December solstice), 49.42 deg (March equinox), 72.78 deg (June solstice); solar noon about 12:24 to 12:34 MST | this crate, matching Horizons (gallery 190) |
 
 ### The Moon
@@ -104,9 +104,11 @@ pub struct BodyState {
     pub distance_m: f64,           // geocentric
     pub pos_ecef: DVec3,           // apparent geocentric position in the world frame (m)
 }
-pub struct SkyState { pub t: Tt, pub earth_orientation: EarthOrientation, pub gast: f64, pub sun: BodyState, pub moon: BodyState }
+pub struct SkyState { pub t: Tt, pub earth_orientation: EarthOrientation, pub gast: f64, pub sun: BodyState, pub moon: BodyState,
+                      pub sun_irradiance_toa: [f32; 3] }   // W/m^2 per Rec.709 channel at the geocentric distance (celestial-0004)
 impl SkyState {
     fn compute(t: Tt, eo: EarthOrientation) -> Self;        // about 20 us, call once per frame
+    fn sun_total_irradiance(&self) -> f64;                  // W/m^2, all wavelengths, distance-scaled
     fn sun_dir_from(&self, p: DVec3) -> DVec3;              // unit, topocentric parallax exact
     fn moon_dir_from(&self, p: DVec3) -> DVec3;
     fn sun_angular_radius(&self, p: DVec3) -> f64;          // rad
@@ -118,12 +120,24 @@ pub fn az_el(lat: f64, lon: f64, observer: DVec3, target: DVec3) -> (f64, f64); 
 
 Positions rather than directions are published on purpose: the direction from any point (the camera at 10,000 km, a leaf, a cloud voxel) is `normalize(pos_ecef - p)`, which carries the Moon's parallax exactly and the Sun's 8.8 arcsec parallax for free.
 
-**Planned** (M2, tasks `celestial-0004` to `0007`), added to `SkyState` without changing the fields above:
+**Implemented** in `celestial-0004` (modules `solar` and `spectral`):
 
 ```rust
-pub sun_irradiance_toa: [f32; 3],             // W/m^2 per Rec.709 channel at the actual distance
-pub fn sun_spectral_irradiance(lambda_nm: f64) -> f64;      // W m^-2 nm^-1 at 1 au (reference path)
-pub fn sun_disc_radiance(mu: f32) -> [f32; 3];               // limb-darkened; disc integral == irradiance
+pub fn sun_spectral_irradiance(lambda_nm: f64) -> f64;      // W m^-2 nm^-1 at 1 au, TSIS-1 HSRS 1 nm bins (reference path)
+pub fn sun_disc_radiance(mu: f32) -> [f32; 3];               // W m^-2 sr^-1 per channel, limb-darkened; disc integral == irradiance
+solar::sun_disc() -> &SunDisc { irradiance_1au: [f64; 3], radiance_coeffs: [[f64; 6]; 3] } // per-channel polynomial in mu, for celestial.uniforms
+solar::sun_spectral_radiance(lambda_nm, mu) -> f64;          // spectral disc radiance (reference path)
+solar::disc_mu(theta, angular_radius) -> Option<f64>;        // mu of a line of sight theta from the disc centre
+solar::limb_darkening(lambda_nm, mu), solar::TSI_1AU_W_M2, solar::NECKEL_LABS_1994
+spectral::integrate_rec709(f) -> [f64; 3];                   // THE colour convention: CIE 1931 2 deg, 1 nm midpoint 360 to 830 nm, IEC 61966-2-1 matrix
+spectral::{cie_1931_2deg, xyz_to_rec709, rec709_to_photometric, XYZ_TO_REC709, REC709_LUMA}
+```
+
+`atmosphere` should take its colour integration from `spectral` and its top-of-atmosphere sunlight from `sun_irradiance_toa` (atmosphere-0007), so both layers use one convention and one spectrum. Measured: the atmosphere reference's Kurucz spectrum (5 nm rectangle, 380 to 780 nm) gives [214.14, 192.60, 183.71] W/m^2 at 1 au against TSIS-1's [213.17, 193.30, 187.73]: red +0.46%, green -0.36%, blue -2.1%. The integration rule accounts for under 0.16% of that; the rest is the spectrum.
+
+**Planned** (M2, tasks `celestial-0005` to `0007`), added to `SkyState` without changing the fields above:
+
+```rust
 pub moon_irradiance_toa: [f32; 3],            // disc-integrated, phase and libration dependent (ROLO-checked)
 pub moon_orientation: DQuat,                  // selenographic frame to ECEF (IAU WGCCRE)
 pub earthshine_irradiance: [f32; 3],          // at the Moon, from Earth's phase and albedo 0.297
@@ -161,7 +175,8 @@ The data-accuracy tests against JPL Horizons are the primary metrics. Reference:
 | `celestial.sun_pos_err_arcsec` (data accuracy): max angular error of the geocentric apparent RA/Dec vs Horizons | `tests/horizons.rs`, 501 instants 1950 to 2050 (73.04-day step) | <= 1.0 arcsec | **max 0.132, RMS 0.075** (2026-12-10) |
 | `celestial.moon_pos_err_arcsec` (data accuracy): same for the Moon | same | <= 10 arcsec at M2; <= 1 arcsec after `celestial-0003` | **max 9.82, RMS 2.97**; distance error max 46.8 km (0.012%) |
 | `celestial.topo_altaz_err_arcsec` (data accuracy): azimuth/elevation at Twin Peaks with measured UT1 | `tests/horizons.rs`, every 10 min on 2025-12-21, 2026-03-20, 2026-06-21 (435 samples per body) | Sun <= 1, Moon <= 10 arcsec | **Sun max 0.44 (RMS 0.25); Moon max 5.13 (RMS 3.40)**; with UT1 = UTC assumed, Sun max 1.2 |
-| `celestial.solar_irradiance_err` (physics): disc-integrated, distance-scaled Sun irradiance vs TSI 1,360.8 W/m^2 x (1 au / r)^2, and RGB channels vs direct spectral integration | unit bench | <= 0.1% | not measured |
+| `celestial.solar_irradiance_err` (physics): disc-integrated, distance-scaled Sun irradiance vs TSI 1,360.8 W/m^2 x (1 au / r)^2, and RGB channels vs direct spectral integration | `tests/solar.rs` | <= 0.1% | **0.051%** (spectrum total vs TSI); disc integral of `sun_disc_radiance` vs channel irradiance max 0.0023% at 0.983, 1 and 1.017 au; January/July ratio 1.0690 (2026-12-10) |
+| `celestial.limb_profile_err` (data accuracy): centre-to-limb profile vs Neckel and Labs 1994 at 450, 550, 650 nm | `tests/solar.rs`, leave-one-out: the table row nearest each wavelength predicted from its neighbours, mu 0.1 to 1 | <= 1% | **max 0.72%** (0.2% for mu >= 0.2; 1.3 to 2.3% only at mu = 0.05, the outer 0.1% of the radius) |
 | `celestial.moon_irradiance_err` (physics): disc-integrated Moon irradiance vs the ROLO model | phases 5 to 90 deg, 20 instants | <= 10% (provisional) | not measured |
 | `celestial.star_photometry_err`: rendered energy summed over each star's splat vs catalogue irradiance | `bench/scenes/celestial/night-sky-twin-peaks` (2026-01-18 06:00 UTC, new Moon, Sun below -18 deg) | <= 0.05 mag RMS | not measured |
 | `celestial.star_astrometry_err_px`: rendered star centroids vs an ERFA (IAU SOFA, BSD) projection of the same catalogue | same scene with a 1 deg field of view | <= 0.1 px | not measured |
@@ -191,7 +206,9 @@ The data-accuracy tests against JPL Horizons are the primary metrics. Reference:
 | Meeus tables 47.A/B (ELP-2000/82 truncation), IAU 1980 nutation | Moon position, nutation | facts from published theory; transcription source github.com/soniakeys/meeus is MIT | open |
 | IERS leap seconds, UT1-UTC (finals2000A) | time scales; fixtures | IERS products, free with citation (formal licence UNVERIFIED) | open |
 | JPL Horizons output (DE441) | test fixtures only (evaluation) | NASA/JPL, freely usable; 125 KB in `tests/fixtures/` | evaluation |
-| TSIS-1 HSRS | solar spectrum | NASA/LASP data, free with citation (UNVERIFIED) | open, pending check |
+| TSIS-1 HSRS v2 Extension (`tsis1_hsrs_binned_fs`, c2022-11-30), 1 nm bins embedded as generated code (`src/solar_data.rs`, 47 KB, 3,532 bins with coarser bins beyond 2,730 nm); raw CSV in `$STW_DATA/raw/celestial/tsis1_hsrs/` | solar spectrum, Sun irradiance and radiance | **CC BY 4.0** (LISIRD catalogue licence field, checked 2026-12-10). Cite Coddington et al. 2021 | open |
+| Neckel and Labs 1994, Table I (30 rows x 6 coefficients, transcribed into `src/solar.rs`) | limb darkening | published measurements (facts); transcription checked against the table's own F/I column. Scan: ADS `1994SoPh..153...91N` | open |
+| CIE 1931 2 deg colour matching functions, 1 nm (`src/cie1931.rs`, 21 KB) | colour convention | CIE 015:2018 standard tables (CVRL copy), freely distributed | open |
 | LRO LOLA (SLDEM2015 or LDEM) and LROC WAC normalized albedo | Moon relief and albedo | NASA PDS, US government work, public domain | open, **pending ADR 0003 scope** (open question 1) |
 | Hipparcos, Tycho-2 | bright stars (point sources) | ESA, via CDS; free for use with acknowledgement; compatibility with CC BY UNVERIFIED | open if confirmed |
 | Gaia DR3 (aggregate HEALPix query, no bulk download) | integrated faint starlight (Milky Way) | ESA Gaia archive; believed CC BY-SA 3.0 IGO (UNVERIFIED). If ShareAlike, ADR 0003 puts it in `research` only | research unless the licence check says otherwise |
@@ -212,3 +229,4 @@ The data-accuracy tests against JPL Horizons are the primary metrics. Reference:
 ## Log
 
 - 2026-12-10: spec written (claude-agent-celestial). M0 to M1. First slice `stw-celestial`: Sun from truncated VSOP87D (621 terms, truncation error under 0.05 arcsec), Moon from Meeus ch. 47 (ELP-2000/82), IAU 1980 nutation, IAU 2006 obliquity and GMST. Against Horizons DE441: Sun geocentric max 0.132 arcsec, Moon max 9.82 arcsec (1950 to 2050); azimuth/elevation at Twin Peaks Sun max 0.44, Moon max 5.13 arcsec. 19.5 us per `SkyState::compute`. Chart: `gallery/2026-12-10/190-celestial-sun-moon-paths.png`.
+- 2026-12-10: celestial-0004 (claude-agent-sky2). Sun spectrum, irradiance and limb-darkened disc. TSIS-1 HSRS Extension (CC BY 4.0) embedded at 1 nm: 1,361.49 W/m^2 at 1 au (+0.051% vs TSI 1,360.8), Rec.709 [213.2, 193.3, 187.7] W/m^2, 134.6 klx. Neckel and Labs 1994 Table I transcribed (row 365.875 nm is misprinted in the source: coefficients sum to 0.998; rows are normalised). Disc radiance per channel is an exact fifth-order polynomial in mu; its disc integral matches irradiance to 0.0023%. Shared colour integration in `spectral` for atmosphere-0007. Kurucz (atmosphere reference) vs TSIS-1: blue channel 2.1% lower. Gallery 320.

@@ -8,8 +8,16 @@
 //! All quantities are f64 on the CPU. Directions handed to the GPU are
 //! camera-relative unit vectors cast to f32 (0.02 arcsec resolution).
 
+#[allow(clippy::excessive_precision)]
+#[rustfmt::skip]
+mod cie1931;
 pub mod earth;
 pub mod moon;
+pub mod solar;
+#[allow(clippy::excessive_precision)]
+#[rustfmt::skip]
+mod solar_data;
+pub mod spectral;
 pub mod sun;
 pub mod time;
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
@@ -19,6 +27,7 @@ mod vsop87_earth;
 use glam::DVec3;
 use stw_planet_shape::{enu_basis, normal_from_geodetic};
 
+pub use solar::{sun_disc_radiance, sun_spectral_irradiance};
 pub use time::{EarthOrientation, Tt};
 
 /// Astronomical unit in metres (IAU 2012 Resolution B2).
@@ -53,6 +62,10 @@ pub struct SkyState {
     pub gast: f64,
     pub sun: BodyState,
     pub moon: BodyState,
+    /// Sun irradiance at the top of the atmosphere per linear Rec.709 channel
+    /// (W m^-2), at the geocentric distance (TSIS-1 HSRS, `solar`). Using the
+    /// geocentric rather than the observer's distance is off by at most 0.009%.
+    pub sun_irradiance_toa: [f32; 3],
 }
 
 impl SkyState {
@@ -80,7 +93,16 @@ impl SkyState {
             gast,
             sun: body(slon, slat, sr * AU_M),
             moon: body(mlon + dpsi, mlat, mdist),
+            sun_irradiance_toa: solar::sun_disc()
+                .irradiance_at(sr * AU_M)
+                .map(|e| e as f32),
         }
+    }
+
+    /// Total (all wavelengths) solar irradiance at the top of the atmosphere
+    /// at the geocentric distance (W m^-2).
+    pub fn sun_total_irradiance(&self) -> f64 {
+        solar::sun_total_irradiance_1au() * (AU_M / self.sun.distance_m).powi(2)
     }
 
     /// Unit direction from a world position (ECEF metres) to the Sun's centre.
