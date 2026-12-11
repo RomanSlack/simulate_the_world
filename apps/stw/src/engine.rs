@@ -3,7 +3,9 @@
 //! as registered here and ordered by the graph from declared resources:
 //!
 //! ```text
-//! terrain.generate, terrain.draw_forward      terrain (forward Lambert stand-in)
+//! terrain.page_bounds, terrain.select,        terrain (GPU-driven selection, terrain-0003,
+//! terrain.sel_readback, terrain.generate,       and forward Lambert stand-in)
+//! terrain.draw_forward
 //! app.terrain_bridge                          glue: terrain targets -> vis.depth
 //! vegetation.envelope, terrain_micro.raster   placeholders (geometry)
 //! lighting.inputs                             placeholder (lighting-gi)
@@ -32,12 +34,12 @@ use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
-use stw_terrain::gpu::{Budget, FrameStats, Look, TerrainGpu};
+use stw_terrain::gpu::{Budget, Look, TerrainGpu};
+use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{SelectParams, Terrain};
 
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, SurfaceResolve, TerrainBridge};
 use crate::overlay::TextGrid;
-use crate::selection::{SelectMode, Selector};
 
 /// Terrain's shading constants for the M2 stand-in, in units of the sun's irradiance
 /// at the ground over pi (so `app.surface_resolve` can turn the shade into radiance).
@@ -57,9 +59,7 @@ pub struct EngineDesc {
     pub height: u32,
     pub target_format: wgpu::TextureFormat,
     pub placeholders: bool,
-    pub select_mode: SelectMode,
     pub target_px: f64,
-    pub margin: f64,
     pub timing: TimingMode,
     pub page_uploads: u32,
 }
@@ -159,7 +159,8 @@ pub struct Stats {
     pub gpu_total: Ring,
     pub cpu_record: Ring,
     pub groups: BTreeMap<&'static str, Ring>,
-    pub prepare_ms: Ring,
+    /// Terrain CPU per frame: `prepare_gpu` (residency, jobs, camera records).
+    pub terrain_cpu_ms: Ring,
 }
 
 impl Stats {
@@ -176,11 +177,12 @@ impl Stats {
 #[derive(Clone, Debug, Default)]
 pub struct FrameInfo {
     pub report: FrameReport,
-    pub terrain: FrameStats,
-    pub select_ms: f64,
-    pub select_age: u64,
-    pub selections: u64,
-    pub prepare_ms: f64,
+    /// What `prepare_gpu` did on the CPU this frame.
+    pub terrain: GpuFrame,
+    /// Latest GPU selection counters (they arrive 1 to 3 frames late).
+    pub sel: SelCounters,
+    /// Terrain CPU this frame (`prepare_gpu` wall time).
+    pub terrain_cpu_ms: f64,
     pub engine_cpu_ms: f64,
     pub sun_el_deg: f64,
     pub sun_az_deg: f64,
@@ -196,7 +198,9 @@ pub struct Engine {
     pub graph: FrameGraph,
     pub terrain: Arc<Terrain>,
     tg: TerrainGpu,
-    pub selector: Selector,
+    pub sel_params: SelectParams,
+    /// Latest selection counters read back from the GPU.
+    pub sel: SelCounters,
     sky: SharedSkyState,
     params: AtmosphereParams,
     optics: CameraOptics,
@@ -234,11 +238,13 @@ impl Engine {
         glue::import_resources(&mut graph, gpu, w, h);
         let module = gpu.shader_module("stw-app", glue::SPIRV);
 
-        // Terrain: pools, targets, terrain.generate and terrain.draw_forward.
-        let mut tg = TerrainGpu::new(gpu, &mut graph, w, h, 16_384, 131_072, [0.0; 3]);
+        // Terrain: pools, targets, GPU-driven selection (terrain-0003: page bounds,
+        // select, readback), terrain.generate and terrain.draw_forward.
+        let mut tg = TerrainGpu::new_gpu_driven(gpu, &mut graph, w, h, 16_384, 131_072, [0.0; 3]);
         tg.pin_coarse(gpu, &graph, &terrain.store, 9);
-        graph.set_timing_group("terrain.generate", "terrain");
-        graph.set_timing_group("terrain.draw_forward", "terrain");
+        for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
+            graph.set_timing_group(p, "terrain");
+        }
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -293,8 +299,7 @@ impl Engine {
         graph.add_pass(Box::new(present));
         graph.compile(gpu)?;
 
-        let params_sel = SelectParams { target_px: d.target_px, ..Default::default() };
-        let selector = Selector::new(terrain.clone(), d.select_mode, params_sel, d.margin);
+        let sel_params = SelectParams { target_px: d.target_px, ..Default::default() };
         let utc = (2026, 10, 1, 22, 30, 0.0);
         let celestial = sky_at(utc)?;
         Ok(Self {
@@ -303,7 +308,8 @@ impl Engine {
             graph,
             terrain,
             tg,
-            selector,
+            sel_params,
+            sel: SelCounters::default(),
             sky,
             params,
             optics,
@@ -373,12 +379,7 @@ impl Engine {
         let cam = to_core(cs, self.width, self.height);
         let mut info = FrameInfo::default();
 
-        // Terrain selection (CPU, async by default) and per-frame preparation.
         let frame = self.frame;
-        let sel = self.selector.update(frame, &cam);
-        info.select_ms = sel.select_ms;
-        info.select_age = frame - sel.frame;
-        info.selections = self.selector.completed;
 
         // Sun from celestial at the camera; exposure from last frames' histogram.
         let (lat, lon, h) = ecef_to_geodetic(cam.pos);
@@ -405,12 +406,16 @@ impl Engine {
             clear: [0.0; 3],
             debug_levels: self.debug_levels,
         };
+        // Terrain: feedback from earlier frames (pages, slots, generation jobs) and this
+        // frame's camera records; selection runs on the GPU inside the graph.
         let tp = Instant::now();
-        let clusters = std::mem::take(&mut self.selector.current.clusters);
-        info.terrain = self.tg.prepare(gpu, &self.graph, &self.terrain, &cam, &clusters, &look, self.budget);
-        self.selector.current.clusters = clusters;
-        info.prepare_ms = tp.elapsed().as_secs_f64() * 1e3;
-        self.stats.prepare_ms.push(info.prepare_ms);
+        info.terrain = self.tg.prepare_gpu(gpu, &self.graph, &self.terrain, &cam, &look, self.budget, &self.sel_params);
+        info.terrain_cpu_ms = tp.elapsed().as_secs_f64() * 1e3;
+        self.stats.terrain_cpu_ms.push(info.terrain_cpu_ms);
+        if let Some(c) = info.terrain.counters.last() {
+            self.sel = c.clone();
+        }
+        info.sel = self.sel.clone();
 
         // Material-resolve placeholder: terrain shade x E_sun / pi x pre_exposure.
         let e = self.ground_irradiance(up, sun);
@@ -445,6 +450,7 @@ impl Engine {
         *self.present_target.borrow_mut() = Some(target);
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
         info.report = self.graph.run_frame(gpu)?;
+        self.tg.end_frame();
         self.optics.after_frame();
         self.frame += 1;
         Ok(info)
