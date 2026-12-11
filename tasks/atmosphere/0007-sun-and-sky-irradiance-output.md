@@ -2,10 +2,10 @@
 id: atmosphere-0007
 layer: atmosphere
 title: "Sun radiance at a point and SH9 sky irradiance for lighting-gi"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky4
+branch: atmosphere/0007-0005-irradiance-aerial
+claimed_at: 2026-12-11
 depends: [atmosphere-0004]
 metric: atmosphere.ground_irradiance_err
 ---

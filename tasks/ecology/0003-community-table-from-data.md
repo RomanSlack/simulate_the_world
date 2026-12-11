@@ -2,10 +2,10 @@
 id: ecology-0003
 layer: ecology
 title: Sample BpS, ecosites and plots over the AOI; build the community, composition and structure tables
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-eco1
+branch: ecology/0003-community-table
+claimed_at: 2026-12-11
 depends: [data-pipeline-0002]
 metric: ecology/community_table_coverage (% of AOI land area with a resolved community, structure and composition)
 ---

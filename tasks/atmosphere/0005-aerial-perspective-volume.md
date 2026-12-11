@@ -2,10 +2,10 @@
 id: atmosphere-0005
 layer: atmosphere
 title: "Aerial-perspective froxel volume and composite"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky4
+branch: atmosphere/0007-0005-irradiance-aerial
+claimed_at: 2026-12-11
 depends: [atmosphere-0004]
 metric: pass.atmosphere
 ---
