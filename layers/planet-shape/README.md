@@ -1,0 +1,116 @@
+# Layer: Planet shape (`planet-shape`)
+
+**Maturity:** M1 (Specced)
+**Bands:** B0-B1 (visible as the planet's shape); its mapping functions are used under every finer band
+**Depends on:** `core-coords` (ECEF types, anchors), `procgen-core` (`CellKey`, face orientation table)
+**Depended on by:** `terrain`, `ocean`, `water-lakes`, `atmosphere`, `clouds`, `celestial` (geodetic position of the observer), `streaming`, `data-pipeline` (tile geometry), `flight-camera`, `bench`
+
+## Purpose
+
+`planet-shape` is the shape of the Earth with no terrain on it: the **WGS84 ellipsoid**, the **EGM2008 geoid** (where sea level is), and the **cube-sphere tiling geometry** (where a `CellKey` is on the ellipsoid, how big it is, its local frame, its bounds). It also provides the cancellation-free functions the GPU uses to place vertices relative to an anchor on a curved surface.
+
+It is **not** responsible for: elevations (`terrain`), water surfaces (`ocean`, `water-lakes`, which take sea level from here), key topology (`procgen-core`), the precision plumbing and camera (`core-coords`), or transforming source datums such as NAD83/NAVD88 (`data-pipeline`, using PROJ).
+
+## What reality looks like
+
+- **The ellipsoid.** WGS84: a = 6,378,137 m, 1/f = 298.257223563, b = 6,356,752.314 m, so the polar radius is 21,385 m shorter than the equatorial (computed). At Twin Peaks (40.6 N) the geocentric radius is 6,369,124 m, 1.9 km less than the 6,371 km sphere S0 used, and geodetic latitude exceeds geocentric latitude by 0.190 degrees (maximum 0.192 degrees at 45 degrees; computed). Treating geodetic coordinates as positions on a sphere would misplace the Salt Lake Valley by about 21 km north-south.
+- **Up is not radial.** Ellipsoidal heights are measured along the ellipsoid normal. Displacing a 3,453 m summit radially instead of along the normal moves it 11.5 m horizontally (computed). S1 displaced along a flat z axis, so it never met this.
+- **Visible from orbit.** From 10^7 m above the surface the Earth's disc spans 45.8 degrees of the 60 degree view; flattening changes the limb radius by about 1.5 px (computed). Small, but measurable, and a sphere would fail a limb test.
+- **Curvature.** Drop below the tangent plane is d^2 / 2R: 0.078 m at 1 km, 7.8 m at 10 km, 785 m at 100 km (computed). Invisible at B3 and B4, dominant in B1.
+- **The geoid.** EGM2008 undulation ranges from roughly -106 m to +86 m globally (standard values, UNVERIFIED in our notes); near the Salt Lake Valley it is roughly -17 m (UNVERIFIED; `planet-shape-0005` measures it). Copernicus GLO-30 heights are EGM2008 orthometric; UGRC and 3DEP lidar are NAVD88 with GEOID12B or GEOID18 ([research 03 §1, §5](../../docs/research/03-earth-data-salt-lake-valley.md)). The ocean surface must be the geoid, not the ellipsoid: a 100 m error would flood or drain kilometres of coastal plain.
+- **Cube-sphere projections** (computed at 512 x 512 cells per face; consistent with the table in S2's `s2coords.h`). Ratio of largest to smallest cell, area / edge length: linear 5.18 / 2.12, tangent 1.412 / 1.414, **quadratic (S2 default) 2.087 / 1.805**.
+- **Where The Dive is on the cube** (S2 face numbering, computed). The Salt Lake Valley and Twin Peaks are on face 4 (the -Y face), at (u, v) = (-0.399, 0.923). The face 4 / face 2 edge runs at 42.9 N at this longitude, about 2.1 degrees (233 km) north of the valley; the face 4 / face 3 edge is 23 degrees to the west. A level-24 cell at Twin Peaks is 0.51 m x 0.53 m (a good match for 0.5 m lidar) with its axes 75.4 degrees apart, i.e. sheared by 14.6 degrees. The valley itself is clear of face edges; the orbit-to-valley flight may cross the face 4 / face 2 edge.
+
+## Representation per scale band
+
+| Band | Representation | Source | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Analytic WGS84 ellipsoid under a cube-sphere quadtree (levels about 8 to 13). Terrain relief is at most 0.83 px from 10^7 m (8,848 m x 935 px/rad / 10^7 m; computed), so the silhouette is the ellipsoid. Geoid on a coarse GPU grid for the ocean surface. | Analytic WGS84, EGM2008 grid | Same quadtree; nodes split by `terrain`'s screen-space error |
+| B1 (200 to 10 km) | Same mapping at levels about 13 to 18. Curvature dominates the horizon (785 m drop at 100 km). Geoid sets sea level for coasts and the ocean. | Same | **B1 to B2:** nothing visible changes. `planet-shape` stops being a distinct visual element and continues only as the mapping under `terrain` at every finer level (keys to positions, normals, frames). There is no representation switch to blend. |
+
+## Mapping (normative)
+
+1. **Faces and projection.** Face numbering, face axes and (i, j) orientation follow S2 (shared table with `procgen-core`). For a point at finest-unit coordinates (face, I, J): s = I / 2^32, t = J / 2^32; u = quadratic(s), v = quadratic(t) (S2's st-to-uv); cube point c = S2 face frame applied to (1, u, v); direction n = c / |c|.
+2. **The direction is the geodetic normal.** n is interpreted as the ellipsoid normal, not as a geocentric direction. The surface point is `P(n) = a (n.x, n.y, (1 - e^2) n.z) / sqrt(1 - e^2 n.z^2)` and a point at ellipsoidal height h is `P(n) + h n`. Consequences: geodetic latitude = asin(n.z) and longitude = atan2(n.y, n.x) exactly; tile heights are ellipsoidal along the true normal; no radial-displacement error. When the pipeline uses S2 libraries, it must read S2's latitude and longitude as **geodetic**, never convert geodetic to geocentric first; then both sides agree exactly.
+3. **Cancellation-free relative positions on the GPU.** The GPU never forms an absolute ECEF position in f32 (0.5 m spacing). Given an anchor (its cube point c0, normal n0, finest-unit origin (I0, J0), reference height h_ref) and a vertex at integer offset (dI, dJ) plus an f32 sub-unit offset and a relative height h_rel = h - h_ref, it computes `P(n) + h n - (P(n0) + h_ref n0)` only from small quantities: dc from the integer offset and the difference of quadratics (4/3)(s - s0)(s + s0); dn = dc / |c| + c0 (1/|c| - 1/|c0|) with `1/|c| - 1/|c0| = -(2 c0.dc + dc.dc) / (|c| |c0| (|c| + |c0|))`; the same pattern for the ellipsoid factor; then `h_rel n + h_ref dn`. Error target: at most 0.01 px at every distance (core-coords guarantee). **Unproven** (`planet-shape-0004`).
+4. **Bounds.** For a key and a height range [h_min, h_max] (from `terrain`), a bounding sphere and an ellipsoid horizon-culling test (Cesium-style), in f64 on the CPU and in camera-cell-relative f32 on the GPU.
+5. **Geoid.** `N(lat, lon)` from EGM2008. CPU: 2.5 arc-minute grid (37.3 M samples, 74.7 MB as int16 centimetres; computed), bicubic. GPU: the smallest grid that meets the GPU accuracy target, 5 arc-minute (18.7 MB) or 15 arc-minute (2.1 MB). Orthometric height H = h - N.
+6. **Local frames.** East-north-up basis at any normal, in f64, used by `core-coords` anchors.
+
+## Inputs
+
+- EGM2008 geoid grids, via `data-pipeline` (STAC catalog entry, stored under `$STW_DATA`, never in git).
+- `procgen-core`: `CellKey`, face orientation table, canonicalization at edges.
+- `core-coords`: ECEF type, `Anchor`, `CameraState`.
+- From `terrain` at runtime: per-node height range for bounds (passed in by the caller, not read from terrain's internals).
+
+## Outputs (contract)
+
+Rust crate `stw-planet-shape` plus a shader module:
+
+```text
+const WGS84: Ellipsoid { a: 6378137.0, inv_f: 298.257223563, b, e2 }
+fn geodetic_to_ecef(lat: f64, lon: f64, h: f64) -> DVec3
+fn ecef_to_geodetic(p: DVec3) -> (f64, f64, f64)               // round trip <= 1 µm, h from -11 km to +10^8 m
+fn quadratic_st_to_uv(s: f64) -> f64;  fn quadratic_uv_to_st(u: f64) -> f64
+fn finest_to_normal(face: u8, I: u64, J: u64) -> DVec3            // vertex-exact, I, J in [0, 2^32]
+fn key_center_normal(k: CellKey) -> DVec3
+fn key_point(k: CellKey, h: f64) -> DVec3                          // ECEF of the cell centre at height h
+fn normal_to_key(n: DVec3, level: u8) -> (CellKey, frac: DVec2)
+fn enu_basis(n: DVec3) -> DMat3
+fn cell_metrics(k: CellKey) -> (edge_s_m: f64, edge_t_m: f64, axis_angle_rad: f64)
+fn bounds(k: CellKey, h_min: f64, h_max: f64) -> BoundingSphere
+fn horizon_visible(cam: &CameraState, b: &BoundingSphere) -> bool
+fn geoid_n(lat: f64, lon: f64) -> f64                            // metres, EGM2008
+fn to_orthometric(h: f64, lat: f64, lon: f64) -> f64
+
+// shader module
+struct AnchorGpu { c0: vec3<f32>, n0: vec3<f32>, face: u32, I0: u32, J0: u32, h_ref: f32, basis: mat3x3<f32> }
+fn rel_offset(a: AnchorGpu, dI: i32, dJ: i32, sub: vec2<f32>, h_rel: f32) -> vec3<f32>   // metres, anchor basis
+fn geoid_n_gpu(n: vec3<f32>) -> f32
+```
+
+Guarantees: f64 functions agree with GeographicLib within 1 µm; `rel_offset` meets the 0.01 px guarantee of `core-coords` for every node level 0 to 29 and every distance; all functions are defined at face edges and corners (using `procgen-core` canonicalization).
+
+## Budgets
+
+- **GPU time:** no pass of its own. `rel_offset` runs inside `terrain`'s generation and vertex work; planned at most 0.05 ms of terrain's budget at the 447 m/s stress case (about 30 ALU operations per vertex; estimate).
+- **VRAM:** at most 20 MB (GPU geoid grid).
+- **RAM:** at most 100 MB (CPU geoid grid).
+- **Disk:** at most 0.5 GB on `/data` (EGM2008 grids).
+
+This fits the ARCHITECTURE §6 frame plan, which has no `planet-shape` line.
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `planet-shape/geodetic_roundtrip_err_m` (numerical accuracy) | unit bench: 10^6 random points, heights -11 km to 10^7 m, including poles; checked against GeographicLib | <= 1 µm | not measured |
+| `planet-shape/geoid_err_m` (data accuracy) | 10^4 points against GeographicLib GeoidEval (EGM2008); GPU grid against CPU grid over oceans | CPU <= 0.01 m; GPU <= 0.10 m over ocean | not measured |
+| `planet-shape/gpu_offset_err_px` (numerical accuracy) | `coords-decades`, `coords-lateral-447`, and a scene straddling each of the 12 face edges | <= 0.01 px | not measured (S0 computed offsets on the CPU, on a sphere) |
+| `planet-shape/limb_px_err` (geometric test) | `planet-limb` (new: 10^7 m from the surface, 8 headings, silhouette against the analytic ellipsoid) | <= 0.25 px | not measured |
+| `planet-shape/cell_area_ratio` (geometric property) | unit bench: all cells at level 10 | <= 2.09 | 2.087 (computed for the quadratic projection) |
+
+## Reference material for evaluation
+
+- NGA EGM2008 model and grids; GeographicLib (Karney) for geodesic, geodetic and geoid reference values.
+- NIMA TR8350.2 (WGS84 definition).
+- S2 Geometry `s2coords.h` (projections) as a test oracle.
+- Cesium horizon culling (3D Tiles documentation, research 02 §1).
+
+## Open questions
+
+1. **S2 adoption.** See `procgen-core` Addressing: this layer adopts S2's faces, axes and quadratic projection so S2 libraries remain an exact oracle, but not S2 cell ids. Disagrees with the ARCHITECTURE §11 question 3 default. The tangent projection is more uniform (area ratio 1.41 vs 2.09) but needs tan and atan; reconsider if `procgen-core`'s isotropy metric fails.
+2. **Atmosphere on an ellipsoid.** Hillaire-style atmosphere LUTs assume a spherical planet. The ellipsoid's radius varies by 21 km, more than twice the roughly 8 km scale height of the atmosphere. `atmosphere` must use a local osculating sphere (or equivalent) around the camera and state its error; flagging here because the architecture is silent on it.
+3. **GPU geoid resolution** (5 or 15 arc-minute): pick by measurement.
+4. **Cube orientation.** Rotating the cube to put Utah at a face centre would remove the nearby face edge from the flight path, but it breaks S2 interop and the world must work everywhere anyway. Rejected; edges must simply work (`procgen-core-0007`).
+5. **Research 02 says the cube face is 6,400 km.** That is wrong: a face spans about 10,000 km of arc (research 03 §5), and the equal-area mean cell edge at level 0 is 9,220 km (computed). Research 02's "about 40 levels to 10 µm" is unaffected (9,220 km / 2^40 = 8.4 µm).
+6. **Who owns face-edge vertex canonicalization:** `procgen-core` (topology) or here (geometry)? This spec assumes `procgen-core` and only consumes it.
+
+## What remains unproven
+
+S0 used a sphere of radius 6,371 km with vertices built on the CPU in f64. S1 was flat. Not tested: the ellipsoid anywhere, the geodetic-normal mapping, GPU vertex placement relative to anchors on a curved surface (`rel_offset`), face edges and corners, the geoid, horizon culling, and limb accuracy.
+
+## Log
+
+- 2026-12-10: Spec written, M0 to M1 (claude-agent-specs-a). Computed projection statistics, the position of The Dive on the cube (face 4, 233 km from the face 4 / face 2 edge), and the radial-displacement error (11.5 m at Twin Peaks). Follow-up tasks `planet-shape-0002` to `0006`.

@@ -1,0 +1,127 @@
+# Layer: Coordinates, precision, floating origin, time (`core-coords`)
+
+**Maturity:** M1 (Specced)
+**Bands:** all (B0-B6)
+**Depends on:** `procgen-core` (the `CellKey` type, used opaquely for the camera cell). Uses `planet-shape`'s mapping functions through their published contract for the GPU-driven path.
+**Depended on by:** every layer that places or draws anything, plus `flight-camera`, `celestial`, `bench`
+
+## Purpose
+
+`core-coords` answers **where** and **when**. It owns the world frame (f64 Earth-centred, Earth-fixed), local anchors and nested frames, the single blessed path from f64 positions to f32 GPU positions, the precision guarantee every rendered position must meet, the reversed-Z depth and near-plane policy, and simulation time.
+
+It is **not** responsible for: the ellipsoid, geoid and cube-sphere projection math (`planet-shape`), key topology and hashing (`procgen-core`), the flight model and speed policy (`flight-camera`), sun and moon positions or Earth orientation (`celestial`), or transforming source datums (`data-pipeline`, with PROJ).
+
+## What reality looks like
+
+- **The planet.** WGS84: a = 6,378,137 m, 1/f = 298.257223563, b = 6,356,752.314 m. Earth rotates at 7.292115 x 10^-5 rad/s (WGS84 defining constant), so a point at Twin Peaks (40.6 N) moves at 353 m/s in an inertial frame (465 m/s at the equator; computed). Our world frame is Earth-fixed and rotating; the sun moves in it (`celestial`).
+- **The range.** 10^7 m (orbit) to 10^-5 m (stomata 20 to 50 µm): 12 decades ([research 02](../../docs/research/02-multiscale-rendering.md)).
+- **Number formats against that range.** f32 spacing at Earth radius (6.4 x 10^6 m): 0.5 m. f64 spacing there: 0.93 nm ([research 02](../../docs/research/02-multiscale-rendering.md)). f32 spacing of an absolute height: 0.12 mm at 1,300 m (valley floor), 0.24 mm at 3,453 m (Broads Fork Twin Peaks, [research 03 §2](../../docs/research/03-earth-data-salt-lake-valley.md)), 0.98 mm at 8,848 m (computed). The finest terrain cell is about 2 mm (`procgen-core` addressing), so an f32 absolute height at Twin Peaks quantizes slope by 0.24 / 2.0 = +-0.11, about +-6.5 degrees of normal noise (computed). Absolute heights in f32 are therefore not acceptable at the finest levels.
+- **The screen.** 1920x1080 with a 60 degree vertical field of view: 935 px per radian at the centre, one pixel = 1.07 mrad (computed). A precision target of 0.01 px is 1/100 of a pixel.
+- **Motion.** 1000 mph = 447 m/s = 4.47 m per 10 ms frame ([ARCHITECTURE §1](../../docs/ARCHITECTURE.md)).
+- **Time spans.** A session can last days; the `time-slider` wants the Lake Bonneville highstand at about 18,000 years ago ([research 03 §6](../../docs/research/03-earth-data-salt-lake-valley.md)). An i64 count of microseconds covers +-292,271 years (computed). f32 seconds since session start degrade to 7.8 ms spacing after 1 day and 0.25 s after 30 days (computed), which is why the GPU never sees absolute time.
+- **Datums are not static.** NAD83(2011) and ITRF differ by roughly 1 to 1.5 m in Utah ([research 03 §5](../../docs/research/03-earth-data-salt-lake-valley.md), UNVERIFIED), and plates move centimetres per year, so the world frame must name a realization and an epoch.
+- **Measured (spike S0).** f64 CPU positions with anchor-relative f32 on the GPU: worst on-screen error 3.4 x 10^-4 to 6.0 x 10^-4 px over 13 decades, 10^7 m to 10^-5 m. Naive absolute f32: 0.6 px at 1 km, 8.5 px at 100 m, 1,050 px at 1 m. Reversed-Z with a near plane at 5% of height showed no z-fighting ([spikes/s0-first-light/README.md](../../spikes/s0-first-light/README.md)).
+
+## Representation per scale band
+
+| Band | Representation | Source | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Camera in f64 ECEF. Every node has an anchor (f64 ECEF origin plus local ENU basis). The GPU receives `anchor - camera` as f32 (S0 scheme). Near plane = 5% of distance to the surface, upper clamp 50 m. | Analytic | None needed: same scheme at every level |
+| B1 (200 to 10 km) | Same | Analytic | Same |
+| B2 (10 to 1 km) | Same, plus the **GPU-driven path**: when node selection runs on the GPU, the camera is uploaded as a camera cell (`CellKey`) plus an f32 offset, and node offsets come from integer key differences (see Precision model, point 3) | Analytic | Same |
+| B3 (1 km to 100 m) | Same | Analytic | Same |
+| B4 (100 to 1 m) | Same. Terrain node anchors go down to level 29 (1.7 cm nodes of 8 x 8 cells). Heights are carried relative to a per-node reference height. Near plane down to 5 cm. | Analytic | **Hero frame:** when an object (grass blade) becomes the nearest surface, an anchor attached to its `ObjectKey` takes over as the reference for that object's geometry. Its origin is an ordinary f64 ECEF point, so nothing jumps: the object was already drawn relative to its own anchor. |
+| B5 (1 m to 1 mm) | Object frame: f32 coordinates relative to the blade's anchor; f32 spacing at 1 m from the origin is about 60 nm ([research 01 §6](../../docs/research/01-language-and-gpu-stack.md)) | Analytic | Nested part frame, re-centred on the leaf patch under the camera |
+| B6 (1 mm to 10 µm) | Nested part frame; at 1 mm from its origin f32 spacing is about 0.1 nm | Analytic | Terminal band |
+
+## Precision model (normative)
+
+1. **World state** is f64 ECEF metres in a single frame: ITRF2020 at epoch 2020.0 (proposed; WGS84 differs by centimetres). `data-pipeline` transforms every source into it.
+2. **Anchors.** Everything the GPU draws has an anchor: an f64 ECEF origin plus an orientation. Vertex data is stored relative to the anchor in f32. The one blessed f64-to-f32 crossing is `rel(anchor, camera) = (anchor.origin - camera.pos) as f32`, computed in f64 first. This is exactly what S0 measured.
+3. **GPU-driven selection (new requirement).** S1's CPU quadtree selection costs 10 to 14 ms per frame and must move to the GPU (`terrain-0003`). Then the CPU never sees most nodes and cannot compute their `rel()`. The camera is therefore also uploaded as a **camera cell**: a `CellKey` at a reference level Lc (proposed Lc = 16, about 140 m cells) plus the camera's offset from that cell's anchor in f32 metres. The GPU computes a node's offset from integer differences of finest-unit coordinates (exact in f32 while the difference is below 2^24 units, about 36 km at level 32; beyond that the relative error of 6 x 10^-8 is still far below a pixel) and converts them to metres with `planet-shape`'s cancellation-free mapping. Error then grows only in proportion to distance (relative 10^-7, about 10^-4 px). This scheme is **unproven** (`planet-shape-0004`, `core-coords-0004`).
+4. **Heights are relative.** No GPU code adds a small height detail to a large absolute height in f32. Heights are carried as (height - node reference height), where the reference is an f64 value on the CPU or an exact data-page offset on the GPU (see `terrain`).
+5. **Nested frames** for B5 and B6 (ARCHITECTURE §5). A frame is entered when its object is the nearest surface; it is just another anchor, so entry is invisible.
+6. **Depth.** Reversed-Z, `Depth32Float`, infinite far plane, `CompareFunction::Greater`, no fragment depth writes (research 01 §6). `near = clamp(0.05 x d_nearest, 1e-7 m, 50 m)`, where `d_nearest` is the distance to the nearest surface published by `flight-camera` (terrain height at B0 to B4, the hero object at B5 and B6). S0 used 5% of height with no clamp; S1 clamped to [10^-4 m, 50 m].
+7. **Time.** `SimTime` is an i64 count of microseconds since J2000.0 TT. Fixed-step simulations advance in integer ticks (10 ms = 10,000 ticks), so replays are exact. The GPU receives `t_rel`, f32 seconds since a time anchor that is rebased at least every hour (spacing at most 0.24 ms), plus per-phenomenon phases reduced exactly on the CPU (`(ticks mod period) / period`). This differs from research 01 §6, which keeps f64 seconds on the CPU: f64 is fine for display, but integer ticks are exact under accumulation, and determinism needs exactness.
+
+## Inputs
+
+- Camera pose from `flight-camera`: f64 ECEF position and an f64 orientation quaternion; field of view; viewport.
+- `d_nearest` from `flight-camera` (which queries `terrain` or the hero object).
+- From `planet-shape`: key-to-ECEF anchors, ENU bases, and the GPU relative-offset function.
+- From `procgen-core`: `CellKey`.
+
+## Outputs (contract)
+
+Rust crate `stw-core-coords` plus a shader module:
+
+```text
+type Ecef = DVec3                                   // metres, ITRF2020 @ 2020.0
+struct Anchor { origin: DVec3, basis: DMat3, owner: AnchorOwner }   // owner: CellKey | ObjectKey | PartKey | Free
+struct CameraState { pos: DVec3, rot: DQuat, fov_y: f64, viewport: UVec2, near: f64, cell: CellKey /*level Lc*/, in_cell: DVec3 }
+fn rel(anchor: &Anchor, cam: &CameraState) -> Vec3  // the only f64 -> f32 crossing for positions
+fn near_plane(d_nearest: f64) -> f64
+fn view_proj_rte(cam) -> Mat4                        // rotation + reversed-Z infinite projection, no translation, f32
+
+// GPU uniform, one per view
+struct CameraGpu {
+  view_proj: mat4x4<f32>,     // no translation
+  cell: vec3<u32>,            // packed CellKey of the camera cell (procgen-core packing)
+  in_cell: vec3<f32>,         // camera offset from the camera cell's anchor, metres, in that anchor's basis
+  cell_basis: mat3x3<f32>,    // anchor basis of the camera cell
+  t_rel: f32, frame: u32, near: f32, px_per_rad: f32,
+}
+
+struct SimTime(i64)                                   // microseconds since J2000.0 TT
+fn SimTime::as_jd_tt(self) -> f64
+fn SimTime::phase(self, period_us: i64) -> f32        // exact reduction, then cast
+const FIXED_STEP_US: i64 = 10_000
+
+// test utility other layers must use for every new position path
+fn precision::check(path: &str, truth_f64: &[DVec3], gpu_f32: &[Vec3], cam: &CameraState) -> PxError
+```
+
+**Guarantee:** every position rasterized through this contract lands within **0.01 px** of its f64 truth (1920x1080, 60 degree field of view) at every scale, for every resident node, during lateral flight at up to 447 m/s.
+
+## Budgets
+
+- **GPU time:** no pass of its own. The few ALU operations per vertex for relative positioning are charged to the drawing layer (planned under 0.05 ms in `terrain`'s budget).
+- **CPU:** at most 0.1 ms per frame p99 (camera update, near plane, uniforms). Per-node `rel()` in the CPU-driven path is charged to the node's layer; in the GPU-driven path it is zero.
+- **VRAM:** at most 1 MB (camera uniforms; node anchors live in the owning layer's node records).
+- **Disk:** 0.
+
+This fits the ARCHITECTURE §6 frame plan, which has no `core-coords` line.
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `core-coords/precision_px_max` (numerical accuracy) | `coords-decades` (S0 path made a bench scene: 10^7 m to 10^-5 m) | <= 0.01 px | 6.0 x 10^-4 px (S0, one anchor, CPU emulation of f32) |
+| `core-coords/precision_px_max_lateral` (numerical accuracy) | `coords-lateral-447` (new: 60 s at 447 m/s and 100 m above ground, crossing at least 10^4 node anchors) and `dive-orbit-to-grass` | <= 0.01 px, including shared vertices of neighbouring nodes with different anchors | not measured |
+| `core-coords/zfight_rel_sep` (numerical accuracy) | `coords-depth-pairs` (new: pairs of parallel surfaces at relative separations 10^-3 to 10^-6 of distance, at every decade) | separation of 10^-5 x distance resolved at every decade | not quantified (S0: visually none) |
+| `core-coords/time_phase_err` (numerical accuracy) | unit bench: 30 days and 18,000 years of `SimTime` | phase error <= 10^-6 cycles; replay hash identical | not measured |
+| `perf/core_coords_cpu_ms` | all Dive paths | <= 0.1 ms p99 | not measured |
+
+## Reference material for evaluation
+
+- Unreal Engine 5 Large World Coordinates documentation (camera-relative rendering, failure modes), link in research 02 §8.
+- OpenSpace dynamic scene graph (Axelsson et al. 2017) and Fu and Hanson power-scaled coordinates (2007), research 02 §7.
+- Nathan Reed, "Depth Precision Visualized" (NVIDIA developer blog, 2015) for reversed-Z float depth behaviour.
+- IERS Conventions for time scales (TT, UT1) when `celestial` converts `SimTime`.
+
+## Open questions
+
+1. **GPU-driven selection vs S0's CPU anchors.** S0 proved per-anchor offsets computed on the CPU. S1 showed that CPU selection is far over budget, and a GPU-selected node has no CPU-computed offset. The camera-cell scheme above resolves this on paper only. Nothing in ARCHITECTURE §5 or §6 mentions the conflict: §6 still draws "CPU: refinement tree traversal" as the first step of the frame.
+2. **Reference level Lc** for the camera cell, and how the camera cell changes when the camera crosses a cube-face edge.
+3. **World frame realization** (ITRF2020 at 2020.0) needs agreement with `data-pipeline`; research 03 says "WGS84 (realized as ITRF2014/ITRF2020)" without choosing.
+4. **Time format:** integer microsecond ticks (this spec) vs f64 seconds (research 01 §6).
+5. **Who publishes `d_nearest`** at B4 and B5, when the nearest surface is a grass blade rather than terrain. Proposed: `flight-camera` aggregates queries.
+6. **Rotating frame.** A camera hovering in ECEF co-rotates with Earth. Correct for The Dive; inertial flight (orbits) would need a frame switch later.
+
+## What remains unproven
+
+S0 tested one anchor, a camera always looking at it, a sphere (no ellipsoid), and synchronous readback. Its precision check emulated the GPU's f32 math on the CPU (FMA on the GPU may differ slightly). S1 did fly laterally at 447 m/s with one CPU-computed anchor per node (tens of thousands of nodes), but on a flat plane and without measuring precision or seams. Not measured: precision with thousands of anchors during lateral flight on a curved surface, seams between neighbouring anchors, the GPU-driven camera-cell path, relative heights, nested frames for B5 and B6, the near-plane clamp at 10^-7 m, and time anchoring.
+
+## Log
+
+- 2026-12-10: Spec written, M0 to M1 (claude-agent-specs-a). Added the GPU-driven camera-cell requirement (from S1's CPU selection cost) and the relative-height rule (f32 at 3,453 m gives about +-6.5 degrees of normal noise on 2 mm cells). Follow-up tasks `core-coords-0002` to `0006`.
