@@ -2,7 +2,7 @@
 
 Question ([task](../../tasks/spikes/s10-ground-surface.md)): can bare ground (soil, gravel, cobbles, boulders, crust, leaf litter) be generated with no textures from measured soil data, stay consistent with the measured terrain spectrum (research 05), and stay continuous from 10 m down to 1 mm within the frame budget?
 
-**Short answer:** yes for the representation, not yet for the cost. One sieve curve drives the ground at every scale. Grains above the pixel are integer-keyed objects. Grains below it are a calibrated aggregate that keeps both their mean and their count fluctuation. The realism score went from 0.871 to 0.942 on the dev photos (held-out: 0.908 to 0.969). The fine-to-coarse brightness bias stays within a few 8-bit levels for talus and fan. Cost is the open problem: TIMING_SUMMARY.
+**Short answer:** yes for the representation, not yet for the cost. One sieve curve drives the ground at every scale. Grains above the pixel are integer-keyed objects. Grains below it are a calibrated aggregate that keeps both their mean and their count fluctuation. The realism score went from 0.871 to 0.942 on the dev photos (held-out: 0.908 to 0.969). The fine-to-coarse brightness bias averages 1.1 to 1.4 8-bit levels over the three sites (worst block-mean bias 5). Cost is the open problem: the 10 m to 1 mm descent at 1080p takes p99 243 to 299 ms GPU per frame. That is 25 to 30 times the whole 10 ms frame budget.
 
 ## How it works
 
@@ -137,7 +137,34 @@ Every step is logged in `experiments.jsonl`. Chart: gallery 240-s10-chart-score.
 
 ### Cost
 
-TIMING_SECTION
+Measurement setup:
+- `bench.sh` under the exclusive `tools/gpu-lock` at 1920x1080, 600 frames per site.
+- Descent from 10 m to 1 mm. Each frame is rendered 3 times; the max of the last 2 is reported.
+- The 3 ms heater pass from S8 runs before each frame.
+- nvidia-smi was sampled every 100 ms. 574 to 592 of 600 frames were at P0 and at least 2,500 MHz (median 2,715 to 2,730 MHz), and only those count.
+- Desktop in use; load average 23 to 64 from other agents. RTX 4070 SUPER, driver 580.178.04. Analysis: `py/analyze.py base`, chart gallery 240-s10-chart-cost.png.
+
+| Site | p50 ms | p99 ms | max ms | p50 at 10 m / 1 m / 10 cm / 1 cm / 1 mm |
+|---|---|---|---|---|
+| talus | 150.0 | 253.2 | 270.8 | 122 / 192 / 218 / 122 / 117 |
+| oak | 199.9 | 299.3 | 338.6 | 125 / 210 / 267 / 198 / 167 |
+| fan | 149.2 | 243.2 | 255.1 | 100 / 157 / 221 / 145 / 113 |
+
+**Where the time goes:**
+- Every pixel marches through up to 24 grain octaves. Each octave evaluates 4 cells x up to 4 slots.
+- Then 4 extra height evaluations give the normal, 24 shadow steps follow, and AO takes 4 more taps. All of these run the full octave loop.
+- Cost peaks at 10 cm to 1 m, where the most octaves are geometrically resolved at once.
+
+**Path to budget ("not yet"):** about 30x is needed.
+1. Normals from the analytic grain gradient instead of 4 extra evaluations (about 2x).
+2. Shadow and AO only on the 2 or 3 coarsest resolved octaves, with finer ones taken from the calibrated K (the tables already exist, about 2 to 3x).
+3. A per-tile max-height pyramid instead of the analytic bound, for fewer march steps (S8 proposed the same).
+4. Half-resolution march with depth-aware upsampling (4x).
+5. Cache the grains of each octave per tile for the whole frame instead of re-hashing per step.
+
+None of these change the representation, but each needs its own measurement.
+
+The 3 site runs held the exclusive lock for 16 minutes in one call. That breaks the 5-minute rule added on 2026-12-11; `bench.sh` now takes one lock per site.
 
 ### Determinism
 
@@ -155,6 +182,8 @@ TIMING_SECTION
 - At a 42 degree sun the low crumb caps cast almost no shadow. Real aggregates are rounder and may need h_ratio about 0.5.
 - The reference photos only partly match the sites (see caveats). A Wasatch photo set taken by us would be a better gate.
 - The descent's fixed exposure is set at 10 m.
+- Below the finest octave (0.1 mm sand) there is nothing. On a crust plate the 3 mm and 1 mm frames show a featureless surface with diagonal shading aliasing (contact sheets). Crust and rock micro-texture is the next octave to add.
+- Granite speckle is drawn on a square 2.5 mm cell grid and looks like square pixels at 30 cm.
 
 ## Proposed layer split
 
@@ -185,7 +214,7 @@ for s in talus oak fan; do for t in 0 1 2 3; do ../../tools/gpu-lock --shared $B
 /data/stw/.venv/bin/python -I py/score.py --tag TAG --split heldout
 for sp in 0.0625 0.004 0.00025 0.000016; do ../../tools/gpu-lock --shared $B probe --site talus --n 1024 --spacing $sp --out ../../out/s10/psd/talus_grains_n1024_s$sp.f32; done
 /data/stw/.venv/bin/python -I py/psd.py --site talus
-../../tools/gpu-lock ./bench.sh [quick] TAG [--contact] # timing, exclusive lock, nvidia-smi log
+./bench.sh [quick] TAG [--frames N] [--contact]           # timing: one exclusive gpu-lock per site, nvidia-smi log
 /data/stw/.venv/bin/python -I py/analyze.py TAG; /data/stw/.venv/bin/python -I py/charts.py
 for s in talus oak fan; do ../../tools/gpu-lock --shared $B determinism --site $s; done
 ```
