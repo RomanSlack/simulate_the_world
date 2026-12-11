@@ -17,6 +17,7 @@ members = [
     "layers/procgen-core",
     "layers/render-core",
     "layers/terrain",
+    "layers/terrain-micro",
     "layers/trees-conifer",
     "layers/world-state",
     "apps/stw",
@@ -64,4 +65,7 @@ opt-level = 3
 [profile.dev.package.blake3]
 # clouds tests build a 128^3 noise volume and 2^20-sample CDF tables (minutes unoptimized).
 [profile.dev.package.stw-clouds]
+opt-level = 3
+# terrain-micro tests build the scale-consistency tables (10^5 grain-field samples).
+[profile.dev.package.stw-terrain-micro]
 opt-level = 3

@@ -2028,6 +2028,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-terrain-micro"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "pollster",
+ "rayon",
+ "serde_json",
+ "stw-celestial",
+ "stw-core-coords",
+ "stw-flight-camera",
+ "stw-planet-shape",
+ "stw-render-core",
+ "stw-terrain",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-trees-conifer"
 version = "0.1.0"
 dependencies = [
