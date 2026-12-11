@@ -4,20 +4,28 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Volumetric clouds: weather snapshot decoding, cloud density (CPU reference and Slang)"
+description = "Volumetric clouds: weather snapshot decoding, cloud density (CPU reference and Slang), ray-march passes"
 
 [lints]
 workspace = true
 
 [dependencies]
+# "spirv": the passes' Slang shaders enter through naga's SPIR-V frontend (ADR 0001).
+wgpu = { workspace = true, features = ["spirv"] }
 glam = { workspace = true }
+bytemuck = { workspace = true }
 ruzstd = { workspace = true }
 stw-core-coords = { path = "../core-coords" }
 stw-planet-shape = { path = "../planet-shape" }
 stw-procgen-core = { path = "../procgen-core" }
+stw-render-core = { path = "../render-core" }
+# Published shader functions and their descriptor set (sun_radiance, sky_irradiance, aerial perspective).
+stw-atmosphere = { path = "../atmosphere" }
 
 [dev-dependencies]
-wgpu = { workspace = true, features = ["spirv"] }
 pollster = { workspace = true }
-bytemuck = { workspace = true }
 serde_json = { workspace = true }
+# clouds_bench (examples/): the Dive paths, terrain depth and the sun, as apps/stw feeds them.
+stw-flight-camera = { path = "../flight-camera" }
+stw-terrain = { path = "../terrain" }
+stw-celestial = { path = "../celestial" }

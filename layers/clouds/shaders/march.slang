@@ -1,0 +1,325 @@
+// clouds.march (clouds-0006): half-resolution ray march of the cloud layer, spike S9's
+// scheme on the clouds-0005 density (texture backend). One thread per march pixel:
+//   * the ray is clipped to the cloud shell (ellipsoids at the snapshot's lowest base and
+//     highest top), the ground ellipsoid and vis.depth (nearest of the 2 x 2 render pixels;
+//     the composite upsamples depth-aware);
+//   * a near segment [0, D_near] (marched every frame, never reused) and a far segment
+//     (accumulated by clouds.reconstruct); steps about one pixel footprint long, geometric
+//     in distance, at least 4, at most cf.ctl.w (near) and cf.ctl.z (far);
+//   * per in-cloud step: sun transmittance from cf.light.x exponentially spaced samples
+//     (2 beyond a 1 km footprint), Wrenninge octaves with the Jendersie and d'Eon
+//     HG + Draine phase (liquid) and HG (ice), sky and ground ambient; energy-conserving
+//     step integration (Hillaire 2016); early termination at T < 0.01.
+// Output radiance is multiplied by pre_exposure (atmo_frame.solar.w) and has no aerial
+// perspective yet (clouds.reconstruct applies it).
+
+#define ATMOSPHERE_SET 1
+#include "atmosphere_frame.slang"
+#include "cloud_field.slang"
+#include "clouds_frame.slang"
+
+[[vk::binding(6, 0)]] ConstantBuffer<CloudFrame> cf;
+[[vk::binding(7, 0)]] Texture2D<float> cf_vis_depth;
+[[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> m_far;
+[[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> m_near;
+[[vk::binding(10, 0)]] [[vk::image_format("rgba32f")]] WTexture2D<float4> m_aux;
+[[vk::binding(23, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> m_fdepth;
+
+struct Seg
+{
+    float3 L;
+    float T;
+    float dsum;
+    float wsum;
+    float steps;
+};
+
+// Lighting state reused for every sample of one column fetch.
+struct LightCol
+{
+    float3 sun_e;  // sun irradiance normal to the beam at the fetch point (W m^-2)
+    float3 e_up;   // diffuse irradiance from above (sky)
+    float3 e_dn;   // diffuse irradiance from below (ground bounce)
+    float ph_liq[3];
+    float ph_ice[3];
+};
+
+// Roots (t_near, t_far, hit) of the unit ray `dir` from the camera with a shell (see CloudFrame).
+float3 shell_roots(float4 sh, float4 up, float3 dir)
+{
+    float3 d = float3(dir.x, dir.y, dir.z * sh.z);
+    float len = length(d);
+    float b = sh.w * dot(up.xyz, d) / len;
+    float c = -sh.x * sh.y;
+    float disc = b * b - c;
+    if (disc < 0.0) return float3(0.0, 0.0, 0.0);
+    float sq = sqrt(disc);
+    float q = -(b + (b >= 0.0 ? sq : -sq));
+    float t2 = abs(q) > 1e-6 ? c / q : -b;
+    return float3(min(q, t2) / len, max(q, t2) / len, 1.0);
+}
+
+float hg(float cos_t, float g)
+{
+    float g2 = g * g;
+    return (1.0 - g2) / (4.0 * CL_PI * pow(max(1.0 + g2 - 2.0 * g * cos_t, 1e-6), 1.5));
+}
+
+// Jendersie and d'Eon 2023 HG + Draine fit for droplet diameter d_um (5 to 50 um); g scaled by gs.
+float jd_phase(float cos_t, float d_um, float gs)
+{
+    float g_hg = exp(-0.0990567 / (d_um - 1.67154)) * gs;
+    float g_d = exp(-2.20679 / (d_um + 3.91029) - 0.428934) * gs;
+    float alpha = exp(3.62489 - 8.29288 / (d_um + 5.52825));
+    float w_d = exp(-0.599085 / (d_um - 0.641583) - 0.665888);
+    float g2 = g_d * g_d;
+    float draine = hg(cos_t, g_d) * (1.0 + alpha * cos_t * cos_t) / (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0);
+    return lerp(hg(cos_t, g_hg), draine, w_d);
+}
+
+LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
+{
+    LightCol lc;
+    lc.sun_e = sun_radiance(p);
+    float3 sun = atmo_frame.sun.xyz;
+    float mu = dot(normalize(cl_pf3(0u) + p), sun);
+    // Above about 10 km the camera's SH9 sky is not the sky over a distant cloud: a stand-in
+    // proportional to the sun irradiance at the point, until clouds.sky provides it.
+    float3 e_high = lc.sun_e * (0.1 * clamp(mu + 0.1, 0.0, 1.0)) * float3(0.8, 0.95, 1.25);
+    lc.e_up = lerp(e_sky_cam, e_high, cf.light.z);
+    lc.e_dn = atmo_frame.albedo.rgb * lc.sun_e * max(mu, 0.0);
+    float d_um = lerp(cf.drop.y, cf.drop.x, c.land);
+    float gs = 1.0;
+    for (uint n = 0u; n < 3u; n++)
+    {
+        lc.ph_liq[n] = jd_phase(cos_s, d_um, gs);
+        lc.ph_ice[n] = hg(cos_s, cf.ms.w * gs);
+        gs *= cf.ms.z;
+    }
+    return lc;
+}
+
+float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, LightCol lc)
+{
+    float3 sun = atmo_frame.sun.xyz;
+    uint nl = fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u);
+    float tau = 0.0;
+    float dist = 0.0;
+    float ds = max(30.0, fp);
+    for (uint k = 0u; k < nl; k++)
+    {
+        float ic, hq;
+        tau += cl_density_col(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds), ic, hq) * ds;
+        dist += ds;
+        ds *= 2.0;
+    }
+    float ms = 0.0;
+    float a = 1.0;
+    float b = 1.0;
+    uint no = min(uint(cf.light.y), 3u);
+    for (uint n = 0u; n < no; n++)
+    {
+        ms += a * lerp(lc.ph_liq[n], lc.ph_ice[n], icef) * exp(-b * tau);
+        a *= cf.ms.x;
+        b *= cf.ms.y;
+    }
+    float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
+    return lc.sun_e * ms + amb;
+}
+
+float tmap(float x, float ta, float len, float k, float ek)
+{
+    if (k < 1e-3) return ta + len * x;
+    return ta + len * (exp(k * x) - 1.0) / ek;
+}
+
+Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, float3 e_sky_cam)
+{
+    Seg s;
+    s.L = float3(0.0, 0.0, 0.0);
+    s.T = 1.0;
+    s.dsum = 0.0;
+    s.wsum = 0.0;
+    s.steps = 0.0;
+    if (tb <= ta) return s;
+    float len = tb - ta;
+    float pa = cf.cam.z;
+    // Steps about one footprint long, at least 4 and at most nmax.
+    uint n = uint(clamp(ceil(len / max(max(ta, 1.0) * pa, 1.0)), 4.0, nmax));
+    float base = max(ta, 50.0);
+    float k = log(1.0 + len / base);
+    float ek = len / base;
+    CloudCol c = cl_column(dir * ta);
+    LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
+    float c_at = ta;
+    for (uint i = 0u; i < n; i++)
+    {
+        float t0 = tmap(float(i) / float(n), ta, len, k, ek);
+        float t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
+        float t = lerp(t0, t1, j);
+        float dt = t1 - t0;
+        float3 p = dir * t;
+        s.steps += 1.0;
+        if (abs(t - c_at) > max(cf.light.w, dt))
+        {
+            c = cl_column(p);
+            lc = light_col(p, c, cos_s, e_sky_cam);
+            c_at = t;
+        }
+        float fp = t * pa;
+        float icef, hn;
+        float sig = cl_density_col(c, p, fp, icef, hn);
+        if (sig > 0.0)
+        {
+            float3 li = cl_light(p, c, fp, icef, hn, lc);
+            float tr = exp(-sig * dt);
+            float w = s.T * (1.0 - tr);
+            s.L += li * w;
+            s.dsum += t * w;
+            s.wsum += w;
+            s.T *= tr;
+            if (s.T < 0.01) break;
+        }
+    }
+    return s;
+}
+
+// Ray of march pixel `px`: direction, cloud interval [ta, tb] clipped to the shell, the
+// ground and vis.depth, and the vis.depth distance t_end.
+struct RaySetup
+{
+    float3 dir;
+    float2 uv;
+    float ta;
+    float tb;
+    float t_end;
+    float j;
+    float cos_s;
+    float3 e_sky_cam;
+};
+
+RaySetup ray_setup(uint2 px)
+{
+    RaySetup r;
+    uint2 msz = cf.size.xy;
+    r.uv = (float2(px) + 0.5) / float2(msz);
+    float3 dir = cf_ray_dir(cf, r.uv);
+    r.dir = dir;
+    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
+    uint2 fs = cf.size.zw;
+    uint2 p0 = px * 2u;
+    float dmax = 0.0;
+    for (uint k = 0u; k < 4u; k++)
+    {
+        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
+        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
+    }
+    r.t_end = cf_depth_distance(cf, r.uv, dmax);
+
+    // Clip to the cloud shell and the ground.
+    float h = cf.cam.x;
+    float3 bot = shell_roots(cf.shell_bot, cf.shell_bot_up, dir);
+    float3 top = shell_roots(cf.shell_top, cf.shell_top_up, dir);
+    float z_b = cf.shell_bot_up.w;
+    float z_t = cf.shell_top_up.w;
+    bool down_bot = bot.z > 0.5 && bot.x > 0.0;
+    float ta = 0.0;
+    float tb = -1.0;
+    if (h > z_t)
+    {
+        if (top.z > 0.5 && top.y > 0.0)
+        {
+            ta = max(top.x, 0.0);
+            tb = down_bot ? bot.x : top.y;
+        }
+    }
+    else if (h >= z_b)
+    {
+        tb = down_bot ? bot.x : top.y;
+    }
+    else
+    {
+        float3 gnd = shell_roots(cf.shell_gnd, cf.shell_gnd_up, dir);
+        bool ground_first = h > cf.shell_gnd_up.w && gnd.z > 0.5 && gnd.x > 0.0;
+        if (!ground_first)
+        {
+            ta = max(bot.y, 0.0);
+            tb = top.y;
+        }
+    }
+    r.ta = ta;
+    r.tb = min(tb, r.t_end);
+    // Interleaved gradient noise, golden-ratio step per frame (deterministic).
+    r.j = frac(52.9829189 * frac(0.06711056 * float(px.x) + 0.00583715 * float(px.y)) + 0.61803399 * cf.cam.w);
+    r.cos_s = dot(dir, atmo_frame.sun.xyz);
+    r.e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
+    return r;
+}
+
+float seg_depth(Seg s) { return s.wsum > 1e-4 ? s.dsum / s.wsum : CL_NONE; }
+
+// Near segment of every pixel, and the far segment unless it is updated sparsely
+// (cf.light2.y = 4: march_far_main below).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void march_main(uint3 id: SV_DispatchThreadID)
+{
+    uint2 msz = cf.size.xy;
+    if (id.x >= msz.x || id.y >= msz.y) return;
+    RaySetup r = ray_setup(id.xy);
+    float pe = atmo_frame.solar.w;
+    Seg nr;
+    Seg fr;
+    bool sparse = false;
+    if (cf.drop.z > 0.5 && cf.drop.z < 1.5)
+    {
+        // Converged reference: the whole ray as one segment, every frame a new jitter.
+        nr = march_seg(r.dir, r.ta, r.ta, 4.0, r.j, r.cos_s, r.e_sky_cam);
+        fr = march_seg(r.dir, r.ta, r.tb, cf.ctl.z + cf.ctl.w, r.j, r.cos_s, r.e_sky_cam);
+    }
+    else
+    {
+        float dn = cf.cam.y;
+        nr = march_seg(r.dir, r.ta, min(r.tb, dn), cf.ctl.w, r.j, r.cos_s, r.e_sky_cam);
+        sparse = cf.light2.y > 1.5;
+        // An empty interval when sparse (a branch that leaves fr unset broke naga's SPIR-V
+        // front end: "expression already in scope").
+        float fa = max(r.ta, dn);
+        fr = march_seg(r.dir, fa, sparse ? fa - 1.0 : r.tb, cf.ctl.z, r.j, r.cos_s, r.e_sky_cam);
+    }
+    m_near.Store(id.xy, float4(nr.L * pe, nr.T));
+    if (!sparse)
+    {
+        m_far.Store(id.xy, float4(fr.L * pe, fr.T));
+        m_fdepth.Store(id.xy, seg_depth(fr));
+    }
+    m_aux.Store(id.xy, float4(0.0, seg_depth(nr), r.t_end, nr.steps + (sparse ? 0.0 : fr.steps)));
+}
+
+// Sparse far update: one thread per 2 x 2 block marches the far segment of the block's
+// pixel for this frame's phase and marks the other three stale (T = -1) for
+// clouds.reconstruct. A separate quarter-size dispatch keeps the warps coherent (the
+// per-pixel interleave inside march_main left every warp running the far loop).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void march_far_main(uint3 id: SV_DispatchThreadID)
+{
+    uint2 msz = cf.size.xy;
+    uint2 base = id.xy * 2u;
+    if (base.x >= msz.x || base.y >= msz.y) return;
+    uint2 px = min(base + cf_phase(cf), msz - 1u);
+    RaySetup r = ray_setup(px);
+    Seg fr = march_seg(r.dir, max(r.ta, cf.cam.y), r.tb, cf.ctl.z, r.j, r.cos_s, r.e_sky_cam);
+    float pe = atmo_frame.solar.w;
+    for (uint k = 0u; k < 4u; k++)
+    {
+        uint2 q = base + uint2(k & 1u, k >> 1u);
+        if (q.x < msz.x && q.y < msz.y && any(q != px))
+        {
+            m_far.Store(q, float4(0.0, 0.0, 0.0, -1.0));
+            m_fdepth.Store(q, CL_NONE);
+        }
+    }
+    m_far.Store(px, float4(fr.L * pe, fr.T));
+    m_fdepth.Store(px, seg_depth(fr));
+}

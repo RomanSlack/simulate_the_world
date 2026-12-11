@@ -6,12 +6,18 @@
 //! * [`noise`]: the CPU-generated tiling noise volume, octave transforms and coverage tables;
 //! * [`density`]: `CloudParams`, `cloud_column` and the f64 reference `cloud_density`;
 //! * [`gpu`]: packing of the inputs of the Slang `cloud_density` (`shaders/clouds.slang`).
+//!
+//! and the render passes (clouds-0006):
+//! * [`field`]: the density inputs as GPU textures (`shaders/cloud_field.slang`);
+//! * [`pass`]: `clouds.march`, `clouds.reconstruct`, `clouds.composite` in render-core's frame graph.
 
 pub mod calibrate;
 pub mod density;
+pub mod field;
 pub mod gpu;
 pub mod metrics;
 pub mod noise;
+pub mod pass;
 pub mod snapshot;
 
 pub use density::{CloudParams, CloudSample, cloud_column, cloud_density};
