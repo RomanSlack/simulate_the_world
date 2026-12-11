@@ -2,10 +2,10 @@
 id: spikes-s12b
 layer: spikes
 title: S12b forest renderer cost, stand-level volume at 1 to 4 km, pop-free fades
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-forest2
+branch: spikes/s12b-forest
+claimed_at: 2026-12-11
 depends: [spikes-s12]
 metric: forest/gpu_ms_p99
 ---
