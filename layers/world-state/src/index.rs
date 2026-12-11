@@ -1,10 +1,11 @@
 //! Address index (spec: "Address index"): which nodes have events.
 //!
-//! * Point targets (objects and parts) are kept as one sorted `u128` per
-//!   target, `face << 64 | morton(I, J)` of their finest-unit anchor (the
-//!   hermetic `inputs.anchor` if given, else the placement cell's centre).
-//!   A cell's footprint is one contiguous Morton range, so "does this node's
-//!   subtree contain a point target" is one binary search.
+//! * Point targets (objects and parts) are kept as sorted Morton codes
+//!   `morton(I, J)` of their finest-unit anchor (the hermetic
+//!   `inputs.anchor` if given, else the placement cell's centre), one array
+//!   per face (the spec's `face << 64 | morton` order, split by face). A
+//!   cell's footprint is one contiguous Morton range, so "does this node's
+//!   subtree contain a point target" is one two-level search.
 //! * Area targets (`cell` and `region` cells) are kept twice: sorted by the
 //!   Morton key of their origin (for "a target cell lies inside this node")
 //!   and in a hash set (for "an ancestor of this node is a target cell").
@@ -112,9 +113,75 @@ pub fn area_cells(t: &Target) -> &[CellKey] {
     }
 }
 
+/// Sorted Morton codes per face with a radix table over their top bits.
+///
+/// Measured at 10^6 points, load average 17 to 36 (experiments.jsonl): a
+/// plain binary search over u128 keys (16 MB) gave isolated-query p50 927 ns,
+/// p99 3,159 ns (about 20 dependent cache misses); per-face u64 arrays with
+/// a 1/16 top level gave p50 382 ns, p99 1,161 ns. The radix table maps the
+/// top `bits` of a code (about log2 of the face's point count, at most 16)
+/// to the first index with that prefix, so the first code >= lo is found
+/// with one table read and a search inside one small bucket.
+#[derive(Default)]
+struct PointSet {
+    faces: [Vec<u64>; 6],
+    starts: [Vec<u32>; 6],
+    bits: [u32; 6],
+    len: usize,
+}
+
+impl PointSet {
+    fn push(&mut self, face: u8, i: u32, j: u32) {
+        self.faces[face as usize].push(morton(i, j));
+        self.len += 1;
+    }
+    fn finish(&mut self) {
+        for f in 0..6 {
+            let a = &mut self.faces[f];
+            a.sort_unstable();
+            if a.is_empty() {
+                continue;
+            }
+            let bits = (usize::BITS - a.len().leading_zeros()).clamp(1, 16);
+            let n = 1usize << bits;
+            let mut starts = vec![0u32; n + 1];
+            for &x in a.iter() {
+                starts[(x >> (64 - bits)) as usize + 1] += 1;
+            }
+            for k in 0..n {
+                starts[k + 1] += starts[k];
+            }
+            self.bits[f] = bits;
+            self.starts[f] = starts;
+        }
+    }
+    /// Is any code of `face` in `lo..=hi`?
+    #[inline]
+    fn any_in(&self, face: u8, lo: u64, hi: u64) -> bool {
+        let f = face as usize;
+        let a = &self.faces[f];
+        if a.is_empty() {
+            return false;
+        }
+        let sh = 64 - self.bits[f];
+        let (b, bh) = ((lo >> sh) as usize, (hi >> sh) as usize);
+        // Codes with a prefix in b..=bh are a[s..e].
+        let (s, e) = (self.starts[f][b] as usize, self.starts[f][bh + 1] as usize);
+        if s == e {
+            return false; // the common case for fine nodes: an empty bucket, table only
+        }
+        let m = (1u64 << sh) - 1;
+        if lo & m == 0 && hi & m == m {
+            return true; // the range is whole buckets and they are not empty
+        }
+        let x = s + a[s..e].partition_point(|&x| x < lo);
+        x < e && a[x] <= hi
+    }
+}
+
 #[derive(Default)]
 pub struct AddressIndex {
-    points: Vec<u128>,
+    points: PointSet,
     areas: Vec<(u128, u8)>,
     area_set: FxHashSet<CellKey>,
     area_levels: u64,
@@ -136,7 +203,7 @@ impl AddressIndex {
         for (n, e) in events.iter().enumerate() {
             let n = n as u32;
             for (f, i, j) in point_anchors(e) {
-                ix.points.push(sort_key(f, i, j));
+                ix.points.push(f, i, j);
             }
             for &c in area_cells(&e.target) {
                 ix.areas.push((cell_range(c).0, c.level));
@@ -159,25 +226,24 @@ impl AddressIndex {
                 Target::Region(_) => {}
             }
         }
-        ix.points.sort_unstable();
+        ix.points.finish();
         ix.areas.sort_unstable();
         ix
     }
 
     pub fn len_points(&self) -> usize {
-        self.points.len()
+        self.points.len
     }
 
-    /// Flags for a newly allocated node (no allocation, about 20 comparisons
-    /// at 10^6 point targets plus one hash lookup per area level).
+    /// Flags for a newly allocated node (no allocation; a two-level search
+    /// over point targets plus one hash lookup per level holding area targets).
     pub fn subtree_flags(&self, key: CellKey) -> NodeFlags {
         let mut f = 0;
-        if self.points.is_empty() && self.areas.is_empty() {
+        if self.points.len == 0 && self.areas.is_empty() {
             return NodeFlags(0);
         }
         let (lo, hi) = cell_range(key);
-        let p = self.points.partition_point(|&x| x < lo);
-        if p < self.points.len() && self.points[p] <= hi {
+        if self.points.any_in(key.face, lo as u64, hi as u64) {
             f |= NodeFlags::HAS_DESCENDANT_SUMMARY;
         }
         if !self.areas.is_empty() {
@@ -209,8 +275,8 @@ impl AddressIndex {
     pub fn region_ancestors(&self, key: CellKey) -> impl Iterator<Item = CellKey> + '_ {
         let mask = self.area_levels & ((2u64 << key.level) - 1); // levels 0..=key.level
         (0..=key.level).rev().filter(move |l| mask & (1 << l) != 0).filter_map(move |l| {
-            let sh = key.level - l;
-            let a = CellKey { face: key.face, level: l, i: key.i >> sh, j: key.j >> sh };
+            let sh = (key.level - l) as u32; // up to 32: checked_shr, a plain >> 32 overflows
+            let a = CellKey { face: key.face, level: l, i: key.i.checked_shr(sh).unwrap_or(0), j: key.j.checked_shr(sh).unwrap_or(0) };
             self.area_set.contains(&a).then_some(a)
         })
     }
