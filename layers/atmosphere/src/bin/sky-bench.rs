@@ -396,7 +396,11 @@ fn cpu_dome(dir: &Path) {
             rest.push(r1);
             mie.push(r2);
         }
-        out.insert(format!("{e}"), serde_json::json!({"rgb": rgb, "parts": {"rest": rest, "mie_without_phase": mie}}));
+        // Direct beam towards the sun, for compare.py's ground irradiance.
+        let t_lut = luts.sun_transmittance(&m, obs[2], sun[2]);
+        let t_cpu = stw_atmosphere::transmittance(obs, sun, &p);
+        out.insert(format!("{e}"), serde_json::json!({"rgb": rgb, "parts": {"rest": rest, "mie_without_phase": mie},
+            "direct_transmittance_lut": t_lut, "direct_transmittance_cpu": t_cpu}));
     }
     std::fs::write(dir.join("engine_dome.json"), serde_json::json!({
         "path": "CPU: CPU LUTs (512x128 Simpson 500, MS 32x32) + f64 ray march 128 steps",
@@ -419,7 +423,10 @@ fn table_from(theta_deg: &[f64], p11: &[f64]) -> &'static MiePhaseTable {
     Box::leak(Box::new(MiePhaseTable { source: "spectral experiment", values }))
 }
 
-fn sky_grid(p: &AtmosphereParams, elevs: &[f64], vza: &[f64], raz: &[f64]) -> Vec<Vec<Vec<[f64; 3]>>> {
+/// Radiance per unit irradiance, [elevation][view zenith][relative azimuth].
+type SkyGrid = Vec<Vec<Vec<[f64; 3]>>>;
+
+fn sky_grid(p: &AtmosphereParams, elevs: &[f64], vza: &[f64], raz: &[f64]) -> SkyGrid {
     let m = Model::new(p);
     let t = build_transmittance_lut(p, 512, 128, 500);
     let ms = build_multiscatter_lut(p, &t, 32, 32, 8, 20);
@@ -462,7 +469,7 @@ fn spectral(params: &Path, phase: &Path, out: &Path) {
     );
     let base = AtmosphereParams::natural_present_slc();
     let chunks: Vec<Vec<usize>> = (0..wl.len()).step_by(3).map(|i| (0..3).map(|c| (i + c).min(wl.len() - 1)).collect()).collect();
-    let results: Vec<(Vec<usize>, Vec<Vec<Vec<[f64; 3]>>>)> = chunks
+    let results: Vec<(Vec<usize>, SkyGrid)> = chunks
         .par_iter()
         .map(|idx| {
             let pick = |v: &[f64]| [v[idx[0]] as f32, v[idx[1]] as f32, v[idx[2]] as f32];

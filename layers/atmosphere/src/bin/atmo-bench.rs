@@ -277,7 +277,12 @@ fn view_dir(vza_deg: f64, raz_deg: f64) -> [f64; 3] {
 
 fn dump(dir: &Path, quick: bool) {
     std::fs::create_dir_all(dir).unwrap();
-    let gpu = GpuContext::headless().expect("GPU");
+    // STW_SOFTWARE=1: the LUT pass on llvmpipe (same SPIR-V, no GPU lock needed).
+    let gpu = if std::env::var("STW_SOFTWARE").is_ok_and(|v| v == "1") {
+        GpuContext::new(&stw_render_core::ContextDesc::software()).expect("llvmpipe")
+    } else {
+        GpuContext::headless().expect("GPU")
+    };
     let refdir = repo_root().join("bench/refs/public/atmosphere");
     let dome_ref = load_json(&refdir.join("sky_dome_slc.json"));
     let meta = &dome_ref["meta"];

@@ -12,6 +12,7 @@
 pub mod lut_pass;
 pub mod model;
 pub mod params;
+#[allow(clippy::excessive_precision)] // generated: 7 significant digits, as printed by opac_phase.py
 pub mod phase_table;
 pub mod sky_pass;
 
