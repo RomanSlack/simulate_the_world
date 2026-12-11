@@ -11,12 +11,12 @@ OBSS=${3:-"cam eye"}
 DISTS=${4:-"16000 4000 1000 200 30 3 0.3"}
 shift 4 2>/dev/null || shift $#
 [ "${1:-}" = "--" ] && shift
-B=${BIN:-/data/stw/cargo-target/forest2/release/s12b-forest}
-IMG=${STW_DATA:-/data/stw}/spikes/s12b/img
+B=${BIN:-${CARGO_TARGET_DIR:-/data/stw/cargo-target/forest2}/release/s12b-forest}
+IMG=${STW_DATA:-/data/stw}/${S12B_DIR:-spikes/s12b}/img
 for obs in $OBSS; do
   for sun in $SUNS; do
     for d in $DISTS; do
-      [ -f "$IMG/ref-$obs-$sun-$d.f32" ] || continue
+      [ -n "${NOREF:-}" ] || [ -f "$IMG/ref-$obs-$sun-$d.f32" ] || continue  # NOREF=1: render without local refs (pod)
       tag=$P-$obs-$sun-$d
       [ -f "$IMG/$tag.f32" ] && continue
       lh=""; [ "$obs" = cam ] && lh="--lod-h 1080"

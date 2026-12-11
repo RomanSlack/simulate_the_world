@@ -7,9 +7,9 @@ set -euo pipefail
 TAG=$1; shift
 Q=""
 if [ "${1:-}" = "quick" ]; then Q="--quick"; shift; fi
-OUT=${STW_DATA:-/data/stw}/spikes/s12b
+OUT=${STW_DATA:-/data/stw}/${S12B_DIR:-spikes/s12b}
 mkdir -p "$OUT"
-BIN=${BIN:-/data/stw/cargo-target/forest2/release/s12b-forest}
+BIN=${BIN:-${CARGO_TARGET_DIR:-/data/stw/cargo-target/forest2}/release/s12b-forest}
 nvidia-smi --query-gpu=timestamp,pstate,clocks.gr,clocks.max.gr,utilization.gpu --format=csv,noheader -lms 100 > "$OUT/pstate-$TAG.csv" &
 SMI=$!
 echo "== $TAG: $*  load: $(cut -d' ' -f1-3 /proc/loadavg)  sessions: $(who | wc -l)  start $(date -Is)"

@@ -1144,6 +1144,7 @@ fn light_main(@builtin(global_invocation_id) gid0: vec3u) {
 // fading needles are partly transparent, so up to NLAY geometry layers are composited in depth
 // order with the volume march (the last layer found is taken as opaque).
 const NLAY: u32 = 3u;
+const GCONE_D: f32 = 10.0;
 
 // geometry hit shading: contact transmittance through the trees' own LOD geometry up to the
 // light-atlas cone start, then the atlas (stand-context sun T and sky V of the hit's own tree)
@@ -1169,7 +1170,12 @@ fn shade_geom(h: Hit, p: vec3f, d: vec3f, th: f32, pang: f32) -> vec3f {
     }
     let t = inst(h.ci, h.cj);
     let cm = clamp(log2(2.0 * r0 / S0), 0.0, NMIP - 1.0);
-    let lt = tree_light(t, to_local_p(t, p), cm);
+    var lt = tree_light(t, to_local_p(t, p), cm);
+    // --gcone: per-pixel cones for geometry hits nearer than GCONE_D. The atlas holds the mean stand
+    // context of a variant; near, a few trees fill the screen and their own context (neighbour
+    // distances) differs from the mean by up to 2x (b08)
+    if (u.misc.z & 32768u) != 0u && th < GCONE_D { lt = vec2f(sun_vis(p, r0), sky_vis(p, r0)); }
+    if (u.misc.z & 65536u) != 0u { return vec3f(lt.x, lt.y, ts); } // debug: visibility terms
     let vs = ts * lt.x;
     let vk = lt.y;
     let sunE = u.sun_e.rgb;

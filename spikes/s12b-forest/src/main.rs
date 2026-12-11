@@ -19,7 +19,7 @@ use gpu::{Gpu, Uni};
 use std::path::PathBuf;
 
 pub fn data_dir() -> PathBuf {
-    let p = PathBuf::from(std::env::var("STW_DATA").unwrap_or("/data/stw".into())).join("spikes/s12b");
+    let p = PathBuf::from(std::env::var("STW_DATA").unwrap_or("/data/stw".into())).join(std::env::var("S12B_DIR").unwrap_or("spikes/s12b".into()));
     std::fs::create_dir_all(p.join("img")).unwrap();
     p
 }
@@ -227,6 +227,11 @@ impl Opts {
                 }
                 "--nocal" => {
                     o.nocal = true;
+                    i += 1;
+                    continue;
+                }
+                "--gcone" => {
+                    o.xflags |= 32768;
                     i += 1;
                     continue;
                 }

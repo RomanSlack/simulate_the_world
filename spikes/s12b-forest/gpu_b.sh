@@ -2,6 +2,8 @@
 # S12b GPU batch B: F-only renders at 1 and 4 km, then the eng2 bake (F table + V calibration
 # rendered with the light atlas), one view-zenith row per short shared hold.
 set -uo pipefail
+export RAYON_NUM_THREADS=4 OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 CARGO_BUILD_JOBS=4
+renice -n 19 -p $$ > /dev/null
 S=$(cd "$(dirname "$0")" && pwd)
 L=$S/../../tools/gpu-lock
 export BIN=${BIN:-/data/stw/spikes/s12b/s12b-e6}

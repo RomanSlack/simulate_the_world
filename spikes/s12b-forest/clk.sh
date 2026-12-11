@@ -4,7 +4,7 @@
 # Writes $STW_DATA/spikes/s12b/pstate-<tag>.csv and prints load, then a clock summary.
 set -euo pipefail
 TAG=$1; shift
-OUT=${STW_DATA:-/data/stw}/spikes/s12b
+OUT=${STW_DATA:-/data/stw}/${S12B_DIR:-spikes/s12b}
 mkdir -p "$OUT"
 nvidia-smi --query-gpu=timestamp,pstate,clocks.gr,clocks.max.gr,utilization.gpu --format=csv,noheader -lms 100 > "$OUT/pstate-$TAG.csv" &
 SMI=$!

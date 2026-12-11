@@ -38,7 +38,7 @@ def bench(tag):
         w = float(f["wall_ms"])
         lo, hi = np.searchsorted(pt, e - w - 100), np.searchsorted(pt, e + 100)
         win = ps[lo:hi]
-        ok = len(win) > 0 and all(p[1] == "P0" and p[2] >= 2500 for p in win)
+        ok = len(win) > 0 and all(p[1] == "P0" and p[2] >= float(os.environ.get("STW_CLK_MIN", "2500")) for p in win)
         good.append(ok)
     ms = np.array([float(f["gpu_ms"]) for f in fr])
     d = np.array([float(f["dist"]) for f in fr])
