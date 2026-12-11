@@ -2,7 +2,7 @@
 id: spikes-s13
 layer: spikes
 title: "S13: a mountain meadow from 10 km to one blade, consistent appearance, within budget"
-status: claimed
+status: review
 owner: claude-agent-s13
 branch: worktree-agent-a885fe4508b617156
 claimed_at: 2026-12-10

@@ -19,7 +19,18 @@ Throwaway code. Never imported by engine code. Task: [tasks/spikes/s13-meadow-al
 | 5 to 0.5 m | 6.56 | 7.35 | 1.27 | 0.93 | 5.07 | 0.13 | 1.57 M |
 | 0.5 to 0.1 m | 2.84 | 3.60 | 0.63 | 0.89 | 2.01 | 0.08 | 36 k |
 
-Phase columns are p99. Against the proposed 2.0 ms grass slice: E1 alone fits (0.76 ms for a full screen of canopy). The blade bands fail by up to 4x; the cost is the raster of up to 2.6 M mostly 1-segment strips into 4x MSAA (sub-pixel triangles, exactly S1b's case for a compute rasterizer) and their generation. WMIN_RESULTS
+Eye observer (same run conditions, 1,160 of 1,200 frames at full clock, median 2,835 MHz; 3.7x the pixels per radian, so blades are drawn 3.7x farther):
+
+| Band | p50 (ms) | p99 (ms) | Generation | Shadow map | Blade raster | E1 composite | Blades drawn (max) |
+|---|---|---|---|---|---|---|---|
+| 10 km to 2 km | 0.94 | 1.15 | 0.20 | 0.01 | 0.05 | 0.89 | 0 |
+| 2 km to 300 m | 3.04 | 10.86 | 4.26 | 0.01 | 5.90 | 0.90 | 8.49 M |
+| 300 to 50 m | 12.32 | 15.51 | 5.29 | 0.01 | 10.01 | 0.65 | 9.13 M |
+| 50 to 5 m | 9.31 | 11.14 | 2.73 | 0.95 | 8.43 | 0.09 | 3.13 M |
+| 5 to 0.5 m | 4.52 | 6.31 | 1.74 | 0.96 | 3.62 | 0.08 | 129 k |
+| 0.5 to 0.1 m | 3.31 | 3.43 | 1.66 | 0.93 | 0.86 | 0.07 | 1.4 k |
+
+The eye draws up to 9.1 M blades (bucket capacity 8.6 M in total, so some frames are near the cap). Phase columns are p99. Against the proposed 2.0 ms grass slice: E1 alone fits (0.76 ms for a full screen of canopy). The blade bands fail by up to 4x; the cost is the raster of up to 2.6 M mostly 1-segment strips into 4x MSAA (sub-pixel triangles, exactly S1b's case for a compute rasterizer) and their generation. `--wmin 2` (blades thinned until 2 px wide instead of 1, camera): 2 km to 300 m p99 2.52 ms (3.29 at 1 px), 300 to 50 m 5.43 ms (7.01), 0.6 to 0.5x the blades; nearer bands not measured because the GPU dropped to about 1,440 MHz for most of that run (398 of 1,200 frames at full clock, so those frames were discarded). Its accuracy was not measured.
 
 **LOD chain** (same blades, same structure tables at every level; nothing hand-tuned):
 1. E0 blades, full set, 15 / 7 / 3 / 1-segment strips by projected length, 4096^2 shadow map below 4 m camera height (S8's hero blade takes over at 40 mm; this spike ends at 0.1 m with E0).
@@ -102,7 +113,7 @@ Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the bo
 
 ## Limits
 
-- **Over budget in the blade bands:** 3.3 to 8.1 ms p99 at 1080p against a proposed 2.0 ms grass slice (E1 alone 0.76 ms). The cost is rasterizing up to 2.6 M sub-pixel strips into 4x MSAA. Paths, in order: a compute rasterizer that splats sub-pixel blades as coverage (S1b measured it winning for sub-pixel triangles); a larger `--wmin` (fewer, wider blades; see Results); handing over to E1 earlier once E1 carries pixel texture. Only the camera observer under sun a was timed.
+- **Over budget in the blade bands:** 3.3 to 8.1 ms p99 at 1080p against a proposed 2.0 ms grass slice (E1 alone 0.76 ms). The cost is rasterizing up to 2.6 M sub-pixel strips into 4x MSAA. Paths, in order: a compute rasterizer that splats sub-pixel blades as coverage (S1b measured it winning for sub-pixel triangles); a larger `--wmin` (fewer, wider blades; see Results); handing over to E1 earlier once E1 carries pixel texture. Timed: camera and eye under sun a.
 - **The E0/E1 handoff fails the 0.5-level gate by about 8x** (CPU driver). The mean levels are each within about 3% of the reference, but on opposite sides: E0 is 2 to 5% bright, E1 2 to 4% dark. The sun term carries the split; the sky term agrees within 3.5% after s13-023. Candidates not yet tested: the 8 x 8 normal bins (45 deg in azimuth) behind E1's leaf scattering; correlation between a face's orientation and whether it is sunlit, which neither E0 nor E1 models; E0's widened blades at the edge of their range.
 - **E1 has no per-pixel texture.** The ADR 0010 contract preserves means (R, C, T, J), not variance; the reference and E0 have strong pixel-scale texture where a pixel holds a few blades. The edge where E0 ends shows as a texture change. Path: a hash-driven per-pixel variance term in E1 scaled by the expected blade count per footprint.
 - **Popping in the blade bands** (12 to 17% of pixels over 2 levels per frame at 480 x 270, S7 gate 1e-4): continuous widening of sub-pixel blades flips MSAA samples. Paths: widen in discrete hash-dithered steps only when a pruning level changes; or draw blades thinner than a pixel as coverage into a resolve buffer (S1b's compute rasterizer).
