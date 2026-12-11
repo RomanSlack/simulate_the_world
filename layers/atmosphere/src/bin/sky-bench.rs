@@ -145,6 +145,9 @@ fn dome(dir: &Path, quick: bool) {
     let raz = f64s(&meta["raz_deg"]);
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 64, 64);
+    // STW_SKY_STEPS: samples per sky-view ray (experiments; default SKY_VIEW_STEPS).
+    let steps = std::env::var("STW_SKY_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(SKY_VIEW_STEPS);
+    sky.lock().unwrap().steps = steps;
     let site = Site::slc();
     let n = if quick { 96 } else { 384 };
     let mut out = serde_json::Map::new();
@@ -198,7 +201,7 @@ fn dome(dir: &Path, quick: bool) {
     assert!(errors.is_empty(), "{errors:?}");
     std::fs::write(dir.join("engine_dome.json"), serde_json::json!({
         "path": "GPU: atmosphere.lut + atmosphere.sky (sky-view LUT 192x108x2) + sky_radiance(dir)",
-        "steps": SKY_VIEW_STEPS, "vza_deg": vza, "raz_deg": raz, "dome": out, "fisheye_size": n,
+        "steps": steps, "vza_deg": vza, "raz_deg": raz, "dome": out, "fisheye_size": n,
         "adapter": gpu.adapter_info.name,
     }).to_string()).unwrap();
     println!("{}", serde_json::json!({"dome": dir.display().to_string(), "quick": quick}));
@@ -216,21 +219,27 @@ fn render(dir: &Path, quick: bool) {
     // Top-of-atmosphere solar irradiance from celestial (TSIS-1), 1 au.
     let sun = stw_celestial::solar::sun_disc().irradiance_1au;
     let mut frames = Vec::new();
-    // (name, sun elevation, sun azimuth, view azimuth, view pitch, vertical fov)
+    // (name, sun elevation, sun azimuth, view azimuth, view pitch, vertical fov, camera height m)
     let shots = [
-        ("noon-south", 60.0, 180.0, 180.0, 20.0, 60.0),
-        ("afternoon-towards-sun", 15.0, 240.0, 240.0, 8.0, 60.0),
-        ("afternoon-away", 15.0, 240.0, 60.0, 8.0, 60.0),
-        ("sunset-towards-sun", 2.0, 240.0, 240.0, 8.0, 60.0),
-        ("sunset-earth-shadow", 2.0, 240.0, 60.0, 8.0, 60.0),
-        ("civil-twilight-west", -4.0, 240.0, 240.0, 10.0, 60.0),
-        ("zenith-up", 30.0, 180.0, 180.0, 89.0, 90.0),
+        ("noon-south", 60.0, 180.0, 180.0, 20.0, 60.0, 1.7),
+        ("afternoon-towards-sun", 15.0, 240.0, 240.0, 8.0, 60.0, 1.7),
+        ("afternoon-away", 15.0, 240.0, 60.0, 8.0, 60.0, 1.7),
+        ("sunset-towards-sun", 2.0, 240.0, 240.0, 8.0, 60.0, 1.7),
+        ("sunset-earth-shadow", 2.0, 240.0, 60.0, 8.0, 60.0, 1.7),
+        ("civil-twilight-west", -4.0, 240.0, 240.0, 10.0, 60.0, 1.7),
+        ("zenith-up", 30.0, 180.0, 180.0, 89.0, 90.0, 1.7),
+        // Orbit (atmosphere-0006): the limb from 400 km (horizon 19.8 deg below level), the
+        // sun 20 deg up at the nadir, towards and across the sun, and at the terminator.
+        ("orbit-400km-limb-sunward", 20.0, 240.0, 240.0, -15.0, 40.0, 400e3),
+        ("orbit-400km-limb-across", 20.0, 240.0, 330.0, -15.0, 40.0, 400e3),
+        ("orbit-400km-terminator", -8.0, 240.0, 240.0, -15.0, 40.0, 400e3),
+        ("orbit-100km-limb-sunward", 20.0, 240.0, 240.0, -6.0, 40.0, 100e3),
     ];
-    for (name, el, az, vaz, pitch, fov) in shots {
+    for (name, el, az, vaz, pitch, fov, height) in shots {
         {
             let mut st = sky.lock().unwrap();
             st.frame.up = site.up;
-            st.frame.height_m = 1.7;
+            st.frame.height_m = height;
             st.frame.sun_dir = site.dir(el, az);
             st.frame.solar_irradiance = sun;
             st.frame.pre_exposure = 1.0;
@@ -245,7 +254,7 @@ fn render(dir: &Path, quick: bool) {
         let data: Vec<f32> = img.data.iter().flat_map(|v| [v[0], v[1], v[2]]).collect();
         write_f32(&dir.join(format!("{name}.f32")), &data);
         frames.push(serde_json::json!({"name": name, "sun_elevation_deg": el, "sun_azimuth_deg": az,
-            "view_azimuth_deg": vaz, "view_pitch_deg": pitch, "fov_y_deg": fov}));
+            "view_azimuth_deg": vaz, "view_pitch_deg": pitch, "fov_y_deg": fov, "height_m": height}));
     }
     let errors = gpu.take_errors();
     assert!(errors.is_empty(), "{errors:?}");
@@ -761,7 +770,9 @@ fn spectral(params: &Path, phase: &Path, out: &Path) {
         col("mie_scattering_ground_per_m"),
         col("ozone_absorption_peak_per_m"),
     );
-    let base = AtmosphereParams::natural_present_slc();
+    // The analytic model (single exponentials, ozone tent): the experiment fits those per
+    // wavelength (derive_params.py), not the layered profile.
+    let base = AtmosphereParams::natural_present_slc_exponential();
     let chunks: Vec<Vec<usize>> = (0..wl.len()).step_by(3).map(|i| (0..3).map(|c| (i + c).min(wl.len() - 1)).collect()).collect();
     let results: Vec<(Vec<usize>, SkyGrid)> = chunks
         .par_iter()

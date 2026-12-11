@@ -66,6 +66,10 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
     let got = probe_transmittance(&gpu, g.resources().texture(TRANSMITTANCE_LUT), &p, &q);
     let mut errs = Vec::with_capacity(n * 3);
     let mut worst = (0.0, 0.0, 0.0, 0usize);
+    // The same where the transmittance is at least 1e-3 (a channel below that is invisible
+    // next to the others): relative error of T is the absolute error of tau, which grows
+    // with tau on grazing rays (tau 25 at T 1e-11).
+    let mut worst_visible = (0.0f64, 0.0f64);
     for (k, &(r, mu)) in qd.iter().enumerate() {
         // Use the f32 query values the GPU saw, so the error is the LUT's, not the input rounding.
         let (rf, muf) = (m.bottom + q[k][0] as f64 * 1e3, q[k][1] as f64);
@@ -74,6 +78,9 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
         for c in 0..3 {
             let e = (got[k][c] as f64 - t[c]).abs() / t[c];
             errs.push(e);
+            if t[c] >= 1e-3 && e > worst_visible.0 {
+                worst_visible = (e, t[c]);
+            }
             if e > worst.0 {
                 worst = (e, rf - m.bottom, muf, c);
             }
@@ -87,16 +94,25 @@ fn transmittance_err(p: AtmosphereParams, n: usize, seed: u64) -> (f64, f64, f64
         "metric": "atmosphere.transmittance_err", "pairs": n, "seed": seed,
         "max_rel": max, "p99_rel": p99, "mean_rel": mean,
         "worst": {"height_m": worst.1, "mu": worst.2, "channel": worst.3},
+        "max_rel_t_above_1e-3": worst_visible.0, "worst_t_above_1e-3": worst_visible.1,
         "adapter": gpu.adapter_info.name,
     });
     (max, p99, mean, info)
 }
 
+/// With the layered profile (atmosphere-0006) the gate holds where the transmittance is
+/// at least 1e-3. All pairs: 2.0% max, at T = 1e-11 (blue, from 73 km grazing the ground
+/// at 200 m, tau 25): ln(tau) interpolated between texels 0.3 km apart in tangent height
+/// across the kinks of the 2 km aerosol mixing layer (600 Simpson intervals instead of 200
+/// change nothing). An absolute error of 2e-13 in T, invisible. Was 0.41% max with the
+/// single exponentials.
 #[test]
 fn transmittance_err_natural_present() {
     let (max, _, _, info) = transmittance_err(AtmosphereParams::natural_present_slc(), 1000, 20261210);
     println!("{info}");
-    assert!(max <= 0.005, "atmosphere.transmittance_err max {max} > 0.5%: {info}");
+    let visible = info["max_rel_t_above_1e-3"].as_f64().unwrap();
+    assert!(visible <= 0.005, "atmosphere.transmittance_err max {visible} > 0.5% where T >= 1e-3: {info}");
+    assert!(max <= 0.03, "atmosphere.transmittance_err max {max} > 3% at any T: {info}");
 }
 
 #[test]

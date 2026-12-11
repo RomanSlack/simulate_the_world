@@ -38,6 +38,38 @@ impl MiePhaseTable {
     }
 }
 
+/// Nodes of a [`DensityProfile`]: 0 to 100 km in 1 km steps.
+pub const PROFILE_SOURCE_NODES: usize = 101;
+/// Nodes of the density table the GPU and the CPU model evaluate
+/// ([`AtmosphereParams::density_nodes`], `AtmosphereGpu::profile`): heights 0 to 127 km
+/// above the local ground in 1 km steps (128 is an array size bytemuck implements `Pod`
+/// for; any top up to 127 km fits).
+pub const PROFILE_NODES: usize = 128;
+/// Spacing of both tables (km).
+pub const PROFILE_STEP_KM: f64 = 1.0;
+
+/// Layered density profile (atmosphere-0006): the reference atmosphere's own vertical
+/// structure instead of single exponentials, on a 1 km grid from 0 to 100 km. Per node:
+/// ln(Rayleigh density, 1 at sea level), ln(aerosol density, 1 at the local ground),
+/// ozone density (peak 1). Rayleigh and ozone by altitude above sea level, aerosol by
+/// height above the local ground (open question 6). Interpolated linearly in those
+/// quantities (piecewise exponential for Rayleigh and aerosol), clamped at the ends.
+#[derive(Debug, PartialEq)]
+pub struct DensityProfile {
+    pub source: &'static str,
+    pub nodes: [[f32; 3]; PROFILE_SOURCE_NODES],
+}
+
+impl DensityProfile {
+    /// Component `c` (0 ln Rayleigh, 1 ln aerosol, 2 ozone) at `km` on the table's axis.
+    pub fn eval(&self, km: f64, c: usize) -> f64 {
+        let x = (km / PROFILE_STEP_KM).clamp(0.0, (PROFILE_SOURCE_NODES - 1) as f64);
+        let i = (x.floor() as usize).min(PROFILE_SOURCE_NODES - 2);
+        let f = x - i as f64;
+        self.nodes[i][c] as f64 * (1.0 - f) + self.nodes[i + 1][c] as f64 * f
+    }
+}
+
 /// Clear-air model. Versioned: a change is a world change (determinism hash).
 ///
 /// Geometry is a sphere fitted under the camera (spec, "Planet shape"): `bottom_radius_m`
@@ -54,7 +86,10 @@ pub struct AtmosphereParams {
     pub ground_altitude_m: f32,
     /// Altitude of the top of the modelled atmosphere above sea level (m).
     pub top_altitude_m: f32,
-    /// Rayleigh scattering at sea level (1/m) and scale height (m).
+    /// Rayleigh scattering at sea level (1/m) and scale height (m). With a
+    /// `density_profile`, the scattering is at the profile's density 1 (sea level) and the
+    /// scale height is not used; the same holds for the aerosol (density 1 at the ground)
+    /// and the ozone fields (density 1 at the peak; peak and half width not used).
     pub rayleigh_scattering: [f32; 3],
     pub rayleigh_scale_height_m: f32,
     /// Aerosol scattering and extinction at the local ground (1/m), scale height (m),
@@ -69,6 +104,9 @@ pub struct AtmosphereParams {
     pub ozone_absorption: [f32; 3],
     pub ozone_peak_m: f32,
     pub ozone_half_width_m: f32,
+    /// Layered density profile (atmosphere-0006); `None` = the analytic profiles above
+    /// (exponential Rayleigh and aerosol, ozone tent).
+    pub density_profile: Option<&'static DensityProfile>,
 }
 
 impl AtmosphereParams {
@@ -91,32 +129,54 @@ impl AtmosphereParams {
             ozone_absorption: [0.650e-6, 1.881e-6, 0.085e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
+            density_profile: None,
         }
     }
 
-    /// Natural Present clear sky over the Salt Lake Valley floor (1,300 m), fitted to the
-    /// libRadtran reference atmosphere of atmosphere-0002 (afglms gases, OPAC continental
-    /// clean aerosol at AOD 0.082 above the local ground; reference ground albedo 0.3) by
-    /// `STW_ATMO_WL=630,550,445 layers/atmosphere/tools/reference/derive_params.py`. Radius: libRadtran's 6,370 km
-    /// plus the site altitude, so the reference comparison shares one geometry.
+    /// Natural Present clear sky over the Salt Lake Valley floor (1,300 m): the libRadtran
+    /// reference atmosphere of atmosphere-0002 (afglms gases, OPAC continental clean aerosol
+    /// at AOD 0.082 above the local ground; reference ground albedo 0.3) as a layered
+    /// density profile (atmosphere-0006), with per-channel coefficients that keep
+    /// libRadtran's columns at 630/550/445 nm, both from
+    /// `layers/atmosphere/tools/reference/derive_profile.py`. Radius: libRadtran's 6,370 km
+    /// plus the site altitude, so the reference comparison shares one geometry. The scale
+    /// heights and the ozone tent are the earlier exponential fit (`derive_params.py`),
+    /// used only by the analytic fallback (`density_profile: None`).
     pub fn natural_present_slc() -> Self {
         Self {
-            version: 2,
+            version: 3,
             bottom_radius_m: 6_371_300.0,
             ground_altitude_m: 1_300.0,
             top_altitude_m: 100_000.0,
-            rayleigh_scattering: [6.8068e-6, 11.8322e-6, 28.2239e-6],
+            rayleigh_scattering: [6.471003e-6, 11.248448e-6, 26.831383e-6],
             rayleigh_scale_height_m: 8_268.5,
-            mie_scattering: [22.790e-6, 27.267e-6, 35.438e-6],
-            mie_extinction: [24.292e-6, 28.897e-6, 37.272e-6],
+            mie_scattering: [25.554634e-6, 30.507064e-6, 39.431335e-6],
+            mie_extinction: [27.118787e-6, 32.203952e-6, 41.339106e-6],
             mie_scale_height_m: 2_837.3,
             mie_g: 0.685, // 550 nm column value; 0.676 at 630, 0.698 at 445
             // The OPAC mixture's phase function itself (11x a single HG lobe at 0 deg, 2.3x
             // at 180 deg); its asymmetry is the g above (atmosphere-0004).
             mie_phase_table: Some(&crate::phase_table::OPAC_CONTINENTAL_CLEAN),
-            ozone_absorption: [2.50643e-6, 1.92271e-6, 0.35053e-6],
+            ozone_absorption: [1.803662e-6, 1.383611e-6, 0.252244e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
+            density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
+        }
+    }
+
+    /// The analytic predecessor of [`Self::natural_present_slc`] (version 2: exponential
+    /// Rayleigh and aerosol, ozone tent, fitted by
+    /// `STW_ATMO_WL=630,550,445 layers/atmosphere/tools/reference/derive_params.py`). Kept
+    /// to measure what the layered profile changed.
+    pub fn natural_present_slc_exponential() -> Self {
+        Self {
+            version: 2,
+            rayleigh_scattering: [6.8068e-6, 11.8322e-6, 28.2239e-6],
+            mie_scattering: [22.790e-6, 27.267e-6, 35.438e-6],
+            mie_extinction: [24.292e-6, 28.897e-6, 37.272e-6],
+            ozone_absorption: [2.50643e-6, 1.92271e-6, 0.35053e-6],
+            density_profile: None,
+            ..Self::natural_present_slc()
         }
     }
 
@@ -164,6 +224,29 @@ impl AtmosphereParams {
         f.map(|x| x as f32)
     }
 
+    /// The density table both the GPU and the CPU model evaluate: node k at height k km
+    /// above the local ground holds [ln Rayleigh density, ln aerosol density, ozone
+    /// density, 0], Rayleigh and ozone at altitude k km + `ground_altitude_m`. Linear
+    /// interpolation between nodes (piecewise exponential for Rayleigh and aerosol).
+    /// From the `density_profile`, or the analytic profiles sampled at the nodes (exact
+    /// for the exponentials; the ozone tent's corners are cut where they fall between nodes).
+    pub fn density_nodes(&self) -> [[f32; 4]; PROFILE_NODES] {
+        let g_km = self.ground_altitude_m as f64 * 1e-3;
+        std::array::from_fn(|k| {
+            let h = k as f64 * PROFILE_STEP_KM;
+            let alt = h + g_km;
+            match self.density_profile {
+                Some(p) => [p.eval(alt, 0) as f32, p.eval(h, 1) as f32, p.eval(alt, 2) as f32, 0.0],
+                None => {
+                    let oz = (1.0 - (alt * 1e3 - self.ozone_peak_m as f64).abs() / self.ozone_half_width_m as f64).max(0.0);
+                    let ray = -alt * 1e3 / self.rayleigh_scale_height_m as f64;
+                    let mie = -h * 1e3 / self.mie_scale_height_m as f64;
+                    [ray as f32, mie as f32, oz as f32, 0.0]
+                }
+            }
+        })
+    }
+
     pub fn top_radius_m(&self) -> f64 {
         self.bottom_radius_m as f64 + (self.top_altitude_m as f64 - self.ground_altitude_m as f64)
     }
@@ -184,6 +267,11 @@ impl AtmosphereParams {
         }
         if let Some(t) = self.mie_phase_table {
             for v in t.values.iter().flatten() {
+                eat(v.to_bits());
+            }
+        }
+        if let Some(p) = self.density_profile {
+            for v in p.nodes.iter().flatten() {
                 eat(v.to_bits());
             }
         }
@@ -225,6 +313,11 @@ pub struct AtmosphereGpu {
     pub misc: [f32; 4],
     pub radii: [f32; 4],
     pub steps: [u32; 4],
+    /// Density table ([`AtmosphereParams::density_nodes`]): node k at k km above the ground.
+    pub profile: [[f32; 4]; PROFILE_NODES],
+    /// Vertical column from the ground to node k ([`column_nodes`]), for the aerial
+    /// transmittance march.
+    pub column: [[f32; 4]; PROFILE_NODES],
 }
 
 impl AtmosphereGpu {
@@ -246,6 +339,29 @@ impl AtmosphereGpu {
                 0.0,
             ],
             steps: [transmittance_steps, multiscatter_steps, 0, 0],
+            profile: p.density_nodes(),
+            column: column_nodes(&p.density_nodes()),
         }
     }
+}
+
+/// Vertical column (km x relative density) of each component from the ground to node k
+/// of a density table, exact for its interpolation (piecewise exponential for x and y,
+/// linear for z): [Rayleigh, aerosol, ozone, 0].
+pub fn column_nodes(nodes: &[[f32; 4]; PROFILE_NODES]) -> [[f32; 4]; PROFILE_NODES] {
+    let mut c = [0.0f64; 3];
+    let mut out = [[0.0f32; 4]; PROFILE_NODES];
+    for k in 0..PROFILE_NODES {
+        out[k] = [c[0] as f32, c[1] as f32, c[2] as f32, 0.0];
+        if k + 1 < PROFILE_NODES {
+            let (a, b) = (nodes[k], nodes[k + 1]);
+            for i in 0..2 {
+                let (a0, a1) = (a[i] as f64, b[i] as f64);
+                let d = a1 - a0;
+                c[i] += if d.abs() < 1e-9 { a0.exp() } else { (a1.exp() - a0.exp()) / d } * PROFILE_STEP_KM;
+            }
+            c[2] += 0.5 * (a[2] as f64 + b[2] as f64) * PROFILE_STEP_KM;
+        }
+    }
+    out
 }
