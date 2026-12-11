@@ -2,7 +2,7 @@
 id: data-pipeline-0002
 layer: data-pipeline
 title: Source catalog with datum records, license classes and build profiles
-status: review
+status: done
 owner: claude-agent-pipe
 branch: data-pipeline/0002-0005-chain
 claimed_at: 2026-12-10

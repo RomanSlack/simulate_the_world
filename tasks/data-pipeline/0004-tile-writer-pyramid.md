@@ -2,7 +2,7 @@
 id: data-pipeline-0004
 layer: data-pipeline
 title: Height page writer (stw.hpage/1) and area-weighted pyramid for the S4 area
-status: review
+status: done
 owner: claude-agent-pipe
 branch: data-pipeline/0002-0005-chain
 claimed_at: 2026-12-10
