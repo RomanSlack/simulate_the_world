@@ -2,7 +2,7 @@
 id: clouds-0003
 layer: clouds
 title: "Mitsuba 3 path-traced cumulus reference scenes"
-status: claimed
+status: review
 owner: claude-agent-cloudref
 branch: clouds/0002-0003-cloud-refs
 claimed_at: 2026-12-10
@@ -34,8 +34,9 @@ ARCHITECTURE.md section 6b names Mitsuba 3 as the truth reference; see also the 
 - **Storage:** EXRs under `$STW_DATA/bench-refs/clouds/` (not in git), with a manifest and checksums in `bench/refs/public/clouds/`. Record render times.
 - No em-dashes.
 
-## Progress (claude-agent-cloudref, 2026-12-11)
+## Outcome (claude-agent-cloudref, 2026-12-11, for review with tiers 1 and 2)
 
-- Done: exporter (`layers/clouds/tools/cumulus-export`, S9 CPU density frozen with provenance; determinism hash identical across thread counts), libRadtran sun and sky, scene (volpath max depth 20,000, tabphase from clouds-0002, albedo 0.99999, ground 0.3), depth test, cloud-pixel masks, `finish` dry-run on synthetic data.
-- Running on the rented L40S pod: `layers/clouds/tools/reference/render_remote.sh` (detached; stop with `pkill -f render_remote.sh`), chunks of at most 5 minutes via `tools/remote`, each its own `tools/gpu-lock --shared` call on the pod, yielding to a waiting timing run after the first pass of a chunk; accumulators pulled back after each chunk; `finish` runs here after each tier and logs `TIER n FINISHED` / `ALL RENDERS FINISHED` to `/data/stw/refs/clouds/cumulus/remote.log`. Tier 1 (the minimal clouds-0008 set) is done and committed; side-sun and ground sun 30 of tier 2 too; `inside` is being re-rendered after a fix (its camera was not in the medium). Tier 3 (608 passes to 2 x 2,048 spp) needs roughly 15 to 25 hours on the contended pod.
-- Left after a tier finishes: commit the manifest and `cumulus_box_lum_vs_tau.csv`, fill the Mitsuba tables in `bench/refs/public/clouds/README.md` from `cumulus_box_manifest.json`, gallery captions for `310-cloudref-mitsuba-*.jpg`, the layer README log line, then `status: review`.
+- **Delivered:** exporter (`layers/clouds/tools/cumulus-export`, S9 CPU density frozen with provenance; determinism hash identical across thread counts), libRadtran sun and sky (recorded as `libradtran`, not Bruneton), scene (volpath max depth 20,000 with no roulette, tabphase from clouds-0002, albedo 0.99999, ground 0.3), depth test, cloud-pixel masks, and renders of all five views (descent-sunbehind, side-sun, backlit, valley-up, inside) plus ground irradiance at sun 30 and 60, each as two independent seed sets so the noise is measured. EXRs under `$STW_DATA/bench-refs/clouds/exr/`; manifest with checksums, render times and noise in `bench/refs/public/clouds/cumulus_box_manifest.json`.
+- **Deviation from the criteria: 2 x 256 spp (views) and 2 x 128 spp (ground), not 4,096 spp.** Tier 3 (to 2 x 2,048 and 2 x 512) is **parked** by the lead (pod budget, 2026-12-11) and **needs a lead go with a pod-hour estimate**: 608 passes, about 6 pod-hours on an idle L40S and about 10 on a contended one (448 passes of the four outside views at 16 to 21 s, 112 inside-view passes at about 100 s idle and 250 s contended, 48 ground passes at about 18 s). To run it: `STW_MAX_TIER=3` in the environment of `layers/clouds/tools/reference/render_remote.sh` and of the `cumulus_ref.py render` call it makes on the pod (it resumes the saved accumulators).
+- **What the noise means for use:** at 2 x 256 spp the per-pixel luminance difference between the halves is 37 to 48% over cloud pixels for the four outside views (FLIP 0.025 to 0.084) and 42% for `inside` (FLIP 0.21, so only its region mean is usable); the outside-view 512 spp means are fine for FLIP thresholds of 0.1 and for region or binned luminance comparisons, not for per-pixel RMSE. Even 4,096 spp would leave about 8% per pixel, so `clouds.flip_vs_pathtraced`'s luminance RMSE should be computed on binned pixels in any case. Ground irradiance box means agree between the halves to 0.3%.
+- **Renders:** L40S pod via `tools/remote`, chunks of at most 5 minutes per `gpu-lock --shared` hold; the first 26 passes ran on the reference machine. Log `/data/stw/refs/clouds/cumulus/remote.log`.

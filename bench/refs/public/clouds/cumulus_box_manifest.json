@@ -85,7 +85,7 @@
   }
  },
  "units": "linear Rec.709 RGB radiance, Y-normalised W m^-2 sr^-1 (x683 = cd/m^2)",
- "complete_tier": 1,
+ "complete_tier": 2,
  "views": {
   "descent-sunbehind": {
    "files": {
@@ -294,6 +294,58 @@
     "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
    },
    "mean_luminance": 12.461715570801381
+  },
+  "inside": {
+   "files": {
+    "a": {
+     "file": "exr/inside_a.exr",
+     "sha256": "4ec18056d285c44bb51f310eb6a4ac1700192f7c4f7fcae5206fa40e13fb60ba"
+    },
+    "b": {
+     "file": "exr/inside_b.exr",
+     "sha256": "7d6515aad98c7c7071cef8ed37bbe0847f21f35cb74d78785c753ff6650cec17"
+    },
+    "mean": {
+     "file": "exr/inside_mean.exr",
+     "sha256": "00c497d8137a85fca7de979bedbdb9aa8c707c2183a9e9f6767594a2afb7c6ea"
+    },
+    "line_of_sight_tau": {
+     "file": "exr/inside_tau.exr",
+     "sha256": "957fb3c383ded8094000104669de4473f1df6a473c9b6e65744332e96172d552"
+    }
+   },
+   "camera": {
+    "origin": [
+     -1.0,
+     0.0,
+     3.5
+    ],
+    "target": [
+     0.0,
+     0.0,
+     3.5
+    ]
+   },
+   "fov_y_deg": 60.0,
+   "resolution": [
+    960,
+    540
+   ],
+   "spp_per_set": [
+    256,
+    256
+   ],
+   "render_seconds": 4076.2,
+   "noise": {
+    "flip_hdr_a_vs_b": 0.20979200303554535,
+    "flip_ldr_a_vs_b": 0.1310834139585495,
+    "ldr_tonemap_key": 53.25029463876348,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.4199556955761568,
+    "cloud_px_fraction": 1.0,
+    "cloud_px_definition": "line-of-sight optical depth > 0.1",
+    "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
+   },
+   "mean_luminance": 17.457389723673494
   }
  },
  "ground_irradiance": {

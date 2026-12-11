@@ -7,6 +7,8 @@
 # First run once with STW_PUSH_DATA="refs/clouds bench-refs/clouds/cumulus-box.vol" to seed the
 # pod (see the README). Resumable: rerun to continue. Pod venv: /workspace/venv-cloudref
 # (python3 -m venv, pip install mitsuba==3.9.1 numpy).
+# Stops after tier STW_MAX_TIER (default 2; tier 3 is parked until the lead approves its pod hours).
+# For tier 3: STW_MAX_TIER=3 here and in the pod env below (add it after STW_RENDER_SOLO=0).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
