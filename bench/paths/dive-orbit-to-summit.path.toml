@@ -1,0 +1,106 @@
+# Derived by the lead from dive-orbit-to-valley (2026-12-11) for the owner fly-in recording:
+# target moved to the GLO-30 summit of Twin Peaks (40.59405 N 111.72102 W, 3,445.3 m orthometric,
+# about 3,431 m ellipsoidal with N about -15 m), planet WGS84, and the dive continued two more decades to 2 cm.
+# Not a golden path (no pinned hashes).
+format = "stw.path/1"
+name = "dive-orbit-to-summit"
+planet = "wgs84"
+description = "Phase 1 Dive: 3 s hover at 10^7 m range, then an orbit dive onto Twin Peaks (40.5958 N 111.7311 W, summit 3,453 m) at k = 0.46 /s (one decade per 5 s) to 2 m range, pitch -85 to -20 deg. Segments: warm (unscored), dive (scored per band)."
+
+[[segment]]
+kind = "orbit"
+name = "warm"
+
+[[segment.key]]
+t = 0.0
+target = [40.59405, -111.72102, 3431.0]
+range_m = 10000000.0
+heading_deg = 90.0
+pitch_deg = -85.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 3.0
+target = [40.59405, -111.72102, 3431.0]
+range_m = 10000000.0
+heading_deg = 90.0
+pitch_deg = -85.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment]]
+kind = "orbit"
+name = "dive"
+
+[[segment.key]]
+t = 3.0
+target = [40.59405, -111.72102, 3431.0]
+range_m = 10000000.0
+heading_deg = 90.0
+pitch_deg = -85.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 5.0
+target = [40.59405, -111.72102, 3431.0]
+range_m = 9549925.86021437
+heading_deg = 90.0
+pitch_deg = -85.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 13.0
+target = [40.59405, -111.72102, 3431.0]
+range_m = 1261792.578340838
+heading_deg = 90.0
+pitch_deg = -85.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 20.0
+target = [40.59405, -111.72102, 3431.0]
+range_m = 50414.99598046887
+heading_deg = 90.0
+pitch_deg = -69.72179189131839
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 40.78097933758692
+target = [40.59405, -111.72102, 3431.0]
+range_m = 3.556558820077846
+heading_deg = 90.0
+pitch_deg = -24.365202316766172
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 42.78097933758692
+target = [40.59405, -111.72102, 3431.0]
+range_m = 2.0
+heading_deg = 90.0
+pitch_deg = -20.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 47.78097933758692
+target = [40.59405, -111.72102, 3431.0]
+range_m = 0.2
+heading_deg = 90.0
+pitch_deg = -20.0
+roll_deg = 0.0
+fov_y_deg = 60.0
+
+[[segment.key]]
+t = 52.78097933758692
+target = [40.59405, -111.72102, 3431.0]
+range_m = 0.02
+heading_deg = 90.0
+pitch_deg = -20.0
+roll_deg = 0.0
+fov_y_deg = 60.0
