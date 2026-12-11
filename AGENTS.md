@@ -70,6 +70,13 @@ Followed by: goal, context, acceptance criteria (measurable), and notes.
 
 **No task fits?** Create one. Good tasks are small (one agent, one sitting), target one metric, and list their acceptance criteria.
 
+## Speed and parallelism
+
+- **Never sit idle.** While a build, render, download, or benchmark runs, do other useful work: write up results so far, review the next task, prepare the next experiment. If work splits cleanly, hand independent pieces to other agents in their own worktrees.
+- **Except the GPU for timing.** Two benchmarks on one GPU corrupt each other's numbers. Any run whose GPU timings you will report goes through `tools/gpu-lock <command>`, which waits until the GPU is free. Builds, data processing, docs, and renders used only for correctness or visuals can run in parallel without the lock. Note in results whether the desktop was in use (the reference machine also drives four monitors).
+- **Make tests fast.** Every bench and spike needs a quick mode (fewer frames, lower resolution, no video) that answers "did it get better or worse" in about a minute. Full runs are for confirming, not exploring.
+- **GPU clocks lie when the GPU is idle.** A GPU that waits on the CPU drops to a low power state, inflating timings several times over (seen in spike S1: 2.8 ms became 0.8 ms once the GPU was kept busy). Keep the GPU busy during measurement (repeat the measured pass) and record the power state.
+
 ## Gallery
 
 Anything visual you produce (renders, contact sheets, charts, videos) gets a copy in `gallery/YYYY-MM-DD/` with a one-line caption in that day's `index.md`, as soon as it exists. The owner watches progress there. Size rules in [gallery/README.md](gallery/README.md).

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Run a command with exclusive use of the GPU for timing measurements.
+# Usage: tools/gpu-lock <command...>
+# Any run whose GPU timings will be reported MUST go through this, so two
+# agents never benchmark at the same time. Builds, data work, docs, and
+# correctness-only renders do not need it.
+set -euo pipefail
+LOCK=/tmp/stw-gpu.lock
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "gpu-lock: waiting for GPU (held by: $(cat "$LOCK.owner" 2>/dev/null || echo unknown))" >&2
+  flock 9
+fi
+echo "$$ $(date -Is) $*" > "$LOCK.owner"
+nvidia-smi --query-gpu=pstate,clocks.gr,clocks.max.gr,utilization.gpu --format=csv,noheader >&2 || true
+"$@"

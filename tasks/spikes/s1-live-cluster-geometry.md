@@ -2,10 +2,10 @@
 id: spikes-s1
 layer: spikes
 title: "S1: runtime-generated geometry into a cluster (Nanite-style) pipeline"
-status: open
-owner:
-branch:
-claimed_at:
+status: done
+owner: claude-lead
+branch: main
+claimed_at: 2026-12-10
 depends: [spikes-s0]
 metric: GPU ms to generate + cluster + build hierarchy for one frame's new nodes
 ---
