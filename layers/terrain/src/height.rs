@@ -29,8 +29,8 @@ pub const LAMBDA_CAP: f64 = 256.0;
 pub const GNOISE_RMS: f64 = 0.305;
 pub const SLOPE_REF: f64 = 0.7;
 
-/// procgen layer id of `terrain` (no workspace layer table exists yet; proposed in the README).
-pub const LAYER_ID: u16 = 3;
+/// procgen layer id of `terrain`, from procgen-core's layer id table (ADR 0015): 9.
+pub const LAYER_ID: u16 = stw_procgen_core::layer_id("terrain").unwrap();
 pub const GENERATOR_VERSION: u32 = 1;
 pub const WORLD_SEED: u64 = 0x5354_575f_4e50_3031; // "STW_NP01"
 

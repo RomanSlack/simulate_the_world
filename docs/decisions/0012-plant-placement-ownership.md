@@ -51,6 +51,8 @@ Two integer hazards that *are* real, recorded here:
 
 ### 5. Layer id table (owner: procgen-core)
 
+**Superseded on ids by [ADR 0015](0015-layer-id-table.md)** (2026-12-11, `procgen-core-0010`): one id per layer from the provisional table (`terrain` = 9, `clouds` = 19, `lighting-gi` = 21), no ranges and no kept ad hoc values; ownership by procgen-core stands.
+
 `stw-procgen-core` publishes `layer_ids`: a `const` table of (name, u16) pairs, with a test that names and ids are unique and that no id is ever reused or renumbered (a renumbered id changes that layer's seeds, so it is a world change). Ids already in use keep their value where they do not collide, since changing them re-rolls content that goldens may already hold. Proposed initial ranges and entries:
 
 | Range | Use | Entries needed by this ADR |

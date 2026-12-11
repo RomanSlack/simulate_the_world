@@ -24,5 +24,5 @@ ADR 0015 (accepted) makes `procgen-core` the owner of a frozen, append-only laye
 
 - Table in `layers/procgen-core/src/layers.rs` (explicit name, id pairs; `const fn layer_id`, `layer_name`), test `pinned_ids_never_change` pins all 29 pairs and the append-only prefix; uniqueness test. Re-exported as `stw_world_state::layers`; world-state's copy deleted.
 - `clouds` reads `CLOUDS_LAYER_ID` from the table (19, unchanged).
-- **Not done, needs the lead:** `terrain` (3) and `lighting-gi` (0x4C47) seed with ids that differ from their table ids (9, 21), so moving them changes output, which this task forbade. Procgen-core README open question 15 lays out both options and recommends switching. Until then acceptance point 2 is met for every crate except these two.
-- No hash or golden changed: see the README log for the tests run.
+- Lead decision (same day): `terrain` 3 to 9 and `lighting-gi` 0x4C47 to 21, done. `terrain/lidar_rmse_m` unchanged (valley 0.0586 m, mountains 0.1066 m; level 23 has no octaves), `terrain/normal_err_deg` 0.003326 to 0.003350 deg, lighting-gi tests pass. ADR 0012 point 5 noted as superseded on ids; ADR 0015 context fixed. Acceptance point 2 met: no literal layer ids outside procgen-core's golden test vectors.
+- No stored hash or golden changed: see the procgen-core README log for the tests run.

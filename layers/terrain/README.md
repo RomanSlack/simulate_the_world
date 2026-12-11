@@ -152,7 +152,7 @@ Crate `stw-terrain` (`layers/terrain/`). What exists, and where it departs from 
 - **Paging**: a page pool on the GPU (16,384 slots, 9.2 KB each, 151 MB) with levels <= 9 pinned; per-frame upload budget; a cluster whose page is missing is generated from the deepest resident ancestor page and regenerated when the page arrives (counted as a fallback, never a hole).
 
 Proposals for other layers (not done here, per the stay-inside-your-layer rule):
-- `procgen-core`: reserve layer id 3 for terrain (used now as `height::LAYER_ID`).
+- `procgen-core`: terrain's layer id is 9 from procgen-core's table (ADR 0015, `procgen-core-0010`; was an ad hoc 3, which the table gives `streaming`).
 - `data-pipeline`: adopt `tools/build_pages.py`'s page format and datum chain or replace both; the 11 cm step between the 2020 and 2023 lidar is not feathered and the Bingham-style quarry at the Big Cottonwood mouth is not un-humaned.
 
 ## What remains unproven
@@ -164,4 +164,5 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-specs-a). Grounded in S1 measurements (generation about 0.06 ms per frame, drawing 0.8 to 1.1 ms at 4 px, CPU selection 10 to 14 ms) and research 03 data facts. Follow-up tasks `terrain-0002` to `0008`.
 - 2026-12-10: Roughness spectrum measured (`terrain-0007`, claude-agent-data): research 05; `terrain/spectrum_slope_err` defined with baselines; best simple refiner so far is a measured class slope with amplitude anchored to the data's own finest octave (not yet run as one method).
 - 2026-12-10: `terrain-0002` and `terrain-0005` (claude-agent-terrain): crate `stw-terrain` renders the real Wasatch on the WGS84 cube-sphere from ETOPO 2022, Copernicus GLO-30 and USGS 3DEP 1 m lidar (gallery 260 to 268). `terrain/lidar_rmse_m` valley 0.059 m, bias +0.0003 m (mountains 0.107 m); NAD83-as-WGS84 injection gives +0.56 m bias, caught. `terrain/normal_err_deg` 0.0033 deg at the summit over levels 24 to 31; absolute f32 control up to 8.5 deg at level 32. S1's camera path moved to Twin Peaks (1,100 frames, 447 m/s at 100 m, landing to 2 m): 0 holes; page fallbacks only on the cold first frame (1,648, upload budget 64), none at 447 m/s; generation p99 0.13 ms (upper bound, low clocks). Maturity stays M1: CPU selection (100 to 700 ms per frame at load 50) breaks the frame budget until `terrain-0003`.
+- 2026-12-11: `procgen-core-0010` (claude-agent-ids): `height::LAYER_ID` now comes from procgen-core's layer id table, 9 instead of the ad hoc 3 (the table's `streaming`), so the procedural detail octaves below data resolution are re-rolled (same spectrum, different phases). `terrain/lidar_rmse_m` identical (valley 0.0586 m, mountains 0.1066 m; level 23 has no octaves); `terrain/normal_err_deg` 0.0033 deg before and after (0.003326 to 0.003350).
 

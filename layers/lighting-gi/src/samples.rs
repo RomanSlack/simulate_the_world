@@ -10,10 +10,8 @@
 
 use stw_procgen_core::LayerSeed;
 
-/// Lighting's layer id for `seed4`. Provisional: the workspace layer table that
-/// world-state's README refers to does not exist yet. Value: ASCII "LG". Register it
-/// there when the table lands (ADR 0011).
-pub const LIGHTING_LAYER_ID: u16 = 0x4c47;
+/// Lighting's layer id for `seed4`, from procgen-core's layer id table (ADR 0015): 21.
+pub const LIGHTING_LAYER_ID: u16 = stw_procgen_core::layer_id("lighting-gi").unwrap();
 /// Generator version of the lighting sample sequences. Bump when a sequence changes
 /// (re-records golden images).
 pub const SAMPLE_VERSION: u32 = 1;
