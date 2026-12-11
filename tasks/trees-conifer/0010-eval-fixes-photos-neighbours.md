@@ -2,7 +2,7 @@
 id: trees-conifer-0010
 layer: trees-conifer
 title: Fix eval shoot opacity, add clean crown photos, better captured neighbours
-status: review
+status: done
 owner: claude-agent-trees4
 branch: trees-conifer/0010-eval-photos-neighbours
 claimed_at: 2026-12-11
