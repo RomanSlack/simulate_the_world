@@ -19,7 +19,6 @@ members = [
     "layers/trees-conifer",
     "layers/world-state",
     "bench",
-    "apps/stw",
 ]
 
 [workspace.package]

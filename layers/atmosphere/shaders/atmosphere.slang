@@ -29,16 +29,21 @@ struct Medium
     float3 extinction;
 };
 
-Medium sample_medium(AtmosphereGpu a, float h)
+// Relative densities at height h above the ground: x Rayleigh, y aerosol (both
+// exponential), z ozone (tent).
+float3 medium_densities(AtmosphereGpu a, float h)
 {
     float alt = h + a.radii.z;
-    float d_ray = exp(-alt / a.rayleigh.w);
-    float d_mie = exp(-max(h, 0.0) / a.mie_sca.w);
-    float d_oz = max(0.0, 1.0 - abs(alt - a.ozone.w) / a.misc.w);
+    return float3(exp(-alt / a.rayleigh.w), exp(-max(h, 0.0) / a.mie_sca.w), max(0.0, 1.0 - abs(alt - a.ozone.w) / a.misc.w));
+}
+
+Medium sample_medium(AtmosphereGpu a, float h)
+{
+    float3 d = medium_densities(a, h);
     Medium m;
-    m.sca_ray = a.rayleigh.xyz * d_ray;
-    m.sca_mie = a.mie_sca.xyz * d_mie;
-    m.extinction = m.sca_ray + a.mie_ext.xyz * d_mie + a.ozone.xyz * d_oz;
+    m.sca_ray = a.rayleigh.xyz * d.x;
+    m.sca_mie = a.mie_sca.xyz * d.y;
+    m.extinction = m.sca_ray + a.mie_ext.xyz * d.y + a.ozone.xyz * d.z;
     return m;
 }
 

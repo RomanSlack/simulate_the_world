@@ -469,6 +469,42 @@ pub fn sky_radiance(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: 
     parts.radiance(m.mie_phase(dot(view, sun)))
 }
 
+/// Aerial perspective between `pos` (metres from the sphere centre, inside the
+/// atmosphere) and the point at distance `dist` (m) along `view`: in-scattered radiance
+/// per unit TOA irradiance (aerosol phase applied) and the transmittance (true
+/// extinction, per channel), with the integrand of [`sky_radiance_parts`] (delta-M weights
+/// for the in-scatter). `steps` midpoint samples, uniform. The CPU reference for
+/// `atmosphere.ap_volume` and the composite (atmosphere-0005).
+pub fn aerial_perspective(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: [f64; 3], dist: f64, steps: usize) -> (Rgb, Rgb) {
+    let cos_theta = dot(view, sun);
+    let ph_r = rayleigh_phase(cos_theta);
+    let ph_m = m.mie_phase(cos_theta);
+    let mut lum = [0.0; 3];
+    let mut thr = [1.0; 3];
+    let mut thr_dm = [1.0; 3];
+    let dt = dist / steps as f64;
+    for s in 0..steps {
+        let t = (s as f64 + 0.5) * dt;
+        let p = [pos[0] + view[0] * t, pos[1] + view[1] * t, pos[2] + view[2] * t];
+        let rp = dot(p, p).sqrt().max(m.bottom);
+        let med = m.medium(rp - m.bottom);
+        let mu_s = dot(p, sun) / dot(p, p).sqrt();
+        let ts = luts.sun_transmittance_dm(m, rp, mu_s);
+        let ms = luts.multiscatter(m, rp, mu_s);
+        for c in 0..3 {
+            let ext_dm = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
+            let st_dm = (-ext_dm * dt).exp();
+            let w = thr_dm[c] * (1.0 - st_dm) / ext_dm;
+            lum[c] += w
+                * (ts[c] * (med.sca_ray[c] * ph_r + med.sca_mie[c] * ph_m[c])
+                    + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c]));
+            thr[c] *= (-med.extinction[c] * dt).exp();
+            thr_dm[c] *= st_dm;
+        }
+    }
+    (lum, thr)
+}
+
 /// [`sky_radiance`] with the aerosol phase function factored out ([`SkyParts`]).
 pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3], sun: [f64; 3], steps: usize) -> SkyParts {
     let mut o = pos;

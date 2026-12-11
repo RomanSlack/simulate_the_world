@@ -1846,6 +1846,7 @@ dependencies = [
  "rayon",
  "serde_json",
  "stw-celestial",
+ "stw-flight-camera",
  "stw-render-core",
  "wgpu",
 ]

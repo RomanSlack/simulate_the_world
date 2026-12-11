@@ -12,72 +12,26 @@
 // factorisation is exact; the sharp diffraction peak of real aerosol (11x a single
 // Henyey-Greenstein lobe at 0 deg) then costs no LUT resolution.
 
-#include "atmosphere.slang"
+#include "atmosphere_frame.slang"
 
-struct SkyFrame
-{
-    float4x4 inv_view_proj; // clip -> camera-relative world (rotation only), column-major
-    float4 up;              // xyz: unit up at the camera; w: camera height above the local ground (km)
-    float4 east;            // xyz: unit horizontal direction towards the sun's azimuth
-    float4 north;           // xyz: cross(up, east)
-    float4 sun;             // xyz: unit direction to the sun; w: cos sun zenith
-    float4 solar;           // rgb: TOA solar irradiance (W m^-2) times lut_scale; w: lut_scale
-    float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
-    uint4 size;             // xy: render size; z: sky-view ray samples
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<AtmosphereGpu> atmo;
-[[vk::binding(1, 0)]] Texture2D<float4> transmittance_lut;
-[[vk::binding(2, 0)]] Texture2DArray<float4> multiscatter_lut;
-[[vk::binding(3, 0)]] SamplerState lut_sampler;
-[[vk::binding(4, 0)]] ConstantBuffer<SkyFrame> frame;
+// Pass-private bindings (the shared ones, 0 to 4, 6, 7 and 11, are in atmosphere_frame.slang).
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2DArray<float4> sky_view_out;
-[[vk::binding(6, 0)]] Texture2DArray<float4> sky_view_lut;
-[[vk::binding(7, 0)]] Texture2D<float4> mie_phase_lut;
 [[vk::binding(8, 0)]] Texture2D<float> depth;
 [[vk::binding(9, 0)]] StructuredBuffer<float4> probe_dirs;
 [[vk::binding(10, 0)]] RWStructuredBuffer<float4> probe_out;
+// Per-workgroup SH9 partial sums of the sky-view LUT (9 float4 per 8 x 8 group), summed by
+// sky_sh9.slang into atmosphere.sky_sh9.
+[[vk::binding(14, 0)]] RWStructuredBuffer<float4> sh_partials;
+// Froxel volumes written by ap_volume_main (atmosphere-0005).
+[[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] WTexture3D<float4> ap_inscatter_out;
+[[vk::binding(16, 0)]] [[vk::image_format("rgba16f")]] WTexture3D<float4> ap_transmittance_out;
 
-float3 sun_transmittance_h(float h, float mu_s)
+// Rest (Rayleigh single scattering, multiple scattering, ground) and aerosol single
+// scattering without its phase, both per unit TOA irradiance, for sky-view texel `id`.
+void sky_view_texel(uint2 id, uint w, uint hh, out float3 rest, out float3 mie)
 {
-    float d;
-    if (ground_hit_h(atmo, h, mu_s, d))
-        return float3(0.0, 0.0, 0.0);
-    return transmittance_from_lut(transmittance_lut, atmo, h, mu_s);
-}
-
-// Delta-M version for sunlight that is scattered into the view (atmosphere-0009).
-float3 sun_transmittance_dm_h(float h, float mu_s)
-{
-    float d;
-    if (ground_hit_h(atmo, h, mu_s, d))
-        return float3(0.0, 0.0, 0.0);
-    return transmittance_dm_from_lut(transmittance_lut, atmo, h, mu_s);
-}
-
-// Multiple-scattering factor for the frame's ground albedo: layer 0 + albedo x layer 1.
-float3 multiscatter_h(float h, float mu_s)
-{
-    uint w, hh, layers;
-    multiscatter_lut.GetDimensions(w, hh, layers);
-    float2 uv = multiscatter_uv(atmo, atmo.radii.x + h, mu_s, float2(w, hh));
-    float3 a = multiscatter_lut.SampleLevel(lut_sampler, float3(uv, 0.0), 0.0).rgb;
-    float3 b = multiscatter_lut.SampleLevel(lut_sampler, float3(uv, 1.0), 0.0).rgb;
-    return a + frame.albedo.rgb * b;
-}
-
-// ---- atmosphere.sky: the sky-view LUT ----
-
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void sky_view_main(uint3 id : SV_DispatchThreadID)
-{
-    uint w, hh, layers;
-    sky_view_out.GetDimensions(w, hh, layers);
-    if (id.x >= w || id.y >= hh)
-        return;
     float2 size = float2(w, hh);
-    float h = frame.up.w;
+    float h = atmo_frame.up.w;
     float r = atmo.radii.x + h;
     float cos_vz, cos_az;
     bool ground;
@@ -85,7 +39,7 @@ void sky_view_main(uint3 id : SV_DispatchThreadID)
     // Local frame: z up, the sun in the x-z plane.
     float sin_vz = sqrt(max(0.0, 1.0 - cos_vz * cos_vz));
     float3 dir = float3(sin_vz * cos_az, sin_vz * sqrt(max(0.0, 1.0 - cos_az * cos_az)), cos_vz);
-    float mu_s0 = frame.sun.w;
+    float mu_s0 = atmo_frame.sun.w;
     float3 sun = float3(sqrt(max(0.0, 1.0 - mu_s0 * mu_s0)), 0.0, mu_s0);
     float r_mu = r * cos_vz;
     float d_ground;
@@ -94,12 +48,12 @@ void sky_view_main(uint3 id : SV_DispatchThreadID)
     float nu = dot(dir, sun);
     float ph_r = rayleigh_phase(nu);
 
-    float3 rest = float3(0.0, 0.0, 0.0);
-    float3 mie = float3(0.0, 0.0, 0.0);
+    rest = float3(0.0, 0.0, 0.0);
+    mie = float3(0.0, 0.0, 0.0);
     float3 thr = float3(1.0, 1.0, 1.0);
     float3 thr_dm = float3(1.0, 1.0, 1.0);
     float3 fwd = atmo.misc.xyz;
-    uint n = frame.size.z;
+    uint n = atmo_frame.size.z;
     float t_prev = 0.0;
     for (uint s = 0; s < n; s++)
     {
@@ -131,32 +85,119 @@ void sky_view_main(uint3 id : SV_DispatchThreadID)
     {
         float3 pg = float3(0.0, 0.0, r) + d_ground * dir;
         float mu_sg = dot(normalize(pg), sun);
-        rest += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * frame.albedo.rgb / PI;
+        rest += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo_frame.albedo.rgb / PI;
     }
-    sky_view_out.Store(uint3(id.xy, 0), float4(rest * frame.solar.rgb, 1.0));
-    sky_view_out.Store(uint3(id.xy, 1), float4(mie * frame.solar.rgb, 1.0));
 }
 
-// ---- sky_radiance(view_dir): shared lookup ----
-
-// Radiance arriving from `dir` (unit, camera-relative world frame) times lut_scale.
-float3 sky_radiance_scaled(float3 dir)
+// View zenith angle at unit coordinate v of the sky-view LUT (inverse of sky_view_uv).
+float sky_view_zenith(float zh, float beta, float v)
 {
-    float3 l = float3(dot(dir, frame.east.xyz), dot(dir, frame.north.xyz), dot(dir, frame.up.xyz));
-    float horiz = length(l.xy);
-    float cos_az = horiz > 1e-6 ? l.x / horiz : 1.0;
+    if (v < 0.5)
+    {
+        float c = 1.0 - 2.0 * v;
+        return zh * (1.0 - c * c);
+    }
+    float c = 2.0 * v - 1.0;
+    return zh + beta * c * c;
+}
+
+// SH9 contribution of sky-view texel `id` and its mirror image across the sun's vertical
+// plane (the LUT holds azimuths 0 to 180 deg of a symmetric sky). The cell is the texel's
+// footprint between the midpoints to its neighbours, so the cells tile the sphere exactly
+// (solid angles sum to 4 pi). The aerosol phase is integrated over 4 x 4 sub-cells (it is
+// sharp near the sun; the LUT layers are smooth); the SH basis is taken at the cell centre.
+// Inputs per unit TOA irradiance; `scale` = TOA irradiance (physical units).
+void sky_sh_cell(uint2 id, uint w, uint hh, float3 rest, float3 mie, float3 scale, inout float3 sh[9])
+{
+    float zh, beta;
+    horizon_angles(atmo, atmo_frame.up.w, zh, beta);
+    float u0 = max((float(id.x) - 0.5) / float(w - 1), 0.0);
+    float u1 = min((float(id.x) + 0.5) / float(w - 1), 1.0);
+    float v0 = max((float(id.y) - 0.5) / float(hh - 1), 0.0);
+    float v1 = min((float(id.y) + 0.5) / float(hh - 1), 1.0);
+    float mu_s0 = atmo_frame.sun.w;
+    float sin_s = sqrt(max(0.0, 1.0 - mu_s0 * mu_s0));
+    static const int S = 4;
+    float az[S + 1];
+    float cz[S + 1];
+    [ForceUnroll]
+    for (int k = 0; k <= S; k++)
+    {
+        float u = lerp(u0, u1, float(k) / float(S));
+        az[k] = acos(clamp(1.0 - 2.0 * u * u, -1.0, 1.0));
+        cz[k] = cos(sky_view_zenith(zh, beta, lerp(v0, v1, float(k) / float(S))));
+    }
+    float omega = 0.0;
+    float3 ph = float3(0.0, 0.0, 0.0);
+    for (int a = 0; a < S; a++)
+    {
+        float azm = 0.5 * (az[a] + az[a + 1]);
+        for (int b = 0; b < S; b++)
+        {
+            float d_omega = (cz[b] - cz[b + 1]) * (az[a + 1] - az[a]);
+            float czm = 0.5 * (cz[b] + cz[b + 1]);
+            float cos_t = sqrt(max(0.0, 1.0 - czm * czm)) * cos(azm) * sin_s + czm * mu_s0;
+            ph += mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, cos_t) * d_omega;
+            omega += d_omega;
+        }
+    }
+    float3 l_int = (rest * omega + mie * ph) * scale;
+    float czc = 0.5 * (cz[0] + cz[S]);
+    float azc = 0.5 * (az[0] + az[S]);
+    float szc = sqrt(max(0.0, 1.0 - czc * czc));
+    float3 hor = atmo_frame.east.xyz * (szc * cos(azc)) + atmo_frame.up.xyz * czc;
+    float3 side = atmo_frame.north.xyz * (szc * sin(azc));
+    float b1[9];
+    float b2[9];
+    sh9_basis(hor + side, b1);
+    sh9_basis(hor - side, b2);
+    [ForceUnroll]
+    for (int i = 0; i < 9; i++)
+        sh[i] += l_int * (b1[i] + b2[i]);
+}
+
+groupshared float3 gs_sh[9][64];
+
+// ---- atmosphere.sky: the sky-view LUT, and per-workgroup SH9 sums of it ----
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void sky_view_main(uint3 id : SV_DispatchThreadID, uint3 gid : SV_GroupID, uint gi : SV_GroupIndex)
+{
     uint w, hh, layers;
-    sky_view_lut.GetDimensions(w, hh, layers);
-    float2 uv = sky_view_uv(atmo, frame.up.w, l.z, cos_az, float2(w, hh));
-    float3 a = sky_view_lut.SampleLevel(lut_sampler, float3(uv, 0.0), 0.0).rgb;
-    float3 b = sky_view_lut.SampleLevel(lut_sampler, float3(uv, 1.0), 0.0).rgb;
-    return a + mie_phase_from_lut(mie_phase_lut, lut_sampler, dot(dir, frame.sun.xyz)) * b;
-}
-
-// Radiance (W m^-2 sr^-1 per Rec.709 channel) arriving from `dir`.
-float3 sky_radiance(float3 dir)
-{
-    return sky_radiance_scaled(dir) / frame.solar.w;
+    sky_view_out.GetDimensions(w, hh, layers);
+    bool want_sh = atmo_frame.size.w != 0;
+    float3 sh[9];
+    [ForceUnroll]
+    for (int k = 0; k < 9; k++)
+        sh[k] = float3(0.0, 0.0, 0.0);
+    if (id.x < w && id.y < hh)
+    {
+        float3 rest, mie;
+        sky_view_texel(id.xy, w, hh, rest, mie);
+        sky_view_out.Store(uint3(id.xy, 0), float4(rest * atmo_frame.solar.rgb, 1.0));
+        sky_view_out.Store(uint3(id.xy, 1), float4(mie * atmo_frame.solar.rgb, 1.0));
+        if (want_sh)
+            sky_sh_cell(id.xy, w, hh, rest, mie, atmo_frame.solar.rgb / atmo_frame.solar.w, sh);
+    }
+    if (!want_sh)
+        return;
+    [ForceUnroll]
+    for (int k = 0; k < 9; k++)
+        gs_sh[k][gi] = sh[k];
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = 32; stride > 0; stride >>= 1)
+    {
+        if (gi < stride)
+        {
+            [ForceUnroll]
+            for (int k = 0; k < 9; k++)
+                gs_sh[k][gi] += gs_sh[k][gi + stride];
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (gi < 9)
+        sh_partials[(gid.y * ((w + 7) / 8) + gid.x) * 9 + gi] = float4(gs_sh[gi][0], 0.0);
 }
 
 // ---- atmosphere.composite: sky pixels ----
@@ -176,19 +217,71 @@ VsOut composite_vs(uint vid : SV_VulkanVertexID)
     return o;
 }
 
-[shader("fragment")]
-float4 composite_fs(VsOut i) : SV_Target0
+// Pixel -> (direction, distance in km; 0 for sky pixels). Reversed Z: depth 0 is
+// infinitely far, i.e. nothing was drawn.
+float3 pixel_dir(float2 pos, float z, out float d_km)
 {
-    int2 px = int2(i.pos.xy);
-    // Reversed Z: 0 is infinitely far, i.e. nothing was drawn. Geometry pixels are left
-    // to aerial perspective (atmosphere-0005).
-    if (depth.Load(int3(px, 0)) > 0.0)
-        discard;
-    float2 ndc = float2((i.pos.x / float(frame.size.x)) * 2.0 - 1.0, 1.0 - (i.pos.y / float(frame.size.y)) * 2.0);
-    float4 wp = mul(frame.inv_view_proj, float4(ndc, 1.0, 1.0));
+    float2 ndc = float2((pos.x / float(atmo_frame.size.x)) * 2.0 - 1.0, 1.0 - (pos.y / float(atmo_frame.size.y)) * 2.0);
+    float4 wp = mul(atmo_frame.inv_view_proj, float4(ndc, z > 0.0 ? z : 1.0, 1.0));
+    float3 p = wp.xyz / wp.w;
+    d_km = z > 0.0 ? length(p) * 1e-3 : 0.0;
+    return normalize(p);
+}
+
+// Draw 1 of atmosphere.composite, blend dst x src: geometry pixels times the aerial
+// transmittance (per channel), sky pixels times 0.
+[shader("fragment")]
+float4 composite_mul_fs(VsOut i) : SV_Target0
+{
+    float z = depth.Load(int3(int2(i.pos.xy), 0));
+    if (z <= 0.0)
+        return float4(0.0, 0.0, 0.0, 1.0);
+    float d_km;
+    float3 dir = pixel_dir(i.pos.xy, z, d_km);
+    return float4(aerial_transmittance(dir, d_km), 1.0);
+}
+
+// Draw 2 of atmosphere.composite, blend dst + src: the in-scattered light of geometry
+// pixels, the sky radiance of sky pixels. Both carry lut_scale == pre_exposure, which is
+// color.hdr's unit.
+[shader("fragment")]
+float4 composite_add_fs(VsOut i) : SV_Target0
+{
+    float z = depth.Load(int3(int2(i.pos.xy), 0));
+    float d_km;
+    float3 dir = pixel_dir(i.pos.xy, z, d_km);
+    if (z <= 0.0)
+        return float4(sky_radiance_scaled(dir), 0.0);
+    float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
+    return float4(aerial_inscatter_scaled(uv, dir, d_km), 0.0);
+}
+
+// ---- atmosphere.sky, third dispatch: the aerial-perspective froxels ----
+
+// One thread per froxel column (32 x 32), marching its 32 slices in order: each slice
+// continues the previous one's integral, 4 samples per slice.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ap_volume_main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= uint(AP_SLICES) || id.y >= uint(AP_SLICES))
+        return;
+    float2 uv = (float2(id.xy) + 0.5) / AP_SLICES;
+    float4 wp = mul(atmo_frame.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0));
     float3 dir = normalize(wp.xyz / wp.w);
-    // The LUT already carries lut_scale == pre_exposure: this is color.hdr's unit.
-    return float4(sky_radiance_scaled(dir), 1.0);
+    float3 l = float3(0.0, 0.0, 0.0);
+    float3 thr = float3(1.0, 1.0, 1.0);
+    float3 thr_dm = float3(1.0, 1.0, 1.0);
+    float t_prev = 0.0;
+    for (uint k = 0; k < uint(AP_SLICES); k++)
+    {
+        float f = (float(k) + 1.0) / AP_SLICES;
+        float t = AP_RANGE_KM * f * f;
+        ap_integrate(dir, t_prev, t, 4, false, l, thr, thr_dm);
+        t_prev = t;
+        ap_inscatter_out.Store(uint3(id.xy, k), float4(l * atmo_frame.solar.rgb, 1.0));
+        ap_transmittance_out.Store(uint3(id.xy, k), float4(thr, 1.0));
+    }
 }
 
 // ---- Probe: sky_radiance at given directions (bench and tests) ----
