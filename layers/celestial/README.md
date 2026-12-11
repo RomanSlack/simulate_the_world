@@ -20,9 +20,9 @@ Where the Sun, Moon, planets and stars are at any simulation time, seen from any
 | Irradiance over the year | 1,407 W/m^2 (perihelion) to 1,316 W/m^2 (aphelion), 6.9% swing | inverse square, computed |
 | Radius; angular diameter | 695,700 km (IAU 2015 Resolution B3); 32.52' at perihelion, 31.97' at 1 au, 31.45' at aphelion | computed; this crate reports 32.50' on 2025-12-21 and 31.465' on 2026-06-21 |
 | Disc solid angle; mean radiance at 1 au | 6.79 x 10^-5 sr; 2.00 x 10^7 W m^-2 sr^-1 (independent of distance) | computed from the two rows above |
-| Mean disc luminance outside the atmosphere | about 1.97 x 10^9 cd/m^2 (solar illuminance constant 133.8 klx over 6.79 x 10^-5 sr) | Darula, Kittler and Gueymard 2005, Solar Energy 79, 559 (illuminance constant); arithmetic |
-| Limb darkening | the limb is much darker and redder than the centre; in a linear law I(mu)/I(1) = 1 - u (1 - mu), u is about 0.6 in the green and higher in the blue, so the centre is about 1.2x the disc mean | Neckel and Labs 1994, Sol. Phys. 153, 91 (fifth-order polynomials per wavelength, to be used verbatim); the single-number summary here is UNVERIFIED and pinned by celestial-0004 |
-| Spectrum outside the atmosphere | effective temperature 5,772 K (IAU 2015 B3); measured spectrum with Fraunhofer lines, 0.3% uncertainty class | TSIS-1 Hybrid Solar Reference Spectrum, Coddington et al. 2021, GRL 48, e2020GL091709 (202 to 2,730 nm) |
+| Mean disc luminance outside the atmosphere | about 1.97 x 10^9 cd/m^2 (solar illuminance constant 133.8 klx over 6.79 x 10^-5 sr). This crate: 134.6 klx from the TSIS-1 spectrum (+0.6%), mean 1.98 x 10^9, centre 2.46 x 10^9 cd/m^2 | Darula, Kittler and Gueymard 2005, Solar Energy 79, 559 (illuminance constant); arithmetic; celestial-0004 |
+| Limb darkening | the limb is much darker and redder than the centre. Disc mean over centre (F/I): 0.760 at 445 nm, 0.800 at 542 nm, 0.829 at 641 nm. At mu = 0.1 (r/R = 0.995) the intensity is 28% of the centre at 445 nm, 38% at 542 nm, 45% at 641 nm. In Rec.709 the green-channel centre luminance is 1.24x the disc mean | Neckel and Labs 1994, Sol. Phys. 153, 91, Table I (fifth-order polynomials at 30 wavelengths, 303 to 1,099 nm), used verbatim in `src/solar.rs`; channel numbers computed by this crate (celestial-0004) |
+| Spectrum outside the atmosphere | effective temperature 5,772 K (IAU 2015 B3); measured spectrum with Fraunhofer lines, 0.3% uncertainty class (460 to 2,365 nm). The HSRS Extension (115 nm to 200 um) integrates to 1,361.49 W/m^2, 0.05% above Kopp and Lean's TSI (the TIM instruments' scales differ by that much). Linear Rec.709 at 1 au: [213.2, 193.3, 187.7] W/m^2 | TSIS-1 Hybrid Solar Reference Spectrum v2 and its Extension, Coddington et al. 2021, GRL 48, e2020GL091709; LASP LISIRD `tsis1_hsrs_binned_fs` |
 | Peak elevation at Twin Peaks (40.659 N) | 25.90 deg (December solstice), 49.42 deg (March equinox), 72.78 deg (June solstice); solar noon about 12:24 to 12:34 MST | this crate, matching Horizons (gallery 190) |
 
 ### The Moon
@@ -49,7 +49,7 @@ Where the Sun, Moon, planets and stars are at any simulation time, seen from any
 | Catalogues | Hipparcos 118,218 stars, complete to V about 7.3, milliarcsecond astrometry; Tycho-2 2.54 million stars, 99% complete to V about 11.0; Gaia DR3 1.81 billion sources, G about 3 to 21 | ESA 1997 and van Leeuwen 2007; Hog et al. 2000, A&A 355, L27; Gaia Collaboration 2023, A&A 674, A1 |
 | Star colours | B-V from about -0.3 (hot, blue-white) to +2 (cool, red); the eye sees colour only in the brightest stars (rods at scotopic levels, `camera-optics`) | Hipparcos B-V |
 | Natural night sky at the zenith (dark site, moonless) | about 22.0 V mag/arcsec^2, which is about 1.7 x 10^-4 cd/m^2. Components: airglow (largest and variable), zodiacal light, integrated starlight, diffuse galactic light | Leinert et al. 1998, A&AS 127, 1; conversion 10.8 x 10^4 x 10^(-0.4 m) cd/m^2 |
-| The Milky Way | integrated light of stars too faint to resolve, cut by dust lanes; it is several times brighter than the sky near the galactic poles (factor UNVERIFIED; Leinert 1998 tables pinned by celestial-0005) | Leinert et al. 1998 |
+| The Milky Way | integrated light of stars too faint to resolve, cut by dust lanes. Pioneer 10 (stars fainter than V 6.5): about 30 S10 at the galactic poles, 296 S10 averaged along b = 0 (10 times the poles), up to 700 in Carina. 1 S10 is one V = 10 star per square degree, 27.78 V mag/arcsec^2. Integrated starlight on a horizontal surface, top of the atmosphere, Twin Peaks, from the engine's data: 2.6 x 10^-4 lx | Leinert et al. 1998 Tables 34 to 36; engine `celestial-sky render` |
 | Ground illuminance on a clear moonless night | of order 10^-3 lx, eight orders of magnitude below daylight (about 10^5 lx) | order of magnitude, UNVERIFIED |
 | Planets | Venus to about V -4.6, Jupiter -2.9, Mars to -2.9 at a perihelic opposition, Mercury to about -2.5, Saturn about 0 to +1. Venus casts visible shadows on a dark site | Mallama and Hilton 2018, Astronomy and Computing 25, 10 |
 
@@ -104,9 +104,11 @@ pub struct BodyState {
     pub distance_m: f64,           // geocentric
     pub pos_ecef: DVec3,           // apparent geocentric position in the world frame (m)
 }
-pub struct SkyState { pub t: Tt, pub earth_orientation: EarthOrientation, pub gast: f64, pub sun: BodyState, pub moon: BodyState }
+pub struct SkyState { pub t: Tt, pub earth_orientation: EarthOrientation, pub gast: f64, pub sun: BodyState, pub moon: BodyState,
+                      pub sun_irradiance_toa: [f32; 3] }   // W/m^2 per Rec.709 channel at the geocentric distance (celestial-0004)
 impl SkyState {
     fn compute(t: Tt, eo: EarthOrientation) -> Self;        // about 20 us, call once per frame
+    fn sun_total_irradiance(&self) -> f64;                  // W/m^2, all wavelengths, distance-scaled
     fn sun_dir_from(&self, p: DVec3) -> DVec3;              // unit, topocentric parallax exact
     fn moon_dir_from(&self, p: DVec3) -> DVec3;
     fn sun_angular_radius(&self, p: DVec3) -> f64;          // rad
@@ -118,16 +120,45 @@ pub fn az_el(lat: f64, lon: f64, observer: DVec3, target: DVec3) -> (f64, f64); 
 
 Positions rather than directions are published on purpose: the direction from any point (the camera at 10,000 km, a leaf, a cloud voxel) is `normalize(pos_ecef - p)`, which carries the Moon's parallax exactly and the Sun's 8.8 arcsec parallax for free.
 
-**Planned** (M2, tasks `celestial-0004` to `0007`), added to `SkyState` without changing the fields above:
+**Implemented** in `celestial-0004` (modules `solar` and `spectral`):
 
 ```rust
-pub sun_irradiance_toa: [f32; 3],             // W/m^2 per Rec.709 channel at the actual distance
-pub fn sun_spectral_irradiance(lambda_nm: f64) -> f64;      // W m^-2 nm^-1 at 1 au (reference path)
-pub fn sun_disc_radiance(mu: f32) -> [f32; 3];               // limb-darkened; disc integral == irradiance
+pub fn sun_spectral_irradiance(lambda_nm: f64) -> f64;      // W m^-2 nm^-1 at 1 au, TSIS-1 HSRS 1 nm bins (reference path)
+pub fn sun_disc_radiance(mu: f32) -> [f32; 3];               // W m^-2 sr^-1 per channel, limb-darkened; disc integral == irradiance
+solar::sun_disc() -> &SunDisc { irradiance_1au: [f64; 3], radiance_coeffs: [[f64; 6]; 3] } // per-channel polynomial in mu, for celestial.uniforms
+solar::sun_spectral_radiance(lambda_nm, mu) -> f64;          // spectral disc radiance (reference path)
+solar::disc_mu(theta, angular_radius) -> Option<f64>;        // mu of a line of sight theta from the disc centre
+solar::limb_darkening(lambda_nm, mu), solar::TSI_1AU_W_M2, solar::NECKEL_LABS_1994
+spectral::integrate_rec709(f) -> [f64; 3];                   // THE colour convention: CIE 1931 2 deg, 1 nm midpoint 360 to 830 nm, IEC 61966-2-1 matrix
+spectral::{cie_1931_2deg, xyz_to_rec709, rec709_to_photometric, XYZ_TO_REC709, REC709_LUMA}
+```
+
+`atmosphere` should take its colour integration from `spectral` and its top-of-atmosphere sunlight from `sun_irradiance_toa` (atmosphere-0007), so both layers use one convention and one spectrum. Measured: the atmosphere reference's Kurucz spectrum (5 nm rectangle, 380 to 780 nm) gives [214.14, 192.60, 183.71] W/m^2 at 1 au against TSIS-1's [213.17, 193.30, 187.73]: red +0.46%, green -0.36%, blue -2.1%. The integration rule accounts for under 0.16% of that; the rest is the spectrum.
+
+**Implemented** in `celestial-0005` (module `stars`; offline builder `tools/build_stars.py`):
+
+```rust
+SkyState { pub icrs_to_ecef: DMat3,            // IAU 2006 precession x IAU 1980 nutation x GAST (frame bias, polar motion ignored)
+           pub aberration_ecef: DVec3 }         // Earth velocity / c (annual aberration)
+SkyState::star_dir_ecef(icrs_unit) -> DVec3    // normalize(icrs_to_ecef * u + aberration_ecef); vs ERFA atco13 max 0.26 arcsec
+stars::CatalogStar { id, source, ra, dec, epoch_jd, pm_ra_cosdec_mas, pm_dec_mas, parallax_mas, rv_kms, v, bv }
+stars::parse_catalog(&[u8]) -> Result<Vec<CatalogStar>, String>   // $STW_DATA/derived/celestial/stars_v8_<profile>.bin, 72 B records
+CatalogStar::radec_at(epoch_jd) / dir_at(epoch_jd)                // ERFA pmsafe/starpm port (BSD-3): space motion, light time
+CatalogStar::irradiance_rec709() -> [f64; 3]                       // W/m^2 per channel at the top of the atmosphere
+stars::star_irradiance_rec709(v, bv), colour_temperature(bv), synthetic_v_bv(spectrum)
+stars::healpix_nest(order, dir) -> u64                             // Milky Way map lookup (order 8, ICRS)
+```
+
+Star photometry: a star of V and B-V is a blackbody whose synthetic B-V (Bessell 1990 passbands, photon counting) equals the catalogue value, scaled to the catalogue V. Zero points come from the Sun (TSIS-1 spectrum = V -26.76, B-V 0.653). Checks: Vega's CALSPEC spectrum gives V 0.027, B-V 0.005 (standard 0.03, 0.00); the blackbody shape errs by +3.1/-0.7/-4.9% (R/G/B) on the Sun and +4.2/+0.1/-3.5% on Vega, about 0.05 mag. V = 0 at solar colour is 2.66 x 10^-6 lx (Allen quotes 2.54 x 10^-6).
+
+Milky Way data product (until the GPU cube map of celestial-0007): `$STW_DATA/derived/celestial/milky_way_hpx8_<profile>.f32`, HEALPix order 8 nested (786,432 pixels, 13.7 arcmin), ICRS, f32 RGB radiance in W m^-2 sr^-1, of all starlight fainter than the point cut. Research profile: Gaia DR3 sources with G >= 8 aggregated server-side (sum of G, BP, RP fluxes per pixel; 768 queries of one order-3 pixel each, because anonymous Gaia archive jobs stop at 60 s), converted with the Gaia DR3 Table 5.9 relations (G-V and BP-RP vs B-V) and the same colour table, plus a per-pixel correction for stars on the wrong side of the two cuts (V >= 8 but G < 8 are added from the catalogues).
+
+**Planned** (M2, tasks `celestial-0006` to `0007`), added to `SkyState` without changing the fields above:
+
+```rust
 pub moon_irradiance_toa: [f32; 3],            // disc-integrated, phase and libration dependent (ROLO-checked)
 pub moon_orientation: DQuat,                  // selenographic frame to ECEF (IAU WGCCRE)
 pub earthshine_irradiance: [f32; 3],          // at the Moon, from Earth's phase and albedo 0.297
-pub icrs_to_ecef: DMat3,                      // precession-nutation-rotation for stars (cast to f32 per frame)
 pub fn refraction(true_el: f64, pressure_pa: f64, temp_k: f64) -> f64; // Saemundsson 1986 form
 pub planets: [BodyState; 5],                  // Mercury to Saturn, VSOP87, magnitudes per Mallama and Hilton 2018
 ```
@@ -137,7 +168,7 @@ GPU resources (registered with `render-core`, readable after `celestial.update`)
 | Resource | Format | Content | Updated |
 |---|---|---|---|
 | `celestial.uniforms` | uniform buffer | Sun: camera-relative direction (f32 unit), angular radius, centre radiance rgb, limb-darkening coefficients. Moon: direction, angular radius, orientation, Sun direction at the Moon, earthshine irradiance. Stars: ICRS-to-view rotation (f32 3x3), annual aberration vector | every frame |
-| `celestial.stars` | storage buffer, 16 B per star | ICRS unit vector propagated to the simulation epoch (3 x f32), irradiance rgb (rgb9e5); stars brighter than V = 8, about 40,000 (count UNVERIFIED until the extract exists) | when the epoch moves by more than 1 year |
+| `celestial.stars` | storage buffer, 16 B per star | ICRS unit vector propagated to the simulation epoch (3 x f32), irradiance rgb (rgb9e5); stars brighter than V = 8: 45,585 in the research extract (41,057 Hipparcos, 4,528 Tycho-2) | when the epoch moves by more than 1 year |
 | `celestial.milky_way` | cube map 6 x 512^2 `Rgba16Float` (10.5 arcmin per texel), 12.6 MB | radiance of all catalogue starlight fainter than the point-source cut, so nothing is counted twice | static per build |
 | `celestial.moon_albedo`, `celestial.moon_relief` | 2D 1024 x 512 R16 each (0.35 deg per texel) | normal albedo and LOLA-derived normals; higher resolution streamed later for telephoto views | static |
 
@@ -161,10 +192,13 @@ The data-accuracy tests against JPL Horizons are the primary metrics. Reference:
 | `celestial.sun_pos_err_arcsec` (data accuracy): max angular error of the geocentric apparent RA/Dec vs Horizons | `tests/horizons.rs`, 501 instants 1950 to 2050 (73.04-day step) | <= 1.0 arcsec | **max 0.132, RMS 0.075** (2026-12-10) |
 | `celestial.moon_pos_err_arcsec` (data accuracy): same for the Moon | same | <= 10 arcsec at M2; <= 1 arcsec after `celestial-0003` | **max 9.82, RMS 2.97**; distance error max 46.8 km (0.012%) |
 | `celestial.topo_altaz_err_arcsec` (data accuracy): azimuth/elevation at Twin Peaks with measured UT1 | `tests/horizons.rs`, every 10 min on 2025-12-21, 2026-03-20, 2026-06-21 (435 samples per body) | Sun <= 1, Moon <= 10 arcsec | **Sun max 0.44 (RMS 0.25); Moon max 5.13 (RMS 3.40)**; with UT1 = UTC assumed, Sun max 1.2 |
-| `celestial.solar_irradiance_err` (physics): disc-integrated, distance-scaled Sun irradiance vs TSI 1,360.8 W/m^2 x (1 au / r)^2, and RGB channels vs direct spectral integration | unit bench | <= 0.1% | not measured |
+| `celestial.solar_irradiance_err` (physics): disc-integrated, distance-scaled Sun irradiance vs TSI 1,360.8 W/m^2 x (1 au / r)^2, and RGB channels vs direct spectral integration | `tests/solar.rs` | <= 0.1% | **0.051%** (spectrum total vs TSI); disc integral of `sun_disc_radiance` vs channel irradiance max 0.0023% at 0.983, 1 and 1.017 au; January/July ratio 1.0690 (2026-12-10) |
+| `celestial.limb_profile_err` (data accuracy): centre-to-limb profile vs Neckel and Labs 1994 at 450, 550, 650 nm | `tests/solar.rs`, leave-one-out: the table row nearest each wavelength predicted from its neighbours, mu 0.1 to 1 | <= 1% | **max 0.72%** (0.2% for mu >= 0.2; 1.3 to 2.3% only at mu = 0.05, the outer 0.1% of the radius) |
 | `celestial.moon_irradiance_err` (physics): disc-integrated Moon irradiance vs the ROLO model | phases 5 to 90 deg, 20 instants | <= 10% (provisional) | not measured |
-| `celestial.star_photometry_err`: rendered energy summed over each star's splat vs catalogue irradiance | `bench/scenes/celestial/night-sky-twin-peaks` (2026-01-18 06:00 UTC, new Moon, Sun below -18 deg) | <= 0.05 mag RMS | not measured |
-| `celestial.star_astrometry_err_px`: rendered star centroids vs an ERFA (IAU SOFA, BSD) projection of the same catalogue | same scene with a 1 deg field of view | <= 0.1 px | not measured |
+| `celestial.star_photometry_err`: rendered energy summed over each star's splat vs catalogue irradiance | `bench/scenes/celestial/night-sky-twin-peaks` (2026-01-18 06:00 UTC, new Moon, Sun below -18 deg) | <= 0.05 mag RMS | **0.00096 mag RMS**, CPU reference renderer (`celestial-sky render`, 22,616 stars, fisheye 1024^2); GPU pass not built. Separately, the photometry method (blackbody at catalogue V and B-V) errs by +3.1/-0.7/-4.9% R/G/B on the Sun and +4.2/+0.1/-3.5% on Vega (`tests/stars.rs`) |
+| `celestial.star_astrometry_err_px`: rendered star centroids vs an ERFA (IAU SOFA, BSD) projection of the same catalogue | same scene with a 1 deg field of view | <= 0.1 px | not measured in a render. The transform it rests on, `star_dir_ecef` vs ERFA `atco13` at Twin Peaks: **max 0.26 arcsec** over the 30 brightest stars (`tests/stars.rs`) |
+| `celestial.star_propagation_err_arcsec` (data accuracy): catalogue place propagated to the epoch vs ERFA `pmsafe` | `tests/stars.rs`, 100 random stars (90 Hipparcos, 10 Tycho-2, seed 20261210) plus 3 high proper motion, to 2026-01-18 | <= 0.01 arcsec | **1.4 x 10^-10 arcsec** |
+| `celestial.integrated_starlight_ratio` (data accuracy): engine starlight (stars V >= 6.5, S10 in V) vs Pioneer 10 (Leinert 1998 Tables 35, 36, V = B^0.45 R^0.55) | `tools/check_starlight.py`, 872 cells of 10 deg | within 20% (provisional) | **0.71 median** (NGP 0.78, SGP 0.78, plane b = 0 0.65; RMS log ratio 0.38). Pioneer includes diffuse galactic light (20 to 30%, open question 11): starlight alone is 0.70 to 0.80 of Pioneer, giving 0.89 to 1.01. Poles vs star counts (Table 34, NGP 21 to 26): engine 23.5. Tycho-only: 0.44 |
 | `celestial.night_sky_brightness_err`: zenith luminance on a moonless night (with airglow, see open question 4) vs a measured dark-site value | same scene | within 0.3 mag/arcsec^2 (provisional) | not measured |
 | `pass.celestial` GPU ms p99 | `night-sky-twin-peaks`, `dive-orbit-to-grass` | <= 0.08 ms | not measured |
 | `celestial.cpu_us` | unit bench | <= 50 us | 19.5 us |
@@ -191,15 +225,26 @@ The data-accuracy tests against JPL Horizons are the primary metrics. Reference:
 | Meeus tables 47.A/B (ELP-2000/82 truncation), IAU 1980 nutation | Moon position, nutation | facts from published theory; transcription source github.com/soniakeys/meeus is MIT | open |
 | IERS leap seconds, UT1-UTC (finals2000A) | time scales; fixtures | IERS products, free with citation (formal licence UNVERIFIED) | open |
 | JPL Horizons output (DE441) | test fixtures only (evaluation) | NASA/JPL, freely usable; 125 KB in `tests/fixtures/` | evaluation |
-| TSIS-1 HSRS | solar spectrum | NASA/LASP data, free with citation (UNVERIFIED) | open, pending check |
+| TSIS-1 HSRS v2 Extension (`tsis1_hsrs_binned_fs`, c2022-11-30), 1 nm bins embedded as generated code (`src/solar_data.rs`, 47 KB, 3,532 bins with coarser bins beyond 2,730 nm); raw CSV in `$STW_DATA/raw/celestial/tsis1_hsrs/` | solar spectrum, Sun irradiance and radiance | **CC BY 4.0** (LISIRD catalogue licence field, checked 2026-12-10). Cite Coddington et al. 2021 | open |
+| Neckel and Labs 1994, Table I (30 rows x 6 coefficients, transcribed into `src/solar.rs`) | limb darkening | published measurements (facts); transcription checked against the table's own F/I column. Scan: ADS `1994SoPh..153...91N` | open |
+| CIE 1931 2 deg colour matching functions, 1 nm (`src/cie1931.rs`, 21 KB) | colour convention | CIE 015:2018 standard tables (CVRL copy), freely distributed | open |
 | LRO LOLA (SLDEM2015 or LDEM) and LROC WAC normalized albedo | Moon relief and albedo | NASA PDS, US government work, public domain | open, **pending ADR 0003 scope** (open question 1) |
-| Hipparcos, Tycho-2 | bright stars (point sources) | ESA, via CDS; free for use with acknowledgement; compatibility with CC BY UNVERIFIED | open if confirmed |
-| Gaia DR3 (aggregate HEALPix query, no bulk download) | integrated faint starlight (Milky Way) | ESA Gaia archive; believed CC BY-SA 3.0 IGO (UNVERIFIED). If ShareAlike, ADR 0003 puts it in `research` only | research unless the licence check says otherwise |
+| Hipparcos new reduction (van Leeuwen 2007, CDS I/311, `hip2.dat`) for astrometry; Hipparcos 1997 main catalogue (CDS I/239, `hip_main.dat`) for V and B-V | point stars V < 8 (41,057 of 45,585) | **CC BY-NC 3.0 IGO** (ESA's Hipparcos and Tycho licence page, checked 2026-12-10; the I/311 ReadMe itself states none) | research |
+| Tycho-2 (Hog et al. 2000, CDS I/259) | point stars not in Hipparcos (4,528), and faint starlight in the Tycho-only map | **CC BY-NC 3.0 IGO** (stated in the CDS ReadMe) | research |
+| Gaia DR3 (server-side HEALPix aggregate: per order-8 pixel, count and summed G, BP, RP fluxes of sources with G >= 8; 768 queries, 1.81 billion sources; raw CSV in `$STW_DATA/raw/celestial/gaia_dr3_hpx8/`) | Milky Way map (all starlight fainter than the point cut) | **CC BY-NC 3.0 IGO** (cosmos.esa.int/web/gaia-users/license, checked 2026-12-10; not ShareAlike as first assumed) | research |
+| Gaia (E)DR3 passband zero points (ESA `GaiaEDR3_passbands_zeropoints_version2`) and DR3 documentation Table 5.9 (G-V and BP-RP vs B-V) | converting Gaia fluxes to V and B-V | published calibration values (facts) | open |
+| SKY2000 v5 (Myers et al. 2001, NASA GSFC, CDS V/145; 299,460 stars to about V 11) | candidate open-profile replacement for Hipparcos and Tycho-2 | NASA work, no licence statement in the ReadMe: probably public domain, **UNVERIFIED**; downloaded, not yet used | open if confirmed |
+| Yale Bright Star Catalogue 5th ed. (Hoffleit and Warren 1991, CDS V/50; 9,110 stars) | candidate open-profile source for the stars visible to the eye | NSSDC/ADC distribution, no licence statement in the ReadMe, **UNVERIFIED**; downloaded, not yet used | open if confirmed |
+| Bessell 1990 (PASP 102, 1181) UBVRI passbands, B and V transcribed into `src/stars.rs` | synthetic photometry, colour temperature | published measurements (facts) | open |
+| CALSPEC `alpha_lyr_stis_012` (Bohlin, STScI), 1 nm means 300 to 1,100 nm in `tests/fixtures/vega_calspec_1nm.csv` (14 KB) | test fixture (photometry check) | STScI public archive data | evaluation |
+| Leinert et al. 1998 Tables 35 and 36 (Pioneer 10, Toller 1981), transcribed into `tests/fixtures/` | integrated-starlight check | published measurements (facts) | evaluation |
+| ERFA 2.0.1.5 via pyerfa (BSD-3), offline | astrometry fixtures (`stars_erfa_pmsafe.csv`, `stars_erfa_altaz.csv`); `stars.rs` ports `pmsafe`/`starpm`/`starpv` | BSD-3 | open |
 
 ## Open questions
 
 1. **ADR 0003 says "measured observations of Earth".** Star catalogues, the solar spectrum and Moon maps are measured, but not of Earth. Proposed: amend ADR 0003 to "measured observations of the Earth, the Sun, the Moon and the sky", with the rule that a Moon map must be a calibrated physical quantity (normal albedo at a stated wavelength, elevation in metres), never a photograph used as a texture. Task `celestial-0008`.
-2. **Gaia's licence.** If Gaia DR3 is CC BY-SA, the open build needs another faint-starlight source: Tycho-2 aggregated (misses the stars fainter than V 11 that make most of the Milky Way's glow; the size of that deficit is unmeasured) or a published all-sky integrated-starlight model. Decide in `celestial-0005`.
+2. **The open build has no star source yet.** Measured in `celestial-0005`: Gaia, Hipparcos and Tycho-2 are all CC BY-NC 3.0 IGO, so all are `research` only. The Tycho-only faint map carries 48% of Gaia's faint light (38% within 10 deg of the plane, 69% above 60 deg), and total starlight fainter than V 6.5 drops from 0.71 to 0.44 of Pioneer 10. Proposed: verify SKY2000 v5 (NASA, to about V 11) as public domain and use it for the open profile's points and faint map, then scale the faint map per pixel by the Gaia/SKY2000 ratio only if a ratio map counts as derived facts (needs a human decision; if not, the open profile ships the deficit, documented).
+11. **Diffuse galactic light is missing.** Starlight scattered by interstellar dust adds 20 to 30% to the Milky Way's brightness (Leinert et al. 1998, sect. 10) and is why the engine's star data sit at 0.71 of Pioneer 10 photometry. It follows the dust, not the stars. Proposed follow-up task: a DGL term proportional to a measured dust map (Planck or SFD reddening), scaled to Pioneer.
 3. **Compositing order with `atmosphere`** (see Outputs). Needs a one-line change in the atmosphere spec: sky pixels are attenuated, then in-scatter is added.
 4. **Who owns airglow and zodiacal light?** Airglow (upper-atmosphere emission at 90 to 100 km) is usually the largest part of natural night-sky brightness. Proposed: `atmosphere` owns airglow (it is in the air), `celestial` owns zodiacal light and starlight. Without airglow, `night_sky_brightness_err` cannot pass.
 5. **Refraction and lighting.** Near the horizon the Sun's apparent position is up to about 35 arcmin above its geometric one. Proposed: below 100 km camera height every consumer uses the refracted (apparent) direction, because that is the direction sunlight arrives from; the atmosphere's straight-ray LUTs are evaluated along it. Needs `atmosphere` and `lighting-gi` agreement.
@@ -212,3 +257,5 @@ The data-accuracy tests against JPL Horizons are the primary metrics. Reference:
 ## Log
 
 - 2026-12-10: spec written (claude-agent-celestial). M0 to M1. First slice `stw-celestial`: Sun from truncated VSOP87D (621 terms, truncation error under 0.05 arcsec), Moon from Meeus ch. 47 (ELP-2000/82), IAU 1980 nutation, IAU 2006 obliquity and GMST. Against Horizons DE441: Sun geocentric max 0.132 arcsec, Moon max 9.82 arcsec (1950 to 2050); azimuth/elevation at Twin Peaks Sun max 0.44, Moon max 5.13 arcsec. 19.5 us per `SkyState::compute`. Chart: `gallery/2026-12-10/190-celestial-sun-moon-paths.png`.
+- 2026-12-10: celestial-0004 (claude-agent-sky2). Sun spectrum, irradiance and limb-darkened disc. TSIS-1 HSRS Extension (CC BY 4.0) embedded at 1 nm: 1,361.49 W/m^2 at 1 au (+0.051% vs TSI 1,360.8), Rec.709 [213.2, 193.3, 187.7] W/m^2, 134.6 klx. Neckel and Labs 1994 Table I transcribed (row 365.875 nm is misprinted in the source: coefficients sum to 0.998; rows are normalised). Disc radiance per channel is an exact fifth-order polynomial in mu; its disc integral matches irradiance to 0.0023%. Shared colour integration in `spectral` for atmosphere-0007. Kurucz (atmosphere reference) vs TSIS-1: blue channel 2.1% lower. Gallery 320.
+- 2026-12-10: celestial-0005 (claude-agent-sky2). Stars and Milky Way, research profile. 45,585 point stars V < 8 (Hipparcos 2007 astrometry with 1997 photometry, Tycho-2 fill, V = VT - 0.090 (BT-VT)), propagated by a port of ERFA `pmsafe` (1.4e-10 arcsec vs ERFA), placed by `SkyState::star_dir_ecef` (0.26 arcsec vs ERFA `atco13`). Colour: blackbody with matching synthetic B-V (Bessell 1990 passbands, Sun-calibrated zero points; Vega checks V 0.027, B-V 0.005), errors up to 5% per channel. Milky Way: Gaia DR3 aggregated server-side into HEALPix order 8 (1.81 billion sources G >= 8; anonymous archive jobs stop at 60 s, so 768 queries of 2.5 to 13 s each), converted with Gaia Table 5.9, cut-mismatch stars added from the catalogues. Starlight vs Pioneer 10: 0.71 median, consistent with Pioneer's 20 to 30% diffuse galactic light; Tycho-only map has 48% of Gaia's faint light. Licences: all three catalogues CC BY-NC 3.0 IGO (research); Gaia is not ShareAlike as the spec assumed. Gallery 320 (night sky, starlight chart).

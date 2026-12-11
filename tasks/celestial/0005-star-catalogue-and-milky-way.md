@@ -2,9 +2,9 @@
 id: celestial-0005
 layer: celestial
 title: Star catalogue extract and integrated-starlight (Milky Way) map, with a star-field preview
-status: claimed
+status: review
 owner: claude-agent-sky2
-branch:
+branch: celestial/0004-0005-sun-and-stars
 claimed_at: 2026-12-10
 depends: [celestial-0002, celestial-0008]
 metric: celestial.star_photometry_err
