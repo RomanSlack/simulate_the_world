@@ -2,7 +2,7 @@
 id: terrain-micro-0002
 layer: terrain-micro
 title: Ground detail pass in the engine (S10 talus and gravel on the real terrain, no cross-fade)
-status: review
+status: done
 owner: claude-agent-micro1
 branch: terrain-micro/0002-ground-detail-pass
 claimed_at: 2026-12-11
@@ -35,3 +35,7 @@ Today the live engine draws a smooth 1 m lidar slope down to the ground, and the
 - Pop gate (measured, fails): p99 1.28e-2 over 95 frames of `dive-orbit-to-summit` 3400-5300 (median 6.5e-3 at 10-56 m, 1.1e-4 under 0.3 m). A 1 s cross-fade scores 4 to 7e-2 per frame on the same frames. S17's descent not run.
 - `pass.terrain_micro` p99 below 10 m: 4.72 ms on the L40S (target 1.5 ms, fails).
 - Spec, metrics, integration note: `layers/terrain-micro/README.md`. Follow-up: terrain-micro-0003.
+
+## Lead decision (2026-12-11)
+
+Merged with the pop gate (p99 1.28e-2 vs 1e-4) and budget (4.72 ms vs 1.5 ms) failing: the crate is additive and not wired into apps/stw, so the Dive does not regress. Next is terrain-micro-0003 (prefiltered sub-pixel grains), which attacks both numbers at once. The ADR 0010 pop gate stays as written for now; amend only if 0003 shows statistical shading cannot reach it. Grid-per-region layout vs ADR 0009 is a known debt, recorded in the README.
