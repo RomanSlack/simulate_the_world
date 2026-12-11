@@ -2,7 +2,7 @@
 id: s14b-shrub-l2-hotspot-and-cost
 layer: spikes
 title: S14b, shrubland L2 aggregate crown with hotspot, and cost at 50 to 300 m
-status: review
+status: done
 owner: claude-agent-shrub2
 branch: spikes/s14b-shrub
 claimed_at: 2026-12-11
