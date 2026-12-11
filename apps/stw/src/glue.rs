@@ -21,8 +21,8 @@ pub const COLOR_DISPLAY: ResourceId = stw_camera_optics::pass::COLOR_DISPLAY;
 /// Copy of `terrain.color` that can be sampled (terrain creates its target without
 /// `TEXTURE_BINDING`).
 pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
-/// Stand-in for lighting-gi's `light.*` inputs (ADR 0011): only orders the passes.
-pub const LIGHT_INPUTS: ResourceId = ResourceId::Shared("light.placeholder");
+/// lighting-gi's sun visibility (lighting-gi-0004), read by the resolve.
+pub const LIGHT_SUN_VIS: ResourceId = stw_lighting_gi::resources::LIGHT_SUN_VIS;
 pub const OVERLAY_TEXT: ResourceId = ResourceId::Shared("app.overlay_text");
 
 pub fn texture(gpu: &GpuContext, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -80,7 +80,6 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
     graph.import_texture(COLOR_HDR, texture(gpu, "color.hdr", w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC));
     graph.import_texture(SURFACE_LDR, texture(gpu, "app.surface_ldr", w, h, stw_terrain::gpu::COLOR_FORMAT, U::TEXTURE_BINDING | U::COPY_DST));
     let buf = |label: &str, size: u64, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
-    graph.import_buffer(LIGHT_INPUTS, buf("light.placeholder", 16, wgpu::BufferUsages::STORAGE));
     graph.import_buffer(OVERLAY_TEXT, buf("app.overlay_text", (COLS * ROWS * 4) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST));
 }
 
@@ -119,14 +118,29 @@ impl Pass for TerrainBridge {
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ResolveParams {
     /// rgb: radiance per unit of terrain's shaded value, times `pre_exposure`
-    /// (`engine::Lighting::scale`).
+    /// (`engine::Lighting::scale`); w: 1 applies `light.sun_vis`, 0 ignores it.
     pub scale: [f32; 4],
+    /// Camera-relative clip to position (`vis.depth` to the depth-derivative normal).
+    pub inv_view_proj: [[f32; 4]; 4],
+    /// xyz: unit direction to the sun terrain shades with.
+    pub sun: [f32; 4],
+    /// rgb: terrain's direct-sun weight per channel (`sun_intensity x tint`).
+    pub sun_w: [f32; 4],
+    /// rgb: terrain's sky weight per channel (`Look::sky`).
+    pub sky_w: [f32; 4],
+    /// xyz: camera position (ECEF, f32): a pixel's local up is its geocentric direction
+    /// (within 0.2 deg of geodetic; it only enters a weight).
+    pub camera: [f32; 4],
 }
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
 /// Turns terrain's 8-bit Lambert shade (sun plus sky light, set up per frame by
-/// `engine::Lighting`) into radiance: albedo / pi x (E_sun cos + E_sky). Sky pixels are
-/// written black; `atmosphere.composite` fills them and applies aerial perspective.
+/// `engine::Lighting`) into radiance: albedo / pi x (E_sun cos + E_sky), with the direct
+/// sun part times `light.sun_vis`. Terrain's shade is `S n.l + K f(n)` per channel; the
+/// resolve recomputes both weights from the depth-derivative normal and scales the shade
+/// by `(S n.l v + K f) / (S n.l + K f)`, so v = 1 leaves it exact whatever the normal and
+/// v = 0 keeps the sky part. Sky pixels are written black; `atmosphere.composite` fills
+/// them and applies aerial perspective.
 pub struct SurfaceResolve {
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
@@ -150,7 +164,7 @@ impl Pass for SurfaceResolve {
         PassDesc {
             name: "app.surface_resolve",
             kind: PassKind::Raster(RasterTargets { color: RESOLVE_TARGET, depth: None }),
-            reads: &[SURFACE_LDR, VIS_DEPTH, LIGHT_INPUTS],
+            reads: &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS],
             writes: &[],
             max_dispatches: 1,
         }
@@ -166,6 +180,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(r.view(SURFACE_LDR)) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
+                    wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -297,21 +312,12 @@ pub const SLOTS: &[Slot] = &[
         writes: &[VIS_DEPTH],
     },
     Slot {
-        name: "lighting.inputs",
-        owners: "lighting-gi",
-        budget_ms: 1.5,
-        source: "ADR 0011 (horizon sun sky env reflect)",
-        status: "horizon pages merged, not wired",
-        reads: &[VIS_DEPTH],
-        writes: &[LIGHT_INPUTS],
-    },
-    Slot {
         name: "water.surface",
         owners: "water-lakes ocean",
         budget_ms: 0.4,
         source: "ADR 0017 frame plan",
         status: "ocean-0005 open",
-        reads: &[LIGHT_INPUTS, VIS_DEPTH, COLOR_HDR],
+        reads: &[LIGHT_SUN_VIS, VIS_DEPTH, COLOR_HDR],
         writes: &[COLOR_HDR],
     },
     Slot {

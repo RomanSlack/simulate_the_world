@@ -7,13 +7,15 @@
 //!     [--size WxH] [--window WxH] [--headless] [--record OUT.mp4] [--record-fps F]
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
-//!     [--page-uploads N] [--max-seconds S] [--shutter-max S]
+//!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
+//!     [--sun-vis-debug combined|contact|horizon]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //! ```
 
 mod camera;
 mod engine;
 mod glue;
+mod horizon;
 mod overlay;
 mod surface;
 
@@ -55,6 +57,9 @@ struct Args {
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
+    /// Apply lighting-gi's sun visibility (mountain shadows) to terrain's direct sun.
+    sun_vis: bool,
+    sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
     present: wgpu::PresentMode,
@@ -115,6 +120,16 @@ fn parse_args() -> Args {
         utc: val("--utc").map(|s| parse_utc(&s)),
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
+        sun_vis: !has("--no-sun-vis"),
+        sun_vis_debug: val("--sun-vis-debug").map(|s| {
+            use stw_lighting_gi::sun::SunDebugTerm as T;
+            match s.as_str() {
+                "combined" => T::Combined,
+                "contact" => T::Contact,
+                "horizon" => T::Horizon,
+                x => panic!("--sun-vis-debug combined|contact|horizon, not {x}"),
+            }
+        }),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
         present: match val("--present").as_deref() {
             None | Some("fifo") => wgpu::PresentMode::Fifo,
@@ -203,6 +218,8 @@ impl Run {
             // A tripod: camera-optics' handheld program with a longer shutter limit.
             engine.exposure.program.shutter_max_s = t;
         }
+        engine.sun_vis = args.sun_vis;
+        engine.sun_vis_debug = args.sun_vis_debug;
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
         for s in glue::SLOTS {
@@ -304,6 +321,7 @@ impl Run {
             _ => f64::NAN,
         };
         self.sched_wait_ns = w;
+        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated];
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
@@ -312,7 +330,7 @@ impl Run {
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
             "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
-            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
             "guard_violations": info.report.guard_violations.len(),
         });
         let _ = writeln!(out, "{rec}");
@@ -396,6 +414,18 @@ impl Run {
                 yn(i.celestial.discs),
                 yn(i.celestial.milky_way),
                 yn(i.celestial.stars)
+            ),
+        );
+        h.line(
+            Tone::White,
+            &format!(
+                "LIGHTING.SUN {}  HORIZON PAGES {} OF {} (L{} TO L{})  +{} THIS FRAME",
+                if self.engine.sun_vis { "ON" } else { "OFF" },
+                i.horizon.descs,
+                i.horizon.wanted,
+                i.horizon.finest.saturating_sub(horizon::LEVELS - 1),
+                i.horizon.finest,
+                i.horizon.generated
             ),
         );
         h.blank();

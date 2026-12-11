@@ -26,6 +26,8 @@ stw-terrain = { path = "../../layers/terrain" }
 stw-atmosphere = { path = "../../layers/atmosphere" }
 stw-celestial = { path = "../../layers/celestial" }
 stw-camera-optics = { path = "../../layers/camera-optics" }
+# Sun visibility (lighting-gi-0004): lighting.sun and the horizon page generator.
+stw-lighting-gi = { path = "../../layers/lighting-gi" }
 
 [lints]
 workspace = true

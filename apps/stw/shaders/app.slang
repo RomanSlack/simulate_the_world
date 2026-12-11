@@ -20,21 +20,52 @@ VsOut fs_vs(uint vid : SV_VulkanVertexID)
 
 struct ResolveParams
 {
-    float4 scale; // rgb: radiance per unit of terrain's shade, times pre_exposure
+    float4 scale;           // rgb: radiance per unit of terrain's shade x pre_exposure; w: sun_vis on
+    float4x4 inv_view_proj; // camera-relative clip -> position
+    float4 sun;             // xyz: unit direction to the sun terrain shades with
+    float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
+    float4 sky_w;           // rgb: terrain's sky weight K
+    float4 camera;          // xyz: camera ECEF (f32)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
 [[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
+[[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
     int2 px = int2(i.pos.xy);
-    if (vis_depth.Load(int3(px, 0)) <= 0.0)
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    float depth = vis_depth.Load(int3(px, 0));
+    // Positions for every pixel so the depth-derivative normal is defined in all quads.
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(rp.inv_view_proj, float4(ndc, max(depth, 1e-30), 1.0));
+    float3 p = wp.xyz / wp.w;
+    float3 n = cross(ddx(p), ddy(p));
+    if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
-    return float4(c * rp.scale.rgb, 1.0);
+    float3 f = float3(1.0, 1.0, 1.0);
+    if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
+        return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
+    if (rp.scale.w > 0.5)
+    {
+        float nl = length(n);
+        n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
+        if (dot(n, p) > 0.0)
+            n = -n; // face the camera
+        float3 up = normalize(p + rp.camera.xyz);
+        float ndl = max(dot(n, rp.sun.xyz), 0.0);
+        float3 s = rp.sun_w.rgb * ndl;
+        float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
+        float v = saturate(sun_vis.Load(int3(px, 0)));
+        float3 den = s + k;
+        f = select(den > 1e-6, (s * v + k) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+    }
+    return float4(c * f * rp.scale.rgb, 1.0);
 }
 
 // ---- app.present: color.display scaled to the target, plus the overlay text ----

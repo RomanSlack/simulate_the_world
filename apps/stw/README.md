@@ -34,6 +34,8 @@ Options:
 | `--present fifo\|fifo-relaxed\|mailbox\|immediate` | window present mode (default `fifo`, vsync; `immediate` for windowed GPU timing runs). Headless never presents |
 | `--frame-latency N` | swapchain frames in flight in the window (default 1, see "Smoothness") |
 | `--frame-locked` | windowed playback advances one path frame per rendered frame, as headless runs do (default: real time) |
+| `--no-sun-vis` | ignore `light.sun_vis` in the resolve (the lighting passes still run): before/after views |
+| `--sun-vis-debug combined\|contact\|horizon` | show one `lighting.sun` term as grey (0.3 albedo) instead of the shaded terrain |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
 
@@ -66,8 +68,9 @@ Registration order equals execution order (the graph orders passes from declared
 | `terrain.page_bounds`, `terrain.select`, `terrain.sel_readback`, `terrain.generate`, `terrain.draw_forward` | terrain | The real Wasatch from the page pyramid (1 m lidar to 30 m GLO-30). Selection is GPU-driven (terrain-0003, `TerrainGpu::prepare_gpu`; the CPU only applies 1 to 3 frame old feedback: page uploads, slots, generation jobs). Forward Lambert shade lit by the atmosphere's sun and SH9 sky light (see `app.surface_resolve`); terrain's own haze is off. |
 | `app.terrain_bridge` | app glue | Copies terrain's depth into `vis.depth` and its 8-bit colour into `app.surface_ldr` (terrain's targets have no `TEXTURE_BINDING`; contract request 1). |
 | `vegetation.envelope`, `terrain_micro.raster` | placeholders | Empty. Declare `vis.depth` writes so they sit in the geometry phase. |
-| `lighting.inputs` | placeholder | Empty. Reads `vis.depth`, writes `light.placeholder` (lighting-gi horizon pages, sky, sun). |
-| `app.surface_resolve` | app, stands in for material resolve | `color.hdr = albedo / pi x (E_sun max(n.l, 0) + E_sky f(n)) x pre_exposure`, recovered from terrain's 8-bit shade (`engine::Lighting`). `E_sun`: atmosphere's transmittance (`sun_irradiance_at`, the CPU twin of `sun_radiance`) times celestial's top-of-atmosphere irradiance at the ground under the camera, faded out from +2 to -6 deg. `E_sky`: `atmosphere.sky_sh9` read back (1 to 3 frames late) and evaluated as `sky_irradiance(up)`; `f(n)` is terrain's `0.6 + 0.4 n.up`. Exact on horizontal ground within one sRGB step (unit test). |
+| `app.horizon_pages` | app, feeds lighting-gi | Horizon pages (lighting-gi-0002's GPU generator) for a clipmap around the camera: 6 cube-sphere levels x 3 x 3 pages, finest chosen so a page spans about twice the height above ground (L18 at most, 38 m texels), coarse levels first, at most one 64 x 64 page per frame, its data pages uploaded from terrain's pyramid over earlier frames (96 per frame). The generator's output buffer is imported as `light.horizon_pages`; one `HorizonPageDesc` per generated page (dual-basis affine map, so the non-square cube-sphere texels map exactly to first order). Stand-in for terrain's `terrain.height_pages` (terrain-0009). `src/horizon.rs`. |
+| `lighting.sun` | lighting-gi | Sun visibility (lighting-gi-0004) without cascades (no casters in render-core's pools): horizon term from the pages above, contact rays in `vis.depth`, Live mode, key body from `sun::key_body` (refracted, Moon fallback). The four other lighting passes (`lighting.horizon`, `.sky`, `.env`, `.reflect`) are the layer's stubs, timed as placeholders. |
+| `app.surface_resolve` | app, stands in for material resolve | `color.hdr = albedo / pi x (E_sun max(n.l, 0) + E_sky f(n)) x pre_exposure`, recovered from terrain's 8-bit shade (`engine::Lighting`). `E_sun`: atmosphere's transmittance (`sun_irradiance_at`, the CPU twin of `sun_radiance`) times celestial's top-of-atmosphere irradiance at the ground under the camera, faded out from +2 to -6 deg. `E_sky`: `atmosphere.sky_sh9` read back (1 to 3 frames late) and evaluated as `sky_irradiance(up)`; `f(n)` is terrain's `0.6 + 0.4 n.up`. Exact on horizontal ground within one sRGB step (unit test). Since render-core-0011 the direct part is multiplied by `light.sun_vis`: the shade is scaled by `(S n.l v + K f) / (S n.l + K f)` with terrain's per-channel weights S and K and the depth-derivative normal, so v = 1 is exact and v = 0 keeps the sky light (the normal only enters the split). |
 | `water.surface` | placeholder | Empty, read-write `color.hdr`. |
 | `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, SH9 and aerial-perspective froxels; the composite writes the sky where `vis.depth == 0` and applies aerial perspective (per-pixel transmittance, froxel or marched in-scatter) to every geometry pixel (atmosphere-0005, -0007). Layered density profile; above 100 km the sky is marched per pixel, so space is black and the limb is drawn (atmosphere-0006). Each frame the app puts the atmosphere on the nadir sphere (`nadir::nadir_sphere`: Gaussian radius under the camera, whole km), sets the LUT pass's params (rebuilt only when that radius changes) and `frame.up` / `frame.height_m` from it; the CPU sun transmittance uses the same params (render-core-0011). |
 | `app.sky_sh9_readback` | app glue | Copies the 144-byte `atmosphere.sky_sh9` into a 3-buffer mapped ring for the CPU (terrain takes its sky light as a `Look` constant). |
@@ -86,7 +89,6 @@ The overlay shows FPS, frame p50/p99, GPU total, CPU record time, the camera (he
 |---|---|---|
 | `vegetation.envelope` | 3.0 | ecology, trees-conifer, grass, shrubs, flowers: spikes S12, S13, S14 only |
 | `terrain_micro.raster` | 0.1 | terrain-micro (M0): not specced; S10 ground spike |
-| `lighting.inputs` | 1.5 | lighting-gi: horizon pages merged, not wired |
 | `water.surface` | 0.4 | water-lakes, ocean: ocean-0005 open |
 | `clouds.march` | 1.5 | clouds-0006 open |
 | `render.taau` | 0.3 | render-core: render scale 1.0 at M2 |
@@ -176,6 +178,23 @@ atmosphere by camera height (p50 / p99 ms, after vs before): above 100 km **0.71
 
 Stills (gallery 822): space is black and the limb is drawn. With the old meter (5 to 95% of the whole frame) the black space made auto exposure run to its handheld limit (EV100 1.9 at 10,000 km) and the Earth was white; the space-aware meter gives EV100 14.5 at 10,000 km and 14.9 at 574 km, the same as on the ground (15.1). Remaining: the whole Earth disc is lit evenly, no terminator, because terrain's shade takes one sun and sky value per frame (contract request 2).
 
+### Sun visibility (lighting-gi-0004)
+
+RTX 4070 SUPER, desktop in use (load average 4 to 15), headless 1920x1080, exclusive `gpu-lock`, golden dive at the default UTC (sun 10 to 25 deg), 4,279 frames. "Before" is this branch without the sun-visibility commit (same main, nadir sphere included).
+
+| Run | Frame p50 / p99 ms | GPU total p50 / p99 | lighting.sun p50 / p99 (budget 0.80) | lighting.horizon p50 / p99 / max (budget 0.10) | at >= 2,500 MHz |
+|---|---|---|---|---|---|
+| before 1 | 1.18 / 3.80 | 1.201 / 3.572 | | | 47% |
+| after 1 (finest level from ellipsoid height) | 1.55 / 3.43 | 1.525 / 3.202 | 0.239 / 0.417 | 0.002 / 1.066 / 3.22 | 70% |
+| before 2 | 1.12 / 1.90 | 1.101 / 1.845 | | | 64% |
+| after 2 (same) | 1.42 / 2.37 | 1.405 / 2.309 | 0.239 / 0.423 | 0.002 / 0.864 / 1.37 | 89% |
+| after 3 (finest level from height above ground, final) | 1.41 / 2.63 | 1.462 / 2.543 | 0.237 / 0.419 | 0.002 / 0.992 / 2.03 | 62% |
+
+- `lighting.sun` is within budget (0.24 ms p50, 0.42 p99), most of it the Live contact rays; it adds about 0.3 ms to the GPU p50.
+- `lighting.horizon` is **over budget on the frames that generate a page**: 162 pages over the dive (L12 to L18, 1,057 data-page uploads), 0.4 to 2.0 ms each; every other frame costs 0.002 ms. The clipmap is complete on 4,132 of 4,279 frames. Time-slicing one page over several frames needs a row-range (or texel-range into a page slot) dispatch in `horizon_gpu` (contract request 9).
+- Stills (gallery 860, sunset 00:45 UTC, sun 3.7 deg): ridges throw long shadows across sunlit slopes. Near the ground the 38 m L18 texels show as stair-steps along the shadow edge (190 m above the slope); finer levels cost more pages per frame and a shorter reach (7 levels of 9 pages fill the 64 descriptors).
+- No casters: trees and rocks do not shadow yet (cascades need geometry in render-core's pools, lighting-gi integration note item 5).
+
 ## Bottlenecks, in order
 
 1. **CPU contention, not the engine**: with terrain CPU at 0.3 to 0.4 ms p99 the remaining frame spikes on this machine come from the scheduler (nice 19 at load 13 to 46). The gate needs the lead's reference-machine run.
@@ -200,12 +219,14 @@ Stills (gallery 822): space is black and the limb is drawn. With the old meter (
 6. Done in atmosphere-0006, wired in render-core-0011: black space and the limb from orbit.
 7. **terrain** (found in render-core-0010, not fixed here): the CPU path's `make_job` asserts `V - P <= 22`, and a cold jump to a pose 0.5 m above the summit with a 256-page upload budget panics there (a level-29 cluster falls back to a level-9 page). The GPU-driven path walks the page chain and did not hit it; `terrain-bench` and `terrain-render` still use the CPU path.
 8. **atmosphere** (ADR 0016): the app leaves `SkyFrameInput::ground_albedo` at the 0.3 default; the regional albedo should come from terrain or materials once they publish one.
+9. **lighting-gi** (render-core-0011): `horizon_gpu::dispatch_pages` generates whole 64 x 64 pages (0.4 to 2.0 ms each at L12 to L18 on the 4070 SUPER); a dispatch over a row range of a page (or item mode writing into a page slot) would let the app spread one page over 4 to 8 frames and stay near the 0.10 ms line. Also: `add_lighting` always registers the four stub passes; an option to register only `lighting.sun` would save their timestamps.
+10. **terrain** (terrain-0004 note, checked in render-core-0011): the app uses `prepare_gpu`, which selects for the current camera and morphs from that same camera, and sets `morph_target_px` from the app's `--target-px` (`SelectParams::target_px`), so the "lagged camera" case of the CPU `prepare` path does not apply. No change needed.
 
 ## Next to plug in
 
 1. Terrain into `vis.*` plus the surface-material contract (requests 1 and 2); replace `app.surface_resolve` with real material resolve and per-pixel `sun_radiance` / `sky_irradiance`.
-2. lighting-gi horizon pages into `lighting.inputs` (terrain shadows, sky occlusion).
-3. atmosphere-0006 orbit (celestial-0007 is in, render-core-0011).
+2. lighting-gi sky occlusion, env and reflections (sun visibility is in, render-core-0011; cascades wait for casters in render-core's pools).
+3. Done: atmosphere-0006 orbit and celestial-0007 (render-core-0011).
 4. clouds-0006.
 5. Vegetation envelope from the S12, S13 and S14 spikes (the largest slot, 3.0 ms).
 6. Water (ocean-0005), TAAU.

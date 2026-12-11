@@ -8,7 +8,8 @@
 //! terrain.draw_forward
 //! app.terrain_bridge                          glue: terrain targets -> vis.depth
 //! vegetation.envelope, terrain_micro.raster   placeholders (geometry)
-//! lighting.inputs                             placeholder (lighting-gi)
+//! app.horizon_pages, lighting.sun             lighting-gi-0004: horizon pages fed by the app
+//!                                             (src/horizon.rs), sun visibility; four stubs
 //! app.surface_resolve                         material-resolve placeholder -> color.hdr
 //! water.surface                               placeholder
 //! atmosphere.lut, atmosphere.sky, atmosphere.composite   atmosphere (sky pixels and
@@ -37,6 +38,9 @@ use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialF
 use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
+use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
+use stw_lighting_gi::sun::{SunDebugTerm, SunDesc, SunFrame, key_body};
+use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
@@ -44,6 +48,7 @@ use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{SelectParams, Terrain};
 
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
+use crate::horizon::{HorizonFeed, HorizonPass, HorizonStats, SharedHorizon};
 use crate::overlay::TextGrid;
 
 /// Sun colour terrain's forward shade multiplies its direct term by (`fs_main` in
@@ -108,6 +113,8 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "terrain" => (1.2, "terrain README: generation 0.3 + select 0.2 + raster 0.7"),
         "atmosphere" => (0.5, "ARCHITECTURE 6: atmosphere + aerial perspective"),
         "celestial" => (celestial_pass::BUDGET_MS, "celestial README (0.08 from headroom, proposed)"),
+        "lighting.sun" => (0.80, "lighting-gi README: lighting.sun"),
+        "lighting.horizon" => (0.10, "lighting-gi README: lighting.horizon"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -260,6 +267,8 @@ pub struct FrameInfo {
     pub celestial: Drawn,
     /// Frames so far on which the atmosphere LUTs were rebuilt (nadir radius changes).
     pub lut_recomputes: u64,
+    /// Horizon pages fed to `lighting.sun` this frame.
+    pub horizon: HorizonStats,
     pub pre_exposure: f64,
     pub ev100: f64,
 }
@@ -286,6 +295,13 @@ pub struct Engine {
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
     celestial_pass: SharedCelestialState,
+    lighting: lighting_gi::Lighting,
+    horizon: SharedHorizon,
+    /// Apply `light.sun_vis` to terrain's direct sun (`--no-sun-vis` turns it off).
+    pub sun_vis: bool,
+    /// Show one `lighting.sun` term as grey instead of the shaded terrain
+    /// (`--sun-vis-debug combined|contact|horizon`).
+    pub sun_vis_debug: Option<SunDebugTerm>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -338,7 +354,32 @@ impl Engine {
         };
         add_slot(&mut graph, "vegetation.envelope");
         add_slot(&mut graph, "terrain_micro.raster");
-        add_slot(&mut graph, "lighting.inputs");
+        // Lighting (lighting-gi-0004): the real `lighting.sun` without cascades (no caster
+        // geometry in render-core's pools yet), so contact, horizon and cloud terms from
+        // `vis.depth`; the other four lighting passes are the layer's stubs. Horizon pages
+        // come from the app's feed (src/horizon.rs) into the generator's own output
+        // buffer, imported as `light.horizon_pages`.
+        let lighting = lighting_gi::add_lighting(
+            &mut graph,
+            gpu,
+            &LightingDesc {
+                width: w,
+                height: h,
+                mode: LightingMode::Live,
+                world_seed: 0,
+                horizon_pages: 1,
+                sky_sh9: lighting_gi::constant_sky_sh9([0.0; 3]),
+                sun: Some(SunDesc { cascades: None, ..Default::default() }),
+            },
+        );
+        let horizon = HorizonFeed::new(gpu);
+        graph.import_buffer(LIGHT_HORIZON_PAGES, horizon.borrow().hz.out.clone());
+        graph.add_pass(Box::new(HorizonPass(horizon.clone())));
+        graph.set_timing_group("app.horizon_pages", "lighting.horizon");
+        graph.set_timing_group("lighting.sun", "lighting.sun");
+        for p in ["lighting.horizon", "lighting.sky", "lighting.env", "lighting.reflect"] {
+            graph.set_timing_group(p, PLACEHOLDER_GROUP);
+        }
         let resolve = SurfaceResolve::new(gpu, &module);
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
@@ -423,6 +464,10 @@ impl Engine {
             overlay_on,
             celestial,
             celestial_pass,
+            lighting,
+            horizon,
+            sun_vis: true,
+            sun_vis_debug: None,
             star_profile,
             utc,
             sun_cache: None,
@@ -549,9 +594,41 @@ impl Engine {
         }
         info.sel = self.sel.clone();
 
-        // Material-resolve placeholder: terrain shade back to radiance x pre_exposure.
+        // Sun visibility: horizon pages around the camera, then `lighting.sun`'s inputs
+        // (key body refracted, Moon at night; no casters, no cloud map yet).
+        let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m);
+        info.horizon = self.horizon.borrow().stats;
+        let kb = key_body(&self.celestial, cam.pos);
+        let vp = view_proj_rte_f64(&cam);
+        self.lighting.write_sun(
+            gpu,
+            &SunFrame {
+                camera: cam.pos,
+                view_proj: vp.as_mat4(),
+                sun_dir: kb.key.dir,
+                angular_radius: kb.key.angular_radius,
+                height_above_ground: cs.d_raw_m.max(0.0),
+                caster_count: 0,
+                horizon_pages: &descs,
+                cloud: None,
+                frame_index: frame as u32,
+                debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
+            },
+        );
+
+        // Material-resolve placeholder: terrain shade back to radiance x pre_exposure,
+        // direct sun times `light.sun_vis`.
         let k = light.scale.map(|x| (x * pre) as f32);
-        let rp = glue::ResolveParams { scale: [k[0], k[1], k[2], 0.0] };
+        let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+        let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
+        let rp = glue::ResolveParams {
+            scale: [k[0], k[1], k[2], if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
+            inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
+            sun: v4(sun),
+            sun_w: [sw[0], sw[1], sw[2], 0.0],
+            sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
+            camera: v4(cam.pos),
+        };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
 
         // Atmosphere sky input.
