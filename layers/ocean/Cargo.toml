@@ -1,0 +1,18 @@
+[package]
+name = "stw-ocean"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ocean optics: Cox-Munk water BRDF (shared water_surface module), slope budget, Case-1 bio-optical upwelling model"
+
+[dependencies]
+bytemuck = { workspace = true }
+wgpu = { workspace = true, features = ["spirv"] }
+pollster = { workspace = true }
+serde_json = { workspace = true }
+libm = { workspace = true }
+stw-core-coords = { path = "../core-coords" }
+
+[lints]
+workspace = true

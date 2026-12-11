@@ -1,0 +1,23 @@
+# Bench scene: ocean/glint-700km (ocean-0002).
+# Surface-leaving sun glint seen from 700 km, atmosphere off, direct sun only.
+# Engine path: shaders/glint_scene.slang -> water_surface.water_brdf_glint (f32, GPU,
+# pixel centre). Reference: stw_ocean::scene::reference_pixel, the Cox-Munk glint
+# formula in angle form (f64, libm erfc, height-correlated Smith factor) averaged
+# over 4 x 4 points of each pixel footprint. Generated, not stored.
+
+name = "ocean/glint-700km"
+generator = "stw_ocean::scene"
+earth = "sphere, R = 6,371 km (geoid irrelevant at this scale)"
+camera = "700 km above (0, 0, R), looking down -z (nadir), pinhole, 120 deg horizontal FOV"
+resolution_full = [1920, 1080]
+resolution_quick = [480, 270]
+sun = "fixed world direction, zenith 10 / 30 / 60 deg at the nadir point, azimuth +x"
+wind = "uniform 2 / 7 / 12 m/s; direction at nadir up-sun (0 deg), cross-sun (90), diagonal (45), projected onto each local tangent plane"
+water = "n = 1.3395, clean surface (no surfactant)"
+output = "L / E0 = brdf * cos(local sun zenith), 1/sr"
+
+[metric]
+name = "ocean.glint_radiance_err"
+definition = "relative error |engine - reference| / reference over glint pixels (reference >= 0.01 x image peak); per case mean and p95, all 27 cases"
+threshold = { mean = 0.02, p95 = 0.05 }
+run = "tools/gpu-lock --shared $CARGO_TARGET_DIR/release/ocean-bench glint [--full]"

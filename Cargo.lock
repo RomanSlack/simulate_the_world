@@ -1876,6 +1876,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-ocean"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "libm",
+ "pollster",
+ "serde_json",
+ "stw-core-coords",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-planet-shape"
 version = "0.1.0"
 dependencies = [

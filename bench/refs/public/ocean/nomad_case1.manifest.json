@@ -1,0 +1,20 @@
+{
+  "id": "nomad_case1",
+  "metric": "ocean.rrs_vs_nomad",
+  "description": "NOMAD v2.0 ALPHA stations with ETOPO2 depth > 200 m (Case-1 proxy): id, depth, chlorophyll (HPLC else fluorometric), Rrs = Lw/Es at 443, 550 or 555, 665 or 670 nm. Kept outside git because the source is research use only.",
+  "licence": "NOMAD: publicly available, research use only; acknowledge the individual data contributors and SeaBASS; cite Werdell, P. J. and Bailey, S. W. (2005), Remote Sensing of Environment 98, 122-140. Build profile: research only (pipeline/README.md, Build profiles).",
+  "source": {
+    "url": "https://seabass.gsfc.nasa.gov/wiki/NOMAD/nomad_seabass_v2.a_2008200.txt",
+    "local_path": "$STW_DATA/raw/ocean/nomad_v2/nomad_seabass_v2.a_2008200.txt",
+    "bytes": 5481894,
+    "sha256": "2ae3ef2e94d32c3c65274dd57141ec892977707f52ade665978174a7f2ec2d3f",
+    "fetched": "2026-12-10"
+  },
+  "subset": {
+    "local_path": "$STW_DATA/refs/ocean/nomad_case1.csv",
+    "rebuild": "/data/stw/.venv/bin/python layers/ocean/tools/nomad_eval.py --write-subset",
+    "rows": 2134,
+    "bytes": 120303,
+    "sha256": "004e5ee7de761adc1571e2bfa34f1c9c11fd7ab91ddd60510e49584c6197b510"
+  }
+}

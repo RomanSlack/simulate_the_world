@@ -9,6 +9,7 @@ members = [
     "layers/celestial",
     "layers/core-coords",
     "layers/flight-camera",
+    "layers/ocean",
     "layers/planet-shape",
     "layers/procgen-core",
     "layers/render-core",

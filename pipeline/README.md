@@ -104,7 +104,7 @@ The baseline epoch "Natural Present" (ADR 0004) needs today's terrain without hu
 
 - `open` (default, the community build): only `pd`, `cc0`, `cc-by` sources. A build that would read an `nc`, `sa` or `unverified` item fails, with the item named.
 - `research`: may add non-commercial or share-alike sources (FABDEM, WorldClim, MERIT Hydro) and not-yet-verified ones (the UGRC 0.5 m lidar today). Its packages carry `profile: research` in the manifest and are never published as the community build.
-- License state of today's inputs: Copernicus DEM free with attribution (open); USGS 3DEP and NED public domain (open); ESA WorldCover CC BY 4.0 (open); UGRC 0.5 m not stated on the UGRC page (UNVERIFIED, so `research` only). The 3DEP 1 m product of the same 2013 collection is public domain, so the `open` build can still have the Wasatch at 1 m.
+- License state of today's inputs: Copernicus DEM free with attribution (open); USGS 3DEP and NED public domain (open); ESA WorldCover CC BY 4.0 (open); UGRC 0.5 m not stated on the UGRC page (UNVERIFIED, so `research` only). The 3DEP 1 m product of the same 2013 collection is public domain, so the `open` build can still have the Wasatch at 1 m. NOMAD v2.0 (SeaBASS in situ ocean optics, Werdell and Bailey 2005) is "research use only" (`nc`, so `research` only): it is used for evaluation (`ocean.rrs_vs_nomad`), never as an engine input, and its derived subset stays under `$STW_DATA/refs/ocean/`, out of git (manifest: `bench/refs/public/ocean/nomad_case1.manifest.json`).
 
 ## Caching and disk
 
