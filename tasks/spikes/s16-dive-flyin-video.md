@@ -2,7 +2,7 @@
 id: s16-dive-flyin-video
 layer: spikes
 title: S16, orbit-to-valley fly-in video from today's layers (Dive v1 preview)
-status: review
+status: done
 owner: claude-agent-dive1
 branch: spikes/s16-dive-flyin
 claimed_at: 2026-12-11
