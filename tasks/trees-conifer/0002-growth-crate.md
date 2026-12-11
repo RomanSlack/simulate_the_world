@@ -2,10 +2,10 @@
 id: trees-conifer-0002
 layer: trees-conifer
 title: stw-trees-conifer crate with growth@1 (S5b model) as a world-state Sim, golden fixture
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-trees2
+branch: trees-conifer/0002-growth-crate
+claimed_at: 2026-12-11
 depends: [trees-conifer-0001, world-state-0002]
 metric: trees-conifer/replay_hash; cold replay seconds for one 80-year tree
 ---

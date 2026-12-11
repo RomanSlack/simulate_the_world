@@ -2,10 +2,10 @@
 id: ecology-0002
 layer: ecology
 title: ADR, ecology places all plants by lifeform class (ObjectKey.layer = placement class)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-adrs
+branch: adr/placement-and-observer
+claimed_at: 2026-12-11
 depends: [procgen-core-0008]
 metric: decision recorded (ADR accepted or rejected) before the grass, shrubs, trees-conifer, flowers specs start
 ---

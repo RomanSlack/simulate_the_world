@@ -2,10 +2,10 @@
 id: camera-optics-0002
 layer: camera-optics
 title: ADR: observer contract, rod channel in color.hdr alpha, observer state in bench paths
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-adrs
+branch: adr/placement-and-observer
+claimed_at: 2026-12-11
 depends: [camera-optics-0001]
 metric: optics.scotopic_rgb_err
 ---

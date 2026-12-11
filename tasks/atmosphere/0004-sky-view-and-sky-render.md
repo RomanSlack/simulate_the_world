@@ -2,10 +2,10 @@
 id: atmosphere-0004
 layer: atmosphere
 title: "Sky-view LUT and sky rendering, checked against libRadtran"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-sky3
+branch: atmosphere/0004-sky-view
+claimed_at: 2026-12-11
 depends: [atmosphere-0002, atmosphere-0003]
 metric: atmosphere.sky_radiance_rmse
 ---
