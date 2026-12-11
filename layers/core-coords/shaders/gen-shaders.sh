@@ -15,4 +15,8 @@ mkdir -p gen
   -o gen/depth_pairs.spv
 "$SLANGC" time_determinism.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
   -entry cs_main -stage compute -o gen/time_determinism.spv
+# GPU-driven camera-cell probe (core-coords-0004) imports planet-shape's module.
+"$SLANGC" cell_path_probe.slang -I . -I ../../planet-shape/shaders -target spirv -O2 \
+  -fvk-use-entrypoint-name -entry cs_select -stage compute -entry cs_vertices -stage compute \
+  -o gen/cell_path_probe.spv
 ls -l gen

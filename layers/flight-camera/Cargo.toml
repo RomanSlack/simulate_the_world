@@ -12,5 +12,10 @@ serde = { workspace = true }
 toml = { workspace = true }
 libm = { workspace = true }
 
+[dev-dependencies]
+# examples/stress-agl.rs: independent geodesy and EGM2008 for the AGL check.
+stw-planet-shape = { path = "../planet-shape" }
+serde_json = { workspace = true }
+
 [lints]
 workspace = true

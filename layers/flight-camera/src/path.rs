@@ -28,7 +28,7 @@
 use crate::dmath::{DEG, Fnv64, Hermite, catmull_rom_time, exp, ln, pchip};
 use crate::state::{Band, CameraMode, CameraState, orientation, view_dir};
 use crate::surface::{PlanetHeight, SurfaceQuery};
-use crate::{D_MIN, Ecef, FPS, PlanetShape, Sphere, frame_time, near_plane};
+use crate::{D_MIN, Ecef, FPS, PlanetShape, frame_time, near_plane};
 use glam::{DMat3, DQuat, DVec3};
 use serde::Deserialize;
 use std::fmt;
@@ -61,6 +61,11 @@ struct RawPath {
     #[serde(default)]
     #[allow(dead_code)]
     description: String,
+    /// `"sphere"` (default, R = 6,371 km) or `"wgs84"`. Positions and targets
+    /// are geodetic on this planet; heights are above its surface (ellipsoidal
+    /// for WGS84).
+    #[serde(default)]
+    planet: Option<String>,
     segment: Vec<RawSegment>,
 }
 
@@ -184,16 +189,30 @@ fn unwrap_deg(prev: f64, x: f64) -> f64 {
 }
 
 impl PathFile {
-    /// Parse and validate against the default planet (sphere, R = 6,371 km).
+    /// Parse and validate against the planet the file names (`planet`,
+    /// default the sphere R = 6,371 km).
     pub fn parse(text: &str) -> Result<PathFile, PathError> {
-        Self::parse_with_planet(text, Arc::new(Sphere::EARTH))
+        let raw: RawPath = toml::from_str(text).map_err(|e| PathError(format!("parse: {e}")))?;
+        let name = raw.planet.as_deref().unwrap_or("sphere");
+        let planet = crate::planet::by_name(name)
+            .ok_or_else(|| PathError(format!("unknown planet {name:?} (sphere | wgs84)")))?;
+        Self::from_raw(raw, text, planet)
     }
 
+    /// Parse against an explicit planet (overrides the file's `planet`).
     pub fn parse_with_planet(
         text: &str,
         planet: Arc<dyn PlanetShape>,
     ) -> Result<PathFile, PathError> {
         let raw: RawPath = toml::from_str(text).map_err(|e| PathError(format!("parse: {e}")))?;
+        Self::from_raw(raw, text, planet)
+    }
+
+    fn from_raw(
+        raw: RawPath,
+        text: &str,
+        planet: Arc<dyn PlanetShape>,
+    ) -> Result<PathFile, PathError> {
         if raw.format != FORMAT {
             return err(format!("format is {:?}, expected {FORMAT:?}", raw.format));
         }

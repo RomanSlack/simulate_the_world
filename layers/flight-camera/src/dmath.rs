@@ -25,6 +25,12 @@ pub fn ln(x: f64) -> f64 {
 pub fn atan2(y: f64, x: f64) -> f64 {
     libm::atan2(y, x)
 }
+pub fn cbrt(x: f64) -> f64 {
+    libm::cbrt(x)
+}
+pub fn hypot(x: f64, y: f64) -> f64 {
+    libm::hypot(x, y)
+}
 
 /// Values a cubic Hermite spline can interpolate (f64 and DVec3).
 pub trait Lerpable:

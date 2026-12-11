@@ -60,6 +60,30 @@ public float3 rel_offset(AnchorGpu a, int dI, int dJ, float2 sub, float h_rel)
 }
 
 // ---------------------------------------------------------------------------
+// GPU-driven path (core-coords-0004): one camera anchor per cube face, all in
+// the camera cell's basis (src/camera.rs). A vertex at finest-unit (face, I, J)
+// is at camera_rel(...) relative to the camera, in the cell basis.
+
+// 768 bytes; must match `CameraFacesGpu` in src/camera.rs.
+public struct CameraFacesGpu
+{
+    public AnchorGpu anchor[6];
+    public float4 in_cell[6]; // xyz: camera minus anchor origin (m, cell basis); w: 1 if valid
+};
+
+// Camera-relative position (metres, camera cell basis) of the finest vertex
+// (face, I, J) plus `sub` finest units, at height h_ref + h_rel. I and J are
+// u32 and may wrap (the far face edge I = 2^32 is passed as 0): I - I0 is
+// formed with wrapping arithmetic, which is exact while |I - I0| < 2^31.
+public float3 camera_rel(CameraFacesGpu cf, uint face, uint I, uint J, float2 sub, float h_rel)
+{
+    AnchorGpu a = cf.anchor[face];
+    int dI = int(I - a.ij.x);
+    int dJ = int(J - a.ij.y);
+    return rel_offset(a, dI, dJ, sub, h_rel) - cf.in_cell[face].xyz;
+}
+
+// ---------------------------------------------------------------------------
 // geoid_n_gpu (planet-shape-0005, Mapping point 5): EGM2008 undulation N from a
 // coarse grid of u16 posts (N = offset + scale * post), rows from 90 N
 // southward, columns from 0 E eastward, pixel-is-point, both poles included.

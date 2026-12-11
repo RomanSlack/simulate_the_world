@@ -42,12 +42,12 @@ fn run(args: &[String]) -> Result<(), String> {
         .get(1)
         .ok_or("usage: stw-flight-path digest|csv|replay <file> [surface]")?;
     let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let planet: Arc<dyn PlanetShape> = Arc::new(Sphere::EARTH);
     match cmd {
         "digest" | "csv" => {
             let path = PathFile::parse(&text).map_err(|e| e.to_string())?;
             let sname = args.get(2).map(String::as_str).unwrap_or("planet");
-            let surface = by_name(sname, planet).ok_or(format!("unknown surface {sname:?}"))?;
+            let surface = by_name(sname, path.planet().clone())
+                .ok_or(format!("unknown surface {sname:?}"))?;
             let t0 = std::time::Instant::now();
             let states = evaluate_all(&path, surface.as_ref());
             let el = t0.elapsed();
@@ -66,6 +66,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         "replay" => {
             let script = InputScript::parse(&text)?;
+            let planet: Arc<dyn PlanetShape> = Arc::new(Sphere::EARTH);
             let surface = by_name(&script.surface, planet.clone())
                 .ok_or(format!("unknown surface {:?}", script.surface))?;
             print_csv(&script.replay(planet, surface.as_ref()));

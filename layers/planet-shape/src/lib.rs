@@ -11,6 +11,7 @@
 //! - [`geoid`]: EGM2008 geoid undulation on CPU (2.5' bicubic) and the GPU
 //!   grid (`planet-shape-0005`).
 
+pub mod camera;
 pub mod cube;
 pub mod ellipsoid;
 pub mod geoid;
