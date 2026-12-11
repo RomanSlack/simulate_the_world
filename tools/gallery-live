@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Copy in-progress visuals from every agent worktree into gallery/live/ (gitignored)
+# so the owner can watch work before it is merged. Safe to run any time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p gallery/live
+for wt in .claude/worktrees/*/; do
+  name=$(basename "$wt")
+  for f in "$wt"gallery/*/*.{png,jpg,jpeg,gif,mp4,webm}; do
+    [[ -e "$f" ]] || continue
+    base=$(basename "$f")
+    [[ -e "gallery/$(basename "$(dirname "$f")")/$base" ]] && continue  # already merged
+    cp -u "$f" "gallery/live/$base"
+  done
+done
+ls -t gallery/live | head -20

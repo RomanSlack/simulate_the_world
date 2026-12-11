@@ -12,3 +12,7 @@ Visual log of the work, newest first. Every agent that produces something visual
 ## Days
 
 - [2026-12-10](2026-12-10/index.md): spike S0, orbit to 10 micrometres with no jitter
+
+## Live view
+
+`gallery/live/` (gitignored) holds copies of visuals agents have made but not yet merged. Refresh it with `tools/gallery-live`. The lead runs it while agents work.

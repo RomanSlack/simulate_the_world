@@ -34,3 +34,4 @@ gallery/**/*.webm
 
 # Agent worktrees are local only
 .claude/worktrees/
+gallery/live/
