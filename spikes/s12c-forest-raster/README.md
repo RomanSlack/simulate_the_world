@@ -167,7 +167,10 @@ The gate is 1e-4 (ADR 0010 Amendment 1). Nothing here moves pop; it is set by th
    - 3 m and 0.3 m: 11 to 15 ms (geometry hits nearer than 10 m).
 
    Candidates:
-   - sun visibility from the tree ray table, one lookup per crossed tree (c14);
+   - sun visibility from the tree ray table, one lookup per crossed tree. c14 tried this for the ground (`--tshadow`):
+     - accuracy is about neutral over 15 cases (still 6 within 3%; the ground is slightly darker, J 5 to 10% low);
+     - its cost was **not measured**: the exclusive prof waited behind other agents' 27-minute shared holds and was cancelled;
+     - measure it first;
    - a per-sun shadow map of the table's coverage;
    - half-rate cones with temporal resolve (cone1 already resolves exactly).
 2. **The table walk at 200 m (15 ms).** Every pixel still walks cells and visits the volume-level trees. Candidates:
