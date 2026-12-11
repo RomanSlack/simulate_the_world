@@ -640,10 +640,11 @@ impl TerrainGpu {
             let (ic, jc) = (i0 + size / 2, j0 + size / 2);
             let want = PageStore::key_at(p_req, face, ic, jc);
             let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
+            let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
             let gs = self.gsel.as_mut().unwrap();
             gs.slot_page[slot as usize] = pk.level;
             let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
-            self.jobs.push(make_job(t, &s, pk, pslot, slot));
+            self.jobs.push(make_job(t, &s, pk, pslot, slot, coarse));
         }
         out.generated = self.jobs.len() as u32;
         let t1 = Instant::now();
@@ -708,7 +709,8 @@ impl TerrainGpu {
         }
         let gp = GenParams { ls: t.ls.state, counts: [self.jobs.len() as u32, 0, 0, 0] };
         q.write_buffer(r.buffer(GEN_PARAMS), 0, bytemuck::bytes_of(&gp));
-        q.write_buffer(r.buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&crate::gpu::draw_uniforms(cam, look)));
+        self.morph_target_px = params.target_px;
+        q.write_buffer(r.buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&self.draw_uniforms(cam, cam, look)));
         self.counts.set((self.jobs.len() as u32, 1));
         let t2 = Instant::now();
         out.cpu_residency_ms = (t1 - t0).as_secs_f64() * 1e3;
@@ -750,11 +752,13 @@ impl TerrainGpu {
             let (ic, jc) = (i0 + size / 2, j0 + size / 2);
             let want = t.page_for(face, ic, jc, k.level + 3);
             let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut dummy, Some(0));
+            let coarse = self.coarse_page(gpu, graph, t, pk, k.level as u32 + 3, ic, jc, &mut dummy, Some(0));
             let gs = self.gsel.as_mut().unwrap();
             gs.slot_page[s as usize] = pk.level;
-            let cell_m = 0.0;
+            // skirt depth: 3 cells (was 0, so the roots had 5 cm skirts)
+            let cell_m = crate::morph::selection_cell(k.face, k.level, k.i, k.j, 0.0);
             let sel = Selected { key: k, page: want, h_ref: cluster_href(t, k, want), cell_m, dist: 0.0 };
-            self.jobs.push(make_job(t, &sel, pk, pslot, s));
+            self.jobs.push(make_job(t, &sel, pk, pslot, s, coarse));
         }
         gpu.queue.write_buffer(graph.resources().buffer(ROOT_SLOTS), 0, bytemuck::cast_slice(&slots));
         let gs = self.gsel.as_mut().unwrap();

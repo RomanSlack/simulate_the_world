@@ -2001,6 +2001,7 @@ dependencies = [
  "rustc-hash 2.1.4",
  "serde_json",
  "stw-core-coords",
+ "stw-flight-camera",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",

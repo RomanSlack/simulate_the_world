@@ -1,4 +1,5 @@
-// terrain layer shaders (terrain-0002 cube-sphere clusters, terrain-0005 data heights).
+// terrain layer shaders (terrain-0002 cube-sphere clusters, terrain-0005 data heights,
+// terrain-0004 CDLOD-style morphing).
 // Spec: layers/terrain/README.md, "How heights are produced (normative)".
 //
 // cs_generate: one workgroup per cluster job. Each of the 81 vertices of a cluster
@@ -10,14 +11,22 @@
 // wavelengths at or below the data cell (w <= 32 - P) and at least two vertex
 // spacings (w >= 33 - V). Normals use the analytic derivatives of both parts and
 // tangents from planet-shape's rel_offset (no finite differences of heights).
-// Output per vertex: 8 bytes (h_rel as f32, normal as octahedral snorm16 x 2 in the
-// face-local cube axes (1, u, v)).
+// It also stores the parent level's surface at the vertex (src/morph.rs): at even
+// vertices the same function at level V - 1 (without the finest octave, or from the
+// level V - 1 page when V is a data level), at odd vertices the mean of the two even
+// vertices of the parent's triangle edge it lies on.
+// Output per vertex: 12 bytes: h_rel (f32); normal and parent-level normal as
+// octahedral 12 + 12 bits in face-local cube axes (1, u, v); h_parent - h_rel as f16
+// split over the top bytes.
 //
 // vs_main / fs_main: forward debug shading (no materials layer yet): vertex position
 // from rel_offset relative to the cluster anchor, rotated by the face frame into ECEF
 // axes and offset by the anchor-minus-camera vector (f64 on the CPU), so no absolute
-// f32 position is ever formed. Skirts (32 extra vertices per cluster, lowered by a
-// per-cluster depth) hide cracks between levels until CDLOD morphing (terrain-0004).
+// f32 position is ever formed. Heights and normals morph toward the parent level's
+// with m = clamp((d / D1 - S0) / (S1 - S0), 0, 1), d the vertex's distance to the
+// selection camera and D1 the parent level's split distance at the vertex (src/morph.rs).
+// Skirts (32 extra vertices per cluster, lowered by a per-cluster depth) still cover
+// what morphing cannot close (face edges, residency fallback, page borders; README).
 
 #include "procgen.slang"
 import planet_shape;
@@ -39,6 +48,8 @@ struct GenJob
     uint4 lattice;    // (face, I of vertex 0, J of vertex 0, V)
     uint4 info;       // (output slot, P, 0, 0)
     float4 misc;      // slot record: (skirt depth m, h_ref, geoid N at the anchor, 0)
+    int4 cpage_base;  // the level V - 1 page when P = V, as page_base (slot -1: none, roots)
+    float4 cpage_q;   // (offset - h_ref, scale, 0, 0) of that page
 };
 
 struct SlotInfo
@@ -56,7 +67,7 @@ struct GenParams
 
 [[vk::binding(0, 0)]] StructuredBuffer<GenJob> jobs;
 [[vk::binding(1, 0)]] StructuredBuffer<uint> pages;
-[[vk::binding(2, 0)]] RWStructuredBuffer<uint2> verts;
+[[vk::binding(2, 0)]] RWStructuredBuffer<uint> verts;  // 3 words per vertex
 [[vk::binding(3, 0)]] ConstantBuffer<GenParams> gp;
 [[vk::binding(4, 0)]] RWStructuredBuffer<SlotInfo> slots_w;  // per-slot record read by the draw pass
 [[vk::binding(5, 0)]] RWStructuredBuffer<uint2> slot_meta_w; // (h_ref bits, page level) for GPU selection
@@ -86,7 +97,8 @@ void split_coord(int dv, uint s, out int x0, out float t)
     else { x0 = ci - 1; t = frac + 0.5; }
 }
 
-uint oct_encode(float3 n)
+// Octahedral encoding with 12 bits per component (24 bits; about 0.03 deg).
+uint oct12(float3 n)
 {
     n /= (abs(n.x) + abs(n.y) + abs(n.z));
     float2 e = n.xy;
@@ -95,13 +107,13 @@ uint oct_encode(float3 n)
         float2 s = float2(e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0);
         e = (1.0 - abs(n.yx)) * s;
     }
-    int2 q = int2(round(clamp(e, -1.0, 1.0) * 32767.0));
-    return (uint(q.x) & 0xffffu) | (uint(q.y) << 16u);
+    int2 q = int2(round(clamp(e, -1.0, 1.0) * 2047.0));
+    return (uint(q.x) & 0xfffu) | ((uint(q.y) & 0xfffu) << 12u);
 }
 
-float3 oct_decode(uint p)
+float3 oct12_decode(uint p)
 {
-    float2 e = float2(float(int(p << 16u) >> 16), float(int(p) >> 16)) / 32767.0;
+    float2 e = float2(float(int(p << 20u) >> 20), float(int(p << 8u) >> 20)) / 2047.0;
     float3 n = float3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
     if (n.z < 0.0)
     {
@@ -109,6 +121,37 @@ float3 oct_decode(uint p)
         n.xy = (1.0 - abs(n.yx)) * s;
     }
     return normalize(n);
+}
+
+// IEEE half-precision bits of x (round half up, clamped to the largest finite value).
+// Written out because f32tof16 needs 16-bit integer support in naga.
+uint f16_bits(float x)
+{
+    uint u = asuint(x);
+    uint sign = (u >> 16u) & 0x8000u;
+    int e = int((u >> 23u) & 0xffu) - 112; // f16 exponent field
+    uint m = u & 0x7fffffu;
+    if (e <= 0)
+    {
+        if (e < -10)
+            return sign;
+        uint sh = uint(14 - e);
+        return sign | (((m | 0x800000u) + (1u << (sh - 1u))) >> sh); // subnormal
+    }
+    if (e >= 31)
+        return sign | 0x7bffu;
+    uint r = ((uint(e) << 10u) | (m >> 13u)) + ((m >> 12u) & 1u);
+    return sign | min(r, 0x7bffu);
+}
+
+float f16_value(uint b)
+{
+    float s = ((b & 0x8000u) != 0u) ? -1.0 : 1.0;
+    uint e = (b >> 10u) & 0x1fu;
+    float m = float(b & 0x3ffu);
+    if (e == 0u)
+        return s * m * 5.9604644775390625e-8; // 2^-24
+    return s * (1.0 + m / 1024.0) * asfloat((e + 112u) << 23u);
 }
 
 // The ONE refinement noise call (value, d/dI, d/dJ per finest unit) at finest-unit
@@ -121,36 +164,15 @@ float3 refine_noise(LatticePoint p, uint w)
     return gnoise(p, w, noise_octave_seed(gp.ls, w, 0u));
 }
 
-[shader("compute")]
-[numthreads(96, 1, 1)]
-void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
+// Data part: Catmull-Rom of page `slot` at the level-V vertex (bx, by) counted from
+// the page's sample origin, s = V - P. Returns (h relative to h_ref, dh per vertex
+// step along I, along J).
+float3 cr_data(int bx, int by, uint s, uint slot, float off, float scale)
 {
-    uint jid = gid.x + gid.y * 32768u;
-    if (jid >= gp.counts.x || li >= 81u)
-        return;
-    GenJob job = jobs[jid];
-    if (li == 0u)
-    {
-        SlotInfo si;
-        si.anchor = job.anchor;
-        si.misc = job.misc;
-        si.lat = uint4(1u << (32u - job.lattice.w), job.lattice.x, job.lattice.w, 0u);
-        slots_w[job.info.x] = si;
-        slot_meta_w[job.info.x] = uint2(asuint(job.misc.y), job.info.y);
-    }
-    int a = int(li % 9u), b = int(li / 9u);
-    uint V = job.lattice.w;
-    uint P = job.info.y;
-    uint s = uint(job.page_base.z);
-    uint slot = uint(job.page_base.w);
-    uint stepw = 32u - V;
-    uint step = 1u << stepw;
-
-    // data part: Catmull-Rom over the page's cell centres (q units)
     int x0, y0;
     float tx, ty;
-    split_coord(job.page_base.x + a, s, x0, tx);
-    split_coord(job.page_base.y + b, s, y0, ty);
+    split_coord(bx, s, x0, tx);
+    split_coord(by, s, y0, ty);
     float4 wx, dwx, wy, dwy;
     cr_weights(tx, wx, dwx);
     cr_weights(ty, wy, dwy);
@@ -168,51 +190,127 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
         dqx += wy[j] * dr;
         dqy += dwy[j] * r;
     }
-    float scale = job.page_q.y;
-    float h = job.page_q.x + scale * hq;
     float inv_s = asfloat((127u - s) << 23u); // 2^-s: data cells per vertex cell
-    float dh_da = scale * dqx * inv_s;
-    float dh_db = scale * dqy * inv_s;
+    return float3(off + scale * hq, scale * dqx * inv_s, scale * dqy * inv_s);
+}
 
-    // refinement below data resolution: zero-mean octaves, amplitude from research 05
-    if (V > P)
+// Parent-level surface at the 25 even vertices: (h_c, normal), shared with the odd ones.
+groupshared float4 g_coarse[25];
+
+[shader("compute")]
+[numthreads(96, 1, 1)]
+void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
+{
+    uint jid = gid.x + gid.y * 32768u;
+    if (jid >= gp.counts.x)
+        return; // whole workgroup
+    GenJob job = jobs[jid];
+    bool vert = li < 81u;
+    int a = int(li % 9u), b = int(li / 9u);
+    bool even = vert && (a & 1) == 0 && (b & 1) == 0;
+    uint V = job.lattice.w;
+    uint P = job.info.y;
+    uint s = uint(job.page_base.z);
+    uint stepw = 32u - V;
+    uint step = 1u << stepw;
+    float h = 0.0, dh_da = 0.0, dh_db = 0.0;
+    float3 n = float3(0.0, 0.0, 1.0);
+    if (vert)
     {
-        float finest_m = job.page_q.z;
-        float cell_p = finest_m * asfloat((127u + 32u - P) << 23u); // metres per data cell
-        float slope = length(float2(dqx, dqy)) * scale / cell_p;
-        float f = clamp(slope / SLOPE_REF, 0.1, 1.0);
-        uint I = job.lattice.y + uint(a) * step;
-        uint J = job.lattice.z + uint(b) * step;
-        if (a > 0 && I < job.lattice.y) I = 0xffffffffu; // far face edge (2^32): one unit in
-        if (b > 0 && J < job.lattice.z) J = 0xffffffffu;
-        LatticePoint p;
-        p.face = job.lattice.x;
-        p.i = I;
-        p.j = J;
-        p.sub = float2(0.0, 0.0);
-        float dI = 0.0, dJ = 0.0;
-        for (uint w = 33u - V; w <= 32u - P; w++)
+        if (li == 0u)
         {
-            float lam = finest_m * asfloat((127u + w) << 23u);
-            float amp = f * A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS;
-            float3 n = refine_noise(p, w);
-            h += amp * n.x;
-            dI += amp * n.y;
-            dJ += amp * n.z;
+            SlotInfo si;
+            si.anchor = job.anchor;
+            si.misc = job.misc;
+            si.lat = uint4(step, job.lattice.x, V, 0u);
+            slots_w[job.info.x] = si;
+            slot_meta_w[job.info.x] = uint2(asuint(job.misc.y), P);
         }
-        dh_da += dI * float(step);
-        dh_db += dJ * float(step);
-    }
+        // data part: Catmull-Rom over the page's cell centres
+        float3 d = cr_data(job.page_base.x + a, job.page_base.y + b, s, uint(job.page_base.w), job.page_q.x, job.page_q.y);
+        h = d.x;
+        dh_da = d.y;
+        dh_db = d.z;
+        // the parent level's surface (level V - 1), for the morph
+        float hc = h, dca = dh_da, dcb = dh_db;
 
-    // normal from analytic height derivatives and rel_offset tangents
-    int di = (a - 4) * int(step);
-    int dj = (b - 4) * int(step);
-    float hs = 0.5 * float(step);
-    float3 ea = rel_offset(job.anchor, di, dj, float2(hs, 0.0), 0.0) - rel_offset(job.anchor, di, dj, float2(-hs, 0.0), 0.0);
-    float3 eb = rel_offset(job.anchor, di, dj, float2(0.0, hs), 0.0) - rel_offset(job.anchor, di, dj, float2(0.0, -hs), 0.0);
-    float3 up = normalize(cross(ea, eb));
-    float3 n = normalize(cross(ea + dh_da * up, eb + dh_db * up));
-    verts[job.info.x * 81u + li] = uint2(asuint(h), oct_encode(n));
+        // refinement below data resolution: zero-mean octaves, amplitude from research 05
+        if (V > P)
+        {
+            float finest_m = job.page_q.z;
+            float cell_p = finest_m * asfloat((127u + 32u - P) << 23u); // metres per data cell
+            float slope = length(d.yz) * asfloat((127u + s) << 23u) / cell_p;
+            float f = clamp(slope / SLOPE_REF, 0.1, 1.0);
+            uint I = job.lattice.y + uint(a) * step;
+            uint J = job.lattice.z + uint(b) * step;
+            if (a > 0 && I < job.lattice.y) I = 0xffffffffu; // far face edge (2^32): one unit in
+            if (b > 0 && J < job.lattice.z) J = 0xffffffffu;
+            LatticePoint p;
+            p.face = job.lattice.x;
+            p.i = I;
+            p.j = J;
+            p.sub = float2(0.0, 0.0);
+            float hs = 0.0, dI = 0.0, dJ = 0.0;
+            float3 last = float3(0.0, 0.0, 0.0); // the finest octave: the one level V - 1 lacks
+            for (uint w = 33u - V; w <= 32u - P; w++)
+            {
+                float lam = finest_m * asfloat((127u + w) << 23u);
+                float amp = f * A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS;
+                float3 o = amp * refine_noise(p, w);
+                if (w == 33u - V)
+                    last = o;
+                hs += o.x;
+                dI += o.y;
+                dJ += o.z;
+            }
+            h += hs;
+            dh_da += dI * float(step);
+            dh_db += dJ * float(step);
+            hc = h - last.x;
+            dca = dh_da - last.y * float(step);
+            dcb = dh_db - last.z * float(step);
+        }
+        else if (even && job.cpage_base.w >= 0)
+        {
+            // V is a data level: the parent level samples the level V - 1 page
+            float3 c = cr_data(job.cpage_base.x + a, job.cpage_base.y + b, uint(job.cpage_base.z), uint(job.cpage_base.w), job.cpage_q.x, job.cpage_q.y);
+            hc = c.x;
+            dca = c.y;
+            dcb = c.z;
+        }
+
+        // normals from analytic height derivatives and rel_offset tangents
+        int di = (a - 4) * int(step);
+        int dj = (b - 4) * int(step);
+        float hstep = 0.5 * float(step);
+        float3 ea = rel_offset(job.anchor, di, dj, float2(hstep, 0.0), 0.0) - rel_offset(job.anchor, di, dj, float2(-hstep, 0.0), 0.0);
+        float3 eb = rel_offset(job.anchor, di, dj, float2(0.0, hstep), 0.0) - rel_offset(job.anchor, di, dj, float2(0.0, -hstep), 0.0);
+        float3 up = normalize(cross(ea, eb));
+        n = normalize(cross(ea + dh_da * up, eb + dh_db * up));
+        if (even)
+            g_coarse[(b >> 1) * 5 + (a >> 1)] = float4(hc, normalize(cross(ea + dca * up, eb + dcb * up)));
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (!vert)
+        return;
+    // odd vertices lie on the parent's triangle edges (diagonal (i, j)-(i+1, j+1),
+    // as in cluster_indices): the parent's surface there is the mean of the two ends
+    float4 c;
+    if (even)
+        c = g_coarse[(b >> 1) * 5 + (a >> 1)];
+    else
+    {
+        int2 e0 = int2(a & ~1, b & ~1);
+        int2 e1 = int2(a + (a & 1), b + (b & 1));
+        float4 c0 = g_coarse[e0.y / 2 * 5 + e0.x / 2];
+        float4 c1 = g_coarse[e1.y / 2 * 5 + e1.x / 2];
+        c = float4(0.5 * (c0.x + c1.x), normalize(c0.yzw + c1.yzw));
+    }
+    uint dh16 = f16_bits(c.x - h);
+    uint o = (job.info.x * 81u + li) * 3u;
+    verts[o] = asuint(h);
+    verts[o + 1u] = oct12(n) | ((dh16 & 0xffu) << 24u);
+    verts[o + 2u] = oct12(c.yzw) | ((dh16 >> 8u) << 24u);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -224,13 +322,15 @@ struct DrawUniforms
     float4 sun;         // (direction to the sun, ECEF; intensity)
     float4 sky;         // (rgb of sky light and haze, ambient strength)
     float4 haze;        // (sigma0 per metre at sea level, scale height m, camera height m, 0)
-    float4 tint;        // (0 = data colours, 1 = level debug colours, 0, 0)
+    float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 0; 0)
+    float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
+    float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<DrawUniforms> du;
 [[vk::binding(1, 0)]] StructuredBuffer<SlotInfo> slots;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
-[[vk::binding(3, 0)]] StructuredBuffer<uint2> rverts;
+[[vk::binding(3, 0)]] StructuredBuffer<uint> rverts;
 
 struct VsOut
 {
@@ -257,6 +357,61 @@ uint2 edge_vertex(uint k)
     return uint2(0u, 8u - (k - 24u));
 }
 
+// planet_shape.slang's du_axis and constants (module-internal there; keep in step).
+static const float E2 = 0.00669437999014132;
+static const float SEMI_MAJOR = 6378137.0;
+float du_axis_t(float x0, float dx)
+{
+    float x = x0 + dx;
+    if ((x >= 0.0) == (x0 >= 0.0))
+        return (4.0 / 3.0) * dx * (1.0 + abs(x) + abs(x0));
+    return (4.0 / 3.0) * (dx + x * abs(x) - x0 * abs(x0));
+}
+
+// planet_shape's rel_offset at (dI, dJ) split into base and height direction,
+// rel_offset(h) = lb + lh h (face-local axes: the generation anchor's basis is the
+// face frame). Same algebra as planet_shape.slang rel_offset (keep in step).
+void rel_offset_lin(AnchorGpu a, int dI, int dJ, out float3 lb, out float3 lh)
+{
+    float dx = float(dI) * 2.3283064365386963e-10;
+    float dy = float(dJ) * 2.3283064365386963e-10;
+    float x0 = a.xy0.x, y0 = a.xy0.y, u0 = a.xy0.z, v0 = a.xy0.w;
+    float3 zrow = a.zrow.xyz;
+    float z0 = a.zrow.w, r0 = a.misc.x, h_ref = a.misc.y, sw0 = a.misc.z;
+    float du_ = du_axis_t(x0, dx);
+    float dv_ = du_axis_t(y0, dy);
+    float3 c0 = float3(1.0, u0, v0);
+    float3 dc = float3(0.0, du_, dv_);
+    float delta = du_ * (2.0 * u0 + du_) + dv_ * (2.0 * v0 + dv_);
+    float r = sqrt(r0 * r0 + delta);
+    float k = -delta / (r * r0 * (r + r0));
+    float3 dn = dc / r + c0 * k;
+    float3 n0 = c0 / r0;
+    float dz = dot(zrow, dn);
+    float dw = -E2 * dz * (2.0 * z0 + dz);
+    float sw = sqrt(sw0 * sw0 + dw);
+    float dg = -(dw / (sw + sw0)) / (sw * sw0);
+    float g = 1.0 / sw;
+    float3 dir = dn * g + n0 * dg;
+    float3 dp = (dir - zrow * (E2 * dot(zrow, dir))) * SEMI_MAJOR;
+    float3 b = dp + dn * h_ref;
+    float3 hv = dn + n0;
+    lb = a.m[0].xyz * b.x + a.m[1].xyz * b.y + a.m[2].xyz * b.z;
+    lh = a.m[0].xyz * hv.x + a.m[1].xyz * hv.y + a.m[2].xyz * hv.z;
+}
+
+// Edge length (m) of a level-`level` cell at face coordinates (x, y) = (s, t) - 1/2:
+// the longer lattice direction, closed form (src/morph.rs `cell_len`).
+float cell_len(float x, float y, uint level)
+{
+    float u = (4.0 / 3.0) * (x + x * abs(x));
+    float v = (4.0 / 3.0) * (y + y * abs(y));
+    float r2 = 1.0 + u * u + v * v;
+    float fi = (4.0 / 3.0) * (1.0 + 2.0 * abs(x)) * sqrt(1.0 + v * v);
+    float fj = (4.0 / 3.0) * (1.0 + 2.0 * abs(y)) * sqrt(1.0 + u * u);
+    return 6371000.0 * max(fi, fj) / r2 * asfloat((127u - level) << 23u);
+}
+
 [shader("vertex")]
 VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
 {
@@ -266,27 +421,47 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     uint2 ab;
     float lower = 0.0;
     if (vid < 81u) ab = uint2(vid % 9u, vid / 9u);
-    else { ab = edge_vertex(vid - 81u); lower = si.misc.x; }
-    uint2 v = rverts[slot * 81u + ab.y * 9u + ab.x];
-    float h = asfloat(v.x) - lower;
+    else { ab = edge_vertex(vid - 81u); lower = si.misc.x * du.tint.y; }
+    uint o = (slot * 81u + ab.y * 9u + ab.x) * 3u;
+    float h = asfloat(rverts[o]);
+    uint w1 = rverts[o + 1u], w2 = rverts[o + 2u];
+    float dh = f16_value((w1 >> 24u) | ((w2 >> 24u) << 8u));
+    float3 n = oct12_decode(w1 & 0xffffffu);
+    float3 nc = oct12_decode(w2 & 0xffffffu);
     int step = int(si.lat.x);
-    float3 l = rel_offset(si.anchor, (int(ab.x) - 4) * step, (int(ab.y) - 4) * step, float2(0.0, 0.0), h);
     uint face = si.lat.y;
-    VsOut o;
-    o.rel = to_ecef(face, l) + inst.xyz;
-    o.pos = mul(du.view_proj, float4(o.rel, 1.0));
-    o.n = to_ecef(face, oct_decode(v.y));
-    o.up = to_ecef(face, normalize(float3(1.0, si.anchor.xy0.z, si.anchor.xy0.w)));
-    o.h_abs = si.misc.y + h;
-    o.h_ortho = o.h_abs - si.misc.z;
-    o.level = si.lat.z;
-    return o;
+    int di = (int(ab.x) - 4) * step, dj = (int(ab.y) - 4) * step;
+    float3 lb, lh;
+    rel_offset_lin(si.anchor, di, dj, lb, lh);
+    if (du.morph.w > 0.5)
+    {
+        // distance to the selection camera; the parent level's split distance here
+        float d = length(to_ecef(face, lb + lh * h) + inst.xyz);
+        float x = si.anchor.xy0.x + float(di) * 2.3283064365386963e-10;
+        float y = si.anchor.xy0.y + float(dj) * 2.3283064365386963e-10;
+        float d1 = cell_len(x, y, si.lat.z - 1u) * du.morph.x;
+        float m = saturate((d / d1 - du.morph.y) / (du.morph.z - du.morph.y));
+        h += m * dh;
+        n = normalize(lerp(n, nc, m));
+    }
+    h -= lower;
+    VsOut vo;
+    vo.rel = to_ecef(face, lb + lh * h) + inst.xyz;
+    vo.pos = mul(du.view_proj, float4(vo.rel + du.eye.xyz, 1.0));
+    vo.n = to_ecef(face, n);
+    vo.up = to_ecef(face, normalize(float3(1.0, si.anchor.xy0.z, si.anchor.xy0.w)));
+    vo.h_abs = si.misc.y + h;
+    vo.h_ortho = vo.h_abs - si.misc.z;
+    vo.level = si.lat.z;
+    return vo;
 }
 
 [shader("fragment")]
 float4 fs_main(VsOut i) : SV_Target
 {
     float3 n = normalize(i.n);
+    if (du.tint.x > 1.5)
+        return float4(n * 0.5 + 0.5, 1.0); // metrics: normals (sRGB target: decode on read)
     float3 up = normalize(i.up);
     float slope = 1.0 - dot(n, up);
     // Neutral albedo: no materials or ecology layer yet. Warm on gentle ground,

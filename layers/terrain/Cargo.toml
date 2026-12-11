@@ -17,6 +17,8 @@ stw-core-coords = { path = "../core-coords" }
 stw-planet-shape = { path = "../planet-shape" }
 stw-procgen-core = { path = "../procgen-core" }
 stw-render-core = { path = "../render-core" }
+# terrain-crack-bench plays the Dive paths (bench/paths, stw.path/1)
+stw-flight-camera = { path = "../flight-camera" }
 
 [lints]
 workspace = true

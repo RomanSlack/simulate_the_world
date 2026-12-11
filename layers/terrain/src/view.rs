@@ -200,9 +200,59 @@ pub fn path(t: &Terrain) -> Vec<Pose> {
 }
 
 pub fn camera(p: &Pose, agl: f64, w: u32, h: u32) -> CameraState {
+    camera_heading(p, HEADING_DEG, agl, w, h)
+}
+
+/// Camera at pose `p` with heading `heading_deg` (clockwise from north).
+pub fn camera_heading(p: &Pose, heading_deg: f64, agl: f64, w: u32, h: u32) -> CameraState {
     let pos = geodetic_to_ecef(p.lat.to_radians(), p.lon.to_radians(), p.alt);
     let b = enu_basis(normal_from_geodetic(p.lat.to_radians(), p.lon.to_radians()));
-    let (az, pi) = (HEADING_DEG.to_radians(), p.pitch.to_radians());
+    let (az, pi) = (heading_deg.to_radians(), p.pitch.to_radians());
     let dir: DVec3 = b.x_axis * (az.sin() * pi.cos()) + b.y_axis * (az.cos() * pi.cos()) + b.z_axis * pi.sin();
     CameraState::look_to(pos, dir, b.z_axis, 60f64.to_radians(), UVec2::new(w, h), near_plane(agl))
+}
+
+// ---------------------------------------------------------------- terrain-face-edge
+
+/// `terrain-face-edge` (terrain-0004): 900 frames at 0.01 s flying north along
+/// 111.72 W across the face 4 / face 2 cube edge (about 42.9 N, 255 km north of Twin
+/// Peaks; ETOPO 2022 data plus refinement there): descent from 20 km to 150 m above
+/// ground at 447 m/s, pitch -60 to -15 deg (frames 0 to 299), then 447 m/s at 150 m,
+/// pitch -15 deg (300 to 899). The edge passes under the camera at frame 600.
+pub const FACE_EDGE_FRAMES: usize = 900;
+pub const FACE_EDGE_LON: f64 = -111.72;
+
+/// Latitude (deg) where the face 4 / face 2 edge crosses `FACE_EDGE_LON`.
+pub fn face_edge_lat() -> f64 {
+    let face = |lat: f64| stw_planet_shape::cube::face_of(normal_from_geodetic(lat.to_radians(), FACE_EDGE_LON.to_radians()));
+    let (mut lo, mut hi) = (40.0, 46.0);
+    assert!(face(lo) == 4 && face(hi) == 2, "faces {} {}", face(lo), face(hi));
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if face(mid) == 4 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+pub fn face_edge_path(t: &Terrain) -> Vec<Pose> {
+    let edge = face_edge_lat();
+    let m = 6_363_000.0; // meridional radius of curvature near 43 N (enough for a path)
+    (0..FACE_EDGE_FRAMES)
+        .map(|i| {
+            let (agl, pitch) = if i < 300 {
+                let u = i as f64 / 299.0;
+                (20_000.0 * (150.0f64 / 20_000.0).powf(u), -60.0 + 45.0 * u)
+            } else {
+                (150.0, -15.0)
+            };
+            let x = (i as f64 - 600.0) * 447.0 * DT; // metres north of the edge
+            let lat = edge + (x / m).to_degrees();
+            let ground = t.height_at(lat, FACE_EDGE_LON, 20).0.max(t.height_at(lat, FACE_EDGE_LON, 32).0);
+            Pose { lat, lon: FACE_EDGE_LON, alt: ground + agl, pitch }
+        })
+        .collect()
 }

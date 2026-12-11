@@ -19,9 +19,10 @@ use stw_terrain::height::{GENERATOR_VERSION, LAYER_ID, WORLD_SEED, page_finest_m
 use stw_terrain::view::{TWIN_PEAKS, by_name};
 use stw_terrain::{PageStore, Selected, Terrain};
 
+/// Octahedral 12 + 12 bit normal (low 24 bits of a vertex word, `oct12` in terrain.slang).
 fn oct_decode(p: u32) -> DVec3 {
-    let ex = ((p << 16) as i32 >> 16) as f32 / 32767.0;
-    let ey = (p as i32 >> 16) as f32 / 32767.0;
+    let ex = ((p << 20) as i32 >> 20) as f32 / 2047.0;
+    let ey = ((p << 8) as i32 >> 20) as f32 / 2047.0;
     let mut n = Vec3::new(ex, ey, 1.0 - ex.abs() - ey.abs());
     if n.z < 0.0 {
         let s = |v: f32| if v >= 0.0 { 1.0 } else { -1.0 };
@@ -55,7 +56,8 @@ fn normal_metric(t: &Terrain) -> serde_json::Value {
     tg.pin_coarse(&gpu, &graph, &t.store, 9);
     let (face, si, sj) = summit_key();
     let mut sel = Vec::new();
-    for v in 24u8..=32 {
+    // 20 to 23: data levels (the parent level reads the level V - 1 page); 24 to 32: refinement
+    for v in 20u8..=32 {
         let l = v - 3;
         let k = CellKey::new(face, l, (si >> (32 - l)) as u32, (sj >> (32 - l)) as u32);
         let (_, i0, j0, size) = k.footprint();
@@ -87,6 +89,11 @@ fn normal_metric(t: &Terrain) -> serde_json::Value {
         let fm = page_finest_m(s.page);
         let mut ang = Vec::new();
         let mut dh = Vec::new();
+        // the parent level's surface stored for the morph (terrain-0004), at even vertices
+        let (mut ang_c, mut dh_c) = (Vec::new(), Vec::new());
+        let cpage_key = t.page_for(face, i0 + size / 2, j0 + size / 2, v - 1);
+        let cpage = t.store.get(cpage_key).unwrap();
+        let cfm = page_finest_m(cpage_key);
         let mut h64 = [[0.0f64; 9]; 9];
         let mut h32 = [[0.0f32; 9]; 9];
         let mut hg = [[0.0f32; 9]; 9];
@@ -100,6 +107,13 @@ fn normal_metric(t: &Terrain) -> serde_json::Value {
                 ang.push(angle_deg(ng, n64));
                 let hgpu = f32::from_bits(w[0]);
                 dh.push((hgpu as f64 - r.h_rel).abs());
+                if a % 2 == 0 && b % 2 == 0 {
+                    let rc = t.eval(&cpage, cfm, face, i, j, DVec2::ZERO, v - 1, s.h_ref);
+                    let nc64 = Terrain::normal(face, i, j, v - 1, s.h_ref + rc.h_rel, &rc);
+                    let dhc = stw_terrain::morph::f16_to_f64(((w[1] >> 24) | ((w[2] >> 24) << 8)) as u16);
+                    dh_c.push((hgpu as f64 + dhc - rc.h_rel).abs());
+                    ang_c.push(angle_deg(f * oct_decode(w[2]), nc64));
+                }
                 h64[b as usize][a as usize] = s.h_ref + r.h_rel;
                 h32[b as usize][a as usize] = (s.h_ref + r.h_rel) as f32;
                 hg[b as usize][a as usize] = hgpu;
@@ -128,13 +142,15 @@ fn normal_metric(t: &Terrain) -> serde_json::Value {
             }
         }
         let max_a = ang.iter().cloned().fold(0.0, f64::max);
-        if v <= 31 {
+        if (24..=31).contains(&v) {
             worst_analytic = worst_analytic.max(max_a);
         }
         let row = serde_json::json!({
             "vertex_level": v, "cell_m": s.cell_m, "page_level": s.page.level, "h_ref": s.h_ref,
             "analytic_gpu_vs_f64_deg": {"max": max_a, "p99": pct(&ang, 0.99), "median": pct(&ang, 0.5)},
             "gpu_h_rel_err_m_max": dh.iter().cloned().fold(0.0, f64::max),
+            "parent_level_h_err_m_max": dh_c.iter().cloned().fold(0.0, f64::max),
+            "parent_level_normal_err_deg_max": ang_c.iter().cloned().fold(0.0, f64::max),
             "fd_relative_f32_vs_f64_deg": {"max": fd_rel.iter().cloned().fold(0.0, f64::max), "median": pct(&fd_rel, 0.5)},
             "fd_absolute_f32_vs_f64_deg": {"max": fd_abs.iter().cloned().fold(0.0, f64::max), "median": pct(&fd_abs, 0.5)},
             "fd_forward_absolute_f32_vs_f64_deg": {"max": fd_abs_fwd.iter().cloned().fold(0.0, f64::max), "median": pct(&fd_abs_fwd, 0.5)},
@@ -183,6 +199,49 @@ fn lidar_metric(t: &Terrain, pages: &std::path::Path) -> serde_json::Value {
     serde_json::json!({"metric": "terrain/lidar_rmse_m", "pages": pages.display().to_string(), "level": 23, "groups": out})
 }
 
+/// terrain-0004: height step across the face 4 / face 2 edge. 600 edge points between
+/// 125 W and 95 W; at each, the CPU height 1 cm to either side (one on each face) at the
+/// data level 11 and at level 32 (data plus refinement).
+fn seam_metric(t: &Terrain) -> serde_json::Value {
+    let face = |lat: f64, lon: f64| stw_planet_shape::cube::face_of(normal_from_geodetic(lat.to_radians(), lon.to_radians()));
+    let mut out = serde_json::Map::new();
+    for level in [11u8, 20, 32] {
+        let mut d = Vec::new();
+        let mut over: Vec<serde_json::Value> = Vec::new();
+        for k in 0..600 {
+            let lon = -125.0 + 30.0 * (k as f64 + 0.5) / 600.0;
+            let (mut lo, mut hi) = (30.0, 60.0);
+            if face(lo, lon) != 4 || face(hi, lon) != 2 {
+                continue;
+            }
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if face(mid, lon) == 4 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let e = 1e-7; // degrees, about 1 cm
+            let (a, b) = (t.height_at(lo - e, lon, level).0, t.height_at(hi + e, lon, level).0);
+            d.push((a - b).abs());
+            if (a - b).abs() > 1.0 {
+                // page levels on each side: a data-coverage change rather than the edge itself?
+                let pl = |lat: f64| {
+                    let (k, _) = normal_to_key(normal_from_geodetic(lat.to_radians(), lon.to_radians()), 32);
+                    t.page_for(k.face, k.i as u64, k.j as u64, level).level
+                };
+                over.push(serde_json::json!([lon, (a - b).abs(), pl(lo - e), pl(hi + e)]));
+            }
+        }
+        d.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let r = serde_json::json!({"points": d.len(), "p50_m": pct(&d, 0.5), "p99_m": pct(&d, 0.99), "max_m": d.last(), "over_1m_lon_step_pages": over});
+        eprintln!("level {level}: {r}");
+        out.insert(format!("level_{level}"), r);
+    }
+    serde_json::json!({"metric": "terrain/face_edge_step_m", "edge": "face 4 / face 2, 125 W to 95 W", "levels": out})
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
@@ -192,7 +251,8 @@ fn main() {
     let res = match which.as_str() {
         "normal" => normal_metric(&t),
         "lidar" => lidar_metric(&t, &pages),
-        _ => panic!("usage: terrain-metrics normal|lidar [--pages DIR] [--json OUT]"),
+        "seam" => seam_metric(&t),
+        _ => panic!("usage: terrain-metrics normal|lidar|seam [--pages DIR] [--json OUT]"),
     };
     let text = serde_json::to_string_pretty(&res).unwrap();
     if let Some(p) = arg("--json") {
