@@ -2,7 +2,7 @@
 id: terrain-0004
 layer: terrain
 title: Crack-free LOD transitions with CDLOD-style morphing
-status: review
+status: done
 owner: claude-agent-terrain3
 branch: terrain/0004-crack-free-morph
 claimed_at: 2026-12-11
