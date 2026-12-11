@@ -169,6 +169,37 @@ float cl_node(uint i, uint j, uint field)
     return cl_window[(i * nw + j) * CL_NODE + field];
 }
 
+// Extinction of layer l at one point (early returns instead of `continue` in the caller's
+// loop: with `continue`, the Slang -> SPIR-V -> naga chain produced a loop that never
+// advanced and hung the GPU; which step mistranslates it is not yet isolated).
+float cl_layer_sigma(uint l, uint i0, uint j0, float wts[4], float h, float3 o, float3 dcov_geom,
+                     float3 e, float3 nn, float dt, float r_liq, float r_ice, float fp, out float icef)
+{
+    float v[10];
+    for (uint fi = 0u; fi < 10u; fi++)
+    {
+        float acc = 0.0;
+        for (uint k = 0u; k < 4u; k++)
+            acc += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), l * CL_LAYER_FIELDS + fi);
+        v[fi] = acc;
+    }
+    float c0 = v[0], cc = v[1], z0 = v[4], z1 = v[5], wp = v[6];
+    icef = v[7];
+    float2 off = float2(v[2], v[3]);
+    if ((cc <= 0.0 && c0 <= 0.0) || z1 <= z0) return 0.0;
+    float hn = (h - z0) / (z1 - z0);
+    float prof = cl_profile(hn);
+    if (prof <= 0.0) return 0.0;
+    float w = wp * 1e-3;
+    float tau = 1.5 * w * ((1.0 - icef) / (1000.0 * r_liq) + icef / (917.0 * r_ice));
+    if (tau <= 0.0) return 0.0;
+    float sigma_l = tau / ((z1 - z0) * CL_PROFILE_INTEGRAL);
+    float3 d = (e * v[8] + nn * v[9]) * dt;
+    float cov = cl_coverage(l, dcov_geom - d, c0 * prof, cc * prof, off, fp);
+    if (cov <= 0.0) return 0.0;
+    return sigma_l * cov * cl_erosion(l, o - d, fp);
+}
+
 // Cloud density at offset o (metres, ECEF axes) from the anchor, footprint fp (metres).
 CloudSample cloud_density(float3 o, float fp)
 {
@@ -233,29 +264,8 @@ CloudSample cloud_density(float3 o, float fp)
     float ice_acc = 0.0;
     for (uint l = 0u; l < 3u; l++)
     {
-        float v[10];
-        for (uint fi = 0u; fi < 10u; fi++)
-        {
-            float acc = 0.0;
-            for (uint k = 0u; k < 4u; k++)
-                acc += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), l * CL_LAYER_FIELDS + fi);
-            v[fi] = acc;
-        }
-        float c0 = v[0], cc = v[1], z0 = v[4], z1 = v[5], wp = v[6], icef = v[7];
-        float2 off = float2(v[2], v[3]);
-        if ((cc <= 0.0 && c0 <= 0.0) || z1 <= z0) continue;
-        float hn = (h - z0) / (z1 - z0);
-        float prof = cl_profile(hn);
-        if (prof <= 0.0) continue;
-        float w = wp * 1e-3;
-        float tau = 1.5 * w * ((1.0 - icef) / (1000.0 * r_liq) + icef / (917.0 * r_ice));
-        if (tau <= 0.0) continue;
-        float sigma_l = tau / ((z1 - z0) * CL_PROFILE_INTEGRAL);
-        float3 d = (e * v[8] + nn * v[9]) * dt;
-        float cov = cl_coverage(l, dcov_geom - d, c0 * prof, cc * prof, off, fp);
-        if (cov <= 0.0) continue;
-        float m = cl_erosion(l, o - d, fp);
-        float val = sigma_l * cov * m;
+        float icef = 0.0;
+        float val = cl_layer_sigma(l, i0, j0, wts, h, o, dcov_geom, e, nn, dt, r_liq, r_ice, fp, icef);
         sigma += val;
         ice_acc += val * icef;
     }
