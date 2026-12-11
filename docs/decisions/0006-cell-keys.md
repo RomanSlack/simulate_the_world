@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-10
-**Affects:** `procgen-core` (owner), `planet-shape`, `core-coords`, `terrain`, `streaming`, `data-pipeline`, every generator layer; amends ADR 0002 point 3 (proposed below)
+**Affects:** `procgen-core` (owner), `planet-shape`, `core-coords`, `terrain`, `streaming`, `data-pipeline`, every generator layer; amends ADR 0002 point 3 (proposed below); coordinates with ADR 0007 (world-state events)
 
 ## Context
 
@@ -23,14 +23,14 @@ The numbers that force the choice (sources: [layers/procgen-core/README.md](../.
 3. **Geometry from S2, exactly.** Face numbering, face (u, v) axes and the (i, j) orientation follow S2 (`FaceUVtoXYZ` in `s2coords.h`), so that `to_s2_cell_id(key)` is exact for level <= 30 and S2 libraries are a test oracle. The st-to-uv projection (quadratic, S2's default) is `planet-shape`'s decision and is not fixed by this ADR.
 4. **Packing.** GPU: three u32 words, `w0 = (face << 8) | level` (upper 16 bits reserved, zero), `w1 = i`, `w2 = j`. CPU maps: the struct, or a u128 (`face << 70 | level << 64 | i << 32 | j`).
 5. **Cross-face neighbours** return the neighbour key plus a rotation (0 to 3 quarter turns) mapping this face's (i, j) axes onto the neighbour's. Corners have valence 3; there is no diagonal neighbour across a cube corner.
-6. **Object and part keys** extend the cell key as in the `procgen-core` spec (`ObjectKey { cell, layer, index }`, `PartKey { object, path, surf_level, u, v }`). Content finer than 2 mm uses part keys, never a deeper cell level.
+6. **Object and part keys** extend the cell key as in the `procgen-core` spec (`ObjectKey { cell, layer, index }`, `PartKey { object, path, surf_level, u, v }`). Content finer than 2 mm uses part keys, never a deeper cell level. **Every individual object is addressable**: a specific tree is `ObjectKey { cell: its placement cell at the layer's fixed placement level, layer, index: its candidate index in that cell }`. Placement levels are per-layer constants, never the render LOD, so this key is the same from every view, visit and machine, and bookmarks and world-state events (ADR 0007) can target it. A part of that tree (a limb, a leaf) is a `PartKey` under it.
 7. **No 64-bit integers in shader code** for any key operation.
 
 ## Amendment to ADR 0002 (proposed with this ADR)
 
 ADR 0002 point 3 currently reads: "Layers provide pure generators: `generate(parent_payload, key, seed, inputs) -> payload`." Proposed replacement:
 
-> 3. Layers provide pure generators: `generate(key, seed, inputs, parent_payload: Option) -> payload`. A generator whose output is closed-form in (key, data) **must** evaluate absolutely and must not read `parent_payload`. Generators that genuinely refine their parent (for example a simulation that subdivides a parent state) may read it and must document the dependency chain's latency. For absolute generators the consistency contract (point 4) holds by construction: data pyramids are area-weighted means of finer levels, and every procedural detail octave is zero-mean in expectation (`procgen-core` Noise).
+> 3. Layers provide pure generators: `generate(key, seed, inputs, events, parent_payload: Option) -> payload`. `events` is the ordered list of world-state events for this key from the event log (ADR 0007), empty by default; the generator computes the base output and then applies the events with versioned deterministic simulations, so with no events the output is the pure base world. A generator whose output is closed-form in (key, data) **must** evaluate absolutely and must not read `parent_payload`. Generators that genuinely refine their parent (for example a simulation that subdivides a parent state) may read it and must document the dependency chain's latency. For absolute generators the consistency contract (point 4) holds by construction: data pyramids are area-weighted means of finer levels, and every procedural detail octave is zero-mean in expectation (`procgen-core` Noise).
 
 Why: S1 generated every node absolutely from its key (no dependency chain) and met its budget; a parent-to-child chain costs one dispatch, or one frame of latency, per level, and at 1000 mph (447 m/s, 4.5 m per frame) the near field turns over several times a second. Absolute evaluation also lets any node be generated alone, which GPU-driven selection needs (`terrain-0003`). The cost is that consistency is no longer automatic by inheritance: S1's ridged octaves were not zero-mean and shifted level-1 nodes by +289 m (measured in the `procgen-core` spec), so the zero-mean rule and its bias test (`procgen-core-0006`) become mandatory.
 
@@ -50,6 +50,7 @@ Why: S1 generated every node absolutely from its key (no dependency chain) and m
 - `pack_u128` order is (face, level, i, j) row-major, not spatially local. On-disk indexes that need locality derive a Hilbert (`to_s2_cell_id`) or Morton sort key from the key.
 - Cross-face neighbour and canonicalization code becomes a correctness-critical shared component with its own oracle tests.
 - Generators that read `parent_payload` must justify it (latency per level); absolute generators must pass the zero-mean bias test.
+- **World-state events (ADR 0007, Proposed)** are keyed by these addresses: `CellKey` for regional changes (erosion over a cell range), `ObjectKey` for one object (grow this tree, break limb 17), `PartKey` for a part. Because keys are hierarchical and stable, an event attached to an object survives any change of render LOD, and a region event can be found from any descendant by walking `parent()`. The `events` argument in the amended signature is that ADR's "apply events" step; replay determinism rests on the same integer seeds (`seed4` over key words, with `generator_version` per layer) that this ADR's keys feed. Caches keyed by address must then also include the event-log prefix and simulation versions (ADR 0007 point 3).
 
 ## How we would know we were wrong
 

@@ -67,7 +67,7 @@ This is the central idea. There is no scene file and no list of objects. There i
 generate(parent_payload, key, seed, inputs) -> payload
 ```
 
-*Pending acceptance of [ADR 0006](decisions/0006-cell-keys.md)'s amendment to ADR 0002:* `parent_payload` becomes optional, and generators whose output is closed-form in (key, data) evaluate absolutely and must not read it.
+*Pending acceptance of [ADR 0006](decisions/0006-cell-keys.md)'s amendment to ADR 0002:* `parent_payload` becomes optional, and generators whose output is closed-form in (key, data) evaluate absolutely and must not read it; an `events` input (world-state event log, ADR 0007, Proposed) is added, empty by default.
 
 Purity buys determinism, caching, parallel ownership, and testability. A generator may read its parent node, data tiles for its key, and other layers' published outputs for the same key. It may not read global mutable state or the clock.
 
