@@ -245,6 +245,7 @@ fn gpu_luts(gpu: &GpuContext, p: AtmosphereParams) -> Luts {
     Luts {
         transmittance: read_lut(gpu, g.resources().texture(TRANSMITTANCE_LUT)),
         multiscatter: read_lut(gpu, g.resources().texture(MULTISCATTER_LUT)),
+        multiscatter_albedo: lut_pass::read_lut_layer(gpu, g.resources().texture(MULTISCATTER_LUT), 1),
     }
 }
 

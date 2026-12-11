@@ -22,8 +22,9 @@
 //! Atmosphere: `natural_present_sea_level()` with its coefficients at 680, 550 and 440 nm
 //! (the reference wavelengths) from the same libRadtran fit
 //! ($STW_DATA/refs/atmosphere/derived_params.json, `derive_params.py` default channels).
-//! Variants: multiple-scattering LUT with the engine's constant ground albedo 0.3, and with
-//! an ocean albedo of 0.06.
+//! Variants: the sky's regional ground albedo at the atmosphere's default 0.3 (no surface
+//! layer supplying one), and at the ocean's diffuse albedo 0.06, which the ocean supplies
+//! per frame since atmosphere ADR 0016 (multiple-scattering LUT with an albedo layer).
 //!
 //! Output unit: I = pi L / E0, as in the reference.
 
@@ -40,7 +41,7 @@ const N_WATER: f32 = 1.34;
 const PATH_STEPS: usize = 96;
 const SKY_STEPS: usize = 48;
 
-fn params(albedo: f32) -> AtmosphereParams {
+fn params() -> AtmosphereParams {
     // derive_params.py at 680/550/440 (derived_params.json, 2026-12-10); scale heights
     // and ozone shape as natural_present_slc(); ground at sea level.
     AtmosphereParams {
@@ -48,7 +49,6 @@ fn params(albedo: f32) -> AtmosphereParams {
         mie_scattering: [20.472335e-6, 27.267077e-6, 35.92483e-6],
         mie_extinction: [21.909596e-6, 28.897476e-6, 37.77586e-6],
         ozone_absorption: [0.8466309e-6, 1.9227096e-6, 0.2925927e-6],
-        ground_albedo: [albedo; 3],
         ..AtmosphereParams::natural_present_sea_level()
     }
 }
@@ -109,18 +109,21 @@ fn main() {
         d.join("toa_candidate.json")
     });
 
+    // The LUTs do not depend on the albedo (ADR 0016): build them once.
+    let p = params();
+    let trans = build_transmittance_lut(&p, 512, 128, 2_000);
+    let [mw, mh] = stw_atmosphere::lut_pass::MULTISCATTER_SIZE;
+    let (ms, ms_albedo) = build_multiscatter_lut(&p, &trans, mw as usize, mh as usize, 8, 20);
+    let luts = Luts { transmittance: trans, multiscatter: ms, multiscatter_albedo: ms_albedo };
     let mut variants = serde_json::Map::new();
     for (vname, albedo, matched) in [
         ("engine_ms_albedo_0.3", 0.3f32, false),
         ("ms_albedo_0.06", 0.06, false),
         ("ms_albedo_0.06_matched_iops", 0.06, true),
     ] {
-        let p = params(albedo);
-        let trans = build_transmittance_lut(&p, 512, 128, 2_000);
-        let ms = build_multiscatter_lut(&p, &trans, 32, 32, 8, 20);
-        let luts = Luts { transmittance: trans, multiscatter: ms };
         let mut m = Model::new(&p);
-        m.albedo = [0.0; 3]; // ray-march ground term off: the surface is added explicitly
+        m.albedo = [albedo as f64; 3]; // the regional albedo the sky sees
+        m.ground_hit = false; // ray-march ground term off: the surface is added explicitly
         let surf = [0.0, 0.0, m.bottom + 1.0];
         // I[wl][sza][wind][chl][vza][raz], wl ascending (440, 550, 680) like the reference axes.
         let mut grid = vec![vec![vec![vec![vec![vec![0.0f64; raz.len()]; vza.len()]; chl.len()]; wind.len()]; sza.len()]; 3];

@@ -3,7 +3,7 @@
 //! ray march used for the reference comparison and gallery renders. Mirrors
 //! shaders/atmosphere.slang; units are metres.
 
-use crate::params::AtmosphereParams;
+use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, FORWARD_PEAK_DEG};
 use std::f64::consts::PI;
 
 pub type Rgb = [f64; 3];
@@ -24,7 +24,14 @@ pub struct Model {
     pub oz_abs: Rgb,
     pub oz_peak: f64,
     pub oz_half: f64,
+    /// Regional mean ground albedo (per frame, not a LUT input; ADR 0016): weights the
+    /// albedo term of the multiple-scattering LUT and lights rays that hit the ground.
     pub albedo: Rgb,
+    /// Whether rays that hit the ground add the sunlit Lambertian ground (off when the
+    /// caller adds the surface itself, e.g. `ocean-toa`).
+    pub ground_hit: bool,
+    /// Aerosol forward-peak fraction (delta-M truncation, atmosphere-0009).
+    pub fwd: Rgb,
 }
 
 /// Scattering and extinction at one point.
@@ -55,7 +62,9 @@ impl Model {
             oz_abs: f3(p.ozone_absorption),
             oz_peak: p.ozone_peak_m as f64,
             oz_half: p.ozone_half_width_m as f64,
-            albedo: f3(p.ground_albedo),
+            albedo: f3(DEFAULT_GROUND_ALBEDO),
+            ground_hit: true,
+            fwd: f3(p.mie_forward_fraction()),
         }
     }
 
@@ -92,9 +101,16 @@ impl Model {
     /// Optical depth along (r, mu) over [0, dist], composite Simpson rule with `steps`
     /// intervals (rounded up to even).
     pub fn optical_depth(&self, r: f64, mu: f64, dist: f64, steps: usize) -> Rgb {
+        self.optical_depth_and_aerosol(r, mu, dist, steps).0
+    }
+
+    /// [`Model::optical_depth`] and the aerosol density integral along the same path (m;
+    /// aerosol scattering optical depth = `mie_sca` x this).
+    pub fn optical_depth_and_aerosol(&self, r: f64, mu: f64, dist: f64, steps: usize) -> (Rgb, f64) {
         let n = steps.max(2).next_multiple_of(2);
         let dt = dist / n as f64;
         let mut tau = [0.0; 3];
+        let mut dens = 0.0;
         for i in 0..=n {
             let t = dt * i as f64;
             let ri = (r * r + t * t + 2.0 * r * mu * t).sqrt();
@@ -109,8 +125,9 @@ impl Model {
             for c in 0..3 {
                 tau[c] += w * e[c];
             }
+            dens += w * (-(ri - self.bottom).max(0.0) / self.mie_h).exp();
         }
-        tau.map(|x| x * dt / 3.0)
+        (tau.map(|x| x * dt / 3.0), dens * dt / 3.0)
     }
 
     /// Transmittance from radius `r` along `mu` to the top of the atmosphere (the LUT's
@@ -201,7 +218,7 @@ impl Model {
     }
 
     pub fn multiscatter_uv(&self, r: f64, mu_s: f64, w: f64, h: f64) -> (f64, f64) {
-        let x = (mu_s * 0.5 + 0.5).clamp(0.0, 1.0);
+        let x = ms_unit_from_mu(mu_s);
         let y = ((r - self.bottom) / (self.top - self.bottom)).clamp(0.0, 1.0);
         (texel_from_unit(x, w), texel_from_unit(y, h))
     }
@@ -218,13 +235,19 @@ pub struct Lut2 {
 
 impl Lut2 {
     pub fn sample(&self, u: f64, v: f64) -> Rgb {
+        let s = self.sample4(u, v);
+        [s[0], s[1], s[2]]
+    }
+
+    /// All four channels.
+    pub fn sample4(&self, u: f64, v: f64) -> [f64; 4] {
         let x = (u * self.width as f64 - 0.5).clamp(0.0, (self.width - 1) as f64);
         let y = (v * self.height as f64 - 0.5).clamp(0.0, (self.height - 1) as f64);
         let (x0, y0) = (x.floor() as usize, y.floor() as usize);
         let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
         let (fx, fy) = (x - x0 as f64, y - y0 as f64);
         let t = |xx: usize, yy: usize| self.data[yy * self.width + xx];
-        let mut out = [0.0; 3];
+        let mut out = [0.0; 4];
         for (c, o) in out.iter_mut().enumerate() {
             let a = t(x0, y0)[c] as f64 * (1.0 - fx) + t(x1, y0)[c] as f64 * fx;
             let b = t(x0, y1)[c] as f64 * (1.0 - fx) + t(x1, y1)[c] as f64 * fx;
@@ -234,11 +257,30 @@ impl Lut2 {
     }
 }
 
-/// The pair of LUTs a consumer samples.
+/// Multiple-scattering LUT axis: cos sun zenith from the unit coordinate. Quadratic about
+/// the horizon (mu = t |t|, t = 2x - 1), so the texels crowd where the multiply scattered
+/// light falls by orders of magnitude as the sun sets (atmosphere-0009: with the linear
+/// axis the 32 texels were 3.7 deg apart and linear interpolation made the -4 deg sky
+/// 35% too bright).
+pub fn ms_mu_from_unit(x: f64) -> f64 {
+    let t = 2.0 * x - 1.0;
+    t * t.abs()
+}
+
+/// Inverse of [`ms_mu_from_unit`], clamped to [0, 1].
+pub fn ms_unit_from_mu(mu_s: f64) -> f64 {
+    let m = mu_s.clamp(-1.0, 1.0);
+    0.5 + 0.5 * m.signum() * m.abs().sqrt()
+}
+
+/// The LUTs a consumer samples. The multiple-scattering LUT has two layers (ADR 0016):
+/// `multiscatter` at ground albedo 0 and `multiscatter_albedo`, its derivative with
+/// respect to the albedo (exactly linear in Hillaire's model).
 #[derive(Clone, Debug)]
 pub struct Luts {
     pub transmittance: Lut2,
     pub multiscatter: Lut2,
+    pub multiscatter_albedo: Lut2,
 }
 
 impl Luts {
@@ -256,14 +298,37 @@ impl Luts {
         self.transmittance(m, r, mu_s)
     }
 
+    /// Delta-M transmittance to the top: the aerosol forward peak (fraction `m.fwd`) is
+    /// left in the beam, exp(-(tau - fwd sigma_M D)) with D the aerosol density integral
+    /// from the LUT's alpha channel (atmosphere-0009). For light that will be scattered
+    /// again, never for the direct sun.
+    pub fn transmittance_dm(&self, m: &Model, r: f64, mu: f64) -> Rgb {
+        let (u, v) = m.transmittance_uv(r, mu, self.transmittance.width as f64, self.transmittance.height as f64);
+        let s = self.transmittance.sample4(u, v);
+        let d_m = s[3].exp() * 1e3;
+        [0, 1, 2].map(|c| (-(s[c].exp() - m.fwd[c] * m.mie_sca[c] * d_m)).exp())
+    }
+
+    /// [`Luts::transmittance_dm`] towards the sun, zero when the ground blocks it.
+    pub fn sun_transmittance_dm(&self, m: &Model, r: f64, mu_s: f64) -> Rgb {
+        if m.distance_to_ground(r, mu_s).is_some() {
+            return [0.0; 3];
+        }
+        self.transmittance_dm(m, r, mu_s)
+    }
+
+    /// Multiple-scattering factor at (r, mu_s) for the model's ground albedo.
     pub fn multiscatter(&self, m: &Model, r: f64, mu_s: f64) -> Rgb {
         let (u, v) = m.multiscatter_uv(r, mu_s, self.multiscatter.width as f64, self.multiscatter.height as f64);
-        self.multiscatter.sample(u, v)
+        let a = self.multiscatter.sample(u, v);
+        let b = self.multiscatter_albedo.sample(u, v);
+        [0, 1, 2].map(|c| a[c] + m.albedo[c] * b[c])
     }
 }
 
 /// CPU transmittance LUT (same mapping and encoding as the GPU pass: ln(optical depth),
-/// floored at 1e-12), Simpson quadrature in f64.
+/// floored at 1e-12, in rgb; ln(aerosol density integral in km) in alpha), Simpson
+/// quadrature in f64.
 pub fn build_transmittance_lut(p: &AtmosphereParams, w: usize, h: usize, steps: usize) -> Lut2 {
     let m = Model::new(p);
     let mut data = Vec::with_capacity(w * h);
@@ -271,27 +336,36 @@ pub fn build_transmittance_lut(p: &AtmosphereParams, w: usize, h: usize, steps: 
         for x in 0..w {
             let (r, mu) = m.transmittance_r_mu((x as f64 + 0.5) / w as f64, (y as f64 + 0.5) / h as f64, w as f64, h as f64);
             let d = m.distance_to_top(r, mu);
-            let t = m.optical_depth(r, mu, d, steps).map(|tau| tau.max(1e-12).ln() as f32);
-            data.push([t[0], t[1], t[2], 1.0]);
+            let (tau, dens) = m.optical_depth_and_aerosol(r, mu, d, steps);
+            let t = tau.map(|tau| tau.max(1e-12).ln() as f32);
+            // Alpha: ln of the aerosol density integral in km (as the GPU kernel), for the
+            // delta-M transmittance.
+            data.push([t[0], t[1], t[2], (dens * 1e-3).max(1e-12).ln() as f32]);
         }
     }
     Lut2 { width: w, height: h, data }
 }
 
 /// CPU multiple-scattering LUT (Hillaire 2020 section 5.5), `dirs_sqrt`^2 directions and
-/// `steps` midpoint samples per ray, sun transmittance from `trans`.
-pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dirs_sqrt: usize, steps: usize) -> Lut2 {
+/// `steps` midpoint samples per ray, sun transmittance from `trans`. Returns the two
+/// layers (ADR 0016): psi at ground albedo 0, and d psi / d albedo. Hillaire's transfer
+/// factor f_ms has no ground term, so psi(a) = (L2_air + a G) / (1 - f_ms) is exactly
+/// linear in the albedo a.
+pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: usize, dirs_sqrt: usize, steps: usize) -> (Lut2, Lut2) {
     let m = Model::new(p);
-    let luts = Luts { transmittance: trans.clone(), multiscatter: Lut2 { width: 1, height: 1, data: vec![[0.0; 4]] } };
+    let zero = Lut2 { width: 1, height: 1, data: vec![[0.0; 4]] };
+    let luts = Luts { transmittance: trans.clone(), multiscatter: zero.clone(), multiscatter_albedo: zero };
     let mut data = Vec::with_capacity(w * h);
+    let mut data_albedo = Vec::with_capacity(w * h);
     let iso = 1.0 / (4.0 * PI);
     for y in 0..h {
         for x in 0..w {
-            let mu_s = unit_from_texel((x as f64 + 0.5) / w as f64, w as f64) * 2.0 - 1.0;
+            let mu_s = ms_mu_from_unit(unit_from_texel((x as f64 + 0.5) / w as f64, w as f64));
             let r = (m.bottom + unit_from_texel((y as f64 + 0.5) / h as f64, h as f64) * (m.top - m.bottom))
                 .clamp(m.bottom + 1.0, m.top - 1.0);
             let sun = [(1.0 - mu_s * mu_s).max(0.0).sqrt(), 0.0, mu_s];
             let mut l_sum = [0.0; 3];
+            let mut g_sum = [0.0; 3];
             let mut f_sum = [0.0; 3];
             for k in 0..dirs_sqrt * dirs_sqrt {
                 let (i, j) = (k % dirs_sqrt, k / dirs_sqrt);
@@ -303,17 +377,27 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
                 let t_max = ground.unwrap_or_else(|| m.distance_to_top(r, ct));
                 let dt = t_max / steps as f64;
                 let mut thr = [1.0; 3];
+                // Phase x 4 pi for sunlight scattered towards the texel along -dir; the
+                // aerosol peak inside FORWARD_PEAK_DEG is truncated (it stays in the beam).
+                let c_sun = dot(dir, sun);
+                let s1_ray = 4.0 * PI * rayleigh_phase(c_sun);
+                let s1_mie = if c_sun < FORWARD_PEAK_DEG.to_radians().cos() { m.mie_phase(c_sun).map(|v| 4.0 * PI * v) } else { [0.0; 3] };
                 for s in 0..steps {
                     let t = (s as f64 + 0.5) * dt;
                     let pp = [dir[0] * t, dir[1] * t, r + dir[2] * t];
                     let rp = dot(pp, pp).sqrt();
                     let med = m.medium(rp - m.bottom);
-                    let ts = luts.sun_transmittance(&m, rp, dot(pp, sun) / rp);
+                    // Delta-M (atmosphere-0009): the aerosol forward peak stays in the beam.
+                    let ts = luts.sun_transmittance_dm(&m, rp, dot(pp, sun) / rp);
                     for c in 0..3 {
-                        let sca = med.sca_ray[c] + med.sca_mie[c];
-                        let st = (-med.extinction[c] * dt).exp();
-                        let ext = med.extinction[c].max(1e-12);
-                        l_sum[c] += thr[c] * ts[c] * sca * iso * (1.0 - st) / ext;
+                        let sca = med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c];
+                        let ext = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
+                        let st = (-ext * dt).exp();
+                        // First scattering of sunlight with the real (truncated) phase,
+                        // not Hillaire's isotropic one: at low sun the isotropic phase
+                        // loses 20% of the second-order energy (atmosphere-0009).
+                        let s1 = s1_ray * med.sca_ray[c] + s1_mie[c] * med.sca_mie[c];
+                        l_sum[c] += thr[c] * ts[c] * s1 * iso * (1.0 - st) / ext;
                         f_sum[c] += thr[c] * sca * (1.0 - st) / ext;
                         thr[c] *= st;
                     }
@@ -322,18 +406,19 @@ pub fn build_multiscatter_lut(p: &AtmosphereParams, trans: &Lut2, w: usize, h: u
                     let pg = [dir[0] * dg, dir[1] * dg, r + dir[2] * dg];
                     let n = dot(pg, pg).sqrt();
                     let mu_sg = dot(pg, sun) / n;
-                    let ts = luts.sun_transmittance(&m, m.bottom, mu_sg);
+                    let ts = luts.sun_transmittance_dm(&m, m.bottom, mu_sg);
                     for c in 0..3 {
-                        l_sum[c] += thr[c] * ts[c] * mu_sg.max(0.0) * m.albedo[c] / PI;
+                        g_sum[c] += thr[c] * ts[c] * mu_sg.max(0.0) / PI;
                     }
                 }
             }
             let nd = (dirs_sqrt * dirs_sqrt) as f64;
-            let psi: Vec<f32> = (0..3).map(|c| ((l_sum[c] / nd) / (1.0 - f_sum[c] / nd)) as f32).collect();
-            data.push([psi[0], psi[1], psi[2], 1.0]);
+            let k = |c: usize, v: &[f64; 3]| ((v[c] / nd) / (1.0 - f_sum[c] / nd)) as f32;
+            data.push([k(0, &l_sum), k(1, &l_sum), k(2, &l_sum), 1.0]);
+            data_albedo.push([k(0, &g_sum), k(1, &g_sum), k(2, &g_sum), 1.0]);
         }
     }
-    Lut2 { width: w, height: h, data }
+    (Lut2 { width: w, height: h, data }, Lut2 { width: w, height: h, data: data_albedo })
 }
 
 // ---------------------------------------------------------------- sky ray march
@@ -404,6 +489,7 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
     let mut lum = [0.0; 3];
     let mut mie = [0.0; 3];
     let mut thr = [1.0; 3];
+    let mut thr_dm = [1.0; 3];
     // Non-uniform steps: denser near the start, where the camera's own air is densest.
     let n = steps as f64;
     let mut t_prev = 0.0;
@@ -416,18 +502,25 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         let rp = dot(p, p).sqrt();
         let med = m.medium(rp - m.bottom);
         let mu_s = dot(p, sun) / rp;
-        let ts = luts.sun_transmittance(m, rp, mu_s);
+        let ts = luts.sun_transmittance_dm(m, rp, mu_s);
         let ms = luts.multiscatter(m, rp, mu_s);
         for c in 0..3 {
-            let s_in = ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + med.sca_mie[c]);
+            // Delta-M with the TMS correction (Nakajima and Tanaka 1988; atmosphere-0009):
+            // scattering by less than FORWARD_PEAK_DEG leaves sky radiance unchanged, so the
+            // aerosol forward fraction is taken out of the extinction along the view ray
+            // and the sun path; single scattering keeps the full phase function. `thr`
+            // (true extinction) only carries the ground, a surface seen through the air.
+            let ext_dm = (med.extinction[c] - m.fwd[c] * med.sca_mie[c]).max(1e-12);
             let st = (-med.extinction[c] * dt).exp();
-            let w = thr[c] * (1.0 - st) / med.extinction[c].max(1e-12);
-            lum[c] += w * s_in;
+            let st_dm = (-ext_dm * dt).exp();
+            let w = thr_dm[c] * (1.0 - st_dm) / ext_dm;
+            lum[c] += w * (ts[c] * med.sca_ray[c] * ph_r + ms[c] * (med.sca_ray[c] + (1.0 - m.fwd[c]) * med.sca_mie[c]));
             mie[c] += w * ts[c] * med.sca_mie[c];
             thr[c] *= st;
+            thr_dm[c] *= st_dm;
         }
     }
-    if let Some(dg) = ground {
+    if let (Some(dg), true) = (ground, m.ground_hit) {
         let pg = [o[0] + view[0] * dg, o[1] + view[1] * dg, o[2] + view[2] * dg];
         let n = dot(pg, pg).sqrt();
         let mu_sg = dot(pg, sun) / n;

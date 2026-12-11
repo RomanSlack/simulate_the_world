@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
-use stw_atmosphere::lut_pass::read_lut;
+use stw_atmosphere::lut_pass::{MULTISCATTER_SIZE, read_lut};
 use stw_atmosphere::model::{Luts, Model, build_multiscatter_lut, build_transmittance_lut, sky_radiance};
 use stw_atmosphere::params::{MIE_PHASE_TABLE_SIZE, MiePhaseTable};
 use stw_atmosphere::sky_pass::{COLOR_HDR, COMPOSITE_PASS, SKY_PASS, SKY_VIEW_STEPS, probe_sky, standalone_graph};
@@ -372,13 +372,14 @@ fn cpu_dome(dir: &Path) {
     let p = AtmosphereParams::natural_present_slc();
     let m = Model::new(&p);
     let t = build_transmittance_lut(&p, 512, 128, 500);
-    let mut ms = build_multiscatter_lut(&p, &t, 32, 32, 8, 20);
+    let [mw, mh] = MULTISCATTER_SIZE;
+    let (mut ms, mut ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, 8, 20);
     // Diagnostic: STW_NO_MS=1 drops multiple scattering (single scattering and ground only).
     let no_ms = std::env::var("STW_NO_MS").is_ok_and(|v| v == "1");
     if no_ms {
-        ms.data.iter_mut().for_each(|v| *v = [0.0; 4]);
+        ms.data.iter_mut().chain(ms_a.data.iter_mut()).for_each(|v| *v = [0.0; 4]);
     }
-    let luts = Luts { transmittance: t, multiscatter: ms };
+    let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
     let obs = [0.0, 0.0, m.bottom + 1.0];
     let mut out = serde_json::Map::new();
     for e in [-4.0f64, 2.0, 5.0, 15.0, 30.0, 60.0] {
@@ -407,7 +408,7 @@ fn cpu_dome(dir: &Path) {
             "direct_transmittance_lut": t_lut, "direct_transmittance_cpu": t_cpu}));
     }
     std::fs::write(dir.join("engine_dome.json"), serde_json::json!({
-        "path": "CPU: CPU LUTs (512x128 Simpson 500, MS 32x32) + f64 ray march 128 steps",
+        "path": "CPU: CPU LUTs (512x128 Simpson 500, MS 64x32x2) + f64 ray march 128 steps",
         "vza_deg": vza, "raz_deg": raz, "dome": out,
     }).to_string()).unwrap();
     println!("{}", serde_json::json!({"cpu_dome": dir.display().to_string()}));
@@ -433,8 +434,9 @@ type SkyGrid = Vec<Vec<Vec<[f64; 3]>>>;
 fn sky_grid(p: &AtmosphereParams, elevs: &[f64], vza: &[f64], raz: &[f64]) -> SkyGrid {
     let m = Model::new(p);
     let t = build_transmittance_lut(p, 512, 128, 500);
-    let ms = build_multiscatter_lut(p, &t, 32, 32, 8, 20);
-    let luts = Luts { transmittance: t, multiscatter: ms };
+    let [mw, mh] = MULTISCATTER_SIZE;
+    let (ms, ms_a) = build_multiscatter_lut(p, &t, mw as usize, mh as usize, 8, 20);
+    let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
     let obs = [0.0, 0.0, m.bottom + 1.0];
     elevs
         .iter()
