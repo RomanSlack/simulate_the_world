@@ -43,7 +43,7 @@ Bands are keyed by **camera distance to the nearest surface**, not altitude. Adj
 |---|---|---|---|---|
 | **B0 Orbital** | 10,000 km to 200 km | Cube-sphere quadtree terrain, analytic ocean, atmosphere LUTs, coarse cloud field | Global DEM, land cover | Split by screen-space error |
 | **B1 Regional** | 200 km to 10 km | Finer quadtree levels; forests are a *material* (canopy BRDF with prefiltered shadowing); volumetric clouds | 30 m DEM, then lidar; vegetation maps | Vegetation material must match B2 statistics |
-| **B2 Landscape** | 10 km to 1 km | GPU-driven terrain clusters; trees as impostors or voxel aggregates | Lidar to its 0.5 m limit; procedural placement on data | Aggregates cross-fade to per-tree meshes |
+| **B2 Landscape** | 10 km to 1 km | GPU-driven terrain clusters; forests as a stand material (canopy BRF baked from the trees, plus a per-crown contrast term) *(ADR 0010 Amendment 1, Proposed)* | Lidar to its 0.5 m limit; procedural placement on data | At about 1 km trees become explicit one by one by integer hash; the material keeps the residual |
 | **B3 Local** | 1 km to 100 m | Per-tree cluster meshes, rocks; **procedural refinement below data begins** | Procedural, conditioned on data | Grass appears as density field, then blades |
 | **B4 Near** | 100 m to 1 m | GPU-generated grass blades, shrubs, terrain micro-relief, litter | Procedural, seeded by tile address | The approached blade is promoted to a hero generator |
 | **B5 Macro** | 1 m to 1 mm | Hero plant geometry: venation, trichomes, soil grains; translucent leaf shading; macro-lens depth of field | Procedural, seeded by plant id + surface (u,v) | Surface shading hands off to explicit cell geometry |
@@ -86,21 +86,24 @@ Purity buys determinism, caching, parallel ownership, and testability. A generat
 - The consumer RTX 4070 runs f64 at 1/64 speed: **no f64 on the GPU.**
 - Heights in tiles are ellipsoidal; a global geoid layer (EGM2008) derives sea level. Utah lidar (NAD83/NAVD88) is transformed with time-dependent PROJ pipelines, never assumed equal to WGS84 (they differ by around a meter, which matters at 0.5 m resolution).
 
-## 6. Frame anatomy
+## 6. Frame anatomy *(frame order: [ADR 0011](decisions/0011-lighting-frame-order-and-light-inputs.md), Accepted 2026-12-11)*
 
-One GPU-driven frame, sketched (each pass is owned by a layer and has a line in `bench/budgets.toml`):
+One GPU-driven frame, sketched (each pass is owned by a layer and has a line in `bench/budgets.toml`). The order is not hand-written: it follows from each pass's declared reads and writes in render-core's frame graph.
 
 ```
 CPU: camera update (f64), per-anchor offsets, read back last frame's missing-node list, issue generation jobs
-     (tree traversal, LOD selection and culling run on the GPU: S1 measured 5 to 14+ ms for a naive CPU walk; S1b is testing the GPU version)
+     (tree traversal, LOD selection and culling run on the GPU: S1 measured 5 to 14+ ms for a naive CPU walk;
+      S1b measured GPU selection at 0.17 to 0.21 ms p50 on the stress segment, 4 px and 2 px targets)
 GPU:
   1. generation jobs      (budgeted: new nodes for terrain, vegetation, hero objects)
   2. GPU culling          (frustum + occlusion, per cluster)
-  3. visibility buffer    (one cluster-based rasterizer for ALL triangle content, every band)
-  4. material resolve     (each layer's materials, from the visibility buffer)
-  5. volumes              (atmosphere, clouds, B6 translucent cells: ray-marched)
-  6. lighting             (sun shadows, probe/cascade GI, sky light)
-  7. post                 (exposure, temporal upscaling, optics: DOF, microscope look)
+  3. visibility buffer    (one cluster-based rasterizer for ALL triangle content, every band; resolve: vis.depth, vis.material_id)
+  4. light inputs         (lighting.horizon, lighting.sun, lighting.sky, lighting.env: sun and sky visibility, prefiltered environment)
+  5. opaque material resolve (each layer's materials, from the visibility buffer, reading the light inputs)
+  6. lighting.reflect     (reflections from the shaded opaque frame)
+  7. water and other reflecting transparent surfaces
+  8. volumes              (atmosphere, clouds, B6 translucent cells: ray-marched)
+  9. post                 (exposure, temporal upscaling, optics: DOF, microscope look)
 ```
 
 Illustrative budget at the worst point of The Dive (to be measured, then owned per layer):
@@ -115,6 +118,8 @@ Illustrative budget at the worst point of The Dive (to be measured, then owned p
 | Lighting / GI / shadows | 2.0 |
 | Post + upscaling | 0.7 |
 | Headroom | 0.3 |
+
+Vegetation's share of these lines (one envelope per band instead of a line per plant type) is proposed in [ADR 0017](decisions/0017-vegetation-frame-budget.md).
 
 **Biggest unexamined risk (spike S1):** Nanite-style cluster rendering relies on building the cluster hierarchy *offline* from static meshes. Our geometry is generated at runtime while flying at up to 1000 mph. Building cluster hierarchies inside the frame budget has, as far as we know, not been demonstrated. If S1 fails, fallbacks include: generators that emit pre-clustered geometry directly (cluster-native generation), simpler per-node LOD meshes, or GPU-instanced templates generated once per species and varied by parameters.
 

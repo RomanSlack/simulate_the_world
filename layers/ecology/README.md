@@ -51,7 +51,7 @@ Zones shift several hundred feet lower on north aspects (research 03). The singl
 |---|---|---|
 | BpS / Landsat pixel | 30 m | 28 km |
 | MODIS NBAR pixel | 500 m | 468 km |
-| Tree crown (S5 fir) | 6.6 m | 6.2 km |
+| Tree crown (stand-grown subalpine fir; Bechtold 2004 crown width at DBH 30 cm is 3.5 m, CV 26%, rounded as in `trees-conifer`) | 4 m | 3.7 km |
 | Sagebrush | about 1 m | 935 m |
 | Bunchgrass tussock | about 0.3 m | 280 m |
 | Forb | about 5 cm | 47 m |
@@ -71,7 +71,7 @@ Cell levels are `CellKey` levels (`procgen-core`); mean edge 9,220 km / 2^L (lev
 |---|---|---|---|
 | B0 (10,000 to 200 km) | Far-field land-surface material: per-cell linear BRDF coefficients (RossThick-LiSparse kernels, per render channel) from the community mixture; area-weighted pyramid | Outside the US: global potential natural vegetation biomes (Hengl et al. 2018, 1 km). US: BpS-derived fields aggregated | Same material at finer levels; at about 28 km the BpS 30 m fields become resolved |
 | B1 (200 to 10 km) | Same material, now spatially resolving communities, ecotones and aspect contrast; forests are a material ("canopy BRDF with prefiltered shadowing", ARCHITECTURE section 3) | Community fields (BpS downscaled on terrain, succession mosaic) | Tree placement class activates at about 10 km: instances exist (counts, realized cover) before trees-* draw them |
-| B2 (10 to 1 km) | Material minus the tree stratum as trees cross-fade to per-tree impostors (`trees-*`); ecology supplies tree instances and the "residual" material (understory, ground) | Tree instances (level 22 placement) and realized-cover pages | Shrub placement class activates at about 1.5 km |
+| B2 (10 to 1 km) | Forest is the stand material (this layer's material with the tree stratum, plus a per-crown contrast term; ADR 0010 Amendment 1 point 3); at about 1 km trees hand off tree by tree, by hash, to the plant layers' per-tree representations, and the material keeps the residual (understory, ground, trees not yet explicit) | Tree instances (level 22 placement) and realized-cover pages | Shrub placement class activates at about 1.5 km |
 | B3 (1 km to 100 m) | Residual material minus shrubs as shrubs appear (`shrubs`); clump class (bunchgrass, forbs) activates at about 400 m | Shrub instances (level 24), clump instances (level 26) | Grass appears as density field then blades (`grass`), driven by ecology's herb fields |
 | B4 (100 to 1 m) | Instances for all placed classes; turf and tiller fields for mat-forming herbs (alpine sedge turf) that `grass` fills with its own blade or tiller keys | Fields and instances | **B4 to B5:** ecology stops. The approached plant keeps its `ObjectKey`; parts are the plant layer's `PartKey`s |
 
@@ -110,14 +110,15 @@ data (BpS, ecosite/SSURGO, climate, un-humaned terrain)
 
 | Class | Plants | Level (cell) | Candidates | Max density | Active from (about) |
 |---|---|---|---|---|---|
-| `ecology.tree` | trees and saplings above 1.4 m | 22 (2.2 m) | 4 | 0.83 per m^2 (8,300 per ha) | 10 km |
-| `ecology.shrub` | shrubs and tall forbs above 0.3 m | 24 (0.55 m) | 4 | 13 per m^2 | 1.5 km |
+| `ecology.clone` | clonal genets (aspen, Gambel oak, willow thickets); a ramet is a tree or shrub instance inside the genet's footprint and carries the genet's key | 18 (35 m) | 1 (S14: p = 0.35) | 1 per cell (about 8 per ha) | whenever its ramets' class is active |
+| `ecology.tree` | every plant of a tree species, seedling to snag (krummholz is a tree with a krummholz form) | 22 (2.2 m) | 4 | 0.83 per m^2 (8,300 per ha) | 10 km |
+| `ecology.shrub` | every plant of a shrub or tall-forb species | 24 (0.55 m) | 4 | 13 per m^2 | 1.5 km |
 | `ecology.clump` | bunchgrass tussocks, forbs, cushion plants | 26 (0.14 m) | 4 | 213 per m^2 | 400 m |
 | field only | mat-forming turf, rhizomatous grass, sedge tillers | none (field) | n/a | n/a | `grass` decides |
 
-   An instance is `ObjectKey { cell: its class cell, layer: class id, index }`. Species are drawn per instance from the stratum's integer cumulative weights. Placement order is tree, shrub, clump: a candidate inside the stem exclusion radius of an instance of an earlier class is rejected (evaluated by recomputing the earlier class's candidates in the 3x3 neighbourhood, which is pure and needs no parent payload).
+   Class membership follows the species' growth form, never the plant's current height, so a growing plant never changes key (ADR 0012 point 2). An instance is `ObjectKey { cell: its class cell, layer: class id, index }`. Species are drawn per instance from the stratum's integer cumulative weights. Placement order is clone, tree, shrub, clump: a candidate inside the stem exclusion radius of an instance of an earlier class is rejected (evaluated by recomputing the earlier class's candidates in the 3x3 neighbourhood, which is pure and needs no parent payload).
 
-5. **Integer decisions only.** Every field that drives a discrete decision (survival, species, class rejection, age class) is integer: pages store Q16 integers, interpolation uses integer weights from the finest-unit offset bits, and survival compares the seed against a u32 threshold computed in integers. No float field is thresholded, so CPU and GPU agree bit for bit and procgen-core open question 3 does not arise for this layer. This needs an integer variant of `survives` (`survives_q32(seed, threshold)`) from `procgen-core-0008`, which is being implemented now.
+5. **Integer decisions only.** Every field that drives a discrete decision (survival, species, class rejection, age class) is integer: pages store integers, interpolation uses integer weights from the finest-unit offset bits, and survival is procgen-core's existing `survives_q(s, t24)` against a per-candidate threshold `t24` that this layer publishes per placement cell. `t24` is computed in integers from integer page values: pages at levels 18 to 21 store expected plants per cell (already area-weighted), and a child takes exactly one quarter per level, so no float cell area enters a threshold. No float field is thresholded, so CPU and GPU agree bit for bit and procgen-core open question 3 does not arise for this layer. No `survives_q32` is needed (ADR 0012 point 4: 24-bit resolution keeps quantization under 1% of p down to 0.05 trees per ha; Q16 plants per m^2 would floor at 0.15 per ha).
 6. **Appearance seeds are not placement seeds.** Plant layers seed per-instance morphology with `seed4(object words, <their own layer id>, stream)`. Their `generator_version` bumps change how a plant looks, never where it stands or what species it is; ecology's `placement_version` per class changes positions and identities and is bumped rarely, in a PR that re-records goldens and lists the bookmarks it breaks.
 
 ## Land surface colour from orbit (normative)
@@ -167,7 +168,7 @@ s_vis               = snow fraction (snow-ice) * (1 - canopy cover projected at 
 | Spectral libraries (USGS splib07), PROSPECT parameters | Leaf, litter, soil placeholder reflectance for bakes | Public domain (splib07) |
 | Evaluation only: Landsat C2 L2, MODIS MCD43A1/A4 v6.1, MOD13Q1, Sentinel-2 L2A, GEDI, LANDFIRE EVT/EVC/EVH, Annual NLCD, MTBS, NAIP, FIA, BLM AIM | Reference sets under `bench/references/` | Public domain or free and open (Sentinel: attribution); FIA plot coordinates are perturbed (up to about 1 mile) and some private plots swapped, so FIA is compared per community, never per location |
 
-Other layers: `terrain` height, slope, aspect at the placement level; `procgen-core` keys, seeds, `candidates`, `survives_q32`, `placement_version`; `world-state` `EventView`; later `soil`, `geology`, `snow-ice`, water masks (each needs its contract, ADR where shared); plant layers publish `band_blend` per cell and honour instance targets.
+Other layers: `terrain` height, slope, aspect at the placement level; `procgen-core` keys, seeds, `candidates`, `survives_q`, `placement_version`; `world-state` `EventView`; later `soil`, `geology`, `snow-ice`, water masks (each needs its contract, ADR where shared); plant layers publish `band_blend` per cell and honour instance targets.
 
 ## Outputs (contract)
 
@@ -183,7 +184,7 @@ enum Stratum { Tree, TallShrub, Shrub, Herb, Litter, Crust, BareSoil, Rock }
 fn stratum_cover(p: LatticePoint, level: u8) -> [u16; 8]
 fn stratum_height_mm(p, level, s: Stratum) -> (mean: u16, sd: u16)
 fn species_weights(state: CommunityState, class: PlacementClass) -> &[(SpeciesId, u16)]   // cumulative, integer
-fn class_density_q16(p, level, class) -> u32              // plants per m^2, Q16
+fn class_t24(cell: CellKey /* at the class level */, class: PlacementClass) -> u32   // per-candidate threshold for procgen-core survives_q (ADR 0012)
 fn phenology(species: SpeciesId, doy: u16, climate_cell: u32) -> Phen { green_q8, cured_q8, flower_q8, leaf_off_q8 }
 
 // instances (GPU pool, 32 B each; CPU iterator with the same content)
@@ -255,7 +256,7 @@ ARCHITECTURE section 6 has no ecology line; ecology takes slices of two shared l
 
 ## Open questions
 
-1. **Who places plants: ecology (this spec) or each plant layer?** procgen-core's band table and world-state's examples assume each plant layer places its own instances (`layer: "trees-conifer"`). This spec proposes ecology places by lifeform class because: the cover and composition contracts are ecology's and cannot be guaranteed if four layers place independently; cross-lifeform exclusion would be duplicated; mixed aspen-conifer stands cross the `trees-conifer` / `trees-broadleaf` boundary, and a species change would otherwise move a plant between key spaces. Cost: `ObjectKey.layer` becomes a placement class id, and world-state examples change. Cross-cutting, so ADR (`ecology-0002`) before the plant layer specs are written. **Proposed answer: [ADR 0012](../../docs/decisions/0012-plant-placement-ownership.md)** (ecology places discrete plants; classes by growth form, not current height; adds `ecology.clone`; integer `t24` per placement cell instead of Q16 densities).
+1. **Who places plants: ecology (this spec) or each plant layer?** procgen-core's band table and world-state's examples assume each plant layer places its own instances (`layer: "trees-conifer"`). This spec proposes ecology places by lifeform class because: the cover and composition contracts are ecology's and cannot be guaranteed if four layers place independently; cross-lifeform exclusion would be duplicated; mixed aspen-conifer stands cross the `trees-conifer` / `trees-broadleaf` boundary, and a species change would otherwise move a plant between key spaces. Cost: `ObjectKey.layer` becomes a placement class id, and world-state examples change. Cross-cutting, so ADR (`ecology-0002`) before the plant layer specs are written. **Resolved by [ADR 0012](../../docs/decisions/0012-plant-placement-ownership.md), accepted 2026-12-11** (ecology places discrete plants; classes by growth form, not current height; adds `ecology.clone`; integer `t24` per placement cell instead of Q16 densities). This spec follows it (Community state and placement, rules 4 and 5; Outputs).
 2. **Date of The Dive.** Phenology changes the valley's orbital colour from green (May) to tan (August) to snow (January). Default for validation: July to August snow-free.
 3. **Present-analog bias.** How far are today's least-modified pixels from 1800 to 1840 vegetation? Repeat photography and GLO notes could bound it; until then the reflectance target cannot be tighter than that bias.
 4. **Fire regime.** Keep LANDFIRE's reference proportions (including Indigenous burning, ADR 0004) or lengthen toward lightning only (research 03 question 6)? Changes how much aspen, oak and open grassland appear.
@@ -268,3 +269,4 @@ ARCHITECTURE section 6 has no ecology line; ecology takes slices of two shared l
 ## Log
 
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-ecology). Decisions proposed: one community state per point drives everything downward; fractions in area-weighted pyramids; Boolean cover-density inversion with a measured correction; realized-instance aggregates below `L_real` (N >= 4,500 instances per cell) so the far field matches the actual plants; far-field appearance as linear RossThick-LiSparse kernels baked from the near-field generators, never fitted to satellite data; validation as black-sky nadir BRF against MCD43A4 NBAR and Landsat C2 L2 on natural analog pixels with a stated present-analog bias; ecology places plants by lifeform class with integer-only decisions (needs ADR, `ecology-0002`). Follow-up tasks `ecology-0002` to `0008`.
+- 2026-12-11: brought in line with accepted ADR 0012 and ADR 0010 Amendment 1 (claude-agent-docs, docs only): placement classes by growth form plus `ecology.clone`, placement order clone, tree, shrub, clump; survival by `survives_q` with a published `t24` instead of `survives_q32` and Q16 densities; B2 forest as the stand material with a tree-by-tree handoff at about 1 km; the 1 px crown size uses a stand-grown 4 m crown (Bechtold 2004), matching `trees-conifer`, instead of S5's open-grown 6.6 m.

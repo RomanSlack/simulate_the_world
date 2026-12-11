@@ -255,6 +255,8 @@ Bold = within budget. Reading the tables: **the far field is solved on cost** fo
 
 Found while writing this; none blocks the spikes, but each will confuse the next reader.
 
+*Update (later 2026-12-11, branch `docs/vegetation-budget-and-consistency`):* items 1, 2, 5, 7 and 8 are fixed in the documents named (ecology README, ARCHITECTURE section 6, lighting-gi Decision 1, journal correction note, a 4 m stand-grown crown in both specs). Items 3, 6 and 9 are answered by ADR 0010 Amendment 1 (stand material from about 1 km; pop gate 1e-4 on resolved frames), item 4 by ADR 0017 (Proposed). The text below is kept as written on 2026-12-11.
+
 1. **Plant classes.** ADR 0012 (accepted) says ecology places plants by *growth form* and needs no `survives_q32`; `layers/ecology/README.md` still defines classes by *current height* ("trees and saplings above 1.4 m") and asks for `survives_q32` and Q16 densities.
 2. **Frame order.** ADR 0011 (accepted) puts light inputs *before* material shading and says ARCHITECTURE section 6 must change; `docs/ARCHITECTURE.md` section 6 still lists lighting after material resolve, and still says S1b "is testing" GPU selection (done).
 3. **What draws a tree at 1 to 10 km.** ARCHITECTURE section 3 says "impostors or voxel aggregates"; ADR 0010 rules out impostors with baked light; the conifer spec plans an analytic crown proxy (1.5 to 10 km) and explicit needles out to 25 m; S12 used voxels to 2.5 to 4 km and full needles only within 1.3 m; S12b moves the stand material in to 1 km. No document reconciles these yet.
