@@ -265,7 +265,8 @@ fn sun_shadow(p: vec3<f32>, ls: vec3<f32>) -> f32 {
         let q = p + ls * t;
         if (q.z > h_bound(q.y)) { break; }
         let hs = surf(q.x, q.y, true);
-        occ = min(occ, clamp((q.z - hs) / (0.2 * t) + 0.5, 0.0, 1.0));
+        // penumbra at least one pixel footprint wide: prefiltered shadow edges
+        occ = min(occ, clamp((q.z - hs) / (0.2 * t + 1.5 * g_fp) + 0.5, 0.0, 1.0));
         if (occ <= 0.0) { break; }
         t *= 1.5;
     }
