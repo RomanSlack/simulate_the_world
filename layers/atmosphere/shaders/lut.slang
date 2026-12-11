@@ -24,8 +24,9 @@ void transmittance_main(uint3 id : SV_DispatchThreadID)
     // with q = rho^2 - (r mu)^2, so no large squares are subtracted.
     float bot = atmo.radii.x;
     float q = rho * rho - r_mu * r_mu;
-    // Composite Simpson; steps.x is even.
-    uint n = atmo.steps.x;
+    // Composite Simpson. steps.x (even) intervals for paths of at least the ground
+    // horizon length, proportionally fewer (at least 32) for shorter paths.
+    uint n = clamp(2u * uint(ceil(0.5 * float(atmo.steps.x) * d / horizon_length(atmo))), 32u, atmo.steps.x);
     float dt = d / float(n);
     float3 tau = extinction_at(atmo, h0) + extinction_at(atmo, atmo.radii.y - bot);
     for (uint i = 1; i < n; i++)
