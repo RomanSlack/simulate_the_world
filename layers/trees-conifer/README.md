@@ -108,7 +108,7 @@ Distances for a 14 m tree at 1080p (table above). Every transition cross-fades i
 
 | From | What | Contract expected |
 |---|---|---|
-| `ecology` | `PlantInstance { key, offset, species, renderer, age_yr, height_mm, crown_r_mm, flags }` for `ecology.tree`; stand density and a local gap direction (u8 binary angle) per placement cell | Ecology's instance contract; gap direction is a **new request** (Open questions 4) |
+| `ecology` | `PlantInstance { key, offset, species, renderer, age_yr, height_mm, crown_r_mm, flags }` for `ecology.tree` (placement ownership: [ADR 0012](../../docs/decisions/0012-plant-placement-ownership.md), Proposed); stand density and a local gap direction (u8 binary angle) per placement cell | Ecology's instance contract; gap direction is a **new request** (Open questions 4) |
 | `procgen-core` | `seed4`, `ObjectKey`, `PartKey`, `generator_version[trees-conifer]`; appearance seeds use this layer's id, never placement seeds | ADR 0006 point 6 |
 | `world-state` | `EventView` (own events, state handle, summaries); `Sim` registration | world-state contract |
 | `terrain` | height and slope at the stem anchor; tree base sits on the terrain surface, stems stay vertical (gravitropism), slope only affects the archetype's root collar | terrain outputs |
