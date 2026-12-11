@@ -1907,6 +1907,7 @@ dependencies = [
  "libm",
  "pollster",
  "serde_json",
+ "stw-atmosphere",
  "stw-core-coords",
  "wgpu",
 ]

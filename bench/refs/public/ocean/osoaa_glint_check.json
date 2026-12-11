@@ -1,0 +1,52 @@
+{
+ "description": "Setup check: OSOAA surface-only glint (Rayleigh optical depth 0.001 and no aerosol, black water: 1 m pure water at 750 nm) vs analytic isotropic Cox-Munk (sigma^2 = 0.003 + 0.00512 W, n 1.34, no shadowing) times the direct transmittance exp(-0.001 (1/mu_s + 1/mu_v))",
+ "criterion": "|rel_err| <= 0.02 at three geometries",
+ "osoaa_version": "OSOAA V2.0 (github.com/CNES/RadiativeTransferCode-OSOAA commit 8e4914f, 2025-04-03)",
+ "rows": [
+  {
+   "sza_deg": 30.0,
+   "wind_m_s": 7.0,
+   "vza_deg": 30.0,
+   "raz_deg": 0.0,
+   "I_osoaa": 0.164914,
+   "I_cox_munk": 0.16460812987905782,
+   "rel_err": 0.0018581714108951708
+  },
+  {
+   "sza_deg": 60.0,
+   "wind_m_s": 12.0,
+   "vza_deg": 50.0,
+   "raz_deg": 15.0,
+   "I_osoaa": 0.145668,
+   "I_cox_munk": 0.1451978307924627,
+   "rel_err": 0.003238128317559541
+  },
+  {
+   "sza_deg": 10.0,
+   "wind_m_s": 2.0,
+   "vza_deg": 15.0,
+   "raz_deg": 0.0,
+   "I_osoaa": 0.358822,
+   "I_cox_munk": 0.3584392446481893,
+   "rel_err": 0.0010678388528195804
+  },
+  {
+   "sza_deg": 30.0,
+   "wind_m_s": 7.0,
+   "vza_deg": 45.0,
+   "raz_deg": 30.0,
+   "I_osoaa": 0.0575363,
+   "I_cox_munk": 0.057197911876913005,
+   "rel_err": 0.00591609224852796
+  },
+  {
+   "sza_deg": 60.0,
+   "wind_m_s": 2.0,
+   "vza_deg": 60.0,
+   "raz_deg": 0.0,
+   "I_osoaa": 2.29521,
+   "I_cox_munk": 2.2946118844739405,
+   "rel_err": 0.0002606608682307332
+  }
+ ]
+}
