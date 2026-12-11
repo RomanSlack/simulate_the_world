@@ -78,8 +78,20 @@ fn SimTime::phase(self, period_us: i64) -> f32        // exact reduction, then c
 const FIXED_STEP_US: i64 = 10_000
 
 // test utility other layers must use for every new position path
-fn precision::check(path: &str, truth_f64: &[DVec3], gpu_f32: &[Vec3], cam: &CameraState) -> PxError
+fn precision::truth_rel(anchor: &Anchor, local_f64: DVec3, cam: &CameraState) -> DVec3   // camera-relative f64 truth
+fn precision::check(path: &str, truth_cam_rel: &[DVec3], test_clip: &[Vec4], cam: &CameraState) -> PxError  // max, p99 px
+struct gpu::GpuClipProbe                              // runs shader rte_clip, reads clip positions back from an Rgba32Float target
+fn precision::emulate_clip(cam: &CameraGpu, a: &AnchorRte, local: Vec3) -> Vec4         // CPU f32 emulation, for comparison
+
+// shader module (Slang, shaders/core_coords.slang)
+struct AnchorRte { rel: vec4<f32>, basis: [vec4<f32>; 3] }        // CPU-driven path, one per anchor
+fn rte_clip(cam: CameraGpu, a: AnchorRte, local: vec3<f32>) -> vec4<f32>
 ```
+
+**Implemented (`core-coords-0002`):** `Ecef`, `Anchor`, `AnchorOwner` (only `Cell(packed key)` and `Free` until `stw-procgen-core` publishes `ObjectKey` and `PartKey`), `CameraState`, `rel`, `near_plane`, `view_proj_rte`, `CameraGpu`, `AnchorRte`, `precision`, `gpu::GpuClipProbe`, Slang module `rte_clip`. Not yet: `SimTime` (`core-coords-0006`). Contract changes from the M1 sketch, with reasons:
+- `precision::check` takes **camera-relative** f64 truth and the **clip positions the path produced** (`Vec4`), not absolute ECEF truth and f32 inputs. Absolute f64 ECEF is itself quantized to 0.93 nm at Earth radius, which is 0.05 px at 10 µm camera distance, so it cannot serve as truth at B5 and B6; and taking clip output lets the checker score the GPU's own arithmetic (read back by `GpuClipProbe`) instead of an emulation.
+- `CameraState.cell` is a packed `[u32; 3]` set by the caller: `core-coords` cannot call `planet-shape`'s `normal_to_key` because `planet-shape` depends on `core-coords`. `flight-camera` (which depends on both) fills it.
+- The uniform passes matrices as explicit `float4` columns, so the memory layout equals WGSL `mat4x4`/`mat3x3` regardless of Slang's matrix-layout flags.
 
 **Guarantee:** every position rasterized through this contract lands within **0.01 px** of its f64 truth (1920x1080, 60 degree field of view) at every scale, for every resident node, during lateral flight at up to 447 m/s.
 
@@ -96,7 +108,7 @@ This fits the ARCHITECTURE §6 frame plan, which has no `core-coords` line.
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| `core-coords/precision_px_max` (numerical accuracy) | `coords-decades` (S0 path made a bench scene: 10^7 m to 10^-5 m) | <= 0.01 px | 6.0 x 10^-4 px (S0, one anchor, CPU emulation of f32) |
+| `core-coords/precision_px_max` (numerical accuracy) | `coords-decades` (S0 path made a bench scene: 10^7 m to 10^-5 m) | <= 0.01 px | **7.4 x 10^-4 px** (GPU readback from a render target, 241 frames, one anchor with ENU basis, RTX 4070 SUPER, driver 580.178.04; 2026-12-10, `core-coords-0002`) |
 | `core-coords/precision_px_max_lateral` (numerical accuracy) | `coords-lateral-447` (new: 60 s at 447 m/s and 100 m above ground, crossing at least 10^4 node anchors) and `dive-orbit-to-grass` | <= 0.01 px, including shared vertices of neighbouring nodes with different anchors | not measured |
 | `core-coords/zfight_rel_sep` (numerical accuracy) | `coords-depth-pairs` (new: pairs of parallel surfaces at relative separations 10^-3 to 10^-6 of distance, at every decade) | separation of 10^-5 x distance resolved at every decade | not quantified (S0: visually none) |
 | `core-coords/time_phase_err` (numerical accuracy) | unit bench: 30 days and 18,000 years of `SimTime` | phase error <= 10^-6 cycles; replay hash identical | not measured |
@@ -124,4 +136,5 @@ S0 tested one anchor, a camera always looking at it, a sphere (no ellipsoid), an
 
 ## Log
 
+- 2026-12-10: `core-coords-0002` (claude-agent-geo). Crate `stw-core-coords` and bench scene `coords-decades` (`cargo run --release --bin coords-decades [-- --quick]`; chart: `tools/plot_decades.py`, gallery 95). **GPU readback: worst 7.4e-4 px, frame-p99 2.6e-4 px over 10^7 m to 10^-5 m** (241 frames, 3,344 to 8,360 vertices per frame); CPU f32 emulation 7.1e-4 px; GPU and emulation differ by up to 6.5e-4 px per vertex (FMA contraction and evaluation order), so the S0 caveat is real but irrelevant at the 0.01 px target. Naive absolute f32 for contrast: 0.64 px at 1 km, 8.5 px at 100 m, 1,050 px at 1 m (same as S0). Lessons: Slang's `SV_VertexID` compiles to `VertexIndex - BaseVertex` and needs the `DrawParameters` capability, which naga's SPIR-V frontend rejects; use `SV_VulkanVertexID`. The camera position itself is quantized to 0.93 nm in f64 ECEF, so at 10 µm from a surface the smallest camera step is 1e-4 of the distance: smooth B6 camera motion needs the camera expressed in the nested part frame, not only the geometry. Not measured: the rasterizer's own sub-pixel snapping (8 bits on this GPU, so up to 1/512 px of rounding per vertex, the same for every path) and many anchors in lateral flight (`core-coords-0003`).
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-specs-a). Added the GPU-driven camera-cell requirement (from S1's CPU selection cost) and the relative-height rule (f32 at 3,453 m gives about +-6.5 degrees of normal noise on 2 mm cells). Follow-up tasks `core-coords-0002` to `0006`.

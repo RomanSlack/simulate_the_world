@@ -2,7 +2,7 @@
 id: core-coords-0002
 layer: core-coords
 title: Crate skeleton: f64 ECEF, anchors, camera uniform, precision checker
-status: claimed
+status: review
 owner: claude-agent-geo
 branch: worktree-agent-a6bd2ba4c6d432636
 claimed_at: 2026-12-10
