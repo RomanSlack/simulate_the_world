@@ -149,16 +149,11 @@ fn wall_at(i_in: i32, k_in: i32, r: f32) -> Wall {
     let sl = split_u(r, lam_i);
     let arg = TAU * sl.x / lam + ph;
     // intercostal long-cell walls are sinuous, costal walls nearly straight
-    var amp = 0.10 * minw;
+    var amp = 0.12 * minw;
     if (k >= 8 && k <= 13) { amp = 0.02 * minw; }               // costal: nearly straight
     if (k == 2 || k == 3 || k == 18 || k == 19) { amp = 0.05 * minw; } // stomatal files
     amp *= 0.7 + 0.5 * rnd(lowbias32(id ^ g_w5));
     let ph2 = rnd(lowbias32(id ^ g_w6)) * TAU;   // second harmonic: irregular lobes
-    // S8b R8: lobes swell and fade along the wall (Pooideae walls are weakly
-    // and irregularly wavy): amplitude modulated over 58-70 um
-    let lm_i = 31 + 3 * lam_i;
-    let smod = split_u(r, lm_i);
-    amp *= 0.2 + 0.8 * (0.5 + 0.5 * sin(TAU * smod.x / f32(lm_i) + ph2));
     let sn = split_u(r, 1024);
     let a0 = rnd(hc(id, bitcast<u32>(sn.k), g_c4));
     let a1 = rnd(hc(id, bitcast<u32>(sn.k + 1), g_c4));

@@ -84,15 +84,12 @@ impl Layout {
         let ph = rnd(self.h3(id, 0x57a11, 3)) * std::f32::consts::TAU;
         let (_, sx) = self.split_u(r, lam_i);
         let arg = std::f32::consts::TAU * sx / lam + ph;
-        let mut amp = if (8..=13).contains(&k) { 0.02 } else { 0.10 } * minw;
+        let mut amp = if (8..=13).contains(&k) { 0.02 } else { 0.12 } * minw;
         if [2, 3, 18, 19].contains(&k) {
             amp = 0.05 * minw;
         }
         amp *= 0.7 + 0.5 * rnd(self.h3(id, 0x57a11, 5));
         let ph2 = rnd(self.h3(id, 0x57a11, 6)) * std::f32::consts::TAU;
-        let lm_i = 31 + 3 * lam_i;
-        let (_, smx) = self.split_u(r, lm_i);
-        amp *= 0.2 + 0.8 * (0.5 + 0.5 * (std::f32::consts::TAU * smx / lm_i as f32 + ph2).sin());
         let (snk, snx) = self.split_u(r, 1024);
         let a0 = rnd(self.h3(id, snk as u32, 4));
         let a1 = rnd(self.h3(id, (snk + 1) as u32, 4));

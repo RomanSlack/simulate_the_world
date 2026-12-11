@@ -4,7 +4,7 @@ Throwaway code, a standalone copy of [S8](../s8-blade-to-cells/README.md) (own `
 
 **Question:** starting from S8 (zoom works, looks plastic at 30-300 um, shimmers below 10 mm, relief costs about 6 ms), can a measured climb make the blade more real, stable and cheap: realism score up, shimmer at least 5x below S8, relief main pass at most 3 ms p99?
 
-**Answer (short):** RESULTS_SHORT
+**Answer (short):** partly. Realism score 0.583 to 0.598 (image term 0.571 to 0.602, mostly the SEM look), shimmer 9.0 to 6.9 by prefiltering (1.3x; 4.5 or 2.0x with TAA, which helps far and hurts close), main pass p99 7.66 to 5.75 ms by default and 4.77 ms with a visible normal shortcut. Neither the 5x shimmer target nor the 3 ms cost target was reached; the numbers say where the rest is.
 
 ## Rerun
 
@@ -19,7 +19,7 @@ python3 make_sheet.py <tag> out.jpg "title" # contact sheet (renders only)
 python3 make_charts.py out.png              # score, shimmer, cost over attempts
 ```
 
-Switches: `--opt N` (bits: 1 cell-free far sun shadow, 2 tighter march slope bound, 4 normals from the hit cell, 8 shadow samples reuse the hit cell), `--taa` (temporal accumulation, `--taa-gamma` clip width), `--halfres` (half-resolution march prepass, reverted), `--debug N` (1 no cells, 2 no prickles, 4 no sun shadow, 8 no specular, 16 flat normal; diagnostics only). Outputs go to `../../out/s8b/`.
+Switches: `--opt N` (default 11 = 1 + 2 + 8; `--opt 0` is the S8 path; bits: 1 cell-free far sun shadow, 2 tighter march slope bound, 4 normals from the hit cell, 8 shadow samples reuse the hit cell), `--taa` (temporal accumulation, `--taa-gamma` clip width, `--taa-alpha` blend weight), `--halfres` (half-resolution march prepass, reverted), `--debug N` (1 no cells, 2 no prickles, 4 no sun shadow, 8 no specular, 16 flat normal; diagnostics only). Outputs go to `../../out/s8b/`.
 
 The reference micrographs are fetched by hand from the URLs in [references.json](references.json) into `bench/references/heldout/micro/` (gitignored; set `STW_MICRO_REFS` to use another path). The engine never reads them; only `score.py` does.
 
@@ -56,9 +56,11 @@ RTX 4070 SUPER, 1080p. Costs under the exclusive lock, 300 frames along the zoom
 | r6b | s1 + s2b (one-sided penumbra) + s3 + r6, clean | 0.588 | 1.000 | 0.574 (0.477 / 0.671) | 7.06 | | kept |
 | r7 | long cells bulge as convex arches, walls in the valleys | 0.599 | 1.000 | 0.600 (0.522 / 0.678) | 7.08 | | kept |
 | s4 | relief fades per cell where the cell is under 2 to 4 px wide; stomata fade 1.2-3 um/px | 0.598 | 1.000 | 0.602 (0.525 / 0.678) | 6.90 | 8.09 ms | kept |
-| c3 | opts 1+2+4+8 (cheap far shadow, shadow reuses the hit cell, slope bound 1.5, normals from the hit cell) | OPT_SCORE | | | OPT_SHIM | 4.77 ms | OPT_VERDICT |
+| c3 | opts 1+2+8: cell-free far shadow, shadow reuses the hit cell, slope bound 1.5 (image MAD 0.2 to 0.7 at 1.6 mm) | | | | | 5.75 ms | kept, default |
+| c3b | plus opt 4: normals from the hit cell (MAD 3.9, 13% of pixels > 8 levels) | | | | | 4.77 ms | switch `--opt 15`, not default |
 | t1 | temporal accumulation (Halton jitter, reprojection, 3x3 clamp, blend 0.1) | | | | 4.52 | +0.1 ms | switch `--taa`, not default |
-| r8 | weaker, irregular wall waves (amplitude modulated along the wall) | R8_ROW |
+| t2 | TAA blend 0.05 instead of 0.1 (0.6 mm only) | | | | 6.63 at 0.6 mm (was 7.37) | | reverted: more lag, still worse than no TAA |
+| r8 | weaker, irregular wall waves (amplitude modulated along the wall) | | | 0.598 (0.524 / 0.671) | | | reverted |
 
 Shimmer per distance (1080p, 10 / 4 / 1.5 / 0.6 / 0.25 / 0.1 mm), with the 16-sample floor of the same content:
 
@@ -71,7 +73,7 @@ Shimmer per distance (1080p, 10 / 4 / 1.5 / 0.6 / 0.25 / 0.1 mm), with the 16-sa
 
 Findings:
 - **Realism moved a little, and mostly in the SEM look.** Arched long cells (r7) gave the largest single gain (I_sem +0.045): in SEM images grass long cells read as rounded ridges with walls in the grooves, not flat plates with raised walls. Literature-fitted dimensions (r6) fixed the two anatomy statistics that were out of range. The brightfield look barely moved (0.672 to 0.678), as expected: it sees walls, not relief.
-- **Shimmer: prefiltering bought 1.3x, TAA 2.0x; the target was 5x.** Most of the remaining aliasing at 1.5 to 4 mm comes from prickles, ribs and their shadows (debug attribution at 4 mm: removing cells only lowers 14.1 to 12.3). The 16-sample floor (1.28) means even perfect antialiasing per frame would leave the 1-sample image about 1.3; the target of 1.8 needs either temporal accumulation that works at close range, or prefiltering of prickle and rib shadows. TAA made 0.6 to 0.1 mm worse: sub-pixel jitter on resolved, high-contrast cell walls leaves a residual about sqrt(a / (2 - a)) of the jitter variance (0.23 at a = 0.1), and widening the clamp to 2 sd did not help (7.16). TAA_ALPHA_NOTE
+- **Shimmer: prefiltering bought 1.3x, TAA 2.0x; the target was 5x.** Most of the remaining aliasing at 1.5 to 4 mm comes from prickles, ribs and their shadows (debug attribution at 4 mm: removing cells only lowers 14.1 to 12.3). The 16-sample floor (1.28) means even perfect antialiasing per frame would leave the 1-sample image about 1.3; the target of 1.8 needs either temporal accumulation that works at close range, or prefiltering of prickle and rib shadows. TAA made 0.6 to 0.1 mm worse: sub-pixel jitter on resolved, high-contrast cell walls leaves a residual about sqrt(a / (2 - a)) of the jitter variance (0.23 at a = 0.1), and widening the clamp to 2 sd did not help (7.16). A slower blend (0.05) cut 0.6 mm shimmer only 10% while the error against the 16-sample image rose 16%. Close range needs no jitter, or jitter scaled with the footprint, rather than a different blend.
 - **Cost: the realism steps made the march more expensive (6.68 to 8.09 ms) and the opts brought it to 4.77 ms, not 3.** A profile at 1.6 mm before the opts: sun shadow about 3.6 ms, normal 1.7, march 2.9. The cheap far shadow alone (opt 1) takes 7.87 to 4.54 ms there with a nearly identical image (MAD 0.3). Normals from the hit cell (opt 4) save another 0.6 to 1 ms but change the image visibly (MAD 3.9, 13% of pixels differ by more than 8 levels at 1.6 mm: sharper one-sided normals next to walls).
 - **The half-resolution prepass was slower**, because the conservative back-off near silhouettes left most of the march, and the extra pass costs more than it saved.
 - **A shadow bug looked like realism.** The first footprint-wide penumbra (s2) half-occluded every contact point and darkened relief frames by 10 to 14 levels. I rose because darker renders matched the references better. It was caught through an unrelated brightness shift; s2b fixes it. Mean luminance is now checked on every attempt.
@@ -89,4 +91,9 @@ Findings:
 
 ## Verdict
 
-VERDICT
+**Keep the S8 architecture; the climb found real but small gains, and showed where the large ones are.**
+
+- Realism: arched cells and literature dimensions are worth keeping in the plant layers. The score does not see what most separates the blade from a photo (wax, translucency, colour); scoring that needs sunlit references with known scale, which we do not have. Do not climb I further with geometry tweaks alone: two of the last three tries (r6b's apparent gain, r8) were noise or losses.
+- Shimmer: the remaining shimmer at 1.5 to 10 mm is prickles, ribs and their shadows, at 0.1 to 0.6 mm cell walls at about 2 to 5x the 16-sample floor. Next: prefilter prickle and rib shadows (analytic occlusion of a cone and a ridge instead of a marched shadow), and TAA with jitter faded out where the cell footprint is several pixels. TAA as built is the right tool only beyond about 1.5 mm.
+- Cost: 5.75 ms default is still about twice a plausible B6 slice. The shadow was the largest cost and opt 1 shows it can be cut almost for free; the march (2.9 ms at 1.6 mm) is next: a per-tile max-height bound instead of the global slope bound, and stopping the march for cells under 2 px wide (they are faded out anyway after s4).
+- Process: GPU queue time dominated this spike (hours of waiting behind long shared holds and chained exclusive runs). Batch renders into one shared hold, as `attempt.sh` should now do.

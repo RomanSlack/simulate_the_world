@@ -27,12 +27,12 @@ def main():
                 if k in sa and isinstance(sa[k], (int, float)):
                     xs.append(i)
                     ys.append(sa[k])
-                    kept.append(not str(r.get("verdict", "")).startswith("reverted"))
+                    kept.append(str(r.get("verdict", "")).startswith(("kept", "baseline")))
             if not xs:
                 continue
             ax.plot(xs, ys, "-", color=colors[k], lw=1, alpha=0.5)
             ax.scatter([x for x, kp in zip(xs, kept) if kp], [y for y, kp in zip(ys, kept) if kp], color=colors[k], s=22, label=k + " (kept)")
-            ax.scatter([x for x, kp in zip(xs, kept) if not kp], [y for y, kp in zip(ys, kept) if not kp], facecolor="white", edgecolor=colors[k], s=26, label=k + " (reverted)")
+            ax.scatter([x for x, kp in zip(xs, kept) if not kp], [y for y, kp in zip(ys, kept) if not kp], facecolor="white", edgecolor=colors[k], s=26, label=k + " (reverted or switch only)")
         if title == "shimmer":
             ax.axhline(9.015 / 5, color="#c0392b", ls="--", lw=1)
             ax.text(0, 9.015 / 5 + 0.15, "target: baseline / 5", color="#c0392b", fontsize=8)

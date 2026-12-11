@@ -17,11 +17,15 @@ mkdir -p $O/bin
 cp target/release/s8b-blade-realism $O/bin/$TAG
 B=$O/bin/$TAG
 [ -f $O/jobs.txt ] || python3 score.py jobs
-$L $B micro --jobs $O/jobs.txt $X > /dev/null 2>&1
+# All GPU work in one shared hold: one pass through the gpu-lock queue (about 5 min).
+export B O X TAG
+$L bash -c '
+$B micro --jobs $O/jobs.txt $X > /dev/null 2>&1
+for t in 0.4 0.56 0.7 0.84 0.98; do $B at $t --tag $TAG $X > /dev/null 2>&1; done
+$B shimmer --tag full-$TAG $X 2>&1 | grep "shimmer at" | awk "{printf \"%s:%s \", \$3, \$8}"
+echo
+$B anatomy > /dev/null 2>&1
+'
 rm -rf $O/micro-$TAG
 mv $O/micro $O/micro-$TAG
-for t in 0.4 0.56 0.7 0.84 0.98; do $L $B at $t --tag $TAG $X > /dev/null 2>&1; done
-$L $B shimmer --tag full-$TAG $X 2>&1 | grep "shimmer at" | awk '{printf "%s:%s ", $3, $8}'
-echo
-$L $B anatomy > /dev/null 2>&1
 python3 score.py all full-$TAG $TAG | tee $O/score-$TAG.json
