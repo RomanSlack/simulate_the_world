@@ -184,7 +184,7 @@ def sheets(res):
         for obs in ["cam", "eye"]:
             rows = []
             for d in LADDER:
-                tag = f"{sun}-{obs}-{d}"
+                tag = f"{sun}-{obs}-{d:g}"
                 pe, pr = os.path.join(LAD, tag + "-eng.png"), os.path.join(LAD, tag + "-ref.png")
                 if not (os.path.exists(pe) and os.path.exists(pr)):
                     continue
@@ -211,23 +211,31 @@ def sheets(res):
 
 
 def chart_errors(res):
-    fig, axs = plt.subplots(1, 3, figsize=(15, 4.4))
+    fig, axs = plt.subplots(1, 4, figsize=(19, 4.4))
     for sun, mk in [("a", "o"), ("b", "s")]:
         for obs, col in [("cam", "#2a6f97"), ("eye", "#b5651d")]:
-            ds, rel, p95, step = [], [], [], []
+            ds, rel, p95, step, dh, hand = [], [], [], [], [], []
             for d in LADDER:
-                r = res.get(f"{sun}-{obs}-{d}")
+                r = res.get(f"{sun}-{obs}-{d:g}")
                 if not r or not r.get("eng"):
                     continue
                 ds.append(d)
                 rel.append(r["eng"]["rel_mean_pct"])
                 p95.append(r["eng"].get("rel_block_p95_pct", np.nan))
                 step.append(r["eng"]["luma_step"])
+                if r.get("e1_vs_e0") and "luma_step" in r["e1_vs_e0"]:
+                    dh.append(d)
+                    hand.append(r["e1_vs_e0"]["luma_step"])
+            if not ds:
+                continue
             lbl = f"sun {sun}, {obs}"
-            axs[0].plot(ds, rel, marker=mk, color=col, label=lbl, ls="-" if sun == "a" else "--")
-            axs[1].plot(ds, p95, marker=mk, color=col, label=lbl, ls="-" if sun == "a" else "--")
-            axs[2].plot(ds, step, marker=mk, color=col, label=lbl, ls="-" if sun == "a" else "--")
-    for ax, t, gate in [(axs[0], "mean luminance error vs reference (%)", 3), (axs[1], "block |error| p95 (%)", 8), (axs[2], "mean luma step (8-bit levels; eye: L*)", 2)]:
+            ls = "-" if sun == "a" else "--"
+            axs[0].plot(ds, rel, marker=mk, color=col, label=lbl, ls=ls)
+            axs[1].plot(ds, p95, marker=mk, color=col, label=lbl, ls=ls)
+            axs[2].plot(ds, step, marker=mk, color=col, label=lbl, ls=ls)
+            if dh:
+                axs[3].plot(dh, hand, marker=mk, color=col, label=lbl, ls=ls)
+    for ax, t, gate in [(axs[0], "mean luminance error vs reference (%)", 3), (axs[1], "block |error| p95 (%)", 8), (axs[2], "footprint luma step vs reference\n(8-bit levels; eye: L*)", 2), (axs[3], "E1 minus E0 in the blend band\n(handoff step, levels; eye: L*)", 0.5)]:
         ax.set_xscale("log")
         ax.invert_xaxis()
         ax.set_xlabel("camera distance to the hero blade (m)")
@@ -237,7 +245,7 @@ def chart_errors(res):
             ax.axhline(-gate, color="#c0392b", lw=0.8, ls=":")
         ax.grid(alpha=0.3)
     axs[0].legend(fontsize=8)
-    fig.suptitle("S13 engine vs brute-force reference per distance (red: ADR 0010 gates)")
+    fig.suptitle("S13 engine vs brute-force reference per distance (red: ADR 0010 gates)" + (os.environ.get("S13_CHART_NOTE") or ""))
     fig.tight_layout()
     p = os.path.join(OUT, "chart-ladder-error.png")
     fig.savefig(p, dpi=90)
