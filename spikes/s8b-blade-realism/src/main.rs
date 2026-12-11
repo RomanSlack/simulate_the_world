@@ -305,6 +305,8 @@ fn heat(@builtin(global_invocation_id) id: vec3<u32>) {
 
 /// Diagnostic switches (--debug N): 1 no cells, 2 no prickles, 4 no sun shadow, 8 no specular.
 static DEBUG_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Optimisation switches under test (--opt N): 1 cell-free sun shadow beyond 0.3-0.6 um/px, 2 tighter march slope bound.
+static OPT_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 const EPI: &str = include_str!("epidermis.wgsl");
 
@@ -693,7 +695,7 @@ impl Gpu {
             lat: [sc.au, sc.av, SEED as i32, look.steps],
             fx: [look.dof, if look.focus_look { cam.dist } else { (sc.anchor - cam.pos).length() } as f32, 1.25, shell as f32],
             res: [self.w as f32, self.h as f32, 1.0 / self.w as f32, 1.0 / self.h as f32],
-            ext: [look.sem, if look.halfres && look.relief { 1.0 } else { 0.0 }, DEBUG_BITS.load(std::sync::atomic::Ordering::Relaxed) as f32, 0.0],
+            ext: [look.sem, if look.halfres && look.relief { 1.0 } else { 0.0 }, DEBUG_BITS.load(std::sync::atomic::Ordering::Relaxed) as f32, OPT_BITS.load(std::sync::atomic::Ordering::Relaxed) as f32],
         };
         self.queue.write_buffer(&self.gbuf, 0, bytemuck::bytes_of(&g));
         let off = |a: DVec3| {
@@ -1503,11 +1505,12 @@ fn main() {
         microscope: has("--microscope"),
         tag: val("--tag").map(|t| format!("-{t}")).unwrap_or_default(),
         steps: val("--steps").and_then(|s| s.parse().ok()).unwrap_or(96),
-        halfres: !has("--no-halfres"),
+        halfres: has("--halfres"),
     };
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/s8b");
     std::fs::create_dir_all(&out).unwrap();
     DEBUG_BITS.store(val("--debug").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    OPT_BITS.store(val("--opt").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
     let mut gpu = Gpu::new(w, h, 8);
     let sc = build_scene(&mut gpu);
     eprintln!(

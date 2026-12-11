@@ -17,10 +17,10 @@ the score.
 Usage:
   score.py jobs                 write out/s8b/jobs.txt for the micro mode
   score.py anatomy              A from out/s8b/anatomy_grid.bin
-  score.py image                I from out/s8b/micro/*.png
+  score.py image [tag]          I from out/s8b/micro-<tag>/*.png
   score.py shimmer [tag]        T from out/s8b/shimmer-<tag>.json
   score.py cost <tag>           cost from out/s8b/zoom-<tag>.jsonl + pstate-<tag>.csv
-  score.py all [shimmer_tag]    A, I, T and the composite (JSON on stdout)
+  score.py all <shimmer_tag> <micro_tag>   A, I, T and the composite (JSON on stdout)
 """
 import bisect, datetime, json, math, os, sys
 
@@ -219,23 +219,34 @@ def texture_stats(img):
     return np.log10(E + 1e-6).ravel(), K
 
 
-def pair_dist(a, sa, b, sb):
-    """Distances between two luminance images at scales sa, sb (um/px), compared
-    at the coarser scale over the common field."""
-    s = max(sa, sb)
-    a2, b2 = resample(a, sa, s), resample(b, sb, s)
-    h, w = min(a2.shape[0], b2.shape[0], 1024), min(a2.shape[1], b2.shape[1], 1024)
-    a2, b2 = center_crop(a2, h, w), center_crop(b2, h, w)
+CROP_MAX = 768
+
+
+def feats(img, s, h, w):
+    """Features of a luminance image at s um/px, centre-cropped to h x w."""
+    a = center_crop(img, h, w)
     field = min(h, w) * s
     fb = np.geomspace(3.0 / field, 0.4 / s, 21)
-    pa, pb = spectrum(a2, s, fb), spectrum(b2, s, fb)
+    e, k = texture_stats(a)
+    return {"ps": spectrum(a, s, fb), "hist": norm_hist_samples(a), "tex_e": e, "tex_k": k}
+
+
+def fdist(fa, fb):
+    pa, pb = fa["ps"], fb["ps"]
     ok = np.isfinite(pa) & np.isfinite(pb) & (pa > 0) & (pb > 0)
     d_ps = float(np.sqrt(np.mean((np.log10(pa[ok]) - np.log10(pb[ok])) ** 2)))
-    d_h = wasserstein(norm_hist_samples(a2), norm_hist_samples(b2))
-    ea, ka = texture_stats(a2)
-    eb, kb = texture_stats(b2)
-    d_t = float(np.sqrt(np.mean((ea - eb) ** 2)) + 0.5 * np.sqrt(np.mean((ka - kb) ** 2)))
+    d_h = wasserstein(fa["hist"], fb["hist"])
+    d_t = float(np.sqrt(np.mean((fa["tex_e"] - fb["tex_e"]) ** 2)) + 0.5 * np.sqrt(np.mean((fa["tex_k"] - fb["tex_k"]) ** 2)))
     return {"ps": d_ps, "hist": d_h, "tex": d_t}
+
+
+def pair_dist(a, sa, b, sb):
+    """Distances between two luminance images at scales sa, sb (um/px), compared
+    at the coarser scale over the common field (at most CROP_MAX px square)."""
+    s = max(sa, sb)
+    a2, b2 = resample(a, sa, s), resample(b, sb, s)
+    h, w = min(a2.shape[0], b2.shape[0], CROP_MAX), min(a2.shape[1], b2.shape[1], CROP_MAX)
+    return fdist(feats(a2, s, h, w), feats(b2, s, h, w))
 
 
 def ref_images():
@@ -286,10 +297,15 @@ def image_score(micro_dir=None):
     for i, r, rim in rimgs:
         s = r["um_per_px"]
         ds = []
+        rf = None
         for j in range(len(POSITIONS)):
             p = os.path.join(micro_dir, f"r{i:02d}p{j}.png")
             if os.path.exists(p):
-                ds.append(pair_dist(lum(p), s, rim, s))
+                im = lum(p)
+                h, w = min(im.shape[0], rim.shape[0], CROP_MAX), min(im.shape[1], rim.shape[1], CROP_MAX)
+                if rf is None:
+                    rf = feats(rim, s, h, w)
+                ds.append(fdist(feats(im, s, h, w), rf))
         if not ds:
             continue
         d = {k: float(np.mean([x[k] for x in ds])) for k in ds[0]}
@@ -363,7 +379,7 @@ def main():
     elif cmd == "anatomy":
         print(json.dumps(anatomy(), indent=1))
     elif cmd == "image":
-        r = image_score()
+        r = image_score(os.path.join(OUT, f"micro-{sys.argv[2]}") if len(sys.argv) > 2 else None)
         print(json.dumps({k: v for k, v in r.items() if k != "per_ref"}, indent=1))
         for p in r["per_ref"]:
             print(f"  {p['ref']:40s} {p['kind']:3s} mean {p['mean']:.3f}  " + " ".join(f"{k} {v:.3f}" for k, v in p["dist"].items()))
@@ -373,8 +389,9 @@ def main():
         print(json.dumps(cost(sys.argv[2]), indent=1))
     elif cmd == "all":
         tag = sys.argv[2] if len(sys.argv) > 2 else "quick"
+        mtag = sys.argv[3] if len(sys.argv) > 3 else tag
         A = anatomy()["A"]
-        im = image_score()
+        im = image_score(os.path.join(OUT, f"micro-{mtag}"))
         T = shimmer(tag)
         score = (A + im["I"] + T["T"]) / 3
         print(json.dumps({"score": round(score, 4), "A": round(A, 4), "I": round(im["I"], 4), "I_by_kind": im["by_kind"],

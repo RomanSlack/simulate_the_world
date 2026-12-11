@@ -211,7 +211,8 @@ fn march(p0: vec3<f32>, d: vec3<f32>, eps: f32) -> Hit {
         p += d * st;
     }
     // 2. march the cells, guard-cell and prickle SDFs
-    let denom = -d.z + 2.5 * dxy;
+    // opt 2: tighter slope bound for the cone steps
+    let denom = -d.z + select(2.5, 1.5, (u32(G.ext.w) & 2u) != 0u) * dxy;
     let nmax = G.lat.w;
     var c: Cell;
     for (var it = 0; it < nmax; it++) {
@@ -257,16 +258,41 @@ fn march(p0: vec3<f32>, d: vec3<f32>, eps: f32) -> Hit {
     return hit;
 }
 
+// Prickle heights without a cell lookup (any point of the costal zone).
+fn prickles_direct(r: f32, v: f32) -> f32 {
+    var c: Cell;
+    c.pi = i32(floor((v + VEIN_H) / VEIN_P));
+    c.fk = 10;
+    let sl = split_u(r, S_COST);
+    c.ks = sl.k;
+    c.sx = sl.x;
+    return prickles(c, v, 0.0, false);
+}
+
 fn sun_shadow(p: vec3<f32>, ls: vec3<f32>) -> f32 {
     if (ls.z <= 0.02) { return 0.0; }
+    // opt 1: cell-scale relief leaves the shadow march once its shadows
+    // (about 1.5 um) are about a pixel; ribs and prickles stay
+    let gsc = select(1.0, 1.0 - smoothstep(0.3, 0.6, g_fp), (u32(G.ext.w) & 1u) != 0u);
     var occ = 1.0;
     var t = 0.3;
     for (var i = 0; i < 14; i++) {
         let q = p + ls * t;
         if (q.z > h_bound(q.y)) { break; }
-        let hs = surf(q.x, q.y, true);
-        // penumbra at least one pixel footprint wide: prefiltered shadow edges
-        occ = min(occ, clamp((q.z - hs) / (0.2 * t + 1.5 * g_fp) + 0.5, 0.0, 1.0));
+        var hs: f32;
+        if (gsc >= 1.0) {
+            hs = surf(q.x, q.y, true);
+        } else {
+            var hc = 0.0;
+            if (gsc > 0.0 && cells_needed(q.y)) { hc = gsc * cell_height(cell_at(q.x, q.y), q.y, false); }
+            if (g_pf > 0.0 && prickle_zone(q.y) > 0.0) { hc = max(hc, prickles_direct(q.x, q.y)); }
+            hs = rib(q.y) + hc;
+        }
+        // penumbra widened by 1.5 pixel footprints (prefiltered shadow edges);
+        // the footprint part is one-sided so the surface right next to the
+        // receiver does not shadow it (reduces to S8's (q.z - hs) / 0.2t + 0.5)
+        let pw = 1.5 * g_fp;
+        occ = min(occ, clamp((q.z - hs + 0.5 * pw) / (0.2 * t + pw) + 0.5, 0.0, 1.0));
         if (occ <= 0.0) { break; }
         t *= 1.5;
     }
@@ -349,7 +375,9 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
         let rb = rib(h.p.y);
         var nts: vec3<f32>;
         let e = max(0.05, 0.7 * fp);
-        if (h.obj == 0u) {
+        if ((u32(G.ext.z) & 16u) != 0u) {
+            nts = vec3<f32>(0.0, 0.0, 1.0);
+        } else if (h.obj == 0u) {
             let h0 = rb + cell_height(c, h.p.y, false);
             let hu = surf(h.p.x + e, h.p.y, false);
             let hv = surf(h.p.x, h.p.y + e, false);
@@ -374,8 +402,8 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
         }
         let nw = normalize(tg * nts.x + bt * nts.y + n * nts.z);
         let ls = vec3<f32>(dot(G.sun.xyz, tg), dot(G.sun.xyz, bt), dot(G.sun.xyz, n));
-        var sh = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ls);
-        if ((u32(G.ext.z) & 4u) != 0u) { sh = 1.0; }
+        var sh = 1.0;
+        if ((u32(G.ext.z) & 4u) == 0u) { sh = sun_shadow(h.p + vec3<f32>(0.0, 0.0, 0.05), ls); }
         var alb = cell_albedo(c) * mix(1.0, 1.2, vein_zone(h.p.y) * zf) * meso_mottle(h.p.x, h.p.y);
         var gloss = 1.0;
         var rough = 0.48;
@@ -434,7 +462,7 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
                 } else if (c.ck == K_STOMA) {
                     // pore: area-filtered cavity darkening (same shape as the floor)
                     let dv = v - c.vc;
-                    let e = (c.fu / 9.0) * (c.fu / 9.0) + (dv / 1.8) * (dv / 1.8);
+                    let e = (c.fu / 7.7) * (c.fu / 7.7) + (dv / 1.8) * (dv / 1.8);
                     let cov = (1.0 - smoothstep(0.6, 1.3 + fp * 0.5, e)) * g_cf;
                     alb *= mix(1.0, 0.08, cov);
                     ao *= mix(1.0, 0.15, cov);

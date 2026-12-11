@@ -68,7 +68,7 @@ const K_BULLIFORM: u32 = 7u;   // furrow cells
 const S_LONG: i32 = 90;        // long cells: wall in a slot with p = 0.25, forced every 4th
 const S_COST: i32 = 150;       // costal: one silica cell (or prickle) per slot
 const S_STOM: i32 = 96;        // stomatal: one stoma per slot with p = 0.9, forced every 5th
-const L_STOMA: f32 = 38.0;     // stomatal complex length
+const L_STOMA: f32 = 34.0;     // stomatal complex length
 const L_SILICA: f32 = 10.0;
 
 fn lowbias32(x0: u32) -> u32 {
@@ -125,7 +125,7 @@ fn split_u(r: f32, s: i32) -> Slot {
 }
 
 const WN = array<f32, 24>(-153.0, -135.0, -117.0, -102.25, -86.25, -71.0, -55.75, -41.75, -27.75,
-    -13.75, -8.25, -2.75, 2.75, 8.25, 13.75, 27.75, 41.75, 55.75, 71.0, 86.25, 102.25, 117.0, 135.0, 153.0);
+    -12.5, -7.5, -2.5, 2.5, 7.5, 12.5, 27.75, 41.75, 55.75, 71.0, 86.25, 102.25, 117.0, 135.0, 153.0);
 fn wall_nom(k: i32) -> f32 { return WN[clamp(k + 1, 0, 23)]; }
 // 0 long (incl. bulliform), 1 stomatal, 2 costal
 fn file_type(k: i32) -> u32 {
@@ -329,11 +329,11 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 }
 
 // Guard cells: dumbbell tubes along u, mirrored about the pore (dv = 0).
-// Total guard-cell length 32 um, 3.2 um wide at the centre, pore about 14 um long
+// Total guard-cell length about 28.5 um (S8b: complex 34 um, in the 24-37 range), 3.2 um wide at the centre, pore about 12 um long
 // and 2.5 um wide (Brachypodium ratios, Festuca sizes; see README). As cells are
 // filtered out (g_cf -> 0) the guard cells sink into the surface.
-const GC_S: f32 = 13.2;
-fn gc_bulb(s: f32) -> f32 { return smoothstep(5.5, 10.0, abs(s)); }
+const GC_S: f32 = 11.4;   // guard cells about 28.5 um long in a 34 um complex
+fn gc_bulb(s: f32) -> f32 { return smoothstep(4.8, 8.6, abs(s)); }
 fn gc_r(s: f32) -> f32 { return 1.6 + 1.2 * gc_bulb(s); }
 fn gc_g(s: f32) -> f32 { return 2.85 - 0.15 * gc_bulb(s); }
 fn gc_z() -> f32 { return -0.6 - 4.5 * (1.0 - g_cf); }
@@ -356,8 +356,8 @@ fn gc_top(fu: f32, dv: f32) -> f32 {
 // 30 to 60 um long, base 10 to 16 um wide (Festuca pratensis upper surface 27-62 x 10-26 um).
 // Filtered out by shrinking (g_pf), identically in both representations.
 // Prickle fade by its own width (10 to 16 um): starts at about 2 px across.
-const PR_F0: f32 = 5.0;
-const PR_F1: f32 = 16.0;
+const PR_F0: f32 = 3.0;
+const PR_F1: f32 = 10.0;
 const PR_CA: f32 = 0.766;  // cos 40
 const PR_SA: f32 = 0.643;  // sin 40
 fn pr_len(fc: u32, k: i32) -> f32 { return g_pf * (30.0 + 30.0 * rnd(hc(fc, bitcast<u32>(k), g_c26))); }
@@ -417,11 +417,13 @@ fn cell_height(c: Cell, v: f32, with_gc: bool) -> f32 {
     var hh = 0.0;
     var rr = 5.0;
     switch c.ck {
-        case 0u: { hh = 1.0 + 0.4 * c.rn; rr = 7.0; }
-        case 7u: { hh = 2.2 + 0.6 * c.rn; rr = 8.0; }
+        // S8b R7: long cells arch across their whole width (convex outer
+        // periclinal walls, walls in the valleys between them), as in SEM images
+        case 0u: { hh = 2.0 + 0.8 * c.rn; rr = max(0.5 * c.w, 3.0); }
+        case 7u: { hh = 3.0 + 0.8 * c.rn; rr = max(0.5 * c.w, 3.0); }
         case 1u: { hh = 1.2 + 0.3 * c.rn; rr = 2.2; }
         case 2u, 6u: { hh = 3.0 + 0.6 * c.rn; rr = 2.6; }
-        case 5u: { hh = 1.1 + 0.3 * c.rn; rr = 5.0; }
+        case 5u: { hh = 1.8 + 0.5 * c.rn; rr = max(0.5 * c.w, 3.0); }
         default: { hh = 0.0; }
     }
     // wall groove 0.6 um wide; once a pixel is wider, widen it to the pixel and
@@ -436,7 +438,7 @@ fn cell_height(c: Cell, v: f32, with_gc: bool) -> f32 {
         let ds = min(min(c.d_sm, c.d_end), adv - 5.0);
         let sub = 1.5 * dome(ds, 2.0) - groove;
         // floor under the guard cells, with the pore leading to the cavity
-        let e = (c.fu / 9.0) * (c.fu / 9.0) + (dv / 1.8) * (dv / 1.8);
+        let e = (c.fu / 7.7) * (c.fu / 7.7) + (dv / 1.8) * (dv / 1.8);
         let flr = mix(H_MIN + 2.0, -2.2, smoothstep(0.6, 1.3, e));
         h = select(flr, sub, adv > 5.0);
     }
