@@ -93,6 +93,15 @@ pub fn pack_id(cluster: u32, triangle: u32) -> u32 {
 /// visibility passes. Upload geometry with [`upload_clusters`] and the camera with
 /// [`write_uniforms`].
 pub fn add_visibility(graph: &mut FrameGraph, gpu: &GpuContext, width: u32, height: u32) {
+    create_resources(graph, gpu, width, height);
+    graph.add_pass(Box::new(VisClear));
+    graph.add_pass(Box::new(VisRasterHw::new(gpu, None)));
+    graph.add_pass(Box::new(VisResolve::new(gpu, true)));
+}
+
+/// Creates and imports `vis.buffer`, `vis.depth`, `vis.material_id` and `frame.uniforms`
+/// at `width` x `height` without registering any pass.
+pub fn create_resources(graph: &mut FrameGraph, gpu: &GpuContext, width: u32, height: u32) {
     let d = &gpu.device;
     graph.import_buffer(
         VIS_BUFFER,
@@ -129,9 +138,6 @@ pub fn add_visibility(graph: &mut FrameGraph, gpu: &GpuContext, width: u32, heig
             mapped_at_creation: false,
         }),
     );
-    graph.add_pass(Box::new(VisClear));
-    graph.add_pass(Box::new(VisRasterHw::new(gpu)));
-    graph.add_pass(Box::new(VisResolve::new(gpu)));
 }
 
 /// Replaces the cluster pools and the draw arguments (all clusters drawn, no culling yet).
@@ -145,7 +151,7 @@ pub fn upload_clusters(graph: &mut FrameGraph, gpu: &GpuContext, set: &ClusterSe
         gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
             contents: &v,
-            usage: wgpu::BufferUsages::STORAGE,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         })
     };
     graph.import_buffer(CLUSTER_HEADERS, storage("clusters.headers", bytemuck::cast_slice(&set.headers)));
@@ -158,9 +164,19 @@ pub fn upload_clusters(graph: &mut FrameGraph, gpu: &GpuContext, set: &ClusterSe
         gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cull.draw_args"),
             contents: bytemuck::cast_slice(&args),
-            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::STORAGE,
+            // COPY_*: the culled path (crate::cull) resets and reads these arguments.
+            usage: wgpu::BufferUsages::INDIRECT
+                | wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
         }),
     );
+}
+
+/// Overwrites `frame.anchors` in place (camera-relative anchor offsets for the next
+/// frame); `anchors` must not be longer than the set given to [`upload_clusters`].
+pub fn write_anchors(graph: &FrameGraph, gpu: &GpuContext, anchors: &[[f32; 4]]) {
+    gpu.queue.write_buffer(graph.resources().buffer(FRAME_ANCHORS), 0, bytemuck::cast_slice(anchors));
 }
 
 /// Writes `frame.uniforms` for the next frame.
@@ -190,7 +206,7 @@ pub fn read_vis_buffer(graph: &mut FrameGraph, gpu: &GpuContext) -> Vec<u64> {
     out
 }
 
-struct VisClear;
+pub(crate) struct VisClear;
 
 impl Pass for VisClear {
     fn desc(&self) -> PassDesc {
@@ -202,20 +218,31 @@ impl Pass for VisClear {
     }
 }
 
-struct VisRasterHw {
+/// Which clusters a raster pass draws.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum DrawList {
+    /// Main pass of the culled path: `cull.visible_clusters`, args `cull.draw_args`, clears depth.
+    CulledMain,
+    /// Post pass of the culled path: `cull.visible_clusters_post`, loads depth.
+    CulledPost,
+}
+
+pub(crate) struct VisRasterHw {
     pipeline: wgpu::RenderPipeline,
     bind: Option<(u64, wgpu::BindGroup)>,
+    /// `None`: every cluster (instance = cluster index); `Some`: a culled list.
+    list: Option<DrawList>,
 }
 
 impl VisRasterHw {
-    fn new(gpu: &GpuContext) -> Self {
+    pub(crate) fn new(gpu: &GpuContext, list: Option<DrawList>) -> Self {
         let m = gpu.shader_module("vis_raster", crate::spirv::VIS_RASTER);
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("render.vis_raster_hw"),
             layout: None,
             vertex: wgpu::VertexState {
                 module: &m,
-                entry_point: Some("vs_main"),
+                entry_point: Some(if list.is_some() { "vs_list" } else { "vs_main" }),
                 compilation_options: Default::default(),
                 buffers: &[],
             },
@@ -237,41 +264,65 @@ impl VisRasterHw {
             multiview_mask: None,
             cache: None,
         });
-        Self { pipeline, bind: None }
+        Self { pipeline, bind: None, list }
+    }
+
+    fn list_ids(&self) -> Option<(ResourceId, ResourceId)> {
+        use crate::cull::{CULL_DRAW_ARGS_POST, CULL_VISIBLE, CULL_VISIBLE_POST};
+        self.list.map(|l| match l {
+            DrawList::CulledMain => (CULL_VISIBLE, CULL_DRAW_ARGS),
+            DrawList::CulledPost => (CULL_VISIBLE_POST, CULL_DRAW_ARGS_POST),
+        })
     }
 }
 
 impl Pass for VisRasterHw {
     fn desc(&self) -> PassDesc {
-        PassDesc {
-            name: "render.vis_raster_hw",
-            kind: PassKind::Raster(RasterTargets {
-                color: &[],
-                depth: Some(DepthTarget { id: VIS_DEPTH, clear: Some(0.0) }),
-            }),
-            reads: &[FRAME_UNIFORMS, FRAME_ANCHORS, CLUSTER_HEADERS, CLUSTER_VERTICES, CLUSTER_TRIANGLES, CULL_DRAW_ARGS, VIS_BUFFER],
-            writes: &[VIS_BUFFER],
-            max_dispatches: 1,
-        }
+        use crate::cull::{CULL_DRAW_ARGS_POST, CULL_VISIBLE, CULL_VISIBLE_POST};
+        const CLEAR: RasterTargets = RasterTargets { color: &[], depth: Some(DepthTarget { id: VIS_DEPTH, clear: Some(0.0) }) };
+        const LOAD: RasterTargets = RasterTargets { color: &[], depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) };
+        let (name, kind, reads): (_, _, &'static [ResourceId]) = match self.list {
+            None => (
+                "render.vis_raster_hw",
+                CLEAR,
+                &[FRAME_UNIFORMS, FRAME_ANCHORS, CLUSTER_HEADERS, CLUSTER_VERTICES, CLUSTER_TRIANGLES, CULL_DRAW_ARGS, VIS_BUFFER],
+            ),
+            Some(DrawList::CulledMain) => (
+                "render.vis_raster_hw",
+                CLEAR,
+                &[FRAME_UNIFORMS, FRAME_ANCHORS, CLUSTER_HEADERS, CLUSTER_VERTICES, CLUSTER_TRIANGLES, CULL_DRAW_ARGS, CULL_VISIBLE, VIS_BUFFER],
+            ),
+            Some(DrawList::CulledPost) => (
+                "render.vis_raster_hw_post",
+                LOAD,
+                &[FRAME_UNIFORMS, FRAME_ANCHORS, CLUSTER_HEADERS, CLUSTER_VERTICES, CLUSTER_TRIANGLES, CULL_DRAW_ARGS_POST, CULL_VISIBLE_POST, VIS_BUFFER],
+            ),
+        };
+        PassDesc { name, kind: PassKind::Raster(kind), reads, writes: &[VIS_BUFFER], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let r = ctx.resources;
+        let list = self.list_ids();
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let mut entries = vec![
+                wgpu::BindGroupEntry { binding: 0, resource: r.binding(FRAME_UNIFORMS) },
+                wgpu::BindGroupEntry { binding: 1, resource: r.binding(FRAME_ANCHORS) },
+                wgpu::BindGroupEntry { binding: 2, resource: r.binding(CLUSTER_HEADERS) },
+                wgpu::BindGroupEntry { binding: 3, resource: r.binding(CLUSTER_VERTICES) },
+                wgpu::BindGroupEntry { binding: 4, resource: r.binding(CLUSTER_TRIANGLES) },
+                wgpu::BindGroupEntry { binding: 5, resource: r.binding(VIS_BUFFER) },
+            ];
+            if let Some((l, _)) = list {
+                entries.push(wgpu::BindGroupEntry { binding: 6, resource: r.binding(l) });
+            }
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("render.vis_raster_hw"),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: r.binding(FRAME_UNIFORMS) },
-                    wgpu::BindGroupEntry { binding: 1, resource: r.binding(FRAME_ANCHORS) },
-                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(CLUSTER_HEADERS) },
-                    wgpu::BindGroupEntry { binding: 3, resource: r.binding(CLUSTER_VERTICES) },
-                    wgpu::BindGroupEntry { binding: 4, resource: r.binding(CLUSTER_TRIANGLES) },
-                    wgpu::BindGroupEntry { binding: 5, resource: r.binding(VIS_BUFFER) },
-                ],
+                entries: &entries,
             });
             self.bind = Some((ctx.generation, bg));
         }
-        let args = r.buffer(CULL_DRAW_ARGS);
+        let args = r.buffer(list.map_or(CULL_DRAW_ARGS, |l| l.1));
         let bg = &self.bind.as_ref().unwrap().1;
         let mut p = ctx.raster();
         p.set_pipeline(&self.pipeline);
@@ -280,13 +331,16 @@ impl Pass for VisRasterHw {
     }
 }
 
-struct VisResolve {
+pub(crate) struct VisResolve {
     pipeline: wgpu::RenderPipeline,
     bind: Option<(u64, wgpu::BindGroup)>,
+    /// Clear `vis.depth` first (unculled path) or load it (culled path: the post raster
+    /// pass loads depth, and a clearing resolve would have to run before it).
+    clear_depth: bool,
 }
 
 impl VisResolve {
-    fn new(gpu: &GpuContext) -> Self {
+    pub(crate) fn new(gpu: &GpuContext, clear_depth: bool) -> Self {
         let m = gpu.shader_module("vis_resolve", crate::spirv::VIS_RESOLVE);
         let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("render.vis_resolve"),
@@ -315,17 +369,18 @@ impl VisResolve {
             multiview_mask: None,
             cache: None,
         });
-        Self { pipeline, bind: None }
+        Self { pipeline, bind: None, clear_depth }
     }
 }
 
 impl Pass for VisResolve {
     fn desc(&self) -> PassDesc {
+        const COLOR: &[ColorTarget] = &[ColorTarget { id: VIS_MATERIAL_ID, clear: Some(wgpu::Color::TRANSPARENT) }];
         PassDesc {
             name: "render.vis_resolve",
             kind: PassKind::Raster(RasterTargets {
-                color: &[ColorTarget { id: VIS_MATERIAL_ID, clear: Some(wgpu::Color::TRANSPARENT) }],
-                depth: Some(DepthTarget { id: VIS_DEPTH, clear: Some(0.0) }),
+                color: COLOR,
+                depth: Some(DepthTarget { id: VIS_DEPTH, clear: if self.clear_depth { Some(0.0) } else { None } }),
             }),
             reads: &[FRAME_UNIFORMS, CLUSTER_HEADERS, VIS_BUFFER],
             writes: &[],

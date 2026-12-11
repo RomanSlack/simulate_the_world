@@ -2,10 +2,10 @@
 id: world-state-0004
 layer: world-state
 title: Sim trait, world-time replay, state ids, prefix checkpoints and disk cache
-status: open
-owner:
+status: claimed
+owner: claude-agent-ws2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [world-state-0002]
 metric: world-state.replay_determinism_pass (toy sim) and cached load time
 ---

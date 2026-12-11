@@ -21,6 +21,8 @@
 [[vk::binding(3, 0)]] StructuredBuffer<float4> vertices;
 [[vk::binding(4, 0)]] StructuredBuffer<uint> triangles; // 3 x 8-bit local indices per triangle
 [[vk::binding(5, 0)]] RWStructuredBuffer<uint64_t> vis;
+// Culled path only (render-core-0005): visible cluster indices written by the cull pass.
+[[vk::binding(6, 0)]] StructuredBuffer<uint> visible;
 
 struct VsOut
 {
@@ -28,8 +30,22 @@ struct VsOut
     nointerpolation uint id : VIS_ID;
 };
 
+// All clusters: instance = cluster index.
 [shader("vertex")]
 VsOut vs_main(uint vid : SV_VulkanVertexID, uint cluster : SV_VulkanInstanceID)
+{
+    return raster_vertex(vid, cluster);
+}
+
+// Culled path: instance indexes the visible list. The id written to vis.buffer is still
+// the cluster's pool index, so culled and unculled renders are comparable bit for bit.
+[shader("vertex")]
+VsOut vs_list(uint vid : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID)
+{
+    return raster_vertex(vid, visible[instance]);
+}
+
+VsOut raster_vertex(uint vid, uint cluster)
 {
     VsOut o;
     ClusterHeader h = clusters[cluster];

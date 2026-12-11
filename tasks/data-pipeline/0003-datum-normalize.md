@@ -2,10 +2,10 @@
 id: data-pipeline-0003
 layer: data-pipeline
 title: Normalize stage with known-offset injection tests
-status: open
-owner:
+status: claimed
+owner: claude-agent-pipe
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [data-pipeline-0002]
 metric: pipeline/datum_injection_err_m
 ---

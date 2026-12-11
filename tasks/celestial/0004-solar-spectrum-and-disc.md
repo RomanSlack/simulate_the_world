@@ -2,10 +2,10 @@
 id: celestial-0004
 layer: celestial
 title: Solar spectrum, top-of-atmosphere irradiance per channel, limb-darkened disc radiance
-status: open
-owner:
+status: claimed
+owner: claude-agent-sky2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [celestial-0002]
 metric: celestial.solar_irradiance_err
 ---

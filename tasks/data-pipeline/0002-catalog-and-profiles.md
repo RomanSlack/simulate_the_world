@@ -2,10 +2,10 @@
 id: data-pipeline-0002
 layer: data-pipeline
 title: Source catalog with datum records, license classes and build profiles
-status: open
-owner:
+status: claimed
+owner: claude-agent-pipe
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [data-pipeline-0001]
 metric: pipeline/catalog_complete
 ---

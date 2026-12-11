@@ -2,10 +2,10 @@
 id: clouds-0002
 layer: clouds
 title: "libRadtran slab-cloud reference tables and Mie phase tables"
-status: open
-owner:
+status: claimed
+owner: claude-agent-cloudref
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [clouds-0001]
 metric: clouds.slab_reflectance_err (provides the reference)
 ---

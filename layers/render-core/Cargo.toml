@@ -13,6 +13,8 @@ glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 pollster.workspace = true
 serde_json.workspace = true
+# Depth ladder (render-core-0007): the blessed f64 to f32 path and depth policy.
+stw-core-coords = { path = "../core-coords" }
 # Only for the `windowed` example; off by default so workspace builds do not pull winit.
 winit = { workspace = true, optional = true }
 

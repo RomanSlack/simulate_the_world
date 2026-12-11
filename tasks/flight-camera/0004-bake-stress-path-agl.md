@@ -2,10 +2,10 @@
 id: flight-camera-0004
 layer: flight-camera
 title: "Bake stress-1000mph-100m heights from the DEM"
-status: open
-owner:
+status: claimed
+owner: claude-agent-coords3
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [flight-camera-0002, spikes-s4]
 metric: flight.stress_v_over_d_err
 ---

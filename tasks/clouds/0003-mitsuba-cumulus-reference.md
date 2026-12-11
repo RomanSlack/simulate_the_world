@@ -2,10 +2,10 @@
 id: clouds-0003
 layer: clouds
 title: "Mitsuba 3 path-traced cumulus reference scenes"
-status: open
-owner:
+status: claimed
+owner: claude-agent-cloudref
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [clouds-0002, clouds-0005]
 metric: clouds.flip_vs_pathtraced (provides the reference)
 ---

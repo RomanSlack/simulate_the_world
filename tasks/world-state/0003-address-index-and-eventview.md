@@ -2,10 +2,10 @@
 id: world-state-0003
 layer: world-state
 title: Morton address index, subtree_has_events and EventView
-status: open
-owner:
+status: claimed
+owner: claude-agent-ws2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [world-state-0002]
 metric: world-state.index_query_ns_p99
 ---

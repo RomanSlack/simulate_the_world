@@ -69,6 +69,34 @@ fn timings_arrive_late_and_cover_the_frame() {
 }
 
 #[test]
+fn timing_groups_share_one_span_and_per_pass_mode_times_everything() {
+    use stw_render_core::TimingMode;
+    let gpu = GpuContext::headless().unwrap();
+    let mut g = three_pass_graph(&gpu, 256);
+    g.set_timing_group("test.p1", "test.group");
+    g.set_timing_group("test.p2", "test.group");
+    let run = |g: &mut FrameGraph| {
+        for _ in 0..4 {
+            g.run_frame(&gpu).unwrap();
+        }
+        g.finish(&gpu);
+        g.drain_timings()
+    };
+    let grouped = run(&mut g);
+    assert_eq!(g.timing, TimingMode::Groups, "groups are the default");
+    for t in &grouped {
+        assert_eq!(t.passes.iter().map(|p| p.0).collect::<Vec<_>>(), ["test.group", "test.p3"]);
+        let cov = t.timer_coverage();
+        assert!(cov > 0.5 && cov <= 1.0 + 1e-9, "coverage {cov}");
+    }
+    g.timing = TimingMode::PerPass;
+    for t in run(&mut g) {
+        assert_eq!(t.passes.iter().map(|p| p.0).collect::<Vec<_>>(), ["test.p1", "test.p2", "test.p3"]);
+    }
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
+
+#[test]
 fn dispatch_guard_reports_in_report_mode() {
     let gpu = GpuContext::headless().unwrap();
     let mut g = FrameGraph::new(&gpu, 8);
@@ -166,4 +194,82 @@ fn visibility_buffer_matches_cpu_reference_and_is_deterministic() {
     assert!(c.covered > (w * h / 2) as u64, "scene should cover most of the screen");
     assert!(c.mismatch_frac() <= 0.001, "{c:?}");
     assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
+
+/// Culled (frustum + two-pass Hi-Z) and brute-force renders of the fixed-clusters scene
+/// (high depth complexity) must give the same visibility buffer, with and without history.
+#[test]
+fn culling_has_no_false_negatives_on_fixed_clusters() {
+    use stw_render_core::cull::{self, CullMode};
+    let (w, h) = (480, 270);
+    let gpu = GpuContext::headless().unwrap();
+    let (set, view_proj) = scene::fixed_clusters(7, 2000, w, h);
+    let mut g = FrameGraph::new(&gpu, 16);
+    let n = set.headers.len() as u32;
+    let mut c = cull::add_culled_visibility(&mut g, &gpu, w, h, n);
+    vis::upload_clusters(&mut g, &gpu, &set);
+    assert_eq!(
+        g.execution_order(&gpu).unwrap(),
+        [
+            "render.vis_clear",
+            "render.cull_reset",
+            "render.cull_main",
+            "render.vis_raster_hw",
+            "render.cull_hzb",
+            "render.cull_post",
+            "render.vis_raster_hw_post",
+            "render.vis_resolve"
+        ]
+    );
+    let all: Vec<u32> = (0..n).collect();
+    c.set_candidates(&g, &gpu, &all);
+    let delta = glam::Vec3::ZERO;
+    c.set_camera(&g, &gpu, view_proj, delta, CullMode::DrawAll, 0);
+    g.run_frame(&gpu).unwrap();
+    let brute = vis::read_vis_buffer(&mut g, &gpu);
+    let s0 = c.read_stats(&mut g, &gpu);
+    assert_eq!(s0.drawn_main, n);
+    // The brute-force culled path matches the CPU reference like the unculled path.
+    let (reference, _) = vis::cpu_reference(&set, view_proj, w, h);
+    assert!(vis::compare(&brute, &reference, w, h).mismatch_frac() <= 0.001);
+
+    c.reset_history();
+    let mut stats = Vec::new();
+    for frame in 1..4 {
+        c.set_camera(&g, &gpu, view_proj, delta, CullMode::FrustumOcclusion, frame);
+        g.run_frame(&gpu).unwrap();
+        let culled = vis::read_vis_buffer(&mut g, &gpu);
+        let s = c.read_stats(&mut g, &gpu);
+        let diff = brute.iter().zip(&culled).filter(|(a, b)| a != b).count();
+        eprintln!("frame {frame}: {s:?}, false negatives {diff} px");
+        assert_eq!(diff, 0, "frame {frame}");
+        assert_eq!(s.overflow, 0);
+        stats.push(s);
+    }
+    // No history on the first frame: nothing goes to the post pass. Later frames cull
+    // most of the depth complexity in the main pass.
+    assert_eq!(stats[0].drawn_post + stats[0].occluded, 0);
+    assert!(stats[2].occluded > n / 4, "{:?}", stats[2]);
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
+
+/// Depth ladder (render-core-0007), small version of the bench run: no wrong-order
+/// pixels at any decade with the near plane at 5%, and the conventional-depth fault
+/// injection with the near plane at 1e-6 of the distance is caught.
+#[test]
+fn depth_ladder_orders_every_decade_and_detects_the_fault() {
+    use stw_render_core::ladder::{self, LadderConfig};
+    let gpu = GpuContext::headless().unwrap();
+    let (w, h) = (320, 180);
+    let ok = ladder::run(&gpu, &LadderConfig::default(), w, h);
+    assert_eq!(ok.len(), 13);
+    for r in &ok {
+        assert!(r.compared_px > 1000, "{r:?}");
+        assert_eq!((r.wrong_order_px, r.missing_px), (0, 0), "{r:?}");
+    }
+    let fault = LadderConfig { near_fraction: Some(1e-6), conventional_depth: true, ..Default::default() };
+    let bad = ladder::run(&gpu, &fault, w, h);
+    let errors: u64 = bad.iter().map(|r| r.wrong_order_px).sum();
+    eprintln!("conventional depth, near 1e-6 d: {errors} wrong-order px over {} decades", bad.len());
+    assert!(bad.iter().all(|r| r.wrong_order_px > 0), "{bad:?}");
 }

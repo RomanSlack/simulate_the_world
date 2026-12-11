@@ -2,10 +2,10 @@
 id: world-state-0002
 layer: world-state
 title: Crate stw-world-state with the stw.event/1 schema, canonical JSON and BLAKE3 ids
-status: open
-owner:
+status: claimed
+owner: claude-agent-ws2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [world-state-0001]
 metric: world-state.event_bytes and event round-trip identity
 ---

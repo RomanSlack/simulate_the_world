@@ -2,10 +2,10 @@
 id: flight-camera-0005
 layer: flight-camera
 title: "Predicted poses for streaming prefetch"
-status: open
-owner:
+status: claimed
+owner: claude-agent-coords3
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [flight-camera-0003]
 metric: flight.predict_err_rel
 ---

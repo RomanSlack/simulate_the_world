@@ -149,6 +149,18 @@ impl GpuTimer {
         Some(PassQueries { set: &s.queries, begin, end: begin + 1 })
     }
 
+    /// Like [`GpuTimer::pass`] but returns only the indices, so a span of several passes
+    /// (a timing group) can write its begin and end on different passes. Get the query
+    /// set with [`GpuTimer::query_set`].
+    pub fn reserve(&mut self, name: &'static str) -> Option<(u32, u32)> {
+        self.pass(name).map(|q| (q.begin, q.end))
+    }
+
+    /// The query set of the frame being recorded, if it is timed.
+    pub fn query_set(&self) -> Option<&wgpu::QuerySet> {
+        self.current.map(|i| &self.slots[i].queries)
+    }
+
     /// Ends the frame: writes the frame-end timestamp and resolves into the readback buffer.
     pub fn end_frame(&mut self, encoder: &mut wgpu::CommandEncoder) {
         let Some(i) = self.current else { return };
@@ -198,6 +210,15 @@ impl GpuTimer {
                     for (k, p) in t.passes.iter_mut().enumerate() {
                         p.1 = ms(ticks[2 + 2 * k], ticks[3 + 2 * k]);
                     }
+                    // A timing group split by other passes reports the sum of its spans.
+                    let mut merged: Vec<(&'static str, f64)> = Vec::with_capacity(t.passes.len());
+                    for p in t.passes.drain(..) {
+                        match merged.iter_mut().find(|m| m.0 == p.0) {
+                            Some(m) => m.1 += p.1,
+                            None => merged.push(p),
+                        }
+                    }
+                    t.passes = merged;
                     self.ready.push_back(t);
                 }
                 FAILED => {
