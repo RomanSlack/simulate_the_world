@@ -2,7 +2,7 @@
 id: spikes-s14
 layer: spikes
 title: "S14: sagebrush steppe and Gambel oak scrub from 10 km to one leaf"
-status: review
+status: done
 owner: claude-agent-s14
 branch: worktree-agent-ac0b8459de5ca3bda
 claimed_at: 2026-12-10
