@@ -119,7 +119,7 @@ Per pixel the integral is exact per layer in ln J and ln P_v (log-mean of the bo
 - **Popping in the blade bands** (12 to 17% of pixels over 2 levels per frame at 480 x 270, S7 gate 1e-4): continuous widening of sub-pixel blades flips MSAA samples. Paths: widen in discrete hash-dithered steps only when a pruning level changes; or draw blades thinner than a pixel as coverage into a resolve buffer (S1b's compute rasterizer).
 - Structure tables are measured at a fixed sun for the hotspot (40 deg), at density 0.68 and bend 0.3 for the hotspot and the sunlit correction, and from 32 samples per blade. Varying density or bend changes them by an unmeasured amount.
 - Single scattering through the canopy is exact per layer, multiple scattering is one recollision factor; the reference stops at second order (about 2% missing in green).
-- Accuracy at 1080p, the eye observer's timing, shimmer and wind coherence vs reference need the GPU runs (`run-all.sh`; queued on the shared GPU when this was written). Wind coherence across levels holds by construction (one gust field; E1 reads it through the bend node, cut to the pixel footprint) but was not measured against the reference here.
+- Accuracy at 1080p, the eye observer's timing, shimmer and wind coherence vs reference were not run on the GPU (the shared queue was too long; rerun with `./run-all.sh stills ladder pop shimmer wind`, plus `bench.sh sunb "--sun b"` under the exclusive lock). Wind coherence across levels holds by construction (one gust field; E1 reads it through the bend node, cut to the pixel footprint) but was not measured against the reference here.
 - Species mix and some dimensions are UNVERIFIED (table above); optics are S8's hero blade tinted per species.
 
 ## Verdict
