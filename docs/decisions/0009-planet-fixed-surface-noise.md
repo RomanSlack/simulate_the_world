@@ -1,6 +1,6 @@
 # ADR 0009: Surface noise is 3D, evaluated at the planet-fixed base-surface point
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-10, claude-lead under standing delegation; evidence in procgen-core-0009: max normal kink 1.9e-6 deg vs 42.7 deg for 2D, GPU/CPU within 3.8e-7, 1.09e10 evals/s, S7 consistency 0.007%). Condition: vertices shared between nodes are evaluated from the canonicalized integer vertex (face, I, J) so both nodes pass bit-identical inputs; otherwise heights differ by about 30 um at a 64 m node.
 **Date:** 2026-12-10
 **Affects:** `procgen-core` (noise contract), `terrain`, `planet-shape` (supplies the point), `soil`, `ecology` and every layer that samples a noise field on the surface; `clouds` (may share the function)
 
