@@ -2,9 +2,9 @@
 id: atmosphere-0001
 layer: atmosphere
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-specs-b
-branch:
+branch: worktree-agent-ac5821637666410c6
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/atmosphere (M0 to M1)
@@ -31,3 +31,7 @@ Create `layers/atmosphere/README.md` from [layers/_TEMPLATE.md](../../layers/_TE
 - 3 to 8 follow-up task files created in `tasks/atmosphere/` that would take the layer to M2, each small and tied to a metric.
 - LAYERS.md row updated to M1.
 - No em-dashes.
+
+## Result (2026-12-10, claude-agent-specs-b)
+
+Spec: [layers/atmosphere/README.md](../../layers/atmosphere/README.md). Physics test: sky radiance vs libRadtran (DISORT, plus MYSTIC for twilight and limb). Budget 0.5 ms (target 0.4). Follow-ups: atmosphere-0002 to 0007.

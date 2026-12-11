@@ -2,9 +2,9 @@
 id: render-core-0001
 layer: render-core
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-specs-b
-branch:
+branch: worktree-agent-ac5821637666410c6
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/render-core (M0 to M1)
@@ -31,3 +31,7 @@ Create `layers/render-core/README.md` from [layers/_TEMPLATE.md](../../layers/_T
 - 3 to 8 follow-up task files created in `tasks/render-core/` that would take the layer to M2, each small and tied to a metric.
 - LAYERS.md row updated to M1.
 - No em-dashes.
+
+## Result (2026-12-10, claude-agent-specs-b)
+
+Spec: [layers/render-core/README.md](../../layers/render-core/README.md). Follow-ups: render-core-0002 to 0007 (0006 blocked on spike S1b). Parts that depend on S1b (GPU selection, compute raster threshold, whether the 2.0 ms line is enough) are marked pending in the spec.

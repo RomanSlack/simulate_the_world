@@ -2,7 +2,7 @@
 
 The master checklist. Every piece of the simulation is a **layer** with its own spec, contract, benchmarks, and maturity level. Swarms claim a layer (or a task inside one) and climb it.
 
-A layer's home is `layers/<id>/`. A layer with no folder yet has not been specced; creating its folder from [layers/_TEMPLATE.md](layers/_TEMPLATE.md) is a valid first task.
+A layer's home is `layers/<id>/`, except the two tools: `bench` lives in `bench/` and `data-pipeline` in `pipeline/` (ARCHITECTURE.md section 10). A layer with no folder yet has not been specced; creating its folder from [layers/_TEMPLATE.md](layers/_TEMPLATE.md) is a valid first task.
 
 ## Maturity ladder
 
@@ -26,10 +26,10 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
 | [x] | `core-coords` | Coordinates, precision, floating origin, time | all | yes | M1 |
-| [ ] | `render-core` | GPU device, frame graph, visibility, culling, upscaling | all | yes | M0 |
+| [x] | `render-core` | GPU device, frame graph, visibility, culling, upscaling | all | yes | M1 |
 | [ ] | `streaming` | Tile/chunk lifecycle, caches, async generation, VRAM budget | all | yes | M0 |
 | [ ] | `data-pipeline` | Ingest real Earth data into engine tiles | B0-B3 | yes | M0 |
-| [ ] | `bench` | Headless runner, camera paths, scorecards, gate | all | yes | M0 |
+| [x] | `bench` | Headless runner, camera paths, scorecards, gate (spec in [bench/README.md](bench/README.md), not `layers/`) | all | yes | M1 |
 | [x] | `procgen-core` | Deterministic coordinate-seeded noise and hashing, shared by all layers | all | yes | M1 |
 
 ## Planet
@@ -50,7 +50,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [ ] | `atmosphere` | Physically based scattering, aerial perspective, haze | all | yes | M0 |
+| [x] | `atmosphere` | Physically based scattering, aerial perspective, haze | all | yes | M1 |
 | [ ] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M0 |
 | [ ] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 | yes | M0 |
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
@@ -113,7 +113,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [ ] | `flight-camera` | Speed-adaptive flight from orbit to millimeters | all | yes | M0 |
+| [x] | `flight-camera` | Speed-adaptive flight from orbit to millimeters | all | yes | M1 |
 | [ ] | `xr` | VR via OpenXR | all | | M0 |
 | [ ] | `hardware-tiers` | Quality scaling for weaker and stronger hardware | all | | M0 |
 | [ ] | `time-slider` | Time of day, seasons, and later deep time (Lake Bonneville) | all | | M0 |

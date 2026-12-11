@@ -1,0 +1,188 @@
+# Layer: Flight camera (`flight-camera`)
+
+**Maturity:** M1 (Specced)
+**Bands:** all (B0 to B6)
+**Depends on:** `core-coords` (f64 ECEF, local frames, sim clock), `planet-shape` (ellipsoid, geodetic conversion), a nearest-surface distance query (from `terrain` at B0 to B4, from the hero object at B5 to B6; see Inputs)
+**Depended on by:** `render-core` (view and projection), `streaming` (predicted poses for prefetch), `bench` (path playback), `camera-optics` (FOV, focus distance), `app` (interactive flight)
+
+## Purpose
+
+Moves the viewpoint from orbit to micrometres: the speed model, interactive controls, and deterministic playback of recorded camera paths. It publishes one camera state per frame (f64 pose, FOV, near plane, distance to surface, speed) and short-horizon predicted poses. It is **not** responsible for coordinate frames and precision (`core-coords`), exposure, lens, depth of field or microscope look (`camera-optics`), or the content of the bench's paths (the path *files* belong to `bench`; this layer owns the path *format* and its evaluator).
+
+## Decision: speed model (resolves ARCHITECTURE.md open question 1)
+
+**Recommendation: speed proportional to distance from the nearest surface, `v = k * d`, with a cap on `v / d` (the load), not on `v`. "1000 mph" becomes one stress segment on the bench, not a speed limit.**
+
+The two options in ARCHITECTURE.md section 11 are both wrong as written:
+
+1. **Constant 1000 mph (447 m/s) cannot be The Dive.** From 10,000 km it takes 22,370 s (6.2 hours) to reach the ground; even from ISS altitude (420 km) it takes 16 minutes. At orbit nothing on screen visibly moves. The README's line "you fly toward North America at a thousand miles an hour" describes a feeling, not a speed.
+2. **"Proportional, capped at 1000 mph" (the current default) is just as broken.** With any rate that makes the dive watchable (k = 0.46 /s, below), `k * d` exceeds 447 m/s at every distance above 971 m. The cap would bind across all of B0 to B2 and turn the orbital descent back into the 6-hour flight of option 1.
+
+What actually governs cost is `v / d`. Research 02 ("churn per second is about v / d") and ARCHITECTURE.md section 4 both say so. S1 measured it: at 447 m/s and 100 m (v/d = 4.47 /s), terrain needed 192 new clusters per frame (p50) and 0.035 ms of generation ([S1](../../spikes/s1-live-geometry/README.md)). Perception follows the same quantity: observers judge self-motion speed mainly from global optical flow rate, speed divided by eye height ([Larish and Flach 1990](https://doi.org/10.1037/0096-1523.16.2.295)). So the speed model limits `v / d`.
+
+| Constant | Value | Source / reasoning |
+|---|---|---|
+| Default rate `k` (interactive and The Dive) | **0.46 /s** = one decade of distance per 5 s | 12 decades (10^7 m to 10^-5 m) in 60 s, the Dive length proposed in research 04 section 6. For comparison, Eames' *Powers of Ten* (1977) moves one decade per 10 s (k = 0.23 /s) |
+| Load cap `R_max` on `v / d` | **4.47 /s** (initial) | Exactly the S1 stress case (447 m/s at 100 m), the highest load measured so far. It is a tunable constant, to be raised when the bench shows generation headroom (S1 used 2% of the 1.5 ms generation line for terrain; grass and trees are unmeasured) |
+| User range for `k` | 0.046 /s to `R_max`, scroll steps of x1.25 | Slowest: one decade per 50 s for inspection |
+| Distance floor `d_min` | 10 um | Bottom of B6 (ARCHITECTURE.md section 3) |
+
+Consequences you can check:
+- At ground level (eye height 1.7 m) the cap allows 7.6 m/s, a run. Skimming grass at highway speed (30 m/s at 1.2 m, v/d = 25 /s) is 5.6x over the cap: the bench has to show headroom before that is allowed.
+- The Dive at k = 0.46 /s passes 1000 mph once, at d = 971 m. The bench stress path still flies 1000 mph at 100 m on purpose (see below), at 9.7x the Dive's load.
+
+## What reality looks like
+
+Real moving observers expressed as `v / d` (speed over height above the surface), the quantity this layer limits:
+
+| Observer | Speed | Height | v / d | Source |
+|---|---|---|---|---|
+| ISS | 7.66 km/s | 420 km | 0.018 /s | NASA ISS facts (orbital speed about 28,000 km/h) |
+| Airliner cruise | about 250 m/s | 11 km | 0.023 /s | Typical Mach 0.78 to 0.85 at FL350 |
+| *Powers of Ten* zoom | n/a | n/a | 0.23 /s | Eames 1977: factor 10 per 10 s |
+| **The Dive (proposed)** | 0.46 * d | any | **0.46 /s** | This spec |
+| Walking | 1.4 m/s | 1.6 m eye height | 0.9 /s | Typical preferred walking speed |
+| Low-level military jet | about 230 m/s (450 kt) | 76 m (250 ft, UK low-flying minimum) | 3.0 /s | UK MOD low-flying system limits (UNVERIFIED exact figures) |
+| **Bench stress case** | 447 m/s | 100 m | **4.47 /s** | ARCHITECTURE.md sections 1 and 4; S1 |
+| Car on a highway | 30 m/s | 1.2 m eye height | 25 /s | Drivers look far ahead; the near ground is a blur |
+
+Other physical facts the layer must respect:
+- 1000 mph is 447 m/s, 4.47 m per frame at 100 FPS (ARCHITECTURE.md section 1).
+- The precision scheme it feeds is verified: anchor-relative f32 with f64 camera keeps on-screen error at 3.4e-4 to 6.0e-4 px from 10^7 m to 10^-5 m, with a reversed-Z infinite projection and a near plane at 5% of height ([S0](../../spikes/s0-first-light/README.md)).
+- Distance to the nearest surface is not altitude. Over Twin Peaks (Broads Fork, 3,453 m, 40.5958 N 111.7311 W, research 03) the surface is 2.1 km above the valley floor (about 1,300 m). Bands are keyed by distance to the surface (ARCHITECTURE.md section 3).
+- Terrain distance can jump: flying off the Wasatch front, the ground drops by 1.5 to 2 km within a few hundred metres. `v = k * d` would multiply speed by 5 to 10 in under a second unless `d` is filtered (see speed model below).
+
+## Representation per scale band
+
+Speeds at the Dive rate k = 0.46 /s, and at the load cap R_max = 4.47 /s. Time in band is for the full 60 s Dive.
+
+| Band | Distance d | v at k = 0.46 /s | v at cap | Time in band | Near plane (0.05 d) | Pose frame | Handoff to next band |
+|---|---|---|---|---|---|---|---|
+| B0 | 10,000 km to 200 km | 4,600 km/s to 92 km/s | 10x | 8.5 s | 500 km to 10 km | ECEF, anchor-relative (S0) | `d` switches from ellipsoid height to terrain-surface distance once terrain is resident; no visible change because both agree within the DEM error at this range |
+| B1 | 200 km to 10 km | 92 km/s to 4.6 km/s | 10x | 6.5 s | 10 km to 500 m | same | none needed; continuous |
+| B2 | 10 km to 1 km | 4.6 km/s to 460 m/s | 10x | 5 s | 500 m to 50 m | same | none needed; Dive passes 1000 mph at 971 m |
+| B3 | 1 km to 100 m | 460 to 46 m/s | 4.5 km/s to 447 m/s | 5 s | 50 m to 5 m | same | none needed; stress segment lives at the B3/B4 edge |
+| B4 | 100 m to 1 m | 46 to 0.46 m/s | 447 to 4.5 m/s | 10 s | 5 m to 5 cm | same | `d` source switches from terrain query to the hero object's query when `core-coords` promotes a hero frame. The f64 pose is re-expressed in the hero frame with no jump (metric `flight.frame_switch_jump_px`) |
+| B5 | 1 m to 1 mm | 0.46 m/s to 0.46 mm/s | 10x | 15 s | 5 cm to 50 um | hero object local frame (`core-coords`) | none needed; same hero frame |
+| B6 | 1 mm to 10 um | 0.46 mm/s to 4.6 um/s | 10x | 10 s | 50 um to 0.5 um | hero frame, possibly re-centred | terminal; `d` clamps at 10 um |
+
+## Speed model and controls (interactive)
+
+```
+d_raw      = nearest_surface_distance(position)          // input query, metres, f64
+d_eff      = d_raw                                        if d_raw < d_eff_prev   (drop instantly: safety)
+           = d_eff_prev + (d_raw - d_eff_prev) * (1 - exp(-dt / 0.5 s))   otherwise (rise smoothly)
+d_eff      = max(d_eff, 10 um)
+speed      = min(k, R_max) * d_eff                        // k eased over 0.25 s when the user changes it
+velocity   = speed * input_direction (unit, from keys/mouse; zero when idle)
+```
+
+Approaching a surface at `v = k * d` decays exponentially, so the camera never touches it. There is no collision system. Rotation is mouse-look (yaw, pitch, roll about the camera axes); roll is levelled to the local up vector unless the user disables it. Inputs are sampled once per frame; the camera has no wall-clock dependence (rule 3). In playback the sim clock is frame N at t = N / 100 s (research 04 section 4).
+
+## Path format and playback (`stw.path/1`)
+
+Path files live in `bench/paths/<name>.path.toml` (owned by `bench`). This layer parses and evaluates them. A path is a list of segments; each segment is one of two kinds:
+
+- `orbit`: keyframes `{ t, target = [lat_deg, lon_deg, h_ellipsoid_m], range_m, heading_deg, pitch_deg, roll_deg, fov_y_deg }`. Camera = target + range along minus the view direction. `ln(range)` is interpolated with a monotone cubic (Fritsch-Carlson, no overshoot), so a dive is linear in log distance like S0's. Target moves by centripetal Catmull-Rom in ECEF.
+- `fly`: keyframes `{ t, position = [lat_deg, lon_deg, h_ellipsoid_m], heading_deg, pitch_deg, roll_deg, fov_y_deg }`. Position by centripetal Catmull-Rom in ECEF. Constant-speed segments are written as keyframes every 1 s with exact spacing.
+
+Orientation is quaternion slerp in both kinds. All evaluation is f64; the pose for frame N is a pure function of (path file bytes, N). The path loader rejects a file where adjacent segments do not join in position and velocity within 1e-6 relative.
+
+### The bench stress path: `stress-1000mph-100m`
+
+This is the definition `bench` uses (bench/README.md links here):
+
+| Segment | Frames (100 FPS) | Motion | Scored as |
+|---|---|---|---|
+| warm | 0 to 299 (3 s) | hover at 30 km above the start point, nadir view | excluded (clock and cache warm-up) |
+| approach | 300 to 1,299 (10 s) | `orbit` dive from 30 km to 100 m AGL at log rate (2.48 decades in 10 s) | `approach` |
+| **stress** | 1,300 to 2,299 (10 s) | `fly`: level, **447.04 m/s at 100 m AGL**, heading 180 deg (south), pitch -15 deg, FOV 60 deg vertical; 4.47 km | `stress` |
+| exit | 2,300 to 2,599 (3 s) | decelerate at constant `v / d` to 2 m AGL | `exit` |
+
+- Start of the stress segment: 40.700 N, 111.960 W (Salt Lake Valley floor, west of the Jordan River, about 1,300 m elevation per research 03 anchors). Provisional: the bake task checks that terrain along the 4.47 km track stays within 1,280 to 1,400 m on Copernicus GLO-30.
+- AGL is baked: ellipsoidal heights in the file are DEM height (GLO-30, the `open` profile) plus geoid undulation plus 100 m, smoothed to keep heading and pitch constant. AGL at runtime is measured and logged, never assumed. Accept AGL within 100 +/- 10 m on the engine's own terrain.
+- v / d on the stress segment is 4.47 /s, the current `R_max`, so playback is exactly at the cap.
+- Sun: 2026-06-21 18:00 UTC (local noon MDT, high sun), so shadows are short and the run measures geometry and generation load, not shadow cost. A low-sun variant can be added later as a separate path.
+- Before real terrain exists (Phase 1 start) the same path runs over the procedural S1-style terrain with `h` taken relative to it; the scorecard records which terrain source was used.
+
+### Phase 1 Dive path: `dive-orbit-to-valley`
+
+`orbit` segment, target Twin Peaks (40.5958 N, 111.7311 W), range from 10^7 m to 2 m above the summit at k = 0.46 /s (6.7 decades, 33.5 s), pitch easing from -85 deg to -20 deg. Plus 3 s warm-up hover. The full `dive-orbit-to-grass` (to 10 um, 60 s) extends the same segment when B5 and B6 exist.
+
+## Inputs
+
+- `core-coords`: `WorldPos` (f64 ECEF), local frame ids and transforms (`frame_of(pos)`, `to_frame(pos, frame)`), sim tick (u64 frame index; t = N / 100 s).
+- `planet-shape`: WGS84 geodetic to ECEF and back; local up vector.
+- Nearest-surface query: `fn nearest_surface_distance(pos: WorldPos) -> Option<f64>` (metres), CPU-callable, at most 0.1 ms per call, answered from resident data (never blocks on generation). `terrain` provides it at B0 to B4 from its coarsest resident node; the promoted hero object provides it at B5 to B6. If no answer, fall back to height above the ellipsoid. Neither layer is specced yet; this is the contract this layer asks them for.
+- Path files from `bench/paths/`.
+- Input events from `app` (keys, mouse deltas, scroll).
+
+## Outputs (contract)
+
+```rust
+pub struct CameraState {
+    pub frame_index: u64,          // N; sim time t = N / 100 s
+    pub position: WorldPos,        // f64 ECEF, metres
+    pub orientation: DQuat,        // f64, camera-to-ECEF; -Z forward, +Y up
+    pub fov_y_rad: f32,            // vertical FOV; default 60 deg
+    pub near_m: f64,               // 0.05 * d_eff (S0); reversed-Z, infinite far
+    pub d_raw_m: f64,              // nearest-surface distance this frame
+    pub d_eff_m: f64,              // filtered distance used for speed and near plane
+    pub d_source: DistanceSource,  // Ellipsoid | Terrain | Hero(object id)
+    pub velocity: DVec3,           // f64 ECEF, m/s
+    pub v_over_d: f64,             // |velocity| / d_eff, 1/s; <= R_max in interactive mode
+    pub band: Band,                // B0..B6 from d_eff (ARCHITECTURE.md section 3 thresholds)
+    pub band_blend: f32,           // 0..1 inside a band overlap zone
+    pub mode: CameraMode,          // Interactive | Playback { path_id, segment }
+}
+
+pub trait CameraPrediction {
+    /// Predicted pose at frame_index + frames_ahead (1..=60). Exact in playback,
+    /// constant-velocity-in-log-distance extrapolation in interactive mode.
+    fn predict(&self, frames_ahead: u32) -> CameraState;
+}
+
+pub fn evaluate_path(path: &PathFile, frame_index: u64) -> CameraState; // pure, deterministic
+pub fn pose_hash(states: &[CameraState]) -> u64;                        // FNV-64 over f64 bit patterns
+```
+
+Guarantees: `evaluate_path` is bit-identical for the same file and frame on any machine (pure f64 CPU math, no FMA-sensitive library calls in the hot path). `v_over_d <= R_max` in interactive mode. `near_m` never exceeds 0.05 * d_eff. The view matrix uploaded to the GPU is built by `render-core` from `orientation` only (no translation, S0); positions are camera-relative via `core-coords`.
+
+## Budgets
+
+- GPU time: **0 ms** (CPU only).
+- CPU: at most 0.05 ms per frame on the main thread for update plus prediction, excluding the distance query (which is charged to its provider, at most 0.1 ms).
+- VRAM: 0 MB. RAM: under 1 MB (paths are small).
+- Disk: 0 (path files live in `bench/`).
+- Indirect cost it controls: the generation and streaming load of every other layer scales with `v_over_d`. That is why `R_max` exists and why raising it needs a bench result.
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `flight.pose_hash_stable` (determinism, physics/data class) | `dive-orbit-to-valley`, `stress-1000mph-100m`: evaluate twice in separate processes, and on llvmpipe CI vs the reference machine | identical hash, 100% | not measured |
+| `flight.stress_v_over_d_err` (data accuracy) | `stress-1000mph-100m`, stress segment | measured v/d within 4.47 /s +/- 2%, AGL within 100 +/- 10 m | not measured |
+| `flight.v_over_d_max_interactive` | scripted input replay `bench/scenes/flight-camera/cliff-dive.input` (full throttle off the Wasatch front, then into the valley floor) | max v/d <= R_max = 4.47 /s; speed ramp after the cliff edge reaches 63% in 0.5 +/- 0.05 s | not measured |
+| `flight.frame_switch_jump_px` | `macro-blade` path through the B4 to B5 hero-frame switch | worst on-screen jump of fixed world points <= 0.01 px (S0 measured 6e-4 px within one frame) | not measured |
+| `flight.predict_err_rel` | `dive-orbit-to-valley` played with interactive predictor (not the exact path) | position error at +20 frames <= 1% of d | not measured |
+| `pass.flight_camera_cpu_ms` p99 | all golden paths | <= 0.05 ms | not measured |
+
+## Reference material for evaluation
+
+- Larish, J. F., and Flach, J. M. (1990). Sources of optical information useful for perception of speed of rectilinear self-motion. *J. Exp. Psychol.: Human Perception and Performance* 16(2), 295-302. Basis for using v / d (eye heights per second).
+- Eames, C. and R. (1977). *Powers of Ten* (film): the constant-log-rate zoom reference, one decade per 10 s.
+- Fu, C.-W., and Hanson, A. J. (2007). A transparent interface to the multiscale universe (power-scaled coordinates), IEEE TVCG (research 02 section 7).
+- Spike S0 (precision, near plane rule) and S1 (stress-case load), linked above.
+- Real low-altitude flight footage at known speed and height (evaluation only), for a later perceptual check that 1000 mph at 100 m "reads" as that speed once motion blur exists (`camera-optics`).
+
+## Open questions
+
+1. **Owner decision needed on the speed model.** This spec recommends `v = k d` with a cap on `v / d`. It also states that both options in ARCHITECTURE.md section 11 question 1 are internally inconsistent: constant 1000 mph makes the dive 6 hours long, and a 1000 mph cap binds above 971 m. If accepted, update section 11 and the README line "fly toward North America at a thousand miles an hour" to describe a feeling, or tie it to the stress segment.
+2. Is a 7.6 m/s ground-level limit acceptable for interactive play? Raising `R_max` is a bench question (generation headroom for grass and shrubs), not a camera question.
+3. The nearest-surface query at B5 and B6 depends on a hero-object contract that does not exist yet (`core-coords`, `grass`, `micro-plant`). Until it does, the camera falls back to terrain distance, which is wrong below about 1 m in grass.
+4. FOV default of 60 deg vertical (research 02 used it) gives 91.5 deg horizontal at 16:9, wide for a landscape photo. `camera-optics` may want a narrower default for photo-matched views; the bench must record FOV in every scorecard.
+5. Who owns the sun position for bench paths: the path file (as above) or `celestial`'s defaults? Proposed: the path file names a UTC time, `celestial` computes the direction.
+
+## Log
+
+- 2026-12-10: spec written (claude-agent-specs-b). Speed model recommendation and stress-path definition. M0 to M1.

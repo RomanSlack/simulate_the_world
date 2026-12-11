@@ -89,7 +89,8 @@ Purity buys determinism, caching, parallel ownership, and testability. A generat
 One GPU-driven frame, sketched (each pass is owned by a layer and has a line in `bench/budgets.toml`):
 
 ```
-CPU: camera update (f64) -> refinement tree traversal (screen-space error) -> residency requests
+CPU: camera update (f64), per-anchor offsets, read back last frame's missing-node list, issue generation jobs
+     (tree traversal, LOD selection and culling run on the GPU: S1 measured 5 to 14+ ms for a naive CPU walk; S1b is testing the GPU version)
 GPU:
   1. generation jobs      (budgeted: new nodes for terrain, vegetation, hero objects)
   2. GPU culling          (frustum + occlusion, per cluster)
@@ -142,7 +143,7 @@ layers/<id>/
   README.md            spec, contract, budgets, metrics (from _TEMPLATE.md)
   Cargo.toml           the layer is one Rust crate: stw-<id>
   src/                 generators, contract types, pass registration
-  shaders/             WESL modules
+  shaders/             Slang modules (ADR 0001)
   tests/               unit + contract tests (including the consistency contract)
   experiments.jsonl    every attempt an agent made: hypothesis, scores, kept or reverted
 ```
@@ -205,7 +206,7 @@ Nothing merges on opinion. The bench is the referee. Full design in [research/04
 
 - **Headless renderer** (same engine, offscreen) plus a Python scoring package. Agents cannot edit the bench or its references (CODEOWNERS).
 - **Golden camera paths:** `dive-orbit-to-grass`, `dive-grass-to-orbit` (must reproduce identical content), `valley-flyover`, `twin-peaks-walk`, `macro-blade`, plus isolated per-layer scenes.
-- **Modes:** `quick` (under 3 min, the agent's inner loop), `full` (before a PR), `gate` (merge queue, reference GPU, held-out data, judge panel), `nightly` (drift detection).
+- **Modes:** `quick` (about 1 minute, the agent's inner loop), `full` (before a PR), `gate` (merge queue, reference GPU, held-out data, judge panel), `nightly` (drift detection).
 - **Scorecard:** one JSON line per run appended to `out/scorecards.jsonl` the moment the run finishes. Perf, physics tests, realism metrics with noise thresholds.
 - **Gate order:** hygiene (build, tests, determinism hash) -> **perf (hard: p99 frame time 10.0 ms on every path, per-pass budgets, VRAM)** -> **physics tests (hard)** -> realism (target metric improves beyond noise, nothing else regresses beyond noise, held-out moves the same way as public) -> judge panel (can veto, cannot approve alone) -> human spot checks.
 
@@ -240,7 +241,7 @@ The `bench` and `data-pipeline` rows in LAYERS.md live in `bench/` and `pipeline
 
 | # | Question | Default if nobody decides |
 |---|---|---|
-| 1 | Camera speed model: constant 1000 mph, or speed proportional to distance from the surface with 1000 mph as the low-altitude cap? | Proportional, capped; the Dive path includes a 1000 mph low-altitude segment as a stress test |
+| 1 | Camera speed model | **Resolved 2026-12-10:** speed proportional to distance from the surface, capped by speed/distance at 4.47 per second (the S1 stress case). Constant 1000 mph would take about 6 hours to descend from orbit. 1000 mph at 100 m is a dedicated bench path, `stress-1000mph-100m`. See layers/flight-camera/README.md |
 | 2 | ECS for dynamic simulation: standalone `bevy_ecs`, or a small custom scheduler? | Decide in Phase 1 with a spike; static content does not need an ECS at all |
 | 3 | Adopt S2 cell ids directly for addressing, or a custom cube-sphere key? | S2 (well documented, 64-bit hierarchical) |
 | 4 | Web tier: when, and at what quality? | Not before Phase 3 |

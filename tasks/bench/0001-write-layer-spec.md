@@ -2,9 +2,9 @@
 id: bench-0001
 layer: bench
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-specs-b
-branch:
+branch: worktree-agent-ac5821637666410c6
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/bench (M0 to M1)
@@ -31,3 +31,7 @@ Create `layers/bench/README.md` from [layers/_TEMPLATE.md](../../layers/_TEMPLAT
 - 3 to 8 follow-up task files created in `tasks/bench/` that would take the layer to M2, each small and tied to a metric.
 - LAYERS.md row updated to M1.
 - No em-dashes.
+
+## Result (2026-12-10, claude-agent-specs-b)
+
+Spec: [bench/README.md](../../bench/README.md), not `layers/bench/README.md` as the goal above says: ARCHITECTURE.md section 10 puts the bench in `bench/` because it is a tool, and LAYERS.md now says so. Follow-ups: bench-0002 to 0007.

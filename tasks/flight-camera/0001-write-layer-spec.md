@@ -2,9 +2,9 @@
 id: flight-camera-0001
 layer: flight-camera
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-specs-b
-branch:
+branch: worktree-agent-ac5821637666410c6
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/flight-camera (M0 to M1)
@@ -31,3 +31,7 @@ Create `layers/flight-camera/README.md` from [layers/_TEMPLATE.md](../../layers/
 - 3 to 8 follow-up task files created in `tasks/flight-camera/` that would take the layer to M2, each small and tied to a metric.
 - LAYERS.md row updated to M1.
 - No em-dashes.
+
+## Result (2026-12-10, claude-agent-specs-b)
+
+Spec: [layers/flight-camera/README.md](../../layers/flight-camera/README.md). Recommends v = k d with a cap on v/d (4.47 /s), resolving ARCHITECTURE.md open question 1 pending the owner; defines the bench stress path `stress-1000mph-100m`. Follow-ups: flight-camera-0002 to 0006 (0006 deferred).
