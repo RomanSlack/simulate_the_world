@@ -1,4 +1,4 @@
-# stw: The Dive skeleton app (render-core-0009)
+# stw: The Dive app (render-core-0009, -0010)
 
 The one app the layers plug into. It opens a window and runs **one** render-core frame graph containing every shipped layer, connected only through each layer's published contract. Layers that do not exist yet have named, empty slots in the graph at their place in the frame and are listed on the overlay. Shading is crude on purpose: the point is that the pieces run together, live, inside the frame budget, and that each new layer has a socket to plug into.
 
@@ -6,7 +6,7 @@ The one app the layers plug into. It opens a window and runs **one** render-core
 
 ```sh
 CARGO_BUILD_JOBS=4 nice -n 19 cargo build --release -p stw-app
-tools/gpu-lock --shared target/release/stw                      # window, golden path on loop
+tools/gpu-lock --shared target/release/stw                      # window, the WGS84 dive on loop
 tools/gpu-lock --shared target/release/stw --fly                # start in interactive flight
 tools/gpu-lock --shared target/release/stw --frames 2400:4278   # only the last part of the path
 ```
@@ -19,7 +19,7 @@ Options:
 
 | Option | Meaning |
 |---|---|
-| `--path NAME\|FILE` | path under `bench/paths/` (default `dive-orbit-to-valley`) |
+| `--path NAME\|FILE` | path under `bench/paths/` (default `dive-orbit-to-valley-wgs84`, see "Golden path" below) |
 | `--planet sphere\|wgs84` | planet the path is evaluated on (default `wgs84`, see "Golden path" below) |
 | `--frames A:B`, `--step N` | path frame range and frames advanced per rendered frame |
 | `--once` | stop at the end of the path instead of looping (timing runs) |
@@ -27,8 +27,8 @@ Options:
 | `--utc YYYY-MM-DDTHH:MM` | time for the Sun (default 2026-10-01T22:30, sun about 28 deg up) |
 | `--stats FILE.jsonl` | one record per frame and per GPU timing, flushed as they arrive; `FILE.summary.json` at the end |
 | `--per-pass` | time every pass instead of pass groups (profiling mode, costs about 2 us per pass) |
-| `--sync-select` | terrain selection on the render thread (deterministic, slow: 20 to 200 ms per frame) |
-| `--target-px`, `--margin` | terrain selection error target and frustum widening for async selection |
+| `--target-px` | terrain selection target (projected cell size in px, default 4) |
+| `--page-uploads N` | terrain page uploads per frame (default 256) |
 | `--no-placeholders` | leave the empty slots out (to measure their cost) |
 | `--headless` | no window; `--record OUT.mp4` pipes frames to ffmpeg (readback makes its timings invalid), `--shots 200,4277 --warm 30` writes PPM stills |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
@@ -39,18 +39,19 @@ Registration order equals execution order (the graph orders passes from declared
 
 | Pass(es) | Owner | What it contributes now |
 |---|---|---|
-| `terrain.generate`, `terrain.draw_forward` | terrain | The real Wasatch from the page pyramid (1 m lidar to 30 m GLO-30), CDLOD clusters, forward Lambert shade, terrain's own height haze. Selection runs on the CPU (see bottlenecks). |
+| `terrain.page_bounds`, `terrain.select`, `terrain.sel_readback`, `terrain.generate`, `terrain.draw_forward` | terrain | The real Wasatch from the page pyramid (1 m lidar to 30 m GLO-30). Selection is GPU-driven (terrain-0003, `TerrainGpu::prepare_gpu`; the CPU only applies 1 to 3 frame old feedback: page uploads, slots, generation jobs). Forward Lambert shade lit by the atmosphere's sun and SH9 sky light (see `app.surface_resolve`); terrain's own haze is off. |
 | `app.terrain_bridge` | app glue | Copies terrain's depth into `vis.depth` and its 8-bit colour into `app.surface_ldr` (terrain's targets have no `TEXTURE_BINDING`; contract request 1). |
 | `vegetation.envelope`, `terrain_micro.raster` | placeholders | Empty. Declare `vis.depth` writes so they sit in the geometry phase. |
 | `lighting.inputs` | placeholder | Empty. Reads `vis.depth`, writes `light.placeholder` (lighting-gi horizon pages, sky, sun). |
-| `app.surface_resolve` | app, stands in for material resolve | `color.hdr = terrain shade x E_sun / pi x pre_exposure`. `E_sun` is the ground irradiance under the camera: atmosphere's CPU transmittance (`sun_irradiance_at`) times celestial's top-of-atmosphere irradiance, faded below the horizon. |
+| `app.surface_resolve` | app, stands in for material resolve | `color.hdr = albedo / pi x (E_sun max(n.l, 0) + E_sky f(n)) x pre_exposure`, recovered from terrain's 8-bit shade (`engine::Lighting`). `E_sun`: atmosphere's transmittance (`sun_irradiance_at`, the CPU twin of `sun_radiance`) times celestial's top-of-atmosphere irradiance at the ground under the camera, faded out from +2 to -6 deg. `E_sky`: `atmosphere.sky_sh9` read back (1 to 3 frames late) and evaluated as `sky_irradiance(up)`; `f(n)` is terrain's `0.6 + 0.4 n.up`. Exact on horizontal ground within one sRGB step (unit test). |
 | `water.surface` | placeholder | Empty, read-write `color.hdr`. |
-| `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, sky radiance written where `vis.depth == 0`. |
-| `atmosphere.aerial`, `clouds.march`, `celestial.sky`, `render.taau` | placeholders | Empty. |
+| `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, SH9 and aerial-perspective froxels; the composite writes the sky where `vis.depth == 0` and applies aerial perspective (per-pixel transmittance, froxel or marched in-scatter) to every geometry pixel (atmosphere-0005, -0007). |
+| `app.sky_sh9_readback` | app glue | Copies the 144-byte `atmosphere.sky_sh9` into a 3-buffer mapped ring for the CPU (terrain takes its sky light as a `Look` constant). |
+| `clouds.march`, `celestial.sky`, `render.taau` | placeholders | Empty. |
 | `camera_optics.*` (6 passes) | camera-optics | GPU luminance histogram (read back 2 to 3 frames late), observer, bloom blur, sensor response and sRGB into `color.display`. The app meters the histogram (5 to 95% geometric mean), smooths it in log space (tau 0.4 s) and feeds `ExposureProgram::handheld()`; the same `pre_exposure` goes to the sky, the resolve and the optics. |
 | `app.present` | app glue | Scales `color.display` to the window and draws the overlay (5x7 code font, one storage buffer of text cells). |
 
-Other layers used on the CPU: **flight-camera** (path playback via `evaluate_path_with`, interactive `InteractiveCamera`, `v = k d`, distance from the app's `TerrainSurface`), **celestial** (`SkyState` for the chosen UTC: sun direction from the camera position, azimuth and elevation, TOA irradiance), **core-coords** (camera conversion, reversed-Z infinite view-projection, relative to eye), **planet-shape** (geodetic conversions).
+Other layers used on the CPU: **flight-camera** (path playback via `evaluate_path_with`, interactive `InteractiveCamera`, `v = k d`, distance from the app's `TerrainSurface`: ellipsoidal height above terrain's `height_at` at vertex level 32, the surface drawn next to the camera), **celestial** (`SkyState` for the chosen UTC: sun direction from the camera position, azimuth and elevation, TOA irradiance), **core-coords** (camera conversion, reversed-Z infinite view-projection, relative to eye), **planet-shape** (geodetic conversions).
 
 The overlay shows FPS, frame p50/p99, GPU total, CPU record time, the camera (height, ground, distance, band, speed), sun, EV100, p50/p99 GPU ms per pass group against its budget (green within, yellow within 25%, red over), terrain selection and preparation, and the placeholder slots with their owners, budgets and status.
 
@@ -62,7 +63,6 @@ The overlay shows FPS, frame p50/p99, GPU total, CPU record time, the camera (he
 | `terrain_micro.raster` | 0.1 | terrain-micro (M0): not specced; S10 ground spike |
 | `lighting.inputs` | 1.5 | lighting-gi: horizon pages merged, not wired |
 | `water.surface` | 0.4 | water-lakes, ocean: ocean-0005 open |
-| `atmosphere.aerial` | (in atmosphere 0.5) | atmosphere-0005 claimed |
 | `clouds.march` | 1.5 | clouds-0006 open |
 | `celestial.sky` | 0.08 | celestial-0007 open (sun direction is already live) |
 | `render.taau` | 0.3 | render-core: render scale 1.0 at M2 |
@@ -98,39 +98,61 @@ Reference machine (RTX 4070 SUPER), windowed 1920x1080, Immediate present, exclu
 
 Frame p99 by band: B0 8.7 ms, B1 5.8, B2 6.5, **B3 24.0** (1,352 frames; up to 31,780 clusters). 94 of 4,278 frames took over 10 ms; 46 of them had terrain prepare over 5 ms. Holes 0, page fallbacks 0, guard violations 0, wgpu errors 0. Per-pass profile (frames 2400 to 4278): `terrain.draw_forward` p50 0.32 p99 1.09, `terrain.generate` p99 0.012, `atmosphere.sky` p99 0.20, `camera_optics.observe` p99 0.094. The eight empty slots time at 0.004 ms p50 as a group. An A/B run without them (`--no-placeholders`, frames 2400 to 4278 started fresh) gave GPU p50 0.59 ms against 0.91 ms for the same frames inside the full run, but terrain alone differed by as much (0.32 vs 0.47 ms), which the slots cannot cause: start point (selection history) and clock state dominate, so the A/B says nothing beyond the 0.004 ms measured directly. Raw data: `out/stw/t1-*.jsonl` (local, not in git).
 
+## Measured (render-core-0010, 2026-12-11)
+
+RTX 4070 SUPER, **desktop in use** (owner session, four monitors, load average 13 to 46 from other agents), **headless** 1920x1080 (no present; 0009's numbers above were windowed, so do not compare across the two), exclusive `gpu-lock`, `nice -n 19`, golden path `dive-orbit-to-valley` evaluated on WGS84, played once (4,278 frames). "Before" is main at `721aea1` (CPU selection, terrain haze, constant sky light); "after" is this branch. nvidia-smi at 100 ms: 33 to 98% of samples in P0 and only 33 to 75% at 2,500 MHz or more, so GPU ms are upper bounds. Frame wall times swing with CPU load: the process runs at nice 19 while other agents keep the load at 13 to 46, and the slow frames left after the change show small terrain, record and engine CPU times (time lost waiting for a CPU, not engine work).
+
+| Run (load average) | Frame p50 | Frame p99 | Terrain CPU p99 (render thread) | CPU selection (worker) p99, lag p99 | Frames > 10 ms |
+|---|---|---|---|---|---|
+| before, pair 1 (13) | 1.36 | 5.80 | 5.05 (prepare) | 80 ms, 47 frames | 1 |
+| after, pair 1 (13) | 1.20 | **3.12** | **0.43** | none (GPU, same frame) | 5 |
+| before, pair 2 (30) | | 50.7 | 46.0 | 287 ms | 768 |
+| after, pair 2 (30) | | 20.9 | 2.83 | none | 134 |
+| before, final (42 to 46) | 2.71 | 10.32 | 9.00 | 109 ms | 72 |
+| after, final (42 to 46) | 1.21 / 1.04 | 4.72 / **1.90** | 0.41 / 0.30 | none | 14 / 1 |
+| after, default `dive-orbit-to-valley-wgs84` (42 to 46) | 1.12 | 2.40 | 0.42 | none | 2 |
+
+GPU groups, final pair (after run 2; before in brackets), p50 / p99 ms: terrain 0.255 / 0.878 (0.154 / 1.747; now includes `terrain.select` and friends, budget 1.2), atmosphere 0.237 / 0.702 (0.384 / 0.699; budget 0.5), camera_optics 0.122 / 0.332 (0.131 / 0.474), app.terrain_bridge 0.029 / 0.033, app.surface_resolve 0.029 / 0.032, app.present 0.018 / 0.019, placeholders 0.004 / 0.006, app.sky_sh9_readback 0.005 / 0.008 (separate run, see the log). GPU total p50 0.97, p99 1.55 ms. Terrain CPU breakdown after: residency (page uploads, slots, generation jobs) p99 0.27 to 0.36 ms, selection records p99 0.05 to 0.07 ms; the first frame costs 90 to 180 ms (384 root clusters and the pinned pages). Ancestor fallback p99 118 to 203 clusters of about 30,000, overflow 0, capped 0. Raw data: `out/stw/timing/` (local, not in git).
+
+Near ground (`dive-orbit-to-summit`, fixed path): ground drawn at every checked frame down to d = 2.4 cm (gallery 780). Aerial perspective, sun and sky light: gallery 781, 782; on horizontal ground the resolve reproduces `albedo / pi x (sun_radiance x cos + sky_irradiance(up))` within one sRGB step (unit test `horizontal_ground_gets_sun_plus_sky_irradiance`). At the path end at 22:30 UTC (sun 27.6 deg): direct 127.1 W m^-2 normal to the beam and sky 11.9 W m^-2 on horizontal ground (green channel), a sky to direct ratio of 0.20 on the horizontal where the old constants gave about 0.12.
+
+Not yet measured: the reference-machine gate run (exclusive, desktop idle, not niced, windowed), L40S numbers (no build on the pod this round: the lead moved the work back to the local GPU, and the pod GPU was busy with another render).
+
 ## Bottlenecks, in order
 
-1. **CPU terrain selection**: 25 ms p50, 161 ms p99 on a worker thread. The view lags 15 frames at p50 and 32 at p99 (blurry or coarse terrain right after fast moves). Fixed by terrain-0003 (GPU selection, branch `terrain/0003-gpu-selection`, not merged); integrate `GpuSelect::prepare_gpu` in `Engine::render` when it lands.
-2. **CPU terrain prepare on the render thread**: p99 11.5 ms, max 79 ms, after each new selection (up to 1,731 new clusters generated in a frame). It is the main cause of the 15.9 ms frame p99 (B3 p99 24 ms). Also goes away with GPU selection.
-3. **terrain GPU** p99 1.41 ms over its 1.2 budget at 31k clusters (draw_forward p99 1.09 ms), measured at partly low clocks.
-4. **camera_optics** p99 0.50 ms over 0.4 (observe and blur spikes), probably clock state; recheck with the GPU kept busy.
+1. **CPU contention, not the engine**: with terrain CPU at 0.3 to 0.4 ms p99 the remaining frame spikes on this machine come from the scheduler (nice 19 at load 13 to 46). The gate needs the lead's reference-machine run.
+2. **atmosphere** p99 0.70 ms over its 0.5 budget, p50 0.24. Since atmosphere-0005 the composite applies aerial perspective to every geometry pixel and marches in-scatter per pixel above 15 km (atmosphere README: 0.30 ms composite at altitude on the L40S). Measured here at partly low clocks; check against the atmosphere's own 4070 SUPER run.
+3. **terrain GPU** p99 0.88 to 1.31 ms against 1.2 (selection now inside the group: `terrain.select` 0.13 ms p99 on the L40S per terrain-0003).
+4. **terrain CPU** 0.30 to 0.43 ms p99 against 0.2: residency job building (terrain-0003's open item), not selection.
 5. Glue copies (`app.terrain_bridge`, 0.03 ms p50) exist only because of contract request 1.
 
 ## Golden path
 
-`bench/paths/dive-orbit-to-valley.path.toml` names no planet, so flight-camera evaluates it on the R = 6,371 km sphere. There its final pose is 3.6 km above the terrain. The app evaluates it on WGS84 by default (`--planet`). Even then the path's target (40.5958, -111.7311, 3,453 m) is in the air: the terrain under it is at 2,885 m, so the path ends **569 m above the ground**, not on the valley floor. The path needs `planet = "wgs84"` and a ground target (request 5). Interactive flight does reach the ground: `--fly --fly-forward` from path frame 3300 descends to d = 1e-5 m with no holes reported.
+`bench/paths/dive-orbit-to-valley.path.toml` names no planet, so flight-camera evaluates it on the R = 6,371 km sphere, and its target (40.5958, -111.7311, 3,453 m) is in the air even on WGS84: the terrain there is at 2,886.32 m (terrain `height_at`, vertex level 32), so it ends **569 m above the ground**. Its pose and node hashes are pinned, so it stays as is. The app now defaults to **`dive-orbit-to-valley-wgs84`** (written by `bench/paths/make_paths.py`, which still writes the golden files byte-identical): same keys, `planet = "wgs84"`, target on the ground. Its last pose is 0.68 m above the target and 2.31 m above the ground under the camera (the camera is 1.9 m west of the target on a slope of about 40 deg). The landing point is still the golden path's spot on the Broads Fork slope; a graminoid landing site from ecology-0003 is a follow-up (flight-camera, bench).
+
+`dive-orbit-to-summit` (the lead's fly-in path): its target height came from the old level-20 distance query and lay 0.57 m inside the summit rock; it now sits on the rock (3,425.17 m) and the dive continues to 2.4 cm above it.
 
 ## Contract requests
 
 1. **render-core / terrain**: terrain should draw into `vis.depth` (and `vis.material_id` / `vis.buffer`) or create its targets with `TEXTURE_BINDING`. render-core's `vis.depth` has no `COPY_DST`, so the app imports its own `vis.depth` with the same name and format plus `COPY_DST`.
-2. **surface-material (new contract, S15 gap 1)**: terrain publishes linear HDR shading inputs (normal, material id or albedo) instead of 8-bit sRGB lit colour. The resolve now multiplies an 8-bit shade by `E/pi`, which quantises dark shadows.
-3. **terrain**: a 1-Lipschitz distance query for flight-camera. The app's `TerrainSurface` uses vertical height above `height_at(level 20)`, which overestimates distance on steep slopes.
-4. **terrain `Look`**: sky colour, ambient and haze are app constants (`SKY_TINT`, `SKY_AMBIENT`, `HAZE_*` in engine.rs) until lighting-gi and atmosphere-0005 provide them.
-5. **bench / flight-camera**: `dive-orbit-to-valley` needs `planet = "wgs84"` and a target on the ground.
+2. **surface-material (new contract, S15 gap 1)**: terrain publishes linear HDR shading inputs (normal, material id or albedo) instead of 8-bit sRGB lit colour. Today the app sets terrain's `Look` per frame so its 8-bit shade can be turned back into `albedo / pi x (E_sun cos + E_sky f(n))` (`engine::Lighting`), dividing out terrain's fixed sun tint (1, 0.96, 0.90). With linear inputs the resolve calls atmosphere's per-pixel `sun_radiance(pos)` and `sky_irradiance(n)` (orbit views then shade the terminator, and tilted ground gets the SH9 lobe instead of `0.6 + 0.4 n.up`).
+3. **terrain**: a 1-Lipschitz distance query for flight-camera. The app's `TerrainSurface` uses the vertical height above `height_at` at vertex level 32, which overestimates distance on steep slopes (by 1 / cos(slope)).
+4. Done in render-core-0010: terrain's `Look` comes from the atmosphere (sun transmittance and `atmosphere.sky_sh9`), its haze is off.
+5. Done in render-core-0010 as an unpinned copy (`dive-orbit-to-valley-wgs84`); switching the golden path itself is a bench decision (new `paths_version`).
 6. **atmosphere**: above 100 km the height clamps, so the orbit sky is grey instead of black (atmosphere-0006).
+7. **terrain** (found in render-core-0010, not fixed here): the CPU path's `make_job` asserts `V - P <= 22`, and a cold jump to a pose 0.5 m above the summit with a 256-page upload budget panics there (a level-29 cluster falls back to a level-9 page). The GPU-driven path walks the page chain and did not hit it; `terrain-bench` and `terrain-render` still use the CPU path.
+8. **atmosphere** (ADR 0016): the app leaves `SkyFrameInput::ground_albedo` at the 0.3 default; the regional albedo should come from terrain or materials once they publish one.
 
 ## Next to plug in
 
-1. terrain-0003 GPU selection (bottlenecks 1 and 2, B3 frame p99).
-2. Fix the golden path (request 5) so it really lands in the valley.
-3. Terrain into `vis.*` plus the surface-material contract; replace `app.surface_resolve` with real material resolve (soil, geology colours).
-4. lighting-gi horizon pages into `lighting.inputs` (terrain shadows, sky occlusion).
-5. atmosphere-0005 aerial perspective (replaces terrain's haze), atmosphere-0006 orbit.
-6. celestial-0007 sun disc and stars.
-7. clouds-0006.
-8. Vegetation envelope from the S12, S13 and S14 spikes (the largest slot, 3.0 ms).
-9. Water (ocean-0005), TAAU.
+1. Terrain into `vis.*` plus the surface-material contract (requests 1 and 2); replace `app.surface_resolve` with real material resolve and per-pixel `sun_radiance` / `sky_irradiance`.
+2. lighting-gi horizon pages into `lighting.inputs` (terrain shadows, sky occlusion).
+3. atmosphere-0006 orbit, celestial-0007 sun disc and stars.
+4. clouds-0006.
+5. Vegetation envelope from the S12, S13 and S14 spikes (the largest slot, 3.0 ms).
+6. Water (ocean-0005), TAAU.
+7. A graminoid landing site for the WGS84 dive (ecology-0003).
 
 ## Code
 
-`src/main.rs` CLI, window loop, headless and recording, stats. `src/engine.rs` the frame graph and per-frame feeds. `src/glue.rs` app passes and placeholder slots. `src/camera.rs` playback and flight. `src/selection.rs` async CPU terrain selection and the terrain distance query. `src/overlay.rs` text grid and font. `shaders/app.slang` resolve and present.
+`src/main.rs` CLI, window loop, headless and recording, stats. `src/engine.rs` the frame graph and per-frame feeds. `src/glue.rs` app passes (bridge, resolve, SH9 readback, present) and placeholder slots. `src/camera.rs` playback and flight. `src/surface.rs` the terrain distance query. `src/overlay.rs` text grid and font. `shaders/app.slang` resolve and present.

@@ -5,7 +5,7 @@
 //! ```text
 //! stw [--path NAME|FILE] [--fly] [--once] [--step N] [--frames A:B]
 //!     [--size WxH] [--window WxH] [--headless] [--record OUT.mp4] [--record-fps F]
-//!     [--stats OUT.jsonl] [--sync-select] [--target-px PX] [--margin M]
+//!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S]
 //! ```
@@ -14,7 +14,7 @@ mod camera;
 mod engine;
 mod glue;
 mod overlay;
-mod selection;
+mod surface;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -33,7 +33,7 @@ use winit::window::{Window, WindowId};
 use camera::{Controller, Mode};
 use engine::{Engine, EngineDesc, FrameInfo, group_budget};
 use overlay::{TextGrid, Tone};
-use selection::{SelectMode, TerrainSurface};
+use surface::TerrainSurface;
 
 struct Args {
     path: String,
@@ -47,9 +47,7 @@ struct Args {
     record: Option<PathBuf>,
     record_fps: u32,
     stats: Option<PathBuf>,
-    select: SelectMode,
     target_px: f64,
-    margin: f64,
     placeholders: bool,
     per_pass: bool,
     utc: Option<(i32, u32, u32, u32, u32, f64)>,
@@ -88,7 +86,7 @@ fn parse_args() -> Args {
     let has = |name: &str| a.iter().any(|x| x == name);
     let headless = has("--headless");
     Args {
-        path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley".into()),
+        path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley-wgs84".into()),
         fly: has("--fly"),
         once: has("--once") || headless,
         step: val("--step").map_or(1, |s| s.parse().unwrap()),
@@ -102,9 +100,7 @@ fn parse_args() -> Args {
         record: val("--record").map(PathBuf::from),
         record_fps: val("--record-fps").map_or(50, |s| s.parse().unwrap()),
         stats: val("--stats").map(PathBuf::from),
-        select: if has("--sync-select") { SelectMode::Sync } else { SelectMode::Async },
         target_px: val("--target-px").map_or(4.0, |s| s.parse().unwrap()),
-        margin: val("--margin").map_or(1.25, |s| s.parse().unwrap()),
         placeholders: !has("--no-placeholders"),
         per_pass: has("--per-pass"),
         utc: val("--utc").map(|s| parse_utc(&s)),
@@ -143,6 +139,7 @@ struct Run {
     last_cs: Option<CameraState>,
     stats_out: Option<std::io::BufWriter<std::fs::File>>,
     all_frame_ms: Vec<f64>,
+    all_terrain_cpu_ms: Vec<f64>,
     all_gpu: Vec<FrameTimings>,
     started: Instant,
     last_frame: Instant,
@@ -160,9 +157,7 @@ impl Run {
             height: args.size.1,
             target_format,
             placeholders: args.placeholders,
-            select_mode: args.select,
             target_px: args.target_px,
-            margin: args.margin,
             timing: if args.per_pass { TimingMode::PerPass } else { TimingMode::Groups },
             page_uploads: args.page_uploads,
         };
@@ -201,6 +196,7 @@ impl Run {
             last_cs: None,
             stats_out,
             all_frame_ms: Vec::new(),
+            all_terrain_cpu_ms: Vec::new(),
             all_gpu: Vec::new(),
             started: Instant::now(),
             last_frame: Instant::now(),
@@ -234,6 +230,7 @@ impl Run {
             eprintln!("stw: wgpu error: {e}");
         }
         let timings = self.engine.drain_timings();
+        self.all_terrain_cpu_ms.push(info.terrain_cpu_ms);
         self.write_stats(&cs, &info, wall_dt, &timings);
         self.all_gpu.extend(timings);
         self.last_info = info;
@@ -251,10 +248,11 @@ impl Run {
         let rec = serde_json::json!({
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
             "wall_ms": wall_dt * 1e3, "cpu_record_ms": info.report.cpu_ms_record, "engine_cpu_ms": info.engine_cpu_ms,
-            "select_ms": info.select_ms, "select_age": info.select_age, "prepare_ms": info.prepare_ms,
-            "clusters": info.terrain.clusters, "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads,
-            "page_fallbacks": info.terrain.page_fallbacks, "stale_page_draws": info.terrain.stale_page_draws, "holes": info.terrain.holes,
-            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100,
+            "terrain_cpu_ms": info.terrain_cpu_ms, "terrain_residency_ms": info.terrain.cpu_residency_ms, "terrain_select_cpu_ms": info.terrain.cpu_select_ms,
+            "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
+            "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
+            "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g,
             "guard_violations": info.report.guard_violations.len(),
         });
         let _ = writeln!(out, "{rec}");
@@ -272,7 +270,7 @@ impl Run {
         let s = &self.engine.stats;
         let i = &self.last_info;
         let fps = 1e3 / s.frame_ms.mean();
-        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE SKELETON (RENDER-CORE-0009)   TAB FLY/PLAYBACK  H HUD  SPACE PAUSE  T/G TIME  L LEVELS  ESC QUIT");
+        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE (RENDER-CORE-0010)   TAB FLY/PLAYBACK  H HUD  SPACE PAUSE  T/G TIME  L LEVELS  ESC QUIT");
         h.line(
             Tone::White,
             &format!(
@@ -313,15 +311,20 @@ impl Run {
         h.line(
             Tone::White,
             &format!(
-                "HEIGHT {} GROUND {:.0} M  D {}  BAND {:?}  V {}  UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  EV100 {:.1}",
+                "HEIGHT {} GROUND {:.1} M  D {}  BAND {:?}  V {}  EV100 {:.1}",
                 fmt_m(i.height_m),
                 i.ground_m,
                 fmt_m(cs.d_raw_m),
                 cs.band,
                 fmt_speed(cs.speed()),
-                i.sun_el_deg,
-                i.sun_az_deg,
                 i.ev100
+            ),
+        );
+        h.line(
+            Tone::White,
+            &format!(
+                "UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  GROUND LIGHT (G): SUN {:.1} SKY {:.2} W/M2 (ATMOSPHERE, SH9)",
+                i.sun_el_deg, i.sun_az_deg, i.e_sun_g, i.e_sky_g
             ),
         );
         h.blank();
@@ -342,22 +345,22 @@ impl Run {
             h.line(tone, &format!("{name:<24} {p50:7.3} {p99:7.3}  {b}  {owner}"));
         }
         h.blank();
-        let sel = &self.engine.selector;
+        let c = &i.sel;
         h.line(
-            Tone::Yellow,
+            if s.terrain_cpu_ms.pct(0.99) <= 0.2 { Tone::Green } else { Tone::Yellow },
             &format!(
-                "CPU TERRAIN SELECT {:.0} MS ({:?} FOV X{:.2}, {} FRAMES OLD, {} DONE)  PREPARE {:.1} MS  CLUSTERS {}  NEW {}  PAGES {}  FALLBACK {}  HOLES {}",
-                i.select_ms,
-                sel.mode,
-                sel.margin,
-                i.select_age,
-                i.selections,
-                i.prepare_ms,
-                i.terrain.clusters,
+                "TERRAIN CPU {:.2} P99 {:.2} MS (0.2)  DRAWN {} LEAF {} ANC {} STALE {} CAP {} NEW {} PG {} RES {}{}",
+                i.terrain_cpu_ms,
+                s.terrain_cpu_ms.pct(0.99),
+                c.drawn,
+                c.leaves,
+                c.fallback,
+                c.stale,
+                c.capped,
                 i.terrain.generated,
                 i.terrain.page_uploads,
-                i.terrain.page_fallbacks,
-                i.terrain.holes
+                i.terrain.resident,
+                if c.overflow != 0 { format!(" OVF {:#x}", c.overflow) } else { String::new() }
             ),
         );
         h.blank();
@@ -385,6 +388,7 @@ impl Run {
             }
         }
         let mut fm = self.all_frame_ms.clone();
+        let mut tc = self.all_terrain_cpu_ms.clone();
         let mut g = serde_json::Map::new();
         for (n, v) in groups.iter_mut() {
             g.insert(n.to_string(), serde_json::json!({"p50": pct(v, 0.5), "p99": pct(v, 0.99), "max": pct(v, 1.0)}));
@@ -395,7 +399,7 @@ impl Run {
             "fps_mean": self.all_frame_ms.len() as f64 / (self.all_frame_ms.iter().sum::<f64>() / 1e3),
             "gpu_ms_total": {"p50": pct(&mut total, 0.5), "p99": pct(&mut total, 0.99), "max": pct(&mut total, 1.0)},
             "groups": g,
-            "selections": self.engine.selector.completed, "select_mode": format!("{:?}", self.engine.selector.mode),
+            "terrain_cpu_ms": {"p50": pct(&mut tc, 0.5), "p99": pct(&mut tc, 0.99), "max": pct(&mut tc, 1.0)},
             "gpu": self.gpu_name, "size": [self.engine.width, self.engine.height],
             "path": self.ctl.path.name, "step": self.ctl.step,
         })
@@ -624,7 +628,7 @@ fn headless(args: Args) {
                 out.write_all(&px[..3]).unwrap();
             }
             let i = &run.last_info;
-            eprintln!("stw: shot {} -> {} (height {:.0} m, d {:.1} m, clusters {}, holes {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.terrain.clusters, i.terrain.holes, i.ev100);
+            eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
         }
     }
     while run.args.shots.is_empty() {
