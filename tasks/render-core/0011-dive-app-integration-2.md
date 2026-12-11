@@ -2,7 +2,7 @@
 id: render-core-0011
 layer: render-core
 title: Dive app integration round 2 (celestial sky, then atmosphere limb, clouds, sun visibility as they merge)
-status: review
+status: done
 owner: claude-agent-skeleton3
 branch: render-core/0011-dive-integration-2
 claimed_at: 2026-12-11

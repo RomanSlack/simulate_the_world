@@ -2,10 +2,10 @@
 id: lighting-gi-0009
 layer: lighting-gi
 title: "Horizon pages by per-direction sweep: generation within 0.10 ms per frame on the Dive"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-light4
+branch: lighting-gi/0009-horizon-sweep
+claimed_at: 2026-12-11
 depends: [lighting-gi-0002]
 metric: lighting.horizon_ms_per_frame
 ---

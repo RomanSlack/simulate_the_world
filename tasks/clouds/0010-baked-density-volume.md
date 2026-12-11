@@ -2,10 +2,10 @@
 id: clouds-0010
 layer: clouds
 title: Baked density volume around the camera (cut clouds pass to budget)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-clouds4
+branch: clouds/0010-baked-density
+claimed_at: 2026-12-11
 depends: [clouds-0006]
 metric: pass.clouds p99 on dive-orbit-to-valley (above 1 km <= 1.5 ms, at or below 1 km <= 0.6 ms)
 ---
