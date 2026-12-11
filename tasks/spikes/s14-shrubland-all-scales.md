@@ -2,9 +2,9 @@
 id: spikes-s14
 layer: spikes
 title: "S14: sagebrush steppe and Gambel oak scrub from 10 km to one leaf"
-status: claimed
+status: review
 owner: claude-agent-s14
-branch: (agent worktree)
+branch: worktree-agent-ac0b8459de5ca3bda
 claimed_at: 2026-12-10
 depends: []
 metric: shrub GPU ms p99 along a 10 km to 0.3 m approach; per-distance appearance error vs brute force (ADR 0010 gates); pop metric
