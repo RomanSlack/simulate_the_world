@@ -395,12 +395,19 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         int pyb = int((j0 + (2u * half - 1u)) >> sh) - ppj * 64 + 2;
         qlo = 0xffffu;
         qhi = 0u;
-        for (int y = max(pya - 2, 0); y <= min(pyb + 2, 67); y++)
-            for (int x = max(pxa - 2, 0); x <= min(pxb + 2, 67); x++)
+        // at most 6 x 6 samples (node <= 2 samples plus 2 each side): fixed trip
+        // count so the 36 loads issue back to back instead of one latency each
+        int xs = max(pxa - 2, 0), xe = min(pxb + 2, 67);
+        int ys = max(pya - 2, 0), ye = min(pyb + 2, 67);
+        [unroll]
+        for (int y = 0; y < 6; y++)
+            [unroll]
+            for (int x = 0; x < 6; x++)
             {
-                uint q = page_q(ps, x, y);
-                qlo = min(qlo, q);
-                qhi = max(qhi, q);
+                uint q = page_q(ps, xs + x, ys + y);
+                bool in_range = xs + x <= xe && ys + y <= ye;
+                qlo = in_range ? min(qlo, q) : qlo;
+                qhi = in_range ? max(qhi, q) : qhi;
             }
     }
     float off = pg.f.x, scale = pg.f.y, fm = pg.f.z, pad = pg.f.w;
