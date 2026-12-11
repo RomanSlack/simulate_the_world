@@ -28,7 +28,8 @@ use std::time::Instant;
 
 use glam::{DVec3, UVec2};
 use stw_atmosphere::AtmosphereParams;
-use stw_atmosphere::lut_pass::{self, LutPass};
+use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
+use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
 use stw_camera_optics::{CameraObserver, CameraOptics, Observer, ViewParams};
@@ -257,6 +258,8 @@ pub struct FrameInfo {
     pub e_sky_g: f64,
     /// What `celestial.sky` drew in its last recorded frame (one frame behind).
     pub celestial: Drawn,
+    /// Frames so far on which the atmosphere LUTs were rebuilt (nadir radius changes).
+    pub lut_recomputes: u64,
     pub pre_exposure: f64,
     pub ev100: f64,
 }
@@ -271,7 +274,11 @@ pub struct Engine {
     /// Latest selection counters read back from the GPU.
     pub sel: SelCounters,
     sky: SharedSkyState,
+    /// Preset parameters, and this frame's copy on the nadir sphere (atmosphere-0006:
+    /// `bottom_radius_m` is the Gaussian radius under the camera, whole km).
     params: AtmosphereParams,
+    frame_params: AtmosphereParams,
+    lut: SharedLutState,
     optics: CameraOptics,
     pub exposure: Exposure,
     resolve_params: wgpu::Buffer,
@@ -343,7 +350,7 @@ impl Engine {
         sky_pass::import_sky(&mut graph, gpu);
         let lut = lut_pass::shared_state(params);
         graph.add_pass(Box::new(LutPass::new(gpu, lut.clone())));
-        let sky = sky_pass::shared_sky_state(lut);
+        let sky = sky_pass::shared_sky_state(lut.clone());
         let (sv, comp) = sky_pass::sky_passes(gpu, sky.clone());
         graph.add_pass(Box::new(sv));
         // Between the sky pass and the composite: after the composite's raster pass the
@@ -407,6 +414,8 @@ impl Engine {
             sel: SelCounters::default(),
             sky,
             params,
+            frame_params: params,
+            lut,
             optics,
             exposure: Exposure::new(3_000.0),
             resolve_params,
@@ -464,8 +473,8 @@ impl Engine {
         } else {
             sun
         };
-        let pos = up * (self.params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.params);
+        let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
+        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
         let e = e.map(|x| x as f64);
@@ -504,6 +513,16 @@ impl Engine {
         if let Some(sh) = self.sh9.poll(gpu) {
             self.sky_sh = Some(sh);
         }
+        // Atmosphere on the nadir sphere (atmosphere-0006 integration note): the LUT pass
+        // rebuilds only when the km-quantised radius changes; `up` is the same geodetic
+        // normal, `ns.height_m` the height above the atmosphere's ground.
+        let ns = nadir_sphere(cam.pos, self.params.ground_altitude_m as f64);
+        self.frame_params = ns.apply(self.params);
+        {
+            let mut l = self.lut.lock().unwrap();
+            l.params = self.frame_params;
+            info.lut_recomputes = l.recomputes;
+        }
         let (e_ref, fade) = self.ground_irradiance(up, sun);
         let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         let light = Lighting::new(e_ref, fade, e_sky);
@@ -539,8 +558,8 @@ impl Engine {
         {
             let mut st = self.sky.lock().unwrap();
             st.frame.view_proj = view_proj_rte_f64(&cam);
-            st.frame.up = up;
-            st.frame.height_m = (h - self.params.ground_altitude_m as f64).max(1.0);
+            st.frame.up = ns.up;
+            st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
             st.frame.solar_irradiance = self.celestial.sun_irradiance_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
