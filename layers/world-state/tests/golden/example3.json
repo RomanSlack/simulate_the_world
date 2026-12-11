@@ -1,0 +1,6 @@
+{"schema":"stw.event/1","id":"b3:bfdd5f211bf6b34057c6a6e9277ab65b73c73e87970ef4094032c5f910c3d790",
+ "target":{"region":{"cells":[[4,13,241,2122]]}},
+ "t":"-3155716800000000","kind":"erode","sim":"terrain/erosion@1",
+ "params":{"years":100,"res_level":24,"precip_mm_yr":1000,"salt":0},
+ "inputs":{"mode":"live","reads":["terrain","soil","geology"],"halo_cells":1},
+ "after":[],"author":"roman"}

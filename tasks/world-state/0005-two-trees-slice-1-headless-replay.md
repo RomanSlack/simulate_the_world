@@ -2,9 +2,9 @@
 id: world-state-0005
 layer: world-state
 title: "Two Trees slice 1: two grown firs from a committed log, rebuilt on a clean cache in the bench"
-status: claimed
+status: review
 owner: claude-agent-ws2
-branch:
+branch: world-state/0002-0005-chain
 claimed_at: 2026-12-10
 depends: [world-state-0003, world-state-0004]
 metric: world-state.replay_determinism_pass

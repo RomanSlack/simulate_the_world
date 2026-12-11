@@ -1,0 +1,9 @@
+{"schema":"stw.event/1","id":"b3:ba88d3a6e04dd4b259bf3fa38422353b22da198b12d29b7f960834754061edf8",
+ "target":{"object":{"cell":[4,20,30930,271673],"layer":"trees-conifer","index":37}},
+ "t":"-1893499200000000","kind":"grow","sim":"trees-conifer/growth@1",
+ "params":{"species":"abies-lasiocarpa","years":80,"salt":0,"clear_mm":4000},
+ "inputs":{"mode":"hermetic","anchor":[4,"126691024","1112776201"],
+           "ground":{"elev_mm":3100000,"slope_brad":95443718,"aspect_brad":1073741824},
+           "climate":"NP-1991-2020/prism-800m@1:cell-77412",
+           "neighbors":[[2500,-1200,9800,1900,"abies-lasiocarpa",70],[-3100,800,12400,2300,"picea-engelmannii",95]]},
+ "after":[],"author":"roman"}

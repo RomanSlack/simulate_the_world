@@ -1,0 +1,22 @@
+[
+ {
+  "name": "twin-peaks-fir",
+  "lat_deg": 40.5975,
+  "lon_deg": -111.7275,
+  "elev_m_egm2008": 2952.45,
+  "slope_deg": 23.32,
+  "aspect_deg": 275.01,
+  "dist_from_seed_m": 358.2,
+  "source": "Copernicus GLO-30 N40 W112, 3x3 Horn gradient, cell centre"
+ },
+ {
+  "name": "brighton-fir",
+  "lat_deg": 40.5855556,
+  "lon_deg": -111.5866667,
+  "elev_m_egm2008": 2893.01,
+  "slope_deg": 15.61,
+  "aspect_deg": 36.03,
+  "dist_from_seed_m": 128.5,
+  "source": "Copernicus GLO-30 N40 W112, 3x3 Horn gradient, cell centre"
+ }
+]
