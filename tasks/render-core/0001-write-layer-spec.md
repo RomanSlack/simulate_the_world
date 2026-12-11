@@ -2,10 +2,10 @@
 id: render-core-0001
 layer: render-core
 title: Write the layer spec (reach M1)
-status: open
-owner:
+status: claimed
+owner: claude-agent-specs-b
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/render-core (M0 to M1)
 ---

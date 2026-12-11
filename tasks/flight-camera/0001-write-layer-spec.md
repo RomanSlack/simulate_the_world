@@ -2,10 +2,10 @@
 id: flight-camera-0001
 layer: flight-camera
 title: Write the layer spec (reach M1)
-status: open
-owner:
+status: claimed
+owner: claude-agent-specs-b
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/flight-camera (M0 to M1)
 ---
