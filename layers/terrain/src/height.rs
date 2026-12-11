@@ -18,6 +18,7 @@ use stw_planet_shape::{CellKey as PsKey, cell_metrics, normal_from_geodetic, nor
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise::{gnoise_ref, octave_seed};
 
+use crate::albedo::AlbedoStore;
 use crate::pages::{BORDER, MIN_PAGE_LEVEL, PAGE_CELLS, PageKey, PageRef, PageStore};
 
 pub const A0: f64 = 0.047;
@@ -42,10 +43,11 @@ pub struct HeightSample {
     pub dh_dj: f64,
 }
 
-/// Height pages plus the layer seed.
+/// Height pages plus the layer seed, and the albedo pages if built (terrain-0011).
 pub struct Terrain {
     pub store: PageStore,
     pub ls: LayerSeed,
+    pub albedo: Option<AlbedoStore>,
 }
 
 /// Catmull-Rom weights and derivatives at t.
@@ -90,10 +92,13 @@ pub fn refine_noise(ls: &LayerSeed, face: u8, i: u32, j: u32, sub: DVec2, w: u32
 }
 
 impl Terrain {
+    /// Height pages from [`PageStore::default_dir`]; albedo pages from
+    /// [`AlbedoStore::default_dir`] if present (else `None`: neutral grey, as before terrain-0011).
     pub fn open_default() -> Result<Self, String> {
         Ok(Terrain {
             store: PageStore::open(&PageStore::default_dir())?,
             ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3),
+            albedo: AlbedoStore::open(&AlbedoStore::default_dir()).ok(),
         })
     }
 

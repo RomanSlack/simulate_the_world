@@ -29,7 +29,7 @@ use stw_render_core::{
 };
 
 use crate::height::{Terrain, page_finest_m};
-use crate::pages::{MIN_PAGE_LEVEL, PAGE_WORDS, PageKey, PageStore};
+use crate::pages::{MIN_PAGE_LEVEL, PAGE_WORDS, PageKey, PageStore, SIDE};
 use crate::select::Selected;
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/terrain.spv"));
@@ -45,6 +45,9 @@ pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
 pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");
 pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
 pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
+/// Albedo atlas (terrain-0011): every albedo page as a 68 x 68 tile, `Rgba8UnormSrgb`.
+pub const ALBEDO: ResourceId = ResourceId::Shared("terrain.albedo");
+pub const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Bytes per vertex in the pool (budget: at most 12): height f32, normal and parent-level
@@ -68,6 +71,9 @@ pub struct GenJob {
     pub cpage_base: [i32; 4],
     /// (offset - h_ref, scale, 0, 0) of that page.
     pub cpage_q: [f32; 4],
+    /// Albedo (terrain-0011) at the cluster's level and one level up, for the morph: per
+    /// level (atlas texel x, y of vertex (0, 0), texels per vertex step, 1 = present).
+    pub alb: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -76,6 +82,8 @@ pub struct SlotInfo {
     pub anchor: AnchorGpu,
     pub misc: [f32; 4],
     pub lat: [u32; 4],
+    /// `GenJob::alb`.
+    pub alb: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -261,6 +269,8 @@ impl TerrainGpu {
         let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
         graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
+        // No albedo until `upload_albedo`: one empty tile (alpha 0 = the neutral stand-in).
+        graph.import_texture(ALBEDO, albedo_atlas(gpu, 1));
         let counts = Rc::new(Cell::new((0, 0)));
         let module = gpu.shader_module("terrain", SPIRV);
         graph.add_pass(Box::new(GeneratePass::new(gpu, &module, counts.clone())));
@@ -285,6 +295,29 @@ impl TerrainGpu {
             skirt_scale: 1.0,
             show_normals: false,
         }
+    }
+
+    /// Puts every albedo page of `t` (terrain-0011) into the atlas the draw pass samples.
+    /// Without albedo pages (or without this call) terrain keeps its neutral grey.
+    pub fn upload_albedo(&mut self, gpu: &GpuContext, graph: &mut FrameGraph, t: &Terrain) {
+        let Some(a) = &t.albedo else { return };
+        let cols = a.atlas_cols();
+        let tex = albedo_atlas(gpu, cols);
+        for (tile, key) in a.tiles() {
+            let bytes = a.rgba8_srgb(key).expect("albedo page");
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: (tile % cols) * SIDE, y: (tile / cols) * SIDE, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &bytes,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(SIDE * 4), rows_per_image: Some(SIDE) },
+                wgpu::Extent3d { width: SIDE, height: SIDE, depth_or_array_layers: 1 },
+            );
+        }
+        graph.import_texture(ALBEDO, tex);
     }
 
     pub(crate) fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
@@ -530,7 +563,22 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
         misc: [(3.0 * s.cell_m).max(0.05) as f32, s.h_ref as f32, gn as f32, 0.0],
         cpage_base: [0, 0, 0, -1],
         cpage_q: [0.0; 4],
+        alb: [[0.0; 4]; 2],
     };
+    // Albedo: the level whose cells are a quarter of the vertex spacing (1 px at the 4 px
+    // target) and the one above it, each from the deepest page that has it.
+    if let Some(a) = &t.albedo {
+        let cols = a.atlas_cols();
+        let want = (v + 2).min(32) as u8;
+        for (k, level) in [want, want - 1].into_iter().enumerate() {
+            let Some(pk) = a.deepest(face, ic, jc, level) else { continue };
+            let tile = a.tile(pk).expect("albedo tile");
+            let cell = (1u64 << (32 - pk.level as u32)) as f64;
+            let x0 = (i0 as f64 / cell - (pk.pi as f64 * 64.0 - 2.0)) + ((tile % cols) * SIDE) as f64;
+            let y0 = (j0 as f64 / cell - (pk.pj as f64 * 64.0 - 2.0)) + ((tile / cols) * SIDE) as f64;
+            job.alb[k] = [x0 as f32, y0 as f32, 2f64.powi(pk.level as i32 - v as i32) as f32, 1.0];
+        }
+    }
     if let Some((ck, cslot)) = coarse {
         let sc = v as i64 - ck.level as i64;
         assert!((1..=22).contains(&sc), "V - P_c = {sc} out of range");
@@ -539,6 +587,23 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
         job.cpage_q = [(cp.dir.offset as f64 - s.h_ref) as f32, cp.dir.scale, 0.0, 0.0];
     }
     job
+}
+
+/// The albedo atlas: `cols` x `cols` tiles of 68 x 68 texels.
+fn albedo_atlas(gpu: &GpuContext, cols: u32) -> wgpu::Texture {
+    let side = cols * SIDE;
+    assert!(side <= gpu.device.limits().max_texture_dimension_2d, "albedo atlas {side} px exceeds the device limit");
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("terrain.albedo"),
+        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: ALBEDO_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
 }
 
 /// Reference heights are rounded to 1/256 m so they are exact in f32 (|h| < 2^16 m):
@@ -664,6 +729,7 @@ struct DrawPass {
     color: &'static [ColorTarget],
     /// Instance count from `terrain.draw_args` (GPU-driven selection).
     indirect: bool,
+    sampler: wgpu::Sampler,
 }
 
 impl DrawPass {
@@ -702,7 +768,13 @@ impl DrawPass {
             id: COLOR,
             clear: Some(wgpu::Color { r: clear[0], g: clear[1], b: clear[2], a: 1.0 }),
         }]));
-        DrawPass { pipeline, index, bind: None, counts, color, indirect }
+        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("terrain.albedo"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        DrawPass { pipeline, index, bind: None, counts, color, indirect, sampler }
     }
 }
 
@@ -711,7 +783,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -731,6 +803,8 @@ impl Pass for DrawPass {
                     wgpu::BindGroupEntry { binding: 1, resource: r.binding(SLOTS) },
                     wgpu::BindGroupEntry { binding: 2, resource: r.binding(INSTANCES) },
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(VERTICES) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

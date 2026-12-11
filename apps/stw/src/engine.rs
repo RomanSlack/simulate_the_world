@@ -58,8 +58,9 @@ use crate::overlay::TextGrid;
 /// layers/terrain/shaders/terrain.slang). The resolve divides it out: the sun's colour
 /// comes from the atmosphere's transmittance instead.
 const TERRAIN_SUN_TINT: [f64; 3] = [1.0, 0.96, 0.90];
-/// Largest albedo terrain's neutral stand-in uses (same shader), for 8-bit headroom.
-const TERRAIN_ALBEDO_MAX: f64 = 0.30;
+/// Largest albedo terrain shades with, for 8-bit headroom: 1.0 since terrain-0011's
+/// measured albedo (snow and salt flats reach 0.6 to 0.9; the neutral stand-in was 0.30).
+const TERRAIN_ALBEDO_MAX: f64 = 1.0;
 /// Below this sun elevation the direct sun fades out (the sun's disc is not modelled;
 /// sky light from `atmosphere.sky_sh9` carries on through twilight).
 const SUN_FADE_DEG: (f64, f64) = (-6.0, 2.0);
@@ -111,6 +112,8 @@ pub struct EngineDesc {
     /// Volumetric clouds (clouds-0006): 1.5 ms budget, 3.6 ms p99 measured, so off by
     /// default until clouds-0010.
     pub clouds: bool,
+    /// Terrain's measured land albedo (terrain-0011); off keeps the neutral grey stand-in.
+    pub albedo: bool,
 }
 
 /// Budget lines (GPU ms) shown next to each timing group, with their source.
@@ -270,6 +273,8 @@ pub struct FrameInfo {
     /// ground under the camera (W m^-2, green channel).
     pub e_sun_g: f64,
     pub e_sky_g: f64,
+    /// Ground albedo given to the atmosphere this frame (ADR 0016; terrain-0011 regional mean).
+    pub ground_albedo: [f32; 3],
     /// What `celestial.sky` drew in its last recorded frame (one frame behind).
     pub celestial: Drawn,
     /// Frames so far on which the atmosphere LUTs were rebuilt (nadir radius changes).
@@ -318,6 +323,9 @@ pub struct Engine {
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
     sun_cache: Option<(DVec3, DVec3, [f64; 3], f64)>,
+    /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
+    albedo_cache: Option<(DVec3, f64, [f32; 3])>,
+    albedo_on: bool,
     sh9: Rc<Sh9Ring>,
     /// Latest `atmosphere.sky_sh9` (rgb per coefficient), 1 to 3 frames old.
     sky_sh: Option<[[f32; 3]; 9]>,
@@ -352,6 +360,9 @@ impl Engine {
         // select, readback), terrain.generate and terrain.draw_forward.
         let mut tg = TerrainGpu::new_gpu_driven(gpu, &mut graph, w, h, 16_384, 131_072, [0.0; 3]);
         tg.pin_coarse(gpu, &graph, &terrain.store, 9);
+        if d.albedo {
+            tg.upload_albedo(gpu, &mut graph, &terrain);
+        }
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
@@ -489,6 +500,8 @@ impl Engine {
             star_profile,
             utc,
             sun_cache: None,
+            albedo_cache: None,
+            albedo_on: d.albedo,
             sh9,
             sky_sh: None,
             debug_levels: false,
@@ -543,6 +556,28 @@ impl Engine {
         let e = e.map(|x| x as f64);
         self.sun_cache = Some((up, sun, e, fade));
         (e, fade)
+    }
+
+    /// Mean ground albedo under the camera for the atmosphere's multiple scattering (ADR
+    /// 0016 decision 5): terrain's albedo pages over land, water 0.06 elsewhere, over a disc
+    /// of radius `clamp(height above ground, 20 km, 3,000 km)`. Recomputed when the nadir
+    /// moves a tenth of the radius or the radius changes by 10%. `None` without albedo pages.
+    fn ground_albedo(&mut self, up: DVec3, height_m: f64) -> Option<[f32; 3]> {
+        if !self.albedo_on {
+            return None;
+        }
+        let a = self.terrain.albedo.as_ref()?;
+        let r = height_m.clamp(20_000.0, 3_000_000.0);
+        if let Some((u, r0, v)) = self.albedo_cache
+            && (u - up).length() * 6.371e6 < 0.1 * r0
+            && (r / r0 - 1.0).abs() < 0.1
+        {
+            return Some(v);
+        }
+        let (lat, lon) = stw_planet_shape::geodetic_from_normal(up);
+        let (v, _) = a.regional_mean(lat, lon, r);
+        self.albedo_cache = Some((up, r, v));
+        Some(v)
     }
 
     /// Renders one frame for camera `cs` into `target` (view, width, height).
@@ -650,6 +685,7 @@ impl Engine {
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
 
         // Atmosphere sky input.
+        let ground_albedo = self.ground_albedo(up, cs.d_raw_m);
         {
             let mut st = self.sky.lock().unwrap();
             st.frame.view_proj = view_proj_rte_f64(&cam);
@@ -658,6 +694,10 @@ impl Engine {
             st.frame.sun_dir = sun;
             st.frame.solar_irradiance = self.celestial.sun_irradiance_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
+            if let Some(a) = ground_albedo {
+                st.frame.ground_albedo = a;
+            }
+            info.ground_albedo = st.frame.ground_albedo;
             st.frame.width = self.width;
             st.frame.height = self.height;
         }
@@ -810,8 +850,10 @@ mod tests {
             for c in 0..3 {
                 let want = albedo[c] / std::f64::consts::PI * (e_ref[c] * fade * ndl + e_sky[c]);
                 let rel = (got[c] - want).abs() / want;
-                // half an sRGB byte step is under 1% above code 25
-                assert!(rel < 0.01, "sun {el} channel {c}: got {} want {} ({rel})", got[c], want);
+                // Half an sRGB byte step is 1.2 / (code + 14) of the value, 2% at code 46.
+                // Since terrain-0011 (TERRAIN_ALBEDO_MAX 1.0, was 0.30) this albedo sits 1.7
+                // bits lower in the byte; the sun 3 deg case rounds by 1.5% (was under 1%).
+                assert!(rel < 0.02,"sun {el} channel {c}: got {} want {} ({rel})", got[c], want);
             }
         }
     }

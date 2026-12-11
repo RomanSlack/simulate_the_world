@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //! ```
 
@@ -61,6 +61,8 @@ struct Args {
     sun_vis: bool,
     /// clouds-0006 volumetric clouds (over budget; off by default).
     clouds: bool,
+    /// terrain-0011 measured land albedo (`--no-albedo`: the neutral grey stand-in).
+    albedo: bool,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -124,6 +126,7 @@ fn parse_args() -> Args {
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
         clouds: has("--clouds"),
+        albedo: !has("--no-albedo"),
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -213,6 +216,7 @@ impl Run {
             timing: if args.per_pass { TimingMode::PerPass } else { TimingMode::Groups },
             page_uploads: args.page_uploads,
             clouds: args.clouds,
+            albedo: args.albedo,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(u) = args.utc {
@@ -334,7 +338,7 @@ impl Run {
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
             "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
-            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "ground_albedo": info.ground_albedo, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
             "guard_violations": info.report.guard_violations.len(),
         });
         let _ = writeln!(out, "{rec}");

@@ -247,7 +247,7 @@ fn main() {
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let which = args.get(1).cloned().unwrap_or_default();
     let pages = arg("--pages").map(PathBuf::from).unwrap_or_else(PageStore::default_dir);
-    let t = Terrain { store: PageStore::open(&pages).expect("pages"), ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3) };
+    let t = Terrain { store: PageStore::open(&pages).expect("pages"), ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3), albedo: None };
     let res = match which.as_str() {
         "normal" => normal_metric(&t),
         "lidar" => lidar_metric(&t, &pages),

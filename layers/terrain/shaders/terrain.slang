@@ -50,6 +50,8 @@ struct GenJob
     float4 misc;      // slot record: (skirt depth m, h_ref, geoid N at the anchor, 0)
     int4 cpage_base;  // the level V - 1 page when P = V, as page_base (slot -1: none, roots)
     float4 cpage_q;   // (offset - h_ref, scale, 0, 0) of that page
+    float4 alb0;      // albedo (terrain-0011) at level V + 2: (atlas texel x, y of vertex (0, 0),
+    float4 alb1;      //   texels per vertex step, 1 = present); alb1 one level up (morph)
 };
 
 struct SlotInfo
@@ -57,6 +59,8 @@ struct SlotInfo
     AnchorGpu anchor; // face-local basis, h_ref
     float4 misc;      // (skirt depth m, h_ref, geoid N at the anchor, 0)
     uint4 lat;        // (step in finest units, face, V, 0)
+    float4 alb0;      // GenJob.alb0, alb1
+    float4 alb1;
 };
 
 struct GenParams
@@ -223,6 +227,8 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
             si.anchor = job.anchor;
             si.misc = job.misc;
             si.lat = uint4(step, job.lattice.x, V, 0u);
+            si.alb0 = job.alb0;
+            si.alb1 = job.alb1;
             slots_w[job.info.x] = si;
             slot_meta_w[job.info.x] = uint2(asuint(job.misc.y), P);
         }
@@ -331,6 +337,8 @@ struct DrawUniforms
 [[vk::binding(1, 0)]] StructuredBuffer<SlotInfo> slots;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rverts;
+[[vk::binding(4, 0)]] Texture2D<float4> albedo_atlas; // Rgba8UnormSrgb: rgb linear albedo, a land coverage
+[[vk::binding(5, 0)]] SamplerState albedo_sampler;
 
 struct VsOut
 {
@@ -341,6 +349,9 @@ struct VsOut
     float h_ortho : HORTHO;
     float h_abs : HABS;
     nointerpolation uint level : LEVEL;
+    float4 auv : AUV;   // albedo atlas texel coordinates at level V + 2 (xy) and V + 1 (zw)
+    float morph : MORPH; // CDLOD morph factor: blends the two albedo levels like the geometry
+    nointerpolation float2 ahave : AHAVE; // which albedo levels are present
 };
 
 float3 to_ecef(uint face, float3 l)
@@ -433,6 +444,7 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     int di = (int(ab.x) - 4) * step, dj = (int(ab.y) - 4) * step;
     float3 lb, lh;
     rel_offset_lin(si.anchor, di, dj, lb, lh);
+    float morph = 0.0;
     if (du.morph.w > 0.5)
     {
         // distance to the selection camera; the parent level's split distance here
@@ -442,10 +454,14 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
         float d1 = cell_len(x, y, si.lat.z - 1u) * du.morph.x;
         float m = saturate((d / d1 - du.morph.y) / (du.morph.z - du.morph.y));
         h += m * dh;
+        morph = m;
         n = normalize(lerp(n, nc, m));
     }
     h -= lower;
     VsOut vo;
+    vo.morph = morph;
+    vo.auv = float4(si.alb0.xy + float2(ab) * si.alb0.z, si.alb1.xy + float2(ab) * si.alb1.z);
+    vo.ahave = float2(si.alb0.w, si.alb1.w);
     vo.rel = to_ecef(face, lb + lh * h) + inst.xyz;
     vo.pos = mul(du.view_proj, float4(vo.rel + du.eye.xyz, 1.0));
     vo.n = to_ecef(face, n);
@@ -469,6 +485,18 @@ float4 fs_main(VsOut i) : SV_Target
     float3 albedo = lerp(float3(0.30, 0.27, 0.20), float3(0.30, 0.30, 0.29), smoothstep(0.12, 0.45, slope));
     if (i.h_ortho < 0.0)
         albedo = float3(0.015, 0.035, 0.07); // stand-in for the ocean layer: terrain below the geoid
+    // Measured land albedo (terrain-0011): two pyramid levels blended by the morph factor,
+    // over the stand-in where the pages have no land (alpha = coverage).
+    if (i.ahave.x > 0.5)
+    {
+        float w, hh;
+        albedo_atlas.GetDimensions(w, hh);
+        float2 inv = float2(1.0 / w, 1.0 / hh);
+        float4 a = albedo_atlas.SampleLevel(albedo_sampler, i.auv.xy * inv, 0.0);
+        if (i.ahave.y > 0.5)
+            a = lerp(a, albedo_atlas.SampleLevel(albedo_sampler, i.auv.zw * inv, 0.0), saturate(i.morph));
+        albedo = lerp(albedo, a.rgb, a.a);
+    }
     if (du.tint.x > 0.5)
     {
         uint l = i.level;

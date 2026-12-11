@@ -4,6 +4,7 @@
 //! with relative heights) and terrain-0005 (heights from measured data).
 //!
 //! - [`pages`]: the cell-aligned height pyramid (`tools/build_pages.py` writes it).
+//! - [`albedo`]: the land albedo pyramid on the same grid (terrain-0011, `tools/build_albedo.py`).
 //! - [`height`]: the height function in f64 (CPU twin of the generation shader),
 //!   `height_at` and the normal construction.
 //! - [`select`]: CPU cluster selection over all six faces.
@@ -13,6 +14,7 @@
 //! - [`view`]: named camera views and lighting used by the renders and benches.
 //! - [`coverage`]: every pixel whose ray hits the ellipsoid shows terrain (terrain-0010).
 
+pub mod albedo;
 pub mod coverage;
 pub mod gpu;
 pub mod gpu_select;
@@ -22,6 +24,7 @@ pub mod pages;
 pub mod select;
 pub mod view;
 
+pub use albedo::AlbedoStore;
 pub use height::{HeightSample, Terrain};
 pub use pages::{PageKey, PageStore};
 pub use select::{SelectParams, Selected, select};

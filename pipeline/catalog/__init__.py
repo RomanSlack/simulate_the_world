@@ -29,7 +29,9 @@ OPEN_CLASSES = ("pd", "cc0", "cc-by")
 PROFILES = ("open", "research")
 PRODUCTS = ("dsm", "dtm", "geoid", "landcover", "catalog-meta",
             # ecology-0003: potential vegetation, soil survey, plots, taxonomy, DEM used only for statistics
-            "vegetation-potential", "soil-survey", "vegetation-plots", "taxonomy", "dem-ancillary")
+            "vegetation-potential", "soil-survey", "vegetation-plots", "taxonomy", "dem-ancillary",
+            # terrain-0011: satellite surface reflectance (land albedo)
+            "surface-reflectance")
 DATUM_FIELDS = ("horizontal_frame", "horizontal_crs", "coordinate_epoch", "vertical_datum",
                 "geoid_model", "pixel_registration")
 
