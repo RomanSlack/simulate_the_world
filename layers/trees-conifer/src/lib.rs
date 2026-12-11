@@ -1,14 +1,26 @@
-//! `stw-trees-conifer` (minimal crate, world-state-0005): the growth
-//! simulation only, so the Two Trees slice can replay grown firs from the
-//! event log. Geometry, needles, bark and the recipe generator belong to the
-//! `trees-conifer` spec (being written separately) and are not here.
+//! `stw-trees-conifer`: the growth simulation behind the world-state `Sim`
+//! trait, plus evaluation-only measurement and rendering (`eval`). Geometry,
+//! needles, bark and the recipe generator are later tasks.
 //!
-//! Versions are frozen modules: `growth::v1` is `trees-conifer/growth@1`.
-//! A behaviour change is a new module and a new `SimId`, never an edit.
+//! Versions are frozen modules: `growth::v1` is `trees-conifer/growth@1`
+//! (S5, Two Trees), `growth::v2` is `trees-conifer/growth@2` (S5b/S5c
+//! realism changes and the trees-conifer-0002 climb). A behaviour change is a
+//! new module and a new `SimId`, never an edit.
 
 pub mod growth {
     pub mod v1;
+    pub mod v2;
 }
+pub mod eval;
 pub mod sim;
+pub mod sim_v2;
 
 pub use sim::{GrowthSim, GrowthState};
+pub use sim_v2::{GrowthSimV2, GrowthStateV2};
+
+/// Every growth version, for an engine registry (saved worlds name the
+/// version they were grown with).
+pub fn register_all(r: &mut stw_world_state::SimRegistry) {
+    r.register(Box::new(GrowthSim));
+    r.register(Box::new(GrowthSimV2));
+}
