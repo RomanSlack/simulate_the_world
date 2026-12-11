@@ -1,16 +1,16 @@
 //! growth@2 evaluation and golden fixture (trees-conifer-0002), headless, CPU only.
 //!
-//!   conifer-eval measure <tag> [--seeds 1|2] [--quick] [--s5c | --base growth@2] [--set k=v,...]
+//!   conifer-eval measure <tag> [--seeds 1|2 | --addrs a,b,..] [--quick] [--s5c | --base growth@2|growth@3] [--set k=v,...]
 //!       grow 4 open-grown 80-year firs (seed set 1: addresses 7-10, set 2: 21-24),
 //!       write arch.json and side-view coverage renders to $TC_MEASURE/<tag>
 //!       (default $STW_DATA/trees-conifer/measure); score with eval/score.py.
-//!       the table is growth@3's unless --base growth@2 or --s5c;
+//!       the table is growth@4's unless --base or --s5c;
 //!       --set overrides species parameters (exploration only, never replayed).
-//!   conifer-eval golden-author [--version 2|3]   write tests/golden/growth<N>.log.jsonl and growth<N>-expect.jsonl
-//!   conifer-eval golden-check [--version 2|3] [--threads N]   replay the golden log, one JSON line per (event, year)
+//!   conifer-eval golden-author [--version 2|3|4]   write tests/golden/growth<N>.log.jsonl and growth<N>-expect.jsonl
+//!   conifer-eval golden-check [--version 2|3|4] [--threads N]   replay the golden log, one JSON line per (event, year)
 //!   conifer-eval cold [--reps N]      cold replay of the golden open-grown tree on one thread
-//!   conifer-eval compare [--years N] [--spacing-mm S] [--address A] [--foliage A,B,..] [--capture r95|out] [--base growth@2] [--set k=v,...]
-//!       world-state open question 3 for growth@2/3: centre tree of a 5x5 grow-stand vs the
+//!   conifer-eval compare [--years N] [--spacing-mm S] [--address A] [--foliage A,B,..] [--capture r95|out] [--base growth@2|growth@3] [--set k=v,...]
+//!       world-state open question 3 for growth@2/3/4: centre tree of a 5x5 grow-stand vs the
 //!       same tree with the other 24 captured as neighbour cones at each foliage density
 //!       (mm of shoot per voxel), plus open grown. One JSON line per run.
 
@@ -20,7 +20,7 @@ use std::time::Instant;
 use stw_procgen_core::{CellKey, ObjectKey};
 use stw_trees_conifer::eval::{Optics, arch, render};
 use stw_trees_conifer::growth::v2::{Neighbor, S5_SEED, Species, Stand, Tree, s5_key, square_stand, subalpine_fir};
-use stw_trees_conifer::{GrowthSimV2, GrowthSimV3};
+use stw_trees_conifer::{GrowthSimV2, GrowthSimV3, GrowthSimV4};
 use stw_world_state::json::{Map, Value};
 use stw_world_state::layers::layer_id;
 use stw_world_state::{B3, Cache, Event, Inputs, Kind, Log, LogHeader, Sim, SimId, SimRegistry, SimTime, TICKS_PER_YEAR, Target, World};
@@ -46,13 +46,21 @@ fn loadavg() -> String {
 }
 /// Growth version of the golden fixture (`--version`, default 2).
 fn golden_version() -> u32 {
-    flag("--version").map(|v| v.parse().expect("--version 2|3")).unwrap_or(2)
+    flag("--version").map(|v| v.parse().expect("--version 2|3|4")).unwrap_or(2)
 }
 fn golden_sim(v: u32) -> SimId {
-    if v == 3 { GrowthSimV3::sim_id() } else { GrowthSimV2::sim_id() }
+    match v {
+        4 => GrowthSimV4::sim_id(),
+        3 => GrowthSimV3::sim_id(),
+        _ => GrowthSimV2::sim_id(),
+    }
 }
 fn golden_author_name(v: u32) -> &'static str {
-    if v == 3 { "claude-agent-trees3" } else { AUTHOR }
+    match v {
+        4 => "claude-agent-trees5",
+        3 => "claude-agent-trees3",
+        _ => AUTHOR,
+    }
 }
 fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
@@ -74,6 +82,21 @@ fn main() {
 }
 
 // ------------------------------------------------------------- measure
+
+/// `--base growth@2|growth@3|growth@4` (default growth@4).
+fn base_name() -> String {
+    flag("--base").unwrap_or_else(|| "growth@4".into())
+}
+
+/// The pinned table of a growth version.
+fn table(base: &str) -> Species {
+    match base {
+        "growth@2" => subalpine_fir(),
+        "growth@3" => stw_trees_conifer::growth::v3::subalpine_fir(),
+        "growth@4" => stw_trees_conifer::growth::v4::subalpine_fir(),
+        b => panic!("unknown --base {b}"),
+    }
+}
 
 /// Open-grown crown-outline radius by age, mm: mean of the 4 growth@3 seed-set-1
 /// open-grown firs (`conifer-eval nbprofile --n 1`, trees-conifer-0010). Flat past
@@ -103,6 +126,21 @@ fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
             "fork1_um" => sp.fork1_um = n,
             "fork2_um" => sp.fork2_um = n,
             "lambda_pm" => sp.lambda_pm = n as u128,
+            // trees-conifer-0011 exploration: shoot geometry and bud survival.
+            "whorl_angle_deg" => sp.whorl_angle_deg = n as f64,
+            "fork_angle_deg" => sp.fork_angle_deg = n as f64,
+            "jitter1_pm" => sp.jitter[1] = n as f64 / 1000.0,
+            "jitter2_pm" => sp.jitter[2] = n as f64 / 1000.0,
+            "jitter3_pm" => sp.jitter[3] = n as f64 / 1000.0,
+            "droop1_pm" => sp.droop[1] = n as f64 / 1000.0,
+            "droop2_pm" => sp.droop[2] = n as f64 / 1000.0,
+            "droop3_pm" => sp.droop[3] = n as f64 / 1000.0,
+            "max_dormant" => sp.max_dormant = n as u8,
+            "cap0" => sp.cap_um[0] = n,
+            "cap_top_pm" => sp.cap_top_pm = n,
+            "cap_deep_pm" => sp.cap_deep_pm = n,
+            "cap_depth_mm" => sp.cap_depth_mm = n.max(1),
+            "tip_local" => sp.tip_floor_local = n > 0,
             "la_sa_pm" => sp.la_sa = n as f64 / 1000.0,
             "leader_pm" => sp.leader_pm = n,
             // Shoot widths (evaluation only): terms of the measured ruler, or S5c's ruler.
@@ -177,14 +215,17 @@ fn measure() {
     let alt = flag("--seeds").as_deref() == Some("2");
     let quick = has("--quick");
     let set = flag("--set").unwrap_or_default();
-    let base = if has("--s5c") {
-        "s5c"
-    } else if flag("--base").as_deref() == Some("growth@2") {
-        "growth@2"
+    let base = if has("--s5c") { "s5c".to_string() } else { base_name() };
+    let addrs: Vec<u64> = if let Some(a) = flag("--addrs") {
+        // Any address list (trees-conifer-0011 climb set: 16 trees, 101-116, to average out chaotic growth).
+        a.split(',').map(|x| x.parse().expect("--addrs a,b,..")).collect()
+    } else if quick {
+        vec![7, 8]
+    } else if alt {
+        vec![21, 22, 23, 24]
     } else {
-        "growth@3"
+        vec![7, 8, 9, 10]
     };
-    let addrs: Vec<u64> = if quick { vec![7, 8] } else if alt { vec![21, 22, 23, 24] } else { vec![7, 8, 9, 10] };
     let root = std::env::var("TC_MEASURE").map(PathBuf::from).unwrap_or_else(|_| {
         PathBuf::from(std::env::var("STW_DATA").unwrap_or_else(|_| "/data/stw".into())).join("trees-conifer/measure")
     });
@@ -197,11 +238,7 @@ fn measure() {
         .par_iter()
         .enumerate()
         .map(|(k, &addr)| {
-            let mut sp = match base {
-                "s5c" => Species::s5c(),
-                "growth@2" => subalpine_fir(),
-                _ => stw_trees_conifer::growth::v3::subalpine_fir(),
-            };
+            let mut sp = if base == "s5c" { Species::s5c() } else { table(&base) };
             let mut op = Optics::default();
             apply_set(&mut sp, &mut op, &set);
             let t0 = Instant::now();
@@ -374,7 +411,8 @@ fn nbprofile() {
     let years: u16 = flag("--years").and_then(|y| y.parse().ok()).unwrap_or(80);
     let n: i32 = flag("--n").and_then(|y| y.parse().ok()).unwrap_or(5);
     let address: u64 = flag("--address").and_then(|y| y.parse().ok()).unwrap_or(7);
-    let sp = stw_trees_conifer::growth::v3::subalpine_fir();
+    let mut sp = table(&base_name());
+    apply_set(&mut sp, &mut Optics::default(), &flag("--set").unwrap_or_default());
     let members = square_stand(address, n, spacing * 1000);
     let mut stand = Stand::seeded(S5_SEED, &members, sp);
     while stand.year < years {
@@ -447,13 +485,12 @@ fn compare() {
     let spacing: i32 = flag("--spacing-mm").and_then(|y| y.parse().ok()).unwrap_or(2500);
     let foliage: Vec<u32> = flag("--foliage").unwrap_or_else(|| "306".into()).split(',').map(|x| x.parse().expect("foliage mm")).collect();
     let set = flag("--set").unwrap_or_default();
-    let g2 = flag("--base").as_deref() == Some("growth@2");
+    let base = base_name();
     let table = || {
-        let mut sp = if g2 { subalpine_fir() } else { stw_trees_conifer::growth::v3::subalpine_fir() };
+        let mut sp = table(&base);
         apply_set(&mut sp, &mut Optics::default(), &set);
         sp
     };
-    let base = if g2 { "growth@2" } else { "growth@3" };
     let address: u64 = flag("--address").and_then(|y| y.parse().ok()).unwrap_or(7);
     let members = square_stand(address, 5, spacing * 1000);
     let c = 12; // centre of 5x5

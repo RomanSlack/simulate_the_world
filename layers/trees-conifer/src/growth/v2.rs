@@ -218,6 +218,18 @@ pub struct Species {
     pub needle_area_per_m: f64,
     /// Leader potential multiplier, per mille (1000 = S5's curve).
     pub leader_pm: i64,
+    // ---- trees-conifer-0011 (all off in growth@1 to growth@3) ----
+    /// Lateral shoot cap by depth below the leader tip: the cap of every
+    /// lateral order is multiplied by `cap_top_pm` per mille at the tip,
+    /// falling linearly to `cap_deep_pm` at `cap_depth_mm` and flat below
+    /// (lateral extension declines with depth in the crown). 0 = off.
+    pub cap_top_pm: i64,
+    pub cap_deep_pm: i64,
+    pub cap_depth_mm: i64,
+    /// With `la_sa`: the new-shoot minimum radius (`tip_radius_m`) thickens
+    /// only that shoot, instead of also adding its area to every segment
+    /// below it, so stems carry the foliage area alone. false = growth@3.
+    pub tip_floor_local: bool,
 }
 
 /// growth@2's pinned subalpine fir table: S5c plus up to 4 internodal
@@ -295,6 +307,10 @@ fn s5_fir() -> Species {
         la_sa: 0.0,
         needle_area_per_m: 0.05,
         leader_pm: 1000,
+        cap_top_pm: 0,
+        cap_deep_pm: 1000,
+        cap_depth_mm: 1,
+        tip_floor_local: false,
     }
 }
 
@@ -875,6 +891,17 @@ impl Tree {
         let vig = (1000 - sp.vigour_spread_pm + mix64(self.key ^ 0x76) % (2 * sp.vigour_spread_pm + 1)) as i64;
         let leader_um = sp.potential_leader_um(year as i64 - 1) * lmod / 1000 * vig / 1000 * sp.leader_pm / 1000;
         let v_leader = bud_v[li].max(1);
+        // trees-conifer-0011: lateral cap by depth below the leader tip (integer).
+        let top_z = self.nodes[self.buds[li].node as usize].pos[2] as i64;
+        let cap_of = |b: &Bud| -> i64 {
+            let cap = sp.cap_um[b.order as usize];
+            if sp.cap_top_pm == 0 {
+                return cap;
+            }
+            let depth = ((top_z - self.nodes[b.node as usize].pos[2] as i64) / 1000).clamp(0, sp.cap_depth_mm);
+            let pm = sp.cap_top_pm + (sp.cap_deep_pm - sp.cap_top_pm) * depth / sp.cap_depth_mm;
+            cap * pm / 1000
+        };
         // 5. Bud fate and shoot construction (parallel map, input order kept).
         let key = self.key;
         let nodes = &self.nodes;
@@ -884,11 +911,7 @@ impl Tree {
             .zip(bud_v.par_iter())
             .with_min_len(256)
             .map(|(b, &v)| {
-                let len = if b.order == 0 && b.terminal {
-                    leader_um
-                } else {
-                    ((v * leader_um as u128 / v_leader) as i64).min(sp.cap_um[b.order as usize])
-                };
+                let len = if b.order == 0 && b.terminal { leader_um } else { ((v * leader_um as u128 / v_leader) as i64).min(cap_of(b)) };
                 let roll = hash4(key, year as u64, b.id as u64, SALT_BREAK) % 1000;
                 let can = len >= sp.min_shoot_um && (b.order == 0 && b.terminal || roll < sp.break_pm[b.order as usize]);
                 if can {
@@ -945,6 +968,7 @@ impl Tree {
         let pipe_r2_per_m = if sp.la_sa > 0.0 { sp.needle_area_per_m / sp.la_sa * 1e-4 / std::f64::consts::PI } else { 0.0 };
         let oldest = year.saturating_sub(sp.needle_years);
         for i in (0..n).rev() {
+            let mut own = 0.0;
             if sp.la_sa > 0.0 {
                 let nd = &self.nodes[i];
                 if i > 0 && nd.born > oldest {
@@ -954,12 +978,16 @@ impl Tree {
                 }
                 if !has_child[i] && nd.born == year {
                     // New shoots are at least a bud-scale twig thick.
-                    area[i] = area[i].max(tip);
+                    if sp.tip_floor_local {
+                        own = tip;
+                    } else {
+                        area[i] = area[i].max(tip);
+                    }
                 }
             } else if !has_child[i] {
                 area[i] += tip;
             }
-            let r = area[i].sqrt() as f32;
+            let r = if sp.tip_floor_local { area[i].max(own).sqrt() as f32 } else { area[i].sqrt() as f32 };
             if r > self.nodes[i].radius {
                 self.nodes[i].radius = r;
             }
