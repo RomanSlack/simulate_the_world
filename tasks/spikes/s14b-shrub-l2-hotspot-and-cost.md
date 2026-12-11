@@ -30,3 +30,9 @@ Make the shrubland L2 level (aggregate crown) correct and affordable, so the 50 
 ## Notes
 
 Coordinate ideas with S12b (forest stand volume) and S13b (meadow handoff): the same hotspot-aware aggregate may serve all three.
+
+## Status (2026-12-11): paused by the lead (machine overloaded)
+
+WIP on branch `spikes/s14b-shrub`. Built: shadow paths through each L2 crown use the Kuusk-correlated gap probability with c(delta) measured on L1, plus a clump correction table M measured on L1 crowns (`src/corr.rs`, shader flags `S14_L2`, quick tables via `S14_MTAB=quick`). Quick goniometer, L2 vs L1: sage R mean 15.2% -> 2.7% with the hotspot within 1%; oak 13.9% -> 8.9%, hotspot R -2% / +13%, J -6% / +11% (was R -42%, J -74 / -86%). Every attempt is logged in `spikes/s14-shrubland/experiments.jsonl` (tags s14b-*).
+
+**Next step:** (1) quick bands at 50 m and 300 m with `S14_MTAB=quick`; (2) find the sage coverage deficit at view 85 (0.717 vs 0.772, already in the S14 baseline); (3) the oak back-lit error (M was measured on isolated crowns; try per height class, or measure it in the clone); (4) full c and M tables; (5) cost: move the L1 to L2 switch closer once L2 passes, timing with `S14_EST=primary`; (6) for the oak L3 gate, an 89 deg view bin and interpolation aligned with the hotspot.

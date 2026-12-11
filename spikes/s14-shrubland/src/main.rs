@@ -216,6 +216,20 @@ pub fn sun_dir(s: Sun) -> [f32; 3] {
     }
 }
 
+/// S14b aggregate-crown options (`S14_L2`, comma list): `kuusk` = sun and view paths
+/// correlated through each crown (hotspot), `m` = clump correction M on single scattering,
+/// `mb` = M also on the medium bounce. `S14_L2=none` is the S14 medium. Default: all on.
+pub fn l2_flags() -> u32 {
+    let s = std::env::var("S14_L2").unwrap_or("kuusk,m,mb".into());
+    let mut f = 0;
+    for (k, b) in [("kuusk", 1), ("m", 2), ("mb", 4)] {
+        if s.split(',').any(|x| x.trim() == k) {
+            f |= b;
+        }
+    }
+    f
+}
+
 pub fn base_uni(cam: &Cam, sun: [f32; 3], force: u32, maxv: u32, com: Community, autumn: bool, material: bool) -> Uni {
     let pls = scene::placement_seed();
     let (ro, to) = if autumn { (RHO_OAK_AUT, TAU_OAK_AUT) } else { (RHO_OAK, TAU_OAK) };
@@ -232,7 +246,7 @@ pub fn base_uni(cam: &Cam, sun: [f32; 3], force: u32, maxv: u32, com: Community,
         lod: [LOD.d01.0, LOD.d01.1, LOD.d12.0, LOD.d12.1],
         lod2: [LOD.d23.0, LOD.d23.1, 0.0, if material { 1.0 } else { 0.0 }],
         grid: [0.0; 4],
-        gridn: [1, 1, 0, 0],
+        gridn: [1, 1, 0, l2_flags()],
         pls: pls.state,
         base: [scene::BASE24.0 / 64, scene::BASE24.1 / 64, scene::q24(scene::P_CLONE), scene::FACE as u32],
         rho_s: v4(RHO_SAGE, 0.0),
@@ -447,6 +461,7 @@ pub fn compare(a: &[f32], r: &[f32], w: u32, h: u32, b: u32, mask: &dyn Fn(u32, 
 }
 
 mod cmds;
+mod corr;
 mod measure;
 
 fn main() {
@@ -460,6 +475,8 @@ fn main() {
         Some("bake") => cmds::cmd_bake(&a[2..]),
         Some("handoff") => cmds::cmd_handoff(&a[2..]),
         Some("bench") => cmds::cmd_bench(&a[2..]),
+        Some("corr") => corr::cmd_corr(&a[2..]),
+        Some("mtab") => corr::cmd_mtab(&a[2..]),
         _ => eprintln!("usage: s14 lib | still | bands | gonio | bake | handoff | bench"),
     }
 }

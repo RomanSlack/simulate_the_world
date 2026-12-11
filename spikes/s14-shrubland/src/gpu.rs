@@ -179,6 +179,21 @@ impl Gpu {
             assert_eq!(o.s.len(), 3 * NMU * NMU * NPHI);
             tabs.extend_from_slice(&o.s);
         }
+        // S14b: gap correlation c(delta) and its running integral per species, then the clump
+        // correction tables M (corr.rs). Missing files leave the S14 medium (c = 0, M = 1).
+        let cs: Vec<Vec<f32>> = std::fs::read(crate::data_dir().join("corr-c.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| vec![vec![0.0; crate::corr::NDELTA]; 2]);
+        for c in &cs {
+            let c = crate::corr::clean_c(c);
+            tabs.extend_from_slice(&c);
+            let ci: Vec<f32> = (0..crate::corr::NDELTA).map(|i| crate::corr::cint(&c, crate::corr::delta_of(i))).collect();
+            tabs.extend_from_slice(&ci);
+        }
+        let mt: Vec<f32> = std::fs::read(crate::corr::mtab_path(std::env::var("S14_MTAB").is_ok_and(|v| v == "quick")))
+            .ok()
+            .map(|b| bytemuck::pod_collect_to_vec(&b))
+            .filter(|v: &Vec<f32>| v.len() == 2 * crate::corr::MT_PER)
+            .unwrap_or_else(|| vec![1.0; 2 * crate::corr::MT_PER]);
+        tabs.extend_from_slice(&mt);
         eprintln!("gpu library: {} prims ({:.0} MB), {} nodes ({:.0} MB)", prims.len(), prims.len() as f64 * 48e-6, nodes.len(), nodes.len() as f64 * 32e-6);
         let ubuf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: std::mem::size_of::<Uni>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let qs = device.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: 4 });

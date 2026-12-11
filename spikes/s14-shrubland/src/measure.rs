@@ -426,7 +426,12 @@ pub fn cmd_bench(a: &[&str]) {
                 let inst = view_instances(&lib, &cam, LOD.d23.1 * 1.05, Community::Mixed);
                 load_scene(&mut gpu, &lib, &inst);
                 let bufs = gpu.timing_buffers(w, h);
+                // S14_EST=primary (comma list) restricts the estimators (S14b cost runs)
+                let ests = std::env::var("S14_EST").unwrap_or("primary,direct,path".into());
                 for (est, maxv) in [("primary", 1u32), ("direct", 1u32), ("path", 2u32)] {
+                    if !ests.split(',').any(|e| e == est) {
+                        continue;
+                    }
                     let mut u = base_uni(&cam, sun_dir(sun), 9, maxv, Community::Mixed, false, have_material());
                     if est == "primary" {
                         u.mode[3] = 2; // no shadow rays: primary visibility and shading only

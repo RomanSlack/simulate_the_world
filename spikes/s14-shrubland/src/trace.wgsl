@@ -243,7 +243,7 @@ fn gn(sp: u32, mu: f32) -> f32 {
   return mix(tabs[o + i], tabs[o + min(i + 1u, NMU - 1u)], fr);
 }
 // scattering per unit sr per unit leaf-area density: wi, wo propagation directions
-fn sct(sp: u32, wi: vec3f, wo: vec3f) -> vec3f {
+fn sct(sp: u32, wi: vec3f, wo: vec3f, m: vec3f) -> vec3f {
   let i = min(u32((wi.z + 1.0) * 0.5 * f32(NMU)), NMU - 1u);
   let j = min(u32((wo.z + 1.0) * 0.5 * f32(NMU)), NMU - 1u);
   let hi = wi.xy; let ho = wo.xy;
@@ -258,7 +258,67 @@ fn sct(sp: u32, wi: vec3f, wo: vec3f) -> vec3f {
   let s2 = tabs[base + 2u * NMU * NMU * NPHI + ix];
   var rho = u.rho_s.xyz; var tau = u.tau_s.xyz;
   if (sp == 1u) { rho = u.rho_o.xyz; tau = u.tau_o.xyz; }
-  return rho * s0 + tau * s1 + u.rho_w.xyz * s2;
+  return rho * (s0 * m.x) + tau * (s1 * m.y) + u.rho_w.xyz * (s2 * m.z);
+}
+
+// ---- S14b: gap correlation (hotspot) and clump correction tables -------------------------
+const NDEL: u32 = 20u;
+const OFF_C: u32 = 4u * NMU + 2u * 3u * NMU * NMU * NPHI;
+const OFF_M: u32 = OFF_C + 2u * 2u * NDEL;
+const MNT: u32 = 19u;
+const MNX: u32 = 16u;
+const MT_PER: u32 = 3u * MNT * MNT * MNX;
+fn delta_of(i: u32) -> f32 { return 0.002 * pow(1000.0, f32(i) / f32(NDEL - 1u)); }
+// integral of c(delta) over [0, x]: c piecewise linear, c(0) = 1 (corr.rs cint)
+fn cint(sp: u32, x: f32) -> f32 {
+  let o = OFF_C + sp * 2u * NDEL;
+  if (x <= 0.0) { return 0.0; }
+  let fi = log(x / 0.002) / log(1000.0) * f32(NDEL - 1u);
+  if (fi < 0.0) {
+    let cx = 1.0 + (tabs[o] - 1.0) * x / 0.002;
+    return 0.5 * (1.0 + cx) * x;
+  }
+  if (fi >= f32(NDEL - 1u)) {
+    return tabs[o + 2u * NDEL - 1u] + tabs[o + NDEL - 1u] * (x - delta_of(NDEL - 1u));
+  }
+  let i = u32(fi);
+  let d0 = delta_of(i);
+  let d1 = delta_of(i + 1u);
+  let c0 = tabs[o + i];
+  let cx = c0 + (tabs[o + i + 1u] - c0) * (x - d0) / (d1 - d0);
+  return tabs[o + NDEL + i] + 0.5 * (c0 + cx) * (x - d0);
+}
+fn mth_bin(th: f32) -> f32 {
+  if (th < 85.0) { return max(th, 0.0) / 5.0; }
+  return min(17.0 + (th - 85.0) / 4.0, 18.0);
+}
+fn mxi_bin(x: f32) -> f32 {
+  var b = array<f32, 16>(0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 24.0, 32.0, 45.0, 60.0, 75.0, 90.0, 110.0, 130.0, 155.0, 180.0);
+  for (var i = 0u; i < 15u; i++) {
+    if (x < b[i + 1u]) { return f32(i) + (x - b[i]) / (b[i + 1u] - b[i]); }
+  }
+  return 15.0;
+}
+// clump correction of single scattering (leaf reflection, leaf transmission, wood) for light
+// arriving from ws and leaving toward wv (both unit, away from the crown)
+fn mlook(sp: u32, ws: vec3f, wv: vec3f) -> vec3f {
+  let fs = mth_bin(degrees(acos(clamp(abs(ws.z), 0.0, 1.0))));
+  let fv = mth_bin(degrees(acos(clamp(wv.z, -1.0, 1.0))));
+  let fx = mxi_bin(degrees(acos(clamp(dot(ws, wv), -1.0, 1.0))));
+  let is0 = min(u32(fs), MNT - 2u); let a = clamp(fs - f32(is0), 0.0, 1.0);
+  let iv0 = min(u32(fv), MNT - 2u); let b = clamp(fv - f32(iv0), 0.0, 1.0);
+  let ix0 = min(u32(fx), MNX - 2u); let c = clamp(fx - f32(ix0), 0.0, 1.0);
+  var acc = vec3f(0.0);
+  for (var da = 0u; da < 2u; da++) {
+    for (var db = 0u; db < 2u; db++) {
+      for (var dc = 0u; dc < 2u; dc++) {
+        let w = select(1.0 - a, a, da == 1u) * select(1.0 - b, b, db == 1u) * select(1.0 - c, c, dc == 1u);
+        let base = OFF_M + sp * MT_PER + ((is0 + da) * MNT + iv0 + db) * MNX + ix0 + dc;
+        acc += w * vec3f(tabs[base], tabs[base + MNT * MNT * MNX], tabs[base + 2u * MNT * MNT * MNX]);
+      }
+    }
+  }
+  return acc;
 }
 
 fn ray_ell(o: vec3f, d: vec3f, a: f32, b: f32) -> vec2f {
@@ -275,7 +335,9 @@ fn ray_ell(o: vec3f, d: vec3f, a: f32, b: f32) -> vec2f {
 struct Hit { t: f32, kind: u32, n: vec3f, inst: u32, alb: f32, };
 
 // mode 0: nearest hit (media sampled with rng seed rs); mode 1: transmittance (returns in t)
-fn walk(o: vec3f, d: vec3f, tmax0: f32, rs: u32, shadow: bool) -> Hit {
+// wv, tb (shadow rays): direction back toward the viewer from the shadow-ray origin and the
+// length of that view segment; the sun path through each crown is correlated with it (S14b).
+fn walk(o: vec3f, d: vec3f, tmax0: f32, rs: u32, shadow: bool, wv: vec3f, tb: f32) -> Hit {
   var h = Hit(tmax0, K_NONE, vec3f(0.0, 0.0, 1.0), 0u, 1.0);
   var trans = 1.0;
   let ztop = u.lod2.z;
@@ -339,7 +401,23 @@ fn walk(o: vec3f, d: vec3f, tmax0: f32, rs: u32, shadow: bool) -> Hit {
         if (a >= b) { continue; }
         let sig = vr.sig / it.scale * gn(vr.species, d.z / length(d));
         if (shadow) {
-          trans *= exp(-sig * (b - a));
+          var lt = -sig * (b - a);
+          if ((u.gridn.w & 1u) != 0u && tb > 0.0) {
+            // Kuusk (1985) bidirectional gap: the sun path shares gaps with the view path where
+            // the two are closer than the clump scale, c(delta) measured on L1 (corr.rs)
+            let ldv = rotz(wv, cy, -sy) / it.scale;
+            let ev = ray_ell(lo - vr.ell_c, ldv, vr.ell_a, vr.ell_b);
+            let x1 = max(a, max(ev.x, 0.0));
+            let x2 = min(b, min(ev.y, tb));
+            if (x2 > x1) {
+              let sv = vr.sig / it.scale * gn(vr.species, -wv.z);
+              let sb = sqrt(sig * sv);
+              let k = length(wv - d);
+              if (k > 1e-5) { lt += sb * (cint(vr.species, k * x2) - cint(vr.species, k * x1)) / k; }
+              else { lt += sb * (x2 - x1); }
+            }
+          }
+          trans *= exp(min(lt, 0.0));
         } else {
           let r = pcg4d(vec4u(rs, ii, cid, 7u));
           let ts = a - log(max(rand01(r.x), 1e-7)) / sig;
@@ -381,15 +459,15 @@ fn walk(o: vec3f, d: vec3f, tmax0: f32, rs: u32, shadow: bool) -> Hit {
   return h;
 }
 
-fn transmit(o: vec3f, d: vec3f, tmax: f32) -> f32 {
+fn transmit(o: vec3f, d: vec3f, tmax: f32, wv: vec3f, tb: f32) -> f32 {
   if (u.mode.w == 2u) { return 1.0; } // timing variant: primary visibility only
-  return walk(o, d, tmax, 0u, true).alb;
+  return walk(o, d, tmax, 0u, true, wv, tb).alb;
 }
 
 fn trace(o: vec3f, d: vec3f, rs: u32) -> Hit {
   var tg = 1e30;
   if (d.z < 0.0) { tg = -o.z / d.z; }
-  var h = walk(o, d, tg, rs, false);
+  var h = walk(o, d, tg, rs, false, vec3f(0.0), 0.0);
   if (h.kind == K_NONE && d.z < 0.0) { h.kind = K_GND; h.t = tg; h.n = vec3f(0.0, 0.0, 1.0); h.alb = 1.0; }
   return h;
 }
@@ -493,11 +571,11 @@ fn radiance(o0: vec3f, d0: vec3f, r: ptr<function, Rng>) -> Sample {
         // directional coverage and joint visibility (expected values)
         var tg = 1e30;
         if (d.z < 0.0) { tg = -o.z / d.z; }
-        let tv = transmit(o, d, tg);
+        let tv = transmit(o, d, tg, -d, 0.0);
         out.tv = tv;
         if (tv > 0.0) {
           let pg = o + d * tg;
-          out.j = tv * transmit(pg + vec3f(0.0, 0.0, 1e-4), sun, 1e30);
+          out.j = tv * transmit(pg + vec3f(0.0, 0.0, 1e-4), sun, 1e30, -d, tg);
         }
       }
     }
@@ -508,16 +586,16 @@ fn radiance(o0: vec3f, d0: vec3f, r: ptr<function, Rng>) -> Sample {
         let m = material(select(0u, 1u, oak), w, -d);
         let pe = p + vec3f(0.0, 0.0, 1e-4);
         var vs = 0.0;
-        if (sun.z > 0.0) { vs = transmit(pe, sun, 1e30); }
+        if (sun.z > 0.0) { vs = transmit(pe, sun, 1e30, -d, h.t); }
         let dk = cosdir(vec3f(0.0, 0.0, 1.0), r);
-        let vk = transmit(pe, dk, 1e30);
+        let vk = transmit(pe, dk, 1e30, -d, h.t);
         out.l += thr * (es * max(sun.z, 0.0) / PI * m[0] * vs + u.sky.xyz * m[1] * vk);
         break;
       }
       let alb = select(u.gnd_s.xyz, u.gnd_o.xyz, oak);
       let n = vec3f(0.0, 0.0, 1.0);
       if (sun.z > 0.0) {
-        let tsun = transmit(p + n * 1e-4, sun, 1e30);
+        let tsun = transmit(p + n * 1e-4, sun, 1e30, -d, h.t);
         out.l += thr * alb / PI * sun.z * es * tsun;
       }
       thr *= alb;
@@ -529,11 +607,15 @@ fn radiance(o0: vec3f, d0: vec3f, r: ptr<function, Rng>) -> Sample {
       let sp = u32(h.n.x);
       let sigd = gn(sp, d.z);
       if (sun.z > 0.0) {
-        let tsun = transmit(p, sun, 1e30);
-        out.l += thr * h.alb * sct(sp, -sun, -d) / sigd * es * tsun;
+        let tsun = transmit(p, sun, 1e30, -d, h.t);
+        var m = vec3f(1.0);
+        if ((u.gridn.w & 2u) != 0u) { m = mlook(sp, sun, -d); }
+        out.l += thr * h.alb * sct(sp, -sun, -d, m) / sigd * es * tsun;
       }
       let wn = sphdir(r);
-      thr *= h.alb * 4.0 * PI * sct(sp, -wn, -d) / sigd;
+      var mb = vec3f(1.0);
+      if ((u.gridn.w & 4u) != 0u) { mb = mlook(sp, wn, -d); }
+      thr *= h.alb * 4.0 * PI * sct(sp, -wn, -d, mb) / sigd;
       o = p; d = wn;
       continue;
     }
@@ -545,7 +627,7 @@ fn radiance(o0: vec3f, d0: vec3f, r: ptr<function, Rng>) -> Sample {
       if (dot(n, wo) < 0.0) { n = -n; }
       let cs = dot(n, sun);
       if (cs > 0.0) {
-        out.l += thr * rho / PI * cs * es * transmit(p + n * 1e-4, sun, 1e30);
+        out.l += thr * rho / PI * cs * es * transmit(p + n * 1e-4, sun, 1e30, -d, h.t);
       }
       thr *= rho;
       o = p + n * 1e-4;
@@ -560,7 +642,7 @@ fn radiance(o0: vec3f, d0: vec3f, r: ptr<function, Rng>) -> Sample {
     if (abs(cs) > 0.0 && sun.z > 0.0) {
       let side = select(-1.0, 1.0, cs > 0.0);
       let f = select(tau, rho, cs > 0.0);
-      out.l += thr * f / PI * abs(cs) * es * transmit(p + n * (1e-4 * side), sun, 1e30);
+      out.l += thr * f / PI * abs(cs) * es * transmit(p + n * (1e-4 * side), sun, 1e30, -d, h.t);
     }
     let pr = lum(rho) / max(lum(rho) + lum(tau), 1e-6);
     if (rnd(r) < pr) {
