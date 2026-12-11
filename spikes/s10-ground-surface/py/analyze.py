@@ -19,7 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "out", "s10")
-FULL = 2500.0
+FULL = float(os.environ.get("S10_FULL_MHZ", "2500"))  # L40S pod: set from its own clock log
 SITES = ["talus", "oak", "fan"]
 
 
