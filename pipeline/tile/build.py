@@ -26,6 +26,7 @@ border sample and the neighbour's interior sample are the same floating-point co
 import hashlib
 import json
 import os
+import shutil
 import struct
 import subprocess
 import time
@@ -43,6 +44,7 @@ INDEX = struct.Struct("<BBBBIIHHIQ32s4x")  # layer, level, face, dtype, i, j, pa
 assert INDEX.size == 64
 SUB = ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75))
 CHILD = ((0, 0), (1, 0), (0, 1), (1, 1))
+MIN_FREE_BYTES = 10e9          # a build stops below this much free space on its disk
 MAX_Q = 65534
 
 
@@ -217,6 +219,9 @@ def _task(args):
     done = root / "work" / f"L{plevel:02d}_{tid:06d}.json"
     if done.exists():
         return json.loads(done.read_text())
+    if shutil.disk_usage(root).free < MIN_FREE_BYTES:
+        # stop the build (resumable: finished tasks are kept) rather than fill /data
+        raise RuntimeError(f"under {MIN_FREE_BYTES / 1e9:.0f} GB free on {root}; build stopped")
     pack = f"L{plevel:02d}_{tid:06d}.pack"
     tmp = root / "packs" / (pack + ".part")
     entries, off = [], 0
