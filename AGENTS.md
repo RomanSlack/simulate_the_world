@@ -81,6 +81,8 @@ Followed by: goal, context, acceptance criteria (measurable), and notes.
 
 ## Gallery
 
+**Showcase footage comes from the live engine only** (`apps/stw`), so what the owner watches is what runs live. Offline or slow renders (path tracers, CPU composites, montages of standalone spikes) are evaluation references: label them as such in the caption and never present them as the engine.
+
 Anything visual you produce (renders, contact sheets, charts, videos) gets a copy in `gallery/YYYY-MM-DD/` with a one-line caption in that day's `index.md`, as soon as it exists. The owner watches progress there. Size rules in [gallery/README.md](gallery/README.md).
 
 ## Needs the owner
