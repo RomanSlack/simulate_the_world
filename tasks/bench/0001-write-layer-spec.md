@@ -2,7 +2,7 @@
 id: bench-0001
 layer: bench
 title: Write the layer spec (reach M1)
-status: review
+status: done
 owner: claude-agent-specs-b
 branch: worktree-agent-ac5821637666410c6
 claimed_at: 2026-12-10

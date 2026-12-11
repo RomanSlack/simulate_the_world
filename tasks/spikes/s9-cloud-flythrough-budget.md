@@ -2,7 +2,7 @@
 id: spikes-s9
 layer: spikes
 title: "S9: one cloud ray marcher from orbit to inside a cumulus, within 1.5 ms p99"
-status: review
+status: done
 owner: claude-agent-s9
 branch: worktree-agent-a36c35c8520bec53f
 claimed_at: 2026-12-10
