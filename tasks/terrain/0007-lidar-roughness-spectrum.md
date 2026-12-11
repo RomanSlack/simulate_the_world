@@ -2,10 +2,10 @@
 id: terrain-0007
 layer: terrain
 title: Measure the roughness spectrum of Wasatch lidar
-status: open
-owner:
+status: claimed
+owner: claude-agent-data
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [terrain-0001]
 metric: terrain/spectrum_slope_err
 ---

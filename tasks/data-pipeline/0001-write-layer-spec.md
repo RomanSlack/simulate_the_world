@@ -2,10 +2,10 @@
 id: data-pipeline-0001
 layer: data-pipeline
 title: Write the layer spec (reach M1)
-status: deferred
-owner:
+status: claimed
+owner: claude-agent-data
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: []
 metric: maturity/data-pipeline (M0 to M1)
 ---
