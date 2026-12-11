@@ -1900,6 +1900,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-lighting-gi"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "libm",
+ "pollster",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-ocean"
 version = "0.1.0"
 dependencies = [
