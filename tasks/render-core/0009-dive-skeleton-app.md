@@ -2,7 +2,7 @@
 id: render-core-0009
 layer: render-core
 title: Dive skeleton app, one window, real terrain plus sky plus sun, flyable from orbit to the valley floor
-status: review
+status: done
 owner: claude-agent-skeleton1
 branch: render-core/0009-dive-skeleton
 claimed_at: 2026-12-11
@@ -30,3 +30,8 @@ Crude is fine (flat-shaded terrain with a placeholder albedo, sun plus sky ambie
 3. Known bottlenecks named with numbers (terrain CPU selection is expected to dominate until terrain-0003 lands; integrate its GPU selection as soon as it merges).
 4. A screen recording or path playback video in the gallery.
 5. README for the app: what each layer contributes, which slots are placeholders, how a spike gets ported in.
+
+## Lead decisions (2026-12-11)
+
+- Merged as the integration point for every layer, although the Dive frame gate fails (p99 15.9 ms, CPU terrain selection and preparation). It adds no regression to existing gated paths; it is the measurement that the gate will run on.
+- Next, in order: integrate terrain-0003 when it merges; fix the golden path (planet = wgs84, ground-level target, landing site from ecology-0003 graminoid communities); contract requests 1 to 4 become tasks for terrain, materials, lighting-gi.
