@@ -7,7 +7,7 @@
 //!     [--size WxH] [--window WxH] [--headless] [--record OUT.mp4] [--record-fps F]
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
-//!     [--page-uploads N] [--max-seconds S]
+//!     [--page-uploads N] [--max-seconds S] [--shutter-max S]
 //! ```
 
 mod camera;
@@ -52,6 +52,8 @@ struct Args {
     per_pass: bool,
     utc: Option<(i32, u32, u32, u32, u32, f64)>,
     hud: bool,
+    /// Longest shutter the exposure program may pick (s); default handheld 1/30.
+    shutter_max_s: Option<f64>,
     page_uploads: u32,
     max_seconds: Option<f64>,
     shots: Vec<u64>,
@@ -105,6 +107,7 @@ fn parse_args() -> Args {
         per_pass: has("--per-pass"),
         utc: val("--utc").map(|s| parse_utc(&s)),
         hud: !has("--no-hud"),
+        shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
         max_seconds: val("--max-seconds").map(|s| s.parse().unwrap()),
         planet: val("--planet").unwrap_or_else(|| "wgs84".into()),
@@ -164,6 +167,10 @@ impl Run {
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(u) = args.utc {
             engine.set_utc(u).expect("utc");
+        }
+        if let Some(t) = args.shutter_max_s {
+            // A tripod: camera-optics' handheld program with a longer shutter limit.
+            engine.exposure.program.shutter_max_s = t;
         }
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
@@ -252,7 +259,7 @@ impl Run {
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
             "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
-            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars],
             "guard_violations": info.report.guard_violations.len(),
         });
         let _ = writeln!(out, "{rec}");
@@ -325,6 +332,17 @@ impl Run {
             &format!(
                 "UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  GROUND LIGHT (G): SUN {:.1} SKY {:.2} W/M2 (ATMOSPHERE, SH9)",
                 i.sun_el_deg, i.sun_az_deg, i.e_sun_g, i.e_sky_g
+            ),
+        );
+        let yn = |b: bool| if b { "YES" } else { "NO" };
+        h.line(
+            Tone::White,
+            &format!(
+                "CELESTIAL.SKY ({} STARS)  DISCS {}  MILKY WAY {}  STARS {}",
+                self.engine.star_profile.to_uppercase(),
+                yn(i.celestial.discs),
+                yn(i.celestial.milky_way),
+                yn(i.celestial.stars)
             ),
         );
         h.blank();

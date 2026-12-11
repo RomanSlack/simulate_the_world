@@ -14,7 +14,8 @@
 //! atmosphere.lut, atmosphere.sky, atmosphere.composite   atmosphere (sky pixels and
 //!                                             aerial perspective on geometry, 0005/0007)
 //! app.sky_sh9_readback                        glue: atmosphere.sky_sh9 to the CPU
-//! clouds.march, celestial.sky, render.taau    placeholders
+//! celestial.sky                               celestial (discs, stars, Milky Way, 0007)
+//! clouds.march, render.taau                   placeholders
 //! camera_optics.* (6 passes)                  exposure, sensor, sRGB -> color.display
 //! app.present                                 to the window, with the overlay
 //! ```
@@ -31,6 +32,7 @@ use stw_atmosphere::lut_pass::{self, LutPass};
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, metered_luminance};
 use stw_camera_optics::{CameraObserver, CameraOptics, Observer, ViewParams};
+use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
@@ -104,6 +106,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
     Some(match group {
         "terrain" => (1.2, "terrain README: generation 0.3 + select 0.2 + raster 0.7"),
         "atmosphere" => (0.5, "ARCHITECTURE 6: atmosphere + aerial perspective"),
+        "celestial" => (celestial_pass::BUDGET_MS, "celestial README (0.08 from headroom, proposed)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -227,6 +230,8 @@ pub struct FrameInfo {
     /// ground under the camera (W m^-2, green channel).
     pub e_sun_g: f64,
     pub e_sky_g: f64,
+    /// What `celestial.sky` drew in its last recorded frame (one frame behind).
+    pub celestial: Drawn,
     pub pre_exposure: f64,
     pub ev100: f64,
 }
@@ -248,6 +253,9 @@ pub struct Engine {
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
     celestial: SkyState,
+    celestial_pass: SharedCelestialState,
+    /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
+    pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
     sun_cache: Option<(DVec3, DVec3, [f64; 3], f64)>,
     sh9: Rc<Sh9Ring>,
@@ -321,8 +329,25 @@ impl Engine {
         for p in [lut_pass::PASS_NAME, sky_pass::SKY_PASS, sky_pass::COMPOSITE_PASS] {
             graph.set_timing_group(p, "atmosphere");
         }
+
+        // Celestial (celestial-0007): Sun and Moon discs, stars and the Milky Way added
+        // into sky pixels after `atmosphere.composite`, attenuated by the atmosphere's own
+        // transmittance LUT through its published consumer bind group. Star data is the
+        // research profile from $STW_DATA (never in git); without it, discs only.
+        let link = AtmosphereLink {
+            layout: sky_pass::consumer_layout(&gpu.device),
+            reads: sky_pass::CONSUMER_READS,
+            bind_group: sky_pass::consumer_bind_group,
+        };
+        let star_data = SkyData::load(&SkyData::default_dir(), "research").unwrap_or_else(|e| {
+            eprintln!("stw: celestial star data not loaded ({e}); discs only");
+            SkyData::none()
+        });
+        let star_profile = star_data.profile.clone();
+        let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
+        drop(star_data);
+        graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
         add_slot(&mut graph, "clouds.march");
-        add_slot(&mut graph, "celestial.sky");
         add_slot(&mut graph, "render.taau");
 
         // Camera optics: meter, observe, blur, finish -> color.display.
@@ -363,6 +388,8 @@ impl Engine {
             present_target,
             overlay_on,
             celestial,
+            celestial_pass,
+            star_profile,
             utc,
             sun_cache: None,
             sh9,
@@ -494,6 +521,22 @@ impl Engine {
             st.frame.pre_exposure = pre;
             st.frame.width = self.width;
             st.frame.height = self.height;
+        }
+
+        // Celestial sky: same camera-relative view-projection as the atmosphere. The
+        // SkyState is the one the sun direction comes from (recomputed when the UTC
+        // changes; the app's clock does not run during a dive).
+        {
+            let mut st = self.celestial_pass.lock().unwrap();
+            st.frame = CelestialFrame {
+                sky: Some(self.celestial),
+                camera_ecef: cam.pos,
+                view_proj: view_proj_rte_f64(&cam),
+                pre_exposure: pre,
+                width: self.width,
+                height: self.height,
+            };
+            info.celestial = st.drawn;
         }
 
         // Observer.
