@@ -355,6 +355,9 @@ fn gc_top(fu: f32, dv: f32) -> f32 {
 // Prickle hair: round cone from its base, leaning 40 degrees towards the tip.
 // 30 to 60 um long, base 10 to 16 um wide (Festuca pratensis upper surface 27-62 x 10-26 um).
 // Filtered out by shrinking (g_pf), identically in both representations.
+// Prickle fade by its own width (10 to 16 um): starts at about 2 px across.
+const PR_F0: f32 = 5.0;
+const PR_F1: f32 = 16.0;
 const PR_CA: f32 = 0.766;  // cos 40
 const PR_SA: f32 = 0.643;  // sin 40
 fn pr_len(fc: u32, k: i32) -> f32 { return g_pf * (30.0 + 30.0 * rnd(hc(fc, bitcast<u32>(k), g_c26))); }

@@ -314,7 +314,7 @@ fn fs_blade(i: VsOut, @builtin(front_facing) ff: bool) -> FsOut {
     // prefiltering: each band fades out as it shrinks below a few pixels
     g_cf = 1.0 - smoothstep(3.0, 9.0, fp);
     g_fp = fp;
-    g_pf = 1.0 - smoothstep(15.0, 45.0, fp);
+    g_pf = 1.0 - smoothstep(PR_F0, PR_F1, fp);
     // debug switches (G.ext.z bits, diagnostics only): 1 no cells, 2 no prickles
     let dbg = u32(G.ext.z);
     if ((dbg & 1u) != 0u) { g_cf = 0.0; }
@@ -481,7 +481,7 @@ fn fs_pre(i: VsOut) -> @location(0) vec4<f32> {
     let vd = normalize(i.crel);
     g_cf = 1.0 - smoothstep(3.0, 9.0, fp);
     g_fp = fp;
-    g_pf = 1.0 - smoothstep(15.0, 45.0, fp);
+    g_pf = 1.0 - smoothstep(PR_F0, PR_F1, fp);
     // debug switches (G.ext.z bits, diagnostics only): 1 no cells, 2 no prickles
     let dbg = u32(G.ext.z);
     if ((dbg & 1u) != 0u) { g_cf = 0.0; }
