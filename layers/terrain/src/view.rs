@@ -4,7 +4,7 @@
 
 use glam::{DVec3, UVec2};
 use stw_core_coords::{CameraState, near_plane};
-use stw_planet_shape::{enu_basis, geodetic_to_ecef, normal_from_geodetic};
+use stw_planet_shape::{ecef_to_geodetic, enu_basis, geodetic_to_ecef, normal_from_geodetic};
 
 use crate::Terrain;
 use crate::gpu::Look;
@@ -253,6 +253,29 @@ pub fn face_edge_path(t: &Terrain) -> Vec<Pose> {
             let lat = edge + (x / m).to_degrees();
             let ground = t.height_at(lat, FACE_EDGE_LON, 20).0.max(t.height_at(lat, FACE_EDGE_LON, 32).0);
             Pose { lat, lon: FACE_EDGE_LON, alt: ground + agl, pitch }
+        })
+        .collect()
+}
+
+/// Every frame's camera of a Dive path in `bench/paths` (stw.path/1) by name, at w x h,
+/// kept at least 1 m above the rendered ground, near plane from the height above it
+/// (moved here from `terrain-crack-bench` in terrain-0010).
+pub fn dive_cameras(t: &Terrain, name: &str, w: u32, h: u32) -> Vec<CameraState> {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bench/paths");
+    let text = std::fs::read_to_string(root.join(format!("{name}.path.toml"))).unwrap_or_else(|e| panic!("path {name}: {e}"));
+    let pf = stw_flight_camera::PathFile::parse(&text).expect("stw.path/1");
+    (0..pf.frame_count())
+        .map(|n| {
+            let cs = stw_flight_camera::evaluate_path(&pf, n);
+            let (lat, lon, h_e) = ecef_to_geodetic(cs.position);
+            let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+            let ground = if h_e < 100_000.0 { t.height_at(lat, lon, 32).0 } else { -1e9 };
+            let mut pos = cs.position;
+            if h_e < ground + 1.0 {
+                pos += cs.position.normalize() * (ground + 1.0 - h_e);
+            }
+            let agl = (h_e.max(ground + 1.0) - ground).min(1e7);
+            CameraState { pos, rot: cs.orientation, fov_y: cs.fov_y_rad as f64, viewport: UVec2::new(w, h), near: near_plane(agl), cell: [0; 3], in_cell: DVec3::ZERO }
         })
         .collect()
 }

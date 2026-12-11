@@ -11,7 +11,9 @@
 //! - [`gpu`]: page and vertex pools, `terrain.generate` and `terrain.draw_forward`
 //!   passes in render-core's frame graph.
 //! - [`view`]: named camera views and lighting used by the renders and benches.
+//! - [`coverage`]: every pixel whose ray hits the ellipsoid shows terrain (terrain-0010).
 
+pub mod coverage;
 pub mod gpu;
 pub mod gpu_select;
 pub mod height;

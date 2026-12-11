@@ -2,7 +2,7 @@
 id: terrain-0010
 layer: terrain
 title: Draw the whole globe from orbit (GPU selection drops nodes beyond face anchor reach)
-status: claimed
+status: review
 owner: claude-agent-terrain4
 branch: terrain/0010-whole-globe-from-orbit
 claimed_at: 2026-12-11
