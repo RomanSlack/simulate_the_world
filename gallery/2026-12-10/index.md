@@ -60,3 +60,4 @@
 - `140-s8-chart-handoff.png`: switch difference vs one frame of camera motion at each candidate handoff distance (100 mm to 0.3 mm).
 - `140-s8-chart-pop.png`: frame-to-frame change along the recorded zoom: no spike at the 40 mm handoff; the hump between 10 mm and 0.1 mm is sub-pixel cell-wall shimmer (1 spp, no TAA).
 - `140-s8-zoom.mp4` (local only, 36 MB): the 20 s 1 m to 10 um zoom.
+- `220-s9-interim-sheet.jpg` (interim, will be replaced): Spike S9, first renders of one cloud ray marcher along the path, 1080p, half-resolution march with temporal reuse. Orbit 6,300 km, limb from 400 km, descent at 10 km, inside a cumulus at 447 m/s, just out of cloud at 13.4 km/s, valley floor looking up. Synthetic weather snapshot (not ERA5) and an analytic atmosphere stand-in. Tiles 1, 2 and 5 use the textbook multiple-scattering octaves (too dark); the others use the slab-fitted octaves. Timings still being measured.
