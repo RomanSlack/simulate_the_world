@@ -12,6 +12,7 @@
 //! - [`view`]: named camera views and lighting used by the renders and benches.
 
 pub mod gpu;
+pub mod gpu_select;
 pub mod height;
 pub mod pages;
 pub mod select;

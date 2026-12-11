@@ -38,6 +38,14 @@ struct GenJob
     float4 page_q;    // (offset - h_ref, scale, finest-unit length m, 0)
     uint4 lattice;    // (face, I of vertex 0, J of vertex 0, V)
     uint4 info;       // (output slot, P, 0, 0)
+    float4 misc;      // slot record: (skirt depth m, h_ref, geoid N at the anchor, 0)
+};
+
+struct SlotInfo
+{
+    AnchorGpu anchor; // face-local basis, h_ref
+    float4 misc;      // (skirt depth m, h_ref, geoid N at the anchor, 0)
+    uint4 lat;        // (step in finest units, face, V, 0)
 };
 
 struct GenParams
@@ -50,6 +58,8 @@ struct GenParams
 [[vk::binding(1, 0)]] StructuredBuffer<uint> pages;
 [[vk::binding(2, 0)]] RWStructuredBuffer<uint2> verts;
 [[vk::binding(3, 0)]] ConstantBuffer<GenParams> gp;
+[[vk::binding(4, 0)]] RWStructuredBuffer<SlotInfo> slots_w;  // per-slot record read by the draw pass
+[[vk::binding(5, 0)]] RWStructuredBuffer<uint2> slot_meta_w; // (h_ref bits, page level) for GPU selection
 
 float page_q(uint slot, int x, int y)
 {
@@ -119,6 +129,15 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
     if (jid >= gp.counts.x || li >= 81u)
         return;
     GenJob job = jobs[jid];
+    if (li == 0u)
+    {
+        SlotInfo si;
+        si.anchor = job.anchor;
+        si.misc = job.misc;
+        si.lat = uint4(1u << (32u - job.lattice.w), job.lattice.x, job.lattice.w, 0u);
+        slots_w[job.info.x] = si;
+        slot_meta_w[job.info.x] = uint2(asuint(job.misc.y), job.info.y);
+    }
     int a = int(li % 9u), b = int(li / 9u);
     uint V = job.lattice.w;
     uint P = job.info.y;
@@ -197,13 +216,6 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
 }
 
 // ---------------------------------------------------------------- drawing
-
-struct SlotInfo
-{
-    AnchorGpu anchor; // face-local basis, h_ref
-    float4 misc;      // (skirt depth m, h_ref, geoid N at the anchor, 0)
-    uint4 lat;        // (step in finest units, face, V, 0)
-};
 
 struct DrawUniforms
 {

@@ -1,0 +1,1107 @@
+//! GPU-driven cluster selection (terrain-0003): the quadtree traversal, culling,
+//! residency lookups, ancestor fallback and the instance list run on the GPU
+//! (`shaders/select.slang`); the CPU uploads the camera, applies last frames'
+//! requests (page uploads, cluster slots, generation jobs) and never walks the tree.
+//!
+//! Design (S1b's scheme on the real cube-sphere terrain):
+//! - **Traversal:** from the 384 pinned level-3 clusters, one indirect dispatch per
+//!   three levels, 84 threads per node (one per descendant down to three levels
+//!   below, evaluated at once and kept only where every ancestor in between splits).
+//!   Dispatches stop at this frame's cap (the deepest split level in the latest
+//!   readback plus 2; nodes that would split at the cap are counted). The kernel
+//!   writes the next dispatch's arguments itself; two argument buffers alternate.
+//!   Why: each step costs the latency of one node evaluation (S1b's floor), not its
+//!   throughput, so evaluating three levels side by side costs about one
+//!   (`experiments.jsonl`: 0.249 to 0.130 ms p99 at 447 m/s on the L40S).
+//! - **Pages on the GPU:** a hash table (page key to pool slot) and per-slot records
+//!   (offset, scale, finest-unit length, refinement pad, child-page existence mask), so
+//!   a node finds the deepest resident page `<= V` by walking down from its parent's
+//!   page. The pyramid nests (every page has its parent page, checked by a test), so
+//!   the walk reaches the deepest existing page once the chain is resident. Missing
+//!   pages go to a page request list; the CPU uploads the whole chain.
+//! - **Bounds:** per page slot, min/max tables for nodes covering 8 and 4 samples,
+//!   built by `terrain.page_bounds` when the page arrives.
+//! - **Residency:** a child table (cluster slot to its 4 children's slots, CPU-mirrored).
+//!   A parent splits for drawing only if every visible child is resident, otherwise
+//!   it draws itself (the nearest resident ancestor: never a hole) and the children
+//!   continue as non-drawable nodes, so the whole missing path is requested at once.
+//!   Clusters generated from a coarser page than the node now uses are drawn and
+//!   requested again ("stale").
+//! - **Feedback:** counters, cluster requests, page requests and windows of the
+//!   GPU's last-used stamps are copied into a ring of mapped buffers and read 1 to 3
+//!   frames later without waiting. Eviction: CLOCK windows (16,384 cluster slots and
+//!   4,096 page slots per frame), as in S1b.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Instant;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DMat3, DVec3};
+use rustc_hash::{FxHashMap, FxHashSet};
+use stw_core_coords::CameraState;
+use stw_planet_shape::camera::{CAMERA_CELL_LEVEL, CameraCell, CameraFacesGpu};
+use stw_procgen_core::CellKey;
+use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
+
+use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, PAGES, SLOT_META, TerrainGpu, make_job};
+use crate::height::{Terrain, page_finest_m};
+use crate::pages::{PageKey, PageStore};
+use crate::select::{ROOT_LEVEL, SelectParams, Selected, View, cluster_href, frustum_planes, refinement_pad, roots};
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/select.spv"));
+
+pub const SEL_PARAMS: ResourceId = ResourceId::Shared("terrain.sel_params");
+pub const LEVELS: ResourceId = ResourceId::Shared("terrain.sel_levels");
+pub const PAGE_TABLE: ResourceId = ResourceId::Shared("terrain.page_table");
+pub const PAGE_INFO: ResourceId = ResourceId::Shared("terrain.page_info");
+pub const PAGE_BOUNDS: ResourceId = ResourceId::Shared("terrain.page_bounds");
+pub const CHILD: ResourceId = ResourceId::Shared("terrain.child");
+pub const LISTS: ResourceId = ResourceId::Shared("terrain.sel_lists");
+pub const COUNTERS: ResourceId = ResourceId::Shared("terrain.sel_counters");
+pub const ARGS_A: ResourceId = ResourceId::Shared("terrain.sel_args_even");
+pub const ARGS_B: ResourceId = ResourceId::Shared("terrain.sel_args_odd");
+pub const REQUESTS: ResourceId = ResourceId::Shared("terrain.requests");
+pub const PAGE_REQUESTS: ResourceId = ResourceId::Shared("terrain.page_requests");
+pub const LEAVES: ResourceId = ResourceId::Shared("terrain.leaves");
+pub const SLOT_USED: ResourceId = ResourceId::Shared("terrain.slot_used");
+pub const PAGE_USED: ResourceId = ResourceId::Shared("terrain.page_used");
+pub const EDITS: ResourceId = ResourceId::Shared("terrain.sel_edits");
+pub const ROOT_SLOTS: ResourceId = ResourceId::Shared("terrain.root_slots");
+pub const BOUNDS_LIST: ResourceId = ResourceId::Shared("terrain.bounds_list");
+
+const INVALID: u32 = u32::MAX;
+const TOMB: u32 = u32::MAX - 1;
+const LIST_CAP: u64 = 65_536;
+const BOUNDS_WORDS: u64 = 320;
+pub const REQ_CAP: u32 = 8_192;
+pub const PREQ_CAP: u32 = 2_048;
+pub const LEAF_CAP: u32 = 262_144;
+const MAX_EDITS: usize = 1 << 17;
+const MAX_BOUNDS: usize = 1 << 14;
+const SLOT_WINDOW: u32 = 16_384;
+const PAGE_WINDOW: u32 = 4_096;
+const RING: usize = 4;
+/// Frames a cluster slot must be unused before it may be evicted.
+const EVICT_AGE: u64 = 30;
+/// Start evicting cluster slots when fewer than this many are free.
+const FREE_LOW: usize = 16_384;
+const MAX_PAGE_LEVEL: u8 = 26;
+/// Counter indices (see `shaders/select.slang`).
+const C_REQ: usize = 32;
+const C_LEAF: usize = 33;
+const C_DRAWN: usize = 34;
+const C_FALLBACK: usize = 35;
+const C_OVERFLOW: usize = 36;
+const C_VISITED: usize = 37;
+const C_PAGE_REQ: usize = 38;
+const C_STALE: usize = 39;
+const C_FRUSTUM: usize = 40;
+const C_HORIZON: usize = 41;
+const C_REACH: usize = 42;
+const C_MISSING: usize = 43;
+const C_CAPPED: usize = 44;
+/// Levels dispatched beyond the deepest split list seen in the latest readback.
+const CAP_MARGIN: u32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct SelParamsGpu {
+    faces: CameraFacesGpu,
+    planes: [[f32; 4]; 4],
+    cam_e: [f32; 4],
+    basis: [[f32; 4]; 3],
+    p: [f32; 4],
+    q: [u32; 4],
+    l6a: [u32; 4],
+    l6b: [u32; 4],
+    caps: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Edit {
+    h: [u32; 4],
+    a: [u32; 4],
+    b: [u32; 4],
+    c: [u32; 4],
+}
+
+/// Must match `page_hash` in `shaders/select.slang`.
+pub fn page_hash(k0: u32, k1: u32) -> u32 {
+    let mut h = k0.wrapping_mul(0x9E37_79B1) ^ k1.wrapping_mul(0x85EB_CA77).wrapping_add(0x632B_E5AB);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h
+}
+
+fn page_k(k: PageKey) -> (u32, u32) {
+    (k.level as u32 | (k.face as u32) << 5 | k.pi << 8, k.pj)
+}
+
+/// CPU mirror of the GPU page hash table (open addressing, linear probing, tombstones).
+struct PageTable {
+    e: Vec<[u32; 3]>,
+    mask: u32,
+    used: usize,
+}
+
+impl PageTable {
+    fn new(cap: usize) -> Self {
+        assert!(cap.is_power_of_two());
+        PageTable { e: vec![[INVALID, 0, 0]; cap], mask: cap as u32 - 1, used: 0 }
+    }
+    fn find(&self, k0: u32, k1: u32) -> Option<usize> {
+        let mut h = page_hash(k0, k1) & self.mask;
+        for _ in 0..=self.mask {
+            let e = self.e[h as usize];
+            if e[0] == k0 && e[1] == k1 {
+                return Some(h as usize);
+            }
+            if e[0] == INVALID {
+                return None;
+            }
+            h = (h + 1) & self.mask;
+        }
+        None
+    }
+    fn insert(&mut self, key: PageKey, slot: u32, edits: &mut Vec<Edit>) {
+        let (k0, k1) = page_k(key);
+        debug_assert!(self.find(k0, k1).is_none());
+        let mut h = page_hash(k0, k1) & self.mask;
+        loop {
+            let e = self.e[h as usize];
+            if e[0] == INVALID || e[0] == TOMB {
+                if e[0] == INVALID {
+                    self.used += 1;
+                }
+                self.e[h as usize] = [k0, k1, slot];
+                edits.push(Edit { h: [1, h, 0, 0], a: [k0, k1, slot, 0], b: [0; 4], c: [0; 4] });
+                return;
+            }
+            h = (h + 1) & self.mask;
+        }
+    }
+    fn remove(&mut self, key: PageKey, edits: &mut Vec<Edit>) {
+        let (k0, k1) = page_k(key);
+        if let Some(h) = self.find(k0, k1) {
+            self.e[h] = [TOMB, 0, 0];
+            edits.push(Edit { h: [1, h as u32, 0, 0], a: [TOMB, 0, 0, 0], b: [0; 4], c: [0; 4] });
+        }
+    }
+    /// Rebuilds without tombstones when more than 3/4 of the entries are used.
+    fn maybe_rebuild(&mut self, edits: &mut Vec<Edit>) {
+        if self.used * 4 < self.e.len() * 3 {
+            return;
+        }
+        let live: Vec<[u32; 3]> = self.e.iter().copied().filter(|e| e[0] != INVALID && e[0] != TOMB).collect();
+        self.e.iter_mut().for_each(|e| *e = [INVALID, 0, 0]);
+        self.used = 0;
+        for x in live {
+            let mut h = page_hash(x[0], x[1]) & self.mask;
+            while self.e[h as usize][0] != INVALID {
+                h = (h + 1) & self.mask;
+            }
+            self.e[h as usize] = x;
+            self.used += 1;
+        }
+        edits.retain(|e| e.h[0] != 1);
+        for (h, e) in self.e.iter().enumerate() {
+            edits.push(Edit { h: [1, h as u32, 0, 0], a: [e[0], e[1], e[2], 0], b: [0; 4], c: [0; 4] });
+        }
+    }
+}
+
+/// Counters of one GPU selection frame (read back 1 to 3 frames later).
+#[derive(Clone, Debug, Default)]
+pub struct SelCounters {
+    pub frame: u64,
+    pub per_level: [u32; 32],
+    pub visited: u32,
+    pub leaves: u32,
+    pub drawn: u32,
+    /// Parents drawn in place of children that are not resident yet.
+    pub fallback: u32,
+    /// Drawn clusters generated from a coarser page than the node now uses.
+    pub stale: u32,
+    /// Visible nodes without a resident cluster.
+    pub missing: u32,
+    pub requests: u32,
+    pub page_requests: u32,
+    pub culled_frustum: u32,
+    pub culled_horizon: u32,
+    pub unreachable: u32,
+    /// Bit 0 list, 1 requests, 2 page requests, 3 leaves.
+    pub overflow: u32,
+    /// Nodes that wanted to split but sat at the frame's dispatch cap (drawn coarser).
+    pub capped: u32,
+    /// The frame's dispatch cap (split levels below it).
+    pub cap: u32,
+}
+
+/// What `prepare_gpu` did on the CPU this frame.
+#[derive(Clone, Debug, Default)]
+pub struct GpuFrame {
+    /// Camera cell, uniforms and per-frame records (the selection's own CPU cost).
+    pub cpu_select_ms: f64,
+    /// Feedback processing: page uploads, slot allocation, eviction, generation jobs.
+    pub cpu_residency_ms: f64,
+    pub generated: u32,
+    pub page_uploads: u32,
+    pub evicted: u32,
+    pub edits: u32,
+    pub resident: u32,
+    /// Counters that arrived this frame (from earlier frames).
+    pub counters: Vec<SelCounters>,
+}
+
+/// One GPU-selected leaf (the desired cut, independent of residency).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Leaf {
+    pub key: CellKey,
+    pub page_level: u8,
+}
+
+struct Readback {
+    buf: wgpu::Buffer,
+    frame: Cell<u64>,
+    slot_ws: Cell<u32>,
+    page_ws: Cell<u32>,
+    /// 0 idle, 1 copied (map not requested), 2 map requested, 3 mapped
+    state: Arc<AtomicU8>,
+}
+
+const RB_COUNTERS: u64 = 0;
+const RB_REQ: u64 = 256;
+const RB_PREQ: u64 = RB_REQ + REQ_CAP as u64 * 16;
+const RB_SLOTS: u64 = RB_PREQ + PREQ_CAP as u64 * 16;
+const RB_PAGES: u64 = RB_SLOTS + SLOT_WINDOW as u64 * 4;
+const RB_SIZE: u64 = RB_PAGES + PAGE_WINDOW as u64 * 4;
+
+/// Shared between the CPU state and the passes.
+#[derive(Default)]
+struct Shared {
+    edits: u32,
+    bounds: u32,
+    max_level: u32,
+    /// Ring entry the readback pass copies into, with its window starts.
+    rb: Option<(usize, u32, u32)>,
+}
+
+pub struct GpuSelect {
+    shared: Rc<RefCell<Shared>>,
+    ring: Rc<Vec<Readback>>,
+    ring_next: usize,
+    pt: PageTable,
+    edits: Vec<Edit>,
+    bounds_list: Vec<u32>,
+    resident: FxHashMap<CellKey, u32>,
+    slot_key: Vec<Option<CellKey>>,
+    slot_page: Vec<u8>,
+    alloc_frame: Vec<u64>,
+    pinned: Vec<bool>,
+    free: Vec<u32>,
+    child: Vec<u32>,
+    root_slots: Vec<u32>,
+    slot_ws: u32,
+    page_ws: u32,
+    vertex_slots: u32,
+    page_slots: u32,
+    pending_req: Vec<[u32; 4]>,
+    pending_preq: Vec<[u32; 4]>,
+    pending_stamps: Vec<(u32, Vec<u32>, u32, Vec<u32>)>,
+    counters_in: Vec<SelCounters>,
+    /// Deepest non-empty split list in the latest readback.
+    deepest: Option<u32>,
+    initialized: bool,
+}
+
+fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size.max(16),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC | extra,
+        mapped_at_creation: false,
+    })
+}
+
+impl GpuSelect {
+    pub(crate) fn new(gpu: &GpuContext, graph: &mut FrameGraph, page_slots: u32, vertex_slots: u32) -> Self {
+        let d = &gpu.device;
+        let uni = |label: &str, size: u64| {
+            d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let pt_cap = (2 * page_slots as usize).next_power_of_two();
+        graph.import_buffer(SEL_PARAMS, uni("terrain.sel_params", std::mem::size_of::<SelParamsGpu>() as u64));
+        let levels = uni("terrain.sel_levels", 32 * 256);
+        let mut lv = vec![0u8; 32 * 256];
+        for l in 0..32u32 {
+            lv[l as usize * 256..l as usize * 256 + 4].copy_from_slice(&l.to_le_bytes());
+        }
+        gpu.queue.write_buffer(&levels, 0, &lv);
+        graph.import_buffer(LEVELS, levels);
+        let none = wgpu::BufferUsages::empty();
+        let pt = storage(gpu, "terrain.page_table", pt_cap as u64 * 16, none);
+        gpu.queue.write_buffer(&pt, 0, bytemuck::cast_slice(&vec![[INVALID, 0, 0, 0]; pt_cap]));
+        graph.import_buffer(PAGE_TABLE, pt);
+        graph.import_buffer(PAGE_INFO, storage(gpu, "terrain.page_info", page_slots as u64 * 48, none));
+        graph.import_buffer(PAGE_BOUNDS, storage(gpu, "terrain.page_bounds", page_slots as u64 * BOUNDS_WORDS * 4, none));
+        let child = storage(gpu, "terrain.child", vertex_slots as u64 * 16, none);
+        gpu.queue.write_buffer(&child, 0, bytemuck::cast_slice(&vec![INVALID; vertex_slots as usize * 4]));
+        graph.import_buffer(CHILD, child);
+        graph.import_buffer(LISTS, storage(gpu, "terrain.sel_lists", 2 * LIST_CAP * 16, none));
+        graph.import_buffer(COUNTERS, storage(gpu, "terrain.sel_counters", 256, none));
+        graph.import_buffer(ARGS_A, storage(gpu, "terrain.sel_args_even", 32 * 16, wgpu::BufferUsages::INDIRECT));
+        graph.import_buffer(ARGS_B, storage(gpu, "terrain.sel_args_odd", 32 * 16, wgpu::BufferUsages::INDIRECT));
+        graph.import_buffer(REQUESTS, storage(gpu, "terrain.requests", REQ_CAP as u64 * 16, none));
+        graph.import_buffer(PAGE_REQUESTS, storage(gpu, "terrain.page_requests", PREQ_CAP as u64 * 16, none));
+        graph.import_buffer(LEAVES, storage(gpu, "terrain.leaves", LEAF_CAP as u64 * 16, none));
+        graph.import_buffer(SLOT_USED, storage(gpu, "terrain.slot_used", vertex_slots as u64 * 4, none));
+        graph.import_buffer(PAGE_USED, storage(gpu, "terrain.page_used", page_slots as u64 * 4, none));
+        graph.import_buffer(EDITS, storage(gpu, "terrain.sel_edits", MAX_EDITS as u64 * 64, none));
+        graph.import_buffer(ROOT_SLOTS, storage(gpu, "terrain.root_slots", 384 * 4, none));
+        graph.import_buffer(BOUNDS_LIST, storage(gpu, "terrain.bounds_list", MAX_BOUNDS as u64 * 4, none));
+        let ring: Vec<Readback> = (0..RING)
+            .map(|i| Readback {
+                buf: d.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(&format!("terrain.sel_readback{i}")),
+                    size: RB_SIZE,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                frame: Cell::new(0),
+                slot_ws: Cell::new(0),
+                page_ws: Cell::new(0),
+                state: Arc::new(AtomicU8::new(0)),
+            })
+            .collect();
+        let ring = Rc::new(ring);
+        let shared = Rc::new(RefCell::new(Shared { max_level: 29, ..Default::default() }));
+        let module = gpu.shader_module("terrain.select", SPIRV);
+        graph.add_pass(Box::new(BoundsPass::new(gpu, &module, shared.clone())));
+        graph.add_pass(Box::new(SelectPass::new(gpu, &module, shared.clone())));
+        graph.add_pass(Box::new(ReadbackPass { shared: shared.clone(), ring: ring.clone() }));
+        graph.set_timing_group("terrain.select", "terrain.select");
+        GpuSelect {
+            shared,
+            ring,
+            ring_next: 0,
+            pt: PageTable::new(pt_cap),
+            edits: Vec::new(),
+            bounds_list: Vec::new(),
+            resident: FxHashMap::default(),
+            slot_key: vec![None; vertex_slots as usize],
+            slot_page: vec![0; vertex_slots as usize],
+            alloc_frame: vec![0; vertex_slots as usize],
+            pinned: vec![false; vertex_slots as usize],
+            free: (0..vertex_slots).rev().collect(),
+            child: vec![INVALID; vertex_slots as usize * 4],
+            root_slots: Vec::new(),
+            slot_ws: 0,
+            page_ws: 0,
+            vertex_slots,
+            page_slots,
+            pending_req: Vec::new(),
+            pending_preq: Vec::new(),
+            pending_stamps: Vec::new(),
+            counters_in: Vec::new(),
+            deepest: None,
+            initialized: false,
+        }
+    }
+
+    fn set_child(&mut self, idx: usize, v: u32) {
+        if self.child[idx] != v {
+            self.child[idx] = v;
+            self.edits.push(Edit { h: [0, idx as u32, 0, 0], a: [v, 0, 0, 0], b: [0; 4], c: [0; 4] });
+        }
+    }
+
+    fn alloc(&mut self, k: CellKey, frame: u64) -> Option<u32> {
+        let slot = self.free.pop()?;
+        self.resident.insert(k, slot);
+        self.slot_key[slot as usize] = Some(k);
+        self.alloc_frame[slot as usize] = frame;
+        if k.level < 29 {
+            for (q, ck) in k.children().into_iter().enumerate() {
+                let v = self.resident.get(&ck).copied().unwrap_or(INVALID);
+                self.set_child(slot as usize * 4 + q, v);
+            }
+        }
+        if k.level > ROOT_LEVEL
+            && let Some(&ps) = self.resident.get(&k.parent())
+        {
+            self.set_child(ps as usize * 4 + ((k.i & 1) + 2 * (k.j & 1)) as usize, slot);
+        }
+        Some(slot)
+    }
+
+    fn evict(&mut self, slot: u32) {
+        let Some(k) = self.slot_key[slot as usize].take() else { return };
+        self.resident.remove(&k);
+        if k.level > ROOT_LEVEL
+            && let Some(&ps) = self.resident.get(&k.parent())
+        {
+            self.set_child(ps as usize * 4 + ((k.i & 1) + 2 * (k.j & 1)) as usize, INVALID);
+        }
+        self.free.push(slot);
+    }
+
+    /// Consumes every mapped readback, oldest first. With `wait`, blocks until the
+    /// entry `must` (if pending) is mapped.
+    fn drain(&mut self, gpu: &GpuContext, must: Option<usize>) {
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        if let Some(m) = must {
+            while self.ring[m].state.load(Ordering::Acquire) == 2 {
+                let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+            }
+        }
+        let mut order: Vec<usize> = (0..RING).filter(|&i| self.ring[i].state.load(Ordering::Acquire) == 3).collect();
+        order.sort_by_key(|&i| self.ring[i].frame.get());
+        for i in order {
+            let rb = &self.ring[i];
+            let data = rb.buf.slice(..).get_mapped_range().expect("mapped");
+            let u = |o: u64, n: usize| -> &[u32] { bytemuck::cast_slice(&data[o as usize..o as usize + n * 4]) };
+            let c = u(RB_COUNTERS, 64);
+            let mut sc = SelCounters { frame: rb.frame.get(), ..Default::default() };
+            sc.per_level.copy_from_slice(&c[..32]);
+            sc.requests = c[C_REQ];
+            sc.leaves = c[C_LEAF];
+            sc.drawn = c[C_DRAWN];
+            sc.fallback = c[C_FALLBACK];
+            sc.overflow = c[C_OVERFLOW];
+            sc.visited = c[C_VISITED];
+            sc.page_requests = c[C_PAGE_REQ];
+            sc.stale = c[C_STALE];
+            sc.culled_frustum = c[C_FRUSTUM];
+            sc.culled_horizon = c[C_HORIZON];
+            sc.unreachable = c[C_REACH];
+            sc.missing = c[C_MISSING];
+            sc.capped = c[C_CAPPED];
+            sc.cap = c[63];
+            self.deepest = (2..32u32).rev().find(|&l| sc.per_level[l as usize] > 0);
+            let nr = sc.requests.min(REQ_CAP) as usize;
+            let np = sc.page_requests.min(PREQ_CAP) as usize;
+            let req: &[[u32; 4]] = bytemuck::cast_slice(&data[RB_REQ as usize..RB_REQ as usize + nr * 16]);
+            self.pending_req.extend_from_slice(req);
+            let preq: &[[u32; 4]] = bytemuck::cast_slice(&data[RB_PREQ as usize..RB_PREQ as usize + np * 16]);
+            self.pending_preq.extend_from_slice(preq);
+            let sw = (SLOT_WINDOW.min(self.vertex_slots)) as usize;
+            let pw = (PAGE_WINDOW.min(self.page_slots)) as usize;
+            self.pending_stamps.push((rb.slot_ws.get(), u(RB_SLOTS, sw).to_vec(), rb.page_ws.get(), u(RB_PAGES, pw).to_vec()));
+            self.counters_in.push(sc);
+            drop(data);
+            rb.buf.unmap();
+            rb.state.store(0, Ordering::Release);
+        }
+    }
+}
+
+impl TerrainGpu {
+    fn gsel(&mut self) -> &mut GpuSelect {
+        self.gsel.as_mut().expect("TerrainGpu::new_gpu_driven")
+    }
+
+    /// One GPU-driven frame on the CPU side: applies feedback from earlier frames
+    /// (page uploads, slot allocation, eviction, generation jobs) and writes this
+    /// frame's camera records. Call `graph.run_frame` and then [`TerrainGpu::end_frame`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_gpu(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain, cam: &CameraState, look: &Look, budget: Budget, params: &SelectParams) -> GpuFrame {
+        let t0 = Instant::now();
+        self.frame += 1;
+        let frame = self.frame;
+        let mut out = GpuFrame::default();
+        self.jobs.clear();
+        let mut gs = self.gsel.take().expect("TerrainGpu::new_gpu_driven");
+        let cur = gs.ring_next;
+        gs.drain(gpu, Some(cur));
+        out.counters = std::mem::take(&mut gs.counters_in);
+        self.gsel = Some(gs);
+        if !self.gsel().initialized {
+            self.init_roots(gpu, graph, t);
+        }
+
+        // page requests: upload the whole missing chain down to min(V, finest)
+        let preq = std::mem::take(&mut self.gsel().pending_preq);
+        let mut seen = FxHashSet::default();
+        let mut uploads = 0u32;
+        for r in preq {
+            let (face, v, p0) = ((r[0] & 255) as u8, ((r[0] >> 8) & 255) as u8, ((r[0] >> 16) & 255) as u8);
+            let (ic, jc) = (r[1] as u64, r[2] as u64);
+            for lvl in p0 + 1..=v.min(MAX_PAGE_LEVEL) {
+                let key = PageStore::key_at(lvl, face, ic, jc);
+                if !seen.insert(key) {
+                    continue;
+                }
+                if t.store.get(key).is_none() {
+                    break;
+                }
+                if let Some(&s) = self.page_map.get(&key) {
+                    self.pages.used[s as usize] = frame;
+                    continue;
+                }
+                if budget.page_uploads.is_some_and(|b| uploads >= b) {
+                    break;
+                }
+                if self.upload_page(gpu, graph, &t.store, key, false).is_none() {
+                    break;
+                }
+                uploads += 1;
+            }
+        }
+        out.page_uploads = uploads;
+
+        // GPU last-used stamps: page CLOCK ages, cluster eviction windows
+        let stamps = std::mem::take(&mut self.gsel().pending_stamps);
+        let mut evicted = 0u32;
+        for (sws, sv, pws, pv) in stamps {
+            for (k, &f) in pv.iter().enumerate() {
+                let s = (pws as usize + k) % self.page_slots as usize;
+                if f != 0 && self.pages.keys[s].is_some() {
+                    self.pages.used[s] = self.pages.used[s].max(f as u64);
+                }
+            }
+            let gs = self.gsel();
+            if gs.free.len() < FREE_LOW {
+                for (k, &f) in sv.iter().enumerate() {
+                    let s = (sws as usize + k) % gs.vertex_slots as usize;
+                    if gs.pinned[s] || gs.slot_key[s].is_none() {
+                        continue;
+                    }
+                    if (f as u64).max(gs.alloc_frame[s]) + EVICT_AGE < frame {
+                        gs.evict(s as u32);
+                        evicted += 1;
+                    }
+                }
+            }
+        }
+        out.evicted = evicted;
+
+        // page events -> hash table, records, bounds tables
+        let events = std::mem::take(&mut self.page_events);
+        {
+            let gs = self.gsel.as_mut().unwrap();
+            for (slot, key, old) in events {
+                if let Some(o) = old {
+                    gs.pt.remove(o, &mut gs.edits);
+                }
+                gs.pt.insert(key, slot, &mut gs.edits);
+                let pr = t.store.get(key).expect("uploaded page exists");
+                let fm = page_finest_m(key);
+                let mut mask = 0u32;
+                for q in 0..4u32 {
+                    let ck = PageKey { level: key.level + 1, face: key.face, pi: 2 * key.pi + (q & 1), pj: 2 * key.pj + (q >> 1) };
+                    if key.level < MAX_PAGE_LEVEL && t.store.get(ck).is_some() {
+                        mask |= 1 << q;
+                    }
+                }
+                let f = [pr.dir.offset, pr.dir.scale, fm as f32, refinement_pad(key.level, fm) as f32];
+                gs.edits.push(Edit {
+                    h: [2, slot, 0, 0],
+                    a: bytemuck::cast(f),
+                    b: [key.level as u32, key.face as u32, key.pi, key.pj],
+                    c: [mask, 0, 0, 0],
+                });
+                gs.bounds_list.push(slot);
+            }
+            gs.pt.maybe_rebuild(&mut gs.edits);
+        }
+
+        // cluster requests: dedupe, coarse first, allocate or regenerate in place
+        let mut req = std::mem::take(&mut self.gsel().pending_req);
+        req.sort_unstable_by_key(|r| ((r[0] & 255), r[0] >> 8 & 255, r[1], r[2], std::cmp::Reverse(r[0] >> 16 & 255)));
+        req.dedup_by_key(|r| (r[0] & 0xffff, r[1], r[2]));
+        let mut gen_uploads = 0u32;
+        for r in req {
+            if budget.generations.is_some_and(|b| self.jobs.len() as u32 >= b) || self.jobs.len() >= crate::gpu::MAX_JOBS as usize {
+                break;
+            }
+            let key = CellKey::new(((r[0] >> 8) & 255) as u8, (r[0] & 255) as u8, r[1], r[2]);
+            let p_req = ((r[0] >> 16) & 255) as u8;
+            let cell_m = f32::from_bits(r[3]) as f64;
+            let gs = self.gsel.as_mut().unwrap();
+            let slot = match gs.resident.get(&key) {
+                Some(&s) if gs.slot_page[s as usize] >= p_req => continue,
+                Some(&s) => s,
+                None => match gs.alloc(key, frame) {
+                    Some(s) => s,
+                    None => break,
+                },
+            };
+            let (face, i0, j0, size) = key.footprint();
+            let (ic, jc) = (i0 + size / 2, j0 + size / 2);
+            let want = PageStore::key_at(p_req, face, ic, jc);
+            let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
+            let gs = self.gsel.as_mut().unwrap();
+            gs.slot_page[slot as usize] = pk.level;
+            let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
+            self.jobs.push(make_job(t, &s, pk, pslot, slot));
+        }
+        out.generated = self.jobs.len() as u32;
+        let t1 = Instant::now();
+
+        // this frame's records
+        let h_cam = {
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+            crate::gpu::quantize_href(t.height_at(lat.to_degrees(), lon.to_degrees(), 14).0)
+        };
+        let cell = CameraCell::new(cam.pos, CAMERA_CELL_LEVEL, h_cam);
+        let b: DMat3 = cell.basis;
+        let view = View::new(cam);
+        let planes = frustum_planes(cam).map(|p| {
+            let n = b.transpose() * p.truncate();
+            [n.x as f32, n.y as f32, n.z as f32, p.w as f32]
+        });
+        let e = b.transpose() * cam.pos;
+        let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+        let l6: Vec<u32> = (0..6u8).map(|f| self.page_map[&PageKey { level: 6, face: f, pi: 0, pj: 0 }]).collect();
+        let gs = self.gsel.as_mut().unwrap();
+        // dispatch only the levels in use plus CAP_MARGIN (each costs a few us even when
+        // empty); a node at the cap that wants to split is counted (`capped`) and the cap
+        // follows next readback
+        let cap = gs.deepest.map_or(params.max_level as u32, |d| (d + CAP_MARGIN).max(4)).min(params.max_level as u32);
+        assert!(gs.edits.len() <= MAX_EDITS, "too many selection edits in one frame: {}", gs.edits.len());
+        let sp = SelParamsGpu {
+            faces: cell.gpu(),
+            planes,
+            cam_e: [e.x as f32, e.y as f32, e.z as f32, view.dh as f32],
+            basis: [col(b.x_axis), col(b.y_axis), col(b.z_axis)],
+            p: [view.ppr as f32, params.target_px as f32, h_cam as f32, (view.dh * view.dh) as f32],
+            q: [cap, frame as u32, gs.pt.mask, gs.edits.len() as u32],
+            l6a: [l6[0], l6[1], l6[2], l6[3]],
+            l6b: [l6[4], l6[5], params.max_level as u32, 0],
+            caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
+        };
+        let r = graph.resources();
+        let q = &gpu.queue;
+        q.write_buffer(r.buffer(SEL_PARAMS), 0, bytemuck::bytes_of(&sp));
+        if !gs.edits.is_empty() {
+            q.write_buffer(r.buffer(EDITS), 0, bytemuck::cast_slice(&gs.edits));
+        }
+        let nb = gs.bounds_list.len().min(MAX_BOUNDS);
+        if nb > 0 {
+            q.write_buffer(r.buffer(BOUNDS_LIST), 0, bytemuck::cast_slice(&gs.bounds_list[..nb]));
+        }
+        out.edits = gs.edits.len() as u32;
+        out.resident = gs.resident.len() as u32;
+        {
+            let mut sh = gs.shared.borrow_mut();
+            sh.edits = gs.edits.len() as u32;
+            sh.bounds = nb as u32;
+            sh.max_level = cap;
+            let rb = &gs.ring[cur];
+            assert_eq!(rb.state.load(Ordering::Acquire), 0, "readback ring entry still in use");
+            sh.rb = Some((cur, gs.slot_ws, gs.page_ws));
+        }
+        gs.bounds_list.drain(..nb);
+        gs.edits.clear();
+        if !self.jobs.is_empty() {
+            q.write_buffer(r.buffer(JOBS), 0, bytemuck::cast_slice(&self.jobs));
+        }
+        let gp = GenParams { ls: t.ls.state, counts: [self.jobs.len() as u32, 0, 0, 0] };
+        q.write_buffer(r.buffer(GEN_PARAMS), 0, bytemuck::bytes_of(&gp));
+        q.write_buffer(r.buffer(DRAW_UNIFORMS), 0, bytemuck::bytes_of(&crate::gpu::draw_uniforms(cam, look)));
+        self.counts.set((self.jobs.len() as u32, 1));
+        let t2 = Instant::now();
+        out.cpu_residency_ms = (t1 - t0).as_secs_f64() * 1e3;
+        out.cpu_select_ms = (t2 - t1).as_secs_f64() * 1e3;
+        out
+    }
+
+    /// Call after `graph.run_frame`: requests the map of this frame's readback.
+    pub fn end_frame(&mut self) {
+        let frame = self.frame;
+        let gs = self.gsel();
+        let Some((cur, sws, pws)) = gs.shared.borrow_mut().rb.take() else { return };
+        let rb = &gs.ring[cur];
+        rb.frame.set(frame);
+        rb.slot_ws.set(sws);
+        rb.page_ws.set(pws);
+        let st = rb.state.clone();
+        st.store(2, Ordering::Release);
+        rb.buf.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+            st.store(if res.is_ok() { 3 } else { 0 }, Ordering::Release);
+        });
+        gs.ring_next = (cur + 1) % RING;
+        gs.slot_ws = (sws + SLOT_WINDOW) % gs.vertex_slots;
+        gs.page_ws = (pws + PAGE_WINDOW) % gs.page_slots;
+    }
+
+    /// Allocates and generates the 384 level-3 root clusters (pinned) and uploads the
+    /// root slot table. Needs `pin_coarse` first.
+    fn init_roots(&mut self, gpu: &GpuContext, graph: &FrameGraph, t: &Terrain) {
+        let frame = self.frame;
+        let mut slots = Vec::with_capacity(384);
+        let mut dummy = 0u32;
+        for k in roots() {
+            let gs = self.gsel.as_mut().unwrap();
+            let s = gs.alloc(k, frame).expect("slots for roots");
+            gs.pinned[s as usize] = true;
+            slots.push(s);
+            let (face, i0, j0, size) = k.footprint();
+            let (ic, jc) = (i0 + size / 2, j0 + size / 2);
+            let want = t.page_for(face, ic, jc, k.level + 3);
+            let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut dummy, Some(0));
+            let gs = self.gsel.as_mut().unwrap();
+            gs.slot_page[s as usize] = pk.level;
+            let cell_m = 0.0;
+            let sel = Selected { key: k, page: want, h_ref: cluster_href(t, k, want), cell_m, dist: 0.0 };
+            self.jobs.push(make_job(t, &sel, pk, pslot, s));
+        }
+        gpu.queue.write_buffer(graph.resources().buffer(ROOT_SLOTS), 0, bytemuck::cast_slice(&slots));
+        let gs = self.gsel.as_mut().unwrap();
+        gs.root_slots = slots;
+        gs.initialized = true;
+    }
+
+    /// Blocks until the GPU is idle and reads back the last frame's desired leaves,
+    /// drawn cluster slots and counters (tests and the comparison bench only).
+    pub fn read_selection(&mut self, gpu: &GpuContext, graph: &mut FrameGraph) -> (Vec<Leaf>, Vec<CellKey>, [u32; 64]) {
+        graph.finish(gpu);
+        let r = graph.resources();
+        let size = 256 + LEAF_CAP as u64 * 16 + self.vertex_slots as u64 * 16 + 32;
+        let dst = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("terrain.selection.readback"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(r.buffer(COUNTERS), 0, &dst, 0, 256);
+        enc.copy_buffer_to_buffer(r.buffer(LEAVES), 0, &dst, 256, LEAF_CAP as u64 * 16);
+        enc.copy_buffer_to_buffer(r.buffer(INSTANCES), 0, &dst, 256 + LEAF_CAP as u64 * 16, self.vertex_slots as u64 * 16);
+        enc.copy_buffer_to_buffer(r.buffer(DRAW_ARGS), 0, &dst, size - 32, 32);
+        gpu.queue.submit([enc.finish()]);
+        dst.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = dst.slice(..).get_mapped_range().expect("mapped");
+        let c: [u32; 64] = bytemuck::cast_slice::<u8, u32>(&data[..256]).try_into().unwrap();
+        let nl = c[C_LEAF].min(LEAF_CAP) as usize;
+        let lv: &[[u32; 4]] = bytemuck::cast_slice(&data[256..256 + nl * 16]);
+        let leaves = lv
+            .iter()
+            .map(|l| Leaf { key: CellKey::new(((l[0] >> 8) & 255) as u8, (l[0] & 255) as u8, l[1], l[2]), page_level: ((l[0] >> 16) & 255) as u8 })
+            .collect();
+        let args: &[u32] = bytemuck::cast_slice(&data[size as usize - 32..]);
+        let ni = (args[1] as usize).min(self.vertex_slots as usize);
+        let o = 256 + LEAF_CAP as usize * 16;
+        let inst: &[[f32; 4]] = bytemuck::cast_slice(&data[o..o + ni * 16]);
+        let gs = self.gsel();
+        let drawn = inst.iter().map(|i| gs.slot_key[i[3].to_bits() as usize].expect("drawn slot has a key")).collect();
+        drop(data);
+        dst.unmap();
+        (leaves, drawn, c)
+    }
+
+    /// Frame number of the last `prepare_gpu` (GPU stamps and counters carry it).
+    pub fn frame_number(&self) -> u64 {
+        self.frame
+    }
+
+    /// Resident cluster count (GPU-driven mode).
+    pub fn resident_clusters(&self) -> usize {
+        self.gsel.as_ref().map_or(0, |g| g.resident.len())
+    }
+}
+
+// ---------------------------------------------------------------- passes
+
+#[derive(Clone, Copy)]
+enum B {
+    U(u64),
+    R,
+    W,
+}
+
+fn layout(gpu: &GpuContext, label: &str, entries: &[(u32, B)]) -> wgpu::BindGroupLayout {
+    let e: Vec<wgpu::BindGroupLayoutEntry> = entries
+        .iter()
+        .map(|&(binding, b)| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: match b {
+                B::U(size) => wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(size) },
+                B::R => wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                B::W => wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
+            },
+            count: None,
+        })
+        .collect();
+    gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &e })
+}
+
+fn pipeline(gpu: &GpuContext, m: &wgpu::ShaderModule, bgl: &wgpu::BindGroupLayout, entry: &str) -> wgpu::ComputePipeline {
+    let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(entry), bind_group_layouts: &[Some(bgl)], immediate_size: 0 });
+    gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(entry),
+        layout: Some(&pl),
+        module: m,
+        entry_point: Some(entry),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+struct BoundsPass {
+    pipeline: wgpu::ComputePipeline,
+    bgl: wgpu::BindGroupLayout,
+    bind: Option<(u64, wgpu::BindGroup)>,
+    shared: Rc<RefCell<Shared>>,
+}
+
+impl BoundsPass {
+    fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, shared: Rc<RefCell<Shared>>) -> Self {
+        let bgl = layout(gpu, "terrain.page_bounds", &[(2, B::R), (5, B::W), (21, B::R)]);
+        BoundsPass { pipeline: pipeline(gpu, m, &bgl, "cs_page_bounds"), bgl, bind: None, shared }
+    }
+}
+
+impl Pass for BoundsPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "terrain.page_bounds", kind: PassKind::Compute, reads: &[PAGES, BOUNDS_LIST], writes: &[PAGE_BOUNDS], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let n = self.shared.borrow().bounds;
+        if n == 0 {
+            return;
+        }
+        let r = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("terrain.page_bounds"),
+                layout: &self.bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 2, resource: r.binding(PAGES) },
+                    wgpu::BindGroupEntry { binding: 5, resource: r.binding(PAGE_BOUNDS) },
+                    wgpu::BindGroupEntry { binding: 21, resource: r.binding(BOUNDS_LIST) },
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let bg = &self.bind.as_ref().unwrap().1;
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.pipeline);
+        c.set_bind_group(0, bg, &[]);
+        c.dispatch_workgroups(n, 1, 1);
+    }
+}
+
+struct SelectPass {
+    reset: wgpu::ComputePipeline,
+    expand: wgpu::ComputePipeline,
+    reset_bgl: wgpu::BindGroupLayout,
+    expand_bgl: wgpu::BindGroupLayout,
+    binds: Option<(u64, wgpu::BindGroup, Vec<wgpu::BindGroup>)>,
+    shared: Rc<RefCell<Shared>>,
+}
+
+impl SelectPass {
+    fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, shared: Rc<RefCell<Shared>>) -> Self {
+        let sp = std::mem::size_of::<SelParamsGpu>() as u64;
+        let reset_bgl = layout(gpu, "terrain.select.reset", &[(0, B::U(sp)), (3, B::W), (4, B::W), (6, B::W), (8, B::W), (9, B::W), (10, B::W), (11, B::W), (13, B::W), (19, B::R)]);
+        let expand_bgl = layout(
+            gpu,
+            "terrain.select.expand",
+            &[
+                (0, B::U(sp)),
+                (1, B::U(16)),
+                (2, B::R),
+                (3, B::W),
+                (4, B::W),
+                (5, B::W),
+                (6, B::W),
+                (7, B::R),
+                (8, B::W),
+                (9, B::W),
+                (10, B::W),
+                (12, B::W),
+                (13, B::W),
+                (14, B::W),
+                (15, B::W),
+                (16, B::W),
+                (17, B::W),
+                (18, B::W),
+                (20, B::R),
+            ],
+        );
+        SelectPass {
+            reset: pipeline(gpu, m, &reset_bgl, "cs_reset"),
+            expand: pipeline(gpu, m, &expand_bgl, "cs_expand"),
+            reset_bgl,
+            expand_bgl,
+            binds: None,
+            shared,
+        }
+    }
+}
+
+impl Pass for SelectPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "terrain.select",
+            kind: PassKind::Compute,
+            reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED],
+            max_dispatches: 32,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let (edits, max_level) = {
+            let s = self.shared.borrow();
+            (s.edits, s.max_level)
+        };
+        let r = ctx.resources;
+        if self.binds.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let d = &ctx.gpu.device;
+            let e = |binding: u32, id: ResourceId| wgpu::BindGroupEntry { binding, resource: r.binding(id) };
+            let reset = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("terrain.select.reset"),
+                layout: &self.reset_bgl,
+                entries: &[e(0, SEL_PARAMS), e(3, PAGE_TABLE), e(4, PAGE_INFO), e(6, CHILD), e(8, LISTS), e(9, COUNTERS), e(10, ARGS_A), e(11, ARGS_B), e(13, DRAW_ARGS), e(19, EDITS)],
+            });
+            let levels: Vec<wgpu::BindGroup> = (0..32u64)
+                .map(|l| {
+                    d.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("terrain.select.expand"),
+                        layout: &self.expand_bgl,
+                        entries: &[
+                            e(0, SEL_PARAMS),
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: r.buffer(LEVELS), offset: l * 256, size: wgpu::BufferSize::new(16) }),
+                            },
+                            e(2, PAGES),
+                            e(3, PAGE_TABLE),
+                            e(4, PAGE_INFO),
+                            e(5, PAGE_BOUNDS),
+                            e(6, CHILD),
+                            e(7, SLOT_META),
+                            e(8, LISTS),
+                            e(9, COUNTERS),
+                            e(10, args_of(l + 3)),
+                            e(12, INSTANCES),
+                            e(13, DRAW_ARGS),
+                            e(14, REQUESTS),
+                            e(15, PAGE_REQUESTS),
+                            e(16, LEAVES),
+                            e(17, SLOT_USED),
+                            e(18, PAGE_USED),
+                            e(20, ROOT_SLOTS),
+                        ],
+                    })
+                })
+                .collect();
+            self.binds = Some((ctx.generation, reset, levels));
+        }
+        let (_, reset_bg, level_bgs) = self.binds.as_ref().unwrap();
+        let args_a = r.buffer(ARGS_A);
+        let args_b = r.buffer(ARGS_B);
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.reset);
+        c.set_bind_group(0, reset_bg, &[]);
+        c.dispatch_workgroups(edits.div_ceil(64).max(2), 1, 1);
+        c.set_pipeline(&self.expand);
+        // one dispatch per three levels (descendants of list L down to L + 3, writes list L + 3)
+        for l in (2..max_level).step_by(3) {
+            c.set_bind_group(0, &level_bgs[l as usize], &[]);
+            c.dispatch_workgroups_indirect(if args_of(l as u64) == ARGS_A { args_a } else { args_b }, l as u64 * 16);
+        }
+    }
+}
+
+/// Indirect arguments of list `level` (2 + 3 d): ARGS_A for even d, ARGS_B for odd;
+/// a dispatch reads one and writes the other.
+fn args_of(level: u64) -> ResourceId {
+    if ((level - 2) / 3).is_multiple_of(2) { ARGS_A } else { ARGS_B }
+}
+
+struct ReadbackPass {
+    shared: Rc<RefCell<Shared>>,
+    ring: Rc<Vec<Readback>>,
+}
+
+impl Pass for ReadbackPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "terrain.sel_readback", kind: PassKind::Copy, reads: &[COUNTERS, REQUESTS, PAGE_REQUESTS, SLOT_USED, PAGE_USED], writes: &[], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let Some((cur, sws, pws)) = self.shared.borrow().rb else { return };
+        let r = ctx.resources;
+        let dst = &self.ring[cur].buf;
+        let (slots, pages) = (r.buffer(SLOT_USED), r.buffer(PAGE_USED));
+        let sw = SLOT_WINDOW.min((slots.size() / 4) as u32) as u64;
+        let pw = PAGE_WINDOW.min((pages.size() / 4) as u32) as u64;
+        let enc = ctx.encoder();
+        enc.copy_buffer_to_buffer(r.buffer(COUNTERS), 0, dst, RB_COUNTERS, 256);
+        enc.copy_buffer_to_buffer(r.buffer(REQUESTS), 0, dst, RB_REQ, REQ_CAP as u64 * 16);
+        enc.copy_buffer_to_buffer(r.buffer(PAGE_REQUESTS), 0, dst, RB_PREQ, PREQ_CAP as u64 * 16);
+        // windows wrap at the end of the pool: copy in up to two pieces
+        let mut copy_win = |src: &wgpu::Buffer, start: u64, n: u64, total: u64, off: u64| {
+            let first = n.min(total - start);
+            enc.copy_buffer_to_buffer(src, start * 4, dst, off, first * 4);
+            if first < n {
+                enc.copy_buffer_to_buffer(src, 0, dst, off + first * 4, (n - first) * 4);
+            }
+        };
+        copy_win(slots, sws as u64, sw, slots.size() / 4, RB_SLOTS);
+        copy_win(pages, pws as u64, pw, pages.size() / 4, RB_PAGES);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The GPU page walk relies on nesting: every page has its parent page (level
+    /// P - 1 at the same point), so the deepest existing page is reached level by
+    /// level. Skipped when the pages have not been built.
+    #[test]
+    fn page_pyramid_nests() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("pages not built, skipped");
+            return;
+        };
+        let mut n = 0;
+        for (&level, lp) in store.levels.range(7..) {
+            for d in &lp.dir {
+                let parent = PageKey { level: level - 1, face: d.face, pi: d.pi / 2, pj: d.pj / 2 };
+                assert!(store.get(parent).is_some(), "page {level} {d:?} has no parent page");
+                n += 1;
+            }
+        }
+        assert!(n > 0);
+    }
+
+    #[test]
+    fn page_table_insert_remove_rebuild() {
+        let mut pt = PageTable::new(64);
+        let mut edits = Vec::new();
+        let keys: Vec<PageKey> = (0..40u32).map(|k| PageKey { level: 6 + (k % 18) as u8, face: (k % 6) as u8, pi: k * 7, pj: k * 3 }).collect();
+        for (s, k) in keys.iter().enumerate() {
+            pt.insert(*k, s as u32, &mut edits);
+        }
+        for k in keys.iter().step_by(2) {
+            pt.remove(*k, &mut edits);
+        }
+        pt.maybe_rebuild(&mut edits);
+        for (s, k) in keys.iter().enumerate() {
+            let (k0, k1) = page_k(*k);
+            let got = pt.find(k0, k1).map(|h| pt.e[h][2]);
+            assert_eq!(got, if s % 2 == 0 { None } else { Some(s as u32) });
+        }
+        // the edit log replays to the same table
+        let mut g = vec![[INVALID, 0, 0]; 64];
+        for e in edits.iter().filter(|e| e.h[0] == 1) {
+            g[e.h[1] as usize] = [e.a[0], e.a[1], e.a[2]];
+        }
+        assert_eq!(g, pt.e);
+    }
+}

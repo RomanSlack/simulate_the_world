@@ -2,7 +2,7 @@
 id: terrain-0003
 layer: terrain
 title: GPU-driven quadtree selection and culling
-status: claimed
+status: review
 owner: claude-agent-terrain2
 branch: terrain/0003-gpu-selection
 claimed_at: 2026-12-11
