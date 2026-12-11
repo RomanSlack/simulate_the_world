@@ -22,6 +22,10 @@ eval/references-tc0013.json:
    crown-length decile; d = mean |sim - beta| / spread, spread = 1.4826 MAD of the whole
    clean AF crown photos' own normalised width profiles (refstats, floor 0.02), as in
    score.py; reported for all deciles and for the lower 0 to 0.4 (gap_lower's bins).
+   Also against the median shape of those photos instead of the beta curve
+   (`score_shape_photos`, trees-conifer-0014): the photos' own median scores 63 against
+   the beta curve (decile 0.5 to 0.6: photos 0.63, beta 0.76, spread 0.04), so the two
+   references disagree in the upper crown and agree in the lower 0 to 0.4.
 2. Vertical foliage density (Brown 1978, USDA FS INT-197, p. 27): live-crown bulk density
    of the top crown section is 2.0 x that of the middle and bottom sections for the AF and
    whitebark pine group. Diagnostic only, not scored: Brown's mass includes branchwood,
@@ -106,10 +110,11 @@ def photo_shapes(path):
 
 
 def main():
-    global SHAPE_SPREAD
+    global SHAPE_SPREAD, PHOTO_MEDIAN
     files = [a for a in sys.argv[1:] if a.endswith(".jsonl")]
     refstats = sys.argv[sys.argv.index("--refstats") + 1] if "--refstats" in sys.argv else os.path.join(os.environ.get("STW_DATA", "/data/stw"), "bench/refs/heldout/trees-conifer/refstats-tc0012.json")
     shapes, SHAPE_SPREAD, names = photo_shapes(refstats)
+    PHOTO_MEDIAN = np.median(shapes, axis=0)
     print(f"photo shapes ({len(names)} whole clean AF crowns: {', '.join(names)}), median by decile {np.round(np.median(shapes, axis=0), 3).tolist()}")
     out = sys.argv[sys.argv.index("--json") + 1] if "--json" in sys.argv else None
     res = {}
@@ -154,6 +159,9 @@ def main():
         d_shape = np.abs(shape[0] - shape[1]) / SHAPE_SPREAD
         shape_score = round(100 / (1 + float(d_shape.mean())), 1)
         shape_score_lower = round(100 / (1 + float(d_shape[:4].mean())), 1)
+        d_photo = np.abs(shape[0] - PHOTO_MEDIAN) / SHAPE_SPREAD
+        shape_score_photos = round(100 / (1 + float(d_photo.mean())), 1)
+        shape_score_photos_lower = round(100 / (1 + float(d_photo[:4].mean())), 1)
 
         res[f] = {
             "n_trees": len(trees),
@@ -165,6 +173,7 @@ def main():
             "shape_by_z_decile_beta": np.round(shape[1], 3).tolist(),
             "shape_spread_photos": np.round(SHAPE_SPREAD, 3).tolist(),
             "score_shape": shape_score, "score_shape_lower_0_4": shape_score_lower,
+            "score_shape_photos": shape_score_photos, "score_shape_photos_lower_0_4": shape_score_photos_lower,
             "z_widest_median": float(np.median([r["z_widest"] for r in rows])),
             "rmax_over_cl_median": float(np.median([r["rmax_over_cl"] for r in rows])),
             "density_ratio_top_third_median": float(np.median([r["density_top_third"] for r in rows])),
@@ -177,6 +186,7 @@ def main():
         print("   x by z decile (sim, beta):", dec)
         print("   shape (x / max) by z decile, sim:", r["shape_by_z_decile_sim"], " beta:", r["shape_by_z_decile_beta"])
         print(f"   shape score {shape_score} (lower 0-0.4: {shape_score_lower}); photo shape spread {np.round(SHAPE_SPREAD, 3).tolist()}")
+        print(f"   shape score against the photos' median {shape_score_photos} (lower 0-0.4: {shape_score_photos_lower})")
         print(f"   widest at z (median) {r['z_widest_median']:.3f} (beta 0.152); max radius / crown length {r['rmax_over_cl_median']:.3f} (beta 0.101)")
         print(f"   density top/rest: top third {r['density_ratio_top_third_median']:.2f}, top half {r['density_ratio_top_half_median']:.2f} (Brown 1978: {BROWN_RATIO})")
         for row in rows:

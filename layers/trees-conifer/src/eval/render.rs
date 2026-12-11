@@ -96,6 +96,7 @@ pub fn render_tree(t: &Tree, year: u16, sp: &Species, op: &Optics, view: u8, siz
     let px_m = height_m * 1.08 / size as f64;
     let mut cv = Canvas::new(size, size, px_m, -(size as f64) * px_m / 2.0, -0.02 * height_m);
     let base = t.nodes[0].pos;
+    let tz = t.top_z() as i64;
     let w = |p: [i32; 3]| [(p[0] - base[0]) as f64 / 1e6, (p[1] - base[1]) as f64 / 1e6, (p[2] - base[2]) as f64 / 1e6];
     let bark_young = [96.0, 92.0, 86.0];
     let bark_old = [118.0, 116.0, 112.0];
@@ -108,7 +109,7 @@ pub fn render_tree(t: &Tree, year: u16, sp: &Species, op: &Optics, view: u8, siz
     }
     let hmax = height_m.max(0.01);
     for nd in t.nodes.iter().skip(1) {
-        if !foliated(nd, year, sp) {
+        if !foliated(nd, year, sp, tz) {
             continue;
         }
         let a = w(t.nodes[nd.parent as usize].pos);

@@ -2,7 +2,7 @@
 id: trees-conifer-0014
 layer: trees-conifer
 title: growth@5, bullet-shaped crown profile (lower third near-columnar), without losing held-out realism
-status: claimed
+status: review
 owner: claude-agent-trees7
 branch: trees-conifer/0014-crown-bullet
 claimed_at: 2026-12-11
@@ -21,3 +21,21 @@ trees-conifer-0013 found that growth@4 crowns are cones (width by height decile 
 3. The tune-photo widths at 0.1 to 0.4 of height (0.36 / 0.36 / 0.28) approached, not overshot.
 4. Lower-to-top foliage density ratio moves toward Brown 1978 (top 2.0x), reported as a diagnostic.
 5. Every attempt in experiments.jsonl, README log, gallery before/after silhouettes.
+
+## Result (claude-agent-trees7, 2026-12-11)
+
+growth@5 (`growth::v5`, `GrowthSimV5`, golden `tests/golden/growth5.*`): first-order limb axes x1.3 at the tip, x1.8 at 4 m depth, x0.3 at 8 m (orders 2 and 3 keep growth@4's rule), plus a limiting reach (lateral caps x1.0 to 2.2 m from the stem, x0.1 at 2.7 m). 93 climb-set configs plus validation, all in `experiments.jsonl`.
+
+| | growth@4 | growth@5 |
+|---|---|---|
+| shape score, seed sets 1 / 2 (climb set) | 34.0 / 34.5 (33.9) | 48.7 / 49.3 (50.1) |
+| shape lower 0 to 0.4 | 35.2 / 36.2 | 62.1 / 64.0 |
+| shape vs photo median | 42.6 / 43.4 | 58.4 / 59.8 |
+| held out, seed sets 1 / 2 (gate) | 75.57 / 77.28 | 76.21 / 77.52 |
+| held out, climb set / second set | 77.27 / 77.10 | 77.22 / 76.63 |
+| tune, seed sets 1 / 2 | 86.93 / 89.62 | 87.28 / 88.32 |
+| lower-third MAE, paper units | 0.054 | 0.067 |
+| tune widths at 0.1 to 0.4 (photos 0.36 / 0.36 / 0.28) | 0.30 / 0.27 / 0.24 | 0.33 / 0.31 / 0.29 |
+| density top third / rest (Brown 2.0) | 3.9 | 4.1 |
+
+Acceptance: (1) not met: shape 49 to 50, not 70; lower-third MAE 0.067, not 0.03 (the paper's trees are stand-grown and half the width, so a wider lower crown moves away). A run reaching 76 to 78 exists (`c03`) but costs 3.4 to 4.1 held-out points on all four tree sets. The photos' own median scores 63 against the beta curve, so 70 to 80 conflicts with the photo evidence above z 0.5. (2) met: held out up on both gate sets. (3) met within 0.01 (the 0.3 to 0.4 bin is 0.01 over). (4) reported, moved away (3.9 to 4.1). (5) done: experiments.jsonl, README log and metrics, gallery 660 to 662, journal.

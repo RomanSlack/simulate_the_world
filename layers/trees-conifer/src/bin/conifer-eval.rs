@@ -4,16 +4,19 @@
 //!       grow 4 open-grown 80-year firs (seed set 1: addresses 7-10, set 2: 21-24),
 //!       write arch.json and side-view coverage renders to $TC_MEASURE/<tag>
 //!       (default $STW_DATA/trees-conifer/measure); score with eval/score.py.
-//!       the table is growth@4's unless --base or --s5c;
-//!       --set overrides species parameters (exploration only, never replayed).
-//!   conifer-eval golden-author [--version 2|3|4]   write tests/golden/growth<N>.log.jsonl and growth<N>-expect.jsonl
-//!   conifer-eval golden-check [--version 2|3|4] [--threads N]   replay the golden log, one JSON line per (event, year)
+//!       the table is growth@5's unless --base or --s5c;
+//!       --set overrides species parameters (exploration only, never replayed);
+//!       tables as key=x:y/x:y (cap_table, cap_table_hi, limb_age, needle_table, reach).
+//!       Also writes crown.jsonl (the crownprofile rows of the same trees, 0.25 m
+//!       bins) for eval/crown_evidence.py (trees-conifer-0014).
+//!   conifer-eval golden-author [--version 2|3|4|5]   write tests/golden/growth<N>.log.jsonl and growth<N>-expect.jsonl
+//!   conifer-eval golden-check [--version 2|3|4|5] [--threads N]   replay the golden log, one JSON line per (event, year)
 //!   conifer-eval cold [--reps N]      cold replay of the golden open-grown tree on one thread
 //!   conifer-eval compare [--years N] [--spacing-mm S] [--address A] [--foliage A,B,..] [--capture r95|out] [--base growth@2|growth@3] [--set k=v,...]
 //!       world-state open question 3 for growth@2/3/4: centre tree of a 5x5 grow-stand vs the
 //!       same tree with the other 24 captured as neighbour cones at each foliage density
 //!       (mm of shoot per voxel), plus open grown. One JSON line per run.
-//!   conifer-eval crownprofile [--seeds 1|2 | --addrs a,b,..] [--base growth@N] [--bin-mm 250]
+//!   conifer-eval crownprofile [--seeds 1|2 | --addrs a,b,..] [--base growth@N] [--bin-mm 250] [--set k=v,...]
 //!       trees-conifer-0013: crown profile of the open-grown 80-year measure trees for the
 //!       lower-crown evidence: per height bin, foliated shoot length and the 95th
 //!       percentile / max horizontal distance of foliated shoot ends from the stem axis
@@ -25,7 +28,7 @@ use std::time::Instant;
 use stw_procgen_core::{CellKey, ObjectKey};
 use stw_trees_conifer::eval::{Optics, arch, render};
 use stw_trees_conifer::growth::v2::{Neighbor, S5_SEED, Species, Stand, Tree, s5_key, square_stand, subalpine_fir};
-use stw_trees_conifer::{GrowthSimV2, GrowthSimV3, GrowthSimV4};
+use stw_trees_conifer::{GrowthSimV2, GrowthSimV3, GrowthSimV4, GrowthSimV5};
 use stw_world_state::json::{Map, Value};
 use stw_world_state::layers::layer_id;
 use stw_world_state::{B3, Cache, Event, Inputs, Kind, Log, LogHeader, Sim, SimId, SimRegistry, SimTime, TICKS_PER_YEAR, Target, World};
@@ -51,10 +54,11 @@ fn loadavg() -> String {
 }
 /// Growth version of the golden fixture (`--version`, default 2).
 fn golden_version() -> u32 {
-    flag("--version").map(|v| v.parse().expect("--version 2|3|4")).unwrap_or(2)
+    flag("--version").map(|v| v.parse().expect("--version 2|3|4|5")).unwrap_or(2)
 }
 fn golden_sim(v: u32) -> SimId {
     match v {
+        5 => GrowthSimV5::sim_id(),
         4 => GrowthSimV4::sim_id(),
         3 => GrowthSimV3::sim_id(),
         _ => GrowthSimV2::sim_id(),
@@ -62,6 +66,7 @@ fn golden_sim(v: u32) -> SimId {
 }
 fn golden_author_name(v: u32) -> &'static str {
     match v {
+        5 => "claude-agent-trees7",
         4 => "claude-agent-trees5",
         3 => "claude-agent-trees3",
         _ => AUTHOR,
@@ -89,9 +94,9 @@ fn main() {
 
 // ------------------------------------------------------------- measure
 
-/// `--base growth@2|growth@3|growth@4` (default growth@4).
+/// `--base growth@2|growth@3|growth@4|growth@5` (default growth@5).
 fn base_name() -> String {
-    flag("--base").unwrap_or_else(|| "growth@4".into())
+    flag("--base").unwrap_or_else(|| "growth@5".into())
 }
 
 /// The pinned table of a growth version.
@@ -100,6 +105,7 @@ fn table(base: &str) -> Species {
         "growth@2" => subalpine_fir(),
         "growth@3" => stw_trees_conifer::growth::v3::subalpine_fir(),
         "growth@4" => stw_trees_conifer::growth::v4::subalpine_fir(),
+        "growth@5" => stw_trees_conifer::growth::v5::subalpine_fir(),
         b => panic!("unknown --base {b}"),
     }
 }
@@ -113,6 +119,25 @@ const NB_R_OPEN_TC0010: &[(i64, i64)] = &[(0, 0), (10, 84), (20, 284), (30, 687)
 fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
     for kv in set.split(',').filter(|x| !x.is_empty()) {
         let (k, v) = kv.split_once('=').expect("--set k=v");
+        // trees-conifer-0014 tables: `key=x:y/x:y/...` (integers), leaked for 'static (exploration only).
+        if matches!(k, "cap_table" | "cap_table_hi" | "limb_age" | "needle_table" | "reach") {
+            let t: Vec<(i64, i64)> = v
+                .split('/')
+                .map(|p| {
+                    let (a, b) = p.split_once(':').expect("table row x:y");
+                    (a.parse().expect("integer"), b.parse().expect("integer"))
+                })
+                .collect();
+            let t: &'static [(i64, i64)] = Box::leak(t.into_boxed_slice());
+            match k {
+                "cap_table" => sp.cap_table = t,
+                "cap_table_hi" => sp.cap_table_hi = t,
+                "limb_age" => sp.limb_age_table = t,
+                "needle_table" => sp.needle_table = t,
+                _ => sp.reach_table = t,
+            }
+            continue;
+        }
         let n: i64 = v.parse().expect("integer value");
         match k {
             "shed_pm" => sp.shed_pm = n as u64,
@@ -147,6 +172,8 @@ fn apply_set(sp: &mut Species, op: &mut Optics, set: &str) {
             "cap_deep_pm" => sp.cap_deep_pm = n,
             "cap_depth_mm" => sp.cap_depth_mm = n.max(1),
             "tip_local" => sp.tip_floor_local = n > 0,
+            "cap_table_order1" => sp.cap_table_order1 = n > 0,
+            "ground_stop_um" => sp.ground_stop_um = n,
             "la_sa_pm" => sp.la_sa = n as f64 / 1000.0,
             "leader_pm" => sp.leader_pm = n,
             // Shoot widths (evaluation only): terms of the measured ruler, or S5c's ruler.
@@ -240,7 +267,7 @@ fn measure() {
     let la0 = loadavg();
     let years = YEARS as u16;
     // Trees grow in parallel (each also uses the pool inside); results in address order.
-    let rows: Vec<(String, f64, String)> = addrs
+    let rows: Vec<(String, f64, String, String)> = addrs
         .par_iter()
         .enumerate()
         .map(|(k, &addr)| {
@@ -263,7 +290,9 @@ fn measure() {
                 write_pnm(&dir.join(format!("t{k}-v{view}-col.ppm")), "P6", w, h, &col);
             }
             eprintln!("{tag} tree {k}: h {:.2} m dbh {:.1} cm crown r95 {:.2} m nodes {} grow {:.2} s", a.height_m, a.dbh_cm, a.crown_radius95_m, a.nodes, secs);
-            (a.to_json(), secs, s.spike_hash())
+            let hash = s.spike_hash();
+            let crown = crown_row(t, s.year, &s.sp, addr, &base, 250_000, &hash);
+            (a.to_json(), secs, hash, crown)
         })
         .collect();
     let json = format!(
@@ -277,6 +306,7 @@ fn measure() {
         rows.iter().map(|r| r.0.clone()).collect::<Vec<_>>().join(",")
     );
     std::fs::write(dir.join("arch.json"), json).unwrap();
+    std::fs::write(dir.join("crown.jsonl"), rows.iter().map(|r| r.3.clone() + "\n").collect::<String>()).unwrap();
     eprintln!("wrote {}", dir.display());
 }
 
@@ -425,69 +455,76 @@ fn crownprofile() {
     let rows: Vec<String> = addrs
         .par_iter()
         .map(|&addr| {
-            let sp = table(&base_name);
+            let mut sp = table(&base_name);
+            apply_set(&mut sp, &mut Optics::default(), &flag("--set").unwrap_or_default());
             let mut s = Stand::seeded(S5_SEED, &square_stand(addr, 1, 2_500_000), sp);
             while s.year < YEARS as u16 {
                 s.step();
             }
-            let (t, y) = (&s.trees[0], s.year);
-            let a = arch::measure(t, y, &s.sp, &Optics::default());
-            let base = t.nodes[0].pos;
-            let nb = ((a.height_m * 1e6) as i64 / bin_um + 1) as usize;
-            // Stem axis per bin: mean xy of order-0 node ends in the bin (base xy if none).
-            let mut axis = vec![(0f64, 0f64, 0u32); nb];
-            for nd in &t.nodes {
-                if nd.order == 0 {
-                    let k = (((nd.pos[2] - base[2]) as i64).max(0) / bin_um) as usize;
-                    if k < nb {
-                        axis[k].0 += (nd.pos[0] - base[0]) as f64 / 1e6;
-                        axis[k].1 += (nd.pos[1] - base[1]) as f64 / 1e6;
-                        axis[k].2 += 1;
-                    }
-                }
-            }
-            let mut d: Vec<Vec<f64>> = vec![Vec::new(); nb];
-            let mut len = vec![0f64; nb];
-            for nd in t.nodes.iter().skip(1) {
-                if !arch::foliated(nd, y, &s.sp) {
-                    continue;
-                }
-                let z = ((nd.pos[2] - base[2]) as i64).max(0);
-                let k = ((z / bin_um) as usize).min(nb - 1);
-                let (ax, ay) = if axis[k].2 > 0 { (axis[k].0 / axis[k].2 as f64, axis[k].1 / axis[k].2 as f64) } else { (0.0, 0.0) };
-                let (x, yy) = ((nd.pos[0] - base[0]) as f64 / 1e6 - ax, (nd.pos[1] - base[1]) as f64 / 1e6 - ay);
-                d[k].push((x * x + yy * yy).sqrt());
-                let p = t.nodes[nd.parent as usize].pos;
-                let (dx, dy, dz) = ((nd.pos[0] - p[0]) as f64, (nd.pos[1] - p[1]) as f64, (nd.pos[2] - p[2]) as f64);
-                len[k] += (dx * dx + dy * dy + dz * dz).sqrt() / 1e6;
-            }
-            let mut r95 = Vec::with_capacity(nb);
-            let mut rmax = Vec::with_capacity(nb);
-            let mut n = Vec::with_capacity(nb);
-            for v in d.iter_mut() {
-                v.sort_by(|p, q| p.partial_cmp(q).unwrap());
-                n.push(v.len());
-                r95.push(if v.is_empty() { 0.0 } else { v[(v.len() * 95 / 100).min(v.len() - 1)] });
-                rmax.push(v.last().copied().unwrap_or(0.0));
-            }
-            let f = |x: &[f64]| x.iter().map(|v| format!("{v:.4}")).collect::<Vec<_>>().join(",");
-            format!(
-                "{{\"base\":\"{base_name}\",\"address\":{addr},\"year\":{y},\"height_m\":{:.4},\"dbh_cm\":{:.3},\"crown_radius95_m\":{:.4},\"hash\":\"{}\",\"bin_m\":{},\"r95_m\":[{}],\"rmax_m\":[{}],\"shoot_len_m\":[{}],\"n_ends\":{:?}}}",
-                a.height_m,
-                a.dbh_cm,
-                a.crown_radius95_m,
-                s.spike_hash(),
-                bin_um as f64 / 1e6,
-                f(&r95),
-                f(&rmax),
-                f(&len),
-                n
-            )
+            crown_row(&s.trees[0], s.year, &s.sp, addr, &base_name, bin_um, &s.spike_hash())
         })
         .collect();
     for r in rows {
         println!("{r}");
     }
+}
+
+/// One `crownprofile` JSON line for a grown tree (shared with `measure`, which writes
+/// `crown.jsonl` beside `arch.json`, trees-conifer-0014).
+fn crown_row(t: &Tree, y: u16, sp: &Species, addr: u64, base_name: &str, bin_um: i64, hash: &str) -> String {
+    let a = arch::measure(t, y, sp, &Optics::default());
+    let base = t.nodes[0].pos;
+    let nb = ((a.height_m * 1e6) as i64 / bin_um + 1) as usize;
+    // Stem axis per bin: mean xy of order-0 node ends in the bin (base xy if none).
+    let mut axis = vec![(0f64, 0f64, 0u32); nb];
+    for nd in &t.nodes {
+        if nd.order == 0 {
+            let k = (((nd.pos[2] - base[2]) as i64).max(0) / bin_um) as usize;
+            if k < nb {
+                axis[k].0 += (nd.pos[0] - base[0]) as f64 / 1e6;
+                axis[k].1 += (nd.pos[1] - base[1]) as f64 / 1e6;
+                axis[k].2 += 1;
+            }
+        }
+    }
+    let mut d: Vec<Vec<f64>> = vec![Vec::new(); nb];
+    let mut len = vec![0f64; nb];
+    let tz = t.top_z() as i64;
+    for nd in t.nodes.iter().skip(1) {
+        if !arch::foliated(nd, y, sp, tz) {
+            continue;
+        }
+        let z = ((nd.pos[2] - base[2]) as i64).max(0);
+        let k = ((z / bin_um) as usize).min(nb - 1);
+        let (ax, ay) = if axis[k].2 > 0 { (axis[k].0 / axis[k].2 as f64, axis[k].1 / axis[k].2 as f64) } else { (0.0, 0.0) };
+        let (x, yy) = ((nd.pos[0] - base[0]) as f64 / 1e6 - ax, (nd.pos[1] - base[1]) as f64 / 1e6 - ay);
+        d[k].push((x * x + yy * yy).sqrt());
+        let p = t.nodes[nd.parent as usize].pos;
+        let (dx, dy, dz) = ((nd.pos[0] - p[0]) as f64, (nd.pos[1] - p[1]) as f64, (nd.pos[2] - p[2]) as f64);
+        len[k] += (dx * dx + dy * dy + dz * dz).sqrt() / 1e6;
+    }
+    let mut r95 = Vec::with_capacity(nb);
+    let mut rmax = Vec::with_capacity(nb);
+    let mut n = Vec::with_capacity(nb);
+    for v in d.iter_mut() {
+        v.sort_by(|p, q| p.partial_cmp(q).unwrap());
+        n.push(v.len());
+        r95.push(if v.is_empty() { 0.0 } else { v[(v.len() * 95 / 100).min(v.len() - 1)] });
+        rmax.push(v.last().copied().unwrap_or(0.0));
+    }
+    let f = |x: &[f64]| x.iter().map(|v| format!("{v:.4}")).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"base\":\"{base_name}\",\"address\":{addr},\"year\":{y},\"height_m\":{:.4},\"dbh_cm\":{:.3},\"crown_radius95_m\":{:.4},\"hash\":\"{}\",\"bin_m\":{},\"r95_m\":[{}],\"rmax_m\":[{}],\"shoot_len_m\":[{}],\"n_ends\":{:?}}}",
+        a.height_m,
+        a.dbh_cm,
+        a.crown_radius95_m,
+        hash,
+        bin_um as f64 / 1e6,
+        f(&r95),
+        f(&rmax),
+        f(&len),
+        n
+    )
 }
 
 // ------------------------------------------------------------- nbprofile (trees-conifer-0010)

@@ -54,8 +54,10 @@ fn sub(a: [i32; 3], b: [i32; 3]) -> [f64; 3] {
     [(a[0] - b[0]) as f64 / 1e6, (a[1] - b[1]) as f64 / 1e6, (a[2] - b[2]) as f64 / 1e6]
 }
 
-pub fn foliated(nd: &Node, year: u16, sp: &Species) -> bool {
-    year.saturating_sub(nd.born) < sp.needle_years
+/// Foliated at the end of `year`: younger than the needle retention at its
+/// depth below the leader tip `tz` (um, [`Tree::top_z`]).
+pub fn foliated(nd: &Node, year: u16, sp: &Species, tz: i64) -> bool {
+    year.saturating_sub(nd.born) < sp.needle_years_at(tz - nd.pos[2] as i64)
 }
 
 /// Crown-outline radius, metres (trees-conifer-0010 proposal for `crown_r_mm`):
@@ -66,9 +68,10 @@ pub fn foliated(nd: &Node, year: u16, sp: &Species) -> bool {
 /// target (pi r^2). Empty sectors count 0.
 pub fn crown_outline_radius_m(t: &Tree, year: u16, sp: &Species) -> f64 {
     let base = t.nodes[0].pos;
+    let tz = t.top_z() as i64;
     let mut rk = [0f64; 16];
     for nd in t.nodes.iter().skip(1) {
-        if !foliated(nd, year, sp) {
+        if !foliated(nd, year, sp, tz) {
             continue;
         }
         let r = sub(nd.pos, base);
@@ -83,6 +86,7 @@ pub fn crown_outline_radius_m(t: &Tree, year: u16, sp: &Species) -> f64 {
 pub fn measure(t: &Tree, year: u16, sp: &Species, op: &Optics) -> Arch {
     let n = t.nodes.len();
     let base = t.nodes[0].pos;
+    let tz = t.top_z() as i64;
     let mut a = Arch { age: year, nodes: n, ..Default::default() };
 
     // Leader height per year (order-0 nodes never shed).
@@ -128,7 +132,7 @@ pub fn measure(t: &Tree, year: u16, sp: &Species, op: &Optics) -> Arch {
     let mut crown_base = f64::MAX;
     let mut tips = 0usize;
     for (i, nd) in t.nodes.iter().enumerate().skip(1) {
-        if !foliated(nd, year, sp) {
+        if !foliated(nd, year, sp, tz) {
             continue;
         }
         let p = t.nodes[nd.parent as usize].pos;
@@ -175,7 +179,7 @@ pub fn measure(t: &Tree, year: u16, sp: &Species, op: &Optics) -> Arch {
         let b = branch_of[i];
         if b != u32::MAX {
             alive[b as usize] = true;
-            if foliated(nd, year, sp) {
+            if foliated(nd, year, sp, tz) {
                 fol[b as usize] = true;
             }
         }

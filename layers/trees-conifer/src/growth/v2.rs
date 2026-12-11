@@ -230,6 +230,41 @@ pub struct Species {
     /// only that shoot, instead of also adding its area to every segment
     /// below it, so stems carry the foliage area alone. false = growth@3.
     pub tip_floor_local: bool,
+    // ---- trees-conifer-0014 (all off in growth@1 to growth@4) ----
+    /// Lateral shoot cap multiplier by depth below the leader tip, (depth mm,
+    /// per mille), piecewise linear, flat outside. When non-empty it replaces
+    /// the linear `cap_top_pm` / `cap_deep_pm` rule. Empty = off.
+    pub cap_table: &'static [(i64, i64)],
+    /// With `cap_table`: the table caps only the main axes of first-order
+    /// limbs (order-1 shoots); higher orders keep the linear depth rule (or
+    /// `cap_table_hi`). Shaded limbs lose apical control: the limb stops
+    /// lengthening while its side shoots keep filling it in. false = every
+    /// lateral order.
+    pub cap_table_order1: bool,
+    /// With `cap_table_order1`: depth table for the higher lateral orders (2
+    /// and 3), same form as `cap_table`. Empty = the linear depth rule.
+    pub cap_table_hi: &'static [(i64, i64)],
+    /// Lateral shoot cap multiplier by the age of the first-order limb the
+    /// shoot sits on (years since the limb's first segment was born), (years,
+    /// per mille), piecewise linear, flat outside; multiplies the depth cap.
+    /// Within-branch decline of extension with branch age. Empty = off.
+    pub limb_age_table: &'static [(i64, i64)],
+    /// Needle retention by depth below the leader tip, (depth mm, years),
+    /// piecewise linear, flat outside; replaces `needle_years` everywhere
+    /// foliage is counted (deposit, `fol`, stem area, statistics). Shade
+    /// needles deep in the crown live longer. A shoot's retention may only grow
+    /// slower than its age (slope x leader growth < 1 year per year), so shed
+    /// foliage never returns. Empty = off.
+    pub needle_table: &'static [(i64, i64)],
+    /// A lateral shoot whose tip ends at or below this height (um, stand z; the
+    /// ground is z = 0, see `GROUND_UM`) sets no buds: the branch stops there
+    /// (ground contact). 0 = off (growth@1 to @4 run branches along the ground).
+    pub ground_stop_um: i64,
+    /// Lateral shoot cap multiplier by the horizontal distance of the bud
+    /// from the stem base, (mm, per mille), piecewise linear, flat outside;
+    /// multiplies the depth cap. Extension falls once a branch reaches a
+    /// limiting length (hydraulic path length). Empty = off.
+    pub reach_table: &'static [(i64, i64)],
 }
 
 /// growth@2's pinned subalpine fir table: S5c plus up to 4 internodal
@@ -311,6 +346,13 @@ fn s5_fir() -> Species {
         cap_deep_pm: 1000,
         cap_depth_mm: 1,
         tip_floor_local: false,
+        cap_table: &[],
+        cap_table_order1: false,
+        cap_table_hi: &[],
+        limb_age_table: &[],
+        needle_table: &[],
+        ground_stop_um: 0,
+        reach_table: &[],
     }
 }
 
@@ -337,6 +379,13 @@ impl Species {
             }
         }
         t[t.len() - 1].1 * 1000
+    }
+
+    /// Needle retention in years of foliage `depth_um` below the leader tip
+    /// (`needle_table`, else `needle_years`). Integer.
+    #[inline]
+    pub fn needle_years_at(&self, depth_um: i64) -> u16 {
+        if self.needle_table.is_empty() { self.needle_years } else { piecewise(self.needle_table, depth_um.max(0) / 1000).clamp(1, u16::MAX as i64) as u16 }
     }
 
     /// Open-grown height at `age` years: the leader potential summed over the years.
@@ -712,6 +761,11 @@ impl Tree {
         }
     }
 
+    /// Height of the leader tip (the node of the terminal order-0 bud), um.
+    pub fn top_z(&self) -> i32 {
+        self.buds.iter().find(|b| b.order == 0 && b.terminal).map_or(self.nodes[0].pos[2], |b| self.nodes[b.node as usize].pos[2])
+    }
+
     /// Basipetal pass: light flowing toward the base, split into main (same axis) and
     /// lateral shares at each node, plus subtree node counts. Integer, sequential.
     fn gather(&self, bud_light: &[u64]) -> (Vec<u64>, Vec<u64>, Vec<u32>) {
@@ -836,8 +890,16 @@ impl Tree {
         // 2. Shed starved branches. With `fol`, the light at every foliated shoot
         //    (same age rule as the deposit) counts too.
         let node_light: Vec<u64> = if sp.fol {
-            let oldest = (year - 1).saturating_sub(sp.needle_years);
-            self.nodes.par_iter().with_min_len(1024).enumerate().map(|(i, nd)| if i > 0 && nd.born >= oldest { grid.light(nd.pos, sp) } else { 0 }).collect()
+            let tz = self.top_z() as i64;
+            self.nodes
+                .par_iter()
+                .with_min_len(1024)
+                .enumerate()
+                .map(|(i, nd)| {
+                    let oldest = (year - 1).saturating_sub(sp.needle_years_at(tz - nd.pos[2] as i64));
+                    if i > 0 && nd.born >= oldest { grid.light(nd.pos, sp) } else { 0 }
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -893,8 +955,40 @@ impl Tree {
         let v_leader = bud_v[li].max(1);
         // trees-conifer-0011: lateral cap by depth below the leader tip (integer).
         let top_z = self.nodes[self.buds[li].node as usize].pos[2] as i64;
+        // trees-conifer-0014: first-order limb birth year per node (forward pass:
+        // parents precede children), only when the limb-age rule is on.
+        let limb_born: Vec<u16> = if sp.limb_age_table.is_empty() {
+            Vec::new()
+        } else {
+            let mut lb = vec![0u16; self.nodes.len()];
+            for i in 1..self.nodes.len() {
+                let nd = &self.nodes[i];
+                let p = nd.parent as usize;
+                lb[i] = if nd.order == 0 || self.nodes[p].order == 0 { nd.born } else { lb[p] };
+            }
+            lb
+        };
+        let base_xy = [self.nodes[0].pos[0] as i64, self.nodes[0].pos[1] as i64];
         let cap_of = |b: &Bud| -> i64 {
-            let cap = sp.cap_um[b.order as usize];
+            let mut cap = sp.cap_um[b.order as usize];
+            if b.order > 0 && !sp.reach_table.is_empty() {
+                let p = self.nodes[b.node as usize].pos;
+                let (dx, dy) = (p[0] as i64 - base_xy[0], p[1] as i64 - base_xy[1]);
+                let reach_mm = ((dx * dx + dy * dy) as u64).isqrt() as i64 / 1000;
+                cap = cap * piecewise(sp.reach_table, reach_mm) / 1000;
+            }
+            if b.order > 0 && !sp.limb_age_table.is_empty() {
+                let age = year as i64 - limb_born[b.node as usize] as i64;
+                cap = cap * piecewise(sp.limb_age_table, age) / 1000;
+            }
+            if !sp.cap_table.is_empty() && (!sp.cap_table_order1 || b.order == 1) {
+                let depth = ((top_z - self.nodes[b.node as usize].pos[2] as i64) / 1000).max(0);
+                return cap * piecewise(sp.cap_table, depth) / 1000;
+            }
+            if sp.cap_table_order1 && !sp.cap_table_hi.is_empty() {
+                let depth = ((top_z - self.nodes[b.node as usize].pos[2] as i64) / 1000).max(0);
+                return cap * piecewise(sp.cap_table_hi, depth) / 1000;
+            }
             if sp.cap_top_pm == 0 {
                 return cap;
             }
@@ -966,11 +1060,12 @@ impl Tree {
         // `la_sa` > 0: sapwood from foliage (S5c `pipe`): each foliated shoot needs
         // needle area / LA:SA of sapwood below it; r^2 per metre of shoot.
         let pipe_r2_per_m = if sp.la_sa > 0.0 { sp.needle_area_per_m / sp.la_sa * 1e-4 / std::f64::consts::PI } else { 0.0 };
-        let oldest = year.saturating_sub(sp.needle_years);
+        let tz = self.top_z() as i64;
         for i in (0..n).rev() {
             let mut own = 0.0;
             if sp.la_sa > 0.0 {
                 let nd = &self.nodes[i];
+                let oldest = year.saturating_sub(sp.needle_years_at(tz - nd.pos[2] as i64));
                 if i > 0 && nd.born > oldest {
                     let p = self.nodes[nd.parent as usize].pos;
                     let d = [(nd.pos[0] - p[0]) as f64, (nd.pos[1] - p[1]) as f64, (nd.pos[2] - p[2]) as f64];
@@ -1003,8 +1098,9 @@ impl Tree {
         let base = self.nodes[0].pos;
         let mut s = TreeStats { nodes: self.nodes.len(), buds: self.buds.len(), ..Default::default() };
         let mut best_dbh_z = i64::MAX;
+        let tz = self.top_z() as i64;
         for nd in &self.nodes {
-            if year.saturating_sub(nd.born) < sp.needle_years {
+            if year.saturating_sub(nd.born) < sp.needle_years_at(tz - nd.pos[2] as i64) {
                 s.foliage_nodes += 1;
             }
             let dz = (nd.pos[2] - base[2]) as f64 / 1e6;
@@ -1064,6 +1160,10 @@ fn build_shoot(key: u64, year: u16, b: &Bud, start: [i32; 3], len: i64, sp: &Spe
         });
     }
     let tip = nseg as u32 - 1;
+    if o > 0 && sp.ground_stop_um > 0 && p[2] <= sp.ground_stop_um as f64 {
+        // trees-conifer-0014: a lateral tip on (or this close to) the ground sets no buds.
+        return (nodes, buds);
+    }
     buds.push(NewBud { node_local: tip, dir, order: b.order, terminal: true });
     if o == 0 {
         // Annual whorl of first-order branches at the leader tip.
@@ -1203,9 +1303,10 @@ impl Stand {
         grid.clear();
         {
             let g = &*grid;
-            let oldest = (year - 1).saturating_sub(sp.needle_years);
             self.trees.par_iter().for_each(|t| {
+                let tz = t.top_z() as i64;
                 t.nodes[1..].par_iter().with_min_len(4096).for_each(|nd| {
+                    let oldest = (year - 1).saturating_sub(sp.needle_years_at(tz - nd.pos[2] as i64));
                     if nd.born >= oldest {
                         // Foliage amount ~ shoot length (integer mm, Manhattan length).
                         let p = t.nodes[nd.parent as usize].pos;
