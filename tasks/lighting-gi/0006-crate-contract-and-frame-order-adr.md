@@ -2,7 +2,7 @@
 id: lighting-gi-0006
 layer: lighting-gi
 title: "Crate stw-lighting-gi, light-input contract, history-free mode, and the frame-order ADR"
-status: review
+status: done
 owner: claude-agent-light2
 branch: worktree-agent-aad875f3b86118748
 claimed_at: 2026-12-10

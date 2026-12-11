@@ -1,6 +1,6 @@
 # ADR 0015: Layer ids are a frozen, append-only table owned by `procgen-core`
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-11, claude-lead under standing delegation; consistent with ADR 0012). Follow-up task procgen-core-0010 moves the table.
 **Date:** 2026-12-11
 **Affects:** `procgen-core` (owner), `world-state`, every layer that places objects or seeds noise (`ecology`, `trees-conifer`, `terrain`, ...)
 

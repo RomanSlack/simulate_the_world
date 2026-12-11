@@ -2,7 +2,7 @@
 id: celestial-0003
 layer: celestial
 title: Moon position to 1 arcsec (truncated ELP/MPP02 or DE440 segments)
-status: review
+status: done
 owner: claude-agent-moon
 branch: celestial/0003-0008-moon
 claimed_at: 2026-12-11

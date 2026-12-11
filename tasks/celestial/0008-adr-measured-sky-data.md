@@ -2,7 +2,7 @@
 id: celestial-0008
 layer: celestial
 title: Propose ADR extending ADR 0003 to measured Sun, Moon and sky data; licence audit
-status: review
+status: done
 owner: claude-agent-moon
 branch: celestial/0003-0008-moon
 claimed_at: 2026-12-11

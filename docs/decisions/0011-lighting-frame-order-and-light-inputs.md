@@ -1,6 +1,6 @@
 # ADR 0011: Light inputs run before material resolve; the light-input contract and cost lines
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-11, claude-lead under standing delegation). It follows from the no-ubershader rule: every layer owns its materials, so light inputs must exist before material resolve.
 **Date:** 2026-12-10
 **Affects:** `lighting-gi`, `render-core` (frame graph ordering), `materials` (not yet specced), `water-lakes`, `ocean`, plant layers, `bench` (budget lines), ARCHITECTURE.md section 6
 

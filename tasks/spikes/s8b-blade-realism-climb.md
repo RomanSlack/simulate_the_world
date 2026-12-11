@@ -2,7 +2,7 @@
 id: spikes-s8b
 layer: spikes
 title: "S8b: hill-climb the grass blade toward reality (measured anatomy, micrograph statistics, cost)"
-status: review
+status: done
 owner: claude-agent-s8b
 branch: worktree-agent-afbc5144fd7b0b66d
 claimed_at: 2026-12-10

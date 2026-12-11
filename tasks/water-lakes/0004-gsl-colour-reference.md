@@ -2,7 +2,7 @@
 id: water-lakes-0004
 layer: water-lakes
 title: "Great Salt Lake and Utah Lake optical properties, with a Landsat colour reference for the natural-salinity lake"
-status: review
+status: done
 owner: claude-agent-waterref
 branch: water/refs-gsl-osoaa
 claimed_at: 2026-12-11

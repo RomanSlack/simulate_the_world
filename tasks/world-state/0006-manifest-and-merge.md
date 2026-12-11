@@ -2,7 +2,7 @@
 id: world-state-0006
 layer: world-state
 title: World manifest, overlay merge, conflicts, orphans and stw world check
-status: review
+status: done
 owner: claude-agent-ws3
 branch: world-state/0006-manifest-and-merge
 claimed_at: 2026-12-11
