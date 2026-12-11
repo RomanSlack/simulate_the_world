@@ -2,10 +2,10 @@
 id: procgen-core-0009
 layer: procgen-core
 title: Remove the normal kink of face-lattice noise across cube edges
-status: open
-owner:
+status: claimed
+owner: claude-agent-procgen3
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0007]
 metric: procgen/seam_normal_kink_deg (median and max; target max <= 1 degree)
 ---
