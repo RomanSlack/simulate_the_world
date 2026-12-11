@@ -18,7 +18,7 @@ import numpy as np
 
 from .. import RAW, STW, catalog, geo
 from . import build
-from .sources import CopernicusTiles, Priority, ProjectedRaster
+from .sources import CopernicusTiles, IndexedRaster, Priority, ProjectedRaster
 
 TWIN_PEAKS = (40.5958, -111.7311)
 
@@ -78,7 +78,10 @@ def fused(workers):
     ids = [v["item"] for v in res["bias_table"].values()]
     lid = [catalog.load(i) for i in ids]
     items = catalog.gate(lid + [catalog.load("geoid18-conus"), catalog.load("geoid12b-conus")], "open")
-    src = ProjectedRaster(fz / "fused_h.tif", res["output_datum"])
+    # source.tif values are positions in pipeline.fuse.lidar.ITEMS; map them to manifest order
+    from ..fuse.lidar import ITEMS
+    src = IndexedRaster(fz / "fused_h.tif", res["output_datum"], fz / "source.tif",
+                        {k: ids.index(i) for k, i in enumerate(ITEMS)})
     lv, edge = sample_level(1.0, *TWIN_PEAKS)
     scale = 1.0 / 64
     assert scale <= min(it.p["stw:vertical_sigma_m"] for it in lid) / 4

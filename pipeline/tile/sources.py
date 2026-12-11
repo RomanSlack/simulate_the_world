@@ -210,3 +210,29 @@ class Shifted:
         n = 6378137.0 / w                              # prime vertical
         return self.source.heights(lat + np.degrees(self.un / m),
                                    lon + np.degrees(self.ue / (n * np.cos(p)))) + self.bias
+
+
+class IndexedRaster(ProjectedRaster):
+    """A ProjectedRaster plus a u8 raster on the same grid saying which input dominates each
+    post (e.g. the Fuse stage's source.tif); index_map maps its values to manifest source
+    indices (255 = none). heights_src gives the tiler the page source_mask bits."""
+
+    def __init__(self, path, datum, index_path, index_map):
+        super().__init__(path, datum)
+        with rasterio.open(index_path) as d:
+            self.idx = d.read(1)
+        lut = np.full(256, -1, dtype=np.int64)
+        for k, v in index_map.items():
+            lut[int(k)] = v
+        self.lut = lut
+
+    def heights_src(self, lat, lon):
+        x, y, dz = from_world(self.datum, lat, lon)
+        h = self.source_values(x, y) + dz
+        c = np.floor((x - self.x0) / self.dx + 0.5).astype(np.int64)
+        r = np.floor((y - self.y0) / self.dy + 0.5).astype(np.int64)
+        hh, ww = self.idx.shape
+        ok = (c >= 0) & (r >= 0) & (c < ww) & (r < hh) & ~np.isnan(h)
+        out = np.full(np.shape(h), -1, dtype=np.int64)
+        out[ok] = self.lut[self.idx[r[ok], c[ok]]]
+        return h, out

@@ -25,7 +25,6 @@ from ..tile.figures import hillshade, sample
 
 FZ = STW / "derived/fuse/x43y450"
 BLUE, ORANGE, INK, INK2 = "#257de0", "#f47230", "#191919", "#666666"
-SHORT = {0: "2013", 1: "2020", 2: "2023"}
 
 
 def page_window(name, e0, n1, size, plevel=15):
@@ -40,7 +39,7 @@ def page_window(name, e0, n1, size, plevel=15):
     return sample(root, idx, plevel, lat, lon)
 
 
-def seam(out, centres, size=500):
+def seam(out, centres, size=500, zoom=1):
     with rasterio.open(FZ / "source.tif") as s:
         tr = s.transform
         src = s.read(1)
@@ -64,6 +63,8 @@ def seam(out, centres, size=500):
         edge[:, 1:] |= sw[:, 1:] != sw[:, :-1]
         edge[1:, :] |= sw[1:, :] != sw[:-1, :]
         panels[2][edge] = (0, 0, 0)
+        if zoom > 1:
+            panels = [np.repeat(np.repeat(p, zoom, 0), zoom, 1) for p in panels]
         row = np.concatenate([np.pad(p, ((0, 0), (0, 6), (0, 0)), constant_values=1.0) for p in panels], 1)
         tiles.append((row, e0, n1))
     W = tiles[0][0].shape[1]
@@ -74,7 +75,8 @@ def seam(out, centres, size=500):
                    "dominant-collection edge)", fill=INK)
     y = 40
     for row, e0, n1 in tiles:
-        d.text((6, y), f"500 m window, NW corner UTM 12N E {e0:.0f} N {n1:.0f}", fill=INK2)
+        d.text((6, y), f"{size} m window, NW corner UTM 12N E {e0:.0f} N {n1:.0f}"
+                       + (f", each 1 m sample shown as {zoom} x {zoom} pixels" if zoom > 1 else ""), fill=INK2)
         canvas.paste(Image.fromarray((row * 255).astype(np.uint8)), (0, y + 16))
         y += row.shape[0] + 46
     canvas.save(out)
@@ -118,27 +120,30 @@ def overview(out):
     with rasterio.open(FZ / "source.tif") as s:
         src = s.read(1, out_shape=(1001, 1001), resampling=rasterio.enums.Resampling.nearest)
     with rasterio.open(FZ / "change.tif") as s:
-        ch = s.read(1, out_shape=(1001, 1001), resampling=rasterio.enums.Resampling.max)
+        c = s.read(1)
+    ch = np.bitwise_or.reduce(np.bitwise_or.reduce(c[:10010, :10010].reshape(1001, 10, 1001, 10), axis=3), axis=1)
     f20 = np.load(FZ / "field_2020.npy")
     f13 = np.load(FZ / "field_2013.npy")
     res = json.loads((FZ / "fuse.json").read_text())
-    fig, ax = plt.subplots(1, 4, figsize=(16, 4.4))
+    fig, ax = plt.subplots(1, 4, figsize=(18, 5.0))
     ext = (430, 440, 4490, 4500)
     s = np.where(src == 255, np.nan, src)
     ax[0].imshow(s, cmap=ListedColormap(["#ee7fac", "#00b894", BLUE]), vmin=-0.5, vmax=2.5, extent=ext,
                  interpolation="nearest")
-    ax[0].set_title("dominant collection: magenta 2013, aqua 2020, blue 2023", fontsize=9)
+    ax[0].set_title("dominant collection after the blend\naqua 2020, blue 2023 (2013 never wins)", fontsize=9)
     for a, f, name in ((ax[1], f20, "2020"), (ax[2], f13, "2013")):
         t = res["bias_table"][name]
-        im = a.imshow(f * 100, cmap="RdBu_r", vmin=-20, vmax=20, extent=ext, interpolation="nearest")
-        a.set_title(f"{name} vertical correction (cm); shift E {t['shift_e_m']:+.2f} N {t['shift_n_m']:+.2f} m",
-                    fontsize=9)
+        fv = f[np.isfinite(f)] * 100
+        im = a.imshow(f * 100, cmap="viridis", vmin=np.floor(fv.min()), vmax=np.ceil(fv.max()), extent=ext,
+                      interpolation="nearest")
+        a.set_title(f"{name}: vertical correction (cm, own scale)\nplus shift E {t['shift_e_m']:+.2f} m, "
+                    f"N {t['shift_n_m']:+.2f} m", fontsize=9)
         fig.colorbar(im, ax=a, shrink=0.8)
     cm = np.zeros(ch.shape + (3,)) + 1.0
     cm[(ch & 1) > 0] = (0.93, 0.27, 0.28)
     cm[(ch & 2) > 0] = (0.95, 0.65, 0.0)
     ax[3].imshow(cm, extent=ext, interpolation="nearest")
-    ax[3].set_title("epoch change > 1.5 m: red 2013 vs newer, yellow 2020 vs 2023", fontsize=9)
+    ax[3].set_title("epoch-change mask (> 1.5 m)\nred: 2013 vs newer, yellow: 2020 vs 2023", fontsize=9)
     for a in ax:
         a.set_xlabel("UTM 12N E (km)", fontsize=8)
     fig.suptitle("Fuse stage, tile x43y450: what each collection contributes and how it was corrected", fontsize=10)
@@ -157,3 +162,4 @@ if __name__ == "__main__":
     steps(f"{prefix}-steps.png")
     if centres:
         seam(f"{prefix}-seam-hillshade.png", centres)
+        seam(f"{prefix}-seam-zoom.png", centres[:2], size=150, zoom=3)

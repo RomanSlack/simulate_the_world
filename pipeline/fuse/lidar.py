@@ -44,7 +44,7 @@ OUT = STW / "derived/fuse"
 # 2013 underneath (rows, cols of the 10,012 x 10,012 grid)
 QUICK = (slice(7000, 9000), slice(3000, 5000))
 
-PARAMS = {"feather_px": 16, "bin_m": 100, "sigma_bins": 3.0, "prior_weight": 0.05,
+PARAMS = {"feather_px": 16, "bin_m": 100, "sigma_bins": 1.5, "prior_weight": 0.05,
           "stable_max_slope_deg": 10.0, "stable_band": [4.0, 0.25], "change_threshold_m": 1.5,
           "change_min_px": 50, "change_dilate_px": 3, "cv_block_m": 200, "segment_m": 250,
           "segment_min_n": 30}
@@ -141,9 +141,11 @@ def step_stats(d, pave, flat, seg, min_n, keep=None, tag=""):
     return out
 
 
-def run(quick=False):
+def run(quick=False, overrides=None):
+    """overrides: {param: value}; when given, only the metrics are computed and one line is
+    appended to $STW_DATA/derived/fuse/sweep.jsonl (no rasters written)."""
     t0 = time.time()
-    P = PARAMS
+    P = dict(PARAMS, **(overrides or {}))
     win = QUICK if quick else (slice(None), slice(None))
     items = [catalog.load(i) for i in ITEMS]
     dates = [it.p["stw:collected"][1] for it in items]
@@ -241,6 +243,15 @@ def run(quick=False):
                   f"{before['flat_ground']['segment_abs_median_m']} -> {after['flat_ground']['segment_abs_median_m']}",
                   flush=True)
     del after_d, cv_fields
+    if overrides:
+        OUT.mkdir(parents=True, exist_ok=True)
+        line = {"quick": quick, "overrides": overrides,
+                "pairs": {p: {w: v[w]["pavement"] | {"flat_segment_abs_median_m": v[w]["flat_ground"]["segment_abs_median_m"],
+                                                     "flat_segment_abs_p90_m": v[w]["flat_ground"]["segment_abs_p90_m"]}
+                              for w in ("before", "after_cv")} for p, v in pairs.items()}}
+        with open(OUT / "sweep.jsonl", "a") as f:
+            f.write(json.dumps(line) + "\n")
+        return line
     fused, source = composite(corrected, P["feather_px"])
     out = OUT / ("x43y450-quick" if quick else "x43y450")
     out.mkdir(parents=True, exist_ok=True)
@@ -285,4 +296,11 @@ def write(path, a, prof):
 
 if __name__ == "__main__":
     np.seterr(invalid="ignore")
-    run(quick="--quick" in sys.argv)
+    ov = {}
+    for a in sys.argv[1:]:
+        if "=" in a:
+            k, v = a.split("=", 1)
+            if k not in PARAMS:
+                sys.exit(f"unknown parameter {k}")
+            ov[k] = type(PARAMS[k])(v)
+    run(quick="--quick" in sys.argv, overrides=ov or None)
