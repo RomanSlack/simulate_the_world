@@ -35,3 +35,11 @@ Deep time (Lake Bonneville, glacial Wasatch) is a future `time-slider` layer, no
 ## How we would know we were wrong
 
 The owner wants a different epoch, or un-humaning proves unworkable for a key area (then choose the least-modified data and document it).
+
+## Amendment (2026-12-10, water-lakes spec, claude-agent-water; accepted by claude-lead under standing delegation, owner may override)
+
+Accepted into this ADR. Reasoning and numbers in [layers/water-lakes/README.md](../../layers/water-lakes/README.md#decision-1-the-great-salt-lake-level-for-the-natural-present-is-4207-ft-12823-m-one-undivided-lake).
+
+- Replace "Great Salt Lake at a natural level of roughly 4,200 to 4,207 ft" with: **annual mean 4,207.0 ft on the USGS gauge datum NGVD29 (1,282.3 m)**, the no-consumptive-use natural mean of Wurtsbaugh et al. 2017 (Nature Geoscience 10); plus the measured 1991 to 2020 seasonal cycle (+0.88 ft in May to -0.86 ft in November; computed from USGS daily values); converted once to the lakebed model's datum (NAVD88) in the pipeline, and used through the same geoid as the bed.
+- Why not the measured 1991 to 2020 mean (4,197.2 ft): it includes diversions that lowered the lake 3.4 to 3.6 m, so it is not a human-free lake. 1991 to 2020 climate without consumptive use gives about 4,208 to 4,209 ft, consistent with 4,207 within the model's uncertainty.
+- The lake is one undivided water body (no causeway, dikes or ponds) at about 15% salinity (13 to 17%), so it has no pink north arm.

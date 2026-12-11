@@ -1,0 +1,201 @@
+# Layer: Ocean (`ocean`)
+
+**Maturity:** M1 (Specced)
+**Bands:** B0-B3 (orbit to coast). M2 delivers B0-B1 only; B2-B3 explicit waves are deferred (Decision 1)
+**Depends on:** `planet-shape` (EGM2008 geoid: sea surface height), `terrain` (seafloor from GEBCO, coastline as terrain/sea-level intersection, cluster machinery for the water surface), `atmosphere` (sun radiance, sky radiance, transmittance, aerial perspective), `clouds` (cloudy sky view, cloud shadow), `celestial` (sun direction), `render-core` (frame graph, visibility buffer, `color.hdr`), `core-coords` (`SimTime`, anchors), `procgen-core` (seeds), `data-pipeline` (ocean state snapshot, chlorophyll pages, ocean coverage pages), `wind` (later; ERA5 10 m wind until then)
+**Depended on by:** `water-lakes` (shared `water_surface` module and the `water.surface` pass, Decision 2), `lighting-gi` (water as a reflector, ice albedo), `wind` (sea surface roughness length, later), `camera-optics` (glint luminance for exposure), `bench`
+
+## Purpose
+
+The global ocean and its sea ice as seen from orbit and on the way down: where the sea is, its colour (light scattered back out of the water column), the reflected sky, the sun glint, whitecaps, and sea ice. This layer also owns the **shared water-surface optics and wave machinery** (`water_surface` Slang module and the `water.surface` pass) that `water-lakes` uses for inland water. It is **not** responsible for the seafloor height (`terrain`, from GEBCO), lakes, ponds and marsh (`water-lakes`), rivers (`water-rivers`), clear-air scattering above the water (`atmosphere`), clouds and their shadows (`clouds`), wind fields (`wind`), fish and plankton as objects (`fauna-aquatic`), or underwater views (no layer yet; not on The Dive).
+
+## Decision 1: what the ocean has to be for The Dive (and whether it belongs in Phase 2)
+
+The brief asked whether the ocean belongs in Phase 2 at all, given that The Dive lands in a desert valley. Measured against the path:
+
+- **The orbital start is mostly ocean.** Earth is 70.8% ocean (361.1 of 510.1 million km^2), and the opening shot looks over the Pacific ("cloud systems over the Pacific"), so in the first seconds of The Dive the ocean and clouds are most of the lit disc. The ocean is the backdrop every cloud is judged against, and the sun glint is the brightest non-cloud feature on the disc (see numbers below). A wrong ocean is visible for the whole B0 segment.
+- **The camera never gets close to an ocean.** The Pacific coast is about 900 km west of Salt Lake City. From 200 km altitude the horizon is 1,596 km away, so the coast is visible only low on the horizon through heavy aerial perspective, at roughly 1 km per pixel. Below 10 km altitude the horizon is 357 km away: no ocean at all. Wave geometry is never resolved anywhere on The Dive (a 200 m swell needs a camera within about 23 km to span 8 pixels).
+
+**Verdict:** the ocean belongs in Phase 2 **only as its statistical B0-B1 representation**: geoid surface, coverage mask, Cox-Munk glint, sky reflection, water colour from measured chlorophyll, whitecap fraction, sea ice. That is per-pixel analytic shading, about one sitting per piece, and it covers the largest area of any layer at the Dive's start. **Explicit cascaded FFT waves, shoaling, surf and swash (B2-B3) are deferred** to after the Dive reaches M2: they cost real engineering and nothing on the golden paths would show them. The wave-spectrum machinery is still specced here because `water-lakes` needs it first (Great Salt Lake waves at B2-B3 on `valley-flyover`, ponds at B4), and the ocean's coast later reuses it with swell and depth terms. Task `ocean-0008` is created with status `deferred`.
+
+## Decision 2: one water-surface renderer for ocean and lakes, owned here
+
+A pixel is water or not; the optics are the same for sea, brine and ponds (Fresnel reflection, slope statistics, light scattered up out of the water column, bottom reflection, foam, ice). Only parameters differ: refractive index, inherent optical properties (IOPs), wind fetch, depth, level. Two layers each running a full-screen pass would double the cost at B0, where both appear. So:
+
+- `ocean` owns the `water_surface` module (BRDF, slope-variance filtering, IOP upwelling model, wave spectrum and FFT cascades, foam) and one pass, `water.surface`, that shades **every** water pixel.
+- Water bodies are rows in one body table: body 0 is the world ocean (published here); lakes, ponds and marsh are rows published by `water-lakes`. Per-pixel parameters come from the body row plus spatial fields (wind, chlorophyll, ice, salinity).
+- When `materials` is specced, the BRDF part may move there (LAYERS.md lists water under `materials`). The interface below is written so that move changes an import, not the shading.
+
+## Decision 3: ocean state from the same real day as the clouds; colour from a climatology
+
+`clouds` renders one deterministic ERA5 weather day (clouds Decision 1). The ocean reads its **wind, sea ice and wave fields from the same ERA5 snapshot**: 10 m wind (`u10`, `v10`), sea-ice concentration (`siconc`), significant wave height, mean period and direction of wind sea and swell (ERA5 wave model, 0.5 deg). This keeps glint, whitecaps and cloud systems physically coherent (a cyclone's cloud spiral sits over its own high winds and whitecaps) and costs nothing extra in licensing (ERA5 is CC BY 4.0, already in the `open` profile through `clouds`).
+
+**Chlorophyll is the exception: a monthly climatology, not the day.** Daily ocean-colour retrievals are mostly missing under the clouds we are drawing (global cloud fraction about 67%, King et al. 2013), so a single day has holes exactly where they cannot be seen anyway, and filling them needs a model. The chlorophyll field varies slowly compared with cloud (weeks, not hours), so a month-of-year climatology over 1998 to 2020 (ESA OC-CCI, CC BY 4.0, to be confirmed in the catalog; or NASA OBPG MODIS-Aqua, NASA open data policy) is a fair sample of the Natural Present's colour. Known loss: individual blooms, eddies and filaments are smoothed. Satellite reflectance (Rrs) is **never** an input (it is the realism target; pasting it would be "satellite imagery as texture", which principle 3 forbids). Chlorophyll is a physical property of the water, like soil maps, and the forward optical model has to turn it into colour under any sun, view, wind and depth.
+
+Natural Present caveats, stated: present-day coastal eutrophication (Baltic, northern Gulf of Mexico, East China Sea) raises chlorophyll above a human-free baseline; 1991 to 2020 Arctic sea ice is already reduced by warming, which ADR 0004 accepts by adopting 1991 to 2020 normals. Both are kept at M2 and listed in Open questions.
+
+## Decision 4: geometry and BRDF share one slope budget (orbit to shore consistency)
+
+The consistency contract for water is about **slope variance**. Sun glint and sky reflection depend almost only on the distribution of surface slopes. Following Bruneton, Neyret and Holzschuch (2010):
+
+```
+sigma2_total(W, dir)  = Cox-Munk mean square slope for the local wind (upwind, crosswind)
+sigma2_geom(footprint)= slope variance of the waves explicitly resolved at this pixel's footprint
+                        (integral of k^2 S(k) over the spectrum bands the FFT cascades resolve, minus those filtered out)
+sigma2_brdf           = sigma2_total - sigma2_geom      (must stay >= 0; asserted in tests)
+```
+
+At B0-B1 nothing is resolved, so the BRDF carries all of Cox-Munk. When explicit waves appear (lakes at B2, ocean coast later), they take their share and the BRDF narrows by exactly that much, so the mean reflected radiance of a block does not change between bands. This only works if the wave spectrum's own mean square slope does not exceed Cox-Munk at that wind: the short-wave end therefore uses the Elfouhaily et al. (1997) unified spectrum, whose curvature spectrum was fitted to Cox-Munk's slope statistics, on top of a JONSWAP peak (fetch-limited for lakes, ERA5 wave parameters for the ocean). Tested by `water.mss_vs_coxmunk` and `ocean.lod_radiance_delta`.
+
+## What reality looks like
+
+| Quantity | Value | Source |
+|---|---|---|
+| Ocean area | 361.1 million km^2, 70.8% of Earth's surface; mean depth 3,688 m | Charette and Smith 2010, Oceanography 23(2); area arithmetic |
+| Refractive index, Fresnel reflectance at normal incidence | seawater (35 g/kg) about 1.3395: R0 = 0.0211; fresh water 1.333: R0 = 0.0204. Reflectance stays near 2% to about 50 deg incidence and reaches 100% at grazing, so the sea is dark from above and mirror-like at the limb | Fresnel equations; index from standard tables (Quan and Fry 1995 model); arithmetic |
+| Pure water absorption | 0.00635 /m at 440 nm, 0.0565 at 550, 0.465 at 680: e-folding depth about 157 m in blue, 18 m in green, 2 m in red. This is why open ocean is blue and why red light never comes back out | Pope and Fry 1997, Appl. Opt. 36 |
+| Water-column colour | open-ocean chlorophyll ranges about 0.02 mg/m^3 (subtropical gyres) to over 10 mg/m^3 (upwelling, coastal blooms); clear-water remote-sensing reflectance Rrs(443) about 0.01 /sr, falling as chlorophyll rises, while Rrs(555) rises: blue gyres, green productive water | Morel and Maritorena 2001, JGR 106; NOMAD in situ set (Werdell and Bailey 2005); ranges approximate |
+| Diffuse ocean albedo | about 0.06 to 0.07 for diffuse light; direct-beam albedo rises from about 0.03 at high sun to over 0.3 at 80 deg solar zenith | Payne 1972, J. Atmos. Sci. 29; Jin et al. 2004, GRL 31 |
+| Wave slope statistics (clean surface, wind W at 12.5 m) | upwind variance 3.16e-3 W, crosswind 0.003 + 1.92e-3 W, total 0.003 + 5.12e-3 W (+-0.004). W = 2, 7, 10, 15 m/s gives total 0.013, 0.039, 0.054, 0.080: rms facet tilt 6.6, 11.1, 13.1, 15.8 deg. Slicks reduce it to 0.008 + 1.56e-3 W. Gram-Charlier skewness and peakedness terms make the glint asymmetric up and downwind | Cox and Munk 1954, JOSA 44(11); confirmed from space by Breon and Henriot 2006, JGR 111 (POLDER); arithmetic |
+| Sun glint brightness | glint reflectance factor rho_g = pi rho(omega) p(z_x, z_y) / (4 cos theta_s cos theta_v cos^4 beta). At the specular point with sun and view at 30 deg: 0.19 at W = 7 m/s and 0.54 at W = 2 m/s, against about 0.02 to 0.05 for the water body itself and 0.5 to 0.8 for thick cloud. Calm seas glint as bright as clouds | Cox and Munk 1954 formula; arithmetic with the row above |
+| Glint size from orbit | from 700 km altitude with the sun at 30 deg zenith, the region brighter than e^-2 of the glint peak is about 300 km across at W = 3 m/s and over 500 km at W = 12 m/s (wider winds, dimmer and broader glint) | numerical integration of the Cox-Munk distribution (isotropic approximation), this spec |
+| Whitecaps | fraction W_c = 3.84e-6 U10^3.41: 0.09% at 5 m/s, 0.29% at 7, 1.0% at 10, 3.9% at 15, 10.5% at 20. Effective whitecap reflectance about 22% in the visible (fresh foam brighter, ageing foam darker) | Monahan and O'Muircheartaigh 1980, JPO 10; Koepke 1984, Appl. Opt. 23 |
+| Global ocean wind | mean 10 m wind about 7 m/s, with storm tracks above 10 m/s and the subtropical highs and doldrums below 5 | scatterometer climatologies (e.g. Risien and Chelton 2008); value UNVERIFIED, ERA5 snapshot supplies the real field |
+| Sea ice extent, 1991 to 2020 medians of monthly means | Arctic: March 15.13, June 11.34, September 5.67 million km^2. Antarctic: February 2.98, June 13.34, September 18.62 million km^2. On The Dive's date (21 June) the Arctic pack is near its June value and the Antarctic is growing | NSIDC Sea Ice Index G02135 v4 monthly files, medians computed in this spec over 1991 to 2020 |
+| Sea ice albedo | snow-covered ice about 0.8 to 0.87, bare ice about 0.5 to 0.65, melt-ponded ice about 0.2 to 0.4, open water about 0.07; June Arctic ice is in early melt | Perovich et al. 2002, JGR 107(C10); approximate |
+| Wind waves (fully developed, for scale) | a 10 m/s wind over unlimited fetch: significant height about 2.4 m, peak period about 8 s, peak wavelength about 95 m (Hs = 0.21 U^2 / g and omega_p = 0.877 g / U with U at 19.5 m, about 1.07 U10); swell from distant storms has periods of 10 to 20 s and wavelengths of 150 to 600 m | Pierson and Moskowitz 1964, JGR 69; deep-water dispersion lambda = g T^2 / (2 pi) |
+| Pixel footprint (1080p, 935 px/rad) | 10,000 km: 10.7 km; 400 km: 428 m; 100 km: 107 m; 10 km: 10.7 m; 1 km: 1.07 m | arithmetic (as ADR 0006) |
+| When waves become visible | a wavelength spans 8 px (geometry) within lambda / 8 x 935 of the camera and 2 px (normal detail) within lambda / 2 x 935: 200 m swell 23 km and 94 km; 36 m wind sea 4.2 km and 17 km | arithmetic |
+
+## Representation per scale band
+
+| Band | What the ocean is here | Representation | Source | Handoff to next band |
+|---|---|---|---|---|
+| B0 (10,000 to 200 km) | Blue disc, sun glint smear hundreds of km wide, white sea ice, limb reflection | Water surface on the geoid, shaded per pixel: Fresnel x sky radiance (sky view sampled in the reflected direction, blurred by sigma2_total), Cox-Munk glint (anisotropic, oriented by the snapshot wind), upwelling radiance from the IOP model (chlorophyll page) with a shallow-water bottom term where GEBCO depth is under about 30 m, whitecap fraction (Monahan) x foam reflectance, sea-ice concentration blend. Coast: ocean coverage fraction per cell (antialiased, from the pipeline) | ERA5 snapshot (wind, ice), chlorophyll climatology, GEBCO via `terrain`, coverage pages | none: same shading at every band; sub-grid wind and chlorophyll variation fade in as zero-mean modulation by footprint |
+| B1 (200 to 10 km) | Coasts, shelf colour, ice floes, wind-roughness patches; on The Dive only as a distant horizon | Same, plus: wind gustiness modulates sigma2 with a zero-mean field (mean reflectance preserved); ice floes as a procedural pattern whose area fraction equals `siconc`; coastline from the per-pixel intersection of the sea surface with `terrain` once terrain nodes reach data resolution | same, plus `procgen-core` noise | **B1 to B2 (deferred):** explicit wave normals fade in by footprint (Decision 4), BRDF narrows by sigma2_geom |
+| B2 (10 to 1 km), deferred | Swell lines and wind sea visible as texture; whitecaps as patches | Cascaded FFT wave field (3 cascades, below) used for normals only; foam from the surface Jacobian with coverage held to Monahan (Dupuy and Bruneton 2012) | ERA5 wave parameters (swell and wind sea), JONSWAP + Elfouhaily spectrum, Hasselmann directional spreading | **B2 to B3:** geometry displacement fades in within about 2 km |
+| B3 (1 km to 100 m), deferred | Breaking waves at the shore, shoaling, refraction, swash | Displaced FFT geometry; TMA depth-limited spectrum (Bouws et al. 1985) from GEBCO depth; shoreline interaction (later: water surface wavelets, Jeschke et al. 2018) | as B2, plus depth | terminal for this layer (beach close-ups below 100 m are not in scope; a future `water-flow` or `micro-water` task) |
+
+**Wave field (shared with `water-lakes`).** Tessendorf (2001) FFT synthesis on a regular grid: amplitudes from the directional spectrum S(k) D(theta) (Horvath 2015 recipe: JONSWAP or TMA, Hasselmann et al. 1980 spreading, swell as a narrow second component), Elfouhaily short waves for the capillary-gravity range. Three cascades of 256^2 with tile lengths in irrational-looking ratios (for example 1,024 m, 117 m, 13.7 m for the ocean; lakes choose their own from fetch) so tiling does not show; each cascade keeps only its wavenumber band. Choppy displacement (lambda about 1) and the Jacobian for foam.
+
+**Determinism and time.** The wave field is ephemeral output (ADR 0008): recomputed every frame as a pure function of (position, `SimTime`, snapshot, seed). Spectrum amplitudes and phases come from `procgen-core` hashes of the integer wavevector index (k_x, k_y, cascade, body id), never from floats. Dispersion is quantized to multiples of omega0 = 2 pi / 2,048 s (Tessendorf's looping trick), so every mode's phase is n_k omega0 (t mod 2,048 s), with `t mod 2,048 s` reduced exactly on the CPU from integer `SimTime` ticks (the same 2,048 s rebase period `core-coords` uses). f32 phase is then exact to one rounding at any date. CPU and GPU agree within the continuous tolerance of AGENTS.md rule 3.
+
+## Inputs
+
+- `planet-shape`: geoid undulation N (GPU 5' bicubic grid, 0.059 m worst over ocean; CPU 2.5'); geodetic conversion; local up. Sea surface ellipsoidal height = N (no mean dynamic topography or tides at M2).
+- `terrain`: seafloor height (GEBCO 2026 through the pipeline, public domain); `terrain_height` for depth; the selection and cluster machinery, used with a second height provider for the water surface (contract request, Open questions).
+- `atmosphere`: `sun_radiance(pos_rel_camera)`, `sky_radiance(view_dir)`, `atmosphere.sky_view_lut`, `transmittance_to_top`, `apply_aerial_perspective` (radiance units and Rec.709 convention unchanged).
+- `clouds`: `clouds.sky_view` (cloudy sky in reflections), `cloud_sun_transmittance(pos_rel_camera)` (cloud shadows on the sea and on the glint).
+- `celestial`: sun direction.
+- `render-core`: visibility buffer with a water material id, `vis.depth`, a depth copy before the water cluster group (`vis.depth_solid`, contract request), `color.hdr`, `frame.uniforms` (`pre_exposure`, frame index).
+- `core-coords`: `SimTime` (integer ticks; exact `t mod 2048 s`), anchors.
+- `procgen-core`: `seed4` for wave amplitudes, phases, floe patterns.
+- `data-pipeline`: (1) ocean state snapshot `stw.ocean.snapshot/1` (below) for the clouds' default day; (2) chlorophyll pages (month of year, log10 mg/m^3 as u8, about 4 km); (3) ocean coverage pages (u8 fraction of each cell that is connected ocean below sea level, built by flood fill from open-ocean seeds over un-humaned terrain, so polders without dikes flood and inland basins below sea level, such as the Dead Sea and the Caspian, do not).
+- `wind` (later): 10 m wind vector at a point and time with gusts; until `wind` is specced, the snapshot's `u10, v10`.
+
+Ocean state snapshot (`stw.ocean.snapshot/1`, written by the pipeline from the same ERA5 date and hour as `stw.clouds.snapshot/1`): 0.25 deg grid, per cell `u10, v10` (f16), `siconc` (u8), and from the 0.5 deg wave model, regridded: `swh_windsea, mwp_windsea, mwd_windsea, swh_swell, mwp_swell, mwd_swell` (f16). About 14 B per cell, 15 MB per snapshot. Header: snapshot id (shared with clouds), source, valid time, attribution "Generated using Copernicus Climate Change Service information".
+
+## Outputs (contract)
+
+CPU (`stw-ocean`):
+
+```rust
+pub struct OceanParams {                 // versioned; a change is a world change (determinism hash)
+    pub version: u32,
+    pub snapshot: SnapshotId,            // same id as CloudParams.snapshot
+    pub chl_month: u8,                   // 1..=12, from the bench/world date
+    pub foam_reflectance: f32,           // 0.22 (Koepke 1984)
+    pub cascades_m: [f32; 3],            // FFT tile lengths (used from B2, deferred for ocean)
+}
+pub struct OceanState { pub wind10: [f32; 2], pub siconc: f32, pub chl_mg_m3: f32,
+                        pub windsea: WaveParams, pub swell: WaveParams }
+pub fn ocean_state(pos: WorldPos, p: &OceanParams) -> OceanState;        // bilinear on the snapshot and pages
+pub fn sea_surface_height(pos: WorldPos) -> f64;                          // ellipsoidal metres = geoid N (M2)
+pub fn ocean_coverage(key: CellKey) -> f32;                               // 0..1, from coverage pages
+```
+
+Shared shader module `water_surface` (Slang), used by `water-lakes`:
+
+```text
+struct WaterBody { kind: u32 /*0 ocean, 1 saline lake, 2 fresh lake, 3 pond, 4 marsh*/, n_water: f32,
+                   iop_set: u32, level_mode: u32, ice_mode: u32 }
+fn slope_variance_total(wind10: vec2f, surfactant: f32) -> vec3f        // Cox-Munk (s_up, s_cross, rotation)
+fn slope_variance_resolved(footprint_m: f32, spectrum: SpectrumParams) -> vec3f
+fn water_brdf_glint(n_water, sigma2: vec3f, l, v) -> f32                 // Cox-Munk distribution, Fresnel, Smith shadowing
+fn water_sky_reflection(sigma2, v, n) -> vec3f                           // reads atmosphere / clouds sky views
+fn water_upwelling(iop: IopSample, depth_m: f32, bottom_albedo: vec3f, sun, view) -> vec3f  // Lee et al. 1999 shallow-water form
+fn water_wave_sample(pos_rel_camera, footprint_m) -> (displacement: vec3f, normal: vec3f, jacobian: f32)
+```
+
+GPU resources:
+
+| Resource | Format | Meaning | Written by |
+|---|---|---|---|
+| `water.body_table` | storage buffer of `WaterBody` | body 0 = world ocean (this layer); other rows from `water-lakes` | `ocean.upload`, `water-lakes.upload` |
+| `ocean.state_tex` | 1440 x 721 `Rgba16Float` x 2 | wind, ice, wave parameters of the snapshot | `ocean.upload` (on snapshot change) |
+| `ocean.chl_tex` | 4320 x 2160 BC4 (9 km), finer pages streamed near coasts | log chlorophyll for the month | `ocean.upload` |
+| `water.cascades` | 3 x 256^2 `Rgba16Float` (displacement, slopes, Jacobian) | wave field; generated only while explicit waves are visible | `water.waves` |
+| `water.surface_radiance` | written into `color.hdr` | shaded water, x `pre_exposure`, before `atmosphere.composite` | `water.surface` |
+
+Passes: `water.waves` (FFT cascades, generation phase, skipped when no water pixel is within explicit-wave range), `water.surface` (material resolve for every water pixel, after the visibility buffer and `clouds.shadow`, before `atmosphere.composite`, so aerial perspective and clouds composite over water unchanged).
+
+Tolerances others may rely on: CPU vs GPU glint BRDF within 1e-3 relative; `sigma2_brdf >= 0` everywhere; ocean coverage aggregated from children equals the parent within one u8 step; discrete decisions (floe ids) bit-identical.
+
+## Budgets
+
+ARCHITECTURE.md section 6 has no water line. Water shading **is** material resolve for water pixels, and water pixels are pixels no land material shades (in shallow water the bed is still resolved, at reduced cost because it is attenuated). Proposal, needs the lead's decision on `bench/budgets.toml`:
+
+- **`pass.water` (ocean and lakes together) p99 <= 0.4 ms at every band, as a sub-line of the 1.5 ms Material resolve line** (`material.resolve + water.surface <= 1.5 ms` per frame). No change to the frame plan's total. The worst point for water is B0 over the Pacific (water on most of the disc, per-pixel glint, sky and upwelling, no explicit waves); the worst point for land materials is B3-B4 vegetation, where water is a few percent of the screen. The bench checks the combined line on every golden path.
+- **Bottom-up estimate for B0:** about 1.5 M water pixels x (one sky-view fetch, one chlorophyll fetch, one state fetch, one IOP LUT fetch, about 200 ALU ops): about 6 M fetches and 0.3 GFLOP, far under the GPU's rates; the cost is the full-screen read and write of `color.hdr` and the visibility buffer (about 25 MB per frame), about 0.05 to 0.1 ms. Estimated 0.15 to 0.25 ms. Measured in `ocean-0005`.
+- **Explicit waves (lakes from M2, ocean coast deferred):** `water.waves` 3 x 256^2 FFTs about 0.05 to 0.1 ms (estimate; counted inside the 0.4 ms), only when explicit-wave water is within range.
+- **VRAM:** budget 64 MB (ocean): state textures 16 MB, chlorophyll 5 MB at 9 km (BC4) plus 16 MB of coastal pages, cascades 3 MB, LUTs under 1 MB, margin.
+- **Disk:** budget 1.5 GB: chlorophyll climatology 12 months at 4 km (about 0.3 GB zstd), ocean snapshots for the default day hourly (24 x 15 MB raw, about 0.15 GB), ocean coverage pages (inside `terrain`'s pyramid budget if stored as a terrain-aligned layer, otherwise about 0.5 GB). GEBCO itself is in `terrain`'s 60 GB.
+
+## Metrics
+
+Reference stack: the Cox-Munk distribution itself (analytic, the physics reference for glint); **OSOAA** (Chami et al. 2015, Opt. Express 23; coupled atmosphere-ocean successive-orders radiative transfer with a Cox-Munk rough surface and Case-1 water; GPL, run offline only, never linked) for top-of-atmosphere radiance over the sea; NOMAD in situ Rrs and chlorophyll pairs and the OC-CCI or OBPG Rrs climatology for colour; Jin et al. 2004 for albedo; NSIDC and the ERA5 snapshot for ice; Mitsuba 3 for explicit-wave scenes (rough dielectric plus homogeneous medium) when B2 lands.
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `ocean.glint_radiance_err` (physics): relative error of surface-leaving glint radiance (atmosphere transmittance off, direct sun only) integrated over each pixel footprint vs the Cox-Munk formula integrated numerically, for W = 2, 7, 12 m/s, sun zenith 10, 30, 60 deg, wind up, cross and diagonal to the sun | `bench/scenes/ocean/glint-700km` (camera at 700 km, nadir, uniform synthetic wind) | <= 2% mean, <= 5% p95 over glint pixels (provisional) | not measured |
+| `ocean.toa_radiance_err` (physics, end to end): TOA radiance at 440, 550, 680 nm over glint and off-glint ocean, chlorophyll 0.1 and 1 mg/m^3 | same scene with the atmosphere on, vs OSOAA | <= 10% off glint, <= 15% in glint (provisional) | not measured |
+| `ocean.rrs_vs_nomad` (physics, bio-optics): Rrs at 443, 547, 667 nm (matches the engine's 440, 550, 680 representative wavelengths) predicted from in situ chlorophyll vs measured Rrs | CPU unit bench over NOMAD Case-1 stations | median absolute percent difference <= 20% at 443 and 547, <= 50% at 667 | not measured |
+| `ocean.rrs_vs_satellite` (data accuracy): rendered nadir Rrs from the June chlorophyll page vs the June Rrs climatology at the same points | 10,000 fixed open-ocean points, CPU evaluation of the shader model | median absolute percent difference <= 25% at 443 and 547; report bias | not measured |
+| `ocean.albedo_err` (physics, energy): hemispherical integral of the water BRDF plus upwelling | CPU, sun zenith 0 to 80 deg, W 0 to 15 m/s, chlorophyll 0.1, vs Jin et al. 2004 | <= 0.005 absolute | not measured |
+| `ocean.ice_area_err` (data consistency): rendered ice area (sum of concentration x cell area) vs the snapshot's `siconc` integral; ice extent (cells >= 15%) vs NSIDC daily extent for the date | default snapshot, CPU over all cells | <= 1% vs snapshot; report difference vs NSIDC | not measured |
+| `ocean.lod_radiance_delta` (consistency contract, from B2): mean radiance per 1 km block, explicit waves from 2 km vs statistical BRDF from 50 km, downsampled | `bench/scenes/water/lod-pair-ocean` (deferred with `ocean-0008`) | <= 3% mean | not applicable until B2 |
+| `water.mss_vs_coxmunk` (physics, shared): mean square slope of the generated wave field plus BRDF residual vs Cox-Munk; and `sigma2_brdf >= 0` | CPU, W = 2 to 15 m/s, ocean and lake spectra | total within 5%; no negative residual | not measured |
+| `pass.water` GPU ms p99 | `dive-orbit-to-grass` (B0 over the Pacific is the worst case), `valley-flyover` | <= 0.4 ms; combined with material resolve <= 1.5 ms | not measured |
+
+Realism (from M3, after the human validation study research 04 requires): judged orbit views against NASA astronaut photographs of sun glint over the Pacific (public domain, evaluation only).
+
+## Reference material for evaluation
+
+- Cox and Munk, "Measurement of the roughness of the sea surface from photographs of the sun's glitter", JOSA 44(11), 838-850, 1954. Breon and Henriot, "Spaceborne observations of ocean glint reflectance and modeling of wave slope distributions", JGR 111, C06005, 2006.
+- Bruneton, Neyret and Holzschuch, "Real-time Realistic Ocean Lighting using Seamless Transitions from Geometry to BRDF", Computer Graphics Forum 29(2) (Eurographics 2010): https://hal.inria.fr/inria-00443630 (the slope-budget idea of Decision 4).
+- Dupuy and Bruneton, "Real-time Animation and Rendering of Ocean Whitecaps", SIGGRAPH Asia 2012 Technical Briefs.
+- Tessendorf, "Simulating Ocean Water", SIGGRAPH 2001 course notes. Horvath, "Empirical Directional Wave Spectra for Computer Graphics", DigiPro 2015.
+- Hasselmann et al. 1973 (JONSWAP), Dtsch. Hydrogr. Z. Suppl. A 8(12). Pierson and Moskowitz 1964, JGR 69. Hasselmann, Dunckel and Ewing 1980, JPO 10 (directional spreading). Elfouhaily, Chapron, Katsaros and Vandemark 1997, "A unified directional spectrum for long and short wind-driven waves", JGR 102(C7). Bouws et al. 1985 (TMA), JGR 90.
+- Olano and Baker, "LEAN Mapping", I3D 2010 (slope-variance filtering).
+- Jeschke, Skrivan, Muller-Fischer, Chentanez, Macklin and Wojtan, "Water Surface Wavelets", ACM TOG 37(4), 2018.
+- Monahan and O'Muircheartaigh 1980, JPO 10. Koepke 1984, Appl. Opt. 23.
+- Pope and Fry 1997, Appl. Opt. 36. Morel and Maritorena 2001, JGR 106. Lee, Carder, Mobley, Steward and Patch 1999, Appl. Opt. 38 (shallow water). Lee, Carder and Arnone 2002, Appl. Opt. 41 (QAA). Mobley, "Light and Water" (1994) and the Ocean Optics Web Book.
+- Jin, Charlock, Smith and Rutledge 2004, "A parameterization of ocean surface albedo", GRL 31, L22301. Payne 1972, J. Atmos. Sci. 29. Perovich et al. 2002, JGR 107(C10).
+- Chami et al. 2015, "OSOAA: a vector radiative transfer model of coupled atmosphere-ocean system", Opt. Express 23.
+- Data: GEBCO 2026 grid (public domain, citation requested): https://www.gebco.net ; ERA5 single levels and wave fields (CC BY 4.0): https://cds.climate.copernicus.eu ; ESA OC-CCI chlorophyll and Rrs (CC BY 4.0, to be confirmed): https://www.oceancolour.org ; NASA OBPG MODIS-Aqua L3 (NASA open data): https://oceancolor.gsfc.nasa.gov ; NOMAD (Werdell and Bailey 2005, RSE 98); NSIDC Sea Ice Index G02135 v4 (evaluation): https://nsidc.org/data/g02135 ; Copernicus DEM Water Body Mask and ESA WorldCover water class (coastline evaluation).
+- Evaluation photographs (never engine inputs): NASA astronaut photography of sun glint, slicks and sea ice (public domain).
+
+## Open questions
+
+1. **Budget sub-line.** `pass.water` <= 0.4 ms inside the 1.5 ms Material resolve line, argued from spatial exclusivity of water and land pixels. Lead's decision on `bench/budgets.toml`; no frame-plan change.
+2. **Water surface geometry.** The water surface needs clusters (a second height field: geoid plus level plus waves) selected like terrain. Contract request to `terrain`: let selection and `terrain_vertex` take a height provider, or publish a sibling `water_vertex` path. Contract request to `render-core`: rasterize water clusters as a late group and expose `vis.depth_solid` (depth before water) so the water pass knows the bed depth while aerial perspective and clouds use the water surface depth. Both are cross-layer and need the owners' agreement (ADR if they change contracts).
+3. **Reflections of land and cloud in the sea.** At B0-B1 the reflected sky comes from `atmosphere` and `clouds` sky views, which is enough far from coasts. Near coasts (deferred) and on lakes, terrain reflections need screen-space reflection plus a fallback; see `water-lakes` Open questions (shared request to `lighting-gi`).
+4. **Natural Present coasts and chlorophyll.** Present-day eutrophication raises coastal chlorophyll; land reclamation (Palm Jumeirah about 5 km, 13 px from 400 km; Singapore; Hong Kong airport) and dikes (Netherlands polders) are human. The coverage flood fill removes polders only if the pipeline removes the dikes first. Owner call on how far to go at M2; proposal: polders and large reclamations yes (visible from orbit), eutrophication no (no defensible baseline data).
+5. **Tides and mean dynamic topography.** Open-ocean tides (about 1 m) and dynamic topography (about +-1 m) are invisible at B0-B1. Intertidal flats (Wadden Sea, Bay of Fundy) are visible from orbit; tide models (FES2014, TPXO, GOT) have mixed licences. Deferred with B2-B3.
+6. **Anthropogenic sea-ice loss.** 1991 to 2020 Arctic ice is lower than a pre-industrial world. ADR 0004 accepts 1991 to 2020 climate, so the snapshot's ice stays. A `pre-industrial` toggle belongs to `time-slider`.
+7. **RGB vs spectral.** Water absorbs strongly across the visible (factor 73 from 440 to 680 nm). The three-wavelength model's colour error is measured by running the bio-optical model at 5 nm steps and integrating (part of `ocean-0003`) before deciding anything.
+8. **Gram-Charlier glint asymmetry.** Cox-Munk's skewness terms shift the glint centre downwind by a few degrees at high wind. M2 uses the Gaussian; the metric will say if the skewed form is needed.
+
+## Log
+
+- 2026-12-10: spec written (claude-agent-water). Decisions: M2 ocean is the statistical B0-B1 representation only (explicit FFT waves, surf and coast deferred: never resolved on The Dive's path); one shared water-surface renderer (`water_surface` module, `water.surface` pass) for ocean and lakes, owned here; wind, sea ice and waves from the clouds' ERA5 day, chlorophyll from a monthly climatology, satellite Rrs only as a reference; one slope budget split between geometry and BRDF (Bruneton 2010) with Elfouhaily short waves so the spectrum never exceeds Cox-Munk. Measured here: 1991 to 2020 NSIDC median extents. Budget: `pass.water` 0.4 ms inside Material resolve (proposed). Tasks ocean-0002 to 0008 (0008 deferred). M0 to M1.
