@@ -431,8 +431,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         for (uint a2 = 0u; a2 < 3u; a2++)
         {
             uint n = 2u * (b * 3u + a2);
-            pts[n] = place(face, i0 + a2 * half, j0 + b * half, hr0);
-            pts[n + 1u] = place(face, i0 + a2 * half, j0 + b * half, hr1);
+            place2(face, i0 + a2 * half, j0 + b * half, hr0, hr1, pts[n], pts[n + 1u]);
             csum += pts[n] + pts[n + 1u];
         }
     float3 c = csum / 18.0;
