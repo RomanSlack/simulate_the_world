@@ -2,10 +2,10 @@
 id: planet-shape-0004
 layer: planet-shape
 title: Cancellation-free GPU vertex offsets on the curved ellipsoid
-status: open
-owner:
+status: claimed
+owner: claude-agent-geo2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [planet-shape-0003]
 metric: planet-shape/gpu_offset_err_px
 ---
