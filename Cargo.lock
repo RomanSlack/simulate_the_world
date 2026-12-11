@@ -465,7 +465,7 @@ dependencies = [
  "num-traits",
  "once_cell",
  "petgraph",
- "rustc-hash",
+ "rustc-hash 1.1.0",
  "spirv",
  "thiserror",
  "unicode-ident",
@@ -480,7 +480,7 @@ dependencies = [
  "bytemuck",
  "hashbrown 0.17.2",
  "indexmap",
- "rustc-hash",
+ "rustc-hash 1.1.0",
 ]
 
 [[package]]
@@ -752,6 +752,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08d43f7aa6b08d49f382cde6a7982047c3426db949b1424bc4b7ec9ae12c6ce2"
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -849,7 +855,9 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rustc-hash 2.1.4",
  "serde_json",
+ "stw-planet-shape",
  "wgpu",
 ]
 
@@ -1071,7 +1079,7 @@ dependencies = [
  "num-traits",
  "profiling",
  "raw-window-handle",
- "rustc-hash",
+ "rustc-hash 1.1.0",
  "scopeguard",
  "smallvec",
  "thiserror",

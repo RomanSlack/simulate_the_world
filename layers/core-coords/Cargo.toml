@@ -14,5 +14,11 @@ wgpu = { workspace = true, features = ["spirv"] }
 pollster = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+# Bench scene coords-lateral-447 (examples/) places anchors with planet-shape,
+# which depends on this crate; a dev-dependency may close that loop.
+stw-planet-shape = { path = "../planet-shape" }
+rustc-hash = { workspace = true }
+
 [lints]
 workspace = true
