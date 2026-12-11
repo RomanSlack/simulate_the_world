@@ -112,6 +112,9 @@ fn noise_and_seed_throughput() {
         ]);
     }
     let seeds = vec![ls.state[0], ls.state[1], ls.state[2], ls.state[3], 1, 0];
+    // procgen-core-0009: the same table through fbm3 (mode 2).
+    let mut fbm3 = fbm.clone();
+    fbm3[4] = 2;
     println!("adapter {}; before: {}", g.name, nvidia_state());
     let checked = g.module(SPV);
     // SAFETY: our own validated-by-naga kernel with bounded loops; only the
@@ -135,6 +138,12 @@ fn noise_and_seed_throughput() {
             "procgen-core/noise_gevals_per_s [{name}] = {:.2e} (p50 {p50:.3} ms, p5 {p5:.3} ms, {THREADS} points x {OCTAVES} octaves)",
             evals / (p50 * 1e-3)
         );
+        let (p50, p5) = time_ms(&g, m, &fbm3);
+        println!(
+            "procgen-core/noise3_gevals_per_s [{name}] = {:.2e} (p50 {p50:.3} ms, p5 {p5:.3} ms, {THREADS} points x {OCTAVES} octaves, 3D)",
+            evals / (p50 * 1e-3)
+        );
+        println!("  clocks now: {}", nvidia_state());
         let (p50, p5) = time_ms(&g, m, &seeds);
         let calls = THREADS as f64 * 64.0;
         println!(

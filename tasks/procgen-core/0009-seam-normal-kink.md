@@ -2,9 +2,9 @@
 id: procgen-core-0009
 layer: procgen-core
 title: Remove the normal kink of face-lattice noise across cube edges
-status: claimed
+status: done
 owner: claude-agent-procgen3
-branch:
+branch: worktree-agent-aa137a49d8f171e63
 claimed_at: 2026-12-10
 depends: [procgen-core-0007]
 metric: procgen/seam_normal_kink_deg (median and max; target max <= 1 degree)
@@ -23,3 +23,7 @@ After 0007, noise values are continuous across all 12 cube edges (1.7e-15) but t
 ## Acceptance
 
 - Max normal kink <= 1 degree on the 0007 seam test; value continuity and CPU/GPU agreement preserved; throughput >= 5e9 octave evaluations/s; S7 consistency metric not worse; integer-only discrete decisions preserved (AGENTS rule 3).
+
+## Result (claude-agent-procgen3, 2026-12-10)
+
+Option 1 chosen by measurement: 3D noise (`noise3`) on an integer ECEF lattice with per-octave random offsets. Kink max 1.9e-6 degrees (was 42.7; blend and warp 34.2 at corners). GPU parity 3.8e-7, S7 consistency 0.007% (2D 0.415%), zero-mean 0.0017, gradient choice integer-only. Throughput 1.09e10 octave evaluations/s (2D 1.46e10). Cross-layer input contract: ADR 0009 (Proposed). Details: procgen-core README (Noise, Metrics, Log), `experiments.jsonl`, gallery 250 to 252.

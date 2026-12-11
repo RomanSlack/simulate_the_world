@@ -8,6 +8,7 @@ const KERNELS: &[(&str, &str)] = &[
     ("test_keys", "keys_main"),
     ("test_seeds", "seeds_main"),
     ("test_noise", "noise_main"),
+    ("test_noise3", "noise3_main"),
     ("bench_noise", "bench_main"),
     ("test_place", "place_main"),
 ];

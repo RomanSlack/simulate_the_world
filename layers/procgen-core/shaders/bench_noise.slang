@@ -2,6 +2,8 @@
 // params: [ls.x, ls.y, ls.z, ls.w, mode, n_oct, then n_oct x (w, amp_bits, transform)]
 // mode 0: fbm over the table at one point per thread (vertex_spacing_w 0, morph 1).
 // mode 1: a dependent chain of 64 seed4_cell calls per thread.
+// mode 2: fbm3 (3D planet-fixed noise, procgen-core-0009) over the table at
+// one point per thread, octave seeds per octave per point as in mode 0.
 // Writes one word per thread so nothing is optimized away.
 #include "procgen.slang"
 
@@ -29,6 +31,20 @@ void bench_main(uint3 tid: SV_DispatchThreadID)
             r += fbm_term(ls, p, params[b], asfloat(params[b + 1u]), params[b + 2u], 0u, 1.0, 0u);
         }
         bench_out[idx] = asuint(r.x + r.y + r.z);
+    }
+    else if (params[4] == 2u)
+    {
+        LatticePoint3 p;
+        p.p = asint(uint3(idx * 2654435761u, (idx >> 11u) * 40503u + 12345u, idx * 97u + 0x40000000u));
+        p.sub = float3(0.25, 0.75, 0.5);
+        float4 r = float4(0.0, 0.0, 0.0, 0.0);
+        uint n_oct = params[5];
+        for (uint o = 0u; o < n_oct; o++)
+        {
+            uint b = 6u + 3u * o;
+            r += fbm3_term(ls, p, params[b], asfloat(params[b + 1u]), params[b + 2u], 0u, 1.0, 0u);
+        }
+        bench_out[idx] = asuint(r.x + r.y + r.z + r.w);
     }
     else
     {

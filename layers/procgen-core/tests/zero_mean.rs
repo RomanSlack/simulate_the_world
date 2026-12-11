@@ -54,6 +54,52 @@ fn transforms_are_zero_mean() {
     assert!(worst <= 0.01, "{worst}");
 }
 
+/// procgen-core-0009: the same for 3D noise at points uniform on a 6,371 km
+/// sphere (one world, as a surface generator sees it). At w = 26 (262 km)
+/// the sphere holds about 7,400 lattice cells, so the realized mean of one
+/// world scatters by about 0.3 / sqrt(7400) = 0.0035.
+pub fn octave_mean3(t: Transform, w: u32, seed_salt: u64) -> f64 {
+    use stw_procgen_core::noise3::*;
+    let ls = LayerSeed::new(GOLDEN_WORLD ^ seed_salt, 11, 1, 3);
+    let s = octave_seed3(&ls, w, 0);
+    let mut rng = Rng::new(0x3e40_0009 ^ seed_salt ^ w as u64);
+    let mut sum = 0.0;
+    for _ in 0..SAMPLES {
+        let z = 2.0 * rng.f64() - 1.0;
+        let phi = std::f64::consts::TAU * rng.f64();
+        let r = (1.0 - z * z).sqrt();
+        let pm = [r * phi.cos(), r * phi.sin(), z].map(|c| c * 6_371_000.0);
+        let (p, sub) = split_metres(pm);
+        let n = gnoise3_ref(p.map(lattice_coord), sub, w, &s).v;
+        sum += t.apply_e(n, E3_ABS, E3_ONE_MINUS_ABS_SQ).0;
+    }
+    sum / SAMPLES as f64
+}
+
+#[test]
+fn transforms_are_zero_mean_3d() {
+    let mut worst = 0f64;
+    for t in [
+        Transform::Plain,
+        Transform::Ridged,
+        Transform::Billow,
+        Transform::RidgedSquared,
+    ] {
+        for w in [4, 16, 26] {
+            let m = octave_mean3(t, w, 0);
+            println!("procgen-core/octave_mean_bias noise3 {t:?} w={w}: {m:+.5}");
+            worst = worst.max(m.abs());
+        }
+    }
+    println!("procgen-core/octave_mean_bias noise3 (max) = {worst:.5}");
+    assert!(worst <= 0.01, "{worst}");
+    // Negative control: the 2D expectation constant is wrong for 3D noise by
+    // E3|n| - E|n| = -0.0004, too small to fail; S1's 0.55 - |n| must.
+    let m = octave_mean3(Transform::S1Ridged, 16, 0);
+    println!("noise3 S1 ridged control w=16: {m:+.4}");
+    assert!((0.29..=0.32).contains(&m), "{m}");
+}
+
 #[test]
 fn s1_ridged_negative_control_reproduces_0_30() {
     for w in [4, 16, 26] {
