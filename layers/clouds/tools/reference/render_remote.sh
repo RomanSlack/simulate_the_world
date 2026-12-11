@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Render the cumulus-box passes on the rented GPU pod (tools/remote), in chunks of at most
-# CHUNK_S seconds plus one pass (about 18 to 19 min on the L40S), each under the pod's
-# tools/gpu-lock --shared; after 5 minutes of a chunk it releases as soon as an exclusive timing
-# run is waiting. Accumulators are pulled back after every chunk, so a failed chunk
+# Render the cumulus-box passes on the rented GPU pod (tools/remote), one tools/gpu-lock --shared
+# call per chunk of at most CHUNK_S = 300 s (AGENTS.md: holds of about 5 minutes; a pass starts
+# only if the previous pass's duration says it ends in time). After the first pass of a chunk it
+# releases as soon as an exclusive timing run is waiting. Accumulators are pulled back after every chunk, so a failed chunk
 # loses at most one pass. After each completed tier, masks and finish run here on the CPU.
 # First run once with STW_PUSH_DATA="refs/clouds bench-refs/clouds/cumulus-box.vol" to seed the
 # pod (see the README). Resumable: rerun to continue. Pod venv: /workspace/venv-cloudref
@@ -12,13 +12,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
 PY=${PY:-/data/stw/.venv/bin/python}
 RPY=/workspace/venv-cloudref/bin/python
-CHUNK_S=${CHUNK_S:-1080}
+CHUNK_S=${CHUNK_S:-300}
 FIN=/data/stw/refs/clouds/cumulus/finished_tier
 LOG=/data/stw/refs/clouds/cumulus/remote.log
 cd "$ROOT"
 fails=0
 until "$PY" "$HERE/cumulus_ref.py" done; do
-  if STW_PULL_DATA="refs/clouds/cumulus/acc" tools/remote env STW_RENDER_SOLO=0 STW_MIN_HOLD_S=300 tools/gpu-lock --shared \
+  if STW_PULL_DATA="refs/clouds/cumulus/acc" tools/remote env STW_RENDER_SOLO=0 tools/gpu-lock --shared \
       "$RPY" layers/clouds/tools/reference/cumulus_ref.py render "$CHUNK_S" >> "$LOG" 2>&1; then
     fails=0
   else

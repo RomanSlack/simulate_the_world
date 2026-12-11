@@ -369,6 +369,8 @@ def stage_render(budget_s=240.0):
     mi.set_variant("cuda_ad_rgb")
     (WORK / "acc").mkdir(parents=True, exist_ok=True)
     t_start = time.time()
+    passes = 0
+    last_dt = 0.0
     for j in jobs():
         total = j["spp"] // PASS_SPP
         s, done, secs = acc_state(j["name"])
@@ -377,11 +379,13 @@ def stage_render(budget_s=240.0):
         cam = persp(j["cam"][1]) if j["cam"][0] == "persp" else ortho_ground()
         scene = None
         while done < total:
-            if time.time() - t_start > budget_s:
+            # stay inside the lock budget (AGENTS.md: holds of about 5 minutes): start a pass only
+            # if it should end in time, judged by the previous pass (scene loads count too)
+            if passes and time.time() - t_start + last_dt > budget_s:
                 return
-            # yield to a waiting timing run, but only after MIN_HOLD_S of work per acquisition
-            # (AGENTS.md: holds of about 5 minutes), or a busy pod starves the renders completely
-            if time.time() - t_start >= float(os.environ.get("STW_MIN_HOLD_S", "0")) and gpu_busy(True):
+            # after the first pass of a hold, yield at once to a waiting timing run; the one pass
+            # per hold keeps the renders moving on a busy pod
+            if passes and gpu_busy(True):
                 print("yield: GPU wanted by another agent", flush=True)
                 return
             seed = SETS[j["set"]] + done
@@ -390,6 +394,8 @@ def stage_render(budget_s=240.0):
             t0 = time.time()
             img = np.array(mi.render(scene, spp=PASS_SPP, seed=seed), dtype=np.float64)
             dt = time.time() - t0
+            last_dt = dt
+            passes += 1
             s = img if s is None else s + img
             done += 1
             secs += dt
