@@ -2,10 +2,10 @@
 id: core-coords-0002
 layer: core-coords
 title: Crate skeleton: f64 ECEF, anchors, camera uniform, precision checker
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-geo
+branch: worktree-agent-a6bd2ba4c6d432636
+claimed_at: 2026-12-10
 depends: [core-coords-0001]
 metric: core-coords/precision_px_max
 ---
