@@ -25,8 +25,8 @@ fn replay_is_bit_exact_across_runs_and_thread_counts() {
 }
 
 #[test]
-fn s5b_features_replay_bit_exact_across_thread_counts() {
-    // All growth-affecting S5b switches on: dead wood, reiteration, weather, damage, retention.
+fn s5b_s5c_features_replay_bit_exact_across_thread_counts() {
+    // All growth-affecting S5b and S5c switches on (star is render only).
     let cfg = Cfg::parse("dead,reit,weather,damage,ret,crown,fol,shade,pipe");
     let ev = square_stand(13, 3, 2_500_000, 45);
     let grow = |threads: usize| {

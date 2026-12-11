@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 const GROUND_UM: f64 = 20_000.0;
 
-pub const SIM_VERSION: &str = "trees-conifer/growth@s5b.0";
+pub const SIM_VERSION: &str = "trees-conifer/growth@s5c.0";
 
 pub mod arch;
 pub mod render;
@@ -333,7 +333,7 @@ pub fn subalpine_fir() -> Species {
         leader_loss_pm: 20,
         fork_pm: 150,
         shade_k_pm: 100,
-        star_sun: 0.16,
+        star_sun: 0.28, // S5c e18: Abies STAR (Stenberg 1996); 0.16 was a Pinus value
         star_shade: 0.28,
         total_over_proj: 3.21,
         la_sa_m2_per_cm2: 0.33,
@@ -1114,6 +1114,7 @@ impl Stand {
                     "fork1_um" => sp.fork1_um = n,
                     "fork2_um" => sp.fork2_um = n,
                     "shade_k_pm" => sp.shade_k_pm = n as u64,
+                    "star_sun_pm" => sp.star_sun = n as f64 / 1000.0,
                     _ => panic!("unknown S5C_SET key {k}"),
                 }
             }

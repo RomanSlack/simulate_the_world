@@ -209,6 +209,12 @@ def main():
             "score_tune": res["tune"]["score"],
             "score_holdout": res["holdout"]["score"],
             "groups_tune": res["tune"]["groups"],
+            "groups_holdout": res["holdout"]["groups"],
+            "gaps_lower_mid_upper": [res["tune"]["metrics"][k]["value"] for k in ("gap_lower", "gap_mid", "gap_upper")],
+            "fill_ratio": res["tune"]["metrics"]["fill_ratio"]["value"],
+            "arch": {k: v["value"] for k, v in res["arch"].items()},
+            "seeds": os.environ.get("S5B_SEEDS", "1"),
+            "set": os.environ.get("S5C_SET", ""),
             "grow_s_median": round(float(np.median(res["grow_s"])), 3),
             "loadavg": res["loadavg"][0],
             "verdict": verdict,
@@ -218,6 +224,8 @@ def main():
             line["baseline"] = base
             line["score_tune_before"] = b["tune"]["score"]
             line["delta_tune"] = round(res["tune"]["score"] - b["tune"]["score"], 2)
+            line["score_holdout_before"] = b["holdout"]["score"]
+            line["delta_holdout"] = round(res["holdout"]["score"] - b["holdout"]["score"], 2)
         commit = os.popen("git -C " + str(HERE) + " rev-parse --short HEAD").read().strip()
         line["commit"] = commit
         with open(HERE / "experiments.jsonl", "a") as f:
