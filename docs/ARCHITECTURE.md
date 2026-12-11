@@ -56,7 +56,7 @@ B0 to B2 are proven territory. B3 to B4 are proven in games but not at planetary
 This is the central idea. There is no scene file and no list of objects. There is a tree of addresses, and generators that fill nodes on demand.
 
 **Addressing.** Every piece of content has an integer key:
-- terrain-attached content: `(face 0..5, level, x, y)` on the cube-sphere (candidate: S2 cell ids),
+- terrain-attached content: `(face 0..5, level 0..32, i, j)` on the cube-sphere, with S2's face numbering, axes and (i, j) orientation but not S2 cell ids *([ADR 0006](decisions/0006-cell-keys.md), Proposed, pending acceptance)*,
 - object-attached content: the parent key extended with `(object id, part, u, v)` (a tree, a leaf, a blade, a cell on that blade).
 
 **Seeds.** Every random choice is `hash(key, layer_id, world_seed)`. **Never seed from float positions.** This is what makes it the same blade of grass on every visit, on every machine.
@@ -66,6 +66,8 @@ This is the central idea. There is no scene file and no list of objects. There i
 ```
 generate(parent_payload, key, seed, inputs) -> payload
 ```
+
+*Pending acceptance of [ADR 0006](decisions/0006-cell-keys.md)'s amendment to ADR 0002:* `parent_payload` becomes optional, and generators whose output is closed-form in (key, data) evaluate absolutely and must not read it; an `events` input (world-state event log, ADR 0007, Proposed) is added, empty by default.
 
 Purity buys determinism, caching, parallel ownership, and testability. A generator may read its parent node, data tiles for its key, and other layers' published outputs for the same key. It may not read global mutable state or the clock.
 
@@ -243,7 +245,7 @@ The `bench` and `data-pipeline` rows in LAYERS.md live in `bench/` and `pipeline
 |---|---|---|
 | 1 | Camera speed model | **Resolved 2026-12-10:** speed proportional to distance from the surface, capped by speed/distance at 4.47 per second (the S1 stress case). Constant 1000 mph would take about 6 hours to descend from orbit. 1000 mph at 100 m is a dedicated bench path, `stress-1000mph-100m`. See layers/flight-camera/README.md |
 | 2 | ECS for dynamic simulation: standalone `bevy_ecs`, or a small custom scheduler? | Decide in Phase 1 with a spike; static content does not need an ECS at all |
-| 3 | Adopt S2 cell ids directly for addressing, or a custom cube-sphere key? | S2 (well documented, 64-bit hierarchical) |
+| 3 | Adopt S2 cell ids directly for addressing, or a custom cube-sphere key? | Proposed in [ADR 0006](decisions/0006-cell-keys.md), pending acceptance: custom `(face, level 0..32, i, j)` key on S2 geometry. S2 ids stop at level 30 (8.6 mm); B4 needs level 31 |
 | 4 | Web tier: when, and at what quality? | Not before Phase 3 |
 | 5 | VR runtime: SteamVR on Linux (Monado), or Windows first? | Defer to the `xr` layer spec |
 | 6 | Task coordination at community scale: stay with in-repo task files, or move to GitHub Issues? | In-repo files for agents; mirror to Issues when the community opens |
