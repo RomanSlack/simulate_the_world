@@ -13,7 +13,7 @@ def load(d, name):
     return None, None
 
 
-def gonio(d, lvl="L2"):
+def gonio(d, lvl=os.environ.get("LVL", "L2")):
     g, f = load(d, "gonio")
     out = {}
     for com, levels in g.items():

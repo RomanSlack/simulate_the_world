@@ -48,8 +48,10 @@ struct VarG {
     p: [f32; 2],
 }
 
-pub const MAT_PER: usize = 8 * 8 * 12;
-pub const MAT_LEN: usize = (2 * 5 * MAT_PER + 2 * 5 * 8) * 3;
+pub const MAT_PER: usize = NTH * NTH * 12;
+/// L3 zenith bins (S14b: 9, adding 89 deg so the last 5 deg toward the horizon are not extrapolated)
+pub const NTH: usize = 9;
+pub const MAT_LEN: usize = (2 * 5 * MAT_PER + 2 * 5 * NTH) * 3;
 
 const HEAT_WGSL: &str = r#"
 @group(0) @binding(0) var<storage, read_write> b: array<f32>;
@@ -188,11 +190,18 @@ impl Gpu {
             let ci: Vec<f32> = (0..crate::corr::NDELTA).map(|i| crate::corr::cint(&c, crate::corr::delta_of(i))).collect();
             tabs.extend_from_slice(&ci);
         }
-        let mt: Vec<f32> = std::fs::read(crate::corr::mtab_path(std::env::var("S14_MTAB").is_ok_and(|v| v == "quick")))
-            .ok()
-            .map(|b| bytemuck::pod_collect_to_vec(&b))
-            .filter(|v: &Vec<f32>| v.len() == 2 * crate::corr::MT_PER)
-            .unwrap_or_else(|| vec![1.0; 2 * crate::corr::MT_PER]);
+        // full table unless S14_MTAB=quick; falls back to the quick table, then to no correction (all 1)
+        let load = |q: bool| {
+            std::fs::read(crate::corr::mtab_path(q))
+                .ok()
+                .map(|b| bytemuck::pod_collect_to_vec(&b))
+                .filter(|v: &Vec<f32>| v.len() == 2 * crate::corr::MT_PER)
+        };
+        let quick = std::env::var("S14_MTAB").is_ok_and(|v| v == "quick");
+        let mt: Vec<f32> = (if quick { None } else { load(false) }).or_else(|| load(true)).unwrap_or_else(|| {
+            eprintln!("warning: no clump correction table (run `s14 mtab`), M = 1");
+            vec![1.0; 2 * crate::corr::MT_PER]
+        });
         tabs.extend_from_slice(&mt);
         eprintln!("gpu library: {} prims ({:.0} MB), {} nodes ({:.0} MB)", prims.len(), prims.len() as f64 * 48e-6, nodes.len(), nodes.len() as f64 * 32e-6);
         let ubuf = device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: std::mem::size_of::<Uni>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });

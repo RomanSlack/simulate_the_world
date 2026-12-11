@@ -473,16 +473,16 @@ fn trace(o: vec3f, d: vec3f, rs: u32) -> Hit {
 }
 
 // ---- stand material (L3) --------------------------------------------------------------------
-const NTH: u32 = 8u;
+const NTH: u32 = 9u;
 const NXI: u32 = 12u;
 const NB: u32 = 5u;
 fn th_bin(th: f32) -> f32 {
-  var b = array<f32, 8>(0.0, 20.0, 35.0, 50.0, 60.0, 70.0, 78.0, 85.0);
+  var b = array<f32, 9>(0.0, 20.0, 35.0, 50.0, 60.0, 70.0, 78.0, 85.0, 89.0);
   if (th <= 0.0) { return 0.0; }
-  for (var i = 0u; i < 7u; i++) {
+  for (var i = 0u; i < NTH - 1u; i++) {
     if (th < b[i + 1u]) { return f32(i) + (th - b[i]) / (b[i + 1u] - b[i]); }
   }
-  return 7.0;
+  return f32(NTH - 1u);
 }
 fn xi_bin(x: f32) -> f32 {
   var b = array<f32, 12>(0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 90.0, 130.0, 180.0);
@@ -614,7 +614,7 @@ fn radiance(o0: vec3f, d0: vec3f, r: ptr<function, Rng>) -> Sample {
       }
       let wn = sphdir(r);
       var mb = vec3f(1.0);
-      if ((u.gridn.w & 4u) != 0u) { mb = mlook(sp, wn, -d); }
+      if ((u.gridn.w & 4u) != 0u && ((u.gridn.w & 8u) == 0u || wn.z > 0.0)) { mb = mlook(sp, wn, -d); }
       thr *= h.alb * 4.0 * PI * sct(sp, -wn, -d, mb) / sigd;
       o = p; d = wn;
       continue;

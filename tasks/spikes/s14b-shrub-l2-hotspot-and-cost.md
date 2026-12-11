@@ -2,7 +2,7 @@
 id: s14b-shrub-l2-hotspot-and-cost
 layer: spikes
 title: S14b, shrubland L2 aggregate crown with hotspot, and cost at 50 to 300 m
-status: claimed
+status: review
 owner: claude-agent-shrub2
 branch: spikes/s14b-shrub
 claimed_at: 2026-12-11
@@ -31,8 +31,14 @@ Make the shrubland L2 level (aggregate crown) correct and affordable, so the 50 
 
 Coordinate ideas with S12b (forest stand volume) and S13b (meadow handoff): the same hotspot-aware aggregate may serve all three.
 
-## Status (2026-12-11): paused by the lead (machine overloaded)
+## Status (2026-12-11): review
 
-WIP on branch `spikes/s14b-shrub`. Built: shadow paths through each L2 crown use the Kuusk-correlated gap probability with c(delta) measured on L1, plus a clump correction table M measured on L1 crowns (`src/corr.rs`, shader flags `S14_L2`, quick tables via `S14_MTAB=quick`). Quick goniometer, L2 vs L1: sage R mean 15.2% -> 2.7% with the hotspot within 1%; oak 13.9% -> 8.9%, hotspot R -2% / +13%, J -6% / +11% (was R -42%, J -74 / -86%). Every attempt is logged in `spikes/s14-shrubland/experiments.jsonl` (tags s14b-*).
+Paused once by the lead (machine overloaded), resumed on the rented L40S; every GPU run from e12 on was on the pod. Results in the S14b section of [spikes/s14-shrubland/README.md](../../spikes/s14-shrubland/README.md); attempts s14b-e00 to e25 in `spikes/s14-shrubland/experiments.jsonl`.
 
-**Next step:** (1) quick bands at 50 m and 300 m with `S14_MTAB=quick`; (2) find the sage coverage deficit at view 85 (0.717 vs 0.772, already in the S14 baseline); (3) the oak back-lit error (M was measured on isolated crowns; try per height class, or measure it in the clone); (4) full c and M tables; (5) cost: move the L1 to L2 switch closer once L2 passes, timing with `S14_EST=primary`; (6) for the oak L3 gate, an 89 deg view bin and interpolation aligned with the hotspot.
+Acceptance criteria (quick mode, L40S):
+1. L2 derived from leaf clusters (Kuusk gap correlation with c measured on L1, clump correction M measured on L1): done. Oak hotspot R within 10% of L1: sun 40 -1.9% pass, sun 60 +11.9% **fail**; sage within 0.3%.
+2. 50 m and 300 m within 0.5 levels: 300 m side passes (+0.09 / +0.10); 50 m side -0.97 / -0.83, 50 m hot -1.86 / -1.96, 300 m hot -2.96 / -2.94 **fail**.
+3. Oak L3 goniometer 3% / 8%: **not met** (quick: 5.1% mean, hotspot -19%; full-mode goniometer not run).
+4. Cost: 50 m p99 9.44 -> 3.02 ms (3.1x, pass); 300 m 4.12 -> 2.23 ms (1.85x, **short of 2x**).
+
+**Next (successor task):** (1) L3 table with hotspot-preserving axes (mean zenith, zenith difference fine near 0, phase excess) or 5 deg zenith bins, then L2-L3 closer for the 300 m cost; (2) the hot-sun deficit of L2 (-2 levels in the band view while the isolated-crown goniometer is within 2%: look at crown-to-crown and crown-to-ground correlation, which Kuusk per crown does not cover); (3) M measured inside the oak clone (forward scatter -29%); (4) per-plant fades for the 1e-4 resolved pop gate (all handoffs 6e-3 to 3.5e-2); (5) full c and M tables and full-mode confirmation.

@@ -10,7 +10,12 @@ fn ortho(wv: [f32; 3], half: f32, n: u32) -> Cam {
     let t = if fwd[2].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] };
     let right = plants::nrm(plants::cross(fwd, t));
     let up = plants::cross(right, fwd);
-    let l = 14.0 / wv[2].max(0.05);
+    // S14b: the ground footprint of an ortho view is 2 half / cos(view zenith) long; S14 kept
+    // `half` fixed, so at 85 to 89 deg the view ran off the plant window onto bare ground (L3
+    // was baked too bright at grazing). Shrink the view so the footprint stays 2 half square,
+    // and start the rays high enough to clear the canopy slab.
+    let half = half * wv[2].clamp(0.02, 1.0);
+    let l = 14.0 / wv[2].max(0.002);
     Cam { pos: plants::mul(wv, l), fwd, right, up, w: n, h: n, focal: half }
 }
 fn ortho_uni(cam: &Cam, sun: [f32; 3], es: f32, sky: [f32; 3], force: u32, com: Community, aux: bool) -> Uni {
@@ -147,7 +152,7 @@ pub fn cmd_gonio(a: &[&str]) {
     println!("{}", p.display());
 }
 
-pub const TH_BINS: [f32; 8] = [0.0, 20.0, 35.0, 50.0, 60.0, 70.0, 78.0, 85.0];
+pub const TH_BINS: [f32; gpu::NTH] = [0.0, 20.0, 35.0, 50.0, 60.0, 70.0, 78.0, 85.0, 89.0];
 pub const XI_BINS: [f32; 12] = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 90.0, 130.0, 180.0];
 
 /// Relative azimuth (deg) that gives phase angle xi for zeniths ts, tv (clamped to feasible).
@@ -195,9 +200,9 @@ pub fn cmd_bake(a: &[&str]) {
                         m[(cb * per + e) * 3 + c] = gnd[c];
                     }
                 }
-                for iv in 0..8 {
+                for iv in 0..gpu::NTH {
                     for c in 0..3 {
-                        m[(skyoff + cb * 8 + iv) * 3 + c] = gnd[c];
+                        m[(skyoff + cb * gpu::NTH + iv) * 3 + c] = gnd[c];
                     }
                 }
                 continue;
@@ -211,7 +216,7 @@ pub fn cmd_bake(a: &[&str]) {
                         let az = az_for(ts, tv, xi);
                         let key = (is, iv, (az * 10.0).round() as i32);
                         let r = *cache.entry(key).or_insert_with(|| gonio_dir(&gpu, com, half, n, spp, src, ts, tv, az).0);
-                        let e = (is * 8 + iv) * 12 + ix;
+                        let e = (is * gpu::NTH + iv) * 12 + ix;
                         for c in 0..3 {
                             m[(cb * per + e) * 3 + c] = r[c] as f32;
                         }
@@ -225,7 +230,7 @@ pub fn cmd_bake(a: &[&str]) {
                 let (img, _) = gpu.render(&u, spp, spp.min(8));
                 let mm = mean4(&img);
                 for c in 0..3 {
-                    m[(skyoff + cb * 8 + iv) * 3 + c] = mm[c] as f32;
+                    m[(skyoff + cb * gpu::NTH + iv) * 3 + c] = mm[c] as f32;
                 }
             }
             eprintln!("bake {name} frac {frac}: {} plants, {} unique directions, {:.0} s", inst.len(), cache.len(), t0.elapsed().as_secs_f64());
@@ -369,10 +374,24 @@ pub fn cmd_handoff(a: &[&str]) {
                 let frac = |x: &[f32], y: &[f32]| x.iter().zip(y).filter(|(a, b)| (*a - *b).abs() > 2.0).count() as f64 / x.len() as f64;
                 let mut bd: Vec<f32> = blocks(&l1, w, h, blk, &|_, _| true).iter().zip(blocks(&l0, w, h, blk, &|_, _| true).iter()).map(|(a, b)| (a.2 - b.2).abs()).collect();
                 let bp99 = pct(&mut bd, 0.99);
+                // ADR 0010 Amendment 1 resolved frames: mean of 8 fixed sample sets, primary
+                // estimator (no shadow or bounce rays, which decorrelate whole paths when one plant
+                // changes level), current vs previous selection; noise floor = other 8 sample sets
+                let mut ur = base_uni(&cam, sun_dir(sun), 9, 1, Community::Mixed, false, true);
+                ur.mode[3] = 2;
+                let (r1, _) = gpu.render(&ur, 8, 8);
+                ur.lodc = [prev.pos[0], prev.pos[1], prev.pos[2], 0.0];
+                let (r0, _) = gpu.render(&ur, 8, 8);
+                let mut urn = base_uni(&cam, sun_dir(sun), 9, 1, Community::Mixed, false, true);
+                urn.mode[3] = 2;
+                urn.res[3] = 1_000_000;
+                let (r2, _) = gpu.render(&urn, 8, 8);
+                let (q0, q1, q2) = (luma8(&r0), luma8(&r1), luma8(&r2));
                 let row = json!({
                     "target": which, "sun": format!("{sun:?}"), "pair": format!("L{la}-L{lb}"), "dist": dm,
                     "step": step, "pop_frac": frac(&l1, &l0), "noise_floor_frac": frac(&l1, &l2),
                     "pop_block_p99": bp99,
+                    "pop_resolved_primary": frac(&q1, &q0), "noise_resolved_primary": frac(&q1, &q2),
                 });
                 save_png(&od.join(format!("{which}-{sun:?}-L{la}.png")), w, h, &ia);
                 save_png(&od.join(format!("{which}-{sun:?}-L{lb}.png")), w, h, &ib);

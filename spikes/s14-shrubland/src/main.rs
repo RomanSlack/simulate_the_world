@@ -51,7 +51,8 @@ pub struct Lod {
 /// Default chain; `S14_LOD="d01a,d01b,d12a,d12b,d23a,d23b"` overrides it for chain experiments
 /// (d12 = d23 removes the aggregate-crown level L2).
 pub static LOD: std::sync::LazyLock<Lod> = std::sync::LazyLock::new(|| {
-    let d = Lod { d01: (6.0, 14.0), d12: (90.0, 140.0), d23: (700.0, 1100.0) };
+    // S14b (e24): L1-L2 moved from 90-140 m to 20-30 m once L2 had Kuusk gap correlation and clump M
+    let d = Lod { d01: (6.0, 14.0), d12: (20.0, 30.0), d23: (700.0, 1100.0) };
     match std::env::var("S14_LOD") {
         Ok(s) => {
             let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().unwrap()).collect();
@@ -222,7 +223,7 @@ pub fn sun_dir(s: Sun) -> [f32; 3] {
 pub fn l2_flags() -> u32 {
     let s = std::env::var("S14_L2").unwrap_or("kuusk,m,mb".into());
     let mut f = 0;
-    for (k, b) in [("kuusk", 1), ("m", 2), ("mb", 4)] {
+    for (k, b) in [("kuusk", 1), ("m", 2), ("mb", 4), ("mbup", 12)] {
         if s.split(',').any(|x| x.trim() == k) {
             f |= b;
         }
@@ -242,7 +243,8 @@ pub fn base_uni(cam: &Cam, sun: [f32; 3], force: u32, maxv: u32, com: Community,
         sun: v4(sun, E_SUN),
         sky: v4(SKY, 0.0),
         res: [cam.w, cam.h, 1, 0],
-        mode: [force, maxv, match com { Community::Mixed => 0, Community::SageOnly => 1, Community::OakOnly(_) => 2 }, 0],
+        // S14_MAXV overrides the path length (1 = single scattering only; S14b diagnosis)
+        mode: [force, std::env::var("S14_MAXV").ok().and_then(|v| v.parse().ok()).unwrap_or(maxv), match com { Community::Mixed => 0, Community::SageOnly => 1, Community::OakOnly(_) => 2 }, 0],
         lod: [LOD.d01.0, LOD.d01.1, LOD.d12.0, LOD.d12.1],
         lod2: [LOD.d23.0, LOD.d23.1, 0.0, if material { 1.0 } else { 0.0 }],
         grid: [0.0; 4],
