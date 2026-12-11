@@ -379,7 +379,9 @@ def stage_render(budget_s=240.0):
         while done < total:
             if time.time() - t_start > budget_s:
                 return
-            if gpu_busy(True):
+            # yield to a waiting timing run, but only after MIN_HOLD_S of work per acquisition
+            # (AGENTS.md: holds of about 5 minutes), or a busy pod starves the renders completely
+            if time.time() - t_start >= float(os.environ.get("STW_MIN_HOLD_S", "0")) and gpu_busy(True):
                 print("yield: GPU wanted by another agent", flush=True)
                 return
             seed = SETS[j["set"]] + done
