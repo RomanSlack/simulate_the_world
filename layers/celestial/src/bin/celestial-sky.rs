@@ -82,7 +82,10 @@ fn render(a: &[String]) {
     let size: usize = a[3].parse().unwrap();
     let n: Vec<u32> = a[4..9].iter().map(|s| s.parse().unwrap()).collect();
     let t = Tt::from_utc(n[0] as i32, n[1], n[2], n[3], n[4], 0.0);
-    let sky = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t));
+    let sky = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1)
+    });
     let epoch_jd = t.jd_tt();
     let (lat, lon) = (LAT_DEG.to_radians(), LON_DEG.to_radians());
     // Columns of enu: east, north, up in ECEF.

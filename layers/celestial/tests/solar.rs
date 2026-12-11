@@ -143,8 +143,8 @@ fn january_july_irradiance_ratio() {
     let jan = Tt::from_utc(2026, 1, 3, 17, 0, 0.0);
     let jul = Tt::from_utc(2026, 7, 6, 18, 0, 0.0);
     let (sj, sl) = (
-        SkyState::compute(jan, eo(jan)),
-        SkyState::compute(jul, eo(jul)),
+        SkyState::compute(jan, eo(jan)).expect("inside ephemeris validity"),
+        SkyState::compute(jul, eo(jul)).expect("inside ephemeris validity"),
     );
     let ratio = sj.sun_total_irradiance() / sl.sun_total_irradiance();
     println!(

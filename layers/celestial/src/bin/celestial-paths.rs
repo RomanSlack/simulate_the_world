@@ -29,7 +29,11 @@ fn main() {
             let s = SkyState::compute(
                 t,
                 EarthOrientation::from_utc_offsets(tai_minus_utc(jd_utc), dut1),
-            );
+            )
+            .unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(1)
+            });
             let (saz, sel) = az_el(lat, lon, obs, s.sun.pos_ecef);
             let (maz, mel) = az_el(lat, lon, obs, s.moon.pos_ecef);
             println!(

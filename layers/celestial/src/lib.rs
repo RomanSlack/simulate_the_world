@@ -55,6 +55,37 @@ pub struct BodyState {
     pub pos_ecef: DVec3,
 }
 
+/// First and last instant (TT) at which the Sun and Moon series are valid:
+/// the span they were fitted to JPL DE440 over, 1550 to 2650 (`celestial-0009`).
+/// Outside it the error grows to arcseconds within decades and to minutes of arc
+/// within centuries, so [`SkyState::compute`] refuses it.
+pub fn ephemeris_validity() -> (Tt, Tt) {
+    let [a, b] = de440_series::VALID_JD;
+    (Tt::from_jd_tt(a), Tt::from_jd_tt(b))
+}
+
+/// `t` is outside [`ephemeris_validity`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutOfValidity {
+    pub t: Tt,
+    pub first: Tt,
+    pub last: Tt,
+}
+
+impl std::fmt::Display for OutOfValidity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "time JD {:.3} TT is outside the Sun and Moon ephemeris validity, JD {:.3} to {:.3} (1550 to 2650)",
+            self.t.jd_tt(),
+            self.first.jd_tt(),
+            self.last.jd_tt()
+        )
+    }
+}
+
+impl std::error::Error for OutOfValidity {}
+
 /// Sun and Moon at one instant. Cheap to compute (microseconds); build one per
 /// frame from the frame's time.
 #[derive(Clone, Copy, Debug)]
@@ -79,7 +110,13 @@ pub struct SkyState {
 }
 
 impl SkyState {
-    pub fn compute(t: Tt, eo: EarthOrientation) -> Self {
+    /// Sun and Moon at `t`, or an error if `t` is outside
+    /// [`ephemeris_validity`] (no silent extrapolation).
+    pub fn compute(t: Tt, eo: EarthOrientation) -> Result<Self, OutOfValidity> {
+        let (first, last) = ephemeris_validity();
+        if t < first || t > last {
+            return Err(OutOfValidity { t, first, last });
+        }
         let (dpsi, deps) = earth::nutation(t);
         let eps = earth::mean_obliquity(t) + deps;
         let gast = earth::gast(t, eo, dpsi, eps);
@@ -107,7 +144,7 @@ impl SkyState {
         // differs from the geometric distance by under 10 km).
         let sun_dist = sun_x.length();
         let sun_app = icrs_to_tod * sun::sun_apparent_from_geometric(sun_x, sun_v);
-        SkyState {
+        Ok(SkyState {
             t,
             earth_orientation: eo,
             gast,
@@ -116,7 +153,7 @@ impl SkyState {
             sun_irradiance_toa: solar::sun_disc().irradiance_at(sun_dist).map(|e| e as f32),
             icrs_to_ecef,
             aberration_ecef,
-        }
+        })
     }
 
     /// Apparent direction in the world frame of a star with ICRS unit vector

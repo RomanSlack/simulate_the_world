@@ -59,7 +59,8 @@ fn geocentric(text: &str, moon: bool) -> (Stats, f64) {
     for r in parse(text) {
         let t = Tt::from_jd_tt(r[0]);
         // Geocentric RA/Dec of date do not depend on UT1.
-        let s = SkyState::compute(t, EarthOrientation { delta_t_s: 69.0 });
+        let s = SkyState::compute(t, EarthOrientation { delta_t_s: 69.0 })
+            .expect("inside ephemeris validity");
         let b = if moon { s.moon } else { s.sun };
         let ours = radec_to_unit(b.ra, b.dec);
         let theirs = radec_to_unit(r[1].to_radians(), r[2].to_radians());
@@ -85,7 +86,7 @@ fn topocentric(text: &str, moon: bool) -> Stats {
         let (jd_utc, dut1) = (r[0], r[1]);
         let t = Tt::from_jd_utc(jd_utc);
         let eo = EarthOrientation::from_utc_offsets(tai_minus_utc(jd_utc), dut1);
-        let s = SkyState::compute(t, eo);
+        let s = SkyState::compute(t, eo).expect("inside ephemeris validity");
         let target = if moon {
             s.moon.pos_ecef
         } else {
@@ -166,7 +167,8 @@ fn ignoring_ut1_costs_arcseconds() {
     let mut worst = 0.0f64;
     for r in parse(text) {
         let t = Tt::from_jd_utc(r[0]);
-        let s = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t));
+        let s = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t))
+            .expect("inside ephemeris validity");
         let (az, el) = az_el(lat, lon, obs, s.sun.pos_ecef);
         let unit =
             |az: f64, el: f64| DVec3::new(el.cos() * az.sin(), el.cos() * az.cos(), el.sin());
@@ -183,11 +185,13 @@ fn moon_phase_and_disc_sizes_are_physical() {
     let full = SkyState::compute(
         Tt::from_utc(2026, 3, 3, 11, 38, 0.0),
         EarthOrientation { delta_t_s: 69.13 },
-    );
+    )
+    .expect("inside ephemeris validity");
     let new = SkyState::compute(
         Tt::from_utc(2026, 3, 19, 1, 23, 0.0),
         EarthOrientation { delta_t_s: 69.13 },
-    );
+    )
+    .expect("inside ephemeris validity");
     assert!(full.moon_phase(obs).1 > 0.999, "{}", full.moon_phase(obs).1);
     assert!(new.moon_phase(obs).1 < 0.005, "{}", new.moon_phase(obs).1);
     // Sun 31.5' to 32.6' across the year, Moon 29.3' to 34.1' (+ topocentric).
@@ -218,7 +222,7 @@ fn per_frame_cost() {
     }
     let eo = EarthOrientation { delta_t_s: 69.2 };
     let (all, all_mean) = best_of(|t| {
-        let s = SkyState::compute(t, eo);
+        let s = SkyState::compute(t, eo).expect("inside ephemeris validity");
         s.sun.ra + s.moon.dec
     });
     let (moon, _) = best_of(|t| stw_celestial::moon::moon_geocentric(t).x);
@@ -227,4 +231,30 @@ fn per_frame_cost() {
         "SkyState::compute: {all:.2} us per call, best of 200 batches of 20 (mean {all_mean:.2}); \
          of which Moon (DE440 fit) {moon:.2} us, Sun (DE440 fit) with rate {sun:.2} us"
     );
+}
+
+/// celestial-0009: the DE440 series are only valid over their fit span, 1550
+/// to 2650; outside it `SkyState::compute` must return an error, not
+/// extrapolate (the error reaches 5 arcsec within 50 years and over 100
+/// within 150).
+#[test]
+fn out_of_validity_is_an_error() {
+    let (first, last) = stw_celestial::ephemeris_validity();
+    let year = |t: Tt| 2000.0 + (t.jd_tt() - 2_451_545.0) / 365.25;
+    assert!((year(first) - 1550.0).abs() < 0.05, "first {}", year(first));
+    assert!((year(last) - 2650.0).abs() < 0.15, "last {}", year(last));
+    let eo = EarthOrientation { delta_t_s: 69.0 };
+    for t in [first, last, Tt::from_jd_tt(2_451_545.0)] {
+        assert!(SkyState::compute(t, eo).is_ok(), "{t:?} should be valid");
+    }
+    for t in [
+        Tt(first.0 - 1),
+        Tt(last.0 + 1),
+        Tt::from_jd_tt(2_086_302.5), // 1000-01-01
+        Tt::from_jd_tt(2_816_787.5), // 3000-01-01
+    ] {
+        let e = SkyState::compute(t, eo).expect_err("outside the fit span must be an error");
+        assert_eq!((e.t, e.first, e.last), (t, first, last));
+        assert!(e.to_string().contains("1550 to 2650"), "{e}");
+    }
 }

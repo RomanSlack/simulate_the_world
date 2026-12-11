@@ -9,6 +9,10 @@
 
 pub(crate) type Term = [f64; 5];
 
+/// Validity of every series: the fit span (Julian dates TT/TDB). Outside it
+/// the error grows to arcseconds within decades.
+pub(crate) const VALID_JD: [f64; 2] = [2287186.1525, 2688920.975];
+
 pub(crate) const MOON_LON_POLY: [f64; 5] = [37797.16996817794, 8399.684730682495, -3.335961155030507e-05, 2.6574891419443165e-08, 3.0123875952248896e-09];
 pub(crate) static MOON_LON_T0: [Term; 395] = [
     [49491.41081796621, 2.6840141054428015, 8328.691425719086, 0.0001545547230282712, 2.503335442409089e-07],
