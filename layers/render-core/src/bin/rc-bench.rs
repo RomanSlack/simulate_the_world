@@ -1,0 +1,436 @@
+//! render-core measurements for tasks 0002 to 0004 (until the `bench` runner exists).
+//!
+//! ```sh
+//! cargo build --release -p stw-render-core
+//! tools/gpu-lock target/release/rc-bench all [--quick] [--tag NAME]
+//! ```
+//! Modes: `timer` (coverage and overhead), `record` (CPU record time of 32 passes),
+//! `vis` (visibility buffer vs CPU reference, determinism, GPU ms), `all`.
+//! Writes `out/render-core/<tag>/results.json` (+ `.ppm` images for the gallery).
+//! Every GPU number carries the power-state samples taken while it was measured.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use stw_render_core::testing::BusyPass;
+use stw_render_core::{FrameGraph, FrameTimings, GpuContext, ResourceId, register_pass, scene, vis};
+
+// ---- power-state sampler (bench README rule 5, AGENTS.md) ----------------------------
+
+#[derive(Clone)]
+struct Sample {
+    t: f64,
+    pstate: String,
+    clock: f64,
+}
+
+struct ClockSampler {
+    samples: Arc<Mutex<Vec<Sample>>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+    t0: Instant,
+}
+
+impl ClockSampler {
+    fn start() -> Self {
+        let samples = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let t0 = Instant::now();
+        let (s, f) = (samples.clone(), stop.clone());
+        let handle = std::thread::spawn(move || {
+            while !f.load(Ordering::Relaxed) {
+                if let Ok(o) = std::process::Command::new("nvidia-smi")
+                    .args(["--query-gpu=pstate,clocks.gr", "--format=csv,noheader,nounits"])
+                    .output()
+                {
+                    let text = String::from_utf8_lossy(&o.stdout);
+                    let mut it = text.trim().split(", ");
+                    if let (Some(p), Some(c)) = (it.next(), it.next().and_then(|c| c.parse().ok())) {
+                        s.lock().unwrap().push(Sample { t: t0.elapsed().as_secs_f64(), pstate: p.into(), clock: c });
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        Self { samples, stop, handle: Some(handle), t0 }
+    }
+    fn now(&self) -> f64 {
+        self.t0.elapsed().as_secs_f64()
+    }
+    /// True once every sample in the last second is P0 at >= 2,500 MHz (bench rule 3).
+    fn warm(&self) -> bool {
+        let s = self.samples.lock().unwrap();
+        let now = self.now();
+        let recent: Vec<&Sample> = s.iter().filter(|x| x.t > now - 1.0).collect();
+        recent.len() >= 5 && recent.iter().all(|x| x.pstate == "P0" && x.clock >= 2500.0)
+    }
+    /// Summary of samples in [t0, t1].
+    fn window(&self, t0: f64, t1: f64) -> Value {
+        let s = self.samples.lock().unwrap();
+        let w: Vec<&Sample> = s.iter().filter(|x| x.t >= t0 && x.t <= t1).collect();
+        let ok = w.iter().filter(|x| x.pstate == "P0" && x.clock >= 2500.0).count();
+        let mut clocks: Vec<f64> = w.iter().map(|x| x.clock).collect();
+        clocks.sort_by(f64::total_cmp);
+        json!({
+            "samples": w.len(),
+            "p0_ge_2500": ok,
+            "clock_ok": !w.is_empty() && ok == w.len(),
+            "clock_mhz_min": clocks.first(),
+            "clock_mhz_p50": clocks.get(clocks.len() / 2),
+            "clock_mhz_max": clocks.last(),
+        })
+    }
+}
+
+impl Drop for ClockSampler {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn pct(v: &[f64], p: f64) -> f64 {
+    let mut s = v.to_vec();
+    s.sort_by(f64::total_cmp);
+    if s.is_empty() {
+        return f64::NAN;
+    }
+    // Nearest rank (bench README rule 9).
+    let rank = ((p * s.len() as f64).ceil() as usize).clamp(1, s.len());
+    s[rank - 1]
+}
+
+fn stats(v: &[f64]) -> Value {
+    json!({ "n": v.len(), "p50": pct(v, 0.5), "p95": pct(v, 0.95), "p99": pct(v, 0.99), "min": pct(v, 0.0), "max": pct(v, 1.0) })
+}
+
+fn loadavg() -> f64 {
+    std::fs::read_to_string("/proc/loadavg")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().and_then(|x| x.parse().ok()))
+        .unwrap_or(f64::NAN)
+}
+
+/// Runs frames until the clocks are warm (or 10 s), then returns whether they got warm.
+fn warm_up(g: &mut FrameGraph, gpu: &GpuContext, clk: &ClockSampler) -> bool {
+    let t = Instant::now();
+    let mut n = 0;
+    while t.elapsed() < Duration::from_secs(10) {
+        g.run_frame(gpu).unwrap();
+        g.drain_timings();
+        n += 1;
+        if n > 50 && t.elapsed() > Duration::from_secs(2) && clk.warm() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Runs `frames` frames, returns their timings (in order) and the wall time.
+fn run(g: &mut FrameGraph, gpu: &GpuContext, frames: usize) -> (Vec<FrameTimings>, f64) {
+    let t = Instant::now();
+    let mut out = Vec::new();
+    for _ in 0..frames {
+        g.run_frame(gpu).unwrap();
+        out.extend(g.drain_timings());
+    }
+    g.finish(gpu);
+    let wall = t.elapsed().as_secs_f64() * 1e3;
+    out.extend(g.drain_timings());
+    (out, wall)
+}
+
+/// Runs frames for at least `secs` seconds.
+fn run_for(g: &mut FrameGraph, gpu: &GpuContext, secs: f64) -> (Vec<FrameTimings>, f64) {
+    let t = Instant::now();
+    let mut out = Vec::new();
+    while t.elapsed().as_secs_f64() < secs {
+        g.run_frame(gpu).unwrap();
+        out.extend(g.drain_timings());
+    }
+    g.finish(gpu);
+    let wall = t.elapsed().as_secs_f64() * 1e3;
+    out.extend(g.drain_timings());
+    (out, wall)
+}
+
+// ---- modes ------------------------------------------------------------------------
+
+const TA: ResourceId = ResourceId::Shared("bench.a");
+const TB: ResourceId = ResourceId::Shared("bench.b");
+const TC: ResourceId = ResourceId::Shared("bench.c");
+
+fn mode_timer(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
+    let (count, iterations) = (1u32 << 20, 1024u32);
+    let mut g = FrameGraph::new(gpu, 8);
+    for id in [TA, TB, TC] {
+        BusyPass::import_buffer(&mut g, gpu, id, count);
+    }
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.p1", TA, &[], &[TA], count, iterations)));
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.p2", TB, &[TA], &[TB], count, iterations)));
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.p3", TC, &[TB], &[TC], count, iterations)));
+    let warm = warm_up(&mut g, gpu, clk);
+    let (rounds, frames) = if quick { (4, 150) } else { (10, 300) };
+    let t0 = clk.now();
+    let mut on_total = Vec::new();
+    let mut off_total = Vec::new();
+    let mut coverage = Vec::new();
+    let mut round_medians = Vec::new();
+    let mut busy = Vec::new();
+    for r in 0..rounds * 2 {
+        let on = r % 2 == 0; // A B A B ...
+        g.pass_timestamps = on;
+        let (t, wall) = run(&mut g, gpu, frames);
+        let totals: Vec<f64> = t.iter().skip(5).map(|x| x.gpu_ms_total).collect();
+        busy.push(totals.iter().sum::<f64>() / wall);
+        round_medians.push(json!({ "timestamps": on, "gpu_ms_p50": pct(&totals, 0.5) }));
+        if on {
+            coverage.extend(t.iter().skip(5).map(|x| x.timer_coverage()));
+            on_total.extend(totals);
+        } else {
+            off_total.extend(totals);
+        }
+    }
+    let t1 = clk.now();
+    let overhead = pct(&on_total, 0.5) / pct(&off_total, 0.5) - 1.0;
+    let last = {
+        g.pass_timestamps = true;
+        run(&mut g, gpu, 8).0.pop().unwrap()
+    };
+    json!({
+        "workload": { "passes": 3, "elements": count, "iterations": iterations },
+        "warm_before_measuring": warm,
+        "power": clk.window(t0, t1),
+        "gpu_busy_fraction": stats(&busy),
+        "timer_coverage": stats(&coverage),
+        "gpu_ms_with_pass_timestamps": stats(&on_total),
+        "gpu_ms_without_pass_timestamps": stats(&off_total),
+        "overhead_frac_p50": overhead,
+        "rounds": round_medians,
+        "example_frame": { "gpu_ms_total": last.gpu_ms_total, "passes": last.passes.iter().map(|p| json!([p.0, p.1])).collect::<Vec<_>>() },
+        "dropped_timings": g.dropped_timings(),
+    })
+}
+
+fn mode_record(gpu: &GpuContext, clk: &ClockSampler, quick: bool) -> Value {
+    const N: usize = 32;
+    static IDS: [ResourceId; N + 1] = {
+        let mut ids = [ResourceId::Shared(""); N + 1];
+        let names = [
+            "r.00", "r.01", "r.02", "r.03", "r.04", "r.05", "r.06", "r.07", "r.08", "r.09", "r.10", "r.11", "r.12",
+            "r.13", "r.14", "r.15", "r.16", "r.17", "r.18", "r.19", "r.20", "r.21", "r.22", "r.23", "r.24", "r.25",
+            "r.26", "r.27", "r.28", "r.29", "r.30", "r.31", "r.32",
+        ];
+        let mut i = 0;
+        while i <= N {
+            ids[i] = ResourceId::Shared(names[i]);
+            i += 1;
+        }
+        ids
+    };
+    const PASS_NAMES: [&str; N] = [
+        "bench.r00", "bench.r01", "bench.r02", "bench.r03", "bench.r04", "bench.r05", "bench.r06", "bench.r07",
+        "bench.r08", "bench.r09", "bench.r10", "bench.r11", "bench.r12", "bench.r13", "bench.r14", "bench.r15",
+        "bench.r16", "bench.r17", "bench.r18", "bench.r19", "bench.r20", "bench.r21", "bench.r22", "bench.r23",
+        "bench.r24", "bench.r25", "bench.r26", "bench.r27", "bench.r28", "bench.r29", "bench.r30", "bench.r31",
+    ];
+    let mut g = FrameGraph::new(gpu, N as u32);
+    for id in IDS.iter() {
+        BusyPass::import_buffer(&mut g, gpu, *id, 4096);
+    }
+    // A dependency chain registered in reverse, so the sort has real work to do.
+    for i in (0..N).rev() {
+        register_pass(
+            &mut g,
+            Box::new(BusyPass::new(gpu, PASS_NAMES[i], IDS[i + 1], &IDS[i..i + 1], &IDS[i + 1..i + 2], 4096, 64)),
+        );
+    }
+    let warm = warm_up(&mut g, gpu, clk);
+    let frames = if quick { 4000 } else { 15000 };
+    let load0 = loadavg();
+    let t0 = clk.now();
+    let mut rec = Vec::new();
+    let mut frame = Vec::new();
+    let mut gpu_ms = Vec::new();
+    for _ in 0..frames {
+        let r = g.run_frame(gpu).unwrap();
+        rec.push(r.cpu_ms_record);
+        for t in g.drain_timings() {
+            frame.push(t.cpu_ms_frame);
+            gpu_ms.push(t.gpu_ms_total);
+        }
+    }
+    let t1 = clk.now();
+    g.finish(gpu);
+    let load1 = loadavg();
+    json!({
+        "passes": N,
+        "warm_before_measuring": warm,
+        "power": clk.window(t0, t1),
+        "loadavg_start_end": [load0, load1],
+        "cpu_loaded": load0 > 8.0 || load1 > 8.0,
+        "cpu_ms_record": stats(&rec),
+        "cpu_ms_frame": stats(&frame),
+        "gpu_ms_total": stats(&gpu_ms),
+    })
+}
+
+fn pass_stats(t: &[FrameTimings]) -> Value {
+    let mut m = serde_json::Map::new();
+    if let Some(first) = t.first() {
+        for (k, (name, _)) in first.passes.iter().enumerate() {
+            let v: Vec<f64> = t.iter().map(|x| x.passes[k].1).collect();
+            m.insert(name.to_string(), stats(&v));
+        }
+    }
+    let totals: Vec<f64> = t.iter().map(|x| x.gpu_ms_total).collect();
+    m.insert("gpu_ms_total".into(), stats(&totals));
+    m.insert("timer_coverage".into(), stats(&t.iter().map(|x| x.timer_coverage()).collect::<Vec<_>>()));
+    Value::Object(m)
+}
+
+/// Writes a false-colour image of a visibility buffer: hue from the cluster id, brightness
+/// from depth (reversed Z, log scale), black for empty pixels.
+fn write_ppm(path: &PathBuf, buf: &[u64], w: u32, h: u32) {
+    let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+    for &v in buf {
+        if v == 0 {
+            out.extend([12, 14, 20]);
+            continue;
+        }
+        let cluster = (v as u32) >> 7;
+        let tri = (v as u32) & 127;
+        let depth = f32::from_bits((v >> 32) as u32).max(1e-9);
+        let lum = ((depth.log10() + 4.5) / 4.0).clamp(0.15, 1.0);
+        let hc = cluster.wrapping_mul(0x9e37_79b1) ^ (cluster >> 15);
+        let tint = 0.85 + 0.15 * (tri % 2) as f32;
+        for s in [0, 8, 16] {
+            out.push(((((hc >> s) & 255) as f32 * 0.6 + 100.0) * lum * tint).min(255.0) as u8);
+        }
+    }
+    std::fs::write(path, out).unwrap();
+}
+
+fn mode_vis(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &PathBuf) -> Value {
+    let (w, h) = (1920u32, 1080u32);
+    let secs = if quick { 3.0 } else { 10.0 };
+    let mut result = serde_json::Map::new();
+
+    // fixed-clusters: correctness, determinism, timing.
+    let (set, view_proj) = scene::fixed_clusters(1, 10_000, w, h);
+    let mut g = FrameGraph::new(gpu, 8);
+    vis::add_visibility(&mut g, gpu, w, h);
+    vis::upload_clusters(&mut g, gpu, &set);
+    vis::write_uniforms(&g, gpu, view_proj, w, h, 0);
+    g.run_frame(gpu).unwrap();
+    let a = vis::read_vis_buffer(&mut g, gpu);
+    g.run_frame(gpu).unwrap();
+    let b = vis::read_vis_buffer(&mut g, gpu);
+    let t = Instant::now();
+    let (reference, st) = vis::cpu_reference(&set, view_proj, w, h);
+    let ref_ms = t.elapsed().as_secs_f64() * 1e3;
+    let c = vis::compare(&a, &reference, w, h);
+    write_ppm(&dir.join("fixed-clusters-gpu.ppm"), &a, w, h);
+    let warm = warm_up(&mut g, gpu, clk);
+    let t0 = clk.now();
+    let (timings, wall) = run_for(&mut g, gpu, secs);
+    let t1 = clk.now();
+    let busy = timings.iter().map(|x| x.gpu_ms_total).sum::<f64>() / wall;
+    result.insert(
+        "fixed_clusters".into(),
+        json!({
+            "clusters": set.headers.len(), "triangles": set.triangle_count(),
+            "hash_frame_a": format!("{:016x}", vis::hash(&a)), "hash_frame_b": format!("{:016x}", vis::hash(&b)),
+            "deterministic": vis::hash(&a) == vis::hash(&b),
+            "reference": { "triangles": st.triangles, "clipped": st.clipped, "fragments": st.fragments, "cpu_ms": ref_ms },
+            "covered": c.covered, "edge_excluded": c.edge_excluded, "compared": c.compared, "mismatched": c.mismatched,
+            "vis_mismatch_frac": c.mismatch_frac(), "max_rel_depth_diff": c.max_rel_depth_diff,
+            "warm_before_measuring": warm, "power": clk.window(t0, t1), "gpu_busy_fraction": busy,
+            "gpu": pass_stats(&timings[5.min(timings.len())..]),
+        }),
+    );
+
+    // S1's 4 px stress load: same visibility passes over a terrain grid.
+    let (tset, tvp) = scene::terrain_grid(w, h, 4.0, 30_000.0);
+    vis::upload_clusters(&mut g, gpu, &tset);
+    vis::write_uniforms(&g, gpu, tvp, w, h, 0);
+    g.run_frame(gpu).unwrap();
+    let tv = vis::read_vis_buffer(&mut g, gpu);
+    write_ppm(&dir.join("terrain-4px-gpu.ppm"), &tv, w, h);
+    let covered = tv.iter().filter(|&&v| v != 0).count();
+    let (tref, tst) = vis::cpu_reference(&tset, tvp, w, h);
+    let tc = vis::compare(&tv, &tref, w, h);
+    // This frame is short (under 0.5 ms), so the CPU frame loop would starve the GPU
+    // (65% busy in the first run). An independent ballast pass keeps it busy; the
+    // visibility passes keep their own timestamps.
+    BusyPass::import_buffer(&mut g, gpu, TA, 1 << 20);
+    register_pass(&mut g, Box::new(BusyPass::new(gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 2048)));
+    let warm = warm_up(&mut g, gpu, clk);
+    let t0 = clk.now();
+    let (timings, wall) = run_for(&mut g, gpu, secs);
+    let t1 = clk.now();
+    let busy = timings.iter().map(|x| x.gpu_ms_total).sum::<f64>() / wall;
+    result.insert(
+        "terrain_4px".into(),
+        json!({
+            "clusters": tset.headers.len(), "triangles": tset.triangle_count(), "covered_px": covered,
+            "reference_clipped": tst.clipped, "vis_mismatch_frac": tc.mismatch_frac(), "compared": tc.compared, "mismatched": tc.mismatched,
+            "warm_before_measuring": warm, "power": clk.window(t0, t1), "gpu_busy_fraction": busy,
+            "gpu": pass_stats(&timings[5.min(timings.len())..]),
+        }),
+    );
+    assert!(gpu.take_errors().is_empty());
+    Value::Object(result)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mode = args.get(1).cloned().unwrap_or_else(|| "all".into());
+    let quick = args.iter().any(|a| a == "--quick");
+    let tag = args.iter().position(|a| a == "--tag").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "dev".into());
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/render-core").join(&tag);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let gpu = GpuContext::headless().expect("reference device");
+    let clk = ClockSampler::start();
+    // Is the gpu-lock owner one of our ancestors?
+    let owner: Option<u32> = std::fs::read_to_string("/tmp/stw-gpu.lock.owner")
+        .ok()
+        .and_then(|s| s.split_whitespace().next().and_then(|p| p.parse().ok()));
+    let mut pid = std::process::id();
+    let mut lock_held = false;
+    while pid > 1 && !lock_held {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        pid = stat.rsplit(')').next().and_then(|r| r.split_whitespace().nth(1)).and_then(|p| p.parse().ok()).unwrap_or(0);
+        lock_held = Some(pid) == owner;
+    }
+    let mut out = json!({
+        "tag": tag, "quick": quick,
+        "adapter": format!("{} ({})", gpu.adapter_info.name, gpu.adapter_info.driver_info),
+        "gpu_lock_parent": lock_held,
+        "loadavg_start": loadavg(),
+        "clock_mode": "unlocked",
+    });
+    let run_mode = |m: &str| mode == "all" || mode == m;
+    if run_mode("timer") {
+        out["timer"] = mode_timer(&gpu, &clk, quick);
+        eprintln!("timer: {}", out["timer"]);
+    }
+    if run_mode("record") {
+        out["record"] = mode_record(&gpu, &clk, quick);
+        eprintln!("record: {}", out["record"]);
+    }
+    if run_mode("vis") {
+        out["vis"] = mode_vis(&gpu, &clk, quick, &dir);
+        eprintln!("vis: {}", out["vis"]);
+    }
+    out["loadavg_end"] = json!(loadavg());
+    let path = dir.join("results.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&out).unwrap()).unwrap();
+    eprintln!("wrote {}", path.display());
+}

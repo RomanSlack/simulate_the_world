@@ -13,6 +13,15 @@ glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 pollster.workspace = true
 serde_json.workspace = true
+# Only for the `windowed` example; off by default so workspace builds do not pull winit.
+winit = { workspace = true, optional = true }
+
+[features]
+windowed-example = ["dep:winit"]
+
+[[example]]
+name = "windowed"
+required-features = ["windowed-example"]
 
 [lints]
 workspace = true

@@ -42,10 +42,26 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint cluster : SV_VulkanInstanceID)
     return o;
 }
 
-[shader("fragment")]
-void fs_main(VsOut i)
+void write_vis(VsOut i)
 {
     uint2 px = uint2(i.pos.xy);
     uint64_t v = (uint64_t(asuint(i.pos.z)) << 32) | uint64_t(i.id);
     InterlockedMax(vis[px.y * frame.size.x + px.x], v);
+}
+
+// Visibility decided by the atomic alone (no depth test).
+[shader("fragment")]
+void fs_main(VsOut i)
+{
+    write_vis(i);
+}
+
+// Same, but with the depth test (GreaterEqual, depth write) forced before the shader
+// runs, so occluded fragments skip the atomic. GreaterEqual keeps equal-depth
+// fragments, so the id tie-break stays the atomicMax rule.
+[shader("fragment")]
+[earlydepthstencil]
+void fs_main_early(VsOut i)
+{
+    write_vis(i);
 }

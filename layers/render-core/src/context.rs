@@ -41,7 +41,11 @@ pub struct ContextDesc {
 impl ContextDesc {
     /// The reference profile: discrete GPU with every [`REQUIRED_FEATURES`] feature.
     pub fn reference() -> Self {
-        Self { adapter: AdapterChoice::HighPerformance, required: REQUIRED_FEATURES, optional: wgpu::Features::empty() }
+        Self {
+            adapter: AdapterChoice::HighPerformance,
+            required: REQUIRED_FEATURES,
+            optional: wgpu::Features::SHADER_EARLY_DEPTH_TEST,
+        }
     }
     /// A software adapter with whatever subset of the reference features it has.
     pub fn software() -> Self {
