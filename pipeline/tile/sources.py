@@ -191,3 +191,22 @@ class Priority:
             out[need] = v
             idx[need] = np.where(np.isnan(v), -1, k)
         return out, idx
+
+
+class Shifted:
+    """A source corrected by the Fuse stage: heights(x) = source.heights(x + u) + bias, u = (east,
+    north) metres in the local tangent plane (pipeline/fuse/copernicus.py estimates u and bias)."""
+
+    def __init__(self, source, shift_e_m, shift_n_m, bias_m):
+        self.source, self.ue, self.un, self.bias = source, shift_e_m, shift_n_m, bias_m
+
+    def heights(self, lat, lon):
+        lat = np.asarray(lat, dtype=np.float64)
+        lon = np.asarray(lon, dtype=np.float64)
+        p = np.radians(lat)
+        e2 = 0.00669437999014
+        w = np.sqrt(1.0 - e2 * np.sin(p) ** 2)
+        m = 6378137.0 * (1.0 - e2) / w ** 3           # meridian radius of curvature
+        n = 6378137.0 / w                              # prime vertical
+        return self.source.heights(lat + np.degrees(self.un / m),
+                                   lon + np.degrees(self.ue / (n * np.cos(p)))) + self.bias

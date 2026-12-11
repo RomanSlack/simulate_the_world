@@ -56,7 +56,8 @@ def code_version():
                                capture_output=True, text=True, check=True).stdout.strip()
         return rev + ("+dirty" if dirty else "")
     except (OSError, subprocess.CalledProcessError):
-        return "unknown"
+        # no .git (e.g. a tools/remote copy on the pod): the caller states the revision
+        return os.environ.get("STW_CODE_VERSION", "unknown")
 
 
 def page_keys(face, plevel, pi, pj):
@@ -281,7 +282,7 @@ def order_pages(pages):
 
 class Builder:
     def __init__(self, name, source, sample_level, scale, items, profile, params, workers=8,
-                 chunk=32, top_level=0, log=print):
+                 chunk=32, top_level=0, log=print, fuse=None):
         self.root = BUILDS / name
         self.name, self.source = name, source
         self.sample_level, self.scale = sample_level, scale
@@ -289,8 +290,12 @@ class Builder:
             raise ValueError("scale must be a power of two (shared lattice)")
         self.items, self.profile, self.params = items, profile, params
         self.workers, self.chunk, self.top_level, self.log = workers, chunk, top_level, log
-        ident = json.dumps({"name": name, "params": params, "scale": scale, "sample_level": sample_level,
-                            "items": [it.checksum_digest() for it in items]}, sort_keys=True)
+        self.fuse = fuse        # Fuse stage record: bias table, un-human mask version (manifest)
+        ident = {"name": name, "params": params, "scale": scale, "sample_level": sample_level,
+                 "items": [it.checksum_digest() for it in items]}
+        if fuse is not None:
+            ident["fuse"] = fuse
+        ident = json.dumps(ident, sort_keys=True)
         self.build_hash = hashlib.sha256(ident.encode()).hexdigest()
         self.build_id = int(self.build_hash[:16], 16)
         for d in ("packs", "work"):
@@ -366,6 +371,7 @@ class Builder:
                              "nodata_u16": hpage.NODATA_U16},
             "world_frame": "ITRF2020 @ 2020.0, heights above WGS84 along the geodetic normal",
             "sources": [it.manifest_record() for it in self.items],
+            **({"fuse": self.fuse} if self.fuse is not None else {}),
             "levels": per_level,
             "total_pages": len(recs), "total_bytes": int(sum(r[8] for r in recs)),
             "index": {"file": "index.bin", "record": "<BBBBIIHHIQ32s4x layer,level,face,dtype,i,j,pack,codec,length,offset,sha256",
