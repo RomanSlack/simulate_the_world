@@ -109,6 +109,21 @@ pub enum TransientDesc {
     Texture { size: wgpu::Extent3d, format: wgpu::TextureFormat, usage: wgpu::TextureUsages },
 }
 
+/// How the graph spends timestamps (render-core spec "Timings for the bench").
+///
+/// Each timestamp costs about 2 us of GPU time on the reference machine
+/// (render-core-0002), so normal frames time pass groups and full per-pass timing is a
+/// profiling mode (lead decision, 2026-12-10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimingMode {
+    /// Passes assigned to a group with [`FrameGraph::set_timing_group`] that run
+    /// back to back share one begin/end pair, reported under the group name. Passes
+    /// without a group are timed on their own, as before. The default.
+    Groups,
+    /// Every pass gets its own pair (profiling).
+    PerPass,
+}
+
 /// What to do when a pass records more than `max_dispatches`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuardMode {
@@ -327,6 +342,9 @@ pub struct FrameGraph {
     pub guard: GuardMode,
     /// Per-pass timestamps (the frame bracket is always timed). Off only to measure overhead.
     pub pass_timestamps: bool,
+    /// Groups (default) or every pass; see [`TimingMode`].
+    pub timing: TimingMode,
+    groups: HashMap<&'static str, &'static str>,
     /// Frame pacing: before recording frame N, wait until frame N - this has finished on
     /// the GPU (what a swapchain does). Never waits on the previous frame unless set to 1.
     /// Default 3; at most `TIMER_SLOTS - 1` keeps every frame timed.
@@ -353,6 +371,8 @@ impl FrameGraph {
             last_start: None,
             guard: if cfg!(debug_assertions) { GuardMode::Panic } else { GuardMode::Report },
             pass_timestamps: true,
+            timing: TimingMode::Groups,
+            groups: HashMap::new(),
             max_frames_in_flight,
         }
     }
@@ -361,6 +381,14 @@ impl FrameGraph {
         let desc = pass.desc();
         self.entries.push(Entry { pass, desc });
         self.dirty = true;
+    }
+
+    /// Times `pass` as part of `group` in [`TimingMode::Groups`]. A run of passes with the
+    /// same group that are adjacent in execution order is one timed span named `group`
+    /// (if the group is split by other passes, its spans are summed). Name groups like
+    /// budget lines, e.g. `render.cull_visbuffer`.
+    pub fn set_timing_group(&mut self, pass: &'static str, group: &'static str) {
+        self.groups.insert(pass, group);
     }
 
     /// Makes a long-lived buffer visible to passes under `id` (a `ResourceId::Shared`).
@@ -511,17 +539,36 @@ impl FrameGraph {
         let mut report = FrameReport { frame_index: self.frame_index, ..Default::default() };
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("stw.frame") });
         self.timer.begin_frame(&mut encoder);
-        let Self { entries, order, res, timer, generation, pass_timestamps, guard, .. } = self;
-        for &i in order.iter() {
+        let Self { entries, order, res, timer, generation, pass_timestamps, guard, timing, groups, .. } = self;
+        // Timed spans: label of each pass's span, and whether it opens or closes one.
+        let label = |i: usize| match timing {
+            TimingMode::PerPass => entries[i].desc.name,
+            TimingMode::Groups => groups.get(entries[i].desc.name).copied().unwrap_or(entries[i].desc.name),
+        };
+        let labels: Vec<&'static str> = order.iter().map(|&i| label(i)).collect();
+        let mut span: Option<(u32, u32)> = None;
+        for (pos, &i) in order.iter().enumerate() {
             let entry = &mut entries[i];
             let desc = entry.desc;
-            let q = if *pass_timestamps { timer.pass(desc.name) } else { None };
+            let opens = pos == 0 || labels[pos - 1] != labels[pos];
+            let closes = pos + 1 == labels.len() || labels[pos + 1] != labels[pos];
+            if opens {
+                span = if *pass_timestamps { timer.reserve(labels[pos]) } else { None };
+            }
+            let q = span.and_then(|(b, e)| {
+                timer.query_set().map(|set| crate::timer::PassQueries {
+                    set,
+                    begin: if opens { b } else { u32::MAX },
+                    end: if closes { e } else { u32::MAX },
+                })
+            });
+            let w = |k: u32| (k != u32::MAX).then_some(k);
             let (dispatches, draws) = match desc.kind {
                 PassKind::Compute => {
-                    let tw = q.map(|q| wgpu::ComputePassTimestampWrites {
+                    let tw = q.filter(|_| opens || closes).map(|q| wgpu::ComputePassTimestampWrites {
                         query_set: q.set,
-                        beginning_of_pass_write_index: Some(q.begin),
-                        end_of_pass_write_index: Some(q.end),
+                        beginning_of_pass_write_index: w(q.begin),
+                        end_of_pass_write_index: w(q.end),
                     });
                     let mut pass = encoder
                         .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(desc.name), timestamp_writes: tw });
@@ -561,10 +608,10 @@ impl FrameGraph {
                         }),
                         stencil_ops: None,
                     });
-                    let tw = q.map(|q| wgpu::RenderPassTimestampWrites {
+                    let tw = q.filter(|_| opens || closes).map(|q| wgpu::RenderPassTimestampWrites {
                         query_set: q.set,
-                        beginning_of_pass_write_index: Some(q.begin),
-                        end_of_pass_write_index: Some(q.end),
+                        beginning_of_pass_write_index: w(q.begin),
+                        end_of_pass_write_index: w(q.end),
                     });
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some(desc.name),
@@ -587,8 +634,8 @@ impl FrameGraph {
                     (ctx.dispatches, ctx.draws)
                 }
                 PassKind::Copy => {
-                    if let Some(q) = q {
-                        encoder.write_timestamp(q.set, q.begin);
+                    if let Some(k) = q.and_then(|q| w(q.begin)) {
+                        encoder.write_timestamp(timer.query_set().unwrap(), k);
                     }
                     let mut ctx = PassContext {
                         gpu,
@@ -601,8 +648,8 @@ impl FrameGraph {
                     };
                     entry.pass.record(&mut ctx);
                     let counts = (ctx.dispatches, ctx.draws);
-                    if let Some(q) = q {
-                        encoder.write_timestamp(q.set, q.end);
+                    if let Some(k) = q.and_then(|q| w(q.end)) {
+                        encoder.write_timestamp(timer.query_set().unwrap(), k);
                     }
                     counts
                 }

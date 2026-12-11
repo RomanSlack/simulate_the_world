@@ -401,6 +401,228 @@ fn mode_vis(gpu: &GpuContext, clk: &ClockSampler, quick: bool, dir: &Path) -> Va
     Value::Object(result)
 }
 
+// ---- raster path experiment (render-core-0005, open question 10) ------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ExpKind {
+    /// Library path: non-indexed, 384 vertex invocations per cluster.
+    NonIndexed,
+    /// Same, fragment shader without the atomic (diagnostic).
+    NoAtomic,
+    /// One instanced indexed draw with a shared 384-index list (heightfield only).
+    Inst,
+    /// One indexed draw per cluster through multi-draw indirect.
+    Mdi,
+}
+
+struct ExpClear;
+impl stw_render_core::Pass for ExpClear {
+    fn desc(&self) -> stw_render_core::PassDesc {
+        stw_render_core::PassDesc { name: "exp.clear", kind: stw_render_core::PassKind::Copy, reads: &[], writes: &[vis::VIS_BUFFER], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut stw_render_core::PassContext) {
+        let r = ctx.resources;
+        ctx.encoder().clear_buffer(r.buffer(vis::VIS_BUFFER), 0, None);
+    }
+}
+
+struct ExpRaster {
+    kind: ExpKind,
+    pipeline: wgpu::RenderPipeline,
+    bgl: wgpu::BindGroupLayout,
+    bind: Option<(u64, wgpu::BindGroup)>,
+    index: wgpu::Buffer,
+    cmds: wgpu::Buffer,
+    count: wgpu::Buffer,
+    clusters: u32,
+}
+
+impl ExpRaster {
+    fn new(gpu: &GpuContext, kind: ExpKind, set: &vis::ClusterSet) -> Self {
+        use wgpu::util::DeviceExt;
+        let main = gpu.shader_module("vis_raster", stw_render_core::spirv::VIS_RASTER);
+        let exp = gpu.shader_module("vis_raster_exp", stw_render_core::spirv::VIS_RASTER_EXP);
+        let (vm, fm) = match kind {
+            ExpKind::NonIndexed => (&main, &main),
+            ExpKind::NoAtomic => (&main, &exp),
+            _ => (&exp, &exp),
+        };
+        let (vs, fs) = match kind {
+            ExpKind::NonIndexed => ("vs_main", "fs_main"),
+            ExpKind::NoAtomic => ("vs_main", "fs_noatomic"),
+            ExpKind::Inst => ("vs_indexed_inst", "fs_prim"),
+            ExpKind::Mdi => ("vs_indexed_mdi", "fs_prim"),
+        };
+        let entry = |b, ty| wgpu::BindGroupLayoutEntry {
+            binding: b,
+            visibility: if b == 5 { wgpu::ShaderStages::FRAGMENT } else { wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT },
+            ty: wgpu::BindingType::Buffer { ty, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let ro = wgpu::BufferBindingType::Storage { read_only: true };
+        let bgl = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                entry(0, wgpu::BufferBindingType::Uniform),
+                entry(1, ro),
+                entry(2, ro),
+                entry(3, ro),
+                entry(4, ro),
+                entry(5, wgpu::BufferBindingType::Storage { read_only: false }),
+            ],
+        });
+        let layout = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
+        });
+        let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("exp.raster"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: vm, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState { module: fm, entry_point: Some(fs), compilation_options: Default::default(), targets: &[] }),
+            multiview_mask: None,
+            cache: None,
+        });
+        // Index lists: shared (first cluster's topology) or every cluster's, as u16 local indices.
+        let unpack = |t: u32| [(t & 0xff) as u16, ((t >> 8) & 0xff) as u16, ((t >> 16) & 0xff) as u16];
+        let idx: Vec<u16> = match kind {
+            ExpKind::Inst => {
+                let h = set.headers[0];
+                set.triangles[h.index_offset as usize..(h.index_offset + h.triangle_count) as usize].iter().flat_map(|&t| unpack(t)).collect()
+            }
+            _ => set.triangles.iter().flat_map(|&t| unpack(t)).collect(),
+        };
+        let index = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("exp.index"),
+            contents: bytemuck::cast_slice(&idx),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let cmds: Vec<[u32; 5]> = set
+            .headers
+            .iter()
+            .enumerate()
+            .map(|(c, h)| [h.triangle_count * 3, 1, h.index_offset * 3, h.vertex_offset, c as u32])
+            .collect();
+        let cmds = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("exp.cmds"),
+            contents: bytemuck::cast_slice(&cmds),
+            usage: wgpu::BufferUsages::INDIRECT,
+        });
+        let n = set.headers.len() as u32;
+        let count = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("exp.count"),
+            contents: bytemuck::cast_slice(&[n]),
+            usage: wgpu::BufferUsages::INDIRECT,
+        });
+        Self { kind, pipeline, bgl, bind: None, index, cmds, count, clusters: n }
+    }
+}
+
+impl stw_render_core::Pass for ExpRaster {
+    fn desc(&self) -> stw_render_core::PassDesc {
+        use stw_render_core::{DepthTarget, PassKind, RasterTargets};
+        stw_render_core::PassDesc {
+            name: "exp.raster",
+            kind: PassKind::Raster(RasterTargets { color: &[], depth: Some(DepthTarget { id: vis::VIS_DEPTH, clear: Some(0.0) }) }),
+            reads: &[vis::FRAME_UNIFORMS, vis::FRAME_ANCHORS, vis::CLUSTER_HEADERS, vis::CLUSTER_VERTICES, vis::CLUSTER_TRIANGLES, vis::VIS_BUFFER],
+            writes: &[vis::VIS_BUFFER],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut stw_render_core::PassContext) {
+        let r = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let ids = [vis::FRAME_UNIFORMS, vis::FRAME_ANCHORS, vis::CLUSTER_HEADERS, vis::CLUSTER_VERTICES, vis::CLUSTER_TRIANGLES, vis::VIS_BUFFER];
+            let entries: Vec<wgpu::BindGroupEntry> =
+                ids.iter().enumerate().map(|(i, id)| wgpu::BindGroupEntry { binding: i as u32, resource: r.binding(*id) }).collect();
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.bgl, entries: &entries });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let bg = &self.bind.as_ref().unwrap().1;
+        let mut p = ctx.raster();
+        p.set_pipeline(&self.pipeline);
+        p.set_bind_group(0, bg, &[]);
+        match self.kind {
+            ExpKind::NonIndexed | ExpKind::NoAtomic => p.draw(0..vis::MAX_TRIANGLES * 3, 0..self.clusters),
+            ExpKind::Inst => {
+                p.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint16);
+                p.draw_indexed(0..vis::MAX_TRIANGLES * 3, 0, 0..self.clusters);
+            }
+            ExpKind::Mdi => {
+                p.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint16);
+                p.multi_draw_indexed_indirect_count(&self.cmds, 0, &self.count, 0, self.clusters);
+            }
+        }
+    }
+}
+
+fn mode_rasterexp(clk: &ClockSampler, quick: bool) -> Value {
+    let extra = wgpu::Features::PRIMITIVE_INDEX | wgpu::Features::INDIRECT_FIRST_INSTANCE;
+    let gpu = GpuContext::new(&stw_render_core::ContextDesc {
+        required: stw_render_core::REQUIRED_FEATURES | extra,
+        ..stw_render_core::ContextDesc::reference()
+    })
+    .expect("reference device with PRIMITIVE_INDEX and INDIRECT_FIRST_INSTANCE");
+    let (w, h) = (1920u32, 1080u32);
+    let secs = if quick { 2.0 } else { 6.0 };
+    let mut out = serde_json::Map::new();
+    let scenes = [("terrain_4px", scene::terrain_grid(w, h, 4.0, 30_000.0)), ("fixed_clusters", scene::fixed_clusters(1, 10_000, w, h))];
+    for (sname, (set, vp)) in scenes {
+        let mut reference_hash = None;
+        let mut rows = serde_json::Map::new();
+        // Two interleaved rounds per variant.
+        for round in 0..2 {
+            for kind in [ExpKind::NonIndexed, ExpKind::NoAtomic, ExpKind::Inst, ExpKind::Mdi] {
+                if kind == ExpKind::Inst && sname != "terrain_4px" {
+                    continue;
+                }
+                let mut g = new_graph(&gpu, 8);
+                vis::create_resources(&mut g, &gpu, w, h);
+                vis::upload_clusters(&mut g, &gpu, &set);
+                vis::write_uniforms(&g, &gpu, vp, w, h, 0);
+                register_pass(&mut g, Box::new(ExpClear));
+                register_pass(&mut g, Box::new(ExpRaster::new(&gpu, kind, &set)));
+                g.run_frame(&gpu).unwrap();
+                let buf = vis::read_vis_buffer(&mut g, &gpu);
+                let errs = gpu.take_errors();
+                assert!(errs.is_empty(), "{kind:?}: {errs:?}");
+                let hsh = vis::hash(&buf);
+                if kind == ExpKind::NonIndexed {
+                    reference_hash = Some(hsh);
+                }
+                BusyPass::import_buffer(&mut g, &gpu, TA, 1 << 20);
+                register_pass(&mut g, Box::new(BusyPass::new(&gpu, "bench.ballast", TA, &[], &[TA], 1 << 20, 2048)));
+                let warm = warm_up(&mut g, &gpu, clk);
+                let t0 = clk.now();
+                let (timings, _) = run_for(&mut g, &gpu, secs);
+                let t1 = clk.now();
+                let ms: Vec<f64> = timings.iter().skip(5).filter_map(|t| t.passes.iter().find(|p| p.0 == "exp.raster").map(|p| p.1)).collect();
+                let row = json!({
+                    "raster_ms": stats(&ms), "same_as_nonindexed": Some(hsh) == reference_hash || kind == ExpKind::NoAtomic,
+                    "warm": warm, "power": clk.window(t0, t1),
+                });
+                eprintln!("rasterexp {sname} {kind:?} round {round}: p50 {:.4} {}", pct(&ms, 0.5), row["same_as_nonindexed"]);
+                rows.insert(format!("{kind:?}_r{round}"), row);
+            }
+        }
+        rows.insert("clusters".into(), json!(set.headers.len()));
+        rows.insert("triangles".into(), json!(set.triangle_count()));
+        out.insert(sname.into(), Value::Object(rows));
+    }
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+    Value::Object(out)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).cloned().unwrap_or_else(|| "all".into());
@@ -445,6 +667,9 @@ fn main() {
     if run_mode("vis") {
         out["vis"] = mode_vis(&gpu, &clk, quick, &dir);
         eprintln!("vis: {}", out["vis"]);
+    }
+    if mode == "rasterexp" {
+        out["rasterexp"] = mode_rasterexp(&clk, quick);
     }
     out["loadavg_end"] = json!(loadavg());
     let path = dir.join("results.json");

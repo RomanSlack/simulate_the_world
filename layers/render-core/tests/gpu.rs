@@ -167,3 +167,60 @@ fn visibility_buffer_matches_cpu_reference_and_is_deterministic() {
     assert!(c.mismatch_frac() <= 0.001, "{c:?}");
     assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
 }
+
+/// Culled (frustum + two-pass Hi-Z) and brute-force renders of the fixed-clusters scene
+/// (high depth complexity) must give the same visibility buffer, with and without history.
+#[test]
+fn culling_has_no_false_negatives_on_fixed_clusters() {
+    use stw_render_core::cull::{self, CullMode};
+    let (w, h) = (480, 270);
+    let gpu = GpuContext::headless().unwrap();
+    let (set, view_proj) = scene::fixed_clusters(7, 2000, w, h);
+    let mut g = FrameGraph::new(&gpu, 16);
+    let n = set.headers.len() as u32;
+    let mut c = cull::add_culled_visibility(&mut g, &gpu, w, h, n);
+    vis::upload_clusters(&mut g, &gpu, &set);
+    assert_eq!(
+        g.execution_order(&gpu).unwrap(),
+        [
+            "render.vis_clear",
+            "render.cull_reset",
+            "render.cull_main",
+            "render.vis_raster_hw",
+            "render.cull_hzb",
+            "render.cull_post",
+            "render.vis_raster_hw_post",
+            "render.vis_resolve"
+        ]
+    );
+    let all: Vec<u32> = (0..n).collect();
+    c.set_candidates(&g, &gpu, &all);
+    let delta = glam::Vec3::ZERO;
+    c.set_camera(&g, &gpu, view_proj, delta, CullMode::DrawAll, 0);
+    g.run_frame(&gpu).unwrap();
+    let brute = vis::read_vis_buffer(&mut g, &gpu);
+    let s0 = c.read_stats(&mut g, &gpu);
+    assert_eq!(s0.drawn_main, n);
+    // The brute-force culled path matches the CPU reference like the unculled path.
+    let (reference, _) = vis::cpu_reference(&set, view_proj, w, h);
+    assert!(vis::compare(&brute, &reference, w, h).mismatch_frac() <= 0.001);
+
+    c.reset_history();
+    let mut stats = Vec::new();
+    for frame in 1..4 {
+        c.set_camera(&g, &gpu, view_proj, delta, CullMode::FrustumOcclusion, frame);
+        g.run_frame(&gpu).unwrap();
+        let culled = vis::read_vis_buffer(&mut g, &gpu);
+        let s = c.read_stats(&mut g, &gpu);
+        let diff = brute.iter().zip(&culled).filter(|(a, b)| a != b).count();
+        eprintln!("frame {frame}: {s:?}, false negatives {diff} px");
+        assert_eq!(diff, 0, "frame {frame}");
+        assert_eq!(s.overflow, 0);
+        stats.push(s);
+    }
+    // No history on the first frame: nothing goes to the post pass. Later frames cull
+    // most of the depth complexity in the main pass.
+    assert_eq!(stats[0].drawn_post + stats[0].occluded, 0);
+    assert!(stats[2].occluded > n / 4, "{:?}", stats[2]);
+    assert!(gpu.take_errors().is_empty(), "{:?}", gpu.take_errors());
+}
