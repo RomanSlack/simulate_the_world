@@ -6,7 +6,9 @@ Segments every annotated photo of spike S5c's manifest (spikes/s5c-crown-density
 references-manifest.json, 14 used) plus this layer's additions
 (eval/references-tc0010.json) with the shared `silhouette.photo_mask`, and writes
 $STW_DATA/bench/refs/heldout/trees-conifer/refstats-tc0010.json (score with
-TC_REFSTATS=refstats-tc0010.json). refstats-s5c.json is never touched. --check only
+TC_REFSTATS=refstats-tc0010.json). Adding the owner-supplied photos of
+eval/references-tc0012.json (trees-conifer-0012) gives refstats-tc0012.json
+(TC_REFSTATS=refstats-tc0012.json). refstats-s5c.json is never touched. --check only
 verifies that the S5c photos reproduce refstats-s5c.json.
 
 Photos are evaluation only: they live under $STW_DATA, never in git or the gallery,
@@ -27,7 +29,7 @@ import silhouette as S
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("STW_DATA", "/data/stw"))
 REFDIR = DATA / "bench" / "refs" / "heldout" / "trees-conifer"
-MANIFESTS = [HERE.parents[2] / "spikes" / "s5c-crown-density" / "references-manifest.json", HERE / "references-tc0010.json"]
+MANIFESTS = [HERE.parents[2] / "spikes" / "s5c-crown-density" / "references-manifest.json", HERE / "references-tc0010.json", HERE / "references-tc0012.json"]
 
 
 def rows_for(manifest):
@@ -62,7 +64,12 @@ def main():
     if "--check" in sys.argv:
         return
     rows = s5c + rows_for(MANIFESTS[1])
-    out = REFDIR / "refstats-tc0010.json"
+    write(rows, "refstats-tc0010.json")
+    write(rows + rows_for(MANIFESTS[2]), "refstats-tc0012.json")
+
+
+def write(rows, name):
+    out = REFDIR / name
     out.write_text(json.dumps(rows, indent=1).replace("NaN", "null"))
     for split in ("tune", "holdout"):
         sel = [r for r in rows if r["split"] == split]

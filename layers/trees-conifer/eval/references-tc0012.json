@@ -1,0 +1,79 @@
+{
+ "about": "trees-conifer-0012: owner-supplied photos (dropped 2026-12-11 in $STW_DATA/inbox/fir-photos/), added to the evaluation-only held-out reference set. Owner-supplied, licence unknown, evaluation-only: web images of unknown provenance, so they stay under $STW_DATA/bench/refs/heldout/trees-conifer/ on this machine and the pod, never in git, never in the gallery (no crops, masks or overlays of them either), never textures. Every photo is held out; the gate stays on S5c's 6 held-out photos (lead decision), these only enter the secondary extended set (refstats-tc0012.json). Annotations are pixels in the file; clean_rel is the relative crown height range where the existing photo_mask segmentation sees only this crown against sky (checked on the mask rows). Species is the owner's label (fir), not verified: at 435 to 468 px wide the photos cannot separate Abies lasiocarpa from other western firs. Screening of the 4 dropped files is recorded below (accepted here, rejected under rejected_on_inspection).",
+ "photos": [
+  {
+   "file": "abla-24.jpg",
+   "species": "Abies lasiocarpa",
+   "species_verified": false,
+   "inbox_file": "images (3).jpeg",
+   "sha256": "e366790f2270eda01f3d1f82f7b12ef28b62c8c329569153e4ef6de6ded0e22e",
+   "source_url": null,
+   "author": "unknown (owner-supplied web image)",
+   "licence": "owner-supplied, licence unknown, evaluation-only",
+   "licence_url": null,
+   "width": 435,
+   "height": 704,
+   "top_xy": [
+    213,
+    22
+   ],
+   "base_xy": [
+    236,
+    703
+   ],
+   "base_visible": false,
+   "left_x": 47,
+   "right_x": 375,
+   "clean_rel": [
+    0.42,
+    1.0
+   ],
+   "background": "overcast sky above 0.42; forested hillside, a small fir and meadow grass below",
+   "open_grown": true,
+   "split": "holdout",
+   "notes": "Single open-grown fir in a wet meadow, whole crown from base to tip, overcast white sky. Base hidden in tall grass; base_xy is the frame bottom on the stem (about 681 px tree height). Below 0.35 of height a dark forested hillside on the left and meadow grass segment as tree (solid band in the mask), so whole-tree metrics are not used. A small fir behind the right side reaches 0.41 of height and joins the mask through the forest band; it moves the 0.4 to 0.5 bin gap from 0.33 to 0.37, so clean_rel starts at 0.42 (the bin is dropped). Clean bins 0.5 to 1.0: gaps 0.26 / 0.34 / 0.18 / 0.26 / 0.31, widths 0.285 / 0.193 / 0.176 / 0.102 / 0.068 of height, inside the range of the 15 earlier photos; the upper crown is on the dense side (0.7 to 0.8 bin gap 0.18, below all 15)."
+  },
+  {
+   "file": "abla-25.jpg",
+   "species": "Abies lasiocarpa",
+   "species_verified": false,
+   "inbox_file": "images (2).jpeg",
+   "sha256": "fefa925419022e81c50ea73d9b28a72eafcfe5ae526793098c8137cc05e3443c",
+   "source_url": null,
+   "author": "unknown (owner-supplied web image)",
+   "licence": "owner-supplied, licence unknown, evaluation-only",
+   "licence_url": null,
+   "width": 468,
+   "height": 655,
+   "top_xy": [
+    93,
+    55
+   ],
+   "base_xy": [
+    125,
+    595
+   ],
+   "base_visible": false,
+   "left_x": 72,
+   "right_x": 248,
+   "clean_rel": [
+    0.38,
+    1.0
+   ],
+   "background": "blue sky with cirrus above 0.37; distant forested ridge, pumice slope and shrubs below",
+   "open_grown": true,
+   "split": "holdout",
+   "notes": "Open fir on a volcanic pumice slope, wind-shaped: narrow, sparse spire with the lower branches flagged to the right. Atypical for the Wasatch target but a real open-grown crown. Base hidden by red shrubs; base_xy is the stem where the shrubs start (about 540 px tree height). The distant forested ridge starts at 0.37 of height (mask rows checked) and segments as tree below it, so clean_rel is 0.38 to 1.0 and whole-tree metrics are not used. Clean bins 0.4 to 1.0: gaps 0.41 / 0.52 / 0.51 / 0.30 / 0.33 / 0.32 (mid-third gap 0.48, above all 15 earlier photos, max 0.47), widths 0.172 / 0.070 / 0.070 / 0.054 / 0.035 / 0.035 of height (narrow, like abla-10's top)."
+  }
+ ],
+ "rejected_on_inspection": [
+  {
+   "source": "inbox abies_lasiocarpa.jpg (sha256 c23d60f7fa7e3cbcdc81dea367fdac46defec7486a83fbd706cf32b647411879)",
+   "reason": "duplicate of abla-10.jpg (tune): luminance correlation 0.999 at 60x80 px; already in the set"
+  },
+  {
+   "source": "inbox images.jpeg (sha256 22203a1d075418f3d5e0664ded1718bc36b061008ed82ccfd7cb7007195b43b9)",
+   "reason": "clump of 4 to 5 fir leaders side by side, not one crown. photo_mask segments the clean upper part (0.6 to 1.0 of height, above the forested ridge and snowy peaks) without background leaks, but the width profile measures the clump: top-tenth width 0.117 of height vs 0.021 to 0.082 in all 15 earlier photos, and the sky between leaders counts as crown gap. Same reason as S5c's abla-12 and abla-19 (merged tops). Lower 0.6 against forest."
+  }
+ ]
+}

@@ -2,14 +2,6 @@
   "_comment": "Things only the owner can do. tools/needs-you.py renders this to $STW_DATA/inbox/index.html every minute. Agents and the lead add or close items here.",
   "items": [
     {
-      "id": "fir-photos",
-      "title": "Photos of whole subalpine firs",
-      "why": "Tree realism is scored against photos. Open photo collections have almost no whole, open-grown subalpine fir crowns against sky (1 usable out of about 5,700 screened), so the score is unstable.",
-      "do": "Photograph at least 3 subalpine firs that grow in the open (not in a dense stand), from the side, whole tree from base to tip, with plain sky behind it. Wasatch (Twin Peaks, Brighton, Alta) is ideal. Phone photos are fine. Several trees beat several angles of one tree. Put the location in the filename if you can.",
-      "drop": "fir-photos",
-      "need_files": 3
-    },
-    {
       "id": "gpu-clocks",
       "title": "Pin the GPU clock (one-time, needs your password)",
       "why": "The GPU drops to a low power state between frames, which makes timings jump around by up to 4x. Locking the clock makes every speed number trustworthy.",
