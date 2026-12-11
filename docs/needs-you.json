@@ -2,27 +2,12 @@
   "_comment": "Things only the owner can do. tools/needs-you.py renders this to $STW_DATA/inbox/index.html every minute. Agents and the lead add or close items here.",
   "items": [
     {
-<<<<<<< HEAD
-      "id": "fir-photos",
-      "title": "Photos of whole subalpine firs",
-      "why": "Tree realism is scored against photos. Open photo collections have almost no whole, open-grown subalpine fir crowns against sky (1 usable out of about 5,700 screened), so the score is unstable.",
-      "do": "Photograph at least 3 subalpine firs that grow in the open (not in a dense stand), from the side, whole tree from base to tip, with plain sky behind it. Wasatch (Twin Peaks, Brighton, Alta) is ideal. Phone photos are fine. Several trees beat several angles of one tree. Put the location in the filename if you can.",
-      "drop": "fir-photos",
+      "id": "fir-photos-lower",
+      "title": "Fir photos showing the LOWER crown against sky",
+      "why": "Thanks for the last batch: 2 of 4 were usable, but only their upper crowns are clean (forest or grass sits behind the lower branches). The lower crown is exactly where the model and photos disagree, so it is still judged on only 3 photos.",
+      "do": "Photograph subalpine firs that stand alone, from the side and slightly below, so the whole tree including the lowest branches and the trunk base has open sky or snow behind it (a ridge or meadow edge works well). Whole tree in frame, one tree per photo, full resolution from your phone (not web thumbnails). 3 or more.",
+      "drop": "fir-photos-lower",
       "need_files": 3
-=======
-      "id": "gpu-clocks",
-      "title": "Pin the GPU clock (one-time, needs your password)",
-      "why": "The GPU drops to a low power state between frames, which makes timings jump around by up to 4x. Locking the clock makes every speed number trustworthy.",
-      "do": "Run in a terminal: sudo nvidia-smi -pm 1 && sudo nvidia-smi -lgc 2500,2835   (undo any time with: sudo nvidia-smi -rgc)",
-      "check": "persistence"
-    },
-    {
-      "id": "microscope",
-      "title": "Decide: what the microscope shows of a grass blade",
-      "why": "At the cell level there are two honest looks. Reflected light shows the intact blade you flew down to (darker, mostly surface). A peel shows the pretty see-through cell layer, but that means cutting a layer off the blade (a recorded world event).",
-      "do": "Write 'microscope: reflected' or 'microscope: peel' in answers.txt (or tell me in chat). Default if you say nothing: reflected light at 10x.",
-      "answer_key": "microscope"
->>>>>>> trees-conifer/0012-owner-photos
     }
   ]
 }
