@@ -203,18 +203,28 @@ fn pool_runs_off_the_calling_thread_in_priority_order() {
     let world = Arc::new(World::from_events(toy_events(60, 9), SimTime(i64::MAX / 2), B3::default()).unwrap());
     let mut reg = SimRegistry::new();
     reg.register(Box::new(ToyWalk::default()));
-    let pool = ReplayPool::new(world.clone(), Arc::new(reg), Arc::new(Cache::memory()), stw_world_state::pool::DEFAULT_WORKERS);
-    assert_eq!(pool.workers(), 2);
+    let reg = Arc::new(reg);
+    let jobs = || world.targets().iter().enumerate().map(|(k, t)| (t.clone(), world.present, [Tier::P1, Tier::P2, Tier::P0][k % 3]));
     let me = std::thread::current().id();
-    for (k, t) in world.targets().iter().enumerate() {
-        pool.request(t.clone(), world.present, [Tier::P1, Tier::P2, Tier::P0][k % 3]);
-    }
+
+    // Default pool: 2 workers, never the calling thread.
+    let pool = ReplayPool::new(world.clone(), reg.clone(), Arc::new(Cache::memory()), stw_world_state::pool::DEFAULT_WORKERS);
+    assert_eq!(pool.workers(), 2);
+    pool.request_many(jobs());
     pool.wait_idle();
     let ready = pool.poll();
     assert_eq!(ready.len(), 60);
     assert!(ready.iter().all(|r| r.worker != me && r.result.is_ok()));
     assert!(pool.poll().is_empty());
-    // With 2 workers started while requests were still arriving the order is
-    // not strict at the start; the last finished jobs must be P1.
-    assert!(ready[ready.len() - 5..].iter().all(|r| r.tier == Tier::P1));
+
+    // Priority: with one worker and one batch, completion order is pop order,
+    // P0 then P2 then P1. (With 2 workers, completion order also depends on
+    // job length, and enqueuing one by one let workers drain the queue as it
+    // filled: both made an order check flaky at load average 50.)
+    let pool = ReplayPool::new(world.clone(), reg, Arc::new(Cache::memory()), 1);
+    pool.request_many(jobs());
+    pool.wait_idle();
+    let tiers: Vec<Tier> = pool.poll().iter().map(|r| r.tier).collect();
+    let expect: Vec<Tier> = [Tier::P0, Tier::P2, Tier::P1].iter().flat_map(|&t| std::iter::repeat_n(t, 20)).collect();
+    assert_eq!(tiers, expect);
 }

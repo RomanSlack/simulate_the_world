@@ -1,6 +1,6 @@
 # Layer: World state (`world-state`)
 
-**Maturity:** M1 (Specced). No code yet. Spike S5 ([spikes/s5-tree-growth/README.md](../../spikes/s5-tree-growth/README.md)) measured the first replayable simulation.
+**Maturity:** M1 (Specced), with headless code: crate `stw-world-state` (schema, address index, replay engine, cache, worker pool; `world-state-0002` to `0004`) and Two Trees slice 1 (`bench/worlds/two-trees/`, replayed by `trees-conifer/growth@1`, `world-state-0005`). Not in the engine yet. Spike S5 ([spikes/s5-tree-growth/README.md](../../spikes/s5-tree-growth/README.md)) measured the first replayable simulation.
 **Bands:** all (B0-B6). Changes can target a region seen from orbit or one limb of one tree.
 **Depends on:** `procgen-core` (keys, `seed4`, `generator_version`), `core-coords` (`SimTime`), `planet-shape` (anchor positions to ECEF for bookmarks). Each simulation's code lives in its owning layer (`trees-conifer`, `terrain`, ...) and registers through this layer's `Sim` trait.
 **Depended on by:** every generator that accepts `events` (ADR 0002 point 3 as amended by ADR 0006), `streaming` (per-node event flags and state handles, prefetch), `flight-camera` (bookmarks, `flight-camera-0010` fly-to), `bench` (replay determinism test), `time-slider` (state at a chosen `SimTime`).
@@ -157,8 +157,8 @@ Rules:
 
 ### Address index
 
-- All event targets sorted by a per-face Morton code of their anchor in finest units: sort key `face << 64 | morton(I, J)` (u128, CPU). A cell's footprint is one contiguous Morton range, so "does this node's subtree contain events?" is two binary searches: about 20 comparisons for 10^6 events.
-- Region events are few; their cells sit in a hash set and a node checks its ancestors (at most 33 lookups) only when the subtree query hits.
+- All event targets sorted by a per-face Morton code of their anchor in finest units. A cell's footprint is one contiguous Morton range, so "does this node's subtree contain events?" is a range query. As built (`world-state-0003`): one sorted u64 array per face plus a radix table over the top log2(n) Morton bits, so the first code >= the range start is one table read and a short scan; empty buckets and whole-bucket ranges answer from the table alone. (A single u128 array with binary search measured p99 3.2 us, see `experiments.jsonl`.)
+- Region events are few; their cells sit in a hash set. **Correction:** the original text said a node checks its ancestors "only when the subtree query hits". That is wrong: a node inside a region has no point events of its own, so the subtree query misses and the inherited region would be lost. As built, a 33-bit mask of levels that hold region events limits the ancestor walk to those levels, for every node.
 - Queried once per **newly allocated** node on the CPU (S1b: CPU slot allocation handles about 750 allocations per frame at 2 px), never per frame per node. The resulting flags go into the node record, so GPU selection and generation see them for free.
 
 ### Consistency (ADR 0007 point 6)
@@ -337,6 +337,8 @@ Guarantees:
 
 **Disk:** logs about 150 B (minimal) to 1 KB (hermetic grow with captured neighbours) per event (S5 and examples above); cache 2 GB default LRU under `$STW_DATA/cache/world-state/` (about 3,400 trees at 0.59 MB), pinned states exempt.
 
+**Measured (`world-state-0005`):** the replayable state of growth@1 is larger than the 1.25 MB compact form assumed above, because replay needs the buds too (f64 directions) and keeps 24 B nodes: the 80-year Twin Peaks fir (97,810 segments) is **3.06 MB raw, 1.96 MB in the cache file** (zstd level 3). Loading it from a warm page cache (read, zstd decode, BLAKE3 check) took **p50 10.3 ms, p99 47.3 ms**, plus 5.3 ms p50 to decode into the simulation's structures (200 loads, load average 45 on 16 threads, so the tail is contention). Write 189 ms. The compact render form (S5 `encode_compact`, 0.59 MB) remains the upload format; the replay state and the render form are different things, and the budget numbers above about VRAM refer to the render form.
+
 ### Replay cost budget at flight speed
 
 The question ADR 0007's "how we would know we were wrong" asks: can replay keep up with the camera?
@@ -344,7 +346,7 @@ The question ADR 0007's "how we would know we were wrong" asks: can replay keep 
 - **Approach.** A grown tree must be fully materialized by `d_full` = 1.5 km (8.7 px tall at 1080p). Flight is capped at v/d <= R = 4.47 /s (`flight-camera`), so going from distance d_pre to d_full takes at least ln(d_pre / d_full) / R. A cold replay of cost c needs d_pre = d_full x e^(R c).
   - Lone tree, c = 0.39 s: **d_pre = 8.6 km**. Fine: P2 prefetch inside about 9 km of the predicted camera.
   - Stand of 25, c = 2.2 s (16 threads): d_pre = 1.5 km x e^9.8 = 28,000 km at the cap. Impossible on approach at the cap, so **stands are P0 or P1 work** (materialized at load), or come from the disk cache. At the Dive's own rate (v/d of 0.5 to 0.8 /s, `flight-camera`), d_pre = 8.7 km, which works.
-  - From the disk cache, c = about 2 ms (0.59 MB read plus decompressing 1.25 MB; estimate, `world-state-0004` measures it): d_pre = 1.51 km, effectively no prefetch needed.
+  - From the disk cache, c = about 2 ms (0.59 MB read plus decompressing 1.25 MB; estimate). **Measured in `world-state-0005`: about 16 ms p50** (10.3 ms load of a 1.96 MB file plus 5.3 ms decode, loaded machine): d_pre = 1.5 km x e^0.07 = 1.61 km, still effectively no prefetch. The lateral-flight cached limit below drops from about 750 to about 90 per km^2 per 2 workers at that cost; shrinking the replay state (f32 bud directions are not allowed, but quantized integer directions are) is the lever if that matters.
 - **Lateral flight** at 447 m/s, 100 m above ground (`stress-1000mph-100m`): new targets enter a disk of radius d_pre at 2 x d_pre x 0.447 km/s.
   - Cold, d_pre = 8.6 km: 7.7 km^2/s. With 2 workers and c = 0.39 s, sustainable **promoted density <= 0.67 per km^2**.
   - Cached, d_pre = 1.5 km: 1.34 km^2/s, with c = 2 ms, **<= 750 per km^2**.
@@ -366,15 +368,15 @@ Defined here, run by `bench` (it joins the hygiene stage of the gate, before per
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| `world-state.replay_determinism_pass` (data-accuracy test) | `bench/worlds/two-trees`, clean cache, 1 and N threads, 2 processes | 100% identical and equal to `expect` | not measured in this layer; S5 spike: identical on 1, 2, 7, 16 threads, one machine |
-| `world-state.sim_golden_drift` (hygiene) | per-version fixtures in owning layers | 0 changed hashes | not measured |
+| `world-state.replay_determinism_pass` (data-accuracy test) | `bench/worlds/two-trees`, clean cache, 1 and N threads, 2 processes | 100% identical and equal to `expect` | **100%** (2/2 targets, 1 and 12 threads (all the process may use), two processes, debug-with-opt and release builds agree; one machine). Test `layers/trees-conifer/tests/two_trees.rs` |
+| `world-state.sim_golden_drift` (hygiene) | per-version fixtures in owning layers | 0 changed hashes | **0** for `trees-conifer/growth@1` (`tests/growth_v1.rs`: the port reproduces S5's own hashes for the 3x3 stand at 45 years and the lone tree at 80) |
 | `world-state.empty_log_identity` (hygiene) | `dive-orbit-to-valley` frames 0, 1000, 3000, empty manifest vs layer disabled | identical node hashes | not measured |
 | `world-state.merge_order_independence` (correctness) | property test: 10^4 random logs with duplicates, forks, orphans; permuted file order, same manifest | identical `world_id`, histories, reports | not measured |
 | `world-state.replay_misses` (perf, gate) | `flyto-two-trees` (flight-camera-0010) and `stress-1000mph-100m` with a synthetic promoted set at 0.5 per km^2 cold and 500 per km^2 cached | 0 frames with a promoted target inside `d_full` lacking state | not measured |
-| `world-state.cold_replay_s` (perf reference) | 80-year lone `abies-lasiocarpa`, 1 core | <= 1.0 s | **0.39 s** (S5 spike code, load 19 to 27) |
+| `world-state.cold_replay_s` (perf reference) | 80-year lone `abies-lasiocarpa`, 1 core | <= 1.0 s | **1.19 s** Twin Peaks fir (80 y, open grown), 1.83 s Brighton fir (65 y, 3 neighbours), release, 1-thread pool, **load average 54** (S5: 0.39 s at load 19 to 27; S5's own binary took 1.37 s for the same 80-year tree in this session, so the port is not slower). Not trustworthy until rerun idle |
 | `world-state.main_thread_ms_p99` (perf) | `stress-1000mph-100m` | <= 0.1 ms | not measured |
-| `world-state.index_query_ns_p99` (perf) | microbench, 10^6 events | <= 200 ns | not measured |
-| `world-state.event_bytes` (size) | Two Trees log, canonical JSON | <= 1 KB per hermetic `grow` | S5 minimal grow: 140 B JSON, 78 B binary |
+| `world-state.index_query_ns_p99` (perf) | microbench, 10^6 events | <= 200 ns | **798 ns** (p50 206 ns), `examples/index_bench`, 1% region events, load average 30 with 71 runnable threads. Target not met; remeasure idle |
+| `world-state.event_bytes` (size) | Two Trees log, canonical JSON | <= 1 KB per hermetic `grow` | **868 B** (open grown) and **1,004 B** (3 neighbours), with `expect` and provenance notes |
 | `world-state.env_drift` (consistency) | Two Trees after a `trees-conifer` version bump | reported, 0 silent changes | not measured |
 
 ## Reference material for evaluation
@@ -413,8 +415,8 @@ Measurable form of "how we would know we were wrong", proposed for the ADR: `wor
 
 1. **Community registry.** Where shared logs live once outside people contribute (a separate git repository of logs, or a service), and whether logs are signed from day one. Logs are small enough for git (10^4 events about 4 MB).
 2. **Binary log encoding.** JSONL is fine to 10^6 events. A deterministic CBOR (RFC 8949 section 4.2) form, as S5's 78 B binary suggests, may be needed later; ids would stay defined over canonical JSON.
-3. **Captured neighbours vs real competition.** A hermetic single-tree `grow` treats neighbours as static obstacles grown on a species curve. How wrong does that look next to a `grow-stand` of the same patch? Measurable on S5's stand (task `world-state-0005`).
-4. **Layer name to u16 table.** `ObjectKey.layer` is a u16; the workspace has no published name to id table yet. Needs one owner (`procgen-core` is the natural one).
+3. **Captured neighbours vs real competition.** A hermetic single-tree `grow` treats neighbours as static obstacles grown on a species curve. How wrong does that look next to a `grow-stand` of the same patch? **Measured (`world-state-0005`, `two-trees compare`):** centre tree of S5's 5x5 stand at 2.5 m, 80 years. Grow-stand: height 11.38 m, crown radius 2.30 m, 31,235 segments. Captured neighbours (24 cones, foliage 306 mm per voxel, crown base 10%): 11.76 m (+3.3%), 2.03 m (-11.9%), 34,215 segments (+9.5%). Open grown: 11.95 m, 3.04 m, 80,551. Cones at the lone-tree mean density (102) shade too little (+62% segments); 306 is fitted on this one tree, so a second stand (other spacing, other age) should check it before anyone relies on it. Replay cost with 24 neighbours is close to the whole stand's (the light grid must cover them), about 8 to 11 s at load 50.
+4. **Layer name to u16 table.** `ObjectKey.layer` is a u16; the workspace has no published name to id table yet. Needs one owner (`procgen-core` is the natural one). `stw-world-state` ships a PROVISIONAL table (`src/layers.rs`, LAYERS.md order from 1); growth@1's tree key leaves the layer id out so a later table does not change grown trees.
 5. **GPU simulations.** Integer-only GPU simulations are allowed by the rules here; float GPU growth is not. Is a fixed-point growth port worth it? Only if many stands must be materialized at load; S5 says one tree does not parallelize.
 6. **`placement_version`.** Raised with `procgen-core-0008`; without it, bookmarks to unedited objects break on every `trees-conifer` version bump.
 7. **Erosion cost** is an estimate (420 s single-threaded for 1.1 km at 0.5 m for 100 years). Not on the Two Trees path; measure when `terrain` owns an erosion simulation.
@@ -423,3 +425,4 @@ Measurable form of "how we would know we were wrong", proposed for the ADR: `wor
 ## Log
 
 - 2026-12-10: Spec written, M0 to M1 (claude-agent-worldstate). Event schema `stw.event/1` with three worked examples, hermetic and live inputs, replay in world time, `EventView` contract with ADR 0002/0006, overlay merging, promotion tiers, bookmarks stream, replay budget at flight speed from S5's measurements (lone tree cold-streams with 8.6 km prefetch; stands and forests must be materialized ahead), bench replay test. Thirteen proposed amendments to ADR 0007. Follow-up tasks `world-state-0002` to `0007`.
+- 2026-12-10: `world-state-0002` to `0005` built (claude-agent-ws2, branch `world-state/0002-0005-chain`). Crate `stw-world-state`: own strict JSON (integers only), RFC 8785 canonical form, BLAKE3 ids, the three worked examples as golden files (653, 493, 384 B); address index (per-face Morton radix table, region level mask; 0 mismatches vs brute force on 10^6 keys; p99 798 ns vs the 200 ns target on a loaded machine); replay engine (`Sim` trait, registry, world-time order, `state_id`/`state_hash`, prefix checkpoints, content-addressed zstd disk cache, 2-worker pool with P0/P2/P1 tiers). Spec additions found while building: `Sim::process_end` (checkpoints and the `state_id` time stop at the last process's end; without it a present far in the future planned 14,600 checkpoints per target), and the ancestor-walk correction in Address index. Two Trees slice 1: S5 ported to `layers/trees-conifer` as `growth@1` (reproduces S5's hashes), captured neighbours as foliage cones, two firs on GLO-30 sites (Twin Peaks west flank 2,952 m, 80 years, open grown; above Lake Mary near Brighton 2,893 m, 65 years, 3 placeholder neighbours), `replay_determinism_pass` 100%. Not done: `EventView.state` and `summaries` are stubs; merging and conflict resolution (`world-state-0006`) refuse two genesis events on one target instead.

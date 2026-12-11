@@ -121,12 +121,20 @@ impl ReplayPool {
 
     /// Enqueue a replay of `target` at world time `t`.
     pub fn request(&self, target: Target, t: SimTime, tier: Tier) {
+        self.request_many([(target, t, tier)]);
+    }
+
+    /// Enqueue several replays under one lock (a frame's worth of newly
+    /// visible targets), so workers pick them strictly by tier.
+    pub fn request_many(&self, jobs: impl IntoIterator<Item = (Target, SimTime, Tier)>) {
         let mut q = self.shared.q.lock().unwrap();
-        let seq = q.seq;
-        q.seq += 1;
-        q.jobs.push(Job { tier, seq, target, t });
+        for (target, t, tier) in jobs {
+            let seq = q.seq;
+            q.seq += 1;
+            q.jobs.push(Job { tier, seq, target, t });
+        }
         drop(q);
-        self.shared.cv.notify_one();
+        self.shared.cv.notify_all();
     }
 
     /// Take every finished replay (non-blocking).

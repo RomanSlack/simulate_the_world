@@ -1880,6 +1880,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "rayon",
+ "stw-planet-shape",
  "stw-procgen-core",
  "stw-world-state",
 ]

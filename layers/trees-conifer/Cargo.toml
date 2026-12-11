@@ -11,6 +11,8 @@ stw-world-state = { path = "../world-state" }
 stw-procgen-core = { path = "../procgen-core" }
 blake3 = { workspace = true }
 rayon = { workspace = true }
+# two-trees authoring only: geodetic site to finest-unit anchor.
+stw-planet-shape = { path = "../planet-shape" }
 
 [lints]
 workspace = true
