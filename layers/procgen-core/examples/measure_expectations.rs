@@ -7,10 +7,14 @@
 //! different lattice cell with an independent gradient set. Prints the mean,
 //! the standard error, and the value to commit.
 //!
-//! `cargo run --release -p stw-procgen-core --example measure_expectations -- [N]`
+//! `cargo run --release -p stw-procgen-core --example measure_expectations -- [N] [3d]`
+//!
+//! With `3d`: the same for `gnoise3_ref` (procgen-core-0009) at uniformly
+//! random lattice coordinates over the whole i32 range of each axis.
 
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise::{gnoise_ref, octave_seed};
+use stw_procgen_core::noise3::{gnoise3_ref, octave_seed3};
 
 fn splitmix(x: &mut u64) -> u64 {
     *x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -25,6 +29,7 @@ fn main() {
         .nth(1)
         .map(|a| a.parse().unwrap())
         .unwrap_or(100_000_000);
+    let three = std::env::args().nth(2).is_some_and(|a| a == "3d");
     let threads = 8u64;
     let per = n / threads;
     let results: Vec<[f64; 6]> = std::thread::scope(|sc| {
@@ -38,9 +43,14 @@ fn main() {
                             LayerSeed::new(splitmix(&mut r), (splitmix(&mut r) % 64) as u16, 1, 3);
                         let face = (splitmix(&mut r) % 6) as u8;
                         let w = 4 + (splitmix(&mut r) % 25) as u32;
-                        let s = octave_seed(&ls, w, splitmix(&mut r) as u32);
+                        let stream = splitmix(&mut r) as u32;
                         let (i, j) = (splitmix(&mut r) as u32, splitmix(&mut r) as u32);
-                        let v = gnoise_ref(face, i, j, [0.0, 0.0], w, s).v;
+                        let v = if three {
+                            let c = [i, j, splitmix(&mut r) as u32];
+                            gnoise3_ref(c, [0.0; 3], w, &octave_seed3(&ls, w, stream)).v
+                        } else {
+                            gnoise_ref(face, i, j, [0.0, 0.0], w, octave_seed(&ls, w, stream)).v
+                        };
                         let q = (1.0 - v.abs()).powi(2);
                         let x = [v, v * v, v.abs(), v * v, q, q * q];
                         for k in 0..6 {

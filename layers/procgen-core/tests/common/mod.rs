@@ -135,6 +135,17 @@ pub fn sample_point_edge(g: u32) -> stw_procgen_core::noise::LatticePoint {
     p
 }
 
+/// Sample point g of the 3D noise parity runs (identical to
+/// test_noise3.slang): integer coordinates over the whole i32 range, sub-unit
+/// offsets in 1/1024 steps from the fourth hash word.
+pub fn sample_point3(g: u32) -> stw_procgen_core::noise3::LatticePoint3 {
+    let h = stw_procgen_core::pcg4d([g, 0x3c6e_f372, 0xa54f_f53a, 0x510e_527f]);
+    stw_procgen_core::noise3::LatticePoint3 {
+        p: [h[0] as i32, h[1] as i32, h[2] as i32],
+        sub: [0, 10, 20].map(|s| ((h[3] >> s) & 0x3ff) as f32 / 1024.0),
+    }
+}
+
 /// FNV-1a 64 over a word stream (fixture digests).
 pub fn fnv1a64(words: impl IntoIterator<Item = u32>) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;

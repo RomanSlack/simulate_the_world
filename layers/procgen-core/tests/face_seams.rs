@@ -12,6 +12,7 @@ mod common;
 use common::*;
 use stw_procgen_core::key::FACE_AXES;
 use stw_procgen_core::noise::*;
+use stw_procgen_core::noise3::*;
 use stw_procgen_core::{LayerSeed, canonicalize};
 
 const M: u64 = 1 << 32;
@@ -349,4 +350,97 @@ fn normal_kink_under_quadratic_projection() {
         pct(&mut low, 1.0)
     );
     assert!(flat_max < 1e-4); // acos resolution near 1 is about 1e-6 deg
+}
+
+/// procgen-core-0009: the same terrain with 3D planet-fixed noise (`noise3`;
+/// wavelength 2^(w-1) units of 2^-8 m, the same metres as the 2D octaves),
+/// evaluated at the sphere point of each face's vertex. Height derivatives
+/// per finest face unit come from the 3D gradient by the chain rule, as a
+/// consumer computes them: dh/dI = grad . dP/dI.
+fn fbm3_on_face(ls: &LayerSeed, face: u8, ii: u64, jj: u64, f32_path: bool) -> Sample<f64> {
+    const R: f64 = 6_371_000.0;
+    let (x, xi, xj) = frame(face, ii, jj);
+    let pm = x.map(|c| c * R);
+    let (mut v, mut g) = (0f64, [0f64; 3]);
+    for o in 0..11u32 {
+        let w = 21 - o;
+        let a = 600.0 * 0.5f64.powi(o as i32);
+        let s = octave_seed3(ls, w, 0);
+        let n = if f32_path {
+            let r = gnoise3(&LatticePoint3::from_metres(pm), w, &s);
+            Sample3 {
+                v: r.v as f64,
+                d: r.d.map(|d| d as f64),
+            }
+        } else {
+            let (p, sub) = split_metres(pm);
+            gnoise3_ref(p.map(lattice_coord), sub, w, &s)
+        };
+        v += a * n.v;
+        for (gk, dk) in g.iter_mut().zip(n.d) {
+            *gk += a * dk;
+        }
+    }
+    let per_unit = R / UNIT3_M; // dP/dI in 3D units = xi * R / UNIT3_M
+    Sample {
+        v,
+        d_di: dot3(g, xi) * per_unit,
+        d_dj: dot3(g, xj) * per_unit,
+    }
+}
+
+#[test]
+fn normal_kink_noise3_across_edges_and_corners() {
+    let ls = LayerSeed::new(GOLDEN_WORLD, 11, 1, 3);
+    // The 24,000 edge points of the 2D test, plus points stepping into every
+    // cube corner along both far edges at distances 2^k units, k = 0..31
+    // (inside the corner cell of every octave).
+    let mut pts = Vec::new();
+    let mut rng = Rng::new(0x41_0007);
+    for face in 0..6u8 {
+        for far_i in [true, false] {
+            for _ in 0..2_000 {
+                let t = 1 + rng.next() % (M - 1);
+                pts.push(if far_i { (face, M, t) } else { (face, t, M) });
+            }
+        }
+        for k in 0..32 {
+            let d = 1u64 << k;
+            pts.extend([
+                (face, M, d),
+                (face, M, M - d),
+                (face, d, M),
+                (face, M - d, M),
+            ]);
+        }
+    }
+    let (mut kinks, mut kinks32, mut jump) = (Vec::new(), 0f64, 0f64);
+    for &(face, ii, jj) in &pts {
+        let c = canonicalize(face, ii, jj);
+        assert!(c.face < 6);
+        let angle = |f32_path: bool| {
+            let ha = fbm3_on_face(&ls, face, ii, jj, f32_path);
+            let hb = fbm3_on_face(&ls, c.face, c.i as u64, c.j as u64, f32_path);
+            let na = normal(face, ii, jj, &ha);
+            let nb = normal(c.face, c.i as u64, c.j as u64, &hb);
+            (
+                dot3(na, nb).clamp(-1.0, 1.0).acos().to_degrees(),
+                (ha.v - hb.v).abs(),
+            )
+        };
+        let (k64, j64) = angle(false);
+        kinks.push(k64);
+        jump = jump.max(j64);
+        kinks32 = kinks32.max(angle(true).0);
+    }
+    kinks.sort_by(f64::total_cmp);
+    let max = *kinks.last().unwrap();
+    println!(
+        "procgen-core/seam_normal_kink_deg, noise3 ({} edge points incl. {} in cube corners): median {:.2e}, max {max:.2e} deg; f32 path max {kinks32:.2e} deg; value jump {jump:.2e} m",
+        pts.len(),
+        6 * 4 * 32,
+        kinks[kinks.len() / 2]
+    );
+    assert!(max <= 1.0, "{max}");
+    assert!(kinks32 <= 1.0, "{kinks32}");
 }

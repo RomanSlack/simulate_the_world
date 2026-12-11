@@ -354,14 +354,21 @@ impl Transform {
     /// Transformed value and the factor that multiplies the derivatives.
     #[inline]
     pub fn apply(self, n: f64) -> (f64, f64) {
+        self.apply_e(n, E_ABS, E_ONE_MINUS_ABS_SQ)
+    }
+
+    /// [`Transform::apply`] with the noise's own expectations E|n| and
+    /// E[(1 - |n|)^2] (2D and 3D noise differ; procgen-core-0009).
+    #[inline]
+    pub fn apply_e(self, n: f64, e_abs: f64, e_sq: f64) -> (f64, f64) {
         let sgn = if n < 0.0 { -1.0 } else { 1.0 };
         match self {
             Transform::Plain => (n, 1.0),
-            Transform::Ridged => (E_ABS - n.abs(), -sgn),
-            Transform::Billow => (n.abs() - E_ABS, sgn),
+            Transform::Ridged => (e_abs - n.abs(), -sgn),
+            Transform::Billow => (n.abs() - e_abs, sgn),
             Transform::RidgedSquared => {
                 let a = 1.0 - n.abs();
-                (a * a - E_ONE_MINUS_ABS_SQ, -2.0 * a * sgn)
+                (a * a - e_sq, -2.0 * a * sgn)
             }
             Transform::S1Ridged => (0.55 - n.abs(), -sgn),
         }
@@ -370,8 +377,13 @@ impl Transform {
     /// f32 twin of [`Transform::apply`] (the shader's `noise_transform`).
     #[inline]
     pub fn apply_f32(self, n: f32) -> (f32, f32) {
+        self.apply_e_f32(n, E_ABS as f32, E_ONE_MINUS_ABS_SQ as f32)
+    }
+
+    /// f32 twin of [`Transform::apply_e`].
+    #[inline]
+    pub fn apply_e_f32(self, n: f32, ea: f32, eq: f32) -> (f32, f32) {
         let sgn = if n < 0.0 { -1.0 } else { 1.0 };
-        let (ea, eq) = (E_ABS as f32, E_ONE_MINUS_ABS_SQ as f32);
         match self {
             Transform::Plain => (n, 1.0),
             Transform::Ridged => (ea - n.abs(), -sgn),

@@ -6,6 +6,7 @@
 
 pub mod key;
 pub mod noise;
+pub mod noise3;
 pub mod placement;
 pub mod seed;
 

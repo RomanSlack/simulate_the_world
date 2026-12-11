@@ -361,6 +361,140 @@ float3 fbm_term(uint4 ls, LatticePoint p, uint w, float amp, uint transform, uin
     return float3(a * t.x, a * t.y * n.y, a * t.y * n.z);
 }
 
+// ---------------------------------------------------------------- noise3
+// Mirrors src/noise3.rs (procgen-core-0009): 3D gradient noise at a point in
+// planet-fixed (ECEF) axes, integer units of 2^-8 m plus a sub-unit offset.
+// No cube-face seams by construction (the surface noise). Coordinates are
+// offset binary (x + 2^31) plus a per-octave random integer offset, wrapping;
+// then the 2D dual-lattice arithmetic per axis, indices mod 2^(32 - w).
+
+static const float3 GRAD12[12] = {
+    float3(0.70710677, 0.70710677, 0.0), float3(-0.70710677, 0.70710677, 0.0),
+    float3(0.70710677, -0.70710677, 0.0), float3(-0.70710677, -0.70710677, 0.0),
+    float3(0.70710677, 0.0, 0.70710677), float3(-0.70710677, 0.0, 0.70710677),
+    float3(0.70710677, 0.0, -0.70710677), float3(-0.70710677, 0.0, -0.70710677),
+    float3(0.0, 0.70710677, 0.70710677), float3(0.0, -0.70710677, 0.70710677),
+    float3(0.0, 0.70710677, -0.70710677), float3(0.0, -0.70710677, -0.70710677)
+};
+static const float NOISE3_NORM = 1.597;
+static const uint NOISE3_TAG = 131072u; // bit 17 of key word 0
+static const float E3_ABS = 0.248626;
+static const float E3_ONE_MINUS_ABS_SQ = 0.595734;
+
+struct LatticePoint3
+{
+    int3 p;     // planet-fixed position, units of 2^-8 m
+    float3 sub; // sub-unit offset in [0, 1)
+};
+
+struct OctaveSeed3
+{
+    uint3 s;   // hash seed
+    uint3 off; // lattice offset
+};
+
+// Per-octave seed and lattice offset; ls = seed_layer_state(.., 3).
+OctaveSeed3 noise3_octave_seed(uint4 ls, uint w, uint stream)
+{
+    uint4 s = seed4_cell(ls, uint3(NOISE3_TAG | w, 0u, 0u), stream);
+    OctaveSeed3 o;
+    o.s = s.xyz;
+    o.off = pcg3d(uint3(s.w, s.w ^ 0x9e3779b9u, s.w ^ 0x7f4a7c15u));
+    return o;
+}
+
+// Gradient index (0..12) of lattice point i: exact integer selection.
+uint noise3_grad_index(uint3 i, OctaveSeed3 s)
+{
+    uint h = pcg3d(i ^ s.s).x;
+    return ((h >> 8u) * 12u) >> 24u;
+}
+
+float noise3_dot(float3 g, float3 f, float cx, float cy, float cz)
+{
+    return g.x * (f.x - cx) + g.y * (f.y - cy) + g.z * (f.z - cz);
+}
+
+// 3D gradient noise: (value, d/dx, d/dy, d/dz per finest unit, ECEF axes).
+float4 gnoise3(LatticePoint3 p, uint w, OctaveSeed3 s)
+{
+    uint3 c = (asuint(p.p) ^ 0x80000000u) + s.off;
+    uint mask = (0xffffffffu >> ((w - 1u) & 31u)) >> 1u; // 2^(32 - w) - 1
+    uint3 hi = uint3(noise_high_index(c.x, w), noise_high_index(c.y, w), noise_high_index(c.z, w));
+    uint3 i0 = (hi - 1u) & mask;
+    uint3 i1 = hi & mask;
+    float3 g0 = GRAD12[noise3_grad_index(uint3(i0.x, i0.y, i0.z), s)];
+    float3 g1 = GRAD12[noise3_grad_index(uint3(i1.x, i0.y, i0.z), s)];
+    float3 g2 = GRAD12[noise3_grad_index(uint3(i0.x, i1.y, i0.z), s)];
+    float3 g3 = GRAD12[noise3_grad_index(uint3(i1.x, i1.y, i0.z), s)];
+    float3 g4 = GRAD12[noise3_grad_index(uint3(i0.x, i0.y, i1.z), s)];
+    float3 g5 = GRAD12[noise3_grad_index(uint3(i1.x, i0.y, i1.z), s)];
+    float3 g6 = GRAD12[noise3_grad_index(uint3(i0.x, i1.y, i1.z), s)];
+    float3 g7 = GRAD12[noise3_grad_index(uint3(i1.x, i1.y, i1.z), s)];
+    float3 f = float3(noise_fraction(c.x, w, p.sub.x), noise_fraction(c.y, w, p.sub.y), noise_fraction(c.z, w, p.sub.z));
+    float v0 = noise3_dot(g0, f, 0.0, 0.0, 0.0);
+    float v1 = noise3_dot(g1, f, 1.0, 0.0, 0.0);
+    float v2 = noise3_dot(g2, f, 0.0, 1.0, 0.0);
+    float v3 = noise3_dot(g3, f, 1.0, 1.0, 0.0);
+    float v4 = noise3_dot(g4, f, 0.0, 0.0, 1.0);
+    float v5 = noise3_dot(g5, f, 1.0, 0.0, 1.0);
+    float v6 = noise3_dot(g6, f, 0.0, 1.0, 1.0);
+    float v7 = noise3_dot(g7, f, 1.0, 1.0, 1.0);
+    float3 u = float3(fade(f.x), fade(f.y), fade(f.z));
+    float3 du = float3(dfade(f.x), dfade(f.y), dfade(f.z));
+    float x00 = v0 + (v1 - v0) * u.x;
+    float x10 = v2 + (v3 - v2) * u.x;
+    float x01 = v4 + (v5 - v4) * u.x;
+    float x11 = v6 + (v7 - v6) * u.x;
+    float y0 = x00 + (x10 - x00) * u.y;
+    float y1 = x01 + (x11 - x01) * u.y;
+    float v = y0 + (y1 - y0) * u.z;
+    // Trilinear interpolation of the gradients, then the fade-derivative terms.
+    float3 a00 = g0 + (g1 - g0) * u.x;
+    float3 a10 = g2 + (g3 - g2) * u.x;
+    float3 a01 = g4 + (g5 - g4) * u.x;
+    float3 a11 = g6 + (g7 - g6) * u.x;
+    float3 b0 = a00 + (a10 - a00) * u.y;
+    float3 b1 = a01 + (a11 - a01) * u.y;
+    float3 gi = b0 + (b1 - b0) * u.z;
+    float ex0 = (v1 - v0) + ((v3 - v2) - (v1 - v0)) * u.y;
+    float ex1 = (v5 - v4) + ((v7 - v6) - (v5 - v4)) * u.y;
+    float dx = gi.x + du.x * (ex0 + (ex1 - ex0) * u.z);
+    float ey0 = x10 - x00;
+    float ey1 = x11 - x01;
+    float dy = gi.y + du.y * (ey0 + (ey1 - ey0) * u.z);
+    float dz = gi.z + du.z * (y1 - y0);
+    float inv = noise_inv_size(w);
+    return float4(v * NOISE3_NORM, dx * NOISE3_NORM * inv, dy * NOISE3_NORM * inv, dz * NOISE3_NORM * inv);
+}
+
+// noise_transform with the 3D expectations.
+float2 noise3_transform(uint t, float n)
+{
+    float sgn = (n < 0.0) ? -1.0 : 1.0;
+    if (t == T_RIDGED) return float2(E3_ABS - abs(n), -sgn);
+    if (t == T_BILLOW) return float2(abs(n) - E3_ABS, sgn);
+    if (t == T_RIDGED_SQUARED)
+    {
+        float a = 1.0 - abs(n);
+        return float2(a * a - E3_ONE_MINUS_ABS_SQ, -2.0 * a * sgn);
+    }
+    if (t == T_S1_RIDGED) return float2(0.55 - abs(n), -sgn);
+    return float2(n, 1.0);
+}
+
+// One fbm3 term (band-limit and morph rules of fbm_term; vertex_spacing_w in
+// 3D finest units).
+float4 fbm3_term(uint4 ls, LatticePoint3 p, uint w, float amp, uint transform, uint vertex_spacing_w, float morph, uint stream)
+{
+    if (w < vertex_spacing_w + 1u) return float4(0.0, 0.0, 0.0, 0.0);
+    float weight = (w == vertex_spacing_w + 1u) ? morph : 1.0;
+    float4 n = gnoise3(p, w, noise3_octave_seed(ls, w, stream));
+    float2 t = noise3_transform(transform, n.x);
+    float a = amp * weight;
+    return float4(a * t.x, a * t.y * n.y, a * t.y * n.z, a * t.y * n.w);
+}
+
 // ---------------------------------------------------------------- placement
 // Mirrors src/placement.rs (procgen-core-0008). Candidate `index` of a cell at
 // the layer's fixed placement level is ObjectKey (cell, layer, index); its
