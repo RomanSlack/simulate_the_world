@@ -27,3 +27,7 @@ bench/references/heldout/
 
 # Local agent settings
 .claude/settings.local.json
+
+# Gallery videos stay local (images under 1 MB are committed)
+gallery/**/*.mp4
+gallery/**/*.webm

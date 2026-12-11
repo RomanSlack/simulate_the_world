@@ -2,7 +2,7 @@
 id: spikes-s0
 layer: spikes
 title: "S0+S3: first light, frame timing, orbit-to-micrometer precision"
-status: claimed
+status: done
 owner: claude-lead
 branch: main
 claimed_at: 2026-12-10

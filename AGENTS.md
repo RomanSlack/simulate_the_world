@@ -70,6 +70,10 @@ Followed by: goal, context, acceptance criteria (measurable), and notes.
 
 **No task fits?** Create one. Good tasks are small (one agent, one sitting), target one metric, and list their acceptance criteria.
 
+## Gallery
+
+Anything visual you produce (renders, contact sheets, charts, videos) gets a copy in `gallery/YYYY-MM-DD/` with a one-line caption in that day's `index.md`, as soon as it exists. The owner watches progress there. Size rules in [gallery/README.md](gallery/README.md).
+
 ## Journal
 
 Append to `journal/YYYY-MM-DD.md` (today's date) at the end of every working session and whenever something surprising turns up: findings with numbers, decisions and where they are recorded, anything we changed our minds about, open questions, next steps. Format in [journal/README.md](journal/README.md). Read the last few entries before starting work.
@@ -80,6 +84,7 @@ Append to `journal/YYYY-MM-DD.md` (today's date) at the end of every working ses
 - Scorecard diff in the PR; no metric regresses beyond its noise threshold unless the PR explains why and a human agrees.
 - Layer README updated (maturity, metrics table, log entry).
 - Journal entry for the day appended.
+- Every visual produced (renders, contact sheets, charts, videos) copied into `gallery/YYYY-MM-DD/` with a caption in that day's `index.md`.
 - [LAYERS.md](LAYERS.md) row updated if maturity changed.
 - No new assets, no data in git, no em-dashes.
 
