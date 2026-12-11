@@ -53,6 +53,12 @@ Goal: every layer marked **Dive** in LAYERS.md reaches **M2**. Ugly is fine. Mis
 
 **Exit:** the full `dive-orbit-to-grass` path runs from orbit to micro scale at 10.0 ms p99, and `dive-grass-to-orbit` reproduces identical content (same determinism hash per node).
 
+### Showcase milestone: Two Trees
+
+Two trees grown by a real growth simulation (not recipe-generated), saved at two bookmarked addresses in different places on Earth (first pair: one on Twin Peaks, one elsewhere in the Wasatch or across the planet). Fly from one to the other and back at 100 FPS. The bench rebuilds both from the event log on a clean cache and checks they are identical. Then do it for any other pair.
+
+Exercises: real terrain data, `ecology` placement, `trees-conifer` growth simulation, `world-state` (ADR 0007), bookmarks, and long-distance fly-to in `flight-camera`.
+
 ## Phase 3: Measure everything
 
 Goal: Dive layers reach **M3**. The scoreboard becomes trustworthy enough to climb.
