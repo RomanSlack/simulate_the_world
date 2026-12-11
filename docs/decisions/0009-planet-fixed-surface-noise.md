@@ -15,7 +15,7 @@
 | 2D face noise (0007, baseline) | 3.4 / 22.4 / 42.7 | rms on cube edges 1.18x interior (every octave's mid-cell line lies on the edges); rms slope near a corner 1.21x a face centre, directional ratio 0.78 |
 | Blend the two face charts in a band (per octave or fixed band) | 0 / 16.5 / 34.2 | fixed band loses 20% of rms mid-band; per-octave 0.5 wavelength band 1.6% |
 | Shear-aware warp of the face coordinates near edges | 0 / 16.5 / 34.2 | fixes the middle of edges only: the 30 degree shear at a cube corner cannot be corrected while keeping the perpendicular edge fixed, and 2D corner cells are C0 only |
-| **3D lattice noise at the planet-fixed point** | **0 / 0 / 1.9e-6** (acos floor), incl. 768 points in all 8 corners | rms on edges 1.01x interior; corner/centre rms slope 1.006, directional ratio 1.02; S7 height-consistency 0.007% of a cell (2D: 0.415%); zero-mean bias 0.0017; GPU = f64 within 3.8e-7 on two devices; throughput in the procgen-core Metrics table |
+| **3D lattice noise at the planet-fixed point** | **0 / 0 / 1.9e-6** (acos floor), incl. 768 points in all 8 corners | rms on edges 1.01x interior; corner/centre rms slope 1.006, directional ratio 1.02; S7 height-consistency 0.007% of a cell (2D: 0.415%); zero-mean bias 0.0017; GPU = f64 within 3.8e-7 on two devices; 1.09 x 10^10 octave evaluations/s (2D 1.46 x 10^10, target 5 x 10^9) |
 
 ## Decision
 
@@ -40,7 +40,7 @@
 - No seams, no corner special cases and uniform wavelengths in metres for every surface field; the 2D lattice-anisotropy question (procgen-core open question 4) disappears for them.
 - S7's lattice-aligned mesh-sampling residual disappears (0.415% to 0.007% of a cell), because the noise lattice is no longer aligned with the mesh.
 - Each surface sample needs a 3D point. Two nodes sharing a vertex compute it from different anchors, so their heights can differ by slope x 4.8e-7 x node size (30 um for a 64 m node at slope 1, about 2e-4 px when that node fills 500 px). Terrain stitching must tolerate that, or compute the integer point of a finest vertex exactly (emulated double; cost to measure).
-- A 3D octave costs 8 hashes instead of 4 (no seam branches); GPU throughput is in the procgen-core Metrics table against the 5 x 10^9/s target.
+- A 3D octave costs 8 hashes instead of 4 (no seam branches): 1.34x the 2D cost, 1.09 x 10^10 octave evaluations/s on the reference GPU, 2.2x the 5 x 10^9/s target.
 - The 3D field repeats every 2^32 units (16,777 km), more than the planet's diameter: invisible.
 - `clouds` can use the same function (its README, open question 6, anticipated moving 3D noise here).
 
