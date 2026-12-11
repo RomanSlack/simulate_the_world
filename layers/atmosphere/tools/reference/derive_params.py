@@ -91,7 +91,8 @@ def main():
             zc0, zc1 = g0["z_km"] + g0["dz_km"] / 2, g1["z_km"] + g1["dz_km"] / 2
             slope = math.log(b1 / b0) / (zc1 - zc0) if b1 > 0 and b0 > 0 else 0.0
             dst.append(b0 * math.exp(-slope * g0["dz_km"] / 2))
-    i550 = 1  # scale heights are fitted on the green channel
+    # Scale heights are fitted at 550 nm (the green channel), also for spectral runs.
+    i550 = min(range(len(WAVELENGTHS)), key=lambda i: abs(WAVELENGTHS[i] - 550.0))
     h_ray = fit_exp(ray_g[i550], ray_col[i550])
     h_aer = fit_exp(aer_ground[i550], aer_col[i550])
     site = ref.SITE_ALT_KM

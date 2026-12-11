@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
 use crate::model::Lut2;
-use crate::params::{AtmosphereGpu, AtmosphereParams};
+use crate::params::{AtmosphereGpu, AtmosphereParams, MIE_PHASE_TABLE_SIZE};
 
 pub const PASS_NAME: &str = "atmosphere.lut";
 /// Budget line when the LUTs are recomputed (spec, Budgets); 0 ms on other frames.
@@ -15,6 +15,9 @@ pub const BUDGET_MS_RECOMPUTE: f64 = 0.05;
 
 pub const TRANSMITTANCE_LUT: ResourceId = ResourceId::Shared("atmosphere.transmittance_lut");
 pub const MULTISCATTER_LUT: ResourceId = ResourceId::Shared("atmosphere.multiscatter_lut");
+/// Aerosol phase function, `MIE_PHASE_TABLE_SIZE` x 1 `Rgba16Float`, rgb in 1/sr
+/// (atmosphere-0004). Uploaded from `AtmosphereParams` when they change; no dispatch.
+pub const MIE_PHASE_LUT: ResourceId = ResourceId::Shared("atmosphere.mie_phase_lut");
 /// 512 x 128 rather than the spec's first guess of 256 x 64: needed for the 0.5% max
 /// transmittance error (experiments.jsonl, atmosphere-0003).
 pub const TRANSMITTANCE_SIZE: [u32; 2] = [512, 128];
@@ -29,7 +32,7 @@ pub const TRANSMITTANCE_STEPS: u32 = 200;
 /// Midpoint samples per multiple-scattering ray (Hillaire 2020 uses 20).
 pub const MULTISCATTER_STEPS: u32 = 20;
 
-const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT];
+const WRITES: &[ResourceId] = &[TRANSMITTANCE_LUT, MULTISCATTER_LUT, MIE_PHASE_LUT];
 
 /// SPIR-V compiled from shaders/*.slang by build.rs.
 pub mod spirv {
@@ -53,8 +56,21 @@ pub fn shared_state(params: AtmosphereParams) -> SharedLutState {
     Arc::new(Mutex::new(LutState { params, force: false, recomputes: 0 }))
 }
 
-/// Creates the two LUT textures and imports them into the graph.
+/// Creates the LUT textures (transmittance, multiple scattering, aerosol phase) and
+/// imports them into the graph.
 pub fn import_luts(graph: &mut FrameGraph, gpu: &GpuContext) {
+    let phase = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(MIE_PHASE_LUT.name()),
+        size: wgpu::Extent3d { width: MIE_PHASE_TABLE_SIZE as u32, height: 1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    graph.import_texture(MIE_PHASE_LUT, phase);
     for (id, size, format) in [
         (TRANSMITTANCE_LUT, TRANSMITTANCE_SIZE, TRANSMITTANCE_FORMAT),
         (MULTISCATTER_LUT, MULTISCATTER_SIZE, MULTISCATTER_FORMAT),
@@ -139,8 +155,17 @@ impl Pass for LutPass {
         st.force = false;
         st.recomputes += 1;
         let gpu_params = AtmosphereGpu::new(&st.params, TRANSMITTANCE_STEPS, MULTISCATTER_STEPS);
+        let phase_values = st.params.mie_phase_values();
         drop(st);
         ctx.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&gpu_params));
+        let phase: Vec<u16> =
+            phase_values.iter().flat_map(|v| [v[0], v[1], v[2], 1.0]).map(f32_to_f16).collect();
+        ctx.gpu.queue.write_texture(
+            ctx.resources.texture(MIE_PHASE_LUT).as_image_copy(),
+            bytemuck::cast_slice(&phase),
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(MIE_PHASE_TABLE_SIZE as u32 * 8), rows_per_image: None },
+            wgpu::Extent3d { width: MIE_PHASE_TABLE_SIZE as u32, height: 1, depth_or_array_layers: 1 },
+        );
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let dev = &ctx.gpu.device;
             let t = dev.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -184,6 +209,27 @@ impl Pass for LutPass {
 }
 
 // ---------------------------------------------------------------- test and bench helpers
+
+/// f32 to IEEE 754 half, round to nearest even (normal and subnormal range; overflow to
+/// infinity).
+pub fn f32_to_f16(x: f32) -> u16 {
+    let b = x.to_bits();
+    let sign = ((b >> 16) & 0x8000) as u16;
+    let a = f32::from_bits(b & 0x7fff_ffff);
+    if a.is_nan() {
+        return sign | 0x7e00;
+    }
+    if a >= 65520.0 {
+        return sign | 0x7c00;
+    }
+    if a < 6.103_515_6e-5 {
+        // Subnormal: quantum 2^-24.
+        return sign | (a * 16_777_216.0).round_ties_even() as u16;
+    }
+    let m = b & 0x7fff_ffff;
+    let rounded = m + 0x0fff + ((m >> 13) & 1);
+    sign | (((rounded >> 13) - (112 << 10)) as u16)
+}
 
 /// IEEE 754 half to f32.
 pub fn f16_to_f32(h: u16) -> f32 {

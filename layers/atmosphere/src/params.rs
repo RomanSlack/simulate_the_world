@@ -6,6 +6,28 @@
 /// fitted parameter set uses those (atmosphere-0003, experiments.jsonl).
 pub const WAVELENGTHS_NM: [f64; 3] = [630.0, 550.0, 445.0];
 
+/// Number of entries of a [`MiePhaseTable`].
+pub const MIE_PHASE_TABLE_SIZE: usize = 256;
+
+/// Tabulated aerosol phase function per channel (1/sr). Entry i is at scattering angle
+/// pi (i / (N - 1))^2, so a quarter of the entries lie inside 9 deg, where the
+/// diffraction peak of coarse particles is (atmosphere-0004).
+#[derive(Debug, PartialEq)]
+pub struct MiePhaseTable {
+    pub source: &'static str,
+    pub values: [[f32; 3]; MIE_PHASE_TABLE_SIZE],
+}
+
+impl MiePhaseTable {
+    /// Linear interpolation in the table's own angle mapping (what the GPU sampler does).
+    pub fn eval(&self, cos_theta: f64) -> [f64; 3] {
+        let x = (cos_theta.clamp(-1.0, 1.0).acos() / std::f64::consts::PI).sqrt() * (MIE_PHASE_TABLE_SIZE - 1) as f64;
+        let i = (x.floor() as usize).min(MIE_PHASE_TABLE_SIZE - 2);
+        let f = x - i as f64;
+        [0, 1, 2].map(|c| self.values[i][c] as f64 * (1.0 - f) + self.values[i + 1][c] as f64 * f)
+    }
+}
+
 /// Clear-air model. Versioned: a change is a world change (determinism hash).
 ///
 /// Geometry is a sphere fitted under the camera (spec, "Planet shape"): `bottom_radius_m`
@@ -31,6 +53,8 @@ pub struct AtmosphereParams {
     pub mie_extinction: [f32; 3],
     pub mie_scale_height_m: f32,
     pub mie_g: f32,
+    /// Tabulated aerosol phase function; `None` means Henyey-Greenstein with `mie_g`.
+    pub mie_phase_table: Option<&'static MiePhaseTable>,
     /// Ozone absorption at the tent peak (1/m), peak altitude above sea level and half width (m).
     pub ozone_absorption: [f32; 3],
     pub ozone_peak_m: f32,
@@ -54,6 +78,7 @@ impl AtmosphereParams {
             mie_extinction: [4.44e-6; 3],
             mie_scale_height_m: 1_200.0,
             mie_g: 0.8,
+            mie_phase_table: None,
             ozone_absorption: [0.650e-6, 1.881e-6, 0.085e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
@@ -78,6 +103,9 @@ impl AtmosphereParams {
             mie_extinction: [24.292e-6, 28.897e-6, 37.272e-6],
             mie_scale_height_m: 2_837.3,
             mie_g: 0.685, // 550 nm column value; 0.676 at 630, 0.698 at 445
+            // The OPAC mixture's phase function itself (11x a single HG lobe at 0 deg, 2.3x
+            // at 180 deg); its asymmetry is the g above (atmosphere-0004).
+            mie_phase_table: Some(&crate::phase_table::OPAC_CONTINENTAL_CLEAN),
             ozone_absorption: [2.50643e-6, 1.92271e-6, 0.35053e-6],
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
@@ -89,6 +117,20 @@ impl AtmosphereParams {
     /// a 400 km limb view lie about 2,000 km from the camera, over generic terrain).
     pub fn natural_present_sea_level() -> Self {
         Self { bottom_radius_m: 6_370_000.0, ground_altitude_m: 0.0, ..Self::natural_present_slc() }
+    }
+
+    /// The aerosol phase table the GPU uses: the tabulated function, or Henyey-Greenstein
+    /// with `mie_g` sampled at the table's angles.
+    pub fn mie_phase_values(&self) -> [[f32; 3]; MIE_PHASE_TABLE_SIZE] {
+        if let Some(t) = self.mie_phase_table {
+            return t.values;
+        }
+        let g = self.mie_g as f64;
+        std::array::from_fn(|i| {
+            let th = std::f64::consts::PI * (i as f64 / (MIE_PHASE_TABLE_SIZE - 1) as f64).powi(2);
+            let k = 1.0 + g * g - 2.0 * g * th.cos();
+            [((1.0 - g * g) / (4.0 * std::f64::consts::PI * k * k.sqrt())) as f32; 3]
+        })
     }
 
     pub fn top_radius_m(&self) -> f64 {
@@ -108,6 +150,11 @@ impl AtmosphereParams {
         eat(self.version);
         for v in self.scalars() {
             eat(v.to_bits());
+        }
+        if let Some(t) = self.mie_phase_table {
+            for v in t.values.iter().flatten() {
+                eat(v.to_bits());
+            }
         }
         h
     }

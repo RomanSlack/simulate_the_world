@@ -1,0 +1,31 @@
+# Bench scene: atmosphere/sky-dome-slc (atmosphere-0004).
+# Clear sky over the Salt Lake Valley floor, compared with libRadtran 2.0.6.
+# Engine path (shipping): pass atmosphere.lut (transmittance, multiple scattering, aerosol
+# phase table), pass atmosphere.sky (sky-view LUT 192 x 108 x 2 layers, Rgba16Float,
+# 32 samples per ray), then the shader function sky_radiance(dir) that
+# atmosphere.composite uses for every sky pixel, evaluated at the reference view grid.
+# Reference: bench/refs/public/atmosphere/sky_dome_slc.json (DISORT 16 streams for sun
+# >= 5 deg; MYSTIC spherical for -4 and +2 deg), written by
+# layers/atmosphere/tools/reference/libradtran_ref.py. Generated, not stored.
+
+name = "atmosphere/sky-dome-slc"
+generator = "layers/atmosphere/src/bin/sky-bench.rs (dome)"
+site = "40.70 N, 111.96 W, ground 1,300 m, observer 1 m above it; world frame ECEF-oriented and camera-relative"
+atmosphere = "AtmosphereParams::natural_present_slc (afglms fit, OPAC continental clean AOD 0.082, OPAC phase table, albedo 0.3)"
+solar = "the reference's Kurucz 5 nm spectrum in Rec.709 (meta.solar_toa_rgb_w_m2), so solar-spectrum differences stay out"
+sun_elevations_deg = [-4, 2, 5, 15, 30, 60]
+sun_azimuth_deg = 137  # any: the sky is symmetric about the sun's vertical plane
+view_grid = "view zenith 0 to 85 deg every 5 deg plus 89.5; relative azimuth 0 to 180 deg every 15 deg (247 directions)"
+output = "radiance per linear Rec.709 channel, W m-2 sr-1; fisheye images for the gallery (96 px quick, 384 full)"
+
+[metric]
+name = "atmosphere.sky_radiance_rmse"
+definition = "relative RMSE of luminance over the view grid per sun elevation, RMS over 5, 15, 30, 60 deg; mean CIE 1976 u'v' distance"
+threshold = { lum_rel_rmse = 0.10, duv_mean = 0.01 }
+run = "tools/gpu-lock --shared $CARGO_TARGET_DIR/release/sky-bench dome <dir> [--quick] && layers/atmosphere/tools/reference/compare.py <dir>"
+test = "cargo test -p stw-atmosphere --test sky sky_radiance_rmse_gate (same numbers, asserts the gate)"
+
+[metric.twilight]
+name = "atmosphere.twilight_radiance_rmse"
+definition = "same statistic at sun -4 and +2 deg against MYSTIC (noise 1.5% and 0.5% per case)"
+threshold = { lum_rel_rmse = 0.25 }  # provisional, reported only

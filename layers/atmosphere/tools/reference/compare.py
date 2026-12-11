@@ -78,6 +78,8 @@ def main():
             r = np.array(entry["disort"]["rgb"], dtype=float)
             out["sky"][ek] = {"all": dome_stats(g, r, vza, raz, e),
                               "outside_aureole_10deg": dome_stats(g, r, vza, raz, e, 10.0)}
+        # Irradiance needs the direct beam, which `sky-bench dome` (sky pixels only) omits.
+        if "disort" in entry and "direct_transmittance_lut" in eng["dome"][ek]:
             # Ground irradiance: engine diffuse from its grid; the same quadrature on the
             # DISORT grid is compared with DISORT's own edn to show the quadrature error.
             mu0 = math.sin(math.radians(e))
