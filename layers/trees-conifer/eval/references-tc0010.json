@@ -1,0 +1,86 @@
+{
+ "about": "trees-conifer-0010 additions to the evaluation-only reference photos (licence manifest; the photos live under $STW_DATA/bench/refs/heldout/trees-conifer/, never in git, never in the gallery, never textures). Split rule fixed before any scoring: every photo added by this task is held out. Annotations are pixels in the downloaded file; clean_rel is the relative crown height range seen against clean sky or snow (S5c's convention). Screening (2026-12-11): Wikimedia Commons (451 thumbnails, all Abies lasiocarpa subcategories except arizonica, cultivated, herbarium, maps), Openverse (210), iNaturalist (all 5,015 CC0 / CC BY / CC BY-SA photos of research-grade and needs-id observations outside AZ/NM, 822 viewed after a sky-fraction prefilter). 2 accepted; 15 near misses and 1,488 rejections with reasons are in $STW_DATA/bench/refs/candidates-tc0010/candidates.json.",
+ "photos": [
+  {
+   "file": "abla-22.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "File:Lone tree above snow field. (a626d559930340cbbcb28c2170725ca1).JPG",
+   "source_url": "https://commons.wikimedia.org/wiki/File:Lone_tree_above_snow_field._(a626d559930340cbbcb28c2170725ca1).JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/Lone_tree_above_snow_field._%28a626d559930340cbbcb28c2170725ca1%29.JPG/1920px-Lone_tree_above_snow_field._%28a626d559930340cbbcb28c2170725ca1%29.JPG",
+   "author": "Steve Redman (NPS, Mount Rainier NP)",
+   "licence": "Public domain (PD-USGov-NPS)",
+   "licence_url": null,
+   "width": 1920,
+   "height": 1440,
+   "top_xy": [
+    1232,
+    238
+   ],
+   "base_xy": [
+    1235,
+    882
+   ],
+   "base_visible": false,
+   "left_x": 1040,
+   "right_x": 1333,
+   "clean_rel": [
+    0.0,
+    1.0
+   ],
+   "background": "sky",
+   "open_grown": true,
+   "split": "holdout",
+   "notes": "Paradise, Mount Rainier NP, 2014-07-27, described as subalpine fir (var. lasiocarpa range). Lone spire on a snowfield crest, whole crown against clean evening sky. Two stems at the base and two to three tops (like abla-01). Lowest branches buried in snow: base_xy is the snow surface at the trunk. Mild flagging. Tree about 650 px tall."
+  },
+  {
+   "file": "abla-23.jpg",
+   "species": "Abies lasiocarpa",
+   "commons_title": "iNaturalist photo 395334198 (observation 223138531)",
+   "source_url": "https://www.inaturalist.org/observations/223138531",
+   "download_url": "https://inaturalist-open-data.s3.amazonaws.com/photos/395334198/original.jpeg",
+   "author": "Drew Meyer (iNaturalist drew_meyer)",
+   "licence": "CC0 1.0",
+   "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+   "width": 1536,
+   "height": 2048,
+   "top_xy": [
+    972,
+    72
+   ],
+   "base_xy": [
+    960,
+    1840
+   ],
+   "base_visible": false,
+   "left_x": 696,
+   "right_x": 1152,
+   "clean_rel": [
+    0.75,
+    1.0
+   ],
+   "background": "mixed sky, fogged forest and snow",
+   "open_grown": true,
+   "split": "holdout",
+   "notes": "Skamania County WA, 2024-06-15, research grade. Spire standing in a snow-covered frozen lake. Upper quarter against overcast sky (clean_rel); 0.47 to 0.72 against a fogged forest band; the lower crown is against snow but a sapling on the left touches its lower-left branches, so it is not used. Base in a snow pit; base_xy is the snow surface at the trunk.",
+   "exclude": "Otsu threshold inside the crop is set by the dark forest band (0.47 to 0.72 of height), so the grey-sky upper crown segments as mostly sky (upper gap 0.58, the mask keeps only fragments of the spire); not used. Licence and annotation kept so nobody screens it again."
+  }
+ ],
+ "rejected_on_inspection": [
+  {
+   "source": "iNaturalist photo 475425472 (CC BY, Sean Vanderluit)",
+   "reason": "close-range view of a young sapling (strong perspective, sparse juvenile whorls), distant treeline merges with the crown at the horizon; not comparable with an 80-year crown"
+  },
+  {
+   "source": "iNaturalist photo 439487093 (CC0, Bob Earle)",
+   "reason": "looking up from below (not a side view); sunlit half of the crown falls on the sky side of the Otsu threshold; base merges with pines"
+  },
+  {
+   "source": "iNaturalist photo 546736840 (CC0, Steph Brulot-Sawchyn)",
+   "reason": "upper crown clean against sky but the base is far below the frame, so relative heights cannot be placed; 697 px"
+  },
+  {
+   "source": "iNaturalist photo 140246558 (CC BY, Bob Walker)",
+   "reason": "species not confirmed (single identification, drooping spruce-like branchlets)"
+  }
+ ]
+}
