@@ -127,9 +127,8 @@ fn main() {
     .unwrap();
 
     let (i0, j0) = (0x0c00_0000u32, 0x4400_0000u32);
-    let mut f = std::io::BufWriter::new(
-        std::fs::File::create(out.join(format!("hf_{tag}.f32"))).unwrap(),
-    );
+    let mut f =
+        std::io::BufWriter::new(std::fs::File::create(out.join(format!("hf_{tag}.f32"))).unwrap());
     for y in 0..512u32 {
         for x in 0..512u32 {
             let v = h(&ls, 4, i0 + (x << 11), j0 + (y << 11)) as f32;

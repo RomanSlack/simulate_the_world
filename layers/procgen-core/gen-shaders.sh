@@ -10,7 +10,7 @@ compile() { # file entry
   "$SLANGC" "shaders/$1.slang" -entry "$2" -stage compute -target spirv -O2 -fvk-use-entrypoint-name -o "shaders/gen/$1.spv"
 }
 compile test_keys keys_main
-for extra in test_seeds:seeds_main test_noise:noise_main bench_noise:bench_main; do
+for extra in test_seeds:seeds_main test_noise:noise_main bench_noise:bench_main test_place:place_main; do
   f="${extra%%:*}"; e="${extra##*:}"
   [ -f "shaders/$f.slang" ] && compile "$f" "$e"
 done

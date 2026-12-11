@@ -360,3 +360,61 @@ float3 fbm_term(uint4 ls, LatticePoint p, uint w, float amp, uint transform, uin
     float a = amp * weight;
     return float3(a * t.x, a * t.y * n.y, a * t.y * n.z);
 }
+
+// ---------------------------------------------------------------- placement
+// Mirrors src/placement.rs (procgen-core-0008). Candidate `index` of a cell at
+// the layer's fixed placement level is ObjectKey (cell, layer, index); its
+// seed is seed4_object over that key with the layer's *placement* state
+// (LayerSeed::placement on the CPU: placement_version, domain bit 31), never
+// the generator state, so generator changes never move objects.
+
+// (1 << e) - 1 without shifting by 32.
+uint place_low_mask(uint e)
+{
+    return (e >= 32u) ? 0xffffffffu : ((1u << e) - 1u);
+}
+
+// Offset inside the cell in finest units: sub-cell (index mod 2^kx,
+// index >> kx) of a 2^kx x 2^ky grid (kx = ceil(k/2), ky = floor(k/2)),
+// jittered by seed words x and y. Integer only.
+uint2 place_offset(uint level, uint log2_count, uint index, uint4 seed)
+{
+    uint e = 32u - level;
+    uint kx = (log2_count + 1u) >> 1u;
+    uint ky = log2_count >> 1u;
+    uint ex = e - kx;
+    uint ey = e - ky;
+    uint nx = index & place_low_mask(kx);
+    uint ny = index >> (kx & 31u);
+    uint di = ((ex >= 32u) ? 0u : (nx << ex)) | (seed.x & place_low_mask(ex));
+    uint dj = ((ey >= 32u) ? 0u : (ny << ey)) | (seed.y & place_low_mask(ey));
+    return uint2(di, dj);
+}
+
+// Absolute position (finest units on cell.face) and seed of a candidate.
+uint2 place_candidate(uint4 pls, CellKey cell, uint obj_layer, uint index, uint log2_count, uint stream, out uint4 seed)
+{
+    seed = seed4_object(pls, key_pack(cell), obj_layer, index, stream);
+    return key_footprint_origin(cell) + place_offset(cell.level, log2_count, index, seed);
+}
+
+// Existence: rand01(seed.z) < p (p = density x cell area / count).
+bool place_survives(uint s, float p)
+{
+    return rand01(s) < p;
+}
+
+// Integer existence: top 24 bits below threshold_24 (bit-identical everywhere).
+bool place_survives_q(uint s, uint threshold_24)
+{
+    return (s >> 8u) < threshold_24;
+}
+
+// Coarse-view fade weight from seed.w: shown iff rand01(s) < keep.
+float place_lod_weight(uint s, float keep, float band)
+{
+    float r = rand01(s);
+    if (r >= keep) return 0.0;
+    if (band <= 0.0) return 1.0;
+    return min((keep - r) / band, 1.0);
+}

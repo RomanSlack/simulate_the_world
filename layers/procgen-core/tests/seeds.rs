@@ -128,6 +128,7 @@ fn fast_paths_equal_generic() {
         let ws = WorldSeeds {
             world_seed: world,
             generator_version: vec![ver; 64],
+            placement_version: vec![],
         };
         assert_eq!(
             ws.seed4(&k.words(), layer, stream),
@@ -141,6 +142,7 @@ fn version_bump_changes_only_that_layer() {
     let base = WorldSeeds {
         world_seed: GOLDEN_WORLD,
         generator_version: vec![1; 16],
+        placement_version: vec![1; 16],
     };
     let mut bumped = base.clone();
     bumped.generator_version[5] = 2;

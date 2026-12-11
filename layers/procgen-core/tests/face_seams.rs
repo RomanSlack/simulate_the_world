@@ -29,8 +29,16 @@ fn rotate(v: [f64; 2], rot: u8) -> [f64; 2] {
 /// coordinates equal to 2^32 are evaluated as the limit from inside the face
 /// (unit 2^32 - 1, sub 1), so this is the face's own one-sided value.
 fn one_sided(face: u8, ii: u64, jj: u64, w: u32, s: OctaveSeed) -> Sample<f64> {
-    let (i, si) = if ii == M { (u32::MAX, 1.0) } else { (ii as u32, 0.0) };
-    let (j, sj) = if jj == M { (u32::MAX, 1.0) } else { (jj as u32, 0.0) };
+    let (i, si) = if ii == M {
+        (u32::MAX, 1.0)
+    } else {
+        (ii as u32, 0.0)
+    };
+    let (j, sj) = if jj == M {
+        (u32::MAX, 1.0)
+    } else {
+        (jj as u32, 0.0)
+    };
     gnoise_ref(face, i, j, [si, sj], w, s)
 }
 
@@ -134,7 +142,9 @@ fn cube_corners_have_one_value() {
             *corners_seen.entry(*k).or_insert(0) += 1;
         }
     }
-    println!("cube corners: max spread of the 3 faces' values = {worst:.3e} (8 corners x 32 octaves)");
+    println!(
+        "cube corners: max spread of the 3 faces' values = {worst:.3e} (8 corners x 32 octaves)"
+    );
     assert!(worst <= 1e-12, "{worst}");
     assert_eq!(corners_seen.len(), 8);
 }
@@ -182,7 +192,10 @@ fn st_to_uv(s: f64) -> (f64, f64) {
     if s >= 0.5 {
         ((4.0 * s * s - 1.0) / 3.0, 8.0 * s / 3.0)
     } else {
-        ((1.0 - 4.0 * (1.0 - s) * (1.0 - s)) / 3.0, 8.0 * (1.0 - s) / 3.0)
+        (
+            (1.0 - 4.0 * (1.0 - s) * (1.0 - s)) / 3.0,
+            8.0 * (1.0 - s) / 3.0,
+        )
     }
 }
 
@@ -243,8 +256,16 @@ fn normal_kink_under_quadratic_projection() {
         })
         .collect();
     let fbm1 = |face: u8, ii: u64, jj: u64| {
-        let (i, si) = if ii == M { (u32::MAX, 1.0) } else { (ii as u32, 0.0) };
-        let (j, sj) = if jj == M { (u32::MAX, 1.0) } else { (jj as u32, 0.0) };
+        let (i, si) = if ii == M {
+            (u32::MAX, 1.0)
+        } else {
+            (ii as u32, 0.0)
+        };
+        let (j, sj) = if jj == M {
+            (u32::MAX, 1.0)
+        } else {
+            (jj as u32, 0.0)
+        };
         let mut acc = Sample {
             v: 0.0,
             d_di: 0.0,

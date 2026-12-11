@@ -125,7 +125,6 @@ fn gpu_gnoise_matches_f64_reference() {
     }
 }
 
-
 #[test]
 fn gpu_fbm_matches_f64_reference() {
     let Some(g) = gpu() else { return };

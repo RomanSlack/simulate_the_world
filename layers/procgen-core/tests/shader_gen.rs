@@ -9,6 +9,7 @@ const KERNELS: &[(&str, &str)] = &[
     ("test_seeds", "seeds_main"),
     ("test_noise", "noise_main"),
     ("bench_noise", "bench_main"),
+    ("test_place", "place_main"),
 ];
 
 fn dir() -> &'static Path {
@@ -50,7 +51,7 @@ fn no_64_bit_types_in_shaders() {
             );
         }
     }
-    for src in ["procgen.slang", "test_keys.slang"] {
+    for src in ["procgen.slang", "test_keys.slang", "test_place.slang"] {
         let text = std::fs::read_to_string(dir().join("shaders").join(src)).unwrap();
         for bad in ["uint64", "int64", "double"] {
             assert!(!text.contains(bad), "{src} mentions {bad}");
