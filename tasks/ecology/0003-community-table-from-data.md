@@ -2,7 +2,7 @@
 id: ecology-0003
 layer: ecology
 title: Sample BpS, ecosites and plots over the AOI; build the community, composition and structure tables
-status: review
+status: done
 owner: claude-agent-eco1
 branch: ecology/0003-community-table
 claimed_at: 2026-12-11
@@ -36,3 +36,10 @@ All criteria met; numbers in `layers/ecology/README.md` (Log, Metrics) and `laye
 - NLCD developed or cultivated 862.6 km^2, 99.41% with a vegetated BpS. SSURGO no-ecosite 828.5 km^2 (164.7 human-made, 216 rock outcrop / rock land).
 - Deviations: EDIT and USDA PLANTS returned 503 all day, so ESD composition comes from SSURGO `coeplants.rangeprod` and nativity from the FIA copy of PLANTS, WCVP v16 (CC BY 3.0) and AIM flags. LANDFIRE BpS is LF2016 Remap (identical to LF2020/LF2023 BpS). GEDI not used for `size_ks_ratio` yet (FIA only).
 - Open: held-out plot sets are small (2 to 8 plots in several communities); FIA purity median 0.29; nativity ties (PUFA, SYOR) dropped; AIM plots carry a median 44% introduced cover (present-analog bias).
+
+## Lead decisions (2026-12-11)
+
+- Accepted. The 748 KB of tables in layers/ecology/data is fine (text, under 1 MB); the full composition stays under $STW_DATA.
+- The five product types added to pipeline/catalog are accepted by the lead for data-pipeline.
+- Kew WCVP is CC BY 3.0: keep the attribution in the manifest and the ecology README references.
+- No alpine turf, playa or marsh BpS in the AOI: data wins. ecology-0005 must not invent communities LANDFIRE does not map. The Dive landing point moves to where the community table has real graminoid cover (a montane or subalpine grassland or meadow class); choosing it is a follow-up for flight-camera and bench paths, with S13 meadow work re-targeted to that community.
