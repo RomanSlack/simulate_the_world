@@ -1,0 +1,182 @@
+{
+ "id": "osoaa_inputs",
+ "location": "$STW_DATA/refs/ocean/osoaa/ (not in git)",
+ "regenerate": "python layers/ocean/tools/osoaa_ref.py prep (needs libRadtran 2.0.6 uvspec and its OPAC optprop tables)",
+ "contents": "aer/aer_<wl>.txt: OSOAA external aerosol files (extinction, scattering, 135-angle OPAC continental clean column phase matrix F11, -F12/F11, F22/F11, F33/F11); atmosphere_inputs.json: libRadtran column Rayleigh, aerosol and O3+NO2 optical properties at sea level; user_vza.txt: OSOAA user view angles",
+ "licence": "derived from libRadtran 2.0.6 data (GPLv2+ distribution) and OPAC (Hess, Koepke and Schult 1998, BAMS 79); numbers are computed outputs, regenerable by the script",
+ "runs": "per-case OSOAA results runs/<key>.json (738 files) are assembled into osoaa_toa.json",
+ "files": {
+  "atmosphere_inputs.json": {
+   "bytes": 19846,
+   "sha256": "f7facb6fc108c4587792f19deaa320c353ed1419ccf015bae0014733e06d8645"
+  },
+  "user_vza.txt": {
+   "bytes": 95,
+   "sha256": "a49608eab95531574df27a7082b74fac240f1f0fe23aa20521d2e642438c30e6"
+  },
+  "aer/aer_380.txt": {
+   "bytes": 8500,
+   "sha256": "6374067be00cc1ab3989744724e37937c4a0c3e3de665abf637cd951d7dd7020"
+  },
+  "aer/aer_390.txt": {
+   "bytes": 8496,
+   "sha256": "2753d27b043996cc49ce3aef9f0f478fb33c8b7d4f44f92ce04afeba3737fc5e"
+  },
+  "aer/aer_400.txt": {
+   "bytes": 8494,
+   "sha256": "103ec309f9e4ea3c1a7bdaa3d3beca7d093e892c3c94526acd7ebb057c46f321"
+  },
+  "aer/aer_410.txt": {
+   "bytes": 8493,
+   "sha256": "745d60325ea02e787519c9768bb80d1f75372f67f7536ebc78ed0b3587340fac"
+  },
+  "aer/aer_420.txt": {
+   "bytes": 8489,
+   "sha256": "88159c4ffa2a858120d49877bd137db0ac0911ef693df0ea86d699ae94eb0ae3"
+  },
+  "aer/aer_430.txt": {
+   "bytes": 8485,
+   "sha256": "2ed2d11f6347f7c0997904006bb20048c54d2163a11b2fdf5d5b03edce88b81a"
+  },
+  "aer/aer_440.txt": {
+   "bytes": 8479,
+   "sha256": "d83fcb5f87a854cb45866d77d314c9fbda85c9ce044635f4692f8b8a4858ffa4"
+  },
+  "aer/aer_450.txt": {
+   "bytes": 8480,
+   "sha256": "9e5fb6ab47c0fada2ee48527f2acc449857993b80041ccd8c52918f8c126d203"
+  },
+  "aer/aer_460.txt": {
+   "bytes": 8479,
+   "sha256": "da44e03db2dc58eaaf68a6f20f0162ecad6cb0016b354e507c23872031c62a60"
+  },
+  "aer/aer_470.txt": {
+   "bytes": 8480,
+   "sha256": "c919c0bfdd1ac2d293fbf29fc068cd0f05d8a8a049df56b8360ba3d2a7674ae3"
+  },
+  "aer/aer_480.txt": {
+   "bytes": 8480,
+   "sha256": "4c07fe36eae9b82634ed95ee3d37af79dbcd3b90649fc8ec49d5e675a2340749"
+  },
+  "aer/aer_490.txt": {
+   "bytes": 8480,
+   "sha256": "cf97c6f68a4ea4c1601c4026c51a30997d90ac18d7210e201029a9611379bbb0"
+  },
+  "aer/aer_500.txt": {
+   "bytes": 8481,
+   "sha256": "1423db7eb79fdc0eb1c5443666afb1e14568e42d4e9585152c7abd6e0f50b8ee"
+  },
+  "aer/aer_510.txt": {
+   "bytes": 8481,
+   "sha256": "fd2b38ce89d28de6ba05519cb61201f318e11ec4ceaa0e7cad0be822da17f206"
+  },
+  "aer/aer_520.txt": {
+   "bytes": 8480,
+   "sha256": "7e5a051fb9d1e05d62fed5bc22f28c918b713bd7ba2dcbfe33c74bcd4aa45320"
+  },
+  "aer/aer_530.txt": {
+   "bytes": 8479,
+   "sha256": "98d6ae172005e9f46a68aad8f6f599210ba776daf6010f55c89872785f2eb45e"
+  },
+  "aer/aer_540.txt": {
+   "bytes": 8480,
+   "sha256": "70e7c479458f9a2addf9dc12c3bacb3b1c964ead1a558981048035012f929742"
+  },
+  "aer/aer_550.txt": {
+   "bytes": 8480,
+   "sha256": "58cd6d414c8473c7eba4c654c2c9678231190b8d1c36132911f0e1378c53f0f0"
+  },
+  "aer/aer_560.txt": {
+   "bytes": 8480,
+   "sha256": "3fcdd226c3cb91f6e010a238fa7eb75554e8d8fdb27618724efc777fb5752abd"
+  },
+  "aer/aer_570.txt": {
+   "bytes": 8480,
+   "sha256": "54d042220c6b05fd8a2eccfd527fcf9d7f441e5994e5b0d52bad31380a02e03f"
+  },
+  "aer/aer_580.txt": {
+   "bytes": 8482,
+   "sha256": "120f0a38df631f30c61fe03fa507927cb25fd7d4c096f068d630726a2a2702e2"
+  },
+  "aer/aer_590.txt": {
+   "bytes": 8483,
+   "sha256": "a15d6a58c25bb8a0454883b8f20cab7ca984c0cee5e11e2618905d45d2e18ac4"
+  },
+  "aer/aer_600.txt": {
+   "bytes": 8483,
+   "sha256": "8711cf5269ffc0c7986d64f8d5ce6ca349641ebf233d1154b960f517e2da641a"
+  },
+  "aer/aer_610.txt": {
+   "bytes": 8482,
+   "sha256": "d1922064be26a63d1e04d8226e1b923ecf65a9b9bc6c100c758b37a37057037e"
+  },
+  "aer/aer_620.txt": {
+   "bytes": 8482,
+   "sha256": "ba00944631132fb581434698dbe88759e350dabcfee8245c9c26429aa0c360ba"
+  },
+  "aer/aer_630.txt": {
+   "bytes": 8482,
+   "sha256": "424e9d1f6a25f048cd5e95df11cb2681adb77b870adc3ebe90958c2ec9ba6444"
+  },
+  "aer/aer_640.txt": {
+   "bytes": 8483,
+   "sha256": "ed7ef76b62bdb7c2c4ce97bfa063ecc0de43bb58a3a7a0e40aa1b89bfde7e899"
+  },
+  "aer/aer_650.txt": {
+   "bytes": 8483,
+   "sha256": "061789a7f009cca11fa3dbd3062641d02b8b9898f527a9816c5257d7531591fb"
+  },
+  "aer/aer_660.txt": {
+   "bytes": 8483,
+   "sha256": "c450379fe81be3c98e8db78a51f1a9584f8f146bb52421d37e1984723a1bf2cb"
+  },
+  "aer/aer_670.txt": {
+   "bytes": 8483,
+   "sha256": "e7496da0cceeb79e4a2ff66451517e941e447845171a12f61dbeea66cc8fdbea"
+  },
+  "aer/aer_680.txt": {
+   "bytes": 8483,
+   "sha256": "598a3663bf1f0630331a713b8bedf0ed7aa2d33942a0a79e8cc2cd250b574ea0"
+  },
+  "aer/aer_690.txt": {
+   "bytes": 8483,
+   "sha256": "d0e6aa4910f640dac7e79afa4a973bca447fefd128e98450821b29d122259e6e"
+  },
+  "aer/aer_700.txt": {
+   "bytes": 8483,
+   "sha256": "43cb6b0799c4c1181f1ae739929788b857ecc4750e8e57d41836782a9e92cbc0"
+  },
+  "aer/aer_710.txt": {
+   "bytes": 8484,
+   "sha256": "a9a572035ec685f8234ae25cb43f5de5e7342f68e6e55ba5f406d1e71dc13ae6"
+  },
+  "aer/aer_720.txt": {
+   "bytes": 8483,
+   "sha256": "a9929d3b02ac8ab70045ced18a477158ee7428273daee349c9f0e01bbdf31b00"
+  },
+  "aer/aer_730.txt": {
+   "bytes": 8484,
+   "sha256": "72149fd1e6f5256cf4171f324da592b96d78c56e08f63e4207352b25d5531a31"
+  },
+  "aer/aer_740.txt": {
+   "bytes": 8484,
+   "sha256": "0ae56952a7c31e713751e4e35ef22c5d6eb249f4853dc92224c7a1c7caddaeb6"
+  },
+  "aer/aer_750.txt": {
+   "bytes": 8484,
+   "sha256": "d7a7a6513b047e616a47399b900a0f8fce84916c43fe6a0b53b80936c0ec278e"
+  },
+  "aer/aer_760.txt": {
+   "bytes": 8484,
+   "sha256": "7e8814245a041d29ebbde055de71721828558bcb81b6c52028f4e3d1219dc907"
+  },
+  "aer/aer_770.txt": {
+   "bytes": 8483,
+   "sha256": "e3220376c89d2816791e96cc51d38dbf58dcf260175f58c506ad7ecc447dcbe3"
+  },
+  "aer/aer_780.txt": {
+   "bytes": 8483,
+   "sha256": "450df565453b2059cbdd8bad41ce86dfcc819c76e5cb2fb366365b05a517fb53"
+  }
+ }
+}

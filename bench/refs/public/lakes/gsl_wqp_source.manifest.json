@@ -1,0 +1,35 @@
+{
+ "id": "gsl_wqp_source",
+ "licence": "USGS NWIS via the Water Quality Portal: US public domain",
+ "sources": [
+  {
+   "url": "https://www.waterqualitydata.us/data/Result/search?statecode=US%3A49&siteType=Lake%2C%20Reservoir%2C%20Impoundment&characteristicName=Salinity&mimeType=csv&providers=NWIS&dataProfile=resultPhysChem&startDateLo=04-01-2013&startDateHi=12-31-2024",
+   "local_path": "$STW_DATA/raw/lakes/wqp/gsl_salinity_2013_2024.csv",
+   "sha256": "713dce2d8e2437c07904ea699cd411237d00e033395a513733ee2950d26b708b",
+   "rows": 1516
+  },
+  {
+   "url": "https://www.waterqualitydata.us/data/Result/search?statecode=US%3A49&siteType=Lake%2C%20Reservoir%2C%20Impoundment&characteristicName=Chlorophyll%20a%2C%20corrected%20for%20pheophytin&mimeType=csv&providers=NWIS&dataProfile=resultPhysChem&startDateLo=04-01-2013&startDateHi=12-31-2024",
+   "local_path": "$STW_DATA/raw/lakes/wqp/gsl_chl_2013_2024.csv",
+   "sha256": "d212cbe8980bfdd497bea786c4b918659b9cb28ea19b6be0111d9f881759e7c5",
+   "rows": 408
+  },
+  {
+   "url": "https://www.waterqualitydata.us/data/Result/search?statecode=US%3A49&siteType=Lake%2C%20Reservoir%2C%20Impoundment&characteristicName=Depth%2C%20Secchi%20disk%20depth&mimeType=csv&providers=NWIS&dataProfile=resultPhysChem&startDateLo=01-01-2000&startDateHi=12-31-2024",
+   "local_path": "$STW_DATA/raw/lakes/wqp/gsl_secchi_2000_2024.csv",
+   "sha256": "1f0aa4ebf29216d36c89b408c22ccdecedbf5324bef73db1fc47afc4cd3f747d",
+   "rows": 200
+  }
+ ],
+ "sites": {
+  "USGS-405356112205601": "GSL 3510, 6 mi W of Antelope Island",
+  "USGS-410422112200001": "GSL 2767, 4 mi W of N tip of Antelope Island",
+  "USGS-410644112382601": "GSL 2565, NW of Hat Island",
+  "USGS-411116112244401": "GSL 2267, 1 mi NW of Fremont Island",
+  "USGS-410323112301901": "GSL 2820, 2 mi E of Carrington Island",
+  "USGS-410637112270401": "Gilbert Bay site 410637112270401",
+  "USGS-404607112193801": "GSL 4069, 8 mi W of Saltair Marina"
+ },
+ "surface_max_depth_m": 1.0,
+ "conversion": "wt% = (g/L) / (10 rho), rho = NaCl solution density at 20 C (CRC Handbook)"
+}

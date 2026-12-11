@@ -1,0 +1,18 @@
+{
+ "scene": "LC08_L2SP_038032_20220704_02_T1",
+ "result": {
+  "gilbert_central": {
+   "water_frac": 1.0,
+   "min_dist_to_nonwater_km": 3.886708118704053
+  },
+  "gilbert_south": {
+   "water_frac": 1.0,
+   "min_dist_to_nonwater_km": 4.9559055681076085
+  },
+  "gilbert_north": {
+   "water_frac": 1.0,
+   "min_dist_to_nonwater_km": 3.488911004883902
+  }
+ },
+ "pass": true
+}

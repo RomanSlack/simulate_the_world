@@ -13,6 +13,7 @@ pollster = { workspace = true }
 serde_json = { workspace = true }
 libm = { workspace = true }
 stw-core-coords = { path = "../core-coords" }
+stw-atmosphere = { path = "../atmosphere" }
 
 [lints]
 workspace = true

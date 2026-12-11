@@ -1,0 +1,11 @@
+{
+  "id": "gsl_open_water_polygons",
+  "task": "water-lakes-0004",
+  "description": "Fixed open-water boxes in Gilbert Bay (Great Salt Lake south arm), chosen away from shores, islands and the Bear, Weber and Jordan deltas. Lon/lat WGS84, [lon_min, lat_min, lon_max, lat_max]. Checked by layers/water-lakes/tools/gsl_ref.py check-polygons against the Landsat QA water bit of the lowest-level scene (2022, about 4,190 ft): every box must be all water and at least 3 km from any non-water pixel.",
+  "crs": "EPSG:4326",
+  "polygons": {
+    "gilbert_central": [-112.48, 41.00, -112.38, 41.08],
+    "gilbert_south": [-112.40, 40.88, -112.33, 40.93],
+    "gilbert_north": [-112.55, 41.11, -112.46, 41.16]
+  }
+}
