@@ -2,7 +2,7 @@
 id: celestial-0009
 layer: celestial
 title: Refit the Sun and Moon series to public-domain DE440 (release blocker)
-status: review
+status: done
 owner: claude-agent-de440
 branch: celestial/0009-de440-refit
 claimed_at: 2026-12-11
