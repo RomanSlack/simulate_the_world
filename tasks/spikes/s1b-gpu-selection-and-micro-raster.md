@@ -2,10 +2,10 @@
 id: spikes-s1b
 layer: spikes
 title: "S1b: GPU-driven tile selection and a compute rasterizer for tiny triangles"
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-s1b
+branch: worktree-agent-a15612a085a442ca4
+claimed_at: 2026-12-10
 depends: [spikes-s1, spikes-s2]
 metric: CPU ms per frame for selection (target < 1 ms); GPU ms to draw 10-15 M triangles at 2 px (target < 3 ms)
 ---
