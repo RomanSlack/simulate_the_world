@@ -1,0 +1,48 @@
+#!/bin/bash
+# Run a command on the rented GPU pod against the current worktree, then bring the
+# results back here, so the gallery, journal, experiment logs and outputs land in
+# this repo and in $STW_DATA exactly as if the command had run locally.
+#
+#   tools/remote <command...>
+#
+# 1. Pushes this worktree (no .git, no target/) to /workspace/wt/<name> on the pod.
+# 2. Runs <command> there with STW_DATA=/workspace/stw, CARGO_TARGET_DIR per worktree,
+#    and the pod's own tools/gpu-lock (the pod has its own GPU and its own lock).
+# 3. Pulls the worktree back (newer files only, never deletes anything here).
+# 4. Optional data sync, as space-separated paths relative to $STW_DATA:
+#      STW_PUSH_DATA="refs/clouds"      copy these local data dirs to the pod first
+#      STW_PULL_DATA="spikes/s12b"      copy these pod data dirs back afterwards
+#
+# Timings from the pod are L40S numbers, not reference-machine numbers: label them so.
+# Pod address lives in $STW_DATA/runpod/ssh_config (host alias stw-pod); the lead
+# updates it when the pod restarts. If the pod is stopped this fails fast.
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,20p' "$0"; exit 2; }
+
+LOCAL_DATA=${STW_DATA:-/data/stw}
+CFG=$LOCAL_DATA/runpod/ssh_config
+SSH="ssh -F $CFG -o ConnectTimeout=15"
+ROOT=$(git rev-parse --show-toplevel)
+NAME=$(basename "$ROOT")
+RDIR=/workspace/wt/$NAME
+EXCL=(--exclude=/target --exclude=.git --exclude=/.claude)
+
+$SSH stw-pod "mkdir -p $RDIR /workspace/stw"
+rsync -az --delete "${EXCL[@]}" -e "$SSH" "$ROOT/" "stw-pod:$RDIR/"
+for p in ${STW_PUSH_DATA:-}; do
+  $SSH stw-pod "mkdir -p /workspace/stw/$(dirname "$p")"
+  rsync -az -e "$SSH" "$LOCAL_DATA/$p" "stw-pod:/workspace/stw/$(dirname "$p")/"
+done
+
+CMD=$(printf '%q ' "$@")
+set +e
+$SSH -t stw-pod ". /workspace/env.sh && cd $RDIR && export CARGO_TARGET_DIR=/workspace/target/$NAME && $CMD"
+rc=$?
+set -e
+
+rsync -az --update "${EXCL[@]}" -e "$SSH" "stw-pod:$RDIR/" "$ROOT/"
+for p in ${STW_PULL_DATA:-}; do
+  mkdir -p "$LOCAL_DATA/$(dirname "$p")"
+  rsync -az --update -e "$SSH" "stw-pod:/workspace/stw/$p" "$LOCAL_DATA/$(dirname "$p")/"
+done
+exit $rc

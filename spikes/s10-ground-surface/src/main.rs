@@ -454,8 +454,10 @@ impl Gpu {
         let info = adapter.get_info();
         eprintln!("adapter: {} ({:?}, driver {})", info.name, info.backend, info.driver_info);
         let mut limits = wgpu::Limits::default();
-        limits.max_storage_buffer_binding_size = PROBE_MAX * 16;
-        limits.max_buffer_size = PROBE_MAX * 16;
+        // S10b: the split passes keep 64 B per pixel (132 MB at 1080p): ask for what that needs
+        let need = (PROBE_MAX * 16).max(w as u64 * h as u64 * 64);
+        limits.max_storage_buffer_binding_size = need.min(adapter.limits().max_storage_buffer_binding_size);
+        limits.max_buffer_size = need.min(adapter.limits().max_buffer_size);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("s10"),
             required_features: wgpu::Features::TIMESTAMP_QUERY,
@@ -858,6 +860,22 @@ impl Gpu {
     }
 
     /// Linear float render (imode.w = 1): mean rgb over hit pixels, hit fraction.
+    /// S10b: linear float image (alpha 0 = sky), w x h.
+    fn render_linear_img(&self, g: &Globals) -> Vec<[f32; 4]> {
+        let mut gl = *g;
+        gl.imode[3] = 1;
+        self.render(&gl, 1, false);
+        let cnt = (self.w * self.h) as u64;
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_buffer_to_buffer(&self.probe_buf, 0, &self.probe_read, 0, cnt * 16);
+        self.queue.submit([enc.finish()]);
+        self.probe_read.slice(..cnt * 16).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        self.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+        let v = bytemuck::cast_slice::<u8, [f32; 4]>(&self.probe_read.slice(..cnt * 16).get_mapped_range().unwrap()).to_vec();
+        self.probe_read.unmap();
+        v
+    }
+
     fn render_linear(&self, g: &Globals) -> ([f64; 3], f64) {
         let mut gl = *g;
         gl.imode[3] = 1;
@@ -1357,6 +1375,12 @@ fn consistency(a: &Args, site_name: &str, w: u32, h: u32) {
     let (tx, ty) = find_target(&gpu, &site, &o0);
     let n = a.u("n", 9);
     let spp = a.u("refspp", 4);
+    let refres = a.u("refres", 0);
+    let gref = (refres > 1).then(|| {
+        let g2 = Gpu::new(w * refres, h * refres, 2);
+        g2.set_site(&site);
+        g2
+    });
     let mut out = Vec::new();
     let tag = a.s("tag", &format!("tail{}", o0.tail));
     for k in 0..n {
@@ -1366,11 +1390,44 @@ fn consistency(a: &Args, site_name: &str, w: u32, h: u32) {
         g.sky[0] = auto_exposure(&gpu, &g);
         let (_, img) = gpu.render(&g, 1, true);
         let img = img.unwrap();
-        let oref = Opts { spp, ..opts(a) };
-        let mut gr = globals(&site, &gpu, &cam, &oref);
-        gr.sky[0] = g.sky[0];
-        let (_, rimg) = gpu.render(&gr, 1, true);
-        let rimg = rimg.unwrap();
+        let rimg = if let Some(gr_gpu) = &gref {
+            // S10b --refres K: the same renderer (same options) at K x the resolution,
+            // 1 spp, box-averaged in linear radiance, then tonemapped as the shader does
+            let kk = gr_gpu.w / w;
+            let mut gr = globals(&site, gr_gpu, &cam, &o0);
+            gr.sky[0] = g.sky[0];
+            let px = gr_gpu.render_linear_img(&gr);
+            let sky = [0.5 * gr.sun[3] * 0.25, 0.6 * gr.sun[3] * 0.25, 0.8 * gr.sun[3] * 0.25];
+            let mut out = vec![0u8; (w * h * 4) as usize];
+            for y in 0..h {
+                for x in 0..w {
+                    let mut c = [0.0f64; 3];
+                    for j in 0..kk {
+                        for i in 0..kk {
+                            let q = px[((y * kk + j) * gr_gpu.w + x * kk + i) as usize];
+                            for ch in 0..3 {
+                                c[ch] += if q[3] > 0.5 { q[ch] } else { sky[ch] } as f64 / (kk * kk) as f64;
+                            }
+                        }
+                    }
+                    let o = ((y * w + x) * 4) as usize;
+                    for ch in 0..3 {
+                        let xx = c[ch] * gr.sky[0] as f64;
+                        let aa = ((xx * (2.51 * xx + 0.03)) / (xx * (2.43 * xx + 0.59) + 0.14)).clamp(0.0, 1.0);
+                        let e = if aa <= 0.0031308 { aa * 12.92 } else { 1.055 * aa.powf(1.0 / 2.4) - 0.055 };
+                        out[o + ch] = (e * 255.0).round().clamp(0.0, 255.0) as u8;
+                    }
+                    out[o + 3] = 255;
+                }
+            }
+            out
+        } else {
+            let oref = Opts { spp, ..opts(a) };
+            let mut gr = globals(&site, &gpu, &cam, &oref);
+            gr.sky[0] = g.sky[0];
+            let (_, rimg) = gpu.render(&gr, 1, true);
+            rimg.unwrap()
+        };
         let b1 = luma_blocks(&img, w, h, 16);
         let b2 = luma_blocks(&rimg, w, h, 16);
         let diffs: Vec<f64> = b1.iter().zip(b2.iter()).map(|(x, y)| x - y).collect();

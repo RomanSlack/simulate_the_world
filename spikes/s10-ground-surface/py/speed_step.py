@@ -44,6 +44,11 @@ def quality(tag, extra, cons_on=True):
                         "--tag", f"{tag}-tail3", *extra], cwd=SPIKE, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
         cons[site] = json.load(open(os.path.join(OUT, f"consistency_{site}_{tag}-tail3.json")))["rows"]
+        # self-consistency: the same renderer (same options) at 4x resolution as reference
+        subprocess.run([LOCK, "--shared", BIN, "consistency", "--site", site, "--tail", "3", "--w", "512", "--h", "288",
+                        "--refres", "4", "--tag", f"{tag}-self3", *extra], cwd=SPIKE, check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+        cons[site + "-self"] = json.load(open(os.path.join(OUT, f"consistency_{site}_{tag}-self3.json")))["rows"]
     # image difference to the S10 renderer (views of tag p00-base, opt 0): 8-bit luma
     import numpy as np
     from PIL import Image
@@ -73,7 +78,12 @@ def quality(tag, extra, cons_on=True):
         return res
     b = [abs(r["bias"]) for s in SITES for r in cons[s][:6]]
     p = [r["abs_p95"] for s in SITES for r in cons[s][:6]]
-    return {
+    bs = [abs(r["bias"]) for s in SITES for r in cons[s + "-self"][:6]]
+    ps = [r["abs_p95"] for s in SITES for r in cons[s + "-self"][:6]]
+    res.update({"cons_self_mean_abs_bias": round(sum(bs) / len(bs), 3), "cons_self_worst_abs_bias": round(max(bs), 2),
+                "cons_self_block_p95_mean": round(sum(ps) / len(ps), 2),
+                "cons_self_bias_by_site": {s: [round(r["bias"], 2) for r in cons[s + "-self"]] for s in SITES}})
+    return {**res,
         "realism_dev": round(sc["dev"]["realism_score"], 4),
         "realism_heldout": round(sc["heldout"]["realism_score"], 4),
         "mean_D_dev": round(sc["dev"]["mean_D"], 4),
@@ -114,7 +124,8 @@ def main():
         row["hypothesis"] = hyp
         row["timing_quick"] = timing(tag)
     else:
-        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+        # (on the cloud pod the worktree has no .git: tools/remote callers pass S10_COMMIT)
+        commit = os.environ.get("S10_COMMIT") or subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
         row = {"step": tag, "task": "spikes-s10b", "commit": commit, "hypothesis": hyp, "args": extra, "timing_quick": timing(tag)}
         if "--skip-quality" not in argv:
             row.update(quality(tag, extra, "--no-cons" not in argv))
