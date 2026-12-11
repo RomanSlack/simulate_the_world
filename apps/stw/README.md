@@ -46,11 +46,11 @@ Registration order equals execution order (the graph orders passes from declared
 | `lighting.inputs` | placeholder | Empty. Reads `vis.depth`, writes `light.placeholder` (lighting-gi horizon pages, sky, sun). |
 | `app.surface_resolve` | app, stands in for material resolve | `color.hdr = albedo / pi x (E_sun max(n.l, 0) + E_sky f(n)) x pre_exposure`, recovered from terrain's 8-bit shade (`engine::Lighting`). `E_sun`: atmosphere's transmittance (`sun_irradiance_at`, the CPU twin of `sun_radiance`) times celestial's top-of-atmosphere irradiance at the ground under the camera, faded out from +2 to -6 deg. `E_sky`: `atmosphere.sky_sh9` read back (1 to 3 frames late) and evaluated as `sky_irradiance(up)`; `f(n)` is terrain's `0.6 + 0.4 n.up`. Exact on horizontal ground within one sRGB step (unit test). |
 | `water.surface` | placeholder | Empty, read-write `color.hdr`. |
-| `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, SH9 and aerial-perspective froxels; the composite writes the sky where `vis.depth == 0` and applies aerial perspective (per-pixel transmittance, froxel or marched in-scatter) to every geometry pixel (atmosphere-0005, -0007). |
+| `atmosphere.lut`, `atmosphere.sky`, `atmosphere.composite` | atmosphere | Bruneton-style LUTs (Natural Present SLC), sky-view LUT, SH9 and aerial-perspective froxels; the composite writes the sky where `vis.depth == 0` and applies aerial perspective (per-pixel transmittance, froxel or marched in-scatter) to every geometry pixel (atmosphere-0005, -0007). Layered density profile; above 100 km the sky is marched per pixel, so space is black and the limb is drawn (atmosphere-0006). Each frame the app puts the atmosphere on the nadir sphere (`nadir::nadir_sphere`: Gaussian radius under the camera, whole km), sets the LUT pass's params (rebuilt only when that radius changes) and `frame.up` / `frame.height_m` from it; the CPU sun transmittance uses the same params (render-core-0011). |
 | `app.sky_sh9_readback` | app glue | Copies the 144-byte `atmosphere.sky_sh9` into a 3-buffer mapped ring for the CPU (terrain takes its sky light as a `Look` constant). |
 | `celestial.sky` | celestial | Sun and Moon discs, 45,585 star splats and the Gaia Milky Way cube, added into sky pixels after `atmosphere.composite` and attenuated by the atmosphere's LUT transmittance (bound through `stw_atmosphere::sky_pass::consumer_layout`, injected as `AtmosphereLink`). Fed per frame with the same camera-relative view-projection as the atmosphere, `pre_exposure`, and the `SkyState` the sun direction comes from. Star data from `$STW_DATA/derived/celestial/*_research.*` (CC BY-NC, never in git); missing data falls back to `SkyData::none()` (discs only), printed at start-up. Stars and the Milky Way skip themselves when they would be under 10^-4 of display white, so daylight frames draw only the discs (render-core-0011). |
 | `clouds.march`, `render.taau` | placeholders | Empty. |
-| `camera_optics.*` (6 passes) | camera-optics | GPU luminance histogram (read back 2 to 3 frames late), observer, bloom blur, sensor response and sRGB into `color.display`. The app meters the histogram (5 to 95% geometric mean), smooths it in log space (tau 0.4 s) and feeds `ExposureProgram::handheld()`; the same `pre_exposure` goes to the sky, the resolve and the optics. |
+| `camera_optics.*` (6 passes) | camera-optics | GPU luminance histogram (read back 2 to 3 frames late), observer, bloom blur, sensor response and sRGB into `color.display`. The app meters the histogram (`engine::meter`: 5 to 95% geometric mean of the pixels brighter than black space, 0.01 cd m^-2, when at least 2% of the frame is; else the whole frame, so night is unchanged; render-core-0011, because atmosphere-0006's black space blew the orbit Earth out to white), smooths it in log space (tau 0.4 s) and feeds `ExposureProgram::handheld()`; the same `pre_exposure` goes to the sky, the resolve and the optics. |
 | `app.present` | app glue | Scales `color.display` to the window and draws the overlay (5x7 code font, one storage buffer of text cells). |
 
 Other layers used on the CPU: **flight-camera** (path playback via `evaluate_path_with`, interactive `InteractiveCamera`, `v = k d`, distance from the app's `TerrainSurface`: ellipsoidal height above terrain's `height_at` at vertex level 32, the surface drawn next to the camera), **celestial** (the `celestial.sky` pass above, and `SkyState` for the chosen UTC: sun direction from the camera position, azimuth and elevation, TOA irradiance), **core-coords** (camera conversion, reversed-Z infinite view-projection, relative to eye), **planet-shape** (geodetic conversions).
@@ -138,6 +138,21 @@ RTX 4070 SUPER, **desktop in use** (owner session, four monitors, load average 1
 
 Stills (gallery 820): in daylight, looking at the Sun, the atmosphere's Mie aureole already saturates a region larger than the 0.53 deg disc at the auto exposure, so the disc adds nothing visible (max one code value). At night the handheld program runs out at 1/30 s and ISO 12,800 (EV100 1.9): the stars are drawn (up to 47 codes on 3,203 pixels against the before frame) but sit in the sensor noise. With `--shutter-max 15` (EV100 -6.9) the star field and Milky Way show above the ridge. No validation errors, no panics.
 
+### atmosphere-0006 (orbit sky, layered profile, nadir sphere)
+
+Same setup, load average 31 to 38, 48 to 86% of samples at 2,500 MHz or more. "Before" is still the render-core-0010 binary (no celestial; celestial costs 0.027 ms p50, above). Two interleaved pairs on `dive-orbit-to-valley-wgs84` in daylight:
+
+| Run | Frame p50 / p99 ms | GPU total p50 / p99 | atmosphere p50 / p99 (budget 0.5) | at >= 2,500 MHz |
+|---|---|---|---|---|
+| after 1 | 1.20 / 2.96 | 1.128 / 2.586 | 0.406 / 0.820 | 48% |
+| before 1 | 1.03 / 2.62 | 0.981 / 2.147 | 0.235 / 1.059 | 65% |
+| after 2 | 1.08 / 3.28 | 1.069 / 1.739 | 0.421 / 0.824 | 64% |
+| before 2 | 1.01 / 2.16 | 0.992 / 1.932 | 0.234 / 0.703 | 86% |
+
+atmosphere by camera height (p50 / p99 ms, after vs before): above 100 km **0.71 / 1.4 to 2.9** vs 0.39 to 0.46 / 0.69 to 1.07; 15 to 100 km 0.75 / 0.76 vs 0.70 / 0.73 to 0.89; 1 to 15 km 0.27 / 0.76 vs 0.23 / 0.70; near the ground 0.29 / 0.30 vs 0.23 / 0.25 to 0.37. The per-pixel orbit march (32 segments on every space and ground pixel) costs about 0.3 ms more above 100 km on this GPU, and the layered profile about 0.06 ms near the ground; the group is over its 0.5 ms above 15 km both before and after (atmosphere's own RTX 4070 SUPER run is still open in its README). The LUTs were built once per run (the nadir radius did not change along this path). celestial in the same runs: 0.027 ms p50, p99 0.03 to 0.11 above 100 km.
+
+Stills (gallery 822): space is black and the limb is drawn. With the old meter (5 to 95% of the whole frame) the black space made auto exposure run to its handheld limit (EV100 1.9 at 10,000 km) and the Earth was white; the space-aware meter gives EV100 14.5 at 10,000 km and 14.9 at 574 km, the same as on the ground (15.1). Remaining: the whole Earth disc is lit evenly, no terminator, because terrain's shade takes one sun and sky value per frame (contract request 2).
+
 ## Bottlenecks, in order
 
 1. **CPU contention, not the engine**: with terrain CPU at 0.3 to 0.4 ms p99 the remaining frame spikes on this machine come from the scheduler (nice 19 at load 13 to 46). The gate needs the lead's reference-machine run.
@@ -159,7 +174,7 @@ Stills (gallery 820): in daylight, looking at the Sun, the atmosphere's Mie aure
 3. **terrain**: a 1-Lipschitz distance query for flight-camera. The app's `TerrainSurface` uses the vertical height above `height_at` at vertex level 32, which overestimates distance on steep slopes (by 1 / cos(slope)).
 4. Done in render-core-0010: terrain's `Look` comes from the atmosphere (sun transmittance and `atmosphere.sky_sh9`), its haze is off.
 5. Done in render-core-0010 as an unpinned copy (`dive-orbit-to-valley-wgs84`); switching the golden path itself is a bench decision (new `paths_version`).
-6. **atmosphere**: above 100 km the height clamps, so the orbit sky is grey instead of black (atmosphere-0006).
+6. Done in atmosphere-0006, wired in render-core-0011: black space and the limb from orbit.
 7. **terrain** (found in render-core-0010, not fixed here): the CPU path's `make_job` asserts `V - P <= 22`, and a cold jump to a pose 0.5 m above the summit with a 256-page upload budget panics there (a level-29 cluster falls back to a level-9 page). The GPU-driven path walks the page chain and did not hit it; `terrain-bench` and `terrain-render` still use the CPU path.
 8. **atmosphere** (ADR 0016): the app leaves `SkyFrameInput::ground_albedo` at the 0.3 default; the regional albedo should come from terrain or materials once they publish one.
 
