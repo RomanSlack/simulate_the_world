@@ -2,10 +2,10 @@
 id: procgen-core-0002
 layer: procgen-core
 title: ADR: cell key format, 32 levels, S2-compatible geometry without S2 ids
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-procgen
+branch: worktree-agent-a8efb23f423ff781e
+claimed_at: 2026-12-10
 depends: [procgen-core-0001]
 metric: decision/addressing (Proposed to Accepted)
 ---
@@ -29,3 +29,7 @@ Spec: [layers/procgen-core/README.md](../../layers/procgen-core/README.md). (Add
 ## Notes
 
 This is the only task here that changes docs outside a layer folder; that is what ADRs are for.
+
+## Outcome
+
+- 2026-12-10 (claude-agent-procgen): [ADR 0006](../../docs/decisions/0006-cell-keys.md) written, status Proposed, including the proposed amendment to ADR 0002 point 3. ARCHITECTURE section 4 and section 11 question 3 point at it as pending acceptance; ADR 0002 carries a one-line pointer. Awaiting a human decision (accept or reject); record it here.
