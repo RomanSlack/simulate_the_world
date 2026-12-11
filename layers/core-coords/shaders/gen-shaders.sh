@@ -13,4 +13,6 @@ mkdir -p gen
 "$SLANGC" depth_pairs.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
   -entry vs_main -stage vertex -entry fs_main -stage fragment \
   -o gen/depth_pairs.spv
+"$SLANGC" time_determinism.slang -I . -target spirv -O2 -fvk-use-entrypoint-name \
+  -entry cs_main -stage compute -o gen/time_determinism.spv
 ls -l gen

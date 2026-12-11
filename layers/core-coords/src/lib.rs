@@ -12,10 +12,15 @@
 //!   no translation.
 //! - [`precision`] checks any position path against f64 truth in pixels;
 //!   [`gpu::GpuClipProbe`] reads the GPU's own result back from a render target.
+//! - [`time`]: [`SimTime`] (integer microseconds since J2000.0 TT), exact
+//!   phases and the GPU's rebased `t_rel`.
 
 pub mod depth;
 pub mod gpu;
 pub mod precision;
+pub mod time;
+
+pub use time::{FIXED_STEP_US, SimTime, TimeAnchor};
 
 use glam::{DMat3, DMat4, DQuat, DVec3, Mat4, UVec2, Vec3};
 

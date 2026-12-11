@@ -54,6 +54,14 @@ pub struct GpuClipProbe {
 /// Headless Vulkan device. `Err` if no adapter is available (tests that need
 /// the GPU skip in that case). Returns (device, queue, adapter name, driver).
 pub fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, String, String), String> {
+    headless_device_with(false)
+}
+
+/// As [`headless_device`]; `fallback` requests the software adapter
+/// (llvmpipe / lavapipe on Linux) instead of the GPU.
+pub fn headless_device_with(
+    fallback: bool,
+) -> Result<(wgpu::Device, wgpu::Queue, String, String), String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::VULKAN,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -61,7 +69,7 @@ pub fn headless_device() -> Result<(wgpu::Device, wgpu::Queue, String, String), 
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
-        force_fallback_adapter: false,
+        force_fallback_adapter: fallback,
         apply_limit_buckets: false,
     }))
     .map_err(|e| format!("no Vulkan adapter: {e}"))?;
@@ -315,6 +323,93 @@ impl GpuClipProbe {
         );
         out
     }
+}
+
+const TIME_SPV: &[u8] = include_bytes!("../shaders/gen/time_determinism.spv");
+
+/// Runs the fixed-step determinism loop of
+/// [`crate::time::determinism::run_cpu`] on a GPU (`fallback`: on the
+/// software adapter) and returns the words of
+/// [`crate::time::determinism::run_cpu_variant`], adapter name and driver.
+pub fn time_determinism_gpu(
+    start: crate::SimTime,
+    steps: u32,
+    fallback: bool,
+) -> Result<([u32; 10], String, String), String> {
+    let (device, queue, adapter, driver) = headless_device_with(fallback)?;
+    let module = load_spirv(&device, "time_determinism.slang", TIME_SPV);
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("time determinism"),
+        layout: None,
+        module: &module,
+        entry_point: Some("cs_main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let r = crate::time::determinism::residues(start);
+    let params: [u32; 8] = [
+        start.0 as u32,
+        (start.0 >> 32) as u32,
+        steps,
+        0,
+        r[0],
+        r[1],
+        r[2],
+        r[3],
+    ];
+    let pb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("params"),
+        contents: bytemuck::cast_slice(&params),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let res = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("result"),
+        size: 40,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: 40,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("time bg"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: pb.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: res.as_entire_binding(),
+            },
+        ],
+    });
+    let mut enc = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&res, 0, &read, 0, 40);
+    queue.submit([enc.finish()]);
+    read.slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        })
+        .map_err(|e| format!("poll: {e}"))?;
+    let mut w = [0u32; 10];
+    w.copy_from_slice(bytemuck::cast_slice::<u8, u32>(
+        &read.slice(..).get_mapped_range().expect("mapped"),
+    ));
+    Ok((w, adapter, driver))
 }
 
 #[cfg(test)]
