@@ -1,0 +1,270 @@
+# Layer: Ecology (`ecology`)
+
+**Maturity:** M1 (Specced). No code yet.
+**Bands:** B0-B4. B0 to B1 as a land-surface material; B2 to B4 as individual plants handed to the plant layers. Nothing of its own in B5 and B6.
+**Depends on:** `data-pipeline` (BpS, SSURGO/ecosite, climate, un-humaned terrain derivatives, human-footprint mask), `terrain` (height, slope, aspect at any level), `procgen-core` (keys, `seed4`, placement `candidates`/`survives`, `placement_version`), `core-coords` (`SimTime` for day of year), `world-state` (`EventView`: removed, spawned and grown plants; `Summary` of grown objects). Reads, when they exist: `soil` (surface reflectance, moisture), `geology` (rock exposure and reflectance), `snow-ice` (snow fraction and reflectance), `water-lakes` / `water-rivers` / `ocean` (water masks). Until then it uses its own placeholder tables, listed below.
+**Depended on by:** `trees-conifer`, `trees-broadleaf`, `shrubs`, `grass`, `flowers`, `ground-litter`, `moss-lichen` (what grows where, how many, which species, how old, how big), `materials` and `render-core` material resolve (far-field land-surface material, B0 to B2), `snow-ice` (canopy gap fraction, which hides snow under forest), `fauna-*` and `behavior` (habitat), `sound-wind` (vegetation type), `bench` (reflectance, cover, composition and consistency tests).
+
+## Purpose
+
+`ecology` decides **what grows where**: for every point on land, which natural plant community is there, in which successional state, with which cover by layer (trees, shrubs, herbs, litter, crust, bare ground), which species in what proportions, at what density, and of what age and size. It turns those statistics into **individual plants** with stable `ObjectKey`s (position, species, age, target height and crown size) that the plant layers turn into geometry. It also owns the **far-field land surface**: the aggregated appearance of vegetation, litter, soil and rock (plus snow composited on top) seen from orbit to about 1 km, and it guarantees that this aggregate equals what the individual plants add up to when the camera arrives.
+
+It is **not** responsible for: the shape, geometry, motion and shading of any plant (`trees-conifer`, `trees-broadleaf`, `shrubs`, `grass`, `flowers`); growth simulations of promoted trees (`trees-conifer` through `world-state`); soil colour and grains (`soil`); rock colour (`geology`); snow (`snow-ice`); water (`water-*`, `ocean`); removing human landforms from the terrain and hydrology (`data-pipeline`); BRDF models in general (`materials`; ecology owns only the far-field vegetation-mixture parameters).
+
+## What reality looks like
+
+### The Dive's plant communities
+
+Elevation zones and communities are in [research 03 section 2](../../docs/research/03-earth-data-salt-lake-valley.md); summarised with what matters for this layer:
+
+| Zone (approx. elevation) | Natural community (pre-settlement) | Likely LANDFIRE BpS (to confirm, `ecology-0003`) | Structure that dominates the view |
+|---|---|---|---|
+| Lake margin, playa, marsh (4,190 to 4,215 ft) | Pickleweed, iodinebush, inland saltgrass; hardstem and alkali bulrush, cattail at the deltas | Inter-Mountain Basins Playa; Arid West Emergent Marsh; Greasewood Flat | Mostly bare salt crust and mud from orbit; bulrush up to 15 ft (pioneer accounts) at the deltas |
+| Valley floor (4,215 to 4,500 ft) | Greasewood, shadscale, saltgrass meadows west of the Jordan; tall basin wildrye meadows (1847: grass 4 to 6 ft) on moist bottoms; bunchgrass with basin big sagebrush on drained flats | Big Sagebrush Steppe/Shrubland; Greasewood Flat; riparian | Grass dominated over sagebrush at settlement (research 03); summer-cured grass |
+| Jordan and canyon riparian | Fremont and narrowleaf cottonwood, box elder, willows over 20 ft (Clayton 1847), water birch, alder | Rocky Mountain Lower Montane-Foothill Riparian | Linear green corridors 50 to 500 m wide (estimate) |
+| Benches (4,500 to 5,300 ft) | Bluebunch wheatgrass, Indian ricegrass, needle-and-thread, Sandberg bluegrass with Wyoming and basin big sagebrush; arrowleaf balsamroot; biological soil crust between bunches; **no cheatgrass** | Big Sagebrush Steppe | Grey-green shrubs 0.5 to 1.5 m on a tan matrix |
+| Foothills (5,000 to 8,000 ft) | Gambel oak and bigtooth maple thickets, chokecherry, serviceberry, curl-leaf mountain mahogany, mountain big sagebrush openings, junipers | Gambel Oak-Mixed Montane Shrubland; Montane Sagebrush Steppe | Dense shrub thickets 2 to 6 m (estimate); maple red in autumn |
+| Montane (7,000 to 10,000 ft) | Douglas fir and white fir on north slopes, aspen (seral and clonal), limber pine on ridges | Aspen Forest and Woodland; Dry-Mesic Montane Mixed Conifer | Strong aspect contrast: forest on north faces, shrub or grass on south faces |
+| Subalpine (9,000 to 10,500 ft) | Engelmann spruce, subalpine fir, krummholz near treeline, tall-forb meadows, avalanche paths of aspen and willow | Subalpine Dry-Mesic and Mesic-Wet Spruce-Fir | Spire crowns; S5's 80-year fir is 14.2 m, crown radius 3.3 m |
+| Alpine (above about 10,500 ft, Twin Peaks) | Sedge and grass turf (candidate genera Carex, Poa, Festuca, Trisetum, UNVERIFIED), cushion plants, fellfield, talus | Rocky Mountain Alpine Turf; Alpine Fell-Field | Continuous low turf in patches between rock; the Dive's landing blade comes from here |
+
+Zones shift several hundred feet lower on north aspects (research 03). The single best correlates of vegetation distribution across scales are climatic water balance terms, actual evapotranspiration and deficit (Stephenson 1998, *J. Biogeography* 25: 855-870), which depend on temperature, precipitation, aspect-driven insolation and soil water capacity. That is why the downscaling below uses lidar-derived insolation and wetness, not elevation alone.
+
+### Cover, density, size (numbers to chase; most to be replaced by measured ESD, BpS and plot values in `ecology-0003`)
+
+- **Big sagebrush canopy cover:** Wyoming big sagebrush commonly 5 to 25%, mountain big sagebrush 15 to 40% (FEIS species reviews of *Artemisia tridentata*; UNVERIFIED exact ranges). Plants 0.5 to 1.5 m tall.
+- **Bare ground and crust:** in intact Great Basin shrub-steppe the interspaces between shrubs and bunchgrasses are bare soil or biological soil crust, which is dark and lowers surface albedo (Belnap et al. 2001, *Biological Soil Crusts: Ecology and Management*, BLM Technical Reference 1730-2; cover fractions UNVERIFIED). From orbit the bench and valley colour is therefore mostly soil, crust, litter and cured grass, not green leaves.
+- **Trees:** subalpine stands about 500 to 2,000 stems per ha (UNVERIFIED order of magnitude, from the world-state spec). Earth holds about 3.04 x 10^12 trees (Crowther et al. 2015, *Nature* 525: 201-205).
+- **Pre-settlement structure is a mosaic, not a single state.** Each LANDFIRE BpS model describes succession classes (early, mid open, mid closed, late open, late closed, labelled A to E) with cover and height ranges and the **reference percentage of the landscape in each class** under the natural fire regime (LANDFIRE BpS models, [landfire.gov/bps-models.php](https://landfire.gov/bps-models.php)). Those percentages are this layer's primary pre-settlement structure target. LANDFIRE's fire regimes include Indigenous burning, which ADR 0004 accepts.
+- **Map accuracy caps expectations:** LANDFIRE vegetation map agreement is 51 to 83% by region ([research 04](../../docs/research/04-hill-climbing-and-evaluation.md), LANDFIRE PQCA plan).
+
+### Colour and reflectance
+
+- **Leaves:** a green leaf reflects about 0.04 to 0.08 in blue and red (chlorophyll absorption), about 0.10 to 0.15 at the 550 nm green peak, and 0.40 to 0.50 in the near infrared (PROSPECT leaf model, Jacquemoud and Baret 1990, *Remote Sens. Environ.* 34: 75-91; typical values, species tables in `materials`). Cured grass and sagebrush (silvery hairs) are much brighter in red; UNVERIFIED values to be measured from spectral libraries (USGS splib07).
+- **Surface albedo (shortwave):** grass 0.16 to 0.26, coniferous forest 0.05 to 0.15, deciduous forest 0.15 to 0.20, desert 0.20 to 0.45, fresh snow 0.75 to 0.95 (Oke 1987, *Boundary Layer Climates*, 2nd ed., table 1.1). The valley (steppe, playa) is two to five times as bright as the forested Wasatch; the forest line on north faces is the main contrast feature from B1.
+- **Angular effects:** vegetated surfaces are anisotropic: bright hotspot when the sun is behind the viewer, shadow-dominated forward scatter. MODIS models this with the linear RossThick-LiSparseReciprocal kernels (Lucht, Schaaf and Strahler 2000, *IEEE TGRS* 38: 977-998; Schaaf et al. 2002, *Remote Sens. Environ.* 83: 135-148).
+- **Season:** the steppe greens in April to June and is cured (tan) by July; aspen and maple turn in late September (UNVERIFIED timing for the Wasatch; MODIS time series in `ecology-0004`). The Dive's date is not fixed yet (Open questions), and it changes the orbital colour of the whole valley.
+
+### What the camera can resolve (1920x1080, 60 degree vertical field of view, 935 px per radian)
+
+| Thing | Size | 1 px at camera distance |
+|---|---|---|
+| BpS / Landsat pixel | 30 m | 28 km |
+| MODIS NBAR pixel | 500 m | 468 km |
+| Tree crown (S5 fir) | 6.6 m | 6.2 km |
+| Sagebrush | about 1 m | 935 m |
+| Bunchgrass tussock | about 0.3 m | 280 m |
+| Forb | about 5 cm | 47 m |
+| Grass blade width | about 3 mm | 2.8 m |
+
+So the 30 m data is sub-pixel above 28 km (B1), individual trees become pixel-sized inside B2, shrubs inside B3, bunchgrasses at the B3/B4 boundary. Each placement class below starts existing where its plants approach a pixel.
+
+### Realization noise (computed)
+
+A cell holding N plants has a cover that deviates from its expected value by a relative standard deviation of about sqrt((1 + cv^2) / N) for Poisson placement (cv = coefficient of variation of crown area). For cv = 0.5, a 2 sigma error under 1 percentage point at 30% cover needs N >= 4,500. At 1,000 trees per ha that is a cell of about 200 m (cell level about 15 to 16); at 1 sagebrush per m^2 about 67 m (level 17). Finer than that, the actual plants in a cell, not the field's expectation, must drive the far-field appearance, or the surface will visibly brighten or darken when individuals appear (statistics flow, rule 4).
+
+## Representation per scale band
+
+Cell levels are `CellKey` levels (`procgen-core`); mean edge 9,220 km / 2^L (level 18 = 35 m, 21 = 4.4 m, 22 = 2.2 m, 24 = 0.55 m, 26 = 0.14 m).
+
+| Band | Representation | Source | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Far-field land-surface material: per-cell linear BRDF coefficients (RossThick-LiSparse kernels, per render channel) from the community mixture; area-weighted pyramid | Outside the US: global potential natural vegetation biomes (Hengl et al. 2018, 1 km). US: BpS-derived fields aggregated | Same material at finer levels; at about 28 km the BpS 30 m fields become resolved |
+| B1 (200 to 10 km) | Same material, now spatially resolving communities, ecotones and aspect contrast; forests are a material ("canopy BRDF with prefiltered shadowing", ARCHITECTURE section 3) | Community fields (BpS downscaled on terrain, succession mosaic) | Tree placement class activates at about 10 km: instances exist (counts, realized cover) before trees-* draw them |
+| B2 (10 to 1 km) | Material minus the tree stratum as trees cross-fade to per-tree impostors (`trees-*`); ecology supplies tree instances and the "residual" material (understory, ground) | Tree instances (level 22 placement) and realized-cover pages | Shrub placement class activates at about 1.5 km |
+| B3 (1 km to 100 m) | Residual material minus shrubs as shrubs appear (`shrubs`); clump class (bunchgrass, forbs) activates at about 400 m | Shrub instances (level 24), clump instances (level 26) | Grass appears as density field then blades (`grass`), driven by ecology's herb fields |
+| B4 (100 to 1 m) | Instances for all placed classes; turf and tiller fields for mat-forming herbs (alpine sedge turf) that `grass` fills with its own blade or tiller keys | Fields and instances | **B4 to B5:** ecology stops. The approached plant keeps its `ObjectKey`; parts are the plant layer's `PartKey`s |
+
+## Statistics flow: how the orbit view equals the plants at your feet (normative)
+
+The consistency contract ([ARCHITECTURE section 4](../../docs/ARCHITECTURE.md), ADR 0002 point 4) for vegetation is: *the cover and colour of a cell seen from far away equal the aggregate of the individual plants inside it seen up close*. The "meadow at B2 is grass at B4" rule follows if both views are computed from one set of statistics in one direction.
+
+**Down (definition).** There is one source of truth per point: the **community state** (community mixture, succession class, stand age), computed absolutely from (key, data) at any level. Everything else is derived from it, never stored independently:
+
+```
+data (BpS, ecosite/SSURGO, climate, un-humaned terrain)
+ -> community state            (fields, levels 18 to 21, integer)
+ -> stratum statistics          cover per stratum, height, LAI, species weights, phenology
+ -> placement-class density     via the cover-density inversion (rule 2)
+ -> instances                   procgen-core placement at the class's fixed level (rule 3)
+ -> plant layers                geometry honouring each instance's target height and crown
+```
+
+**Up (aggregation).**
+
+1. **Fractions are linear, so pyramids of fractions are exact.** Cover per stratum, species weights and densities are stored as area fractions or areal densities; a coarser level is the area-weighted mean of its children (cell areas differ up to 2.09x across a face, `planet-shape`), the same rule `terrain` uses for heights.
+2. **Cover-density inversion.** For a placement class with crown areas A drawn from the species-age distribution, expected cover of a Boolean (Poisson) arrangement is C = 1 - exp(-lambda E[A]), so lambda = -ln(1 - C) / E[A] (standard stochastic geometry; Chiu, Stoyan, Kendall and Mecke, *Stochastic Geometry and its Applications*, 3rd ed. 2013). Example: 20% sagebrush cover with mean crown area 0.5 m^2 needs 0.45 plants per m^2. procgen-core's jittered grid is more regular than Poisson (less overlap, more cover per plant), so the inversion uses a correction table measured on the actual placement (`ecology-0006`), not the Poisson formula alone.
+3. **Instances honour their targets.** Each instance carries a target height and crown radius. A plant layer's rendered crown projected area must be within 5% of the target (`ecology/crown_area_contract_err`), or the cover contract cannot hold however good the placement is. Grown trees (`world-state`) replace the target with their `Summary`.
+4. **Realized below `L_real`, expected above.** For each placement class, `L_real(class)` is the finest level whose cells hold, in expectation, at least 4,500 instances (2 sigma under 1 percentage point; "Realization noise" above). From the placement level up to `L_real`, ecology builds **realized-aggregate pages** by summing the crown areas and species of the instances actually placed (pure function of keys, so it costs a GPU pass over the candidates, about 4^6 placement cells x 4 candidates = 16,384 evaluations per level-16 tree page, and is cached). Above `L_real` the field's expectation is used. The far-field material at a cell reads realized cover where it exists, so a cell whose three trees happen to be large is darker from 5 km too, and nothing jumps when they appear.
+5. **Appearance is derived, never fitted.** The far-field BRDF of a community state is **baked from renders of the near-field generators** of that state (offline per community, succession class, cover bin and phenology bin; `ecology-0008`), with an analytic geometric-optical model (Li-Strahler type) as the M2 placeholder. It is never fitted to satellite reflectance directly: a far field tuned to MODIS while the plants at B4 aggregate to something else would pass the reflectance metric and break the contract. Satellite data instead judges the near-field inputs (cover, leaf and soil reflectance, phenology) through the derived far field (Validation below).
+6. **Linear BRDF keeps the pyramid exact.** RossThick-LiSparse is linear in its three coefficients, so the area-weighted mean of child coefficients is exactly the coefficients of the area-weighted mean BRDF. The material pyramid therefore satisfies the contract by construction; only the bake (rule 5) and terrain-slope effects (owned by `terrain` and `lighting-gi`) can break it.
+7. **No double counting at handoffs.** Bakes are stored per stratum set: `full`, `minus trees`, `minus trees and shrubs`, `minus trees, shrubs and clumps` (strata become explicit in that order, B2 to B4). While a stratum cross-fades from material to instances (its plant layer publishes `band_blend` per cell), the material blends between the two bakes with the same weight, and the ground term switches from statistical shadowing to shadows cast by `lighting-gi`. The bench measures the luma step across each switch (`ecology/handoff_luma_step`).
+8. **World-state edits fold up.** Removed, spawned and grown plants change realized pages through `EventView` (`world-state` "Consistency"); a grown tree contributes its `Summary` crown, not the recipe's.
+
+## Community state and placement (normative)
+
+1. **Community fields.** At the data level the community is the BpS class (30 m). Below it, a **downscaling model** assigns each cell a mixture of at most two communities with an integer weight, from terrain-conditioned predictors (aspect-driven insolation, topographic wetness from the un-humaned DEM, elevation relative to local cold-air pooling, soil depth and texture from SSURGO, climate water balance). The model is trained so that the dominant class aggregated to 30 m reproduces the BpS map (`ecology/bps_agreement_30m` >= 90%), while boundaries inside a 30 m pixel follow the lidar terrain (a north-facing gully 10 m wide is forest) instead of the pixel grid. Hard 30 m staircases would be visible from about 30 km inward.
+2. **Ecosites refine composition, BpS sets structure.** Within a BpS, SSURGO map-unit components link to NRCS Ecological Site Descriptions, whose reference state gives species composition (annual production or foliar cover by species, with ranges). BpS succession classes give cover and height. Where SSURGO has no ecosite (for example "Urban land" components), the nearest natural map unit on the same landform and parent material is used (Un-humaning).
+3. **Succession mosaic and age.** Each cell has a succession class and a stand age (years since the last stand-replacing disturbance). M2: a deterministic patch field (integer-thresholded multi-octave noise with patch size per fire regime) whose class proportions per BpS match the BpS model's reference percentages (`ecology/succession_prop_err`). Later: an offline deterministic fire-succession simulation in the pipeline, seeded by `world_seed`, so patch shapes follow terrain and fire spread. Individual ages are stand age minus a hashed establishment lag, uneven-aged where the BpS class says so.
+4. **Placement classes** (each its own u16 id, fixed placement level and `placement_version`):
+
+| Class | Plants | Level (cell) | Candidates | Max density | Active from (about) |
+|---|---|---|---|---|---|
+| `ecology.tree` | trees and saplings above 1.4 m | 22 (2.2 m) | 4 | 0.83 per m^2 (8,300 per ha) | 10 km |
+| `ecology.shrub` | shrubs and tall forbs above 0.3 m | 24 (0.55 m) | 4 | 13 per m^2 | 1.5 km |
+| `ecology.clump` | bunchgrass tussocks, forbs, cushion plants | 26 (0.14 m) | 4 | 213 per m^2 | 400 m |
+| field only | mat-forming turf, rhizomatous grass, sedge tillers | none (field) | n/a | n/a | `grass` decides |
+
+   An instance is `ObjectKey { cell: its class cell, layer: class id, index }`. Species are drawn per instance from the stratum's integer cumulative weights. Placement order is tree, shrub, clump: a candidate inside the stem exclusion radius of an instance of an earlier class is rejected (evaluated by recomputing the earlier class's candidates in the 3x3 neighbourhood, which is pure and needs no parent payload).
+
+5. **Integer decisions only.** Every field that drives a discrete decision (survival, species, class rejection, age class) is integer: pages store Q16 integers, interpolation uses integer weights from the finest-unit offset bits, and survival compares the seed against a u32 threshold computed in integers. No float field is thresholded, so CPU and GPU agree bit for bit and procgen-core open question 3 does not arise for this layer. This needs an integer variant of `survives` (`survives_q32(seed, threshold)`) from `procgen-core-0008`, which is being implemented now.
+6. **Appearance seeds are not placement seeds.** Plant layers seed per-instance morphology with `seed4(object words, <their own layer id>, stream)`. Their `generator_version` bumps change how a plant looks, never where it stands or what species it is; ecology's `placement_version` per class changes positions and identities and is bumped rarely, in a PR that re-records goldens and lists the bookmarks it breaks.
+
+## Land surface colour from orbit (normative)
+
+Ecology composes the **far-field land surface** for B0 to B2 in the material resolve pass:
+
+```
+BRF(band, sun, view) = (1 - s_vis) * BRF_land(band, sun, view) + s_vis * BRF_snow(band, sun, view)
+BRF_land            = sum over kernels k of f_k(cell, band) * K_k(sun, view)        RossThick-LiSparse
+f_k(cell, band)     = sum over communities c of w_c * Bake_k(c, succession, cover bin, phenology, stratum set)
+                      with the bare-ground term using soil and rock reflectance at that cell
+s_vis               = snow fraction (snow-ice) * (1 - canopy cover projected at the view angle)
+```
+
+- **Components:** vegetation strata from the bake; bare soil and crust from `soil` (placeholder: SSURGO surface-horizon colour where populated, UNVERIFIED coverage, else a texture-class table); rock from `geology` (placeholder: the terrain roughness class, `rock` where talus or outcrop); water pixels are masked and drawn by the water layers.
+- **Channels:** linear render RGB, plus a near-infrared channel that is computed in the bake and the validation renders but never shaded, so NDVI can be compared with satellite data.
+- **Sky light** uses the closed-form white-sky (bihemispherical) albedo of the kernels (Lucht et al. 2000), directional sun the black-sky BRF.
+- **Global coverage.** Outside the US the community is the Hengl PNV biome with biome-level bakes; the BpS-to-PNV seam is blended over 20 km and checked as a consistency case. The whole Earth disk at B0 must be natural, everywhere.
+
+## Un-humaning (normative)
+
+1. **Present-day vegetation is never an input.** LANDFIRE EVT/EVC/EVH, NLCD land cover, NAIP, Landsat, Sentinel-2 and MODIS are evaluation data only (README principle 3); they select analog pixels and test the result. Inputs are potential vegetation (BpS, ESD reference states, PNV) and the physical environment.
+2. **Farmland and city get their BpS community.** BpS is a potential map and is expected to carry a natural class under developed and cultivated land (to be confirmed by sampling, `ecology-0003`). Where it does not, the downscaling model predicts from environment alone.
+3. **Soils under cities.** SSURGO "Urban land", "Pits" and "Dumps" components carry no ecosite. Fill from the nearest natural map unit with the same geologic deposit (Lake Bonneville silt, shoreline gravel, deltas) and landform, recorded per cell in a provenance page.
+4. **Natural water.** Wetness predictors come from the un-humaned DEM and hydrology (`data-pipeline`): no canals, diversions or reservoirs; Jordan River marshes and spring wetlands along the Wasatch Fault come back, irrigated fields go dry.
+5. **No introduced species.** The species tables contain only natives; research 03's exclusion list (cheatgrass, invasive Phragmites, Russian olive, tamarisk, Russian thistle, halogeton, smooth brome, dandelion, ...) is a test (`ecology/introduced_species_count` = 0).
+
+## Validation against measured reflectance (normative)
+
+- **Epoch-matched sources.** Landsat Collection 2 Level-2 surface reflectance covers the whole 1991 to 2020 epoch at 30 m (TM from 1984, ETM+ from 1999, OLI from 2013; public domain, USGS). MODIS MCD43A4 v6.1 Nadir BRDF-Adjusted Reflectance (500 m daily from 2000-02-24) and MCD43A1 kernel coefficients cover 2000 to 2020 and are distributed by LP DAAC without restriction on use, sale or redistribution (citation requested). Sentinel-2 L2A (10 m, Copernicus free and open licence with attribution "contains modified Copernicus Sentinel data") only covers 2015 to 2020 of the epoch; used for 10 m texture statistics, not for epoch means. GEDI L2A/L2B canopy height and cover (2019 onward) and LANDFIRE EVC/EVH for structure.
+- **Natural analog pixels.** A pixel enters the reference set only if it was never developed or cultivated in Annual NLCD 1985 to 2020, its LANDFIRE EVT is a native type consistent with its BpS, it is not an invasive annual grass or exotic class, and it is outside fire perimeters of the previous 10 years (MTBS). References are stratified by community, succession class proxy (EVC/EVH), elevation band and aspect. Un-humaned cells (city, farm) are judged against analogs of their stratum elsewhere, since their own pixels show the city.
+- **Known bias, stated not hidden.** Present "natural" pixels are not 1800 to 1840 vegetation: 150 years of grazing and fire suppression mean more sagebrush and juniper, denser forests, less grass in steppe. The references are the least-modified present analogs; agreement better than this bias is not meaningful, and a mismatch in the expected direction (engine grassier than the steppe analogs) is acceptable. Quantifying it is an open question.
+- **What is compared.** The bench renders an orthographic nadir view with the atmosphere off and the sun at the composite's local-noon zenith angle, outputting black-sky BRF per pixel in R, G, B and the NIR validation channel. That is the definition of NBAR, so the comparison is like for like apart from band shape (render RGB primaries vs MODIS bands 3, 4, 1); the band-mapping error is measured once from spectral libraries and reported with every result. Composites are per day-of-year window and snow-free, matching the render's `SimTime`.
+- **Held out.** Reference regions are split into public and held-out sets by whole region (not by pixel), per bench anti-gaming rules; agents see held-out results as pass or fail only. References live under `bench/references/`, never read by the engine.
+
+## Inputs
+
+| Data | Use | Licence (re-check at download, record in the STAC item) |
+|---|---|---|
+| LANDFIRE BpS (LF 2020, 30 m) and BpS models | Community map; succession classes, reference proportions, fire regimes | USGS states LANDFIRE products are for the most part public domain; per-dataset metadata to confirm ([USGS data catalog](https://data.usgs.gov/datacatalog/data/USGS:64bead9bd34e70357a31c52a)) |
+| NRCS SSURGO / gSSURGO / gNATSGO | Soil depth, texture, available water, ecosite ids | Public domain |
+| NRCS Ecological Site Descriptions (EDIT), MLRA 028A and 047 | Reference-state species composition | Public domain |
+| Climate normals 1991 to 2020 | Water balance, growing degree days, phenology | `open`: Daymet V4 (1 km, compute the normals; licence UNVERIFIED, citation required) or TerraClimate (4 km, CC0 per research 03, UNVERIFIED). `research`: PRISM 800 m (free with attribution; PRISM's terms restrict commercial use of some products; current terms not verified, so `research` until checked) |
+| Hengl et al. 2018 potential natural vegetation | Global biomes outside the US | CC BY 4.0 |
+| Un-humaned terrain derivatives (`data-pipeline`, `terrain`) | Slope, aspect, insolation, wetness, flow | Derived |
+| Human-footprint mask (`data-pipeline-0007`) | Where un-humaning applies; analog exclusion | Derived (NLCD public domain) |
+| Spectral libraries (USGS splib07), PROSPECT parameters | Leaf, litter, soil placeholder reflectance for bakes | Public domain (splib07) |
+| Evaluation only: Landsat C2 L2, MODIS MCD43A1/A4 v6.1, MOD13Q1, Sentinel-2 L2A, GEDI, LANDFIRE EVT/EVC/EVH, Annual NLCD, MTBS, NAIP, FIA, BLM AIM | Reference sets under `bench/references/` | Public domain or free and open (Sentinel: attribution); FIA plot coordinates are perturbed (up to about 1 mile) and some private plots swapped, so FIA is compared per community, never per location |
+
+Other layers: `terrain` height, slope, aspect at the placement level; `procgen-core` keys, seeds, `candidates`, `survives_q32`, `placement_version`; `world-state` `EventView`; later `soil`, `geology`, `snow-ice`, water masks (each needs its contract, ADR where shared); plant layers publish `band_blend` per cell and honour instance targets.
+
+## Outputs (contract)
+
+Crate `stw-ecology` (CPU reference, f64 where continuous) and a Slang module with identical integer semantics.
+
+```text
+// community state, absolute in (key, data); integer
+struct CommunityState { ids: [u16; 2], w0_q8: u8, succession: u8, stand_age_yr: u16 }
+fn community_at(p: LatticePoint, level: u8) -> CommunityState
+
+// stratum statistics; Q16 fractions of ground area, sum <= 65536 (water and snow excluded)
+enum Stratum { Tree, TallShrub, Shrub, Herb, Litter, Crust, BareSoil, Rock }
+fn stratum_cover(p: LatticePoint, level: u8) -> [u16; 8]
+fn stratum_height_mm(p, level, s: Stratum) -> (mean: u16, sd: u16)
+fn species_weights(state: CommunityState, class: PlacementClass) -> &[(SpeciesId, u16)]   // cumulative, integer
+fn class_density_q16(p, level, class) -> u32              // plants per m^2, Q16
+fn phenology(species: SpeciesId, doy: u16, climate_cell: u32) -> Phen { green_q8, cured_q8, flower_q8, leaf_off_q8 }
+
+// instances (GPU pool, 32 B each; CPU iterator with the same content)
+struct PlantInstance {
+  key: [u32; 5],            // ObjectKey words: w0, i, j, class id, index
+  offset: u32,              // dI | dJ << 16, finest units inside the class cell (class levels >= 16)
+  species: u16, renderer: u16,   // renderer = plant layer id that draws this species
+  age_yr: u16, height_mm: u16,  // u16 mm covers 65 m
+  crown_r_mm: u16, flags: u16   // flags: grown (world-state), spawned, suppressed-by-event, ...
+}
+fn instances(cell: CellKey /* at the class level */, class: PlacementClass) -> impl Iterator<PlantInstance>
+
+// aggregates for coarse views and other layers
+fn realized_cover(k: CellKey) -> Option<[u16; 8]>           // levels from placement level up to L_real(class)
+fn canopy_gap_fraction(k: CellKey, view_zenith_brad: u32) -> u16   // for snow-ice
+fn farfield_brdf(k: CellKey, stratum_set: u8, doy: u16) -> [[f16; 3]; 4]   // (f_iso, f_vol, f_geo) x (R, G, B, NIR)
+// GPU: far-field material function registered with render-core's material resolve for terrain pixels at B0 to B2
+```
+
+Guarantees:
+
+1. All integer outputs (community state, cover, densities, instances, species, ages) are bit-identical on CPU and GPU and across machines for a given (world_seed, data build, `placement_version`s, `generator_version[ecology]`).
+2. Instances never move, appear, disappear or change species when the view refines; coarser views thin by hash order (procgen-core). `ObjectKey`s are stable across `generator_version[ecology]` bumps that do not touch placement; they change only with that class's `placement_version`.
+3. Over any cell at or above `L_real`, aggregated instance cover equals `stratum_cover` within 1 percentage point (2 sigma); below `L_real`, `realized_cover` equals the instances exactly.
+4. `farfield_brdf` pyramids are area-weighted means; a stratum's material contribution and its instances never both render at full weight.
+5. With an empty world-state view, output is the pure base world; with events, realized pages include removed, spawned and grown plants.
+6. No present-day vegetation data and no introduced species anywhere in the outputs.
+
+## Budgets
+
+ARCHITECTURE section 6 has no ecology line; ecology takes slices of two shared lines. The worst point for ecology's material (B1 to B2, far field fills the screen) is not the worst point for its placement (near ground, 447 m/s at 100 m); both are stated.
+
+- **GPU time, generation (shared 1.5 ms line):** `ecology.place` and realized-page updates **<= 0.25 ms** p99 on `stress-1000mph-100m`. Basis: Horizon Zero Dawn places 500+ asset types at about 250 us average GPU (research 02 section 4); a candidate costs about two `seed4` (procgen-core measured 1.3 x 10^11 per second aggregate) plus 3 to 4 integer page fetches; 10^6 new candidates per frame is an estimate of about 0.05 to 0.1 ms. To be measured (`ecology-0006`). With terrain at 0.3 ms this leaves 0.95 ms for plant geometry generation.
+- **GPU time, material resolve (shared 1.5 ms line):** `ecology.farfield` **<= 0.30 ms** p99 on `dive-orbit-to-grass` B1 to B2 frames: per pixel 2 community fetches, 4 coefficient fetches, kernel evaluation for sun and sky. Near the ground it covers few pixels (target <= 0.1 ms there). The clouds split (0.9 ms freed below 1 km) is not claimed by ecology; it belongs to the plant geometry layers.
+- **Total:** <= 0.55 ms at its worst point.
+- **CPU:** no per-frame work beyond what `streaming` does for its pages.
+- **VRAM:** <= 160 MB: community and stratum pages near the camera 96 MB, instance pool 48 MB (1.5 M instances x 32 B), realized-aggregate and BRDF pages plus species, bake and phenology tables 16 MB.
+- **Disk:** engine pages <= 4 GB (Salt Lake Valley fields at level 21 over about 3,000 km^2 are about 1.2 GB raw; global PNV and tables are small); raw inputs <= 15 GB under `$STW_DATA/raw`; evaluation references count against the bench budget, not this one.
+- **Offline:** bakes and the fire-succession simulation run in the pipeline, never at frame time.
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current |
+|---|---|---|---|
+| `ecology/reflectance_err` (data accuracy) | `ecology-ortho` (new: orthographic nadir black-sky BRF renders, atmosphere off, over public and held-out analog regions, July to August snow-free composites): median over communities of abs(engine - MCD43A4 NBAR) per channel, at 500 m | <= 0.02 absolute reflectance or 10% relative, whichever is larger, in R, G, B; NDVI within 0.05 | not measured |
+| `ecology/reflectance_hist_emd` (data accuracy) | `ecology-ortho` at 30 m vs Landsat C2 L2 composites 1991 to 2020: per-community distance between pixel distributions (captures patchiness, not just the mean) | below the year-to-year EMD of the reference itself | not measured |
+| `ecology/cover_err_pp` (data accuracy) | `ecology-ortho` aggregation: tree canopy cover per community and succession class vs BpS model descriptions and analog LANDFIRE EVC / GEDI cover | abs(mean error) <= 5 percentage points per community | not measured |
+| `ecology/succession_prop_err` (data accuracy) | landscape tally over the AOI per BpS | <= 5 percentage points per class vs BpS reference percentages | not measured |
+| `ecology/bps_agreement_30m` (input fidelity) | dominant community aggregated to 30 m vs BpS over the AOI | >= 90% | not measured |
+| `ecology/composition_bc_ratio` (data accuracy) | per community: Bray-Curtis between placed species composition (relative cover; density and basal area for trees) and FIA (forest) or ESD reference / BLM AIM (rangeland) plots, divided by the plot-to-plot Bray-Curtis within the same community | <= 1.1 (the engine is about as similar to plots as plots are to each other) | not measured |
+| `ecology/size_ks_ratio` (data accuracy, age structure) | tree height and DBH distributions per forest community vs FIA and GEDI RH98, divided by the plot-to-plot KS distance | <= 1.1 | not measured |
+| `ecology/aggregate_cover_err` (consistency contract) | `ecology-zoom` (new: B1 to B4 zoom over sagebrush steppe, aspen-conifer and alpine turf patches) plus 10^4 random cells: instance crowns rasterized at 10 cm vs `stratum_cover` | <= 1 pp at and above `L_real`; exact below | not measured |
+| `ecology/handoff_luma_step` (consistency contract) | `ecology-zoom`, `dive-orbit-to-grass`: mean luma over a patch on the frames where each stratum switches from material to instances, S7 method | <= 0.5 levels (8-bit) per switch; cumulative drift tracked | not measured |
+| `ecology/crown_area_contract_err` (contract) | per plant layer: rendered projected crown area vs instance target | <= 5% | not measured |
+| `ecology/placement_moves` and `ecology/placement_hash_mismatch` (determinism) | `procgen-placement-zoom` with ecology classes; CPU vs GPU on 10^6 candidates | 0 and 0 | not measured |
+| `ecology/unhumaned_leak` and `ecology/introduced_species_count` (hygiene) | every output cell in the human-footprint mask; every species table | 0 cells whose community traces to present land cover; 0 introduced species | not measured |
+| `ecology/phenology_doy_err` (data accuracy, M3) | green-up and senescence dates per community vs MOD13Q1 2000 to 2020 analog curves | <= 10 days | not measured |
+| `perf/ecology_ms_p99` (performance) | `stress-1000mph-100m` (place), `dive-orbit-to-grass` B1 to B2 (material) | <= 0.25 ms and <= 0.30 ms | not measured |
+
+## Reference material for evaluation
+
+- LANDFIRE BpS models and descriptions; LANDFIRE EVT/EVC/EVH; LANDFIRE PQCA plan (map accuracy).
+- NRCS EDIT ecological site descriptions for MLRA 028A and 047 (example R028AY025UT, Wet Saline Meadow).
+- USFS FIA DataMart (Utah plots; perturbed coordinates), BLM AIM terrestrial plots (line-point intercept cover by species).
+- MODIS MCD43A1/A4 v6.1 (Schaaf and Wang, LP DAAC), MOD13Q1; Landsat Collection 2 Level-2; Sentinel-2 L2A; HLS; NAIP (crown counts at B2 to B3); GEDI L2A/L2B; Meta/WRI 1 m and Lang et al. 2023 10 m canopy height (CC BY 4.0).
+- Lucht, Schaaf and Strahler 2000; Schaaf et al. 2002 (kernel BRDF). Li and Strahler 1992 geometric-optical models (for the placeholder bake). Jacquemoud and Baret 1990 (PROSPECT). Oke 1987 (albedo table). Stephenson 1998 (water balance). Belnap et al. 2001 (biocrusts). Crowther et al. 2015 (tree count).
+- Historical accounts in research 03 (Russell 1840 to 1841, Fremont 1843, Clayton 1847), GLO survey notes, early photographs: qualitative checks of pre-settlement structure (grass vs sagebrush on the valley floor).
+- Reference photos of relatively intact bench steppe, canyon forest and alpine turf with known position and time (`bench/references/`).
+
+## Open questions
+
+1. **Who places plants: ecology (this spec) or each plant layer?** procgen-core's band table and world-state's examples assume each plant layer places its own instances (`layer: "trees-conifer"`). This spec proposes ecology places by lifeform class because: the cover and composition contracts are ecology's and cannot be guaranteed if four layers place independently; cross-lifeform exclusion would be duplicated; mixed aspen-conifer stands cross the `trees-conifer` / `trees-broadleaf` boundary, and a species change would otherwise move a plant between key spaces. Cost: `ObjectKey.layer` becomes a placement class id, and world-state examples change. Cross-cutting, so ADR (`ecology-0002`) before the plant layer specs are written.
+2. **Date of The Dive.** Phenology changes the valley's orbital colour from green (May) to tan (August) to snow (January). Default for validation: July to August snow-free.
+3. **Present-analog bias.** How far are today's least-modified pixels from 1800 to 1840 vegetation? Repeat photography and GLO notes could bound it; until then the reflectance target cannot be tighter than that bias.
+4. **Fire regime.** Keep LANDFIRE's reference proportions (including Indigenous burning, ADR 0004) or lengthen toward lightning only (research 03 question 6)? Changes how much aspen, oak and open grassland appear.
+5. **Owner of the far-field land material.** This spec puts it in ecology because the aggregate is vegetation-weighted; `materials` could own the kernel evaluation with ecology supplying coefficients. Either is fine; one owner must be named before M2.
+6. **RGB vs spectral.** Comparing render RGB with satellite bands carries a band-mapping error, and NDVI needs NIR. ARCHITECTURE question 8 (spectral vs RGB) decides whether bakes stay RGB plus an NIR validation channel.
+7. **Climate licence for `open`.** PRISM's terms are not verified; Daymet's licence is unverified; CHELSA is CC0 but its climatologies are 1981 to 2010, not the epoch.
+8. **SSURGO under cities.** Is nearest-natural-unit fill good enough, or do pre-urban soil surveys (1970s Salt Lake Area survey, UNVERIFIED availability) exist in digital form?
+9. **Hotspot.** RossThick-LiSparse underestimates the hotspot; a hotspot-modified kernel (Jiao et al. 2016) may be needed when the sun is behind the camera on the Dive.
+
+## Log
+
+- 2026-12-10: Spec written, M0 to M1 (claude-agent-ecology). Decisions proposed: one community state per point drives everything downward; fractions in area-weighted pyramids; Boolean cover-density inversion with a measured correction; realized-instance aggregates below `L_real` (N >= 4,500 instances per cell) so the far field matches the actual plants; far-field appearance as linear RossThick-LiSparse kernels baked from the near-field generators, never fitted to satellite data; validation as black-sky nadir BRF against MCD43A4 NBAR and Landsat C2 L2 on natural analog pixels with a stated present-analog bias; ecology places plants by lifeform class with integer-only decisions (needs ADR, `ecology-0002`). Follow-up tasks `ecology-0002` to `0008`.

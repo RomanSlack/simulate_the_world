@@ -63,7 +63,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [ ] | `ecology` | Where each plant community grows (elevation, aspect, soil, water) | B0-B4 | yes | M0 |
+| [x] | `ecology` | Where each plant community grows (elevation, aspect, soil, water) | B0-B4 | yes | M1 |
 | [ ] | `grass` | Bunchgrasses, alpine grass, sedges, individual blades | B2-B6 | yes | M0 |
 | [ ] | `shrubs` | Sagebrush, rabbitbrush, Gambel oak thickets | B2-B5 | yes | M0 |
 | [ ] | `trees-conifer` | Douglas fir, subalpine fir, Engelmann spruce, juniper | B1-B5 | yes | M0 |

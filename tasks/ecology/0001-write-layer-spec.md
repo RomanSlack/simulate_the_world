@@ -2,9 +2,9 @@
 id: ecology-0001
 layer: ecology
 title: Write the layer spec (reach M1)
-status: claimed
+status: done
 owner: claude-agent-ecology
-branch:
+branch: ecology/0001-write-layer-spec
 claimed_at: 2026-12-10
 depends: []
 metric: maturity/ecology (M0 to M1)
