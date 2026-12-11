@@ -2,10 +2,10 @@
 id: procgen-core-0004
 layer: procgen-core
 title: Seed derivation (pcg4d-style) with CPU/GPU golden vectors
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-procgen
+branch: worktree-agent-a8efb23f423ff781e
+claimed_at: 2026-12-10
 depends: [procgen-core-0003]
 metric: procgen-core/hash_cpu_gpu_mismatch
 ---

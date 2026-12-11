@@ -107,3 +107,61 @@ uint2 key_footprint_origin(CellKey k)
     uint sh = (32u - k.level) & 31u; // level 0 has i = j = 0, so the masked shift is exact
     return uint2(k.i << sh, k.j << sh);
 }
+
+// ---------------------------------------------------------------- seeds
+// Mirrors src/seed.rs. seed4 = absorb [key words..., stream] in 4-word chunks
+// into a per-layer state with pcg4d (Jarzynski and Olano 2020, JCGT 9(3)),
+// then one finalization pcg4d (without it, Morton-ordered cell seeds fail
+// PractRand by 256 MB).
+
+uint4 pcg4d(uint4 v)
+{
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    v = v ^ (v >> 16u);
+    v.x += v.y * v.w;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v.w += v.y * v.z;
+    return v;
+}
+
+// Per (world, layer, version, key length); usually computed once on the CPU
+// (LayerSeed) and uploaded, but cheap enough to compute here.
+uint4 seed_layer_state(uint2 world, uint layer, uint version, uint n_words)
+{
+    return pcg4d(uint4(world.x, world.y, version, (layer & 0xffffu) | (n_words << 16u)));
+}
+
+uint4 seed_absorb(uint4 s, uint4 chunk)
+{
+    return pcg4d(s ^ chunk);
+}
+
+uint4 seed_finalize(uint4 s)
+{
+    return pcg4d(s);
+}
+
+// CellKey (3 words) + stream: one chunk plus finalization. ls from seed_layer_state(.., 3).
+uint4 seed4_cell(uint4 ls, uint3 key_words, uint stream)
+{
+    return pcg4d(pcg4d(ls ^ uint4(key_words, stream)));
+}
+
+// ObjectKey words (cell w0, i, j, layer, index) + stream: two chunks.
+// ls from seed_layer_state(.., 5).
+uint4 seed4_object(uint4 ls, uint3 cell_words, uint obj_layer, uint index, uint stream)
+{
+    uint4 s = pcg4d(ls ^ uint4(cell_words, obj_layer));
+    return pcg4d(pcg4d(s ^ uint4(index, stream, 0u, 0u)));
+}
+
+// Uniform in [0, 1) with 24 bits, exact.
+float rand01(uint s)
+{
+    return float(s >> 8u) * (1.0 / 16777216.0);
+}
