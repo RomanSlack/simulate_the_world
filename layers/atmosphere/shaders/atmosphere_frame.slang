@@ -29,7 +29,7 @@ struct SkyFrame
     float4 sun;             // xyz: unit direction to the sun; w: cos sun zenith
     float4 solar;           // rgb: TOA solar irradiance (W m^-2) times lut_scale; w: lut_scale (= pre_exposure)
     float4 albedo;          // rgb: regional mean ground albedo (ADR 0016)
-    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels; z: segments of the sky march above the atmosphere
+    float4 cam;             // x: camera height above the local ground (km, not clamped); y: samples of the per-pixel march beyond the froxels
     uint4 size;             // xy: render size; z: sky-view ray samples; w: 1 = compute the SH9 sums
 };
 
@@ -162,22 +162,9 @@ void ap_integrate(float3 dir, float t0, float t1, uint n, bool dense, inout floa
     }
 }
 
-// Column (km x relative density, per component) of the piece of a view ray from height
-// h0 to h1 (km), dt km long, with height monotonic along it. Height is close to linear
-// along a piece (curvature 1/R), so the column is dt / (h1 - h0) times the vertical column
-// between the heights, exact for any layering (atmosphere-0006); nearly level pieces (rare:
-// a tangent) take the densities at the mid height.
-float3 ap_piece_column(float dt, float h0, float h1, float3 c0, float3 c1)
-{
-    float dh = h1 - h0;
-    return abs(dh) > 0.01 ? (c1 - c0) * (dt / dh) : dt * medium_densities(atmo, 0.5 * (h0 + h1));
-}
-
 // Transmittance (true extinction) along `dir` from t0 to t1 km, n segments (ap_boundary),
-// each split at the ray's tangent point when it holds one, so height is monotonic along
-// every piece (ap_piece_column). End-point interpolation of the densities (the method up
-// to atmosphere-0005) put a 625 km grazing transmittance from 90 km 2.1% off with the
-// layered profile, whose 2 km aerosol mixing layer and ozone layer it cannot see.
+// each integrated per component between its end points: the exponential profiles as
+// exponentials, the ozone tent linearly (exact while height is linear along a segment).
 float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
 {
     if (!clip_to_atmosphere(dir, t0, t1))
@@ -189,27 +176,18 @@ float3 ap_transmittance_march(float3 dir, float t0, float t1, uint n)
     bool dense_here = t_low <= t0 || t_low >= t1;
     uint na = t_low >= t1 ? n : 0;
     float ta = t0;
-    float ha = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t0));
-    float3 ca = medium_column(atmo, ha);
+    float3 d0 = max(medium_densities(atmo, height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t0))), float3(1e-30, 1e-30, 0.0));
     float3 col = float3(0.0, 0.0, 0.0); // km x relative density, per component
     for (uint s = 1; s <= n; s++)
     {
-        float tb = ap_boundary(s, n, na, t0, t_low, t1, dense_here);
-        float hb = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, tb));
-        float3 cb = medium_column(atmo, hb);
-        if (t_low > ta && t_low < tb)
-        {
-            float hl = height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t_low));
-            float3 cl = medium_column(atmo, hl);
-            col += ap_piece_column(t_low - ta, ha, hl, ca, cl) + ap_piece_column(tb - t_low, hl, hb, cl, cb);
-        }
-        else
-        {
-            col += ap_piece_column(tb - ta, ha, hb, ca, cb);
-        }
-        ta = tb;
-        ha = hb;
-        ca = cb;
+        float t = ap_boundary(s, n, na, t0, t_low, t1, dense_here);
+        float dt = t - ta;
+        ta = t;
+        float3 d1 = max(medium_densities(atmo, height_from_rho2(atmo, rho2_along(atmo, h, r_mu, t))), float3(1e-30, 1e-30, 0.0));
+        float2 q = d1.xy / d0.xy;
+        float2 ex = select(abs(q - 1.0) < 1e-3, 0.5 * (d0.xy + d1.xy), (d1.xy - d0.xy) / log(q));
+        col += dt * float3(ex, 0.5 * (d0.z + d1.z));
+        d0 = d1;
     }
     return exp(-(atmo.rayleigh.xyz * col.x + atmo.mie_ext.xyz * col.y + atmo.ozone.xyz * col.z));
 }
@@ -314,45 +292,9 @@ void sh9_basis(float3 d, out float b[9])
     b[8] = 0.546274 * (d.x * d.x - d.y * d.y);
 }
 
-// Sky radiance (x lut_scale) for a camera above the modelled atmosphere (atmosphere-0006,
-// band B0): a per-pixel ray march from where `dir` enters the top shell to where it
-// leaves it or meets the ground (then the sunlit Lambertian ground is added, as in the
-// sky-view LUT). Rays that miss the shell see space: 0. The integrand and the segment
-// placement are the aerial march's (`ap_integrate`): uniform around a limb's tangent
-// point, cubic towards the ground. atmo_frame.cam.z segments.
-float3 sky_march_scaled(float3 dir)
-{
-    float h = atmo_frame.cam.x;
-    float mu = dot(dir, atmo_frame.up.xyz);
-    float d_ground;
-    bool ground = ground_hit_h(atmo, h, mu, d_ground);
-    float3 l = float3(0.0, 0.0, 0.0);
-    float3 thr = float3(1.0, 1.0, 1.0);
-    float3 thr_dm = float3(1.0, 1.0, 1.0);
-    // ap_integrate clips [0, t1] to the shell and returns at once when the ray misses it.
-    ap_integrate(dir, 0.0, ground ? d_ground : 1e9, uint(atmo_frame.cam.z), true, l, thr, thr_dm);
-    if (ground)
-    {
-        float3 pg = atmo_frame.up.xyz * (atmo.radii.x + h) + d_ground * dir;
-        float mu_sg = dot(normalize(pg), atmo_frame.sun.xyz);
-        l += thr * sun_transmittance_h(0.0, mu_sg) * saturate(mu_sg) * atmo_frame.albedo.rgb / PI;
-    }
-    return l * atmo_frame.solar.rgb;
-}
-
-// Whether the camera is above the modelled atmosphere, where the sky-view LUT (built at
-// most 10 m under the top) gives way to `sky_march_scaled`.
-bool camera_above_atmosphere()
-{
-    return atmo_frame.cam.x >= atmo.radii.y - atmo.radii.x;
-}
-
 // Radiance arriving from `dir` (unit, camera-relative world frame) times lut_scale.
-// Inside the atmosphere from the sky-view LUT; above it from a per-pixel march.
 float3 sky_radiance_scaled(float3 dir)
 {
-    if (camera_above_atmosphere())
-        return sky_march_scaled(dir);
     float3 l = float3(dot(dir, atmo_frame.east.xyz), dot(dir, atmo_frame.north.xyz), dot(dir, atmo_frame.up.xyz));
     float horiz = length(l.xy);
     float cos_az = horiz > 1e-6 ? l.x / horiz : 1.0;

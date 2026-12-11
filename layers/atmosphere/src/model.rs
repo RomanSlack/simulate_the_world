@@ -3,7 +3,7 @@
 //! ray march used for the reference comparison and gallery renders. Mirrors
 //! shaders/atmosphere.slang; units are metres.
 
-use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, FORWARD_PEAK_DEG, PROFILE_NODES, PROFILE_STEP_KM};
+use crate::params::{AtmosphereParams, DEFAULT_GROUND_ALBEDO, FORWARD_PEAK_DEG};
 use std::f64::consts::PI;
 
 pub type Rgb = [f64; 3];
@@ -15,14 +15,15 @@ pub struct Model {
     pub top: f64,
     pub ground_alt: f64,
     pub ray_sca: Rgb,
+    pub ray_h: f64,
     pub mie_sca: Rgb,
     pub mie_ext: Rgb,
+    pub mie_h: f64,
     pub mie_g: f64,
     pub mie_table: Option<&'static crate::params::MiePhaseTable>,
     pub oz_abs: Rgb,
-    /// Density table ([`AtmosphereParams::density_nodes`]): per node at k km above the
-    /// ground, ln Rayleigh density, ln aerosol density, ozone density.
-    pub profile: [[f64; 3]; PROFILE_NODES],
+    pub oz_peak: f64,
+    pub oz_half: f64,
     /// Regional mean ground albedo (per frame, not a LUT input; ADR 0016): weights the
     /// albedo term of the multiple-scattering LUT and lights rays that hit the ground.
     pub albedo: Rgb,
@@ -52,32 +53,27 @@ impl Model {
             top: p.top_radius_m(),
             ground_alt: p.ground_altitude_m as f64,
             ray_sca: f3(p.rayleigh_scattering),
+            ray_h: p.rayleigh_scale_height_m as f64,
             mie_sca: f3(p.mie_scattering),
             mie_ext: f3(p.mie_extinction),
+            mie_h: p.mie_scale_height_m as f64,
             mie_g: p.mie_g as f64,
             mie_table: p.mie_phase_table,
             oz_abs: f3(p.ozone_absorption),
-            profile: p.density_nodes().map(|n| [n[0] as f64, n[1] as f64, n[2] as f64]),
+            oz_peak: p.ozone_peak_m as f64,
+            oz_half: p.ozone_half_width_m as f64,
             albedo: f3(DEFAULT_GROUND_ALBEDO),
             ground_hit: true,
             fwd: f3(p.mie_forward_fraction()),
         }
     }
 
-    /// Relative densities (Rayleigh, aerosol, ozone) at height `h` (m) above the local
-    /// ground: the density table, linear between its nodes (in ln density for Rayleigh and
-    /// aerosol), clamped at its ends. As `medium_densities` in shaders/atmosphere.slang.
-    pub fn densities(&self, h: f64) -> [f64; 3] {
-        let x = (h * 1e-3 / PROFILE_STEP_KM).clamp(0.0, (PROFILE_NODES - 1) as f64);
-        let i = (x.floor() as usize).min(PROFILE_NODES - 2);
-        let f = x - i as f64;
-        let v = |c: usize| self.profile[i][c] * (1.0 - f) + self.profile[i + 1][c] * f;
-        [v(0).exp(), v(1).exp(), v(2)]
-    }
-
     /// Medium at height `h` above the local ground.
     pub fn medium(&self, h: f64) -> Medium {
-        let [d_ray, d_mie, d_oz] = self.densities(h);
+        let alt = h + self.ground_alt;
+        let d_ray = (-alt / self.ray_h).exp();
+        let d_mie = (-h.max(0.0) / self.mie_h).exp();
+        let d_oz = (1.0 - (alt - self.oz_peak).abs() / self.oz_half).max(0.0);
         let mut m = Medium { sca_ray: [0.0; 3], sca_mie: [0.0; 3], extinction: [0.0; 3] };
         for c in 0..3 {
             m.sca_ray[c] = self.ray_sca[c] * d_ray;
@@ -129,7 +125,7 @@ impl Model {
             for c in 0..3 {
                 tau[c] += w * e[c];
             }
-            dens += w * self.densities(ri - self.bottom)[1];
+            dens += w * (-(ri - self.bottom).max(0.0) / self.mie_h).exp();
         }
         (tau.map(|x| x * dt / 3.0), dens * dt / 3.0)
     }

@@ -56,9 +56,6 @@ pub const AP_RANGE_M: f64 = 128_000.0;
 /// Per-pixel march: segments of the transmittance from the camera to the surface, and
 /// samples of the in-scatter beyond `AP_RANGE_M`, both clipped to the atmosphere shell.
 pub const AP_PIXEL_STEPS: u32 = 12;
-/// Segments of the per-pixel sky march when the camera is above the modelled atmosphere
-/// (atmosphere-0006: `sky_march_scaled` replaces the sky-view LUT there).
-pub const ORBIT_SKY_STEPS: u32 = 32;
 /// Workgroups of the sky-view dispatch, each writing 9 SH9 partial sums.
 const SKY_VIEW_GROUPS: u32 = SKY_VIEW_SIZE[0].div_ceil(8) * SKY_VIEW_SIZE[1].div_ceil(8);
 
@@ -123,14 +120,12 @@ pub struct SkyState {
     pub sh9: bool,
     /// Segments of the per-pixel aerial-perspective march (see `AP_PIXEL_STEPS`).
     pub ap_pixel_steps: u32,
-    /// Segments of the sky march above the atmosphere (see `ORBIT_SKY_STEPS`).
-    pub orbit_sky_steps: u32,
 }
 
 pub type SharedSkyState = Arc<Mutex<SkyState>>;
 
 pub fn shared_sky_state(lut: SharedLutState) -> SharedSkyState {
-    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS, sh9: true, ap_pixel_steps: AP_PIXEL_STEPS, orbit_sky_steps: ORBIT_SKY_STEPS }))
+    Arc::new(Mutex::new(SkyState { lut, frame: SkyFrameInput::default(), steps: SKY_VIEW_STEPS, sh9: true, ap_pixel_steps: AP_PIXEL_STEPS }))
 }
 
 /// GPU layout of `SkyFrame` in shaders/atmosphere_frame.slang.
@@ -145,7 +140,7 @@ pub struct SkyFrameGpu {
     pub solar: [f32; 4],
     pub albedo: [f32; 4],
     /// x: camera height above the local ground (km), not clamped; y: segments of the
-    /// per-pixel aerial-perspective march; z: segments of the sky march above the atmosphere.
+    /// per-pixel aerial-perspective march.
     pub cam: [f32; 4],
     /// xy: render size; z: sky-view samples; w: 1 = accumulate SH9.
     pub size: [u32; 4],
@@ -163,8 +158,8 @@ impl SkyFrameGpu {
         let east = east.normalize();
         let north = up.cross(east);
         let v4 = |v: DVec3, w: f64| [v.x as f32, v.y as f32, v.z as f32, w as f32];
-        // The sky-view LUT is valid inside the atmosphere (B1 to B6); above it the sky
-        // pixels are marched per pixel (atmosphere-0006). Clamp 10 m under the top.
+        // The sky-view LUT is valid inside the atmosphere (B1 to B6); above it the orbit
+        // path of atmosphere-0006 takes over. Clamp 10 m under the top.
         let h_km = (f.height_m.clamp(0.0, top_height_m - 10.0)) * 1e-3;
         let s = f.pre_exposure;
         Self {
@@ -175,7 +170,7 @@ impl SkyFrameGpu {
             sun: v4(sun, sun.dot(up)),
             solar: [(f.solar_irradiance[0] * s) as f32, (f.solar_irradiance[1] * s) as f32, (f.solar_irradiance[2] * s) as f32, s as f32],
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
-            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, 0.0],
+            cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, 0.0, 0.0],
             size: [f.width, f.height, st.steps, st.sh9 as u32],
         }
     }
@@ -544,16 +539,12 @@ pub fn probe_sky(gpu: &GpuContext, graph: &FrameGraph, state: &SharedSkyState, d
     });
     let res = graph.resources();
     let lut = array_view(res.texture(SKY_VIEW_LUT));
-    let ms = array_view(res.texture(MULTISCATTER_LUT));
     let sampler = lut_sampler(gpu);
     let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipe.get_bind_group_layout(0),
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: atmo.as_entire_binding() },
-            // The LUTs of the march above the atmosphere (sky_march_scaled).
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(res.view(TRANSMITTANCE_LUT)) },
-            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&ms) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
             wgpu::BindGroupEntry { binding: 4, resource: fr.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&lut) },

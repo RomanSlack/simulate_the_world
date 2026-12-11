@@ -16,8 +16,6 @@ serde_json.workspace = true
 stw-render-core = { path = "../render-core" }
 # Top-of-atmosphere solar irradiance per channel (TSIS-1), published interface `solar::sun_disc`.
 stw-celestial = { path = "../celestial" }
-# WGS84 radii of curvature for the nadir-fitted sphere (`nadir::nadir_sphere`).
-stw-planet-shape = { path = "../planet-shape" }
 # Camera poses of the bench paths (sky-bench dive) only.
 stw-flight-camera = { path = "../flight-camera" }
 

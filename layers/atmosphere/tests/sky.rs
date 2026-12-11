@@ -44,25 +44,17 @@ fn set_sun(sky: &SharedSkyState, el: f64, solar: [f64; 3], pre_exposure: f64) {
 }
 
 /// The shipping path (sky-view LUT, 32 samples per ray, f16, bilinear) against the CPU
-/// f64 ray march (STEPS samples) through the same GPU LUTs. Daylight (sun 5 and 30 deg):
-/// rms 0.5%, max 2.5%. Twilight (-4 deg) separately, rms 4%, max 15%: with the layered
-/// profile (atmosphere-0006) the twilight sky is lit by the stratospheric aerosol, whose
-/// top at 35 km is a step (OPAC, as in the reference), crossed by the edge of the earth's
-/// shadow; 32 midpoint samples resolve such edges to 3% rms, 14% max (96 samples: 0.7%,
-/// 6% against a 128-sample CPU march). The twilight error against MYSTIC fell from 19.5%
-/// to 13.1% at the same time.
+/// f64 ray march with 128 samples through the same GPU LUTs.
 #[test]
 fn sky_view_matches_cpu_ray_march() {
-    const STEPS: usize = 1024;
     let gpu = ctx();
     let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
-    let mut stats = Vec::new();
+    let mut worst = (0.0f64, 0.0, 0.0, 0.0);
+    let mut sum2 = 0.0;
+    let mut n = 0usize;
     for el in [-4.0, 5.0, 30.0] {
-        let mut worst = (0.0f64, 0.0, 0.0, 0.0);
-        let mut sum2 = 0.0;
-        let mut n = 0usize;
         set_sun(&sky, el, [1.0; 3], if el < 0.0 { 1e3 } else { 10.0 });
         g.run_frame(&gpu).unwrap();
         g.finish(&gpu);
@@ -85,7 +77,7 @@ fn sky_view_matches_cpu_ray_march() {
         let er = f64::to_radians(el);
         let sun = [er.cos(), 0.0, er.sin()];
         for (k, v) in local.iter().enumerate() {
-            let c = sky_radiance(&m, &luts, [0.0, 0.0, m.bottom + 1.0], *v, sun, STEPS);
+            let c = sky_radiance(&m, &luts, [0.0, 0.0, m.bottom + 1.0], *v, sun, 128);
             let (yc, yg) = ((0..3).map(|i| c[i] * LUMA[i]).sum::<f64>(), (0..3).map(|i| got[k][i] as f64 * LUMA[i]).sum::<f64>());
             let e = (yg - yc) / yc;
             sum2 += e * e;
@@ -94,19 +86,13 @@ fn sky_view_matches_cpu_ray_march() {
                 worst = (e, el, v[2].acos().to_degrees(), dot(*v, sun));
             }
         }
-        stats.push((el, (sum2 / n as f64).sqrt(), worst));
     }
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
-    let day: Vec<_> = stats.iter().filter(|s| s.0 > 0.0).collect();
-    let rms = (day.iter().map(|s| s.1 * s.1).sum::<f64>() / day.len() as f64).sqrt();
-    let worst = day.iter().map(|s| s.2).fold((0.0f64, 0.0, 0.0, 0.0), |a, b| if b.0.abs() > a.0.abs() { b } else { a });
-    let tw = stats.iter().find(|s| s.0 < 0.0).unwrap();
-    let per: Vec<_> = stats.iter().map(|s| serde_json::json!({"sun_el": s.0, "lum_rel_rms": s.1, "max": s.2.0, "vza": s.2.2})).collect();
-    println!("{}", serde_json::json!({"sky_view_vs_cpu": {"cpu_steps": STEPS, "daylight_rms": rms, "per_sun": per}}));
-    assert!(rms < 0.005, "sky-view LUT vs CPU ray march: daylight luminance rms {rms}");
-    assert!(worst.0.abs() < 0.025, "sky-view LUT vs CPU ray march: daylight max {worst:?}");
-    assert!(tw.1 < 0.04 && tw.2.0.abs() < 0.15, "sky-view LUT vs CPU ray march: twilight {tw:?}");
+    let rms = (sum2 / n as f64).sqrt();
+    println!("{{\"sky_view_vs_cpu\": {{\"lum_rel_rms\": {rms}, \"max\": {}, \"at_sun_el\": {}, \"vza\": {}}}}}", worst.0, worst.1, worst.2);
+    assert!(rms < 0.005, "sky-view LUT vs CPU ray march: luminance rms {rms}");
+    assert!(worst.0.abs() < 0.025, "sky-view LUT vs CPU ray march: max {worst:?}");
 }
 
 /// Raster pass that only clears `color.hdr` and `vis.depth` (stand-in for the scene).

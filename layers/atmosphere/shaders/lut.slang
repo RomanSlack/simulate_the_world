@@ -27,30 +27,20 @@ void transmittance_main(uint3 id : SV_DispatchThreadID)
     // Composite Simpson. steps.x (even) intervals for paths of at least the ground
     // horizon length, proportionally fewer (at least 32) for shorter paths.
     uint n = clamp(2u * uint(ceil(0.5 * float(atmo.steps.x) * d / horizon_length(atmo))), 32u, atmo.steps.x);
-    // Rays that only climb (r mu >= 0) have their densest air at the start: Simpson in u
-    // with t = d u^3 puts the samples there. With the layered profile (atmosphere-0006) the
-    // 2 km aerosol mixing layer is thinner than one uniform interval of a slant ray (5 km
-    // at 59 deg from the zenith), which put the transmittance 2.8% off. Rays through a
-    // tangent point stay uniform: height is flattest there.
-    bool climb = r_mu >= 0.0;
-    float3 tau = float3(0.0, 0.0, 0.0);
+    float dt = d / float(n);
+    float3 tau = extinction_at(atmo, h0) + extinction_at(atmo, atmo.radii.y - bot);
     // Aerosol density integral (km), for the delta-M transmittance (atmosphere-0009).
-    float dens = 0.0;
-    for (uint i = 0; i <= n; i++)
+    float dens = exp(-h0 / atmo.mie_sca.w) + exp(-(atmo.radii.y - bot) / atmo.mie_sca.w);
+    for (uint i = 1; i < n; i++)
     {
-        float u = float(i) / float(n);
-        float t = climb ? d * u * u * u : d * u;
-        float jac = climb ? 3.0 * d * u * u : d;
-        float s = t + r_mu;
+        float s = dt * float(i) + r_mu;
         float e = q + s * s;
         float hi = e / (sqrt(e + bot * bot) + bot);
-        float wgt = (i == 0u || i == n) ? jac : ((i & 1u) != 0u ? 4.0 : 2.0) * jac;
-        Medium m = sample_medium(atmo, hi);
-        tau += wgt * m.extinction;
-        dens += wgt * medium_densities(atmo, hi).y;
+        float wgt = (i & 1u) != 0u ? 4.0 : 2.0;
+        tau += wgt * extinction_at(atmo, hi);
+        dens += wgt * exp(-max(hi, 0.0) / atmo.mie_sca.w);
     }
-    float du3 = 1.0 / (3.0 * float(n));
-    transmittance_out.Store(id.xy, float4(log(max(tau * du3, float3(1e-12, 1e-12, 1e-12))), log(max(dens * du3, 1e-12))));
+    transmittance_out.Store(id.xy, float4(log(max(tau * (dt / 3.0), float3(1e-12, 1e-12, 1e-12))), log(max(dens * (dt / 3.0), 1e-12))));
 }
 
 // ---- Multiple scattering (Hillaire 2020, section 5.5) ----

@@ -34,8 +34,7 @@ def main():
     for k, f in enumerate(frames):
         img = np.fromfile(d / f"{f['name']}.f32", dtype=np.float32).reshape(h, w, 3)
         y = img @ C.LUMA
-        # Median over lit pixels: from orbit, space is exactly black.
-        exposure = 0.18 / max(float(np.median(y[y > 0])), 1e-12)
+        exposure = 0.18 / max(float(np.median(y)), 1e-12)
         ax = axes.flat[k]
         ax.imshow(C.tonemap(img, exposure))
         ax.set_title(f"{f['name']}: sun {f['sun_elevation_deg']:+g} deg, median Y {np.median(y):.3g} W m-2 sr-1",
