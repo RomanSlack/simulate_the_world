@@ -234,8 +234,13 @@ fn region_and_object_events_found_from_every_level() {
     let events = random_events(&mut rng, 20_000);
     let world = World::from_events(events.clone(), SimTime(i64::MAX), B3::default()).unwrap();
     let t = SimTime(i64::MAX);
+    // Unrelated events on one target are concurrent and conflict
+    // (world-state-0006); only the merged history is visible to generators.
+    assert!(world.merge.excluded.iter().all(|(_, x)| *x == stw_world_state::Exclusion::Conflicted));
+    assert_eq!(world.events().len() + world.merge.excluded.len(), events.len());
+    let applied = world.events().to_vec();
     let mut checked = (0, 0);
-    for e in events.iter().take(5_000) {
+    for e in applied.iter().take(5_000) {
         match &e.target {
             Target::Region(_) | Target::Cell(_) => {
                 for &c in cells_of(&e.target) {

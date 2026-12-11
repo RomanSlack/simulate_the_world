@@ -12,11 +12,13 @@
 
 pub mod bookmark;
 pub mod cache;
+pub mod check;
 pub mod event;
 pub mod index;
 pub mod json;
 pub mod layers;
 pub mod log;
+pub mod merge;
 pub mod pool;
 pub mod replay;
 pub mod toy;
@@ -28,4 +30,5 @@ pub use index::{AddressIndex, AnyKey, NodeFlags};
 pub use log::{Log, LogHeader};
 pub use pool::{ReplayPool, Tier};
 pub use replay::{Orphan, ReplayError, ReplayResult, Replayer, Sim, SimRegistry, State, Summary};
-pub use world::{EventView, World};
+pub use merge::{Conflict, Exclusion, Merged, Rule};
+pub use world::{EventView, Manifest, ManifestLog, World};

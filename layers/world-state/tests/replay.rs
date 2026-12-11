@@ -139,7 +139,7 @@ fn orphans_are_skipped_and_reported() {
     let missing = brk(10 * TICKS_PER_YEAR, 25, &g); // limb 25 does not exist at year 10
     let ok = brk(30 * TICKS_PER_YEAR, 5, &g);
     let present = SimTime(40 * TICKS_PER_YEAR);
-    let w = World::from_events(vec![ok.clone(), missing.clone(), g.clone(), early.clone()], present, B3::default()).unwrap();
+    let w = World::from_events_with(vec![ok.clone(), missing.clone(), g.clone(), early.clone()], present, B3::default(), &reg).unwrap();
     let r = w.replay(&reg, &Cache::memory(), &target(), present).unwrap();
     let ids: Vec<B3> = r.orphans.iter().map(|o| o.0).collect();
     assert_eq!(ids, vec![early.id, missing.id]);
@@ -200,9 +200,9 @@ fn disk_cache_round_trip_and_corruption() {
 
 #[test]
 fn pool_runs_off_the_calling_thread_in_priority_order() {
-    let world = Arc::new(World::from_events(toy_events(60, 9), SimTime(i64::MAX / 2), B3::default()).unwrap());
     let mut reg = SimRegistry::new();
     reg.register(Box::new(ToyWalk::default()));
+    let world = Arc::new(World::from_events_with(toy_events(60, 9), SimTime(i64::MAX / 2), B3::default(), &reg).unwrap());
     let reg = Arc::new(reg);
     let jobs = || world.targets().iter().enumerate().map(|(k, t)| (t.clone(), world.present, [Tier::P1, Tier::P2, Tier::P0][k % 3]));
     let me = std::thread::current().id();

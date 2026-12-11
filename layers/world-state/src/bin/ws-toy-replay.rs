@@ -15,9 +15,9 @@ fn arg(name: &str, default: usize) -> usize {
 fn main() {
     let workers = arg("--workers", 2);
     let n = arg("--targets", 400);
-    let world = Arc::new(World::from_events(toy_events(n, 0x70a5), SimTime(i64::MAX / 2), B3::default()).unwrap());
     let mut reg = SimRegistry::new();
     reg.register(Box::new(ToyWalk::default()));
+    let world = Arc::new(World::from_events_with(toy_events(n, 0x70a5), SimTime(i64::MAX / 2), B3::default(), &reg).unwrap());
     let pool = ReplayPool::new(world.clone(), Arc::new(reg), Arc::new(Cache::memory()), workers);
     for t in world.targets() {
         pool.request(t.clone(), world.present, Tier::P1);

@@ -59,8 +59,16 @@ impl Sim for ToyWalk {
     fn step_ticks(&self) -> i64 {
         TICKS_PER_YEAR
     }
+    /// Two grows conflict; two breaks commute unless they break the same
+    /// limb; a break commutes with a grow (it applies to whichever walk the
+    /// merged history grows, and replay checks that the limb exists: the
+    /// spec's "break-limb valid on any tree with that node" declaration).
     fn commutes(&self, a: &Event, b: &Event) -> bool {
-        a.kind == Kind::BreakLimb && b.kind == Kind::BreakLimb && a.param_int("limb") != b.param_int("limb")
+        match (a.kind, b.kind) {
+            (Kind::BreakLimb, Kind::BreakLimb) => a.param_int("limb") != b.param_int("limb"),
+            (Kind::BreakLimb, Kind::Grow) | (Kind::Grow, Kind::BreakLimb) => true,
+            _ => false,
+        }
     }
     fn validate(&self, ev: &Event) -> Result<CostEstimate, String> {
         match ev.kind {

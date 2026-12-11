@@ -2,7 +2,7 @@
 //! header `{schema, log_id, author, base}`, every further line one event in
 //! canonical JSON.
 
-use crate::event::{Error, Event};
+use crate::event::{B3, Error, Event};
 use crate::json::{self, Map, Value};
 use std::path::Path;
 
@@ -66,7 +66,32 @@ impl Log {
         Log::parse(&text)
     }
 
-    /// Canonical JSONL, one line per record, trailing newline.
+    /// The log's content hash, the pin a world manifest stores
+    /// (`world-state-0006`): BLAKE3 of [`Log::canonical_jsonl`]. Line order,
+    /// JSON layout and repeated identical lines do not change it; any change
+    /// to a record (an `expect` included) does.
+    pub fn content_hash(&self) -> B3 {
+        B3::of(self.canonical_jsonl().as_bytes())
+    }
+
+    /// The log's canonical form: canonical header line, then the distinct
+    /// canonical event lines sorted by (event id, line bytes), each with a
+    /// trailing newline. A log written this way has a file hash equal to its
+    /// content hash.
+    pub fn canonical_jsonl(&self) -> String {
+        let mut lines: Vec<(B3, String)> = self.events.iter().map(|e| (e.id, e.canonical_json())).collect();
+        lines.sort_unstable();
+        lines.dedup();
+        let mut s = self.header.canonical_json();
+        s.push('\n');
+        for (_, l) in lines {
+            s.push_str(&l);
+            s.push('\n');
+        }
+        s
+    }
+
+    /// Canonical JSONL, one line per record in the log's own order, trailing newline.
     pub fn to_jsonl(&self) -> String {
         let mut s = self.header.canonical_json();
         s.push('\n');
