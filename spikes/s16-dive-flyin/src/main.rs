@@ -122,6 +122,8 @@ fn pchip(xs: &[f64], ys: &[f64], x: f64) -> f64 {
 pub struct Pose {
     pub t: f64,
     pub agl: f64,
+    /// Horizontal offset of the eye from the spot along the heading (m); S16b only.
+    pub horiz: f64,
     pub heading: f64,
     pub pitch: f64,
     pub vfov: f64,
@@ -142,7 +144,30 @@ pub fn pose(t: f64, dur: f64) -> Pose {
     let pitch = pchip(&[x_end, 1.0, 2.0, 3.0, 3.5, 4.0, 4.3, 5.3, 7.0], &[5.0, 4.0, 1.0, -10.0, -22.0, -55.0, -70.0, -90.0, -90.0], x);
     let heading = pchip(&[x_end, 4.3, 5.5, 7.0], &[tp_yaw, tp_yaw, 0.0, 0.0], x);
     let vfov = pchip(&[x_end, 1.5, 3.5, 7.0], &[40.0, 40.0, 60.0, 60.0], x);
-    Pose { t, agl: 10f64.powf(x), heading, pitch, vfov }
+    Pose { t, agl: 10f64.powf(x), horiz: 0.0, heading, pitch, vfov }
+}
+
+/// S16b, below the valley floor: from the hero pose (eye 1.7 m, pitch +5) tilt down to
+/// -60 deg over `S16B_TILT_S`, then descend along the view ray towards the ground point it
+/// looks at, log-uniform in distance from 1.96 m (S10 takes over during the dissolve; the
+/// montage timeline is in `s16b_montage.py`, which uses the same constants).
+pub const S16B_TILT_S: f64 = 2.5;
+pub const S16B_PITCH: f64 = -60.0;
+pub const S16B_D0: f64 = 1.96;
+pub const S16B_D1: f64 = 0.01;
+pub const S16B_DESCENT_S: f64 = 5.5;
+pub fn pose_tilt(t: f64) -> Pose {
+    let tp_yaw = bearing(SPOT, TWIN_PEAKS);
+    let u = (t / S16B_TILT_S).clamp(0.0, 1.0);
+    let ease = u * u * (3.0 - 2.0 * u);
+    let pitch = 5.0 + (S16B_PITCH - 5.0) * ease;
+    if t <= S16B_TILT_S {
+        return Pose { t, agl: EYE_HEIGHT_M, horiz: 0.0, heading: tp_yaw, pitch, vfov: 40.0 };
+    }
+    let e = (-S16B_PITCH).to_radians();
+    let d = S16B_D0 * (S16B_D1 / S16B_D0).powf((t - S16B_TILT_S) / S16B_DESCENT_S);
+    let target = EYE_HEIGHT_M / e.tan();
+    Pose { t, agl: d * e.sin(), horiz: target - d * e.cos(), heading: tp_yaw, pitch: S16B_PITCH, vfov: 40.0 }
 }
 
 /// Initial bearing (deg from north) from a to b, both (lat, lon) degrees.
@@ -886,9 +911,9 @@ impl Scene {
 
     pub fn view(&self, frame: u32, pose: Pose) -> View {
         let (lat, lon) = (SPOT.0.to_radians(), SPOT.1.to_radians());
-        let eye = geodetic_to_ecef(lat, lon, self.spot_ground + pose.agl);
         let b = enu_basis(normal_from_geodetic(lat, lon));
         let (yaw, pitch) = (pose.heading.to_radians(), pose.pitch.to_radians());
+        let eye = geodetic_to_ecef(lat, lon, self.spot_ground + pose.agl) + (b.x_axis * yaw.sin() + b.y_axis * yaw.cos()) * pose.horiz;
         let fwd = (b.x_axis * (yaw.sin() * pitch.cos()) + b.y_axis * (yaw.cos() * pitch.cos()) + b.z_axis * pitch.sin()).normalize();
         let right = (b.x_axis * yaw.cos() - b.y_axis * yaw.sin()).normalize();
         let upv = right.cross(fwd).normalize();
@@ -1091,6 +1116,8 @@ fn cmd_render(a: &[String]) {
     let spp = argf(a, "--spp", 1.0) as u32;
     let sky_rays = argf(a, "--sky-rays", 2.0) as u32;
     let per_frame = a.iter().any(|x| x == "--seed-per-frame");
+    let tilt = arg(a, "--path").as_deref() == Some("tilt");
+    let pose_at = |t: f64| if tilt { pose_tilt(t) } else { pose(t, dur) };
     let n = (dur * fps).round() as u32;
     let from = argf(a, "--from", 0.0) as u32;
     let to = (argf(a, "--to", n as f64) as u32).min(n);
@@ -1107,7 +1134,7 @@ fn cmd_render(a: &[String]) {
     let first_b = (hold_b * fps).ceil() as u32;
     let canon = |i: u32| -> u32 {
         let t = i as f64 / fps;
-        if t <= hold_a { 0 } else if t >= hold_b { first_b } else { i }
+        if tilt { i } else if t <= hold_a { 0 } else if t >= hold_b { first_b } else { i }
     };
     let todo: Vec<u32> = frames.into_iter().filter(|i| !dir.join(format!("f{i:05}.json")).exists()).collect();
     let copies: Vec<u32> = todo.iter().copied().filter(|&i| canon(i) != i).collect();
@@ -1137,7 +1164,7 @@ fn cmd_render(a: &[String]) {
     let setup_s = t_setup.elapsed().as_secs_f64();
     eprintln!("setup {setup_s:.1} s, {} frames to render at {w}x{h}, {spp} spp, {sky_rays} sky rays", todo.len());
     for i in todo {
-        let pose = pose(i as f64 / fps, dur);
+        let pose = pose_at(i as f64 / fps);
         let v = sc.view(i, pose);
         let tm = Timers::new();
         let t0 = Instant::now();
@@ -1168,7 +1195,7 @@ fn cmd_render(a: &[String]) {
         std::fs::write(dir.join(format!("f{i:05}.rgbh")), bytemuck::cast_slice::<half::f16, u8>(&img)).unwrap();
         let ms = |t: &AtomicU64| t.load(Ordering::Relaxed) as f64 / 1e9;
         let side = serde_json::json!({
-            "frame": i, "t_s": pose.t, "agl_m": pose.agl, "heading_deg": pose.heading, "pitch_deg": pose.pitch, "vfov_deg": pose.vfov,
+            "frame": i, "t_s": pose.t, "agl_m": pose.agl, "horiz_m": pose.horiz, "path": if tilt { "tilt" } else { "dive" }, "heading_deg": pose.heading, "pitch_deg": pose.pitch, "vfov_deg": pose.vfov,
             "width": w, "height": h, "spp": spp, "sky_rays": sky_rays, "seed_per_frame": per_frame, "fps": fps, "dur_s": dur,
             "cloud_shell_m": [v.shell.lo, v.shell.hi],
             "utc": format!("{:04}-{:02}-{:02}T{:02}:{:02}:00Z", UTC.0, UTC.1, UTC.2, UTC.3, UTC.4),

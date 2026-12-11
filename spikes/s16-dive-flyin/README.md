@@ -39,15 +39,74 @@ S16 is S15's code (copied into this spike, `src/main.rs` and `src/veg.rs`) plus 
 
 ## Cost (L40S pod, CPU only)
 
-PLACEHOLDER
+Everything below is CPU time on the pod (its container is capped at 15.3 cores and is shared with other agents; S16 ran 14 rayon threads at nice 10). The L40S GPU is not used: the observer runs on llvmpipe, a few hundred ms per frame. Per-element seconds are summed over threads, from each frame's sidecar (`stats.py`); held frames (first 0.8 s, last 1.5 s of the preview timing) are rendered once and copied.
+
+**Preview** (`740`): 640 x 360, 2 spp, 2 sky-light rays, Monte Carlo re-seeded every frame. 305 rendered frames, 5.6 CPU hours, 25 minutes wall.
+
+| Band (height above ground) | frames | terrain primary | terrain sun visibility | sky-light occlusion | clouds along the view (incl. their aerial perspective) | atmosphere (sky, aerial perspective) | cloud shadows | surface materials | **CPU s per frame** | wall s per frame (mean, max) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B0 orbit, 10,000 to 200 km | 66 | 3.0 | 2.4 | 2.6 | 6.2 | 2.7 | 3.4 | 0.0 | **20** | 1.5, 2.9 |
+| B1 200 to 10 km | 63 | 4.4 | 6.3 | 8.2 | 58.0 | 3.7 | 4.6 | 0.1 | **85** | 6.3, 14.4 |
+| B2 10 to 1 km | 54 | 7.2 | 5.7 | 9.2 | 37.6 | 4.2 | 4.0 | 0.1 | **68** | 5.1, 21.6 |
+| B3 1 km to 100 m | 49 | 9.2 | 6.3 | 9.0 | 30.5 | 4.6 | 3.7 | 0.1 | **63** | 4.7, 5.3 |
+| B4 100 m to 1.7 m | 73 | 23.4 | 8.9 | 11.5 | 37.4 | 5.3 | 3.9 | 0.1 | **90** | 6.7, 14.0 |
+
+The clouds are about half the cost everywhere below orbit (worst inside and just above the 9 km ice layer, 185 CPU s for one frame at 13 km). Per camera sample that is 20 to 90 CPU s / 460,800 samples = 0.04 to 0.2 ms of CPU; a 1080p frame at 1 sample per pixel is therefore 90 to 400 CPU s, about 10^4 times the whole 10 ms frame budget (CPU seconds against GPU milliseconds, so only an order of magnitude for where the work has to go, not a speed-up target). S15's 1080p 4 spp still took 182 s wall; S16's preview frames are 4 to 25 times cheaper per frame only because they have 18 times fewer samples and a third of the sky rays.
+
+HDPLACEHOLDER
 
 ## What looks wrong, and why
 
-PLACEHOLDER
+- **Every continent is grey.** From orbit down to about 150 km from the spot the land is the atmosphere's 0.3 grey default: there is no land-cover, soil or materials layer. Measured land cover exists under `$STW_DATA/raw/esa_worldcover` (AOI tiles) but no layer turns it into reflectance; S16 does not invent one. The Wasatch colours fade in between 150 and 80 km from the spot; from 280 km down that blend is a soft ring of colour, not a seam, but it is not real.
+- **Speckle near the terminator and on rough ground (aliasing, not a bug).** At 1 to 2 samples per pixel, a pixel is either in a terrain shadow or not; from 1,000 km at sun elevations of a few degrees, and on the lidar's sub-pixel relief at ground level, that shows as salt-and-pepper. S15 averaged it away with 4 spp. Shading rays and normals use twice the pixel footprint to soften it. The fix in an engine is filtered shadows (horizon pages or shadow maps with filtering), not more rays.
+- **Grain.** Sky light is 2 rays (preview) or 3 rays (1080p) per sample, and a ray that is blocked by sunlit terrain carries much more light than one that sees the sky. Frame-to-frame differences on the valley floor were 23% of the mean with 2 rays and 14% with 8 (measured on frames 320 and 321). The preview re-seeds every frame, so the grain boils; the 1080p version keeps one pattern per pixel, so a still camera gives a still image and the grain moves only with the view.
+- **Diving through the ice cloud (about 9 km, near 6.3 s in the preview).** The grey veil over the whole frame that disappears in about 4 frames is the camera passing through the base of the 9 km ice layer that S15 found over the valley at this hour, not a level-of-detail pop: above it you look down through it, below it it is behind the camera. Its flat, featureless look is the clouds layer's 2D coverage at these footprints (S15's open question on the 18:00 slabs).
+- **The cumulus field from 50 to 20 km** reads as flat-topped, hard-edged patches (S15's cloud lighting with ERA5 cover; clouds-0006 lighting and clouds-0008 fit do not exist). Real fair-weather cumulus from above has bright domed tops and soft shadows.
+- **Terrain level of detail.** No pops were found, by eye in the contact sheets or in the frame-to-frame difference series: the vertex level is chosen per sample from the pixel footprint, so a level change sweeps across the screen as a boundary with sub-pixel height differences instead of switching whole tiles, and the data levels are area means of each other. The mean frame-to-frame brightness changes by at most 0.3% per frame below 1 km. That is a property of brute-force ray marching; a GPU mesh with discrete clusters needs the CDLOD morph the terrain README specifies.
+- **The atmosphere is the Salt Lake column everywhere** (ground at 1,300 m, AOD 0.082, OPAC continental clean); points below its ground (the oceans) are clamped to it, so the haze over the Pacific is that of a 1,300 m high desert valley. The sphere is fixed at the spot; elsewhere it departs from the ellipsoid (about 100 m at 1,000 km), which is sub-pixel at those distances.
+- **Water is flat and one colour.** The ocean glint is there (Cox-Munk, wind 5 m/s), but wind, chlorophyll and the Great Salt Lake's own colour are fixed stand-ins; land below sea level (Death Valley) would flood; Utah Lake is missing.
+- **The ground is lidar with no plants**, and it keeps roads and house pads (straight lines and terraces in the landing, S15 gap 6).
+- **No night lights, moon or stars.** The night side is black; that matches the Natural Present (no cities) but the moon and stars exist in `celestial` and are not drawn.
 
 ## Real time: what would have to be true
 
-PLACEHOLDER
+Nothing in this video is real time. Every element is a CPU reference evaluated per sample; the 1080p frames take minutes of wall time each on 14 cores. The pieces that make it real time are mostly specced and partly measured, but not yet built into one frame:
+
+| Element here | Real-time path | Status and measured cost |
+|---|---|---|
+| Terrain primary visibility (CPU ray march) | `terrain` GPU clusters, CDLOD morph, GPU-driven selection, into a deferred G-buffer (S15 gap 7) | terrain already renders the Wasatch on the GPU (S1's path to 2 m: 0 holes, generation p99 0.13 ms), but its forward pass is a debug Lambert with no depth, and CPU selection takes 100 to 700 ms per frame until `terrain-0003` |
+| Sky and aerial perspective | `atmosphere` GPU passes plus aerial-perspective froxels (atmosphere-0005) | sky + composite measured 0.056 ms p99 on the RTX 4070 SUPER; froxels not built |
+| Clouds | `clouds` GPU march (clouds-0006), S9's footprint-stepped marcher | S9 measured the whole disc and limb at p99 0.19 ms and descent at 0.96 ms (budget 1.5 ms); lighting not fitted, `clouds.shadow` and `clouds.sky` not built |
+| Terrain and cloud shadows, sky light | `lighting-gi` horizon pages (unmerged branch) and `clouds.shadow` | horizon pages exist on a branch; estimated 0.10 ms amortized (UNVERIFIED scaling) |
+| Water | `ocean` `water.surface` pass (ocean-0005), the Slang module already exists and matches the CPU BRDF to 6.2e-5 | pass not built |
+| Surface colour | a materials contract (S15 gap 1) and ecology zones in code (`ecology-0001`), table lookups per pixel | not built; the cost is small (S15: surface materials 1 s of 3,100 CPU s) |
+| Observer | `camera-optics` GPU pass | already a render-core pass (milliseconds or less) |
+
+Shortest path to a real-time Dive that looks like this preview: (1) `terrain-0003` GPU selection plus a G-buffer with depth, normal and material id; (2) atmosphere sky and froxel aerial perspective composited over it; (3) S9's marcher promoted into clouds-0006 with S15's lighting as the reference; (4) horizon pages for sun and sky occlusion. Those four are the elements that cost more than 99% of the CPU time here, and each already has a spike or a measured GPU prototype (terrain selection is the one still far over budget). Water, materials and the observer are then cheap. This video is the reference those passes should match, frame for frame, on the same path.
+
+## S16b: below the valley floor, down to the cells (montage)
+
+The owner asked to continue the Dive from S15's hero view down to the microscopic. No single renderer covers 1.7 m to 10 um today, so **S16b is a montage of three standalone renderers joined by cross-dissolves**. Each dissolve is a **montage seam**, not a continuous world: the ground, the plant and the light change across it. The video labels each segment and each seam on screen.
+
+| Time (s, 24 fps) | Camera | Renderer | Real time? |
+|---|---|---|---|
+| 0 to 2.5 | eye 1.7 m at S15's spot, tilts from S15's pitch +5 deg down to -60 deg (smoothstep) | **A: S16** (this spike, S15's layer composite), CPU | **offline** (117 CPU s per 360p frame at 2 spp, 15 s wall on 8 shared threads; 72 frames, 2.3 CPU hours) |
+| 2.5 to 3.0 | descends along the view ray, 1.96 m to 1.2 m from the ground | **seam 1**: A dissolves into B over 12 frames | |
+| 2.5 to 6.0 | 1.96 m to 7 cm, elevation 60 to 35 deg | **B: S10 ground** (`spikes/s10-ground-surface`, `fan` site: Little Cottonwood mouth, the nearest of S10's sites, same bench soils), GPU, S10b fast options `--opt 14334 --bake-q 1.05 --margin 512` | **real-time capable**: S10b measured 6 to 10 ms per 1080p frame standalone on the RTX 4070 SUPER |
+| 5.2 to 6.0 | 15 cm to 7 cm | **seam 2**: B dissolves into C over 20 frames | |
+| 5.2 to 15.2 | 15 cm to 10 um, ending on one stoma; brightfield microscope look blended in below 100 um | **C: S8b blade** (`spikes/s8b-blade-realism`, S8's hero blade: 3 mm x 32 cm, *Pseudoroegneria spicata* dimensions, default `--opt 11`), GPU | **real-time capable**: S8 measured 7.7 ms p99 standalone on the reference GPU |
+| 15.2 to 17.2 | hold on the last frame | C | |
+
+All three segments descend at the same rate, 0.417 decades per second, log-uniform in distance, so the dissolves happen at matched scale: the camera distance is the same in both renderers at every frame of a dissolve. **Exposure**: each later segment is multiplied by one constant gain in linear light so its mean luminance equals the previous segment's at the middle of the dissolve (`s16b_montage.py`); nothing else is graded. S10 and S8b get S15's sun elevation (15 deg) through small additive overrides (`S10_SUN`, `S8_SUN`); S10's azimuth is S15's (288 deg, behind the camera's right shoulder, camera looking east at 95 deg); S8b's blade has no geographic frame, so its sun is placed at the same angle relative to the camera (azimuth 44 deg in the blade frame).
+
+The plant: ecology-0003 puts S15's bench in basin big sagebrush steppe, whose native bunchgrass is **bluebunch wheatgrass** (*Pseudoroegneria spicata*), not cheatgrass (introduced, excluded from the Natural Present). S8's blade already follows its dimensions; the tuft around it is S8's procedural bunch.
+
+What is wrong across the seams, and why:
+
+- **Seam 2 is the big one: the grass appears out of nowhere.** S10 is ground only (soil, gravel, cobbles, crust; no plants) and S8b's ground is a flat, smooth brown stand-in under its bunch. So at 15 to 7 cm the image dissolves from bare gravel and biological crust to a grass tuft over a featureless floor. A continuous version needs the plants and the ground in one renderer: S8's blades instanced on S10's surface, with ecology's placement (a bunch at the eye's feet) instead of each spike's own scene.
+- **Seam 1 changes the light and the ground.** S16's ground at 2 m is S15's lidar plus the S14 sage material (no rocks, no plants within a few metres of the eye), S10's is a procedural gravel fan with cobbles; S10 has its own sky-light model (`sky_irr` 0.55 of the sun's 3.0), not the atmosphere layer's. The constant gain matches the mean, not the colour.
+- **The cobbles' white faces show a blocky texture** in S10 at these options (visible from 2 m to 30 cm): the baked albedo at `--bake-q 1.05`. S10b's own descent (sun at 42 deg) shows it less; the low sun here makes it prominent.
+- **The S8b bunch sits on S8's own ground and sun, not Utah's.** The microscope end (transmitted brightfield, decided by the lead, camera-optics open question 1) is a look blended in by S8 below 100 um, not an optical model of a microscope.
 
 ## Reproduce
 
@@ -58,5 +117,18 @@ tools/remote spikes/s16-dive-flyin/run.sh display --tag preview          # camer
 tools/remote spikes/s16-dive-flyin/run.sh encode preview 24 20           # ffmpeg x264 -> $STW_DATA/spikes/s16/preview.mp4
 ssh stw-pod python3 .../spikes/s16-dive-flyin/stats.py /workspace/stw/spikes/s16/preview   # per-band cost table
 ```
+
+S16b (360p shown; 1080p is the same with `--w 1920 --h 1080` and `--spp 1 --sky-rays 3` for A):
+
+```sh
+tools/remote bash -c 'RAYON_NUM_THREADS=8 spikes/s16-dive-flyin/run.sh render --tag b-tilt-prev --path tilt --w 640 --h 360 --spp 2 --fps 24 --dur 3.0 && spikes/s16-dive-flyin/run.sh display --tag b-tilt-prev'
+tools/remote bash -c 'spikes/s16-dive-flyin/s16b.sh build'
+tools/remote bash -c 'cd spikes/s10-ground-surface && ../../tools/gpu-lock --shared $CARGO_TARGET_DIR/release/s10-ground-surface calib --site fan'   # once per pod
+tools/remote bash -c 'D=$STW_DATA/spikes/s16b/prev; spikes/s16-dive-flyin/s16b.sh s10 $D/b --w 640 --h 360 --frames 84 --d0 1.96 --d1 0.0702 --e0 60 --e1 35 --az0 275 --az1 275'
+tools/remote bash -c 'D=$STW_DATA/spikes/s16b/prev; S8_SUN=15,44 spikes/s16-dive-flyin/s16b.sh s8 $D/c --w 640 --h 360 --frames 241 --t0 0.16478 --t1 1.0'
+python3 spikes/s16-dive-flyin/s16b_montage.py build <a png dir> <b dir> <c dir> <out dir> --labels   # then ffmpeg -framerate 24
+```
+
+`s16b.sh` wraps every GPU run in `tools/gpu-lock --shared` with a 290 s timeout inside the lock; S10 and S8b skip frames that already exist. `S16B_SOFTWARE=1` runs both on llvmpipe instead (slow: minutes per 360p frame for S8b).
 
 Needs on the pod (`STW_PUSH_DATA`): `derived/terrain/v1`, `derived/clouds/snapshots/era5-2012-06-25T01.stwc`, `spikes/s12/ftab-v5.bin`, `spikes/s14/material-v1.bin`, `raw/egm2008/geoids/egm2008-2_5.pgm`. Frames land in `$STW_DATA/spikes/s16/<tag>/` (HDR f16 plus a JSON sidecar with pose and per-element CPU seconds, then `png/`).
