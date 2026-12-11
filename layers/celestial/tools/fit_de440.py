@@ -38,24 +38,13 @@ Least squares: normal equations by default; --lstsq uses QR on the scaled
 design matrix, needed over long spans where the normal equations lose
 precision.
 
-Run (venv with numpy, scipy, jplephem). The shipped table (tag fin) came from:
-    PY=/data/stw/tools/venv-moon/bin/python; T=layers/celestial/tools/fit_de440.py
-    W="--span 1550.01,2649.9"
-    $PY -I $T fit --tag w1 --body moon --coord lon  --target 0.3  $W --step 1.75 --max-terms 1100 --lstsq
-    $PY -I $T fit --tag w1 --body moon --coord lat  --target 0.25 $W --step 1.75 --max-terms 1100
-    $PY -I $T fit --tag w1 --body moon --coord dist --target 0.3  $W --step 1.75 --max-terms 1100
-    $PY -I $T fit --tag w1 --body sun  --coord lon  --target 0.03 $W --step 3.0
-    $PY -I $T fit --tag w1 --body sun  --coord lat  --target 0.03 $W --step 3.0
-    $PY -I $T fit --tag w1 --body sun  --coord dist --target 25   $W --step 3.0
-    $PY -I $T fit --tag fin --from-tag w1 --body sun --coord dist --target 25 $W --step 3.0 --prune 25 --prune-edge 2
-    (copy the other five w1 pickles into fin)
-    $PY -I $T check --tag fin    (error vs DE440 by 50-year bin, and vs Horizons DE441 beyond)
-    $PY -I $T write --tag fin    (src/de440_series.rs)
-The Moon latitude and distance and the three Sun fits ran before the QR
-option and the Poisson-period guard were added (Cholesky normal equations);
-rerunning them with this version gives an equivalent but not identical
-table. The fitted models are kept in $STW_DATA/scratch/de440_fit/fin/, from
-which `write --tag fin` reproduces the committed file exactly.
+Run (venv with numpy, scipy, jplephem). The shipped table is reproducible
+from scratch, byte for byte, with tools/regen_de440.sh, which holds the exact
+fit commands:
+    layers/celestial/tools/regen_de440.sh TAG check   (refit all six, compare with src/)
+    layers/celestial/tools/regen_de440.sh TAG write   (refit all six, write src/)
+    $PY -I $T write --tag TAG [--check]   (from saved fits, seconds)
+    $PY -I $T check --tag TAG             (error vs DE440 by 50-year bin, and vs Horizons DE441 beyond)
 Inputs: $STW_DATA/raw/celestial/jpl_de440/de440.bsp (sha256 in tools/jpl_de440_manifest.json).
 Output: src/de440_series.rs; JSON summaries on stdout.
 """

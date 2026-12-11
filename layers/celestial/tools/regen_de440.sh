@@ -6,8 +6,8 @@
 #                                                     # byte-identical to the committed table
 #   layers/celestial/tools/regen_de440.sh TAG fit     # fits only (then: fit_de440.py write --tag TAG [--check])
 #
-# Six fits run in parallel under nice -n 10 (about 1 hour on the reference
-# machine at load 50). BLAS thread counts are pinned because the greedy term
+# Six fits run in parallel under nice -n 10 (21 minutes on the reference
+# machine at load 10 to 40, two runs side by side). BLAS thread counts are pinned because the greedy term
 # selection is sensitive to the last bits of the least-squares solution:
 # results are reproducible on one machine and library build, not guaranteed
 # across different BLAS builds. Fitted models go to
