@@ -1879,8 +1879,15 @@ dependencies = [
 name = "stw-celestial"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "glam",
+ "serde_json",
+ "stw-atmosphere",
+ "stw-core-coords",
+ "stw-flight-camera",
  "stw-planet-shape",
+ "stw-render-core",
+ "wgpu",
 ]
 
 [[package]]

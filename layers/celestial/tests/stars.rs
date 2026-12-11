@@ -87,6 +87,33 @@ fn apparent_places_match_erfa_atco13() {
 }
 
 #[test]
+fn apparent_places_with_diurnal_aberration_match_erfa_atco13() {
+    // celestial-0007: `star_dir_from` adds the observer's rotation velocity (diurnal
+    // aberration, 0.24 arcsec at Twin Peaks), which atco13 includes and
+    // `star_dir_ecef` does not. What remains is IAU 1980 vs 2000A nutation, frame bias
+    // and light deflection.
+    let data = rows(include_str!("fixtures/stars_erfa_altaz.csv"));
+    let t = instant();
+    let sky = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).expect("inside ephemeris validity");
+    let (lat, lon) = (40.659f64.to_radians(), (-111.660f64).to_radians());
+    let obs = geodetic_to_ecef(lat, lon, 3_456.0);
+    let (mut worst_annual, mut worst): (f64, f64) = (0.0, 0.0);
+    for r in &data {
+        let u = stw_celestial::earth::radec_to_unit(r[1], r[2]);
+        let b = stw_celestial::earth::radec_to_unit(r[3], r[4]);
+        let err = |d: glam::DVec3| {
+            let (az, el) = az_el(lat, lon, obs, obs + d * 1e20);
+            let a = stw_celestial::earth::radec_to_unit(az, el);
+            a.cross(b).length().atan2(a.dot(b)) / ARCSEC
+        };
+        worst_annual = worst_annual.max(err(sky.star_dir_ecef(u)));
+        worst = worst.max(err(sky.star_dir_from(u, obs)));
+    }
+    println!("{} stars vs ERFA atco13: max {worst_annual:.3} arcsec annual aberration only, {worst:.3} with diurnal", data.len());
+    assert!(worst < 0.1 && worst < worst_annual, "{worst} {worst_annual}");
+}
+
+#[test]
 fn vega_synthetic_photometry_and_blackbody_error() {
     // Independent check of the passbands and the Sun-based zero points: the
     // CALSPEC spectrum of Vega must give Johnson V = 0.03, B-V = 0.00

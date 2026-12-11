@@ -1,9 +1,10 @@
 //! Time input for the ephemeris.
 //!
-//! [`Tt`] is a local stand-in for `core-coords`' `SimTime` (i64 microseconds
-//! since J2000.0 TT, task `core-coords-0006`, in progress). It has the same
-//! representation on purpose: when `SimTime` lands, `Tt` becomes a re-export
-//! or a `From<SimTime>` and no caller changes meaning.
+//! [`Tt`] has the representation of `core-coords`' `SimTime` (i64 microseconds
+//! since J2000.0 TT, `core-coords-0006`) and converts both ways losslessly
+//! (`From`); [`crate::SkyState::compute`] takes either (celestial-0007). `Tt`
+//! stays as the home of the UTC and Julian-date constructors, which belong to
+//! this layer (core-coords owns TT only).
 //!
 //! Earth rotation needs UT1, which is not a function of TT: the difference
 //! `delta_t = TT - UT1` is measured (IERS) and is an input here
@@ -17,6 +18,18 @@ const DAYS_PER_CENTURY: f64 = 36_525.0;
 /// Terrestrial Time as integer microseconds since J2000.0 TT.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tt(pub i64);
+
+impl From<stw_core_coords::SimTime> for Tt {
+    fn from(t: stw_core_coords::SimTime) -> Self {
+        Tt(t.0)
+    }
+}
+
+impl From<Tt> for stw_core_coords::SimTime {
+    fn from(t: Tt) -> Self {
+        stw_core_coords::SimTime(t.0)
+    }
+}
 
 impl Tt {
     /// From a Julian date in TT. Rounds to the nearest microsecond.

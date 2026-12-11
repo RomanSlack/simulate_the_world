@@ -17,6 +17,8 @@ pub mod earth;
 mod de440_series;
 mod fastmath;
 pub mod moon;
+pub mod refraction;
+pub mod sky_pass;
 pub mod solar;
 #[allow(clippy::excessive_precision)]
 #[rustfmt::skip]
@@ -37,6 +39,8 @@ pub use time::{EarthOrientation, Tt};
 pub const AU_M: f64 = 149_597_870_700.0;
 /// Nominal solar radius in metres (IAU 2015 Resolution B3).
 pub const SUN_RADIUS_M: f64 = 695_700_000.0;
+/// Nominal mean angular velocity of the Earth, rad/s (IERS Conventions 2010, Table 1.1).
+pub const EARTH_ROTATION_RAD_S: f64 = 7.292_115e-5;
 /// Mean lunar radius in metres (IAU WGCCRE 2015 report).
 pub const MOON_RADIUS_M: f64 = 1_737_400.0;
 
@@ -112,7 +116,9 @@ pub struct SkyState {
 impl SkyState {
     /// Sun and Moon at `t`, or an error if `t` is outside
     /// [`ephemeris_validity`] (no silent extrapolation).
-    pub fn compute(t: Tt, eo: EarthOrientation) -> Result<Self, OutOfValidity> {
+    /// `t` may be a [`Tt`] or a `stw_core_coords::SimTime` (same representation).
+    pub fn compute(t: impl Into<Tt>, eo: EarthOrientation) -> Result<Self, OutOfValidity> {
+        let t = t.into();
         let (first, last) = ephemeris_validity();
         if t < first || t > last {
             return Err(OutOfValidity { t, first, last });
@@ -162,6 +168,19 @@ impl SkyState {
     /// ignored.
     pub fn star_dir_ecef(&self, icrs: DVec3) -> DVec3 {
         (self.icrs_to_ecef * icrs + self.aberration_ecef).normalize()
+    }
+
+    /// Aberration vector (observer velocity over c, world frame) for an
+    /// observer at `p` (ECEF metres): annual plus diurnal. The diurnal part,
+    /// Earth rotation `omega x p`, is up to 0.32 arcsec at the equator and
+    /// 0.24 arcsec at Twin Peaks (celestial-0007).
+    pub fn aberration_at(&self, p: DVec3) -> DVec3 {
+        self.aberration_ecef + DVec3::new(-p.y, p.x, 0.0) * (EARTH_ROTATION_RAD_S / sun::C_M_S)
+    }
+
+    /// [`SkyState::star_dir_ecef`] seen from `p`: with diurnal aberration.
+    pub fn star_dir_from(&self, icrs: DVec3, p: DVec3) -> DVec3 {
+        (self.icrs_to_ecef * icrs + self.aberration_at(p)).normalize()
     }
 
     /// Total (all wavelengths) solar irradiance at the top of the atmosphere
