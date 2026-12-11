@@ -2,7 +2,7 @@
 id: data-pipeline-0006
 layer: data-pipeline
 title: Fuse stage: per-collection bias on stable ground, feathered blending
-status: review
+status: done
 owner: claude-agent-pipe2
 branch: data-pipeline/0006-fuse-seams
 claimed_at: 2026-12-11
