@@ -2,9 +2,9 @@
 id: planet-shape-0002
 layer: planet-shape
 title: WGS84 ellipsoid and geodetic conversions in f64
-status: claimed
+status: done
 owner: claude-agent-geo
-branch:
+branch: worktree-agent-a6bd2ba4c6d432636
 claimed_at: 2026-12-10
 depends: [planet-shape-0001, core-coords-0002]
 metric: planet-shape/geodetic_roundtrip_err_m
