@@ -347,3 +347,62 @@ pub fn calibrate(
     }
     history
 }
+
+/// FNV-1a 64 over bytes (cache keys only).
+fn fnv1a64(h: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(h, |h, &b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// [`calibrate`] over every node of the globe, cached as a file in `dir` (clouds-0006: the
+/// render passes need the whole globe, and solving it takes minutes). The file name carries
+/// the snapshot id, the iteration count and digests of the snapshot's covers and of the noise
+/// (texels and CDF tables), so a changed input never reuses a stale result. The result does
+/// not depend on `threads`. Returns true if the cache was used.
+pub fn calibrate_cached(
+    s: &mut Snapshot,
+    noise: &CloudNoise,
+    dir: &std::path::Path,
+    iterations: usize,
+    threads: usize,
+) -> std::io::Result<bool> {
+    const MAGIC: &[u8; 8] = b"STWCAL1\0";
+    let n = NLAT * NLON;
+    let basis = 0xcbf2_9ce4_8422_2325u64;
+    let hs = s.layers.iter().fold(basis, |h, g| fnv1a64(h, bytemuck::cast_slice(&g.cover)));
+    let mut hn = fnv1a64(basis, &noise.texels);
+    for c in &noise.cdf {
+        for v in &c.v {
+            hn = fnv1a64(hn, &v.to_le_bytes());
+        }
+    }
+    let path = dir.join(format!("{}-it{iterations}-{hn:016x}-{hs:016x}.cal", s.id));
+    if let Ok(bytes) = std::fs::read(&path)
+        && bytes.len() == 8 + 9 * n * 4
+        && &bytes[..8] == MAGIC
+    {
+        let mut chunks = bytes[8..].chunks_exact(4 * n);
+        for g in s.layers.iter_mut() {
+            let [o0, o1] = &mut g.noise_offset;
+            for dst in [&mut g.cover_lod0, o0, o1] {
+                let c = chunks.next().expect("length checked");
+                *dst = c.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            }
+        }
+        return Ok(true);
+    }
+    calibrate(s, noise, 0..NLAT, 0..NLON, iterations, threads);
+    std::fs::create_dir_all(dir)?;
+    let mut out = Vec::with_capacity(8 + 9 * n * 4);
+    out.extend_from_slice(MAGIC);
+    for g in &s.layers {
+        for v in [&g.cover_lod0, &g.noise_offset[0], &g.noise_offset[1]] {
+            for x in v {
+                out.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, &out)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(false)
+}

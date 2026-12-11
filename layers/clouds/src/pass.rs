@@ -1,0 +1,683 @@
+//! The cloud passes in render-core's frame graph (clouds-0006, spec "Outputs" and
+//! "Fly-through at speed"): `clouds.march` (half resolution, near segment plus far segment),
+//! `clouds.reconstruct` (temporal accumulation of the far segment, near merge, aerial
+//! perspective through the atmosphere's published functions) and `clouds.composite`
+//! (depth-aware upsample, `color = color x T + L` over `color.hdr` after
+//! `atmosphere.composite`). Spike S9's measured configuration: 3 sun samples, at most 24
+//! near and 32 far steps, history blend 0.1.
+//!
+//! Wiring (an app or bench):
+//! ```text
+//! pass::import_clouds(&mut graph, gpu, w, h);
+//! let clouds = pass::shared_state(field, noise, CloudParams::default());
+//! for p in pass::cloud_passes(gpu, clouds.clone()) { graph.add_pass(p) }   // after atmosphere.composite
+//! // per frame: clouds.lock().unwrap().frame = CloudFrameInput { .. };
+//! ```
+
+use std::sync::{Arc, Mutex};
+
+use glam::{DMat4, DVec3};
+use stw_atmosphere::sky_pass::{consumer_bind_group, consumer_layout};
+use stw_planet_shape::ellipsoid::WGS84;
+use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+
+use crate::density::CloudParams;
+use crate::field::CloudField;
+use crate::noise::CloudNoise;
+
+pub const MARCH_PASS: &str = "clouds.march";
+pub const RECONSTRUCT_PASS: &str = "clouds.reconstruct";
+pub const COMPOSITE_PASS: &str = "clouds.composite";
+/// Timing group of the three passes (`pass.clouds` in the spec's metrics).
+pub const TIMING_GROUP: &str = "clouds";
+/// Budget lines (spec "Budgets", proposed per band): camera above 1 km / at or below.
+pub const BUDGET_MS_ABOVE_1KM: f64 = 1.5;
+pub const BUDGET_MS_BELOW_1KM: f64 = 0.6;
+
+/// Contract outputs (spec "Outputs"): rgb cloud radiance with aerial perspective x
+/// `pre_exposure`, a = cloud transmittance; and the transmittance-weighted mean cloud
+/// distance (m, 1e30 where clear). Both at render resolution / 2, after `clouds.reconstruct`.
+pub const RADIANCE: ResourceId = ResourceId::Shared("clouds.radiance");
+pub const DEPTH: ResourceId = ResourceId::Shared("clouds.depth");
+/// Internal: march outputs (far segment, near segment, depths and ray limit).
+pub const MARCH_FAR: ResourceId = ResourceId::Shared("clouds.march_far");
+pub const MARCH_NEAR: ResourceId = ResourceId::Shared("clouds.march_near");
+pub const MARCH_AUX: ResourceId = ResourceId::Shared("clouds.march_aux");
+pub const MARCH_FDEPTH: ResourceId = ResourceId::Shared("clouds.march_fdepth");
+pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
+pub const VIS_DEPTH: ResourceId = ResourceId::Shared("vis.depth");
+
+pub mod spirv {
+    pub const MARCH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/march.spv"));
+    pub const RECONSTRUCT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/reconstruct.spv"));
+    pub const COMPOSITE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/composite.spv"));
+    pub const FIELD_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/field_probe.spv"));
+    /// clouds_bench glue (resolve stand-in, non-finite counter); never used by the engine.
+    pub const BENCH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bench.spv"));
+}
+
+/// March resolution for a render size (half per axis, rounded up).
+pub fn march_size(w: u32, h: u32) -> (u32, u32) {
+    (w.div_ceil(2), h.div_ceil(2))
+}
+
+/// Creates the half-resolution textures and imports them into `graph`.
+pub fn import_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) {
+    let (mw, mh) = march_size(w, h);
+    let tex = |id: ResourceId, format| {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(id.name()),
+            size: wgpu::Extent3d { width: mw, height: mh, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    };
+    use wgpu::TextureFormat as F;
+    graph.import_texture(MARCH_FAR, tex(MARCH_FAR, F::Rgba16Float));
+    graph.import_texture(MARCH_NEAR, tex(MARCH_NEAR, F::Rgba16Float));
+    graph.import_texture(MARCH_AUX, tex(MARCH_AUX, F::Rgba32Float));
+    graph.import_texture(MARCH_FDEPTH, tex(MARCH_FDEPTH, F::R32Float));
+    graph.import_texture(RADIANCE, tex(RADIANCE, F::Rgba16Float));
+    graph.import_texture(DEPTH, tex(DEPTH, F::R32Float));
+}
+
+/// How the march uses history (bench and reference renders; the engine uses `Temporal`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarchMode {
+    /// The spec scheme: near segment every frame, far segment accumulated.
+    Temporal,
+    /// Converged reference: the whole ray as one segment, a running mean over samples
+    /// 0..=sample of the same camera (no reprojection).
+    Reference { sample: u32 },
+    /// The spec scheme without history (S9's "no reuse").
+    NoHistory,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct CloudSettings {
+    pub far_steps: u32,
+    pub near_steps: u32,
+    pub sun_samples: u32,
+    /// Weight of the current frame in the exponential average.
+    pub alpha: f32,
+    /// Distance along the ray after which the snapshot column is fetched again (m).
+    pub refetch_m: f32,
+    /// Footprint of a sun sample in units of its segment length (band-limits the shadow
+    /// march: a segment of length ds averages out features shorter than about ds).
+    pub sun_fp_scale: f32,
+    /// Far segment update: 1 = every pixel every frame, 4 = one pixel of each 2 x 2 block
+    /// per frame (the others reprojected), as Hillaire 2016 and Schneider 2015 do with 1 in 16.
+    pub far_interleave: u32,
+    pub mode: MarchMode,
+}
+
+impl Default for CloudSettings {
+    /// Spike S9's configuration that met the budget on every segment (README "Fallbacks").
+    fn default() -> Self {
+        Self { far_steps: 32, near_steps: 24, sun_samples: 3, alpha: 0.1, refetch_m: 2000.0, sun_fp_scale: 1.0, far_interleave: 1, mode: MarchMode::Temporal }
+    }
+}
+
+/// What the passes need to know about the frame (fed by the app, like the atmosphere's
+/// `SkyFrameInput`).
+#[derive(Clone, Copy, Debug)]
+pub struct CloudFrameInput {
+    /// Camera position, ECEF (m).
+    pub camera_ecef: DVec3,
+    /// Camera-relative reversed-Z view-projection (`core_coords::view_proj_rte_f64`).
+    pub view_proj: DMat4,
+    /// Vertical field of view (rad).
+    pub fov_y_rad: f64,
+    /// Render size (`color.hdr`, `vis.depth`).
+    pub width: u32,
+    pub height: u32,
+    /// Same value as the atmosphere's (`color.hdr` = radiance x pre_exposure).
+    pub pre_exposure: f64,
+    /// Simulated time since the weather snapshot's valid time (s): advects the noise.
+    pub seconds_since_snapshot: f64,
+    /// Camera velocity, ECEF (m/s), and the frame time (s): the near segment is
+    /// D_near = clamp(50 |v| dt, 0, 5 km) (spec "Fly-through at speed").
+    pub velocity_mps: DVec3,
+    pub frame_dt_s: f64,
+    /// Drop the history this frame (path start, teleport).
+    pub reset: bool,
+}
+
+impl Default for CloudFrameInput {
+    fn default() -> Self {
+        Self {
+            camera_ecef: DVec3::new(WGS84.a + 10_000.0, 0.0, 0.0),
+            view_proj: DMat4::IDENTITY,
+            fov_y_rad: 1.0,
+            width: 1920,
+            height: 1080,
+            pre_exposure: 1.0,
+            seconds_since_snapshot: 0.0,
+            velocity_mps: DVec3::ZERO,
+            frame_dt_s: 0.01,
+            reset: true,
+        }
+    }
+}
+
+/// GPU layout of `CloudFrame` (shaders/clouds_frame.slang).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct CloudFrameGpu {
+    pub inv_view_proj: [[f32; 4]; 4],
+    pub prev_view_proj: [[f32; 4]; 4],
+    pub prev_delta: [f32; 4],
+    pub shell_bot: [f32; 4],
+    pub shell_bot_up: [f32; 4],
+    pub shell_top: [f32; 4],
+    pub shell_top_up: [f32; 4],
+    pub shell_gnd: [f32; 4],
+    pub shell_gnd_up: [f32; 4],
+    pub cam: [f32; 4],
+    pub ctl: [f32; 4],
+    pub light: [f32; 4],
+    pub ms: [f32; 4],
+    pub drop: [f32; 4],
+    pub light2: [f32; 4],
+    pub size: [u32; 4],
+}
+
+/// Shell of height `z` (m) above the ellipsoid for a camera at `cam` (see CloudFrame).
+fn shell(cam: DVec3, z: f64) -> ([f32; 4], [f32; 4]) {
+    let a = WGS84.a + z;
+    let b = WGS84.b + z;
+    let s = a / b;
+    let c = DVec3::new(cam.x, cam.y, cam.z * s);
+    let r = c.length();
+    let up = c / r;
+    ([(a - r) as f32, (a + r) as f32, s as f32, r as f32], [up.x as f32, up.y as f32, up.z as f32, z as f32])
+}
+
+fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+struct Prev {
+    camera_ecef: DVec3,
+    view_proj: DMat4,
+    pre_exposure: f64,
+}
+
+/// Per-frame state shared by the three passes.
+pub struct CloudState {
+    pub frame: CloudFrameInput,
+    pub settings: CloudSettings,
+    pub params: CloudParams,
+    pub noise: Arc<CloudNoise>,
+    pub field: CloudField,
+    uniform: Option<wgpu::Buffer>,
+    prev: Option<Prev>,
+    /// Frames since the last history reset (jitter index, history ping-pong).
+    pub frames: u64,
+    /// D_near of the last frame (m).
+    pub d_near_m: f64,
+}
+
+pub type SharedCloudState = Arc<Mutex<CloudState>>;
+
+pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, params: CloudParams) -> SharedCloudState {
+    Arc::new(Mutex::new(CloudState {
+        frame: CloudFrameInput::default(),
+        settings: CloudSettings::default(),
+        params,
+        noise,
+        field,
+        uniform: None,
+        prev: None,
+        frames: 0,
+        d_near_m: 0.0,
+    }))
+}
+
+impl CloudState {
+    /// Builds this frame's uniform and advances the history state (called once per frame by
+    /// `clouds.march`).
+    fn begin_frame(&mut self) -> CloudFrameGpu {
+        let f = self.frame;
+        if f.reset {
+            self.prev = None;
+            self.frames = 0;
+            self.frame.reset = false;
+        }
+        let cam = f.camera_ecef;
+        let (_, _, h) = WGS84.ecef_to_geodetic(cam);
+        let (mw, mh) = march_size(f.width, f.height);
+        let st = self.settings;
+        let (z_bot, z_top) = self.field.shell_m;
+        let (sb, sbu) = shell(cam, z_bot);
+        let (stp, stu) = shell(cam, z_top);
+        let (sg, sgu) = shell(cam, 0.0);
+        // Near segment: 50 frames of camera motion (spec "Fly-through"), at most 5 km.
+        let d_near = (50.0 * f.velocity_mps.length() * f.frame_dt_s).clamp(0.0, 5000.0);
+        self.d_near_m = d_near;
+        let (prev_vp, delta, valid, pre_ratio) = match &self.prev {
+            Some(p) => (p.view_proj, cam - p.camera_ecef, 1.0, f.pre_exposure / p.pre_exposure.max(1e-30)),
+            None => (f.view_proj, DVec3::ZERO, 0.0, 1.0),
+        };
+        let (index, sample) = match st.mode {
+            MarchMode::Reference { sample } => (1.0, sample as f32),
+            MarchMode::NoHistory => (2.0, 0.0),
+            MarchMode::Temporal => (0.0, 0.0),
+        };
+        let jitter_index = match st.mode {
+            MarchMode::Reference { sample } => sample as f64,
+            _ => self.frames as f64,
+        };
+        let p = &self.params;
+        let g = CloudFrameGpu {
+            inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
+            prev_view_proj: prev_vp.as_mat4().to_cols_array_2d(),
+            prev_delta: [delta.x as f32, delta.y as f32, delta.z as f32, valid],
+            shell_bot: sb,
+            shell_bot_up: sbu,
+            shell_top: stp,
+            shell_top_up: stu,
+            shell_gnd: sg,
+            shell_gnd_up: sgu,
+            cam: [h as f32, d_near as f32, (2.0 * (f.fov_y_rad * 0.5).tan() / mh as f64) as f32, jitter_index as f32],
+            ctl: [st.alpha, pre_ratio as f32, st.far_steps as f32, st.near_steps as f32],
+            light: [st.sun_samples as f32, p.ms_octave_count as f32, smoothstep(10_000.0, 15_000.0, h) as f32, st.refetch_m],
+            ms: [p.ms_octaves[0], p.ms_octaves[1], p.ms_octaves[2], p.ice_g],
+            drop: [2.0 * p.r_eff_liquid_um[0], 2.0 * p.r_eff_liquid_um[1], index, sample],
+            light2: [st.sun_fp_scale, if st.mode == MarchMode::Temporal { st.far_interleave as f32 } else { 1.0 }, (self.frames % 4) as f32, 0.0],
+            size: [mw, mh, f.width, f.height],
+        };
+        self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
+        self.frames += 1;
+        g
+    }
+}
+
+fn storage_tex(binding: u32, format: wgpu::TextureFormat) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format, view_dimension: wgpu::TextureViewDimension::D2 },
+        count: None,
+    }
+}
+
+fn sampled_tex(binding: u32, visibility: wgpu::ShaderStages, filterable: bool) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+        count: None,
+    }
+}
+
+fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+        count: None,
+    }
+}
+
+fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
+    t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
+}
+
+fn compute_pipeline(gpu: &GpuContext, label: &str, spirv: &[u8], entry: &str, layouts: &[&wgpu::BindGroupLayout]) -> wgpu::ComputePipeline {
+    let module = gpu.shader_module(label, spirv);
+    let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &layouts.iter().map(|l| Some(*l)).collect::<Vec<_>>(), immediate_size: 0 });
+    gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pl),
+        module: &module,
+        entry_point: Some(entry),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+/// `clouds.march`.
+pub struct MarchPass {
+    state: SharedCloudState,
+    pipeline: wgpu::ComputePipeline,
+    /// Sparse far update (`far_interleave` 4): quarter-size dispatch after `march_main`.
+    far_pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    atmo_layout: wgpu::BindGroupLayout,
+    uniform: wgpu::Buffer,
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+}
+
+const MARCH_READS: &[ResourceId] = &[
+    VIS_DEPTH,
+    stw_atmosphere::lut_pass::TRANSMITTANCE_LUT,
+    stw_atmosphere::lut_pass::MULTISCATTER_LUT,
+    stw_atmosphere::sky_pass::SKY_VIEW_LUT,
+    stw_atmosphere::lut_pass::MIE_PHASE_LUT,
+    stw_atmosphere::sky_pass::ATMO_PARAMS,
+    stw_atmosphere::sky_pass::ATMO_FRAME,
+    stw_atmosphere::sky_pass::SKY_SH9,
+    stw_atmosphere::sky_pass::AP_INSCATTER,
+    stw_atmosphere::sky_pass::AP_TRANSMITTANCE,
+];
+const MARCH_WRITES: &[ResourceId] = &[MARCH_FAR, MARCH_NEAR, MARCH_AUX, MARCH_FDEPTH];
+
+impl Pass for MarchPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: MARCH_PASS, kind: PassKind::Compute, reads: MARCH_READS, writes: MARCH_WRITES, max_dispatches: 2 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let (g, size) = {
+            let mut st = self.state.lock().unwrap();
+            let g = st.begin_frame();
+            let f = st.frame;
+            st.field.write_params(ctx.gpu, f.camera_ecef, f.seconds_since_snapshot, &st.params, &st.noise);
+            (g, (g.size[0], g.size[1]))
+        };
+        let sparse = g.light2[1] > 1.5;
+        ctx.gpu.queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&g));
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let res = ctx.resources;
+            let st = self.state.lock().unwrap();
+            let dv = depth_view(res.texture(VIS_DEPTH));
+            let mut entries = st.field.bind_entries();
+            let tv = wgpu::BindingResource::TextureView;
+            entries.push(wgpu::BindGroupEntry { binding: 6, resource: self.uniform.as_entire_binding() });
+            entries.push(wgpu::BindGroupEntry { binding: 7, resource: tv(&dv) });
+            entries.push(wgpu::BindGroupEntry { binding: 8, resource: tv(res.view(MARCH_FAR)) });
+            entries.push(wgpu::BindGroupEntry { binding: 9, resource: tv(res.view(MARCH_NEAR)) });
+            entries.push(wgpu::BindGroupEntry { binding: 10, resource: tv(res.view(MARCH_AUX)) });
+            entries.push(wgpu::BindGroupEntry { binding: 23, resource: tv(res.view(MARCH_FDEPTH)) });
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(MARCH_PASS), layout: &self.layout, entries: &entries });
+            let ag = consumer_bind_group(ctx.gpu, res, &self.atmo_layout);
+            self.bind = Some((ctx.generation, bg, ag));
+        }
+        let (_, bg, ag) = self.bind.as_ref().unwrap();
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.pipeline);
+        c.set_bind_group(0, bg, &[]);
+        c.set_bind_group(1, ag, &[]);
+        c.dispatch_workgroups(size.0.div_ceil(8), size.1.div_ceil(8), 1);
+        if sparse {
+            c.set_pipeline(&self.far_pipeline);
+            c.dispatch_workgroups(size.0.div_ceil(16), size.1.div_ceil(16), 1);
+        }
+    }
+}
+
+/// `clouds.reconstruct`. Owns the two history textures (ping-pong by frame parity).
+pub struct ReconstructPass {
+    state: SharedCloudState,
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+    atmo_layout: wgpu::BindGroupLayout,
+    uniform: wgpu::Buffer,
+    history: [wgpu::TextureView; 2],
+    sampler: wgpu::Sampler,
+    bind: Option<(u64, [wgpu::BindGroup; 2], wgpu::BindGroup)>,
+}
+
+const RECONSTRUCT_READS: &[ResourceId] = &[
+    MARCH_FAR,
+    MARCH_NEAR,
+    MARCH_AUX,
+    MARCH_FDEPTH,
+    stw_atmosphere::lut_pass::TRANSMITTANCE_LUT,
+    stw_atmosphere::lut_pass::MULTISCATTER_LUT,
+    stw_atmosphere::sky_pass::SKY_VIEW_LUT,
+    stw_atmosphere::lut_pass::MIE_PHASE_LUT,
+    stw_atmosphere::sky_pass::ATMO_PARAMS,
+    stw_atmosphere::sky_pass::ATMO_FRAME,
+    stw_atmosphere::sky_pass::SKY_SH9,
+    stw_atmosphere::sky_pass::AP_INSCATTER,
+    stw_atmosphere::sky_pass::AP_TRANSMITTANCE,
+];
+const RECONSTRUCT_WRITES: &[ResourceId] = &[RADIANCE, DEPTH];
+
+impl Pass for ReconstructPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: RECONSTRUCT_PASS, kind: PassKind::Compute, reads: RECONSTRUCT_READS, writes: RECONSTRUCT_WRITES, max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let (parity, size) = {
+            let st = self.state.lock().unwrap();
+            let (mw, mh) = march_size(st.frame.width, st.frame.height);
+            ((st.frames % 2) as usize, (mw, mh))
+        };
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let res = ctx.resources;
+            let tv = wgpu::BindingResource::TextureView;
+            let make = |p: usize| {
+                let entries = [
+                    wgpu::BindGroupEntry { binding: 6, resource: self.uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 11, resource: tv(res.view(MARCH_FAR)) },
+                    wgpu::BindGroupEntry { binding: 12, resource: tv(res.view(MARCH_NEAR)) },
+                    wgpu::BindGroupEntry { binding: 13, resource: tv(res.view(MARCH_AUX)) },
+                    wgpu::BindGroupEntry { binding: 14, resource: tv(&self.history[p]) },
+                    wgpu::BindGroupEntry { binding: 15, resource: tv(&self.history[1 - p]) },
+                    wgpu::BindGroupEntry { binding: 16, resource: tv(res.view(RADIANCE)) },
+                    wgpu::BindGroupEntry { binding: 17, resource: tv(res.view(DEPTH)) },
+                    wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry { binding: 24, resource: tv(res.view(MARCH_FDEPTH)) },
+                ];
+                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(RECONSTRUCT_PASS), layout: &self.layout, entries: &entries })
+            };
+            let groups = [make(0), make(1)];
+            let ag = consumer_bind_group(ctx.gpu, res, &self.atmo_layout);
+            self.bind = Some((ctx.generation, groups, ag));
+        }
+        let (_, groups, ag) = self.bind.as_ref().unwrap();
+        let mut c = ctx.compute();
+        c.set_pipeline(&self.pipeline);
+        // clouds.march already advanced `frames` for this frame (see `history_group`).
+        c.set_bind_group(0, &groups[history_group(parity)], &[]);
+        c.set_bind_group(1, ag, &[]);
+        c.dispatch_workgroups(size.0.div_ceil(8), size.1.div_ceil(8), 1);
+    }
+}
+
+/// Bind group for this frame: group g reads history[g] and writes history[1 - g]. Frame k
+/// since the reset (`frames` = k + 1 once clouds.march ran, parity = `frames` % 2) uses
+/// group k % 2 = 1 - parity, so it reads what frame k - 1 wrote.
+fn history_group(parity: usize) -> usize {
+    1 - parity
+}
+
+/// `clouds.composite`.
+pub struct CompositePass {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    uniform: wgpu::Buffer,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+const COMPOSITE_READS: &[ResourceId] = &[RADIANCE, DEPTH, MARCH_AUX, VIS_DEPTH];
+const COMPOSITE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: None }];
+
+impl Pass for CompositePass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: COMPOSITE_PASS,
+            kind: PassKind::Raster(RasterTargets { color: COMPOSITE_TARGET, depth: None }),
+            reads: COMPOSITE_READS,
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let res = ctx.resources;
+            let dv = depth_view(res.texture(VIS_DEPTH));
+            let tv = wgpu::BindingResource::TextureView;
+            let entries = [
+                wgpu::BindGroupEntry { binding: 6, resource: self.uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 7, resource: tv(&dv) },
+                wgpu::BindGroupEntry { binding: 13, resource: tv(res.view(MARCH_AUX)) },
+                wgpu::BindGroupEntry { binding: 19, resource: tv(res.view(RADIANCE)) },
+            ];
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(COMPOSITE_PASS), layout: &self.layout, entries: &entries });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut r = ctx.raster();
+        r.set_pipeline(&self.pipeline);
+        r.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        r.draw(0..3, 0..1);
+    }
+}
+
+/// Creates the three passes, in registration order. Register them after
+/// `atmosphere.composite` (both load `color.hdr`; ties keep registration order).
+pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pass>> {
+    let dev = &gpu.device;
+    let uniform = dev.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("clouds.frame"),
+        size: std::mem::size_of::<CloudFrameGpu>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    state.lock().unwrap().uniform = Some(uniform.clone());
+    let cs = wgpu::ShaderStages::COMPUTE;
+    use wgpu::TextureFormat as F;
+
+    // march
+    let mut entries = CloudField::layout_entries(cs);
+    entries.extend([
+        uniform_entry(6, cs),
+        sampled_tex(7, cs, false),
+        storage_tex(8, F::Rgba16Float),
+        storage_tex(9, F::Rgba16Float),
+        storage_tex(10, F::Rgba32Float),
+        storage_tex(23, F::R32Float),
+    ]);
+    let march_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(MARCH_PASS), entries: &entries });
+    let atmo_layout = consumer_layout(dev);
+    let march = MarchPass {
+        state: state.clone(),
+        pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_main", &[&march_layout, &atmo_layout]),
+        far_pipeline: compute_pipeline(gpu, MARCH_PASS, spirv::MARCH, "march_far_main", &[&march_layout, &atmo_layout]),
+        layout: march_layout,
+        atmo_layout: consumer_layout(dev),
+        uniform: uniform.clone(),
+        bind: None,
+    };
+
+    // reconstruct
+    let entries = [
+        uniform_entry(6, cs),
+        sampled_tex(11, cs, false),
+        sampled_tex(12, cs, false),
+        sampled_tex(13, cs, false),
+        sampled_tex(14, cs, true),
+        storage_tex(15, F::Rgba16Float),
+        storage_tex(16, F::Rgba16Float),
+        storage_tex(17, F::R32Float),
+        wgpu::BindGroupLayoutEntry { binding: 18, visibility: cs, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        sampled_tex(24, cs, false),
+    ];
+    let rec_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(RECONSTRUCT_PASS), entries: &entries });
+    let (w, h) = {
+        let st = state.lock().unwrap();
+        (st.frame.width, st.frame.height)
+    };
+    let (mw, mh) = march_size(w, h);
+    let hist = |label: &str| {
+        dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: mw, height: mh, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: F::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+        .create_view(&Default::default())
+    };
+    let reconstruct = ReconstructPass {
+        state: state.clone(),
+        pipeline: compute_pipeline(gpu, RECONSTRUCT_PASS, spirv::RECONSTRUCT, "reconstruct_main", &[&rec_layout, &atmo_layout]),
+        layout: rec_layout,
+        atmo_layout,
+        uniform: uniform.clone(),
+        history: [hist("clouds.history0"), hist("clouds.history1")],
+        sampler: dev.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("clouds.history_sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        }),
+        bind: None,
+    };
+
+    // composite
+    let fs = wgpu::ShaderStages::FRAGMENT;
+    let entries = [uniform_entry(6, fs), sampled_tex(7, fs, false), sampled_tex(13, fs, false), sampled_tex(19, fs, false)];
+    let comp_layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(COMPOSITE_PASS), entries: &entries });
+    let module = gpu.shader_module(COMPOSITE_PASS, spirv::COMPOSITE);
+    let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(COMPOSITE_PASS), bind_group_layouts: &[Some(&comp_layout)], immediate_size: 0 });
+    let blend = wgpu::BlendState {
+        color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
+        alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
+    };
+    let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(COMPOSITE_PASS),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("composite_vs"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("composite_fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format: F::Rgba16Float, blend: Some(blend), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
+    vec![Box::new(march), Box::new(reconstruct), Box::new(composite)]
+}
+
+/// Names of the three passes, for `FrameGraph::set_timing_group(name, TIMING_GROUP)`.
+pub const PASSES: [&str; 3] = [MARCH_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_layout_is_std140_sized() {
+        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 14 * 16);
+    }
+
+    #[test]
+    fn history_ping_pong_reads_last_write() {
+        // Frame k uses group k % 2: reads history[k % 2], writes history[1 - k % 2].
+        // Frame k + 1 must read what frame k wrote.
+        for k in 0..4usize {
+            let g = history_group((k + 1) % 2);
+            assert_eq!(g, k % 2);
+            let wrote = 1 - g;
+            let read_next = history_group((k + 2) % 2);
+            assert_eq!(read_next, wrote);
+        }
+    }
+
+    #[test]
+    fn shell_contains_camera_height() {
+        let cam = WGS84.geodetic_to_ecef(40.6f64.to_radians(), (-111.7f64).to_radians(), 5000.0);
+        let (s, _) = shell(cam, 3000.0);
+        assert!(s[0] < 0.0, "camera above the 3 km shell: A - r' must be negative, got {}", s[0]);
+        let (s, _) = shell(cam, 8000.0);
+        assert!(s[0] > 0.0);
+    }
+}

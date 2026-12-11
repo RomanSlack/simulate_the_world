@@ -39,7 +39,17 @@ fn no_64_bit_types_in_shaders() {
             assert!(!caps.contains(&bad), "{name}.spv declares 64-bit capability {bad}");
         }
     }
-    for src in ["clouds.slang", "test_density.slang"] {
+    for src in [
+        "clouds.slang",
+        "test_density.slang",
+        "clouds_common.slang",
+        "cloud_field.slang",
+        "clouds_frame.slang",
+        "march.slang",
+        "reconstruct.slang",
+        "composite.slang",
+        "field_probe.slang",
+    ] {
         let text = std::fs::read_to_string(dir().join("shaders").join(src)).unwrap();
         for bad in ["uint64", "int64", "double"] {
             assert!(!text.contains(bad), "{src} mentions {bad}");

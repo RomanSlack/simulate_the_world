@@ -62,6 +62,70 @@ fn octave_words(o: &OctaveXf, x_anchor: DVec3) -> [u32; OCTAVE_WORDS] {
     w
 }
 
+/// The per-frame parameter words of the Slang density (`params` above): anchor, local frame,
+/// time since the snapshot, the window (unused by the texture backend), droplet radii, noise
+/// channel means and every octave's transform with its anchor phase reduced in f64.
+pub fn param_words(
+    anchor: DVec3,
+    dt_s: f64,
+    window: (usize, usize, usize, usize),
+    p: &CloudParams,
+    noise: &CloudNoise,
+) -> Vec<u32> {
+    let (lat, lon, h) = WGS84.ecef_to_geodetic(anchor);
+    let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
+    let (e, n) = east_north(lat, lon);
+    let mut params = vec![0u32; PARAM_WORDS];
+    let a = anchor.as_vec3();
+    params[0..3].copy_from_slice(&[a.x.to_bits(), a.y.to_bits(), a.z.to_bits()]);
+    params[3..6].copy_from_slice(&[f(up.x), f(up.y), f(up.z)]);
+    params[6..9].copy_from_slice(&[f(e.x), f(e.y), f(e.z)]);
+    params[9..12].copy_from_slice(&[f(n.x), f(n.y), f(n.z)]);
+    params[12] = f(h);
+    params[13] = f(WGS84.meridian_radius(lat));
+    params[14] = f(WGS84.prime_vertical_radius(lat));
+    params[15] = f(dt_s);
+    let (i0, j0, nh, nw) = window;
+    assert!(i0 + nh <= NLAT && j0 + nw <= NLON);
+    params[16..20].copy_from_slice(&[i0 as u32, j0 as u32, nh as u32, nw as u32]);
+    params[20] = f(p.r_eff_liquid_um[0] as f64 * 1e-6);
+    params[21] = f(p.r_eff_liquid_um[1] as f64 * 1e-6);
+    params[22] = f(p.r_eff_ice_um as f64 * 1e-6);
+    for c in 0..4 {
+        params[23 + c] = f(noise.channel_mean[c]);
+    }
+    let x_cov_a = anchor / anchor.length() * R_COV;
+    let mut at = PARAM_OCTAVES;
+    for l in 0..N_LAYERS {
+        for o in &noise.cover[l] {
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, x_cov_a));
+            at += OCTAVE_WORDS;
+        }
+    }
+    for l in 0..N_LAYERS {
+        for o in &noise.erosion[l] {
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, anchor));
+            at += OCTAVE_WORDS;
+        }
+    }
+    params
+}
+
+/// The `tables` buffer: CDF ranges, the 5 CDF tables and the inverse CDF of D_0.
+pub fn table_floats(noise: &CloudNoise) -> Vec<f32> {
+    let mut tables = vec![0f32; TABLE_INV + CDF_N];
+    for s_ in 0..5 {
+        tables[s_] = noise.cdf[s_].r as f32;
+        for j in 0..CDF_N {
+            tables[TABLE_CDF + s_ * CDF_N + j] = noise.cdf[s_].v[j] as f32;
+        }
+    }
+    for j in 0..CDF_N {
+        tables[TABLE_INV + j] = noise.inv_cdf0[j] as f32;
+    }
+    tables
+}
+
 impl GpuInputs {
     /// `window`: (first row, first column, rows, columns) of snapshot nodes to upload; points
     /// must stay inside it (no wrap).
@@ -73,56 +137,13 @@ impl GpuInputs {
         s: &Snapshot,
         noise: &CloudNoise,
     ) -> GpuInputs {
-        let (lat, lon, h) = WGS84.ecef_to_geodetic(anchor);
-        let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
-        let (e, n) = east_north(lat, lon);
-        let mut params = vec![0u32; PARAM_WORDS];
-        let a = anchor.as_vec3();
-        params[0..3].copy_from_slice(&[a.x.to_bits(), a.y.to_bits(), a.z.to_bits()]);
-        params[3..6].copy_from_slice(&[f(up.x), f(up.y), f(up.z)]);
-        params[6..9].copy_from_slice(&[f(e.x), f(e.y), f(e.z)]);
-        params[9..12].copy_from_slice(&[f(n.x), f(n.y), f(n.z)]);
-        params[12] = f(h);
-        params[13] = f(WGS84.meridian_radius(lat));
-        params[14] = f(WGS84.prime_vertical_radius(lat));
-        params[15] = f(dt_s);
+        let params = param_words(anchor, dt_s, window, p, noise);
         let (i0, j0, nh, nw) = window;
-        assert!(i0 + nh <= NLAT && j0 + nw <= NLON);
-        params[16..20].copy_from_slice(&[i0 as u32, j0 as u32, nh as u32, nw as u32]);
-        params[20] = f(p.r_eff_liquid_um[0] as f64 * 1e-6);
-        params[21] = f(p.r_eff_liquid_um[1] as f64 * 1e-6);
-        params[22] = f(p.r_eff_ice_um as f64 * 1e-6);
-        for c in 0..4 {
-            params[23 + c] = f(noise.channel_mean[c]);
-        }
-        let x_cov_a = anchor / anchor.length() * R_COV;
-        let mut at = PARAM_OCTAVES;
-        for l in 0..N_LAYERS {
-            for o in &noise.cover[l] {
-                params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, x_cov_a));
-                at += OCTAVE_WORDS;
-            }
-        }
-        for l in 0..N_LAYERS {
-            for o in &noise.erosion[l] {
-                params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, anchor));
-                at += OCTAVE_WORDS;
-            }
-        }
         let n3 = VOL_N * VOL_N * VOL_N;
         let volume = (0..n3)
             .map(|i| u32::from_le_bytes(noise.texels[4 * i..4 * i + 4].try_into().unwrap()))
             .collect();
-        let mut tables = vec![0f32; TABLE_INV + CDF_N];
-        for s_ in 0..5 {
-            tables[s_] = noise.cdf[s_].r as f32;
-            for j in 0..CDF_N {
-                tables[TABLE_CDF + s_ * CDF_N + j] = noise.cdf[s_].v[j] as f32;
-            }
-        }
-        for j in 0..CDF_N {
-            tables[TABLE_INV + j] = noise.inv_cdf0[j] as f32;
-        }
+        let tables = table_floats(noise);
         let mut win = Vec::with_capacity(nh * nw * NODE_FLOATS);
         for i in i0..i0 + nh {
             for j in j0..j0 + nw {

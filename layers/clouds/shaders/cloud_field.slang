@@ -1,0 +1,111 @@
+// Include-only. Cloud density, texture backend (clouds-0006): the same function as
+// clouds.slang (storage-buffer parity reference) and src/density.rs, with the noise volume
+// and the global snapshot in hardware-filtered textures (src/field.rs builds them):
+//   1 cl_noise    128^3 Rgba8Unorm, the 4 noise channels, trilinear, repeat
+//   3 cl_columns  1440 x 721 x 8 Rgba16Float array, every snapshot node, bilinear,
+//                 longitude repeats, latitude clamps. Slices: per layer l, 2l = (cover_lod0,
+//                 cover, offset1, offset2), 2l + 1 = (base, top, water path, ice); 6 = (wind
+//                 u, v of layers 0 and 1); 7 = (wind u, v of layer 2, land, 0)
+//   4 cl_noise_sampler, 5 cl_column_sampler
+// Filtering weights have 8 bits of sub-texel precision on current GPUs (1/256 of a
+// 28 km cell, 25 m texel of the finest octave); the CPU parity of this backend is
+// measured by `clouds_bench parity`.
+//
+// For the ray marcher the snapshot lookup is split from the per-sample work: a column
+// (`cl_column`, 8 fetches plus the geodetic conversion) is reused for many samples
+// (`cl_density_col`).
+
+#include "clouds_common.slang"
+
+[[vk::binding(1, CLOUDS_SET)]] Texture3D<float4> cl_noise;
+[[vk::binding(3, CLOUDS_SET)]] Texture2DArray<float4> cl_columns;
+[[vk::binding(4, CLOUDS_SET)]] SamplerState cl_noise_sampler;
+[[vk::binding(5, CLOUDS_SET)]] SamplerState cl_column_sampler;
+
+static const float CL_NLON = 1440.0;
+static const float CL_NLAT = 721.0;
+
+// Trilinear sample of channel ch at y (periods, wraps), decoded to zero-mean noise.
+float cl_sample(uint ch, float3 y)
+{
+    float4 t = cl_noise.SampleLevel(cl_noise_sampler, y, 0.0);
+    float v = ch == 0u ? t.x : (ch == 1u ? t.y : (ch == 2u ? t.z : t.w));
+    return (v * 255.0 - cl_pf(23u + ch)) / CL_Q_SCALE;
+}
+
+struct CloudCol
+{
+    ClLayer L[3];
+    float land;
+};
+
+// Snapshot column at the point at offset o from the anchor (bilinear on the 0.25 deg grid).
+CloudCol cl_column(float3 o)
+{
+    float2 ll = cl_lat_lon(o);
+    float lat = ll.x;
+    float lon = ll.y;
+    float lon_deg = degrees(lon);
+    if (lon_deg < 0.0) lon_deg += 360.0;
+    float2 uv = float2((lon_deg / 0.25 + 0.5) / CL_NLON, ((90.0 - degrees(lat)) / 0.25 + 0.5) / CL_NLAT);
+    float4 s[8];
+    for (uint k = 0u; k < 8u; k++)
+        s[k] = cl_columns.SampleLevel(cl_column_sampler, float3(uv, float(k)), 0.0);
+    float sl = sin(lat), cl = cos(lat), so = sin(lon), co = cos(lon);
+    float3 e = float3(-so, co, 0.0);
+    float3 nn = float3(-sl * co, -sl * so, cl);
+    float dt = cl_pf(15u);
+    CloudCol c;
+    c.land = s[7].z;
+    float r_liq = lerp(cl_pf(21u), cl_pf(20u), c.land);
+    float r_ice = cl_pf(22u);
+    float2 wind[3] = { s[6].xy, s[6].zw, s[7].xy };
+    for (uint l = 0u; l < 3u; l++)
+    {
+        float4 a = s[2u * l];
+        float4 b = s[2u * l + 1u];
+        float v[10] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, wind[l].x, wind[l].y };
+        c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt);
+    }
+    return c;
+}
+
+// Extinction at offset o with a column fetched near it. `icef`: extinction-weighted ice
+// fraction; `hn`: normalized height in the layer that contributes most (0 where empty).
+float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)
+{
+    icef = 0.0;
+    hn = 0.0;
+    float h = cl_height(o);
+    // Cheap reject: no layer spans h.
+    bool any = false;
+    for (uint l = 0u; l < 3u; l++)
+        any = any || (c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1);
+    if (!any) return 0.0;
+    float3 dcov_geom = cl_dcov(o);
+    float sigma = 0.0;
+    float ice_acc = 0.0;
+    float best = 0.0;
+    for (uint l = 0u; l < 3u; l++)
+    {
+        float val = cl_layer_sigma(c.L[l], l, h, o, dcov_geom, fp);
+        sigma += val;
+        ice_acc += val * c.L[l].icef;
+        if (val > best)
+        {
+            best = val;
+            hn = (h - c.L[l].z0) / (c.L[l].z1 - c.L[l].z0);
+        }
+    }
+    icef = sigma > 0.0 ? ice_acc / sigma : 0.0;
+    return sigma;
+}
+
+// Cloud density at offset o (metres, ECEF axes) from the anchor, footprint fp (metres).
+CloudSample cloud_density(float3 o, float fp)
+{
+    CloudSample res;
+    float hn;
+    res.sigma_t = cl_density_col(cl_column(o), o, fp, res.ice_fraction, hn);
+    return res;
+}
