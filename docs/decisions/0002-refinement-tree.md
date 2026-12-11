@@ -12,7 +12,7 @@ The camera spans 12 orders of magnitude. Content must be identical every visit, 
 
 1. All content lives in a refinement tree addressed by integer keys: `(face, level, x, y)` on a cube-sphere for terrain-attached content, extended with `(object id, part, u, v)` for object-attached content.
 2. All randomness is `hash(key, layer_id, world_seed)`. Seeding from float positions is forbidden.
-3. Layers provide pure generators: `generate(parent_payload, key, seed, inputs) -> payload`. No global mutable state, no clock. *(Amendment proposed in [ADR 0006](0006-cell-keys.md): `parent_payload` optional, absolute evaluation for closed-form generators.)*
+3. Layers provide pure generators: `generate(key, seed, inputs, events, parent_payload: Option) -> payload`. `events` is the ordered list of world-state events for this key (ADR 0007), empty by default; with no events the output is the pure base world. A generator whose output is closed-form in (key, data) **must** evaluate absolutely and must not read `parent_payload`; generators that genuinely refine their parent may read it and must document the latency of the dependency chain. No global mutable state, no clock. *(Amended 2026-12-10 by [ADR 0006](0006-cell-keys.md); the original form was `generate(parent_payload, key, seed, inputs)`.)*
 4. Every generator satisfies the **consistency contract**: aggregating its children reproduces the parent (height, coverage, mean albedo, normal distribution, transmittance) within a tolerance its tests enforce.
 5. Generated payloads are cached in GPU pools keyed by address. When the generation budget is exhausted, the parent keeps rendering.
 

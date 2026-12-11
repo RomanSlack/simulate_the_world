@@ -1,6 +1,6 @@
 # ADR 0006: Cell keys are a plain (face, level, i, j) with 32 levels on S2 geometry, not S2 cell ids
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-10, claude-lead, under Roman's standing delegation; evidence: 0 topology mismatches vs S2 over all keys at levels 0 to 6 and 10^6 random keys at 7 to 30, CPU/GPU bit-identical seeds on 10^7 keys, noise and zero-mean targets met; see procgen-core README)
 **Date:** 2026-12-10
 **Affects:** `procgen-core` (owner), `planet-shape`, `core-coords`, `terrain`, `streaming`, `data-pipeline`, every generator layer; amends ADR 0002 point 3 (proposed below); coordinates with ADR 0007 (world-state events)
 
@@ -19,7 +19,7 @@ The numbers that force the choice (sources: [layers/procgen-core/README.md](../.
 ## Decision
 
 1. **Key.** `CellKey { face: u8 (0..=5), level: u8 (0..=32), i: u32, j: u32 }` with i, j < 2^level. Parent (face, L - 1, i >> 1, j >> 1); children (face, L + 1, 2i + di, 2j + dj).
-2. **Finest unit** = one level-32 cell (2.1 mm mean). Terrain-attached vertices lie on the per-face finest-unit grid (face, I, J), I, J in [0, 2^32]. Coordinates equal to 2^32 exist only as (node key, local offset) pairs on the GPU (u64 on the CPU) and are canonicalized onto one owner face before hashing.
+2. **Finest unit** = one level-32 cell (2.1 mm mean). Terrain-attached vertices lie on the per-face finest-unit grid (face, I, J), I, J in [0, 2^32]. Coordinates equal to 2^32 exist only as (node key, local offset) pairs on the GPU (u64 on the CPU) and are canonicalized onto one owner face before hashing. Two cube corners, (-1, 1, -1) and (1, -1, 1), are (2^32, 0) or (0, 2^32) on all three of their faces, so no face holds them in u32: they canonicalize to reserved faces 6 and 7 with i = j = 0 (vertex canonicalization only; cell keys still use faces 0 to 5; found in procgen-core-0003).
 3. **Geometry from S2, exactly.** Face numbering, face (u, v) axes and the (i, j) orientation follow S2 (`FaceUVtoXYZ` in `s2coords.h`), so that `to_s2_cell_id(key)` is exact for level <= 30 and S2 libraries are a test oracle. The st-to-uv projection (quadratic, S2's default) is `planet-shape`'s decision and is not fixed by this ADR.
 4. **Packing.** GPU: three u32 words, `w0 = (face << 8) | level` (upper 16 bits reserved, zero), `w1 = i`, `w2 = j`. CPU maps: the struct, or a u128 (`face << 70 | level << 64 | i << 32 | j`).
 5. **Cross-face neighbours** return the neighbour key plus a rotation (0 to 3 quarter turns) mapping this face's (i, j) axes onto the neighbour's. Corners have valence 3; there is no diagonal neighbour across a cube corner.

@@ -2,10 +2,10 @@
 id: procgen-core-0008
 layer: procgen-core
 title: Refinement-stable jittered placement
-status: open
-owner:
+status: claimed
+owner: claude-agent-procgen2
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0004]
 metric: procgen-core/placement_moves
 ---

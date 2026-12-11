@@ -2,10 +2,10 @@
 id: world-state-0001
 layer: world-state
 title: Write the layer spec (reach M1)
-status: open
-owner:
+status: claimed
+owner: claude-agent-worldstate
 branch:
-claimed_at:
+claimed_at: 2026-12-10
 depends: [procgen-core-0002]
 metric: maturity/world-state (M0 to M1)
 ---
