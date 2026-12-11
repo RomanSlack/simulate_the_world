@@ -1,0 +1,29 @@
+# Rust
+/target/
+**/target/
+
+# Bench output (scorecards and renders live here locally)
+/out/
+
+# World data never goes in git (it lives in $STW_DATA, default /data/stw/)
+/data/
+*.tif
+*.tiff
+*.laz
+*.las
+*.copc.laz
+*.nc
+*.zarr/
+*.pmtiles
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Held-out bench references must never be committed
+bench/references/heldout/
+
+# Local agent settings
+.claude/settings.local.json
