@@ -1,0 +1,106 @@
+// stw-app glue passes (apps/stw/src/glue.rs). Bindings are unique across entry points
+// because each pipeline derives its layout from the bindings its entry point uses.
+
+struct VsOut
+{
+    float4 pos : SV_Position;
+};
+
+// One triangle covering the target.
+[shader("vertex")]
+VsOut fs_vs(uint vid : SV_VulkanVertexID)
+{
+    float2 p = float2(float((vid << 1) & 2u), float(vid & 2u));
+    VsOut o;
+    o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return o;
+}
+
+// ---- app.surface_resolve: material-resolve placeholder ----
+
+struct ResolveParams
+{
+    float4 scale; // rgb: radiance per unit of terrain's shade, times pre_exposure
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+[[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
+[[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
+
+[shader("fragment")]
+float4 resolve_fs(VsOut i) : SV_Target0
+{
+    int2 px = int2(i.pos.xy);
+    if (vis_depth.Load(int3(px, 0)) <= 0.0)
+        return float4(0.0, 0.0, 0.0, 1.0);
+    float3 c = surface_ldr.Load(int3(px, 0)).rgb;
+    return float4(c * rp.scale.rgb, 1.0);
+}
+
+// ---- app.present: color.display scaled to the target, plus the overlay text ----
+
+struct PresentParams
+{
+    uint4 dims; // source w, h, target w, h
+    uint4 text; // columns, rows, pixel scale (0 = no overlay), target encodes sRGB
+};
+
+[[vk::binding(3, 0)]] ConstantBuffer<PresentParams> pp;
+[[vk::binding(4, 0)]] Texture2D<float4> display; // camera-optics: sRGB-encoded bytes
+[[vk::binding(5, 0)]] StructuredBuffer<uint> text;
+[[vk::binding(6, 0)]] StructuredBuffer<uint2> font;
+
+static const float3 PALETTE[6] = {
+    float3(1.0, 1.0, 1.0),    // white
+    float3(0.45, 1.0, 0.45),  // green: within budget
+    float3(1.0, 0.88, 0.30),  // yellow: near budget
+    float3(1.0, 0.40, 0.35),  // red: over budget
+    float3(0.62, 0.62, 0.62), // grey: placeholder
+    float3(0.40, 0.88, 1.0),  // cyan: headings
+};
+
+float to_linear(float c)
+{
+    return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+
+[shader("fragment")]
+float4 present_fs(VsOut i) : SV_Target0
+{
+    uint2 p = uint2(i.pos.xy);
+    uint2 src = min(uint2(float2(p) * float2(pp.dims.xy) / float2(pp.dims.zw)), pp.dims.xy - 1u);
+    float3 c = display.Load(int3(int2(src), 0)).rgb;
+    uint scale = pp.text.z;
+    if (scale > 0u)
+    {
+        uint2 q = p / scale;
+        if (q.x >= 4u && q.y >= 4u)
+        {
+            uint2 r = q - 4u;
+            uint col = r.x / 6u;
+            uint row = r.y / 9u;
+            if (col < pp.text.x && row < pp.text.y)
+            {
+                uint cell = text[row * pp.text.x + col];
+                uint ch = cell & 0xffu;
+                if (ch != 0u)
+                {
+                    c *= 0.35;
+                    uint gx = r.x % 6u;
+                    uint gy = r.y % 9u;
+                    if (gx < 5u && gy >= 1u && gy < 8u)
+                    {
+                        uint bit = (gy - 1u) * 5u + gx;
+                        uint2 g = font[min(ch, 127u)];
+                        uint w = bit < 32u ? g.x : g.y;
+                        if (((w >> (bit & 31u)) & 1u) != 0u)
+                            c = PALETTE[min((cell >> 8u) & 0xffu, 5u)];
+                    }
+                }
+            }
+        }
+    }
+    if (pp.text.w != 0u)
+        c = float3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
+    return float4(c, 1.0);
+}

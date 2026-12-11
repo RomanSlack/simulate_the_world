@@ -2,7 +2,7 @@
 id: render-core-0009
 layer: render-core
 title: Dive skeleton app, one window, real terrain plus sky plus sun, flyable from orbit to the valley floor
-status: claimed
+status: review
 owner: claude-agent-skeleton1
 branch: render-core/0009-dive-skeleton
 claimed_at: 2026-12-11

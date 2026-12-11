@@ -1,0 +1,375 @@
+//! The app's own passes: glue between layers whose contracts do not meet yet, the
+//! placeholder slots of layers that are not in the engine, and present plus overlay.
+//! Everything here is a stand-in with a named replacement (see README "Placeholders").
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use stw_render_core::vis::VIS_DEPTH;
+use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+
+use crate::overlay::{COLS, ROWS, font_words};
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.spv"));
+
+/// render-core contract: linear Rec.709 radiance times `pre_exposure`, `Rgba16Float`.
+pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
+/// camera-optics output: sRGB-encoded bytes in `Rgba8Unorm`.
+pub const COLOR_DISPLAY: ResourceId = stw_camera_optics::pass::COLOR_DISPLAY;
+/// Copy of `terrain.color` that can be sampled (terrain creates its target without
+/// `TEXTURE_BINDING`).
+pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
+/// Stand-in for lighting-gi's `light.*` inputs (ADR 0011): only orders the passes.
+pub const LIGHT_INPUTS: ResourceId = ResourceId::Shared("light.placeholder");
+pub const OVERLAY_TEXT: ResourceId = ResourceId::Shared("app.overlay_text");
+
+pub fn texture(gpu: &GpuContext, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
+    t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
+}
+
+fn fullscreen_pipeline(gpu: &GpuContext, m: &wgpu::ShaderModule, label: &str, fs: &str, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: None,
+        vertex: wgpu::VertexState { module: m, entry_point: Some("fs_vs"), compilation_options: Default::default(), buffers: &[] },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: m,
+            entry_point: Some(fs),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn uniform(gpu: &GpuContext, label: &str, size: u64) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Creates and imports the app's shared resources at render size.
+pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) {
+    use wgpu::TextureUsages as U;
+    // render-core's `vis::create_resources` makes `vis.depth` without COPY_DST; the bridge
+    // copies terrain's depth into it, so the app imports its own (same name and format).
+    graph.import_texture(VIS_DEPTH, texture(gpu, "vis.depth", w, h, wgpu::TextureFormat::Depth32Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
+    graph.import_texture(COLOR_HDR, texture(gpu, "color.hdr", w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC));
+    graph.import_texture(SURFACE_LDR, texture(gpu, "app.surface_ldr", w, h, stw_terrain::gpu::COLOR_FORMAT, U::TEXTURE_BINDING | U::COPY_DST));
+    let buf = |label: &str, size: u64, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
+    graph.import_buffer(LIGHT_INPUTS, buf("light.placeholder", 16, wgpu::BufferUsages::STORAGE));
+    graph.import_buffer(OVERLAY_TEXT, buf("app.overlay_text", (COLS * ROWS * 4) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST));
+}
+
+// ------------------------------------------------------------------ terrain bridge
+
+/// `app.terrain_bridge` (copy): `terrain.depth` to `vis.depth` and `terrain.color` to
+/// `app.surface_ldr`. Exists because terrain's forward pass writes its own targets
+/// instead of render-core's visibility buffer (terrain README, "Rendering"). Goes away
+/// when terrain draws through `vis.buffer` (contract request in the app README).
+pub struct TerrainBridge;
+
+impl Pass for TerrainBridge {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "app.terrain_bridge",
+            kind: PassKind::Copy,
+            reads: &[stw_terrain::gpu::COLOR, stw_terrain::gpu::DEPTH],
+            writes: &[VIS_DEPTH, SURFACE_LDR],
+            max_dispatches: 0,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let r = ctx.resources;
+        let (src_c, src_d) = (r.texture(stw_terrain::gpu::COLOR), r.texture(stw_terrain::gpu::DEPTH));
+        let (dst_c, dst_d) = (r.texture(SURFACE_LDR), r.texture(VIS_DEPTH));
+        let size = src_c.size();
+        let enc = ctx.encoder();
+        enc.copy_texture_to_texture(src_c.as_image_copy(), dst_c.as_image_copy(), size);
+        enc.copy_texture_to_texture(src_d.as_image_copy(), dst_d.as_image_copy(), size);
+    }
+}
+
+// ------------------------------------------------------------------ surface resolve
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ResolveParams {
+    /// rgb: radiance per unit of terrain's shaded value (sun irradiance at the ground / pi)
+    /// times `pre_exposure`.
+    pub scale: [f32; 4],
+}
+
+/// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
+/// Turns terrain's display-referred Lambert shade into radiance by scaling it with
+/// the sun's irradiance at the ground (atmosphere CPU transmittance x celestial TOA
+/// irradiance). Sky pixels are written black; `atmosphere.composite` fills them.
+pub struct SurfaceResolve {
+    pipeline: wgpu::RenderPipeline,
+    pub params: wgpu::Buffer,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl SurfaceResolve {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule) -> Self {
+        Self {
+            pipeline: fullscreen_pipeline(gpu, m, "app.surface_resolve", "resolve_fs", wgpu::TextureFormat::Rgba16Float),
+            params: uniform(gpu, "app.surface_resolve.params", std::mem::size_of::<ResolveParams>() as u64),
+            bind: None,
+        }
+    }
+}
+
+const RESOLVE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color::BLACK) }];
+
+impl Pass for SurfaceResolve {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "app.surface_resolve",
+            kind: PassKind::Raster(RasterTargets { color: RESOLVE_TARGET, depth: None }),
+            reads: &[SURFACE_LDR, VIS_DEPTH, LIGHT_INPUTS],
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let dv = depth_view(r.texture(VIS_DEPTH));
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("app.surface_resolve"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(r.view(SURFACE_LDR)) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut e = ctx.raster();
+        e.set_pipeline(&self.pipeline);
+        e.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        e.draw(0..3, 0..1);
+    }
+}
+
+// ------------------------------------------------------------------ placeholders
+
+/// A layer that The Dive needs but that has no pass in the engine yet.
+#[derive(Clone, Copy, Debug)]
+pub struct Slot {
+    pub name: &'static str,
+    /// Layers that will fill the slot.
+    pub owners: &'static str,
+    /// GPU ms line (source in `source`).
+    pub budget_ms: f64,
+    pub source: &'static str,
+    /// What exists today and where it lives.
+    pub status: &'static str,
+    reads: &'static [ResourceId],
+    writes: &'static [ResourceId],
+}
+
+/// Placeholder slots in frame-anatomy order (ARCHITECTURE.md section 6, ADR 0011).
+/// Declared resources place them where the real passes will sit.
+pub const SLOTS: &[Slot] = &[
+    Slot {
+        name: "vegetation.envelope",
+        owners: "ecology trees-conifer grass shrubs flowers",
+        budget_ms: 3.0,
+        source: "ADR 0017 (3.9 below 1 km with the clouds split)",
+        status: "spikes S12 S13 S14 only",
+        reads: &[],
+        writes: &[VIS_DEPTH],
+    },
+    Slot {
+        name: "terrain_micro.raster",
+        owners: "terrain-micro (M0)",
+        budget_ms: 0.1,
+        source: "ADR 0017 rocks and other geometry",
+        status: "not specced; S10 ground spike",
+        reads: &[],
+        writes: &[VIS_DEPTH],
+    },
+    Slot {
+        name: "lighting.inputs",
+        owners: "lighting-gi",
+        budget_ms: 1.5,
+        source: "ADR 0011 (horizon sun sky env reflect)",
+        status: "horizon pages merged, not wired",
+        reads: &[VIS_DEPTH],
+        writes: &[LIGHT_INPUTS],
+    },
+    Slot {
+        name: "water.surface",
+        owners: "water-lakes ocean",
+        budget_ms: 0.4,
+        source: "ADR 0017 frame plan",
+        status: "ocean-0005 open",
+        reads: &[LIGHT_INPUTS, VIS_DEPTH, COLOR_HDR],
+        writes: &[COLOR_HDR],
+    },
+    Slot {
+        name: "atmosphere.aerial",
+        owners: "atmosphere (0005)",
+        budget_ms: 0.0,
+        source: "inside atmosphere 0.5",
+        status: "atmosphere-0005 claimed",
+        reads: &[VIS_DEPTH, COLOR_HDR],
+        writes: &[COLOR_HDR],
+    },
+    Slot {
+        name: "clouds.march",
+        owners: "clouds",
+        budget_ms: 1.5,
+        source: "ARCHITECTURE 6 (0.6 below 1 km proposed)",
+        status: "clouds-0006 open",
+        reads: &[VIS_DEPTH, COLOR_HDR],
+        writes: &[COLOR_HDR],
+    },
+    Slot {
+        name: "celestial.sky",
+        owners: "celestial",
+        budget_ms: 0.08,
+        source: "celestial README (from headroom)",
+        status: "celestial-0007 open; sun dir is live",
+        reads: &[VIS_DEPTH, COLOR_HDR],
+        writes: &[COLOR_HDR],
+    },
+    Slot {
+        name: "render.taau",
+        owners: "render-core",
+        budget_ms: 0.3,
+        source: "render-core README (post 0.7)",
+        status: "render_scale 1.0 at M2",
+        reads: &[COLOR_HDR],
+        writes: &[COLOR_HDR],
+    },
+];
+
+/// Timing group of every placeholder (they are empty; the group measures their overhead).
+pub const PLACEHOLDER_GROUP: &str = "placeholders";
+
+pub struct Placeholder(pub &'static Slot);
+
+impl Pass for Placeholder {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: self.0.name, kind: PassKind::Compute, reads: self.0.reads, writes: self.0.writes, max_dispatches: 0 }
+    }
+    fn record(&mut self, _ctx: &mut PassContext) {}
+}
+
+// ------------------------------------------------------------------ present + overlay
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct PresentParams {
+    /// (source w, h, destination w, h)
+    pub dims: [u32; 4],
+    /// (text columns, rows, overlay pixel scale, 1 if the target encodes sRGB itself)
+    pub text: [u32; 4],
+}
+
+/// Where `app.present` draws this frame (the swapchain image, or an offscreen target).
+pub type PresentTarget = Rc<RefCell<Option<(wgpu::TextureView, u32, u32)>>>;
+
+/// `app.present` (copy kind, so it can open its own render pass on a target that is
+/// not a graph resource; importing the swapchain image every frame would bump the
+/// graph generation and rebuild every bind group): `color.display` scaled to the
+/// target, plus the overlay text.
+pub struct Present {
+    pipeline: wgpu::RenderPipeline,
+    params: wgpu::Buffer,
+    font: wgpu::Buffer,
+    pub target: PresentTarget,
+    srgb: bool,
+    src: (u32, u32),
+    bind: Option<(u64, wgpu::BindGroup)>,
+    pub overlay: Rc<Cell<bool>>,
+}
+
+impl Present {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, format: wgpu::TextureFormat, src: (u32, u32)) -> Self {
+        use wgpu::util::DeviceExt;
+        let font = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("app.font"),
+            contents: bytemuck::cast_slice(&font_words()),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        Self {
+            pipeline: fullscreen_pipeline(gpu, m, "app.present", "present_fs", format),
+            params: uniform(gpu, "app.present.params", std::mem::size_of::<PresentParams>() as u64),
+            font,
+            target: Rc::new(RefCell::new(None)),
+            srgb: format.remove_srgb_suffix() != format,
+            src,
+            bind: None,
+            overlay: Rc::new(Cell::new(true)),
+        }
+    }
+}
+
+impl Pass for Present {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "app.present", kind: PassKind::Copy, reads: &[COLOR_DISPLAY, OVERLAY_TEXT], writes: &[], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let Some((view, w, h)) = self.target.borrow_mut().take() else { return };
+        let scale = if self.overlay.get() { (h / 540).max(1) } else { 0 };
+        let p = PresentParams { dims: [self.src.0, self.src.1, w, h], text: [COLS as u32, ROWS as u32, scale, self.srgb as u32] };
+        ctx.gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("app.present"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 3, resource: self.params.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(COLOR_DISPLAY)) },
+                    wgpu::BindGroupEntry { binding: 5, resource: r.binding(OVERLAY_TEXT) },
+                    wgpu::BindGroupEntry { binding: 6, resource: self.font.as_entire_binding() },
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let bg = &self.bind.as_ref().unwrap().1;
+        let mut pass = ctx.encoder().begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("app.present"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, bg, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}

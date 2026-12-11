@@ -1,0 +1,31 @@
+[package]
+name = "stw-app"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Dive skeleton: one window, one render-core frame graph, every shipped layer through its published contract"
+
+[[bin]]
+name = "stw"
+path = "src/main.rs"
+
+[dependencies]
+# "spirv": the app's own Slang shaders enter through naga's SPIR-V frontend (ADR 0001).
+wgpu = { workspace = true, features = ["spirv"] }
+winit.workspace = true
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+stw-render-core = { path = "../../layers/render-core" }
+stw-core-coords = { path = "../../layers/core-coords" }
+stw-planet-shape = { path = "../../layers/planet-shape" }
+stw-flight-camera = { path = "../../layers/flight-camera" }
+stw-terrain = { path = "../../layers/terrain" }
+stw-atmosphere = { path = "../../layers/atmosphere" }
+stw-celestial = { path = "../../layers/celestial" }
+stw-camera-optics = { path = "../../layers/camera-optics" }
+
+[lints]
+workspace = true
