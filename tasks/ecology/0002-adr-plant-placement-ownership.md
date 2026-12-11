@@ -2,7 +2,7 @@
 id: ecology-0002
 layer: ecology
 title: ADR, ecology places all plants by lifeform class (ObjectKey.layer = placement class)
-status: review
+status: done
 owner: claude-agent-adrs
 branch: adr/placement-and-observer
 claimed_at: 2026-12-11

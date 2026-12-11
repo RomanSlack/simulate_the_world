@@ -2,7 +2,7 @@
 id: spikes-s10
 layer: spikes
 title: "S10: natural ground from measured soil data (soil, gravel, rocks, litter) from 10 m to 1 mm"
-status: review
+status: done
 owner: claude-agent-s10
 branch: worktree-agent-a0bdd43300ba550df
 claimed_at: 2026-12-10

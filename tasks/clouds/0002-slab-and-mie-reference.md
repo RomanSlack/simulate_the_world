@@ -2,7 +2,7 @@
 id: clouds-0002
 layer: clouds
 title: "libRadtran slab-cloud reference tables and Mie phase tables"
-status: review
+status: done
 owner: claude-agent-cloudref
 branch: clouds/0002-0003-cloud-refs
 claimed_at: 2026-12-10

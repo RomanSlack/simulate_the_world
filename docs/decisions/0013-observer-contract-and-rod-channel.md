@@ -1,6 +1,6 @@
 # ADR 0013: Observer contract: camera-optics owns exposure and the scored image, golden frames name their observer state, rods come from RGB until night scenes measure otherwise, and color.hdr alpha is reserved for a rod channel
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-11, claude-lead under standing delegation). Rods stay an RGB estimate; `color.hdr` alpha is reserved for a future rod channel; the switch-on trigger is a night test path with RGB rod error above 0.1 log10.
 **Date:** 2026-12-11
 **Number note:** 0010 is taken, 0011 is in flight (lighting frame order), 0012 is the plant placement ADR written in the same branch as this one. If another branch also uses 0013, the later merge renumbers.
 **Affects:** `camera-optics` (owner), `render-core` (`color.hdr`, `frame.uniforms`, TAAU), `bench` (scored image, path files, scorecards), and every writer of `color.hdr` or of a radiance buffer: `atmosphere`, `celestial`, `clouds`, `lighting-gi`, `materials`, `ecology` (far-field bakes), `water-lakes`, `ocean`. Task `camera-optics-0002`.

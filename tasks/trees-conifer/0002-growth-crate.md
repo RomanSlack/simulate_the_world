@@ -2,7 +2,7 @@
 id: trees-conifer-0002
 layer: trees-conifer
 title: stw-trees-conifer crate with growth@1 (S5b model) as a world-state Sim, golden fixture
-status: review
+status: done
 owner: claude-agent-trees2
 branch: trees-conifer/0002-growth-crate
 claimed_at: 2026-12-11

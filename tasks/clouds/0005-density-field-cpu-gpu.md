@@ -2,7 +2,7 @@
 id: clouds-0005
 layer: clouds
 title: "Cloud density function: CPU reference and Slang, coverage-preserving downscaling"
-status: review
+status: done
 owner: claude-agent-clouds2
 branch: worktree-agent-a0b5dc605308f77f1
 claimed_at: 2026-12-10

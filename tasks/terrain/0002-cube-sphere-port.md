@@ -2,7 +2,7 @@
 id: terrain-0002
 layer: terrain
 title: Port S1 clusters to the cube-sphere with relative heights
-status: review
+status: done
 owner: claude-agent-terrain
 branch: terrain/0002-0005-real-wasatch
 claimed_at: 2026-12-10

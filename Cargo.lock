@@ -1947,6 +1947,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-terrain"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "pollster",
+ "rustc-hash 2.1.4",
+ "serde_json",
+ "stw-core-coords",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-trees-conifer"
 version = "0.1.0"
 dependencies = [

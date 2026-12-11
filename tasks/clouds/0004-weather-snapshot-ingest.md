@@ -2,7 +2,7 @@
 id: clouds-0004
 layer: clouds
 title: "Weather snapshot: pick the default Natural Present day and ingest ERA5 cloud columns"
-status: review
+status: done
 owner: claude-agent-clouds2
 branch: worktree-agent-a0b5dc605308f77f1
 claimed_at: 2026-12-10
