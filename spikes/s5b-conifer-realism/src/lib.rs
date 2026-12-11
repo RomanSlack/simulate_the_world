@@ -1002,6 +1002,11 @@ impl Stand {
         if cfg.retention {
             sp.needle_years = 14;
         }
+        if cfg.crown {
+            // Denser lateral sprays: AF branch tips ramify into flat, much-branched sprays
+            // (Silvics "dense, narrow crown"); S5 broke only 70% / 45% of order-2/3 buds.
+            sp.break_pm = [1000, 950, 900, 750];
+        }
         let minx = members.iter().map(|m| m.1 as i64).min().unwrap();
         let maxx = members.iter().map(|m| m.1 as i64).max().unwrap();
         let miny = members.iter().map(|m| m.2 as i64).min().unwrap();

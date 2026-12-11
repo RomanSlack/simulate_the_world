@@ -261,7 +261,9 @@ fn write_pnm(path: &std::path::Path, magic: &str, w: usize, h: usize, data: &[u8
 /// Grow open-grown trees with a feature set, measure architecture, render two side views.
 /// Writes out/measure/<tag>/{arch.json, t<k>-v<view>-cov.pgm, t<k>-v<view>-col.ppm}.
 fn cmd_eval(cfg: Cfg, tag: &str, quick: bool, years: u16) {
-    let addrs: &[u64] = if quick { &[7, 8] } else { &[7, 8, 9, 10] };
+    // S5B_SEEDS=2 selects a second, disjoint set of trees (noise estimate).
+    let alt = std::env::var("S5B_SEEDS").map(|v| v == "2").unwrap_or(false);
+    let addrs: &[u64] = if quick { &[7, 8] } else if alt { &[21, 22, 23, 24] } else { &[7, 8, 9, 10] };
     let dir = out_dir().join("measure").join(tag);
     std::fs::create_dir_all(&dir).unwrap();
     let mut trees = Vec::new();
