@@ -2,7 +2,7 @@
 id: atmosphere-0007
 layer: atmosphere
 title: "Sun radiance at a point and SH9 sky irradiance for lighting-gi"
-status: review
+status: done
 owner: claude-agent-sky4
 branch: atmosphere/0007-0005-irradiance-aerial
 claimed_at: 2026-12-11
