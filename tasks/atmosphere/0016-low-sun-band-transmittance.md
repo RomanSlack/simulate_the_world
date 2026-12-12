@@ -2,10 +2,10 @@
 id: atmosphere-0016
 layer: atmosphere
 title: "Low sun: band-integrated direct-sun transmittance (and refraction) instead of 630/550/445 nm"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-terrain5
+branch: atmosphere/0016-low-sun-band-transmittance
+claimed_at: 2026-12-12
 depends: []
 metric: direct-sun r/g and b/g at sun elevation 0.5 to 4 deg vs libRadtran (bench/snow/alpenglow/compare.json), engine / LRT toward 1
 ---
