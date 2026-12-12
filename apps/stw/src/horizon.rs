@@ -2,12 +2,18 @@
 //! feeds lighting's GPU generator (`horizon_gpu`, lighting-gi-0002) from terrain's data
 //! pyramid, because terrain does not publish `terrain.height_pages` yet (terrain-0009).
 //!
-//! A clipmap of horizon pages around the camera: `LEVELS` cube-sphere levels, 3 x 3 pages
-//! each, the finest chosen from the camera height so a page spans about twice the height
-//! above the ground (at least 2.4 km, level 18 at most). Pages are listed finest first, so the first page
-//! containing a point wins. At most one page is generated per frame (coarse levels first,
-//! so coverage arrives before detail) and its data pages are uploaded over earlier frames,
-//! `MAX_UPLOADS` at a time: steady flight costs one page job on frames that cross a page.
+//! A clipmap of horizon pages around the camera, 3 x 3 pages per level on up to 7
+//! cube-sphere levels (`levels`): the finest chosen from the camera height so a page
+//! spans about twice the height above the ground (at least `MIN_SPAN_M`, level
+//! `FINEST` at most, texels down to 4.8 m), the next four below it, then every second
+//! level for reach (finest 21: L21 to L17, L15, L13, about +-117 km). Pages are listed
+//! finest first, so the first page containing a point wins.
+//!
+//! Generation is sliced (lighting-gi-0009): one page at a time, coarse levels first so
+//! coverage arrives before detail; its data pages are uploaded first, `MAX_UPLOADS` per
+//! frame, then each frame generates `PAIRS` of its 8 sector pairs (by level, from the
+//! measured one-page latency). A page is published (gets a descriptor) on the frame its
+//! last pair is generated.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,24 +21,46 @@ use std::rc::Rc;
 
 use glam::{DMat2, DVec2, DVec3};
 use stw_lighting_gi::horizon::{HeightPages, KernelParams, PAGE_CELLS, PageData, PageFrame, PageId, surface_height};
-use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, job, needed_pages};
+use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, TEXEL_WORDS, job, needed_pages};
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
 use stw_lighting_gi::sun::HorizonPageDesc;
 use stw_planet_shape::{WGS84, enu_basis, finest_to_normal, normal_to_key};
 use stw_render_core::{Pass, PassContext, PassDesc, PassKind};
 use stw_terrain::{PageKey, PageStore};
 
-/// Levels of the clipmap (the descriptor list holds `LEVELS x 9` <= 64 pages).
-pub const LEVELS: u8 = 6;
 /// Finest and coarsest clipmap levels (lighting-gi-0002 measured L9 to L23).
-const FINEST: u8 = 18;
+const FINEST: u8 = 21;
 const COARSEST: u8 = 9;
+/// The finest level never drops below this (at orbit: L15 to L11, L9).
+const FINEST_MIN: u8 = 15;
+/// Smallest page span (m): level 21 pages span 305 m.
+const MIN_SPAN_M: f64 = 300.0;
 /// Generated horizon pages kept (128 KB each).
 const OUT_PAGES: u32 = 96;
 /// Data pages resident for the generator (9.2 KB each); the pool is cleared when full.
 const DATA_SLOTS: u32 = 6_144;
 /// Data pages uploaded per frame at most.
 const MAX_UPLOADS: usize = 96;
+/// Sector pairs generated per frame, levels 9 to 21: the most (8, 4, 2, else 1) whose
+/// one-page latency stays under 0.08 ms (`horizon-bench timing`, `pairs_per_frame`, RTX
+/// 4070 SUPER, lighting-gi-0009; the README budget is 0.10 ms).
+const PAIRS: [u32; 13] = [4, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1];
+fn pairs_per_frame(level: u8) -> u32 {
+    PAIRS[(level.clamp(COARSEST, FINEST) - COARSEST) as usize]
+}
+
+/// One page being generated over several frames.
+struct Gen {
+    id: PageId,
+    slot: u32,
+    job: HzJob,
+    next: u32,
+}
+
+/// Clipmap levels for finest level `f`, finest first.
+fn levels(f: u8) -> Vec<u8> {
+    [0u8, 1, 2, 3, 4, 6, 8].iter().filter(|&&d| f >= COARSEST + d).map(|&d| f - d).collect()
+}
 
 /// terrain's pyramid as lighting's [`HeightPages`].
 struct Pages<'a>(&'a PageStore);
@@ -47,10 +75,14 @@ impl HeightPages for Pages<'_> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HorizonStats {
     pub finest: u8,
+    pub coarsest: u8,
     pub descs: u32,
     pub wanted: u32,
     pub uploads: u32,
+    /// Pages completed (published) this frame.
     pub generated: u32,
+    /// Sector pairs generated this frame (0 to 8).
+    pub pairs: u32,
 }
 
 pub struct HorizonFeed {
@@ -58,7 +90,9 @@ pub struct HorizonFeed {
     kp: KernelParams,
     /// Generated pages: output slot and the frame they were last wanted.
     pages: HashMap<PageId, (u32, u64)>,
-    /// The job recorded by `HorizonPass` this frame.
+    /// The page being generated.
+    pending: Option<Gen>,
+    /// The job slice recorded by `HorizonPass` this frame.
     job: Option<HzJob>,
     frame: u64,
     pub stats: HorizonStats,
@@ -72,13 +106,14 @@ impl HorizonFeed {
             hz: HorizonGpu::new(gpu, DATA_SLOTS, 1, 1, OUT_PAGES),
             kp: KernelParams::default(),
             pages: HashMap::new(),
+            pending: None,
             job: None,
             frame: 0,
             stats: HorizonStats::default(),
         }))
     }
 
-    /// Plans this frame: uploads data pages, queues at most one page job for
+    /// Plans this frame: uploads data pages, queues at most one job slice for
     /// `HorizonPass`, and returns the descriptors of the generated pages, finest first.
     pub fn update(&mut self, gpu: &stw_render_core::GpuContext, store: &PageStore, camera: DVec3, agl: f64) -> Vec<HorizonPageDesc> {
         self.frame += 1;
@@ -87,9 +122,10 @@ impl HorizonFeed {
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(camera);
         let n = stw_planet_shape::normal_from_geodetic(lat, lon);
         let finest = finest_level(agl);
+        let lv = levels(finest);
         let (key, _) = normal_to_key(n, 32);
-        let mut wanted = Vec::with_capacity(LEVELS as usize * 9);
-        for l in (finest.saturating_sub(LEVELS - 1).max(COARSEST)..=finest).rev() {
+        let mut wanted = Vec::with_capacity(lv.len() * 9);
+        for &l in &lv {
             let m = (1i64 << (l - 6)) - 1;
             let (pc, pj) = ((key.i >> (38 - l)) as i64, (key.j >> (38 - l)) as i64);
             for dj in -1..=1 {
@@ -101,14 +137,21 @@ impl HorizonFeed {
                 }
             }
         }
-        let mut st = HorizonStats { finest, wanted: wanted.len() as u32, ..Default::default() };
+        let mut st = HorizonStats { finest, coarsest: *lv.last().unwrap(), wanted: wanted.len() as u32, ..Default::default() };
         for id in &wanted {
             if let Some(p) = self.pages.get_mut(id) {
                 p.1 = frame;
             }
         }
-        // One missing page, coarsest first: upload its data, then generate it.
-        if let Some(&id) = wanted.iter().rev().find(|id| !self.pages.contains_key(id)) {
+        // A page that left the clipmap mid-generation is dropped.
+        if self.pending.as_ref().is_some_and(|g| !wanted.contains(&g.id)) {
+            self.pending = None;
+        }
+        // Next missing page, coarsest first: upload its data (the pool is only touched
+        // between pages), then start generating it.
+        if self.pending.is_none()
+            && let Some(&id) = wanted.iter().rev().find(|id| !self.pages.contains_key(id))
+        {
             let f = page_frame(&src, id);
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
             let need = needed_pages(id, f.cell_m, &self.kp, &exists);
@@ -124,9 +167,19 @@ impl HorizonFeed {
             if batch.len() == missing.len()
                 && let Some(slot) = self.free_slot(frame)
             {
-                self.job = Some(job(&f, slot));
-                self.pages.insert(id, (slot, frame));
+                self.pending = Some(Gen { id, slot, job: job(&f, slot), next: 0 });
+            }
+        }
+        // This frame's slice of the page being generated.
+        if let Some(g) = self.pending.as_mut() {
+            let take = pairs_per_frame(g.id.level).min(TEXEL_WORDS as u32 - g.next);
+            self.job = Some(g.job.slice(g.next, take));
+            g.next += take;
+            st.pairs = take;
+            if g.next == TEXEL_WORDS as u32 {
+                self.pages.insert(g.id, (g.slot, frame));
                 st.generated = 1;
+                self.pending = None;
             }
         }
         let descs: Vec<HorizonPageDesc> = wanted.iter().filter_map(|id| self.pages.get(id).map(|&(slot, _)| desc(&src, *id, slot))).collect();
@@ -154,8 +207,8 @@ impl HorizonFeed {
 /// the ground.
 fn finest_level(h: f64) -> u8 {
     let face_m = std::f64::consts::FRAC_PI_2 * WGS84.a;
-    let l = (face_m * PAGE_CELLS as f64 / (2.0 * h).max(2_400.0)).log2().floor();
-    (l as i64).clamp(COARSEST as i64 + LEVELS as i64 - 1, FINEST as i64) as u8
+    let l = (face_m * PAGE_CELLS as f64 / (2.0 * h).max(MIN_SPAN_M)).log2().floor();
+    (l as i64).clamp(FINEST_MIN as i64, FINEST as i64) as u8
 }
 
 /// Data surface height at the page centre (the centre sample).

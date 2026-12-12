@@ -26,14 +26,29 @@ pub const PAGE_WORDS: usize = (PAGE_SIDE * PAGE_SIDE / 2) as usize;
 pub const TEXEL_WORDS: usize = SECTORS / 2;
 const EMPTY: u32 = u32::MAX;
 
-/// `HzJob` in the shader. 160 bytes.
+/// `HzJob` in the shader. 416 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct HzJob {
     pub anchor: AnchorGpu,
     pub page: [u32; 4],
     pub geo: [f32; 4],
+    /// (output page slot, first sector pair, sector pairs, 0): a job computes sectors
+    /// `2 out[1] .. 2 (out[1] + out[2])` of its page (see [`HzJob::slice`]).
     pub out: [u32; 4],
+    /// Sweep geometry per sector ([`sector_geo`]): lattice direction, metres per cell
+    /// along it, inverse Euler radius.
+    pub sectors: [[f32; 4]; SECTORS],
+}
+
+impl HzJob {
+    /// The same job restricted to sector pairs `first .. first + pairs` (of 8).
+    pub fn slice(mut self, first: u32, pairs: u32) -> Self {
+        assert!(first + pairs <= TEXEL_WORDS as u32 && pairs > 0);
+        self.out[1] = first;
+        self.out[2] = pairs;
+        self
+    }
 }
 
 #[repr(C)]
@@ -42,9 +57,11 @@ struct HzParams {
     counts: [u32; 4],
     kp: [f32; 4],
     kp2: [f32; 4],
+    kp3: [f32; 4],
+    misc: [u32; 4],
 }
 
-/// The job record of page frame `f`, writing output page slot `out_slot`.
+/// The job record of page frame `f`, writing output page slot `out_slot` (all sectors).
 pub fn job(f: &PageFrame, out_slot: u32) -> HzJob {
     let n = f.anchor.normal();
     let lat = n.z.atan2(n.x.hypot(n.y));
@@ -55,8 +72,19 @@ pub fn job(f: &PageFrame, out_slot: u32) -> HzJob {
         anchor: f.anchor.gpu(),
         page: [f.id.level as u32, f.id.face as u32, f.id.pi, f.id.pj],
         geo: [f.cell_m as f32, (1.0 / m) as f32, (1.0 / nn) as f32, 0.0],
-        out: [out_slot, 0, 0, 0],
+        out: [out_slot, 0, TEXEL_WORDS as u32, 0],
+        sectors: std::array::from_fn(|k| {
+            let g = sector_geo(f, k);
+            [g.delta.x as f32, g.delta.y as f32, g.m_c as f32, g.inv_r as f32]
+        }),
     }
+}
+
+/// Sweep workgroups per sector (strip groups, 2 cells across) and the group index offset
+/// (workgroup x covers group x - offset; |c| <= 31.5 sqrt(2) cells in a page).
+pub fn strip_groups() -> (u32, u32) {
+    let off = (44.55f64 / 2.0).ceil() as u32 + 1;
+    (2 * off, off)
 }
 
 /// Pages a horizon page of `id` reads (see the module docs), each replaced by its deepest
@@ -95,6 +123,10 @@ pub fn needed_pages(id: PageId, cell_m: f64, kp: &KernelParams, exists: &dyn Fn(
 pub struct HorizonGpu {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
+    sweep_pipeline: wgpu::ComputePipeline,
+    sweep_layout: wgpu::BindGroupLayout,
+    /// Far horizons from `cs_sweep`, f32 per (job, texel, sector).
+    far: wgpu::Buffer,
     pages: wgpu::Buffer,
     dir: wgpu::Buffer,
     table: wgpu::Buffer,
@@ -124,44 +156,50 @@ impl HorizonGpu {
     /// (job, texel) items in item mode, `out_pages` horizon pages of output (page mode).
     pub fn new(gpu: &GpuContext, page_slots: u32, max_jobs: u32, max_items: u32, out_pages: u32) -> Self {
         let module = gpu.shader_module("lighting.horizon", crate::spirv::HORIZON);
-        let ro = |b: u32| wgpu::BindGroupLayoutEntry {
+        let buf = |b: u32, read_only: bool| wgpu::BindGroupLayoutEntry {
             binding: b,
             visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only }, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
-        let mut entries: Vec<_> = (0..5).map(ro).collect();
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 5,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: false }, has_dynamic_offset: false, min_binding_size: None },
-            count: None,
-        });
-        entries.push(wgpu::BindGroupLayoutEntry {
+        let uniform = wgpu::BindGroupLayoutEntry {
             binding: 6,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
             count: None,
-        });
-        let layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("lighting.horizon"), entries: &entries });
-        let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("lighting.horizon"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("lighting.horizon"),
-            layout: Some(&pl),
-            module: &module,
-            entry_point: Some("cs_horizon"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        };
+        // cs_horizon: inputs, items, output, params, far horizons (read).
+        let mut entries: Vec<_> = (0..5).map(|b| buf(b, true)).collect();
+        entries.extend([buf(5, false), uniform, buf(7, true)]);
+        // cs_sweep: inputs, params, far horizons (written).
+        let sweep_entries: Vec<_> = (0..4).map(|b| buf(b, true)).chain([uniform, buf(8, false)]).collect();
+        let pipe = |label: &str, entries: &[wgpu::BindGroupLayoutEntry], entry: &str| {
+            let layout = gpu.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries });
+            let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            (pipeline, layout)
+        };
+        let (pipeline, layout) = pipe("lighting.horizon", &entries, "cs_horizon");
+        let (sweep_pipeline, sweep_layout) = pipe("lighting.horizon.sweep", &sweep_entries, "cs_sweep");
         let table_len = (2 * page_slots).next_power_of_two();
         let out_words = (out_pages as u64 * 4096).max(max_items as u64) * TEXEL_WORDS as u64;
         HorizonGpu {
             pipeline,
             layout,
+            sweep_pipeline,
+            sweep_layout,
+            far: storage(gpu, "lighting.horizon.far", max_jobs as u64 * 4096 * SECTORS as u64 * 4, wgpu::BufferUsages::COPY_SRC),
             pages: storage(gpu, "lighting.horizon.pages", page_slots as u64 * PAGE_WORDS as u64 * 4, wgpu::BufferUsages::empty()),
             dir: storage(gpu, "lighting.horizon.dir", page_slots as u64 * 8, wgpu::BufferUsages::empty()),
             table: storage(gpu, "lighting.horizon.table", table_len as u64 * 16, wgpu::BufferUsages::empty()),
@@ -230,49 +268,83 @@ impl HorizonGpu {
     }
 
     fn params(&self, gpu: &GpuContext, jobs: u32, items: u32, mode: u32, kp: &KernelParams) {
+        group_strips(kp.line_spacing); // asserts 2 / spacing is an integer from 2 to 4
+        let beta = sweep_beta(kp);
+        let nb = ((kp.band as f64).sqrt() - kp.near_cells.sqrt()) / beta;
         let p = HzParams {
             counts: [jobs, items, self.table_len - 1, mode],
             kp: [kp.band as f32, kp.fine_step as f32, kp.step_cells as f32, R_H_CELLS as f32],
             kp2: [kp.gc_from_m as f32, MAX_DIST_M as f32, (REFRACTION_K / (2.0 * R0)) as f32, (kp.fine_step * kp.fine_step / R_H_CELLS as f64) as f32],
+            kp3: [kp.near_cells as f32, kp.step_at(kp.near_cells) as f32, beta as f32, kp.line_spacing as f32],
+            misc: [
+                if kp.near_cells > 0.0 { kp.sweep_min_level as u32 } else { u32::MAX },
+                sweep_per_segment(kp) as u32,
+                strip_groups().1,
+                (nb + 1e-6).floor() as u32 + 1,
+            ],
         };
         gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }
 
     fn bind(&self, gpu: &GpuContext) -> wgpu::BindGroup {
-        fn e(b: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
-            wgpu::BindGroupEntry { binding: b, resource: buf.as_entire_binding() }
-        }
         gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("lighting.horizon"),
             layout: &self.layout,
-            entries: &[e(0, &self.pages), e(1, &self.dir), e(2, &self.table), e(3, &self.jobs), e(4, &self.items), e(5, &self.out), e(6, &self.params)],
+            entries: &[e(0, &self.pages), e(1, &self.dir), e(2, &self.table), e(3, &self.jobs), e(4, &self.items), e(5, &self.out), e(6, &self.params), e(7, &self.far)],
         })
     }
 
-    /// Records whole-page generation for `jobs` (each writes its `out` slot). The job and
-    /// parameter uploads go through the queue, so one dispatch per submit.
+    fn bind_sweep(&self, gpu: &GpuContext) -> wgpu::BindGroup {
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("lighting.horizon.sweep"),
+            layout: &self.sweep_layout,
+            entries: &[e(0, &self.pages), e(1, &self.dir), e(2, &self.table), e(3, &self.jobs), e(6, &self.params), e(8, &self.far)],
+        })
+    }
+
+    /// Records `cs_sweep` for `jobs` when the kernel sweeps (before `cs_horizon` in the
+    /// same pass; wgpu orders the far-buffer write before the read).
+    fn record_sweep(&self, gpu: &GpuContext, pass: &mut wgpu::ComputePass<'_>, jobs: &[HzJob], kp: &KernelParams) {
+        if jobs.is_empty() || !jobs.iter().any(|j| kp.sweeps(j.page[0] as u8)) {
+            return;
+        }
+        let pairs = jobs.iter().map(|j| j.out[2]).max().unwrap();
+        let bg = self.bind_sweep(gpu);
+        pass.set_pipeline(&self.sweep_pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.dispatch_workgroups(strip_groups().0, 2 * pairs, jobs.len() as u32);
+    }
+
+    /// Records page generation for `jobs` (each writes its `out` slot, the sector pairs
+    /// of its slice). The job and parameter uploads go through the queue, so one call
+    /// per submit.
     pub fn dispatch_pages(&self, gpu: &GpuContext, enc: &mut wgpu::CommandEncoder, jobs: &[HzJob], kp: &KernelParams, ts: Option<wgpu::ComputePassTimestampWrites>) {
         assert!(jobs.len() as u32 <= self.max_jobs);
         gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
         self.params(gpu, jobs.len() as u32, 0, 0, kp);
         let bg = self.bind(gpu);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("lighting.horizon"), timestamp_writes: ts });
+        self.record_sweep(gpu, &mut pass, jobs, kp);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bg, &[]);
         if !jobs.is_empty() {
-            pass.dispatch_workgroups(64, TEXEL_WORDS as u32, jobs.len() as u32);
+            let pairs = jobs.iter().map(|j| j.out[2]).max().unwrap();
+            pass.dispatch_workgroups(64, pairs, jobs.len() as u32);
         }
     }
 
     /// Records generation of single texels: `items` are (job index, texel = ty * 64 + tx);
-    /// item i writes words `i * 8 .. i * 8 + 8` of the output.
+    /// item i writes words `i * 8 .. i * 8 + 8` of the output. Sweeping jobs run the
+    /// whole sweep of their page first (all sectors; slices are ignored here).
     pub fn dispatch_items(&self, gpu: &GpuContext, enc: &mut wgpu::CommandEncoder, jobs: &[HzJob], items: &[[u32; 2]], kp: &KernelParams) {
         assert!(jobs.len() as u32 <= self.max_jobs && items.len() as u32 <= self.max_items);
-        gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
+        let full: Vec<HzJob> = jobs.iter().map(|j| j.slice(0, TEXEL_WORDS as u32)).collect();
+        gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(&full));
         gpu.queue.write_buffer(&self.items, 0, bytemuck::cast_slice(items));
         self.params(gpu, jobs.len() as u32, items.len() as u32, 1, kp);
         let bg = self.bind(gpu);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("lighting.horizon items"), timestamp_writes: None });
+        self.record_sweep(gpu, &mut pass, &full, kp);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bg, &[]);
         pass.dispatch_workgroups((items.len() as u32).div_ceil(64), TEXEL_WORDS as u32, 1);
@@ -280,6 +352,16 @@ impl HorizonGpu {
 
     /// Reads back `words` output words from word `first` (blocking).
     pub fn read_out(&self, gpu: &GpuContext, first: u64, words: u64) -> Vec<u32> {
+        self.read(gpu, &self.out, first, words)
+    }
+
+    /// Reads back `n` far horizons (f32 radians, index (job x 4096 + texel) x 16 + sector)
+    /// from index `first` (blocking; a debugging aid).
+    pub fn read_far(&self, gpu: &GpuContext, first: u64, n: u64) -> Vec<f32> {
+        self.read(gpu, &self.far, first, n).into_iter().map(f32::from_bits).collect()
+    }
+
+    fn read(&self, gpu: &GpuContext, buf: &wgpu::Buffer, first: u64, words: u64) -> Vec<u32> {
         let size = words * 4;
         let rb = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("lighting.horizon.readback"),
@@ -288,7 +370,7 @@ impl HorizonGpu {
             mapped_at_creation: false,
         });
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(&self.out, first * 4, &rb, 0, size);
+        enc.copy_buffer_to_buffer(buf, first * 4, &rb, 0, size);
         gpu.queue.submit([enc.finish()]);
         let slice = rb.slice(..);
         slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
@@ -302,6 +384,10 @@ impl HorizonGpu {
 /// Unpacks one texel's 8 output words into 16 elevations (radians).
 pub fn unpack_texel(words: &[u32]) -> [f64; SECTORS] {
     std::array::from_fn(|k| crate::horizon_angle(((words[k / 2] >> (16 * (k % 2))) & 0xffff) as u16) as f64)
+}
+
+fn e(b: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding: b, resource: buf.as_entire_binding() }
 }
 
 fn hash2(a: u32, b: u32) -> u32 {

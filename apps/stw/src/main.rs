@@ -333,7 +333,7 @@ impl Run {
             _ => f64::NAN,
         };
         self.sched_wait_ns = w;
-        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated];
+        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated, info.horizon.pairs];
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
@@ -435,7 +435,7 @@ impl Run {
                 if self.engine.sun_vis { "ON" } else { "OFF" },
                 i.horizon.descs,
                 i.horizon.wanted,
-                i.horizon.finest.saturating_sub(horizon::LEVELS - 1),
+                i.horizon.coarsest,
                 i.horizon.finest,
                 i.horizon.generated
             ),

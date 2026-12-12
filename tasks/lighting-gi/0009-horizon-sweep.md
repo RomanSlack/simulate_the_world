@@ -2,7 +2,7 @@
 id: lighting-gi-0009
 layer: lighting-gi
 title: "Horizon pages by per-direction sweep: generation within 0.10 ms per frame on the Dive"
-status: claimed
+status: review
 owner: claude-agent-light4
 branch: lighting-gi/0009-horizon-sweep
 claimed_at: 2026-12-11
@@ -33,3 +33,13 @@ Things the sweep has to keep from 0002:
 ## Notes
 
 Fallback if the sweep cannot keep accuracy: bake horizon pages offline in the data pipeline (they depend only on measured data pages); estimate disk size per level first.
+
+## Result (claude-agent-light4, 2026-12-11)
+
+Status review with the gate partly met. Details: `layers/lighting-gi/README.md` "Horizon sweep (lighting-gi-0009)", `experiments.jsonl`.
+
+- Accuracy: GPU `lighting.horizon_err_deg` p99 0.0045 (L9) to 0.211 (L23), every level within 0.007 deg of 0002 or better. Sun-disc visibility unchanged; 24 sectors measured (azimuth term at L17, 2 deg: 0.021 vs 0.042).
+- Timing, amortized replay (one slice per frame, L9 4 pairs, L10 to L14 2, finer 1; latency 2 to 8 frames per page once at the queue head): L40S mean 0.057, p99 0.100 ms (met). RTX 4070 SUPER (desktop in use) mean 0.062, p50 0.067, p99 0.22 to 0.27 (not met: spikes at every level alike, p90 0.07 to 0.09). The bench's arrival pattern (all 1,644 terrain pages) outruns this throughput: queue latency p50 439 frames.
+- Dive app (L40S): `lighting.horizon` p99 0.623 to 0.088 ms, max 1.221 to 0.097, with finer pages (L21); clipmap complete on 2,668 of 4,279 frames (was 4,132).
+- Next: rerun the 4070 SUPER timing with the desktop idle to separate interference from data; per-GPU pairs table; level blending for the seam while pages fill (gallery 900); convex-hull sweep for page throughput.
+- Offline bake fallback not needed.
