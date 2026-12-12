@@ -59,4 +59,5 @@ All acceptance criteria above (wave_stats_err <= 10%, mss_vs_coxmunk within 5%, 
 
 - B.1 done: CPU reference field, `lakes.wave_stats_err` 2.8%, `water.mss_vs_coxmunk` 1.5% (README "Explicit waves, CPU reference").
 - B.2 done: `water.waves` live, 0.015 ms p99 (L40S), CPU vs GPU 4e-4 relative; explicit normals and sky quadrature in `water.surface` (`pass.water` 0.186 ms full-screen); orbit_shots_check 6/6.
-- Remaining for done: `bench/scenes/lakes/lod-pair-gsl` and the real `lakes.lod_radiance_delta` (on/off proxy: whole frame within 2.7%, distance bands up to 11.5% at eye height); per-pixel fetch; SimTime from the app; field rebuild off the render thread.
+- B.3 done: field rebuild on a worker thread (worst frame through 20 forced rebuilds 4.05 ms, no hitch); `lod-pair-gsl` built, `lakes.lod_radiance_delta` mean 0.03%, p95 0.01% (pass; eye-height bands GSL -7.5 to +5.8%); Utah Lake green patches filed as water-lakes-0011.
+- Remaining for done: per-pixel fetch; SimTime from the app.

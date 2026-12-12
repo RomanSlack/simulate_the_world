@@ -117,6 +117,11 @@ type BodyPoints = ((f64, f64), Vec<(f64, f64)>);
 /// The active body's field: key (body, month, tenth of an hour), field, per-cascade slope
 /// variance (along, across the wind).
 type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 3]);
+/// A field built on a worker thread: the active field plus its GPU mode table and the
+/// build time (ms).
+type BuiltField = (ActiveField, Vec<[u32; 4]>, f64);
+/// Key of a field being built and the channel its result arrives on.
+type PendingField = ((u32, u32, i64), std::sync::mpsc::Receiver<BuiltField>);
 
 /// The handle the app keeps (per-frame inputs).
 pub struct Lakes {
@@ -131,6 +136,11 @@ pub struct Lakes {
     body_pts: Vec<BodyPoints>,
     /// The active body's field and its key (body, month, tenth of an hour).
     field: std::cell::RefCell<Option<ActiveField>>,
+    /// Field being built on a worker thread (key, result channel). The render thread keeps
+    /// drawing the current field until the new one arrives (no frame waits on a rebuild).
+    pending: std::cell::RefCell<Option<PendingField>>,
+    /// Frames seen (for the `STW_LAKES_WAVES_REBUILD=N` test hook).
+    frames: std::cell::Cell<u64>,
 }
 
 /// Dominant-body mip chain: each parent texel takes the most frequent non-zero id of its
@@ -443,7 +453,7 @@ impl Lakes {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None) })
+        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0) })
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
@@ -526,35 +536,63 @@ impl Lakes {
         let body = &self.region.bodies[best.1];
         let level = body.level_m;
         let dist = (best.0 + (hc - level).powi(2)).sqrt();
-        let key = (body.id as u32, f.month, (f.utc_hour.rem_euclid(24.0) * 10.0).floor() as i64);
+        // Test hook: STW_LAKES_WAVES_REBUILD=N forces a rebuild every N frames (measures the
+        // frame time through rebuilds).
+        let frame = self.frames.get();
+        self.frames.set(frame + 1);
+        let epoch = std::env::var("STW_LAKES_WAVES_REBUILD").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&n| n > 0).map_or(0, |n| frame / n);
+        let key = (body.id as u32, f.month, (f.utc_hour.rem_euclid(24.0) * 10.0).floor() as i64 + 1000 * epoch as i64);
         let wind = body_wind(body, f.utc_hour, &self.fetch_med[body.id as usize]);
         let sp = (wind[0] as f64).hypot(wind[1] as f64);
         if !on || dist > WAVES_RANGE_M || sp < 1.0 {
             wg.active.set(0);
             return;
         }
+        // Rebuild off the render thread: start a worker when the wanted field differs from
+        // both the current and the pending one; swap it in when it arrives.
         let mut cache = self.field.borrow_mut();
-        if cache.as_ref().is_none_or(|c| c.0 != key) {
-            let fetch = &self.fetch_med[body.id as usize];
-            let (e, n) = (wind[0] as f64, wind[1] as f64);
-            let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
-            let mut sp_fit = Spectrum::fit(WaveInput { u10: sp, wind_dir: n.atan2(e), fetch_m: fetch[d].max(10.0) as f64, depth_m: body.max_depth_m as f64, body: body.id as u32 });
-            let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
-            sp_fit.set_budget([tot[0] as f64 * wind[3] as f64, tot[1] as f64 * wind[3] as f64]);
-            let field = WaveField::new(sp_fit);
-            let var = [field.slope_var(0), field.slope_var(1), field.slope_var(2)];
-            wg.upload(gpu, &field);
-            eprintln!(
-                "stw: waves for {} at {sp:.1} m/s, fetch {:.0} m, tiles {:.1} / {:.2} / {:.3} m, resolved slope variance {:.4} of {:.4}",
-                body.name,
-                fetch[d],
-                field.cascades[0].l,
-                field.cascades[1].l,
-                field.cascades[2].l,
-                var.iter().map(|v| v[0] + v[1]).sum::<f64>(),
-                (tot[0] + tot[1]) as f64 * wind[3] as f64
-            );
-            *cache = Some((key, field, var));
+        let mut pending = self.pending.borrow_mut();
+        let have = cache.as_ref().map(|c| c.0);
+        if have != Some(key) && pending.as_ref().map(|p| p.0) != Some(key) {
+            let fetch = self.fetch_med[body.id as usize];
+            let (name, bid, depth) = (body.name.clone(), body.id as u32, body.max_depth_m as f64);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let t0 = std::time::Instant::now();
+                let (e, n) = (wind[0] as f64, wind[1] as f64);
+                let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
+                let mut sp_fit = Spectrum::fit(WaveInput { u10: sp, wind_dir: n.atan2(e), fetch_m: fetch[d].max(10.0) as f64, depth_m: depth, body: bid });
+                let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
+                sp_fit.set_budget([tot[0] as f64 * wind[3] as f64, tot[1] as f64 * wind[3] as f64]);
+                let field = WaveField::new(sp_fit);
+                let var = [field.slope_var(0), field.slope_var(1), field.slope_var(2)];
+                let modes = field.gpu_modes();
+                let ms = t0.elapsed().as_secs_f64() * 1e3;
+                eprintln!(
+                    "stw: waves for {name} at {sp:.1} m/s, fetch {:.0} m, tiles {:.1} / {:.2} / {:.3} m, resolved slope variance {:.4} of {:.4}, built in {ms:.0} ms (worker thread)",
+                    fetch[d],
+                    field.cascades[0].l,
+                    field.cascades[1].l,
+                    field.cascades[2].l,
+                    var.iter().map(|v| v[0] + v[1]).sum::<f64>(),
+                    (tot[0] + tot[1]) as f64 * wind[3] as f64
+                );
+                let _ = tx.send(((key, field, var), modes, ms));
+            });
+            *pending = Some((key, rx));
+        }
+        if let Some((_, rx)) = pending.as_ref()
+            && let Ok((af, modes, _)) = rx.try_recv()
+        {
+            wg.upload_modes(gpu, &modes);
+            *cache = Some(af);
+            *pending = None;
+        }
+        // Draw the current field only while it belongs to this body (an older hour of the
+        // same body is fine until its replacement arrives).
+        if cache.as_ref().is_none_or(|c| c.0.0 != body.id as u32) {
+            wg.active.set(0);
+            return;
         }
         let (_, field, var) = cache.as_ref().unwrap();
         let ticks = (f.time_s * 1e6).round() as i64;

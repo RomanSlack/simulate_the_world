@@ -91,7 +91,12 @@ impl WaveGpu {
 
     /// Uploads a body's field (when its wind, fetch or the active body changed).
     pub fn upload(&self, gpu: &GpuContext, field: &WaveField) {
-        gpu.queue.write_buffer(&self.modes, 0, bytemuck::cast_slice(&field.gpu_modes()));
+        self.upload_modes(gpu, &field.gpu_modes());
+    }
+
+    /// Uploads a mode table built elsewhere (`WaveField::gpu_modes`, e.g. on a worker).
+    pub fn upload_modes(&self, gpu: &GpuContext, modes: &[[u32; 4]]) {
+        gpu.queue.write_buffer(&self.modes, 0, bytemuck::cast_slice(modes));
     }
 
     /// Per-frame time and tile lengths.
