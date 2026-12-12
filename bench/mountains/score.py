@@ -70,7 +70,9 @@ def region(view, photo_rgb):
         # (bright and blue, closed over wires, connected to the top edge: shaded rock is blue-grey too)
         blue = (photo_rgb[..., 2] > photo_rgb[..., 0] + 45) & (photo_rgb.mean(2) > 135)
         blue = ndimage.binary_closing(blue, iterations=4) | blue
-        lab, _ = ndimage.label(blue)
+        # white cumulus (vv001) joins the sky it sits in: bright, near grey
+        cloud = (photo_rgb.mean(2) > 185) & (np.ptp(photo_rgb, axis=2) < 60)
+        lab, _ = ndimage.label(blue | cloud)
         top = np.unique(lab[0][lab[0] > 0])
         sky = ndimage.binary_dilation(np.isin(lab, top), iterations=1)
     else:

@@ -12,7 +12,7 @@ metric: valley-view/vv009_mountains (bench/mountains/run.sh: luminance and contr
 
 ## Goal
 
-See [docs/goals/valley-mountains-vv009.md](../../docs/goals/valley-mountains-vv009.md). Hill-climb the Wasatch as seen from the valley floor against vv009 (Lone Peak, Draper) and vv001 (Twin Peaks, West Jordan), the same way valley-view-0003 climbs Olympus against vv014.
+See [docs/goals/valley-mountains-vv009.md](../../docs/goals/valley-mountains-vv009.md). Hill-climb the Wasatch as seen from the valley floor against vv009 (Twin Peaks and Broads Fork from Draper) and vv001 (Olympus and Raymond from West Jordan), the same way valley-view-0003 climbs Olympus against vv014.
 
 ## Score command
 
