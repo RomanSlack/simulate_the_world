@@ -2,10 +2,10 @@
 id: terrain-0017
 layer: terrain
 title: "June mountain slopes as green as the photos: finer albedo source and the Gambel oak fit"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-colour2
+branch: terrain/0017-june-canopy-greenness
+claimed_at: 2026-12-11
 depends: [terrain-0016]
 metric: lower-slope CIELAB at the vv014 viewpoint vs vv014 (now L 44.7 a -2.2 b +14.0 vs L 33.5 a -9.1 b +12.6)
 ---
