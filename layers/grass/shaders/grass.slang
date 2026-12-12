@@ -47,7 +47,7 @@ struct Frame
     float4 debug;
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
-    float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried         // x: 1 shows profiles as flat colours
+    float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
 };
 
 struct Species
@@ -90,6 +90,13 @@ struct Clump
 [[vk::binding(8, 0)]] StructuredBuffer<Profile> profiles;
 [[vk::binding(9, 0)]] StructuredBuffer<Clump> clumps_ro;
 [[vk::binding(10, 0)]] Texture2D<float> depth_tex;
+// grass.emergent (ADR 0038 amendment 1): EMERGENT_N^2 cells of EMERGENT_CELL_M in anchor-local
+// (east, north) metres, centred on the anchor; per cell the tallest emergent tuft packed as
+// (height above the snow, 2 mm) << 22 | (crown radius, 1 cm) << 16 | (offset x, 1/256 cell) << 8
+// | offset y. Zero: none. Written under snow only (src/lib.rs EMERGENT_N, EMERGENT_CELL_M).
+[[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
+static const uint EMERGENT_N = 384u;
+static const float EMERGENT_CELL_M = 0.25;
 
 static const uint CAPACITY = 262144u;
 // Blades and segments per bucket (bucket 0 nearest).
@@ -337,6 +344,21 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
             // ones are buried whole, so the field is clumps and open snow, not even stubble.
             alive = alive && !(fr.snow.x > 0.0 && S.shape.x * hs < SNOW_EMERGE * fr.snow.x);
+            // The tallest emergent tuft per grid cell, for snow-ice's mounds and drift tails
+            // (atomic max of a packed key: deterministic whatever the thread order).
+            if (alive && fr.snow.x > 0.0)
+            {
+                float h_e = S.shape.x * hs * 0.8 - fr.snow.x; // leaves stand about 0.8 of their length
+                float2 g = loc.xy / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
+                if (h_e > 0.01 && all(g >= 0.0) && all(g < float(EMERGENT_N)))
+                {
+                    uint2 gc = uint2(g);
+                    float2 o = g - float2(gc);
+                    uint key = (min(uint(h_e / 0.002), 1023u) << 22u) | (min(uint(S.lean.w * hs / 0.01), 63u) << 16u) | (min(uint(o.x * 256.0), 255u) << 8u) | min(uint(o.y * 256.0), 255u);
+                    uint old;
+                    InterlockedMax(emergent[gc.y * EMERGENT_N + gc.x], key, old);
+                }
+            }
             float reach = (max(S.shape.x, S.shape.y) * hs + S.lean.w);
             float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
             // frustum: sphere of radius `reach` against the clip planes
@@ -403,6 +425,15 @@ void reset_cs(uint3 tid : SV_DispatchThreadID)
         args[b * 4u + 2u] = 0u;
         args[b * 4u + 3u] = 0u; // first instance (the vertex shader adds the bucket base)
     }
+}
+
+// Clears grass.emergent before placement (under snow only).
+[shader("compute")]
+[numthreads(256, 1, 1)]
+void emergent_clear_cs(uint3 tid : SV_DispatchThreadID)
+{
+    if (tid.x < EMERGENT_N * EMERGENT_N)
+        emergent[tid.x] = 0u;
 }
 
 // Clamp instance counts to the capacity (after placement).

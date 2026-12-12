@@ -57,6 +57,22 @@ pub const GRASS_SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba1
 pub const VIS_DEPTH: ResourceId = stw_render_core::vis::VIS_DEPTH;
 pub const CLUMPS: ResourceId = ResourceId::Shared("grass.clumps");
 pub const ARGS: ResourceId = ResourceId::Shared("grass.args");
+/// `grass.emergent` (ADR 0038 amendment 1): a storage buffer of EMERGENT_N^2 u32, the tallest
+/// emergent tuft per EMERGENT_CELL_M cell in anchor-local (east, north) metres, centred on the
+/// anchor, packed as (height above the snow, 2 mm) << 22 | (crown radius, 1 cm) << 16 |
+/// (offset x, 1/256 cell) << 8 | offset y; 0 none. Written by `grass.place` under snow only.
+pub const EMERGENT: ResourceId = ResourceId::Shared("grass.emergent");
+pub const EMERGENT_N: u32 = 384;
+pub const EMERGENT_CELL_M: f32 = 0.25;
+
+/// Where `grass.emergent` lies this frame: its anchor relative to the camera (ECEF, m) and the
+/// anchor's east and north axes (ECEF).
+#[derive(Clone, Copy, Debug)]
+pub struct EmergentFrame {
+    pub anchor_rel: [f32; 3],
+    pub basis_e: [f32; 3],
+    pub basis_n: [f32; 3],
+}
 
 pub const PASS_PLACE: &str = "grass.place";
 pub const PASS_CANOPY: &str = "grass.canopy";
@@ -191,6 +207,9 @@ struct Shared {
     /// Background builds (the anchor windows and the normal window are pure functions of
     /// their snapped position): (requested key, frame started, result).
     pending_anchor: Option<Pending<(u8, u64, u64), AnchorData>>,
+    /// This frame's `grass.emergent` placement (None until anchored); `snow` when written.
+    emergent: Option<EmergentFrame>,
+    snow: bool,
     pending_norm: Option<Pending<(u8, i64, i64), NormData>>,
     frame: u64,
     /// One long-lived thread runs the builds (spawning a thread per build cost up to 57 ms
@@ -323,6 +342,15 @@ impl Grass {
             }),
         );
         graph.import_buffer(
+            EMERGENT,
+            d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grass.emergent"),
+                size: (EMERGENT_N * EMERGENT_N * 4) as u64,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            }),
+        );
+        graph.import_buffer(
             ARGS,
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("grass.args"),
@@ -359,6 +387,8 @@ impl Grass {
             comm_profile,
             stats: GrassStats::default(),
             pending_anchor: None,
+            emergent: None,
+            snow: false,
             pending_norm: None,
             frame: 0,
             worker: Worker::new(),
@@ -397,6 +427,12 @@ impl Grass {
 
     /// Updates the anchor (and the height grid and ecology windows when it moved) and the
     /// frame uniform.
+    /// Where `grass.emergent` lies this frame (after [`Self::set_frame`]); None before the
+    /// first anchor.
+    pub fn emergent_frame(&self) -> Option<EmergentFrame> {
+        self.shared.borrow().emergent
+    }
+
     pub fn set_frame(&self, gpu: &GpuContext, f: &GrassFrame) {
         let mut s = self.shared.borrow_mut();
         s.stats.rebuilt = false;
@@ -515,6 +551,10 @@ impl Grass {
             },
             snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
         };
+        let r = origin - cam.pos;
+        let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
+        s.emergent = Some(EmergentFrame { anchor_rel: c3(r), basis_e: c3(basis.x_axis), basis_n: c3(basis.y_axis) });
+        s.snow = f.snow_depth_m > 0.0;
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
 }
@@ -656,7 +696,8 @@ struct PlacePass {
     reset: wgpu::ComputePipeline,
     place: wgpu::ComputePipeline,
     clamp: wgpu::ComputePipeline,
-    bind: Option<(u64, [wgpu::BindGroup; 3])>,
+    clear: wgpu::ComputePipeline,
+    bind: Option<(u64, [wgpu::BindGroup; 4])>,
 }
 
 fn compute(gpu: &GpuContext, m: &wgpu::ShaderModule, entry: &str) -> wgpu::ComputePipeline {
@@ -677,6 +718,7 @@ impl PlacePass {
             reset: compute(gpu, &g.module, "reset_cs"),
             place: compute(gpu, &g.module, "place_cs"),
             clamp: compute(gpu, &g.module, "clamp_cs"),
+            clear: compute(gpu, &g.module, "emergent_clear_cs"),
             bind: None,
         }
     }
@@ -700,6 +742,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             10 => wgpu::BindingResource::TextureView(&views[3]),
             11 => wgpu::BindingResource::TextureView(&views[4]),
             12 => wgpu::BindingResource::TextureView(&views[5]),
+            13 => r.binding(EMERGENT),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -714,7 +757,7 @@ fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 6] {
 
 impl Pass for PlacePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS], max_dispatches: 3 }
+        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS, EMERGENT], max_dispatches: 4 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let s = self.shared.borrow();
@@ -726,7 +769,7 @@ impl Pass for PlacePass {
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
-            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12]), mk(&self.clamp, &[6])];
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12, 13]), mk(&self.clamp, &[6]), mk(&self.clear, &[13])];
             self.bind = Some((ctx.generation, b));
         }
         let half = {
@@ -740,6 +783,11 @@ impl Pass for PlacePass {
         e.set_pipeline(&self.reset);
         e.set_bind_group(0, &b[0], &[]);
         e.dispatch_workgroups(1, 1, 1);
+        if s.snow {
+            e.set_pipeline(&self.clear);
+            e.set_bind_group(0, &b[3], &[]);
+            e.dispatch_workgroups((EMERGENT_N * EMERGENT_N).div_ceil(256), 1, 1);
+        }
         e.set_pipeline(&self.place);
         e.set_bind_group(0, &b[1], &[]);
         e.dispatch_workgroups(n.div_ceil(16), n.div_ceil(16), 1);

@@ -10,7 +10,7 @@ use glam::{DVec3, Mat4};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::field::SnowField;
-use crate::{INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
+use crate::{MOUND_DEPTH, TAIL_DEPTH, TAIL_K, TAIL_MAX_M, INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/snow.spv"));
 pub const PASS_NAME: &str = "snow_ice.cover";
@@ -20,6 +20,20 @@ pub const SURFACE: ResourceId = ResourceId::Shared("snow_ice.surface");
 /// canopy hiding, g snow albedo green, b depth / 4 m, a fresh-interception share).
 pub const GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 12;
+/// `grass.emergent` (ADR 0038 amendment 1): grass's grid of emergent tufts (stw_grass::EMERGENT,
+/// same layout: EMERGENT_N^2 u32, EMERGENT_CELL_M cells centred on grass's anchor).
+pub const GRASS_EMERGENT: ResourceId = ResourceId::Shared("grass.emergent");
+pub const EMERGENT_N: u32 = 384;
+pub const EMERGENT_CELL_M: f32 = 0.25;
+
+/// Where `grass.emergent` lies this frame (grass's anchor relative to the camera, ECEF, and the
+/// anchor's east and north axes).
+#[derive(Clone, Copy, Debug)]
+pub struct Emergent {
+    pub anchor_rel: [f32; 3],
+    pub basis_e: [f32; 3],
+    pub basis_n: [f32; 3],
+}
 /// Blend from the IMS global field into the region field over this many degrees inside the box.
 pub const EDGE_DEG: f32 = 0.1;
 
@@ -44,6 +58,12 @@ struct SnowFrame {
     off: [[u32; 4]; MAX_OCT],
     relief: [f32; 4],
     relief_off: [i32; 4],
+    egrid: [f32; 4],
+    e_anchor: [f32; 4],
+    e_basis_e: [f32; 4],
+    e_basis_n: [f32; 4],
+    wind: [f32; 4],
+    wind2: [f32; 4],
 }
 
 /// Per-frame inputs (all from the app's existing per-frame state).
@@ -60,6 +80,8 @@ pub struct SnowFrameInput {
     pub sky_w: [f32; 3],
     /// Sub-data cover detail (false: the measured field only, for A/B).
     pub detail: bool,
+    /// grass.emergent this frame (None: no grass, or not yet anchored): mounds and drift tails.
+    pub emergent: Option<Emergent>,
 }
 
 struct Shared {
@@ -68,6 +90,9 @@ struct Shared {
     region: wgpu::TextureView,
     global: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    /// grass.emergent is in the graph; else a 1-element stand-in buffer.
+    grass: bool,
+    emergent_stand_in: wgpu::Buffer,
     width: u32,
     height: u32,
 }
@@ -138,7 +163,7 @@ fn upload(gpu: &GpuContext, label: &str, format: wgpu::TextureFormat, ch: usize,
 impl SnowIce {
     /// Uploads the field (region RGBA8 and global R8 with area-mean mips, about 18 MB),
     /// imports `snow_ice.surface` and adds the pass.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: SnowField) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: SnowField, grass: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("snow_ice", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -191,7 +216,8 @@ impl SnowIce {
             texture_binding_view_dimension: None,
         });
         graph.import_texture(GROUND, ground);
-        let shared = Rc::new(Shared { pipeline, uniforms, region, global, sampler, width, height });
+        let emergent_stand_in = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("snow_ice.emergent_stand_in"), size: 16, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let shared = Rc::new(Shared { pipeline, uniforms, region, global, sampler, grass, emergent_stand_in, width, height });
         graph.add_pass(Box::new(SnowPass { shared: shared.clone(), bind: None }));
         SnowIce { shared, field, octaves: Octaves::new() }
     }
@@ -228,6 +254,26 @@ impl SnowIce {
         let k = std::env::var("STW_SNOW_RELIEF").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
         u.relief = [RELIEF_A_M * k, RELIEF_H, RELIEF_W_MAX as f32, INTERCEPT_DAYS];
         u.relief_off = RELIEF_LATTICE_OFFSET;
+        // Mounds and drift tails behind grass.emergent's tufts, along the storm's drift wind
+        // (meta.json "storm_wind", pipeline/snow/storm_wind.py): up to two modes.
+        let modes: Vec<(f32, f32)> = self.field.meta["storm_wind"]["modes"]
+            .as_array()
+            .map(|m| m.iter().filter_map(|x| Some((x["toward_deg"].as_f64()? as f32, x["share"].as_f64()? as f32))).collect())
+            .unwrap_or_default();
+        // STW_SNOW_DRIFT=0 turns them off (A/B).
+        let drift = std::env::var("STW_SNOW_DRIFT").as_deref() != Ok("0");
+        if let (Some(e), true) = (f.emergent, drift && self.shared.grass && !modes.is_empty()) {
+            let dir = |deg: f32| (deg.to_radians().sin(), deg.to_radians().cos()); // (east, north)
+            let (a, b) = (modes[0], modes.get(1).copied().unwrap_or((0.0, 0.0)));
+            let (ae, an) = dir(a.0);
+            let (be, bn) = dir(b.0);
+            u.egrid = [1.0, EMERGENT_CELL_M, EMERGENT_N as f32, TAIL_K];
+            u.e_anchor = [e.anchor_rel[0], e.anchor_rel[1], e.anchor_rel[2], TAIL_MAX_M];
+            u.e_basis_e = [e.basis_e[0], e.basis_e[1], e.basis_e[2], TAIL_DEPTH];
+            u.e_basis_n = [e.basis_n[0], e.basis_n[1], e.basis_n[2], MOUND_DEPTH];
+            u.wind = [ae, an, a.1, b.1];
+            u.wind2 = [be, bn, 0.0, 0.0];
+        }
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
     }
 }
@@ -239,7 +285,7 @@ struct SnowPass {
 
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH], writes: &[SURFACE, GROUND], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.grass { &[VIS_DEPTH, GRASS_EMERGENT] } else { &[VIS_DEPTH] }, writes: &[SURFACE, GROUND], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -258,6 +304,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
+                    wgpu::BindGroupEntry { binding: 7, resource: if sh.grass { r.binding(GRASS_EMERGENT) } else { sh.emergent_stand_in.as_entire_binding() } },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
