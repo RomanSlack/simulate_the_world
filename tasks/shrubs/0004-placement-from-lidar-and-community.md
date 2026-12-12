@@ -2,10 +2,10 @@
 id: shrubs-0004
 layer: shrubs
 title: Placement from lidar heights and the community (oak, maple, mahogany, sage)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-shrubs1
+branch: shrubs/0002-crate-and-clump-pass
+claimed_at: 2026-12-12
 depends: [shrubs-0002, data-pipeline-0012, ecology-0005]
 metric: shrubs/vv014_lower_tan_share, shrubs/vv014_clump_band
 ---
