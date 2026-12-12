@@ -1963,6 +1963,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-flowers"
+version = "0.1.0"
+
+[[package]]
 name = "stw-geology"
 version = "0.1.0"
 dependencies = [
@@ -1985,6 +1989,7 @@ dependencies = [
  "rayon",
  "stw-core-coords",
  "stw-ecology",
+ "stw-flowers",
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-render-core",

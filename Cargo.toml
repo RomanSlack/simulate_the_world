@@ -12,6 +12,7 @@ members = [
     "layers/ecology",
     "layers/flight-camera",
     "layers/geology",
+    "layers/flowers",
     "layers/grass",
     "layers/lighting-gi",
     "layers/materials",

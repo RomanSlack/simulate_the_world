@@ -21,6 +21,13 @@ Late June, Salt Lake Valley floor, 1,300 to 1,400 m, pre-settlement:
 | Needle-and-thread (HECO26) | 0.25 / 0.3-0.6 m | involute leaves, long awns | mostly cured | USDA Plant Guide HECO26 |
 | Basin wildrye (LECI4) | 0.6-0.9 / 1-2 m | large coarse bunch, crown 0.3-0.6 m | green with cured heads | USDA Plant Guide LECI4 |
 | Saltgrass (DISP) | 0.1-0.2 m | rhizomatous sod | green | USDA Plant Guide DISP |
+| Cheatgrass (BRTE), introduced annual | 0.1 / 0.15-0.5 m | many fine tillers, drooping panicles | cured straw; red-purple in early June | FEIS Bromus tectorum; dated photos h049, h050 (Ensign Peak, 8 June 2024) |
+
+**Current state, not pre-settlement (grass-0004).** The owner's view is dated 2012 and the owner asked for cheatgrass: the steppe and oak-understory profiles now carry cheatgrass as their slot-0 "carpet" species (0.45 and 0.35 of clumps), in patches from a planet-fixed field (1 to 17 m octaves), not an even sprinkle. Pre-settlement communities would drop it.
+
+**Phenology by date (grass-0004, ADR 0039).** Each species has green-up, curing start and fully cured days at 1,500 m (shifted 3.3 days per 100 m, Hopkins' law, as the forbs), a share of standing dead from earlier seasons, and a curing colour (cheatgrass red-purple). `species::leaf_state(species, doy, elev)` gives the dry share and dry colour; the app passes the world clock's day of year every frame and the tables are rewritten when the day or the anchor's elevation changes. Dates: cheatgrass green 55, curing 140 to 170 (FEIS); bluebunch 75, 170 to 205; Sandberg 60, 140 to 165 (USDA Plant Guides: "cures by early summer"); the exact days are fits to those descriptions, not measurements.
+
+**Bare openings (grass-0004).** A gap field (0.55 to 8.8 m octaves) removes clumps where it is under a threshold set from a target bare share (steppe 0.22, oak understory 0.15, saline 0.30, wet 0.05; ESD ground cover for these sites not yet looked up: UNVERIFIED); interspace ground is the dry bench loam colour 10YR 6/2.
 
 Cover and spacing: the curated reference set (`$STW_DATA/refs/valley-view/grass/targets/`, wide-native-field group, East Butte ID series by Matt Lavin, CC BY-SA) shows near-continuous foliar cover from a standing eye (60 to 90 %, almost no bare soil visible beyond about 5 m), basal spacing 20 to 50 cm, seed heads standing above the leaves, a field that leans one way in the wind, and a mix of grey-green living leaves with golden-tan cured culms. Measured ground-band statistics of that group: CIELAB of the lower 45 % L 52.9, a* -0.8, b* 27.6 (tools/ground_lab.py; north-of-slc group L 51.0, a* 1.7, b* 20.5); texture (mean |Laplacian| / mean luma) 0.274 (tools/ground_score.py, 34 tiles).
 

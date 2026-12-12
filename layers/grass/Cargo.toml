@@ -18,6 +18,7 @@ stw-procgen-core = { path = "../procgen-core" }
 stw-terrain = { path = "../terrain" }
 stw-ecology = { path = "../ecology" }
 stw-water-rivers = { path = "../water-rivers" }
+stw-flowers = { path = "../flowers" }
 
 [lints]
 workspace = true

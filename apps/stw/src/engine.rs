@@ -1207,7 +1207,10 @@ impl Engine {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m });
+            // the world clock's date (ADR 0039): grass curing and forb bloom
+            let (y, mo, dd, hh, mi, _) = self.utc;
+            let doy = day_of_year(y, mo, dd) as f32 + (hh as f32 + mi as f32 / 60.0) / 24.0;
+            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, day_of_year: doy });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
 
@@ -1417,6 +1420,13 @@ fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot
         graph.set_timing_group(name, clouds_pass::TIMING_GROUP);
     }
     Ok(state)
+}
+
+/// Day of year, 1 = 1 January.
+fn day_of_year(y: i32, mo: u32, d: u32) -> u32 {
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    days[..(mo as usize).saturating_sub(1)].iter().sum::<u32>() + d
 }
 
 fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {

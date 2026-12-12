@@ -135,6 +135,9 @@ pub struct GrassFrame<'a> {
     /// Snow depth at the camera (m; 0 without snow). Blade parts below it are not drawn
     /// (ADR 0038; the field is 1 km, the grass domain 50 m).
     pub snow_depth_m: f32,
+    /// Day of year of the world clock (ADR 0039; UTC date, fraction allowed): curing of
+    /// the grasses and bloom of the forbs (grass-0004, flowers-0002).
+    pub day_of_year: f32,
 }
 
 /// Tunables that are not data (README "LOD").
@@ -199,6 +202,10 @@ struct Shared {
     /// Apply background builds a fixed number of frames after they start (headless and
     /// bench: reproducible); off: as soon as they are ready (windowed: never blocks).
     deterministic: bool,
+    /// (day of year x 4, elevation / 25 m) the species and profile tables were written for.
+    season: Option<(i32, i32)>,
+    cell_area: f64,
+    h_ref_m: f32,
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -304,8 +311,8 @@ impl Grass {
         });
         let species = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("grass.species"),
-            contents: bytemuck::cast_slice(&species::species_gpu()),
-            usage: wgpu::BufferUsages::STORAGE,
+            contents: bytemuck::cast_slice(&species::species_gpu(176.0, stw_flowers::REF_ELEV_M)),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
         let profiles = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("grass.profiles"),
@@ -363,6 +370,9 @@ impl Grass {
             frame: 0,
             worker: Worker::new(),
             deterministic: true,
+            season: None,
+            cell_area: 0.0,
+            h_ref_m: 0.0,
         }));
         if let Some(v) = std::env::var_os("STW_GRASS_DEBUG") {
             shared.borrow_mut().opts.debug_profiles = true;
@@ -453,6 +463,15 @@ impl Grass {
         s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
         if s.stats.rebuild_ms > 5.0 && s.frame > 1 {
             eprintln!("grass: set_frame windows {:.1} ms at frame {} (anchor applied {})", s.stats.rebuild_ms, s.frame, s.stats.rebuilt);
+        }
+        // Season (ADR 0039): species and profile tables follow the world date and the
+        // anchor's elevation; rewritten when either moves by a day or 25 m.
+        let elev = s.h_ref_m;
+        let key = ((f.day_of_year * 4.0).round() as i32, (elev / 25.0).round() as i32);
+        if s.season != Some(key) {
+            gpu.queue.write_buffer(&s.species, 0, bytemuck::cast_slice(&species::species_gpu(f.day_of_year, elev)));
+            gpu.queue.write_buffer(&s.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(s.cell_area, f.day_of_year, elev)));
+            s.season = Some(key);
         }
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
@@ -628,7 +647,11 @@ impl Shared {
             let (cx, cy, ang) = stw_planet_shape::cell_metrics(stw_planet_shape::CellKey::new(face, CLUMP_LEVEL, (i0 >> 6) as u32, (j0 >> 6) as u32));
             cx * cy * ang.sin()
         };
-        gpu.queue.write_buffer(&self.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(cell_area)));
+        self.cell_area = cell_area;
+        // ellipsoidal height of the anchor ground: the geoid is about -17 m here, well
+        // inside the 25 m rewrite step
+        self.h_ref_m = d.h_ref as f32;
+        self.season = None; // profiles and species are rewritten for the new anchor this frame
         self.anchor = Some(Anchor { face, i0, j0, off });
         self.stats.rebuilt = true;
         self.stats.rebuilds += 1;
