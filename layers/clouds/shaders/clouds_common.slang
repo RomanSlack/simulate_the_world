@@ -18,7 +18,7 @@
 // reads 15 words per noise octave at addresses that are the same for the whole dispatch;
 // from a storage buffer each one was a per-thread memory load. CL_PARAM_VEC4 = PARAM_WORDS
 // rounded up to whole uint4 (gpu.rs PARAM_VEC4, checked by a test).
-static const uint CL_PARAM_VEC4 = 177u;
+static const uint CL_PARAM_VEC4 = 211u;
 struct ClParamBlock
 {
     uint4 v[CL_PARAM_VEC4];
@@ -131,9 +131,30 @@ float cl_inv_cdf(float u)
     return lerp(cl_tables[CL_TABLE_INV + i], cl_tables[CL_TABLE_INV + i + 1u], f);
 }
 
+// clouds-0021 (ADR 0041 A, prototype; params word 28 = CloudParams::org_strength, 0 = off): the
+// snapshot cover shifted in logit space by the organisation field, 64/32/16 km octaves of
+// coverage-space noise (records after the billow octaves), each faded in by footprint like the
+// coverage octaves. GPU only for now: the CPU reference and the calibration ignore it.
+float cl_org_cover(uint l, float3 dcov, float fc, float fp)
+{
+    float k = cl_pf(27u + 1u);
+    if (k == 0.0 || fc <= 0.0 || fc >= 1.0) return fc;
+    uint base = CL_OCT + 45u * CL_OCT_WORDS + l * 3u * CL_OCT_WORDS;
+    float g = 0.0;
+    for (uint j = 0u; j < 3u; j++)
+    {
+        float w = cl_weight(64000.0 / float(1u << j), fp);
+        if (w > 0.0) g += w * cl_octave(base + j * CL_OCT_WORDS, dcov);
+    }
+    float x = log(fc / (1.0 - fc)) + k * g;
+    return 1.0 / (1.0 + exp(-x));
+}
+
 // Coverage probability of layer l (noise.rs CloudNoise::coverage).
 float cl_coverage(uint l, float3 dcov, float fc0, float fc, float2 off, float fp)
 {
+    fc0 = cl_org_cover(l, dcov, fc0, fp);
+    fc = cl_org_cover(l, dcov, fc, fp);
     // clouds-0011: no local arrays here (naga spills a runtime-indexed local array to memory
     // and zero-initialises it at kernel entry; with every call site inlined that was most of
     // the march's cost). Wavelengths are 8000 m / 2^k, exact in f32.
