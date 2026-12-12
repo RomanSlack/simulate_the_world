@@ -57,3 +57,32 @@ Clocks are low in paced runs, so their times are not comparable to the unpaced t
 - **At 60 Hz, 10% of spin frames still miss a vsync.** CPU frame p99 is 12 to 13 ms there.
 - **Next candidates:** the request sort and allocation loop over up to 8,192 requests, and the page-request pass. Both scale with how much new ground a 240 deg/s turn reveals.
 - **Repro:** `apps/stw --headless --stand 40.684627,-111.79797,145.627,14.637 --eye 5 --fov 16.342 --size 1920x1285 --utc 2008-06-12T00:52 --materials analytic --trees --forest --input-script apps/stw/scripts/spin.txt --pace 1000 --stats S.jsonl`, then `layers/terrain/tools/spin_hitch.py DIR`.
+
+## Residual, investigated (2026-12-12, after the lead's follow-up)
+
+**Present, 4 ms on hitch frames.** There is no blocking readback on the frame path. In the headless replay, `present_ms` is the emulated present: `poll(Wait)` for the GPU frame plus sleep to vblank. It tracks the GPU frame time with correlation 0.96. The only `map_async` calls on the frame path (sky SH9, camera-optics histogram, recorder) use `PollType::Poll`, and the horizon `read_out` is used only by horizon-bench.
+
+So present is GPU frame time, serialised because the app defaults to `--frame-latency 1`. It is 3.2 ms on hitch frames against 1.8 ms on normal frames. The growth is spread over conifers (+0.3), terrain (+0.3), lighting.sun (+0.3), broadleaf (+0.2) and materials (+0.15): more new content in view during a turn, not one pass. `--frame-latency 2` would overlap CPU and GPU in the window (one more frame of input lag). It is not testable headless; worth a 4070 window check.
+
+**Residency, 3 to 3.6 ms on hitch frames.** Probed per section:
+- The generation request loop takes up to 4 to 6 ms on frames at the 4,096-job cap, about 1 us per job: hash lookups, `alloc`, page lookups.
+- The sort of 8,192 requests takes 0.75 ms.
+- The page events take 0.03 to 1.4 ms.
+- `take_tile` scans that fail (pool short) take 2 to 3 ms, but only on 10 of 1,200 spin frames.
+
+Two experiments, logged in experiments.jsonl:
+- **Bounding the steal search:** inside noise; reverted (the change: a `tile_miss` count of consecutive misses, reset per read-back frame, caps the scan at one circle).
+- **Generation cap 2,048:** residency p99 drops 1 ms and wall p99 by 1 to 2 ms, but missing nodes during the turn rise 65% and near-missing p99 goes from 12 to 22. That is a quality trade, so not adopted.
+
+**What would move it:**
+- (a) Make the per-job CPU path cheaper: a direct-indexed resident table instead of `FxHashMap<CellKey, u32>`, and the request sort replaced by GPU-side ordering (selection already emits coarse first).
+- (b) Move allocation onto the GPU; a bigger change.
+- (c) Frame latency 2 in the window.
+
+The two hot spots are measured per job; neither is a bug.
+
+**vv014 still repro** (for the terrain-0027 determinism criterion):
+
+`stw --headless --no-hud --materials analytic --trees --forest --stand 40.684627,-111.79797,145.627,14.637 --eye 5 --fov 16.342 --size 1920x1285 --utc 2008-06-12T00:52 --shots 0 --warm 320 --shots-dir DIR`
+
+Run it twice and diff. Two identical runs differ by 3.7% of pixels over 4 codes.
