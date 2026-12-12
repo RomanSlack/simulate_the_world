@@ -164,6 +164,13 @@ Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float
 // per cell area at most, each kept with probability pe. A crown covers a pixel when the test
 // point T = p + t (t in the plane) lies in the crown's ellipse: radius rho across, rho / cosa
 // along the in-plane axis a. Returns 1 on a hit and the offset of T from the nearest centre.
+// CPU twin: `lattice_m` in src/lib.rs (the jittered lattice covers more than Poisson points).
+float lattice_m(float target, float pe)
+{
+    float a = 0.4 * pe;
+    return a < 1e-4 ? target : (-1.0 + sqrt(1.0 + 4.0 * a * target)) / (2.0 * a);
+}
+
 struct CrownHit
 {
     float hit;
@@ -282,6 +289,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         lp.sub = u - ui;
                         uint no = uint(F.cam_frac.w);
                         float var_all = 0.0, var_kept = 0.0, z = 0.0;
+                        float3 gz = float3(0.0, 0.0, 0.0);
                         for (uint o = 0u; o < no; o++)
                         {
                             float amp = asfloat(F.off[o].w);
@@ -293,15 +301,21 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 OctaveSeed3 os;
                                 os.s = F.oct[o].xyz;
                                 os.off = F.off[o].xyz;
-                                z += amp * mk * gnoise3(lp, F.oct[o].w, os).x;
+                                float4 gn = gnoise3(lp, F.oct[o].w, os);
+                                z += amp * mk * gn.x;
+                                gz += amp * mk * gn.yzw;
                             }
                         }
                         float keep = sqrt(var_kept / max(var_all, 1e-12));
                         if (keep > 1e-3)
                         {
-                            float zn = z * F.refl.w / sqrt(var_kept);
+                            float norm = F.refl.w / sqrt(var_kept);
+                            float zn = z * norm;
                             float zt = phi_inv(1.0 - occ_mean);
-                            float fine = smoothstep(zt - F.shape.x, zt + F.shape.x, zn);
+                            // Edge no sharper than the pixel: the normalized noise changes by
+                            // |grad| x footprint across one pixel (gradient per 2^-8 m unit).
+                            float hw = max(F.shape.x, 0.5 * length(gz) * norm * 256.0 * foot);
+                            float fine = smoothstep(zt - hw, zt + hw, zn);
                             occ = lerp(occ_mean, fine, keep);
                         }
                     }
@@ -357,7 +371,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float3 av = normalize(v - n * cv + up * 1e-4);
                         float cva = max(cv, 0.05);
-                        float rv = min(sqrt(-log(max(fr.gv, 1e-4)) * cva / (PI * lam)), F.crowns.x * cva);
+                        float rv = min(sqrt(lattice_m(-log(max(fr.gv, 1e-4)), pe) * cva / (PI * lam)), F.crowns.x * cva);
                         float3 tvv = -form.z * (up - v * (un / cva));
                         float3 uu = p * 256.0 + F.cam_frac.xyz;
                         float3 ufl = floor(uu);
@@ -376,7 +390,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float lit = 0.0;
                             if (cl > 0.05 && fr.kg > 1e-4)
                             {
-                                float rl = min(sqrt(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)) * cl / (PI * lam)), F.crowns.x * cl);
+                                float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
                                 float3 tl = -form.z * (up - l * (un / cl));
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe);

@@ -85,18 +85,28 @@ pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
 /// radius `r` (capped at one per cell). The view ellipses (projections of the crowns along the
 /// view, radius `rv` across, `rv / cos` along) cover 1 - gv of the plane; the shadow ellipses
 /// leave kg / gv of the visible ground lit (independent placement: Boolean model). Returns
-/// (pe, rv, rl).
+/// (pe, rv, rl). The Boolean relation is corrected for the lattice's regularity ([`lattice_m`]).
 pub fn crown_radii(c_in: f32, r: f32, gv: f32, kg: f32, cos_v: f32, cos_l: f32) -> (f32, f32, f32) {
     let cell2 = CROWN_CELL_M * CROWN_CELL_M;
     let lam = (-(1.0 - c_in.min(0.999)).ln() / (std::f32::consts::PI * r * r)).min(1.0 / cell2);
+    let pe = lam * cell2;
     let cv = cos_v.max(0.05);
-    let rv = (-(gv.max(1e-4)).ln() * cv / (std::f32::consts::PI * lam)).sqrt().min(CROWN_CELL_M * cv);
+    let rv = (lattice_m(-(gv.max(1e-4)).ln(), pe) * cv / (std::f32::consts::PI * lam)).sqrt().min(CROWN_CELL_M * cv);
     let rl = if cos_l > 0.05 && kg > 1e-4 {
-        (-((kg / gv.max(1e-4)).clamp(1e-4, 1.0)).ln() * cos_l / (std::f32::consts::PI * lam)).sqrt().min(CROWN_CELL_M * cos_l)
+        (lattice_m(-((kg / gv.max(1e-4)).clamp(1e-4, 1.0)).ln(), pe) * cos_l / (std::f32::consts::PI * lam)).sqrt().min(CROWN_CELL_M * cos_l)
     } else {
         0.0
     };
-    (lam * cell2, rv, rl)
+    (pe, rv, rl)
+}
+
+/// Boolean-model parameter m (cover 1 - exp(-m)) to draw on the jittered lattice: a jittered
+/// lattice is more regular than Poisson points and covers more, measured (Monte Carlo, 4,000
+/// points per case, pe 0.25 to 1, m 0.1 to 2.5) as an effective m' = m + 0.4 pe m^2 (within 0.03
+/// of cover). Returns the m whose m' is `target`.
+pub fn lattice_m(target: f32, pe: f32) -> f32 {
+    let a = 0.4 * pe;
+    if a < 1e-4 { target } else { (-1.0 + (1.0 + 4.0 * a * target).sqrt()) / (2.0 * a) }
 }
 
 /// Half width of the clump edge in normalized noise units (sharp crown and stand edges).
