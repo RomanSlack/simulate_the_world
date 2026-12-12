@@ -2,7 +2,7 @@
 id: snow-ice-0002
 layer: snow-ice
 title: Fresh 30 cm snow on the Valley View scene at sunrise, then a snow photo scorecard
-status: claimed
+status: review
 owner: claude-agent-snow2
 branch: snow-ice/0002-fresh-snow-valley
 claimed_at: 2026-12-12
@@ -27,3 +27,7 @@ Owner request (2026-12-12): the Valley View scene on a winter morning just after
 - Scorecard runs in one command on at least 3 reference photos and reports the snow terms.
 - Each kept change moves a scorecard term beyond noise; regressions reported.
 - Snow depth varies with elevation and aspect from data (SNODAS), fresh-snow albedo about 0.9 visible with a sourced spectral shape; rules 4 and 9 respected.
+
+## Status (2026-12-12, end of first session)
+
+Done: three shots and v2 (gallery 1450 to 1458), bench/snow scorecard with 10 references, snow apart from soil detail, micro-relief, shedding at any cover, ADR 0038 accepted, snow_ice.ground, grass burial; merge checks within noise. Next (separate tasks): the stand reads snow_ice.ground (forest1), broadleaf leaf-off, wind scouring of ridges, sparkle, snow-aware metering (camera-optics), alpenglow sun colour (atmosphere, pending the libRadtran comparison).
