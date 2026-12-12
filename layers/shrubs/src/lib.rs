@@ -46,17 +46,18 @@ pub const THICKET_COVER_IN: f32 = 0.92;
 /// Clump octaves w: wavelength 2^(w - 8) m, 2 to 64 m (clones 7 to 18 m across, 28 to 107 m
 /// apart, Chalmers et al. 2015).
 pub const OCT_W: std::ops::RangeInclusive<u32> = 9..=14;
-/// Amplitude grows as wavelength^OCT_EXPONENT (as the stand; UNVERIFIED, to be fitted to
-/// the 1 m CHM's patch spectrum).
-pub const OCT_EXPONENT: f32 = 0.5;
+/// Amplitude grows as wavelength^OCT_EXPONENT (UNVERIFIED, to be fitted to the 1 m CHM's
+/// patch spectrum). 0.35 (the stand uses 0.5) puts more energy in 2 to 8 m: ragged edges.
+pub const OCT_EXPONENT: f32 = 0.35;
 /// RMS of procgen-core's gnoise3 (the stand's measured value).
 pub const GNOISE3_RMS: f32 = 0.3046;
 /// Patch edge half-width in units of the normalized noise.
 pub const EDGE_HALF_WIDTH: f32 = 0.35;
-/// Terrain shift of the patch threshold (noise standard deviations): concavity at
-/// [`CONCAVITY_SPACING_M`] per 1 m of depth, and the aspect within the cell (north faces
+/// Terrain shift of the patch threshold (noise standard deviations): concavity as depth over
+/// ring spacing (12 m near, 4 px far), times this per 1 m at 12 m, so the patches run down
+/// the drainages as stringers at every range; and the aspect within the cell (north faces
 /// denser; the cell mean already carries the measured aspect effect, rule 4).
-pub const TOPO_CONCAVITY: f32 = 0.8;
+pub const TOPO_CONCAVITY: f32 = 1.2;
 pub const TOPO_ASPECT: f32 = 2.0;
 pub const CONCAVITY_SPACING_M: f32 = 12.0;
 /// Crowns are drawn one by one from this radius in pixels (statistics below, blended).
@@ -78,6 +79,9 @@ pub const SAGE_RGB: [f32; 3] = [0.12, 0.12, 0.087];
 pub const H_SHRUB_LOW_M: f32 = 1.3; // 0.5 to 2 m
 pub const H_2_3_M: f32 = 2.5;
 pub const H_3_6_M: f32 = 4.5;
+/// Over 6 m in thicket communities: bigtooth maple and box elder to about 10 m (UNVERIFIED
+/// class mean, to be read from the CHM's distribution).
+pub const H_GT6_M: f32 = 9.0;
 
 /// The shrub form of an ecology community (by its BpS name).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,18 +153,28 @@ pub fn fallback_cover(q16: &[u16], thicket: bool) -> f32 {
     if thicket { 1.0 - (1.0 - q(0)) * (1.0 - shrub) } else { shrub }
 }
 
-/// Canopy share of a cell from its lidar texel (r 0.5-3 m, g 3-6 m, b 2-3 m, shares) and the
-/// community's thicket weight. CPU twin of `cell_share` in `shaders/shrubs.slang`.
-pub fn canopy_share(r: f32, g: f32, thicket: f32) -> f32 {
-    (r + g * thicket).min(1.0)
+/// Canopy share of a cell from its lidar texel (r 0.5-3 m, g 3-6 m, b over 6 m, shares) and
+/// the community's thicket weight: thicket communities give this layer all their woody canopy
+/// (the stand leaves them), others the 0.5 to 3 m share only. CPU twin of the shader's s_lidar.
+pub fn canopy_share(r: f32, g: f32, b: f32, thicket: f32) -> f32 {
+    (r + (g + b) * thicket).min(1.0)
 }
 
-/// Mean crown height (m) from the lidar texel; twin of `cell_height` in the shader.
-pub fn crown_height(r: f32, g: f32, b: f32, thicket: f32) -> f32 {
-    let low = (r - b).max(0.0);
-    let gt = g * thicket;
-    let w = low + b + gt;
-    if w < 1e-4 { H_SHRUB_LOW_M } else { (low * H_SHRUB_LOW_M + b * H_2_3_M + gt * H_3_6_M) / w }
+/// Lidar class heights (m), the shader's H_CLASS: 0.5-2, 2-3, 3-6, over 6.
+pub const H_CLASS: [f32; 4] = [H_SHRUB_LOW_M, H_2_3_M, H_3_6_M, H_GT6_M];
+
+/// Class shares of the drawn canopy (normalised) from a texel: (0.5-2, 2-3, 3-6, over 6).
+pub fn class_shares(r: f32, g: f32, b: f32, h23: f32, thicket: f32) -> [f32; 4] {
+    let q = [(r - h23).max(0.0), h23, g * thicket, b * thicket];
+    let t: f32 = q.iter().sum::<f32>().max(1e-4);
+    q.map(|x| x / t)
+}
+
+/// Mean crown height and the shadow-weighted height E[h^2] / E[h] (m); twin of hbar, hshadow.
+pub fn crown_heights(q: [f32; 4]) -> (f32, f32) {
+    let hbar: f32 = (0..4).map(|k| q[k] * H_CLASS[k]).sum();
+    let h2: f32 = (0..4).map(|k| q[k] * H_CLASS[k] * H_CLASS[k]).sum();
+    (hbar, h2 / hbar.max(0.1))
 }
 
 /// Jittered-lattice correction (the stand's `lattice_m`): the mean crown count m per cell
@@ -207,21 +221,21 @@ pub struct ShrubCover {
     pub cj0: u32,
     pub ni: u32,
     pub nj: u32,
-    /// RGBA8 per cell (little-endian u32: r low byte), row-major j then i.
+    /// RGBA8 per cell (little-endian u32: r low byte), row-major j then i; `tools/build_cover.py`.
     pub texels: Vec<u32>,
 }
 
 impl ShrubCover {
     pub fn default_dir() -> PathBuf {
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        std::env::var_os("STW_SHRUBS_COVER").map(PathBuf::from).unwrap_or_else(|| data.join("derived/shrubs/cover/v1"))
+        std::env::var_os("STW_SHRUBS_COVER").map(PathBuf::from).unwrap_or_else(|| data.join("derived/shrubs/cover/v2"))
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
         let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| format!("{}: {e}", dir.display()))?)
             .map_err(|e| e.to_string())?;
-        if idx["format"].as_str() != Some("stw-shrubs-cover/1") || idx["level"].as_u64() != Some(18) {
-            return Err(format!("{}: not stw-shrubs-cover/1 at level 18", dir.display()));
+        if idx["format"].as_str() != Some("stw-shrubs-cover/2") || idx["level"].as_u64() != Some(18) {
+            return Err(format!("{}: not stw-shrubs-cover/2 at level 18", dir.display()));
         }
         let g = |k: &str| idx[k].as_u64().map(|v| v as u32).ok_or(format!("index.json: no {k}"));
         let (face, ci0, cj0, ni, nj) = (g("face")?, g("ci0")?, g("cj0")?, g("ni")?, g("nj")?);
@@ -233,13 +247,14 @@ impl ShrubCover {
         Ok(Self { face, ci0, cj0, ni, nj, texels })
     }
 
-    /// Texel of level-18 cell (ci, cj) on `face` as (r, g, b, a) in [0, 1]; None outside.
+    /// Texel of level-18 cell (ci, cj) on `face` as shares (0.5-3 m, 3-6 m, over 6 m, 2-3 m);
+    /// None outside the grid or without data.
     pub fn cell(&self, face: u32, ci: u32, cj: u32) -> Option<[f32; 4]> {
         if face != self.face || ci < self.ci0 || cj < self.cj0 || ci - self.ci0 >= self.ni || cj - self.cj0 >= self.nj {
             return None;
         }
         let t = self.texels[((cj - self.cj0) * self.ni + (ci - self.ci0)) as usize];
-        Some(std::array::from_fn(|k| ((t >> (8 * k)) & 255) as f32 / 255.0))
+        (t != 0).then(|| [(t & 255) as f32 / 255.0, ((t >> 8) & 255) as f32 / 255.0, ((t >> 16) & 255) as f32 / 255.0, ((t >> 24) & 127) as f32 / 127.0])
     }
 }
 
@@ -275,6 +290,16 @@ mod tests {
             let mean = s * c + (1.0 - s) * k * gap;
             assert!((mean - a).abs() < 1e-5 || gap <= GAP_RATIO[0] * a + 1e-6 || c >= CANOPY_RATIO[1] * THICKET_RGB[1] - 1e-6, "{a} {s} {k}: {mean}");
         }
+    }
+
+    #[test]
+    fn heights_from_classes() {
+        let q = class_shares(0.2, 0.26, 0.10, 0.14, 1.0);
+        assert!((q.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+        let (hbar, hs) = crown_heights(q);
+        assert!(hbar > 3.0 && hbar < 6.0 && hs > hbar, "{hbar} {hs}");
+        assert!((canopy_share(0.2, 0.26, 0.1, 1.0) - 0.56).abs() < 1e-6);
+        assert!((canopy_share(0.2, 0.26, 0.1, 0.0) - 0.2).abs() < 1e-6);
     }
 
     #[test]
