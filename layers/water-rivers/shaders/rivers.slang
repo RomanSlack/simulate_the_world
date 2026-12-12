@@ -128,11 +128,11 @@ float ww_hash01(float k)
 }
 
 // E[a^2] / E[a] of the soft foam as a function of its mean (tools/aeration_calib.py fit, max
-// error 0.016; near/far brightness within 2.1%): the foam albedo rises with a, so a prefiltered texel shades with this instead of
+// error 0.010): the foam albedo rises with a, so a prefiltered texel shades with this instead of
 // its mean to keep the near-field brightness (ADR 0010, rule 4).
 float ww_albedo_weight(float mean_a)
 {
-    return saturate(0.492 + 0.529 * sqrt(mean_a));
+    return saturate(0.541 + 0.485 * sqrt(mean_a));
 }
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
@@ -193,13 +193,14 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
         float n_c = k_c > 0.0 ? k_c * gnoise(sc / float2(1.2, 0.2), 63u).x : 0.0;
         float n_f = k_f > 0.0 ? k_f * gnoise(sc / float2(0.4, 0.07), 65u).x : 0.0;
         float n = (n_C + n_c + n_f) * rsqrt(1.0 + k_c * k_c + k_f * k_f);
-        // lace lines on the coarse and middle octaves, broken and varied in width by the fine one
-        float v_lace = -abs((n_C + n_c) * rsqrt(1.0 + k_c * k_c)) + 0.5 * n_f;
+        // lace lines on the coarse octave, broken and varied in width by the middle and fine ones
+        float v_lace = -abs(n_C) + 0.6 * 0.70710678 * (n_c + n_f);
+        float e_lace = sqrt(0.5 * (k_c * k_c + k_f * k_f));
         // Soft, translucent foam: aer = 1 - exp(-(v - th) / WW_EDGE) past a threshold th that
         // keeps the mean at p (tables below). Thin foam in the tails gathers on broken lines
         // (long along-flow lace); dense cores use n itself (patches with holes).
         float pc = min(p, WW_P_CAP);
-        float th_lace = lerp(ww_soft_th(pc, 0), ww_soft_th(pc, 1), pow(k_f, 1.6));
+        float th_lace = lerp(ww_soft_th(pc, 0), ww_soft_th(pc, 1), pow(e_lace, 1.6));
         float a_lace = 1.0 - exp(-max(v_lace - th_lace, 0.0) / WW_EDGE);
         float a_body = 1.0 - exp(-max(n - ww_soft_th(pc, 2), 0.0) / WW_EDGE);
         float a_soft = lerp(a_lace, a_body, smoothstep(0.15, 0.5, p));
@@ -211,19 +212,19 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
 
 // Thresholds for the soft foam transfer 1 - exp(-max(v - th, 0) / WW_EDGE) whose mean over
 // the plane is p, on a grid uniform in sqrt(p) (node i: p = (i / 16)^2): body v = n, the
-// normalised three-octave sum (sd 0.216); lace v = -|coarse + middle| + 0.5 fine, at the fine
-// octave's full weight (LACE1) and faded out (LACE0), blended by k_f^1.6 (fit; mean within 7%
-// of p through the fade, 1% at its ends). Measured on 1e6 to 2e6 samples of the numpy twin
+// normalised three-octave sum (sd 0.216); lace v = -|coarse| + 0.6 (middle + fine) / sqrt 2,
+// with both breaking octaves at full weight (LACE1) and faded out (LACE0), blended by e^1.6,
+// e = sqrt((k_c^2 + k_f^2) / 2) (fit; mean within 9% of p through the fade, 1% at its ends). Measured on 1e6 to 2e6 samples of the numpy twin
 // (tools/aeration_calib.py); the lookup keeps the mean within 0.007 of p up to
 // WW_P_CAP = (15 / 16)^2, above which the result ramps linearly to 1 (exact in the mean).
 static const float WW_EDGE = 0.08;
 static const float WW_P_CAP = 0.87890625;
 static const float WW_TH_BODY[16] = { 0.8312, 0.5038, 0.4017, 0.3295, 0.2702, 0.2177, 0.1692, 0.1231,
                                       0.0781, 0.0331, -0.0129, -0.0613, -0.1138, -0.1736, -0.2465, -0.3507 };
-static const float WW_TH_LACE1[16] = { 0.3071, 0.1504, 0.0928, 0.0482, 0.0103, -0.0244, -0.0575, -0.0897,
-                                       -0.1220, -0.1551, -0.1898, -0.2274, -0.2693, -0.3186, -0.3813, -0.4756 };
-static const float WW_TH_LACE0[16] = { 0.0, -0.0135, -0.0279, -0.0430, -0.0592, -0.0765, -0.0951, -0.1153,
-                                      -0.1373, -0.1614, -0.1883, -0.2188, -0.2544, -0.2975, -0.3536, -0.4391 };
+static const float WW_TH_LACE1[16] = { 0.4356, 0.1963, 0.1252, 0.0732, 0.0296, -0.0095, -0.0464, -0.0821,
+                                       -0.1176, -0.1538, -0.1916, -0.2321, -0.2770, -0.3292, -0.3945, -0.4908 };
+static const float WW_TH_LACE0[16] = { 0.0, -0.0142, -0.0292, -0.0451, -0.0622, -0.0803, -0.0998, -0.1205,
+                                       -0.1427, -0.1666, -0.1930, -0.2231, -0.2587, -0.3023, -0.3591, -0.4416 };
 
 // table: 0 lace with the fine octave faded, 1 lace at full weight, 2 body
 float ww_soft_th(float p, int table)
