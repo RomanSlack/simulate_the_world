@@ -13,8 +13,8 @@
 //             bedding-plane treads and joint-block risers (normals, qz_stairs)
 //   joints    two sets across the beds (2.0 m and 3.5 m), dark cracks along half their length,
 //             and every 14 to 16 m open fractures, 0.6 m dark lines along a third of theirs
-//   lichen    grey crust over half the surface in 0.25 to 4 m patches, 4 times as long down
-//             the vertical (it follows the seeps). geology's end member
+//   lichen    grey crust over half the surface in 0.25 to 4 m patches. Only the 4 m seep field stretches down
+//             the vertical. Geology's end member
 //             is half grey foliose lichen and half iron-stained quartz (build_rock.py
 //             LAB_CHROMA, USGS splib07b in Sentinel-2 bands), so the two ends are those
 //             spectra over their mean and the patches keep the mean exactly
@@ -443,18 +443,17 @@ QzOut quartzite_eval(QzIn i)
     // ---- lichen: half the surface, patches 0.25 to 4 m (octaves w 6, 8, 10)
     // (explicit octaves: as loops over w = 6 + 2k these two terms took 17 ms on the L40S)
     bool l_on = (i.off & QZ_OFF_LICHEN) == 0u;
-    float2 l6 = l_on ? qz_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp) : float2(0.0, 0.0);
-    float2 l8 = l_on ? qz_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp) : float2(0.0, 0.0);
+    float2 l6 = l_on ? qz_octave(i.q, 6u, QZ_SLOT_LICHEN, fp) : float2(0.0, 0.0);
+    float2 l8 = l_on ? qz_octave(i.q, 8u, QZ_SLOT_LICHEN + 1u, fp) : float2(0.0, 0.0);
     float2 l10 = l_on ? qz_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp) : float2(0.0, 0.0);
-    float vl = 0.125 * l6.x + 0.5 * l8.x + 2.0 * l10.x; // weight cell / 2: more on the larger patches
-    float al = 0.125 * l6.y + 0.5 * l8.y + 2.0 * l10.y;
-    // Patch edges sharp where the patches are resolved (the transition a fixed share of the
-    // resolved spread); where only the 4 m octave is, it shifts the lichen share softly
-    // (0.5 +- about 0.3), so a far face is grey with streaks, not camouflage. Both are
-    // symmetric about 0.5, so the mean is kept.
-    float lf_sharp = al > 1e-4 ? saturate(0.5 + vl / (0.12 * al + 1e-4)) : 0.5;
+    float vl = 0.6 * l6.x + 0.3 * l8.x + 0.1 * l10.x;
+    float al = 0.6 * l6.y + 0.3 * l8.y + 0.1 * l10.y;
+    // Only resolve the crust edges once the 25 cm field contributes.
+    // Earlier, the 4 m seep field alone could saturate entire slabs.
+    // Both mixtures are symmetric about half coverage.
+    float lf_sharp = al > 1e-4 ? saturate(0.5 + vl / (0.82 * al + 1e-4)) : 0.5;
     float lf_soft = saturate(0.5 + 0.6 * l10.x);
-    float lf = lerp(lerp(0.5, lf_soft, saturate(l10.y)), lf_sharp, saturate(4.0 * l8.y * 0.5));
+    float lf = lerp(lerp(0.5, lf_soft, saturate(l10.y)), lf_sharp, l6.y);
     float3 r_lichen = lerp(QZ_BARE, QZ_LICHEN, lf);
 
     // ---- varnish streaks down the vertical: across noise at 0.5 to 8 m (w 7, 9, 11), fading
