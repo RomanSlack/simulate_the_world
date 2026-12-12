@@ -22,8 +22,16 @@ Lead review of 1025/1026: the mean holds, but the gaps between stands are cream.
 - Cliffs show bare terrain (albedo x Lambert) instead of the stand's gap ground.
 - Fixed: `stand_radiance`'s clamped flag compared after the common factor (always true).
 
-## Open
+## Per-pixel cover (2026-12-11, later)
 
-- Per-pixel gaps still read pink-tan at the owner view (1027): the solve runs on each pixel's albedo, and subtracting green crowns from a pixel whose own colour is not the community median leaves red-heavy ground. Next: unmix cover per pixel with the gap fixed at the matrix (per-community a(c) table at the reference, inverted in the shader), so gaps cannot leave the range anywhere.
+- Cover is now unmixed per pixel from the pixel's own albedo (per-community 16-entry table at the reference, gap fixed at the matrix; cover 0 where the pixel is brighter, so the residual stays in the ground). Clump octaves above 32 m are masked where cover is per pixel: the measured 30 m map is the pattern there.
+- Crowns anchored on closed communities (mesic conifer for needle-leaf, maple for broadleaf, a closed community on itself): closed maple reads lighter and yellower than closed conifer. An exact per-channel fit was rejected (crown g/r 12).
+- Owner view: no pink-tan gaps (gallery 1029); forest-pixel ratio 0.88/0.93/0.96.
+- vv014 at the solved pose on v4: lower slopes continuous green; mean 0.80/0.81/0.87 of no-forest. Split: the stand's bare-terrain estimate is 7% below the resolved terrain (debug 8), explicit crowns about 5% below their statistics, the rest clumps and aspect.
+
+## Open (old)
+
+- (done) Per-pixel gaps.
+- vv014 mean: fix the stand's terrain estimate (debug 8, 7%) and the explicit-crown expectation (5%).
 - Read `light.sky_vis` (lighting-gi-0010) in the stand's sky terms once it is on main.
 - Aspect 3 and edge 0.4: not adopted yet (decide after the per-pixel step).
