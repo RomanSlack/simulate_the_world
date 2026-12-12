@@ -2,7 +2,7 @@
 id: clouds-0018
 layer: clouds
 title: Cumulus from above, part 2 - no spiky fragments, silhouette erosion toward the photos
-status: review
+status: done
 owner: claude-agent-clouds15
 branch: clouds/0018-fragments-edge-erosion
 claimed_at: 2026-12-12
