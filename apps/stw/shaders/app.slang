@@ -263,7 +263,8 @@ struct TaaParams
     float4x4 vp_prev;     // last frame's unjittered view-projection
     float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
-    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight,
+                          // zw: anti-flicker current weight range (Lottes 2011; 0: off)
 };
 
 [[vk::binding(15, 0)]] ConstantBuffer<TaaParams> tp;
@@ -384,6 +385,15 @@ float4 taa_fs(VsOut i) : SV_Target0
     hrgb = hrgb / max(1.0 - dot(hrgb, float3(0.2126, 0.7152, 0.0722)), 1e-4); // undo the luma weight
     float speed = length(motion_ndc * size * 0.5);
     float a = lerp(tp.params.x, tp.delta.w, saturate(speed / tp.tune.y));
+    if (tp.tune.w > 0.0)
+    {
+        // anti-flicker (Lottes 2011): where the clipped history already matches the current
+        // luma the current frame gets little weight, where they differ more
+        float lc = dot(cur.rgb, float3(0.2126, 0.7152, 0.0722));
+        float lh = dot(hrgb, float3(0.2126, 0.7152, 0.0722));
+        float agree = 1.0 - abs(lc - lh) / max(max(lc, lh), 0.2);
+        a = max(a - tp.params.x, 0.0) + lerp(tp.tune.w, tp.tune.z, agree * agree);
+    }
     float wc = a / (1.0 + dot(cur.rgb, float3(0.2126, 0.7152, 0.0722)));
     float wh = (1.0 - a) / (1.0 + dot(hrgb, float3(0.2126, 0.7152, 0.0722)));
     float3 outc = (cur.rgb * wc + hrgb * wh) / (wc + wh);
