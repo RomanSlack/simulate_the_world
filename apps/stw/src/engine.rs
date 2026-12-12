@@ -1372,7 +1372,7 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     detail: true,
-                    emergent: self.grass.as_ref().and_then(|g| g.emergent_frame()).map(|e| stw_snow_ice::Emergent { anchor_rel: e.anchor_rel, basis_e: e.basis_e, basis_n: e.basis_n }),
+                    emergent: self.grass.as_ref().and_then(|g| g.emergent_frame()).map(|e| stw_snow_ice::Emergent { key: e.key, anchor_rel: e.anchor_rel, basis_e: e.basis_e, basis_n: e.basis_n }),
                 },
             );
         }

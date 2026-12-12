@@ -333,6 +333,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             // explicit fade by an appearance hash (ADR 0010 rule 6): kept iff rank < b(d)
             uint4 a = hash4(s.x, s.y, s.z ^ 0x9e3779b9u, s.w);
             float b = explicit_weight(d);
+            bool rooted = alive; // before the explicit fade: grass.emergent holds every tuft
             alive = hashf(a.x) < b;
             // species from the profile's cumulative integer weights
             uint sp_pick = a.y & 0xffffu;
@@ -346,7 +347,10 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             alive = alive && !(fr.snow.x > 0.0 && S.shape.x * hs < SNOW_EMERGE * fr.snow.x);
             // The tallest emergent tuft per grid cell, for snow-ice's mounds and drift tails
             // (atomic max of a packed key: deterministic whatever the thread order).
-            if (alive && fr.snow.x > 0.0)
+            // The grid holds every emergent tuft near the anchor whatever the camera distance, so
+            // it depends on the anchor only (snow-ice bakes its drift map once per anchor) and
+            // snow-ice fades the drifts with the same distance weight as the drawn tufts.
+            if (rooted && fr.snow.x > 0.0 && S.shape.x * hs >= SNOW_EMERGE * fr.snow.x)
             {
                 float h_e = S.shape.x * hs * 0.8 - fr.snow.x; // leaves stand about 0.8 of their length
                 float2 g = loc.xy / EMERGENT_CELL_M + float(EMERGENT_N / 2u);

@@ -90,6 +90,12 @@ pub const TAIL_MAX_M: f32 = 3.0;
 pub const TAIL_DEPTH: f32 = 0.4;
 /// Mound around the tuft's base, over H (assumption).
 pub const MOUND_DEPTH: f32 = 0.3;
+/// The drift height map baked once per grass anchor: DRIFT_N^2 cells of DRIFT_CELL_M (about
+/// 41 m each side of the anchor), Rgba16Float (height in r).
+pub const DRIFT_N: u32 = 1024;
+pub const DRIFT_CELL_M: f32 = 0.08;
+/// Drift shading fades with distance like the drawn tufts (grass.slang SNOW_R0_M, SNOW_R1_M).
+pub const DRIFT_FADE_M: [f32; 2] = [5.0, 40.0];
 /// Crowns hold intercepted snow for this many days after the last snowfall of at least
 /// `pipeline/snow` FRESH_MM (3 mm SWE), unloading linearly (ADR 0038; Hedstrom and Pomeroy
 /// 1998 measured unloading over days; 2 days is a first cut).

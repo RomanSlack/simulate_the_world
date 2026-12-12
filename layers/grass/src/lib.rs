@@ -69,6 +69,8 @@ pub const EMERGENT_CELL_M: f32 = 0.25;
 /// anchor's east and north axes (ECEF).
 #[derive(Clone, Copy, Debug)]
 pub struct EmergentFrame {
+    /// The anchor (face, i, j finest units): the grid's content changes only with it.
+    pub key: (u8, u64, u64),
     pub anchor_rel: [f32; 3],
     pub basis_e: [f32; 3],
     pub basis_n: [f32; 3],
@@ -553,7 +555,7 @@ impl Grass {
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];
-        s.emergent = Some(EmergentFrame { anchor_rel: c3(r), basis_e: c3(basis.x_axis), basis_n: c3(basis.y_axis) });
+        s.emergent = Some(EmergentFrame { key: (a.face, a.i0, a.j0), anchor_rel: c3(r), basis_e: c3(basis.x_axis), basis_n: c3(basis.y_axis) });
         s.snow = f.snow_depth_m > 0.0;
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }

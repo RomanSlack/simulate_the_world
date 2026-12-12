@@ -49,7 +49,8 @@ struct SnowFrame
     float4 e_basis_e;       // xyz: anchor east (ECEF); w: tail peak depth over height
     float4 e_basis_n;       // xyz: anchor north (ECEF); w: mound depth over height
     float4 wind;            // xy: storm drift wind 1, downwind (east, north); z: its share; w: wind 2's share
-    float4 wind2;           // xy: storm drift wind 2, downwind (east, north)
+    float4 wind2;           // xy: storm drift wind 2, downwind (east, north); z, w: drift fade distances (m)
+    float4 drift;           // drift map: x cells per side, y cell (m), z number of grid offsets
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -65,63 +66,65 @@ struct SnowFrame
 // emergent tuft per cell, packed (height 2 mm) << 22 | (radius 1 cm) << 16 | (x 1/256) << 8 | y.
 [[vk::binding(7, 0)]] StructuredBuffer<uint> emergent;
 
-// Snow surface height (m) and its gradient (east, north) from the emergent tufts near the
-// anchor-local point x: per tuft a mound round its base and a tail downwind of it (one per
-// storm wind), the highest wins (overlapping drifts merge). Footprint-faded (ADR 0010).
-float3 drift_at(float2 x, float foot, float2 w, float share)
+[[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> drift_out; // r: height (rgba16f: filterable and a core storage format)
+[[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
+[[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
+
+// Snow surface height (m) at anchor-local x from the emergent tufts that can reach it: per
+// tuft a mound round its base and, per storm wind, a tail downwind that rises to its peak at a
+// third of its length and tapers (the fence-drift profile shape), widening downwind. Summed
+// (drifts merge) and soft-capped.
+float drift_height(float2 x)
 {
-    float3 best = float3(0.0, 0.0, 0.0);
     float cell = F.egrid.y;
     float N = F.egrid.z;
-    float2 pp = float2(-w.y, w.x);
-    int kup = int(ceil(F.e_anchor.w / cell));
-    for (int k = -1; k <= kup; k++)
+    int2 c0 = int2(floor(x / cell + 0.5 * N));
+    float sum = 0.0;
+    uint n = uint(F.drift.z);
+    for (uint i = 0u; i < n; i++)
     {
-        for (int a = -1; a <= 1; a++)
+        int2 c = c0 + drift_offs[i];
+        if (all(c >= 0) && all(c < int(N)))
         {
-            float2 q = x - w * (float(k) * cell) + pp * (float(a) * cell);
-            int2 c = int2(floor(q / cell + 0.5 * N));
-            if (all(c >= 0) && all(c < int(N)))
+            uint key = emergent[uint(c.y) * uint(N) + uint(c.x)];
+            if (key != 0u)
             {
-                uint key = emergent[uint(c.y) * uint(N) + uint(c.x)];
-                if (key != 0u)
+                float h_e = float(key >> 22u) * 0.002;
+                float rb = float((key >> 16u) & 63u) * 0.01;
+                float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * cell;
+                float2 d = x - tc;
+                float sm = 0.5 * rb + 0.05;
+                sum += F.e_basis_n.w * h_e * exp(-dot(d, d) / (2.0 * sm * sm));
+                float L = min(F.egrid.w * h_e, F.e_anchor.w);
+                for (uint m = 0u; m < 2u; m++)
                 {
-                    float h_e = float(key >> 22u) * 0.002;
-                    float rb = float((key >> 16u) & 63u) * 0.01;
-                    float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * cell;
-                    float2 d = x - tc;
-                    // mound
-                    float sm = 1.5 * rb + 0.03;
-                    float km = saturate((2.0 * sm / foot - 2.0) * 0.5);
-                    float hm = F.e_basis_n.w * h_e * exp(-dot(d, d) / (2.0 * sm * sm)) * km;
-                    if (hm > best.x)
-                        best = float3(hm, -hm * d / (sm * sm));
-                    // tail: rises to its peak at a third of its length, then tapers (fence
-                    // drift profile shape), widening downwind
-                    float L = min(F.egrid.w * h_e, F.e_anchor.w);
-                    float along = dot(d, w), across = dot(d, pp);
-                    if (along > 0.0 && along < L)
+                    float share = m == 0u ? F.wind.z : F.wind.w;
+                    float2 w = m == 0u ? F.wind.xy : F.wind2.xy;
+                    float along = dot(d, w), across = dot(d, float2(-w.y, w.x));
+                    if (share > 0.0 && along > 0.0 && along < L)
                     {
                         float t = along / L;
-                        float gt = 6.75 * t * (1.0 - t) * (1.0 - t);
-                        float dg = 6.75 * (1.0 - t) * (1.0 - 3.0 * t) / L;
-                        float sw = rb + 0.15 * along;
-                        float kt = saturate((2.0 * sw / foot - 2.0) * 0.5);
-                        float lat = exp(-across * across / (2.0 * sw * sw));
-                        float amp = F.e_basis_e.w * h_e * share * kt;
-                        float ht = amp * gt * lat;
-                        if (ht > best.x)
-                        {
-                            float da = amp * lat * (dg + gt * across * across / (sw * sw * sw) * 0.15);
-                            float dc = -ht * across / (sw * sw);
-                            best = float3(ht, da * w + dc * pp);
-                        }
+                        float sw = 0.5 * rb + 0.05 * along;
+                        sum += F.e_basis_e.w * h_e * share * 6.75 * t * (1.0 - t) * (1.0 - t) * exp(-across * across / (2.0 * sw * sw));
                     }
                 }
             }
         }
     }
-    return best;
+    return 0.3 * (1.0 - exp(-sum / 0.3));
+}
+
+// Bakes the drift height map once per grass anchor (src/pass.rs): DRIFT_N^2 cells of
+// DRIFT_CELL_M centred on the anchor.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void drift_bake_cs(uint3 id : SV_DispatchThreadID)
+{
+    uint dn = uint(F.drift.x);
+    if (any(id.xy >= uint2(dn, dn)))
+        return;
+    float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
+    drift_out[id.xy] = float4(drift_height(x), 0.0, 0.0, 0.0);
 }
 
 float3 rel_at(int2 px, uint2 size)
@@ -236,17 +239,21 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         grad -= dot(grad, up) * up;
         n_snow = normalize(n - grad);
     }
-    // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1).
-    if (F.egrid.x > 0.5 && f_ground > 0.0 && foot < 0.05)
+    // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
+    // height map, central differences one cell apart, faded with distance like the drawn tufts.
+    if (F.egrid.x > 0.5 && f_ground > 0.0)
     {
         float3 q = p - F.e_anchor.xyz;
         float2 x = float2(dot(q, F.e_basis_e.xyz), dot(q, F.e_basis_n.xyz));
-        float3 d1 = F.wind.z > 0.0 ? drift_at(x, foot, F.wind.xy, F.wind.z) : float3(0.0, 0.0, 0.0);
-        float3 d2 = F.wind.w > 0.0 ? drift_at(x, foot, F.wind2.xy, F.wind.w) : float3(0.0, 0.0, 0.0);
-        float3 dr = d2.x > d1.x ? d2 : d1;
-        if (dr.x > 0.0)
+        float dn = F.drift.x, dc = F.drift.y;
+        float2 uv = x / (dn * dc) + 0.5;
+        float fade = 1.0 - smoothstep(F.wind2.z, F.wind2.w, dist);
+        if (all(uv > 2.0 / dn) && all(uv < 1.0 - 2.0 / dn) && fade > 0.0)
         {
-            float3 g3 = dr.y * F.e_basis_e.xyz + dr.z * F.e_basis_n.xyz;
+            float2 du = float2(1.0 / dn, 0.0);
+            float ge = (drift_map.SampleLevel(lin, uv + du.xy, 0.0).r - drift_map.SampleLevel(lin, uv - du.xy, 0.0).r) / (2.0 * dc);
+            float gn = (drift_map.SampleLevel(lin, uv + du.yx, 0.0).r - drift_map.SampleLevel(lin, uv - du.yx, 0.0).r) / (2.0 * dc);
+            float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
             g3 -= dot(g3, up) * up;
             n_snow = normalize(n_snow - g3);
         }
