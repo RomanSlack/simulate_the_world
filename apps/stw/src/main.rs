@@ -17,12 +17,7 @@
 //! Shift runs, mouse look, V toggles walk and flight); headless it renders that still view.
 //! ```
 
-mod camera;
-mod engine;
-mod glue;
-mod horizon;
-mod overlay;
-mod surface;
+use stw_app::{camera, engine, glue, horizon, overlay, surface};
 
 use std::io::Write;
 use std::path::PathBuf;

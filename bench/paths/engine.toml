@@ -1,0 +1,43 @@
+# Paths `bench quick|full` play through the Dive engine, apps/stw (bench-0012). The
+# stand-in golden paths stay in paths.toml (`--standin`, `bench compare`, `bench det`).
+# Both files fly over real terrain (GLO-30, 1 m lidar) on WGS84; neither is pinned in
+# paths.toml. Update `pose_hash_det` with `target/release/bench poses`.
+paths_version = "engine-2026.12a"
+
+# The Dive as the owner flies it: 3 s hover at 10,000 km, then one decade of range per
+# 5 s onto the Twin Peaks summit, ending about 2 cm above the rock (lead-made path).
+[[path]]
+name = "dive-orbit-to-summit"
+file = "dive-orbit-to-summit.path.toml"
+warm_segment = "warm"
+determinism_frames = [300, 2500, 4500]
+hold_frames = 60
+pose_hash_det = "40cc8d572b842073"
+
+# The stress path baked on GLO-30 (flight-camera-0004): 1,000 mph at 100 m AGL. The file
+# names itself "stress-1000mph-100m" (same as the stand-in path); scored here as -glo30.
+[[path]]
+name = "stress-1000mph-100m-glo30"
+file = "stress-1000mph-100m-glo30.path.toml"
+warm_segment = "warm"
+lead_segments = ["approach"]
+quick_segment = "stress"
+determinism_frames = [1300, 1800, 2299]
+hold_frames = 60
+pose_hash_det = "f79cb816192c6ad7"
+
+# The Valley View profile (docs/goals/valley-view.md, ADR 0019): standing in the Salt
+# Lake Valley (40.701214 N 111.858794 W, heading 156, pitch 2, fov_y 40, eye 1.7 m), then
+# a 100 m walk along heading 156 with +-60 deg pans. Gate 41.7 ms p99 (24 FPS),
+# target 33.3. Path written by `bench bake-walk`. Not in the default quick run (it has no
+# quick segment): `bench quick --path valley-walk` measures the walk once.
+[[path]]
+name = "valley-walk"
+file = "valley-walk.path.toml"
+warm_segment = "warm"
+determinism_frames = [300, 3800, 7400]
+hold_frames = 60
+pose_hash_det = "e27fbdee9391575c"
+gate_ms = 41.7
+profile = "valley-view"
+utc = "2012-06-25T21:00"

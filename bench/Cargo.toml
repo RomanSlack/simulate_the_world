@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 stw-render-core = { path = "../layers/render-core" }
 stw-flight-camera = { path = "../layers/flight-camera" }
+# bench-0012: the Dive engine itself (apps/stw as a library) and its terrain pages.
+stw-app = { path = "../apps/stw" }
+stw-terrain = { path = "../layers/terrain" }
 wgpu = { workspace = true }
 glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true

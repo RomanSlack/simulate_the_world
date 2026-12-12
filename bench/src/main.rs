@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 use stw_bench::compare::{self as cmp, Series, Verdict};
 use stw_bench::cond::{self, MAX_LOAD, Sampler};
 use stw_bench::det;
+use stw_bench::dive::{self, DiveScene};
 use stw_bench::manifest::{self, ImagePins, PathEntry, hash_hex, pose_hash_of, segment_frames};
 use stw_bench::play::{self, Block, FrameRec, FramesWriter, Played, Scene, group_stats, pass_stats};
 use stw_bench::standin::SOURCE as TERRAIN_SOURCE;
@@ -70,6 +71,9 @@ struct Opts {
     software: bool,
     fresh: bool,
     path: Option<String>,
+    /// `quick`/`full` on the stand-in scene instead of the Dive engine (bench-0012).
+    standin: bool,
+    flags: dive::Flags,
     pos: Vec<String>,
 }
 
@@ -94,13 +98,15 @@ fn parse_args() -> Opts {
         software: a.iter().any(|x| x == "--software"),
         fresh: !a.iter().any(|x| x == "--no-fresh"),
         path: val("--path"),
+        standin: a.iter().any(|x| x == "--standin"),
+        flags: dive::Flags { clouds: a.iter().any(|x| x == "--clouds"), micro: a.iter().any(|x| x == "--micro") },
         // Positional arguments after the mode (compare's A and B), skipping option values.
         pos: {
             let mut v = Vec::new();
             let mut i = 2;
             while i < a.len() {
                 if a[i].starts_with("--") {
-                    i += if matches!(a[i].as_str(), "--no-lock" | "--software" | "--no-fresh") { 1 } else { 2 };
+                    i += if matches!(a[i].as_str(), "--no-lock" | "--software" | "--no-fresh" | "--standin" | "--clouds" | "--micro") { 1 } else { 2 };
                 } else {
                     v.push(a[i].clone());
                     i += 1;
@@ -243,9 +249,8 @@ struct Measured {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn measure(scene: &mut Scene, gpu: &GpuContext, path: &PathFile, entry: &PathEntry, sampler: &Sampler, blocks: &[Block], starve_ms: f64, out: &mut FramesWriter) -> Measured {
-    let warm = segment_frames(path, &entry.warm_segment);
-    let played = play::play(scene, gpu, path, sampler, &warm, blocks, starve_ms, out);
+fn measure(scene: &mut dyn play::Player, gpu: &GpuContext, path: &PathFile, warm: &[u64], sampler: &Sampler, blocks: &[Block], starve_ms: f64, out: &mut FramesWriter) -> Measured {
+    let played = play::play(scene, gpu, path, sampler, warm, blocks, starve_ms, out);
     let window_s: f64 = played.windows.iter().map(|w| w.1 - w.0).sum();
     let clock = cond::clock_summary(&sampler.in_windows(&played.windows), window_s);
     let mut invalid = Vec::new();
@@ -273,7 +278,7 @@ fn band_name(b: Band) -> String {
 }
 
 /// Scorecard `perf.paths.<name>` block.
-fn path_perf(entry: &PathEntry, path: &PathFile, m: &Measured) -> Value {
+fn path_perf(source: &str, path: &PathFile, m: &Measured) -> Value {
     let all: Vec<&FrameRec> = m.played.frames.iter().collect();
     let mut segs = serde_json::Map::new();
     for s in &path.segments {
@@ -286,11 +291,13 @@ fn path_perf(entry: &PathEntry, path: &PathFile, m: &Measured) -> Value {
     for b in [Band::B0, Band::B1, Band::B2, Band::B3, Band::B4, Band::B5, Band::B6] {
         let r: Vec<&FrameRec> = all.iter().copied().filter(|r| r.band == b).collect();
         if !r.is_empty() {
-            bands.insert(band_name(b), group_stats(&r));
+            let mut g = group_stats(&r);
+            g["passes_ms"] = pass_stats(&r);
+            bands.insert(band_name(b), g);
         }
     }
     let mut v = group_stats(&all);
-    v["terrain_source"] = json!(TERRAIN_SOURCE);
+    v["terrain_source"] = json!(source);
     v["path_file_hash"] = json!(hash_hex(path.content_hash));
     v["segments"] = Value::Object(segs);
     v["bands"] = Value::Object(bands);
@@ -303,7 +310,6 @@ fn path_perf(entry: &PathEntry, path: &PathFile, m: &Measured) -> Value {
     v["invalid_reasons"] = json!(m.invalid);
     v["dropped_timings"] = json!(m.played.dropped_timings);
     v["guard_violations"] = json!(m.played.guard_violations);
-    let _ = entry;
     v
 }
 
@@ -404,6 +410,13 @@ fn cmd_poses() -> i32 {
         let ok = a == e.pose_hash_all && d == e.pose_hash_det;
         println!("{:<24} all {a}  det {d}  {}", e.name, if ok { "matches paths.toml" } else { "DIFFERS from paths.toml" });
     }
+    for e in &dive::load_manifest().path {
+        let path = e.load_path();
+        let d = hash_hex(pose_hash_of(&path, &e.determinism_frames));
+        let segs: Vec<String> = path.segments.iter().map(|s| format!("{} {}", s.name, segment_frames(&path, &s.name).len())).collect();
+        let ok = e.pose_hash_det.as_deref() == Some(d.as_str());
+        println!("engine {:<26} frames {} ({})  det {d}  {}", e.name, manifest::played_frames(&path), segs.join(", "), if ok { "matches engine.toml" } else { "DIFFERS from engine.toml" });
+    }
     0
 }
 
@@ -501,7 +514,7 @@ fn cmd_bench(o: &Opts) -> i32 {
                 Some(s) if e.name == stress.name => s,
                 _ => Scene::new(&gpu, e.terrain(&p), w, h, o.ballast_ms, o.fif),
             };
-            let m = measure(&mut sc, &gpu, &p, e, &sampler, &blocks, 0.0, &mut frames_out);
+            let m = measure(&mut sc, &gpu, &p, &segment_frames(&p, &e.warm_segment), &sampler, &blocks, 0.0, &mut frames_out);
             for r in &m.invalid {
                 if !invalid.contains(r) {
                     invalid.push(r.clone());
@@ -510,7 +523,7 @@ fn cmd_bench(o: &Opts) -> i32 {
             windows_s += m.played.windows.iter().map(|w| w.1 - w.0).sum::<f64>();
             busy_all.extend(&m.played.busy);
             clock_json = m.clock.json.clone();
-            perf_paths.insert(e.name.clone(), path_perf(e, &p, &m));
+            perf_paths.insert(e.name.clone(), path_perf(TERRAIN_SOURCE, &p, &m));
             if !quick && e.name != stress.name {
                 // Images after timing (blocking readbacks).
                 images.extend(e.determinism_frames.iter().map(|&n| vis_rgb(&sc.render_and_read(&gpu, &p, n).vis)));
@@ -643,6 +656,342 @@ fn cmd_bench(o: &Opts) -> i32 {
     }
 }
 
+/// Engine timing groups over `recs`: per group p50/p95/p99 over all frames, the worst
+/// band's p99, and the group's budget line (the app's HUD table, `group_budget`).
+fn group_table(recs: &[&FrameRec]) -> Value {
+    let all = pass_stats(recs);
+    let mut out = serde_json::Map::new();
+    for (name, v) in all.as_object().into_iter().flatten() {
+        let mut worst = (String::new(), f64::NAN);
+        for b in [Band::B0, Band::B1, Band::B2, Band::B3, Band::B4, Band::B5, Band::B6] {
+            let r: Vec<&FrameRec> = recs.iter().copied().filter(|r| r.band == b).collect();
+            let x: Vec<f64> = r.iter().filter_map(|r| r.passes.iter().find(|p| p.0 == name).map(|p| p.1)).collect();
+            if !x.is_empty() {
+                let p = pct(&x, 0.99);
+                if worst.1.is_nan() || p > worst.1 {
+                    worst = (band_name(b), p);
+                }
+            }
+        }
+        let budget = dive::budget_of(name);
+        let mut g = v.clone();
+        g["worst_band"] = json!({"band": worst.0, "p99": round4(worst.1)});
+        g["budget_ms"] = json!(budget.map(|b| b.0));
+        g["budget_source"] = json!(budget.map(|b| b.1));
+        g["over_budget_p99"] = json!(budget.map(|b| v["p99"].as_f64().unwrap_or(0.0) > b.0));
+        out.insert(name.clone(), g);
+    }
+    Value::Object(out)
+}
+
+/// `bench quick|full` on the Dive engine (bench-0012): `apps/stw`'s frame graph on the
+/// paths in `bench/paths/engine.toml`, with the measurement rules of the stand-in runs.
+fn cmd_bench_engine(o: &Opts) -> i32 {
+    let quick = o.mode == "quick";
+    let layer = o.layer.clone().unwrap_or_else(|| "none".into());
+    let lock = cond::acquire_lock(o.no_lock, &format!("{} --engine --layer {layer}", o.mode));
+    let run = new_run(&format!("{}-engine", o.mode));
+    let load_start = cond::loadavg_1m();
+    let idle_start = desktop_idle_s();
+    let (compute0, graphics0) = cond::gpu_processes();
+    let sampler = Sampler::start(&run.dir.join("gpu_samples.jsonl"));
+    let gpu = GpuContext::headless().expect("reference GPU");
+    let man = dive::load_manifest();
+    let (w, h) = FULL_RES;
+    let mut frames_out = FramesWriter::create(&run.dir.join("frames.jsonl"));
+    let mut invalid: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    if !lock.held() {
+        invalid.push("no_gpu_lock".into());
+    }
+    let t_terrain = Instant::now();
+    let terrain = Arc::new(stw_terrain::Terrain::open_default().expect("terrain pages ($STW_DATA/derived/terrain/v1)"));
+    let terrain_load_s = t_terrain.elapsed().as_secs_f64();
+
+    // Physics and data-accuracy metrics for the layer (as in the stand-in runs).
+    let mut phys = serde_json::Map::new();
+    let physics_tests = layer_physics_tests(&layer, &mut phys);
+    if layer == "flight-camera" || layer == "render-core" {
+        let sman = manifest::load();
+        let stress = sman.path.iter().find(|e| e.quick_segment.is_some()).expect("stand-in stress path");
+        if layer == "flight-camera" {
+            flight_metrics(stress, &stress.load_path(), &mut phys);
+        }
+        if layer == "render-core" {
+            phys.insert("render.vis_mismatch_frac".into(), vis_mismatch(&gpu, if quick { 2 } else { 1 }, &run.dir));
+        }
+    }
+
+    let mut det_paths = serde_json::Map::new();
+    let mut det_pass = true;
+    let mut perf_paths = serde_json::Map::new();
+    let mut all_frames: Vec<FrameRec> = Vec::new();
+    let mut busy_all: Vec<f64> = Vec::new();
+    let mut clock_json = Value::Null;
+    let mut windows_s = 0.0;
+    let mut setup_s = serde_json::Map::new();
+    let selected: Vec<&dive::EnginePath> = man.path.iter().filter(|e| o.path.as_ref().is_none_or(|p| *p == e.name)).collect();
+    if selected.is_empty() {
+        eprintln!("bench: no engine path named {:?} in bench/paths/engine.toml", o.path);
+        return 2;
+    }
+    let mut gates = serde_json::Map::new();
+    for e in selected {
+        let p = e.load_path();
+        let t_setup = Instant::now();
+        let mut sc = match DiveScene::new(&gpu, terrain.clone(), o.flags, e.utc.as_deref(), w, h, o.ballast_ms, o.fif) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("bench: engine for {}: {err}", e.name);
+                invalid.push(format!("engine_failed: {err}"));
+                break;
+            }
+        };
+        setup_s.insert(e.name.clone(), round4(t_setup.elapsed().as_secs_f64()));
+
+        // Determinism: pose hash (CPU, every machine) and the GPU terrain selection at each
+        // determinism pose after holding it, twice (pass 2 after visiting the others).
+        let t_det = Instant::now();
+        let pose = hash_hex(pose_hash_of(&p, &e.determinism_frames));
+        let pose_ok = e.pose_hash_det.as_ref().is_none_or(|x| *x == pose);
+        let mut rows = Vec::new();
+        let mut a = Vec::new();
+        for pass in 0..2 {
+            for &n in &e.determinism_frames {
+                let r = sc.hold_and_select(&gpu, &p, n, e.hold_frames);
+                if pass == 0 {
+                    a.push(r);
+                } else {
+                    let k = rows.len();
+                    rows.push(json!({"frame": n, "leaves": r.2, "drawn": r.3,
+                        "leaf_hash": hash_hex(a[k].0), "leaf_hash_repeat": hash_hex(r.0),
+                        "drawn_hash": hash_hex(a[k].1), "drawn_hash_repeat": hash_hex(r.1)}));
+                }
+            }
+        }
+        let leaves_repeat = rows.iter().all(|r| r["leaf_hash"] == r["leaf_hash_repeat"]);
+        let drawn_repeat = rows.iter().all(|r| r["drawn_hash"] == r["drawn_hash_repeat"]);
+        let fold = |k: usize| hash_hex(det::fold(&a.iter().map(|x| if k == 0 { x.0 } else { x.1 }).collect::<Vec<_>>()));
+        let pass = pose_ok && leaves_repeat;
+        det_pass &= pass;
+        det_paths.insert(e.name.clone(), json!({
+            "frames": e.determinism_frames, "hold_frames": e.hold_frames,
+            "pose_hash": pose, "pose_expected": e.pose_hash_det,
+            "leaf_hash": fold(0), "drawn_hash": fold(1),
+            "leaves_repeat": leaves_repeat, "drawn_repeat": drawn_repeat, "per_frame": rows,
+            "gated": "pose hash vs pin, and the desired-leaf hash render to render; drawn hash recorded (depends on residency)",
+            "pass": pass, "wall_s": round4(t_det.elapsed().as_secs_f64()),
+        }));
+
+        // Perf (rules 3 to 9), only with the exclusive lock.
+        // Quick measures the paths with a quick segment, or the one named by --path.
+        if !lock.held() || (quick && e.quick_segment.is_none() && o.path.is_none()) {
+            continue;
+        }
+        let mut warm = segment_frames(&p, &e.warm_segment);
+        let blocks: Vec<Block> = if quick {
+            for l in &e.lead_segments {
+                warm.extend(segment_frames(&p, l));
+            }
+            match e.quick_segment.clone() {
+                Some(seg) => {
+                    let frames = segment_frames(&p, &seg);
+                    (1..=2).map(|r| Block { name: format!("{seg}#{r}"), frames: frames.clone() }).collect()
+                }
+                None => p.segments.iter().filter(|s| s.name != e.warm_segment && !e.lead_segments.contains(&s.name)).map(|s| Block { name: s.name.clone(), frames: segment_frames(&p, &s.name) }).collect(),
+            }
+        } else {
+            p.segments.iter().filter(|s| s.name != e.warm_segment).map(|s| Block { name: s.name.clone(), frames: segment_frames(&p, &s.name) }).collect()
+        };
+        let m = measure(&mut sc, &gpu, &p, &warm, &sampler, &blocks, 0.0, &mut frames_out);
+        for r in &m.invalid {
+            if !invalid.contains(r) {
+                invalid.push(r.clone());
+            }
+        }
+        windows_s += m.played.windows.iter().map(|w| w.1 - w.0).sum::<f64>();
+        busy_all.extend(&m.played.busy);
+        clock_json = m.clock.json.clone();
+        let mut pp = path_perf(dive::SOURCE, &p, &m);
+        pp["profile"] = json!(e.profile);
+        pp["gate_ms"] = json!(e.gate_ms);
+        pp["utc"] = json!(e.utc);
+        gates.insert(e.name.clone(), json!(e.gate_ms));
+        pp["groups"] = group_table(&m.played.frames.iter().collect::<Vec<_>>());
+        perf_paths.insert(e.name.clone(), pp);
+        all_frames.extend(m.played.frames);
+    }
+    drop(terrain);
+    let load_end = cond::loadavg_1m();
+    let idle_end = desktop_idle_s();
+    let (compute1, graphics1) = cond::gpu_processes();
+    let mut other: Vec<String> = compute0.into_iter().chain(compute1).collect();
+    other.sort();
+    other.dedup();
+    if !other.is_empty() {
+        invalid.push("other_gpu_compute".into());
+    }
+    let cpu_valid = load_start <= MAX_LOAD && load_end <= MAX_LOAD;
+    if !cpu_valid {
+        warnings.push("cpu_loaded".into());
+    }
+    if !det_pass {
+        invalid.push("determinism_failed".into());
+    }
+    let mut gfx: Vec<String> = graphics0.into_iter().chain(graphics1).collect();
+    gfx.sort();
+    gfx.dedup();
+
+    let all: Vec<&FrameRec> = all_frames.iter().collect();
+    let gpu_p99 = pct(&all.iter().map(|r| r.gpu_ms).collect::<Vec<_>>(), 0.99);
+    let cpu_p99 = pct(&all.iter().map(|r| r.cpu_ms).collect::<Vec<_>>(), 0.99);
+    let frame_p99 = pct(&all.iter().map(|r| r.frame_ms()).collect::<Vec<_>>(), 0.99);
+    // Each path against its own profile's gate (Dive 10 ms, Valley View 41.7 ms).
+    let over_budget = perf_paths.values().any(|p| {
+        let gate = p["gate_ms"].as_f64().unwrap_or(GATE_MS);
+        p["gpu_ms"]["p99"].as_f64().unwrap_or(0.0) > gate || (cpu_valid && p["cpu_ms"]["p99"].as_f64().unwrap_or(0.0) > gate)
+    });
+    let wall_s = run.t_start.elapsed().as_secs_f64();
+    let valid = invalid.is_empty();
+    let perf = if lock.held() && !perf_paths.is_empty() {
+        json!({
+            "resolution": [w, h], "render_scale": 1.0,
+            "paths": perf_paths,
+            "groups": group_table(&all),
+            "gpu_ms_p99": round4(gpu_p99), "cpu_ms_p99": round4(cpu_p99), "frame_ms_p99": round4(frame_p99),
+            "p99_indicative": quick,
+        })
+    } else {
+        Value::Null
+    };
+    let in_use = idle_start.zip(idle_end).map(|(a, b)| a.min(b) < 60.0 + wall_s);
+    let card = json!({
+        "schema": "stw.scorecard/1",
+        "run_id": run.run_id,
+        "valid_for_gate": valid && !quick,
+        "invalid_reasons": invalid,
+        "warnings": warnings,
+        "git": cond::git_info(),
+        "task": {"id": o.task, "layer": layer},
+        "bench": {"version": VERSION, "mode": o.mode, "scene": "engine", "paths_version": man.paths_version, "wall_s": round4(wall_s),
+                  "terrain_load_s": round4(terrain_load_s), "engine_setup_s": setup_s},
+        "engine": o.flags.json(),
+        "gates_ms": gates,
+        "machine": cond::machine_info(&gpu.adapter_info),
+        "conditions": {
+            "gpu_lock": lock.describe(), "lock_wait_s": round4(lock.wait_s()),
+            "clock_mode": "unlocked",
+            "clock": clock_json, "measured_window_s": round4(windows_s),
+            "gpu_busy_frac": busy_all.iter().map(|b| round4(*b)).collect::<Vec<_>>(),
+            "loadavg_1m": {"start": load_start, "end": load_end}, "cpu_valid": cpu_valid, "governor": cond::governor(),
+            "other_gpu_compute": other,
+            "desktop": {"in_use": in_use, "idle_s": {"start": idle_start, "end": idle_end}, "gpu_clients": gfx},
+            "warmup": "warm segment (plus lead segments in quick) until P0 >= 2500 MHz for 1 s", "ballast_ms_target": o.ballast_ms,
+            "frames_in_flight": o.fif,
+        },
+        "perf": perf,
+        "physics": phys,
+        "physics_tests": physics_tests,
+        "determinism": {"paths": det_paths, "pass": det_pass},
+        "realism": null,
+        "artifacts": {"dir": format!("out/{}/", run.run_id)},
+    });
+    append_line(&repo_root().join("out/scorecards.jsonl"), &card);
+    std::fs::write(run.dir.join("scorecard.json"), serde_json::to_string_pretty(&card).unwrap()).expect("scorecard.json");
+
+    // Terminal summary: at most about 20 lines.
+    println!("bench {} (engine{}{}) --layer {layer}  run {}", o.mode, if o.flags.clouds { " --clouds" } else { "" }, if o.flags.micro { " --micro" } else { "" }, run.run_id);
+    println!(
+        "conditions: lock {}  clock_ok {}  busy {:?}  load {:.1}->{:.1}{}  desktop in use {:?}",
+        lock.describe(),
+        card["conditions"]["clock"]["clock_ok"],
+        busy_all.iter().map(|b| (b * 1000.0).round() / 1000.0).collect::<Vec<_>>(),
+        load_start,
+        load_end,
+        if cpu_valid { "" } else { " (cpu_loaded: CPU numbers excluded)" },
+        in_use
+    );
+    for (name, p) in card["perf"]["paths"].as_object().into_iter().flatten() {
+        println!(
+            "{name}: gpu p50/p95/p99 {}/{}/{} ms  cpu p50/p95/p99 {}/{}/{} ms  ({} frames, gate {} ms)",
+            p["gpu_ms"]["p50"], p["gpu_ms"]["p95"], p["gpu_ms"]["p99"], p["cpu_ms"]["p50"], p["cpu_ms"]["p95"], p["cpu_ms"]["p99"], p["frames"], p["gate_ms"]
+        );
+    }
+    for (name, g) in card["perf"]["groups"].as_object().into_iter().flatten() {
+        if g["budget_ms"].is_number() && g["over_budget_p99"] == json!(true) {
+            println!("  over budget: {name} p99 {} ms (worst {} {}) vs {} ms", g["p99"], g["worst_band"]["band"], g["worst_band"]["p99"], g["budget_ms"]);
+        }
+    }
+    for (name, d) in det_paths.iter() {
+        println!("determinism {name}: pose {}  leaves repeat {}  drawn repeat {}  ({:.1} s)", if d["pose_expected"].is_null() { "unpinned" } else if d["pose_hash"] == d["pose_expected"] { "ok" } else { "DIFFERS" }, d["leaves_repeat"], d["drawn_repeat"], d["wall_s"].as_f64().unwrap_or(0.0));
+    }
+    for (k, v) in phys.iter() {
+        println!("{k}: {} {} (pass {})", v["value"], v["unit"].as_str().unwrap_or(""), v["pass"]);
+    }
+    println!("wall {:.1} s (excl. build and {:.1} s lock wait; terrain load {:.1} s)  invalid {:?}  warnings {:?}", wall_s, lock.wait_s(), terrain_load_s, invalid, warnings);
+    drop(lock);
+    if !valid {
+        2
+    } else if over_budget {
+        1
+    } else {
+        0
+    }
+}
+
+/// `bench bake-walk`: writes `bench/paths/valley-walk.path.toml`, the Valley View timing
+/// path (docs/goals/valley-view.md, ADR 0019; standpoint as moved by the lead in 900ad34):
+/// 3 s standing at 40.701214 N 111.858794 W looking along heading 156 deg (warm), then a
+/// 100 m walk along heading 156 at 1.4 m/s with the eye 1.70 m above terrain's surface
+/// (`height_at` level 32, the surface the app's camera queries), the view panning
+/// +-60 deg about 156 (sine, 24 s period), pitch 2 deg, fov_y 40 deg. Keys every 0.5 s.
+fn cmd_bake_walk() -> i32 {
+    let terrain = stw_terrain::Terrain::open_default().expect("terrain pages ($STW_DATA/derived/terrain/v1)");
+    let (lat0, lon0, h0, pitch, eye, speed, dist): (f64, f64, f64, f64, f64, f64, f64) = (40.701214, -111.858794, 156.0, 2.0, 1.70, 1.4, 100.0);
+    // WGS84 radii of curvature at lat0: meridian (north) and prime vertical (east).
+    let (a, e2) = (6_378_137.0f64, 6.694_379_990_14e-3);
+    let sl = lat0.to_radians().sin();
+    let w = 1.0 - e2 * sl * sl;
+    let (m, n_east) = (a * (1.0 - e2) / w.powf(1.5), a / w.sqrt() * lat0.to_radians().cos());
+    let at = |d: f64| {
+        let (north, east) = (d * h0.to_radians().cos(), d * h0.to_radians().sin());
+        (lat0 + (north / m).to_degrees(), lon0 + (east / n_east).to_degrees())
+    };
+    let ground = |lat: f64, lon: f64| terrain.height_at(lat, lon, stw_app::surface::SURFACE_LEVEL).0;
+    let key = |t: f64, d: f64, heading: f64| {
+        let (lat, lon) = at(d);
+        format!(
+            "  {{ t = {t:.2}, position = [{lat:.10}, {lon:.10}, {:.4}], heading_deg = {heading:.6}, pitch_deg = {pitch:.1}, roll_deg = 0.0, fov_y_deg = 40.0 }},\n",
+            ground(lat, lon) + eye
+        )
+    };
+    let walk_s = dist / speed;
+    let mut out = String::new();
+    out.push_str("# Generated by `bench bake-walk` (bench/src/main.rs); edit that, not this.\n");
+    out.push_str("format = \"stw.path/1\"\nname = \"valley-walk\"\nplanet = \"wgs84\"\n");
+    out.push_str(&format!(
+        "description = \"Valley View timing path (ADR 0019): 3 s standing at {lat0} N {} W, eye 1.70 m, heading {h0}, pitch {pitch}, fov_y 40 deg (warm), then {dist:.0} m along heading {h0} at {speed} m/s ({walk_s:.1} s) with the eye 1.70 m above terrain height_at level 32, view heading {h0} +- 60 deg (sine, 24 s period). Heights WGS84 ellipsoidal.\"\n\n",
+        -lon0
+    ));
+    out.push_str("[[segment]]\nkind = \"fly\"\nname = \"warm\"\nkey = [\n");
+    out.push_str(&key(0.0, 0.0, h0));
+    out.push_str(&key(3.0, 0.0, h0));
+    out.push_str("]\n\n[[segment]]\nkind = \"fly\"\nname = \"walk\"\nvelocity_break = true\nkey = [\n");
+    let n = (walk_s / 0.5).ceil() as usize;
+    for k in 0..=n {
+        let tw = (k as f64 * 0.5).min(walk_s);
+        let heading = h0 + 60.0 * (std::f64::consts::TAU * tw / 24.0).sin();
+        out.push_str(&key(3.0 + tw, speed * tw, heading));
+    }
+    out.push_str("]\n");
+    let dest = manifest::bench_dir().join("paths/valley-walk.path.toml");
+    std::fs::write(&dest, &out).expect("write valley-walk");
+    let p = PathFile::parse(&out).expect("valley-walk parses");
+    let ((la, lo), (lb, lob)) = (at(0.0), at(dist));
+    println!("{}: {} frames, ground {:.2} to {:.2} m", dest.display(), manifest::played_frames(&p), ground(la, lo), ground(lb, lob));
+    0
+}
+
 /// bench.idle_detect_rate: warm normally, then starve the GPU (CPU sleeps per frame).
 fn cmd_idle_detect(o: &Opts) -> i32 {
     let lock = cond::acquire_lock(o.no_lock, "idle-detect");
@@ -667,7 +1016,7 @@ fn cmd_idle_detect(o: &Opts) -> i32 {
     for r in 0..=o.runs {
         let starve = if r == 0 { 0.0 } else { o.starve_ms };
         let blocks = [Block { name: format!("starve{r}"), frames: frames.clone() }];
-        let m = measure(&mut scene, &gpu, &path, e, &sampler, &blocks, starve, &mut out);
+        let m = measure(&mut scene, &gpu, &path, &segment_frames(&path, &e.warm_segment), &sampler, &blocks, starve, &mut out);
         let hit = m.invalid.iter().any(|x| x == "gpu_starved" || x == "clock_not_ok");
         if r > 0 && hit {
             flagged += 1;
@@ -1192,15 +1541,17 @@ fn cmd_compare(o: &Opts) -> i32 {
 fn main() {
     let o = parse_args();
     let code = match o.mode.as_str() {
-        "quick" | "full" => cmd_bench(&o),
+        "quick" | "full" if o.standin => cmd_bench(&o),
+        "quick" | "full" => cmd_bench_engine(&o),
         "idle-detect" => cmd_idle_detect(&o),
         "poses" => cmd_poses(),
+        "bake-walk" => cmd_bake_walk(),
         "det" => cmd_det(&o),
         "serve" => cmd_serve(&o),
         "compare" => cmd_compare(&o),
         _ => {
             eprintln!(
-                "usage: bench quick|full --layer <id> [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
+                "usage: bench quick|full [--layer <id>] [--clouds] [--micro] [--standin] [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
             );
             2
         }

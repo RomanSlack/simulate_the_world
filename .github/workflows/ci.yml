@@ -1,0 +1,68 @@
+# Main stays green (AGENTS.md hard rule 7), checked by a machine: build, clippy with
+# warnings as errors, and the tests that run without a GPU or $STW_DATA.
+#
+# - Shaders: every crate with a build.rs compiles Slang to SPIR-V at build time. The
+#   runner downloads the pinned Slang release (ADR 0001) and points SLANGC at it.
+# - GPU and data: the runner has no GPU and no $STW_DATA (terrain pages, star data,
+#   cloud snapshots). Tests that need either are excluded by name in
+#   .config/nextest.toml (profile `ci`), with the reason next to each entry. They still
+#   run on the reference machine (`cargo test -p <crate>` under tools/gpu-lock --shared).
+# - Perf: the 10 ms gate needs the RTX 4070 SUPER and runs there (`bench full`), not here.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  SLANG_VERSION: "2026.23.1"
+  # Debug info off in CI: smaller target dir on the runner's disk, faster links.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  # procgen-core, ecology and clouds GPU parity tests skip themselves with this set.
+  STW_SKIP_GPU: "1"
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (pinned in rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Slang ${{ env.SLANG_VERSION }}
+        id: slang-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/slang
+          key: slang-${{ env.SLANG_VERSION }}-linux-x86_64
+
+      - name: Download Slang
+        if: steps.slang-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/slang
+          curl -fsSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VERSION}/slang-${SLANG_VERSION}-linux-x86_64.tar.gz" | tar -xz -C ~/slang
+
+      - name: Point the build scripts at slangc
+        run: |
+          echo "SLANGC=$HOME/slang/bin/slangc" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$HOME/slang/lib" >> "$GITHUB_ENV"
+          "$HOME/slang/bin/slangc" -v
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Build (workspace, all targets)
+        run: cargo build --workspace --all-targets --locked
+
+      - name: Clippy (warnings are errors)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests without a GPU (see .config/nextest.toml for what is excluded and why)
+        run: cargo nextest run --workspace --profile ci --no-fail-fast --locked

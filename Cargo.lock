@@ -1863,8 +1863,10 @@ dependencies = [
  "glam",
  "serde",
  "serde_json",
+ "stw-app",
  "stw-flight-camera",
  "stw-render-core",
+ "stw-terrain",
  "toml",
  "wgpu",
 ]

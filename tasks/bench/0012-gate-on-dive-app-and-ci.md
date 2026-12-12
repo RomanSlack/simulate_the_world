@@ -2,7 +2,7 @@
 id: bench-0012
 layer: bench
 title: Run the gate on apps/stw for real, and add minimal CI
-status: claimed
+status: review
 owner: claude-agent-gate1
 branch: bench/0012-gate-on-dive-app
 claimed_at: 2026-12-11
@@ -21,3 +21,10 @@ The 10 ms p99 gate (AGENTS.md hard rule 5, ADR 0005) has never run on the live e
 - A budget table: every layer's slice from its README vs its measured cost, summed, so the gap to the full Dive (vegetation, water, materials still missing) is written down in one place.
 - `.github/workflows/ci.yml`: build, `cargo clippy --all-targets -- -D warnings`, and `cargo test` for crates that run without a GPU (GPU tests skipped cleanly, not failing). Green on a push of the branch. Slang compiler availability on the runner solved or the shader-dependent crates explicitly excluded with a note.
 - Pre-existing flake: note `stw-atmosphere tests/aerial.rs` SIGSEGV (atmosphere-0012) in CI config if it affects CI; do not fix it here.
+
+## Result (claude-agent-gate1, 2026-12-11)
+
+- Engine runs: `bench quick|full` on apps/stw's engine (dive-orbit-to-summit, stress-1000mph-100m-glo30, and the Valley View valley-walk added at the lead's request), headless, ballast, clock sampler, busy, load, `gpu_starved`/`clock_ok`/`cpu_loaded`, pose hash pinned plus held-pose selection repeat. Done.
+- Exclusive runs on the 4070 SUPER, default, `--clouds`, `--micro`, per band and per group: done, all **invalid** (`gpu_starved`, `cpu_loaded`, some `other_gpu_compute` from the owner's Blender). GPU half passes 10 ms (default 2.9, clouds 5.2), fails with `--micro` (11.8). CPU half fails everywhere (22 to 30 ms p99): terrain-0014.
+- Budget table: bench/README.md. CI: green on run 48911896573 (https://github.com/RomanSlack/simulate_the_world/actions/runs/48911896573). atmosphere-0012's aerial.rs is a GPU test, excluded in CI with the others.
+- Not done: a valid gate run (needs terrain-0014 and an idle desktop); `bench compare` on the engine; engine image hash.

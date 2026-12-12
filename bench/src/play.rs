@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use stw_flight_camera::{Band, CameraMode, CameraState, PathFile, evaluate_path_with};
 use stw_render_core::testing::BusyPass;
-use stw_render_core::{FrameGraph, FrameTimings, GpuContext, ResourceId, register_pass, vis};
+use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, ResourceId, register_pass, vis};
 
 use crate::cond::Sampler;
 use crate::standin::{NodeId, Standin, Terrain};
@@ -59,11 +59,7 @@ impl Scene {
             BusyPass::import_buffer(&mut graph, gpu, INJECT_BUF, 1 << 20);
             register_pass(&mut graph, Box::new(BusyPass::new(gpu, INJECT_PASS, INJECT_BUF, &[], &INJECT_WRITES, 1 << 20, iterations)));
         }
-        if ballast_ms > 0.0 {
-            let iterations = (ballast_ms / BALLAST_MS_PER_1024_ITER * 1024.0).round().max(1.0) as u32;
-            BusyPass::import_buffer(&mut graph, gpu, BALLAST_BUF, 1 << 20);
-            register_pass(&mut graph, Box::new(BusyPass::new(gpu, BALLAST_PASS, BALLAST_BUF, &[], &BALLAST_WRITES, 1 << 20, iterations)));
-        }
+        add_ballast(&mut graph, gpu, ballast_ms);
         Scene { graph, standin, width, height }
     }
 
@@ -85,6 +81,53 @@ impl Scene {
         let vis = vis::read_vis_buffer(&mut self.graph, gpu);
         self.graph.drain_timings();
         Readback { vis, ids, drawn, dropped }
+    }
+}
+
+/// Adds the ballast pass (rule 4) of about `ballast_ms` to `graph`; 0 adds nothing.
+pub fn add_ballast(graph: &mut FrameGraph, gpu: &GpuContext, ballast_ms: f64) {
+    if ballast_ms > 0.0 {
+        let iterations = (ballast_ms / BALLAST_MS_PER_1024_ITER * 1024.0).round().max(1.0) as u32;
+        BusyPass::import_buffer(graph, gpu, BALLAST_BUF, 1 << 20);
+        register_pass(graph, Box::new(BusyPass::new(gpu, BALLAST_PASS, BALLAST_BUF, &[], &BALLAST_WRITES, 1 << 20, iterations)));
+    }
+}
+
+/// What `play` drives: a frame graph and how to submit one frame of a path. The
+/// stand-in [`Scene`] and the Dive engine (`crate::dive::DiveScene`) implement it.
+pub trait Player {
+    /// Evaluates the camera for path frame `n`, does the frame's CPU work (sleeping
+    /// `starve_ms` in it, the idle-detection test) and submits the frame. Returns the
+    /// camera, render-core's report, and the CPU ms of the frame outside render-core's
+    /// record (rule 8: path evaluation, layer updates, uniform writes; no pacing wait).
+    fn submit(&mut self, gpu: &GpuContext, path: &PathFile, n: u64, starve_ms: f64) -> (CameraState, FrameReport, f64);
+    fn graph(&mut self) -> &mut FrameGraph;
+    /// Where the last `submit`'s CPU time went, by part (ms; recorded, not gated).
+    fn cpu_detail(&self) -> Vec<(&'static str, f64)> {
+        Vec::new()
+    }
+}
+
+/// The calling thread's total run-queue wait so far (ns), from
+/// `/proc/thread-self/schedstat` (Linux). On a loaded machine at nice 19 this is the
+/// part of `cpu_ms` that is waiting for a core, not work.
+pub fn sched_wait_ns() -> Option<u64> {
+    std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().nth(1)?.parse().ok()
+}
+
+impl Player for Scene {
+    fn submit(&mut self, gpu: &GpuContext, path: &PathFile, n: u64, starve_ms: f64) -> (CameraState, FrameReport, f64) {
+        let t = Instant::now();
+        let cam = self.prepare(gpu, path, n);
+        if starve_ms > 0.0 {
+            std::thread::sleep(Duration::from_secs_f64(starve_ms * 1e-3));
+        }
+        let update = t.elapsed().as_secs_f64() * 1e3;
+        let r = self.graph.run_frame(gpu).expect("frame");
+        (cam, r, update)
+    }
+    fn graph(&mut self) -> &mut FrameGraph {
+        &mut self.graph
     }
 }
 
@@ -115,6 +158,9 @@ pub struct FrameRec {
     pub cpu_ms: f64,
     pub cpu_update_ms: f64,
     pub cpu_record_ms: f64,
+    /// Run-queue wait of the main thread during submit (ms; part of `cpu_ms`).
+    pub sched_wait_ms: f64,
+    pub cpu_detail: Vec<(&'static str, f64)>,
     /// GPU frame time without the ballast pass (rule 8).
     pub gpu_ms: f64,
     pub gpu_total_ms: f64,
@@ -160,6 +206,7 @@ impl FramesWriter {
         let line = json!({
             "path": path_name, "block": block, "n": r.n, "segment": r.segment, "band": format!("{:?}", r.band),
             "cpu_ms": round4(r.cpu_ms), "cpu_update_ms": round4(r.cpu_update_ms), "cpu_record_ms": round4(r.cpu_record_ms),
+            "sched_wait_ms": round4(r.sched_wait_ms), "cpu_detail": r.cpu_detail.iter().map(|(k, v)| (k.to_string(), round4(*v))).collect::<serde_json::Map<String, Value>>(),
             "gpu_ms": round4(r.gpu_ms), "gpu_total_ms": round4(r.gpu_total_ms), "ballast_ms": round4(r.ballast_ms),
             "frame_ms": round4(r.frame_ms()), "passes": passes, "d_m": round4(r.d_m), "v_over_d": round4(r.v_over_d), "t_submit_s": round4(r.t_submit_s),
         });
@@ -181,6 +228,8 @@ struct Meta {
     segment: String,
     band: Band,
     update_ms: f64,
+    sched_wait_ms: f64,
+    cpu_detail: Vec<(&'static str, f64)>,
     d_m: f64,
     v_over_d: f64,
     t_submit_s: f64,
@@ -192,8 +241,8 @@ struct Pending {
 }
 
 /// Matches arrived GPU timings to submitted frames and streams their records.
-fn collect_timings(scene: &mut Scene, pending: &mut VecDeque<Pending>, frames: &mut Vec<FrameRec>, out: &mut FramesWriter, path: &PathFile, blocks: &[Block]) {
-    for t in scene.graph.drain_timings() {
+fn collect_timings(scene: &mut dyn Player, pending: &mut VecDeque<Pending>, frames: &mut Vec<FrameRec>, out: &mut FramesWriter, path: &PathFile, blocks: &[Block]) {
+    for t in scene.graph().drain_timings() {
         while pending.front().is_some_and(|p| p.graph_frame < t.frame_index) {
             pending.pop_front(); // timings dropped for this frame (no free query slot)
         }
@@ -221,6 +270,8 @@ fn to_rec(t: &FrameTimings, m: &Meta) -> FrameRec {
         band,
         cpu_ms: update + t.cpu_ms_record,
         cpu_update_ms: update,
+        sched_wait_ms: m.sched_wait_ms,
+        cpu_detail: m.cpu_detail.clone(),
         cpu_record_ms: t.cpu_ms_record,
         gpu_ms: t.gpu_ms_total - ballast,
         gpu_total_ms: t.gpu_ms_total,
@@ -237,7 +288,7 @@ fn to_rec(t: &FrameTimings, m: &Meta) -> FrameRec {
 /// (the idle-detection test). Records go to `out` as they arrive.
 #[allow(clippy::too_many_arguments)]
 pub fn play(
-    scene: &mut Scene,
+    scene: &mut dyn Player,
     gpu: &GpuContext,
     path: &PathFile,
     sampler: &Sampler,
@@ -256,8 +307,7 @@ pub fn play(
     let mut i = 0usize;
     while t_warm.elapsed() < Duration::from_secs_f64(WARM_TIMEOUT_S) {
         let n = warm[i % warm.len()];
-        scene.prepare(gpu, path, n);
-        let r = scene.graph.run_frame(gpu).expect("frame");
+        let (_, r, _) = scene.submit(gpu, path, n, 0.0);
         pending.push_back(Pending { graph_frame: r.frame_index, meta: None });
         collect_timings(scene, &mut pending, &mut frames, out, path, blocks);
         i += 1;
@@ -277,13 +327,13 @@ pub fn play(
 
 /// Plays every block back to back with no warm-up (the caller warms the GPU) and
 /// returns the records; `now` is the clock for submit times and block windows.
-pub fn play_blocks_cold(scene: &mut Scene, gpu: &GpuContext, path: &PathFile, now: &dyn Fn() -> f64, blocks: &[Block], out: &mut FramesWriter) -> Played {
+pub fn play_blocks_cold(scene: &mut dyn Player, gpu: &GpuContext, path: &PathFile, now: &dyn Fn() -> f64, blocks: &[Block], out: &mut FramesWriter) -> Played {
     play_blocks(scene, gpu, path, now, blocks, 0.0, out, VecDeque::new(), Vec::new(), 0)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn play_blocks(
-    scene: &mut Scene,
+    scene: &mut dyn Player,
     gpu: &GpuContext,
     path: &PathFile,
     now: &dyn Fn() -> f64,
@@ -299,13 +349,10 @@ fn play_blocks(
     for (b, block) in blocks.iter().enumerate() {
         let t0 = now();
         for &n in &block.frames {
-            let t = Instant::now();
-            let cam = scene.prepare(gpu, path, n);
-            if starve_ms > 0.0 {
-                std::thread::sleep(Duration::from_secs_f64(starve_ms * 1e-3));
-            }
-            let update = t.elapsed().as_secs_f64() * 1e3;
-            let r = scene.graph.run_frame(gpu).expect("frame");
+            let w0 = sched_wait_ns();
+            let (cam, r, update) = scene.submit(gpu, path, n, starve_ms);
+            let sched_wait_ms = w0.zip(sched_wait_ns()).map_or(f64::NAN, |(a, b)| b.saturating_sub(a) as f64 * 1e-6);
+            let cpu_detail = scene.cpu_detail();
             guard_violations += r.guard_violations.len();
             let seg = match &cam.mode {
                 CameraMode::Playback { segment, .. } => names[*segment as usize].clone(),
@@ -319,6 +366,8 @@ fn play_blocks(
                     segment: seg,
                     band: cam.band,
                     update_ms: update,
+                    sched_wait_ms,
+                    cpu_detail,
                     d_m: cam.d_raw_m,
                     v_over_d: cam.v_over_d,
                     t_submit_s: now(),
@@ -328,7 +377,7 @@ fn play_blocks(
         }
         windows.push((t0, now()));
     }
-    scene.graph.finish(gpu);
+    scene.graph().finish(gpu);
     collect_timings(scene, &mut pending, &mut frames, out, path, blocks);
     out.flush();
 
@@ -346,7 +395,7 @@ fn play_blocks(
         busy,
         warm_ok: true,
         warm_s: 0.0,
-        dropped_timings: scene.graph.dropped_timings(),
+        dropped_timings: scene.graph().dropped_timings(),
         guard_violations,
     }
 }
@@ -359,7 +408,7 @@ pub fn group_stats(recs: &[&FrameRec]) -> Value {
     json!({ "frames": recs.len(), "gpu_ms": summary(&g), "cpu_ms": summary(&c), "frame_ms": summary(&f) })
 }
 
-/// Per-pass `{p50, p99}` over `recs`.
+/// Per-pass `{p50, p95, p99}` over `recs`.
 pub fn pass_stats(recs: &[&FrameRec]) -> Value {
     let mut names: Vec<&'static str> = Vec::new();
     for r in recs {
@@ -372,7 +421,7 @@ pub fn pass_stats(recs: &[&FrameRec]) -> Value {
     let mut m = serde_json::Map::new();
     for name in names {
         let v: Vec<f64> = recs.iter().filter_map(|r| r.passes.iter().find(|p| p.0 == name).map(|p| p.1)).collect();
-        m.insert(name.to_string(), json!({"p50": round4(pct(&v, 0.5)), "p99": round4(pct(&v, 0.99))}));
+        m.insert(name.to_string(), json!({"p50": round4(pct(&v, 0.5)), "p95": round4(pct(&v, 0.95)), "p99": round4(pct(&v, 0.99))}));
     }
     Value::Object(m)
 }

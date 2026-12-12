@@ -290,6 +290,9 @@ pub struct FrameInfo {
     pub ev100: f64,
 }
 
+/// A drawn terrain cluster by stable identity: (face, level, i, j).
+pub type DrawnKey = (u8, u8, u32, u32);
+
 pub struct Engine {
     pub width: u32,
     pub height: u32,
@@ -793,6 +796,14 @@ impl Engine {
 
     pub fn finish(&mut self, gpu: &GpuContext) {
         self.graph.finish(gpu);
+    }
+
+    /// Blocks and reads back the last frame's GPU terrain selection: desired leaves and
+    /// drawn clusters as (face, level, i, j) (terrain's `read_selection`; for the bench's
+    /// determinism hash, never in a timed loop).
+    pub fn read_selection(&mut self, gpu: &GpuContext) -> (Vec<stw_terrain::gpu_select::Leaf>, Vec<DrawnKey>) {
+        let (leaves, drawn, _) = self.tg.read_selection(gpu, &mut self.graph);
+        (leaves, drawn.into_iter().map(|k| (k.face, k.level, k.i, k.j)).collect())
     }
 }
 
