@@ -382,7 +382,6 @@ fn member_threshold_keeps_the_clump_mean() {
     assert_eq!(member_threshold(1.0, 0.5, 2.8), 1.0);
 }
 
-
 #[test]
 fn member_crowns_keep_the_blend_mean() {
     // Drawn shares s1 (whole stand) and s (members), the ground from member_ground: the pixel's
@@ -401,6 +400,8 @@ fn member_crowns_keep_the_blend_mean() {
             let blend = occ * (s1 * y(crown) + (1.0 - s1) * y(ground)) + (1.0 - occ) * y(gap);
             assert!((new - blend).abs() < 1e-5, "pe {pe} cv {cv} occ {occ}: {new} vs {blend}");
         }
+    }
+}
 
 /// trees-conifer-0024: on rest class 1 cells the stand's crowns over rock ground average to
 /// geology's conifer canopy member (0.043/0.065/0.026, rock1 a9a5db1) on the table luminance,

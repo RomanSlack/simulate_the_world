@@ -298,3 +298,12 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
 
   Gallery 2026-12-12/1003.
 - 2026-12-12 (0024, class 1 composite, ADR 0025 amendment 1): on rest class 1 the crowns now occlude the rock (`lerp(T_rock, S, a)` in the resolve) and are no longer diluted by the rock share. The stand solves cover per pixel for the pixel's whole albedo, with no clumps on rock, and writes crown shadows as alpha ds. The rule 4 test holds the cell mean within 0.1%; a fixed (1 - e) c_r per pixel was off by 5.8%. vv014: crop3 8.00 -> 8.93, dark 0.112 -> 0.123, shade 11.2 -> 12.3%, rock 21.6% (photo 23.9). Pan tflick 4.33 -> 4.51. `STW_ROCK1_SPLIT=1` gives the old composite for A/B. Lowering the explicit crown threshold did nothing. Gallery 1102.
+- 2026-12-12 (0024, crowns per cell, rebased onto main): the lead saw pixel-grid dark dots on 1102.
+  - **Cause:** class 1 crown existence and size followed each pixel's rock cover e. At mask edges a crown's own pixels disagreed on whether it existed, so crowns broke into speckle.
+  - **Fix:** the cover is now solved for the cell's albedo `f a_rock + (1 - f) a_rest`, so crowns are planet-fixed discs again. Rule 4 still holds over the cell (test within 0.03%), because the mean of e over a cell is f.
+  - **Pan flicker vs truth:** tflick 4.51 -> 4.30 (split 4.33).
+  - **Crown shadows on rock:** they now keep the sky the crowns do not block, plus the green canopy fill, as in the statistics.
+  - **Dark-crown colour:** the darkest 5% on the face has b-g +21.5 (split +20.7, photo -0.1). The blue was there before this change, and 0021 traced it to the aerial path floor (camera-optics-0012).
+  - **Rebase:** squashed onto main after geology-0001 landed (old history on `backup/0024-pre-rebase`). The rock flags moved to a new uniform row `F.rock`, and `geology.rock` moved to binding 8, because 0020 uses `shape.z`, `dbg.w` and binding 7.
+  - **Scores and checks:** vv014 crop3 split 6.91, new 8.05 (main's newer geology lowers both). orbit_shots_check ok. Gallery 1103.
+  - **Open:** the face carries far more crowns than the photo. They should cluster in cracks, which needs qz_niche (ADR 0029, rock1 implementing).
