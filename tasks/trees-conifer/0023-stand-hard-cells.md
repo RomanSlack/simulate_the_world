@@ -2,7 +2,7 @@
 id: trees-conifer-0023
 layer: trees-conifer
 title: Stand draws blocky cover cells on the valley floor (city albedo read as woody cover; hard community cell edges)
-status: review
+status: done
 owner: claude-agent-forest1
 branch: trees-conifer/0023-stand-hard-cells
 claimed_at: 2026-12-12
