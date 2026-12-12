@@ -2,7 +2,7 @@
 id: atmosphere-0015
 layer: atmosphere
 title: "Valley mountains: haze (aerial perspective) at 12 to 25 km against photos vv009 and vv001"
-status: review
+status: done
 owner: claude-agent-haze1
 branch: atmosphere/0015-mountain-haze-vv009
 claimed_at: 2026-12-12

@@ -1,6 +1,6 @@
 # ADR 0035: Photo-day observation conditions in photo-matched scoring
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-12, lead under owner delegation: scoring-only, defaults unchanged)
 **Date:** 2026-12-12
 **Affects:** `bench/mountains` (scorecard), `atmosphere` (aerosol amount at scoring time only), `camera-optics` (photo camera colour), ADR 0004 and ADR 0021 (unchanged defaults)
 
