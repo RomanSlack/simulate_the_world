@@ -44,3 +44,16 @@ The literature pass is in `docs/research/creek-surface-optics.md` (2026-12-12). 
 - **Grazing pan:** creek d2 2.372 against 0009's 2.232 (+6%). Both rivers-off arms measured 1.58 to 1.62, i.e. 2% run to run. My guess is that the brighter water adds contrast, but this is not measured.
 - **Fixed on the way:** per-pixel speckle from a varying scale on the km-sized plane coordinates (it was in 0004's standing waves too).
 - **Open:** the BCC canyon mouth renders about 85% whitewater from the cited data. It needs a reference photo of the reach in late June before it is trusted.
+
+## Whitewater rework (2026-12-12, branch water-rivers/0010-whitewater-field)
+
+- **Done:**
+  - product /2 with chainage and continuous standing-wave phase;
+  - whitewater as a step-shaped local aeration fraction, drawn bimodal (three octaves) and far-field consistent;
+  - two-phase advection replaced by shear-free chain advection, so there is no 8 s pop;
+  - domain check and late-June flow stated (README log, research note section 5).
+- **Numbers (L40S, run 4):**
+  - water.rivers 0.191 ms p99 (slice 0.2);
+  - 40 degree pan d2 water 0.788;
+  - grazing creek d2 2.297 with ell (0009 2.232). The +6% grazing shimmer is now +3%.
+- **Not done:** the look. Foam patches are hard-edged, flat white blobs. The reference shows soft streaky foam with internal texture, and translucent at the edges. Gallery 1478.
