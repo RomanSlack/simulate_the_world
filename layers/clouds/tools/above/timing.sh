@@ -6,7 +6,7 @@ OUT=$1; STAND=$2; FOV=$3
 mkdir -p "$OUT"
 nvidia-smi --query-gpu=clocks.gr,pstate,utilization.gpu --format=csv,noheader,nounits -lms 100 > "$OUT/clocks.csv" &
 SMI=$!
-timeout 280 tools/gpu-lock "$STW" --headless --stand "$STAND" --eye "${EYE:-9000}" --fov "$FOV" --utc "${UTC:-2012-06-26T02:15}" \
+tools/gpu-lock timeout -k 10 280 "$STW" --headless --stand "$STAND" --eye "${EYE:-9000}" --fov "$FOV" --utc "${UTC:-2012-06-26T02:15}" \
   --clouds --clouds-snapshot "${SNAP:-era5-2012-06-25T21-blcu}" --no-hud --size 1920x1080 \
   --shots 40 --warm "${WARM:-300}" --shots-dir "$OUT" --stats "$OUT/stats.jsonl" > "$OUT/log.txt" 2>&1 || true
 kill $SMI

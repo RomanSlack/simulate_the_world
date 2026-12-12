@@ -49,6 +49,7 @@ static const float CL_CU_TOP_MAX = 0.85;
 static const float CL_CU_TOP_GROW = 2000.0;
 static const float CL_CU_TOP_BILLOW = 0.6;
 static const float CL_CU_TOP_FINE = 0.3;
+static const float CL_CU_TOP_LIFT_IN = 150.0;
 static const float CL_CU_BASE_ROUND = 120.0;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
@@ -256,6 +257,8 @@ float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, f
     float top0 = dome / sqrt(sqrt(dq * dq * dq * dq + 1.0));
     float wv = cl_smoothstep(0.3, 0.9, hz / max(top0, 1.0));
     float bv = billow_coarse + CL_CU_TOP_FINE * (billow_m - billow_coarse);
+    // Lift only inside the macro outline (density.rs): edge lifts pinched off spiky islands.
+    if (bv > 0.0) bv *= cl_smoothstep(0.0, CL_CU_TOP_LIFT_IN, s0);
     float top = min(top0 + CL_CU_TOP_BILLOW * wv * max(bv, -0.4 * top0), thick);
     // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
     float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + 0.06 * max(billow_m, 0.0);

@@ -12,7 +12,7 @@ VIEWS=(); while [ $# -gt 0 ] && [ "$1" != -- ]; do VIEWS+=("$1"); shift; done
 for v in "${VIEWS[@]}"; do
   IFS=: read -r name stand fov <<<"$v"
   d="$OUT/$name"; mkdir -p "$d"
-  timeout 280 tools/gpu-lock --shared "$STW" --headless --stand "$stand" --eye "${EYE:-9000}" --fov "$fov" \
+  tools/gpu-lock --shared timeout -k 10 280 "$STW" --headless --stand "$stand" --eye "${EYE:-9000}" --fov "$fov" \
     --utc "${UTC:-2012-06-26T02:15}" --clouds --clouds-snapshot "${SNAP:-era5-2012-06-25T21-blcu}" --no-hud \
     --size "${SIZE:-1280x720}" --shots 40 --warm "${WARM:-64}" --shots-dir "$d" "$@" 2>&1 | grep -E "stand at|clouds|panic|error" | tail -4 || true
   for f in "$d"/shot-*.ppm; do python3 -I -c "

@@ -74,6 +74,8 @@ pub const CU_TOP_GROW_M: f64 = 2000.0;
 pub const CU_TOP_BILLOW: f64 = 0.6;
 /// Share of the fine billow octaves (below 200 m) in the vertical top push.
 pub const CU_TOP_FINE: f64 = 0.3;
+/// The upward push fades in over this distance inside the coverage outline.
+pub const CU_TOP_LIFT_IN_M: f64 = 150.0;
 /// Base edges curl up by half the shortfall of s below this distance.
 pub const CU_BASE_ROUND_M: f64 = 120.0;
 /// Liquid water content 1 km above the base: adiabatic gradient about 1.2 g/m^3/km near
@@ -173,6 +175,9 @@ pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick
     let top0 = dome * cap / (dome.powi(4) + cap.powi(4)).sqrt().sqrt();
     let wv = smoothstep(0.3, 0.9, hz / top0.max(1.0));
     let bv = billow_coarse_m + CU_TOP_FINE * (billow_m - billow_coarse_m);
+    // Lift only inside the macro outline (s0 from coverage alone): a lift at the edge pinched off
+    // spiky islands beside the big clouds (gallery 1194).
+    let bv = if bv > 0.0 { bv * smoothstep(0.0, CU_TOP_LIFT_IN_M, s0) } else { bv };
     let top = (top0 + CU_TOP_BILLOW * wv * bv.max(-0.4 * top0)).min(thick);
     // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
     let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 0.06 * billow_m.max(0.0);
