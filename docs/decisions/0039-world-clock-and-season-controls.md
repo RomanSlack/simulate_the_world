@@ -1,6 +1,6 @@
-# ADR 0038: One world clock with live controls; the season follows the date
+# ADR 0039: One world clock with live controls; the season follows the date
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-12, lead under owner delegation)
 **Date:** 2026-12-12
 **Affects:** `apps/stw` (owner of the clock and the controls), `core-coords` (`SimTime`), and every dated input: `celestial`, `clouds` (snapshot choice and advection time), `terrain` (seasonal albedo pages), `trees-conifer` (phenology day), `snow-ice`, `water-lakes` (month), `atmosphere` (aerosol profile). Builds on ADR 0020 (one world date), which stays Proposed; this ADR adds the runtime half that 0020 left out ("a date change needs a reload (not built)").
 

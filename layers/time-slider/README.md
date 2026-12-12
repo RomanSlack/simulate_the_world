@@ -1,8 +1,8 @@
 # Layer: Time of day and seasons (`time-slider`)
 
-**Maturity:** M0 (not specced). Owner request 2026-12-12: one world clock and date with live controls, seasons driven by the date; later deep time (Lake Bonneville). The control design is ADR 0038 (Proposed), building on ADR 0020 (one world date, Proposed).
+**Maturity:** M0 (not specced). Owner request 2026-12-12: one world clock and date with live controls, seasons driven by the date; later deep time (Lake Bonneville). The control design is ADR 0039 (Proposed), building on ADR 0020 (one world date, Proposed).
 **Bands:** all.
-**Depends on:** `core-coords` (`SimTime`), `celestial`, and every dated input listed in ADR 0038.
+**Depends on:** `core-coords` (`SimTime`), `celestial`, and every dated input listed in ADR 0039.
 
 ## Tools
 
