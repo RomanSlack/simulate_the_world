@@ -8,6 +8,13 @@
 //! time (`realtime`): path frames are 10 ms apart and the drawn pose is interpolated
 //! between the two around the wall-clock path time. Headless runs keep one path frame
 //! per rendered frame (deterministic stills, recordings and timing runs).
+//!
+//! Interactive movement (valley-view-0002) is a first-person game controller, not
+//! flight-camera's `v = k d`: on foot (`walk`), Quake/Source-style ground acceleration and
+//! friction, gravity, jump, terrain following that snaps up and down steps (never blocked
+//! by terrain) with the eye smoothed over them; flying, a speed setting (wheel) with boost
+//! and smooth acceleration, optionally proportional to height. Mouse look is raw counts
+//! times a sensitivity, applied to the drawn frame directly (no step interpolation).
 
 use std::sync::Arc;
 
@@ -34,8 +41,23 @@ pub struct Held {
     pub turn_right: bool,
     pub turn_up: bool,
     pub turn_down: bool,
-    /// Walk mode: Shift runs.
+    /// Shift: sprint on foot, speed boost flying.
     pub run: bool,
+    /// Ctrl: walk on foot, slow flying.
+    pub slow: bool,
+    /// Space: jump on foot, up flying.
+    pub jump: bool,
+}
+
+/// Movement state of the interactive camera (ECEF velocity, on the ground or not, feet and
+/// drawn eye heights above the ellipsoid).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Body {
+    pub vel: DVec3,
+    pub grounded: bool,
+    feet_h: f64,
+    eye_h: f64,
+    init: bool,
 }
 
 pub struct Controller {
@@ -64,51 +86,177 @@ pub struct Controller {
     steps: Option<(CameraState, CameraState)>,
     /// Recently evaluated path frames (realtime playback evaluates two per frame).
     cache: Vec<(u64, CameraState)>,
-    /// Walk mode (Valley View, valley-view-0001): eye height above the ground in metres.
-    /// Flight then moves horizontally at walking speed and follows the terrain.
+    /// Walk mode (Valley View): eye height above the ground in metres. None: flying.
     pub walk: Option<f64>,
+    pub body: Body,
+    /// Flying speed setting (m/s; mouse wheel x 1.5 per notch).
+    pub fly_speed: f64,
+    /// Flying speed grows with height above ground (at least half the height per second).
+    pub fly_auto: bool,
+    /// Mouse look: degrees per raw mouse count.
+    pub sens: f64,
 }
 
-/// Walking and running speeds (m/s): typical adult gait 1.4 m/s, a jog 4 m/s.
+/// Speeds on foot (m/s), from human gait data: walk 1.4 (preferred walking speed), jog
+/// 3.5, sprint 6.5 (recreational runners' sprint; elite sprinters reach 10 to 12).
+/// Default is the jog (a game's "run"), Shift sprints, Ctrl walks.
 pub const WALK_M_S: f64 = 1.4;
-pub const RUN_M_S: f64 = 4.0;
+pub const JOG_M_S: f64 = 3.5;
+pub const SPRINT_M_S: f64 = 6.5;
 
-/// Mouse look sensitivity: degrees of turn per raw mouse count.
-pub const MOUSE_DEG_PER_COUNT: f64 = 0.12;
+/// Mouse look sensitivity: degrees per raw mouse count (Source's 0.022 x sensitivity 3).
+pub const MOUSE_DEG_PER_COUNT: f64 = 0.066;
 
 /// Standing eye height above the ground (m).
 pub const EYE_M: f64 = 1.7;
 
-/// One fixed 10 ms step. Flight: `InteractiveCamera::step`. Walk: move horizontally in the
-/// local east-north plane at `speed`, then put the eye `eye` metres above the terrain at
-/// the new spot (vertical distance from `surface`), and let the camera build its state
-/// there with no further motion.
-fn step_once(
-    cam: &mut InteractiveCamera,
-    input: &FrameInput,
-    walk: Option<(f64, f64)>,
-    surface: &dyn SurfaceQuery,
-) -> CameraState {
-    let Some((eye, speed)) = walk else {
-        return cam.step(input, surface);
-    };
+/// Ground movement (Quake/Source `PM_Friction` and `PM_Accelerate` in metres): friction
+/// 6 /s, speeds below 1.5 m/s braked as if at 1.5 (a jog stops in 0.3 s, a sprint in 0.45 s), acceleration
+/// 10 x wish speed per second (a jog in about 0.25 s); 1.5 in the air.
+const FRICTION: f64 = 6.0;
+const STOP_SPEED: f64 = 1.5;
+const ACCEL: f64 = 10.0;
+const AIR_ACCEL: f64 = 1.5;
+const GRAVITY: f64 = 9.81;
+/// Jump take-off speed (m/s): a 0.55 m jump.
+const JUMP_M_S: f64 = 3.3;
+/// Ground dropping away more than this in one 10 ms step leaves the feet in the air (a
+/// ledge); smaller drops and any rise are followed (steps, slopes, never blocked).
+const STEP_M: f64 = 0.6;
+/// Time constant of the eye following the feet over steps and terrain roughness (s).
+const EYE_TAU_S: f64 = 0.06;
+/// Flying: time constant of the velocity approaching the wanted one (s), lowest height
+/// above ground (m), speed range (m/s).
+const FLY_TAU_S: f64 = 0.12;
+const FLY_MIN_D: f64 = 0.5;
+pub const FLY_SPEED_RANGE: (f64, f64) = (1.0, 3_000.0);
+
+/// Quake's PM_Accelerate: add speed along `wish` up to `wish_speed`.
+fn accelerate(v: DVec3, wish: DVec3, wish_speed: f64, accel: f64) -> DVec3 {
+    let add = wish_speed - v.dot(wish);
+    if add <= 0.0 {
+        return v;
+    }
+    v + wish * (accel * wish_speed * DT).min(add)
+}
+
+/// Height of the ground above the ellipsoid at `p`'s latitude and longitude.
+fn ground_h(p: DVec3, surface: &dyn SurfaceQuery) -> f64 {
+    let (_, _, h) = stw_planet_shape::ecef_to_geodetic(p);
+    surface.distance(p).map_or(0.0, |(d, _)| h - d)
+}
+
+/// One fixed 10 ms step of the interactive camera: moves `cam.position` by the body's
+/// physics, then lets `InteractiveCamera` build the frame's state (turn rates, near plane,
+/// distance) with no motion of its own.
+fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Option<f64>, fly: (f64, bool), turn: [f64; 2], surface: &dyn SurfaceQuery) -> CameraState {
+    let axis = |a: bool, b: bool| (a as i32 - b as i32) as f64;
     let enu = cam.planet.enu_basis(cam.position);
     let (e, n, u) = (enu.x_axis, enu.y_axis, enu.z_axis);
     let (sh, ch) = cam.heading.sin_cos();
     let fwd = n * ch + e * sh;
     let right = e * ch - n * sh;
-    // move_dir is in camera axes: +X right, -Z forward.
-    let m = fwd * -input.move_dir.z + right * input.move_dir.x;
-    let mut p = cam.position;
-    if m.length_squared() > 0.0 {
-        p += m.normalize() * speed * DT;
+    let (f, r) = (axis(h.forward, h.back), axis(h.right, h.left));
+    match walk {
+        Some(eye) => {
+            let (lat, lon, h0) = stw_planet_shape::ecef_to_geodetic(cam.position);
+            if !body.init {
+                // start on the ground, or falling when more than half a metre above it
+                let g = ground_h(cam.position, surface);
+                let air = h0 - eye > g + 0.5;
+                body.feet_h = if air { h0 - eye } else { g };
+                (body.eye_h, body.grounded, body.init) = (body.feet_h + eye, !air, true);
+            }
+            if (h0 - body.eye_h).abs() > 1e-3 {
+                // moved by someone else (mode switch, teleport): fall from here
+                body.eye_h = h0;
+                body.feet_h = h0 - eye;
+                body.grounded = false;
+            }
+            let wish = (fwd * f + right * r).normalize_or_zero();
+            let speed = if h.run {
+                SPRINT_M_S
+            } else if h.slow {
+                WALK_M_S
+            } else {
+                JOG_M_S
+            };
+            let mut vz = body.vel.dot(u);
+            let mut vh = body.vel - u * vz;
+            if body.grounded {
+                let s = vh.length();
+                if s > 0.0 {
+                    let drop = s.max(STOP_SPEED) * FRICTION * DT;
+                    vh *= (s - drop).max(0.0) / s;
+                }
+                vh = accelerate(vh, wish, speed, ACCEL);
+                vz = 0.0;
+                if h.jump {
+                    vz = JUMP_M_S;
+                    body.grounded = false;
+                }
+            } else {
+                vh = accelerate(vh, wish, speed, AIR_ACCEL);
+                vz -= GRAVITY * DT;
+            }
+            let feet = stw_planet_shape::geodetic_to_ecef(lat, lon, body.feet_h) + vh * DT;
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(feet);
+            let g = ground_h(stw_planet_shape::geodetic_to_ecef(lat, lon, body.feet_h), surface);
+            if body.grounded {
+                if body.feet_h - g > STEP_M {
+                    body.grounded = false; // walked off a ledge
+                } else {
+                    body.feet_h = g;
+                }
+            }
+            if !body.grounded {
+                body.feet_h += vz * DT;
+                if body.feet_h <= g {
+                    (body.feet_h, body.grounded, vz) = (g, true, 0.0);
+                }
+            }
+            let target = body.feet_h + eye;
+            body.eye_h = if body.grounded {
+                let k = 1.0 - (-DT / EYE_TAU_S).exp();
+                (body.eye_h + (target - body.eye_h) * k).clamp(target - 0.5, target + 0.5).max(g + 0.2)
+            } else {
+                target
+            };
+            cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, body.eye_h);
+            body.vel = vh + u * vz;
+        }
+        None => {
+            body.init = false;
+            let (speed, auto) = fly;
+            let d = surface.distance(cam.position).map_or(1e3, |x| x.0);
+            let mut s = speed * if h.run { 5.0 } else { 1.0 } * if h.slow { 0.2 } else { 1.0 };
+            if auto {
+                s = s.max(0.5 * d);
+            }
+            let look = stw_flight_camera::state::orientation(&enu, cam.heading, cam.pitch, 0.0) * -DVec3::Z;
+            let vert = axis(h.up || h.jump, h.down);
+            let wish = (look * f + right * r + u * vert).normalize_or_zero();
+            let k = 1.0 - (-DT / FLY_TAU_S).exp();
+            body.vel += (wish * s - body.vel) * k;
+            let mut p = cam.position + body.vel * DT;
+            if let Some((d1, _)) = surface.distance(p)
+                && d1 < FLY_MIN_D
+            {
+                let up = cam.planet.enu_basis(p).z_axis;
+                p += up * (FLY_MIN_D - d1);
+                let into = body.vel.dot(up);
+                if into < 0.0 {
+                    body.vel -= up * into;
+                }
+            }
+            cam.position = p;
+        }
     }
-    if let Some((d, _)) = surface.distance(p) {
-        p += u * (eye - d);
-    }
-    cam.position = p;
-    let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: input.turn_deg_s };
-    cam.step(&still, surface)
+    let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: turn };
+    let mut st = cam.step(&still, surface);
+    st.velocity = body.vel;
+    st.v_over_d = body.vel.length() / st.d_eff_m.max(1e-9);
+    st
 }
 
 /// Most fixed steps taken in one rendered frame (0.25 s); time beyond it is dropped.
@@ -160,6 +308,10 @@ impl Controller {
             steps: None,
             cache: Vec::new(),
             walk: None,
+            body: Body::default(),
+            fly_speed: 10.0,
+            fly_auto: false,
+            sens: MOUSE_DEG_PER_COUNT,
         }
     }
 
@@ -235,39 +387,39 @@ impl Controller {
             Mode::Fly => {
                 let cam = self.fly.as_mut().expect("fly camera");
                 let (dx, dy) = std::mem::take(&mut self.mouse);
-                cam.heading += (dx * MOUSE_DEG_PER_COUNT).to_radians();
-                cam.pitch = (cam.pitch - (dy * MOUSE_DEG_PER_COUNT).to_radians()).clamp(-89.9f64.to_radians(), 89.9f64.to_radians());
-                let s = std::mem::take(&mut self.scroll);
-                if s != 0 {
-                    cam.speed.scroll(s);
+                cam.heading = (cam.heading + (dx * self.sens).to_radians()).rem_euclid(std::f64::consts::TAU);
+                cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-89.0f64.to_radians(), 89.0f64.to_radians());
+                let sc = std::mem::take(&mut self.scroll);
+                if sc != 0 {
+                    self.fly_speed = (self.fly_speed * 1.5f64.powi(sc)).clamp(FLY_SPEED_RANGE.0, FLY_SPEED_RANGE.1);
                 }
                 let h = self.held;
                 let axis = |a: bool, b: bool| (a as i32 - b as i32) as f64;
-                let input = FrameInput {
-                    move_dir: DVec3::new(axis(h.right, h.left), axis(h.up, h.down), axis(h.back, h.forward)),
-                    turn_deg_s: [axis(h.turn_right, h.turn_left) * 60.0, axis(h.turn_up, h.turn_down) * 45.0],
-                };
-                // Fixed 10 ms steps on wall time; the drawn pose is interpolated between
+                let turn = [axis(h.turn_right, h.turn_left) * 90.0, axis(h.turn_up, h.turn_down) * 60.0];
+                // Fixed 10 ms steps on wall time; the drawn position is interpolated between
                 // the last two steps by the time left over (Fiedler, "Fix your timestep").
                 let dt = wall_dt_s.min(0.25);
                 self.acc += dt;
-                let walk = self.walk.map(|eye| (eye, if h.run { RUN_M_S } else { WALK_M_S }));
+                let fly = (self.fly_speed, self.fly_auto);
                 let (mut prev, mut cur) = match self.steps.take() {
                     Some(p) => p,
                     None => {
-                        let s = step_once(cam, &input, walk, surface);
+                        let s = step_once(cam, &mut self.body, &h, self.walk, fly, turn, surface);
                         (s.clone(), s)
                     }
                 };
                 let mut n = 0;
                 while self.acc >= DT && n < MAX_STEPS {
                     prev = cur;
-                    cur = step_once(cam, &input, walk, surface);
+                    cur = step_once(cam, &mut self.body, &h, self.walk, fly, turn, surface);
                     self.acc -= DT;
                     n += 1;
                 }
                 self.acc = self.acc.min(DT);
-                let cs = lerp_state(&prev, &cur, (self.acc / DT).min(1.0));
+                let mut cs = lerp_state(&prev, &cur, (self.acc / DT).min(1.0));
+                // Look straight from this frame's heading and pitch: mouse motion shows on
+                // the next frame, not up to a step later through the interpolation.
+                cs.orientation = stw_flight_camera::state::orientation(&cam.planet.enu_basis(cs.position), cam.heading, cam.pitch, 0.0);
                 self.steps = Some((prev, cur));
                 (cs, dt)
             }
@@ -333,11 +485,104 @@ fov_y_deg = 60.0
         for i in 0..400 {
             let dt = dts[i % dts.len()];
             let cs = c.next(dt, &surface).unwrap().0;
-            if i > 20 {
+            if i > 150 {
                 let r = (cs.position - prev.position).length() / (cs.speed() * dt);
                 assert!((r - 1.0).abs() < 0.02, "frame {i} dt {dt}: r {r}");
             }
             prev = cs;
+        }
+    }
+
+    /// Ground made of a 0.4 m step at 5 m east of `p0` and a 56 deg ramp from 10 m.
+    struct Steps(DVec3, DVec3);
+    impl SurfaceQuery for Steps {
+        fn distance(&self, p: DVec3) -> Option<(f64, stw_flight_camera::DistanceSource)> {
+            let x = (p - self.0).dot(self.1);
+            let g = if x > 10.0 { 0.4 + (x - 10.0) * 1.5 } else if x > 5.0 { 0.4 } else { 0.0 };
+            let (_, _, h) = stw_planet_shape::ecef_to_geodetic(p);
+            Some((h - (2_000.0 + g), stw_flight_camera::DistanceSource::Terrain))
+        }
+    }
+
+    fn walker(surface: &dyn SurfaceQuery, heading: f64) -> (Controller, DVec3) {
+        let mut c = controller();
+        let p = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 2_000.0 + EYE_M);
+        c.fly = Some(InteractiveCamera::new(Arc::new(Wgs84), p, heading, 0.0, 0.46));
+        c.mode = Mode::Fly;
+        c.walk = Some(EYE_M);
+        c.next(0.0, surface);
+        (c, p)
+    }
+
+    /// On foot: a jog in under 0.3 s, a sprint with Shift, a stop from a sprint within 0.5 s;
+    /// the eye stays at eye height on flat ground.
+    #[test]
+    fn walking_accelerates_sprints_and_stops() {
+        let p0 = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 0.0);
+        let flat = Steps(p0, DVec3::ZERO);
+        let (mut c, _) = walker(&flat, 0.0);
+        let dt = 1.0 / 60.0;
+        let run = |c: &mut Controller, s: f64| {
+            let mut cs = None;
+            for _ in 0..(s / dt) as usize {
+                cs = c.next(dt, &flat);
+            }
+            cs.unwrap().0
+        };
+        c.held.forward = true;
+        let cs = run(&mut c, 0.3);
+        assert!((cs.speed() - JOG_M_S).abs() < 0.1, "jog {}", cs.speed());
+        c.held.run = true;
+        let cs = run(&mut c, 0.5);
+        assert!((cs.speed() - SPRINT_M_S).abs() < 0.1, "sprint {}", cs.speed());
+        c.held = Held::default();
+        let cs = run(&mut c, 0.5);
+        assert!(cs.speed() < 0.05, "stopped {}", cs.speed());
+        let (_, _, h) = stw_planet_shape::ecef_to_geodetic(cs.position);
+        assert!((h - 2_000.0 - EYE_M).abs() < 1e-3, "eye {h}");
+    }
+
+    /// Never stuck: walking east up a 0.4 m step and a 56 deg ramp keeps jog speed over the
+    /// ground plane, the feet on the ground and the eye within 0.5 m of eye height.
+    #[test]
+    fn walking_climbs_steps_and_ramps() {
+        let p0 = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 0.0);
+        let east = Wgs84.enu_basis(p0).x_axis;
+        let ground = Steps(p0, east);
+        let (mut c, start) = walker(&ground, 90f64.to_radians());
+        c.held.forward = true;
+        let dt = 1.0 / 60.0;
+        let mut cs = c.next(dt, &ground).unwrap().0;
+        for _ in 0..(6.0 / dt) as usize {
+            cs = c.next(dt, &ground).unwrap().0;
+            let (d, _) = ground.distance(cs.position).unwrap();
+            assert!(d > EYE_M - 0.5 && d < EYE_M + 0.5, "eye {d} m above ground");
+        }
+        let x = (cs.position - start).dot(east);
+        assert!(x > 0.9 * 6.0 * JOG_M_S, "only {x} m east in 6 s");
+    }
+
+    /// Flying: the wheel sets the speed, Shift multiplies it by 5, and the camera never
+    /// goes below `FLY_MIN_D` above the ground.
+    #[test]
+    fn flying_speed_and_ground_clearance() {
+        let p0 = stw_planet_shape::geodetic_to_ecef(40.6f64.to_radians(), -111.7f64.to_radians(), 0.0);
+        let flat = Steps(p0, DVec3::ZERO);
+        let (mut c, _) = walker(&flat, 0.0);
+        c.walk = None;
+        c.scroll = 2;
+        c.held.forward = true;
+        c.held.run = true;
+        let dt = 1.0 / 60.0;
+        let mut cs = c.next(dt, &flat).unwrap().0;
+        for _ in 0..60 {
+            cs = c.next(dt, &flat).unwrap().0;
+        }
+        assert!((cs.speed() - 10.0 * 2.25 * 5.0).abs() < 1.0, "fly {}", cs.speed());
+        c.held = Held { down: true, ..Default::default() };
+        for _ in 0..240 {
+            cs = c.next(dt, &flat).unwrap().0;
+            assert!(flat.distance(cs.position).unwrap().0 >= FLY_MIN_D - 1e-6);
         }
     }
 

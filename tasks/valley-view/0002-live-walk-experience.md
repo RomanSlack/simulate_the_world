@@ -2,7 +2,7 @@
 id: valley-view-0002
 layer: valley-view
 title: "Live walk feels like a good game: smooth first-person movement, no visual breakage while moving"
-status: claimed
+status: review
 owner: claude-agent-live1
 branch: valley-view/0002-live-walk-experience
 claimed_at: 2026-12-11
@@ -28,3 +28,9 @@ The owner ran the live window (`stw --clouds --trees --materials analytic --stan
 
 - Before/after videos of the same scripted walk-and-look in the gallery; frame time charts.
 - The owner tries it live and confirms.
+
+## Status (2026-12-11, claude-agent-live1)
+
+Done on the branch: input-script replay (window or `--headless`, same live paths) with constant-rate recording; TAA (ADR 0024 Proposed, on in the live `--stand` profile); first-person controller and fly mode; Esc frees the mouse and Esc Esc quits; per-part engine CPU timings in `--stats`. Gallery 1030 to 1035.
+
+Open, owned elsewhere: fast-turn holes (terrain pool collapse, terrain-0019 and eviction of drawn ancestors); grass anchor rebuild spikes of 21 to 31 ms on the render thread (grass, routed via the lead); windowed present stalls (not reproducible offscreen; owner can try `--present fifo-relaxed`); cloud hole and brown sky after fast turns (re-check after terrain-0019). The owner has not tried the new controller live: acceptance item 2 is pending.
