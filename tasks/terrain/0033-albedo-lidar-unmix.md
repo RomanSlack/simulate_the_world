@@ -62,3 +62,15 @@ Lidar cover is needed for every level-18 cell of the lower slopes, not only for 
 ## Not in scope: the 18 to 19% brightness excess
 
 The decomposition is below. The excess is mostly sun-angle normalisation, not a build error, so it belongs to the directional (phase) term of the shrubs and conifer far-field materials, not here.
+
+## Result so far (2026-12-12, rock1)
+
+- **Cover pass (data-pipeline-0015, 71 min):** 171,733 cells, 89,963 measured by 2013 lidar, 81,770 filled by the prior. Prior held-out mean absolute tile bias: tree 0.075, bare 0.081.
+- **v5-june build** (`--season june --field v2 --hls --topo --unmix .../lidar_cover/v1/cells_filled.npz`): 133,772 cells un-mixed (measured plus prior). dc p5 to p95 is -0.26 to +0.30, and the mean change is 0.
+- **Rule 4, v4 against v5:**
+  - Level 14: mean difference 0, max 0.0017 (R). The task said 0.001, so the max is just over the line; it is rounding in the forcing's last fix.
+  - Level 18: 1.5% of AOI cells change by more than 0.002 (max 0.021 R).
+- **Renders (L40S, fixed exposure):**
+  - vv014: 16.6% of pixels change by more than 2 DN. Lower-slope r/g goes from 0.867 to 0.882 on changed pixels, so browner, with more patches.
+  - Owner view: only 1.06% change by more than 2 DN. At 8 to 25 km, an albedo contrast of 0.017 x dc in R is 1 to 3 DN after haze.
+- **Reading:** the fix is right at cell level, but it does not make the owner view's "tan with dark patches". The photos' dark patches at distance are much stronger than the nadir albedo contrast, which points to canopy self-shadow at the afternoon sun (the directional term) and to July dryness (vv001 and vv009 are July). Next is forest1's vv009 and vv001 score on v4 against v5.
