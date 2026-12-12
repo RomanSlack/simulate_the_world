@@ -582,6 +582,15 @@ pub struct Fractions {
     pub kc_tr: f32,
 }
 
+/// Cover per unit of sloped surface from the map-view cover `c` (what the satellites measure):
+/// crowns stand per horizontal area, so a surface of slope cos `cos_slope` holds cos as many
+/// per m2 (Boolean model, the crown count per horizontal area kept). [`fractions`] and the
+/// crown lattice count per surface area. cos floored at 0.2 like the fractions' `ndz`.
+pub fn surface_cover(c: f32, cos_slope: f32) -> f32 {
+    1.0 - (1.0 - c.min(0.999)).powf(cos_slope.max(0.2))
+}
+
+/// `cover`: per unit of the surface `n` ([`surface_cover`] of the map-view cover).
 pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> Fractions {
     if cover <= 0.0 {
         return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0, kc_fill: 0.0, kc_tr: 0.0 };
@@ -705,7 +714,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     // ground and crowns does (the mean holds, the crown / ground contrast stays the model's).
     let k = a * rt0 / (rg * den + phi * rho_c * qc).max(1e-9);
     let (rg, rho) = (rg * k, rho_c * k);
-    let fr = fractions(c_in, f, v, l, n, up);
+    let fr = fractions(surface_cover(c_in, n.dot(up)), f, v, l, n, up);
     let (tg, tc, tt) = stand_terms(&fr, lt, l, n, up, a);
     let lin = rg * tg + rho * (tc + tau_c / rho_c.max(1e-6) * tt);
     let tt0 = terrain_term(lt, l, n, up);
