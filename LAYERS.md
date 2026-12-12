@@ -46,7 +46,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
 | [x] | `snow-ice` | Snowpack, snow line, seasonal cover | B0-B5 | | M1 |
 | [x] | `water-lakes` | Great Salt Lake, ponds, marsh: shoreline, color, waves | B0-B4 | yes | M1 |
-| [ ] | `water-rivers` | Jordan River, canyon streams, flow | B1-B4 | | M0 |
+| [x] | `water-rivers` | Jordan River, canyon streams, flow and its animation (spec, network v1) | B1-B4 | | M1 |
 | [x] | `ocean` | Global oceans as seen from orbit and coast | B0-B3 | yes | M1 |
 
 ## Sky and Light
@@ -90,7 +90,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 |---|---|---|---|---|---|
 | [ ] | `wind` | Wind field driving plants, dust, water, sound | B1-B5 | yes | M0 |
 | [ ] | `plant-motion` | Biomechanics of swaying grass, branches, leaves | B2-B5 | yes | M0 |
-| [ ] | `water-flow` | Flowing and rippling water | B2-B5 | | M0 |
+| [ ] | `water-flow` | Flowing and rippling water (proposed: merged into `water-rivers`, its Decision 4) | B2-B5 | | M0 |
 | [ ] | `particles` | Dust, pollen, seeds, insects in sunbeams | B3-B6 | | M0 |
 | [ ] | `physics` | Collisions and contact for when things touch | B3-B5 | | M0 |
 
