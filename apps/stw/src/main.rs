@@ -8,7 +8,8 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow] [--trees]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
+//!     [--no-albedo] [--micro] [--snow] [--trees]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting] [--wb d65|scene]
@@ -69,6 +70,7 @@ struct Args {
     sun_vis: bool,
     /// clouds-0006 volumetric clouds (over budget; off by default).
     clouds: bool,
+    clouds_snapshot: Option<String>,
     /// terrain-0011 measured land albedo (`--no-albedo`: the neutral grey stand-in).
     albedo: bool,
     /// terrain-micro ground detail (talus grains below data resolution; off by default).
@@ -159,6 +161,7 @@ fn parse_args() -> Args {
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
         clouds: has("--clouds"),
+        clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         snow: has("--snow"),
@@ -290,6 +293,7 @@ impl Run {
             timing: if args.per_pass { TimingMode::PerPass } else { TimingMode::Groups },
             page_uploads: args.page_uploads,
             clouds: args.clouds,
+            clouds_snapshot: args.clouds_snapshot.clone(),
             albedo: args.albedo,
             micro: args.micro,
             snow: args.snow.then(|| {
@@ -347,6 +351,11 @@ impl Run {
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
         for s in glue::SLOTS {
             eprintln!("stw: placeholder {:<22} {:5.2} ms ({}), owners {}: {}", s.name, s.budget_ms, s.source, s.owners, s.status);
+        }
+        let a: Vec<String> = std::env::args().collect();
+        let clouds_profile = a.iter().position(|x| x == "--clouds-profile").and_then(|i| a.get(i + 1));
+        if args.stand.is_some() || clouds_profile.is_some_and(|p| p == "valley-view") {
+            engine.clouds_valley_view_profile();
         }
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {

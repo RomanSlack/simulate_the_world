@@ -24,7 +24,10 @@ VARS_3D = ["fraction_of_cloud_cover", "specific_cloud_liquid_water_content",
            "v_component_of_wind"]
 VARS_2D = ["low_cloud_cover", "medium_cloud_cover", "high_cloud_cover", "total_cloud_cover",
            "cloud_base_height", "surface_pressure", "geopotential_at_surface", "land_sea_mask",
-           "total_column_cloud_liquid_water", "total_column_cloud_ice_water"]
+           "total_column_cloud_liquid_water", "total_column_cloud_ice_water",
+           # clouds-0012: boundary-layer cumulus (lifting condensation level, mixed-layer depth)
+           "2m_temperature", "2m_dewpoint_temperature", "boundary_layer_height",
+           "convective_available_potential_energy"]
 
 
 def main():

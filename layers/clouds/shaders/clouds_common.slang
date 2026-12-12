@@ -39,6 +39,14 @@ static const float CL_EP2 = 0.00673949674228;
 
 static const float CL_COVER_LAMBDA[4] = { 8000.0, 4000.0, 2000.0, 1000.0 };
 static const float CL_EROSION_LAMBDA[3] = { 800.0, 400.0, 200.0 };
+// clouds-0012 cumulus shape (density.rs CU_*, noise.rs CU_BILLOW_*).
+static const float CL_CU_GRAD = 3.4e-4;
+static const float CL_CU_S0 = 1600.0;
+static const float CL_CU_ASPECT = 1.0;
+static const float CL_CU_BASE_ROUND = 120.0;
+static const float CL_CU_LWC1 = 0.6e-3;
+static const float CL_CU_BILLOW_AMP = 0.2;
+static const float CL_CU_BILLOW_LAMBDA[6] = { 1600.0, 800.0, 400.0, 200.0, 100.0, 50.0 };
 
 struct CloudSample
 {
@@ -58,6 +66,9 @@ struct ClLayer
     float sigma_l; // extinction of a fully cloudy column at profile 1 (0: layer empty)
     float icef;    // ice fraction
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
+    float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
+    float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
+    float tau;     // clouds-0012: column optical depth (high-layer sheets)
 };
 
 float cl_pf(uint i) { return asfloat(cl_word(i)); }
@@ -157,9 +168,13 @@ float cl_profile(float hn)
 // Layer state from its 10 interpolated fields (cover_lod0, cover, offset1, offset2, base,
 // top, water path, ice, wind_u, wind_v), the droplet radii, local east and north and the
 // time since the snapshot.
-ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, float3 nn, float dt)
+ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, float3 nn, float dt, uint l, float land)
 {
     ClLayer L;
+    L.tau = 0.0;
+    // params word 27: CloudParams::fine_shapes (0 or 1)
+    L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1])));
+    L.sig1 = 1.5 * CL_CU_LWC1 / (1000.0 * r_liq);
     L.c0 = v[0];
     L.cc = v[1];
     L.off = float2(v[2], v[3]);
@@ -173,22 +188,108 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     float tau = 1.5 * w * ((1.0 - L.icef) / (1000.0 * r_liq) + L.icef / (917.0 * r_ice));
     if (tau <= 0.0) return L;
     L.sigma_l = tau / ((L.z1 - L.z0) * CL_PROFILE_INTEGRAL);
+    L.tau = tau;
     return L;
+}
+
+// clouds-0012: octave sample without its amplitude.
+float cl_octave_raw(uint b, float3 d)
+{
+    float3 r0 = cl_pf3(b);
+    float3 r1 = cl_pf3(b + 3u);
+    float3 r2 = cl_pf3(b + 6u);
+    float ip = cl_pf(b + 9u);
+    float3 y = cl_pf3(b + 10u) + float3(dot(r0, d), dot(r1, d), dot(r2, d)) * ip;
+    return cl_sample(cl_word(b + 14u), y);
+}
+
+// Resolved coverage excess (noise.rs coverage_excess): all four octaves minus the threshold.
+float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
+{
+    if (fc <= 0.0) return -1e9;
+    if (fc >= 1.0) return 1e9;
+    uint base = CL_OCT + l * 4u * CL_OCT_WORDS;
+    float partial = 0.0;
+    for (uint k = 0u; k < 4u; k++)
+        partial += cl_octave(base + k * CL_OCT_WORDS, dcov);
+    return partial - (cl_inv_cdf(1.0 - fc) + off.y);
+}
+
+// Billow displacement in metres (noise.rs billow).
+float cl_billow(uint l, float3 d, float fp)
+{
+    // Billow octaves follow the 12 cover and 9 erosion octaves (gpu.rs param_words).
+    uint base = CL_OCT + 21u * CL_OCT_WORDS + l * 6u * CL_OCT_WORDS;
+    float acc = 0.0;
+    for (uint j = 0u; j < 6u; j++)
+    {
+        float lam = CL_CU_BILLOW_LAMBDA[j];
+        float w = cl_weight(lam, fp);
+        float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
+        acc += w * CL_CU_BILLOW_AMP * lam * (0.8 - abs(n) / 0.3);
+    }
+    return acc;
+}
+
+// density.rs cumulus_sigma.
+float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp, float sig1)
+{
+    float s = e / CL_CU_GRAD + billow_m * (0.35 + 0.65 * cl_smoothstep(0.0, 400.0, hz));
+    if (s <= 0.0) return 0.0;
+    float top = min(CL_CU_ASPECT * sqrt(s * CL_CU_S0), thick);
+    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0);
+    float m = min(top - hz, hz - base);
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0), m);
+    if (edge <= 0.0) return 0.0;
+    return sig1 * pow(max(hz, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+}
+
+// density.rs sheet_sigma (high layer).
+float cl_sheet_sigma(float e, float billow_m, float h, float z0, float z1, float fp, float tau)
+{
+    float s = e / CL_CU_GRAD + 0.5 * billow_m;
+    if (s <= 0.0) return 0.0;
+    float hh = 0.5 * min(z1 - z0, 2000.0);
+    float half_t = min(hh, 0.25 * s);
+    float m = half_t - abs(h - (z0 + hh));
+    return tau / 500.0 * cl_smoothstep(0.0, max(1.5 * fp, 100.0), m);
 }
 
 // Extinction of layer l at height h, offset o from the anchor, column offset dcov_geom
 // (early returns instead of `continue` in the caller's loop: with `continue`, the
 // Slang -> SPIR-V -> naga chain produced a loop that never advanced and hung the GPU;
-// which step mistranslates it is not yet isolated).
-float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, float fp)
+// which step mistranslates it is not yet isolated). `icef_l`: ice fraction of the result
+// (the cumulus part is liquid, clouds-0012).
+float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, float fp, out float icef_l)
 {
+    icef_l = 0.0;
     if (L.sigma_l <= 0.0) return 0.0;
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
-    float cov = cl_coverage(l, dcov_geom - L.d, L.c0 * prof, L.cc * prof, L.off, fp);
-    if (cov <= 0.0) return 0.0;
-    return L.sigma_l * cov * cl_erosion(l, o - L.d, fp);
+    float wcu = L.cu * cl_weight(CL_COVER_LAMBDA[3], fp);
+    float strat = 0.0;
+    if (wcu < 1.0)
+    {
+        float cov = cl_coverage(l, dcov_geom - L.d, L.c0 * prof, L.cc * prof, L.off, fp);
+        if (cov > 0.0) strat = L.sigma_l * cov * cl_erosion(l, o - L.d, fp);
+    }
+    float cu = 0.0;
+    if (wcu > 0.0)
+    {
+        float ex = cl_cover_excess(l, dcov_geom - L.d, L.cc, L.off);
+        if (ex > -0.1)
+        {
+            float b = cl_billow(l, o - L.d, fp);
+            cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
+                         : cl_cumulus_sigma(ex, b, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+        }
+    }
+    float vs = strat * (1.0 - wcu);
+    float v = vs + cu * wcu;
+    float vi = vs + (l == 2u ? cu * wcu : 0.0);
+    icef_l = v > 0.0 ? vi * L.icef / v : 0.0;
+    return v;
 }
 
 // Height above the ellipsoid of the point at offset o from the anchor: normal-section

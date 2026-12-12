@@ -28,6 +28,7 @@ struct CloudFrame
     // top, reg[4k + 3] top up (as shell_*); region: xy tier radii (m), zw 1 where the tier has cloud.
     float4 reg[8];
     float4 region;
+    float4 thick;            // clouds-0012: x = 1 for thick-cloud lighting (diffusion term, surface search)
 };
 
 static const float CL_PI = 3.14159265358979;

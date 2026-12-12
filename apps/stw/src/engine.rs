@@ -116,6 +116,8 @@ pub struct EngineDesc {
     /// Volumetric clouds (clouds-0006): 1.5 ms budget, 3.6 ms p99 measured, so off by
     /// default until clouds-0010.
     pub clouds: bool,
+    /// Weather snapshot id for `clouds` (default era5-2012-06-25T18; clouds-0012).
+    pub clouds_snapshot: Option<String>,
     /// Terrain's measured land albedo (terrain-0011); off keeps the neutral grey stand-in.
     pub albedo: bool,
     /// Ground detail (terrain-micro-0003): talus grains on the terrain, off by default.
@@ -562,7 +564,7 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h)?) } else { None };
+        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref())?) } else { None };
         if clouds.is_none() {
             add_slot(&mut graph, "clouds.march");
         }
@@ -930,6 +932,15 @@ impl Engine {
         Ok(info)
     }
 
+    /// clouds-0012: the Valley View cloud profile (ADR 0019: march settings and fine cumulus
+    /// shapes), with `--stand` or
+    /// `--clouds-profile valley-view`.
+    pub fn clouds_valley_view_profile(&self) {
+        if let Some(c) = &self.clouds {
+            clouds_pass::set_valley_view_profile(c);
+        }
+    }
+
     /// GPU timings that arrived since the last call (also folded into `stats`).
     pub fn drain_timings(&mut self) -> Vec<FrameTimings> {
         let t = self.graph.drain_timings();
@@ -955,10 +966,10 @@ impl Engine {
 /// clouds-0006 integration note: the ERA5 snapshot, the noise, the cached calibration
 /// (`$STW_DATA/derived/clouds/calibration`; solving it takes minutes of CPU, so a missing
 /// cache is an error here instead), the field, and the three passes after the atmosphere.
-fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) -> Result<SharedCloudState, String> {
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>) -> Result<SharedCloudState, String> {
     use stw_clouds::{CloudNoise, CloudParams, NP_WORLD_SEED, Snapshot, calibrate, field::CloudField, layer_seed};
     let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-    let path = data.join("derived/clouds/snapshots/era5-2012-06-25T18.stwc");
+    let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or("era5-2012-06-25T18")));
     let t0 = Instant::now();
     let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
     let noise = CloudNoise::new(&layer_seed(NP_WORLD_SEED));

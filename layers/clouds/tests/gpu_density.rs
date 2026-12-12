@@ -26,7 +26,9 @@ fn run(snap: &Snapshot, label: &str, max_horizontal_m: f64) -> (f64, f64, usize,
         return (0.0, 0.0, 0, 0);
     };
     let noise = noise();
-    let p = CloudParams::default();
+    // clouds-0012: the fine shapes on, so both density paths are compared (they apply below
+    // 500 m footprint over land; the stratiform path everywhere else).
+    let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
     let anchor = ecef(TWIN_PEAKS.0, TWIN_PEAKS.1, 3000.0);
     // Window of nodes around the anchor: 2 deg each way.
     let i_c = ((90.0 - TWIN_PEAKS.0) / GRID_DEG).round() as usize;
