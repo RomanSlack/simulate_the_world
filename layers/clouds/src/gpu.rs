@@ -28,8 +28,8 @@ pub const PARAM_OCTAVES: usize = 32;
 pub const OCTAVE_WORDS: usize = 15;
 pub const N_COVER_OCTAVES: usize = 12;
 pub const N_EROSION_OCTAVES: usize = 9;
-/// clouds-0012 billow octaves, 6 per layer (`CloudNoise::billow_octave`).
-pub const N_BILLOW_OCTAVES: usize = 18;
+/// clouds-0012 billow octaves, 8 per layer (`CloudNoise::billow_octave`).
+pub const N_BILLOW_OCTAVES: usize = 24;
 pub const PARAM_WORDS: usize = PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES) * OCTAVE_WORDS;
 pub const NODE_FLOATS: usize = 31;
 pub const TABLE_CDF: usize = 8;

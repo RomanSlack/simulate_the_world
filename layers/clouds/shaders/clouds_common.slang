@@ -46,7 +46,7 @@ static const float CL_CU_ASPECT = 1.0;
 static const float CL_CU_BASE_ROUND = 120.0;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
-static const float CL_CU_BILLOW_LAMBDA[6] = { 1600.0, 800.0, 400.0, 200.0, 100.0, 50.0 };
+static const float CL_CU_BILLOW_LAMBDA[8] = { 1600.0, 800.0, 400.0, 200.0, 100.0, 50.0, 25.0, 12.5 };
 
 struct CloudSample
 {
@@ -219,14 +219,14 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
 float cl_billow(uint l, float3 d, float fp)
 {
     // Billow octaves follow the 12 cover and 9 erosion octaves (gpu.rs param_words).
-    uint base = CL_OCT + 21u * CL_OCT_WORDS + l * 6u * CL_OCT_WORDS;
+    uint base = CL_OCT + 21u * CL_OCT_WORDS + l * 8u * CL_OCT_WORDS;
     float acc = 0.0;
-    for (uint j = 0u; j < 6u; j++)
+    for (uint j = 0u; j < 8u; j++)
     {
         float lam = CL_CU_BILLOW_LAMBDA[j];
         float w = cl_weight(lam, fp);
         float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
-        acc += w * CL_CU_BILLOW_AMP * lam * (0.8 - abs(n) / 0.3);
+        acc += w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
     }
     return acc;
 }
@@ -236,10 +236,13 @@ float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp,
 {
     float s = e / CL_CU_GRAD + billow_m * (0.35 + 0.65 * cl_smoothstep(0.0, 400.0, hz));
     if (s <= 0.0) return 0.0;
-    float top = min(CL_CU_ASPECT * sqrt(s * CL_CU_S0), thick);
-    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0);
+    // sqrt softened at the edge (slope at most 0.5 sqrt(S0 / 25 m) = 4): f32 rounding of s near 0
+    // must not flip the 8 m edge ramp (CPU parity).
+    float top = min(CL_CU_ASPECT * (sqrt((s + 25.0) * CL_CU_S0) - sqrt(25.0 * CL_CU_S0)), thick);
+    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
+    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + 0.06 * max(billow_m, 0.0);
     float m = min(top - hz, hz - base);
-    float edge = cl_smoothstep(0.0, max(1.5 * fp, 25.0), m);
+    float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), m);
     if (edge <= 0.0) return 0.0;
     return sig1 * pow(max(hz, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
@@ -278,7 +281,9 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     if (wcu > 0.0)
     {
         float ex = cl_cover_excess(l, dcov_geom - L.d, L.cc, L.off);
-        if (ex > -0.1)
+        // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m = 0.222 in e):
+        // a gate the billows can cross cuts clouds along a coverage contour.
+        if (ex > -0.25)
         {
             float b = cl_billow(l, o - L.d, fp);
             cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)

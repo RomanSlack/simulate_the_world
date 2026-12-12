@@ -3,7 +3,8 @@
 Sky pixels: blue (b - r > 0.06 in sRGB, saturation > 0.18); cloud pixels: grey (saturation
 < 0.12) and brighter than 0.6 x the sky median (excludes terrain). Only the image's top
 `--top` fraction is used (sky part). Prints per image and the median over images:
-  bright = p95 cloud / median sky (sunlit faces), dark = p10 cloud / median sky (bases).
+  bright = p95 cloud / median sky (sunlit faces), dark = p10 cloud / median sky (bases);
+  white r/g, b/g = linear colour of the brightest fifth of cloud pixels (1, 1 = neutral).
   lumratio.py [--top 0.55] IMG_OR_DIR...
 """
 import os
@@ -36,9 +37,12 @@ for f in files:
     if cl.sum() < 500:
         continue
     yc = Y[cl]
-    rows.append((os.path.basename(f), np.percentile(yc, 95) / ys, np.percentile(yc, 10) / ys, cl.mean()))
+    wc = lin[cl][yc >= np.percentile(yc, 80)].mean(0)  # colour of the brightest cloud fifth
+    rows.append((os.path.basename(f), np.percentile(yc, 95) / ys, np.percentile(yc, 10) / ys, cl.mean(),
+                 wc[0] / wc[1], wc[2] / wc[1]))
 for r in rows:
-    print(f"{r[0]:28s} bright {r[1]:5.2f} dark {r[2]:5.2f} cloudfrac {r[3]:.2f}")
+    print(f"{r[0]:28s} bright {r[1]:5.2f} dark {r[2]:5.2f} cloudfrac {r[3]:.2f} white r/g {r[4]:.3f} b/g {r[5]:.3f}")
 if rows:
     a = np.array([r[1:] for r in rows])
-    print(f"MEDIAN over {len(rows)}: bright {np.median(a[:, 0]):.2f} dark {np.median(a[:, 1]):.2f}")
+    print(f"MEDIAN over {len(rows)}: bright {np.median(a[:, 0]):.2f} dark {np.median(a[:, 1]):.2f} "
+          f"white r/g {np.median(a[:, 3]):.3f} b/g {np.median(a[:, 4]):.3f}")

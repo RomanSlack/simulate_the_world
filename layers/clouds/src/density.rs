@@ -151,10 +151,12 @@ pub fn cumulus_sigma(e: f64, billow_m: f64, hz: f64, thick: f64, fp: f64, r_liq:
     if s <= 0.0 {
         return 0.0;
     }
-    let top = (CU_ASPECT * (s * CU_S0_M).sqrt()).min(thick);
-    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0);
+    // sqrt softened at the edge (slope at most 4; see clouds_common.slang).
+    let top = (CU_ASPECT * (((s + 25.0) * CU_S0_M).sqrt() - (25.0 * CU_S0_M).sqrt())).min(thick);
+    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
+    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 0.06 * billow_m.max(0.0);
     let m = (top - hz).min(hz - base);
-    let edge = smoothstep(0.0, (1.5 * fp).max(25.0), m);
+    let edge = smoothstep(0.0, (1.5 * fp).max(8.0), m);
     if edge <= 0.0 {
         return 0.0;
     }
@@ -270,7 +272,8 @@ pub fn density_at(
         let mut cu = 0.0;
         if wcu > 0.0 {
             let ex = noise.coverage_excess(l, x_cov.to_array(), c.cover, c.noise_offset);
-            if ex > -0.1 {
+            // Below the largest billow push (652 m = 0.222 in e; clouds_common.slang).
+            if ex > -0.25 {
                 let b = noise.billow(l, (pos - d).to_array(), footprint_m);
                 cu = if l == 2 {
                     sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)

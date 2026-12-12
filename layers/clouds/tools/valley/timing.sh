@@ -10,7 +10,7 @@ mkdir -p "$OUT"
 nvidia-smi --query-gpu=clocks.gr,pstate,utilization.gpu --format=csv,noheader,nounits -lms 100 > "$OUT/clocks.csv" &
 SMI=$!
 tools/gpu-lock "$T" --headless --path layers/clouds/tools/valley/valley-view-stills.path.toml \
-  --utc 2012-06-25T21:00 --clouds --clouds-snapshot ${SNAP:-era5-2012-06-25T21} ${PROFILE---clouds-profile valley-view} --no-hud \
+  --utc 2012-06-25T21:00 --clouds --clouds-snapshot ${SNAP:-era5-2012-06-25T21} ${PROFILE---clouds-profile valley-view --aod 0.05 --response dorf --no-vignetting --wb scene} --no-hud \
   --shots 50,150 --warm "${WARM:-400}" --shots-dir "$OUT" --stats "$OUT/stats.jsonl" > "$OUT/log.txt" 2>&1 || true
 kill $SMI
 python3 -I - "$OUT" <<'PY'
