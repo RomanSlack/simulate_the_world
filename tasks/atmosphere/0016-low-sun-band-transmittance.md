@@ -2,7 +2,7 @@
 id: atmosphere-0016
 layer: atmosphere
 title: "Low sun: band-integrated direct-sun transmittance (and refraction) instead of 630/550/445 nm"
-status: claimed
+status: review
 owner: claude-agent-terrain5
 branch: atmosphere/0016-low-sun-band-transmittance
 claimed_at: 2026-12-12
@@ -48,3 +48,18 @@ Neither model refracts the beam. The engine lights with celestial's geometric di
 
 - compare.py rerun: engine/LRT r/g within 0.95 to 1.05 and b/g within 0.02 at 0.5, 1, 2, 4 and 10 deg, at both altitudes.
 - Summer owner view and vv014 diffs explained; orbit_shots_check 6/6.
+
+## Result (terrain5, 2026-12-12)
+
+The band-integrated sun with refraction is implemented in `sun_band_transmittance` and used by `sun_irradiance_at`. Engine r/g relative to libRadtran (refracted):
+
+| Altitude | Before | After |
+|---|---|---|
+| 3.0 km, all elevations | 0.86 to 0.98 | 0.967 to 1.004 |
+| 1.3 km, 1.9 deg and up | 0.85 to 0.96 | 0.969 to 0.996 |
+| 1.3 km, 0.5 to 1 deg | 0.82 to 0.83 | 0.83 to 0.90 |
+
+- b/g is within 0.005 wherever the beam is in gamut.
+- The 1.3 km rows at 1 deg or below are out of the Rec.709 gamut (libRadtran b/g < 0), which a renderer's light can't represent. `gamut_floor` desaturates to a 2% floor (documented in the code). The acceptance there is not met as written and needs a human decision: accept the gamut limit, or move the lighting to a wider working space (an ADR).
+- Refraction is included in the transmittance path only. The lighting direction stays celestial's geometric one.
+- Owner view: 0 pixels over 4 DN. vv014: 1.4% over 4 DN, a slightly redder evening. orbit_shots_check 6/6. GPU sun_radiance vs CPU mono: max rel 0.0029. Gallery 1931.
