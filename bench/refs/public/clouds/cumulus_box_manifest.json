@@ -91,15 +91,15 @@
    "files": {
     "a": {
      "file": "exr/descent-sunbehind_a.exr",
-     "sha256": "54fcac26173e70730ed83b5195659dc9691ba25a3ad63dec50477959fd25a051"
+     "sha256": "f57d9af84a4886800359a6d5c373cdbe68e9bbea171f1a0238633734f8172efc"
     },
     "b": {
      "file": "exr/descent-sunbehind_b.exr",
-     "sha256": "a610b8ede6890f1420271cc238d05a0d53f8c6d67040a941c5cf6eb4a57f29e6"
+     "sha256": "22b911f18a85e6833c49809ef37d630bb98bd4f9f74022222d4dac95eeaa3b19"
     },
     "mean": {
      "file": "exr/descent-sunbehind_mean.exr",
-     "sha256": "ebdfd73ac87bec753572e3349bd1557f21446c21292638afc6a1df8fb63c505d"
+     "sha256": "ad9c31d5497556f73d08f3b118fc3d742495f7f839a5cb5f5e3f02dfb4f4618a"
     },
     "line_of_sight_tau": {
      "file": "exr/descent-sunbehind_tau.exr",
@@ -124,34 +124,34 @@
     540
    ],
    "spp_per_set": [
-    416,
-    256
+    2048,
+    2048
    ],
-   "render_seconds": 447.1,
+   "render_seconds": 2183.0,
    "noise": {
-    "flip_hdr_a_vs_b": 0.056365542113780975,
-    "flip_ldr_a_vs_b": 0.037301547825336456,
-    "ldr_tonemap_key": 26.40568015591685,
-    "lum_rel_rmse_cloud_px_a_vs_b": 0.48457544509517136,
+    "flip_hdr_a_vs_b": 0.03826744854450226,
+    "flip_ldr_a_vs_b": 0.027306940406560898,
+    "ldr_tonemap_key": 20.89031774528122,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.4288172212732473,
     "cloud_px_fraction": 0.10451774691358025,
     "cloud_px_definition": "line-of-sight optical depth > 0.1",
     "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
    },
-   "mean_luminance": 13.549784974222042
+   "mean_luminance": 13.556359839779113
   },
   "side-sun": {
    "files": {
     "a": {
      "file": "exr/side-sun_a.exr",
-     "sha256": "5a4969c9a920b9821e1366cb00d87fe7ad0de0f70e26708db9014da880138941"
+     "sha256": "be9d2ba9bcfbb11aea5ce2d909372e2a0df7e92cf8b38299d76d3fee1e43118a"
     },
     "b": {
      "file": "exr/side-sun_b.exr",
-     "sha256": "b55774cbd3bf7436408b42a0d6e5ae579e8a23368e401c1ec1ad24dde17d0601"
+     "sha256": "ee4bd5cd3dab28711e613df702a9a70be2d68b4c7e179cb607070f7b222b5287"
     },
     "mean": {
      "file": "exr/side-sun_mean.exr",
-     "sha256": "eacb0e5afe6b7e1e3c7650cd98d64fbb2dd8c87c225fd77ce762400c38e4fc48"
+     "sha256": "cd10af6226cb16b5bdf256a5a297069afa9888c4983919950c7439f6a0b12545"
     },
     "line_of_sight_tau": {
      "file": "exr/side-sun_tau.exr",
@@ -176,34 +176,34 @@
     540
    ],
    "spp_per_set": [
-    256,
-    256
+    2048,
+    2048
    ],
-   "render_seconds": 859.8,
+   "render_seconds": 2296.9,
    "noise": {
-    "flip_hdr_a_vs_b": 0.04099154844880104,
-    "flip_ldr_a_vs_b": 0.024192452430725098,
-    "ldr_tonemap_key": 10.787517603998188,
-    "lum_rel_rmse_cloud_px_a_vs_b": 0.3731409022794798,
+    "flip_hdr_a_vs_b": 0.031237713992595673,
+    "flip_ldr_a_vs_b": 0.02114301547408104,
+    "ldr_tonemap_key": 12.049259080734274,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.3644073950675115,
     "cloud_px_fraction": 0.07379436728395061,
     "cloud_px_definition": "line-of-sight optical depth > 0.1",
     "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
    },
-   "mean_luminance": 10.111423599768068
+   "mean_luminance": 10.118222277427456
   },
   "backlit": {
    "files": {
     "a": {
      "file": "exr/backlit_a.exr",
-     "sha256": "e705494bc91c904cf1d18c50c4d6b3aae3d25307a4cd7fcb7bd77c286089f810"
+     "sha256": "d359060744c9baa05afd547dd717f3f1c8eb39b251db8eb50192f119fc7b3640"
     },
     "b": {
      "file": "exr/backlit_b.exr",
-     "sha256": "b5dff7e5e424af9a804dbbe2471edd22b06c5447123810173f71708aa94d649b"
+     "sha256": "5c99c4aa8d95d314d6d637e0dcc0551ca0c67e2c8f521b6f56bd95026d1647e8"
     },
     "mean": {
      "file": "exr/backlit_mean.exr",
-     "sha256": "c36c23be12d3e45eb83d7b1a7039c8e81d0980a53f79790aa919af535b131df1"
+     "sha256": "05f7319fa2c97a86b148cac41be19da9b5c0dcd70c23c86cb592d726c30aa5a4"
     },
     "line_of_sight_tau": {
      "file": "exr/backlit_tau.exr",
@@ -228,34 +228,34 @@
     540
    ],
    "spp_per_set": [
-    256,
-    256
+    2048,
+    2048
    ],
-   "render_seconds": 253.5,
+   "render_seconds": 1264.1,
    "noise": {
-    "flip_hdr_a_vs_b": 0.02456662245094776,
-    "flip_ldr_a_vs_b": 0.016091225668787956,
-    "ldr_tonemap_key": 44.822302265286766,
-    "lum_rel_rmse_cloud_px_a_vs_b": 0.37792234482696047,
+    "flip_hdr_a_vs_b": 0.018252260982990265,
+    "flip_ldr_a_vs_b": 0.01294668111950159,
+    "ldr_tonemap_key": 41.32727266235354,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.35470758019760734,
     "cloud_px_fraction": 0.09755401234567901,
     "cloud_px_definition": "line-of-sight optical depth > 0.1",
     "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
    },
-   "mean_luminance": 16.808212737104398
+   "mean_luminance": 16.816161474201767
   },
   "valley-up": {
    "files": {
     "a": {
      "file": "exr/valley-up_a.exr",
-     "sha256": "f85ada88bac7de20c76e41bbd33b6b57d7ee707d96137c3ebf25a854b7310d9b"
+     "sha256": "465d3b4cd3a2d52f5b3ea333878dc6f592b2c71be5eac79aa84e3dcef3a6174a"
     },
     "b": {
      "file": "exr/valley-up_b.exr",
-     "sha256": "f0a464cf69dd9cfc373cd92267a498b9ae470ee6c5fbb0ace0eb2ed5b8cedf22"
+     "sha256": "e887e7451b1fce6c866b8cdf111e443f612a42943fddf111520c42e7646354df"
     },
     "mean": {
      "file": "exr/valley-up_mean.exr",
-     "sha256": "cdde3458d4b03c4bb509fc4edb14e082a7ca13d4701159a5860cb3232618fb33"
+     "sha256": "227df757b5e9b05b994d79cde583f4c9ede6580ae0e4311432401b4f2164ef2e"
     },
     "line_of_sight_tau": {
      "file": "exr/valley-up_tau.exr",
@@ -280,20 +280,20 @@
     540
    ],
    "spp_per_set": [
-    256,
-    256
+    2048,
+    1216
    ],
-   "render_seconds": 1228.6,
+   "render_seconds": 4972.3,
    "noise": {
-    "flip_hdr_a_vs_b": 0.08379420638084412,
-    "flip_ldr_a_vs_b": 0.05007822439074516,
-    "ldr_tonemap_key": 37.508207291305546,
-    "lum_rel_rmse_cloud_px_a_vs_b": 0.3851109591059701,
+    "flip_hdr_a_vs_b": 0.07055297493934631,
+    "flip_ldr_a_vs_b": 0.04779564589262009,
+    "ldr_tonemap_key": 22.17015424996313,
+    "lum_rel_rmse_cloud_px_a_vs_b": 0.3801182961229367,
     "cloud_px_fraction": 0.45710069444444446,
     "cloud_px_definition": "line-of-sight optical depth > 0.1",
     "note": "a vs b compares the two independent renders (spp_per_set each; FLIP and RMSE of a vs b); the published mean has about half the rms noise of a vs b"
    },
-   "mean_luminance": 12.461715570801381
+   "mean_luminance": 12.45688277361848
   },
   "inside": {
    "files": {

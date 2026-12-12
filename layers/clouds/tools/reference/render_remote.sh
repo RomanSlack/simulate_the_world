@@ -8,19 +8,20 @@
 # pod (see the README). Resumable: rerun to continue. Pod venv: /workspace/venv-cloudref
 # (python3 -m venv, pip install mitsuba==3.9.1 numpy).
 # Stops after tier STW_MAX_TIER (default 2; tier 3 is parked until the lead approves its pod hours).
-# For tier 3: STW_MAX_TIER=3 here and in the pod env below (add it after STW_RENDER_SOLO=0).
+# For tier 3: STW_MAX_TIER=3 render_remote.sh (passed through to the pod's render call).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"
 PY=${PY:-/data/stw/.venv/bin/python}
 RPY=/workspace/venv-cloudref/bin/python
 CHUNK_S=${CHUNK_S:-300}
+export STW_MAX_TIER=${STW_MAX_TIER:-2}
 FIN=/data/stw/refs/clouds/cumulus/finished_tier
 LOG=/data/stw/refs/clouds/cumulus/remote.log
 cd "$ROOT"
 fails=0
 until "$PY" "$HERE/cumulus_ref.py" done; do
-  if STW_PULL_DATA="refs/clouds/cumulus/acc" tools/remote env STW_RENDER_SOLO=0 tools/gpu-lock --shared \
+  if STW_PULL_DATA="refs/clouds/cumulus/acc" tools/remote env STW_RENDER_SOLO=0 STW_MAX_TIER="$STW_MAX_TIER" tools/gpu-lock --shared \
       "$RPY" layers/clouds/tools/reference/cumulus_ref.py render "$CHUNK_S" >> "$LOG" 2>&1; then
     fails=0
   else
