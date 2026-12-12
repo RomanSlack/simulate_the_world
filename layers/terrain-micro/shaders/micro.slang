@@ -45,6 +45,7 @@ struct MicroFrame {
     float4 sun;      // xyz: direction to the sun (ENU)
     uint4 iflags;    // n octaves, region seed, n lithologies, max march steps
     float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), trace (1: grid traversal, 0: fixed-step march), 0, 0
+    float4 shd;      // shadow march: step (x grain size), min shadow-casting grain size (px), max steps per octave, 0
     int4 cam[16];    // per octave: camera lattice cell xy, offset in the cell xy (f32 bits)
 };
 
@@ -537,7 +538,9 @@ float shadow(Ray r, Hit hit, float as_, uint o0, uint o1) {
         Oct od = octs[o];
         float topo = w * od.x.x;
         float tex = (topo - hs0) / as_;
-        int steps = hs0 >= topo ? 0 : clamp(int(ceil(tex * sxy / (0.3 * od.a.x))), 1, 8);
+        // grains smaller than shd.y px cast no resolved shadow
+        bool small = od.a.x < F.shd.y * hit.t * r.pixang;
+        int steps = hs0 >= topo || small ? 0 : clamp(int(ceil(tex * sxy / (F.shd.x * od.a.x))), 1, int(F.shd.z));
         float dtau = tex / float(max(steps, 1));
         bool blocked = false;
         for (int i = 1; i <= steps && !blocked; i++) {

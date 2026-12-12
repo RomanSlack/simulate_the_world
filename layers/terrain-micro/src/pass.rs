@@ -48,6 +48,7 @@ pub struct MicroFrame {
     pub sun: [f32; 4],
     pub iflags: [u32; 4],
     pub misc: [f32; 4],
+    pub shd: [f32; 4],
     pub cam: [[i32; 4]; MAX_OCTAVES],
 }
 
@@ -73,6 +74,12 @@ pub struct FrameOpts {
     /// Primary march: grid traversal with per-grain Newton intersection (terrain-micro-0004)
     /// instead of fixed lateral steps and bisection.
     pub trace: bool,
+    /// Shadow march step (x grain size).
+    pub shadow_step: f32,
+    /// Grains smaller than this (px) cast no marched shadow.
+    pub shadow_px: f32,
+    /// Shadow march step cap per octave.
+    pub shadow_steps: u32,
     /// Debug: `terrain_micro.material` holds grain-function evaluations per pixel
     /// (march, bisection, shadows) and the geometric octave count instead.
     pub count: bool,
@@ -90,6 +97,9 @@ impl Default for FrameOpts {
             bisect_px: BISECT_PX,
             geom_px: GEOM_PX as f32,
             trace: true,
+            shadow_step: 0.3,
+            shadow_px: 0.0,
+            shadow_steps: 8,
             count: false,
         }
     }
@@ -193,6 +203,7 @@ impl MicroFrame {
         f.e2w = id;
         f.iflags = [k.oct.len() as u32, seed, k.lith.len() as u32, MAX_STEPS];
         f.misc = [(GEOM_PX as f32).log2(), 0.0, 0.0, 0.0];
+        f.shd = [0.3, 0.0, 8.0, 0.0];
         for (i, c) in cams.iter().enumerate().take(MAX_OCTAVES) {
             f.cam[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32];
         }
@@ -269,6 +280,7 @@ impl TerrainMicro {
         let s = (reg.basis.transpose() * sun).normalize();
         f.sun = [s.x as f32, s.y as f32, s.z as f32, o.bisect_px];
         f.misc = [o.geom_px.log2(), o.trace as u32 as f32, 0.0, 0.0];
+        f.shd = [o.shadow_step, o.shadow_px, o.shadow_steps as f32, 0.0];
         f.iflags = [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps];
         for (i, oc) in self.consts.oct.iter().enumerate() {
             let c = OctCam::new([local.x, local.y], oc.cell as f64);

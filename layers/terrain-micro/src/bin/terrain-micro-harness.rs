@@ -438,6 +438,15 @@ fn opts0() -> FrameOpts {
     if std::env::var("STW_MICRO_TRACE").as_deref() == Ok("0") {
         o.trace = false;
     }
+    if let Some(s) = std::env::var("STW_MICRO_SHSTEP").ok().and_then(|s| s.parse().ok()) {
+        o.shadow_step = s;
+    }
+    if let Some(s) = std::env::var("STW_MICRO_SHN").ok().and_then(|s| s.parse().ok()) {
+        o.shadow_steps = s;
+    }
+    if let Some(s) = std::env::var("STW_MICRO_SHPX").ok().and_then(|s| s.parse().ok()) {
+        o.shadow_px = s;
+    }
     if std::env::var("STW_MICRO_SHADOWS").as_deref() == Ok("0") {
         o.shadows = false;
     }
