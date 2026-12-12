@@ -311,7 +311,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 float capf = float(BUCKET_BLADES[bucket]);
                 if (fr.debug.y > 0.5)
                 {
-                    // STW_GRASS_AA=0: v11's counts (floored at the cap; sub-pixel blades)
+                    // v11 counts unless STW_GRASS_AA=1 (floored at the cap; sub-pixel blades)
                     float keep = saturate(max(S.shape.z * ppm / 1.5, capf / float(nl + nc)));
                     fl = ceil(float(nl) * keep);
                     fcn = nc == 0u ? 0.0 : ceil(float(nc) * keep);
@@ -512,7 +512,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
     // pixel wider on each side so the fragment shader can fade both edges by distance.
     float fp = length(pc) / fr.anchor_rel.w; // metres per pixel here
-    bool legacy = fr.debug.y > 0.5; // STW_GRASS_AA=0: v11 (no floor, no margin, opaque)
+    bool legacy = fr.debug.y > 0.5; // v11 unless STW_GRASS_AA=1 (no floor, no margin, opaque)
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : width / wg;
     float sgn = float(cs.x) * 2.0 - 1.0;

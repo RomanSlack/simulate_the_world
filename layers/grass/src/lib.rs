@@ -165,8 +165,8 @@ struct Shared {
     norm_at: Option<(u8, i64, i64)>,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
-    /// Measurement knobs: STW_GRASS_AA=0 draws blades as v11 did (no footprint prefilter,
-    /// for before/after flicker runs); STW_GRASS_PPR_SCALE scales the pixels per radian grass
+    /// Measurement knobs: blades draw as in v11 unless STW_GRASS_AA=1 (footprint prefilter
+    /// and analytic coverage, v12 work in progress: not yet the default); STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
     ppr_scale: f32,
@@ -182,9 +182,35 @@ struct Shared {
     pending_anchor: Option<Pending<(u8, u64, u64), AnchorData>>,
     pending_norm: Option<Pending<(u8, i64, i64), NormData>>,
     frame: u64,
+    /// One long-lived thread runs the builds (spawning a thread per build cost up to 57 ms
+    /// on the render thread on the pod).
+    worker: Worker,
     /// Apply background builds a fixed number of frames after they start (headless and
     /// bench: reproducible); off: as soon as they are ready (windowed: never blocks).
     deterministic: bool,
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// A long-lived build thread fed through a channel.
+struct Worker(mpsc::Sender<Job>);
+
+impl Worker {
+    fn new() -> Self {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("grass-windows".into())
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    job();
+                }
+            })
+            .expect("grass worker thread");
+        Self(tx)
+    }
+    fn send(&self, job: Job) {
+        let _ = self.0.send(job);
+    }
 }
 
 /// A background build: (key, frame started, result channel).
@@ -305,7 +331,7 @@ impl Grass {
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
-            legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
+            legacy_aa: !std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "1"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
@@ -321,6 +347,7 @@ impl Grass {
             pending_anchor: None,
             pending_norm: None,
             frame: 0,
+            worker: Worker::new(),
             deterministic: true,
         }));
         if let Some(v) = std::env::var_os("STW_GRASS_DEBUG") {
@@ -389,21 +416,24 @@ impl Grass {
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
             let (t, fd, cp) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone());
-            std::thread::spawn(move || {
+            s.worker.send(Box::new(move || {
                 let _ = tx.send(build_anchor(&t, &fd, &cp, want));
-            });
+            }));
             s.pending_anchor = Some((want, frame, rx));
         }
         if s.norm_at != Some(want_norm) && s.pending_norm.is_none() {
             let (tx, rx) = mpsc::channel();
             let t = s.terrain.clone();
-            std::thread::spawn(move || {
+            s.worker.send(Box::new(move || {
                 let _ = tx.send(build_norm(&t, want_norm));
-            });
+            }));
             s.pending_norm = Some((want_norm, frame, rx));
         }
         let (nci, ncj) = s.norm_at.map_or((nci, ncj), |n| (n.1, n.2));
         s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
+        if s.stats.rebuild_ms > 5.0 && s.frame > 1 {
+            eprintln!("grass: set_frame windows {:.1} ms at frame {} (anchor applied {})", s.stats.rebuild_ms, s.frame, s.stats.rebuilt);
+        }
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)

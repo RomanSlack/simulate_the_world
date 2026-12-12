@@ -321,6 +321,8 @@ pub struct FrameInfo {
     pub sel: SelCounters,
     /// Terrain CPU this frame (`prepare_gpu` wall time).
     pub terrain_cpu_ms: f64,
+    /// Grass CPU this frame (`Grass::set_frame` wall time; window builds run on workers).
+    pub grass_cpu_ms: f64,
     pub engine_cpu_ms: f64,
     pub sun_el_deg: f64,
     pub sun_az_deg: f64,
@@ -955,7 +957,9 @@ impl Engine {
         }
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
+            let tg = std::time::Instant::now();
             g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s });
+            info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
 
         // Atmosphere sky input.
