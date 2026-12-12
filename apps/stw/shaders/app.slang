@@ -30,7 +30,7 @@ struct ResolveParams
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
-    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
+    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
@@ -174,10 +174,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
         if (mix.valid)
         {
+            // With cell-mean exposure and no crowns, both components share
+            // the measured mean. A binary stand class would show a 38 m seam.
+            bool mean_cover = rp.rock.z > 0.5 && rp.trees.z < 0.5;
             rock_m = mix.e;
             // Loose fragments on shallow, rock-rich ground. Across the mixed
             // cell use the measured ground mean under the grain albedo ratio.
-            if (rp.micro.x > 1.5 && mix.lith == 2u && mix.stand_on_rock)
+            if (rp.micro.x > 1.5 && mix.lith == 2u && (mean_cover || mix.stand_on_rock))
             {
                 // Rock chromaticity at measured luminance.
                 float3 y = float3(0.2126, 0.7152, 0.0722);
@@ -189,7 +192,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
             float f = mix.f;
             uint lith = mix.lith;
-            c_rock = c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            c_rock = mean_cover ? c : c * clamp(mix.a_rock / rho, 0.0, 8.0);
             // the quartzite material (geology.rock_albedo, ratio of mean 1): beds, joints,
             // lichen, varnish and grain; its normal shades the rock part below
             float4 ra = rock_albedo.Load(int3(px, 0));
@@ -198,7 +201,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 c_rock *= ra.rgb;
                 rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
             }
-            c *= clamp(mix.a_rest / rho, 0.0, 4.0);
+            if (!mean_cover)
+                c *= clamp(mix.a_rest / rho, 0.0, 4.0);
             if (rp.rock.y > 1.5) // --rock-debug coverage: dithered cover (r) and fraction (g), counted offline
             {
                 uint hsh = (uint(px.x) * 73856093u) ^ (uint(px.y) * 19349663u);
