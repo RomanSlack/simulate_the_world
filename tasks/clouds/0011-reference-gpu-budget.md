@@ -40,3 +40,7 @@ Session cut short by the lead (owner reset). Committed: regional shell tiers in 
 ## Lead (2026-12-11)
 
 Partial work merged (local cloud height range per ray; live-app stills with --clouds checked, no visible change). Budget not met on the 4070 SUPER, so the task is reopened for the next climb; start from the "Next, in order" list above.
+
+## Evidence 2026-12-12 (lead, 4070 SUPER, exclusive lock, desktop possibly in use)
+
+vv014 pose (`--stand 40.656,-111.835,92,11 --eye 10 --fov 16.3 --utc 2008-06-12T00:52`, `--forest --clouds --trees --grass --materials analytic`, 1920x1080, frames 100 to 350 of 350): **clouds 7.99 ms p50**, whole frame 15.08 ms p50 / 16.45 p99. Next largest: lighting.sun 2.04, grass 1.42, terrain 1.26, trees_conifer_stand 0.85. Clock median 2475 MHz. Clouds is now about 2.7x the 2.95 ms measured after clouds-0010 at Dive poses; check whether the narrow-FOV telephoto (most pixels sky or cloud), the vbase 0.5 change or clouds-0012 caused it. Stats in `/data/stw/out/t4070/` (local only).
