@@ -33,19 +33,24 @@ struct ResolveParams
     float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
-    float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
+    float4 sun_h[16];       // ADR 0040: rgb direct sun at heights 0, step, ... over the reference sun, w its luminance
 };
 
-// atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
-// (the valley floor's): summits see less air at low sun, so a whiter, stronger beam.
+// ADR 0040: the direct sun at the pixel's own height over the frame's reference sun. light.sun_vis
+// already carries its luminance (the per-point sunset), so with sun_vis on this returns the
+// colour only (rgb over luminance); without sun_vis, the whole factor.
 float3 sun_height_k(float3 p)
 {
     if (rp.sun_h_info.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
+    float u = dot(p, normalize(rp.camera.xyz));
+    float h = rp.sun_h_info.y + u + (dot(p, p) - u * u) / (2.0 * rp.sun_h_info.w);
     float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
     uint i = min(uint(x), 14u);
-    return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
+    float4 k = lerp(rp.sun_h[i], rp.sun_h[i + 1u], x - float(i));
+    if (rp.scale.w < 0.5)
+        return k.rgb;
+    return k.w > 1e-4 ? k.rgb / k.w : float3(1.0, 1.0, 1.0);
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;

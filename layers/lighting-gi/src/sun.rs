@@ -285,6 +285,21 @@ pub struct SunFrame<'a> {
     pub cloud: Option<CloudMapping>,
     pub frame_index: u32,
     pub debug: SunDebugTerm,
+    /// ADR 0040: the direct sun by height (`stw_atmosphere::sun_by_height` over the frame's
+    /// reference sun, luminance), multiplied into `light.sun_vis` at each pixel's height, so
+    /// the sun sets per point and summits get their own (thinner-air) beam. `None`: 1.
+    pub key_height: Option<KeyHeight>,
+}
+
+/// ADR 0040: `SunFrame::key_height`.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyHeight {
+    /// Luminance of the direct sun at heights 0, step, 2 step, ... above the atmosphere's
+    /// ground, over the reference sun the passes are weighted with (at most 1).
+    pub lum: [f32; 16],
+    pub step_m: f32,
+    /// Camera height above the atmosphere's ground (m).
+    pub camera_height_m: f32,
 }
 
 // ---------------------------------------------------------------------------------
@@ -718,6 +733,9 @@ pub struct SunUniform {
     march: [u32; 4],
     march2: [f32; 4],
     sky: [u32; 4],
+    key_h: [[f32; 4]; 4],
+    key_info: [f32; 4],
+    key_up: [f32; 4],
 }
 
 /// `n` taps over the unit disc in point-symmetric pairs (t, -t) of a Vogel spiral of n/2
@@ -1435,6 +1453,9 @@ impl SunShared {
             ],
             march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, 0.0],
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
+            key_h: f.key_height.map_or([[1.0; 4]; 4], |k| std::array::from_fn(|i| std::array::from_fn(|j| k.lum[i * 4 + j]))),
+            key_info: f.key_height.map_or([250.0, 0.0, 0.0, f.camera.length() as f32], |k| [k.step_m, k.camera_height_m, 1.0, f.camera.length() as f32]),
+            key_up: { let u = f.camera.normalize_or_zero(); [u.x as f32, u.y as f32, u.z as f32, 0.0] },
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         self.plan.clone()

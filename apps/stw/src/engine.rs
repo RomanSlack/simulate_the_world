@@ -66,15 +66,12 @@ const TERRAIN_SUN_TINT: [f64; 3] = [1.0, 0.96, 0.90];
 /// Largest albedo terrain shades with, for 8-bit headroom: 1.0 since terrain-0011's
 /// measured albedo (snow and salt flats reach 0.6 to 0.9; the neutral stand-in was 0.30).
 const TERRAIN_ALBEDO_MAX: f64 = 1.0;
-/// Below this sun elevation the direct sun fades out (the sun's disc is not modelled;
-/// sky light from `atmosphere.sky_sh9` carries on through twilight). Geometric elevation at
-/// the camera's nadir, one value for the frame: on the valley floor the upper limb sets at
-/// about -0.83 deg (0.57 deg refraction plus the 0.27 deg radius), on peaks 2 km higher at
-/// about -2.3 deg, so the fade ends at -2 deg to keep the last alpenglow (time-slider-0001,
-/// gallery 1437; it was -6 to 2 deg, which left shadow-casting sun on the valley floor
-/// through civil twilight, 20 to 50x the measured twilight illuminance). A per-pixel fade by
-/// the shaded point's height is the real fix.
-const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
+/// The reference sun (`e_ref`, which every pass's sun and sky weights are normalised by) is
+/// the sun at the ground lifted to at least this elevation, so it is never 0. Whether and how
+/// strongly the sun reaches a point is the sun-by-height table (ADR 0040), which sets the sun
+/// per point by its height (horizon dip and refraction) and replaced the frame-wide fade window
+/// (SUN_FADE_DEG, -2 to 0.5 deg at the nadir; lighting-gi-0015).
+const SUN_REF_MIN_DEG: f64 = 0.5;
 
 /// Neutral night floor, W m^-2 per channel (green as lux / 683): starlight and airglow on a
 /// moonless clear night, 0.002 lx (Schlyter, "Radiometry and photometry in astronomy",
@@ -98,6 +95,8 @@ fn twilight_lx(el_deg: f64) -> f64 {
 
 /// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
 type SunCache = (DVec3, DVec3, [f64; 3], f64, [f32; 3], [[f32; 4]; glue::SUN_H_N]);
+/// Sun by height (ADR 0040) over the reference sun, rgb (w: luminance), as cached.
+type SunTable = [[f32; 4]; glue::SUN_H_N];
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
 ///
@@ -120,7 +119,7 @@ pub struct Lighting {
 
 impl Lighting {
     /// `e_ref`: sun irradiance normal to the beam at the ground, with the sun lifted to at
-    /// least `SUN_FADE_DEG.1` (never 0); `fade`: how much of it reaches the ground (0..1);
+    /// least `SUN_REF_MIN_DEG` (never 0); `fade`: its weight (0..1, ADR 0040's table maximum);
     /// `e_sky`: sky irradiance on a horizontal surface. All per channel, W m^-2.
     pub fn new(e_ref: [f64; 3], fade: f64, e_sky: [f64; 3]) -> Self {
         let ratio: [f64; 3] = std::array::from_fn(|c| TERRAIN_SUN_TINT[c] * e_sky[c] / e_ref[c].max(1e-12));
@@ -1064,10 +1063,14 @@ impl Engine {
         Ok(())
     }
 
-    /// Sun irradiance normal to the beam at the ground under the camera (atmosphere CPU
-    /// transmittance times celestial's top-of-atmosphere irradiance) with the sun lifted
-    /// to at least `SUN_FADE_DEG.1`, and the fade (0..1) that takes it out below the
-    /// horizon. Cached.
+    /// The frame's reference sun `e_ref` (irradiance normal to the beam, per channel) and its
+    /// weight `fade`, with the sun-by-height table over `e_ref x fade` (ADR 0040). The table is
+    /// the true sun (refraction and the horizon dip at each height included) at 0 to 3.75 km
+    /// above the atmosphere's ground, over the ground's sun lifted to `SUN_REF_MIN_DEG`
+    /// (never 0, so Lighting's per-channel normalisation holds). With m the table's largest
+    /// luminance, `fade` = min(m, 1) and `e_ref` grows by max(m, 1), so the table's luminance
+    /// is at most 1 (it multiplies `light.sun_vis`): `e_ref x fade x table(h)` is the sun at h.
+    /// Cached.
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
         if let Some((u, s, e, f, t, _)) = self.sun_cache
             && (u - up).length() < 1e-3
@@ -1077,27 +1080,39 @@ impl Engine {
             return (e, f);
         }
         let el = sun.dot(up).clamp(-1.0, 1.0).asin().to_degrees();
-        let min = SUN_FADE_DEG.1.to_radians();
-        let s = if el < SUN_FADE_DEG.1 {
+        let min = SUN_REF_MIN_DEG.to_radians();
+        let s = if el < SUN_REF_MIN_DEG {
             let hz = (sun - up * sun.dot(up)).try_normalize().unwrap_or_else(|| up.any_orthonormal_vector());
             hz * min.cos() + up * min.sin()
         } else {
             sun
         };
         let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params);
-        let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
-        let fade = t * t * (3.0 - 2.0 * t);
-        // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
-        // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
-        let tab = stw_atmosphere::sun_by_height(up.to_array(), s.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
-        let sun_h: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
-            let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
-            [k[0], k[1], k[2], 0.0]
+        let e0 = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params).map(|x| x as f64);
+        let tab = stw_atmosphere::sun_by_height(up.to_array(), sun.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        let lum = |k: [f64; 3]| 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2];
+        let raw: Vec<[f64; 3]> = tab.iter().map(|e| std::array::from_fn(|c| e[c] as f64 / e0[c].max(1e-12))).collect();
+        let m = raw.iter().map(|k| lum(*k)).fold(0.0f64, f64::max);
+        // STW_SUN_HEIGHT=0: the ground's sun everywhere (lit while the ground point is)
+        let m = if self.sun_height { m } else { lum(raw[0]) };
+        let fade = m.min(1.0);
+        let e = e0.map(|x| x * m.max(1.0));
+        let sun_h: SunTable = std::array::from_fn(|i| {
+            let k = if self.sun_height { raw[i] } else { raw[0] };
+            let k: [f64; 3] = std::array::from_fn(|c| if m > 1e-9 { k[c] / m } else { 0.0 });
+            [k[0] as f32, k[1] as f32, k[2] as f32, lum(k) as f32]
         });
-        let e = e.map(|x| x as f64);
         self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
         (e, fade)
+    }
+
+    /// The table (ADR 0040) at height `h` above the atmosphere's ground, rgb.
+    fn sun_at_height(&self, h: f64) -> [f64; 3] {
+        let Some(c) = self.sun_cache else { return [1.0; 3] };
+        let x = (h / glue::SUN_H_STEP_M).clamp(0.0, (glue::SUN_H_N - 1) as f64);
+        let i = (x as usize).min(glue::SUN_H_N - 2);
+        let f = x - i as f64;
+        std::array::from_fn(|k| c.5[i][k] as f64 * (1.0 - f) + c.5[i + 1][k] as f64 * f)
     }
 
     /// Mean ground albedo under the camera for the atmosphere's multiple scattering (ADR
@@ -1206,15 +1221,17 @@ impl Engine {
         let sky_ratio = self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()).and_then(|c| c.lock().unwrap().sky_ratio).unwrap_or([1.0; 3]);
         let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + NIGHT_FLOOR);
         let light = Lighting::new(e_ref, fade, e_sky);
-        info.e_sun_g = e_ref[1] * fade;
+        info.e_sun_g = e_ref[1] * fade * self.sun_at_height(ns.height_m)[1];
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
         // `e_sky` carries the neutral night floor, which keeps the gains from following the
         // last traces of twilight to red x2.4 and blue x0.25 at night (the orange-red Milky
         // Way, time-slider-0003).
+        // the sun at the camera's own height (ADR 0040), not the frame's reference
+        let kc = self.sun_at_height(ns.height_m);
         let mu = sun.dot(up).max(0.0) * fade;
-        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
+        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu * kc[c] + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
             self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
         }
@@ -1275,6 +1292,11 @@ impl Engine {
                 cloud: self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|c| c.lock().unwrap().sun_map).map(|m| CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
+                key_height: self.sun_cache.map(|c| lighting_gi::sun::KeyHeight {
+                    lum: std::array::from_fn(|i| c.5[i][3]),
+                    step_m: glue::SUN_H_STEP_M as f32,
+                    camera_height_m: ns.height_m as f32,
+                }),
             },
         );
 

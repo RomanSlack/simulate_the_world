@@ -152,8 +152,8 @@ pub struct ResolveParams {
     /// from the centre minus w: relative, because the atmosphere's sphere (the nadir's Gaussian
     /// radius) is not the ellipsoid, km apart at 40 N.
     pub sun_h_info: [f32; 4],
-    /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
-    /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
+    /// ADR 0040: direct sun at heights 0, step, 2 step, ... above the atmosphere's ground
+    /// over the frame's reference sun (rgb, w its luminance; `stw_atmosphere::sun_by_height`).
     pub sun_h: [[f32; 4]; SUN_H_N],
 }
 
