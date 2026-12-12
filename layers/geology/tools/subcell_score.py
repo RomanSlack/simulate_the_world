@@ -33,6 +33,15 @@ def load_model(path):
     return [np.asarray(k) for k in z["knots"]], z["w"], float(z["b"])
 
 
+CLIFF = (42.0, 52.0)  # build_rock.py Q_CLIFF -+ Q_RAMP
+
+
+def cliff_raster(q):
+    """build_rock.py's per-sample cliff weight, smoothstep of q over CLIFF, at 1 m."""
+    t = np.clip((q - CLIFF[0]) / (CLIFF[1] - CLIFF[0]), 0.0, 1.0)
+    return (t * t * (3 - 2 * t)).astype(np.float32)
+
+
 def tile_score(arg, model, measured=True, rank="p"):
     """1 m score S over the tile plus margin (rows north to south), its ux0, uy1, and the measured share."""
     path = f"{D}/{arg}.npz"
@@ -59,7 +68,7 @@ def tile_score(arg, model, measured=True, rank="p"):
     if rank == "q":  # control: rock1's q (degrees) from the same 1 m DTM, masks extended everywhere
         S = uniform_filter(q.astype(np.float64), 3).astype(np.float32)
         S[~ok] = np.nan
-        return S, ux0, uy1, 0.0
+        return S, ux0, uy1, 0.0, cliff_raster(q)
     knots, w, b = model
     n = dtm.shape[0]
     P = fitmod.predict(fitmod.basis(F.reshape(-1, F.shape[-1]), knots), w, b).reshape(n, n)
@@ -76,22 +85,24 @@ def tile_score(arg, model, measured=True, rank="p"):
     s = uniform_filter(s, 3)  # about the 2.4 m sub-cell
     S = SCALE * np.log(np.clip(s, 1e-3, 1 - 1e-3) / np.clip(1 - s, 1e-3, 1))
     S[~ok] = np.nan
-    return S.astype(np.float32), ux0, uy1, mshare
+    return S.astype(np.float32), ux0, uy1, mshare, cliff_raster(q)
 
 
 def _work(args):
     arg, keys, E, N, model_path, measured, rank = args
     r = tile_score(arg, load_model(model_path), measured, rank)
     if r is None:
-        return arg, keys, None, 0.0
-    S, ux0, uy1, msh = r
+        return arg, keys, None, 0.0, None
+    S, ux0, uy1, msh, C = r
     col, row = E - ux0 - 0.5, uy1 - N - 0.5
     v = map_coordinates(np.nan_to_num(S, nan=np.inf), [row, col], order=1, mode="constant", cval=np.inf)
-    return arg, keys, v.reshape(-1, 16, 16), msh
+    c = map_coordinates(C, [row, col], order=1, mode="nearest")
+    return arg, keys, v.reshape(-1, 16, 16), msh, c.reshape(-1, 256).mean(-1)
 
 
 def score_cells(face, ci0, cj0, cells, model_path, measured=True, workers=16, log=print, rank="p"):
-    """cells: array [k][2] of box-relative (cj, ci) at level 18. Returns {(cj, ci): q16}."""
+    """cells: array [k][2] of box-relative (cj, ci) at level 18. Returns ({(cj, ci): q16}, {(cj, ci): cliff share
+    of the cell from the 1 m DTM})."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../terrain/tools"))
     from build_pages import cell_latlon
     itrf_to_nad = Transformer.from_crs("EPSG:7912", "EPSG:6319", always_xy=True, only_best=True)
@@ -114,17 +125,18 @@ def score_cells(face, ci0, cj0, cells, model_path, measured=True, workers=16, lo
         a83, b83, _, _ = itrf_to_nad.transform(slo, sla, np.full(sla.shape, 2500.0), np.full(sla.shape, EPOCH))
         e, nn = nad_to_utm.transform(a83, b83)
         jobs.append((f"{t[0]}_{t[1]}", k, e, nn, model_path, measured, rank))
-    out, msum, nt = {}, 0.0, 0
+    out, cliff, msum, nt = {}, {}, 0.0, 0
     with ProcessPoolExecutor(workers) as ex:
-        for arg, k, v, msh in ex.map(_work, jobs):
+        for arg, k, v, msh, cl in ex.map(_work, jobs):
             nt += 1
             if v is None:
                 continue
             msum += msh
             good = np.isfinite(v).all((1, 2))
-            for kk, vv in zip(k[good], v[good]):
+            for kk, vv, cc in zip(k[good], v[good], cl[good]):
                 out[(int(cj[kk]), int(ci[kk]))] = vv
+                cliff[(int(cj[kk]), int(ci[kk]))] = float(cc)
             if nt % 25 == 0:
                 log(f"subcell: {nt}/{len(jobs)} tiles, {len(out)} cells scored")
     log(f"subcell: {len(out)} of {len(cells)} cells scored over {len(jobs)} tiles; measured-label area {msum:.1f} km2")
-    return out
+    return out, cliff

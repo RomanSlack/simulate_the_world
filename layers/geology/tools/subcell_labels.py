@@ -25,7 +25,8 @@ from scipy.ndimage import map_coordinates
 from pyproj import Transformer
 
 OUT = os.environ.get("STW_CHM1M", "/workspace/stw/derived/geology/lidar_canopy/v2/chm1m")
-EPT = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_UT_Wasatch_L4_2013_LAS_2016/"
+# STW_EPT: another collection, e.g. USGS_LPC_UT_Central_QL1_B1_2018_LAS_2019 (Lone Peak validation)
+EPT = f"https://s3-us-west-2.amazonaws.com/usgs-lidar-public/{os.environ.get('STW_EPT', 'USGS_LPC_UT_Wasatch_L4_2013_LAS_2016')}/"
 TNM = "/vsicurl/https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/"
 M = 40  # margin, m: the 30 m TPI window plus slack
 SRC = {  # name -> path pattern by 10 km tile (x, y: UTM km / 10, y the north edge)
@@ -37,7 +38,7 @@ SRC = {  # name -> path pattern by 10 km tile (x, y: UTM km / 10, y the north ed
     "2013L3": TNM + "UT_Wasatch_L3_2013/TIFF/USGS_one_meter_x{x}y{y}_UT_Wasatch_L3_2013.tif",
     "2014L5": TNM + "UT_Wasatch_L5_2014/TIFF/USGS_one_meter_x{x}y{y}_UT_Wasatch_L5_2014.tif",
 }
-LABEL_ORDER = ("2013", "2020", "2023", "2018", "2013L3", "2014L5")
+LABEL_ORDER = ("2018", "2020", "2023", "2013", "2013L3", "2014L5") if "2018" in EPT else ("2013", "2020", "2023", "2018", "2013L3", "2014L5")
 FEATURE_ORDER = ("2020", "2023", "2018", "2013", "2013L3", "2014L5")
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 os.environ.setdefault("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".tif")
