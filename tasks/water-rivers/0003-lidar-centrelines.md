@@ -2,10 +2,10 @@
 id: water-rivers-0003
 layer: water-rivers
 title: Snap centrelines to the 1 m lidar thalweg (network v2)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-rivers
+branch: water-rivers/0003-lidar-centrelines
+claimed_at: 2026-12-12
 depends: [water-rivers-0001]
 metric: rivers.centerline_err_m
 ---
