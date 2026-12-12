@@ -62,8 +62,8 @@ fn reference_geometry_returns_the_measured_albedo() {
     for (c, a) in [(0.05f32, 0.103f32), (0.38, 0.119), (0.62, 0.064), (0.39, 0.023), (0.85, 0.05)] {
         let l0 = dir(z0, 180.0);
         let occ = clump_occupancy(c);
-        let rho = crown_reflectance(&SPRUCE_FIR)[1];
-        let (l, rg, clamped) = stand_radiance(a, rho, c, occ, &SPRUCE_FIR, UP, l0, UP, UP, r0, l0);
+        let (rho, tau) = (crown_reflectance(&SPRUCE_FIR)[1], crown_transmittance(&SPRUCE_FIR)[1]);
+        let (l, rg, clamped) = stand_radiance(a, rho, tau, c, occ, &SPRUCE_FIR, UP, l0, UP, UP, r0, l0);
         let want = a * terrain_term(r0, l0, UP, UP);
         eprintln!("c {c} a {a}: l {l} want {want} ground {rg} clamped {clamped}");
         assert!((l - want).abs() <= 1e-5 * want, "c {c}: {l} vs {want}");
@@ -78,8 +78,8 @@ fn clumps_and_gaps_average_to_the_albedo() {
     let l0 = dir(z0_deg(), 180.0);
     for (c, a) in [(0.38f32, 0.119f32), (0.62, 0.064), (0.39, 0.023)] {
         let phi = clump_occupancy(c);
-        let rho = crown_reflectance(&MIXED_CONIFER)[1];
-        let run = |occ| stand_radiance(a, rho, c, occ, &MIXED_CONIFER, UP, l0, UP, UP, r0, l0).0;
+        let (rho, tau) = (crown_reflectance(&MIXED_CONIFER)[1], crown_transmittance(&MIXED_CONIFER)[1]);
+        let run = |occ| stand_radiance(a, rho, tau, c, occ, &MIXED_CONIFER, UP, l0, UP, UP, r0, l0).0;
         let (clump, gap) = (run(1.0), run(0.0));
         let mean = phi * clump + (1.0 - phi) * gap;
         let want = a * terrain_term(r0, l0, UP, UP);
@@ -90,25 +90,26 @@ fn clumps_and_gaps_average_to_the_albedo() {
 }
 
 #[test]
-fn stands_are_brighter_with_the_sun_behind_the_viewer() {
+fn clumps_show_the_hotspot_around_the_terrain_mean() {
     // Hotspot (shadow hiding) vs forward scatter at the same phase-free geometry: the camera
     // 70 degrees from the zenith, sun 40 degrees from the zenith, behind or in front.
     let lt = Light { s: 1.0, k: 0.2, vis: 1.0 };
     let (c, a) = (0.6, 0.08);
-    let rho = crown_reflectance(&MIXED_CONIFER)[1];
+    let (rho, tau) = (crown_reflectance(&MIXED_CONIFER)[1], crown_transmittance(&MIXED_CONIFER)[1]);
     let l0 = dir(z0_deg(), 180.0);
     let v = dir(70.0, 0.0);
-    let run = |occ, az| stand_radiance(a, rho, c, occ, &MIXED_CONIFER, v, dir(40.0, az), UP, UP, lt, l0).0;
-    // Inside a clump (membership 1) the hotspot is strong; the area mean is diluted by the open
-    // gaps between clumps, which the model shades as level Lambert ground.
+    let run = |occ, az| stand_radiance(a, rho, tau, c, occ, &MIXED_CONIFER, v, dir(40.0, az), UP, UP, lt, l0).0;
+    // Inside a clump (membership 1) the hotspot is strong; the clump-pattern mean is the bare
+    // terrain's at every geometry (rule 4 at the current view: the terrain has no hotspot).
     let (back, front) = (run(1.0, 0.0), run(1.0, 180.0));
     let (back_m, front_m) = (run(clump_occupancy(c), 0.0), run(clump_occupancy(c), 180.0));
     eprintln!("clump back {back} front {front}; mean back {back_m} front {front_m}");
     assert!(back > 1.5 * front, "{back} vs {front}");
-    assert!(back_m > front_m);
+    let terrain = |az| a * terrain_term(lt, dir(40.0, az), UP, UP);
+    assert!((back_m / terrain(0.0) - 1.0).abs() < 1e-4 && (front_m / terrain(180.0) - 1.0).abs() < 1e-4);
     // On flat ground at the reference geometry the ground between dark crowns is brighter
     // than the stand mean.
-    let (_, rg_flat, _) = stand_radiance(a, rho, c, clump_occupancy(c), &MIXED_CONIFER, UP, l0, UP, UP, ref_light(z0_deg().to_radians()), l0);
+    let (_, rg_flat, _) = stand_radiance(a, rho, tau, c, clump_occupancy(c), &MIXED_CONIFER, UP, l0, UP, UP, ref_light(z0_deg().to_radians()), l0);
     assert!(rg_flat > a, "{rg_flat}");
 }
 
@@ -183,4 +184,35 @@ fn reference_zenith_follows_the_albedo_set() {
     let (june, fall) = (ref_noon_zenith(lat, 173.0).to_degrees(), ref_noon_zenith(lat, 274.0).to_degrees());
     assert!((june - 17.3).abs() < 1.0, "{june}");
     assert!((fall - 44.5).abs() < 1.5, "{fall}");
+}
+
+#[test]
+fn crown_transmission_lights_the_shaded_side_only() {
+    // Crown transmittance: positive, below a needle's own t, greenest in green.
+    let tau = crown_transmittance(&MIXED_CONIFER);
+    eprintln!("crown transmittance {tau:?}");
+    for (t, lt) in tau.iter().zip(MIXED_CONIFER.leaf_t) {
+        assert!(*t > 0.0 && *t < lt, "{t}");
+    }
+    assert!(tau[1] > tau[0] && tau[1] > tau[2]);
+    // Seen against the sun (view opposite the sun's azimuth, sun 30 deg up) the transmitted
+    // term is a large part of the direct one; seen with the sun behind the viewer it vanishes.
+    let f = |az: f32| fractions(0.5, &MIXED_CONIFER, dir(40.0, 0.0), dir(60.0, az), UP, UP);
+    let (back, against) = (f(0.0), f(180.0));
+    eprintln!("hotspot kc_dir {} kc_tr {}; backlit kc_dir {} kc_tr {}", back.kc_dir, back.kc_tr, against.kc_dir, against.kc_tr);
+    assert!(back.kc_tr < 0.1 * back.kc_dir);
+    assert!(against.kc_tr > against.kc_dir);
+}
+
+#[test]
+fn aspect_term_averages_to_zero_over_aspects() {
+    // East-up-north frame: south is -Y. A 30 degree slope at every aspect.
+    let south = -Vec3::Y;
+    let lat = 40.7f32.to_radians();
+    let ins: Vec<f32> = (0..360).map(|az| aspect_insolation(dir(30.0, az as f32), south, lat)).collect();
+    let mean = ins.iter().sum::<f32>() / ins.len() as f32;
+    assert!(mean.abs() < 1e-4, "{mean}");
+    let north = aspect_insolation(dir(30.0, 0.0), south, lat);
+    assert!((north + 0.43).abs() < 0.01, "{north}");
+    assert_eq!(aspect_insolation(UP, south, lat), 0.0);
 }

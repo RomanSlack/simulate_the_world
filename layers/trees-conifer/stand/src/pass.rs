@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, solar_declination, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -84,10 +84,14 @@ pub struct Stand {
     /// Day of year at the centre of the land albedo set's windows (terrain's albedo index
     /// `centre_doy`): sets the reference sun of the rule-4 solve. Default 274 (the fall set v1).
     pub albedo_centre_doy: f32,
-    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_CLUMP=0`
+    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_TOPO=w` insolation weight; `STW_STAND_CLUMP=0`
     /// turns clumping off (A/B).
     crown_seed: [u32; 3],
     debug: [f32; 3],
+    /// Insolation weight of the clump threshold ([`TOPO_INSOLATION`], `STW_STAND_TOPO` overrides).
+    topo: f32,
+    /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
+    edge: f32,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -101,7 +105,8 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     b
 }
 
-/// Per community id: (r, b, hc, woody cover), (crown reflectance rgb, near flag), (0).
+/// Per community id: (r, b, hc, woody cover), (crown reflectance rgb, near flag),
+/// (crown transmittance rgb, 0).
 /// `near_drawn(name)`: another layer draws this community's trees as instances nearby.
 pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
     let comms = stw_ecology::table::communities();
@@ -118,6 +123,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
         let i = c.id as usize * 3;
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
+        let tau = crown_transmittance(&f);
+        out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
     }
     out
 }
@@ -168,7 +175,9 @@ impl Stand {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let crown_seed = octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s;
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: 274.0, debug }
+        let topo = env("STW_STAND_TOPO").unwrap_or(TOPO_INSOLATION);
+        let edge = env("STW_STAND_EDGE").unwrap_or(EDGE_HALF_WIDTH);
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: 274.0, debug, topo, edge }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &StandFrameInput) {
@@ -186,9 +195,9 @@ impl Stand {
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0];
         u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
-        u.shape = [EDGE_HALF_WIDTH, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
-        u.limits = [GROUND_MIN, GROUND_MAX, 0.0, 0.0];
-        u.topo = [TOPO_INSOLATION, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
+        u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
+        u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
+        u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];

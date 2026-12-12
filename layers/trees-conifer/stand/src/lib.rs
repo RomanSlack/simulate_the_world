@@ -117,11 +117,20 @@ pub fn lattice_m(target: f32, pe: f32) -> f32 {
 }
 
 /// Terrain control of the stands (shader step 3b): weight of the slope's relative equinox-noon
-/// insolation in the clump threshold (noise standard deviations per unit of relative
-/// insolation; a 30 degree north face at 40.7 N, -0.56, moves the threshold by 0.84). Ecology:
+/// insolation ([`aspect_insolation`]) in the clump threshold (noise standard deviations per
+/// unit; a 30 degree north face at 40.7 N, -0.43, moves the threshold by 0.64). Ecology:
 /// Wasatch vegetation zones sit several hundred feet lower on north aspects (ecology README,
 /// research 03). The weight is a first cut, UNVERIFIED: to be fitted to vv014's stand map.
 pub const TOPO_INSOLATION: f32 = 1.5;
+
+/// Aspect part of a slope's equinox-noon irradiance relative to level ground: tan(lat) n.south
+/// (`south`: horizontal unit vector toward the equator side, i.e. geographic south). The
+/// steepness part (cos slope - 1) is left out so the term averages to zero over aspects: with
+/// it every steep slope read as shaded and the stands thickened on all mountains, darkening
+/// the Wasatch front 25% at the owner view (trees-conifer-0017).
+pub fn aspect_insolation(n: Vec3, south: Vec3, lat_rad: f32) -> f32 {
+    lat_rad.clamp(-1.4, 1.4).tan() * n.dot(south)
+}
 /// Ground spacing (m) of the concavity measure (gullies and draws a few crowns wide); 3 m of
 /// depth below the neighbours' mean counts as one noise standard deviation (first cut).
 pub const TOPO_SPACING_M: f32 = 30.0;
@@ -229,6 +238,22 @@ pub fn crown_reflectance(f: &Form) -> [f32; 3] {
     })
 }
 
+/// Projected leaf (needle) area a sunbeam crosses on its way through one crown, m^2 per m^2.
+/// Assumed, not measured: conifer crown LAI is about 4 to 8 per unit crown projection
+/// (Jarvis and Leverenz 1983 give 5 to 10 for whole spruce stands), half of that projects on a
+/// beam (G = 0.5), and a beam that reaches the far side crosses about half the crown depth.
+pub const CROWN_PATH_LAI: f32 = 2.0;
+
+/// Light a sunlit crown passes to its shaded side, per unit normal irradiance: single forward
+/// scattering, t (1 - e^-L) e^-L/2 with L = [`CROWN_PATH_LAI`] (the beam is intercepted, a
+/// share t goes on forward, and leaves through about half the path). The unscattered beam is
+/// left out on purpose: it keeps its direction, so it lights what lies behind the crown, not
+/// the crown as seen from elsewhere.
+pub fn crown_transmittance(f: &Form) -> [f32; 3] {
+    let l = CROWN_PATH_LAI;
+    std::array::from_fn(|c| f.leaf_t[c] * (1.0 - (-l).exp()) * (-0.5 * l).exp())
+}
+
 /// Woody cover (fraction of ground, top view) of a community from its stratum cover (Q16):
 /// trees, plus tall shrub and shrub where those are thickets (independent overlay).
 pub fn woody_cover(cover_q16: &[u16; 8], thicket: bool) -> f32 {
@@ -268,11 +293,15 @@ pub struct Fractions {
     /// Canopy-fill term of the crowns: visible crown area x the share of a crown's surroundings
     /// that is other canopy and ground rather than sky (1 - crown sky visibility).
     pub kc_fill: f32,
+    /// Transmission term of the crowns per unit normal irradiance: visible crown area x the
+    /// sphere's mean cos of the sun on its far side (2/3 Phi(pi - xi)) x the chance the crown is
+    /// sunlit; times the crown transmittance it lights the shaded side seen against the sun.
+    pub kc_tr: f32,
 }
 
 pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> Fractions {
     if cover <= 0.0 {
-        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0, kc_fill: 0.0 };
+        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0, kc_fill: 0.0, kc_tr: 0.0 };
     }
     // Scale the vertical by s = r / b: spheroids become spheres of radius r. Directions
     // transform with S, normals with S^-1.
@@ -309,7 +338,10 @@ pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> F
     let kc_sky = (1.0 - gv) * CROWN_SKY * (-0.5 * la).exp();
     let kc_fill = (1.0 - gv) * (1.0 - CROWN_SKY * (-0.5 * la).exp());
     let dg = (-1.6 * la).exp();
-    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg, kc_fill }
+    let xt = std::f32::consts::PI - xi;
+    let phase_tr = (xt.sin() + (std::f32::consts::PI - xt) * xt.cos()) / std::f32::consts::PI;
+    let kc_tr = if cl > 0.0 { (1.0 - gv) * mutual * (2.0 / 3.0) * phase_tr } else { 0.0 };
+    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg, kc_fill, kc_tr }
 }
 
 /// Chance that a visible crown point is sunlit through the other crowns: crown surface at
@@ -338,12 +370,13 @@ pub fn terrain_term(lt: Light, l: Vec3, n: Vec3, up: Vec3) -> f32 {
 }
 
 /// Stand radiance terms per unit ground and per unit crown reflectance.
-pub fn stand_terms(fr: &Fractions, lt: Light, l: Vec3, n: Vec3, up: Vec3, a: f32) -> (f32, f32) {
+/// Returns (ground, crown reflected, crown transmitted) per unit reflectance / transmittance.
+pub fn stand_terms(fr: &Fractions, lt: Light, l: Vec3, n: Vec3, up: Vec3, a: f32) -> (f32, f32, f32) {
     let sky = lt.k * (0.6 + 0.4 * n.dot(up));
     let fill = canopy_fill(lt, l, up, a);
     let g = fr.kg * lt.s * l.dot(n).max(0.0) * lt.vis + fr.gv * fr.dg * sky + fr.gv * (1.0 - fr.dg) * fill;
     let c = fr.kc_dir * lt.s * lt.vis + fr.kc_sky * lt.k + fr.kc_fill * fill;
-    (g, c)
+    (g, c, fr.kc_tr * lt.s * lt.vis)
 }
 
 /// One bounce inside the stand: the part of an element's surroundings that is not sky is other
@@ -362,19 +395,21 @@ pub fn ref_light(z0: f32) -> Light {
     Light { s: (1.0 - REF_DIFFUSE) / mu0, k: REF_DIFFUSE, vis: 1.0 }
 }
 
-/// One channel of the clumped stand: radiance for terrain albedo `a`, crown reflectance `rho_c`,
+/// One channel of the clumped stand: radiance for terrain albedo `a`, crown reflectance `rho_c`
+/// and transmittance `tau_c` ([`crown_transmittance`]),
 /// mean woody cover `c`, clump membership `occ` (its mean is [`clump_occupancy`]), the
 /// current light and the reference sun direction `l0` (nadir view `up`). Returns
 /// (radiance, ground reflectance used, ground clamped: a common factor then carries the mean).
 #[allow(clippy::too_many_arguments)]
-pub fn stand_radiance(a: f32, rho_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3, lt: Light, l0: Vec3) -> (f32, f32, bool) {
+pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3, lt: Light, l0: Vec3) -> (f32, f32, bool) {
     let phi = clump_occupancy(c);
     let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
     let r0 = ref_light(l0.dot(up).clamp(-1.0, 1.0).acos());
     // The reference is level ground: terrain's albedo is a community mean fitted to 500 m
     // MODIS pixels without a slope term (terrain-0011), not a per-slope reflectance.
     let f0 = fractions(c_in, f, up, l0, up, up);
-    let (qg, qc) = stand_terms(&f0, r0, l0, up, up, a);
+    let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a);
+    let qc = qc + tau_c / rho_c.max(1e-6) * qt; // crown light per unit rho_c, transmission included
     let rt0 = terrain_term(r0, l0, up, up);
     // Measured albedo = stand at the reference geometry, averaged over the clump pattern: the
     // solve uses the area-mean occupancy phi (the albedo is a 500 m mean), the radiance below
@@ -387,11 +422,26 @@ pub fn stand_radiance(a: f32, rho_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l
     let k = a * rt0 / (rg * den + phi * rho_c * qc).max(1e-9);
     let (rg, rho) = (rg * k, rho_c * k);
     let fr = fractions(c_in, f, v, l, n, up);
-    let (tg, tc) = stand_terms(&fr, lt, l, n, up, a);
-    let lin = rg * tg + rho * tc;
-    let lgap = rg * terrain_term(lt, l, n, up);
-    (occ * lin + (1.0 - occ) * lgap, rg, rg != rg_raw)
+    let (tg, tc, tt) = stand_terms(&fr, lt, l, n, up, a);
+    let lin = rg * tg + rho * (tc + tau_c / rho_c.max(1e-6) * tt);
+    let tt0 = terrain_term(lt, l, n, up);
+    let lgap = rg * tt0;
+    // Rule 4 at this geometry too: the stand's clump-mean radiance equals the bare terrain's
+    // (albedo x Lambert, what the coarser level shows), so the stand adds texture, not a
+    // directional mean shift the terrain does not have (owner view, 10 km, grazing: the crowns
+    // alone made the range 25 to 38% darker). One factor on ground and crowns.
+    let kv = view_mean_factor(a * tt0, phi * lin + (1.0 - phi) * lgap);
+    ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, rg != rg_raw)
 }
+
+/// Factor that brings the stand's clump-mean radiance `stand` to the bare terrain's `terrain`,
+/// bounded to [`VIEW_MEAN_BOUNDS`] (where the terrain is unlit and the stand not, or the reverse).
+pub fn view_mean_factor(terrain: f32, stand: f32) -> f32 {
+    (terrain / stand.max(1e-9)).clamp(VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1])
+}
+
+/// Bounds of [`view_mean_factor`].
+pub const VIEW_MEAN_BOUNDS: [f32; 2] = [0.25, 4.0];
 
 /// Bounds of the solved ground reflectance under and between crowns (dark wet soil to bright
 /// limestone and dry grass). Bounded per channel, so where the albedo is brighter than dark
