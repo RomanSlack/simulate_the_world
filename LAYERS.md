@@ -66,7 +66,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
 | [x] | `ecology` | Where each plant community grows (elevation, aspect, soil, water) | B0-B4 | yes | M1 |
-| [ ] | `grass` | Bunchgrasses, alpine grass, sedges, individual blades | B2-B6 | yes | M0 |
+| [ ] | `grass` | Bunchgrasses, alpine grass, sedges, individual blades | B2-B6 | yes | M2 |
 | [ ] | `shrubs` | Sagebrush, rabbitbrush, Gambel oak thickets | B2-B5 | yes | M0 |
 | [x] | `trees-conifer` | Subalpine fir, Engelmann spruce, Douglas fir, limber pine, white fir; juniper later | B1-B6 | yes | M1 |
 | [x] | `trees-broadleaf` | Fremont and narrowleaf cottonwood, box elder, peachleaf willow, Gambel oak (aspen, bigtooth maple later) | B3-B5 | yes | M1 |

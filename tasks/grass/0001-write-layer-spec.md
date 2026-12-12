@@ -2,10 +2,10 @@
 id: grass-0001
 layer: grass
 title: Write the layer spec (reach M1)
-status: deferred
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-grass1
+branch: grass/0002-valley-floor-grass
+claimed_at: 2026-12-11
 depends: []
 metric: maturity/grass (M0 to M1)
 ---
