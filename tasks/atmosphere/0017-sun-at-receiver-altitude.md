@@ -2,10 +2,10 @@
 id: atmosphere-0017
 layer: atmosphere
 title: "Direct sun evaluated at the receiving point's altitude (or per scale band), not once at the valley floor"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-terrain5
+branch: atmosphere/0016-low-sun-band-transmittance
+claimed_at: 2026-12-12
 depends: []
 metric: direct-sun r/g and b/g on 3 km summits at sun elevation 0.5 to 4 deg vs libRadtran at 3.0 km (bench/snow/alpenglow/compare.json)
 ---
