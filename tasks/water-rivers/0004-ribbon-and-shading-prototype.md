@@ -2,10 +2,10 @@
 id: water-rivers-0004
 layer: water-rivers
 title: First live-engine creek at B3 to B4 (Big Cottonwood or Mill Creek), ribbon plus procedural flow
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-rivers
+branch: water-rivers/0004-live-creek
+claimed_at: 2026-12-12
 depends: [water-rivers-0002, water-rivers-0003]
 metric: perf/rivers_ms_p99
 ---
