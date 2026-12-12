@@ -383,6 +383,8 @@ impl Stand {
         u.rock[1] = std::env::var("STW_ROCK1_SPLIT").is_ok_and(|v| v == "1") as u32 as f32;
         // z: 1 = measured class 1 cells take the lidar crown shape (trees-conifer-0028), `STW_CROWN_SHAPE=0` for A/B
         u.rock[2] = (std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 as f32;
+        // w: 1 = class 1 crowns clumped as off rock (trees-conifer-0033), `STW_ROCK1_CLUMPS=0` for A/B
+        u.rock[3] = (std::env::var("STW_ROCK1_CLUMPS").as_deref() != Ok("0")) as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];

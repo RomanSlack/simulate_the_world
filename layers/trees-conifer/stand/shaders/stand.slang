@@ -49,7 +49,7 @@ struct StandFrame
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
-    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off)
+    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 class 1 crowns clumped (trees-conifer-0033; STW_ROCK1_CLUMPS=0 off)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -369,7 +369,7 @@ float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
     for (int it = 0; it < 10; it++)
     {
         float c = 0.5 * (lo + hi);
-        float occ = F.rock.y < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // on rock no clumps (ADR 0025 amendment)
+        float occ = F.rock.y < 0.5 && F.rock.w < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // clumped as off rock (trees-conifer-0033)
         Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
@@ -548,8 +548,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float w = (hand > 0.5 ? 1.0 : near_w) * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
                     // Clumps (step 3).
-                    // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).
-                    float occ_mean = on_rock && F.rock.y < 0.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    // On rock the crowns clump as off rock (trees-conifer-0033): the 2013 lidar CHM
+                    // on vv014's class 1 cells, against crowns at its own 38 m cell cover, has half
+                    // the canopy in isolated crowns (0.22 vs 0.41) and pair correlation 1.55 vs
+                    // 1.27 at 4 m; this rule with the 8 to 32 m octaves gives 0.29 and 1.49
+                    // (tools/chm_clumping.py fit). Spread evenly, they read as specks (owner, vv014).
+                    float occ_mean = on_rock && F.rock.y < 0.5 && F.rock.w < 0.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -633,7 +637,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float amp = asfloat(F.off[o].w);
                             float mk = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
                             // Per-pixel cover already carries the measured pattern above 30 m.
-                            if (per_pixel && F.oct[o].w > uint(F.unmix.w))
+                            if ((per_pixel || on_rock) && F.oct[o].w > uint(F.unmix.w))
                                 mk = 0.0;
                             var_all += amp * amp;
                             var_kept += amp * amp * mk * mk;
@@ -660,9 +664,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             occ = lerp(occ, fine, keep);
                         }
                     }
-                    // On rock the lidar mask already places rock and trees; the crowns spread
-                    // evenly over the rest as specks (no clumps or terrain shift on top).
-                    if (on_rock) occ = occ_mean;
+                    // On rock with clumps off (STW_ROCK1_CLUMPS=0): crowns spread evenly, no terrain shift.
+                    if (on_rock && F.rock.w < 0.5) occ = occ_mean;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);

@@ -504,9 +504,10 @@ pub fn rock_stand_cover(rho: [f32; 3], tau: [f32; 3], f: &Form, a_c: [f32; 3], a
 #[allow(clippy::too_many_arguments)]
 pub fn rock_stand_albedo(c: f32, rho: [f32; 3], tau: [f32; 3], f: &Form, a_c: [f32; 3], a_r: [f32; 3], r0: Light, l0: Vec3, rt0: f32) -> [f32; 3] {
     let up = Vec3::Z;
-    // On rock no clumps (ADR 0025 amendment): the lidar mask places rock and crowns.
-    let phi = 1.0;
-    let c_in = c.min(MAX_CLUMP_COVER);
+    // Clumped as off rock (trees-conifer-0033): the 2013 lidar CHM on class 1 cells matches
+    // clump_occupancy with the 8 to 32 m octaves (tools/chm_clumping.py fit), not an even scatter.
+    let phi = clump_occupancy(c);
+    let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
     let f0 = fractions(c_in, f, up, l0, up, up);
     std::array::from_fn(|ch| {
         let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a_c[ch]);
