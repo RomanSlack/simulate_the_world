@@ -53,6 +53,7 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 
 use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, PAGES, SLOT_META, TerrainGpu, make_job};
 use crate::height::{Terrain, page_finest_m};
+use crate::loader::{LoaderStats, PageLoader};
 use crate::pages::{PageKey, PageStore};
 use crate::select::{ROOT_LEVEL, SelectParams, Selected, View, cluster_href, frustum_planes, refinement_pad, roots};
 
@@ -125,6 +126,67 @@ fn ring_m() -> f32 {
     *R.get_or_init(|| std::env::var("STW_TERRAIN_RING_M").ok().and_then(|v| v.parse().ok()).unwrap_or(RING_M))
 }
 const MAX_PAGE_LEVEL: u8 = 26;
+/// terrain-0021: pages warmed around the eye and the predicted eye, in pages of each
+/// level. A level-P page is needed out to about 500 level-P cells (4 px at 1080p) from
+/// the eye, about 8 pages, in every direction: a turn needs the whole disc, not a cone.
+const PREFETCH_R: i64 = 8;
+/// Seconds of motion ahead for the predicted eye.
+const PREDICT_S: f64 = 1.0;
+
+/// `STW_TERRAIN_SYNC_PAGES=1`: upload pages read on the render thread (A/B of terrain-0021).
+fn sync_pages() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("STW_TERRAIN_SYNC_PAGES").is_ok_and(|v| v == "1"))
+}
+
+fn prefetch_r() -> i64 {
+    std::env::var("STW_TERRAIN_PREFETCH_R").ok().and_then(|s| s.parse().ok()).unwrap_or(PREFETCH_R)
+}
+
+/// Prefetch around the eye and ahead of its motion (terrain-0021). Warming only reads
+/// the file cache; it never changes what is drawn.
+#[derive(Default)]
+pub struct Prefetch {
+    last: Option<(DVec3, Instant)>,
+    /// Per point (eye, predicted) and level: the centre page last enumerated.
+    centre: FxHashMap<(u8, u8), (u8, i64, i64)>,
+    r: Option<i64>,
+}
+
+impl Prefetch {
+    pub(crate) fn update(&mut self, loader: &mut PageLoader, store: &PageStore, pos: DVec3) {
+        let r = *self.r.get_or_insert_with(prefetch_r);
+        if r <= 0 {
+            return;
+        }
+        let now = Instant::now();
+        let vel = match self.last {
+            Some((p, t)) if now > t => (pos - p) / (now - t).as_secs_f64().max(1e-3),
+            _ => DVec3::ZERO,
+        };
+        self.last = Some((pos, now));
+        if loader.warmed() > 400_000 {
+            loader.reset_warm();
+            self.centre.clear();
+        }
+        let ahead = pos + vel * PREDICT_S;
+        for (pt, p) in [(0u8, pos), (1u8, ahead)] {
+            let (k, _) = stw_planet_shape::normal_to_key(p.normalize(), 32);
+            for &level in store.levels.keys() {
+                let sh = 32 - level as u32 + 6;
+                let n = 1i64 << (level - 6);
+                let (ci, cj) = ((k.i as u64 >> sh) as i64, (k.j as u64 >> sh) as i64);
+                if self.centre.insert((pt, level), (k.face, ci, cj)) == Some((k.face, ci, cj)) {
+                    continue;
+                }
+                let keys = (-r..=r).flat_map(|dj| (-r..=r).map(move |di| (ci + di, cj + dj)))
+                    .filter(|&(i, j)| (0..n).contains(&i) && (0..n).contains(&j))
+                    .map(|(i, j)| PageKey { level, face: k.face, pi: i as u32, pj: j as u32 });
+                loader.warm(store, keys);
+            }
+        }
+    }
+}
 /// Counter indices (see `shaders/select.slang`).
 const C_REQ: usize = 32;
 const C_LEAF: usize = 33;
@@ -322,6 +384,8 @@ pub struct GpuFrame {
     pub readback_skipped: bool,
     /// Counters that arrived this frame (from earlier frames).
     pub counters: Vec<SelCounters>,
+    /// Page loader counters (terrain-0021).
+    pub loader: LoaderStats,
 }
 
 /// One GPU-selected leaf (the desired cut, independent of residency).
@@ -601,6 +665,9 @@ impl TerrainGpu {
         if !self.gsel().initialized {
             self.init_roots(gpu, graph, t);
         }
+        let loader = self.loader.get_or_insert_with(PageLoader::new);
+        loader.poll();
+        self.prefetch.update(loader, &t.store, cam.pos);
 
         // page requests: upload the whole missing chain down to min(V, finest)
         let preq = std::mem::take(&mut self.gsel().pending_preq);
@@ -624,13 +691,34 @@ impl TerrainGpu {
                 if budget.page_uploads.is_some_and(|b| uploads >= b) {
                     break;
                 }
-                if self.upload_page(gpu, graph, &t.store, key, false).is_none() {
+                // terrain-0021: only pages the loader has read; the rest of the chain is
+                // queued and uploaded when it arrives (the GPU asks again every frame)
+                if sync_pages() {
+                    // A/B only: read on the render thread, as terrain-0021a did
+                    if self.upload_page(gpu, graph, &t.store, key, false).is_none() {
+                        break;
+                    }
+                    uploads += 1;
+                    continue;
+                }
+                let loader = self.loader.as_mut().expect("loader");
+                let Some(words) = loader.take(&t.store, key) else {
+                    for l in lvl + 1..=v.min(MAX_PAGE_LEVEL) {
+                        let k = PageStore::key_at(l, face, ic, jc);
+                        if !self.page_map.contains_key(&k) && seen.insert(k) {
+                            loader.take(&t.store, k);
+                        }
+                    }
+                    break;
+                };
+                if self.upload_words(gpu, graph, key, &words, false).is_none() {
                     break;
                 }
                 uploads += 1;
             }
         }
         out.page_uploads = uploads;
+        out.loader = self.loader.as_ref().unwrap().stats();
 
         // GPU last-used stamps: page CLOCK ages, cluster eviction windows
         let stamps = std::mem::take(&mut self.gsel().pending_stamps);

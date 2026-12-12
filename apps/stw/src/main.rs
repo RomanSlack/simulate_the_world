@@ -275,6 +275,14 @@ fn sched_wait_ns() -> Option<u64> {
     std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().nth(1)?.parse().ok()
 }
 
+/// The calling thread's major page faults (reads from disk), from
+/// `/proc/thread-self/stat` field 12 (Linux; None elsewhere). terrain-0021: page IO on
+/// the render thread.
+fn major_faults() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/thread-self/stat").ok()?;
+    s.rsplit_once(')')?.1.split_whitespace().nth(9)?.parse().ok()
+}
+
 /// Loads a path. `planet` overrides the file's planet: the bench's dive path names
 /// none, so flight-camera evaluates it on the R = 6,371 km sphere, which puts its
 /// Twin Peaks target about 1.9 km off the WGS84 terrain; the app defaults to `wgs84`.
@@ -334,6 +342,7 @@ struct Run {
     present_ms: f64,
     /// Main thread's total run-queue wait so far (/proc schedstat), ns.
     sched_wait_ns: Option<u64>,
+    majflt: Option<u64>,
     frames: u64,
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
@@ -530,6 +539,7 @@ impl Run {
             acquire_ms: 0.0,
             present_ms: 0.0,
             sched_wait_ns: sched_wait_ns(),
+            majflt: major_faults(),
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
@@ -609,6 +619,13 @@ impl Run {
             _ => f64::NAN,
         };
         self.sched_wait_ns = w;
+        let mf = major_faults();
+        let majflt = match (mf, self.majflt) {
+            (Some(a), Some(b)) => a.saturating_sub(b) as i64,
+            _ => -1,
+        };
+        self.majflt = mf;
+        let ld = info.terrain.loader;
         let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated, info.horizon.near_wanted, info.horizon.near_resident, info.horizon.near_finest as u32];
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
@@ -618,6 +635,7 @@ impl Run {
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
             "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow, "near_missing": info.sel.near_missing, "near_fallback": info.sel.near_fallback,
+            "majflt": majflt, "page_loaded": ld.loaded, "page_pending": ld.pending, "page_warm_q": ld.warm_queued, "page_load_max_ms": ld.max_ms,
             "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "wb": info.white_balance, "ground_albedo": info.ground_albedo, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
             "guard_violations": info.report.guard_violations.len(),
         });

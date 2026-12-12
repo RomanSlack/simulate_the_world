@@ -207,6 +207,10 @@ pub struct TerrainGpu {
     pub skirt_scale: f32,
     /// Write normals instead of shaded colour (metrics only).
     pub show_normals: bool,
+    /// Page reads off the render thread (terrain-0021), GPU-driven path only.
+    pub(crate) loader: Option<crate::loader::PageLoader>,
+    /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
+    pub(crate) prefetch: crate::gpu_select::Prefetch,
 }
 
 fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -297,6 +301,8 @@ impl TerrainGpu {
             morph_target_px: 4.0,
             skirt_scale: 1.0,
             show_normals: false,
+            loader: None,
+            prefetch: Default::default(),
         }
     }
 
@@ -324,14 +330,18 @@ impl TerrainGpu {
     }
 
     pub(crate) fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
+        let words = store.get(key)?.words();
+        self.upload_words(gpu, graph, key, &words, pin)
+    }
+
+    /// Puts a page's GPU words (`PageRef::words`) into a page slot.
+    pub(crate) fn upload_words(&mut self, gpu: &GpuContext, graph: &FrameGraph, key: PageKey, words: &[u32], pin: bool) -> Option<u32> {
         let (s, old) = self.pages.take(self.frame)?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
         self.page_events.push((s as u32, key, old));
-        let page = store.get(key)?;
-        let words = page.words();
-        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
+        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(words));
         self.pages.keys[s] = Some(key);
         self.pages.used[s] = self.frame;
         self.pages.pinned[s] = pin;
