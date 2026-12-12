@@ -2,7 +2,7 @@
 id: clouds-0011
 layer: clouds
 title: Clouds within budget on the RTX 4070 SUPER (turn --clouds on by default)
-status: review
+status: done
 owner: claude-agent-clouds15
 branch: clouds/0011-valley-cost
 claimed_at: 2026-12-12
