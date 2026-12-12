@@ -346,10 +346,9 @@ fn stand_on_rock_reproduces_the_canopy_member() {
 }
 
 /// ADR 0025 amendment (class 1): the crowns stand over rock filling each pixel, at the cover
-/// solved for the pixel's whole albedo e a_r + (1 - e) A_c. Over a cell the mean must stay the
-/// old split within 1%, with binary rock masks and with half the pixels at mixed e (mask edges
-/// under the footprint). A fixed (1 - e) c_r per pixel fails the mixed case (-5.8% at f 0.2):
-/// the crowns' albedo is not linear in cover.
+/// solved for the cell's albedo f a_r + (1 - f) A_c (the cell's f, not the pixel's e, so a
+/// crown's existence and size do not change from pixel to pixel). The resolved mean must equal
+/// the old split e a_r + (1 - e) A_c over the cell within 1% (the mean of e over a cell is f).
 #[test]
 fn class1_crowns_over_rock_keep_the_cell_mean() {
     let f = MIXED_CONIFER;
@@ -358,37 +357,19 @@ fn class1_crowns_over_rock_keep_the_cell_mean() {
     let a_c = [0.043, 0.065, 0.026];
     let a_r = [0.24, 0.23, 0.21];
     let lat = 40.65f32.to_radians();
-    let c_r = rock_stand_cover(rho, tau, &f, a_c, a_r, lat, 173.0);
     let z0 = ref_noon_zenith(lat, 173.0);
     let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
     let r0 = ref_light(z0);
     let rt0 = terrain_term(r0, l0, UP, UP);
-    let alb = |c: f32| rock_stand_albedo(c, rho, tau, &f, a_c, a_r, r0, l0, rt0);
-    let alb_t = |c: f32, t: [f32; 3]| rock_stand_albedo(c, rho, tau, &f, t, a_r, r0, l0, rt0);
     let y = |a: [f32; 3]| 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
-    let a_rest = alb(c_r);
-    for fr in [0.2f32, 0.5, 0.8] {
-        for mixed in [0.0f32, 0.5] {
-            // 1000 pixels: a share `mixed` at e spread evenly over (0, 1) with mean fr, the rest
-            // binary (rock with probability fr).
-            let n = 1000;
-            let (mut sum, mut esum) = ([0.0f32; 3], 0.0f32);
-            for k in 0..n {
-                let u = (k as f32 + 0.5) / n as f32;
-                let e = if u < mixed { (2.0 * fr * (k as f32 + 0.5) / (mixed * n as f32)).min(1.0) } else if (u - mixed) / (1.0 - mixed) < fr { 1.0 } else { 0.0 };
-                let target: [f32; 3] = std::array::from_fn(|ch| e * a_r[ch] + (1.0 - e) * a_c[ch]);
-                let a = alb_t(rock_stand_cover(rho, tau, &f, target, a_r, lat, 173.0), target);
-                for ch in 0..3 {
-                    sum[ch] += a[ch];
-                }
-                esum += e;
-            }
-            let e = esum / n as f32;
-            let new = sum.map(|s| s / n as f32);
-            let old: [f32; 3] = std::array::from_fn(|ch| e * a_r[ch] + (1.0 - e) * a_rest[ch]);
-            let err = y(new) / y(old) - 1.0;
-            eprintln!("f {fr} (e {e:.3}) mixed {mixed}: new {:.4} old {:.4} err {:+.4}", y(new), y(old), err);
-            assert!(err.abs() < 0.01, "f {fr} mixed {mixed}: {err}");
-        }
+    let a_rest = rock_stand_albedo(rock_stand_cover(rho, tau, &f, a_c, a_r, lat, 173.0), rho, tau, &f, a_c, a_r, r0, l0, rt0);
+    for fr in [0.0f32, 0.2, 0.5, 0.8] {
+        let target: [f32; 3] = std::array::from_fn(|ch| fr * a_r[ch] + (1.0 - fr) * a_c[ch]);
+        let c = rock_stand_cover(rho, tau, &f, target, a_r, lat, 173.0);
+        let new = rock_stand_albedo(c, rho, tau, &f, target, a_r, r0, l0, rt0);
+        let old: [f32; 3] = std::array::from_fn(|ch| fr * a_r[ch] + (1.0 - fr) * a_rest[ch]);
+        let err = y(new) / y(old) - 1.0;
+        eprintln!("f {fr}: cover {c:.3} new {:.4} old {:.4} err {:+.4}", y(new), y(old), err);
+        assert!(err.abs() < 0.01, "f {fr}: {err}");
     }
 }

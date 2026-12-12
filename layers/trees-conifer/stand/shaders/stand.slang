@@ -363,7 +363,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             bool rock_field = false;
             bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
             float3 gap_rock = float3(0.0, 0.0, 0.0);
-            float rock_e = 0.0; // the pixel's rock cover e
             if (F.shape.z > 0.5)
             {
                 RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
@@ -373,12 +372,13 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rock_field = true;
                     on_rock = rm.stand_on_rock;
                     gap_rock = rm.gap;
-                    rock_e = rm.e;
                     // ADR 0025 amendment (class 1): the crowns stand over rock filling the whole
-                    // pixel, so they match the whole pixel's albedo e a_rock + (1 - e) a_rest
-                    // (cover 0 on bare rock, c_r on the rest, solved in between at mask edges).
+                    // pixel and match the cell's albedo f a_rock + (1 - f) a_rest. The cell's f,
+                    // not the pixel's e: the crowns' existence, size and spacing must not change
+                    // from pixel to pixel, or a crown breaks into pixel-grid speckle (per-pixel e
+                    // did that, gallery 1102).
                     if (on_rock && F.dbg.w < 0.5)
-                        alb = rm.albedo;
+                        alb = rm.f * rm.gap + (1.0 - rm.f) * rm.a_rest;
                 }
             }
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
@@ -600,12 +600,17 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
                     float3 lp_rock = float3(0.0, 0.0, 0.0); // class 1: the explicit pixel's crown radiance x alpha
                     float a_exp = 0.0; // class 1: its alpha over the rock (1 crown, ds shadowed rock, 0 lit rock)
-                    float ds = 0.0; // class 1: direct share of the rock's radiance (what a crown shadow removes)
+                    // Class 1: shares of the rock's own radiance (direct ds, sky 1 - ds) that the
+                    // stand's ground terms keep: a crown's shadow removes the direct light, the
+                    // crowns occlude the sky (1 - dg), and the canopy fill (green, scattered by the
+                    // crowns) comes in instead, so shadows are dark green-grey, not sky blue.
+                    float ds = 0.0;
                     {
                         float3 sdir = F.sun_w.rgb * ndl * vis;
                         float3 Yw = float3(0.2126, 0.7152, 0.0722);
                         ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     }
+                    float3 fill_g = rg * (1.0 - fr.dg) * fill; // the ground's canopy fill radiance
                     float3 dbg_cls = float3(0.0, 0.0, 0.0); // debug 11: crown lit / crown self-shadowed / gap lit / gap shadowed
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
@@ -653,7 +658,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = 1.0 - hl.hit;
                             }
                             lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
-                            a_exp = (1.0 - lit) * ds; // a crown's shadow on the rock: its direct light removed
+                            // the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
+                            a_exp = 1.0 - (lit * ds + fr.dg * (1.0 - ds));
+                            lp_rock = fill_g;
                             dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         lin = lerp(lin, lp, wc);
@@ -683,7 +690,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // ground (gv - kg) losing the direct share ds; the explicit pixel: a crown
                         // (alpha 1) or rock, shadowed (alpha ds, black) or lit (alpha 0).
                         float3 sa_stat = lin_stat - rg * tg;
-                        float a_stat = (1.0 - fr.gv) + (fr.gv - fr.kg) * ds;
+                        float a_stat = 1.0 - (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds));
+                        sa_stat += fr.gv * fill_g;
                         float wce = (wc > 0.0 && occ > 0.0) ? wc : 0.0;
                         float a = lerp(a_stat, a_exp, wce);
                         float3 sa = lerp(sa_stat, lp_rock, wce);
