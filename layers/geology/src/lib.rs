@@ -4,11 +4,12 @@
 //!
 //! - [`RockField`]: the rock exposure field built offline by `tools/build_rock.py` from
 //!   measured data (HLS June NDVI, terrain's finest slopes, the USGS geologic map of Utah):
-//!   per cube-sphere cell the rock fraction and lithology, a 16 x 16 rock mask of the cell
-//!   (2.4 m sub-cells: the cliff bands and ribs of the 1.2 m lidar), plus per-lithology rock
-//!   albedo end members.
-//! - [`Geology`]: the `geology.rock` pass, which reads each pixel's rock cover from the mask,
-//!   prefiltered by the pixel footprint (box means of the mask, the cell fraction past one
+//!   per cube-sphere cell the rock fraction and lithology, a 16 x 16 rock margin of the cell
+//!   (2.4 m sub-cells, 4 bits: the cliff bands and ribs of the 1.2 m lidar), plus per-lithology
+//!   rock albedo end members.
+//! - [`Geology`]: the `geology.rock` pass, which reads each pixel's rock cover from the margins,
+//!   prefiltered by the pixel footprint (near: the zero contour of the bilinear margin with
+//!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 use std::path::{Path, PathBuf};
@@ -24,6 +25,10 @@ pub const ROCK_PASS: &str = "geology.rock";
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
 /// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
+/// u32 words per rock mask: a 4-bit margin per sub-cell of 16 x 16 (32 words), then the
+/// cell's edge offset (f32 degrees added to the margin near, so the contour covers f).
+pub const MASK_WORDS: usize = 33;
+
 pub const ROCK: ResourceId = ResourceId::Shared("geology.rock");
 
 /// Lithology classes (ids are the index; `index.json` "lithology" must match).
@@ -52,7 +57,9 @@ pub struct RockField {
     pub cells: Vec<u32>,
     /// Per page slot: first word of its masks in `masks` (`u32::MAX` none).
     pub mask_base: Vec<u32>,
-    /// Rock masks, 8 words each: bit y * 16 + x is sub-cell (x, y) of the cell.
+    /// Rock margins, [`MASK_WORDS`] each: the 4-bit code u of sub-cell (x, y) of the cell is
+    /// nibble (y * 16 + x) & 7 of word (y * 16 + x) >> 3; the margin q - t is (u - 7.5) x 2 deg
+    /// and u >= 8 is rock. Word 32 is the edge offset (f32 degrees).
     pub masks: Vec<u32>,
     /// Per lithology: rock albedo end member (linear rgb), w 1 where measured. Slot 0 (lithology
     /// "none", no rock) holds the conifer canopy end member of rest class 1.
@@ -166,23 +173,26 @@ impl RockField {
         let mut masks = Vec::new();
         if let Some(file) = idx["masks"]["file"].as_str() {
             let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
-            if bytes.len() < 16 || &bytes[..8] != b"STWRMK01" {
+            if bytes.len() < 24 || &bytes[..8] != b"STWRMK02" {
                 return Err(format!("{file}: bad header"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-            let (level, n) = (u(8) as usize, u(12) as usize);
-            let mut off = 16 + 16 * n;
+            let (level, n, words) = (u(8) as usize, u(12) as usize, u(16) as usize);
+            if words != MASK_WORDS {
+                return Err(format!("{file}: {words} words per mask, expected {MASK_WORDS}"));
+            }
+            let mut off = 24 + 16 * n;
             for k in 0..n {
-                let e = 16 + 16 * k;
+                let e = 24 + 16 * k;
                 let (face, pi, pj, count) = (u(e), u(e + 4), u(e + 8), u(e + 12) as usize);
-                if off + count * 32 > bytes.len() {
+                if off + count * MASK_WORDS * 4 > bytes.len() {
                     return Err(format!("{file}: bad size"));
                 }
                 if let Some(&slot) = slot_of.get(&(level, face, pi, pj)) {
                     mask_base[slot as usize] = masks.len() as u32;
-                    masks.extend(bytes[off..off + count * 32].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+                    masks.extend(bytes[off..off + count * MASK_WORDS * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
                 }
-                off += count * 32;
+                off += count * MASK_WORDS * 4;
             }
         }
         Ok(RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, end_members })
@@ -226,6 +236,32 @@ struct RockFrame {
     /// xyz camera ECEF (f32, for the cell lookup), w radians per pixel
     cam_ecef: [f32; 4],
     dims: [u32; 4],
+    /// Camera's finest key (f64, see [`cube_key_f64`]): face, integer i, j, 1 if valid.
+    cam_key: [u32; 4],
+    /// Fractions of the camera's i, j key units.
+    cam_frac: [f32; 4],
+    /// d(i, j) / d(position) at the camera, key units per metre (ECEF axes).
+    jac_i: [f32; 4],
+    jac_j: [f32; 4],
+}
+
+/// Face and finest-unit (i, j) of the geodetic normal at ECEF `x`, in f64 (rock.slang's
+/// `cube_key`; S2 quadratic projection, planet-shape cube.rs).
+pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
+    let p = glam::DVec3::new(x.x, x.y, x.z * 1.00673950).normalize();
+    let a = p.abs();
+    let axis = if a.x > a.y { if a.x > a.z { 0 } else { 2 } } else if a.y > a.z { 1 } else { 2 };
+    let face = if p[axis] < 0.0 { axis + 3 } else { axis } as u32;
+    let (u, v) = match face {
+        0 => (p.y / p.x, p.z / p.x),
+        1 => (-p.x / p.y, p.z / p.y),
+        2 => (-p.x / p.z, -p.y / p.z),
+        3 => (p.z / p.x, p.y / p.x),
+        4 => (p.z / p.y, -p.x / p.y),
+        _ => (-p.y / p.z, -p.x / p.z),
+    };
+    let st = |u: f64| if u >= 0.0 { 0.5 * (1.0 + 3.0 * u).sqrt() } else { 1.0 - 0.5 * (1.0 - 3.0 * u).sqrt() };
+    (face, st(u) * 4294967296.0, st(v) * 4294967296.0)
 }
 
 struct Shared {
@@ -309,6 +345,23 @@ impl Geology {
         f.inv_view_proj = vp.inverse().as_mat4().to_cols_array_2d();
         f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, pix as f32];
         f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
+        // Near pixels take their key from the camera's f64 key plus the Jacobian times their
+        // camera-relative position: the f32 ECEF sum in the shader quantises to about 0.5 m,
+        // which drew the rock edges as pixel blocks at 100 to 300 m (2026-12-12).
+        let (face, ki, kj) = cube_key_f64(cam.pos);
+        let mut jac = [[0.0f32; 4]; 2];
+        let mut ok = true;
+        for (k, e) in [glam::DVec3::X, glam::DVec3::Y, glam::DVec3::Z].into_iter().enumerate() {
+            let (fa, ia, ja) = cube_key_f64(cam.pos + e);
+            let (fb, ib, jb) = cube_key_f64(cam.pos - e);
+            ok &= fa == face && fb == face;
+            jac[0][k] = (0.5 * (ia - ib)) as f32;
+            jac[1][k] = (0.5 * (ja - jb)) as f32;
+        }
+        f.cam_key = [face, ki.floor() as u32, kj.floor() as u32, ok as u32];
+        f.cam_frac = [ki.fract() as f32, kj.fract() as f32, 0.0, 0.0];
+        f.jac_i = jac[0];
+        f.jac_j = jac[1];
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
     }
 }
@@ -358,6 +411,33 @@ impl Pass for RockPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn near_key_linearisation() {
+        // Olympus west face, 1.5 km offsets: the linearised key is within 0.4 m of the exact one
+        let lat: f64 = 40.657f64.to_radians();
+        let lon: f64 = (-111.781f64).to_radians();
+        let (a, e2) = (6378137.0, 6.69437999014e-3);
+        let n = a / (1.0 - e2 * lat.sin().powi(2)).sqrt();
+        let h = 2500.0;
+        let c = glam::DVec3::new((n + h) * lat.cos() * lon.cos(), (n + h) * lat.cos() * lon.sin(), (n * (1.0 - e2) + h) * lat.sin());
+        let (face, i0, j0) = cube_key_f64(c);
+        let d = |e: glam::DVec3| {
+            let (fa, ia, ja) = cube_key_f64(c + e);
+            let (fb, ib, jb) = cube_key_f64(c - e);
+            assert_eq!((fa, fb), (face, face));
+            (0.5 * (ia - ib), 0.5 * (ja - jb))
+        };
+        let (jx, jy, jz) = (d(glam::DVec3::X), d(glam::DVec3::Y), d(glam::DVec3::Z));
+        let per_m = (jx.0 * jx.0 + jy.0 * jy.0 + jz.0 * jz.0).sqrt();
+        for p in [glam::DVec3::new(1500.0, 0.0, 0.0), glam::DVec3::new(0.0, -1000.0, 1000.0), glam::DVec3::new(-800.0, 800.0, -800.0)] {
+            let (_, i, j) = cube_key_f64(c + p);
+            let li = i0 + jx.0 * p.x + jy.0 * p.y + jz.0 * p.z;
+            let lj = j0 + jx.1 * p.x + jy.1 * p.y + jz.1 * p.z;
+            let err_m = (li - i).hypot(lj - j) / per_m;
+            assert!(err_m < 0.4, "linearised key off by {err_m} m at {p}");
+        }
+    }
 
     #[test]
     fn decode_round_trip() {

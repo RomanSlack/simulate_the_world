@@ -2,17 +2,21 @@
 //
 // The rock exposure field (tools/build_rock.py) holds per cube-sphere cell (level 18, about
 // 38 m, and its area means up to level 12) the rock fraction f and the lithology, and for
-// level-18 cells on lidar with 0 < f < 1 a 16 x 16 rock mask (2.4 m sub-cells): the
-// round(256 f) sub-cells with the highest structure score q = slope + 0.5 convexity of the
-// 1.2 m lidar, so cliff bands and ribs are rock and ledges and hollows are trees and soil.
-// This pass reads the pixel's cover from the mask, prefiltered by footprint (ADR 0010): the
-// mean of the mask over the aligned box of 2^k sub-cells that matches the footprint
-// (bilinear between sub-cell centres at k = 0, blended between k and k + 1), the cell
-// fraction f past one cell. Box means of the mask are exact area means, so the cell mean
-// is f at every footprint (rule 4). Cells without a mask use f.
+// level-18 cells on lidar with 0 < f < 1 a 16 x 16 rock margin (2.4 m sub-cells, 4 bits):
+// q - t, the structure score q = slope + 0.5 convexity of the 1.2 m lidar over the cell's
+// threshold t (interpolated between cells), so cliff bands and ribs are rock and ledges and
+// hollows are trees and soil, and the sub-cells with q > t are round(256 f).
+// This pass reads the pixel's cover from the margins, prefiltered by footprint (ADR 0010):
+// near, the rock edge is the zero contour of the bilinear margin plus planet-fixed value
+// noise (1.2 m and 0.6 m lattices, so edges are ragged), antialiased over the footprint; from one
+// sub-cell on, the mean of the margin signs over the aligned box of 2^k sub-cells that
+// matches the footprint (blended between k and k + 1); past one cell the cells' bilinear
+// fraction f. Box means are exact area means, so the cell mean is f at every footprint
+// from one sub-cell on (rule 4); the contour's mean is checked against it by
+// tools/check_margins.py. Cells without a mask use the bilinear f.
 //
 // Output geology.rock (Rgba8Unorm): x rock cover, y cell fraction f, z (lithology | topographic
-// albedo code << 4) / 255, w 1 where the field has data.
+// albedo code << 4 | rest class << 7) / 255, w 1 where the field has data.
 //
 // No `continue` or `break` in loops (they hung the L40S after naga, journal 2026-12-10).
 
@@ -20,13 +24,25 @@
 static const uint LEVEL_FINE = 18;
 static const uint LEVEL_COARSE = 12;
 static const uint NO_SLOT = 0xFFFFFFFFu;
+static const uint MASK_WORDS = 33u;     // 4 bits x 256 sub-cells, then the edge offset (f32)
+static const float MARGIN_STEP = 2.0;   // degrees of q per margin code (build_rock.py)
+static const float NOISE_AMP = 5.0;     // degrees: value noise added to the margin near
 
 struct RockFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position (m, ECEF axes)
     float4 cam_ecef;        // xyz: camera ECEF (m, f32: only for the cell lookup), w: pixel angle (rad)
     uint4 dims;             // x, y: size; z: debug (1 = cover is f, no mask)
+    uint4 cam_key;          // camera's finest key in f64: face, i, j, w 1 if valid
+    float4 cam_frac;        // fractions of the camera's i, j
+    float4 jac_i;           // d i / d position at the camera (key units per metre)
+    float4 jac_j;
 };
+
+// Within this range a pixel's key is the camera's f64 key plus the Jacobian times its
+// camera-relative position (the dropped curvature term is about r^2 / R: 0.35 m at 1.5 km,
+// under the footprint there); beyond, the f32 ECEF key (about 0.6 m of error).
+static const float NEAR_KEY_M = 1500.0;
 
 [[vk::binding(0, 0)]] ConstantBuffer<RockFrame> F;
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;           // reversed Z, 0 = nothing drawn
@@ -34,7 +50,7 @@ struct RockFrame
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rock_slots;    // page slot or NO_SLOT
 [[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | mask index << 8 (0xFFFF none) | (lith | k code << 4 | rest class << 7) << 24
 [[vk::binding(6, 0)]] StructuredBuffer<uint> rock_mask_base; // per page slot: first word of its masks, or NO_SLOT
-[[vk::binding(7, 0)]] StructuredBuffer<uint> rock_masks;     // 8 words per mask: bit y * 16 + x
+[[vk::binding(7, 0)]] StructuredBuffer<uint> rock_masks;     // MASK_WORDS per mask: 4-bit margin of sub-cell y * 16 + x, edge offset
 [[vk::binding(5, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_rock;
 
 float3 rel_pos(uint2 px, float d)
@@ -146,7 +162,7 @@ Cell sample_level(uint level, uint face, uint2 ij)
     uint mi = (wc >> 8u) & 0xFFFFu;
     uint mb = rock_mask_base[slot];
     if (mi != 0xFFFFu && mb != NO_SLOT)
-        c.mask = mb + mi * 8u;
+        c.mask = mb + mi * MASK_WORDS;
     int2 b = ci + int2(fr.x < 0.5 ? -1 : 0, fr.y < 0.5 ? -1 : 0);
     float2 t = fr + float2(fr.x < 0.5 ? 0.5 : -0.5, fr.y < 0.5 ? 0.5 : -0.5);
     float acc = 0.0;
@@ -166,47 +182,125 @@ Cell sample_level(uint level, uint face, uint2 ij)
     return c;
 }
 
-// Mask bit of sub-cell (x, y), 0 <= x, y < 16.
-float mask_bit(uint m, uint2 q)
+// Margin (degrees) of sub-cell (x, y), 0 <= x, y < 16: (u - 7.5) MARGIN_STEP, > 0 is rock.
+float margin(uint m, uint2 q)
 {
     uint i = q.y * 16u + q.x;
-    return float((rock_masks[m + (i >> 5u)] >> (i & 31u)) & 1u);
+    uint u = (rock_masks[m + (i >> 3u)] >> ((i & 7u) * 4u)) & 15u;
+    return (float(u) - 7.5) * MARGIN_STEP;
 }
 
-// Mean of the mask over the aligned box of side 2^k sub-cells holding position pos (0..16).
+// Rock share (margin sign) over the aligned box of side 2^k sub-cells holding pos (0..16).
 float mask_box(uint m, float2 pos, uint k)
 {
     uint size = 1u << k;
     uint2 lo = (min(uint2(pos), uint2(15u, 15u)) >> k) << k;
-    uint rowmask = (size >= 16u ? 0xFFFFu : ((1u << size) - 1u)) << lo.x;
+    // sign bits (bit 3 of each nibble) of the box's columns in the row's two words
+    uint sm[2];
+    [unroll] for (uint wi = 0u; wi < 2u; wi++)
+    {
+        int a = clamp(int(lo.x) - int(wi * 8u), 0, 8);
+        int b = clamp(int(lo.x + size) - int(wi * 8u), 0, 8);
+        uint c = uint(b - a);
+        uint msk = c >= 8u ? 0x88888888u : (0x88888888u & ((1u << (4u * c)) - 1u));
+        sm[wi] = c == 0u ? 0u : (msk << (4u * uint(a)));
+    }
     uint n = 0u;
     for (uint y = lo.y; y < lo.y + size; y++)
     {
-        uint w = rock_masks[m + (y >> 1u)] >> ((y & 1u) * 16u);
-        n += countbits(w & rowmask);
+        n += countbits(rock_masks[m + y * 2u] & sm[0]) + countbits(rock_masks[m + y * 2u + 1u] & sm[1]);
     }
     return float(n) / float(size * size);
 }
 
-// Bilinear between sub-cell centres, clamped inside the cell.
-float mask_bilinear(uint m, float2 pos)
+uint hash3(uint a, uint b, uint c)
 {
-    float2 u = clamp(pos - 0.5, float2(0.0, 0.0), float2(15.0, 15.0));
-    uint2 a = uint2(floor(u));
-    uint2 b2 = min(a + 1u, uint2(15u, 15u));
-    float2 t = u - float2(a);
-    float x0 = lerp(mask_bit(m, a), mask_bit(m, uint2(b2.x, a.y)), t.x);
-    float x1 = lerp(mask_bit(m, uint2(a.x, b2.y)), mask_bit(m, b2), t.x);
-    return lerp(x0, x1, t.y);
+    uint h = a * 0x8da6b343u ^ b * 0xd8163841u ^ c * 0xcb1ab31fu;
+    h ^= h >> 15u;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12u;
+    h *= 0x297a2d39u;
+    h ^= h >> 15u;
+    return h;
 }
 
-// Cover at footprint level l = log2(footprint / sub-cell) in [0, 4]: k = 0 bilinear,
-// k >= 1 box means, blended between k and k + 1.
-float mask_cover(uint m, float2 pos, float l)
+// Planet-fixed value noise in [-1, 1] on the lattice of `level` (23: 1.2 m, half a sub-cell).
+float value_noise(uint3 key, uint level)
 {
-    uint k = uint(clamp(floor(l), 0.0, 3.0));
+    uint sh = 32u - level;
+    uint2 g = key.yz >> sh;
+    float2 t = float2((key.yz >> (sh - 8u)) & 255u) / 256.0;
+    t = t * t * (3.0 - 2.0 * t);
+    uint fl = key.x | (level << 3u);
+    float v00 = float(hash3(fl, g.x, g.y) >> 8u);
+    float v10 = float(hash3(fl, g.x + 1u, g.y) >> 8u);
+    float v01 = float(hash3(fl, g.x, g.y + 1u) >> 8u);
+    float v11 = float(hash3(fl, g.x + 1u, g.y + 1u) >> 8u);
+    return lerp(lerp(v00, v10, t.x), lerp(v01, v11, t.x), t.y) / 8388607.5 - 1.0;
+}
+
+// Edge noise: two octaves, 1.2 m and 0.6 m.
+float edge_noise(uint3 key)
+{
+    return 0.67 * value_noise(key, 23u) + 0.33 * value_noise(key, 24u);
+}
+
+// Margin of sub-cell q of cell ci, where q may be one sub-cell outside (-1 or 16): then the
+// neighbour cell's, plus the difference of the two cells' edge offsets (the caller adds its
+// own), so the contour continues through cell borders. A neighbour without a mask is all
+// rock or none ((2 f - 1) x the largest margin).
+float margin_at(uint m, uint face, int2 ci, int2 q)
+{
+    if (all(q >= int2(0, 0)) && all(q < int2(16, 16)))
+        return margin(m, uint2(q));
+    int2 d = int2(q.x < 0 ? -1 : (q.x > 15 ? 1 : 0), q.y < 0 ? -1 : (q.y > 15 ? 1 : 0));
+    int2 cn = ci + d;
+    uint2 qn = uint2(q - d * 16);
+    uint s = rock_slot(LEVEL_FINE, face, cn.x, cn.y);
+    if (s == NO_SLOT)
+        return margin(m, uint2(clamp(q, int2(0, 0), int2(15, 15))));
+    uint wd = rock_cells[s * 4096u + (uint(cn.y) & 63u) * 64u + (uint(cn.x) & 63u)];
+    uint mi = (wd >> 8u) & 0xFFFFu;
+    uint mb = rock_mask_base[s];
+    if (mi != 0xFFFFu && mb != NO_SLOT)
+    {
+        uint mn = mb + mi * MASK_WORDS;
+        return margin(mn, qn) + asfloat(rock_masks[mn + 32u]) - asfloat(rock_masks[m + 32u]);
+    }
+    return (2.0 * float(wd & 255u) / 255.0 - 1.0) * 7.5 * MARGIN_STEP - asfloat(rock_masks[m + 32u]);
+}
+
+// Near cover: the zero contour of the bilinear margin (between sub-cell centres, through
+// cell borders) plus the cell's edge offset (build_rock.py edge_offsets: the contour of an
+// isolated rock sub-cell is a diamond of half its area) and edge noise, antialiased over a
+// footprint of fps sub-cells.
+float mask_contour(uint m, uint face, int2 ci, float2 pos, float fps, uint3 key)
+{
+    float2 u = pos - 0.5;
+    int2 a = int2(floor(u));
+    float2 t = u - float2(a);
+    float m00 = margin_at(m, face, ci, a);
+    float m10 = margin_at(m, face, ci, a + int2(1, 0));
+    float m01 = margin_at(m, face, ci, a + int2(0, 1));
+    float m11 = margin_at(m, face, ci, a + int2(1, 1));
+    float v = lerp(lerp(m00, m10, t.x), lerp(m01, m11, t.x), t.y) + asfloat(rock_masks[m + 32u]) + NOISE_AMP * edge_noise(key);
+    float2 g = float2(lerp(m10 - m00, m11 - m01, t.y), lerp(m01 - m00, m11 - m10, t.x));
+    float w = max(length(g) + NOISE_AMP, 1e-3) * max(fps, 1e-3); // margin change over the footprint
+    return saturate(0.5 + v / w);
+}
+
+// Cover at footprint level l = log2(footprint / sub-cell) in [0, 4]: the contour below two
+// sub-cells, blended into the box mean of k = 2 up to four, then box means between k and k + 1.
+float mask_cover(uint m, uint face, int2 ci, float2 pos, float l, float fps, uint3 key)
+{
+    // the contour, antialiased over the footprint, up to two sub-cells; box means of the
+    // margin signs from there (aligned boxes of one or two sub-cells drew pixel blocks on
+    // faces seen at a grazing angle, where the footprint is inflated)
+    if (l < 1.0)
+        return mask_contour(m, face, ci, pos, fps, key);
+    uint k = uint(clamp(floor(l), 1.0, 3.0));
     float t = saturate(l - float(k));
-    float c0 = k == 0u ? mask_bilinear(m, pos) : mask_box(m, pos, k);
+    float c0 = k == 1u ? mask_contour(m, face, ci, pos, fps, key) : mask_box(m, pos, k);
     float c1 = mask_box(m, pos, k + 1u);
     return lerp(c0, c1, t);
 }
@@ -229,6 +323,12 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     // geodetic normal of the WGS84 ellipsoid at x: (x / a^2, y / a^2, z / b^2)
     float3 up = normalize(float3(x.x, x.y, x.z * 1.00673950));
     uint3 key = cube_key(up);
+    if (F.cam_key.w != 0u && key.x == F.cam_key.x && length(p) < NEAR_KEY_M)
+    {
+        float di = F.cam_frac.x + dot(F.jac_i.xyz, p);
+        float dj = F.cam_frac.y + dot(F.jac_j.xyz, p);
+        key.yz = uint2(int2(F.cam_key.yz) + int2(floor(float2(di, dj))));
+    }
     float3 n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
 
@@ -256,7 +356,8 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     if (lok == LEVEL_FINE && F.dims.z == 0u)
     {
         // footprint in sub-cells (2.39 m: a level-18 cell of 38.2 m over 16)
-        float l = log2(max(fp / 2.39, 1.0));
+        float fps = fp / 2.39;
+        float l = log2(max(fps, 1.0));
         // Cells without a mask (no lidar, or n = 0 / 256) take the cells' bilinear fraction,
         // so a cell never shows as a square; masked cells continue it through their borders.
         float own = c.f;
@@ -264,7 +365,8 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         {
             uint sh = 32u - LEVEL_FINE;
             float2 pos = float2((key.yz >> (sh - 12u)) & 4095u) / 256.0; // 0..16 inside the cell
-            own = mask_cover(c.mask, pos, l);
+            int2 ci = int2(key.yz >> sh);
+            own = mask_cover(c.mask, key.x, ci, pos, l, fps, key);
         }
         m = lerp(own, c.f, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
     }
