@@ -2,7 +2,7 @@
 id: materials-0001
 layer: materials
 title: Write the layer spec (reach M1)
-status: claimed
+status: review
 owner: claude-agent-materials1
 branch: materials/0001-spec
 claimed_at: 2026-12-11
