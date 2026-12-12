@@ -630,6 +630,7 @@ impl Run {
             Some("eye") => engine.exposure.observer_mode = engine::ObserverMode::Eye,
             Some(x) => panic!("--observer auto|camera|eye, not {x}"),
         }
+        engine.moonlight = !std::env::args().any(|a| a == "--no-moonlight");
         if let Some(t) = args.shutter_max_s {
             // A tripod: camera-optics' handheld program with a longer shutter limit.
             engine.exposure.program.shutter_max_s = t;
@@ -930,6 +931,7 @@ impl Run {
         });
         let mut rec = rec;
         rec["cpu_parts"] = serde_json::json!(info.cpu_parts);
+        rec["moon_key"] = serde_json::json!(info.moon_key);
         rec["observer"] = serde_json::json!({"eye": self.engine.exposure.eye_active, "eye_adapt_cd_m2": self.engine.exposure.eye.adapt_luminance(), "metered_cd_m2": self.engine.exposure.metered});
         rec["pvt"] = serde_json::json!([info.pvt.baked, info.pvt.queued, info.pvt.resident, info.pvt.requested, info.pvt.evicted, info.pvt.atlas_full]);
         let _ = writeln!(out, "{rec}");
@@ -1025,8 +1027,8 @@ impl Run {
         h.line(
             Tone::White,
             &format!(
-                "{:04}-{:02}-{:02} {:02}:{:02} {zone} ({y}-{mo:02}-{d:02} {hh:02}:{mi:02} UTC)  CLOCK {rate}  SUN EL {:.1} AZ {:.1}  MOON EL {:.1} {:.0}% LIT  GROUND LIGHT: SUN {:.1} SKY {:.2} W/M2",
-                lt.0, lt.1, lt.2, lt.3, lt.4, i.sun_el_deg, i.sun_az_deg, moon_el, moon_lit * 100.0, i.e_sun_g, i.e_sky_g
+                "{:04}-{:02}-{:02} {:02}:{:02} {zone} ({y}-{mo:02}-{d:02} {hh:02}:{mi:02} UTC)  CLOCK {rate}  SUN EL {:.1} AZ {:.1}  MOON EL {:.1} {:.0}% LIT{}  GROUND LIGHT: KEY {:.1} SKY {:.2} W/M2",
+                lt.0, lt.1, lt.2, lt.3, lt.4, i.sun_el_deg, i.sun_az_deg, moon_el, moon_lit * 100.0, if i.moon_key { " (THE LIGHT)" } else { "" }, i.e_sun_g, i.e_sky_g
             ),
         );
         h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() { "  (LOADING NEW SEASON)" } else { "" }));

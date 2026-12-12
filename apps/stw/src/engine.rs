@@ -39,7 +39,7 @@ use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, met
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
-use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
+use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData, moon_irradiance_interim};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
@@ -75,6 +75,29 @@ const TERRAIN_ALBEDO_MAX: f64 = 1.0;
 /// through civil twilight, 20 to 50x the measured twilight illuminance). A per-pixel fade by
 /// the shaded point's height is the real fix.
 const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
+
+/// Neutral night floor, W m^-2 per channel (green as lux / 683): starlight and airglow on a
+/// moonless clear night, 0.002 lx (Schlyter, "Radiometry and photometry in astronomy",
+/// as tabulated in Wikipedia "Lux"). Added to the sky light on the ground and to the white
+/// balance's reference light; the sky dome itself does not draw it yet.
+const NIGHT_FLOOR: f64 = 0.002 / 683.0;
+
+/// Horizontal illuminance (lx) of the twilight sky by sun elevation (deg): this engine's own
+/// measurements at the owner pose (time-slider-0001, after the fade fix; -9.5 deg from the
+/// night audit), log-linear between them and extrapolated beyond. Only used to decide when
+/// the Moon outshines the twilight (`Engine::moonlight`).
+const TWILIGHT_LX: [(f64, f64); 5] = [(-9.5, 0.045), (-5.1, 14.0), (-3.6, 70.0), (-2.0, 271.0), (-0.4, 1300.0)];
+
+fn twilight_lx(el_deg: f64) -> f64 {
+    let t = &TWILIGHT_LX;
+    let k = (1..t.len()).find(|&k| el_deg < t[k].0).unwrap_or(t.len() - 1);
+    let (a, b) = (t[k - 1], t[k]);
+    let f = (el_deg - a.0) / (b.0 - a.0);
+    10f64.powf(a.1.log10() + f * (b.1.log10() - a.1.log10()))
+}
+
+/// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
+type SunCache = (DVec3, DVec3, [f64; 3], f64, [f32; 3]);
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
 ///
@@ -444,6 +467,8 @@ impl Stats {
 #[derive(Clone, Debug, Default)]
 pub struct FrameInfo {
     pub report: FrameReport,
+    /// The Moon is the light this frame (time-slider-0005).
+    pub moon_key: bool,
     /// What `prepare_gpu` did on the CPU this frame.
     pub terrain: GpuFrame,
     /// Latest GPU selection counters (they arrive 1 to 3 frames late).
@@ -528,6 +553,13 @@ pub struct Engine {
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
     pub clock_rate: f64,
+    /// The Moon as the light (time-slider-0005): when its light on the ground beats the
+    /// twilight sky, the atmosphere, sky light, clouds, water and direct light all take the
+    /// Moon's direction and irradiance instead of the Sun's (celestial's interim Moon
+    /// photometry, Allen 2000 phase law). `--no-moonlight` keeps the Sun.
+    pub moonlight: bool,
+    /// True while the Moon is the light (decided every 30 frames, with 2x hysteresis).
+    pub moon_key: bool,
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
@@ -558,7 +590,7 @@ pub struct Engine {
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
-    sun_cache: Option<(DVec3, DVec3, [f64; 3], f64)>,
+    sun_cache: Option<SunCache>,
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
     albedo_cache: Option<(DVec3, f64, [f32; 3])>,
     albedo_on: bool,
@@ -949,6 +981,8 @@ impl Engine {
             clouds,
             cloud_time_s: 0.0,
             clock_rate: 0.0,
+            moonlight: true,
+            moon_key: false,
             cloud_last_pos: None,
             micro,
             snow,
@@ -1003,10 +1037,11 @@ impl Engine {
     /// transmittance times celestial's top-of-atmosphere irradiance) with the sun lifted
     /// to at least `SUN_FADE_DEG.1`, and the fade (0..1) that takes it out below the
     /// horizon. Cached.
-    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3) -> ([f64; 3], f64) {
-        if let Some((u, s, e, f)) = self.sun_cache
+    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
+        if let Some((u, s, e, f, t)) = self.sun_cache
             && (u - up).length() < 1e-3
             && (s - sun).length() < 1e-4
+            && t == toa
         {
             return (e, f);
         }
@@ -1019,11 +1054,11 @@ impl Engine {
             sun
         };
         let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.frame_params);
+        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
         let e = e.map(|x| x as f64);
-        self.sun_cache = Some((up, sun, e, fade));
+        self.sun_cache = Some((up, sun, e, fade, toa));
         (e, fade)
     }
 
@@ -1079,6 +1114,26 @@ impl Engine {
         let (az, el) = stw_celestial::az_el(lat, lon, cam.pos, self.celestial.sun.pos_ecef);
         info.sun_az_deg = az.to_degrees();
         info.sun_el_deg = el.to_degrees();
+        // The light: the Sun, or the Moon once its light on the ground beats the twilight
+        // sky (both horizontal, lx). From here on `sun` is the light's direction.
+        let moon = self.celestial.moon_dir_from(cam.pos);
+        if !self.moonlight || moon.dot(up) <= 0.0 || el.to_degrees() > -0.5 {
+            self.moon_key = false;
+        } else if frame.is_multiple_of(30) || !self.moon_key {
+            let e = moon_irradiance_interim(&self.celestial, cam.pos);
+            let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
+            let t = stw_atmosphere::sun_irradiance_at(pos.to_array(), moon.to_array(), e.map(|x| x as f32), &self.frame_params);
+            // direct on a level card plus about 15% sky (UNVERIFIED ratio)
+            let moon_lx = 683.0 * t[1] as f64 * moon.dot(up) * 1.15;
+            let tw = twilight_lx(el.to_degrees());
+            self.moon_key = if self.moon_key { moon_lx > 0.5 * tw } else { moon_lx > 2.0 * tw };
+        }
+        let (sun, light_toa) = if self.moon_key {
+            (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
+        } else {
+            (sun, self.celestial.sun_irradiance_toa)
+        };
+        info.moon_key = self.moon_key;
         info.height_m = h;
         info.ground_m = h - cs.d_raw_m;
         let tq = Instant::now();
@@ -1106,20 +1161,18 @@ impl Engine {
             info.lut_recomputes = l.recomputes;
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
-        let (e_ref, fade) = self.ground_irradiance(up, sun);
-        let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
+        let (e_ref, fade) = self.ground_irradiance(up, sun, light_toa);
+        let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array())).map(|x| x + NIGHT_FLOOR);
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
-        // A neutral night floor (starlight and airglow, about 0.002 lx: commonly quoted,
-        // UNVERIFIED; not yet rendered as light) keeps the gains from following the last
-        // traces of twilight to red x2.4 and blue x0.25 at night, which tinted the stars and
-        // Milky Way orange-red (time-slider-0003). Negligible above about 0.2 lx.
-        const NIGHT_FLOOR: f64 = 0.002 / 683.0;
+        // `e_sky` carries the neutral night floor, which keeps the gains from following the
+        // last traces of twilight to red x2.4 and blue x0.25 at night (the orange-red Milky
+        // Way, time-slider-0003).
         let mu = sun.dot(up).max(0.0) * fade;
-        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c] + NIGHT_FLOOR);
+        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
             self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
         }
@@ -1317,7 +1370,7 @@ impl Engine {
             st.frame.up = ns.up;
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
-            st.frame.solar_irradiance = self.celestial.sun_irradiance_toa.map(|x| x as f64);
+            st.frame.solar_irradiance = light_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
                 st.frame.ground_albedo = a;
