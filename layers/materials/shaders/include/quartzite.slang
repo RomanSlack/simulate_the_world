@@ -41,7 +41,8 @@ static const float QZ_MJA = 16.0;         // major joints (open, shadowed fractu
 static const float QZ_MJB = 14.0;         // and along B (4 x QZ_JB): both divide the 64-spacing phase period
 static const float QZ_MJOINT_W = 0.6;     // their dark width (m)
 static const float QZ_MJOINT_D = 0.7;     // their darkening
-static const float QZ_MJ_SHARE = 0.321;   // mean of their length mask (stw_materials test quartzite_mask_means)
+static const float QZ_MJ_SHARE_B = 0.3238; // mean of their length masks, from the warp's derivatives (stw_materials test quartzite_derivative_masks)
+static const float QZ_DMASK = 0.3834;     // x derivative per cell to the value's spread (stw_materials::QZ_DMASK)
 static const float QZ_CRA = 8.0;          // open cracks and chutes: mean spacing along A (m, 4 x QZ_JA)
 static const float QZ_CRB = 7.0;          // and along B (2 x QZ_JB)
 static const float QZ_CR_W0 = 0.6;        // their opening, 0.6 to 2.4 m per crack (m)
@@ -68,12 +69,12 @@ static const uint QZ_S_RELIEF = 7u;
 static const uint QZ_SLOT_WARP = 0u;      // (11, WARP)
 static const uint QZ_SLOT_WIGGLE = 1u;    // (10, WARP + 8)
 static const uint QZ_SLOT_JMASK_A = 2u;   // (9, JMASK)
-static const uint QZ_SLOT_JMASK_B = 3u;   // (9, JMASK + 16)
+static const uint QZ_SLOT_JMASK_B = 3u;   // (9, JMASK + 16): unused since the B mask is JMASK_A's derivative (slot kept so the others keep their seeds)
 static const uint QZ_SLOT_LICHEN = 4u;    // + (w - 6) / 2, w 6, 8, 10 (LICHEN)
 static const uint QZ_SLOT_STREAK = 7u;    // + (w - 7) / 2, w 7, 9, 11 (STREAK)
 static const uint QZ_SLOT_FADE = 10u;     // (12, FADE)
 static const uint QZ_SLOT_RELIEF = 11u;   // + w - 3, w 3..8 (RELIEF; its value is also the grain tone)
-static const uint QZ_SLOT_MJMASK = 17u;   // + 0, 1: (11, JMASK + 32), (11, JMASK + 48)
+static const uint QZ_SLOT_MJMASK = 17u;   // + 0, 1: (11, JMASK + 32), (11, JMASK + 48): unused since the masks are the warp's derivatives (slots kept)
 static const uint QZ_SLOT_CRMASK = 19u;  // (13, JMASK + 64)
 static const uint QZ_SEEDS = 20u;
 
@@ -306,7 +307,8 @@ QzOut quartzite_eval(QzIn i)
     float sig2 = 0.0;
 
     // ---- beds: warped phase (thickness varies 0.6 to 2.4 m along and across)
-    float warp = qz_noise(i.q, 11u, QZ_SLOT_WARP).x;           // 8 m cells
+    float4 nw = qz_noise(i.q, 11u, QZ_SLOT_WARP);               // 8 m cells
+    float warp = nw.x;
     float s = i.bed + 0.35 * QZ_BED * warp;
     float u = s / QZ_BED;
     float k = floor(u);
@@ -374,8 +376,15 @@ QzOut quartzite_eval(QzIn i)
     float da = abs(ua - round(ua)) * QZ_JA;
     float db = abs(ub - round(ub)) * QZ_JB;
     float wm = qz_w(2.0, fp);                                       // mask scale 2 m
-    float ma = j_on && wm > 0.0 ? 0.5 + 0.5 * clamp(2.5 * qz_noise(i.q, 9u, QZ_SLOT_JMASK_A).x, -1.0, 1.0) : 0.5;
-    float mb = j_on && wm > 0.0 ? 0.5 + 0.5 * clamp(2.5 * qz_noise(i.q, 9u, QZ_SLOT_JMASK_B).x, -1.0, 1.0) : 0.5;
+    // the B masks are the same noise call's x derivative, scaled to the value's spread
+    // (uncorrelated with it: stw_materials test quartzite_derivative_masks), one call per pair
+    float ma = 0.5, mb = 0.5;
+    if (j_on && wm > 0.0)
+    {
+        float4 nj = qz_noise(i.q, 9u, QZ_SLOT_JMASK_A);
+        ma = 0.5 + 0.5 * clamp(2.5 * nj.x, -1.0, 1.0);
+        mb = 0.5 + 0.5 * clamp(2.5 * QZ_DMASK * 512.0 * nj.y, -1.0, 1.0);
+    }
     ma = lerp(0.5, ma, wm);
     mb = lerp(0.5, mb, wm);
     float r_ja = 1.0 - QZ_JOINT_D * ma * qz_line(da, QZ_JOINT_W, QZ_JA, fp);
@@ -389,12 +398,14 @@ QzOut quartzite_eval(QzIn i)
     float dma = abs(uma - round(uma)) * QZ_MJA;
     float dmb = abs(umb - round(umb)) * QZ_MJB;
     float wmm = qz_w(8.0, fp);
-    float mma = j_on && wmm > 0.0 ? saturate(0.5 + 2.0 * qz_noise(i.q, 11u, QZ_SLOT_MJMASK).x - 0.33) : 0.0;
-    float mmb = j_on && wmm > 0.0 ? saturate(0.5 + 2.0 * qz_noise(i.q, 11u, QZ_SLOT_MJMASK + 1u).x - 0.33) : 0.0;
-    mma = lerp(QZ_MJ_SHARE, mma, wmm);
-    mmb = lerp(QZ_MJ_SHARE, mmb, wmm);
+    // their length masks are the y and z derivatives of the 8 m warp (same scale, uncorrelated
+    // with it and each other: quartzite_derivative_masks), so they cost no noise call
+    float mma = j_on ? saturate(0.17 + 2.0 * QZ_DMASK * 2048.0 * nw.y) : 0.0;
+    float mmb = j_on ? saturate(0.17 + 2.0 * QZ_DMASK * 2048.0 * nw.z) : 0.0;
+    mma = lerp(QZ_MJ_SHARE_B, mma, wmm);
+    mmb = lerp(QZ_MJ_SHARE_B, mmb, wmm);
     float r_mj = (1.0 - QZ_MJOINT_D * mma * qz_line(dma, QZ_MJOINT_W, QZ_MJA, fp)) * (1.0 - QZ_MJOINT_D * mmb * qz_line(dmb, QZ_MJOINT_W, QZ_MJB, fp));
-    float e_mj = (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE * QZ_MJOINT_W / QZ_MJA) * (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE * QZ_MJOINT_W / QZ_MJB);
+    float e_mj = (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE_B * QZ_MJOINT_W / QZ_MJA) * (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE_B * QZ_MJOINT_W / QZ_MJB);
 
     // ---- open cracks and chutes: the far structure (vv014 at 6 km shows near-vertical dark
     // lines 1 to 3 m wide, tens of metres apart, broken along their length). Both joint sets
