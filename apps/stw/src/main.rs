@@ -10,6 +10,11 @@
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
+//!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
+//!
+//! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
+//! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
+//! Shift runs, mouse look, V toggles walk and flight); headless it renders that still view.
 //! ```
 
 mod camera;
@@ -78,6 +83,11 @@ struct Args {
     planet: String,
     shots_dir: PathBuf,
     warm: u32,
+    /// Valley View standpoint: lat, lon, heading, pitch in degrees.
+    stand: Option<(f64, f64, f64, f64)>,
+    /// Vertical field of view, degrees (default: the path's; 40 with `--stand`).
+    fov_deg: Option<f64>,
+    eye_m: f64,
 }
 
 fn parse_wh(s: &str) -> (u32, u32) {
@@ -154,6 +164,13 @@ fn parse_args() -> Args {
         shots: val("--shots").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
         shots_dir: val("--shots-dir").map_or_else(|| PathBuf::from("out/stw/shots"), PathBuf::from),
         warm: val("--warm").map_or(24, |s| s.parse().unwrap()),
+        stand: val("--stand").map(|s| {
+            let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().expect("--stand LAT,LON,HEADING[,PITCH]")).collect();
+            assert!(v.len() == 3 || v.len() == 4, "--stand LAT,LON,HEADING[,PITCH]");
+            (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0))
+        }),
+        fov_deg: val("--fov").map(|s| s.parse().expect("--fov degrees")),
+        eye_m: val("--eye").map_or(camera::EYE_M, |s| s.parse().expect("--eye metres")),
     }
 }
 
@@ -175,6 +192,27 @@ fn load_path(name: &str, planet: &str) -> PathFile {
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
     let planet = stw_flight_camera::planet::by_name(planet).expect("--planet sphere|wgs84");
     PathFile::parse_with_planet(&text, planet).unwrap_or_else(|e| panic!("parse {}: {e}", file.display()))
+}
+
+/// A still path at a Valley View standpoint: one fly segment holding the eye `eye` metres
+/// above the terrain at (lat, lon), looking along heading and pitch.
+fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &TerrainSurface) -> PathFile {
+    use stw_flight_camera::SurfaceQuery;
+    let (lat, lon, heading, pitch) = st;
+    let p0 = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0);
+    let ground = -surface.distance(p0).expect("terrain height").0;
+    let h = ground + eye;
+    eprintln!("stw: stand at {lat:.5}, {lon:.5}: ground {ground:.2} m ellipsoidal, eye {h:.2} m, heading {heading} deg, pitch {pitch} deg, fov_y {fov_deg} deg");
+    let key = |t: f64| {
+        format!("[[segment.key]]\nt = {t}\nposition = [{lat}, {lon}, {h}]\nheading_deg = {heading}\npitch_deg = {pitch}\nroll_deg = 0.0\nfov_y_deg = {fov_deg}\n\n")
+    };
+    let text = format!(
+        "format = \"stw.path/1\"\nname = \"stand\"\nplanet = \"wgs84\"\ndescription = \"Valley View standpoint\"\n\n[[segment]]\nkind = \"fly\"\nname = \"stand\"\n\n{}{}",
+        key(0.0),
+        key(10.0)
+    );
+    let planet = stw_flight_camera::planet::by_name("wgs84").expect("wgs84");
+    PathFile::parse_with_planet(&text, planet).expect("stand path")
 }
 
 /// Everything a run needs besides the window.
@@ -237,14 +275,23 @@ impl Run {
         for s in glue::SLOTS {
             eprintln!("stw: placeholder {:<22} {:5.2} ms ({}), owners {}: {}", s.name, s.budget_ms, s.source, s.owners, s.status);
         }
-        let path = load_path(&args.path, &args.planet);
+        let surface = TerrainSurface(terrain.clone());
+        let path = match args.stand {
+            Some(st) => stand_path(st, args.eye_m, args.fov_deg.unwrap_or(40.0), &surface),
+            None => load_path(&args.path, &args.planet),
+        };
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
         ctl.realtime = !args.headless && !args.frame_locked;
-        let surface = TerrainSurface(terrain);
-        if args.fly {
+        if args.fly || (args.stand.is_some() && !args.headless) {
             ctl.next(0.0, &surface);
             ctl.toggle_mode();
+            if args.stand.is_some() {
+                ctl.walk = Some(args.eye_m);
+            }
+            if let (Some(f), Some(cam)) = (args.fov_deg, ctl.fly.as_mut()) {
+                cam.fov_y_rad = f.to_radians();
+            }
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
         }
@@ -538,6 +585,7 @@ impl Run {
             KeyCode::KeyD => h.right = down,
             KeyCode::KeyE => h.up = down,
             KeyCode::KeyQ => h.down = down,
+            KeyCode::ShiftLeft | KeyCode::ShiftRight => h.run = down,
             KeyCode::ArrowLeft => h.turn_left = down,
             KeyCode::ArrowRight => h.turn_right = down,
             KeyCode::ArrowUp => h.turn_up = down,
@@ -545,6 +593,12 @@ impl Run {
             _ if !down => {}
             KeyCode::Escape => return false,
             KeyCode::Tab => self.ctl.toggle_mode(),
+            KeyCode::KeyV => {
+                self.ctl.walk = match self.ctl.walk {
+                    Some(_) => None,
+                    None => Some(self.args.eye_m),
+                }
+            }
             KeyCode::KeyH => self.engine.overlay_on.set(!self.engine.overlay_on.get()),
             KeyCode::Space => self.ctl.paused = !self.ctl.paused,
             KeyCode::KeyT => self.engine.shift_minutes(30),

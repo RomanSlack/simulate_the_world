@@ -34,6 +34,8 @@ pub struct Held {
     pub turn_right: bool,
     pub turn_up: bool,
     pub turn_down: bool,
+    /// Walk mode: Shift runs.
+    pub run: bool,
 }
 
 pub struct Controller {
@@ -62,6 +64,48 @@ pub struct Controller {
     steps: Option<(CameraState, CameraState)>,
     /// Recently evaluated path frames (realtime playback evaluates two per frame).
     cache: Vec<(u64, CameraState)>,
+    /// Walk mode (Valley View, valley-view-0001): eye height above the ground in metres.
+    /// Flight then moves horizontally at walking speed and follows the terrain.
+    pub walk: Option<f64>,
+}
+
+/// Walking and running speeds (m/s): typical adult gait 1.4 m/s, a jog 4 m/s.
+pub const WALK_M_S: f64 = 1.4;
+pub const RUN_M_S: f64 = 4.0;
+
+/// Standing eye height above the ground (m).
+pub const EYE_M: f64 = 1.7;
+
+/// One fixed 10 ms step. Flight: `InteractiveCamera::step`. Walk: move horizontally in the
+/// local east-north plane at `speed`, then put the eye `eye` metres above the terrain at
+/// the new spot (vertical distance from `surface`), and let the camera build its state
+/// there with no further motion.
+fn step_once(
+    cam: &mut InteractiveCamera,
+    input: &FrameInput,
+    walk: Option<(f64, f64)>,
+    surface: &dyn SurfaceQuery,
+) -> CameraState {
+    let Some((eye, speed)) = walk else {
+        return cam.step(input, surface);
+    };
+    let enu = cam.planet.enu_basis(cam.position);
+    let (e, n, u) = (enu.x_axis, enu.y_axis, enu.z_axis);
+    let (sh, ch) = cam.heading.sin_cos();
+    let fwd = n * ch + e * sh;
+    let right = e * ch - n * sh;
+    // move_dir is in camera axes: +X right, -Z forward.
+    let m = fwd * -input.move_dir.z + right * input.move_dir.x;
+    let mut p = cam.position;
+    if m.length_squared() > 0.0 {
+        p += m.normalize() * speed * DT;
+    }
+    if let Some((d, _)) = surface.distance(p) {
+        p += u * (eye - d);
+    }
+    cam.position = p;
+    let still = FrameInput { move_dir: DVec3::ZERO, turn_deg_s: input.turn_deg_s };
+    cam.step(&still, surface)
 }
 
 /// Most fixed steps taken in one rendered frame (0.25 s); time beyond it is dropped.
@@ -112,6 +156,7 @@ impl Controller {
             path_t: first as f64,
             steps: None,
             cache: Vec::new(),
+            walk: None,
         }
     }
 
@@ -203,17 +248,18 @@ impl Controller {
                 // the last two steps by the time left over (Fiedler, "Fix your timestep").
                 let dt = wall_dt_s.min(0.25);
                 self.acc += dt;
+                let walk = self.walk.map(|eye| (eye, if h.run { RUN_M_S } else { WALK_M_S }));
                 let (mut prev, mut cur) = match self.steps.take() {
                     Some(p) => p,
                     None => {
-                        let s = cam.step(&input, surface);
+                        let s = step_once(cam, &input, walk, surface);
                         (s.clone(), s)
                     }
                 };
                 let mut n = 0;
                 while self.acc >= DT && n < MAX_STEPS {
                     prev = cur;
-                    cur = cam.step(&input, surface);
+                    cur = step_once(cam, &input, walk, surface);
                     self.acc -= DT;
                     n += 1;
                 }
