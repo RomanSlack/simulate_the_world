@@ -213,6 +213,11 @@ pub struct Exposure {
     pub response: CameraResponse,
     /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
     pub vignetting: bool,
+    /// Measured lens vignetting, lensfun `pa` k1, k2, k3 (`--lens-vignetting`,
+    /// camera-optics-0013; photo-matched views with a known lens). Replaces cos^4.
+    pub lens_vignetting: Option<[f64; 3]>,
+    /// Deep-shadow chroma reduction of camera JPEGs (camera-optics-0013; `--no-shadow-chroma`).
+    pub shadow_chroma: bool,
     /// Auto white balance to the light on a horizontal grey card at the camera (sun plus
     /// sky; `--wb scene`, atmosphere-0014); off = D65 white (gains 1).
     pub awb: bool,
@@ -236,6 +241,8 @@ impl Exposure {
             tau_s: 0.4,
             response: CameraResponse::StandIn,
             vignetting: true,
+            lens_vignetting: None,
+            shadow_chroma: true,
             awb: false,
             white_balance: [1.0; 3],
             fixed: None,
@@ -251,7 +258,14 @@ impl Exposure {
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
-            Observer::Camera(CameraObserver { response: self.response, vignetting: self.vignetting, white_balance, ..CameraObserver::new(self.settings) });
+            Observer::Camera(CameraObserver {
+                response: self.response,
+                vignetting: self.vignetting,
+                lens_vignetting: self.lens_vignetting,
+                shadow_chroma: self.shadow_chroma,
+                white_balance,
+                ..CameraObserver::new(self.settings)
+            });
     }
 
     pub fn pre_exposure(&self) -> f64 {

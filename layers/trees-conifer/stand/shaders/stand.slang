@@ -186,6 +186,23 @@ Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float
     return o;
 }
 
+// Community state of level `level` (12..20) at (face, i, j) finest units, blended bilinearly
+// between the four nearest cell centres (ecology's two-community word, eco_interp), so cell
+// edges never show as hard lines (the level is picked so a cell spans at least the pixel
+// footprint). CPU twin: `state_filtered` in src/pass.rs (trees-conifer-0023).
+uint state_filtered(uint face, uint i, uint j, uint level)
+{
+    uint s = 32u - level;
+    uint half = 1u << (s - 1u);
+    uint ii = max(i, half) - half;
+    uint jj = max(j, half) - half;
+    uint kx = ii >> s, ky = jj >> s;
+    uint fx = (ii >> (s - 8u)) & 255u, fy = (jj >> (s - 8u)) & 255u;
+    uint4 corners = uint4(eco_stored_state(level, face, kx, ky), eco_stored_state(level, face, kx + 1u, ky), eco_stored_state(level, face, kx, ky + 1u), eco_stored_state(level, face, kx + 1u, ky + 1u));
+    uint4 weights = uint4((256u - fx) * (256u - fy), fx * (256u - fy), (256u - fx) * fy, fx * fy);
+    return eco_interp(corners, weights);
+}
+
 // Explicit crowns (CPU twin: `crown_radii` in src/lib.rs for the radii). Crowns are points of a
 // jittered 3D lattice (cell F.crowns.x m, planet-fixed integer units like the clump noise); the
 // local terrain plane (p, n) keeps those within half a cell of it, so the plane sees one crown
@@ -310,7 +327,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             // Community at the footprint's level: 4.2 m leaves at 21; the crop stops at 20.
             uint3 key = cube_key(up);
             int lev = clamp(21 - int(ceil(log2(max(foot / 4.2, 1.0)))), 12, 20);
-            uint wd = eco_state_word(key.x, key.y, key.z, uint(lev));
+            uint wd = state_filtered(key.x, key.y, key.z, uint(lev));
             uint id0 = wd & 1023u, id1 = (wd >> 10u) & 1023u;
             float w0 = float((wd >> 20u) & 255u) / 255.0;
             // Terrain albedo from its shade over its Lambert weights at this normal.

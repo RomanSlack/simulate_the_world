@@ -120,6 +120,27 @@ pub const FORM_STRIDE: usize = 3 + COVER_TABLE_N / 4;
 /// Communities in the June table get crowns and cover from it ([`community_crowns`],
 /// trees-conifer-0018) and per-pixel unmixing; others keep the ecology cover and leaf optics.
 /// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
+/// Community state word of level `level` at (face, i, j) (finest units), blended bilinearly
+/// between the four nearest cell centres. CPU twin of `state_filtered` in
+/// `shaders/stand.slang`.
+pub fn state_filtered(field: &CommunityField, face: u32, i: u32, j: u32, level: u8) -> u32 {
+    let s = 32 - level as u32;
+    let half = 1u32 << (s - 1);
+    let (ii, jj) = (i.max(half) - half, j.max(half) - half);
+    let (kx, ky) = (ii >> s, jj >> s);
+    let (fx, fy) = ((ii >> (s - 8)) & 255, (jj >> (s - 8)) & 255);
+    let c = |x: u32, y: u32| field.stored_state(level, face, x, y);
+    let corners = [c(kx, ky), c(kx + 1, ky), c(kx, ky + 1), c(kx + 1, ky + 1)];
+    let weights = [(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy];
+    stw_ecology::field::interp_state(&corners, &weights)
+}
+
+/// Whether a June-table community unmixes its cover per pixel: wooded by its June median
+/// (cover above zero) or a thicket form.
+pub fn per_pixel_community(june_cover: f32, thicket: bool) -> bool {
+    june_cover > 0.0 || thicket
+}
+
 pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Vec<[f32; 4]> {
     let comms = stw_ecology::table::communities();
     let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
@@ -151,7 +172,11 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
                 for (k, row) in t.chunks(4).enumerate() {
                     out[i + 3 + k] = [row[0], row[1], row[2], row[3]];
                 }
-                (rho, cov, 1.0)
+                // Per-pixel unmixing only where the community is wooded by its own June
+                // statistics, or is a thicket: in open communities (steppe, greasewood, valley
+                // riparian; median cover 0) a pixel darker than the matrix is the city's roofs,
+                // asphalt and lawns, not trees (trees-conifer-0023, owner view).
+                (rho, cov, if per_pixel_community(cov, thicket) { 1.0 } else { 0.0 })
             }
             _ => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
         };

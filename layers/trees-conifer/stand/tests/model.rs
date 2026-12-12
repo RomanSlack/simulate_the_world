@@ -319,3 +319,46 @@ fn community_crowns_and_pixel_cover_invert_the_reference() {
         }
     }
 }
+
+/// trees-conifer-0023: open June communities (steppe, greasewood, valley riparian: median
+/// cover 0) keep their table cover; wooded ones and thickets unmix per pixel.
+#[test]
+fn per_pixel_only_in_wooded_communities() {
+    use stw_trees_conifer_stand::pass::per_pixel_community;
+    assert!(!per_pixel_community(0.0, false));
+    assert!(per_pixel_community(0.9, false));
+    assert!(per_pixel_community(0.0, true));
+}
+
+/// The blended community word equals the stored cell's at its centre, and blends between
+/// neighbours (no hard edges), on the local valley field when present.
+#[test]
+fn filtered_state_matches_cells_at_centres() {
+    use stw_ecology::field::unpack_state;
+    let dir = stw_ecology::CommunityField::default_dir().join("valley");
+    let Ok(f) = stw_ecology::CommunityField::load(&dir) else {
+        eprintln!("skipped: no field at {}", dir.display());
+        return;
+    };
+    let level = 18u8;
+    let s = 32 - level as u32;
+    let (mut checked, mut mixed) = (0, 0);
+    let pages = f.state.get(&level).expect("level 18");
+    // Cells of the first few stored pages, on a stride.
+    let cells: Vec<(u32, u32, u32)> = pages.keys.iter().take(4).flat_map(|&(fc, pi, pj)| (0..64u32).map(move |k| (fc, pi * 64 + (k * 7) % 64, pj * 64 + (k * 13) % 64))).collect();
+    for (fc, ci, cj) in cells {
+        let w = f.stored_state(level, fc, ci, cj);
+        if unpack_state(w).0 == 1023 {
+            continue;
+        }
+        let i = (ci << s) + (1 << (s - 1));
+        let j = (cj << s) + (1 << (s - 1));
+        let c = stw_trees_conifer_stand::pass::state_filtered(&f, fc, i, j, level);
+        assert_eq!(unpack_state(c).0, unpack_state(w).0, "face {fc} cell {ci} {cj}");
+        let e = stw_trees_conifer_stand::pass::state_filtered(&f, fc, i + (1 << (s - 1)), j, level);
+        mixed += (unpack_state(e).2 < 255) as u32;
+        checked += 1;
+    }
+    assert!(checked > 0);
+    eprintln!("checked {checked} cells, {mixed} blended at their edge");
+}

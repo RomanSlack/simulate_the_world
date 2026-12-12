@@ -2,7 +2,7 @@
 id: camera-optics-0011
 layer: camera-optics
 title: Auto white balance vs what real cameras applied (vv014, vv003, vv010, vv002)
-status: review
+status: done
 owner: claude-agent-camera3
 branch: camera-optics/0003-photo-matched-camera
 claimed_at: 2026-12-11

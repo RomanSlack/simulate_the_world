@@ -255,3 +255,16 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
   - Concrete reads near neutral in the H300 photos.
   - Vegetation b/r photo vs engine scatters +-40% in both directions by scene, so the vv014 green gap (0.79 vs 0.93) is canopy spectra and shade lighting, not white balance.
   - No change.
+- 2026-12-12: camera-optics-0012 (claude-agent-camera3), vv014 shade too light and blue.
+  - Measure: darkest 1% of the shaded slope over the sky at 20 deg (G channel). Depth comes from a DEM ray-march at the solved pose (`tools/vv014_depth.py`): the dark pixels are at 2.55 km, and the path is not terrain-shadowed.
+  - Results: photo 0.087; libRadtran black-target path 0.108 (Rayleigh only) to 0.159 (AOD 0.05); engine 0.156 at AOD 0.05. So the engine's in-scatter is right, and the photo sits at or below the aerosol-free floor.
+  - No camera black point: no pile-up at 0 in any photo, and the D80's own RAW+JPEG curve gives 0.071 against DoRF's 0.072.
+  - What remains is the day (AOD 0.02 or less), the lens vignetting at the frame edge, or a polariser.
+  - Population finding for later: camera JPEGs desaturate deep shadows (0.61x DoRF chroma at L* 2 to 8, against 0.85 in midtones).
+  - No code change.
+- 2026-12-12: camera-optics-0013 (claude-agent-camera3), two measured camera traits.
+  - **Deep-shadow chroma reduction, on for every camera response** (`SHADOW_CHROMA` in `pass.rs`, `shadow_chroma` in `optics.slang`, `--no-shadow-chroma`): factors 0.72 / 0.92 / 0.94 / 1 at display L* 5 / 11.5 / 20 / 40, the population's JPEG/DoRF chroma divided by its midtone value. Midtone chroma is unchanged (0.997 to 1.000) and AWB is identical.
+  - **Measured lens vignetting** (`CameraObserver::lens_vignetting`, `--lens-vignetting K1,K2,K3`, lensfun `pa` model with r = 1 at the half-diagonal): replaces cos^4; off by default; used for vv014 with the 18-55 VR at 55 mm f/5.6.
+  - **vv014 at AOD 0.02:** darkest shade b* -16.8 becomes -14.3 (chroma), then -7.8 (with the lens); photo -2.5. Dark/sky ratio 0.137 becomes 0.122 (photo 0.087).
+  - **Dive:** orbit check passes. The first version changed space grain by 1 code in 12% of space pixels; the factor is now held at 1 below display L* 2 (no population data there), and space is bit-identical on every Dive frame.
+  - The 3 GPU tests in `tests/gpu.rs` fail on the pod on main too (no software Vulkan adapter): pod environment, not this change.
