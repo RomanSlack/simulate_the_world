@@ -307,3 +307,9 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
   - **Rebase:** squashed onto main after geology-0001 landed (old history on `backup/0024-pre-rebase`). The rock flags moved to a new uniform row `F.rock`, and `geology.rock` moved to binding 8, because 0020 uses `shape.z`, `dbg.w` and binding 7.
   - **Scores and checks:** vv014 crop3 split 6.91, new 8.05 (main's newer geology lowers both). orbit_shots_check ok. Gallery 1103.
   - **Open:** the face carries far more crowns than the photo. They should cluster in cracks, which needs qz_niche (ADR 0029, rock1 implementing).
+- 2026-12-12 (0024 + geology v18, lidar cover): on class 1 the stand now takes the lidar tree cover (map view, trees over 3 m, decoded by rock_unmix) where the cell was measured, and solves the cover only elsewhere. With v18's f (lidar bare share) the face loses most of its crowns.
+  - **vv014, class 1 pixels (49% of crop):** Y<70 photo 5.0%, main 8.1%, 0024 on v2 23.3%, 0024 on v18 13.3%. Median Y photo 155.6, main 125.7, v2 140.3, v18 157.0. Explicit crown pixels 0.431 -> 0.119 of class 1.
+  - **vv014 score:** crop3 main 7.03, v2 8.57, v18 8.96 (photo 25.85); rock 24.3% (photo 23.9).
+  - **Cost (L40S, exclusive, p50):** stand 0.511 / 0.507 / 0.502 ms (main / v2 / v18), geology 0.064 / 0.065 / 0.070, total 3.91 for all three.
+  - **Default view:** owner view without flags identical (mean abs diff 0.001 DN); owner view with --forest --rock 0.174 DN. orbit_shots_check 6/6 ok.
+  - **Seam:** a telephoto across the class 1 lidar edge (40.633, -111.773) shows the change confined to measured cells; there the edge runs along a ridge line and no straight step shows. The unmeasured face behind carries denser crowns; this view cannot separate source from distance. Gallery 1106 to 1108.
