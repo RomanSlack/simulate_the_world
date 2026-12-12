@@ -16,9 +16,10 @@ this is the score the engine climbs) and as shot ("as shot" column). The spread 
 boxes is reported: over about 5% means the references disagree. Renders use the view's `aod550`
 (render.sh passes --aod).
 
-Exposure: the render / photo luminance ratio on the photo's sky in a 60 px band above the region (where
-the DEM sees no terrain) is reported, with the luminance ratios divided by it (frame exposure differs:
-the engine meters its own frame, the photo's camera its own; geology-0008).
+Exposure (ADR 0035 amendment 1): the render / photo luminance ratio on the photo's sky in a 60 px band
+above the region (where the DEM sees no terrain) is the frame's exposure difference (the engine meters its
+own frame, the photo's camera its own; geology-0008). The headline Y p5 / p50 / p95 ratios are divided by
+it; the as-rendered ratio is printed beside them. Contrast ratios (p95/p5, std/mean) do not depend on it.
 
 Scores (sRGB decoded to linear; Y = Rec. 709 luminance; L*, C* from CIELAB D65):
   lum      Y p5 / p50 / p95 and L* p5 / p50 / p95 (as displayed: no exposure matching)
@@ -217,15 +218,18 @@ def main():
     print(f"  view aod550 (render.sh passes --aod): {res['aod550'] if res['aod550'] is not None else 'none, engine default'}")
     if res["colour_note"]:
         print(f"  colour note: {res['colour_note']}")
-    print(f"  {'':16s} {'photo':>9s} {'render':>9s} {'ratio':>7s} {'as shot':>9s} {'ratio':>7s}")
+    # headline: luminance levels at matched exposure (ADR 0035 amendment 1); the as-rendered ratio stays
+    # beside it so a wrong engine sky (the band's assumption) cannot hide
+    e = res["exposure_sky_ratio"] or 1.0
+    print(f"  exposure (render/photo, sky above the ridge): {res['exposure_sky_ratio']}; ratio = render / photo, "
+          "Y levels divided by it (exposure-matched), 'as rend.' undivided")
+    print(f"  {'':16s} {'photo':>9s} {'render':>9s} {'ratio':>7s} {'as rend.':>8s} {'as shot':>9s} {'ratio':>7s}")
     for k in keys:
         p, r, q = res["photo"][k], res["render"][k], res["photo_as_shot"][k]
-        print(f"  {k:16s} {p:9.4f} {r:9.4f} {r / p if p else float('nan'):7.2f} {q:9.4f} {r / q if q else float('nan'):7.2f}")
+        ee = e if k in ("Y_p5", "Y_p50", "Y_p95") else 1.0
+        print(f"  {k:16s} {p:9.4f} {r:9.4f} {r / p / ee if p else float('nan'):7.2f} {r / p if p else float('nan'):8.2f} "
+              f"{q:9.4f} {r / q / ee if q else float('nan'):7.2f}")
     print("  structure corr (band-pass, same pixels):", res["structure_corr"])
-    if expo:
-        e = res["exposure_sky_ratio"]
-        print(f"  exposure (render/photo, sky above the ridge): {e:.3f}; Y p5/p50/p95 ratios at matched exposure: "
-              + " / ".join(f"{res['render'][k] / res['photo'][k] / e:.2f}" for k in ("Y_p5", "Y_p50", "Y_p95")))
     for hp, hr in zip(res["photo"]["haze"], res["render"]["haze"]):
         if hp and hr:
             print(f"  haze {hp['km'][0]:>2}-{hp['km'][1]:<2} km ({hp['px']:6d} px): Y {hp['Y_mean']:.3f} / {hr['Y_mean']:.3f}, cv {hp['Y_cv']:.3f} / {hr['Y_cv']:.3f}, C* {hp['C_mean']:.1f} / {hr['C_mean']:.1f}")
