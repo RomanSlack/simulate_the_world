@@ -8,3 +8,5 @@
 - `932-clouds-owner-view-regression-crop.jpg`: lead review of clouds-0012 97522bc, **live engine** owner view sky crop. Top: main; bottom: 97522bc (relief lost, bases too uniform, lens sheets visible). Reverted in 934.
 - `933-clouds-owner-view-regression.jpg`: the same review, full owner view at half size. Top: main; bottom: 97522bc.
 - `935-clouds-0012-base-diffusion-ab.jpg`: clouds-0012, **live engine** (L40S, owner view, fixed exposure f/11 1/250 ISO 100), sky crop. Main; Nubis base probability floor 0.5; 1 (off); 1 plus diffusion decay 0.06. shaded/sky 1.31, 1.61, 1.95, 2.23 (photos 2.57); relief unchanged.
+- `936-clouds-0012-base-0.5-default.jpg`: clouds-0012, **live engine** (L40S, owner view, auto exposure), sky crop. Top: main; bottom: the new default base in-scatter probability 0.5 (lighter flat grey bases, same relief).
+- `937-clouds-0012-dive-clouds-check.jpg`: clouds-0012, **live engine** (L40S) Dive stills 0 to 3600 with `--clouds` at 960x540; `orbit_shots_check.py` passes (thick lighting is off in the Dive, so the base change does not act there).

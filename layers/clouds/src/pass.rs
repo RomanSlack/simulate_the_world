@@ -131,8 +131,11 @@ pub struct CloudSettings {
     /// clouds-0012: diffusion term for optically thick cloud and the surface search on
     /// entering it (march.slang). Off by default (Dive look unchanged) until measured there.
     pub thick_light: bool,
-    /// clouds-0012: in-scatter vertical probability at the cloud base (Nubis 0.1) and the
-    /// diffusion decay per unit sun-path optical depth (0.75 (1 - g) = 0.1125), march.slang.
+    /// clouds-0012: in-scatter vertical probability at the cloud base and the diffusion decay
+    /// per unit sun-path optical depth (0.75 (1 - g) = 0.1125), march.slang; both act only with
+    /// `thick_light`. Base 0.5, not Nubis' 0.1: shaded/sky 1.31 to 1.61 at fixed exposure
+    /// (photos 2.57), the base stays flat and distinct (gallery 935, lead's pick). Stand-in
+    /// until the physical base-light model (clouds-0013).
     pub base_vprob: f32,
     pub diff_k: f32,
 }
@@ -154,7 +157,7 @@ impl Default for CloudSettings {
             clip: ClipSettings::default(),
             refetch_frac: 0.0,
             thick_light: false,
-            base_vprob: 0.1,
+            base_vprob: 0.5,
             diff_k: 0.1125,
         }
     }
