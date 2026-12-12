@@ -43,7 +43,7 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap, 12 black: what remains is path radiance), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
@@ -590,6 +590,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
                     else if (mode == 8u) L = alb * tgap;
                     else if (mode == 11u) L = dbg_cls * up_flat;
+                    else if (mode == 12u) L = float3(0.0, 0.0, 0.0);
                     else if (mode == 6u) L = crown_px > 0.5 ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 7u) L = (crown_px > -0.5 && crown_px < 0.5) ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
