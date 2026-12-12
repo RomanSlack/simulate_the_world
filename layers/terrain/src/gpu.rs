@@ -107,6 +107,9 @@ pub struct DrawUniforms {
     pub morph: [f32; 4],
     /// Selection camera minus projection camera, ECEF metres (metrics only).
     pub eye: [f32; 4],
+    /// terrain-0020: the selection camera's up (ECEF radial); stand-in tiles near the eye
+    /// are kept below the plane 0.5 m under the eye along it.
+    pub up: [f32; 4],
 }
 
 /// Lighting and output settings of a view.
@@ -469,6 +472,8 @@ impl TerrainGpu {
         du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
         let e = cam_sel.pos - cam_proj.pos;
         du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
+        let u = cam_sel.pos.normalize();
+        du.up = [u.x as f32, u.y as f32, u.z as f32, 0.0];
         du
     }
 
@@ -635,6 +640,7 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0; 4],
+        up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, 0.0] },
     }
 }
 
