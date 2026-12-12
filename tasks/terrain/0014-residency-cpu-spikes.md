@@ -2,7 +2,7 @@
 id: terrain-0014
 layer: terrain
 title: Take the 17 to 25 ms residency spike off the main thread (CPU half of the Dive gate)
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0014-residency-cpu-spikes
 claimed_at: 2026-12-11
