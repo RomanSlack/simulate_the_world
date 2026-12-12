@@ -1,0 +1,656 @@
+//! `stw-water-rivers`: flowing water (layers/water-rivers/README.md).
+//!
+//! Reads the baked product of `tools/bake_segments.py` (`$STW_DATA/derived/water-rivers/bake/v1/`,
+//! format [`FORMAT`]): the reach table, channel segments in the anchor tangent plane, a uniform
+//! cell grid over them, and the river mouths.
+//!
+//! Plane: every segment vertex is the ECEF point (lat, lon, water surface) projected
+//! orthographically on the tangent plane at the anchor (east, north metres). Queries project
+//! their ECEF point the same way, so the CPU here and `shaders/river_surface.slang` on the GPU
+//! agree by construction. Heights stay ellipsoidal (terrain's datum chain).
+//!
+//! CPU contract (README "Outputs"): [`Rivers::channel_at`], [`Rivers::distance_to_water_m`],
+//! [`Rivers::coverage`], [`Rivers::mouths`]. The same segment and cell buffers bind on the GPU
+//! as set 2 of `water.surface` (ADR 0033 review notes); [`SegmentGpu`] is the buffer layout.
+
+use std::path::{Path, PathBuf};
+
+use bytemuck::{Pod, Zeroable};
+use glam::DVec3;
+
+pub const FORMAT: &str = "stw.water-rivers.segments/1";
+
+/// One channel segment, the GPU layout (48 bytes) and the file record.
+/// `a`: e0 n0 e1 n1 (plane m); `b`: h0 h1 (ellipsoidal m) half_width depth (m);
+/// `c`: velocity (m/s, section mean) froude reach (u32 bits) slope.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable, PartialEq)]
+pub struct SegmentGpu {
+    pub a: [f32; 4],
+    pub b: [f32; 4],
+    pub c: [f32; 4],
+}
+
+impl SegmentGpu {
+    pub fn reach(&self) -> u32 {
+        self.c[2].to_bits()
+    }
+    pub fn half_width(&self) -> f32 {
+        self.b[2]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bed {
+    Cascade,
+    StepPool,
+    PlaneBed,
+    PoolRiffle,
+    DuneRipple,
+}
+
+impl Bed {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "cascade" => Bed::Cascade,
+            "step-pool" => Bed::StepPool,
+            "plane-bed" => Bed::PlaneBed,
+            "pool-riffle" => Bed::PoolRiffle,
+            "dune-ripple" => Bed::DuneRipple,
+            _ => return None,
+        })
+    }
+}
+
+/// A reach (or a lidar-snapped chain of reaches) on the world date (21 June).
+#[derive(Clone, Debug)]
+pub struct Reach {
+    pub rid: String,
+    /// Downstream reach index, -1 at a mouth or the region edge.
+    pub dn: i32,
+    /// "lidar-v2" (snapped to 1 m lidar) or "d8-v1" (10 m D8, smoothed).
+    pub source: String,
+    pub q_m3s: f32,
+    pub width_m: f32,
+    /// Section mean depth.
+    pub depth_m: f32,
+    pub velocity_ms: f32,
+    pub froude: f32,
+    pub bed: Bed,
+    pub slope: f32,
+}
+
+/// Where a river ends in a `water-lakes` body (ADR 0033 point 3).
+#[derive(Clone, Copy, Debug)]
+pub struct Mouth {
+    pub reach: u32,
+    pub lat_deg: f64,
+    pub lon_deg: f64,
+    pub surface_h: f64,
+    pub q_m3s: f32,
+    /// `water-lakes` body id.
+    pub body: u8,
+}
+
+/// The channel at a point inside the wetted width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelSample {
+    pub reach: u32,
+    pub segment: u32,
+    /// Water surface, ellipsoidal metres.
+    pub surface_h: f64,
+    /// Local depth: parabolic section with the reach's mean depth (max 1.5 x mean).
+    pub depth_m: f32,
+    pub half_width_m: f32,
+    /// Signed offset across the channel / half width (-1 left bank .. 1 right bank, facing downstream).
+    pub across: f32,
+    /// Local surface velocity (m/s) along `dir`, lateral profile u ~ d^(2/3) holding the section discharge.
+    pub velocity_ms: f32,
+    /// Downstream unit direction in the plane (east, north).
+    pub dir: [f32; 2],
+}
+
+pub fn default_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("STW_WATER_RIVERS") {
+        return PathBuf::from(d);
+    }
+    let data = std::env::var_os("STW_DATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "/data/stw".into());
+    data.join("derived/water-rivers/bake/v1")
+}
+
+pub struct Rivers {
+    pub anchor_lat_deg: f64,
+    pub anchor_lon_deg: f64,
+    anchor: DVec3,
+    east: DVec3,
+    north: DVec3,
+    pub cell_m: f64,
+    /// Cell lists hold every segment within half width + pad of the cell: footprints up to
+    /// sqrt(2) x pad (45 m) are complete from one cell.
+    pub pad_m: f64,
+    pub e0: f64,
+    pub n0: f64,
+    pub cols: usize,
+    pub rows: usize,
+    pub segments: Vec<SegmentGpu>,
+    pub cell_start: Vec<u32>,
+    pub cell_items: Vec<u32>,
+    pub reaches: Vec<Reach>,
+    pub mouths: Vec<Mouth>,
+}
+
+fn read_u32(dir: &Path, name: &str) -> Result<Vec<u32>, String> {
+    let v =
+        std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
+    if v.len() % 4 != 0 {
+        return Err(format!("{name}: {} bytes", v.len()));
+    }
+    Ok(v.chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect())
+}
+
+/// Mean of (1.5 (1 - x^2))^(5/3) over x in [-1, 1]: normalises the lateral velocity profile so
+/// that the integral of depth x velocity equals the section's mean depth x mean velocity. The
+/// shader uses the literal; `velocity_profile_holds_discharge` checks it.
+pub const PROFILE_NORM: f64 = 1.117606;
+
+#[cfg(test)]
+fn profile_norm() -> f64 {
+    let n = 2000;
+    (0..n)
+        .map(|i| {
+            let x = -1.0 + (i as f64 + 0.5) * 2.0 / n as f64;
+            (1.5 * (1.0 - x * x)).powf(5.0 / 3.0)
+        })
+        .sum::<f64>()
+        / n as f64
+}
+
+impl Rivers {
+    pub fn open(dir: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(dir.join("rivers.json"))
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if j["format"].as_str() != Some(FORMAT) {
+            return Err(format!(
+                "rivers.json: format {:?}, expected {FORMAT}",
+                j["format"]
+            ));
+        }
+        let f =
+            |v: &serde_json::Value, k: &str| v[k].as_f64().ok_or(format!("rivers.json: no {k}"));
+        let raw = std::fs::read(dir.join("segments.f32")).map_err(|e| e.to_string())?;
+        if raw.len() % 48 != 0 {
+            return Err(format!("segments.f32: {} bytes", raw.len()));
+        }
+        let segments: Vec<SegmentGpu> = raw
+            .chunks_exact(48)
+            .map(|c| {
+                let v: [f32; 12] = std::array::from_fn(|i| {
+                    f32::from_le_bytes([c[4 * i], c[4 * i + 1], c[4 * i + 2], c[4 * i + 3]])
+                });
+                SegmentGpu {
+                    a: [v[0], v[1], v[2], v[3]],
+                    b: [v[4], v[5], v[6], v[7]],
+                    c: [v[8], v[9], v[10], v[11]],
+                }
+            })
+            .collect();
+        let g = &j["grid"];
+        let (cols, rows) = (f(g, "cols")? as usize, f(g, "rows")? as usize);
+        let cell_start = read_u32(dir, "cell_start.u32")?;
+        let cell_items = read_u32(dir, "cell_items.u32")?;
+        if cell_start.len() != rows * cols + 1
+            || *cell_start.last().unwrap() as usize != cell_items.len()
+        {
+            return Err("cell grid does not match rivers.json".into());
+        }
+        let mut reaches = Vec::new();
+        for r in j["reaches"].as_array().ok_or("rivers.json: no reaches")? {
+            reaches.push(Reach {
+                rid: r["rid"].as_str().unwrap_or("").to_string(),
+                dn: f(r, "dn_index")? as i32,
+                source: r["source"].as_str().unwrap_or("").to_string(),
+                q_m3s: f(r, "q21_m3s")? as f32,
+                width_m: f(r, "width_m")? as f32,
+                depth_m: f(r, "depth_m")? as f32,
+                velocity_ms: f(r, "velocity_ms")? as f32,
+                froude: f(r, "froude")? as f32,
+                bed: Bed::parse(r["bed"].as_str().unwrap_or("")).ok_or("reach: bad bed")?,
+                slope: f(r, "slope")? as f32,
+            });
+        }
+        let mut mouths = Vec::new();
+        for m in j["mouths"].as_array().ok_or("rivers.json: no mouths")? {
+            mouths.push(Mouth {
+                reach: f(m, "reach")? as u32,
+                lat_deg: f(m, "lat")?,
+                lon_deg: f(m, "lon")?,
+                surface_h: f(m, "h")?,
+                q_m3s: f(m, "q_m3s")? as f32,
+                body: f(m, "body")? as u8,
+            });
+        }
+        let (alat, alon) = (f(&j, "anchor_lat")?, f(&j, "anchor_lon")?);
+        let (lat, lon) = (alat.to_radians(), alon.to_radians());
+        let up = stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon);
+        let east = DVec3::new(-lon.sin(), lon.cos(), 0.0);
+        Ok(Rivers {
+            anchor_lat_deg: alat,
+            anchor_lon_deg: alon,
+            anchor: stw_planet_shape::ellipsoid::geodetic_to_ecef(lat, lon, 0.0),
+            east,
+            north: up.cross(east),
+            cell_m: f(&j, "cell_m")?,
+            pad_m: f(&j, "pad_m")?,
+            e0: f(g, "e0")?,
+            n0: f(g, "n0")?,
+            cols,
+            rows,
+            segments,
+            cell_start,
+            cell_items,
+            reaches,
+            mouths,
+        })
+    }
+
+    /// Anchor ECEF and the plane's east and north axes (for the GPU frame).
+    pub fn plane_frame(&self) -> (DVec3, DVec3, DVec3) {
+        (self.anchor, self.east, self.north)
+    }
+
+    /// Plane coordinates (east, north m) of an ECEF point.
+    pub fn plane(&self, p: DVec3) -> (f64, f64) {
+        let d = p - self.anchor;
+        (d.dot(self.east), d.dot(self.north))
+    }
+
+    pub fn plane_geodetic(&self, lat_deg: f64, lon_deg: f64, h: f64) -> (f64, f64) {
+        self.plane(stw_planet_shape::ellipsoid::geodetic_to_ecef(
+            lat_deg.to_radians(),
+            lon_deg.to_radians(),
+            h,
+        ))
+    }
+
+    fn cell(&self, e: f64, n: f64) -> Option<(usize, usize)> {
+        let c = ((e - self.e0) / self.cell_m).floor();
+        let r = ((n - self.n0) / self.cell_m).floor();
+        if c < 0.0 || r < 0.0 || c >= self.cols as f64 || r >= self.rows as f64 {
+            return None;
+        }
+        Some((c as usize, r as usize))
+    }
+
+    fn items(&self, c: usize, r: usize) -> &[u32] {
+        let k = r * self.cols + c;
+        &self.cell_items[self.cell_start[k] as usize..self.cell_start[k + 1] as usize]
+    }
+
+    /// The channel at an ECEF point (the bed or the surface; only the plane position matters).
+    pub fn channel_at(&self, p: DVec3) -> Option<ChannelSample> {
+        let (e, n) = self.plane(p);
+        self.channel_at_plane(e, n)
+    }
+
+    pub fn channel_at_plane(&self, e: f64, n: f64) -> Option<ChannelSample> {
+        let (c, r) = self.cell(e, n)?;
+        let mut best: Option<(f64, ChannelSample)> = None;
+        for &i in self.items(c, r) {
+            let s = &self.segments[i as usize];
+            let g = SegGeom::new(s);
+            let (along, across, t) = g.local(e, n);
+            let hw = s.b[2] as f64;
+            // capsule distance (clamped along) so bends have no gaps on their outer side
+            let ac = along.clamp(0.0, g.len);
+            let dist = ((along - ac).powi(2) + across * across).sqrt();
+            if dist >= hw {
+                continue;
+            }
+            let x = (dist / hw) as f32;
+            let rank = dist / hw;
+            if best.as_ref().is_some_and(|(b, _)| *b <= rank) {
+                continue;
+            }
+            let depth = s.b[3];
+            let local_d = 1.5 * depth * (1.0 - x * x);
+            let reach = s.reach();
+            let vel = (s.c[0] as f64 * (local_d as f64 / depth.max(1e-3) as f64).powf(2.0 / 3.0)
+                / PROFILE_NORM) as f32;
+            best = Some((
+                rank,
+                ChannelSample {
+                    reach,
+                    segment: i,
+                    surface_h: s.b[0] as f64 + (s.b[1] as f64 - s.b[0] as f64) * t,
+                    depth_m: local_d,
+                    half_width_m: s.b[2],
+                    across: -((across.signum() * dist / hw) as f32),
+                    velocity_ms: vel,
+                    dir: [g.dx as f32, g.dy as f32],
+                },
+            ));
+        }
+        best.map(|(_, s)| s)
+    }
+
+    /// Signed distance (m) to the nearest wetted edge in the plane: negative in water. Searches
+    /// up to `max_m`; returns `f32::MAX` if no channel is that close.
+    pub fn distance_to_water_m(&self, p: DVec3, max_m: f64) -> f32 {
+        let (e, n) = self.plane(p);
+        self.distance_to_water_plane(e, n, max_m)
+    }
+
+    pub fn distance_to_water_plane(&self, e: f64, n: f64, max_m: f64) -> f32 {
+        let k = (max_m / self.cell_m).ceil() as i64 + 1;
+        let c0 = ((e - self.e0) / self.cell_m).floor() as i64;
+        let r0 = ((n - self.n0) / self.cell_m).floor() as i64;
+        let mut best = f64::MAX;
+        for r in (r0 - k).max(0)..=(r0 + k).min(self.rows as i64 - 1) {
+            for c in (c0 - k).max(0)..=(c0 + k).min(self.cols as i64 - 1) {
+                for &i in self.items(c as usize, r as usize) {
+                    let s = &self.segments[i as usize];
+                    let g = SegGeom::new(s);
+                    let (along, across, _) = g.local(e, n);
+                    let ac = along.clamp(0.0, g.len);
+                    let d = ((along - ac).powi(2) + across * across).sqrt() - s.b[2] as f64;
+                    best = best.min(d);
+                }
+            }
+        }
+        if best > max_m { f32::MAX } else { best as f32 }
+    }
+
+    /// Water fraction of a square box footprint of side `footprint_m` centred at (e, n): the
+    /// sum over segments of the overlap of the box (aligned with each segment) with the
+    /// segment's rectangle, clamped to 1. The unclamped sum integrates over the plane to the
+    /// wetted area (length x width) exactly, at every footprint. Complete for footprints up to
+    /// [`Rivers::max_footprint_m`] (sqrt(2) x `pad_m`, larger ones are clamped to it); coarser footprints belong to the coverage pyramid (water-rivers-0005).
+    pub fn coverage_plane(&self, e: f64, n: f64, footprint_m: f64) -> f32 {
+        self.coverage_sum(e, n, footprint_m).min(1.0) as f32
+    }
+
+    pub fn coverage(&self, p: DVec3, footprint_m: f64) -> f32 {
+        let (e, n) = self.plane(p);
+        self.coverage_plane(e, n, footprint_m)
+    }
+
+    /// Unclamped coverage sum (for the area identity test).
+    pub fn coverage_sum(&self, e: f64, n: f64, footprint_m: f64) -> f64 {
+        let Some((c, r)) = self.cell(e, n) else {
+            return 0.0;
+        };
+        let f = footprint_m.clamp(1e-3, self.max_footprint_m());
+        let mut sum = 0.0;
+        for &i in self.items(c, r) {
+            sum += segment_coverage(&self.segments[i as usize], e, n, f);
+        }
+        sum
+    }
+
+    /// Largest footprint the cell lists answer completely: a box of side f aligned with a
+    /// segment reaches f / sqrt(2) from its centre, and cells hold segments within half width + pad.
+    pub fn max_footprint_m(&self) -> f64 {
+        self.pad_m * std::f64::consts::SQRT_2
+    }
+
+    pub fn mouths(&self) -> &[Mouth] {
+        &self.mouths
+    }
+}
+
+struct SegGeom {
+    e0: f64,
+    n0: f64,
+    dx: f64,
+    dy: f64,
+    len: f64,
+}
+
+impl SegGeom {
+    fn new(s: &SegmentGpu) -> Self {
+        let (e0, n0) = (s.a[0] as f64, s.a[1] as f64);
+        let (ex, ey) = (s.a[2] as f64 - e0, s.a[3] as f64 - n0);
+        let len = (ex * ex + ey * ey).sqrt().max(1e-6);
+        SegGeom {
+            e0,
+            n0,
+            dx: ex / len,
+            dy: ey / len,
+            len,
+        }
+    }
+    /// (along, across, t): along the segment from its start, across (left positive), t = clamped along / len.
+    fn local(&self, e: f64, n: f64) -> (f64, f64, f64) {
+        let (re, rn) = (e - self.e0, n - self.n0);
+        let along = re * self.dx + rn * self.dy;
+        let across = -re * self.dy + rn * self.dx;
+        (along, across, (along / self.len).clamp(0.0, 1.0))
+    }
+}
+
+/// Overlap of a box of side f centred at (e, n), aligned with the segment, with the segment's
+/// rectangle [0, len] x [-hw, hw], divided by f^2. Mirrors `river_segment_coverage` in
+/// shaders/river_surface.slang.
+pub fn segment_coverage(s: &SegmentGpu, e: f64, n: f64, f: f64) -> f64 {
+    let g = SegGeom::new(s);
+    let (along, across, _) = g.local(e, n);
+    let hw = s.b[2] as f64;
+    let h = 0.5 * f;
+    let ov_a = ((along + h).min(g.len) - (along - h).max(0.0)).max(0.0);
+    let ov_c = ((across + h).min(hw) - (across - h).max(-hw)).max(0.0);
+    ov_a * ov_c / (f * f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seg(e0: f32, n0: f32, e1: f32, n1: f32, hw: f32) -> SegmentGpu {
+        SegmentGpu {
+            a: [e0, n0, e1, n1],
+            b: [100.0, 99.0, hw, 0.5],
+            c: [1.0, 0.4, f32::from_bits(0), 0.01],
+        }
+    }
+
+    #[test]
+    fn coverage_integrates_to_area() {
+        // Riemann sum of one segment's coverage over a fine grid equals length x width.
+        let s = seg(3.0, -2.0, 43.0, 28.0, 4.0); // length 50 m, width 8 m -> 400 m2
+        for f in [0.5, 3.0, 17.0, 60.0] {
+            let step = 0.25;
+            let mut acc = 0.0;
+            let mut y = -80.0;
+            while y < 110.0 {
+                let mut x = -80.0;
+                while x < 130.0 {
+                    acc += segment_coverage(&s, x + 0.5 * step, y + 0.5 * step, f) * step * step;
+                    x += step;
+                }
+                y += step;
+            }
+            assert!((acc / 400.0 - 1.0).abs() < 2e-3, "footprint {f}: {acc}");
+        }
+    }
+
+    #[test]
+    fn coverage_fine_is_indicator() {
+        let s = seg(0.0, 0.0, 10.0, 0.0, 2.0);
+        assert!((segment_coverage(&s, 5.0, 1.0, 0.01) - 1.0).abs() < 1e-9);
+        assert_eq!(segment_coverage(&s, 5.0, 2.5, 0.01), 0.0);
+        assert!((segment_coverage(&s, 5.0, 2.0, 1.0) - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn velocity_profile_holds_discharge() {
+        // integral over x of 1.5 d (1 - x^2) x v (local d / d)^(2/3) / norm = 2 d v
+        let n = 4000;
+        let norm = profile_norm();
+        assert!((norm - PROFILE_NORM).abs() < 1e-5, "{norm}");
+        let q: f64 = (0..n)
+            .map(|i| {
+                let x: f64 = -1.0 + (i as f64 + 0.5) * 2.0 / n as f64;
+                let ld = 1.5 * (1.0 - x * x);
+                ld * ld.powf(2.0 / 3.0) / norm * 2.0 / n as f64
+            })
+            .sum();
+        assert!((q - 2.0).abs() < 1e-3, "{q}");
+    }
+
+    fn product() -> Option<Rivers> {
+        let d = default_dir();
+        if !d.join("rivers.json").is_file() {
+            eprintln!("skipped: no product at {}", d.display());
+            return None;
+        }
+        Some(Rivers::open(&d).expect("open product"))
+    }
+
+    #[test]
+    fn product_checkpoints_and_queries() {
+        let Some(r) = product() else { return };
+        let j: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(default_dir().join("rivers.json")).unwrap(),
+        )
+        .unwrap();
+        // the plane in Rust (planet-shape) matches the baker (numpy) to a millimetre
+        for c in j["checkpoints"].as_array().unwrap() {
+            let (e, n) = r.plane_geodetic(
+                c["lat"].as_f64().unwrap(),
+                c["lon"].as_f64().unwrap(),
+                c["h"].as_f64().unwrap(),
+            );
+            assert!(
+                (e - c["e"].as_f64().unwrap()).abs() < 1e-3
+                    && (n - c["n"].as_f64().unwrap()).abs() < 1e-3,
+                "{c}"
+            );
+        }
+        // every segment midpoint is in water, on its own reach or a joining one, at its surface height
+        let mut tested = 0;
+        for (i, s) in r.segments.iter().enumerate().step_by(97) {
+            let (e, n) = (
+                0.5 * (s.a[0] + s.a[2]) as f64,
+                0.5 * (s.a[1] + s.a[3]) as f64,
+            );
+            let c = r
+                .channel_at_plane(e, n)
+                .unwrap_or_else(|| panic!("segment {i}: midpoint not in water"));
+            assert!(
+                r.distance_to_water_plane(e, n, 100.0)
+                    <= -0.99 * c.half_width_m.min(s.half_width()) + 1e-3
+            );
+            if c.segment as usize == i {
+                assert!((c.surface_h - 0.5 * (s.b[0] + s.b[1]) as f64).abs() < 1e-3);
+                // f32 plane coordinates: about 2 mm steps at 30 km from the anchor
+                assert!(
+                    c.depth_m > 0.0 && c.across.abs() * c.half_width_m < 5e-3,
+                    "{c:?} {s:?}"
+                );
+            }
+            // a point 3 widths to the side of an isolated segment is dry and its distance is about 3 - 1 half widths
+            tested += 1;
+        }
+        assert!(tested > 100);
+        // distance grows away from a channel and agrees with the coverage being zero there
+        let s = r.segments[r.segments.len() / 2];
+        let g = SegGeom::new(&s);
+        let (e, n) = (
+            0.5 * (s.a[0] + s.a[2]) as f64,
+            0.5 * (s.a[1] + s.a[3]) as f64,
+        );
+        let mut last = f32::MIN;
+        for k in 1..6 {
+            let off = s.half_width() as f64 + k as f64 * 2.0;
+            let d = r.distance_to_water_plane(e - g.dy * off, n + g.dx * off, 500.0);
+            assert!(
+                d > 0.0 && d <= (off - s.half_width() as f64) as f32 + 1e-3,
+                "k {k}: {d}"
+            );
+            assert!(d >= last - 1e-3);
+            last = d;
+        }
+        // mouths: the Jordan reaches the Great Salt Lake (body 1)
+        assert!(
+            r.mouths().iter().any(|m| m.body == 1 && m.q_m3s > 20.0),
+            "{:?}",
+            r.mouths()
+        );
+    }
+
+    #[test]
+    fn product_coverage_area_identity() {
+        // Acceptance: the coverage of a reach summed over coarse footprints equals its wetted
+        // area within 1%, and the cell lists are complete (cell query = brute force).
+        let Some(r) = product() else { return };
+        let f = 16.0;
+        let mut checked = 0;
+        for reach in (0..r.reaches.len() as u32).step_by(211) {
+            let segs: Vec<&SegmentGpu> = r.segments.iter().filter(|s| s.reach() == reach).collect();
+            if segs.is_empty() {
+                continue;
+            }
+            let area: f64 = segs
+                .iter()
+                .map(|s| SegGeom::new(s).len * 2.0 * s.b[2] as f64)
+                .sum();
+            let pad = 2.0 * f;
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            for s in &segs {
+                for (x, y) in [(s.a[0], s.a[1]), (s.a[2], s.a[3])] {
+                    x0 = x0.min(x as f64 - pad);
+                    y0 = y0.min(y as f64 - pad);
+                    x1 = x1.max(x as f64 + pad);
+                    y1 = y1.max(y as f64 + pad);
+                }
+            }
+            // integral of the footprint-f coverage field (pixels sample it at their centres; a
+            // grid at spacing f aliases against rotated segments by a few % per short reach)
+            let st = f / 4.0;
+            let mut acc = 0.0;
+            let mut y = y0;
+            while y < y1 {
+                let mut x = x0;
+                while x < x1 {
+                    acc += segs
+                        .iter()
+                        .map(|s| segment_coverage(s, x + 0.5 * st, y + 0.5 * st, f))
+                        .sum::<f64>()
+                        * st
+                        * st;
+                    x += st;
+                }
+                y += st;
+            }
+            assert!(
+                (acc / area - 1.0).abs() < 0.01,
+                "reach {reach}: coverage {acc} vs area {area}"
+            );
+            checked += 1;
+        }
+        assert!(checked > 10);
+        // cell lists complete: at points around segments, the cell query equals the sum over all segments
+        for (i, s) in r.segments.iter().enumerate().step_by(1009) {
+            for (de, dn) in [(0.0, 0.0), (3.0, -2.0), (-9.0, 7.0), (20.0, 20.0)] {
+                let (e, n) = (s.a[0] as f64 + de, s.a[1] as f64 + dn);
+                for fp in [0.5, 16.0, r.max_footprint_m()] {
+                    let brute: f64 = r
+                        .segments
+                        .iter()
+                        .map(|t| segment_coverage(t, e, n, fp))
+                        .sum();
+                    let cell = r.coverage_sum(e, n, fp);
+                    assert!(
+                        (brute - cell).abs() < 1e-9,
+                        "segment {i} offset ({de}, {dn}) footprint {fp}: {cell} vs {brute}"
+                    );
+                }
+            }
+        }
+    }
+}

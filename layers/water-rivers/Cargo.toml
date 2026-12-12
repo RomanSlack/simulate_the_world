@@ -1,0 +1,16 @@
+[package]
+name = "stw-water-rivers"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Flowing water: reach table, channel segments, channel_at, distance_to_water, mouths, and the river_at Slang module for water.surface"
+
+[dependencies]
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+serde_json.workspace = true
+stw-planet-shape = { path = "../planet-shape" }
+
+[lints]
+workspace = true
