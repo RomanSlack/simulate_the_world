@@ -1,0 +1,6 @@
+# cargo-nextest profiles. `ci` is what .github/workflows/ci.yml runs on a GitHub runner
+# with no GPU and no $STW_DATA.
+[profile.ci]
+fail-fast = false
+# Every test in its own process (nextest default) also isolates the stw-atmosphere
+# tests/aerial.rs SIGSEGV seen with parallel threads in one process (atmosphere-0012).
