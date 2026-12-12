@@ -1838,6 +1838,7 @@ dependencies = [
  "stw-materials",
  "stw-planet-shape",
  "stw-render-core",
+ "stw-shrubs",
  "stw-snow-ice",
  "stw-terrain",
  "stw-terrain-micro",
@@ -2073,6 +2074,19 @@ dependencies = [
  "stw-core-coords",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "stw-shrubs"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde_json",
+ "stw-ecology",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
 ]
 
 [[package]]

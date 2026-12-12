@@ -1,0 +1,19 @@
+[package]
+name = "stw-shrubs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "shrubs-0002/0004: Gambel oak, maple and mahogany thickets and sagebrush as one per-pixel pass (shrubs.surface): lidar-measured cover per 38 m cell, planet-fixed clumps, analytic crowns where they resolve"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+serde_json.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-procgen-core = { path = "../procgen-core" }
+stw-ecology = { path = "../ecology" }
+
+[lints]
+workspace = true
