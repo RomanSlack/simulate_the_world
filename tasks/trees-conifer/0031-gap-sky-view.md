@@ -33,3 +33,16 @@ the gap. Then crown albedo against a sourced conifer canopy reflectance.
    distances (dark-object test); vv014's photo-day aerosol (MERRA-2 via NASA POWER). Shares before
    any engine change.
 3. Crown albedo against a sourced visible-band conifer canopy reflectance.
+
+## Dark-end shares (2026-12-12, lead's order)
+
+- Photo encoding: `bench/mountains/dark_object.py`. At 2.5-3 km the photo's p0.5 is 0.020 of the
+  sky band, below the engine's path radiance (0.089) and libRadtran's (>= 0.10): the sRGB decode of
+  the D80 JPEG is wrong in the shadows. A black point of 0.04 moves p5 1.72 -> 1.06 (dark_gap
+  exposure); 0.08 (the physical floor) overshoots to 0.77. About all of the gap, model-dependent.
+- Near-band haze: engine path not too high; MERRA-2 AOD 0.07 at the photo hour vs the engine's 0.05
+  would brighten the render slightly. About none of the gap.
+- Next (for the lead to decide): fit the photo's toe properly (several dark objects at different
+  distances against path radiance from libRadtran at the real view azimuth 145; or the same test
+  on vv009 / vv001 to see if all three cameras crush shadows), then decide whether score.py decodes
+  photos with a fitted response or reports p5 as a lower-confidence metric.
