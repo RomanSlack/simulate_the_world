@@ -37,8 +37,8 @@ static const float CL_B = 6356752.314245;
 static const float CL_E2 = 0.00669437999014;
 static const float CL_EP2 = 0.00673949674228;
 
-static const float CL_COVER_LAMBDA[4] = { 8000.0, 4000.0, 2000.0, 1000.0 };
-static const float CL_EROSION_LAMBDA[3] = { 800.0, 400.0, 200.0 };
+// Wavelengths: cover 8000 m / 2^k (k < 4), erosion 800 m / 2^j (j < 3), billow 1600 m / 2^j
+// (j < 8), computed in the loops (noise.rs COVER_LAMBDA_M, EROSION_LAMBDA_M, CU_BILLOW_LAMBDA_M).
 // clouds-0012 cumulus shape (density.rs CU_*, noise.rs CU_BILLOW_*).
 static const float CL_CU_GRAD = 3.4e-4;
 static const float CL_CU_S0 = 1600.0;
@@ -53,7 +53,6 @@ static const float CL_CU_TOP_LIFT_IN = 150.0;
 static const float CL_CU_BASE_ROUND = 120.0;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
-static const float CL_CU_BILLOW_LAMBDA[8] = { 1600.0, 800.0, 400.0, 200.0, 100.0, 50.0, 25.0, 12.5 };
 
 struct CloudSample
 {
@@ -121,15 +120,18 @@ float cl_inv_cdf(float u)
 // Coverage probability of layer l (noise.rs CloudNoise::coverage).
 float cl_coverage(uint l, float3 dcov, float fc0, float fc, float2 off, float fp)
 {
-    float w[4];
+    // clouds-0011: no local arrays here (naga spills a runtime-indexed local array to memory
+    // and zero-initialises it at kernel entry; with every call site inlined that was most of
+    // the march's cost). Wavelengths are 8000 m / 2^k, exact in f32.
     uint s = 0u;
     bool counting = true;
     for (uint k = 0u; k < 4u; k++)
     {
-        w[k] = cl_weight(CL_COVER_LAMBDA[k], fp);
-        if (counting && w[k] >= 1.0) s++; else counting = false;
+        float wk = cl_weight(8000.0 / float(1u << k), fp);
+        if (counting && wk >= 1.0) s++; else counting = false;
     }
-    if (s == 0u && w[0] <= 0.0) return clamp(fc0, 0.0, 1.0);
+    float w0 = cl_weight(8000.0, fp);
+    if (s == 0u && w0 <= 0.0) return clamp(fc0, 0.0, 1.0);
     if (fc <= 0.0 && fc0 <= 0.0) return 0.0;
     if (fc >= 1.0 && fc0 >= 1.0) return 1.0;
     // Per-state threshold: off.x at state 1, off.y at states 2 to 4.
@@ -141,11 +143,12 @@ float cl_coverage(uint l, float3 dcov, float fc0, float fc, float2 off, float fp
         partial += cl_octave(base + k * CL_OCT_WORDS, dcov);
     float thr_s = thr0 + (open ? (s <= 1u ? off.x : off.y) : 0.0);
     float p_s = s == 0u ? clamp(fc0, 0.0, 1.0) : 1.0 - cl_cdf(s, thr_s - partial);
-    if (s == 4u || w[s] <= 0.0) return p_s;
+    float ws = s < 4u ? cl_weight(8000.0 / float(1u << s), fp) : 0.0;
+    if (s == 4u || ws <= 0.0) return p_s;
     float next = partial + cl_octave(base + s * CL_OCT_WORDS, dcov);
     float thr_s1 = thr0 + (open ? (s + 1u <= 1u ? off.x : off.y) : 0.0);
     float p_s1 = 1.0 - cl_cdf(s + 1u, thr_s1 - next);
-    return p_s + (p_s1 - p_s) * w[s];
+    return p_s + (p_s1 - p_s) * ws;
 }
 
 float cl_erosion(uint l, float3 d, float fp)
@@ -154,7 +157,7 @@ float cl_erosion(uint l, float3 d, float fp)
     uint base = CL_OCT + 12u * CL_OCT_WORDS + l * 3u * CL_OCT_WORDS;
     for (uint j = 0u; j < 3u; j++)
     {
-        float w = cl_weight(CL_EROSION_LAMBDA[j], fp);
+        float w = cl_weight(800.0 / float(1u << j), fp);
         if (w > 0.0) m += w * cl_octave(base + j * CL_OCT_WORDS, d);
     }
     return m;
@@ -231,7 +234,7 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
     float acc = 0.0;
     for (uint j = 0u; j < 8u; j++)
     {
-        float lam = CL_CU_BILLOW_LAMBDA[j];
+        float lam = 1600.0 / float(1u << j);
         float w = cl_weight(lam, fp);
         float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
         float v = w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
@@ -291,7 +294,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
-    float wcu = L.cu * cl_weight(CL_COVER_LAMBDA[3], fp);
+    float wcu = L.cu * cl_weight(1000.0, fp);
     float strat = 0.0;
     if (wcu < 1.0)
     {

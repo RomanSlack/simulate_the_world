@@ -49,6 +49,7 @@ CloudCol cl_column(float3 o)
     if (lon_deg < 0.0) lon_deg += 360.0;
     float2 uv = float2((lon_deg / 0.25 + 0.5) / CL_NLON, ((90.0 - degrees(lat)) / 0.25 + 0.5) / CL_NLAT);
     float4 s[8];
+    [ForceUnroll]
     for (uint k = 0u; k < 8u; k++)
         s[k] = cl_columns.SampleLevel(cl_column_sampler, float3(uv, float(k)), 0.0);
     float sl = sin(lat), cl = cos(lat), so = sin(lon), co = cos(lon);
@@ -60,6 +61,7 @@ CloudCol cl_column(float3 o)
     float r_liq = lerp(cl_pf(21u), cl_pf(20u), c.land);
     float r_ice = cl_pf(22u);
     float2 wind[3] = { s[6].xy, s[6].zw, s[7].xy };
+    [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
     {
         float4 a = s[2u * l];
@@ -72,6 +74,15 @@ CloudCol cl_column(float3 o)
 
 // Extinction at offset o with a column fetched near it. `icef`: extinction-weighted ice
 // fraction; `hn`: normalized height in the layer that contributes most (0 where empty).
+// Layer l of a column with constant indices only (clouds-0011: c.L[l] with a runtime l made
+// every inlined copy of the column a spilled, zero-initialised local array).
+ClLayer cl_col_layer(CloudCol c, uint l)
+{
+    if (l == 0u) return c.L[0];
+    if (l == 1u) return c.L[1];
+    return c.L[2];
+}
+
 float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)
 {
     icef = 0.0;
@@ -79,6 +90,7 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     float h = cl_height(o);
     // Cheap reject: no layer spans h.
     bool any = false;
+    [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
         any = any || (c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1);
     if (!any) return 0.0;
@@ -89,13 +101,14 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     for (uint l = 0u; l < 3u; l++)
     {
         float icl;
-        float val = cl_layer_sigma(c.L[l], l, h, o, dcov_geom, fp, icl);
+        ClLayer L = cl_col_layer(c, l);
+        float val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);
         sigma += val;
         ice_acc += val * icl;
         if (val > best)
         {
             best = val;
-            hn = (h - c.L[l].z0) / (c.L[l].z1 - c.L[l].z0);
+            hn = (h - L.z0) / (L.z1 - L.z0);
         }
     }
     icef = sigma > 0.0 ? ice_acc / sigma : 0.0;
