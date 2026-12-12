@@ -120,11 +120,16 @@ def check(tab):
     print(f"worst {worst:.4f}")
 
 
+def f32(t):
+    """Shortest literal that round-trips through f32 at 6 decimals (clippy excessive_precision)."""
+    return np.format_float_positional(np.float32(f"{t:.6f}"), unique=True, trim="0")
+
+
 if __name__ == "__main__":
     tab = table()
     # Rust constant for src/pass.rs (uploaded to the shader's `vis_rule` buffer).
     print(f"const VIS_RULE: [[f32; 4]; {2 * (STEPS + 1)}] = [")
     for x, w in tab:
-        print("    [" + ", ".join(f"{t:.6f}" for t in x) + "],\n    [" + ", ".join(f"{t:.6f}" for t in w) + "],")
+        print("    [" + ", ".join(f32(t) for t in x) + "],\n    [" + ", ".join(f32(t) for t in w) + "],")
     print("];")
     check(tab)

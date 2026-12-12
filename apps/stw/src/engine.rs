@@ -588,7 +588,6 @@ pub struct Engine {
     grass_time_s: f64,
     /// water-lakes-0003 lakes in `water.surface` (default on when the raster exists).
     lakes: Option<stw_water_lakes::pass::Lakes>,
-    water_time_s: f64,
     /// water-rivers-0004 rivers when `--rivers`, and their flow clock (s).
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
     rivers_time_s: f64,
@@ -599,6 +598,9 @@ pub struct Engine {
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
+    /// The world clock's instant (s since 1970-01-01 UTC), set by the app every frame (ADR 0039);
+    /// `utc` follows it only to the minute. Waves are a pure function of it (water-lakes-0005).
+    pub world_t: f64,
     sun_cache: Option<SunCache>,
     /// atmosphere-0017: terrain and rock lit by the sun at their own height (STW_SUN_HEIGHT=0: off)
     sun_height: bool,
@@ -1026,13 +1028,13 @@ impl Engine {
             grass,
             grass_time_s: 0.0,
             lakes,
-            water_time_s: 0.0,
             rivers,
             rivers_time_s: 0.0,
             forest,
             shrubs,
             star_profile,
             utc,
+            world_t: crate::clock::to_seconds(utc),
             sun_cache: None,
             sun_height: std::env::var("STW_SUN_HEIGHT").as_deref() != Ok("0"),
             albedo_cache: None,
@@ -1063,6 +1065,7 @@ impl Engine {
     pub fn set_utc(&mut self, utc: (i32, u32, u32, u32, u32, f64)) -> Result<(), String> {
         self.celestial = sky_at(utc)?;
         self.utc = utc;
+        self.world_t = crate::clock::to_seconds(utc);
         self.sun_cache = None;
         Ok(())
     }
@@ -1393,7 +1396,6 @@ impl Engine {
         }
 
         if let Some(l) = &self.lakes {
-            self.water_time_s += dt_s;
             l.set_frame(
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
@@ -1404,7 +1406,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     pre_exposure: pre,
                     month: self.utc.1,
-                    time_s: self.water_time_s,
+                    time_s: self.world_t,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                 },
             );

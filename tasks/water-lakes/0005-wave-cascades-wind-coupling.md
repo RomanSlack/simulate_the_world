@@ -62,4 +62,6 @@ All acceptance criteria above (wave_stats_err <= 10%, mss_vs_coxmunk within 5%, 
 - B.3 done: field rebuild on a worker thread (worst frame through 20 forced rebuilds 4.05 ms, no hitch); `lod-pair-gsl` built, `lakes.lod_radiance_delta` mean 0.03%, p95 0.01% (pass; eye-height bands GSL -7.5 to +5.8%); Utah Lake green patches filed as water-lakes-0011.
 - C done (branch `water-lakes/0005-step-c`): `lakes.lod_radiance_delta` eye set mean 1.3%, p95 6.2%, far 0.0% (pass, float per-term dump); per-pixel effective fetch; `water` p99 0.184 ms at Gilbert Bay.
 - Step D: explicit and residual slopes composed exactly for sky reflection and upwelling; eye lod-pair mean 0.6%, p95 3.9%; the near-field sky deficit is gone (within -1.6 to +3.1% at 5 to 80 m).
-- Remaining for done: wave time from the world clock (ADR 0039, time-slider-0002; agree the wiring with the lead first). Open follow-up: near-field glint is +48 to +52% at 5 to 80 m in the sun 60 / 10 m/s to-sun case (README "Exact composition").
+- Wave time from the world clock (ADR 0039): wired; live default rate 1x, bench sets --clock-rate 1.
+- Step E: glint over explicit plus residual slopes (shifted residual pdf); to-sun near-field glint went from +48..52% to -9..+5% at 10 m/s; eye mean 0.5%, p95 2.9%.
+- Remaining for done: lead review. Open: reruns are not bit-identical (0.08% mean), likely the async field and fetch builds.

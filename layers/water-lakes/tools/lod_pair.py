@@ -54,7 +54,7 @@ def render(out, st, quick):
             if arm == "off":
                 env["STW_LAKES_WAVES"] = "0"
             cmd = ["tools/gpu-lock", "--shared", "timeout", "280", "nice", "-n", "19", stw, "--headless", "--no-hud",
-                   "--size", f"{w}x{h}", "--utc", utc, "--exif", "8,0.0025,100", "--wb", "d65", "--fov", str(fov),
+                   "--size", f"{w}x{h}", "--utc", utc, "--clock-rate", "1", "--exif", "8,0.0025,100", "--wb", "d65", "--fov", str(fov),
                    "--eye", str(eye), "--stand", f"{lat},{lon},{heading},{pitch}", "--warm", "60", "--shots", ",".join(str(k) for k in range(FRAMES[st])),
                    "--shots-dir", f"{out}/{st}_{name}_{arm}/shots"]
             subprocess.run(cmd, env=env, check=True, stderr=subprocess.DEVNULL)
