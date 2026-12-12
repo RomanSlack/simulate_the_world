@@ -2,7 +2,7 @@
 id: camera-optics-0010
 layer: camera-optics
 title: Quantify "everything is so dull" against the photos, split scene vs camera, fix the camera part
-status: review
+status: done
 owner: claude-agent-camera3
 branch: camera-optics/0003-photo-matched-camera
 claimed_at: 2026-12-11

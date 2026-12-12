@@ -2,7 +2,7 @@
 id: camera-optics-0012
 layer: camera-optics
 title: vv014 shade too light and blue, too much path in-scatter or a camera black point?
-status: review
+status: done
 owner: claude-agent-camera3
 branch: camera-optics/0003-photo-matched-camera
 claimed_at: 2026-12-12

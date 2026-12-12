@@ -2,7 +2,7 @@
 id: camera-optics-0013
 layer: camera-optics
 title: Camera deep-shadow chroma reduction (default) and measured lens vignetting for photo-matched views
-status: review
+status: done
 owner: claude-agent-camera3
 branch: camera-optics/0003-photo-matched-camera
 claimed_at: 2026-12-12
