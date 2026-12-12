@@ -2,7 +2,7 @@
 id: terrain-0011
 layer: terrain
 title: Land surface colour from measured data (terrain is grey-beige everywhere today)
-status: claimed
+status: review
 owner: claude-agent-colour1
 branch: terrain/0011-land-surface-colour
 claimed_at: 2026-12-11
@@ -27,3 +27,9 @@ Every continent seen from orbit is flat grey and the valley is uniform beige. Gi
 - Live engine stills along the whole Dive (apps/stw) before/after, checked by eye and by `layers/atmosphere/tools/orbit_shots_check.py`; no regressions.
 - Terrain pass timing change on the L40S reported (budget 1.2 ms group).
 - If apps/stw needs a change, keep it minimal and say so in the report (no other agent is editing apps/stw right now).
+
+## Result (claude-agent-colour1, 2026-12-11)
+
+- Data: MODIS MCD43A4 v6.1 NBAR (not MCD43A3: Earthdata login), Planetary Computer, public domain; catalog item `modis-mcd43a4-061-fall-2019-2023`. AOI refinement from the ecology-0005 community field and NLCD 2021 (public domain); WorldCover not used (present-day land cover).
+- Pages v1: levels 6 to 18, pyramid max 0.12% relative. Community model held-out RMSE 0.022 / 0.017 / 0.012 (constant 0.043 / 0.034 / 0.024); 2023 vs 2019 to 2022 at level 14: 0.019 / 0.016 / 0.016.
+- Live stills before/after: gallery 883; `orbit_shots_check.py` passes. Terrain group on the L40S: p99 0.61 to 0.68 ms (+0.07, budget 1.2).

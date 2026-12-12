@@ -63,7 +63,7 @@
     "pixel_registration": "GeoTIFF AREA_OR_POINT=Area"
    }
   },
-  "stw:used_by": "ecology-0003"
+  "stw:used_by": "ecology-0003; terrain-0011 (human land cover mask for the AOI albedo, via derived/ecology/aoi/nlcd.tif)"
  },
  "assets": {
   "nlcd2021_aoi.tif": {

@@ -1,0 +1,98 @@
+{
+ "type": "Feature",
+ "stac_version": "1.0.0",
+ "id": "modis-mcd43a4-061-fall-2019-2023",
+ "bbox": [
+  -180,
+  -90,
+  180,
+  90
+ ],
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     -180,
+     -90
+    ],
+    [
+     180,
+     -90
+    ],
+    [
+     180,
+     90
+    ],
+    [
+     -180,
+     90
+    ],
+    [
+     -180,
+     -90
+    ]
+   ]
+  ]
+ },
+ "properties": {
+  "title": "MODIS MCD43A4 v6.1 Nadir BRDF-Adjusted Reflectance, 500 m, bands 1/4/3/2/6, 16-day windows centred on DOY 266 and 282, 2019 to 2023 (median composites)",
+  "stw:product": "surface-reflectance",
+  "stw:hydro_flattened": null,
+  "stw:collected": [
+   "2019-09-15",
+   "2023-10-17"
+  ],
+  "stw:published": "2021-02-22",
+  "stw:license_class": "pd",
+  "stw:license": "NASA Earth science data: open, no restrictions on use, sale or redistribution (NASA Earthdata Data Use Policy, the collection's UseConstraints in CMR)",
+  "stw:license_source": "https://earthdata.nasa.gov/earth-observation-data/data-use-policy ; CMR collection MCD43A4 061 (LPCLOUD) UseConstraints.LicenseURL; read through Microsoft Planetary Computer (collection modis-43A4-061, anonymous SAS token), no account",
+  "stw:attribution": "Schaaf, C., Wang, Z. (2021). MODIS/Terra+Aqua BRDF/Albedo Nadir BRDF Adjusted Ref Daily L3 Global - 500m V061. NASA EOSDIS Land Processes DAAC. doi:10.5067/MODIS/MCD43A4.061",
+  "stw:datum": {
+   "horizontal_frame": "sphere R = 6371007.181 m (MODIS sinusoidal grid)",
+   "horizontal_crs": "MODIS Sinusoidal (SR-ORG:6842), tiles of 2400 x 2400 pixels of 463.31 m",
+   "coordinate_epoch": "unspecified",
+   "vertical_datum": "none",
+   "geoid_model": "none",
+   "pixel_registration": "area",
+   "sources": {
+    "horizontal_frame": "COG WKT (custom sinusoidal, sphere 6371007.181) on Planetary Computer",
+    "horizontal_crs": "COG WKT and transform, MODIS land grid documentation",
+    "vertical_datum": "reflectance raster, no heights",
+    "geoid_model": "reflectance raster, no heights",
+    "pixel_registration": "GeoTIFF AREA_OR_POINT=Area"
+   }
+  },
+  "stw:used_by": "terrain-0011 (layers/terrain/tools/albedo_fetch.py, build_albedo.py)",
+  "stw:note": "Streamed from the COGs, not stored: global = /8 overview (block means, checked) binned into level-11 cube cells; region = full 500 m of tiles h09v04 and h09v05. Medians of snow-free dates (NDSI > 0.4 test). The STAC item ids read are listed in mcd43a4_items.json."
+ },
+ "assets": {
+  "global_l11.npz": {
+   "href": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/modis-43A4-061 (bands 1, 4, 3, 2, 6, overview level 2 = /8, all land tiles)",
+   "stw:local_path": "$STW_DATA/derived/terrain/albedo/src/global_l11.npz",
+   "file:size": 40939505,
+   "file:checksum_sha256": "25d0957a1377132ee571d576d401382880adab56acfecf37d13a84b818afa947",
+   "roles": [
+    "data"
+   ]
+  },
+  "region.npz": {
+   "href": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/modis-43A4-061 (tiles h09v04, h09v05, full resolution)",
+   "stw:local_path": "$STW_DATA/derived/terrain/albedo/src/region.npz",
+   "file:size": 132059244,
+   "file:checksum_sha256": "ac3e36ab3c0c677e26eaad9afeda60bf6c5c5235ae816c59913fe6d32bbff9ab",
+   "roles": [
+    "data"
+   ]
+  },
+  "mcd43a4_items.json": {
+   "href": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/modis-43A4-061/items",
+   "stw:local_path": "$STW_DATA/derived/terrain/albedo/src/mcd43a4_items.json",
+   "file:size": 141752,
+   "file:checksum_sha256": "0c398551c76585cd3a00d3a79009453905539ec5abfaa7a004e3792a891552c6",
+   "roles": [
+    "metadata"
+   ]
+  }
+ }
+}

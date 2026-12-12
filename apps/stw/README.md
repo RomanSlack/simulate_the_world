@@ -36,6 +36,7 @@ Options:
 | `--frame-locked` | windowed playback advances one path frame per rendered frame, as headless runs do (default: real time) |
 | `--clouds` | volumetric clouds (clouds-0006: `clouds.march`, `.reconstruct`, `.composite` in place of the placeholder) from the ERA5 2012-06-25T18 snapshot; needs the calibration cache in `$STW_DATA/derived/clouds/calibration` (copied from the pod; a missing cache is an error, solving it takes minutes of CPU). Off by default: over budget |
 | `--no-sun-vis` | ignore `light.sun_vis` in the resolve (the lighting passes still run): before/after views |
+| `--no-albedo` | terrain without its measured albedo (terrain-0011): the grey stand-in, and the atmosphere keeps its 0.3 default ground albedo instead of the regional mean under the camera (ADR 0016 decision 5): before/after views |
 | `--sun-vis-debug combined\|contact\|horizon` | show one `lighting.sun` term as grey (0.3 albedo) instead of the shaded terrain |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
