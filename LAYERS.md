@@ -58,7 +58,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [x] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 (seen as sky from all) | yes | M1 |
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
 | [x] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M1 |
-| [ ] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur | B3-B6 | yes | M0 |
+| [x] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur; procedural surface detail (no flat surfaces, ADR 0018) | B2-B6 | yes | M1 |
 | [x] | `camera-optics` | Observers (camera, eye, microscope): exposure, adaptation, glare, lens, depth of field, display mapping | all | yes | M2 |
 
 ## Plants
