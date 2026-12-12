@@ -474,7 +474,7 @@ impl Engine {
         // in place of the vegetation.envelope placeholder.
         let grass = if d.grass {
             let field = stw_grass::load_field().map_err(|e| eprintln!("stw: ecology field for grass not loaded ({e}); steppe everywhere")).ok();
-            Some(stw_grass::Grass::new(gpu, &mut graph, terrain.clone(), field, stw_grass::GrassOpts::default()))
+            Some(stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default()))
         } else {
             None
         };
@@ -541,7 +541,7 @@ impl Engine {
             }
             m
         });
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -842,7 +842,7 @@ impl Engine {
             camera: v4(cam.pos),
             micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, 0.0, 0.0],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
-            trees: [self.trees.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {

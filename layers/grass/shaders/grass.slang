@@ -67,6 +67,7 @@ struct Profile
     float4 ground;    // rgb: interspace ground reflectance; w: clump density per m^2
     float4 canopy;    // rgb: mean visible clump reflectance; w: clump fill (porosity factor)
     float4 geom;      // (mean crown radius m, mean height m, mean transmittance, 0)
+    float4 cure;      // rgb: d(canopy reflectance) / d(cured share of leaves); w: 0
 };
 
 struct Clump
@@ -139,7 +140,8 @@ float explicit_weight(float d)
 }
 
 // ------------------------------------------------------------------ patch field
-// Planet-fixed patchiness at 17.6 m and 4.4 m (finest-unit shifts 13 and 11): integer value
+// Planet-fixed patchiness at 282, 70, 17.6 and 4.4 m (finest-unit shifts 17, 15, 13, 11;
+// the two large octaves since v11, so the far field is not one flat colour): integer value
 // noise (corner bytes from integer hashes, bilinear with 8-bit fractions), so placement
 // decisions are bit-identical everywhere (AGENTS rule 3). Mean 127.5.
 uint inoise8(uint2 u, uint shift, uint salt)
@@ -156,11 +158,11 @@ uint inoise8(uint2 u, uint shift, uint salt)
 }
 uint patch8(uint2 u, uint salt)
 {
-    return (2u * inoise8(u, 13u, salt) + inoise8(u, 11u, salt + 1u)) / 3u;
+    return (2u * inoise8(u, 17u, salt + 2u) + 2u * inoise8(u, 15u, salt + 3u) + 2u * inoise8(u, 13u, salt) + inoise8(u, 11u, salt + 1u)) / 7u;
 }
-// Density factor in 1/256 (mean 256): 0.35 to 1.65 of the profile density, so low patches
-// open bare-soil gaps and high ones close the canopy.
-uint patch_density256(uint p8) { return 90u + (p8 * 333u) / 255u; }
+// Density factor in 1/256 (mean about 256): 0.05 to 1.95 of the profile density, so low
+// patches open bare-soil gaps and high ones close the canopy.
+uint patch_density256(uint p8) { return 13u + (p8 * 486u) / 255u; }
 
 // The same field in float for the canopy (continuous; within tolerance of the integer one),
 // each octave faded to its mean where its cell is under 2 px (ADR 0010).
@@ -181,11 +183,15 @@ float patch_f(float2 f, float foot_units, uint salt)
     int2 fi = int2(floor(f));
     float2 fr2 = f - float2(fi);
     int2 absu = int2(fr.cell0.yz) * 64 + fi;
+    float k17 = saturate((131072.0 / foot_units - 2.0) / 2.0);
+    float k15 = saturate((32768.0 / foot_units - 2.0) / 2.0);
     float k13 = saturate((8192.0 / foot_units - 2.0) / 2.0);
     float k11 = saturate((2048.0 / foot_units - 2.0) / 2.0);
+    float n17 = lerp(127.5, fnoise(absu, fr2, 17u, salt + 2u), k17);
+    float n15 = lerp(127.5, fnoise(absu, fr2, 15u, salt + 3u), k15);
     float n13 = lerp(127.5, fnoise(absu, fr2, 13u, salt), k13);
     float n11 = lerp(127.5, fnoise(absu, fr2, 11u, salt + 1u), k11);
-    return (2.0 * n13 + n11) / 3.0;
+    return (2.0 * n17 + 2.0 * n15 + 2.0 * n13 + n11) / 7.0;
 }
 
 // ------------------------------------------------------------------ grass.place
@@ -430,7 +436,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         len = S.shape.x * hs * (0.5 + 0.7 * r4);
         w = S.shape.z * (0.75 + 0.5 * r6);
         lean0 = lerp(S.lean.x, S.lean.y, r5);
-        float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 0.6; // cured vs green patches
+        float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2; // cured vs green patches
         bool cured = r7 < saturate(S.cured.w + cure_bias);
         refl = cured ? S.cured.rgb : S.green.rgb;
         refl *= 0.8 + 0.4 * r8;
@@ -554,18 +560,42 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
     return fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky;
 }
 
+// Same, also returning the direct-sun part (for grass.surface's direct share).
+float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, float vis_sky, bool round, out float3 direct_part)
+{
+    float3 total = leaf_shade(n, t, v, R, T, vis_sun, vis_sky, round);
+    direct_part = total - leaf_shade(n, t, v, R, T, 0.0, vis_sky, round);
+    return total;
+}
+
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
 float tuft_vis_sun(float hf) { return lerp(0.55, 1.0, smoothstep(0.0, 0.6, hf)); }
 float tuft_vis_sky(float hf) { return lerp(0.60, 1.0, smoothstep(0.0, 0.8, hf)); }
 
+// Two targets: app.surface_ldr (terrain's forward-shade convention) and grass.surface, the
+// contract with the material resolve (same convention as trees_broadleaf.surface): blade
+// pixels rgb = shade, a = 1 + direct share (light.sun_vis scales that share); canopy pixels
+// a = coverage in [0, 1) (terrain detail is held back by it).
+struct GrassTargets
+{
+    float4 ldr : SV_Target0;
+    float4 surf : SV_Target1;
+}
+
 [shader("fragment")]
-float4 blade_fs(BladeOut i) : SV_Target
+GrassTargets blade_fs(BladeOut i)
 {
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
-    float3 lit = leaf_shade(normalize(i.n), normalize(i.t), v, i.refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5);
-    return float4(lit, 1.0);
+    float3 dp;
+    float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, i.refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
+    float ls = dot(lit, float3(0.2126, 0.7152, 0.0722));
+    float share = ls > 1e-6 ? saturate(dot(dp, float3(0.2126, 0.7152, 0.0722)) / ls) : 0.0;
+    GrassTargets o;
+    o.ldr = float4(lit, 1.0);
+    o.surf = float4(lit, 1.0 + share);
+    return o;
 }
 
 // ------------------------------------------------------------------ grass.canopy
@@ -599,8 +629,7 @@ float vnoise(float2 x)
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y) * 2.0 - 1.0;
 }
 
-[shader("fragment")]
-float4 canopy_fs(FsIn i) : SV_Target
+float4 canopy_main(FsIn i)
 {
     int2 px = int2(i.pos.xy);
     float depth = depth_tex.Load(int3(px, 0));
@@ -676,11 +705,14 @@ float4 canopy_fs(FsIn i) : SV_Target
     // Clump-scale patchiness of the residual canopy: the placement's own patch field (same
     // integer hashes, float bilinear), prefiltered by footprint so far pixels keep the mean.
     float patch;
+    float cure_bias;
     {
         float2 fl = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
         float foot_u = max(d / fr.anchor_rel.w * length(fr.l2f.xy), 1e-3); // finest units per px
         float pd = patch_f(fl, foot_u, 0x7a11u);
-        patch = (90.0 + pd * 333.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
+        patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
+        // cured vs green patches: the blades' per-clump bias (placement), linear in the share
+        cure_bias = (patch_f(fl, foot_u, 0x3c5eu) / 255.0 - 0.5) * 1.2;
     }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
@@ -713,7 +745,7 @@ float4 canopy_fs(FsIn i) : SV_Target
             bool round = (k & 1u) == 1u && P.t24.y != 0u;
             float tv = dot(tg, v);
             float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-            m += wk * leaf_shade(nn, tg, v, P.canopy.rgb, P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), round);
+            m += wk * leaf_shade(nn, tg, v, max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.0), P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), round);
             wsum += wk;
         }
         canopy_lit += wq * cq * m / max(wsum, 1e-4);
@@ -776,4 +808,13 @@ float4 canopy_fs(FsIn i) : SV_Target
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
     return float4(c, grass_share * fade);
+}
+
+[shader("fragment")]
+GrassTargets canopy_fs(FsIn i)
+{
+    GrassTargets o;
+    o.ldr = canopy_main(i);
+    o.surf = float4(0.0, 0.0, 0.0, min(o.ldr.a, 0.999));
+    return o;
 }

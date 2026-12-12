@@ -12,7 +12,13 @@
 //!
 //! Both raster passes write terrain's 8-bit forward-shade convention into [`SURFACE`] (the
 //! surface the app's material-resolve placeholder reads) and `grass.draw` writes
-//! `vis.depth`, so lighting, aerial perspective and exposure see the grass.
+//! `vis.depth`, so lighting, aerial perspective and exposure see the grass. They also write
+//! [`GRASS_SURFACE`] (Rgba16Float, cleared each frame), the contract with the material
+//! resolve: where a blade was drawn rgb = its shade (terrain's units) and a = 1 + the direct
+//! sun's share of it (light.sun_vis scales that share), the same convention as
+//! `trees_broadleaf.surface`; where only the canopy was drawn a = its coverage in [0, 1).
+//! Ground detail (terrain-micro, materials) belongs to the ground, so the resolve must not
+//! apply it to blade pixels and must scale it down by the canopy coverage.
 //!
 //! CPU per frame: the uniform, plus on anchor moves (every ~9 m) a 256 x 256 height grid
 //! from terrain's `height_at_key` and two ecology windows from `community_at`.
@@ -41,6 +47,9 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/grass.spv"));
 /// The 8-bit forward-shaded surface (terrain.color's sampled copy) that the app's
 /// material-resolve placeholder turns into radiance. Grass writes it in the same convention.
 pub const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
+/// Grass's surface contract with the material resolve (see the crate docs).
+pub const GRASS_SURFACE: ResourceId = ResourceId::Shared("grass.surface");
+pub const GRASS_SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub const VIS_DEPTH: ResourceId = stw_render_core::vis::VIS_DEPTH;
 pub const CLUMPS: ResourceId = ResourceId::Shared("grass.clumps");
 pub const ARGS: ResourceId = ResourceId::Shared("grass.args");
@@ -196,10 +205,25 @@ impl Grass {
     /// Adds `grass.place`, `grass.canopy` and `grass.draw` to `graph`. Register after the
     /// pass that writes [`SURFACE`] and `vis.depth` (the app's terrain bridge) and before
     /// anything that reads them. `field`: ecology's community field (None: the steppe
-    /// profile everywhere).
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Option<CommunityField>, opts: GrassOpts) -> Self {
+    /// profile everywhere). `width` x `height`: the frame size, for [`GRASS_SURFACE`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, terrain: Arc<Terrain>, field: Option<CommunityField>, opts: GrassOpts) -> Self {
         use wgpu::util::DeviceExt;
         let d = &gpu.device;
+        graph.import_texture(
+            GRASS_SURFACE,
+            d.create_texture(&wgpu::TextureDescriptor {
+                label: Some(GRASS_SURFACE.name()),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: GRASS_SURFACE_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        );
         let module = gpu.shader_module("stw-grass", SPIRV);
         let frame_buf = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some("grass.frame"),
@@ -556,7 +580,9 @@ impl Pass for PlacePass {
     }
 }
 
-const SURFACE_LOAD: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
+// The canopy runs first and clears grass.surface; the blades load it.
+const CANOPY_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: Some(wgpu::Color::TRANSPARENT) }];
+const DRAW_TARGETS: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }, ColorTarget { id: GRASS_SURFACE, clear: None }];
 
 struct CanopyPass {
     shared: Rc<RefCell<Shared>>,
@@ -578,11 +604,14 @@ impl CanopyPass {
                 module: m,
                 entry_point: Some("canopy_fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: stw_terrain::gpu::COLOR_FORMAT,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::COLOR,
-                })],
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: stw_terrain::gpu::COLOR_FORMAT,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::COLOR,
+                    }),
+                    Some(wgpu::ColorTargetState { format: GRASS_SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ],
             }),
             multiview_mask: None,
             cache: None,
@@ -598,7 +627,7 @@ impl Pass for CanopyPass {
         // canopy first, then the blades over it.
         PassDesc {
             name: PASS_CANOPY,
-            kind: PassKind::Raster(RasterTargets { color: SURFACE_LOAD, depth: None }),
+            kind: PassKind::Raster(RasterTargets { color: CANOPY_TARGETS, depth: None }),
             reads: &[VIS_DEPTH],
             writes: &[VIS_DEPTH],
             max_dispatches: 1,
@@ -654,7 +683,10 @@ impl DrawPass {
                         module: m,
                         entry_point: Some("blade_fs"),
                         compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                        targets: &[
+                            Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                            Some(wgpu::ColorTargetState { format: GRASS_SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                        ],
                     }),
                     multiview_mask: None,
                     cache: None,
@@ -669,7 +701,7 @@ impl Pass for DrawPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
             name: PASS_DRAW,
-            kind: PassKind::Raster(RasterTargets { color: SURFACE_LOAD, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
             reads: &[CLUMPS, ARGS],
             writes: &[],
             max_dispatches: 4,

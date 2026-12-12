@@ -137,7 +137,8 @@ pub struct ResolveParams {
     pub micro: [f32; 4],
     /// x: 1 mixes `snow_ice.surface` over terrain's shade (`--snow`, snow-ice-0001).
     pub snow: [f32; 4],
-    /// x: 1 shades `trees_broadleaf.surface` where a tree was drawn (`--trees`).
+    /// x: 1 shades `trees_broadleaf.surface` where a tree was drawn (`--trees`);
+    /// y: 1 reads `grass.surface` (`--grass`).
     pub trees: [f32; 4],
 }
 
@@ -154,6 +155,10 @@ pub struct ResolveParams {
 /// `terrain_micro.material.a >= 0` the albedo is terrain's (shade over its own weights)
 /// times the ground's albedo ratio, shaded with the ground's normal, and the direct sun
 /// is times the ground's sun factor. Without it, 1 x 1 stand-ins are bound instead.
+///
+/// With `--grass` it reads `grass.surface` (see `stw_grass`): blade pixels are shaded from
+/// grass's own shade like trees (no ground detail, no depth-derivative normal), and canopy
+/// pixels apply the ground detail only to the uncovered fraction.
 pub struct SurfaceResolve {
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
@@ -167,12 +172,14 @@ pub struct SurfaceResolve {
     mat_stand_in: Option<wgpu::TextureView>,
     /// `--trees`: `trees_broadleaf.surface` comes from the graph (else the stand-in).
     trees: bool,
+    /// `--grass`: `grass.surface` comes from the graph (else the stand-in).
+    grass: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees || !grass).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -186,14 +193,15 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees),
+            reads: resolve_reads(micro, snow, materials, trees, grass),
             trees,
+            grass,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -206,6 +214,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool) -> &'sta
     }
     if trees {
         v.push(stw_trees_broadleaf::SURFACE);
+    }
+    if grass {
+        v.push(stw_grass::GRASS_SURFACE);
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -242,6 +253,10 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => v,
                 _ => r.view(stw_trees_broadleaf::SURFACE),
             };
+            let gr = match (self.grass, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_grass::GRASS_SURFACE),
+            };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -256,6 +271,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(ma) },
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(mn) },
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
+                    wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

@@ -28,7 +28,7 @@ struct ResolveParams
     float4 camera;          // xyz: camera ECEF (f32)
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
-    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees)
+    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
@@ -57,6 +57,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
     return true;
 }
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
+[[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: blade shade, 1 + direct share; canopy: a = coverage < 1
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -82,6 +83,19 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
             return float4(tr.rgb * (1.0 - (tr.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
         }
+    }
+    // grass-0002: a blade is shaded by grass itself (like a tree); the canopy covers a
+    // fraction of a ground pixel, and ground detail applies only to the rest.
+    float grass_cov = 0.0;
+    if (rp.trees.y > 0.5)
+    {
+        float4 gs = grass_surface.Load(int3(px, 0));
+        if (gs.a >= 1.0)
+        {
+            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+            return float4(gs.rgb * (1.0 - (gs.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
+        }
+        grass_cov = gs.a;
     }
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
     if (rp.snow.x > 0.5)
@@ -124,6 +138,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up));
         f = ratio * num / max(den, 1e-6);
+        if (grass_cov > 0.0)
+        {
+            // the grass-covered part: light.sun_vis only, at the ground normal
+            float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
+            float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
+            float3 g = select(s + k > 1e-6, (s * v + k) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
+            f = lerp(f, g, grass_cov);
+        }
     }
     else if (rp.scale.w > 0.5)
     {

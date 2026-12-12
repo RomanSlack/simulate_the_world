@@ -19,7 +19,7 @@ pub struct SpeciesGpu {
     pub count: [u32; 4],
 }
 
-/// Matches `Profile` in shaders/grass.slang (96 bytes).
+/// Matches `Profile` in shaders/grass.slang (112 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ProfileGpu {
@@ -29,6 +29,9 @@ pub struct ProfileGpu {
     pub ground: [f32; 4],
     pub canopy: [f32; 4],
     pub geom: [f32; 4],
+    /// rgb: change of `canopy` per unit change of every species' cured share (the canopy's
+    /// cured vs green patches); w: 0.
+    pub cure: [f32; 4],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -132,6 +135,13 @@ pub fn species_gpu() -> Vec<SpeciesGpu> {
 }
 
 /// Mean leaf reflectance a clump shows: leaves (green and cured) and culms by their counts.
+/// d(clump_reflectance) / d(cured_share).
+pub fn clump_cure_slope(s: &Species) -> [f32; 3] {
+    let nl = s.leaves as f32 * s.leaf_m * s.width_m;
+    let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
+    std::array::from_fn(|c| (s.cured[c] - s.green[c]) * nl / (nl + nc))
+}
+
 pub fn clump_reflectance(s: &Species) -> [f32; 3] {
     let nl = s.leaves as f32 * s.leaf_m * s.width_m;
     let nc = s.culms as f32 * s.culm_m * s.width_m * 0.45 * 1.4;
@@ -152,6 +162,7 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
             let mut acc = 0.0f32;
             let (mut r, mut h, mut t, mut lean, mut round) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
             let mut refl = [0.0f32; 3];
+            let mut cure = [0.0f32; 3];
             let mut wsum = 0.0f32;
             for (k, (code, share)) in p.slots.iter().enumerate() {
                 acc += share / total;
@@ -168,8 +179,10 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 lean += wk * 0.5 * (s.lean[0] + s.lean[1]) * (1.0 + 0.5 * s.droop);
                 round += wk * s.involute as u32 as f32;
                 let cr = clump_reflectance(s);
+                let cs = clump_cure_slope(s);
                 for c in 0..3 {
                     refl[c] += wk * a * cr[c];
+                    cure[c] += wk * a * cs[c];
                 }
                 wsum += wk * a;
             }
@@ -182,6 +195,7 @@ pub fn profiles_gpu(cell_area_m2: f64) -> Vec<ProfileGpu> {
                 ground: [p.ground[0], p.ground[1], p.ground[2], p.density],
                 canopy: [refl[0] / wsum, refl[1] / wsum, refl[2] / wsum, 0.5],
                 geom: [r, h / wsum, t, lean],
+                cure: [cure[0] / wsum, cure[1] / wsum, cure[2] / wsum, 0.0],
             }
         })
         .collect()

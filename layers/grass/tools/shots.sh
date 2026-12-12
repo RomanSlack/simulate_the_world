@@ -7,6 +7,8 @@
 #   south   eye 1.7 m, heading 180, pitch -1 (down the valley)
 #   m100    eye 100 m, heading 156, pitch -12 (the 100 m view)
 #   w1..w4  eye 1.7 m, headings 100 215 265 320, pitch -2 (extra standing views for the judge set)
+#   full    the stand view with the owner's full profile (--clouds --trees --materials
+#           analytic): regression still for ground detail leaking onto grass (v9 on main)
 # Writes OUT_DIR/<view>.png. Needs a release build of stw-app in $CARGO_TARGET_DIR.
 set -euo pipefail
 OUT=$1; shift
@@ -34,5 +36,6 @@ for v in ${VIEWS:-feet stand south m100}; do
     w2) run w2 215 -2 1.7 "$@" ;;
     w3) run w3 265 -2 1.7 "$@" ;;
     w4) run w4 320 -2 1.7 "$@" ;;
+    full) run full 156 2 1.7 "$@" --clouds --trees --materials analytic ;;
   esac
 done
