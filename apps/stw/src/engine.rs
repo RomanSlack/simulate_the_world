@@ -422,6 +422,9 @@ pub struct Engine {
     taa: Option<wgpu::Buffer>,
     taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
+    /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
+    /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
+    taa_tune: [f32; 4],
 }
 
 /// Halton(2, 3) sub-pixel offsets (pixels, -0.5..0.5), 8 per cycle (UE4's TAA sequence
@@ -725,6 +728,10 @@ impl Engine {
             taa,
             taa_prev: None,
             taa_reset: true,
+            taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
+                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
+                [v[0], v[1], v[2], v[3]]
+            }),
         })
     }
 
@@ -1061,8 +1068,9 @@ impl Engine {
                 vp_jit: m(vp),
                 inv_vp_jit: m(vp.inverse()),
                 vp_prev: m(vp_prev),
-                delta: [delta.x as f32, delta.y as f32, delta.z as f32, 0.0],
-                params: [0.1, reset, self.width as f32, self.height as f32],
+                delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
+                params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
+                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));
