@@ -10,7 +10,15 @@
 // Derived from the S2 face frames by key::neighbor_table() in Rust (a test
 // fails if this literal goes stale). Entry for face * 4 + dir:
 // nface | swap << 3 | flip << 4 | edge_max << 5 | rot << 6.
-static const uint NEIGHBOR_TABLE[24] = { 37u, 9u, 218u, 116u, 253u, 83u, 2u, 40u, 33u, 11u, 220u, 112u, 249u, 85u, 4u, 42u, 35u, 13u, 216u, 114u, 251u, 81u, 0u, 44u };
+// Packed four entries per word (entry face * 4 + dir is byte dir of word face) and read
+// with selects, not a static const array: a runtime-indexed array becomes a function-scope
+// copy at every use, zero-initialised per invocation (render-core-0013).
+// NEIGHBOR_WORDS = { 0x74da0925u, 0x280253fdu, 0x70dc0b21u, 0x2a0455f9u, 0x72d80d23u, 0x2c0051fbu }
+uint neighbor_entry(uint face, uint dir)
+{
+    uint w = face == 0u ? 0x74da0925u : (face == 1u ? 0x280253fdu : (face == 2u ? 0x70dc0b21u : (face == 3u ? 0x2a0455f9u : (face == 4u ? 0x72d80d23u : 0x2c0051fbu))));
+    return (w >> (8u * dir)) & 0xffu;
+}
 
 // Directions, numbered like S2 EdgeNeighbors: S (j-1), E (i+1), N (j+1), W (i-1).
 static const uint DIR_S = 0u;
@@ -89,7 +97,7 @@ CellKey key_neighbor(CellKey k, uint dir, out uint rot)
         else r.i = k.i - 1u;
         return r;
     }
-    uint e = NEIGHBOR_TABLE[k.face * 4u + dir];
+    uint e = neighbor_entry(k.face, dir);
     uint par = (dir == DIR_E || dir == DIR_W) ? k.j : k.i;
     if (((e >> 4u) & 1u) != 0u) par = nmax - par;
     uint cross = (((e >> 5u) & 1u) != 0u) ? nmax : 0u;
@@ -174,12 +182,19 @@ float rand01(uint s)
 // The cell around a cube corner has 3 lattice points; the missing diagonal
 // gets the virtual gradient (-g_x.x, -g_y.y) anchored at the cube corner.
 
-static const float2 GRAD16[16] = {
-    float2(1.0, 0.0), float2(0.9238795, 0.38268343), float2(0.70710677, 0.70710677), float2(0.38268343, 0.9238795),
-    float2(0.0, 1.0), float2(-0.38268343, 0.9238795), float2(-0.70710677, 0.70710677), float2(-0.9238795, 0.38268343),
-    float2(-1.0, 0.0), float2(-0.9238795, -0.38268343), float2(-0.70710677, -0.70710677), float2(-0.38268343, -0.9238795),
-    float2(0.0, -1.0), float2(0.38268343, -0.9238795), float2(0.70710677, -0.70710677), float2(0.9238795, -0.38268343)
-};
+// Gradient k of src/noise.rs GRAD16: (cos, sin) of k x 22.5 deg, the same f32 values as
+// the Rust table, built with selects (render-core-0013: no runtime-indexed static const
+// arrays). Quarter j = k & 3 in the first quadrant, rotated by (k >> 2) x 90 deg; the zero
+// component of j = 0 stays +0.0 as in the table.
+float2 grad16(uint k)
+{
+    uint j = k & 3u;
+    float bx = j == 0u ? 1.0 : (j == 1u ? 0.9238795 : (j == 2u ? 0.70710677 : 0.38268343));
+    float by = j == 0u ? 0.0 : (j == 1u ? 0.38268343 : (j == 2u ? 0.70710677 : 0.9238795));
+    float nby = j == 0u ? 0.0 : -by;
+    uint q = (k >> 2u) & 3u;
+    return q == 0u ? float2(bx, by) : (q == 1u ? float2(nby, bx) : (q == 2u ? float2(-bx, nby) : float2(by, -bx)));
+}
 static const float NOISE_NORM = 1.4142135;
 static const uint NOISE_TAG = 65536u; // reserved upper bits of key word 0
 static const float E_ABS = 0.249008;
@@ -300,10 +315,10 @@ float3 gnoise(LatticePoint p, uint w, uint3 s)
     uint ib = mb ? 0u : noise_corner_grad(p.face, level, ixp, iyp - 1u, ox1, oy0, s);
     uint ic = mc ? 0u : noise_corner_grad(p.face, level, ixp - 1u, iyp, ox0, oy1, s);
     uint id = md ? 0u : noise_corner_grad(p.face, level, ixp, iyp, ox1, oy1, s);
-    float2 ga = GRAD16[ia];
-    float2 gb = GRAD16[ib];
-    float2 gc = GRAD16[ic];
-    float2 gd = GRAD16[id];
+    float2 ga = grad16(ia);
+    float2 gb = grad16(ib);
+    float2 gc = grad16(ic);
+    float2 gd = grad16(id);
     float2 aa = float2(0.0, 0.0);
     float2 ab = float2(1.0, 0.0);
     float2 ac = float2(0.0, 1.0);
@@ -368,14 +383,15 @@ float3 fbm_term(uint4 ls, LatticePoint p, uint w, float amp, uint transform, uin
 // offset binary (x + 2^31) plus a per-octave random integer offset, wrapping;
 // then the 2D dual-lattice arithmetic per axis, indices mod 2^(32 - w).
 
-static const float3 GRAD12[12] = {
-    float3(0.70710677, 0.70710677, 0.0), float3(-0.70710677, 0.70710677, 0.0),
-    float3(0.70710677, -0.70710677, 0.0), float3(-0.70710677, -0.70710677, 0.0),
-    float3(0.70710677, 0.0, 0.70710677), float3(-0.70710677, 0.0, 0.70710677),
-    float3(0.70710677, 0.0, -0.70710677), float3(-0.70710677, 0.0, -0.70710677),
-    float3(0.0, 0.70710677, 0.70710677), float3(0.0, -0.70710677, 0.70710677),
-    float3(0.0, 0.70710677, -0.70710677), float3(0.0, -0.70710677, -0.70710677)
-};
+// Gradient k of src/noise3.rs GRAD12: the 12 cube-edge directions, built with selects
+// (render-core-0013: no runtime-indexed static const arrays). Bit 0 of k is the sign of the
+// first non-zero axis, bit 1 the second; k / 4 picks the zero axis (z, y, x).
+float3 grad12(uint k)
+{
+    float s1 = (k & 1u) != 0u ? -0.70710677 : 0.70710677;
+    float s2 = (k & 2u) != 0u ? -0.70710677 : 0.70710677;
+    return k < 4u ? float3(s1, s2, 0.0) : (k < 8u ? float3(s1, 0.0, s2) : float3(0.0, s1, s2));
+}
 static const float NOISE3_NORM = 1.597;
 static const uint NOISE3_TAG = 131072u; // bit 17 of key word 0
 static const float E3_ABS = 0.248626;
@@ -423,14 +439,14 @@ float4 gnoise3(LatticePoint3 p, uint w, OctaveSeed3 s)
     uint3 hi = uint3(noise_high_index(c.x, w), noise_high_index(c.y, w), noise_high_index(c.z, w));
     uint3 i0 = (hi - 1u) & mask;
     uint3 i1 = hi & mask;
-    float3 g0 = GRAD12[noise3_grad_index(uint3(i0.x, i0.y, i0.z), s)];
-    float3 g1 = GRAD12[noise3_grad_index(uint3(i1.x, i0.y, i0.z), s)];
-    float3 g2 = GRAD12[noise3_grad_index(uint3(i0.x, i1.y, i0.z), s)];
-    float3 g3 = GRAD12[noise3_grad_index(uint3(i1.x, i1.y, i0.z), s)];
-    float3 g4 = GRAD12[noise3_grad_index(uint3(i0.x, i0.y, i1.z), s)];
-    float3 g5 = GRAD12[noise3_grad_index(uint3(i1.x, i0.y, i1.z), s)];
-    float3 g6 = GRAD12[noise3_grad_index(uint3(i0.x, i1.y, i1.z), s)];
-    float3 g7 = GRAD12[noise3_grad_index(uint3(i1.x, i1.y, i1.z), s)];
+    float3 g0 = grad12(noise3_grad_index(uint3(i0.x, i0.y, i0.z), s));
+    float3 g1 = grad12(noise3_grad_index(uint3(i1.x, i0.y, i0.z), s));
+    float3 g2 = grad12(noise3_grad_index(uint3(i0.x, i1.y, i0.z), s));
+    float3 g3 = grad12(noise3_grad_index(uint3(i1.x, i1.y, i0.z), s));
+    float3 g4 = grad12(noise3_grad_index(uint3(i0.x, i0.y, i1.z), s));
+    float3 g5 = grad12(noise3_grad_index(uint3(i1.x, i0.y, i1.z), s));
+    float3 g6 = grad12(noise3_grad_index(uint3(i0.x, i1.y, i1.z), s));
+    float3 g7 = grad12(noise3_grad_index(uint3(i1.x, i1.y, i1.z), s));
     float3 f = float3(noise_fraction(c.x, w, p.sub.x), noise_fraction(c.y, w, p.sub.y), noise_fraction(c.z, w, p.sub.z));
     float v0 = noise3_dot(g0, f, 0.0, 0.0, 0.0);
     float v1 = noise3_dot(g1, f, 1.0, 0.0, 0.0);

@@ -104,17 +104,19 @@ float3 shadow_chroma(float3 y)
 
 // Measured renderings (pass.rs PHONE_CURVE, CAMERA_CURVE and their saturations): linear
 // display value at log2(signal / metered level) = -9 .. 5.
-static const float PHONE_CURVE[15] = { 0.0001, 0.00012, 0.00023, 0.00025, 0.00034, 0.00078, 0.00324, 0.01465,
-                                       0.0541, 0.1451, 0.25668, 0.3648, 0.50086, 0.67348, 0.84608 };
-static const float CAMERA_CURVE[15] = { 0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697,
-                                        0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906 };
 static const float PHONE_SATURATION = 1.481;
 static const float CAMERA_SATURATION = 0.984;
 static const float ISO_METER_FRACTION = 0.104; // q K / 78: metered level, fraction of saturation
 
+// PHONE_CURVE = { 0.0001, 0.00012, 0.00023, 0.00025, 0.00034, 0.00078, 0.00324, 0.01465, 0.0541, 0.1451, 0.25668, 0.3648, 0.50086, 0.67348, 0.84608 }
+// CAMERA_CURVE = { 0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697, 0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906 }
+// Knot i of either curve, read with a select tree rather than a runtime-indexed static const
+// array (those became function-scope copies zero-initialised per pixel: render-core-0013).
 float curve_at(bool phone, int i)
 {
-    return phone ? PHONE_CURVE[i] : CAMERA_CURVE[i];
+    float p = (i <= 7 ? (i <= 3 ? (i <= 1 ? (i <= 0 ? 0.0001 : 0.00012) : (i <= 2 ? 0.00023 : 0.00025)) : (i <= 5 ? (i <= 4 ? 0.00034 : 0.00078) : (i <= 6 ? 0.00324 : 0.01465))) : (i <= 11 ? (i <= 9 ? (i <= 8 ? 0.0541 : 0.1451) : (i <= 10 ? 0.25668 : 0.3648)) : (i <= 13 ? (i <= 12 ? 0.50086 : 0.67348) : 0.84608)));
+    float c = (i <= 7 ? (i <= 3 ? (i <= 1 ? (i <= 0 ? 0.00005 : 0.00042) : (i <= 2 ? 0.00092 : 0.00096)) : (i <= 5 ? (i <= 4 ? 0.00129 : 0.00289) : (i <= 6 ? 0.00624 : 0.01697))) : (i <= 11 ? (i <= 9 ? (i <= 8 ? 0.05384 : 0.15301) : (i <= 10 ? 0.34733 : 0.60596)) : (i <= 13 ? (i <= 12 ? 0.76893 : 0.83494) : 0.89906)));
+    return phone ? p : c;
 }
 
 // Interpolated in log-log; linear below the first knot, up to 1 at log2 x = 6.

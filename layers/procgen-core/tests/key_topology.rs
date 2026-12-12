@@ -3,11 +3,11 @@
 //! for levels 31 and 32. Metric: `procgen-core/key_topology_s2_mismatch`.
 
 use s2::cellid::CellID;
-use stw_procgen_core::key::{FACE_UNITS, ORPHAN_CORNERS, fold_rot, neighbor_table};
-use stw_procgen_core::{CellKey, Dir, canonicalize};
+use stw_procgen_core::key::{fold_rot, neighbor_table, FACE_UNITS, ORPHAN_CORNERS};
+use stw_procgen_core::{canonicalize, CellKey, Dir};
 
 mod common;
-use common::{Rng, random_key, table_neighbor};
+use common::{random_key, table_neighbor, Rng};
 
 fn oracle(k: &CellKey) -> CellID {
     let sh = 30 - k.level as u32;
@@ -213,15 +213,38 @@ fn levels_31_and_32_are_consistent() {
 
 #[test]
 fn neighbor_table_matches_shader_literal() {
-    // The literal in shaders/procgen.slang must equal the derived table.
+    // The packed literal in shaders/procgen.slang must equal the derived table (entry
+    // face * 4 + dir is byte dir of word face), and so must the selects that read it.
     let src = include_str!("../shaders/procgen.slang");
     let t = neighbor_table();
-    let flat: Vec<String> = t.iter().flatten().map(|v| format!("{v}u")).collect();
-    let literal = flat.join(", ");
+    let words: Vec<u32> = t
+        .iter()
+        .map(|f| {
+            f.iter()
+                .enumerate()
+                .fold(0u32, |w, (d, &v)| w | v << (8 * d))
+        })
+        .collect();
+    let literal = words
+        .iter()
+        .map(|w| format!("0x{w:08x}u"))
+        .collect::<Vec<_>>()
+        .join(", ");
     assert!(
-        src.contains(&literal),
-        "NEIGHBOR_TABLE in procgen.slang is stale; expected: {literal}"
+        src.contains(&format!("NEIGHBOR_WORDS = {{ {literal} }}")),
+        "NEIGHBOR_WORDS in procgen.slang is stale; expected: {literal}"
     );
+    for (f, w) in words.iter().enumerate() {
+        let sel = if f < 5 {
+            format!("face == {f}u ? 0x{w:08x}u")
+        } else {
+            format!(": 0x{w:08x}u)")
+        };
+        assert!(
+            src.contains(&sel),
+            "neighbor_entry word {f} in procgen.slang is stale"
+        );
+    }
 }
 
 fn canon_all_reps(face: u8, i: u64, j: u64) -> Vec<(u8, u32, u32)> {

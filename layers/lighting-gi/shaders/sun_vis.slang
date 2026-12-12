@@ -289,7 +289,7 @@ float cascade_vis(uint k, float3 p, float3 n, float2 rot, float dlo, float dhi, 
         float2 b = floor(f);
         float2 w = f - b;
         int2 t = int2(b);
-        float lit[4];
+        float4 lit;
         [ForceUnroll]
         for (int j = 0; j < 4; j++)
         {
@@ -297,7 +297,7 @@ float cascade_vis(uint k, float3 p, float3 n, float2 rot, float dlo, float dhi, 
             float2 off = float2(tj) + 0.5 - float2(u, v);
             lit[j] = occludes(cascade_depth(c, tj), zb + dot(grad, off), c.info.y, dlo, dhi) ? 0.0 : 1.0;
         }
-        float s = lerp(lerp(lit[0], lit[1], w.x), lerp(lit[2], lit[3], w.x), w.y);
+        float s = lerp(lerp(lit.x, lit.y, w.x), lerp(lit.z, lit.w, w.x), w.y);
         acc += tap.z * s;
         wsum += tap.z;
     }
@@ -501,24 +501,28 @@ float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitte
 // (GTAO slice integral, Jimenez et al. 2016). Unoccluded with n = up gives 1; a flat
 // horizon gives (1 + n.up) / 2. `occ_sun`: the occluded part's mean sun cosine on the
 // occluding slopes (modelled as 45 deg walls facing the pixel), for the bounce term.
-static const float2 SECTOR_CS[16] = {
-    float2(1.00000000, 0.00000000),
-    float2(0.92387953, 0.38268343),
-    float2(0.70710678, 0.70710678),
-    float2(0.38268343, 0.92387953),
-    float2(0.00000000, 1.00000000),
-    float2(-0.38268343, 0.92387953),
-    float2(-0.70710678, 0.70710678),
-    float2(-0.92387953, 0.38268343),
-    float2(-1.00000000, 0.00000000),
-    float2(-0.92387953, -0.38268343),
-    float2(-0.70710678, -0.70710678),
-    float2(-0.38268343, -0.92387953),
-    float2(-0.00000000, -1.00000000),
-    float2(0.38268343, -0.92387953),
-    float2(0.70710678, -0.70710678),
-    float2(0.92387953, -0.38268343)
-};
+// (cos, sin) of sector k's azimuth k x 22.5 deg. A function of constants, not a static
+// const array: a runtime-indexed array became a zero-initialised function-scope copy at
+// every use (render-core-0013).
+float2 sector_cs(uint k)
+{
+    if (k == 0u) return float2(1.00000000, 0.00000000);
+    if (k == 1u) return float2(0.92387953, 0.38268343);
+    if (k == 2u) return float2(0.70710678, 0.70710678);
+    if (k == 3u) return float2(0.38268343, 0.92387953);
+    if (k == 4u) return float2(0.00000000, 1.00000000);
+    if (k == 5u) return float2(-0.38268343, 0.92387953);
+    if (k == 6u) return float2(-0.70710678, 0.70710678);
+    if (k == 7u) return float2(-0.92387953, 0.38268343);
+    if (k == 8u) return float2(-1.00000000, 0.00000000);
+    if (k == 9u) return float2(-0.92387953, -0.38268343);
+    if (k == 10u) return float2(-0.70710678, -0.70710678);
+    if (k == 11u) return float2(-0.38268343, -0.92387953);
+    if (k == 12u) return float2(-0.00000000, -1.00000000);
+    if (k == 13u) return float2(0.38268343, -0.92387953);
+    if (k == 14u) return float2(0.70710678, -0.70710678);
+    return float2(0.92387953, -0.38268343);
+}
 
 // One sector of the cosine-weighted sky visibility of normal n (unit) under horizon
 // elevation h at azimuth (north, east) direction cs: the visible arc from max(h, the
@@ -597,29 +601,52 @@ float far_sector(HorizonDesc d, float2 tc, uint k, float fx)
     return lerp(lerp(h00, h10, w.x), lerp(h01, h11, w.x), w.y);
 }
 
+// 16 horizon elevations as four float4 (sectors 4 i .. 4 i + 3 in h.q[i] order a, b, c, e).
+// No arrays: function-scope arrays are zero-initialised per invocation (render-core-0013).
+struct Horizon16
+{
+    float4 a, b, c, e;
+};
+
+float hz_get(Horizon16 h, uint k)
+{
+    float4 q = k < 4u ? h.a : (k < 8u ? h.b : (k < 12u ? h.c : h.e));
+    uint j = k & 3u;
+    return j == 0u ? q.x : (j == 1u ? q.y : (j == 2u ? q.z : q.w));
+}
+
+// The two sector elevations packed in one horizon word.
+float2 hz_word(uint word)
+{
+    return float2(float(word & 0xffffu) / 65535.0 * PI - 0.5 * PI, float(word >> 16u) / 65535.0 * PI - 0.5 * PI);
+}
+
 // All 16 far horizon elevations at texel coordinate tc, bilinear over texels (each texel's
 // 8 words read once).
-void far_all(HorizonDesc d, float2 tc, out float h[16])
+Horizon16 far_all(HorizonDesc d, float2 tc)
 {
     float2 f = tc - 0.5;
     float2 b = floor(f);
     float2 w = f - b;
     int2 t = int2(b);
     int s = int(d.axis_v.w);
-    float wt[4] = { (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y), (1.0 - w.x) * w.y, w.x * w.y };
-    [unroll] for (uint k = 0u; k < 16u; k++)
-        h[k] = 0.0;
-    [unroll] for (uint c = 0u; c < 4u; c++)
+    float4 wt = float4((1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y), (1.0 - w.x) * w.y, w.x * w.y);
+    Horizon16 h;
+    h.a = float4(0.0, 0.0, 0.0, 0.0);
+    h.b = h.a;
+    h.c = h.a;
+    h.e = h.a;
+    [ForceUnroll] for (uint c = 0u; c < 4u; c++)
     {
         int2 q = clamp(t + int2(int(c & 1u), int(c >> 1u)), int2(0, 0), int2(s - 1, s - 1));
         uint base = ((d.slot.x * uint(s) + uint(q.y)) * uint(s) + uint(q.x)) * 8u;
-        [unroll] for (uint wd = 0u; wd < 8u; wd++)
-        {
-            uint word = horizon_pages[base + wd];
-            h[2u * wd] += wt[c] * (float(word & 0xffffu) / 65535.0 * PI - 0.5 * PI);
-            h[2u * wd + 1u] += wt[c] * (float(word >> 16u) / 65535.0 * PI - 0.5 * PI);
-        }
+        float wc = wt[c];
+        h.a += wc * float4(hz_word(horizon_pages[base + 0u]), hz_word(horizon_pages[base + 1u]));
+        h.b += wc * float4(hz_word(horizon_pages[base + 2u]), hz_word(horizon_pages[base + 3u]));
+        h.c += wc * float4(hz_word(horizon_pages[base + 4u]), hz_word(horizon_pages[base + 5u]));
+        h.e += wc * float4(hz_word(horizon_pages[base + 6u]), hz_word(horizon_pages[base + 7u]));
     }
+    return h;
 }
 
 struct HorizonOut
@@ -695,33 +722,41 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
             if (wf < 1.0)
                 h = lerp(far_sector(dc, tcc, k, 0.0), h, wf);
             if (sky_near)
-                h = max(h, near_march(ns, dn, north * SECTOR_CS[k].x + east * SECTOR_CS[k].y, su.sky.y, jitter, -0.5 * PI, 0.0));
-            o.sky += sky_sector(h, SECTOR_CS[k], n_up, up, north, east, l);
+                h = max(h, near_march(ns, dn, north * sector_cs(k).x + east * sector_cs(k).y, su.sky.y, jitter, -0.5 * PI, 0.0));
+            o.sky += sky_sector(h, sector_cs(k), n_up, up, north, east, l);
         }
         return o;
     }
-    float hs[16];
-    far_all(d, tc, hs);
+    Horizon16 hs = far_all(d, tc);
     if (wf < 1.0)
     {
-        float hc[16];
-        far_all(dc, tcc, hc);
-        [unroll] for (uint k = 0u; k < 16u; k++)
-            hs[k] = lerp(hc[k], hs[k], wf);
+        Horizon16 hc = far_all(dc, tcc);
+        hs.a = lerp(hc.a, hs.a, wf);
+        hs.b = lerp(hc.b, hs.b, wf);
+        hs.c = lerp(hc.c, hs.c, wf);
+        hs.e = lerp(hc.e, hs.e, wf);
     }
     if (sky_near)
     {
-        float hn8[8];
-        [unroll] for (uint j = 0u; j < 8u; j++)
-            hn8[j] = near_march(ns, dn, north * SECTOR_CS[2u * j].x + east * SECTOR_CS[2u * j].y, su.sky.y, jitter, -0.5 * PI, 0.0);
-        [unroll] for (uint j = 0u; j < 8u; j++)
+        // Near horizons of the 8 even sectors (n0: sectors 0, 2, 4, 6; n1: 8, 10, 12, 14);
+        // each odd sector takes the mean of its two even neighbours.
+        float4 n0, n1;
+        [ForceUnroll] for (uint j = 0u; j < 4u; j++)
         {
-            hs[2u * j] = max(hs[2u * j], hn8[j]);
-            hs[2u * j + 1u] = max(hs[2u * j + 1u], 0.5 * (hn8[j] + hn8[(j + 1u) & 7u]));
+            n0[j] = near_march(ns, dn, north * sector_cs(2u * j).x + east * sector_cs(2u * j).y, su.sky.y, jitter, -0.5 * PI, 0.0);
+            n1[j] = near_march(ns, dn, north * sector_cs(2u * j + 8u).x + east * sector_cs(2u * j + 8u).y, su.sky.y, jitter, -0.5 * PI, 0.0);
         }
+        float4 n0r = float4(n0.yzw, n1.x); // the next even sector after each of n0
+        float4 n1r = float4(n1.yzw, n0.x);
+        float4 m0 = 0.5 * (n0 + n0r);
+        float4 m1 = 0.5 * (n1 + n1r);
+        hs.a = max(hs.a, float4(n0.x, m0.x, n0.y, m0.y));
+        hs.b = max(hs.b, float4(n0.z, m0.z, n0.w, m0.w));
+        hs.c = max(hs.c, float4(n1.x, m1.x, n1.y, m1.y));
+        hs.e = max(hs.e, float4(n1.z, m1.z, n1.w, m1.w));
     }
-    [unroll] for (uint k = 0u; k < 16u; k++)
-        o.sky += sky_sector(hs[k], SECTOR_CS[k], n_up, up, north, east, l);
+    [ForceUnroll] for (uint k = 0u; k < 16u; k++)
+        o.sky += sky_sector(hz_get(hs, k), sector_cs(k), n_up, up, north, east, l);
     return o;
 }
 

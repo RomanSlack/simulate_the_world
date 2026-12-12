@@ -338,3 +338,4 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
 
   - **The spin hitch is not ours:** the wall-frame p99 is the same with and without the targets, so it comes from somewhere else.
   - **Budget:** ADR 0019 amendment 1 (Proposed). The single-frame steps go to lighting-gi-0013. `tools/block_steps.py` prints per-frame block steps from a recorded still view.
+- 2026-12-12: render-core-0013 (claude-agent-clouds15). `sun_vis.slang` no longer has function-scope arrays: 16 horizons as `Horizon16` (four float4), `sector_cs()` instead of the `SECTOR_CS` table, and float4 for `lit` and the near-march horizons. lighting.sun on the L40S went from 0.310 to 0.238 ms at the owner view and from 0.443 to 0.357 ms at vv014. The image is bit-identical.

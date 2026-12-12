@@ -232,4 +232,16 @@ Culling numbers: `rc-bench cull --tag cull-full-1`, `tools/gpu-lock`, P0 2,775 t
 
 - 2026-12-11: render-core-0010 (claude-agent-skeleton2). Dive app integration round 1 (`apps/stw`, README "Measured (render-core-0010)"). (1) terrain-0003 GPU-driven selection replaces the async CPU selector: terrain CPU on the render thread p99 5.05 -> 0.43 ms, golden-path frame p99 5.80 -> 3.12 ms (RTX 4070 SUPER, desktop in use, headless, load 13; 10.3 -> 1.9 ms at load 42 to 46), no selection lag. (2) The "near ground vanishes at 0.7 m" bug was the camera inside the rock: the distance query used terrain `height_at` level 20, 0.72 m under the drawn level-32 summit, and `dive-orbit-to-summit` took its target from it; query at level 32, path fixed, ground drawn down to 2.4 cm. (3) Aerial perspective from `atmosphere.composite` (terrain haze off; the app had been hazing twice since atmosphere-0005), sun from the atmosphere transmittance and sky light from `atmosphere.sky_sh9` (read back), slot `atmosphere.aerial` removed. (4) `dive-orbit-to-valley-wgs84` (unpinned, `make_paths.py`) is the app default. Gallery 780 to 784. Maturity unchanged (reference-machine gate run pending).
 - 2026-12-11: render-core-0012 step 1: `render.taau` (`src/taau.rs`, `shaders/taau.slang`), moved unchanged from apps/stw's `app.taa` (ADR 0024, Proposed): rotation jitter (`taau::taa_jitter`, Halton 2,3 x 8), camera-motion reprojection from `vis.depth`, Catmull-Rom history, YCoCg variance clip; resolves in place over the colour resource it is given. 0.12 ms p50 GPU (live replay, 4070 SUPER, shared). Flicker is scored as tflick against a 16-spp truth (ADR 0024 update): valley-walk 300:450, no AA 30.8, TAA 12.8 before the move and 12.76 after. `vis.motion` deferred until a measured case.
+- **2026-12-12 render-core-0013 (claude-agent-clouds15): audit of function-scope arrays in every Slang module.**
+  - **The problem.** Runtime-indexed local arrays and static const tables compile to function-scope SPIR-V arrays. naga zero-initialises them per invocation, and that was 3.4 ms of the 5.4 ms clouds march (clouds-0011).
+  - **The tool.** `tools/spv_local_arrays.py <*.spv>` lists them per module. On main, 15 of 40 modules had some.
+  - **Main source.** Three procgen-core tables, fixed there (see the procgen-core log). After that fix, 10 modules have some left, none in a hot pass except terrain `select` (3) and trees-conifer `stand` (3; filed as trees-conifer-0030).
+  - **Measured on the L40S** (exclusive lock, 2,520 MHz):
+    - lighting.sun: 0.310 to 0.238 ms at the owner view, 0.443 to 0.357 ms at vv014.
+    - Stand: 0.068 to 0.063 ms at the owner view, 0.388 to 0.358 ms at vv014.
+    - Frame: 6.15 to 6.06 ms at the owner view, 4.93 to 4.79 ms at vv014.
+    - Terrain, geology and camera-optics: no change beyond noise.
+  - **Image.** The owner view is bit-identical. vv014 is within its own run-to-run noise.
+  - **Lesson.** The arrays cost time only where they sit in a long, register-heavy kernel. Terrain's 8 arrays cost nothing measurable. Measure before rewriting.
+  - `tools/timing.sh` and `tools/passes.py` time pass groups at a `--stand` view.
 
