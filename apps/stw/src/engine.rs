@@ -518,7 +518,7 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground);
+            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, None);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             Some(tb)
         } else {

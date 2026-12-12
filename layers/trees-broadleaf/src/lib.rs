@@ -13,7 +13,7 @@ pub mod pass;
 pub mod place;
 pub mod species;
 
-pub use pass::{PASS_NAME, SURFACE, TreeFrameInput, TreesBroadleaf};
+pub use pass::{ExtTree, ExtraPlaceFn, ExtraTrees, PASS_NAME, SURFACE, SpeciesOptics, TreeFrameInput, TreesBroadleaf};
 
 /// ADR 0015 layer id (`procgen-core` layer table).
 pub const LAYER_ID: u16 = 28;
