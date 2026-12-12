@@ -212,7 +212,17 @@ pub struct CloudFrameGpu {
     pub drop: [f32; 4],
     pub light2: [f32; 4],
     pub size: [u32; 4],
+    /// Regional shells (clouds-0011), tier k in 0..2: bottom, bottom up, top, top up, as the
+    /// global shell; `region`: x, y = tier radii (m), z, w = 1 where the tier has cloud.
+    pub reg_shells: [[f32; 4]; 8],
+    pub region: [f32; 4],
 }
+
+/// Regional shell radii (clouds-0011): within `REGION_M[k]` of the camera a ray is clipped to
+/// the lowest base and highest top of the snapshot cells there (`CellRange::query`), beyond the
+/// last tier to the global shell. The global shell is 0 to 20 km for the default snapshot, so
+/// without the tiers every ray below 20 km marched clear air (all terrain pixels at the ground).
+pub const REGION_M: [f64; 2] = [20_000.0, 200_000.0];
 
 /// Shell of height `z` (m) above the ellipsoid for a camera at `cam` (see CloudFrame).
 fn shell(cam: DVec3, z: f64) -> ([f32; 4], [f32; 4]) {
@@ -253,6 +263,9 @@ pub struct CloudState {
     pub frames: u64,
     /// D_near of the last frame (m).
     pub d_near_m: f64,
+    /// Regional cloud ranges of the last frame (m above the ellipsoid; None: clear), per
+    /// `REGION_M` tier.
+    pub region_m: [Option<(f64, f64)>; 2],
 }
 
 pub type SharedCloudState = Arc<Mutex<CloudState>>;
@@ -270,6 +283,7 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, params: CloudPara
         gpu_frame: None,
         frames: 0,
         d_near_m: 0.0,
+        region_m: [None; 2],
     }))
 }
 
@@ -287,13 +301,28 @@ impl CloudState {
             }
         }
         let cam = f.camera_ecef;
-        let (_, _, h) = WGS84.ecef_to_geodetic(cam);
+        let (lat, lon, h) = WGS84.ecef_to_geodetic(cam);
         let (mw, mh) = march_size(f.width, f.height);
         let st = self.settings;
         let (z_bot, z_top) = self.field.shell_m;
         let (sb, sbu) = shell(cam, z_bot);
         let (stp, stu) = shell(cam, z_top);
         let (sg, sgu) = shell(cam, 0.0);
+        let mut reg_shells = [[0.0f32; 4]; 8];
+        let mut region = [REGION_M[0] as f32, REGION_M[1] as f32, 0.0, 0.0];
+        for (k, &r) in REGION_M.iter().enumerate() {
+            self.region_m[k] = None;
+            if let Some((lo, hi)) = self.field.cells.query(lat, lon, r) {
+                let (lo, hi) = (lo.max(z_bot), hi.min(z_top));
+                if hi > lo {
+                    let (b, bu) = shell(cam, lo);
+                    let (t, tu) = shell(cam, hi);
+                    reg_shells[4 * k..4 * k + 4].copy_from_slice(&[b, bu, t, tu]);
+                    region[2 + k] = 1.0;
+                    self.region_m[k] = Some((lo, hi));
+                }
+            }
+        }
         // Near segment: 50 frames of camera motion (spec "Fly-through"), at most 5 km.
         let d_near = (50.0 * f.velocity_mps.length() * f.frame_dt_s).clamp(0.0, 5000.0);
         self.d_near_m = d_near;
@@ -328,6 +357,8 @@ impl CloudState {
             drop: [2.0 * p.r_eff_liquid_um[0], 2.0 * p.r_eff_liquid_um[1], index, sample],
             light2: [st.sun_fp_scale, if st.mode == MarchMode::Temporal { st.far_interleave as f32 } else { 1.0 }, (self.frames % 4) as f32, st.refetch_frac],
             size: [mw, mh, f.width, f.height],
+            reg_shells,
+            region,
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
         self.frames += 1;
@@ -741,7 +772,7 @@ mod tests {
 
     #[test]
     fn uniform_layout_is_std140_sized() {
-        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 14 * 16);
+        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 23 * 16);
     }
 
     #[test]

@@ -24,6 +24,10 @@ struct CloudFrame
     float4 drop;             // x, y: droplet diameter land, ocean (um); z: mode (0 temporal, 1 converged reference, 2 no history); w: reference sample index
     float4 light2;           // x: sun-sample footprint scale (footprint = max(view footprint, x * sample spacing)); y: far update interleave (1, or 4 = one pixel per 2 x 2 block per frame); z: interleave phase 0..3; w: column refetch distance as a fraction of the ray distance
     uint4 size;              // xy: march size; zw: render size
+    // clouds-0011 regional shells, tier k: reg[4k] bottom, reg[4k + 1] bottom up, reg[4k + 2]
+    // top, reg[4k + 3] top up (as shell_*); region: xy tier radii (m), zw 1 where the tier has cloud.
+    float4 reg[8];
+    float4 region;
 };
 
 static const float CL_PI = 3.14159265358979;
