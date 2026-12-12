@@ -47,6 +47,7 @@ struct StandFrame
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
+    float4 litter;          // rgb: needle litter reflectance (chroma used); w: 1 on (trees-conifer-0025)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -252,6 +253,20 @@ struct CrownHit
 float handover_u(uint3 h2)
 {
     return float(((h2.x & 255u) << 16u) | ((h2.y & 255u) << 8u) | (h2.z & 255u)) * (1.0 / 16777216.0);
+}
+
+// Litter shift of the clump ground's reflectance (trees-conifer-0025; CPU twin: litter_split in
+// src/lib.rs): of the ground visible between crowns (1 - c, Boolean model), the share inside
+// litter discs of 1.2 crown radii, k = 1 - (1 - c)^0.44, takes the litter chroma at its own
+// luminance; capped so the gap ground keeps at least half its reflectance.
+float3 litter_split(float3 rg, float3 lit, float c_in, float occ_mean)
+{
+    float3 Y = float3(0.2126, 0.7152, 0.0722);
+    float k = 1.0 - pow(1.0 - min(c_in, 0.999), 0.44);
+    float3 d = k * (dot(rg, Y) * lit / max(dot(lit, Y), 1e-6) - rg);
+    float g = occ_mean / max(1.0 - occ_mean, 1e-3);
+    float3 lim = 0.5 * rg / max(abs(d) * g, float3(1e-9, 1e-9, 1e-9));
+    return d * min(1.0, min(lim.x, min(lim.y, lim.z)));
 }
 
 // Per-crown membership (CPU twin: `member_threshold` in src/lib.rs): a crown in a clump's soft
@@ -593,14 +608,23 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rg *= kfix;
                     rho_c *= kfix;
                     tau_c *= kfix;
+                    // Needle litter (trees-conifer-0025; CPU twin: litter_split): the clump ground
+                    // near drip lines (visible ground within discs of 1.2 crown radii) takes the litter's
+                    // chroma at its own luminance; the gap ground gives the difference back, so the
+                    // area-mean reflectance is unchanged (capped where little gap is left).
+                    float3 dlit = F.litter.w > 0.5 ? litter_split(rg, F.litter.rgb, c_in, occ_mean) : float3(0.0, 0.0, 0.0);
+                    float3 rg_c = rg + dlit;
+                    float3 rg_g = rg - dlit * occ_mean / max(1.0 - occ_mean, 1e-3);
                     float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
                     float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
-                    float3 lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    float3 lin = rg_c * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
                     // Rule 4 at this geometry too (CPU twin: view_mean_factor): the clump-mean
                     // radiance equals the bare terrain's, one factor on ground and crowns.
                     float3 tgap = F.sun_w.rgb * ndl * vis + sky_k * sky_n;
-                    float3 kv = clamp(alb * tgap / max(occ_mean * lin + (1.0 - occ_mean) * rg * tgap, float3(1e-9, 1e-9, 1e-9)), float3(F.limits.z, F.limits.z, F.limits.z), float3(F.limits.w, F.limits.w, F.limits.w));
+                    float3 kv = clamp(alb * tgap / max(occ_mean * lin + (1.0 - occ_mean) * rg_g * tgap, float3(1e-9, 1e-9, 1e-9)), float3(F.limits.z, F.limits.z, F.limits.z), float3(F.limits.w, F.limits.w, F.limits.w));
                     rg *= kv;
+                    rg_c *= kv;
+                    rg_g *= kv;
                     rho_c *= kv;
                     tau_c *= kv;
                     lin *= kv;
@@ -608,7 +632,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Explicit crowns where they resolve (crown radius over the footprint), the
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
-                    float3 lgap = rg * tgap;
+                    float3 lgap = rg_g * tgap;
                     float3 L = occ * lin + (1.0 - occ) * lgap;
                     float dgeo = 0.0, dcpu = 0.0, dkeep = 0.0; // debug 16 to 18
                     float gk = -1.0; // debug 13: the member ground's luminance factor before its clamp
@@ -663,14 +687,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = 1.0 - hl.hit;
                             }
                             // The stand's ground keeps the shadows of the whole statistical canopy.
-                            float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                            float3 lg = rg_c * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
                             // Thinning is not linear in the drawn cover (Boolean model): the ground
                             // takes up the difference so the pixel mean stays the clump blend's
                             // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
                             // drawn_share, member_ground).
                             float s1 = drawn_share(pe, rv, cva, 1.0);
                             float sm = drawn_share(pe, rv, cva, tm);
-                            float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
+                            float3 cs = max(lin - rg_c * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
                             // Luminance only: the ground keeps its colour (per channel, sparse ground
                             // turned magenta).
                             float3 Y = float3(0.2126, 0.7152, 0.0722);

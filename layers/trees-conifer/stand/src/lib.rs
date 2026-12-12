@@ -139,6 +139,22 @@ pub fn member_ground(occ: f32, s1: f32, s: f32, c: [f32; 3], g: [f32; 3], gap: [
     base.map(|v| v * k)
 }
 
+/// Litter shift of the clump ground's reflectance (trees-conifer-0025). Of the ground visible
+/// between crowns (1 - c, Boolean model), the share inside litter discs of 1.2 crown radii,
+/// k = 1 - (1 - c_in)^0.44, takes the litter's chroma at its own luminance. The gap ground gives
+/// back `d occ_mean / (1 - occ_mean)`, so the area-mean reflectance is unchanged; the shift is
+/// capped so the gap ground keeps at least half its reflectance. CPU twin of `litter_split` in
+/// `shaders/stand.slang`.
+pub fn litter_split(rg: [f32; 3], lit: [f32; 3], c_in: f32, occ_mean: f32) -> [f32; 3] {
+    let y = |v: [f32; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    let k = 1.0 - (1.0 - c_in.min(0.999)).powf(0.44);
+    let (yr, yl) = (y(rg), y(lit).max(1e-6));
+    let d: [f32; 3] = std::array::from_fn(|i| k * (yr * lit[i] / yl - rg[i]));
+    let g = occ_mean / (1.0 - occ_mean).max(1e-3);
+    let s = (0..3).map(|i| 0.5 * rg[i] / (d[i].abs() * g).max(1e-9)).fold(1.0f32, f32::min);
+    d.map(|x| x * s)
+}
+
 /// Per-crown membership where crowns resolve (trees-conifer-0020): a crown in a clump's soft
 /// edge is drawn whole or not at all, kept when its hash is under this threshold. Thinning the
 /// crowns of density lam (nadir cover `c_in`, radius `r`, at most one per cell) by t leaves the

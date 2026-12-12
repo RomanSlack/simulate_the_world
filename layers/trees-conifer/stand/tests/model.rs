@@ -403,3 +403,30 @@ fn member_crowns_keep_the_blend_mean() {
         }
     }
 }
+
+/// trees-conifer-0025: the litter shift keeps the clump ground's luminance and the area-mean
+/// reflectance, moves the clump ground toward the litter's chroma, and keeps the gap ground at
+/// half its reflectance or more.
+#[test]
+fn litter_split_keeps_the_mean() {
+    use stw_trees_conifer_stand::litter_split;
+    let lit = stw_trees_conifer_stand::pass::LITTER_RGB;
+    let y = |v: [f32; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    for rg in [[0.08f32, 0.10, 0.05], [0.15, 0.14, 0.10], [0.04, 0.06, 0.03]] {
+        for c in [0.2f32, 0.5, 0.8] {
+            for occ in [0.1f32, 0.5, 0.9, 0.99] {
+                let d = litter_split(rg, lit, c, occ);
+                let rc: [f32; 3] = std::array::from_fn(|i| rg[i] + d[i]);
+                let rgap: [f32; 3] = std::array::from_fn(|i| rg[i] - d[i] * occ / (1.0 - occ));
+                assert!((y(rc) - y(rg)).abs() < 1e-5, "luminance {rg:?} c {c} occ {occ}");
+                for i in 0..3 {
+                    let mean = occ * rc[i] + (1.0 - occ) * rgap[i];
+                    assert!((mean - rg[i]).abs() < 1e-5, "mean {rg:?} c {c} occ {occ}");
+                    assert!(rgap[i] >= 0.5 * rg[i] - 1e-6, "gap {rg:?} c {c} occ {occ}");
+                }
+                // Toward the litter: red over green rises under the crowns.
+                assert!(rc[0] / rc[1] >= rg[0] / rg[1] - 1e-6);
+            }
+        }
+    }
+}

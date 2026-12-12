@@ -54,6 +54,7 @@ struct StandFrame {
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     hand: [f32; 4],
+    litter: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -346,6 +347,8 @@ impl Stand {
         let (_, _, ch) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
         let covered = self.table.is_some_and(|(la, lo, r)| (f.camera_ecef - stw_planet_shape::geodetic_to_ecef(la, lo, ch)).length() + table_m + 50.0 <= r);
         u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, if covered { (HAND_CELLS - 1) as f32 } else { 0.0 }];
+        let litter_on = std::env::var("STW_STAND_LITTER").map_or(true, |v| v != "0");
+        u.litter = [LITTER_RGB[0], LITTER_RGB[1], LITTER_RGB[2], litter_on as u32 as f32];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -407,6 +410,12 @@ impl Pass for StandPass {
 
 /// Slots of the handover crown-cell table (open addressing, power of two; 4 MB). Holds up to
 /// half as many cells (the near placement within 1450 m is about 25k to 60k crowns).
+/// Needle litter reflectance (R, G, B band means 600 to 680, 510 to 580, 430 to 490 nm): USGS
+/// splib07a Lodgepole-Pine LP-Needles-2 (ASD), the library's brown dry-needle spectrum (Kokaly
+/// et al. 2017, doi 10.5066/F7RR1WDJ). PLACEHOLDER source until the sample description is
+/// confirmed and a Douglas-fir or fir litter spectrum is found. Only its chroma is used.
+pub const LITTER_RGB: [f32; 3] = [0.213, 0.113, 0.061];
+
 pub const HAND_CELLS: usize = 1 << 18;
 
 /// Open-addressing table of crown cells: slot from the cells' pcg3d hash, linear probing;
