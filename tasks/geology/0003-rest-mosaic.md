@@ -2,7 +2,7 @@
 id: geology-0003
 layer: geology
 title: Rest mosaic of rock cells and the lidar shrub share (ADR 0025 decision 8)
-status: claimed
+status: review
 owner: claude-agent-rock1
 branch: geology/0003-rest-mosaic
 claimed_at: 2026-12-12
