@@ -339,7 +339,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                     if (tt < tb && s.T >= 0.01)
                     {
                         float l2 = min(ls, tb - tt);
-                        float tm = tt + 0.5 * l2;
+                        float tm = tt + j * l2;
                         float qm = tm * (2.0 * r0 * du + tm);
                         float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
                         float im, nm;

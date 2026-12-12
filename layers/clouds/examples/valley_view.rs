@@ -249,6 +249,19 @@ fn mode_noisestats() {
         }
     }
     println!("P mean {:.4} std {:.4}; |grad P| mean {:.3e} rms {:.3e} per m", s1 / m, (s2 / m - (s1 / m).powi(2)).sqrt(), g1 / m, (g2 / m).sqrt());
+    // Mean of each billow octave's ridged term 0.8 - |n| / 0.3 (the value a faded octave keeps).
+    for j in 0..8 {
+        let o = noise.billow_octave(0, j);
+        let (mut r1, mut cnt) = (0.0, 0.0);
+        for i in 0..300 {
+            for k in 0..300 {
+                let x = c0 + e * (i as f64 * 37.3) + n * (k as f64 * 41.7) + DVec3::splat((i * k) as f64 * 0.37);
+                r1 += 0.8 - noise.sample(o.channel, o.apply(x.to_array())).abs() / 0.3;
+                cnt += 1.0;
+            }
+        }
+        println!("billow octave {j} ({} m): ridged mean {:.4}", stw_clouds::noise::CU_BILLOW_LAMBDA_M[j], r1 / cnt);
+    }
 }
 
 fn main() {

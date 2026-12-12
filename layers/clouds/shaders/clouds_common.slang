@@ -224,7 +224,8 @@ float cl_billow(uint l, float3 d, float fp)
     for (uint j = 0u; j < 8u; j++)
     {
         float lam = CL_CU_BILLOW_LAMBDA[j];
-        float w = cl_weight(lam, fp);
+        // Faded one octave earlier than the other noise (noise.rs billow: ridged creases).
+        float w = cl_weight(0.5 * lam, fp);
         float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
         acc += w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
     }

@@ -491,7 +491,11 @@ impl CloudNoise {
     pub fn billow(&self, l: usize, x: [f64; 3], footprint_m: f64) -> f64 {
         let mut d = 0.0;
         for (j, &lam) in CU_BILLOW_LAMBDA_M.iter().enumerate() {
-            let w = octave_weight(lam, footprint_m);
+            // Faded one octave earlier than the other noise (clouds-0012): the ridged term's
+            // creases carry detail several times finer than lambda, which speckled distant
+            // tops at lambda = 2 to 4 footprints. Its mean is about 0 (under 0.01 measured per
+            // octave, `valley_view noisestats`), so fading keeps the mean surface.
+            let w = octave_weight(0.5 * lam, footprint_m);
             if w <= 0.0 {
                 continue;
             }
