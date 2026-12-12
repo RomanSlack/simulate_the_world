@@ -2,7 +2,7 @@
 id: camera-optics-0003
 layer: camera-optics
 title: Photo-matched camera: EXIF and RAW ingestion, camera spectral matrix, linear comparison
-status: review
+status: done
 owner: claude-agent-camera3
 branch: camera-optics/0003-photo-matched-camera
 claimed_at: 2026-12-11
