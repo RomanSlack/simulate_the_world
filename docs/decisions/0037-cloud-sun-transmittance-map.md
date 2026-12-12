@@ -1,6 +1,6 @@
 # ADR 0037: Clouds publish a sun-transmittance map; lighting applies it to the sun term
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-12, lead under owner delegation; near cascade only if the owner-view A/B shows 94 m softness)
 **Date:** 2026-12-12
 **Affects:** clouds (new output and pass), lighting-gi (reads it; one resource id changes), apps/stw (wiring). All consumers of `light.sun_vis` get cloud shadows unchanged: terrain resolve, trees-conifer stand, trees-broadleaf, grass, snow-ice, water-lakes, water-rivers.
 
