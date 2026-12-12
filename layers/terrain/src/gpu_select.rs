@@ -28,9 +28,12 @@
 //!   Clusters generated from a coarser page than the node now uses are drawn and
 //!   requested again ("stale").
 //! - **Feedback:** counters, cluster requests, page requests and windows of the
-//!   GPU's last-used stamps are copied into a ring of mapped buffers and read 1 to 3
-//!   frames later without waiting. Eviction: CLOCK windows (16,384 cluster slots and
-//!   4,096 page slots per frame), as in S1b.
+//!   GPU's last-used stamps are copied into a ring of mapped buffers and read as soon as
+//!   they are mapped, never waiting: when the next ring entry is still in flight the
+//!   frame records no readback (terrain-0014; waiting there drained the whole queue).
+//!   Page requests are deduplicated on the GPU (one per wanted page per frame).
+//!   Eviction: CLOCK windows (16,384 cluster slots and 4,096 page slots per frame), as
+//!   in S1b.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -73,6 +76,7 @@ pub const PAGE_USED: ResourceId = ResourceId::Shared("terrain.page_used");
 pub const EDITS: ResourceId = ResourceId::Shared("terrain.sel_edits");
 pub const ROOT_SLOTS: ResourceId = ResourceId::Shared("terrain.root_slots");
 pub const BOUNDS_LIST: ResourceId = ResourceId::Shared("terrain.bounds_list");
+pub const PREQ_SEEN_BUF: ResourceId = ResourceId::Shared("terrain.preq_seen");
 
 const INVALID: u32 = u32::MAX;
 const TOMB: u32 = u32::MAX - 1;
@@ -80,12 +84,17 @@ const LIST_CAP: u64 = 65_536;
 const BOUNDS_WORDS: u64 = 320;
 pub const REQ_CAP: u32 = 8_192;
 pub const PREQ_CAP: u32 = 2_048;
+/// Entries of the page request dedupe table (`preq_seen` in `shaders/select.slang`).
+const PREQ_SEEN: u64 = 16_384;
 pub const LEAF_CAP: u32 = 262_144;
 const MAX_EDITS: usize = 1 << 17;
 const MAX_BOUNDS: usize = 1 << 14;
 const SLOT_WINDOW: u32 = 16_384;
 const PAGE_WINDOW: u32 = 4_096;
-const RING: usize = 4;
+/// Readback ring entries. More than the frames the graph keeps in flight (3 in the
+/// window, 6 in the bench), so the entry reused is normally mapped already; if not,
+/// that frame skips its readback instead of waiting (terrain-0014).
+const RING: usize = 8;
 /// Frames a cluster slot must be unused before it may be evicted.
 const EVICT_AGE: u64 = 30;
 /// Start evicting cluster slots when fewer than this many are free.
@@ -274,6 +283,8 @@ pub struct GpuFrame {
     pub evicted: u32,
     pub edits: u32,
     pub resident: u32,
+    /// No readback this frame: the ring entry was still in flight (terrain-0014).
+    pub readback_skipped: bool,
     /// Counters that arrived this frame (from earlier frames).
     pub counters: Vec<SelCounters>,
 }
@@ -336,6 +347,8 @@ pub struct GpuSelect {
     counters_in: Vec<SelCounters>,
     /// Deepest non-empty split list in the latest readback.
     deepest: Option<u32>,
+    /// The latest readback counted nodes that wanted to split at its cap.
+    capped: bool,
     initialized: bool,
 }
 
@@ -389,6 +402,7 @@ impl GpuSelect {
         graph.import_buffer(EDITS, storage(gpu, "terrain.sel_edits", MAX_EDITS as u64 * 64, none));
         graph.import_buffer(ROOT_SLOTS, storage(gpu, "terrain.root_slots", 384 * 4, none));
         graph.import_buffer(BOUNDS_LIST, storage(gpu, "terrain.bounds_list", MAX_BOUNDS as u64 * 4, none));
+        graph.import_buffer(PREQ_SEEN_BUF, storage(gpu, "terrain.preq_seen", PREQ_SEEN * 4, none));
         let ring: Vec<Readback> = (0..RING)
             .map(|i| Readback {
                 buf: d.create_buffer(&wgpu::BufferDescriptor {
@@ -434,6 +448,7 @@ impl GpuSelect {
             pending_stamps: Vec::new(),
             counters_in: Vec::new(),
             deepest: None,
+            capped: false,
             initialized: false,
         }
     }
@@ -475,15 +490,9 @@ impl GpuSelect {
         self.free.push(slot);
     }
 
-    /// Consumes every mapped readback, oldest first. With `wait`, blocks until the
-    /// entry `must` (if pending) is mapped.
-    fn drain(&mut self, gpu: &GpuContext, must: Option<usize>) {
+    /// Consumes every mapped readback, oldest first, without waiting.
+    fn drain(&mut self, gpu: &GpuContext) {
         let _ = gpu.device.poll(wgpu::PollType::Poll);
-        if let Some(m) = must {
-            while self.ring[m].state.load(Ordering::Acquire) == 2 {
-                let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-            }
-        }
         let mut order: Vec<usize> = (0..RING).filter(|&i| self.ring[i].state.load(Ordering::Acquire) == 3).collect();
         order.sort_by_key(|&i| self.ring[i].frame.get());
         for i in order {
@@ -507,6 +516,7 @@ impl GpuSelect {
             sc.capped = c[C_CAPPED];
             sc.cap = c[63];
             self.deepest = (2..32u32).rev().find(|&l| sc.per_level[l as usize] > 0);
+            self.capped = sc.capped > 0;
             let nr = sc.requests.min(REQ_CAP) as usize;
             let np = sc.page_requests.min(PREQ_CAP) as usize;
             let req: &[[u32; 4]] = bytemuck::cast_slice(&data[RB_REQ as usize..RB_REQ as usize + nr * 16]);
@@ -541,7 +551,7 @@ impl TerrainGpu {
         self.jobs.clear();
         let mut gs = self.gsel.take().expect("TerrainGpu::new_gpu_driven");
         let cur = gs.ring_next;
-        gs.drain(gpu, Some(cur));
+        gs.drain(gpu);
         out.counters = std::mem::take(&mut gs.counters_in);
         self.gsel = Some(gs);
         if !self.gsel().initialized {
@@ -636,7 +646,12 @@ impl TerrainGpu {
 
         // cluster requests: dedupe, coarse first, allocate or regenerate in place
         let mut req = std::mem::take(&mut self.gsel().pending_req);
-        req.sort_unstable_by_key(|r| ((r[0] & 255), r[0] >> 8 & 255, r[1], r[2], std::cmp::Reverse(r[0] >> 16 & 255)));
+        // (level, face, i, j, finest page first) packed into one u128: the same order as the
+        // tuple, about 20% cheaper to sort (the list is often full: 8,192 entries)
+        let ord = |r: &[u32; 4]| -> u128 {
+            ((r[0] & 255) as u128) << 80 | ((r[0] >> 8 & 255) as u128) << 72 | (r[1] as u128) << 40 | (r[2] as u128) << 8 | (255 - (r[0] >> 16 & 255)) as u128
+        };
+        req.sort_unstable_by_key(ord);
         req.dedup_by_key(|r| (r[0] & 0xffff, r[1], r[2]));
         let mut gen_uploads = 0u32;
         for r in req {
@@ -686,8 +701,14 @@ impl TerrainGpu {
         let gs = self.gsel.as_mut().unwrap();
         // dispatch only the levels in use plus CAP_MARGIN (each costs a few us even when
         // empty); a node at the cap that wants to split is counted (`capped`) and the cap
-        // follows next readback
-        let cap = gs.deepest.map_or(params.max_level as u32, |d| (d + CAP_MARGIN).max(4)).min(params.max_level as u32);
+        // follows next readback; when the latest readback was capped, all levels are
+        // dispatched once, so a jump in depth settles in one readback round trip instead of
+        // one per CAP_MARGIN levels (terrain-0014: the round trip is up to RING frames)
+        let cap = match gs.deepest {
+            Some(d) if !gs.capped => (d + CAP_MARGIN).max(4),
+            _ => params.max_level as u32,
+        }
+        .min(params.max_level as u32);
         assert!(gs.edits.len() <= MAX_EDITS, "too many selection edits in one frame: {}", gs.edits.len());
         let sp = SelParamsGpu {
             faces: whole_globe_faces(&cell, cam.pos),
@@ -717,9 +738,11 @@ impl TerrainGpu {
             sh.edits = gs.edits.len() as u32;
             sh.bounds = nb as u32;
             sh.max_level = cap;
-            let rb = &gs.ring[cur];
-            assert_eq!(rb.state.load(Ordering::Acquire), 0, "readback ring entry still in use");
-            sh.rb = Some((cur, gs.slot_ws, gs.page_ws));
+            // the entry is still in flight (GPU more than RING frames behind): no readback
+            // this frame; requests and stamp windows follow one frame later
+            let free = gs.ring[cur].state.load(Ordering::Acquire) == 0;
+            sh.rb = free.then_some((cur, gs.slot_ws, gs.page_ws));
+            out.readback_skipped = !free;
         }
         gs.bounds_list.drain(..nb);
         gs.edits.clear();
@@ -953,6 +976,7 @@ impl SelectPass {
                 (17, B::W),
                 (18, B::W),
                 (20, B::R),
+                (22, B::W),
             ],
         );
         SelectPass {
@@ -972,7 +996,7 @@ impl Pass for SelectPass {
             name: "terrain.select",
             kind: PassKind::Compute,
             reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
-            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED],
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
             max_dispatches: 32,
         }
     }
@@ -1018,6 +1042,7 @@ impl Pass for SelectPass {
                             e(17, SLOT_USED),
                             e(18, PAGE_USED),
                             e(20, ROOT_SLOTS),
+                            e(22, PREQ_SEEN_BUF),
                         ],
                     })
                 })

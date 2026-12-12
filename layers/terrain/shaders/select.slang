@@ -42,6 +42,7 @@ static const uint BOUNDS_WORDS = 320u;  // per page slot: 8 x 8 (n = 8) then 16 
 static const float OCCLUDER_R = 6345752.3; // polar radius minus 11 km (select.rs)
 static const float CR_OVERSHOOT = 0.28125;
 static const uint MAX_PAGE_LEVEL = 26u;
+static const uint PREQ_SEEN = 16384u;  // must match PREQ_SEEN in src/gpu_select.rs
 
 // counters[] layout (u32). 0 .. 31: list sizes per level.
 static const uint C_REQ = 32u;        // cluster requests
@@ -112,6 +113,7 @@ struct Edit
 [[vk::binding(19, 0)]] StructuredBuffer<Edit> edits;
 [[vk::binding(20, 0)]] StructuredBuffer<uint> root_slots; // 384 level-3 cluster slots, face-major, j-major
 [[vk::binding(21, 0)]] StructuredBuffer<uint> bounds_list; // page slots whose tables to build
+[[vk::binding(22, 0)]] RWStructuredBuffer<uint> preq_seen; // frame stamp per hashed wanted page (PREQ_SEEN entries)
 
 // ---------------------------------------------------------------- pages
 
@@ -550,7 +552,23 @@ void apply_eval(ChildEval ev)
 {
     InterlockedAdd(counters[C_VISITED], 1u);
     page_used[ev.ps] = sp.q.y;
+    // One page request per wanted page per frame (terrain-0014): thousands of nodes miss
+    // the same few pages, and before this the list (PREQ_CAP) filled with duplicates, so
+    // each readback round trip uploaded only a few dozen pages. Keyed by the deepest page
+    // the node wants (its chain is what the CPU uploads); the frame salts the hash, so a
+    // collision only delays a request by a frame.
+    bool fresh = false;
     if (ev.preq)
+    {
+        uint V = (ev.preq_rec.x >> 8u) & 255u;
+        uint lw = clamp(V, 7u, MAX_PAGE_LEVEL);
+        uint shw = 38u - lw;
+        uint h = page_hash(page_hash(ev.preq_rec.x & 255u | (lw << 8u), ev.preq_rec.y >> shw) ^ sp.q.y, ev.preq_rec.z >> shw) & (PREQ_SEEN - 1u);
+        uint old;
+        InterlockedExchange(preq_seen[h], sp.q.y, old);
+        fresh = old != sp.q.y;
+    }
+    if (fresh)
     {
         uint k;
         InterlockedAdd(counters[C_PAGE_REQ], 1u, k);
