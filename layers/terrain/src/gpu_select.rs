@@ -1037,7 +1037,7 @@ impl TerrainGpu {
         if !stolen.is_empty() {
             let r = graph.resources();
             let gs = self.gsel.as_ref().unwrap();
-            let nt_w = (std::mem::offset_of!(crate::gpu::SlotInfo, nt) + 16 + 12) as u64;
+            let nt_w = (std::mem::offset_of!(crate::gpu::SlotInfo, misc) + 12) as u64;
             for o in stolen {
                 gpu.queue.write_buffer(r.buffer(SLOT_META), o as u64 * 8 + 4, bytemuck::bytes_of(&(gs.slot_page[o as usize] as u32)));
                 gpu.queue.write_buffer(r.buffer(crate::gpu::SLOTS), o as u64 * std::mem::size_of::<crate::gpu::SlotInfo>() as u64 + nt_w, bytemuck::bytes_of(&0f32));

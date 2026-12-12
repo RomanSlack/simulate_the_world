@@ -44,14 +44,16 @@ pub const DRAW_ARGS: ResourceId = ResourceId::Shared("terrain.draw_args");
 pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
 /// terrain-0026: shading cell target, pixels (`STW_TERRAIN_FINE_PX` overrides).
 pub const FINE_PX: f32 = 1.0;
-/// terrain-0026: per-cluster normal tiles (Rgba8Unorm, `NTILE_COLS` x `NTILE_COLS` tiles of
-/// `NTILE_SIDE`^2 texels), baked by the generation pass from the level V + 1 and V + 2
-/// pages: (rg: level V + 1, ba: level V + 2) normal components along the cluster's tangents.
+/// terrain-0026: per-cluster normal tiles (Rg8Unorm, `NTILE_COLS` x `NTILE_COLS` tiles of
+/// `NTILE_SIDE`^2 texels), rendered after generation (`BakePass`) from the deepest of the
+/// level V + 1 and V + 2 pages: normal components along the cluster's tangents. A render
+/// target, not a storage texture: rg8unorm storage needs an adapter-specific feature.
 pub const NTILES: ResourceId = ResourceId::Shared("terrain.ntiles");
 pub const NTILE_SIDE: u32 = 33;
-/// 16,384 tiles: a 4,224 px square, 71 MB.
+/// 16,384 tiles: a 4,224 px square, 35.7 MB.
 pub const NTILE_COLS: u32 = 128;
 pub const NO_TILE: u32 = u32::MAX;
+pub const NTILE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
 pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");
 pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
 pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
@@ -104,12 +106,12 @@ pub struct GenJob {
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct SlotInfo {
     pub anchor: AnchorGpu,
+    /// (skirt depth m, h_ref, geoid N, shading levels in the normal tile (terrain-0026)).
     pub misc: [f32; 4],
+    /// (step, face, V, normal tile (terrain-0026; `NO_TILE`: none)).
     pub lat: [u32; 4],
     /// `GenJob::alb`.
     pub alb: [[f32; 4]; 2],
-    /// terrain-0026: the shading frame's tangents with the tile and the levels baked.
-    pub nt: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -286,8 +288,8 @@ impl TerrainGpu {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                format: NTILE_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             }),
@@ -324,6 +326,9 @@ impl TerrainGpu {
         let counts = Rc::new(Cell::new((0, 0)));
         let module = gpu.shader_module("terrain", SPIRV);
         graph.add_pass(Box::new(GeneratePass::new(gpu, &module, counts.clone())));
+        if gpu_driven {
+            graph.add_pass(Box::new(BakePass::new(gpu, &module, counts.clone())));
+        }
         graph.add_pass(Box::new(DrawPass::new(gpu, &module, counts.clone(), clear, gpu_driven)));
         TerrainGpu {
             width,
@@ -744,7 +749,7 @@ impl GeneratePass {
 
 impl Pass for GeneratePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: "terrain.generate", kind: PassKind::Compute, reads: &[JOBS, PAGES, GEN_PARAMS], writes: &[VERTICES, SLOTS, SLOT_META, NTILES], max_dispatches: 1 }
+        PassDesc { name: "terrain.generate", kind: PassKind::Compute, reads: &[JOBS, PAGES, GEN_PARAMS], writes: &[VERTICES, SLOTS, SLOT_META], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let n = self.counts.get().0;
@@ -763,7 +768,6 @@ impl Pass for GeneratePass {
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(GEN_PARAMS) },
                     wgpu::BindGroupEntry { binding: 4, resource: r.binding(SLOTS) },
                     wgpu::BindGroupEntry { binding: 5, resource: r.binding(SLOT_META) },
-                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(NTILES)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -773,6 +777,73 @@ impl Pass for GeneratePass {
         c.set_pipeline(&self.pipeline);
         c.set_bind_group(0, bg, &[]);
         c.dispatch_workgroups(n.min(32768), n.div_ceil(32768), 1);
+    }
+}
+
+/// terrain-0026: renders this frame's normal tiles (one quad per generation job with a tile)
+/// into `NTILES`, loading the rest of the atlas.
+struct BakePass {
+    pipeline: wgpu::RenderPipeline,
+    bind: Option<(u64, wgpu::BindGroup)>,
+    counts: Rc<Cell<(u32, u32)>>,
+}
+
+const BAKE_TARGETS: &[ColorTarget] = &[ColorTarget { id: NTILES, clear: None }];
+
+impl BakePass {
+    fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, counts: Rc<Cell<(u32, u32)>>) -> Self {
+        let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("terrain.bake_normals"),
+            layout: None,
+            vertex: wgpu::VertexState { module: m, entry_point: Some("vs_bake"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: m,
+                entry_point: Some("fs_bake"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: NTILE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        BakePass { pipeline, bind: None, counts }
+    }
+}
+
+impl Pass for BakePass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: "terrain.bake_normals",
+            kind: PassKind::Raster(RasterTargets { color: BAKE_TARGETS, depth: None }),
+            reads: &[JOBS, PAGES],
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let n = self.counts.get().0;
+        if n == 0 {
+            return;
+        }
+        let r = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("terrain.bake_normals"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: r.binding(JOBS) },
+                    wgpu::BindGroupEntry { binding: 1, resource: r.binding(PAGES) },
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let bg = &self.bind.as_ref().unwrap().1;
+        let mut e = ctx.raster();
+        e.set_pipeline(&self.pipeline);
+        e.set_bind_group(0, bg, &[]);
+        e.draw(0..6, 0..n);
     }
 }
 

@@ -60,22 +60,21 @@ struct GenJob
 struct SlotInfo
 {
     AnchorGpu anchor; // face-local basis, h_ref
-    float4 misc;      // (skirt depth m, h_ref, geoid N at the anchor, 0)
-    uint4 lat;        // (step in finest units, face, V, 0)
+    float4 misc;      // (skirt depth m, h_ref, geoid N at the anchor, shading levels in the normal tile (terrain-0026; 0: none))
+    uint4 lat;        // (step in finest units, face, V, normal tile)
     float4 alb0;      // GenJob.alb0, alb1
     float4 alb1;
-    float4 nt0;       // terrain-0026: the cluster's shading frame (face-local): tangent t1, normal tile (bits)
-    float4 nt1;       //   tangent t2 (t1 x t2 = up), shading levels baked (0: no tile)
 };
 
-// terrain-0026: per-cluster normal tiles (gpu.rs NTILES), TILE_SIDE^2 texels at the level
-// V + 2 lattice (4 per vertex step) in a TILE_COLS^2 atlas. A texel holds the data
-// surface's normal at levels V + 1 (rg) and V + 2 (ba) as its components along the
-// cluster's tangents t1, t2 (0.5 + 0.5 x); the up component is the rest of the unit length
-// (a heightfield's normal stays in the upper half-space), so bilinear filtering works.
+// terrain-0026: per-cluster normal tiles (gpu.rs NTILES, Rg8Unorm), TILE_SIDE^2 texels at
+// the level V + 2 lattice (4 per vertex step) in a TILE_COLS^2 atlas, rendered by
+// vs_bake / fs_bake. A texel holds the data surface's normal at level V + 2 (V + 1 where
+// V + 2 has no page) as its components along the cluster's tangents (0.5 + 0.5 x); the up
+// component is the rest of the unit length (a heightfield's normal stays in the upper
+// half-space), so bilinear filtering works.
 static const uint TILE_SIDE = 33u;
-static const uint TILE_TEXELS = 1089u;
 static const uint TILE_COLS = 128u;
+static const float TILE_ATLAS = 4224.0; // TILE_SIDE x TILE_COLS
 static const uint NO_TILE = 0xffffffffu;
 
 struct GenParams
@@ -90,7 +89,6 @@ struct GenParams
 [[vk::binding(3, 0)]] ConstantBuffer<GenParams> gp;
 [[vk::binding(4, 0)]] RWStructuredBuffer<SlotInfo> slots_w;  // per-slot record read by the draw pass
 [[vk::binding(5, 0)]] RWStructuredBuffer<uint2> slot_meta_w; // (h_ref bits, page level | shading levels baked << 8) for GPU selection
-[[vk::binding(6, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> ntiles_w; // terrain-0026: normal tiles
 
 float page_q(uint slot, int x, int y)
 {
@@ -214,15 +212,13 @@ float3 cr_data(int bx, int by, uint s, uint slot, float off, float scale)
     return float3(off + scale * hq, scale * dqx * inv_s, scale * dqy * inv_s);
 }
 
-// terrain-0026: the cluster's shading frame in face-local axes: t1 along the lattice's i
-// direction, t2 = up x t1, up = the base surface normal at the cluster centre.
-void tile_frame(AnchorGpu an, uint step, out float3 t1, out float3 t2)
+// terrain-0026: the cluster's shading frame in face-local axes (1, u, v): up the cube
+// direction of the anchor, t1 the u axis made perpendicular to it, t2 = up x t1. Bake and
+// draw take it from the anchor alone, so nothing is stored.
+void tile_frame(AnchorGpu an, out float3 t1, out float3 t2)
 {
-    float hs = 0.5 * float(step);
-    float3 ea = rel_offset(an, 0, 0, float2(hs, 0.0), 0.0) - rel_offset(an, 0, 0, float2(-hs, 0.0), 0.0);
-    float3 eb = rel_offset(an, 0, 0, float2(0.0, hs), 0.0) - rel_offset(an, 0, 0, float2(0.0, -hs), 0.0);
-    float3 up = normalize(cross(ea, eb));
-    t1 = normalize(ea - up * dot(ea, up));
+    float3 up = normalize(float3(1.0, an.xy0.z, an.xy0.w));
+    t1 = normalize(float3(0.0, 1.0, 0.0) - up * up.y);
     t2 = cross(up, t1);
 }
 
@@ -253,38 +249,56 @@ float2 page_grad(uint ps, float2 x)
 }
 
 
-// terrain-0026: bakes the cluster's normal tile from its shading pages (levels V + 1 and,
-// if present, V + 2): texel (a, b) is the level V + 2 lattice point a / 4, b / 4 cells
-// from the cluster's corner. Tangents per level-V cell at the cluster centre (the
-// mapping's change across one cluster is far below the 8-bit step).
-void bake_tile(GenJob job, uint step, uint li)
+// terrain-0026: a normal tile texel: the level V + 2 lattice point (a, b) / 4 cells from the
+// cluster's corner on the deepest shading page (V + 2, else V + 1), as components along
+// the tile frame. Tangents per level-V cell at the cluster centre (the mapping's change
+// across one cluster is far below the 8-bit step).
+float2 bake_texel(GenJob job, uint2 ab)
 {
     float3 t1, t2;
-    tile_frame(job.anchor, step, t1, t2);
-    float hs = 0.5 * float(step);
+    tile_frame(job.anchor, t1, t2);
+    float3 up = cross(t1, t2);
+    float hs = 0.5 * float(1u << (32u - job.lattice.w));
     float3 ea = rel_offset(job.anchor, 0, 0, float2(hs, 0.0), 0.0) - rel_offset(job.anchor, 0, 0, float2(-hs, 0.0), 0.0);
     float3 eb = rel_offset(job.anchor, 0, 0, float2(0.0, hs), 0.0) - rel_offset(job.anchor, 0, 0, float2(0.0, -hs), 0.0);
-    float3 up = cross(t1, t2);
+    bool two = job.info.w >= 2u;
+    int4 fp = two ? job.fine1 : job.fine0;
+    float sc = two ? job.fine_q.y : job.fine_q.x;
+    float c = two ? 0.25 : 0.5; // level-(V + k) cell in level-V cells
+    float2 g = page_grad(uint(fp.z), float2(fp.xy) + float2(ab) * (0.25 / c)) * sc;
+    float3 n = normalize(cross(ea * c + g.x * up, eb * c + g.y * up));
+    if (dot(n, up) < 0.0) n = -n;
+    return float2(dot(n, t1), dot(n, t2));
+}
+
+struct BakeOut
+{
+    float4 pos : SV_Position;
+    nointerpolation uint jid : JID;
+};
+
+// terrain-0026: one quad per generation job over its tile in the atlas (none without a tile).
+[shader("vertex")]
+BakeOut vs_bake(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
+{
+    BakeOut o;
+    o.jid = iid;
+    GenJob job = jobs[iid];
+    o.pos = float4(-2.0, -2.0, 0.0, 1.0);
+    if (job.info.z == NO_TILE || job.info.w == 0u)
+        return o;
+    uint q = (0x312210u >> (4u * vid)) & 15u; // corners 0 1 2, 2 1 3
+    float2 px = float2(uint2(job.info.z % TILE_COLS, job.info.z / TILE_COLS) * TILE_SIDE) + float2(q & 1u, q >> 1u) * float(TILE_SIDE);
+    o.pos = float4(px.x / TILE_ATLAS * 2.0 - 1.0, 1.0 - px.y / TILE_ATLAS * 2.0, 0.0, 1.0);
+    return o;
+}
+
+[shader("fragment")]
+float4 fs_bake(BakeOut i) : SV_Target
+{
+    GenJob job = jobs[i.jid];
     uint2 org = uint2(job.info.z % TILE_COLS, job.info.z / TILE_COLS) * TILE_SIDE;
-    for (uint t = li; t < TILE_TEXELS; t += 96u)
-    {
-        uint2 ab = uint2(t % TILE_SIDE, t / TILE_SIDE);
-        float2 lc = float2(ab) * 0.25; // level-V cells from the corner
-        float2 c1 = 0.0, c2 = 0.0;
-        for (uint k = 1u; k <= job.info.w; k++)
-        {
-            int4 fp = k == 1u ? job.fine0 : job.fine1;
-            float sc = k == 1u ? job.fine_q.x : job.fine_q.y;
-            float c = k == 1u ? 0.5 : 0.25; // level-(V + k) cell in level-V cells
-            float2 g = page_grad(uint(fp.z), float2(fp.xy) + lc / c) * sc;
-            float3 n = normalize(cross(ea * c + g.x * up, eb * c + g.y * up));
-            if (dot(n, up) < 0.0) n = -n;
-            float2 cc = float2(dot(n, t1), dot(n, t2));
-            if (k == 1u) c1 = cc;
-            c2 = cc; // V + 2 missing: repeats V + 1
-        }
-        ntiles_w.Store(org + ab, float4(c1, c2) * 0.5 + 0.5);
-    }
+    return float4(bake_texel(job, uint2(i.pos.xy) - org) * 0.5 + 0.5, 0.0, 1.0);
 }
 
 // Parent-level surface at the 25 even vertices: (h_c, normal), shared with the odd ones.
@@ -314,16 +328,12 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
         {
             SlotInfo si;
             si.anchor = job.anchor;
-            si.misc = job.misc;
-            si.lat = uint4(step, job.lattice.x, V, 0u);
-            si.alb0 = job.alb0;
-            si.alb1 = job.alb1;
-            float3 t1, t2;
-            tile_frame(job.anchor, step, t1, t2);
             // the levels found go to selection even without a tile (no request loop)
             uint nb = job.info.z == NO_TILE ? 0u : job.info.w;
-            si.nt0 = float4(t1, asfloat(job.info.z));
-            si.nt1 = float4(t2, float(nb));
+            si.misc = float4(job.misc.xyz, float(nb));
+            si.lat = uint4(step, job.lattice.x, V, job.info.z);
+            si.alb0 = job.alb0;
+            si.alb1 = job.alb1;
             slots_w[job.info.x] = si;
             slot_meta_w[job.info.x] = uint2(asuint(job.misc.y), P | (job.info.w << 8u));
         }
@@ -392,8 +402,6 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
             g_coarse[(b >> 1) * 5 + (a >> 1)] = float4(hc, normalize(cross(ea + dca * up, eb + dcb * up)));
     }
     GroupMemoryBarrierWithGroupSync();
-    if (job.info.z != NO_TILE && job.info.w > 0u)
-        bake_tile(job, step, li);
     if (!vert)
         return;
     // odd vertices lie on the parent's triangle edges (diagonal (i, j)-(i+1, j+1),
@@ -588,10 +596,12 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.n = to_ecef(face, n);
     vo.up = to_ecef(face, normalize(float3(1.0, si.anchor.xy0.z, si.anchor.xy0.w)));
     vo.lc = float2(ab);
-    vo.t1 = to_ecef(face, si.nt0.xyz);
-    vo.t2 = to_ecef(face, si.nt1.xyz);
-    uint tile = asuint(si.nt0.w);
-    vo.tile = float3(float2(tile % TILE_COLS, tile / TILE_COLS) * float(TILE_SIDE), si.nt1.w);
+    float3 ft1, ft2;
+    tile_frame(si.anchor, ft1, ft2);
+    vo.t1 = to_ecef(face, ft1);
+    vo.t2 = to_ecef(face, ft2);
+    uint tile = si.lat.w;
+    vo.tile = float3(float2(tile % TILE_COLS, tile / TILE_COLS) * float(TILE_SIDE), si.misc.w);
     vo.h_abs = si.misc.y + h;
     vo.h_ortho = vo.h_abs - si.misc.z;
     vo.level = si.lat.z;
@@ -608,16 +618,18 @@ struct FsOut
 
 // terrain-0026: the data surface's normal at level V + k (k = 1, 2) from the cluster's
 // normal tile (bilinear).
-float3 tile_normal(VsOut i, float4 t, uint k)
+float3 tile_normal(VsOut i, float2 t)
 {
-    float2 c = (k == 1u ? t.xy : t.zw) * 2.0 - 1.0;
+    float2 c = t * 2.0 - 1.0;
     float3 up = cross(i.t1, i.t2);
     return normalize(c.x * i.t1 + c.y * i.t2 + sqrt(saturate(1.0 - dot(c, c))) * up);
 }
 
 // terrain-0026: the shading normal. The vertex normal (level V) blended by footprint with
-// the finer data levels V + 1, V + 2 baked into the cluster's normal tile: level V + k
-// counts once its cells are FINE_PX pixels wide (prefilter, ADR 0010).
+// the data surface at levels V + 1 and V + 2 from the cluster's normal tile: level V + k
+// counts once its cells are FINE_PX pixels wide (prefilter, ADR 0010). V + 2 is one
+// bilinear fetch; V + 1 the mean of four fetches half a texel around it (a 1-2-1 tent over
+// the V + 2 lattice, two V + 2 cells wide: a V + 1 cell, the pyramid's area mean).
 float3 shading_normal(VsOut i)
 {
     float3 nv = normalize(i.n);
@@ -626,13 +638,18 @@ float3 shading_normal(VsOut i)
     float k = clamp(-log2(max(du.tint.w * fp, 1e-9)), 0.0, 2.0);
     if (du.tint.z > 0.5 || k <= 0.0 || i.tile.z < 0.5)
         return nv;
-    float w, hh;
-    ntiles.GetDimensions(w, hh);
-    float4 t = ntiles.SampleLevel(albedo_sampler, (i.tile.xy + i.lc * 4.0 + 0.5) / w, 0.0);
-    float3 n1 = tile_normal(i, t, 1u);
+    float2 x = i.tile.xy + i.lc * 4.0 + 0.5; // atlas texels; the tile spans [0.5, 32.5] + origin
+    float2 lo = i.tile.xy + 0.5, hi = i.tile.xy + float(TILE_SIDE) - 0.5;
+    float2 t1 = 0.0;
+    for (uint q = 0u; q < 4u; q++)
+    {
+        float2 o = float2(float(q & 1u), float(q >> 1u)) - 0.5;
+        t1 += ntiles.SampleLevel(albedo_sampler, clamp(x + o, lo, hi) / TILE_ATLAS, 0.0).xy;
+    }
+    float3 n1 = tile_normal(i, 0.25 * t1);
     float3 n = normalize(lerp(nv, n1, saturate(k)));
     if (k > 1.0)
-        n = normalize(lerp(n1, tile_normal(i, t, 2u), k - 1.0));
+        n = normalize(lerp(n1, tile_normal(i, ntiles.SampleLevel(albedo_sampler, x / TILE_ATLAS, 0.0).xy), k - 1.0));
     return n;
 }
 
