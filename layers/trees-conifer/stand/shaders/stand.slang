@@ -536,6 +536,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
                     wc *= 1.0 - lerp(thicket0, thicket1, t1);
+                    // Closed stands (cover inside the clump 0.85 and up; trees-conifer-0019): the
+                    // gaps a closed canopy shows are lower crowns, not shadowed ground holes, so
+                    // the statistics carry it (mean kept; the clumps keep the texture).
+                    wc *= 1.0 - smoothstep(0.80, 0.90, c_in); // around CLOSED_COVER (src/lib.rs)
                     if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
