@@ -67,7 +67,7 @@ Reality is built in layers, and each layer is its own hill to climb. The full ch
 
 ## Status
 
-**Phase 0: architecture and planning.** No engine code yet, on purpose. We are choosing the foundations carefully so that everything built on top of them fits together.
+**Building the Dive.** `apps/stw` is a live, flyable engine: real terrain from 1 m lidar to the whole globe, measured land colour, atmosphere, sun, moon and stars, exposure and mountain shadows, from 10,000 km to the ground. Clouds and ground detail run behind flags while they climb into budget. Not yet in: vegetation, water surfaces, snow, and everything below the ground detail. The 10 ms gate has not had its first full reference run yet. The current snapshot is [docs/STATUS.md](docs/STATUS.md).
 
 - Mission and principles: this file
 - How agents work here: [AGENTS.md](AGENTS.md)

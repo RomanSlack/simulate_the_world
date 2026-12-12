@@ -2,10 +2,10 @@
 id: materials-0001
 layer: materials
 title: Write the layer spec (reach M1)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-materials1
+branch: materials/0001-spec
+claimed_at: 2026-12-11
 depends: []
 metric: maturity/materials (M0 to M1)
 ---

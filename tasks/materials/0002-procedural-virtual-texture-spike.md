@@ -2,10 +2,10 @@
 id: materials-0002
 layer: materials
 title: Spike - procedural virtual texture cache for surface detail (ADR 0018)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-materials1
+branch: materials/0002-pvt-spike
+claimed_at: 2026-12-11
 depends: [materials-0001]
 metric: surface detail cost on the 4070 SUPER (lookup + bake per frame) and pop gate while the cache fills
 ---
