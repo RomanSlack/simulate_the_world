@@ -288,10 +288,19 @@ def page_q(h, dx, dy):
     return s
 
 
+# geology-0006 (--subcell): {(cj, ci): 16 x 16 score} from subcell_score.py (fitted P(bare), or the 2013
+# lidar's measured bare share), used before the height pages' q for the cells it covers
+SUBCELL = None
+
+
 def lidar_page_cells(face, ci0, cj0, ni, nj, lidar_pages):
     """Per lidar height page (finest first): its 16 x 16 q per field cell and the box cells
-    (cj, ci) it covers that no finer page covered."""
+    (cj, ci) it covers that no finer page covered. With --subcell, the scored cells come first."""
     seen = np.zeros((nj, ni), bool)
+    if SUBCELL is not None:
+        for (cj, ci) in sorted(SUBCELL):
+            seen[cj, ci] = True
+            yield cj, ci, SUBCELL[(cj, ci)]
     for (L, pi, pj) in sorted(set(lidar_pages), reverse=True):
         h = HEIGHT_LEVELS[L].page((face, pi, pj))
         r = 1 << (L - L_FIELD)
@@ -602,6 +611,9 @@ def downsample(f, mu, sd, lith):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", default="")
+    ap.add_argument("--subcell", default="", help="geology-0006: model.npz of subcell_fit.py; masks ranked by the calibrated score")
+    ap.add_argument("--subcell-fitted-only", action="store_true", help="ignore the measured 2013 labels (validation)")
+    ap.add_argument("--subcell-box", default="40.48,40.74,-111.86,-111.66", help="lat0,lat1,lon0,lon1 of the scored cells")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     g = json.loads((HLS / "grid.json").read_text())
@@ -743,6 +755,15 @@ def main():
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
 
+    if a.subcell:
+        global SUBCELL
+        import subcell_score
+        b = [float(v) for v in a.subcell_box.split(",")]
+        inbox = (lat > b[0]) & (lat < b[1]) & (lon > b[2]) & (lon < b[3])
+        cand = np.argwhere(inbox & (lith >= 2) & (f > 0) & (f < 1))
+        log(f"subcell: {len(cand)} candidate cells (0 < f < 1, bedrock) in {b}")
+        SUBCELL = subcell_score.score_cells(face, ci0, cj0, cand, a.subcell, not a.subcell_fitted_only,
+                                            workers=int(os.environ.get("STW_WORKERS", "16")), log=log)
     log("masks")
     t16 = cell_t16(face, ci0, cj0, ni, nj, f, st["lidar_pages"])
     mtj, mti, mw, nmap = continuous_masks(face, ci0, cj0, ni, nj, t16, st["lidar_pages"])
