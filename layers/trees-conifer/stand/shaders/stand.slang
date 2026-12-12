@@ -726,6 +726,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         tau_c *= kc;
                         qct *= kc;
                     }
+                    // A per-channel subtraction can leave green below both red
+                    // and blue in a gap. Use the cell chromaticity where that
+                    // solve is unstable, retaining the solved ground luminance.
+                    // The common factor below still pins the reference RGB mean.
+                    if (!on_rock)
+                    {
+                        float3 y = float3(0.2126, 0.7152, 0.0722);
+                        float gy = dot(rg, y);
+                        float3 anchor = clamp(alb * (gy / max(dot(alb, y), 1e-6)), F.limits.x, F.limits.y);
+                        float deficit = 0.5 * (rg.r + rg.b) - rg.g;
+                        rg = lerp(rg, anchor, smoothstep(0.0, 0.25 * gy, deficit));
+                    }
                     // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
                     float3 kfix = alb * rt0 / max(rg * mden + occ_mean * qct, float3(1e-9, 1e-9, 1e-9));
                     rg *= kfix;
