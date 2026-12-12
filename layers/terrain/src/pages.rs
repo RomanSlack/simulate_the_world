@@ -7,7 +7,9 @@
 //! of finer ones (built offline). Files: `index.json`, `L{P:02}.pages`.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use memmap2::Mmap;
 use rustc_hash::FxHashMap;
@@ -40,7 +42,7 @@ pub struct LevelPages {
     index: FxHashMap<(u8, u32, u32), u32>,
     /// The level file, memory-mapped (terrain-0021): page samples are read from disk on
     /// first touch and live in the OS file cache, not in this process's heap.
-    map: Mmap,
+    map: Arc<Mmap>,
     /// Byte offset of the first page's samples in `map`.
     start: usize,
 }
@@ -129,6 +131,16 @@ impl PageStore {
         Some(PageRef { key, dir: &lp.dir[n], q: &data[n * len..(n + 1) * len] })
     }
 
+    /// The level file's map and the byte range of `key`'s samples in it (terrain-0021:
+    /// the page loader copies or touches them on a worker thread).
+    pub fn page_range(&self, key: PageKey) -> Option<(Arc<Mmap>, Range<usize>)> {
+        let lp = self.levels.get(&key.level)?;
+        let &n = lp.index.get(&(key.face, key.pi, key.pj))?;
+        let b = (SIDE * SIDE) as usize * 2;
+        let o = lp.start + n as usize * b;
+        Some((lp.map.clone(), o..o + b))
+    }
+
     /// The page of level `level` containing finest-unit point (face, I, J).
     pub fn key_at(level: u8, face: u8, i: u64, j: u64) -> PageKey {
         let sh = 32 - level as u32 + 6;
@@ -197,7 +209,7 @@ fn read_level(path: &Path) -> Result<LevelPages, String> {
         return Err(format!("{}: size {} != {}", path.display(), bytes.len(), start + len * 2));
     }
     // samples are u16 in place: the map is page-aligned and `start` (20 + 28 n) is even
-    Ok(LevelPages { level, dir, index, map, start })
+    Ok(LevelPages { level, dir, index, map: Arc::new(map), start })
 }
 
 #[cfg(test)]
