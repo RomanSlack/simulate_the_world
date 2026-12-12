@@ -29,6 +29,8 @@ pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/n
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
 pub const MATERIAL_PASS: &str = "geology.rock_material";
+/// The decoupled octaves' half-resolution pass (materials-0008), timed with the material.
+pub const COARSE_PASS: &str = "geology.rock_coarse";
 /// terrain's shading normal (ADR 0028), the base under the quartzite normal (published by
 /// stw-terrain as `gpu::NORMAL`; named here so geology does not depend on the terrain crate)
 const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
@@ -49,6 +51,9 @@ pub const ROCK_NORMAL: ResourceId = ResourceId::Shared("geology.rock_normal");
 /// mean 1 over the rest), written by the rock pass wherever `ROCK`'s cell fraction is above 0
 /// when [`Geology::rest`] is set (prototype, off by default); read it only then.
 pub const REST_ALBEDO: ResourceId = ResourceId::Shared("geology.rest_albedo");
+/// Rgba16Float, internal: the quartzite's coarse octave shares at half resolution, six tiles
+/// (rock.slang `qzc_*`), written by `geology.rock_coarse` for `geology.rock_material`.
+pub const QZ_COARSE: ResourceId = ResourceId::Shared("geology.qz_coarse");
 
 /// Regional attitude of the quartzite beds and joints (Mount Olympus, Wasatch Range):
 /// anchor (geodetic lat, lon in degrees, height in m) and azimuths in degrees from north.
@@ -392,6 +397,7 @@ pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
 struct Shared {
     pipe: wgpu::ComputePipeline,
     pipe_mat: wgpu::ComputePipeline,
+    pipe_cs: wgpu::ComputePipeline,
     frame: wgpu::Buffer,
     tables: wgpu::Buffer,
     slots: wgpu::Buffer,
@@ -416,6 +422,9 @@ pub struct Geology {
     /// The rest mosaic (`geology.rest_albedo`, ADR 0025 decision 8), a prototype: off unless
     /// `STW_REST=1`. Off, the texture is neither written nor read (consumers test this flag).
     pub rest: bool,
+    /// Decoupled octaves (materials-0008): the smooth octaves at half resolution. On unless
+    /// `STW_QZ_SPLIT=0` (A/B).
+    pub split: bool,
 }
 
 fn buffer_init(gpu: &GpuContext, label: &str, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -445,6 +454,14 @@ impl Geology {
             compilation_options: Default::default(),
             cache: None,
         });
+        let pipe_cs = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(COARSE_PASS),
+            layout: None,
+            module: &module,
+            entry_point: Some("rock_coarse_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let (t, s) = field.gpu_tables();
         let nonempty = |v: &[u32]| -> Vec<u32> { if v.is_empty() { vec![u32::MAX; 4] } else { v.to_vec() } };
         let cells = nonempty(&field.cells);
@@ -455,6 +472,7 @@ impl Geology {
         let shared = Rc::new(Shared {
             pipe,
             pipe_mat,
+            pipe_cs,
             frame: buffer_init(gpu, "geology.frame", &[0u8; std::mem::size_of::<RockFrame>()], B::UNIFORM),
             tables: buffer_init(gpu, "geology.rock_tables", bytemuck::cast_slice(&t), B::STORAGE),
             slots: buffer_init(gpu, "geology.rock_slots", bytemuck::cast_slice(&s), B::STORAGE),
@@ -497,9 +515,28 @@ impl Geology {
                 }),
             );
         }
+        let (hw, hh) = (width.div_ceil(2), height.div_ceil(2));
+        graph.import_texture(
+            QZ_COARSE,
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("geology.qz_coarse"),
+                size: wgpu::Extent3d { width: 3 * hw, height: 2 * hh, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        );
+        let split = std::env::var("STW_QZ_SPLIT").map_or(true, |v| v != "0");
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
+        if split {
+            graph.add_pass(Box::new(CoarsePass { shared: shared.clone(), bind: None }));
+        }
         graph.add_pass(Box::new(MaterialPass { shared: shared.clone(), bind: None }));
-        Geology { shared, end_members: field.end_members, flat: false, material: true, rest: std::env::var("STW_REST").is_ok_and(|v| v == "1") }
+        Geology { shared, end_members: field.end_members, flat: false, material: true, rest: std::env::var("STW_REST").is_ok_and(|v| v == "1"), split }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
@@ -544,7 +581,7 @@ impl Geology {
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        f.mat_on = [self.material as u32, off, self.rest as u32, 0];
+        f.mat_on = [self.material as u32, off, self.rest as u32, self.split as u32];
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
@@ -604,9 +641,14 @@ struct MaterialPass {
     bind: Option<(u64, wgpu::BindGroup)>,
 }
 
-impl Pass for MaterialPass {
+struct CoarsePass {
+    shared: Rc<Shared>,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl Pass for CoarsePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
+        PassDesc { name: COARSE_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL], writes: &[QZ_COARSE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -615,18 +657,54 @@ impl Pass for MaterialPass {
             let r = ctx.resources;
             let dv = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(MATERIAL_PASS),
-                layout: &sh.pipe_mat.get_bind_group_layout(0),
+                label: Some(COARSE_PASS),
+                layout: &sh.pipe_cs.get_bind_group_layout(0),
                 entries: &[
                     b(0, &sh.frame),
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&dv) },
-                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(r.view(ROCK_ALBEDO)) },
-                    wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(r.view(ROCK_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                     b(11, &sh.qz_seeds),
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(r.view(QZ_COARSE)) },
                 ],
             });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut c = ctx.compute();
+        c.set_pipeline(&sh.pipe_cs);
+        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(2).div_ceil(8), sh.height.div_ceil(2).div_ceil(8), 1);
+    }
+}
+
+impl Pass for MaterialPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: MATERIAL_PASS,
+            kind: PassKind::Compute,
+            reads: &[VIS_DEPTH, ROCK, TERRAIN_NORMAL, QZ_COARSE],
+            writes: &[ROCK_ALBEDO, ROCK_NORMAL],
+            max_dispatches: 1,
+        }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let dv = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let entries = [
+                b(0, &sh.frame),
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&dv) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(r.view(ROCK_ALBEDO)) },
+                wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(r.view(ROCK_NORMAL)) },
+                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
+                b(11, &sh.qz_seeds),
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                // read only when split (mat_on.w), bound always (the layout has it)
+                wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(r.view(QZ_COARSE)) },
+            ];
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(MATERIAL_PASS), layout: &sh.pipe_mat.get_bind_group_layout(0), entries: &entries });
             self.bind = Some((ctx.generation, bg));
         }
         let mut c = ctx.compute();

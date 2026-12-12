@@ -80,6 +80,8 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
 [[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 2048 words per page: u16 code of cell k at half k & 1 of word k >> 1; low byte 0 not measured, else 1 + 254 tree cover; high byte 255 x the shrub share of the ground
 [[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_rest_albedo; // geology.rest_albedo (decision 8)
+[[vk::binding(16, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_qz_coarse; // geology.qz_coarse (materials-0008)
+[[vk::binding(17, 0)]] Texture2D<float4> qz_coarse;                                         // the same, read by rock_material_main
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -94,9 +96,9 @@ OctaveSeed3 qz_seed(uint slot)
 
 #include "quartzite.slang"
 
-// The quartzite material at camera-relative position p (normal n, footprint fp): writes
-// geology.rock_albedo and geology.rock_normal.
-void rock_material(uint2 px, float3 p, float3 n, float fp)
+// The quartzite material's inputs at camera-relative position p (normal n, footprint fp),
+// with no coarse samples (QzIn.cs_*).
+QzIn rock_qz_in(float3 p, float3 n, float fp)
 {
     QzIn i;
     float3 u = F.cam_sub.xyz + p * 256.0;
@@ -126,6 +128,116 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.sky_l = F.sky_w.w;
     i.off = F.mat_on.y;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
+    i.cs_fp = float4(0.0, 0.0, 0.0, 0.0);
+    i.cs_b = float4(0.0, 0.0, 0.0, 0.0);
+    i.cs_lichen = 0.0;
+    i.cs_streak = 0.0;
+    i.cs_fade = 0.0;
+    i.cs_grain = 0.0;
+    i.cs_warp = float4(0.0, 0.0, 0.0, 0.0);
+    i.cs_grad = float3(0.0, 0.0, 0.0);
+    return i;
+}
+
+// ---- decoupled octaves (materials-0008)
+// geology.qz_coarse holds, per half-resolution sample k (at full-resolution pixel 2k), the
+// coarse shares of the smooth octaves (quartzite_coarse) in six tiles of an atlas 3 x 2 tiles
+// of the half-resolution size: lichen, streak, fade, grain, warp (value, gradient per metre),
+// then the relief gradient with the sample's footprint in w (0: no sample).
+static const uint QZC_LICHEN = 0u;
+static const uint QZC_STREAK = 1u;
+static const uint QZC_FADE = 2u;
+static const uint QZC_GRAIN = 3u;
+static const uint QZC_WARP = 4u;
+static const uint QZC_GRAD = 5u;
+
+uint2 qzc_half()
+{
+    return (F.dims.xy + 1u) / 2u;
+}
+
+int2 qzc_at(int2 k, uint tile)
+{
+    int2 h = int2(qzc_half());
+    return k + int2(int(tile % 3u), int(tile / 3u)) * h;
+}
+
+// Reconstructs the coarse shares at pixel px (position p, footprint fp) into i: bilinear
+// weights over the up to four samples around it, each sample's value carried to p by its
+// gradient (first-order Taylor). A sample counts only if it was written, lies within 3 of its
+// footprints of p and has a footprint within 0.8 to 1.25 of the pixel's (silhouettes, grazing
+// faces): the weights are renormalised over those, and with none every octave stays per pixel.
+// Sample k's weight factor (1 if it counts, 0 if not), its offset to p and its footprint.
+float qzc_check(int2 k, float3 p, float fp, out float3 dp, out float fk)
+{
+    dp = float3(0.0, 0.0, 0.0);
+    fk = 0.0;
+    if (any(k >= int2(qzc_half())))
+        return 0.0;
+    fk = qz_coarse.Load(int3(qzc_at(k, QZC_GRAD), 0)).w;
+    if (!(fk > 0.0) || fp > 1.25 * fk || fp < 0.8 * fk)
+        return 0.0;
+    uint2 kp = uint2(k) * 2u;
+    float d = vis_depth.Load(int3(int2(kp), 0));
+    if (!(d > 0.0))
+        return 0.0;
+    dp = p - rel_pos(kp, d);
+    return dot(dp, dp) <= 9.0 * fk * fk ? 1.0 : 0.0;
+}
+
+// Adds sample k's coarse shares, weight b, carried to the pixel by offset dp.
+void qzc_add(int2 k, float b, float3 dp, inout QzIn i)
+{
+    float4 l = qz_coarse.Load(int3(qzc_at(k, QZC_LICHEN), 0));
+    float4 st = qz_coarse.Load(int3(qzc_at(k, QZC_STREAK), 0));
+    float4 fd = qz_coarse.Load(int3(qzc_at(k, QZC_FADE), 0));
+    float4 gr = qz_coarse.Load(int3(qzc_at(k, QZC_GRAIN), 0));
+    float4 wp = qz_coarse.Load(int3(qzc_at(k, QZC_WARP), 0));
+    float4 rg = qz_coarse.Load(int3(qzc_at(k, QZC_GRAD), 0));
+    i.cs_lichen += b * (l.x + dot(l.yzw, dp));
+    i.cs_streak += b * (st.x + dot(st.yzw, dp));
+    i.cs_fade += b * (fd.x + dot(fd.yzw, dp));
+    i.cs_grain += b * (gr.x + dot(gr.yzw, dp));
+    i.cs_warp += b * float4(wp.x + dot(wp.yzw, dp), wp.yzw / 256.0);
+    i.cs_grad += b * rg.xyz;
+}
+
+// Reconstructs the coarse shares at pixel px (position p, footprint fp) into i: bilinear
+// weights over the up to four samples around it, each sample's value carried to p by its
+// gradient (first-order Taylor). A sample counts only if it was written, lies within 3 of its
+// footprints of p and has a footprint within 0.8 to 1.25 of the pixel's (silhouettes, grazing
+// faces): the weights are renormalised over those, and with none every octave stays per pixel.
+// (Written without loops: a loop form hung the L40S driver, 2026-12-12.)
+void qzc_gather(uint2 px, float3 p, float fp, inout QzIn i)
+{
+    int2 k0 = int2(px >> 1u);
+    float2 f = float2(px & 1u) * 0.5;
+    int2 k1 = k0 + int2(1, 0), k2 = k0 + int2(0, 1), k3 = k0 + int2(1, 1);
+    float3 d0, d1, d2, d3;
+    float f0, f1, f2, f3;
+    float b0 = (1.0 - f.x) * (1.0 - f.y) * qzc_check(k0, p, fp, d0, f0);
+    float b1 = f.x > 0.0 ? f.x * (1.0 - f.y) * qzc_check(k1, p, fp, d1, f1) : 0.0;
+    float b2 = f.y > 0.0 ? (1.0 - f.x) * f.y * qzc_check(k2, p, fp, d2, f2) : 0.0;
+    float b3 = f.x * f.y > 0.0 ? f.x * f.y * qzc_check(k3, p, fp, d3, f3) : 0.0;
+    float sw = b0 + b1 + b2 + b3;
+    if (!(sw > 0.0))
+        return;
+    float4 bw = float4(b0, b1, b2, b3) / sw;
+    i.cs_b = bw;
+    i.cs_fp = float4(b0 > 0.0 ? f0 : 0.0, b1 > 0.0 ? f1 : 0.0, b2 > 0.0 ? f2 : 0.0, b3 > 0.0 ? f3 : 0.0);
+    if (bw.x > 0.0) qzc_add(k0, bw.x, d0, i);
+    if (bw.y > 0.0) qzc_add(k1, bw.y, d1, i);
+    if (bw.z > 0.0) qzc_add(k2, bw.z, d2, i);
+    if (bw.w > 0.0) qzc_add(k3, bw.w, d3, i);
+}
+
+// The quartzite material at camera-relative position p (normal n, footprint fp): writes
+// geology.rock_albedo and geology.rock_normal.
+void rock_material(uint2 px, float3 p, float3 n, float fp)
+{
+    QzIn i = rock_qz_in(p, n, fp);
+    if (F.mat_on.w != 0u)
+        qzc_gather(px, p, fp, i);
     QzOut o = quartzite_eval(i);
     float3 nb = o.n_macro;                   // bed steps and joint blocks
     float3 g = o.grad - dot(o.grad, nb) * nb; // micro-relief gradient in that surface
@@ -617,13 +729,21 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
         out_rock_albedo.Store(px, float4(1.0, 1.0, 1.0, 0.0));
         return;
     }
+    float3 p, n;
+    float fp;
+    qz_surface(px, p, n, fp);
+    rock_material(px, p, n, fp);
+}
+
+// Position, normal and footprint of a quartzite pixel (rock_material_main, rock_coarse_main).
+void qz_surface(uint2 px, out float3 p, out float3 n, out float fp)
+{
     float d = vis_depth.Load(int3(int2(px), 0));
-    float3 p = rel_pos(px, d);
+    p = rel_pos(px, d);
     // the base under the quartzite normal is the normal terrain shaded with (ADR 0028), so
     // the staircase and facets tilt the surface the resolve lights, not the mesh faces; the
     // depth normal (four more depth reads) only where terrain wrote none
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
-    float3 n;
     if (tn.w > 0.5)
     {
         n = normalize(tn.xyz * 2.0 - 1.0);
@@ -631,6 +751,40 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     }
     else
         n = depth_normal(int2(px), p);
-    float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
-    rock_material(px, p, n, fp);
+    fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
+}
+
+// Decoupled octaves (materials-0008): one sample per 2 x 2 pixels, at the quad's first pixel,
+// where rock_material_main would evaluate the quartzite; elsewhere footprint 0 (no sample).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void rock_coarse_main(uint3 id : SV_DispatchThreadID)
+{
+    int2 k = int2(id.xy);
+    if (any(uint2(k) >= qzc_half()))
+        return;
+    uint2 px = uint2(k) * 2u;
+    float4 rk = rock_in.Load(int3(int2(px), 0));
+    uint lith = uint(rk.z * 255.0 + 0.5) & 15u;
+    if (rk.w <= 0.0 || rk.y <= 0.0 || F.mat_on.x == 0u || rk.x <= 0.0 || lith != 2u)
+    {
+        out_qz_coarse.Store(uint2(qzc_at(k, QZC_GRAD)), float4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    float3 p, n;
+    float fp;
+    qz_surface(px, p, n, fp);
+    // no octave is coarse at footprints of 1 m and more (the largest, fade, is 16 m)
+    if (fp >= 16.0 / QZ_CS_LO)
+    {
+        out_qz_coarse.Store(uint2(qzc_at(k, QZC_GRAD)), float4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    QzCoarse c = quartzite_coarse(rock_qz_in(p, n, fp));
+    out_qz_coarse.Store(uint2(qzc_at(k, QZC_LICHEN)), c.lichen);
+    out_qz_coarse.Store(uint2(qzc_at(k, QZC_STREAK)), c.streak);
+    out_qz_coarse.Store(uint2(qzc_at(k, QZC_FADE)), c.fade);
+    out_qz_coarse.Store(uint2(qzc_at(k, QZC_GRAIN)), c.grain);
+    out_qz_coarse.Store(uint2(qzc_at(k, QZC_WARP)), c.warp);
+    out_qz_coarse.Store(uint2(qzc_at(k, QZC_GRAD)), float4(c.grad, fp));
 }
