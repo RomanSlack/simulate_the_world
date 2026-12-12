@@ -87,6 +87,9 @@ pub struct FrameOpts {
     /// The level of detail's footprint is stretched by 1 / incidence on the base plane,
     /// with the incidence floored here (1: no stretch).
     pub inc_floor: f32,
+    /// Quarter-resolution shadows: half-width (px of footprint) of the ramp over the sun
+    /// ray's clearance (at least the sun disc's penumbra); 0: binary hits.
+    pub soft_k: f32,
     /// Debug: `terrain_micro.material` holds grain-function evaluations per pixel
     /// (march, bisection, shadows) and the geometric octave count instead.
     pub count: bool,
@@ -109,6 +112,7 @@ impl Default for FrameOpts {
             shadow_steps: 8,
             shadow_quarter: true,
             inc_floor: 0.05,
+            soft_k: 0.0,
             count: false,
         }
     }
@@ -320,7 +324,7 @@ impl TerrainMicro {
         f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, o.silhouette];
         let s = (reg.basis.transpose() * sun).normalize();
         f.sun = [s.x as f32, s.y as f32, s.z as f32, o.bisect_px];
-        f.misc = [o.geom_px.log2(), o.trace as u32 as f32, o.inc_floor, 0.0];
+        f.misc = [o.geom_px.log2(), o.trace as u32 as f32, o.inc_floor, o.soft_k];
         f.shd = [o.shadow_step, o.shadow_px, o.shadow_steps as f32, o.shadow_quarter as u32 as f32];
         f.iflags = [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps];
         for (i, oc) in self.consts.oct.iter().enumerate() {
