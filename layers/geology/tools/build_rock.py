@@ -352,10 +352,11 @@ def continuous_masks(face, ci0, cj0, ni, nj, t16, lidar_pages):
         win = tp[cj:cj + 3, ci:ci + 3]  # tp is padded by one cell
         tv = w0[:, None] * win[0] + wc[:, None] * win[1] + w1[:, None] * win[2]  # [y][3]
         tt = tv[:, 0:1] * w0[None, :] + tv[:, 1:2] * wc[None, :] + tv[:, 2:3] * w1[None, :]
-        if SUBCELL is not None and (cj, ci) in SUBCELL:
-            # geology-0006: the score's thresholds jump more between neighbours than q's, and the
-            # interpolated threshold moved the field mean by +21%; a per-cell constant keeps the
-            # cell's own count n = round(256 f) exactly (rule 4) and most of the continuity
+        if True:
+            # geology-0006 (rule 4): the interpolated threshold moved each cell's count off
+            # n = round(256 f) (field mean +4% in v20, more with the sub-cell score, whose
+            # thresholds jump more between neighbours); a per-cell constant keeps the cell's own
+            # count exactly and most of the continuity across cell borders
             n_t = int((q > t16[cj, ci]).sum()) if np.isfinite(t16[cj, ci]) else -1
             if 0 < n_t < 256:
                 ms = -np.sort(-(q - tt).reshape(256))
@@ -653,6 +654,27 @@ def main():
     log("slope")
     st = slope_stats(face, ci0, cj0, ni, nj, avail)
     f, t_q, sq, mu, src, gxm, gym = st["f"], st["t"], st["sq"], st["mu"], st["src"], st["gxm"], st["gym"]
+    if a.subcell:
+        global SUBCELL
+        import subcell_score
+        b = [float(v) for v in a.subcell_box.split(",")]
+        inbox = (lat > b[0]) & (lat < b[1]) & (lon > b[2]) & (lon < b[3])
+        # every cell of the box, so thresholds interpolated between neighbours share one unit (the
+        # score's, not q's degrees); cells with f = 0 or 1 keep exactly no or all rock
+        cand = np.argwhere(inbox)
+        log(f"subcell: {len(cand)} candidate cells (all cells) in {b}")
+        SUBCELL, cliff1 = subcell_score.score_cells(face, ci0, cj0, cand, a.subcell, not a.subcell_fitted_only,
+                                            workers=int(os.environ.get("STW_WORKERS", "16")), log=log, rank=a.subcell_rank)
+        # Cells without terrain lidar pages (src < 21, e.g. Lone Peak) had their cliff share from
+        # 10 to 30 m slopes, where q rarely reaches the cliff band, so f was about 0 on bare granite.
+        # The 1 m DTM gives the same definition as the lidar pages do elsewhere.
+        n_up = 0
+        for (cj, ci), c in cliff1.items():
+            if src[cj, ci] < 21:
+                st["cliff"][cj, ci] = c
+                f[cj, ci] = min(avail[cj, ci], c)
+                n_up += 1
+        log(f"subcell: cliff share from the 1 m DTM on {n_up} cells without lidar pages")
 
     alb = albedo_l18(face, ci0, cj0, ni, nj)
     # Topographic correction. The albedo pages are surface reflectance as the satellites saw
@@ -766,17 +788,6 @@ def main():
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
 
-    if a.subcell:
-        global SUBCELL
-        import subcell_score
-        b = [float(v) for v in a.subcell_box.split(",")]
-        inbox = (lat > b[0]) & (lat < b[1]) & (lon > b[2]) & (lon < b[3])
-        # every cell of the box, so thresholds interpolated between neighbours share one unit (the
-        # score's, not q's degrees); cells with f = 0 or 1 keep exactly no or all rock
-        cand = np.argwhere(inbox)
-        log(f"subcell: {len(cand)} candidate cells (all cells) in {b}")
-        SUBCELL = subcell_score.score_cells(face, ci0, cj0, cand, a.subcell, not a.subcell_fitted_only,
-                                            workers=int(os.environ.get("STW_WORKERS", "16")), log=log, rank=a.subcell_rank)
     log("masks")
     t16 = cell_t16(face, ci0, cj0, ni, nj, f, st["lidar_pages"])
     mtj, mti, mw, nmap = continuous_masks(face, ci0, cj0, ni, nj, t16, st["lidar_pages"])
