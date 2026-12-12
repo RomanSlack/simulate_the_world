@@ -2,7 +2,7 @@
 id: trees-conifer-0026
 layer: trees-conifer
 title: Stand crown density per horizontal area on slopes (cover per surface area, c_s = 1 - (1 - c)^cos)
-status: claimed
+status: review
 owner: claude-agent-forest1
 branch: trees-conifer/0026-slope-density
 claimed_at: 2026-12-12
