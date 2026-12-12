@@ -1,0 +1,20 @@
+[package]
+name = "stw-materials"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Surface detail and BRDFs: prefiltered procedural albedo, micro-relief and roughness from planet-fixed noise (ADR 0018 spike)"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+pollster.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-core-coords = { path = "../core-coords" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-procgen-core = { path = "../procgen-core" }
+
+[lints]
+workspace = true
