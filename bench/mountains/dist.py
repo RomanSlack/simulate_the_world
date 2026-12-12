@@ -22,7 +22,7 @@ V = json.loads((HERE / "views.json").read_text())[v]
 P = V["pose"]
 W, H = Image.open(DATA / V["photo"]).size
 S = 4
-cols, rows = np.meshgrid(np.arange(S / 2, W, S), np.arange(S / 2, H, S))
+cols, rows = np.meshgrid(np.arange(S / 2, S * math.ceil(W / S), S), np.arange(S / 2, S * math.ceil(H / S), S))  # covers sizes not divisible by S
 if "e" not in P:  # a pose given as lat, lon, true heading and vertical fov (vv014)
     from pyproj import Proj, Transformer
     P["e"], P["n"] = Transformer.from_crs("EPSG:4326", "EPSG:26912", always_xy=True).transform(P["lon"], P["lat"])

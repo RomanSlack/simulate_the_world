@@ -266,7 +266,31 @@
   "sky_cols": [
    0,
    790
-  ]
+  ],
+  "aod550": 0.075,
+  "aod550_source": "ADR 0035: MERRA-2 (NASA POWER) 0.07 at 20 h, 0.08 at 21 h UTC; AERONET NEON_ONAQ daily 0.067",
+  "neutral": [
+   {
+    "box": [
+     920,
+     380,
+     1100,
+     540
+    ],
+    "what": "sunlit concrete wall panel"
+   },
+   {
+    "box": [
+     1420,
+     360,
+     1600,
+     520
+    ],
+    "what": "sunlit concrete wall panel"
+   }
+  ],
+  "colour_note": "colour down-weighted (lead, 2026-12-12): cyan camera cast and about 60% of the blue veil unexplained by any real surface (atmosphere-0015; possibly through a tinted train window). Structure and rock brightness still count; vv001 is the haze reference",
+  "neutral_note": "ballast [600,930,1200,990] left out: b/r 1.56 against the wall's 1.39 (11% spread, over ADR 0035's 5%): shadow pockets between stones take blue skylight"
  },
  "vv001": {
   "photo": "refs/valley-view/photos/vv001.jpg",
@@ -530,7 +554,38 @@
    "roll": 0.0,
    "fov_v_deg": 11.679,
    "source": "bench/mountains/resect_global.py, 50 m grid within 300 m of West Jordan City Center station (Commons caption), roll fixed 0, focal scanned 0.8-1.2x the EXIF 19.2 mm: 1.10x fits best (13.3 px vs 24 at 1.05x, 38 at 0.9x). The free-eye best at EXIF focal (E 422700, 15.5 px) sat 1.9 km east of the station, which a 10% longer lens mimics. Median is inflated by catenary wires on the skyline (p90 about 220 px)"
-  }
+  },
+  "aod550": 0.11,
+  "aod550_source": "ADR 0035: MERRA-2 0.12 at 21 h, 0.10 at 23 h UTC (0.11 as used by atmosphere-0015); ONAQ daily 0.045",
+  "neutral": [
+   {
+    "box": [
+     1250,
+     1700,
+     1500,
+     2000
+    ],
+    "what": "sunlit ballast between tracks"
+   },
+   {
+    "box": [
+     840,
+     1590,
+     1000,
+     1710
+    ],
+    "what": "sunlit concrete pole footing"
+   },
+   {
+    "box": [
+     0,
+     1760,
+     580,
+     2050
+    ],
+    "what": "sunlit ballast, left track"
+   }
+  ]
  },
  "vv014": {
   "photo": "refs/valley-view/photos/vv014.jpg",
@@ -566,9 +621,9 @@
    "heading_true": 145.63,
    "pitch": 14.64,
    "roll": 1.3,
-   "hag": 1.7,
+   "hag": 5.0,
    "fov_v_deg": 16.2,
-   "source": "layers/terrain/README.md 2026-12-11 terrain-0018"
+   "source": "layers/terrain/README.md 2026-12-11 terrain-0018; eye 5 m as in terrain-0018 (1.7 m put a near slope in the frame)"
   }
  }
 }

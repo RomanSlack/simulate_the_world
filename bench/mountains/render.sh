@@ -11,7 +11,8 @@ v = json.load(open("bench/mountains/views.json"))[sys.argv[1]]
 p = v["pose"]
 W, H = v["size"]
 print(f'--stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f} --eye {p["hag"]:.2f} '
-      f'--fov {p["fov_v_deg"]:.4f} --size {W}x{H} --utc {v["utc"]}')
+      f'--fov {p["fov_v_deg"]:.4f} --size {W}x{H} --utc {v["utc"]}'
+      + (f' --aod {v["aod550"]}' if "aod550" in v else ''))  # photo-day aerosol (ADR 0035)
 PY
 )
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}

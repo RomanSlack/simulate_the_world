@@ -6,7 +6,15 @@ city and valley floor out), minus its `exclude` polygons (trees, walls, roofs, p
 mountains), minus the photo's sky (sky_mode "haze": rows above the photo skyline found by resect.py's
 finder; "blue": blue pixels, closed over wires), minus wires (pixels over 15 G+B units darker than their 7 px vertical median, in connected
 lines spanning over 150 px at under 6 px mean width, dilated 2 px). The same pixels are scored in both images; the render is not masked by
-its own sky, so a pose or silhouette error shows up as sky in the region (reported).
+its own sky, so a pose or silhouette error shows up as sky in the region (reported). Pixels where the DEM
+ray-cast from the pose (dist.py) hits nothing within 30 km are sky at the pose and are left out too
+(dilated 3 px), so a photo sky the colour mask misses is not scored.
+
+White balance (ADR 0035): the view's `neutral` boxes (sunlit concrete, ballast) give the photo camera's
+cast. The photo is scored as white-balanced on them (linear R and B scaled so the boxes' mean is grey;
+this is the score the engine climbs) and as shot ("as shot" column). The spread of g/r and b/r across
+boxes is reported: over about 5% means the references disagree. Renders use the view's `aod550`
+(render.sh passes --aod).
 
 Scores (sRGB decoded to linear; Y = Rec. 709 luminance; L*, C* from CIELAB D65):
   lum      Y p5 / p50 / p95 and L* p5 / p50 / p95 (as displayed: no exposure matching)
@@ -126,6 +134,28 @@ def stats(rgb, M, dist, bins):
     return out, bands
 
 
+def lin_to_srgb(x):
+    x = np.clip(x, 0, 1)
+    return 255 * np.where(x <= 0.0031308, 12.92 * x, 1.055 * x ** (1 / 2.4) - 0.055)
+
+
+def white_balance(ph, boxes):
+    """Photo (sRGB 0-255 float) balanced on its neutral boxes; per-box g/r, b/r and the gains."""
+    lin = srgb_to_lin(ph)
+    per = []
+    for b in boxes:
+        x0, y0, x1, y1 = b["box"]
+        m = np.median(lin[y0:y1, x0:x1].reshape(-1, 3), 0)
+        per.append({"box": b["box"], "what": b.get("what", ""), "g_over_r": float(m[1] / m[0]), "b_over_r": float(m[2] / m[0])})
+    gr = float(np.exp(np.mean([np.log(q["g_over_r"]) for q in per])))
+    br = float(np.exp(np.mean([np.log(q["b_over_r"]) for q in per])))
+    gain = np.array([gr, 1.0, gr / br])  # R up by g/r, B to G's level
+    cast = {"g_over_r": gr, "b_over_r": br, "boxes": per,
+            "spread_g_over_r": float(np.ptp([q["g_over_r"] for q in per]) / gr),
+            "spread_b_over_r": float(np.ptp([q["b_over_r"] for q in per]) / br)}
+    return lin_to_srgb(lin * gain), cast
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("view"); ap.add_argument("render")
@@ -141,15 +171,25 @@ def main():
     dp = DATA / "derived/bench/mountains" / f"{a.view}_dist.npy"
     if dp.exists():
         dist = np.load(dp).astype(np.float64)
+    if dist is not None:
+        demsky = ndimage.binary_dilation(~np.isfinite(dist), iterations=3)
+        M &= ~demsky
+        sky |= demsky
+    shot = ph
+    cast = None
+    if V.get("neutral"):
+        ph, cast = white_balance(shot, V["neutral"])
     bins = [tuple(b) for b in V.get("haze_bins_km", [[3, 6], [6, 9], [9, 12], [12, 16], [16, 25]])]
     sp, bp = stats(ph, M, dist, bins)
     sr, br = stats(rd, M, dist, bins)
+    ss = stats(shot, M, dist, bins)[0] if cast else sp
     corr = {k: float(np.corrcoef(bp[k][M], br[k][M])[0, 1]) for k in bp}
     # render sky inside the region (pose or silhouette error): bright smooth blue
     rsky = (rd[..., 2] > rd[..., 0] + 40) & (boxmean(rd.mean(2), 2) > 120) & M
     res = {"view": a.view, "render": a.render, "region_px": int(M.sum()), "wire_px": int(wires.sum()),
            "render_sky_in_region": float(rsky.sum() / max(M.sum(), 1)), "photo": sp, "render": sr,
-           "structure_corr": corr}
+           "structure_corr": corr, "photo_as_shot": ss, "photo_cast": cast, "aod550": V.get("aod550"),
+           "colour_note": V.get("colour_note")}
 
     def r3(x):
         if isinstance(x, dict): return {k: r3(v) for k, v in x.items()}
@@ -159,10 +199,16 @@ def main():
     res = r3(res)
     keys = ["Y_p5", "Y_p50", "Y_p95", "Y_p95_over_p5", "Y_cv", "C_mean", "a_mean", "b_mean", "relief_4_16px", "relief_16_64px"]
     print(f"{a.view}: region {res['region_px']} px (wires {res['wire_px']}), render sky in region {res['render_sky_in_region']:.3f}")
-    print(f"  {'':16s} {'photo':>9s} {'render':>9s} {'ratio':>7s}")
+    if cast:
+        print(f"  photo cast (neutral boxes): g/r {cast['g_over_r']:.2f}, b/r {cast['b_over_r']:.2f}; spread "
+              f"{100 * cast['spread_g_over_r']:.0f}% / {100 * cast['spread_b_over_r']:.0f}%; photo white-balanced on them")
+    print(f"  view aod550 (render.sh passes --aod): {res['aod550'] if res['aod550'] is not None else 'none, engine default'}")
+    if res["colour_note"]:
+        print(f"  colour note: {res['colour_note']}")
+    print(f"  {'':16s} {'photo':>9s} {'render':>9s} {'ratio':>7s} {'as shot':>9s} {'ratio':>7s}")
     for k in keys:
-        p, r = res["photo"][k], res["render"][k]
-        print(f"  {k:16s} {p:9.4f} {r:9.4f} {r / p if p else float('nan'):7.2f}")
+        p, r, q = res["photo"][k], res["render"][k], res["photo_as_shot"][k]
+        print(f"  {k:16s} {p:9.4f} {r:9.4f} {r / p if p else float('nan'):7.2f} {q:9.4f} {r / q if q else float('nan'):7.2f}")
     print("  structure corr (band-pass, same pixels):", res["structure_corr"])
     for hp, hr in zip(res["photo"]["haze"], res["render"]["haze"]):
         if hp and hr:
