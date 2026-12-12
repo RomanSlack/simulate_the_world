@@ -24,7 +24,7 @@ Drafted by water-rivers for the grass owner's review (no active grass agent, lea
 
 ## Result (2026-12-12)
 
-- Bank view: visible creek pixels 49,390 to 84,674 (+71%); 60 m above: 132,609 to 148,317 (+12%). Gallery 1402.
+- Bank view: visible creek pixels 49,390 to 84,674 (+71%); 60 m above: 132,609 to 148,317 (+12%). Gallery 1403.
 - `grass.place` p50 0.170 to 0.168 ms; p99 0.174 to 0.190 ms. One run each, so the p99 rise is over the 0.01 ms criterion and needs a repeat run.
 - Without `--rivers`: the mask is zero, so placement is unchanged by construction. Not measured bit for bit.
 - Not done: the CPU check that no blade root lies inside the wetted width.
