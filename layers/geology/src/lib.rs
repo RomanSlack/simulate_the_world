@@ -22,7 +22,7 @@ pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 
 pub const ROCK_PASS: &str = "geology.rock";
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
-/// fraction, z (lithology id | topographic albedo code << 4) / 255 (see [`topo_factor`]),
+/// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
 pub const ROCK: ResourceId = ResourceId::Shared("geology.rock");
 
@@ -48,13 +48,14 @@ pub struct Level {
 pub struct RockField {
     pub dir: PathBuf,
     pub levels: Vec<Option<Level>>,
-    /// 4096 words per page: f | page-local mask index << 8 (0xFFFF none) | (lith | k code << 4) << 24.
+    /// 4096 words per page: f | page-local mask index << 8 (0xFFFF none) | (lith | k code << 4 | rest class << 7) << 24.
     pub cells: Vec<u32>,
     /// Per page slot: first word of its masks in `masks` (`u32::MAX` none).
     pub mask_base: Vec<u32>,
     /// Rock masks, 8 words each: bit y * 16 + x is sub-cell (x, y) of the cell.
     pub masks: Vec<u32>,
-    /// Per lithology: rock albedo end member (linear rgb), w 1 where measured.
+    /// Per lithology: rock albedo end member (linear rgb), w 1 where measured. Slot 0 (lithology
+    /// "none", no rock) holds the conifer canopy end member of rest class 1.
     pub end_members: [[f32; 4]; 9],
 }
 
@@ -67,6 +68,8 @@ pub struct CellValue {
     pub lith: u8,
     /// Topographic albedo factor: terrain's albedo here times k is the flat-equivalent albedo.
     pub k_topo: f32,
+    /// Rest class 1: the non-rock part is conifer crowns over rock ground (ADR 0025).
+    pub stand_on_rock: bool,
 }
 
 /// Range of the topographic albedo factor (4-bit code; `index.json` "topographic").
@@ -83,7 +86,8 @@ pub fn decode(w: u32) -> CellValue {
         f: (w & 255) as f32 / 255.0,
         mask: Some(((w >> 8) & 0xFFFF) as u16).filter(|&m| m != 0xFFFF),
         lith: ((w >> 24) & 15) as u8,
-        k_topo: topo_factor((w >> 28) as u8),
+        k_topo: topo_factor(((w >> 28) & 7) as u8),
+        stand_on_rock: (w >> 31) & 1 == 1,
     }
 }
 
@@ -113,6 +117,13 @@ impl RockField {
                         end_members[k] = [c[0], c[1], c[2], 1.0];
                     }
                 }
+            }
+        }
+        // slot 0 (lithology "none" has no rock): the conifer canopy end member of rest class 1
+        if let Some(rgb) = idx["conifer_canopy_rgb"].as_array() {
+            let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
+            if c.len() == 3 {
+                end_members[0] = [c[0], c[1], c[2], 1.0];
             }
         }
         let mut levels: Vec<Option<Level>> = vec![None; MAX_LEVEL + 1];
@@ -355,6 +366,11 @@ mod tests {
         assert_eq!(c.mask, Some(0x0102));
         assert_eq!(decode(0xFFFF << 8).mask, None);
         assert_eq!(c.lith, 2);
+        assert!(!c.stand_on_rock);
+        let c1 = decode((2 | 3 << 4 | 1 << 7) << 24);
+        assert!(c1.stand_on_rock);
+        assert_eq!(c1.lith, 2);
+        assert!((c1.k_topo - 1.0).abs() < 1e-6);
     }
 
     /// The built field (if present): Mount Olympus's west face is quartzite with rock.

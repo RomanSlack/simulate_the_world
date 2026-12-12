@@ -32,7 +32,7 @@ struct RockFrame
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;           // reversed Z, 0 = nothing drawn
 [[vk::binding(2, 0)]] StructuredBuffer<uint> rock_tables;   // per level 0..32: face, pi0, pj0, npi, npj, slot_base
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rock_slots;    // page slot or NO_SLOT
-[[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | mask index << 8 (0xFFFF none) | (lith | k code << 4) << 24
+[[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | mask index << 8 (0xFFFF none) | (lith | k code << 4 | rest class << 7) << 24
 [[vk::binding(6, 0)]] StructuredBuffer<uint> rock_mask_base; // per page slot: first word of its masks, or NO_SLOT
 [[vk::binding(7, 0)]] StructuredBuffer<uint> rock_masks;     // 8 words per mask: bit y * 16 + x
 [[vk::binding(5, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_rock;
@@ -121,19 +121,17 @@ struct Cell
 {
     bool ok;
     float f;      // bilinear between cell centres
-    float f_own;  // the containing cell's
     uint lith;
     uint mask;    // first word of the containing cell's mask, or NO_SLOT
 };
 
 // Bilinear f between the four cell centres around finest (i, j) at `level` (missing cells
-// drop out of the weights); lithology, f and mask of the cell holding the point.
+// drop out of the weights); lithology and mask of the cell holding the point.
 Cell sample_level(uint level, uint face, uint2 ij)
 {
     Cell c;
     c.ok = false;
     c.f = 0.0;
-    c.f_own = 0.0;
     c.lith = 0u;
     c.mask = NO_SLOT;
     uint sh = 32u - level;
@@ -145,7 +143,6 @@ Cell sample_level(uint level, uint face, uint2 ij)
     uint wc = rock_cells[slot * 4096u + (uint(ci.y) & 63u) * 64u + (uint(ci.x) & 63u)];
     c.ok = true;
     c.lith = wc >> 24u;
-    c.f_own = float(wc & 255u) / 255.0;
     uint mi = (wc >> 8u) & 0xFFFFu;
     uint mb = rock_mask_base[slot];
     if (mi != 0xFFFFu && mb != NO_SLOT)
@@ -260,7 +257,9 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     {
         // footprint in sub-cells (2.39 m: a level-18 cell of 38.2 m over 16)
         float l = log2(max(fp / 2.39, 1.0));
-        float own = c.f_own;
+        // Cells without a mask (no lidar, or n = 0 / 256) take the cells' bilinear fraction,
+        // so a cell never shows as a square; masked cells continue it through their borders.
+        float own = c.f;
         if (c.mask != NO_SLOT && l < 4.0)
         {
             uint sh = 32u - LEVEL_FINE;
