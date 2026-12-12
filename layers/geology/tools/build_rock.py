@@ -352,6 +352,16 @@ def continuous_masks(face, ci0, cj0, ni, nj, t16, lidar_pages):
         win = tp[cj:cj + 3, ci:ci + 3]  # tp is padded by one cell
         tv = w0[:, None] * win[0] + wc[:, None] * win[1] + w1[:, None] * win[2]  # [y][3]
         tt = tv[:, 0:1] * w0[None, :] + tv[:, 1:2] * wc[None, :] + tv[:, 2:3] * w1[None, :]
+        if SUBCELL is not None and (cj, ci) in SUBCELL:
+            # geology-0006: the score's thresholds jump more between neighbours than q's, and the
+            # interpolated threshold moved the field mean by +21%; a per-cell constant keeps the
+            # cell's own count n = round(256 f) exactly (rule 4) and most of the continuity
+            n_t = int((q > t16[cj, ci]).sum()) if np.isfinite(t16[cj, ci]) else -1
+            if 0 < n_t < 256:
+                ms = -np.sort(-(q - tt).reshape(256))
+                tt = tt + 0.5 * (ms[n_t - 1] + ms[n_t])
+            elif n_t == 0 or n_t == 256:  # no rock / all rock: neighbours' thresholds do not leak in
+                tt = np.full_like(tt, np.inf if n_t == 0 else -np.inf)
         bits = (q > tt).reshape(256)
         n = int(bits.sum())
         nmap[cj, ci] = n
@@ -613,6 +623,7 @@ def main():
     ap.add_argument("--preview", default="")
     ap.add_argument("--subcell", default="", help="geology-0006: model.npz of subcell_fit.py; masks ranked by the calibrated score")
     ap.add_argument("--subcell-fitted-only", action="store_true", help="ignore the measured 2013 labels (validation)")
+    ap.add_argument("--subcell-rank", default="p", choices=["p", "q"], help="q: rock1's slope + convexity score from the 1 m DTM (control)")
     ap.add_argument("--subcell-box", default="40.48,40.74,-111.86,-111.66", help="lat0,lat1,lon0,lon1 of the scored cells")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -760,10 +771,12 @@ def main():
         import subcell_score
         b = [float(v) for v in a.subcell_box.split(",")]
         inbox = (lat > b[0]) & (lat < b[1]) & (lon > b[2]) & (lon < b[3])
-        cand = np.argwhere(inbox & (lith >= 2) & (f > 0) & (f < 1))
-        log(f"subcell: {len(cand)} candidate cells (0 < f < 1, bedrock) in {b}")
+        # every cell of the box, so thresholds interpolated between neighbours share one unit (the
+        # score's, not q's degrees); cells with f = 0 or 1 keep exactly no or all rock
+        cand = np.argwhere(inbox)
+        log(f"subcell: {len(cand)} candidate cells (all cells) in {b}")
         SUBCELL = subcell_score.score_cells(face, ci0, cj0, cand, a.subcell, not a.subcell_fitted_only,
-                                            workers=int(os.environ.get("STW_WORKERS", "16")), log=log)
+                                            workers=int(os.environ.get("STW_WORKERS", "16")), log=log, rank=a.subcell_rank)
     log("masks")
     t16 = cell_t16(face, ci0, cj0, ni, nj, f, st["lidar_pages"])
     mtj, mti, mw, nmap = continuous_masks(face, ci0, cj0, ni, nj, t16, st["lidar_pages"])
