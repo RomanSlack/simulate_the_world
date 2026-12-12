@@ -86,8 +86,8 @@ pub fn synthetic_field() -> CommunityField {
     f
 }
 
-/// Real pages: `$STW_ECOLOGY_FIELD`, else `$STW_DATA/derived/ecology/field/v1/dive`, else
-/// `.../v1`. None (with a loud notice) when no build exists on this machine.
+/// Real pages: `$STW_ECOLOGY_FIELD`, else `$STW_DATA/derived/ecology/field/v2/dive`, else
+/// `.../v2`. None (with a loud notice) when no build exists on this machine.
 pub fn real_field_dir() -> Option<PathBuf> {
     let base = stw_ecology::CommunityField::default_dir();
     let cands = [

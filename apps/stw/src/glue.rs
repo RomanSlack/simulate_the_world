@@ -78,7 +78,8 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
     // copies terrain's depth into it, so the app imports its own (same name and format).
     graph.import_texture(VIS_DEPTH, texture(gpu, "vis.depth", w, h, wgpu::TextureFormat::Depth32Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
     graph.import_texture(COLOR_HDR, texture(gpu, "color.hdr", w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC));
-    graph.import_texture(SURFACE_LDR, texture(gpu, "app.surface_ldr", w, h, stw_terrain::gpu::COLOR_FORMAT, U::TEXTURE_BINDING | U::COPY_DST));
+    // RENDER_ATTACHMENT: grass (grass-0002) draws over it after the bridge.
+    graph.import_texture(SURFACE_LDR, texture(gpu, "app.surface_ldr", w, h, stw_terrain::gpu::COLOR_FORMAT, U::TEXTURE_BINDING | U::COPY_DST | U::RENDER_ATTACHMENT));
     let buf = |label: &str, size: u64, usage| gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false });
     graph.import_buffer(OVERLAY_TEXT, buf("app.overlay_text", (COLS * ROWS * 4) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST));
 }

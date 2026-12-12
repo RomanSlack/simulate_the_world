@@ -2,7 +2,7 @@
 id: clouds-0012
 layer: clouds
 title: Valley View: fair-weather cumulus seen from the valley floor
-status: review
+status: claimed
 owner: claude-agent-clouds6
 branch: clouds/0012-valley-view-cumulus
 claimed_at: 2026-12-11

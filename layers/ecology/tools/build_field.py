@@ -67,7 +67,13 @@ from common import AOI, DERIVED, ECO_RAW, TABLES, fetch  # noqa: E402
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
 # STW_FIELD_WINDOW="i0,j0,ni,nj" (level-21 cells, multiples of 512) builds a small test window
 WINDOW = os.environ.get("STW_FIELD_WINDOW")
-OUT = DERIVED / "field" / ("v1" if not WINDOW else "test")
+# STW_FIELD_VERSION names the output directory (v1: raw LANDFIRE BpS; v2: ecology-0009, woody
+# communities outside their natural envelope under the city refilled by bps_envelope.py, read
+# from STW_FIELD_CLS30 = envelope/cls30_unhumaned.npy). The cache depends only on the grid and
+# terrain, so all versions share it.
+VERSION = os.environ.get("STW_FIELD_VERSION", "v1")
+CLS30 = os.environ.get("STW_FIELD_CLS30")
+OUT = DERIVED / "field" / (VERSION if not WINDOW else "test")
 CACHE = DERIVED / "field" / ("cache" if not WINDOW else "cache-test")
 TERRAIN = STW / "derived" / "terrain" / "v1"
 FACE, LEAF = 4, 21
@@ -187,6 +193,11 @@ def load_bps():
     cls = np.full(a.shape, NODATA, np.int32)
     for v, c in lut.items():
         cls[a == v] = c
+    if CLS30:
+        alt = np.load(CLS30).astype(np.int32)
+        assert alt.shape == cls.shape and ((alt == NODATA) == (cls == NODATA)).all()
+        log(f"community map from {CLS30}: {int((alt != cls).sum())} of {cls.size} pixels differ from BpS")
+        cls = alt
     return cls, tr, crs
 
 
@@ -911,6 +922,8 @@ def main():
     np.save(OUT / "heldout30.npy", ho30)
     metrics["edges"] = edges.tolist()
     metrics["seconds"] = round(time.time() - t0, 1)
+    metrics["version"] = VERSION
+    metrics["cls30_source"] = CLS30 or "aoi/bps.tif (LANDFIRE BpS)"
     index = {"format": "stw-ecology-pages/1", "page_cells": PAGE, "face": FACE, "leaf_level": LEAF,
              "state_word": "id0 | id1 << 10 | w0 << 20; 1022 water, 1023 no data",
              "cover_words": "4 x u32, word k = stratum 2k | stratum 2k+1 << 16 (Q16)",

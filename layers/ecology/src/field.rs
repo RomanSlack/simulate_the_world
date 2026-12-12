@@ -172,12 +172,14 @@ pub struct CommunityField {
 }
 
 impl CommunityField {
-    /// `$STW_DATA/derived/ecology/field/v1` (full AOI, on the pod) .
+    /// `$STW_DATA/derived/ecology/field/v2` (full AOI, on the pod; `valley/` and `dive/` crops
+    /// locally). v2 (ecology-0009) refills woody communities that LANDFIRE BpS puts outside
+    /// their natural envelope under the city; v1 (raw BpS) stays on disk for comparison.
     pub fn default_dir() -> PathBuf {
         let data = std::env::var_os("STW_DATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| "/data/stw".into());
-        data.join("derived/ecology/field/v1")
+        data.join("derived/ecology/field/v2")
     }
 
     /// Reads `S<LL>.pages` and `C<LL>.pages` from `dir` (missing levels are skipped).

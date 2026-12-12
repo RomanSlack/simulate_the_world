@@ -1,0 +1,710 @@
+// stw-grass (grass-0002): valley-floor grassland in the live engine.
+//
+// Three passes, one set of species and profile tables (src/species.rs):
+//   place_cs   grass.place   clump candidates on the ecology.clump lattice (level 26, 4 per
+//              cell, procgen-core placement), integer survival per profile, frustum and
+//              distance cull, explicit fade by hash, appended per LOD bucket.
+//   canopy_fs  grass.canopy   ground pixels inside the grass domain: interspace ground plus the
+//              residual canopy (clumps not drawn explicitly) as a Boolean gap-fraction mixture,
+//              alpha-blended by the grass share over the 8-bit surface (app.surface_ldr).
+//   vs_b* / blade_fs   grass.draw   blades and culms of every explicit clump, forward-shaded in
+//              terrain's 8-bit convention into the same surface, depth-tested and written
+//              into vis.depth (the vegetation.envelope slot's output).
+//
+// Positions: planet-shape rel_offset from one anchor (face, I0, J0, h_ref) near the camera,
+// in the anchor's ENU basis; camera-relative ECEF = anchor_rel + basis * local. No absolute
+// f32 position is formed.
+
+#include "procgen.slang"
+import planet_shape;
+
+static const uint BUCKETS = 4u;
+static const uint NUM_PROFILES = 4u;
+static const uint MAX_SPECIES = 16u;
+static const float PI = 3.14159265;
+
+struct Frame
+{
+    float4x4 view_proj;   // camera-relative ECEF -> clip (reversed Z)
+    float4x4 inv_view_proj;
+    AnchorGpu anchor;     // grid and placement anchor
+    float4 anchor_rel;    // xyz: anchor origin minus camera (ECEF, m); w: px per radian
+    float4 basis_e;       // anchor ENU basis columns in ECEF (w unused)
+    float4 basis_n;
+    float4 basis_u;
+    float4 cam_local;     // camera in the anchor basis (m); w: time (s)
+    int4 window;          // (camera cell i - anchor cell i, same j, half window in cells, cell units log2)
+    float4 sun;           // xyz: unit sun (ECEF); w: 1 if blades get the sun
+    float4 sun_w;         // rgb: terrain's direct weight S (sun_intensity x tint)
+    float4 sky_w;         // rgb: terrain's sky weight K
+    uint4 seed;           // placement layer seed state (ObjectKey, 5 words)
+    float4 lod;           // (explicit full radius R0, explicit end R1, cell edge m, grid spacing m)
+    int4 grid;            // (texels per side, finest units per texel, first texel dI, first texel dJ)
+    int4 eco;             // near ecology window: (texels, finest units per texel log2, first dI, first dJ)
+    int4 eco_far;         // far ecology window: same layout
+    uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
+    float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: unused
+    float4 debug;
+    int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
+    float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2         // x: 1 shows profiles as flat colours
+};
+
+struct Species
+{
+    float4 green;     // rgb: green leaf reflectance; w: green leaf transmittance (green channel scale)
+    float4 cured;     // rgb: cured leaf reflectance; w: cured share of leaves (late June)
+    float4 head;      // rgb: seed head / culm reflectance; w: culm share of blades
+    float4 shape;     // (leaf length m, culm length m, blade width m, basal radius m)
+    float4 lean;      // (lean min rad, lean max rad, tip droop factor, crown radius m)
+    uint4 count;      // (leaves per clump, culms per clump, 0, 0)
+};
+
+struct Profile
+{
+    uint4 cum;        // cumulative species weights in 1/65536 for 4 slots (x..w)
+    uint4 ids;        // species ids of the 4 slots
+    uint4 t24;        // survival threshold (24-bit) of the profile, 0, 0, 0
+    float4 ground;    // rgb: interspace ground reflectance; w: clump density per m^2
+    float4 canopy;    // rgb: mean visible clump reflectance; w: clump fill (porosity factor)
+    float4 geom;      // (mean crown radius m, mean height m, mean transmittance, 0)
+};
+
+struct Clump
+{
+    float4 pos;  // xyz: root, camera-relative ECEF; w: blade widen factor
+    uint4 info;  // x: species | (blades drawn << 8) | (culms drawn << 16); y, z: seeds; w: f32 bits of height scale
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
+[[vk::binding(1, 0)]] Texture2D<float> heights;   // h_ell - h_ref, grid texels
+[[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // profile shares (rgba = profiles 0..3), RGBA8Unorm
+[[vk::binding(3, 0)]] Texture2D<float4> eco_far;
+[[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
+[[vk::binding(4, 0)]] SamplerState lin;
+[[vk::binding(5, 0)]] RWStructuredBuffer<Clump> clumps;   // BUCKETS x capacity
+[[vk::binding(6, 0)]] RWStructuredBuffer<uint> args;      // BUCKETS x (vertex count, instances, 0, 0)
+[[vk::binding(7, 0)]] StructuredBuffer<Species> species;
+[[vk::binding(8, 0)]] StructuredBuffer<Profile> profiles;
+[[vk::binding(9, 0)]] StructuredBuffer<Clump> clumps_ro;
+[[vk::binding(10, 0)]] Texture2D<float> depth_tex;
+
+static const uint CAPACITY = 262144u;
+// Blades and segments per bucket (bucket 0 nearest).
+static const uint BUCKET_BLADES[4] = { 128u, 64u, 16u, 6u };
+static const uint BUCKET_SEGS[4] = { 6u, 4u, 2u, 1u };
+
+// ------------------------------------------------------------------ helpers
+
+float3 to_ecef(float3 l)
+{
+    return fr.basis_e.xyz * l.x + fr.basis_n.xyz * l.y + fr.basis_u.xyz * l.z;
+}
+
+float3 to_local(float3 v)
+{
+    return float3(dot(v, fr.basis_e.xyz), dot(v, fr.basis_n.xyz), dot(v, fr.basis_u.xyz));
+}
+
+// Height relative to the anchor at finest-unit offset (dI, dJ), bilinear in the grid.
+float grid_height(float di, float dj)
+{
+    float sx = (di - float(fr.grid.z)) / float(fr.grid.y);
+    float sy = (dj - float(fr.grid.w)) / float(fr.grid.y);
+    int n = fr.grid.x;
+    sx = clamp(sx, 0.0, float(n - 1) - 0.001);
+    sy = clamp(sy, 0.0, float(n - 1) - 0.001);
+    int2 p = int2(floor(float2(sx, sy)));
+    float2 f = float2(sx, sy) - float2(p);
+    float h00 = heights.Load(int3(p, 0));
+    float h10 = heights.Load(int3(p + int2(1, 0), 0));
+    float h01 = heights.Load(int3(p + int2(0, 1), 0));
+    float h11 = heights.Load(int3(p + int2(1, 1), 0));
+    return lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
+}
+
+float hashf(uint s)
+{
+    return float(s >> 8u) * (1.0 / 16777216.0);
+}
+
+uint4 hash4(uint a, uint b, uint c, uint d)
+{
+    return pcg4d(uint4(a, b, c, d));
+}
+
+// Explicit weight b(d): 1 inside R0, 0 beyond R1.
+float explicit_weight(float d)
+{
+    return 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
+}
+
+// ------------------------------------------------------------------ grass.place
+
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void place_cs(uint3 tid : SV_DispatchThreadID)
+{
+    int half = fr.window.z;
+    if (int(tid.x) > 2 * half || int(tid.y) > 2 * half)
+        return;
+    // cell offset from the anchor cell (level-26 cells)
+    int ci = fr.window.x - half + int(tid.x);
+    int cj = fr.window.y - half + int(tid.y);
+    float cell_m = fr.lod.z;
+    // cheap distance reject in lattice cells (cells are close to square here); the exact
+    // test is per candidate
+    float2 dc = float2(float(ci - fr.window.x), float(cj - fr.window.y)) * cell_m;
+    if (length(dc) > fr.lod.y * 1.1 + 2.0 * cell_m)
+        return;
+
+    CellKey k;
+    k.face = fr.cell0.x;
+    k.level = 26u;
+    k.i = uint(int(fr.cell0.y) + ci);
+    k.j = uint(int(fr.cell0.z) + cj);
+    uint3 kw = key_pack(k);
+
+    for (uint idx = 0u; idx < 4u; idx++)
+    {
+        uint4 s = seed4_object(fr.seed, kw, fr.cell0.w, idx, 0u);
+        // procgen-core candidate_offset: level 26, k = 2 (2 x 2 sub-cells of 32 units)
+        uint di_in = ((idx & 1u) << 5u) | (s.x & 31u);
+        uint dj_in = ((idx >> 1u) << 5u) | (s.y & 31u);
+        // finest-unit offset from the anchor
+        int dI = ci * 64 + int(di_in);
+        int dJ = cj * 64 + int(dj_in);
+
+        // Ecology profile: pick a window texel by integer bilinear weights, then a profile by
+        // its integer share, both against this candidate's own hash words (integer only).
+        int esz = fr.eco.x;
+        int ush = fr.eco.y;
+        int ex = (dI - fr.eco.z);
+        int ey = (dJ - fr.eco.w);
+        // texel centres at (n + 0.5) units: shift by half a texel
+        int hx = ex - (1 << (ush - 1));
+        int hy = ey - (1 << (ush - 1));
+        int tx = hx >> ush;
+        int ty = hy >> ush;
+        uint fx = uint(hx - (tx << ush)) >> uint(ush - 4); // 0..15
+        uint fy = uint(hy - (ty << ush)) >> uint(ush - 4);
+        uint r = (s.z & 0xffu);                            // 0..255 corner pick
+        uint wx = fx * 16u;                                 // weight of tx + 1 in 1/256
+        uint wy = fy * 16u;
+        uint pick_x = ((s.z >> 8u) & 0xffu) < wx ? 1u : 0u;
+        uint pick_y = r < wy ? 1u : 0u;
+        int2 t = clamp(int2(tx + int(pick_x), ty + int(pick_y)), int2(0, 0), int2(esz - 1, esz - 1));
+        float4 shares = eco_near.Load(int3(t, 0));
+        uint4 sh = uint4(round(shares * 255.0));
+        uint pr = (s.z >> 16u) & 0xffu; // 0..255 profile pick
+        uint prof = 99u;
+        uint acc = 0u;
+        for (uint q = 0u; q < NUM_PROFILES; q++)
+        {
+            acc += sh[q];
+            if (prof == 99u && pr < acc)
+                prof = q;
+        }
+        // not grass here: no early `continue` (loops with continue hang the L40S, docs/STATUS.md)
+        bool alive = prof != 99u;
+        Profile P = profiles[min(prof, NUM_PROFILES - 1u)];
+        alive = alive && ((s.w >> 8u) < P.t24.x);
+        if (alive)
+        {
+            float h_rel = grid_height(float(dI), float(dJ));
+            float3 loc = rel_offset(fr.anchor, dI, dJ, float2(0.0, 0.0), h_rel);
+            float3 dl = loc - fr.cam_local.xyz;
+            float d = length(dl.xy);
+            // explicit fade by an appearance hash (ADR 0010 rule 6): kept iff rank < b(d)
+            uint4 a = hash4(s.x, s.y, s.z ^ 0x9e3779b9u, s.w);
+            float b = explicit_weight(d);
+            alive = hashf(a.x) < b;
+            // species from the profile's cumulative integer weights
+            uint sp_pick = a.y & 0xffffu;
+            uint slot = sp_pick < P.cum.x ? 0u : (sp_pick < P.cum.y ? 1u : (sp_pick < P.cum.z ? 2u : 3u));
+            uint sp = P.ids[slot];
+            Species S = species[sp];
+            float hs = 0.75 + 0.5 * hashf(a.z); // plant size
+            float reach = (max(S.shape.x, S.shape.y) * hs + S.lean.w);
+            float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
+            // frustum: sphere of radius `reach` against the clip planes
+            float4 cp = mul(fr.view_proj, float4(c, 1.0));
+            float rr = reach * 1.2;
+            bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
+            if (alive && vis)
+            {
+                // LOD: blade width in pixels at this distance
+                float dist = max(length(dl), 0.05);
+                float wpx = S.shape.z * fr.anchor_rel.w / dist;
+                uint bucket = dist < 6.0 ? 0u : (dist < 20.0 ? 1u : (dist < 60.0 ? 2u : 3u));
+                uint nl = S.count.x;
+                uint nc = S.count.y;
+                uint cap = BUCKET_BLADES[bucket];
+                // thinned blades keep the clump's leaf area (Cook et al. 2007): survivors widen
+                float keep = saturate(max(wpx / 1.5, float(cap) / float(nl + nc)));
+                uint dl_n = clamp(uint(ceil(float(nl) * keep)), 1u, nl);
+                uint dc_n = nc == 0u ? 0u : clamp(uint(ceil(float(nc) * keep)), 1u, nc);
+                while (dl_n + dc_n > cap)
+                {
+                    if (dl_n > dc_n * 3u && dl_n > 1u)
+                        dl_n -= 1u;
+                    else if (dc_n > 0u)
+                        dc_n -= 1u;
+                    else
+                        dl_n -= 1u;
+                }
+                float widen = float(nl) / float(dl_n);
+                uint slot_i;
+                InterlockedAdd(args[bucket * 4u + 1u], 1u, slot_i);
+                if (slot_i < CAPACITY)
+                {
+                    Clump o;
+                    // camera-relative root: anchor_rel + basis * loc
+                    o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), widen);
+                    o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u), a.z, a.w, asuint(hs));
+                    clumps[bucket * CAPACITY + slot_i] = o;
+                }
+            }
+        }
+    }
+}
+
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void reset_cs(uint3 tid : SV_DispatchThreadID)
+{
+    uint b = tid.x;
+    if (b < BUCKETS)
+    {
+        args[b * 4u + 0u] = BUCKET_BLADES[b] * BUCKET_SEGS[b] * 6u;
+        args[b * 4u + 1u] = 0u;
+        args[b * 4u + 2u] = 0u;
+        args[b * 4u + 3u] = 0u; // first instance (the vertex shader adds the bucket base)
+    }
+}
+
+// Clamp instance counts to the capacity (after placement).
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void clamp_cs(uint3 tid : SV_DispatchThreadID)
+{
+    uint b = tid.x;
+    if (b < BUCKETS)
+        args[b * 4u + 1u] = min(args[b * 4u + 1u], CAPACITY);
+}
+
+// ------------------------------------------------------------------ grass.draw
+
+struct BladeOut
+{
+    float4 pos : SV_Position;
+    float3 n : NORMAL;
+    float3 rel : POSITION_REL;
+    float3 refl : REFL;
+    float4 misc : MISC; // x: height along the plant 0..1, y: transmittance scale, z: side (-1..1), w: 1 = round (cylinder shading)
+    float3 t : TANGENT;
+};
+
+// Quadratic Bezier.
+float3 bez(float3 p0, float3 p1, float3 p2, float t)
+{
+    float u = 1.0 - t;
+    return u * u * p0 + 2.0 * u * t * p1 + t * t * p2;
+}
+
+float3 bez_d(float3 p0, float3 p1, float3 p2, float t)
+{
+    return 2.0 * (1.0 - t) * (p1 - p0) + 2.0 * t * (p2 - p1);
+}
+
+BladeOut blade_vertex(uint bucket, uint vid, uint inst)
+{
+    BladeOut o;
+    uint segs = BUCKET_SEGS[bucket];
+    uint per_blade = segs * 6u;
+    uint blade = vid / per_blade;
+    uint rest = vid - blade * per_blade;
+    uint seg = rest / 6u;
+    uint corner = rest - seg * 6u;
+    // triangles (0,1,2) (2,1,3) of the segment quad: (side, level)
+    uint2 cs = corner == 0u ? uint2(0u, 0u) : corner == 1u ? uint2(1u, 0u) : corner == 2u ? uint2(0u, 1u) : corner == 3u ? uint2(0u, 1u) : corner == 4u ? uint2(1u, 0u) : uint2(1u, 1u);
+
+    Clump c = clumps_ro[bucket * CAPACITY + inst];
+    uint sp = c.info.x & 0xffu;
+    uint nl = (c.info.x >> 8u) & 0xffu;
+    uint nc = (c.info.x >> 16u) & 0xffu;
+    Species S = species[sp];
+    float hs = asfloat(c.info.w);
+    o.pos = float4(0.0, 0.0, -1.0, 1.0); // degenerate unless written below
+    o.n = float3(0.0, 0.0, 1.0);
+    o.rel = float3(0.0, 0.0, 0.0);
+    o.refl = float3(0.0, 0.0, 0.0);
+    o.misc = float4(0.0, 0.0, 0.0, 0.0);
+    o.t = float3(0.0, 0.0, 1.0);
+    if (blade >= nl + nc)
+        return o;
+    bool culm = blade >= nl;
+    uint4 h = hash4(c.info.y, c.info.z, blade, 0x6a09e667u);
+    float r1 = hashf(h.x), r2 = hashf(h.y), r3 = hashf(h.z), r4 = hashf(h.w);
+    uint4 h2 = hash4(h.x, h.y, blade, 0xbb67ae85u);
+    float r5 = hashf(h2.x), r6 = hashf(h2.y), r7 = hashf(h2.z), r8 = hashf(h2.w);
+
+    float3 up = fr.basis_u.xyz;
+    float3 ea = fr.basis_e.xyz;
+    float3 no = fr.basis_n.xyz;
+    // base inside the tuft, lean direction mostly outward
+    float ang = 2.0 * PI * r1;
+    float rad = S.shape.w * sqrt(r2) * hs;
+    float3 outw = ea * cos(ang) + no * sin(ang);
+    float3 base = c.pos.xyz + outw * rad - up * 0.02;
+    float phi = ang + (r3 - 0.5) * 1.2;
+    // prevailing lean: leaves and culms set toward the prevailing wind (the field 'combs' one way)
+    float3 wdir0 = ea * fr.wind.x + no * fr.wind.y;
+    float3 dir = normalize(ea * cos(phi) + no * sin(phi) + wdir0 * 0.7);
+    float len, w, lean0;
+    float3 refl;
+    float trans;
+    float tip_cure = 0.0;
+    if (culm)
+    {
+        len = S.shape.y * hs * (0.8 + 0.4 * r4);
+        w = max(S.shape.z * 0.45, 0.0012);
+        lean0 = 0.12 + 0.2 * r5;
+        refl = S.head.rgb * (0.85 + 0.3 * r6);
+        trans = 0.25;
+    }
+    else
+    {
+        len = S.shape.x * hs * (0.5 + 0.7 * r4);
+        w = S.shape.z * (0.75 + 0.5 * r6);
+        lean0 = lerp(S.lean.x, S.lean.y, r5);
+        bool cured = r7 < S.cured.w;
+        refl = cured ? S.cured.rgb : S.green.rgb;
+        refl *= 0.8 + 0.4 * r8;
+        trans = cured ? 0.35 : S.green.w;
+        tip_cure = cured ? 0.0 : 0.25 + 0.5 * r8; // green leaves with cured tips
+    }
+    w *= c.pos.w;
+    // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
+    float3 wdir = ea * fr.wind.x + no * fr.wind.y;
+    float2 wp = to_local(c.pos.xyz - fr.anchor_rel.xyz).xy; // anchor-local position (planet-fixed)
+    float phase = dot(wp, fr.wind.xy) * 0.35 - fr.cam_local.w * 1.9;
+    float gust = fr.wind.z * (0.6 + 0.4 * sin(phase) + 0.25 * sin(phase * 2.3 + 1.7 + r1 * 6.0) + 0.15 * sin(fr.cam_local.w * 5.0 + r3 * 40.0));
+    float bend = gust * (culm ? 1.3 : 0.8);
+    // control points: base, mid, tip (droop: tip leans 1 + droop times the base lean)
+    float sl0 = sin(lean0), cl0 = cos(lean0);
+    float lean1 = lean0 * (1.0 + S.lean.z) + 0.1;
+    float sl1 = sin(min(lean1, 2.2)), cl1 = cos(min(lean1, 2.2));
+    float3 p0 = base;
+    float3 p1 = p0 + (up * cl0 + dir * sl0) * len * 0.5;
+    float3 p2 = p1 + (up * cl1 + dir * sl1) * len * 0.5 + wdir * bend * len * 0.5;
+    p1 += wdir * bend * len * 0.15;
+
+    float t = float(seg + cs.y) / float(segs);
+    float3 pc = bez(p0, p1, p2, t);
+    float3 tg = normalize(bez_d(p0, p1, p2, t) + up * 1e-4);
+    float3 side = normalize(cross(up, dir) + ea * 1e-4);
+    // a slight twist along the blade so it is not one plane
+    float tw = (r8 - 0.5) * 1.5 * t;
+    side = normalize(side * cos(tw) + cross(tg, side) * sin(tw));
+    float width;
+    if (culm)
+    {
+        // seed head: the top 18% is a spike or panicle, wider
+        width = t > 0.82 ? w * 3.2 * (1.0 - smoothstep(0.92, 1.0, t) * 0.7) : w;
+    }
+    else
+    {
+        // taper 1 - t^3, kept wider than zero at the tip so 1-segment strips are trapezoids
+        width = w * max(1.0 - t * t * t, 0.08);
+    }
+    float sgn = float(cs.x) * 2.0 - 1.0;
+    float3 p = pc + side * (0.5 * width * sgn);
+    o.pos = mul(fr.view_proj, float4(p, 1.0));
+    o.n = normalize(cross(tg, side));
+    o.rel = p;
+    float hfrac = saturate(dot(p - c.pos.xyz, up) / max(S.shape.x * hs, 0.05));
+    if (!culm && tip_cure > 0.0)
+        refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
+    if (culm && t > 0.82)
+        refl = S.head.rgb * 1.1;
+    o.refl = refl;
+    // culms and involute (rolled, thread-like) leaves are round: cylinder shading
+    o.misc = float4(hfrac, trans, sgn, (culm || S.count.z != 0u) ? 1.0 : 0.0);
+    o.t = tg;
+    return o;
+}
+
+[shader("vertex")]
+BladeOut vs_b0(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(0u, vid, inst); }
+[shader("vertex")]
+BladeOut vs_b1(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(1u, vid, inst); }
+[shader("vertex")]
+BladeOut vs_b2(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(2u, vid, inst); }
+[shader("vertex")]
+BladeOut vs_b3(uint vid : SV_VulkanVertexID, uint inst : SV_VulkanInstanceID) { return blade_vertex(3u, vid, inst); }
+
+// Diffuse Lambert cylinder seen across its axis: mean of max(n.l, 0) over the visible half,
+// weighted by n.v, for light and view at azimuth difference alpha around the axis:
+// ((pi - alpha) cos alpha + sin alpha) / 4 (pi/4 when they coincide, 0 when opposite).
+float cyl_lambert(float alpha)
+{
+    return ((PI - alpha) * cos(alpha) + sin(alpha)) * 0.25;
+}
+
+// GGX specular of the leaf cuticle (alpha 0.35, n 1.5: F0 0.04; S8's hero blade).
+float cuticle_spec(float3 n, float3 v, float3 L)
+{
+    float3 h = normalize(v + L);
+    float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 1e-3), nl = max(dot(n, L), 0.0);
+    float a2 = 0.35 * 0.35 * 0.35 * 0.35;
+    float dd = nh * nh * (a2 - 1.0) + 1.0;
+    float D = a2 / (PI * dd * dd);
+    float k = 0.35 * 0.35 * 0.5;
+    float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    // radiance per irradiance is D G F / (4 n.l n.v); times n.l, and times pi for terrain's
+    // shade units (diffuse R n.l stands for R / pi)
+    return PI * D * G * F / (4.0 * nv);
+}
+
+// One leaf or culm element in terrain's forward-shade units: S (direct weight) times the
+// element's response plus K (sky weight) times its sky response. n: ribbon normal (either
+// side), t: axis, v: to the eye, R reflectance, T transmittance scale, round: cylinder.
+float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun, float vis_sky, bool round)
+{
+    float3 L = normalize(fr.sun.xyz);
+    float3 up = fr.basis_u.xyz;
+    float3 Tc = R * T * float3(0.9, 1.25, 0.6); // transmitted light is greener
+    float3 direct;
+    float3 sky;
+    if (round)
+    {
+        float tl = dot(t, L), tv = dot(t, v);
+        float sl = sqrt(max(1.0 - tl * tl, 0.0));
+        float3 lp = L - t * tl, vp = v - t * tv;
+        float c = dot(lp, vp) / max(length(lp) * length(vp), 1e-6);
+        float alpha = acos(clamp(c, -1.0, 1.0));
+        direct = R * (sl * cyl_lambert(alpha)) + Tc * (0.3 * sl * cyl_lambert(PI - alpha));
+        float tu = abs(dot(t, up));
+        sky = R * (0.55 + 0.15 * tu) + Tc * 0.1;
+    }
+    else
+    {
+        if (dot(n, v) < 0.0)
+            n = -n;
+        float ndl = dot(n, L);
+        direct = ndl > 0.0 ? R * ndl + cuticle_spec(n, v, L) : Tc * (-ndl);
+        float nu = dot(n, up);
+        sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
+    }
+    return fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky;
+}
+
+// Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
+// 0010 rule 9 path in the README).
+float tuft_vis_sun(float hf) { return lerp(0.55, 1.0, smoothstep(0.0, 0.6, hf)); }
+float tuft_vis_sky(float hf) { return lerp(0.60, 1.0, smoothstep(0.0, 0.8, hf)); }
+
+[shader("fragment")]
+float4 blade_fs(BladeOut i) : SV_Target
+{
+    float3 v = -normalize(i.rel);
+    float hf = i.misc.x;
+    float3 lit = leaf_shade(normalize(i.n), normalize(i.t), v, i.refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5);
+    return float4(lit, 1.0);
+}
+
+// ------------------------------------------------------------------ grass.canopy
+
+struct FsIn
+{
+    float4 pos : SV_Position;
+};
+
+[shader("vertex")]
+FsIn fs_vs(uint vid : SV_VulkanVertexID)
+{
+    float2 p = float2(float((vid << 1) & 2u), float(vid & 2u));
+    FsIn o;
+    o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return o;
+}
+
+// Planet-fixed value noise in the anchor plane, for ground albedo variation, faded by the
+// pixel footprint (ADR 0010: octaves under 2 px are replaced by their mean).
+float vnoise(float2 x)
+{
+    float2 i = floor(x);
+    float2 f = x - i;
+    float2 u = f * f * (3.0 - 2.0 * f);
+    int2 ii = int2(i);
+    float a = hashf(hash4(uint(ii.x), uint(ii.y), 17u, 1u).x);
+    float b = hashf(hash4(uint(ii.x + 1), uint(ii.y), 17u, 1u).x);
+    float c = hashf(hash4(uint(ii.x), uint(ii.y + 1), 17u, 1u).x);
+    float d = hashf(hash4(uint(ii.x + 1), uint(ii.y + 1), 17u, 1u).x);
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y) * 2.0 - 1.0;
+}
+
+[shader("fragment")]
+float4 canopy_fs(FsIn i) : SV_Target
+{
+    int2 px = int2(i.pos.xy);
+    float depth = depth_tex.Load(int3(px, 0));
+    if (depth <= 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0); // sky: blended out (alpha 0 keeps the destination)
+    uint2 size;
+    depth_tex.GetDimensions(size.x, size.y);
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(fr.inv_view_proj, float4(ndc, depth, 1.0));
+    float3 p = wp.xyz / wp.w;           // camera-relative ECEF
+    float3 loc = to_local(p - fr.anchor_rel.xyz); // anchor basis
+    float3 rel_l = loc - fr.cam_local.xyz;
+    float d = length(rel_l);
+    float dh = length(rel_l.xy);
+
+    // ecology shares: near window if inside, else far window (bilinear, continuous)
+    float4 sh = float4(0.0, 0.0, 0.0, 0.0);
+    {
+        // local metres -> finest units (the lattice axes are not east and north)
+        float2 f = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+        // community boundaries follow 17 m texels: warp the lookup by planet-fixed noise
+        // (about one texel) so edges are organic, not tile-shaped
+        float2 wq = loc.xy * (1.0 / 23.0);
+        float2 warp = float2(vnoise(wq + float2(3.1, 7.7)), vnoise(wq + float2(11.3, 1.9))) * 14.0
+                    + float2(vnoise(wq * 3.1 + float2(5.5, 2.2)), vnoise(wq * 3.1 + float2(9.9, 4.4))) * 5.0;
+        f += float2(dot(fr.l2f.xy, warp), dot(fr.l2f.zw, warp));
+        float2 tn = (f - float2(fr.eco.zw)) / float(1 << fr.eco.y);
+        float2 tf = (f - float2(fr.eco_far.zw)) / float(1 << fr.eco_far.y);
+        float nsz = float(fr.eco.x);
+        float fsz = float(fr.eco_far.x);
+        float4 sn = eco_near.SampleLevel(lin, tn / nsz, 0.0);
+        float4 sf = eco_far.SampleLevel(lin, tf / fsz, 0.0);
+        bool in_near = all(tn > 1.0) && all(tn < nsz - 1.0);
+        bool in_far = all(tf > 1.0) && all(tf < fsz - 1.0);
+        float nb = in_near ? saturate(min(min(tn.x, tn.y), min(nsz - tn.x, nsz - tn.y)) / 16.0) : 0.0;
+        sh = in_far ? lerp(sf, sn, nb) : sn * nb;
+    }
+    float grass_share = sh.x + sh.y + sh.z + sh.w;
+    if (grass_share < 1.0 / 255.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+
+    // Ground normal: terrain's own smooth normals (height_at_key at level 20, 35 m texels,
+    // an 18 km window), bilinear. Depth-derivative normals (v2-v6) showed the terrain mesh's
+    // facets. Outside the window: local up, and the canopy fades out (below).
+    float3 up = fr.basis_u.xyz;
+    float3 gn = up;
+    float nw = 0.0;
+    {
+        float2 f = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+        float2 tq = (f - float2(fr.norm.zw)) / float(1 << fr.norm.y);
+        float nsz = float(fr.norm.x);
+        if (all(tq > 1.0) && all(tq < nsz - 1.0))
+        {
+            float3 ne = norm_tex.SampleLevel(lin, tq / nsz, 0.0).xyz;
+            float3 nl = normalize(to_ecef(ne) + up * 1e-4);
+            nw = saturate(min(min(tq.x, tq.y), min(nsz - tq.x, nsz - tq.y)) / 24.0);
+            gn = normalize(lerp(up, nl, nw));
+        }
+    }
+    float3 vdir = normalize(p);
+    float3 v = -vdir;
+    float mu_v = max(dot(v, gn), 0.02);    // cos view zenith over the local ground
+    float tan_v = sqrt(max(1.0 - mu_v * mu_v, 0.0)) / mu_v;
+    float3 L = normalize(fr.sun.xyz);
+    float b = explicit_weight(dh);
+
+    // Mean shade of the visible clump surface: leaf_shade (the blades' own function)
+    // averaged over leaf azimuths and the profile's lean, at the heights a view at this
+    // zenith sees (grazing views see the upper part of the tufts).
+    float hv = lerp(0.45, 0.75, saturate(tan_v / 4.0));
+    float3 ea = fr.basis_e.xyz, no = fr.basis_n.xyz;
+
+    // Clump-scale patchiness of the residual canopy (0.5 to 25 m), prefiltered by footprint:
+    // octaves under 2 px fade to their mean, so far pixels keep the near mean density.
+    float patch = 0.0;
+    {
+        float foot0 = d / fr.anchor_rel.w;
+        float pa = 0.5, pf = 1.0 / 25.0;
+        for (uint o = 0u; o < 6u; o++)
+        {
+            float keep = saturate((1.0 / pf / foot0 - 2.0) / 2.0);
+            patch += pa * keep * vnoise(loc.xy * pf + float2(float(o) * 5.3, 1.7));
+            pf *= 2.2;
+            pa *= 0.75;
+        }
+    }
+    float3 ground = float3(0.0, 0.0, 0.0);
+    float cover = 0.0;
+    float3 canopy_lit = float3(0.0, 0.0, 0.0);
+    for (uint q = 0u; q < NUM_PROFILES; q++)
+    {
+        float wq = sh[q] / grass_share;
+        Profile P = profiles[q];
+        // Boolean model: residual clumps (1 - b) of density lambda, projected area of a
+        // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
+        // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
+        float lam = P.ground.w * (1.0 - b) * max(1.0 + 0.8 * patch, 0.1);
+        float r = P.geom.x, hh = P.geom.y;
+        float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
+        float cq = 1.0 - exp(-lam * A);
+        float3 m = float3(0.0, 0.0, 0.0);
+        float lean = P.geom.w;
+        for (uint k = 0u; k < 8u; k++)
+        {
+            float phi = (float(k) + 0.5) * (2.0 * PI / 8.0);
+            float3 dir = ea * cos(phi) + no * sin(phi);
+            float3 tg = gn * cos(lean) + dir * sin(lean);
+            float3 side = normalize(cross(up, dir));
+            float3 nn = normalize(cross(tg, side));
+            m += leaf_shade(nn, tg, v, P.canopy.rgb, P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), (k & 1u) == 1u && P.t24.y != 0u);
+        }
+        canopy_lit += wq * cq * m / 8.0;
+        cover += wq * cq;
+        ground += wq * P.ground.rgb;
+    }
+    // interspace ground: soil, crust and litter, planet-fixed variation prefiltered by footprint
+    float foot = d / fr.anchor_rel.w; // metres per pixel
+    float2 gp = loc.xy;
+    // Octaves under 2 px fade to their mean (ADR 0010), so the far ground keeps the near
+    // ground's mean: crust and litter enter as (fraction - mean) times the fade, plus the mean.
+    float nv = 0.0;
+    float crust = 0.0;
+    float litter = 0.0;
+    float2 grad = float2(0.0, 0.0);
+    float amp = 0.5;
+    float scale = 0.08; // 1 / 12.5 m
+    for (uint o = 0u; o < 11u; o++)
+    {
+        float wl = 1.0 / scale;
+        float keep = saturate((wl / foot - 2.0) / 2.0);
+        float2 x = gp * scale + float2(float(o) * 17.3, float(o) * 9.1);
+        float nz = vnoise(x);
+        nv += amp * keep * nz;
+        if (o >= 2u && o <= 5u) // biological crust patches, 0.3 to 3 m
+            crust += 0.25 * (keep * (smoothstep(0.15, 0.55, nz) - 0.26) + 0.26);
+        if (o >= 6u && o <= 9u) // straw litter, 3 to 30 cm
+            litter += 0.25 * (keep * (smoothstep(-0.1, 0.4, nz) - 0.38) + 0.38);
+        if (o >= 5u && keep > 0.0)
+        {
+            // micro-relief: a height field of amplitude 0.12 x wavelength per octave
+            float e = 0.05;
+            float gx = (vnoise(x + float2(e, 0.0)) - nz) / e;
+            float gy = (vnoise(x + float2(0.0, e)) - nz) / e;
+            grad += keep * 0.12 * float2(gx, gy);
+        }
+        scale *= 2.1;
+        amp *= 0.8;
+    }
+    float3 straw = float3(0.30, 0.235, 0.09); // litter: cured grass, a little darker
+    float3 gcol = lerp(ground, straw, saturate(litter) * 0.5) * (1.0 + 0.22 * nv) * (1.0 - 0.5 * saturate(crust));
+    gn = normalize(gn - (fr.basis_e.xyz * grad.x + fr.basis_n.xyz * grad.y));
+    // ground under residual clumps sits in their shade near the bases: Boolean sun gap
+    float3 ground_lit = gcol * (fr.sun_w.rgb * max(dot(gn, L), 0.0) + fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)));
+    float3 c = ground_lit * (1.0 - cover) + canopy_lit;
+    if (fr.debug.x > 0.5)
+        c = (sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
+    // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
+    // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
+    float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
+    return float4(c, grass_share * fade);
+}

@@ -2,7 +2,7 @@
 id: grass-0002
 layer: grass
 title: Valley View: valley-floor grassland in the live engine
-status: claimed
+status: review
 owner: claude-agent-grass1
 branch: grass/0002-valley-floor-grass
 claimed_at: 2026-12-11

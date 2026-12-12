@@ -18,9 +18,10 @@ use glam::Vec3;
 
 use crate::species::{SPECIES, Species};
 
-/// Mean opaque fraction of a leaf card at full detail (measured by
-/// `tests/grow.rs::card_coverage_matches_shader_estimate` on the CPU twin of the mask).
-pub const CARD_COVERAGE: f32 = 0.5;
+/// Mean opaque fraction of a leaf card at full detail. Measured: mean alpha of the shader's leaf mask inside its round window, 0.29 to 0.35
+/// over the species (2026-12-11, Python twin of `leaf_mask`; without the window it was 0.58 to 0.65, so stage 1
+/// carried about 20% more leaf area than its LAI). The far-field blob has the same area.
+pub const CARD_COVERAGE: f32 = 0.31;
 
 /// Vertex of the archetype meshes (36 bytes, shader `TreeVertex`).
 #[repr(C)]
@@ -219,10 +220,12 @@ pub fn grow(species: u8, variant: u32, height_m: f32) -> Archetype {
     let fork_h = sp.fork * h * rng.range(0.8, 1.2);
     let mut tops = Vec::new();
     for s in 0..stems {
-        let lean = if stems > 1 { rng.range(0.15, 0.4) } else { rng.range(0.0, 0.08) };
+        // Single trunks lean (light, wind, bank undercut): riparian cottonwoods visibly so.
+        let lean = if stems > 1 { rng.range(0.15, 0.4) } else { rng.range(0.03, 0.2) };
         let az = (s as f32 + rng.range(-0.3, 0.3)) * std::f32::consts::TAU / stems as f32;
         let dir = Vec3::new(lean * az.cos(), lean * az.sin(), 1.0).normalize();
-        let start = Vec3::new(0.15 * az.cos(), 0.15 * az.sin(), -0.3) * (stems > 1) as u32 as f32;
+        let rs = if sp.stem_spread > 0.0 { sp.stem_spread * env.rxy * rng.range(0.2, 1.0).sqrt() } else { 0.15 };
+        let start = Vec3::new(rs * az.cos(), rs * az.sin(), -0.3) * (stems > 1) as u32 as f32;
         let len = (fork_h + 0.3) / dir.z;
         let mut b = grow_branch(start, dir, len, r_dbh * 1.25, r_dbh * 0.85, 0, &Species { droop: 0.0, ..*sp }, &mut rng);
         // Butt flare: the first segment widens toward the ground.
@@ -293,13 +296,15 @@ pub fn grow(species: u8, variant: u32, height_m: f32) -> Archetype {
     let shoots: Vec<(usize, f32, f32)> = branches
         .iter()
         .enumerate()
-        .filter(|(_, b)| b.level + 1 >= deepest && b.level > 0)
-        .map(|(i, b)| (i, if b.level == deepest { 0.0 } else { 0.5 }, length(b)))
+        // Clonal thickets (stem_spread > 0) carry leaves down every branch and stem to
+        // near the ground; trees only on their outer shoots.
+        .filter(|(_, b)| if sp.stem_spread > 0.0 { true } else { b.level + 1 >= deepest && b.level > 0 })
+        .map(|(i, b)| (i, if b.level == deepest { 0.0 } else if b.level == 0 { 0.1 } else { 0.5 }, length(b)))
         .collect();
     let total: f32 = shoots.iter().map(|s| s.2 * (1.0 - s.1)).sum();
     let mut cards: Vec<(Vec3, Vec3, Vec3, u32)> = Vec::with_capacity(n_cards);
     let mut tries = 0;
-    while cards.len() < n_cards && tries < n_cards * 4 {
+    while cards.len() < n_cards && tries < n_cards * 12 {
         tries += 1;
         let mut x = rng.f() * total;
         let mut pick = shoots[0];
@@ -311,13 +316,27 @@ pub fn grow(species: u8, variant: u32, height_m: f32) -> Archetype {
             }
             x -= w;
         }
-        let t = pick.1 + (1.0 - pick.1) * rng.f();
-        let (p, d, _) = point_at(&branches[pick.0], t);
-        let out = (p - env.c).normalize_or_zero();
-        let centre = p + (rng.unit() * 0.25 + out * 0.15) * card;
-        if env.value(centre) > 1.1 {
-            continue;
-        }
+        let (centre, d, out) = if sp.stem_spread > 0.0 {
+            // Clonal thicket: foliage fills the crown volume as one mass down to the
+            // ground (outer half of the envelope, where light reaches), not clumps strung
+            // along the stems.
+            let q = env.c + Vec3::new(rng.range(-1.2, 1.2) * env.rxy, rng.range(-1.2, 1.2) * env.rxy, rng.range(-1.0, 1.0) * env.rz);
+            let v = env.value(q);
+            if !(0.35..=1.0).contains(&v) || q.z < 0.15 {
+                continue;
+            }
+            let out = (q - env.c).normalize_or_zero();
+            (q, (Vec3::Z + rng.unit() * 0.6).normalize(), out)
+        } else {
+            let t = pick.1 + (1.0 - pick.1) * rng.f();
+            let (p, d, _) = point_at(&branches[pick.0], t);
+            let out = (p - env.c).normalize_or_zero();
+            let centre = p + (rng.unit() * 0.25 + out * 0.15) * card;
+            if env.value(centre) > 1.1 {
+                continue;
+            }
+            (centre, d, out)
+        };
         let n = (rng.unit() + out * 0.6 + Vec3::Z * 0.4).normalize();
         // Card "up" (uv v axis) follows the shoot, projected into the card plane.
         let mut v = d - n * n.dot(d);

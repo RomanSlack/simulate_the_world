@@ -93,7 +93,7 @@ The overlay shows FPS, frame p50/p99, GPU total, CPU record time, the camera (he
 
 | Slot | Budget ms | Owner, status |
 |---|---|---|
-| `vegetation.envelope` | 3.0 | ecology, trees-conifer, grass, shrubs, flowers: spikes S12, S13, S14 only |
+| `vegetation.envelope` | 3.0 | ecology, trees-conifer, grass, shrubs, flowers: spikes S12, S13, S14 only. With `--grass`, replaced by grass-0002's three passes (`grass.place` compute, `grass.canopy` and `grass.draw` raster onto `app.surface_ldr` and `vis.depth` after `app.terrain_bridge`; timing group `grass`, budget 2.75 ms, see layers/grass/README.md) |
 | `terrain_micro.raster` | 0.1 | terrain-micro (M0): not specced; S10 ground spike |
 | `water.surface` | 0.4 | water-lakes, ocean: ocean-0005 open |
 | `clouds.march` | 1.5 | clouds-0006 open |

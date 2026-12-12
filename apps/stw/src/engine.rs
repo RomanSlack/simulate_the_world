@@ -132,6 +132,9 @@ pub struct EngineDesc {
     /// Broadleaf trees (trees-broadleaf-0001, `--trees`): placed by ecology's community
     /// field (`$STW_TREES_FIELD`, default the Valley View crop of ecology's field).
     pub trees: bool,
+    /// Valley-floor grass (grass-0002): `grass.place`, `grass.canopy`, `grass.draw` in the
+    /// vegetation.envelope slot; off by default.
+    pub grass: bool,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -151,6 +154,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
+        "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -381,6 +385,9 @@ pub struct Engine {
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
+    /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
+    grass: Option<stw_grass::Grass>,
+    grass_time_s: f64,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -461,9 +468,19 @@ impl Engine {
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             Some(tb)
         } else {
-            add_slot(&mut graph, "vegetation.envelope");
             None
         };
+        // Grass (grass-0002, `--grass`): after the bridge, on `app.surface_ldr` and `vis.depth`,
+        // in place of the vegetation.envelope placeholder.
+        let grass = if d.grass {
+            let field = stw_grass::load_field().map_err(|e| eprintln!("stw: ecology field for grass not loaded ({e}); steppe everywhere")).ok();
+            Some(stw_grass::Grass::new(gpu, &mut graph, terrain.clone(), field, stw_grass::GrassOpts::default()))
+        } else {
+            None
+        };
+        if trees.is_none() && grass.is_none() {
+            add_slot(&mut graph, "vegetation.envelope");
+        }
         // Ground detail (terrain-micro-0003, layer README integration note): reads
         // `vis.depth`, writes `terrain_micro.surface` and `terrain_micro.material`, which
         // the resolve applies. Talus everywhere until `soil` publishes recipes.
@@ -623,6 +640,8 @@ impl Engine {
             materials,
             materials_lod: None,
             trees,
+            grass,
+            grass_time_s: 0.0,
             star_profile,
             utc,
             sun_cache: None,
@@ -851,6 +870,10 @@ impl Engine {
         }
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
+        }
+        if let Some(g) = &self.grass {
+            self.grass_time_s += dt_s;
+            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s });
         }
 
         // Atmosphere sky input.

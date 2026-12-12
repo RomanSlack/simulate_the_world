@@ -1,0 +1,709 @@
+//! `stw-grass`: valley-floor grassland in the live engine (grass-0002).
+//! Spec: `layers/grass/README.md`.
+//!
+//! [`Grass::new`] adds three passes to a render-core frame graph:
+//!
+//! - `grass.place` (compute): clump candidates on the `ecology.clump` lattice around the
+//!   camera, integer survival per ecology profile, cull, LOD bucket, explicit fade by hash.
+//! - `grass.canopy` (raster, full screen): ground pixels inside the grass domain get the
+//!   interspace ground plus the residual canopy (clumps not drawn) as a Boolean gap-fraction
+//!   mixture. This is the far band and the ground between near clumps.
+//! - `grass.draw` (raster): blades and culms of the explicit clumps (near band).
+//!
+//! Both raster passes write terrain's 8-bit forward-shade convention into [`SURFACE`] (the
+//! surface the app's material-resolve placeholder reads) and `grass.draw` writes
+//! `vis.depth`, so lighting, aerial perspective and exposure see the grass.
+//!
+//! CPU per frame: the uniform, plus on anchor moves (every ~9 m) a 256 x 256 height grid
+//! from terrain's `height_at_key` and two ecology windows from `community_at`.
+
+pub mod species;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use glam::{DMat3, DVec2, DVec3};
+use rayon::prelude::*;
+use stw_core_coords::CameraState as CoreCamera;
+use stw_ecology::CommunityField;
+use stw_planet_shape::cube::normal_to_key;
+use stw_planet_shape::offset::{AnchorGpu, OffsetAnchor};
+use stw_procgen_core::noise::LatticePoint;
+use stw_procgen_core::seed::LayerSeed;
+use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
+use stw_terrain::Terrain;
+
+pub use species::{NUM_PROFILES, PROFILES, SPECIES};
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/grass.spv"));
+
+/// The 8-bit forward-shaded surface (terrain.color's sampled copy) that the app's
+/// material-resolve placeholder turns into radiance. Grass writes it in the same convention.
+pub const SURFACE: ResourceId = ResourceId::Shared("app.surface_ldr");
+pub const VIS_DEPTH: ResourceId = stw_render_core::vis::VIS_DEPTH;
+pub const CLUMPS: ResourceId = ResourceId::Shared("grass.clumps");
+pub const ARGS: ResourceId = ResourceId::Shared("grass.args");
+
+pub const PASS_PLACE: &str = "grass.place";
+pub const PASS_CANOPY: &str = "grass.canopy";
+pub const PASS_DRAW: &str = "grass.draw";
+pub const TIMING_GROUP: &str = "grass";
+
+/// Placement class stand-in for ecology's `ecology.clump` (ADR 0012): level 26, 4 candidates
+/// per cell, keyed by ecology's layer id, placement version 1, until ecology-0006 publishes
+/// the class and its `class_t24`.
+pub const CLUMP_LEVEL: u8 = 26;
+pub const CLUMP_LAYER: u16 = 24;
+pub const PLACEMENT_VERSION: u32 = 1;
+pub const WORLD_SEED: u64 = stw_terrain::height::WORLD_SEED;
+
+const BUCKETS: u64 = 4;
+const CAPACITY: u64 = 262_144;
+const CLUMP_BYTES: u64 = 32;
+const GRID: u32 = 256;
+/// Finest units per height texel (level 24, about 0.55 m).
+const GRID_UNITS: u32 = 256;
+/// Anchor snap (finest units): the grid is rebuilt when the snapped camera moves.
+const ANCHOR_SNAP: u64 = 4096;
+const ECO: u32 = 256;
+const ECO_NEAR_SHIFT: u32 = 13; // level 19 texels (about 17 m)
+const ECO_FAR_SHIFT: u32 = 18; // level 14 texels (about 560 m)
+/// Terrain-normal window: NORM^2 texels of level 18 (about 35 m), about 18 km across,
+/// rebuilt when the camera's texel moves by NORM_SNAP texels.
+const NORM: u32 = 512;
+const NORM_SHIFT: u32 = 14;
+const NORM_SNAP: i64 = 64;
+/// Terrain vertex level the normals are taken at (about 10 m cells: smooth like terrain's
+/// own shading at a few km).
+const NORM_LEVEL: u8 = 20;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct FrameGpu {
+    view_proj: [[f32; 4]; 4],
+    inv_view_proj: [[f32; 4]; 4],
+    anchor: AnchorGpu,
+    anchor_rel: [f32; 4],
+    basis_e: [f32; 4],
+    basis_n: [f32; 4],
+    basis_u: [f32; 4],
+    cam_local: [f32; 4],
+    window: [i32; 4],
+    sun: [f32; 4],
+    sun_w: [f32; 4],
+    sky_w: [f32; 4],
+    seed: [u32; 4],
+    lod: [f32; 4],
+    grid: [i32; 4],
+    eco: [i32; 4],
+    eco_far: [i32; 4],
+    cell0: [u32; 4],
+    wind: [f32; 4],
+    debug: [f32; 4],
+    /// Terrain-normal window: (texels, shift, first dI, first dJ) relative to the anchor.
+    norm: [i32; 4],
+    /// Anchor-local east/north metres -> finest-unit offsets (dI, dJ): row-major 2x2.
+    l2f: [f32; 4],
+}
+
+/// Per-frame inputs from the app.
+#[derive(Clone, Copy, Debug)]
+pub struct GrassFrame<'a> {
+    pub cam: &'a CoreCamera,
+    /// Unit direction to the sun (ECEF).
+    pub sun: DVec3,
+    /// Terrain's forward-shade weights: direct `sun_intensity x tint` and sky `Look::sky`.
+    pub sun_w: [f32; 3],
+    pub sky_w: [f32; 3],
+    /// Seconds (wind); any continuous clock.
+    pub time_s: f64,
+}
+
+/// Tunables that are not data (README "LOD").
+#[derive(Clone, Copy, Debug)]
+pub struct GrassOpts {
+    /// Explicit clumps at full weight inside `r0`, none beyond `r1` (metres).
+    pub r0: f32,
+    pub r1: f32,
+    /// Show profile shares as flat colours (debug).
+    pub debug_profiles: bool,
+}
+
+impl Default for GrassOpts {
+    fn default() -> Self {
+        Self { r0: 60.0, r1: 90.0, debug_profiles: false }
+    }
+}
+
+struct Anchor {
+    face: u8,
+    i0: u64,
+    j0: u64,
+    off: OffsetAnchor,
+}
+
+struct Shared {
+    terrain: Arc<Terrain>,
+    field: Option<CommunityField>,
+    opts: GrassOpts,
+    frame_buf: wgpu::Buffer,
+    heights: wgpu::Texture,
+    eco_near: wgpu::Texture,
+    eco_far: wgpu::Texture,
+    norm: wgpu::Texture,
+    /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
+    norm_at: Option<(u8, i64, i64)>,
+    sampler: wgpu::Sampler,
+    species: wgpu::Buffer,
+    profiles: wgpu::Buffer,
+    anchor: Option<Anchor>,
+    /// Profile shares of every community id.
+    comm_profile: Vec<Option<(usize, u8)>>,
+    pub stats: GrassStats,
+}
+
+/// What the CPU did this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GrassStats {
+    pub rebuilt: bool,
+    pub rebuild_ms: f64,
+    pub rebuilds: u64,
+}
+
+pub struct Grass {
+    shared: Rc<RefCell<Shared>>,
+    module: wgpu::ShaderModule,
+}
+
+fn tex(gpu: &GpuContext, label: &str, n: u32, format: wgpu::TextureFormat) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+impl Grass {
+    /// Adds `grass.place`, `grass.canopy` and `grass.draw` to `graph`. Register after the
+    /// pass that writes [`SURFACE`] and `vis.depth` (the app's terrain bridge) and before
+    /// anything that reads them. `field`: ecology's community field (None: the steppe
+    /// profile everywhere).
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, terrain: Arc<Terrain>, field: Option<CommunityField>, opts: GrassOpts) -> Self {
+        use wgpu::util::DeviceExt;
+        let d = &gpu.device;
+        let module = gpu.shader_module("stw-grass", SPIRV);
+        let frame_buf = d.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("grass.frame"),
+            size: std::mem::size_of::<FrameGpu>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let species = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grass.species"),
+            contents: bytemuck::cast_slice(&species::species_gpu()),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let profiles = d.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("grass.profiles"),
+            size: (NUM_PROFILES * std::mem::size_of::<species::ProfileGpu>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        graph.import_buffer(
+            CLUMPS,
+            d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grass.clumps"),
+                size: BUCKETS * CAPACITY * CLUMP_BYTES,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            }),
+        );
+        graph.import_buffer(
+            ARGS,
+            d.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("grass.args"),
+                size: BUCKETS * 16,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+        );
+        let comm_profile = stw_ecology::communities().iter().map(|c| species::community_profile(&c.name)).collect();
+        let shared = Rc::new(RefCell::new(Shared {
+            terrain,
+            field,
+            opts,
+            frame_buf,
+            heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
+            eco_near: tex(gpu, "grass.eco_near", ECO, wgpu::TextureFormat::Rgba8Unorm),
+            eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
+            norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
+            norm_at: None,
+            sampler: d.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("grass.linear"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            species,
+            profiles,
+            anchor: None,
+            comm_profile,
+            stats: GrassStats::default(),
+        }));
+        if std::env::var_os("STW_GRASS_DEBUG").is_some() {
+            shared.borrow_mut().opts.debug_profiles = true;
+        }
+        let g = Self { shared, module };
+        graph.add_pass(Box::new(PlacePass::new(gpu, &g)));
+        graph.add_pass(Box::new(CanopyPass::new(gpu, &g)));
+        graph.add_pass(Box::new(DrawPass::new(gpu, &g)));
+        for p in [PASS_PLACE, PASS_CANOPY, PASS_DRAW] {
+            graph.set_timing_group(p, TIMING_GROUP);
+        }
+        g
+    }
+
+    pub fn stats(&self) -> GrassStats {
+        self.shared.borrow().stats
+    }
+
+    /// Updates the anchor (and the height grid and ecology windows when it moved) and the
+    /// frame uniform.
+    pub fn set_frame(&self, gpu: &GpuContext, f: &GrassFrame) {
+        let mut s = self.shared.borrow_mut();
+        s.stats.rebuilt = false;
+        let cam = f.cam;
+        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
+        let n = stw_planet_shape::normal_from_geodetic(lat, lon);
+        let (k, _) = normal_to_key(n, 32);
+        let snap = |x: u32| (x as u64 / ANCHOR_SNAP) * ANCHOR_SNAP + ANCHOR_SNAP / 2;
+        let (ai, aj) = (snap(k.i), snap(k.j));
+        if s.anchor.as_ref().is_none_or(|a| a.face != k.face || a.i0 != ai || a.j0 != aj) {
+            let t0 = std::time::Instant::now();
+            s.rebuild(gpu, k.face, ai, aj);
+            s.stats.rebuilt = true;
+            s.stats.rebuilds += 1;
+            s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
+        }
+        // terrain-normal window around the camera (snapped; rebuilt rarely)
+        let nci = (k.i as i64 >> NORM_SHIFT).div_euclid(NORM_SNAP) * NORM_SNAP - (NORM / 2) as i64;
+        let ncj = (k.j as i64 >> NORM_SHIFT).div_euclid(NORM_SNAP) * NORM_SNAP - (NORM / 2) as i64;
+        if s.norm_at != Some((k.face, nci, ncj)) {
+            let t0 = std::time::Instant::now();
+            s.rebuild_norm(gpu, k.face, nci, ncj);
+            s.stats.rebuild_ms += t0.elapsed().as_secs_f64() * 1e3;
+        }
+        let a = s.anchor.as_ref().unwrap();
+        let origin = a.off.origin();
+        let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
+        let cam_local = basis.transpose() * (cam.pos - origin);
+        let vp = stw_core_coords::view_proj_rte_f64(cam);
+        let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+        // camera cell relative to the anchor cell (level 26: 64 finest units)
+        let anchor_cell_i = (a.i0 >> 6) as i64;
+        let anchor_cell_j = (a.j0 >> 6) as i64;
+        let cam_cell_i = (k.i >> 6) as i64 - anchor_cell_i;
+        let cam_cell_j = (k.j >> 6) as i64 - anchor_cell_j;
+        let cell_m = {
+            let (cx, cy, _) = stw_planet_shape::cell_metrics(stw_planet_shape::CellKey::new(a.face, CLUMP_LEVEL, (a.i0 >> 6) as u32, (a.j0 >> 6) as u32));
+            (cx * cy).sqrt()
+        };
+        let half = ((s.opts.r1 as f64 * 1.1) / cell_m).ceil() as i32 + 2;
+        let px_per_rad = cam.viewport.y as f64 / (2.0 * (cam.fov_y * 0.5).tan());
+        let ls = LayerSeed::placement(WORLD_SEED, CLUMP_LAYER, PLACEMENT_VERSION);
+        let grid0 = -((GRID / 2 * GRID_UNITS) as i32);
+        let eco_origin = |shift: u32, x: u64| -> i32 {
+            let c = (x >> shift) as i64 - (ECO / 2) as i64;
+            ((c << shift) - x as i64) as i32
+        };
+        let fg = FrameGpu {
+            view_proj: vp.as_mat4().to_cols_array_2d(),
+            inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
+            anchor: a.off.gpu(),
+            anchor_rel: {
+                let r = origin - cam.pos;
+                [r.x as f32, r.y as f32, r.z as f32, px_per_rad as f32]
+            },
+            basis_e: col(basis.x_axis),
+            basis_n: col(basis.y_axis),
+            basis_u: col(basis.z_axis),
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, f.time_s as f32],
+            window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
+            sun: col(f.sun),
+            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
+            sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
+            seed: ls.state,
+            lod: [s.opts.r0, s.opts.r1, cell_m as f32, (GRID_UNITS as f64 * cell_m / 64.0) as f32],
+            grid: [GRID as i32, GRID_UNITS as i32, grid0, grid0],
+            eco: [ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j0)],
+            eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
+            cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
+            // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
+            // wind layer exists), gust amplitude 0.12 rad.
+            wind: [0.6, -0.8, 0.12, 0.0],
+            debug: [s.opts.debug_profiles as u32 as f32, 0.0, 0.0, 0.0],
+            norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
+            l2f: {
+                // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
+                let st = 1i64 << 16;
+                let bt = basis.transpose();
+                let di = bt * stw_planet_shape::offset::rel_offset_f64_ecef(&a.off, st, 0, DVec2::ZERO, 0.0) / st as f64;
+                let dj = bt * stw_planet_shape::offset::rel_offset_f64_ecef(&a.off, 0, st, DVec2::ZERO, 0.0) / st as f64;
+                let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
+                [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
+            },
+        };
+        gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
+    }
+}
+
+impl Shared {
+    fn rebuild(&mut self, gpu: &GpuContext, face: u8, i0: u64, j0: u64) {
+        // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
+        let h_ref = self.terrain.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
+        let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
+        let t = &self.terrain;
+        let hs: Vec<f32> = (0..GRID * GRID)
+            .into_par_iter()
+            .map(|n| {
+                let (x, y) = ((n % GRID) as i64, (n / GRID) as i64);
+                let i = (i0 as i64 + grid0 + x * GRID_UNITS as i64) as u64;
+                let j = (j0 as i64 + grid0 + y * GRID_UNITS as i64) as u64;
+                (t.height_at_key(face, i, j, DVec2::ZERO, 26).0 - h_ref) as f32
+            })
+            .collect();
+        write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&hs));
+        for (shift, which) in [(ECO_NEAR_SHIFT, 0), (ECO_FAR_SHIFT, 1)] {
+            let level = (32 - shift) as u8;
+            let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
+            let cj = (j0 >> shift) as i64 - (ECO / 2) as i64;
+            let field = self.field.as_ref();
+            let cp = &self.comm_profile;
+            let px: Vec<[u8; 4]> = (0..ECO * ECO)
+                .into_par_iter()
+                .map(|n| {
+                    let (x, y) = ((n % ECO) as i64, (n / ECO) as i64);
+                    let Some(f) = field else { return [255, 0, 0, 0] };
+                    let i = (((ci + x) << shift) + (1 << (shift - 1))) as u32;
+                    let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
+                    let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
+                    let mut out = [0f32; 4];
+                    let w0 = c.w0_q8 as f32 / 255.0;
+                    for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
+                        if let Some(Some((p, s))) = cp.get(id as usize) {
+                            out[*p] += w * *s as f32 / 255.0;
+                        }
+                    }
+                    out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
+                })
+                .collect();
+            let t = if which == 0 { &self.eco_near } else { &self.eco_far };
+            write_tex(gpu, t, ECO, 4, bytemuck::cast_slice(&px));
+        }
+        let off = OffsetAnchor::enu(face, i0, j0, h_ref);
+        let cell_area = {
+            let (cx, cy, ang) = stw_planet_shape::cell_metrics(stw_planet_shape::CellKey::new(face, CLUMP_LEVEL, (i0 >> 6) as u32, (j0 >> 6) as u32));
+            cx * cy * ang.sin()
+        };
+        gpu.queue.write_buffer(&self.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(cell_area)));
+        self.anchor = Some(Anchor { face, i0, j0, off });
+    }
+}
+
+impl Shared {
+    /// Terrain's own normals (height_at_key at NORM_LEVEL) in the anchor-free local ENU of
+    /// the window centre, at texel centres.
+    fn rebuild_norm(&mut self, gpu: &GpuContext, face: u8, ci: i64, cj: i64) {
+        let t = &self.terrain;
+        let half = 1i64 << (NORM_SHIFT - 1);
+        let ctr = |x: i64| (((x + (NORM / 2) as i64) << NORM_SHIFT) + half) as u64;
+        let (_, nc) = t.height_at_key(face, ctr(ci), ctr(cj), DVec2::ZERO, NORM_LEVEL);
+        let up = nc.normalize();
+        let east = DVec3::Z.cross(up).normalize();
+        let north = up.cross(east);
+        let px: Vec<[i8; 4]> = (0..NORM * NORM)
+            .into_par_iter()
+            .map(|n| {
+                let (x, y) = ((n % NORM) as i64, (n / NORM) as i64);
+                let i = (((ci + x) << NORM_SHIFT) + half) as u64;
+                let j = (((cj + y) << NORM_SHIFT) + half) as u64;
+                let (_, nn) = t.height_at_key(face, i, j, DVec2::ZERO, NORM_LEVEL);
+                let q = |v: f64| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
+                [q(nn.dot(east)), q(nn.dot(north)), q(nn.dot(up)), 0]
+            })
+            .collect();
+        write_tex(gpu, &self.norm, NORM, 4, bytemuck::cast_slice(&px));
+        self.norm_at = Some((face, ci, cj));
+    }
+}
+
+fn write_tex(gpu: &GpuContext, t: &wgpu::Texture, n: u32, bpp: u32, data: &[u8]) {
+    gpu.queue.write_texture(
+        t.as_image_copy(),
+        data,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * bpp), rows_per_image: Some(n) },
+        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+    );
+}
+
+// ------------------------------------------------------------------ passes
+
+struct PlacePass {
+    shared: Rc<RefCell<Shared>>,
+    reset: wgpu::ComputePipeline,
+    place: wgpu::ComputePipeline,
+    clamp: wgpu::ComputePipeline,
+    bind: Option<(u64, [wgpu::BindGroup; 3])>,
+}
+
+fn compute(gpu: &GpuContext, m: &wgpu::ShaderModule, entry: &str) -> wgpu::ComputePipeline {
+    gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(entry),
+        layout: None,
+        module: m,
+        entry_point: Some(entry),
+        compilation_options: Default::default(),
+        cache: None,
+    })
+}
+
+impl PlacePass {
+    fn new(gpu: &GpuContext, g: &Grass) -> Self {
+        Self {
+            shared: g.shared.clone(),
+            reset: compute(gpu, &g.module, "reset_cs"),
+            place: compute(gpu, &g.module, "place_cs"),
+            clamp: compute(gpu, &g.module, "clamp_cs"),
+            bind: None,
+        }
+    }
+}
+
+/// Bind group entries by binding number, for whatever an entry point's layout declares.
+fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 5], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
+    let r = ctx.resources;
+    let mut out = Vec::new();
+    for &b in wanted {
+        let resource = match b {
+            0 => s.frame_buf.as_entire_binding(),
+            1 => wgpu::BindingResource::TextureView(&views[0]),
+            2 => wgpu::BindingResource::TextureView(&views[1]),
+            3 => wgpu::BindingResource::TextureView(&views[2]),
+            4 => wgpu::BindingResource::Sampler(&s.sampler),
+            5 | 9 => r.binding(CLUMPS),
+            6 => r.binding(ARGS),
+            7 => s.species.as_entire_binding(),
+            8 => s.profiles.as_entire_binding(),
+            10 => wgpu::BindingResource::TextureView(&views[3]),
+            11 => wgpu::BindingResource::TextureView(&views[4]),
+            _ => unreachable!(),
+        };
+        out.push(wgpu::BindGroupEntry { binding: b, resource });
+    }
+    out
+}
+
+fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 5] {
+    let depth = ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default())]
+}
+
+impl Pass for PlacePass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: PASS_PLACE, kind: PassKind::Compute, reads: &[], writes: &[CLUMPS, ARGS], max_dispatches: 3 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let s = self.shared.borrow();
+        if s.anchor.is_none() {
+            return;
+        }
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let v = views(&s, ctx);
+            let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
+                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
+            };
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8]), mk(&self.clamp, &[6])];
+            self.bind = Some((ctx.generation, b));
+        }
+        let half = {
+            // same as the uniform's window.z
+            let cell_m = 0.10f32; // at most the real level-26 edge, so the dispatch covers the window
+            ((s.opts.r1 * 1.1) / cell_m).ceil() as u32 + 3
+        };
+        let n = 2 * half + 1;
+        let b = &self.bind.as_ref().unwrap().1;
+        let mut e = ctx.compute();
+        e.set_pipeline(&self.reset);
+        e.set_bind_group(0, &b[0], &[]);
+        e.dispatch_workgroups(1, 1, 1);
+        e.set_pipeline(&self.place);
+        e.set_bind_group(0, &b[1], &[]);
+        e.dispatch_workgroups(n.div_ceil(16), n.div_ceil(16), 1);
+        e.set_pipeline(&self.clamp);
+        e.set_bind_group(0, &b[2], &[]);
+        e.dispatch_workgroups(1, 1, 1);
+    }
+}
+
+const SURFACE_LOAD: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: None }];
+
+struct CanopyPass {
+    shared: Rc<RefCell<Shared>>,
+    pipeline: wgpu::RenderPipeline,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl CanopyPass {
+    fn new(gpu: &GpuContext, g: &Grass) -> Self {
+        let m = &g.module;
+        let pipeline = gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(PASS_CANOPY),
+            layout: None,
+            vertex: wgpu::VertexState { module: m, entry_point: Some("fs_vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: m,
+                entry_point: Some("canopy_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: stw_terrain::gpu::COLOR_FORMAT,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        Self { shared: g.shared.clone(), pipeline, bind: None }
+    }
+}
+
+impl Pass for CanopyPass {
+    fn desc(&self) -> PassDesc {
+        // vis.depth is only sampled here; it is declared written so this pass and grass.draw
+        // (which depth-tests and writes it) share a phase and keep registration order:
+        // canopy first, then the blades over it.
+        PassDesc {
+            name: PASS_CANOPY,
+            kind: PassKind::Raster(RasterTargets { color: SURFACE_LOAD, depth: None }),
+            reads: &[VIS_DEPTH],
+            writes: &[VIS_DEPTH],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let s = self.shared.borrow();
+        if s.anchor.is_none() {
+            return;
+        }
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let v = views(&s, ctx);
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(PASS_CANOPY),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11]),
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut e = ctx.raster();
+        e.set_pipeline(&self.pipeline);
+        e.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        e.draw(0..3, 0..1);
+    }
+}
+
+struct DrawPass {
+    shared: Rc<RefCell<Shared>>,
+    pipelines: Vec<wgpu::RenderPipeline>,
+    bind: Option<(u64, Vec<wgpu::BindGroup>)>,
+}
+
+impl DrawPass {
+    fn new(gpu: &GpuContext, g: &Grass) -> Self {
+        let m = &g.module;
+        let pipelines = ["vs_b0", "vs_b1", "vs_b2", "vs_b3"]
+            .iter()
+            .map(|vs| {
+                gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(PASS_DRAW),
+                    layout: None,
+                    vertex: wgpu::VertexState { module: m, entry_point: Some(vs), compilation_options: Default::default(), buffers: &[] },
+                    primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: Some(true),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: Default::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: m,
+                        entry_point: Some("blade_fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+            .collect();
+        Self { shared: g.shared.clone(), pipelines, bind: None }
+    }
+}
+
+impl Pass for DrawPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: PASS_DRAW,
+            kind: PassKind::Raster(RasterTargets { color: SURFACE_LOAD, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            reads: &[CLUMPS, ARGS],
+            writes: &[],
+            max_dispatches: 4,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let s = self.shared.borrow();
+        if s.anchor.is_none() {
+            return;
+        }
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let v = views(&s, ctx);
+            let bgs = self
+                .pipelines
+                .iter()
+                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 7, 9]) }))
+                .collect();
+            self.bind = Some((ctx.generation, bgs));
+        }
+        let args = ctx.resources.buffer(ARGS).clone();
+        let mut e = ctx.raster();
+        for (b, p) in self.pipelines.iter().enumerate() {
+            e.set_pipeline(p);
+            e.set_bind_group(0, &self.bind.as_ref().unwrap().1[b], &[]);
+            e.draw_indirect(&args, b as u64 * 16);
+        }
+    }
+}
+
+/// Loads the two ecology state levels grass reads (14 and 19, 44 MB) from ecology's field
+/// directory, instead of the whole field (2 GB).
+pub fn load_field() -> Result<CommunityField, String> {
+    let dir = CommunityField::default_dir();
+    let mut f = CommunityField { cover_table: stw_ecology::table::cover_table(), ..Default::default() };
+    for shift in [ECO_NEAR_SHIFT, ECO_FAR_SHIFT] {
+        let l = (32 - shift) as u8;
+        let p = dir.join(format!("S{l:02}.pages"));
+        f.state.insert(l, stw_ecology::PageSet::read(&p).map_err(|e| format!("{}: {e}", p.display()))?);
+    }
+    Ok(f)
+}

@@ -8,7 +8,7 @@
 //! CPU per frame: cull the placed trees against the frustum, pick a LOD from the tree's
 //! height in pixels, bucket instances per (archetype, LOD) and upload them (32 bytes per
 //! tree). Placement runs once around the first camera (synchronous) and again on a
-//! thread when the camera is more than `REPLACE_M` from the anchor.
+//! thread when the camera enters another `ANCHOR_LEVEL` cell.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,6 +18,8 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat3, DMat4, DVec3, DVec4};
 use stw_ecology::CommunityField;
+use stw_planet_shape::cube::{finest_to_normal, normal_to_key};
+use stw_planet_shape::ellipsoid::{geodetic_from_normal, normal_from_geodetic};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
 
 use crate::grow::{Archetype, LODS, VARIANTS, Vertex, library};
@@ -32,8 +34,18 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 
 /// Trees are placed within this radius of the anchor.
 pub const RADIUS_M: f64 = 3_000.0;
-/// Re-place when the camera is this far from the anchor.
-pub const REPLACE_M: f64 = 1_000.0;
+/// The first placement (blocking, first frame) covers this radius; the full radius
+/// follows on a thread.
+pub const FIRST_RADIUS_M: f64 = 800.0;
+/// Deterministic mode: a background placement is applied exactly this many frames after
+/// it starts (waiting for it then if it is late), so what is drawn at a frame does not
+/// depend on thread timing (rule 3).
+pub const APPLY_AFTER_FRAMES: u64 = 8;
+/// Placement centres snap to the centre of the camera's cube cell at this level (about
+/// 600 m), and placement re-runs when the camera enters another cell. The set drawn at a
+/// pose then depends only on the pose, not on the path that led there (rule 3: terrain's
+/// selection reads `vis.depth`, which trees write).
+pub const ANCHOR_LEVEL: u8 = 14;
 /// LOD by tree height on screen (pixels): LOD0 above the first, LOD1 above the second,
 /// LOD2 above `MIN_PX`, culled below.
 pub const LOD_PX: [f64; 2] = [350.0, 70.0];
@@ -142,11 +154,25 @@ struct State {
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
     pending: Option<mpsc::Receiver<(f64, f64, Vec<Tree>)>>,
+    /// Frame the pending placement started at, its anchor cell and whether it is the full
+    /// radius.
+    pending_frame: u64,
+    pending_cell: Option<(u8, u32, u32)>,
+    pending_full: bool,
+    /// Anchor cell of the placed set.
+    placed_cell: Option<(u8, u32, u32)>,
+    /// Frames seen by `set_frame`.
+    frame: u64,
+    /// Apply background placements at a fixed frame (default; headless and bench). The
+    /// windowed app turns it off and applies them whenever they are ready.
+    deterministic: bool,
     field: Arc<CommunityField>,
     ground: GroundFn,
     draws: Vec<Draw>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
+    /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
+    full: bool,
 }
 
 struct Shared {
@@ -280,10 +306,16 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0 });
+        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
         TreesBroadleaf { shared }
+    }
+
+    /// Off: apply background placements as soon as they are ready (windowed app, never
+    /// blocks). On (default): at a fixed frame after they start, for reproducible runs.
+    pub fn set_deterministic(&self, on: bool) {
+        self.shared.state.borrow_mut().deterministic = on;
     }
 
     pub fn stats(&self) -> TreeStats {
@@ -296,36 +328,54 @@ impl TreesBroadleaf {
         let mut guard = self.shared.state.borrow_mut();
         let st = &mut *guard;
         // Placement: first time synchronous, later on a thread.
-        if let Some(rx) = &st.pending
-            && let Ok((lat, lon, trees)) = rx.try_recv()
-        {
+        st.frame += 1;
+        let ready = match &st.pending {
+            None => None,
+            Some(rx) if st.deterministic => (st.frame >= st.pending_frame + APPLY_AFTER_FRAMES).then(|| rx.recv().expect("placement thread")),
+            Some(rx) => rx.try_recv().ok(),
+        };
+        if let Some((lat, lon, trees)) = ready {
             st.placed_count = trees.len();
             st.placed = Some(to_placed(lat, lon, &trees, &st.lib));
             st.pending = None;
+            st.placed_cell = st.pending_cell;
+            st.full = st.pending_full;
         }
-        let far = st.placed.as_ref().is_none_or(|p| (p.anchor - f.camera_ecef).length() > REPLACE_M);
-        if far && st.pending.is_none() {
-            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        // The camera's anchor cell (planet-fixed) and its centre.
+        let (clat, clon, _) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let (key, _) = normal_to_key(normal_from_geodetic(clat, clon), ANCHOR_LEVEL);
+        let cell = Some((key.face, key.i, key.j));
+        if (st.placed_cell != cell || !st.full) && st.pending.is_none() {
+            let sh = 32 - ANCHOR_LEVEL as u32;
+            let n = finest_to_normal(key.face, ((key.i as u64) << sh) | (1u64 << (sh - 1)), ((key.j as u64) << sh) | (1u64 << (sh - 1)));
+            let (lat, lon) = geodetic_from_normal(n);
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             let field = st.field.clone();
             let ground = st.ground.clone();
+            let first = st.placed.is_none();
+            let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = place(&field, lat, lon, RADIUS_M, &g);
-                eprintln!("trees-broadleaf: placed {} trees within {RADIUS_M} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
+                let trees = place(&field, lat, lon, radius, &g);
+                eprintln!("trees-broadleaf: placed {} trees within {radius} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees)
             };
-            if st.placed.is_none() {
+            if first {
                 let (la, lo, trees) = run();
                 st.placed_count = trees.len();
                 st.placed = Some(to_placed(la, lo, &trees, &st.lib));
+                st.placed_cell = cell;
+                st.full = false;
             } else {
                 let (tx, rx) = mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = tx.send(run());
                 });
                 st.pending = Some(rx);
+                st.pending_frame = st.frame;
+                st.pending_cell = cell;
+                st.pending_full = true;
             }
         }
         let Some(p) = &st.placed else { return };
