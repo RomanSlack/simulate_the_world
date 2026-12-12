@@ -61,3 +61,16 @@ Lead's direction: the Valley View comes first, so this pass profiles the Valley 
   1. The remaining step cost, about 0.024 ms per far step at the owner view. The surface skin (8 sub-steps, each with a 4-sample sun march) cost 1.2 ms before this fix; re-measure it.
   2. Check that naga introduces no other locals. This needs a naga SPIR-V dump; `naga-cli` is not installed.
   3. Time on the 4070 SUPER when the local GPU is back.
+
+## Result 2 (claude-agent-clouds15, 2026-12-12): per-step cost
+
+- **Uniform-buffer parameters:** owner view 3.93 to 3.35 ms.
+- **Lane-coherent march loop:** owner view 3.35 to 2.41 ms. Together with result 1, owner-view clouds are now 5.38 to 2.41 ms and vv014 4.13 to 2.14 ms (L40S, image unchanged).
+- **Remaining at the owner view (2.41 ms):**
+  - about 0.74 ms is ray setup and empty steps;
+  - the rest is density and sun lighting behind cloud hits.
+- **Ruled out:** billow octave count, unrolls, a single march_seg call site, and sun=2 in the skin (gallery 1260).
+- **Next candidates:**
+  - empty-step overhead (the state machine added 0.07 ms);
+  - sharing the sun samples between the skin sub-steps, which are a few metres apart (changes the image; needs an A/B);
+  - 4070 SUPER timing.
