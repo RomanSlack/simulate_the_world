@@ -372,8 +372,23 @@ impl Rivers {
     /// segment's rectangle, clamped to 1. The unclamped sum integrates over the plane to the
     /// wetted area (length x width) exactly, at every footprint. Complete for footprints up to
     /// [`Rivers::max_footprint_m`] (sqrt(2) x `pad_m`, larger ones are clamped to it); coarser footprints belong to the coverage pyramid (water-rivers-0005).
+    /// Water fraction of the footprint: the box-filter sum, clamped, and no less than the
+    /// capsule union where the footprint is small against the channel. Segment boxes leave
+    /// thin wedges on the outer side of every bend (seen as seams in the live engine); round
+    /// joints close them. The capsule term fades out between f = hw and f = 2 hw, so wide
+    /// footprints keep the exact area of the box sum. Mirrors `river_coverage` in Slang.
     pub fn coverage_plane(&self, e: f64, n: f64, footprint_m: f64) -> f32 {
-        self.coverage_sum(e, n, footprint_m).min(1.0) as f32
+        let Some((c, r)) = self.cell(e, n) else {
+            return 0.0;
+        };
+        let f = footprint_m.clamp(1e-3, self.max_footprint_m());
+        let (mut sum, mut cap) = (0.0f64, 0.0f64);
+        for &i in self.items(c, r) {
+            let s = &self.segments[i as usize];
+            sum += segment_coverage(s, e, n, f);
+            cap = cap.max(capsule_coverage(s, e, n, f));
+        }
+        sum.min(1.0).max(cap) as f32
     }
 
     pub fn coverage(&self, p: DVec3, footprint_m: f64) -> f32 {
@@ -448,6 +463,18 @@ pub fn segment_coverage(s: &SegmentGpu, e: f64, n: f64, f: f64) -> f64 {
     ov_a * ov_c / (f * f)
 }
 
+/// Smoothed inside-ness of the segment's capsule (radius hw), weighted to vanish for
+/// footprints wider than 2 hw. Mirrors `river_capsule_coverage` in Slang.
+pub fn capsule_coverage(s: &SegmentGpu, e: f64, n: f64, f: f64) -> f64 {
+    let g = SegGeom::new(s);
+    let (along, across, _) = g.local(e, n);
+    let hw = s.b[2] as f64;
+    let ac = along.clamp(0.0, g.len);
+    let dist = ((along - ac).powi(2) + across * across).sqrt();
+    let inside = ((hw - dist) / f + 0.5).clamp(0.0, 1.0);
+    inside * (2.0 * hw / f - 1.0).clamp(0.0, 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,6 +505,21 @@ mod tests {
             }
             assert!((acc / 400.0 - 1.0).abs() < 2e-3, "footprint {f}: {acc}");
         }
+    }
+
+    #[test]
+    fn capsule_closes_bend_wedge() {
+        // Two 10 m segments turning 20 degrees: on the outer side of the joint the boxes
+        // leave a wedge; the capsule term fills it at fine footprints, not at wide ones.
+        let a = seg(0.0, 0.0, 10.0, 0.0, 4.0);
+        let (c, s) = (20f32.to_radians().cos(), 20f32.to_radians().sin());
+        let b = seg(10.0, 0.0, 10.0 + 10.0 * c, 10.0 * s, 4.0);
+        let (e, n) = (10.4, -3.5); // outer side, just past the joint
+        let boxes = segment_coverage(&a, e, n, 0.1) + segment_coverage(&b, e, n, 0.1);
+        assert!(boxes < 0.5, "wedge expected, boxes {boxes}");
+        let cap = capsule_coverage(&a, e, n, 0.1).max(capsule_coverage(&b, e, n, 0.1));
+        assert!(cap > 0.99, "capsule {cap}");
+        assert_eq!(capsule_coverage(&a, 5.0, 0.0, 8.0), 0.0); // f >= 2 hw: box sum only
     }
 
     #[test]
