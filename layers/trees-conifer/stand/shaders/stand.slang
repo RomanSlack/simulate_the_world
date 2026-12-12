@@ -533,13 +533,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                 }
-                float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
+                // Communities another layer draws in full (forms row 7 y, shrubs-0002) keep no stand cover.
+                float m0 = w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].y);
+                float m1 = id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].y) : (1.0 - w0) * cv1;
                 // deciduous shares (leaf-off below, after the June solve)
                 float dec0 = forms[id0 * FORM_STRIDE + 7u].z;
                 float dec1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].z : dec0;
-                // Communities another layer draws in full (forms row 7 z, shrubs-0002) keep no stand cover.
-                float m0 = w0 * cv0 * (1.0 - forms[id0 * FORM_STRIDE + 7u].z);
-                float m1 = id1 < ECO_W_WATER ? (1.0 - w0) * cv1 * (1.0 - forms[id1 * FORM_STRIDE + 7u].z) : (1.0 - w0) * cv1;
                 bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
                 // shrub thicket share of the pixel's stand (no explicit crowns there)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
