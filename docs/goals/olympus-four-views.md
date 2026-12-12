@@ -39,3 +39,24 @@ The [geology log](../../layers/geology/experiments.jsonl) gives 2 to 8 pixel roc
 4. Show photo, baseline and candidate crops plus a live moving pass. Check foothills, independent granite, repeatability and cost. Report CPU/GPU p99 and memory at 1080p. Keep the [Valley View](../decisions/0019-valley-view-profile.md) 41.7 ms profile and the default Dive 10 ms gate separate. Verify on the RTX 4070 SUPER before claiming either.
 
 Open question for the first comparison: does the missing relief come from measured shape being lost, from shadowing, or from structure finer than the measurements?
+
+## Baseline 2026-12-12
+
+[Replay](../../bench/paths/olympus.path.toml) at 100 path frames/s. The provisional summit is a measured local maximum at 40.656840, -111.770836, ellipsoidal height 2734.63 m. The valley and approach are 12.01 and 4.60 km from it. Approximate slope break at longitude -111.808 on the approach gives 1.44 km to the foothills. The ridge stops are 496 and 252 m horizontally from the summit. The south and west summit frames share the same eye 1.735 m above the engine terrain. These are inspection views, not solved photo poses.
+
+Use the [Runpod setup](../RUNPOD.md) and the v4n override for this replay. From the remote worktree after the release build:
+
+```sh
+export STW_TERRAIN_PAGES=/workspace/stw/derived/terrain/v4n
+nice -n 19 tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
+  --headless --no-hud --path olympus --utc 2012-06-25T23:30 --aod 0.05 \
+  --response dorf --wb scene --no-vignetting --taa on --materials analytic \
+  --trees --grass --rock --forest --shrubs --size 1920x1080 --warm 400 \
+  --shots 100,2300,4200,4700,6000,6500 --shots-dir out/olympus/summer
+```
+
+- All six settled frames had zero ancestor and capped clusters. This leaves the actual detail selected and the appearance of the rock open to scrutiny.
+- Nine ascent photos inspected under `$STW_DATA/refs/olympus`. Frame 18 has angular rubble beside the westward drop. The engine has green ground and smooth slabs. The crest location and lens differ, so use it qualitatively.
+- Diagnostic frames 4700, 6000 and 6500 with `--rock-debug` show green where coarse rock fraction is high and local exposed rock is low. The summit's v21q L18 cell (face 4, i 7501, j 67814) stores 180/255 rock. Near the south-facing eye almost all of the bottom quarter reads as non-rock. Screen coverage and cell area measure different things.
+- With `--no-rock-material` the large dark lines on the 252 m face disappear. The green summit persists. Keep the current default. The control removes too much rock structure.
+- Next test: compare local rock placement on exposed convex crests versus protected benches at matched slope. Test whether the current slope ranking suppresses rubble on the crest. Preserve measured cell means and check another ridge and the foothills before changing placement. Treat the long dark material bands as a separate experiment.

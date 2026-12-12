@@ -146,3 +146,20 @@
 - `2023-shrubs-look-vv009-foothills-100pct.jpg`: same, vv009 foothills at 100%. Texture peak photo 1-2 px, main 16-32, shrubs 4-8; shrubs' texture energy is 2x the (hazier) photo's.
 - `2024-shrubs-look-owner-foothills-100pct.jpg`: same, owner view foothills at 100%, main vs `--shrubs`. Patch edges soft at range, patches follow drainages more; thicket pixels L* 36.9, b* -8.5 (gallery 2021: 35.7, -12.7).
 - `2025-shrubs-look-vv014-lower-slopes-100pct.jpg`: same, vv014 lower slopes at 100%: photo, main, `--shrubs` (lidar heights incl. over 6 m, per-crown heights). Lower Delta E main 7.58, shrubs 7.92.
+
+### Mount Olympus, valley-view-0006
+
+Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/goals/olympus-four-views.md). All files below are in olympus/. The stills have 400 warm frames. No reference timings.
+- [2155-olympus-summer-valley.jpg](olympus/2155-olympus-summer-valley.jpg) valley.
+- [2156-olympus-summer-foothills.jpg](olympus/2156-olympus-summer-foothills.jpg) foothills.
+- [2157-olympus-summer-ridge500.jpg](olympus/2157-olympus-summer-ridge500.jpg) ridge500.
+- [2158-olympus-summer-ridge250.jpg](olympus/2158-olympus-summer-ridge250.jpg) ridge250.
+- [2159-olympus-summer-summit-south.jpg](olympus/2159-olympus-summer-summit-south.jpg) summit-south.
+- [2160-olympus-summer-summit-west.jpg](olympus/2160-olympus-summer-summit-west.jpg) summit-west.
+- 2161-olympus-terrain-flight.mp4 | Live engine L40S. 720p, 25 fps recording of the full round trip. Terrain diagnostic without near trees, grass or shrubs, no timing claim.
+- [2162-olympus-exposure-ridge250.jpg](olympus/2162-olympus-exposure-ridge250.jpg) Rock coverage diagnostic. ridge250.
+- [2163-olympus-exposure-summit-south.jpg](olympus/2163-olympus-exposure-summit-south.jpg) Rock coverage diagnostic. summit-south.
+- [2164-olympus-exposure-summit-west.jpg](olympus/2164-olympus-exposure-summit-west.jpg) Rock coverage diagnostic. summit-west.
+- [2165-olympus-flat-test-ridge250.jpg](olympus/2165-olympus-flat-test-ridge250.jpg) Quartzite material disabled for diagnosis. ridge250.
+- [2166-olympus-flat-test-summit-south.jpg](olympus/2166-olympus-flat-test-summit-south.jpg) Quartzite material disabled for diagnosis. summit-south.
+- [2167-olympus-flat-test-summit-west.jpg](olympus/2167-olympus-flat-test-summit-west.jpg) Quartzite material disabled for diagnosis. summit-west.

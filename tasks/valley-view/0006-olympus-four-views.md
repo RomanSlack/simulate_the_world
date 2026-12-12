@@ -2,7 +2,7 @@
 id: valley-view-0006
 layer: valley-view
 title: Establish the live Olympus rock baseline across four distances
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0006-olympus-four-views
 claimed_at: 2026-12-12
