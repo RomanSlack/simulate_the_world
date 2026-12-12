@@ -62,6 +62,7 @@ CHECK = [  # independent surveys (2013 to 2018), never in FIT
 ]
 STEP = 2.0
 FLAT_M = 0.15
+JOIN_M = 40.0
 
 
 def log(*a):
@@ -149,6 +150,32 @@ def sample(z, x0, y1, X, Y):
     return out
 
 
+def kink_count(P, deg=30.0):
+    """Turns sharper than `deg` between successive STEP segments (visible kinks close up)."""
+    d = np.diff(P, axis=0)
+    h = np.arctan2(d[:, 1], d[:, 0])
+    t = np.abs((np.diff(h) + np.pi) % (2 * np.pi) - np.pi)
+    return int((t > np.radians(deg)).sum())
+
+
+def tube_smooth(S, tube_m, sigma_m, iters=30):
+    """Smooth the snapped path while keeping every point within `tube_m` of it (half the wetted
+    width times a factor): Gaussian smoothing then projection back into the tube, repeated. The
+    snapped path is in the lidar trough, so the result stays in the trough; ends move freely
+    (junction ends are re-attached afterwards)."""
+    from scipy import ndimage
+    tube = max(float(tube_m), 0.5)
+    T = S.copy()
+    for _ in range(iters):
+        T = np.c_[ndimage.gaussian_filter1d(T[:, 0], sigma_m / STEP, mode="nearest"),
+                  ndimage.gaussian_filter1d(T[:, 1], sigma_m / STEP, mode="nearest")]
+        D = T - S
+        r = np.hypot(D[:, 0], D[:, 1])
+        k = r > tube
+        T[k] = S[k] + D[k] * (tube / r[k])[:, None]
+    return T
+
+
 def viterbi(U, lam):
     """U: (N stations, K offsets) unary cost; quadratic pairwise lam (dk)^2. Returns best offset index."""
     N, K = U.shape
@@ -217,9 +244,12 @@ def main():
     import geopandas as gpd
     from shapely.geometry import LineString
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lam", type=float, default=0.05)
+    ap.add_argument("--lam", type=float, default=0.01)
     ap.add_argument("--R", type=float, default=30.0)
     ap.add_argument("--detrend", type=int, default=0)
+    ap.add_argument("--tube", type=float, default=0.0, help="max offset from the snapped path, x wetted width (0: 10 m moving average)")
+    ap.add_argument("--sigma", type=float, default=6.0, help="tube smoothing Gaussian sigma (m)")
+    ap.add_argument("--ma", type=int, default=11, help="final moving average (points of STEP m)")
     ap.add_argument("--out", default=os.path.join(OUT, "v2"))
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -233,6 +263,7 @@ def main():
     fit, chk = Lidar(FIT), Lidar(CHECK)
     res_lines, scores = {}, {"v1": [], "v2": [], "v2_fit_survey": [], "width_ratio": [], "v1_dt": [], "v2_dt": []}
     per_chain = []
+    kinks = [0, 0, 0.0, 0, 0]
     for src, parts in chains.items():
         P = np.vstack([np.asarray(p.geometry.coords)[:, :2] if k == 0 else np.asarray(p.geometry.coords)[1:, :2]
                        for k, p in enumerate(parts)])
@@ -262,8 +293,12 @@ def main():
         U = Zf - Zf.min(axis=1, keepdims=True) + 0.002 * np.abs(offs)[None, :]
         path = viterbi(U, a.lam)
         S = B + offs[path][:, None] * N
-        S = moving_average(S, 5)
-        S[0] = B[0]                        # chain head stays put (it is a channel head or a junction)
+        raw = S.copy()
+        if a.tube > 0:
+            S = tube_smooth(S, a.tube * parts[-1].width_m, a.sigma)
+        S = moving_average(S, a.ma)
+        kinks[0] += kink_count(raw); kinks[1] += kink_count(S); kinks[2] += len(S) * STEP / 1000
+        kinks[3] += kink_count(resample(raw, 10.0)[0], 45.0); kinks[4] += kink_count(resample(S, 10.0)[0], 45.0)
         zline = sample(zs, wx0, wy1, S[:, 0], S[:, 1])
         okz = np.isfinite(zline)
         zline = np.interp(np.arange(len(S)), np.nonzero(okz)[0], zline[okz])
@@ -314,7 +349,11 @@ def main():
         if t in res_lines:
             L = LineString(res_lines[t][0])
             p = L.interpolate(L.project(Point(*S[-1])))
-            S[-1] = (p.x, p.y)
+            # spread the move over the last JOIN_M so the tributary bends into the junction
+            # instead of ending in a straight jump (seen in the 0002 close-ups)
+            dist_end = np.concatenate([np.cumsum(np.hypot(*np.diff(S[::-1], axis=0).T))[::-1], [0.0]])
+            w = np.clip(1.0 - dist_end / JOIN_M, 0.0, 1.0)[:, None]
+            S += w * (np.array([p.x, p.y]) - S[-1])
     # write v2: snapped chains replace their reaches (one feature per chain, 3D: z = water surface)
     rows = []
     for src, (S, zsurf, parts) in res_lines.items():
@@ -330,13 +369,15 @@ def main():
         v = np.asarray(v)
         return dict(points=int(len(v)), median_m=float(np.median(v)), p90_m=float(np.percentile(v, 90)),
                     within_2m=float((v <= 2).mean())) if len(v) else None
-    m = dict(lam=a.lam, R=a.R, detrend=a.detrend, chains=len(res_lines), km=float(sum(LineString(S).length for S, _, _ in res_lines.values()) / 1000),
+    m = dict(lam=a.lam, R=a.R, detrend=a.detrend, tube=a.tube, sigma=a.sigma,
+             kinks_per_km=dict(viterbi=kinks[0] / kinks[2], smoothed=kinks[1] / kinks[2],
+                               viterbi_10m45=kinks[3] / kinks[2], smoothed_10m45=kinks[4] / kinks[2]), ma=a.ma, chains=len(res_lines), km=float(sum(LineString(S).length for S, _, _ in res_lines.values()) / 1000),
              check_survey={k: stats(v) for k, v in scores.items() if k != "width_ratio"},
              width_lidar_over_hg=dict(chains=len(scores["width_ratio"]), median=float(np.median(scores["width_ratio"])),
                                       p10=float(np.percentile(scores["width_ratio"], 10)),
                                       p90=float(np.percentile(scores["width_ratio"], 90))),
              per_chain=per_chain)
-    json.dump(m, open(os.path.join(a.out, f"snap_metrics_lam{a.lam}_R{int(a.R)}_dt{a.detrend}.json"), "w"), indent=1)
+    json.dump(m, open(os.path.join(a.out, f"snap_metrics_lam{a.lam}_R{int(a.R)}_dt{a.detrend}_tube{a.tube}_s{a.sigma}_ma{a.ma}.json"), "w"), indent=1)
     log(json.dumps(m["check_survey"]), json.dumps(m["width_lidar_over_hg"]))
 
 

@@ -2182,6 +2182,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-water-rivers"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde_json",
+ "stw-planet-shape",
+]
+
+[[package]]
 name = "stw-world-state"
 version = "0.1.0"
 dependencies = [
