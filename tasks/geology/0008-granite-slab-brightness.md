@@ -2,10 +2,10 @@
 id: geology-0008
 layer: geology
 title: Bright granite slabs on the Wasatch faces (valley views vv009, vv001)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-forest1
+branch: geology/0008-granite-slab-brightness
+claimed_at: 2026-12-12
 depends: [geology-0004]
 metric: bench/mountains vv009 and vv001 Y_p95 ratio (render / photo), target 0.9-1.1
 ---
