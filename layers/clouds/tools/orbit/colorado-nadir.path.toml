@@ -1,0 +1,85 @@
+format = "stw.path/1"
+name = "orbit-nadir-stack"
+planet = "wgs84"
+description = "clouds-0021 nadir stack over 38.5 -106.0: 3000 km fov 40, 1000 km fov 50, 300 km fov 50, 60 km fov 60, 10 km fov 70; view k is path frame 200 k + 50."
+
+[[segment]]
+kind = "fly"
+name = "nadir-3000km"
+velocity_break = true
+key = [
+  { t = 0.00, position = [38.500000, -106.000000, 3000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 1.00, position = [38.500000, -106.000000, 3000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 40 },
+]
+
+[[segment]]
+kind = "fly"
+name = "to-1000km"
+velocity_break = true
+key = [
+  { t = 1.00, position = [38.500000, -106.000000, 3000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 2.00, position = [38.500000, -106.000000, 1000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+]
+
+[[segment]]
+kind = "fly"
+name = "nadir-1000km"
+velocity_break = true
+key = [
+  { t = 2.00, position = [38.500000, -106.000000, 1000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+  { t = 3.00, position = [38.500000, -106.000000, 1000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+]
+
+[[segment]]
+kind = "fly"
+name = "to-300km"
+velocity_break = true
+key = [
+  { t = 3.00, position = [38.500000, -106.000000, 1000000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+  { t = 4.00, position = [38.500000, -106.000000, 300000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+]
+
+[[segment]]
+kind = "fly"
+name = "nadir-300km"
+velocity_break = true
+key = [
+  { t = 4.00, position = [38.500000, -106.000000, 300000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+  { t = 5.00, position = [38.500000, -106.000000, 300000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+]
+
+[[segment]]
+kind = "fly"
+name = "to-60km"
+velocity_break = true
+key = [
+  { t = 5.00, position = [38.500000, -106.000000, 300000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 50 },
+  { t = 6.00, position = [38.500000, -106.000000, 60000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 60 },
+]
+
+[[segment]]
+kind = "fly"
+name = "nadir-60km"
+velocity_break = true
+key = [
+  { t = 6.00, position = [38.500000, -106.000000, 60000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 60 },
+  { t = 7.00, position = [38.500000, -106.000000, 60000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 60 },
+]
+
+[[segment]]
+kind = "fly"
+name = "to-10km"
+velocity_break = true
+key = [
+  { t = 7.00, position = [38.500000, -106.000000, 60000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 60 },
+  { t = 8.00, position = [38.500000, -106.000000, 10000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 70 },
+]
+
+[[segment]]
+kind = "fly"
+name = "nadir-10km"
+velocity_break = true
+key = [
+  { t = 8.00, position = [38.500000, -106.000000, 10000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 70 },
+  { t = 9.00, position = [38.500000, -106.000000, 10000.0], heading_deg = 0.0, pitch_deg = -89.9, roll_deg = 0.0, fov_y_deg = 70 },
+]
