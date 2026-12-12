@@ -87,7 +87,8 @@ struct Args {
     /// nautical, night, midnight or HH:MM local solar time; default noon) instead of `--utc`.
     date: Option<(i32, u32, u32)>,
     at: Option<String>,
-    /// World seconds per real second (`--clock-rate`; default 0, R cycles it live).
+    /// World seconds per real second (`--clock-rate`; default 1 in a window so water and
+    /// clouds move, 0 headless so frames stay a pure function of the path; R cycles it live).
     clock_rate: f64,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
@@ -209,6 +210,12 @@ fn repeated_flag(a: &[String]) -> Option<&str> {
     flags.iter().enumerate().find(|(i, f)| flags[..*i].contains(f)).map(|(_, f)| *f)
 }
 
+/// The clock rate without `--clock-rate`: real time in a window, so the owner sees water and
+/// clouds move; paused headless, so frames stay a pure function of the path (ADR 0039).
+fn default_clock_rate(headless: bool) -> f64 {
+    if headless { 0.0 } else { 1.0 }
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
@@ -242,7 +249,7 @@ fn parse_args() -> Args {
             (v[0] as i32, v[1], v[2])
         }),
         at: val("--at"),
-        clock_rate: val("--clock-rate").map_or(0.0, |s| s.parse().expect("--clock-rate R")),
+        clock_rate: val("--clock-rate").map_or(default_clock_rate(headless), |s| s.parse().expect("--clock-rate R")),
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
@@ -749,6 +756,7 @@ impl Run {
         }
         // clouds drift with the world clock when it runs faster than real time
         self.engine.clock_rate = self.clock.rate;
+        self.engine.world_t = self.clock.t;
         if let Some(t) = self.season_pending
             && t.elapsed().as_secs_f64() > SEASON_SETTLE_S
         {
@@ -869,7 +877,9 @@ impl Run {
             let _ = writeln!(log, "{:.10} {:.10} {:.4} {:.6} {:.6} {:.4}", lat.to_degrees(), lon.to_degrees(), h, hd.to_degrees(), pt.to_degrees(), (cs.fov_y_rad as f64).to_degrees());
         }
         if !self.dt_zero {
-            self.tick_clock(gpu, wall_dt);
+            // the frame's simulated time: wall time live, the path's fixed step in playback, so
+            // a headless run with a rate is still a pure function of the path (rule 3)
+            self.tick_clock(gpu, sim_dt);
         }
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
@@ -1758,7 +1768,13 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::repeated_flag;
+    use super::{default_clock_rate, repeated_flag};
+
+    #[test]
+    fn live_clock_runs_in_real_time() {
+        assert_eq!(default_clock_rate(false), 1.0);
+        assert_eq!(default_clock_rate(true), 0.0);
+    }
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
