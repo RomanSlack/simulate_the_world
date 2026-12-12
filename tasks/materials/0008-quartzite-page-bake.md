@@ -41,3 +41,5 @@ Move `quartzite_eval` (the rock material of ADR 0025 decision 5, run per pixel p
 
 - Lead decision 2026-12-12: no content cuts; the bake is the real fix for the rock material's cost.
 - Geology owns the material function's call site and contract (ADR 0025 decision 5); materials owns the cache.
+- 2026-12-12 (geology-0003): with the lidar fields (v18, v19), class 1 f rises from 0.42 to 0.60, so there are more rock pixels: `geology.rock_material` at the west-face stand is 0.282 ms (L40S p50, shared lock), against 0.191 with v2. That is about 0.42 ms on the 4070, twice the 0.20 line. vv014 is unchanged (0.127).
+- The rest mosaic of ADR 0025 decision 8 (shrub, grass and soil patches over the rest of rock cells) should be baked on the same path. The in-pass prototype (`STW_REST=1`) costs +0.016 ms and has straight lattice edges near. In the bake it needs several warp octaves (fractal patch edges) and within-patch detail, and must keep its mean of 1 per cell.

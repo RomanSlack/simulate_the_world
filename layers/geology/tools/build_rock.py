@@ -484,51 +484,58 @@ def albedo_l18(face, ci0, cj0, ni, nj):
 # ---------------------------------------------------------------- pages
 
 def lidar_cover(nj, ni):
-    """Lidar tree and bare shares on the field grid (NaN where not measured)."""
+    """Lidar tree, bare and shrub (0.5 to 3 m) shares on the field grid (NaN where not measured)."""
     tree = np.full((nj, ni), np.nan)
     bare = np.full((nj, ni), np.nan)
+    shrub = np.full((nj, ni), np.nan)
     path = LIDAR_COVER / "cells.npz"
     if not path.exists():
         log(f"lidar cover: {path} missing, none measured")
-        return tree, bare
+        return tree, bare, shrub
     z = np.load(path)
-    ok = z["valid"] & ~z["flag_epoch_mix"] & np.isfinite(z["tree"]) & np.isfinite(z["bare"])
+    ok = z["valid"] & ~z["flag_epoch_mix"] & np.isfinite(z["tree"]) & np.isfinite(z["bare"]) & np.isfinite(z["shrub"])
     j, i = z["j"][ok].astype(int), z["i"][ok].astype(int)
     tree[j, i] = np.clip(z["tree"][ok], 0.0, 1.0)
     bare[j, i] = np.clip(z["bare"][ok], 0.0, 1.0)
+    shrub[j, i] = np.clip(z["shrub"][ok], 0.0, 1.0)
     log(f"lidar cover: {len(ok)} cells, {int(ok.sum())} measured (not valid {int((~z['valid']).sum())}, epoch mix {int(z['flag_epoch_mix'].sum())})")
-    return tree, bare
+    return tree, bare, shrub
 
 
-def cover_code(tree):
-    """u8 per cell: 0 not measured, 1 + round(254 tree) measured."""
-    return np.where(np.isfinite(tree), 1 + np.rint(254.0 * np.nan_to_num(tree)), 0).astype(np.uint8)
+def cover_code(tree, s_ground):
+    """u16 per cell: low byte 0 not measured, 1 + round(254 tree) measured; high byte
+    round(255 s), the shrub share of the ground (ADR 0025 decision 8), where measured."""
+    meas = np.isfinite(tree)
+    lo = np.where(meas, 1 + np.rint(254.0 * np.nan_to_num(tree)), 0)
+    hi = np.where(meas, np.rint(255.0 * np.clip(np.nan_to_num(s_ground), 0.0, 1.0)), 0)
+    return (lo + 256 * hi).astype(np.uint16)
 
 
-def cover_down(c8):
-    """Parent cover: the area mean of four measured children, else not measured (the fallback
-    switches on whole parent cells, ADR 0025 decision 7)."""
-    st = np.stack([c8[0::2, 0::2], c8[1::2, 0::2], c8[0::2, 1::2], c8[1::2, 1::2]], -1).astype(np.float64)
-    meas = (st > 0).all(-1)
-    return np.where(meas, 1 + np.rint(254.0 * ((st - 1.0) / 254.0).mean(-1)), 0).astype(np.uint8)
+def cover_down(c16):
+    """Parent cover: the area means of four measured children, else not measured (the fallback
+    switches on whole parent cells, ADR 0025 decisions 7 and 8)."""
+    st = np.stack([c16[0::2, 0::2], c16[1::2, 0::2], c16[0::2, 1::2], c16[1::2, 1::2]], -1).astype(np.int64)
+    lo, hi = (st & 255).astype(np.float64), (st >> 8).astype(np.float64)
+    meas = (lo > 0).all(-1)
+    return np.where(meas, 1 + np.rint(254.0 * ((lo - 1.0) / 254.0).mean(-1)) + 256 * np.rint(hi.mean(-1)), 0).astype(np.uint16)
 
 
 def write_cover(pages):
-    """C.cover: "STWRCV01", page count; per page (level, face, pi, pj); then per page 64 x 64
-    u8 cover codes in row order (cover_code). Only pages with a measured cell."""
+    """C.cover: "STWRCV02", page count; per page (level, face, pi, pj); then per page 64 x 64
+    u16 little-endian cover codes in row order (cover_code). Only pages with a measured cell."""
     keys = sorted(pages)
     name = "C.cover"
     with open(OUT / name, "wb") as fh:
-        fh.write(b"STWRCV01" + struct.pack("<I", len(keys)))
+        fh.write(b"STWRCV02" + struct.pack("<I", len(keys)))
         fh.write(b"".join(struct.pack("<IIII", *k) for k in keys))
         for k in keys:
-            fh.write(np.ascontiguousarray(pages[k], np.uint8).tobytes())
-    return {"file": name, "pages": len(keys), "bytes": 12 + 16 * len(keys) + PAGE * PAGE * len(keys),
+            fh.write(np.ascontiguousarray(pages[k], "<u2").tobytes())
+    return {"file": name, "pages": len(keys), "bytes": 12 + 16 * len(keys) + 2 * PAGE * PAGE * len(keys),
             "levels": sorted({k[0] for k in keys})}
 
 
 def cover_pages(level, face, ci, cj, c8, pages):
-    """Adds the pages of c8 ([nj][ni], cell (0, 0) at (ci, cj), page aligned) with a measured cell."""
+    """Adds the pages of c8 ([nj][ni] cover codes, cell (0, 0) at (ci, cj), page aligned) with a measured cell."""
     nj, ni = c8.shape
     for pj in range(nj // PAGE):
         for pi in range(ni // PAGE):
@@ -705,7 +712,7 @@ def main():
         w_sh = prop + (CLASS1_SHADE_ROCK - prop) * smoothstep(CLASS1_SPLIT_CLIFF[0], CLASS1_SPLIT_CLIFF[1], st["cliff"][m])
         f[m] = np.where(ab.sum(0) > 1e-3, np.clip((ab[0] + w_sh * sh) / np.maximum(tot, 1e-6), 0.0, 0.97), 0.0)
     # ADR 0025 decision 7: where lidar measured the cell, class 1 f is its bare share
-    tree_l, bare_l = lidar_cover(nj, ni)
+    tree_l, bare_l, shrub_l = lidar_cover(nj, ni)
     m1 = cls1 & np.isfinite(bare_l)
     if m1.any():
         log(f"class 1 cells measured by lidar {int(m1.sum())}: f {f[m1].mean():.3f} (mixture) -> {bare_l[m1].mean():.3f} (lidar bare)")
@@ -724,7 +731,15 @@ def main():
         f[mo] = np.clip(f[mo] + w_edge[mo] * local[mo], 0.0, 0.97)
         log(f"class 1 edge blend: {int(mo.sum())} cells outside the lidar, mean bias added {(w_edge[mo] * local[mo]).mean():.3f}")
     f[m1] = np.minimum(bare_l[m1], 0.97)
-    cov8 = np.where(lith >= 2, cover_code(tree_l), 0).astype(np.uint8)  # rock-bearing cells only
+    # ADR 0025 decision 8: the shrub share of the ground (the rest less the trees): shrub over
+    # shrub plus the bare share that is not rock (grass and soil under 0.5 m); 1 where neither
+    ground = shrub_l + np.maximum(bare_l - f, 0.0)
+    s_ground = np.where(ground > 1e-3, shrub_l / np.maximum(ground, 1e-3), 1.0)
+    mg = (lith >= 2) & np.isfinite(tree_l)
+    if mg.any():
+        log(f"rest mosaic: shrub share of the ground on {int(mg.sum())} measured rock-bearing cells: mean {s_ground[mg].mean():.3f}, "
+            f"p10/p50/p90 {np.percentile(s_ground[mg], 10):.2f}/{np.percentile(s_ground[mg], 50):.2f}/{np.percentile(s_ground[mg], 90):.2f}")
+    cov8 = np.where(lith >= 2, cover_code(tree_l, s_ground), 0).astype(np.uint16)  # rock-bearing cells only
     cls1 &= f > 0
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
@@ -770,7 +785,7 @@ def main():
             [np.rint(fl * 255), np.full_like(fl, 255), np.full_like(fl, 255),
              ll.astype(np.float64) + 16 * k1], -1).astype(np.uint8)
         levels.append(write_level(L, face, pi0, pj0, qq))
-        cq = np.zeros((nj2, ni2), np.uint8)
+        cq = np.zeros((nj2, ni2), np.uint16)
         cq[cj - pj0:cj - pj0 + fl.shape[0], ci - pi0:ci - pi0 + fl.shape[1]] = cl8
         cover_pages(L, face, pi0, pj0, cq, cpages)
     cfile = write_cover(cpages) if cpages else None
