@@ -90,10 +90,10 @@ What changed and what it says:
 - **vv014** (pair only; its climb is valley-view-0003): p95 and chroma match; dark end 1.49x too bright (shadowed trees and gullies), coarse relief 0.81.
 - The "render sky in region" share for vv001 reads 0.23 at AOD 0.11: the hazy range now passes the bright-blue test, so that diagnostic is unreliable on hazy renders (the DEM-sky mask, not it, keeps sky out of the scores).
 
-Follow-up tasks: render-core-0013 (G-buffer dump for the pairs), geology-0008 (granite slab brightness, vv009 p95), geology-0009 (rock-cover cell squares, vv001; check terrain5's v21 rock masks first). Haze belongs to the atmosphere agent (atmosphere-0015 onward).
+Follow-up tasks: render-core-0014 (G-buffer dump for the pairs), geology-0008 (granite slab brightness, vv009 p95), geology-0009 (rock-cover cell squares, vv001; check terrain5's v21 rock masks first). Haze belongs to the atmosphere agent (atmosphere-0015 onward).
 
 ## Log
 
 - 2026-12-12: goal set (lead, from the owner's priority change). forest1 builds the scorecard: vv009 pose first, then vv001.
 - 2026-12-12: poses solved (vv009 near Draper station, vv001 at West Jordan City Center with a 1.10x focal); views corrected (vv009 is Twin Peaks / Broads Fork, vv001 is Olympus / Raymond); first scores above; gallery 1345 to 1348.
-- 2026-12-12: ADR 0035 applied (aod550, neutral boxes, white-balanced photo score); DEM-sky mask in the scorer; vv014 pair; resect_photo.py fixes; vv001 left-third diagnosis (Olympus NW ridge, not roll); tasks render-core-0013, geology-0008, geology-0009; gallery 1370 to 1372.
+- 2026-12-12: ADR 0035 applied (aod550, neutral boxes, white-balanced photo score); DEM-sky mask in the scorer; vv014 pair; resect_photo.py fixes; vv001 left-third diagnosis (Olympus NW ridge, not roll); tasks render-core-0014, geology-0008, geology-0009; gallery 1370 to 1372.

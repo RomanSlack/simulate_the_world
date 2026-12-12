@@ -1,5 +1,5 @@
 ---
-id: render-core-0013
+id: render-core-0014
 layer: render-core
 title: G-buffer dump flag for headless shots (depth, normal, albedo, material id), off by default
 status: open
