@@ -306,14 +306,18 @@ QzOut quartzite_eval(QzIn i)
     float3 grad = float3(0.0, 0.0, 0.0);
     float sig2 = 0.0;
 
-    // ---- beds: warped phase (thickness varies 0.6 to 2.4 m along and across)
+    // Beds: keep the package phase, but let individual ledges pinch out along strike.
     float4 nw = qz_noise(i.q, 11u, QZ_SLOT_WARP);               // 8 m cells
     float warp = nw.x;
     float s = i.bed + 0.35 * QZ_BED * warp;
-    float u = s / QZ_BED;
+    // Use the same world-space field for the step and its parting. Its smooth
+    // derivative breaks the riser without introducing a seam at a joint boundary.
+    float ledge = qz_smooth(-0.35, 0.35, QZ_DMASK * 2048.0 * nw.y);
+    float u = s / QZ_BED + 0.65 * warp;
     float k = floor(u);
     float fu = u - k;
     float wb = (i.off & QZ_OFF_BEDS) != 0u ? 0.0 : qz_w(QZ_BED, fp);
+    wb *= 0.4 * ledge;
     float tone = (float(qz_hash(qz_wrap(int(k), 64), 0x5157u) >> 8u) / 8388607.5 - 1.0) * QZ_BED_TONE;
     float kp = floor(s / QZ_PKG);
     float tp = (float(qz_hash(qz_wrap(int(kp), 8), 0x9a3du) >> 8u) / 8388607.5 - 1.0) * QZ_PKG_TONE;
@@ -321,23 +325,29 @@ QzOut quartzite_eval(QzIn i)
     // and from 2 km on they drew diagonal stripes across whole faces where the photo shows
     // joints and chutes. The caller fades them out with distance until the dip is measured.
     float wpk = (i.off & QZ_OFF_PKG) != 0u ? 0.0 : qz_w(QZ_PKG, fp) * i.pkg_on;
+    // The measured face sets the dominant normal. Let the larger steps
+    // emerge only in broken patches, independently of the fine bed traces.
+    wpk *= 0.3 * qz_smooth(-0.35, 0.35, QZ_DMASK * 2048.0 * nw.z);
     float lum = (1.0 + wb * tone) * (1.0 + wpk * tp);
     // steps: 12 m packages (risers leaning back about 12 deg, blocks between the major
     // joints), the 1.5 m beds within them (blocks between the joints), each faded by footprint
     uint bpk = qz_hash(qz_wrap(int(floor(i.ja / QZ_MJA)), 8) * 7919 + qz_wrap(int(floor(i.jb / QZ_MJB)), 16), 0x6b1du) ^ qz_hash(qz_wrap(int(kp), 8), 0x11u);
     uint bbd = qz_hash(qz_wrap(int(floor(i.ja / QZ_JA)), 64) * 7919 + qz_wrap(int(floor(i.jb / QZ_JB)), 64), 0x2c7fu) ^ qz_hash(qz_wrap(int(k), 64), 0x23u);
-    float3 n_pkg = i.n_geo;
+    // Fracture relief between the ledges, continuous across joint blocks.
+    // This is the tangent gradient of the same 8 m warp, faded by footprint.
+    float3 slope = nw.yzw * (2048.0 * 0.23 * wpk);
+    float3 n_pkg = normalize(i.n_geo - (slope - dot(slope, i.n_geo) * i.n_geo));
     o.stair_comp = 1.0;
     if (wpk > 0.0)
     {
-        n_pkg = normalize(lerp(i.n_geo, qz_stairs(i.n_geo, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1), wpk));
+        n_pkg = normalize(lerp(n_pkg, qz_stairs(n_pkg, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1), wpk));
         o.stair_comp = lerp(1.0, qz_stair_comp(i.n_geo, i.n_bed, 0.1, i), wpk);
     }
     o.n_macro = n_pkg;
     if (wb > 0.0)
     {
         o.n_macro = normalize(lerp(n_pkg, qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05), wb));
-        o.stair_comp *= lerp(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i), wb);
+        o.stair_comp *= lerp(1.0, min(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i)), wb);
     }
     // joint blocks: the face broken into blocks between the open cracks (8 m along A, 7 m along
     // B, 6 m along the bed normal), each a facet tilted up to QZ_BLK_TILT by its hash. This
@@ -362,7 +372,7 @@ QzOut quartzite_eval(QzIn i)
     }
     // parting lines at the bed boundaries
     float dpart = min(fu, 1.0 - fu) * QZ_BED;
-    float cpart = qz_line(dpart, QZ_PART_W, QZ_BED, fp);
+    float cpart = lerp(QZ_PART_W / QZ_BED, qz_line(dpart, QZ_PART_W, QZ_BED, fp), ledge);
     float r_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * cpart;
     float e_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * QZ_PART_W / QZ_BED;
 
