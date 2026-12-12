@@ -48,6 +48,8 @@ Options:
 | `--taa on\|off` | temporal anti-aliasing (`app.taa`, ADR 0024 Proposed); default on for `--stand` in the window or a replay, off headless and in the bench |
 | `--sens DEG` | mouse look, degrees per raw mouse count (default 0.066, Source's 0.022 x 3) |
 
+Each flag may appear once. A repeated flag (for example a second `--utc` appended to a script's own) exits with code 2 and names the flag; before 2026-12-12 the first occurrence won silently.
+
 ## Smoothness (render-core-0011)
 
 The owner found interactive flight "super choppy" (85,553 frames at 625 fps mean, p99 6.0 ms, max 144 ms). Three causes, fixed or attributed here:

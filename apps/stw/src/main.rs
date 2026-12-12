@@ -38,6 +38,9 @@
 //! `--input-script` replays keys and mouse (src/script.rs) in the window, or with
 //! `--headless` offscreen through the same live paths (valley-view-0002).
 //! ```
+//!
+//! Each flag may appear once: a repeated flag (for example a second `--utc` appended by a
+//! script) is an error, exit code 2, never a silent first-wins.
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
@@ -190,8 +193,20 @@ fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     )
 }
 
+/// The first `--flag` given more than once. Every flag is read once, at its first
+/// occurrence, so a repeat (a script appending `--utc` after one it already passed) would be
+/// ignored silently; `parse_args` rejects it instead.
+fn repeated_flag(a: &[String]) -> Option<&str> {
+    let flags: Vec<&str> = a.iter().skip(1).map(String::as_str).filter(|x| x.starts_with("--")).collect();
+    flags.iter().enumerate().find(|(i, f)| flags[..*i].contains(f)).map(|(_, f)| *f)
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
+    if let Some(f) = repeated_flag(&a) {
+        eprintln!("stw: {f} is given more than once; each flag may appear only once (remove the duplicate)");
+        std::process::exit(2);
+    }
     let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
     let has = |name: &str| a.iter().any(|x| x == name);
     let headless = has("--headless");
@@ -1400,4 +1415,22 @@ fn main() {
     let event_loop = EventLoop::new().expect("event loop");
     let mut app = App { args: Some(args), state: None };
     event_loop.run_app(&mut app).expect("run");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repeated_flag;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn repeated_flags_are_found() {
+        assert_eq!(repeated_flag(&v(&["stw", "--utc", "2008-06-12T00:52", "--aod", "0.07"])), None);
+        assert_eq!(repeated_flag(&v(&["stw", "--utc", "a", "--rock", "--utc", "b"])), Some("--utc"));
+        assert_eq!(repeated_flag(&v(&["stw", "--no-rock", "--no-rock"])), Some("--no-rock"));
+        // negative numeric values are values, not flags
+        assert_eq!(repeated_flag(&v(&["stw", "--lens-vignetting", "-0.8,0.6,-0.2", "--eye", "-1"])), None);
+    }
 }
