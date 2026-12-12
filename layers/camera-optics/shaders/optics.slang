@@ -6,7 +6,7 @@
 struct OpticsParams
 {
     uint4 dims;      // x width, y height, z mode (0 camera, 1 eye), w frame index
-    uint4 misc;      // x noise seed, y blur radius px (0 = none), z glare source count, w unused
+    uint4 misc;      // x noise seed, y blur radius px (0 = none), z glare source count, w camera look (0 off, 1 on)
     float4 scale;    // x 1/pre_exposure, y camera: 683/L_sat; eye: cone scale m_c / display peak, z blur sigma px, w highlight knee
     float4 scot;     // xyz scotopic cd/m^2 per unit Rec.709 radiance, w eye: rod scale m_r / display peak
     float4 sensor;   // x full-well electrons at this ISO, y read noise e-, z vignetting on (1/0), w eye age
@@ -18,6 +18,7 @@ struct OpticsParams
     float4 glare_dir[2]; // xyz unit direction to source, w illuminance at the eye (lux)
     float4 glare_rgb[2]; // xyz luminance-normalised colour of the source
     float4 lens;     // camera: xyz lensfun pa vignetting k1 k2 k3 (r = 1 at the half-diagonal), w on (1/0)
+    float4 look;     // camera look (misc.w = 1): x grade power, y grade saturation, z display dither on (1/0), w exposure offset, stops
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -125,6 +126,45 @@ float measured_curve(bool phone, float x)
         return min(exp2(lerp(log2(curve_at(phone, 14)), 0.0, saturate(l - 14.0))), 1.0);
     int i = int(floor(l));
     return exp2(lerp(log2(curve_at(phone, i)), log2(curve_at(phone, i + 1)), l - float(i)));
+}
+
+// Cinematic look (camera-optics-0014; pass.rs `Look`): AgX tone mapping after linear HDR, as
+// in three.js (MIT; Filament's fit of Blender's AgX, Troy Sobotka), then an optional
+// ASC CDL grade in AgX's display-encoded space, as Blender's AgX looks. Input: scene-linear
+// Rec.709 with middle grey at 0.18. Output: linear Rec.709 display values in [0, 1].
+// Matrices are listed by column, as GLSL's mat3 constructor (mul_cols).
+float3 mul_cols(float3 c0, float3 c1, float3 c2, float3 v)
+{
+    return c0 * v.x + c1 * v.y + c2 * v.z;
+}
+
+float3 agx_contrast(float3 x)
+{
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+
+float3 agx_look(float3 x)
+{
+    const float AGX_MIN_EV = -12.47393; // log2(2^-10 * 0.18)
+    const float AGX_MAX_EV = 4.026069;  // log2(2^6.5 * 0.18)
+    x = mul_cols(float3(0.6274, 0.0691, 0.0164), float3(0.3293, 0.9195, 0.0880), float3(0.0433, 0.0113, 0.8956), x * exp2(P.look.w));
+    x = mul_cols(float3(0.856627153315983, 0.137318972929847, 0.11189821299995),
+                 float3(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+                 float3(0.0482516061458583, 0.101439036467562, 0.811302368396859), x);
+    x = saturate((log2(max(x, 1e-10)) - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV));
+    x = agx_contrast(x);
+    // Grade (ASC CDL power and saturation around Rec.709 luma); power 1, saturation 1 = none.
+    float luma = dot(x, float3(0.2126, 0.7152, 0.0722));
+    x = pow(max(x, 0.0), float3(P.look.x, P.look.x, P.look.x));
+    x = luma + P.look.y * (x - luma);
+    x = mul_cols(float3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+                 float3(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+                 float3(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405), x);
+    x = pow(max(x, 0.0), float3(2.2, 2.2, 2.2));
+    x = mul_cols(float3(1.6605, -0.1246, -0.0182), float3(-0.5876, 1.1329, -0.1006), float3(-0.0728, -0.0083, 1.1187), x);
+    return saturate(x);
 }
 
 // ---------------------------------------------------------------------------------
@@ -264,6 +304,26 @@ void finish(uint3 id : SV_DispatchThreadID)
         float2 n1 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x68e31da4u);
         float2 n2 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x1b873593u);
         e += sqrt(e) * float3(n0.x, n0.y, n1.x) + P.sensor.y * float3(n1.y, n2.x, n2.y);
+        if (P.misc.w != 0u)
+        {
+            // Cinematic look: replaces the response curve and the shadow chroma; no sensor
+            // clip, so AgX's shoulder rolls highlights off up to 6.5 stops over grey. The
+            // metered level (10.4% of saturation) is AgX's middle grey 0.18.
+            float3 y = agx_look(max(e / fwc, 0.0) * (0.18 / ISO_METER_FRACTION));
+            float3 s = float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
+            if (P.look.z > 0.5)
+            {
+                // TPDF display dither, +-1 LSB of 8 bits (difference of two uniforms), one
+                // draw per channel from (pixel, frame, seed): breaks sky banding.
+                uint h = pcg(id.x ^ pcg(id.y ^ pcg(P.dims.w ^ pcg(P.misc.x ^ 0x2545f491u))));
+                float3 u1 = float3(float(h & 1023u), float((h >> 10) & 1023u), float((h >> 20) & 1023u));
+                uint g = pcg(h ^ 0x9e3779b9u);
+                float3 u2 = float3(float(g & 1023u), float((g >> 10) & 1023u), float((g >> 20) & 1023u));
+                s += (u1 - u2) * (1.0 / (1023.0 * 255.0));
+            }
+            display_out.Store(id.xy, float4(saturate(s), 1.0));
+            return;
+        }
         if (P.sensor.w > 1.5)
         {
             // Measured phone (2) or camera (3) rendering: per-channel curve of the signal

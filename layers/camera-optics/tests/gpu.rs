@@ -4,7 +4,8 @@
 use stw_camera_optics::exposure::{CameraSettings, LENS_Q, METER_K, ISO_SATURATION, hist_bin, metered_luminance};
 use stw_camera_optics::eye::EyeState;
 use stw_camera_optics::pass::{COLOR_DISPLAY, COLOR_HDR};
-use stw_camera_optics::{CameraObserver, CameraOptics, EyeObserver, Observer, ViewParams, demo};
+use stw_camera_optics::pass::agx_display;
+use stw_camera_optics::{CameraObserver, CameraOptics, EyeObserver, Look, Observer, ViewParams, demo};
 use stw_render_core::{ContextDesc, FrameGraph, GpuContext};
 
 const W: u32 = 128;
@@ -85,6 +86,31 @@ fn camera_exposure_is_absolute() {
     let expect = (1.0 - (-1.4 * frac).exp()) / (1.0 - (-1.4f64).exp());
     println!("display linear {g:.4}, expected {expect:.4} (sensor {frac:.4} of saturation)");
     assert!((g - expect).abs() / expect < 0.02, "display {g} vs {expect}");
+}
+
+/// Cinematic look (camera-optics-0014): the metered level is AgX's middle grey, so a
+/// metered neutral lands on the CPU mirror's value (dither and noise average out); the
+/// dithered bytes are still a pure function of (pixel, frame, seed).
+#[test]
+fn camera_look_matches_cpu_agx() {
+    let l = 2000.0;
+    let settings = CameraSettings { f_number: 8.0, shutter_s: 8.0 * 8.0 * METER_K / (l * 100.0), iso: 100.0 };
+    for look in [Look::AGX, Look::CINEMATIC] {
+        let mut cam = CameraObserver::new(settings);
+        cam.vignetting = false;
+        cam.look = Some(look);
+        let obs = Observer::Camera(cam);
+        let pre = obs.pre_exposure();
+        let (gpu, mut graph, mut optics) = uniform_scene(l, pre);
+        let a = render(&gpu, &mut graph, &mut optics, &obs, pre, 3);
+        let b = render(&gpu, &mut graph, &mut optics, &obs, pre, 3);
+        assert_eq!(a, b, "same frame index must give identical bytes");
+        let g: f64 = a.chunks(4).map(|p| srgb_decode(p[1])).sum::<f64>() / (W * H) as f64;
+        let frac = (LENS_Q * METER_K / ISO_SATURATION) as f32;
+        let expect = agx_display([frac * 0.18 / 0.104; 3], &look)[1] as f64;
+        println!("look {look:?}: display linear {g:.4}, CPU AgX {expect:.4}");
+        assert!((g - expect).abs() / expect < 0.02, "display {g} vs {expect}");
+    }
 }
 
 /// Determinism: noise is a pure function of (pixel, frame index, seed).

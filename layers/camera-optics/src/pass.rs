@@ -52,6 +52,74 @@ pub struct CameraObserver {
     pub seed: u32,
     /// Response curve from sensor signal (fraction of saturation) to display value.
     pub response: CameraResponse,
+    /// Cinematic look (camera-optics-0014): replaces `response` and `shadow_chroma` when set.
+    /// For shots to post only; never used in a score against photographs. `None` = the
+    /// photo-matched camera, byte-identical to the output before the look existed.
+    pub look: Option<Look>,
+}
+
+/// A display look for the camera (camera-optics-0014, `--look`): AgX tone mapping of the
+/// unclipped sensor signal (the metered level as AgX's middle grey 0.18), as three.js
+/// (Filament's fit of Blender's AgX), then an ASC CDL power and saturation grade in AgX's
+/// display-encoded space (as Blender's AgX looks; "Punchy" is power 1.35, saturation 1.4),
+/// then an optional TPDF display dither of +-1 LSB. Sensor noise, exposure, white balance and
+/// vignetting are unchanged. Not a measured camera: never used in photo scoring.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// Exposure offset before AgX, stops (AgX's 16.5-stop range lowers midtone contrast;
+    /// the grade's power then pulls the midtones back down).
+    pub exposure_stops: f32,
+    /// CDL power on AgX's encoded value (1 = none; above 1 deepens midtones and shadows).
+    pub grade_power: f32,
+    /// CDL saturation around Rec.709 luma (1 = none).
+    pub grade_saturation: f32,
+    /// TPDF dither of +-1 LSB of 8 bits before quantisation.
+    pub dither: bool,
+}
+
+impl Look {
+    /// AgX base: the tone curve alone, no grade.
+    pub const AGX: Look = Look { exposure_stops: 0.0, grade_power: 1.0, grade_saturation: 1.0, dither: true };
+    /// AgX graded back to the photo-matched camera's chroma and brightness (owner view at
+    /// 15:00 MDT, `tools/co14_look_tune.py`: frame C* 23.8 vs 23.0, L* 46.6 vs 51.6, L* std
+    /// 15.5 vs 18.6) while keeping AgX's highlight shoulder (p95 L* 68 vs 80: clouds shaded,
+    /// not clipped). Stronger than Blender's "Punchy" in power, same family.
+    pub const CINEMATIC: Look = Look { exposure_stops: 1.0, grade_power: 1.5, grade_saturation: 1.5, dither: true };
+}
+
+/// AgX middle grey and log2 range (three.js `AgXToneMapping`: 2^-10 to 2^6.5 times 0.18).
+const AGX_MIN_EV: f32 = -12.47393;
+const AGX_MAX_EV: f32 = 4.026069;
+
+fn mul_cols(m: [[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|r| m[0][r] * v[0] + m[1][r] * v[1] + m[2][r] * v[2])
+}
+
+/// CPU mirror of `optics.slang` `agx_look`: scene-linear Rec.709 (middle grey 0.18) to
+/// linear Rec.709 display values in [0, 1]. Matrices by column, as the shader and three.js.
+pub fn agx_display(rgb: [f32; 3], look: &Look) -> [f32; 3] {
+    const TO_2020: [[f32; 3]; 3] = [[0.6274, 0.0691, 0.0164], [0.3293, 0.9195, 0.0880], [0.0433, 0.0113, 0.8956]];
+    const INSET: [[f32; 3]; 3] = [
+        [0.85662717, 0.13731897, 0.11189821],
+        [0.09512124, 0.761242, 0.076799415],
+        [0.048251607, 0.10143904, 0.81130236],
+    ];
+    const OUTSET: [[f32; 3]; 3] = [
+        [1.1271006, -0.14132977, -0.14132977],
+        [-0.11060664, 1.1578237, -0.11060664],
+        [-0.016493939, -0.016493939, 1.2519364],
+    ];
+    const TO_709: [[f32; 3]; 3] = [[1.6605, -0.1246, -0.0182], [-0.5876, 1.1329, -0.1006], [-0.0728, -0.0083, 1.1187]];
+    let x = mul_cols(INSET, mul_cols(TO_2020, rgb.map(|v| v * look.exposure_stops.exp2())));
+    let x = x.map(|v| {
+        let t = ((v.max(1e-10).log2() - AGX_MIN_EV) / (AGX_MAX_EV - AGX_MIN_EV)).clamp(0.0, 1.0);
+        let (t2, t4) = (t * t, t * t * t * t);
+        15.5 * t4 * t2 - 40.14 * t4 * t + 31.96 * t4 - 6.868 * t2 * t + 0.4298 * t2 + 0.1191 * t - 0.00232
+    });
+    let luma = 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
+    let x = x.map(|v| luma + look.grade_saturation * (v.max(0.0).powf(look.grade_power) - luma));
+    let x = mul_cols(OUTSET, x).map(|v| v.max(0.0).powf(2.2));
+    mul_cols(TO_709, x).map(|v| v.clamp(0.0, 1.0))
 }
 
 /// Camera response curve (sensor signal as a fraction of saturation to the encoded value).
@@ -130,7 +198,7 @@ pub fn shadow_chroma_factor(l: f32) -> f32 {
 
 impl CameraObserver {
     pub fn new(settings: CameraSettings) -> Self {
-        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_vignetting: None, shadow_chroma: true, lens_sigma_px: 0.0, seed: 1, response: CameraResponse::StandIn }
+        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_vignetting: None, shadow_chroma: true, lens_sigma_px: 0.0, seed: 1, response: CameraResponse::StandIn, look: None }
     }
 }
 
@@ -216,6 +284,7 @@ struct OpticsParams {
     glare_dir: [[f32; 4]; 2],
     glare_rgb: [[f32; 4]; 2],
     lens: [f32; 4],
+    look: [f32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -265,6 +334,10 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
             p.wb = v4(c.white_balance, if c.shadow_chroma { 1.0 } else { 0.0 });
             if let Some(k) = c.lens_vignetting {
                 p.lens = v4(k, 1.0);
+            }
+            if let Some(l) = c.look {
+                p.misc[3] = 1;
+                p.look = [l.grade_power, l.grade_saturation, if l.dither { 1.0 } else { 0.0 }, l.exposure_stops];
             }
         }
         Observer::Eye(e) => {
@@ -512,6 +585,30 @@ impl Pass for OpticsPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AgX: neutral stays neutral, the grey ramp rises monotonically, middle grey lands near
+    /// 18% display (0.21 base, 0.17 cinematic), and highlights roll off instead of clipping:
+    /// sensor saturation (0.18 / 0.104 = 1.73) stays below white, 6.5 stops over grey is white.
+    #[test]
+    fn agx_look_is_a_monotone_neutral_shoulder() {
+        for look in [Look::AGX, Look::CINEMATIC] {
+            let mut prev = -1.0;
+            for i in 0..=200 {
+                let g = 0.18 * (2f32).powf(-12.0 + i as f32 * 0.1);
+                let d = agx_display([g; 3], &look);
+                assert!((d[0] - d[1]).abs() < 2e-3 && (d[2] - d[1]).abs() < 2e-3, "neutral {g}: {d:?}");
+                assert!(d[1] >= prev - 1e-6, "monotone at {g}"); // the grade dips 1e-8 in the toe
+                prev = d[1];
+            }
+            let grey = agx_display([0.18; 3], &look)[1];
+            assert!((0.12..0.25).contains(&grey), "grey {grey}");
+            assert!(agx_display([0.18 / 0.104; 3], &look)[1] < 0.75);
+            assert!(agx_display([0.18 * 90.5; 3], &look)[1] > 0.99);
+        }
+        // The grade deepens midtones and shadows, by under a stop at grey.
+        let (base, cine) = (agx_display([0.18; 3], &Look::AGX)[1], agx_display([0.18; 3], &Look::CINEMATIC)[1]);
+        assert!(cine < base && cine > 0.5 * base, "{base} {cine}");
+    }
 
     #[test]
     fn shadow_chroma_leaves_midtones_and_rises_monotonically() {

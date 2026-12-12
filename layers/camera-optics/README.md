@@ -123,7 +123,10 @@ The observer model does not change with band; what changes is which optical effe
 ```rust
 pub enum Observer { Camera(CameraObserver), Eye(EyeObserver) }     // microscope: task 0007
 pub struct CameraObserver { settings: CameraSettings /* N, t, ISO */, white_balance: [f64; 3],
-    full_well_iso100: f64, read_noise_e: f64, vignetting: bool, lens_sigma_px: f64, seed: u32 }
+    full_well_iso100: f64, read_noise_e: f64, vignetting: bool, lens_sigma_px: f64, seed: u32,
+    response: CameraResponse, look: Option<Look> /* None = photo-matched camera */ }
+pub struct Look { grade_power: f32, grade_saturation: f32, dither: bool }   // Look::AGX, Look::CINEMATIC
+pub fn agx_display(rgb, &Look) -> [f32; 3];                  // CPU mirror of the shader's AgX
 pub struct EyeObserver { state: EyeState, display: Display, age: f64, pigmentation: f64,
     scotopic_tint_xy: [f64; 2], glare: Vec<GlareSource> }
 pub struct EyeState { adapt_log: f64, cone_limit_log: f64, rod_limit_log: f64 } // plain data, serialisable
@@ -159,6 +162,7 @@ impl ExposureProgram { fn settings_for(&self, metered_l) -> CameraSettings }  //
 | Depth of field | thin lens from N, focus, focal length | only with gaze tracking (the viewer focuses where they look) | physical / conditional |
 | Motion blur | shutter: blur = image motion x exposure time | none rendered (see below) | physical / omitted on purpose |
 | Film grain, "cinematic" letterbox, heavy colour grading, sharpening halos | never | never | game effects: banned |
+| Display look (AgX tone curve, restrained grade, TPDF dither; camera-optics-0014, `--look agx\|cinematic`) | opt-in, for shots to post; off by default and byte-identical when off | never | a display choice, not a camera measurement: **never used in any score against photos**, captions must say "look on" |
 
 ### Motion at 1000 mph
 
@@ -211,6 +215,7 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
 | `optics.glare_veil_err` (physics): veiling luminance around a point source vs CIE 146 at 1, 3, 10, 30 deg | `bench/scenes/camera-optics/glare-point` | <= 10% | analytic sources: exact by construction; image convolution not built |
 | `optics.motion_blur_len_err`: rendered blur length vs analytic (angular rate x shutter) | `stress-1000mph-100m`, camera at 1/1000 and 1/60 s | <= 0.5 px | not measured (task 0006) |
 | `optics.microscope_cutoff_err`: MTF cutoff of the rendered PSF vs 2 NA / lambda | `bench/scenes/camera-optics/microscope-target` | <= 5% | not measured (task 0007) |
+| `optics.look_cost_ms`: extra GPU time of `--look cinematic` in `camera_optics.finish`, 1080p | Dive frames 3400-3800, `tools/co14_time.sh` | < 0.1 ms on the 4070 SUPER | **+0.005 ms** p50 and p99 on the L40S (0.0218 to 0.0268 ms); 4070 SUPER not measured |
 | `pass.camera_optics` GPU ms p99 (sum of passes) | `dive-orbit-to-grass`, `stress-1000mph-100m` | <= 0.4 ms | paths not built. Demo frame, 1080p: camera **0.12 / 0.31 ms** p50 / p99; eye with Sun glare **0.11 / 0.29**; eye at night with 15-px acuity blur **0.19 / 0.35** (see Log for conditions) |
 
 ## Reference material for evaluation
@@ -268,3 +273,10 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
   - **vv014 at AOD 0.02:** darkest shade b* -16.8 becomes -14.3 (chroma), then -7.8 (with the lens); photo -2.5. Dark/sky ratio 0.137 becomes 0.122 (photo 0.087).
   - **Dive:** orbit check passes. The first version changed space grain by 1 code in 12% of space pixels; the factor is now held at 1 below display L* 2 (no population data there), and space is bit-identical on every Dive frame.
   - The 3 GPU tests in `tests/gpu.rs` fail on the pod on main too (no software Vulkan adapter): pod environment, not this change.
+- 2026-12-12: camera-optics-0014 (agent-camera-optics-0014), cinematic look, for shots to post.
+  - **`--look agx|cinematic`** (`CameraObserver::look`, `Look::AGX`, `Look::CINEMATIC`): AgX tone mapping (three.js / Filament fit of Blender's AgX, MIT; after felixpy/vitrine) of the unclipped sensor signal with the metered level as middle grey, then an ASC CDL grade in AgX space, then a TPDF dither of +-1 LSB. Replaces the response curve and shadow chroma; noise, exposure, white balance and vignetting are unchanged. Off by default; **never used in photo scoring**.
+  - **Look off is byte-identical to main:** 8 of 8 observer hashes equal on llvmpipe (HDR ramp, every response, with and without lens vignetting and shadow chroma). The live headless still is not a usable identity test: main against itself differs in 86.5% of pixels by up to 4 codes (auto exposure timing).
+  - **Grade, tuned offline** (`tools/co14_look_tune.py` inverts DoRF on a look-off frame; matches the live render to 0.1 L*): AgX alone drops frame chroma from 23.0 to 13.6 and L* std from 18.6 to 12.8. `CINEMATIC` = +1 stop, power 1.5, saturation 1.5: owner view at 15:00 C* 24.0 vs 22.9 and clouds shaded (p95 L* 68 vs 80); at 20:30 C* 27.0 vs 25.4. On vv014 it is flatter (L* std 13.1 vs 16.9) with grey clouds (p95 72 vs 85). A shorter white range (+4 to +5 stops) lifted the shadows on every view and was not adopted. Gallery 1200 to 1202.
+  - **Cost:** +0.005 ms in `camera_optics.finish` at 1080p on the L40S.
+  - **Circular polariser not built:** it needs the polarised part of each pixel's radiance (sky and in-scatter in front of terrain), which only atmosphere knows. Proposed as [ADR 0032](../../docs/decisions/0032-sky-polarisation-output-for-circular-polariser.md).
+

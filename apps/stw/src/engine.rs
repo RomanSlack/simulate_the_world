@@ -223,6 +223,8 @@ pub struct Exposure {
     pub lens_vignetting: Option<[f64; 3]>,
     /// Deep-shadow chroma reduction of camera JPEGs (camera-optics-0013; `--no-shadow-chroma`).
     pub shadow_chroma: bool,
+    /// Cinematic look (camera-optics-0014; `--look agx|cinematic`). Never for photo scoring.
+    pub look: Option<stw_camera_optics::Look>,
     /// Auto white balance to the light on a horizontal grey card at the camera (sun plus
     /// sky; `--wb scene`, atmosphere-0014); off = D65 white (gains 1).
     pub awb: bool,
@@ -248,6 +250,7 @@ impl Exposure {
             vignetting: true,
             lens_vignetting: None,
             shadow_chroma: true,
+            look: None,
             awb: false,
             white_balance: [1.0; 3],
             fixed: None,
@@ -268,6 +271,7 @@ impl Exposure {
                 vignetting: self.vignetting,
                 lens_vignetting: self.lens_vignetting,
                 shadow_chroma: self.shadow_chroma,
+                look: self.look,
                 white_balance,
                 ..CameraObserver::new(self.settings)
             });

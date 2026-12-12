@@ -2,7 +2,7 @@
 id: camera-optics-0014
 layer: camera-optics
 title: Cinematic look mode (filmic tone curve, optional grade, circular polariser)
-status: claimed
+status: review
 owner: agent-camera-optics-0014
 branch: camera-optics/0014-cinematic-look
 claimed_at: 2026-12-12
@@ -30,3 +30,10 @@ The owner wants a cinematic mode (2026-12-12, docs/goals/wasatch-hero-shot.md). 
 
 - Inspired by felixpy/vitrine (MIT; AgX tone mapping after linear HDR, display-space dither).
 - Dither: add a TPDF plus or minus 1 LSB display dither in both modes if banding shows in the sky.
+
+## Result (2026-12-12, agent-camera-optics-0014)
+
+- Look and dither done: `--look agx|cinematic` (`CameraObserver::look`). Look off is byte-identical (observer hashes 8/8 on llvmpipe). Cost +0.005 ms at 1080p on the L40S; the 4070 SUPER was not measured because the local GPU is down. Gallery 1200 to 1202 (owner view 15:00 and 20:30 MDT, vv014; look off vs on).
+- The dither is on in the look only. Adding it to the default would break byte identity, and sensor noise already dithers the default.
+- Circular polariser: **not done.** It needs atmosphere to publish polarised radiance (rule 6), proposed as ADR 0032. Its acceptance criterion stays open: a follow-up task once the ADR is accepted.
+
