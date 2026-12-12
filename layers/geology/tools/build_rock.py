@@ -68,6 +68,13 @@ CURV_M = 2.4
 K_MIN, K_MAX = 0.76, 1.96  # topographic correction factor range (4 bits, step 0.08, code 3 is k = 1 exactly)
 UNCONS = 0.2
 # purest rock cells for the end member
+LUM = np.array([0.2126, 0.7152, 0.0722])
+# Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
+# B4, B3, B2 (Kokaly et al. 2017, doi:10.5066/F7RR1WDJ, ASCIIdata_splib07b_rsSentinel2.zip):
+# weathered quartzite as half grey foliose lichen (Lichen_Xanthoparmelia-1: 0.228, 0.223,
+# 0.188) and half iron-stained quartz (Goethite0.02+Quartz_GDS240: 0.654, 0.553, 0.380); for
+# scale, pure quartz HS32.4B is b/r 0.96, Ottawa sand 0.82, 2% hematite 0.40.
+LAB_CHROMA = {"quartzite-sandstone": [0.441, 0.388, 0.284]}
 PURE_F, PURE_NDVI, PURE_COS = 0.5, 0.3, 0.7
 
 # lithology classes (u8 ids); names are the contract (layers/geology/README.md)
@@ -398,11 +405,21 @@ def main():
         pure = m & (f >= PURE_F) & (ndvi < PURE_NDVI) & (cos_i > PURE_COS)
         if m.sum() < 200 or pure.sum() < 20:
             continue
-        ar = np.median(alb[pure][:, :3] * k_topo[pure][:, None], 0)
+        ac = alb[pure][:, :3] * k_topo[pure][:, None]
+        ar_sat = np.median(ac, 0)
+        ar = ar_sat
+        if name in LAB_CHROMA:
+            # Low NDVI is not only rock: June's cured cheatgrass and soil read NDVI 0.15 to 0.25
+            # and tan (b/r about 0.5), so even the purest 30 m cliff cells are tan mixtures. The
+            # rock's chroma comes from lab spectra instead and its brightness from the
+            # brightest pure cells (95th percentile luminance), the least mixed.
+            y = ac @ LUM
+            ch = np.array(LAB_CHROMA[name])
+            ar = ch * np.percentile(y, 95) / (ch @ LUM)
         x = 1.0 - f[m]
         rest = [float(np.dot(x, alb[..., k][m] - f[m] * ar[k] / k_topo[m]) / np.dot(x, x)) for k in range(3)]
         ends[name] = {"rgb": [round(float(v), 4) for v in ar], "rest_rgb": [round(v, 4) for v in rest],
-                      "b_over_r": round(float(ar[2] / ar[0]), 3), "cells": int(m.sum()), "pure_cells": int(pure.sum())}
+                      "b_over_r": round(float(ar[2] / ar[0]), 3), "satellite_pure_median_rgb": [round(float(v), 4) for v in ar_sat], "cells": int(m.sum()), "pure_cells": int(pure.sum())}
     log("end members", ends)
 
     # pack level 18
