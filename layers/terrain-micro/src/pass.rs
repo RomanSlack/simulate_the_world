@@ -84,6 +84,9 @@ pub struct FrameOpts {
     /// Sun shadows traced exactly at quarter resolution from casters of at least
     /// `shadow_px` px (terrain-micro-0005), instead of the fixed-step march per pixel.
     pub shadow_quarter: bool,
+    /// The level of detail's footprint is stretched by 1 / incidence on the base plane,
+    /// with the incidence floored here (1: no stretch).
+    pub inc_floor: f32,
     /// Debug: `terrain_micro.material` holds grain-function evaluations per pixel
     /// (march, bisection, shadows) and the geometric octave count instead.
     pub count: bool,
@@ -105,6 +108,7 @@ impl Default for FrameOpts {
             shadow_px: 16.0,
             shadow_steps: 8,
             shadow_quarter: true,
+            inc_floor: 0.05,
             count: false,
         }
     }
@@ -215,7 +219,7 @@ impl MicroFrame {
         f.c2e = id;
         f.e2w = id;
         f.iflags = [k.oct.len() as u32, seed, k.lith.len() as u32, MAX_STEPS];
-        f.misc = [(GEOM_PX as f32).log2(), 0.0, 0.0, 0.0];
+        f.misc = [(GEOM_PX as f32).log2(), 0.0, 1.0, 0.0];
         f.shd = [0.3, 0.0, 8.0, 0.0];
         for (i, c) in cams.iter().enumerate().take(MAX_OCTAVES) {
             f.cam[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32];
@@ -316,7 +320,7 @@ impl TerrainMicro {
         f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, o.silhouette];
         let s = (reg.basis.transpose() * sun).normalize();
         f.sun = [s.x as f32, s.y as f32, s.z as f32, o.bisect_px];
-        f.misc = [o.geom_px.log2(), o.trace as u32 as f32, 0.0, 0.0];
+        f.misc = [o.geom_px.log2(), o.trace as u32 as f32, o.inc_floor, 0.0];
         f.shd = [o.shadow_step, o.shadow_px, o.shadow_steps as f32, o.shadow_quarter as u32 as f32];
         f.iflags = [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps];
         for (i, oc) in self.consts.oct.iter().enumerate() {

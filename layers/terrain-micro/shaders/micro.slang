@@ -44,7 +44,7 @@ struct MicroFrame {
     float4 lod;      // xyz: camera the octave weights are computed from, minus the camera (ENU, m)
     float4 sun;      // xyz: direction to the sun (ENU)
     uint4 iflags;    // n octaves, region seed, n lithologies, max march steps
-    float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), trace (1: grid traversal, 0: fixed-step march), 0, 0
+    float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), trace (1: grid traversal, 0: fixed-step march), incidence floor of the LOD footprint, 0
     float4 shd;      // shadow march: step (x grain size), min shadow-casting grain size (px), max steps per octave, mode (0: fixed steps per pixel, 1: exact at quarter resolution, casters >= shd.y px)
     int4 cam[16];    // per octave: camera lattice cell xy, offset in the cell xy (f32 bits)
 };
@@ -478,6 +478,22 @@ float3 grain_albedo(uint o, Grain g, float2 x) {
     return rc[5].rgb * (0.75 + 0.5 * rnd(g.id, 86u));
 }
 
+// Footprint (m) the level of detail is chosen from: the LOD camera's pixel footprint at
+// the terrain point, stretched by the incidence on the base plane (terrain-micro-0005).
+// Without the stretch a grain of GEOM_PX pixels across is well under a pixel tall at
+// grazing views and is point-sampled (ADR 0010: prefilter). Floored at incidence misc.z.
+float lod_foot(float3 p0, float3 nb, float pixang) {
+    float3 v = p0 - F.lod.xyz;
+    float d = length(v);
+    float inc = max(abs(dot(nb, v)) / max(d, 1e-9), F.misc.z);
+    float iso = max(d * pixang, 1e-9);
+    // The stretch never takes a pixel past the footprint where the coarsest group is
+    // fully geometry: beyond it lies level 0 and the "no detail" switch, whose shading
+    // (terrain's own) differs from level 0's at noisy depth normals and popped.
+    float x0 = exp2(octs[0].x.y - F.misc.x - octs[0].x.z);
+    return max(iso, min(iso / inc, x0));
+}
+
 // cross-fade of octave o's group at footprint foot: 0 statistics, 1 geometry
 float fade(uint o, float foot) {
     float4 x = octs[o].x;
@@ -621,7 +637,7 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
         return;
     }
     // level of detail from the LOD camera's footprint at the terrain point
-    float foot = max(length(p0 - F.lod.xyz) * pixang, 1e-9);
+    float foot = lod_foot(p0, nb, pixang);
     uint n = F.iflags.x;
     uint oS = n;          // octaves 0..oS are geometry in full
     float g = 0.0;        // cross-fade of the group starting at oS
@@ -856,7 +872,7 @@ float shadow_at(int2 px, float t) {
         float3 dir = normalize(enu(float3(ndc.x * F.proj.x, ndc.y * F.proj.y, -1.0)));
         float nd = dot(nb, dir);
         float w = smoothstep(0.25, 0.45, nb.z);
-        float lfoot = max(length(p0 - F.lod.xyz) * pixang, 1e-9);
+        float lfoot = lod_foot(p0, nb, pixang);
         uint n = F.iflags.x;
         uint oS = n;
         float g = 0.0;
