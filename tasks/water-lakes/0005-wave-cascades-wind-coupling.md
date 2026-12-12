@@ -60,5 +60,5 @@ All acceptance criteria above (wave_stats_err <= 10%, mss_vs_coxmunk within 5%, 
 - B.1 done: CPU reference field, `lakes.wave_stats_err` 2.8%, `water.mss_vs_coxmunk` 1.5% (README "Explicit waves, CPU reference").
 - B.2 done: `water.waves` live, 0.015 ms p99 (L40S), CPU vs GPU 4e-4 relative; explicit normals and sky quadrature in `water.surface` (`pass.water` 0.186 ms full-screen); orbit_shots_check 6/6.
 - B.3 done: field rebuild on a worker thread (worst frame through 20 forced rebuilds 4.05 ms, no hitch); `lod-pair-gsl` built, `lakes.lod_radiance_delta` mean 0.03%, p95 0.01% (pass; eye-height bands GSL -7.5 to +5.8%); Utah Lake green patches filed as water-lakes-0011.
-- C done (branch `water-lakes/0005-step-c`): eye-height lod-pair set (fails p95: mean 1.9%, p95 14.4%; was 22 / 78%), visible-area averaging fixes in both paths, per-pixel fetch live.
-- Remaining for done: `lakes.lod_radiance_delta` eye set p95 <= 8% (README "Still open in lod-pair"); SimTime from the app.
+- C done (branch `water-lakes/0005-step-c`): `lakes.lod_radiance_delta` eye set mean 1.3%, p95 6.2%, far 0.0% (pass, float per-term dump); per-pixel effective fetch; `water` p99 0.184 ms at Gilbert Bay.
+- Remaining for done: SimTime from the app. Open follow-up: the near-field (5 to 80 m) sky reflection is 5 to 13% low with explicit waves (README "Measured from the GPU").

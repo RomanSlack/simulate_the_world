@@ -42,6 +42,12 @@ For the bench, "reality" is how GPUs and shared machines actually behave while b
 11. **Write as you go.** Each scorecard line is appended to `out/scorecards.jsonl` and flushed (`fsync`) the moment its run finishes. Per-frame data streams to `out/<run_id>/frames.jsonl` during the run. A crash keeps everything measured so far.
 12. **Speed-of-light sanity.** A pass whose time drops below 20% of its 7-day median is flagged `suspiciously_fast` (it probably stopped doing work; research 04 anti-gaming rule 9).
 
+## Measurement pitfalls (image metrics)
+
+- **Clipping in 8-bit stills.** A radiance mean measured from tone-mapped 8-bit stills is biased wherever pixels clip, and the bias is not symmetric between arms: sparse bright pixels (sun glint on explicit waves, specular sparkle) lose far more energy to clipping than a smooth highlight of the same mean. In water-lakes-0005 one exposure clipped 25 to 32% of the glint pixels and turned a +24% delta into -24%. Before scoring any image metric, report the fraction of pixels at or near 255 per arm; if it is not near zero, merge a second exposure several stops shorter (`layers/water-lakes/tools/lod_pair.py` `hdr()`, 5 EV) or read linear float from the GPU.
+- **Invert the response the run actually used.** Compare linear signal, not display values, and check which camera response the run had: `--stand` switches to the DoRF response (and AWB unless `--wb d65`), so inverting the StandIn curve on those stills is wrong. In water-lakes-0005 that, plus clipping, turned a measured -4 to +3% band delta into +11 to +18%. Pass `--response` explicitly, or better:
+- **Read linear float from the GPU when the metric is radiance.** A pass can dump its own terms (`STW_LAKES_TERMS` in water-lakes: per-pixel float radiance averaged over every frame of the run), which removes tone mapping, clipping, quantization and the response from the measurement and averages hundreds of frames for free.
+
 ## Modes
 
 | Mode | Wall time (excluding build and lock wait) | Runs | Use |

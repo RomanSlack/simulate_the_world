@@ -8,8 +8,9 @@
 # the surface alone; a 30 km camera would add 29 km of aerial perspective to one arm.
 # Two camera sets (step C): `far` (1,000 m up, where the cascades are mostly faded by
 # footprint, so it mostly tests the fade) and `eye` (standing in the bay, 1.8 m above the
-# water: resolved waves out to grazing view, the hard case). Each still is rendered at two
-# exposures 5 EV apart and merged, so sun glint is not clipped.
+# water: resolved waves out to grazing view, the hard case). Scored from the lakes pass's
+# float dump (STW_LAKES_TERMS: per-pixel linear radiance averaged over every frame), not
+# from stills: tone-mapped stills clipped glint and needed the right response inverted.
 
 name = "lakes/lod-pair-gsl"
 engine = "apps/stw --headless, layers/water-lakes/tools/lod_pair.py render"
@@ -17,8 +18,8 @@ place = "far: open Gilbert Bay, 41.03 N 112.50 W (the colour_err GSL point), cam
 camera = "far: pitch -35 deg, fov_y 60 deg; eye: pitch -5 deg, fov_y 40 deg; 1920x1080 (quick 960x540); heading toward the sun and 90 deg to its right"
 sun = "21 June: 17:35 UTC (elevation 60 deg, azimuth 117) and 14:53 UTC (elevation 30 deg, azimuth 84)"
 wind = "STW_LAKES_WIND from the NW at 5 and 10 m/s (blowing toward the SE)"
-exposure = "--exif 8,0.0025,100 and 8,0.000078125,100 --wb d65 (fixed; StandIn response inverted to linear signal; the short exposure where the long one reaches 240)"
-frames = "far 3, eye 6 stills 60 frames apart per arm, averaged"
+radiance = "STW_LAKES_TERMS float dump: glint + sky reflection + upwelling, linear, before exposure, mean over all frames of the run (about 190 far, 330 eye), pixels that were water in every frame"
+frames = "far 3, eye 6 stills with 60 warm frames each (the dump averages every frame)"
 blocks = "far: 200 m x 200 m water cells (ray-plane intersection), ground range 0.5 to 6 km; eye: full-width log2 range bands from 40 m to 5.1 km (nearer cells are smaller than the 10 m/s peak wave, about 20 m; their delta is reported as a diagnostic); cells with >= 64 px"
 
 [metric]
