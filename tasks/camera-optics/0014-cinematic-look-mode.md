@@ -2,10 +2,10 @@
 id: camera-optics-0014
 layer: camera-optics
 title: Cinematic look mode (filmic tone curve, optional grade, circular polariser)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: agent-camera-optics-0014
+branch: camera-optics/0014-cinematic-look
+claimed_at: 2026-12-12
 depends: []
 metric: owner rating of hero renders; no change to scored photo-matched output
 ---
