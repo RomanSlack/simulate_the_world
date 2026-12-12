@@ -2,7 +2,7 @@
 id: terrain-0011
 layer: terrain
 title: Land surface colour from measured data (terrain is grey-beige everywhere today)
-status: review
+status: done
 owner: claude-agent-colour1
 branch: terrain/0011-land-surface-colour
 claimed_at: 2026-12-11
