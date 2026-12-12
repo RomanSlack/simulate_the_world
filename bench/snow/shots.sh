@@ -24,6 +24,8 @@ declare -A SHOT=(
   [alpenglow_plants]="--stand $POSE,156,2 --utc 2013-02-02T00:30 --snow --trees --grass"
   [oquirrh_plants]="--stand $POSE,250,2 --utc 2013-02-01T15:00 --snow --trees --grass"
   [grass_near]="--stand $POSE,200,-12 --utc 2013-02-01T19:30 --snow --trees --grass"
+  [drift_near]="--stand $POSE,205,-15 --utc 2013-02-01T15:30 --snow --trees --grass"
+  [drift_near_back]="--stand $POSE,25,-15 --utc 2013-02-01T15:30 --snow --trees --grass"
   [sunrise_trees_grass]="--stand $POSE,156,2 --utc 2013-02-01T15:00 --snow --trees --grass"
 )
 NAMES=("$@"); [ ${#NAMES[@]} -gt 0 ] || NAMES=(sunrise sunrise_nosnow alpenglow oquirrh_sunrise sunrise_trees_grass)

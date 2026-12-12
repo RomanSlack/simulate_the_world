@@ -826,7 +826,7 @@ impl Engine {
             Some(utc) => {
                 let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
                 eprintln!("stw: snow field {} ({off:+} min from the world date)", field.key);
-                let s = SnowIce::new(gpu, &mut graph, w, h, field);
+                let s = SnowIce::new(gpu, &mut graph, w, h, field, grass.is_some());
                 graph.set_timing_group(stw_snow_ice::PASS_NAME, "snow_ice");
                 Some(s)
             }
@@ -1358,20 +1358,6 @@ impl Engine {
             );
         }
         info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
-        if let Some(s) = &self.snow {
-            s.set_frame(
-                gpu,
-                &SnowFrameInput {
-                    camera_ecef: cam.pos,
-                    inv_view_proj: vp.inverse().as_mat4(),
-                    px_angle: cam.fov_y / self.height as f64,
-                    sun_dir: sun,
-                    sun_w: sw,
-                    sky_w: light.sky,
-                    detail: true,
-                },
-            );
-        }
         let tm = Instant::now();
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
@@ -1388,6 +1374,22 @@ impl Engine {
             let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
+        }
+        // After grass: the snow pass reads this frame's grass.emergent placement.
+        if let Some(s) = &self.snow {
+            s.set_frame(
+                gpu,
+                &SnowFrameInput {
+                    camera_ecef: cam.pos,
+                    inv_view_proj: vp.inverse().as_mat4(),
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    detail: true,
+                    emergent: self.grass.as_ref().and_then(|g| g.emergent_frame()).map(|e| stw_snow_ice::Emergent { key: e.key, anchor_rel: e.anchor_rel, basis_e: e.basis_e, basis_n: e.basis_n }),
+                },
+            );
         }
 
         if let Some(l) = &self.lakes {
