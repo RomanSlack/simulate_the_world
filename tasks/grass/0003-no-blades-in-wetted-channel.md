@@ -25,6 +25,15 @@ Drafted by water-rivers for the grass owner's review (no active grass agent, lea
 ## Result (2026-12-12)
 
 - Bank view: visible creek pixels 49,390 to 84,674 (+71%); 60 m above: 132,609 to 148,317 (+12%). Gallery 1403.
-- `grass.place` p50 0.170 to 0.168 ms; p99 0.174 to 0.190 ms. One run each, so the p99 rise is over the 0.01 ms criterion and needs a repeat run.
+- `grass.place`: no change (3 interleaved exclusive runs, see Merge checks).
 - Without `--rivers`: the mask is zero, so placement is unchanged by construction. Not measured bit for bit.
 - Not done: the CPU check that no blade root lies inside the wetted width.
+
+## Merge checks (lead request, 2026-12-12)
+
+- **Timing:** `grass.place` at the bank view with `--rivers`, main vs branch interleaved 3 times, exclusive lock, L40S, SM clock at least 90% of peak in 64 to 81% of samples.
+  - Branch p50 0.1680 / 0.1679 / 0.1680 ms, p99 0.1709 / 0.1710 / 0.1711.
+  - Main p50 0.1680 / 0.1672 / 0.1675, p99 0.1711 / 0.1985 / 0.1699.
+  - No cost change. The earlier +0.016 ms p99 was noise (main shows the same kind of outlier in run 2).
+- **Owner view without `--rivers`:** not provable bit for bit with stills. Two runs of the same main binary already differ: 1.67 M px, at most 3 codes, over the whole frame including the sky, without clouds. Main vs branch differs by the same amount (1.13 M and 2.04 M px, at most 3 codes, the same share in the grass rows, 39 to 43%). So the branch is equal to main within the engine's run-to-run noise. Without rivers, the mask is all zero and the only shader change is one extra texture read per candidate.
+- **Shared target dir:** found that path crates get the same artifact names across worktrees, so cargo's mtime check can keep another worktree's build. Both binaries here were built after touching their sources.
