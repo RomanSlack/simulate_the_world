@@ -796,7 +796,13 @@ def main():
         sh, lt = zs[os.environ.get("STW_ROCK_SHARE_KEY", "share")], zs["lit"]
         use = np.isfinite(sh) & (lt >= 0.3) & ~m1 & (lith >= 2)
         f_old = f[use].copy()
-        f[use] = np.maximum(f[use], np.minimum(avail[use], np.minimum(sh[use], 0.97)))
+        f_n = np.minimum(avail[use], np.minimum(sh[use], 0.97))
+        # STW_ROCK_SHARE_MODE replace: where NAIP saw most of the cell lit (lit >= 0.6) its share
+        # replaces f, below that it only raises f (shaded cliffs). raise: raise-only everywhere.
+        if os.environ.get("STW_ROCK_SHARE_MODE", "raise") == "replace":
+            f[use] = np.where(lt[use] >= 0.6, f_n, np.maximum(f[use], f_n))
+        else:
+            f[use] = np.maximum(f[use], f_n)
         log(f"rock share (NAIP): {int(use.sum())} cells, f {f_old.mean():.4f} -> {f[use].mean():.4f}")
     cov8 = np.where(lith >= 2, cover_code(tree_l), 0).astype(np.uint8)  # rock-bearing cells only
     cls1 &= f > 0
