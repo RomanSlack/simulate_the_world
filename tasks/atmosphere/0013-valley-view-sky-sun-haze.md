@@ -2,7 +2,7 @@
 id: atmosphere-0013
 layer: atmosphere
 title: Valley View: sky, sun and haze from the valley floor indistinguishable from a photo
-status: review
+status: done
 owner: claude-agent-sky7
 branch: atmosphere/0013-valley-view-sky
 claimed_at: 2026-12-11
