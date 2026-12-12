@@ -30,6 +30,8 @@ stw-camera-optics = { path = "../../layers/camera-optics" }
 stw-lighting-gi = { path = "../../layers/lighting-gi" }
 # Volumetric clouds (clouds-0006), behind --clouds until clouds-0010 brings them in budget.
 stw-clouds = { path = "../../layers/clouds" }
+# Ground detail below data resolution (terrain-micro-0003), behind --micro.
+stw-terrain-micro = { path = "../../layers/terrain-micro" }
 
 [lints]
 workspace = true

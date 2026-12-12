@@ -2,19 +2,26 @@
 //! continuous values; every discrete choice comes from the same integer hashes, so
 //! grain identity agrees bit for bit away from height ties).
 //!
-//! The ground is `H = T + max(0, max_o w_o h_o) - m(foot)`:
+//! The ground is `H = T + max(0, max_{o in S} h_o) - m`:
 //! - `T`: terrain (the surface terrain draws, read from depth on the GPU);
-//! - `h_o`: octave o's grains, integer-keyed on a lattice of cell size d_o in the
-//!   region's tangent plane (a point needs the 2 x 2 cells of its quadrant);
-//! - `w_o = smoothstep(1 px, 4 px, d_o)`: each octave grows in from 1 px to full
-//!   height at 4 px of footprint;
-//! - `m(foot)`: the mean of the max term at that footprint, so the detail is zero-mean
-//!   on the terrain at every footprint (scale consistency, `tables`).
+//! - `h_o`: octave o's grains at full height, integer-keyed on a lattice of cell size
+//!   d_o in the region's tangent plane (a point needs the 2 x 2 cells of its quadrant);
+//! - `S`: the octaves drawn as geometry at this footprint (terrain-micro-0003). Octaves
+//!   with the same size form a group; a group is statistics only (`tables`) until its
+//!   size reaches `GEOM_PX` pixels, then cross-fades to geometry over at most a factor
+//!   `XFADE` of footprint (`Schedule`). At most one group is in its cross-fade at any
+//!   footprint, and the geometry never changes with the footprint, so the image is a
+//!   continuous function of the camera the level of detail is chosen from;
+//! - `m`: the mean of the max term with every octave drawn, one constant, so the
+//!   geometry never moves with the footprint either (scale consistency, `tables`).
 
 use crate::recipe::{GroundRecipe, Kind, OctaveConst, octave_consts};
 
-/// Footprint (px) at which an octave starts to appear and where it reaches full weight.
-pub const FADE_PX: [f64; 2] = [1.0, 4.0];
+/// Size (px) at which a group of octaves starts to cross-fade from statistics to geometry.
+pub const GEOM_PX: f64 = 4.0;
+/// Largest footprint factor a group's cross-fade spans (less where the next group is
+/// nearer, so cross-fades never overlap).
+pub const XFADE: f64 = 2.0;
 
 pub fn lowbias32(x0: u32) -> u32 {
     let mut x = x0;
@@ -274,9 +281,112 @@ pub fn grain_albedo(k: &Consts, o: usize, g: &Grain, x: [f64; 2]) -> [f64; 3] {
     k.matrix.map(|v| v * s)
 }
 
-/// Octave weights at footprint `foot` (m per pixel).
-pub fn weights(k: &Consts, foot: f64) -> Vec<f64> {
-    k.oct.iter().map(|o| smoothstep(FADE_PX[0] * foot, FADE_PX[1] * foot, o.d as f64)).collect()
+/// Octaves of the same size, cross-faded from statistics to geometry together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Group {
+    /// Octave range (octaves are sorted coarse to fine).
+    pub first: usize,
+    pub end: usize,
+    /// Grain size (m).
+    pub d: f64,
+    /// log2 of the footprint factor the cross-fade spans.
+    pub log2_r: f64,
+}
+
+/// When each group of octaves becomes geometry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Schedule {
+    pub groups: Vec<Group>,
+    pub n_oct: usize,
+}
+
+impl Schedule {
+    pub fn new(k: &Consts) -> Self {
+        let mut groups: Vec<Group> = Vec::new();
+        for (o, oc) in k.oct.iter().enumerate() {
+            let d = oc.d as f64;
+            match groups.last_mut() {
+                Some(g) if (g.d - d).abs() <= 1e-9 * d => g.end = o + 1,
+                _ => groups.push(Group { first: o, end: o + 1, d, log2_r: XFADE.log2() }),
+            }
+        }
+        for i in 0..groups.len().saturating_sub(1) {
+            groups[i].log2_r = XFADE.log2().min((groups[i].d / groups[i + 1].d).log2());
+        }
+        Schedule { groups, n_oct: k.oct.len() }
+    }
+
+    /// Cross-fade of group `g` at footprint `foot` (m per pixel): 0 statistics, 1 geometry.
+    pub fn fade(&self, g: usize, foot: f64) -> f64 {
+        let gr = &self.groups[g];
+        (((gr.d / foot).log2() - GEOM_PX.log2()) / gr.log2_r).clamp(0.0, 1.0)
+    }
+
+    /// Level at footprint `foot`: the number of groups drawn as geometry in full, and
+    /// the cross-fade of the next group (0 when there is none).
+    pub fn level(&self, foot: f64) -> (usize, f64) {
+        let l = (0..self.groups.len()).find(|&g| self.fade(g, foot) < 1.0).unwrap_or(self.groups.len());
+        (l, if l < self.groups.len() { self.fade(l, foot) } else { 0.0 })
+    }
+
+    /// End of the octave range drawn as geometry at level `l` (octaves `0..end`).
+    pub fn geom_end(&self, l: usize) -> usize {
+        self.groups.get(l).map_or(self.n_oct, |g| g.first)
+    }
+
+    /// Weights 1 for octaves `0..end`, 0 for the rest.
+    pub fn weights_upto(&self, end: usize) -> Vec<f64> {
+        (0..self.n_oct).map(|o| if o < end { 1.0 } else { 0.0 }).collect()
+    }
+
+    /// Weights 1 for octaves `begin..`, 0 for the rest (the statistics-only octaves).
+    pub fn weights_from(&self, begin: usize) -> Vec<f64> {
+        (0..self.n_oct).map(|o| if o >= begin { 1.0 } else { 0.0 }).collect()
+    }
+
+    /// The geometry with the most octaves drawn at `foot` (the cross-fading group
+    /// included at full height): what the GPU probe evaluates.
+    pub fn geom_weights(&self, foot: f64) -> Vec<f64> {
+        let (l, g) = self.level(foot);
+        let end = if g > 0.0 { self.groups[l].end } else { self.geom_end(l) };
+        self.weights_upto(end)
+    }
+}
+
+/// Unit normal of a grain at `x` from central differences at +-e (the GPU's
+/// `grain_normal` on a horizontal base).
+pub fn grain_normal(oc: &OctaveConst, g: &Grain, x: [f64; 2], e: f64) -> [f64; 3] {
+    let dx = (grain_h(oc, g, [x[0] + e, x[1]]) - grain_h(oc, g, [x[0] - e, x[1]])) / (2.0 * e);
+    let dy = (grain_h(oc, g, [x[0], x[1] + e]) - grain_h(oc, g, [x[0], x[1] - e])) / (2.0 * e);
+    let l = (dx * dx + dy * dy + 1.0).sqrt();
+    [-dx / l, -dy / l, 1.0 / l]
+}
+
+/// Sun visibility at `x`, height `h0` (grain coordinates), through the grains of
+/// octaves `octs` at full height on a horizontal base: the GPU's shadow march step for
+/// step (binary per octave, at most 8 steps per octave).
+pub fn sun_visibility(k: &Consts, seed: u32, cams: &[OctCam], octs: std::ops::Range<usize>, x: [f64; 2], h0: f64, sun: [f64; 3]) -> f64 {
+    if sun[2] <= 0.0 {
+        return 0.0;
+    }
+    let sxy = (sun[0] * sun[0] + sun[1] * sun[1]).sqrt();
+    for o in octs {
+        let oc = &k.oct[o];
+        let topo = oc.hmax as f64;
+        if h0 >= topo {
+            continue;
+        }
+        let tex = (topo - h0) / sun[2];
+        let steps = ((tex * sxy / (0.3 * oc.d as f64)).ceil() as i64).clamp(1, 8);
+        for i in 1..=steps {
+            let tau = tex * i as f64 / steps as f64;
+            let p = [x[0] + sun[0] * tau, x[1] + sun[1] * tau];
+            if octave_eval(oc, octave_seed(seed, o as u32), &cams[o], p, h0 + sun[2] * tau).is_some() {
+                return 0.0;
+            }
+        }
+    }
+    1.0
 }
 
 /// The surface at one point with the given weights: weighted max height and the top

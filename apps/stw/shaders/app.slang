@@ -26,12 +26,15 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
+    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
 [[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
 [[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
+[[vk::binding(8, 0)]] Texture2D<float4> micro_surface;  // terrain_micro.surface: xyz normal (ECEF axes)
+[[vk::binding(9, 0)]] Texture2D<float4> micro_material; // terrain_micro.material: albedo ratio, sun factor (< 0: none)
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -51,7 +54,27 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 f = float3(1.0, 1.0, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
         return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
-    if (rp.scale.w > 0.5)
+    float4 mm = rp.micro.x > 0.5 ? micro_material.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, -1.0);
+    if (mm.w >= 0.0)
+    {
+        // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
+        // the depth-derivative normal) times the ground's albedo ratio, shaded with the
+        // ground's normal; direct sun times the ground's sun factor and light.sun_vis.
+        float nl = length(n);
+        n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
+        if (dot(n, p) > 0.0)
+            n = -n;
+        float3 up = normalize(p + rp.camera.xyz);
+        // floor: a quarter of flat ground's shading (the depth-derivative normal is
+        // garbage across silhouettes, and dividing by it there drew a bright fringe)
+        float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
+        float3 den = max(rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)), 0.25 * flat);
+        float3 nm = normalize(micro_surface.Load(int3(px, 0)).xyz);
+        float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * mm.w * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up));
+        f = mm.rgb * num / max(den, 1e-6);
+    }
+    else if (rp.scale.w > 0.5)
     {
         float nl = length(n);
         n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);

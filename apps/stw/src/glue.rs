@@ -131,6 +131,8 @@ pub struct ResolveParams {
     /// xyz: camera position (ECEF, f32): a pixel's local up is its geocentric direction
     /// (within 0.2 deg of geodetic; it only enters a weight).
     pub camera: [f32; 4],
+    /// x: 1 applies `terrain_micro.surface` and `terrain_micro.material` (`--micro`).
+    pub micro: [f32; 4],
 }
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
@@ -141,21 +143,35 @@ pub struct ResolveParams {
 /// by `(S n.l v + K f) / (S n.l + K f)`, so v = 1 leaves it exact whatever the normal and
 /// v = 0 keeps the sky part. Sky pixels are written black; `atmosphere.composite` fills
 /// them and applies aerial perspective.
+///
+/// With `--micro` (terrain-micro-0003) it also reads the ground detail: where
+/// `terrain_micro.material.a >= 0` the albedo is terrain's (shade over its own weights)
+/// times the ground's albedo ratio, shaded with the ground's normal, and the direct sun
+/// is times the ground's sun factor. Without it, 1 x 1 stand-ins are bound instead.
 pub struct SurfaceResolve {
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
     bind: Option<(u64, wgpu::BindGroup)>,
+    /// None: the micro textures come from the graph.
+    stand_in: Option<wgpu::TextureView>,
 }
 
 impl SurfaceResolve {
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool) -> Self {
+        let stand_in = (!micro).then(|| {
+            texture(gpu, "app.surface_resolve.no_micro", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
+        });
         Self {
             pipeline: fullscreen_pipeline(gpu, m, "app.surface_resolve", "resolve_fs", wgpu::TextureFormat::Rgba16Float),
             params: uniform(gpu, "app.surface_resolve.params", std::mem::size_of::<ResolveParams>() as u64),
             bind: None,
+            stand_in,
         }
     }
 }
+
+const RESOLVE_READS: &[ResourceId] = &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
+const RESOLVE_READS_MICRO: &[ResourceId] = &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL];
 
 const RESOLVE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color::BLACK) }];
 
@@ -164,7 +180,7 @@ impl Pass for SurfaceResolve {
         PassDesc {
             name: "app.surface_resolve",
             kind: PassKind::Raster(RasterTargets { color: RESOLVE_TARGET, depth: None }),
-            reads: &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS],
+            reads: if self.stand_in.is_some() { RESOLVE_READS } else { RESOLVE_READS_MICRO },
             writes: &[],
             max_dispatches: 1,
         }
@@ -173,6 +189,10 @@ impl Pass for SurfaceResolve {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let dv = depth_view(r.texture(VIS_DEPTH));
+            let (ms, mm) = match &self.stand_in {
+                Some(v) => (v, v),
+                None => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
+            };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -181,6 +201,8 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(r.view(SURFACE_LDR)) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&dv) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
+                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(ms) },
+                    wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(mm) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

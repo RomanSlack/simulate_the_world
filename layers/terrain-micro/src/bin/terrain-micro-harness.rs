@@ -13,6 +13,9 @@
 //!   consistency --frames A,B,...       S7 block-mean bias, detail off vs on (jsonl)
 //!   timing  --from A --to B            GPU ms of terrain_micro per frame (jsonl)
 //!   parity  [--n N]                    GPU probe vs CPU twin of the grain function
+//!   cpu-check                          statistics tables vs fresh samples (JSON)
+//!   cost    --frames A,B,...           grain evaluations per pixel (debug counters)
+//!   lvldump --frames A,B,...           raw material, current vs previous LOD camera
 //! ```
 //! Every per-frame result is appended to its jsonl as it arrives.
 
@@ -29,7 +32,7 @@ use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::{SelectParams, Terrain};
-use stw_terrain_micro::ground::{Consts, OctCam, point_sample, weights};
+use stw_terrain_micro::ground::{Consts, GEOM_PX, OctCam, Schedule, point_sample};
 use stw_terrain_micro::{FrameOpts, GroundRecipe, MATERIAL, MicroFrame, PASS_NAME, SURFACE, TerrainMicro};
 
 const ACCUM: ResourceId = ResourceId::Shared("harness.accum");
@@ -220,7 +223,7 @@ impl Harness {
         );
         let tb = Instant::now();
         let micro = TerrainMicro::new(&gpu, &mut gm, w, h, GroundRecipe::talus_broads_fork(), None);
-        eprintln!("consistency tables ({} samples x {} footprints) in {:.1} s", micro.tables.samples, micro.tables.mean_h.len(), tb.elapsed().as_secs_f64());
+        eprintln!("statistics tables ({} samples x {} levels) in {:.1} s", micro.tables.samples, micro.tables.levels.len(), tb.elapsed().as_secs_f64());
         gm.set_timing_group(PASS_NAME, "terrain_micro");
         let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("harness.resolve"), source: wgpu::ShaderSource::Wgsl(RESOLVE_SRC.into()) });
         let pipeline = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -332,6 +335,24 @@ impl Harness {
         v
     }
 
+    /// A texture of graph M (Rgba16Float) read back as f32.
+    fn read_texture(&mut self, id: stw_render_core::ResourceId) -> Vec<[f32; 4]> {
+        let (w, h) = (self.w, self.h);
+        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
+        let tex = self.gm.resources().texture(id);
+        enc.copy_texture_to_buffer(
+            tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &self.readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        self.gpu.queue.submit([enc.finish()]);
+        self.readback.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        let _ = self.gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let v: Vec<[u16; 4]> = bytemuck::cast_slice(&self.readback.slice(..(w as u64 * h as u64 * 8)).get_mapped_range().expect("mapped")).to_vec();
+        self.readback.unmap();
+        v.iter().map(|c| c.map(f16_to_f32)).collect()
+    }
+
     /// GPU timings that arrived: (graph, frame index of that graph, group or pass, ms).
     fn drain(&mut self) -> Vec<(char, u64, String, f64)> {
         let mut out = Vec::new();
@@ -343,6 +364,17 @@ impl Harness {
             }
         }
         out
+    }
+}
+
+fn f16_to_f32(h: u16) -> f32 {
+    let s = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let e = ((h >> 10) & 31) as i32;
+    let m = (h & 1023) as f32;
+    s * match e {
+        0 => m * 2f32.powi(-24),
+        31 => f32::INFINITY,
+        _ => (1.0 + m / 1024.0) * 2f32.powi(e - 15),
     }
 }
 
@@ -387,7 +419,7 @@ fn frames_arg(args: &[String]) -> Vec<u64> {
     arg(args, "--frames").map(|s| s.split(',').map(|x| x.trim().parse().unwrap()).collect()).unwrap_or_default()
 }
 
-/// Default options; `STW_MICRO_STEPS`, `_SIL`, `_BISECT`, `_SHADOWS=0` override them (experiments).
+/// Default options; `STW_MICRO_STEPS`, `_SIL`, `_BISECT`, `_GEOM_PX`, `_SHADOWS=0` override them (experiments).
 fn opts0() -> FrameOpts {
     let mut o = FrameOpts::default();
     if let Some(s) = std::env::var("STW_MICRO_STEPS").ok().and_then(|s| s.parse().ok()) {
@@ -398,6 +430,9 @@ fn opts0() -> FrameOpts {
     }
     if let Some(s) = std::env::var("STW_MICRO_BISECT").ok().and_then(|s| s.parse().ok()) {
         o.bisect_px = s;
+    }
+    if let Some(s) = std::env::var("STW_MICRO_GEOM_PX").ok().and_then(|s| s.parse().ok()) {
+        o.geom_px = s;
     }
     if std::env::var("STW_MICRO_SHADOWS").as_deref() == Ok("0") {
         o.shadows = false;
@@ -501,6 +536,52 @@ fn main() {
                 writeln!(jsonl(&out.join(format!("{tag}-pop.jsonl"))), "{line}").unwrap();
                 eprintln!("{line}");
                 f += step;
+            }
+        }
+        "lvldump" => {
+            // debug: the material in count mode (march, bisect, shadow, oS + 0.01 g) and
+            // normal, with the frame's LOD camera and the previous frame's, as raw f32
+            for f in frames_arg(&args) {
+                let cs = hz.camera(f);
+                let prev = hz.camera(f - 1);
+                hz.terrain(&cs, warm);
+                let base = hz.micro.tables.far_albedo;
+                for (name, lod) in [("cur", None), ("prev", Some(prev.position))] {
+                    for (kind, count) in [("mat", true), ("out", false)] {
+                        hz.micro(&cs, &FrameOpts { count, lod_camera: lod, ..opts0() }, base, 1.0, true);
+                        let m = hz.read_texture(MATERIAL);
+                        std::fs::write(out.join(format!("{tag}-{f}-{name}-{kind}.f32")), bytemuck::cast_slice(&m)).unwrap();
+                    }
+                }
+            }
+        }
+        "cost" => {
+            // grain-function evaluations per pixel (debug counters), by view distance
+            for f in frames_arg(&args) {
+                let cs = hz.camera(f);
+                hz.terrain(&cs, warm);
+                let base = hz.micro.tables.far_albedo;
+                hz.micro(&cs, &FrameOpts { count: true, ..opts0() }, base, 1.0, true);
+                let m = hz.read_texture(MATERIAL);
+                let (mut sum, mut n) = ([0.0f64; 4], 0usize);
+                for c in &m {
+                    if c[3] >= 0.0 && *c != [1.0; 4] {
+                        for i in 0..4 {
+                            sum[i] += c[i] as f64;
+                        }
+                        n += 1;
+                    }
+                }
+                let mean = sum.map(|v| v / n.max(1) as f64);
+                let pct = |i: usize, p: f64| {
+                    let mut v: Vec<f32> = m.iter().map(|c| c[i]).collect();
+                    v.sort_by(|a, b| a.total_cmp(b));
+                    v[((v.len() - 1) as f64 * p) as usize]
+                };
+                let line = serde_json::json!({"frame": f, "d_m": cs.d_raw_m, "pixels": n, "mean_march": mean[0], "mean_bisect": mean[1], "mean_shadow": mean[2], "mean_geom_octaves": mean[3],
+                    "p90_march": pct(0, 0.9), "p99_march": pct(0, 0.99), "p90_shadow": pct(2, 0.9)});
+                writeln!(jsonl(&out.join(format!("{tag}-cost.jsonl"))), "{line}").unwrap();
+                println!("{line}");
             }
         }
         "timing" => {
@@ -611,7 +692,7 @@ fn parity(n: usize, out: &std::path::Path) {
     let (mut max_dh, mut id_mismatch, mut top_mismatch, mut max_da, mut sum_dh) = (0.0f64, 0usize, 0usize, 0.0f64, 0.0f64);
     let mut worst = serde_json::Value::Null;
     for (p, r) in pts.iter().zip(&g) {
-        let w = if p[2] <= 0.0 { vec![1.0; k.oct.len()] } else { weights(&k, p[2] as f64) };
+        let w = if p[2] <= 0.0 { vec![1.0; k.oct.len()] } else { Schedule::new(&k).geom_weights(p[2] as f64) };
         let s = point_sample(&k, seed, &cams, &w, [p[0] as f64, p[1] as f64]);
         let dh = (s.h - r[0][0] as f64).abs();
         sum_dh += dh;
@@ -639,27 +720,36 @@ fn parity(n: usize, out: &std::path::Path) {
     println!("{line}");
 }
 
-/// Independent check of the tables: mean height and mean albedo of the drawn ground on a
-/// fresh sample set (not the one the tables were built from), per footprint.
+/// Independent check of the tables: per level, the means as drawn on a fresh sample set
+/// (not the one the tables were built from), and the mean height bias in pixels at the
+/// finest footprint of each level.
 fn cpu_check(n: usize) {
     let k = Consts::new(&GroundRecipe::talus_broads_fork());
+    let sch = Schedule::new(&k);
     let t0 = Instant::now();
     let t = stw_terrain_micro::Tables::build(&k, stw_terrain_micro::pass::TABLE_SAMPLES);
-    eprintln!("tables built in {:.1} s; far albedo {:?}; matrix {:?}", t0.elapsed().as_secs_f64(), t.far_albedo, k.matrix);
+    eprintln!("tables built in {:.1} s; m_all {:.5} m; far albedo {:?}; matrix {:?}", t0.elapsed().as_secs_f64(), t.m_all, t.far_albedo, k.matrix);
     let pts = stw_terrain_micro::tables::sample_points(n, 99);
-    let (mut max_h, mut max_a) = (0.0f64, 0.0f64);
-    for i in (0..stw_terrain_micro::tables::ENTRIES).step_by(4) {
-        let foot = stw_terrain_micro::tables::foot_of(i);
-        let (mh, ma) = stw_terrain_micro::tables::means(&k, 0x5eed, &weights(&k, foot), &pts);
-        let (th, ta) = t.lookup(foot);
-        let dh = mh - th;
-        let da: [f64; 3] = std::array::from_fn(|c| ma[c] / ta[c] - 1.0);
-        max_h = max_h.max(dh.abs() / foot);
+    let (mut max_a, mut max_sky, mut max_sun, mut max_px) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    for (l, tl) in t.levels.iter().enumerate() {
+        let f = stw_terrain_micro::tables::level_stats(&k, &sch, 0x5eed, sch.geom_end(l), &pts);
+        let da: [f64; 3] = std::array::from_fn(|c| f.mean_albedo[c] / tl.mean_albedo[c] - 1.0);
+        let dsky = f.sky / tl.sky - 1.0;
+        let dsun: Vec<f64> = (0..stw_terrain_micro::tables::SUN_BINS).map(|i| f.sun[i] / tl.sun[i] - 1.0).collect();
+        // finest footprint of level l: the end of group l - 1's cross-fade
+        let foot = if l == 0 { f64::NAN } else { sch.groups[l - 1].d / GEOM_PX / sch.groups[l - 1].log2_r.exp2() };
+        let px = (t.m_all - tl.mean_h) / foot;
         max_a = max_a.max(da.iter().fold(0.0f64, |m, x| m.max(x.abs())));
+        max_sky = max_sky.max(dsky.abs());
+        max_sun = max_sun.max(dsun.iter().skip(1).fold(0.0f64, |m, x| m.max(x.abs())));
+        if px.is_finite() {
+            max_px = max_px.max(px.abs());
+        }
         println!(
             "{}",
-            serde_json::json!({"foot_m": foot, "table_mean_h": th, "fresh_mean_h": mh, "dh_m": dh, "dh_over_foot": dh / foot, "albedo_ratio_mean_minus_1": da, "table_albedo": ta})
+            serde_json::json!({"level": l, "geom_octaves": sch.geom_end(l), "mean_h": tl.mean_h, "height_bias_px": px, "mean_albedo": tl.mean_albedo, "sky": tl.sky, "sun": tl.sun,
+                "e_f": tl.e_f, "k_sky_f": tl.k_sky_f, "k_sun_f": tl.k_sun_f, "fresh_albedo_bias": da, "fresh_sky_bias": dsky, "fresh_sun_bias": dsun})
         );
     }
-    println!("{}", serde_json::json!({"max_abs_dh_over_foot": max_h, "max_abs_albedo_ratio_bias": max_a, "fresh_samples": n}));
+    println!("{}", serde_json::json!({"max_abs_albedo_bias": max_a, "max_abs_sky_bias": max_sky, "max_abs_sun_bias_above_bin0": max_sun, "max_height_bias_px": max_px, "fresh_samples": n}));
 }

@@ -1835,6 +1835,7 @@ dependencies = [
  "stw-planet-shape",
  "stw-render-core",
  "stw-terrain",
+ "stw-terrain-micro",
  "wgpu",
  "winit",
 ]

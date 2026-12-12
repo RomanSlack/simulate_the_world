@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //! ```
 
@@ -63,6 +63,8 @@ struct Args {
     clouds: bool,
     /// terrain-0011 measured land albedo (`--no-albedo`: the neutral grey stand-in).
     albedo: bool,
+    /// terrain-micro ground detail (talus grains below data resolution; off by default).
+    micro: bool,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -127,6 +129,7 @@ fn parse_args() -> Args {
         sun_vis: !has("--no-sun-vis"),
         clouds: has("--clouds"),
         albedo: !has("--no-albedo"),
+        micro: has("--micro"),
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -217,6 +220,7 @@ impl Run {
             page_uploads: args.page_uploads,
             clouds: args.clouds,
             albedo: args.albedo,
+            micro: args.micro,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(u) = args.utc {

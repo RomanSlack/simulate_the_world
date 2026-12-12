@@ -1,10 +1,10 @@
-//! CPU tests: recipe derivation, determinism, camera-relative lattice, and the
-//! scale-consistency tables checked on a fresh sample set.
+//! CPU tests: recipe derivation, determinism, camera-relative lattice, the cross-fade
+//! schedule, and the scale-consistency tables checked on a fresh sample set.
 
 use stw_terrain_micro::GroundRecipe;
-use stw_terrain_micro::ground::{Consts, OctCam, hash4, lowbias32, point_sample, weights};
+use stw_terrain_micro::ground::{Consts, GEOM_PX, OctCam, Schedule, hash4, lowbias32, point_sample};
 use stw_terrain_micro::recipe::{Kind, SAND_MEAN};
-use stw_terrain_micro::tables::{ENTRIES, Tables, foot_of, means, sample_points};
+use stw_terrain_micro::tables::{SUN_BINS, Tables, level_stats, means, sample_points};
 
 #[test]
 fn matrix_composite_reproduces_the_fine_earth_colour() {
@@ -64,7 +64,7 @@ fn camera_relative_lattice_gives_the_same_ground_from_any_camera() {
 fn point_samples_are_deterministic() {
     let k = Consts::new(&GroundRecipe::talus_broads_fork());
     let cams = vec![OctCam::default(); k.oct.len()];
-    let w = weights(&k, 1e-3);
+    let w = Schedule::new(&k).geom_weights(1e-3);
     for p in sample_points(500, 9) {
         let a = point_sample(&k, 3, &cams, &w, p);
         let b = point_sample(&k, 3, &cams, &w, p);
@@ -74,43 +74,73 @@ fn point_samples_are_deterministic() {
 }
 
 #[test]
-fn octaves_fade_in_between_1_and_4_px() {
+fn groups_cross_fade_from_geom_px_one_at_a_time() {
     let k = Consts::new(&GroundRecipe::talus_broads_fork());
-    for (o, oc) in k.oct.iter().enumerate() {
-        let d = oc.d as f64;
-        assert_eq!(weights(&k, d * 1.0001)[o], 0.0); // under 1 px: not geometry
-        assert_eq!(weights(&k, d / 4.0)[o], 1.0); // 4 px: full height
-        let w = weights(&k, d / 2.0)[o];
-        assert!(w > 0.0 && w < 1.0);
+    let sch = Schedule::new(&k);
+    // the two 1.5 mm octaves (sand and crumb) are one group
+    assert_eq!(sch.groups.len(), k.oct.len() - 1);
+    for (g, gr) in sch.groups.iter().enumerate() {
+        assert_eq!(sch.fade(g, gr.d / GEOM_PX * 1.0001), 0.0); // under GEOM_PX: statistics
+        assert_eq!(sch.fade(g, gr.d / GEOM_PX / 2.0), 1.0); // GEOM_PX x 2: geometry
     }
+    // at most one group in its cross-fade at any footprint, and the levels never go back
+    let mut last = 0;
+    for i in 0..4000 {
+        let foot = 2f64.powf(-18.0 + 20.0 * (1.0 - i as f64 / 4000.0));
+        let partial = (0..sch.groups.len()).filter(|&g| sch.fade(g, foot) > 0.0 && sch.fade(g, foot) < 1.0).count();
+        assert!(partial <= 1, "foot {foot}");
+        let (l, _) = sch.level(foot);
+        assert!(l >= last);
+        last = l;
+    }
+    assert_eq!(last, sch.groups.len());
 }
 
-/// Scale consistency (AGENTS.md rule 4) on samples the tables were not built from:
-/// mean height of the drawn ground minus the table's mean within 1% of the largest
-/// grain drawn at that footprint, and the albedo ratio's mean within 2% of 1.
+/// Scale consistency (AGENTS.md rule 4) on samples the tables were not built from: at
+/// every third level the area means of albedo, sky-lit and sun-lit shading as drawn
+/// match the table within 2 to 3% (so the normalized ground has the base's mean at
+/// every footprint).
 #[test]
 fn tables_hold_on_fresh_samples() {
     let k = Consts::new(&GroundRecipe::talus_broads_fork());
+    let sch = Schedule::new(&k);
     let t = Tables::build(&k, 2048);
     let pts = sample_points(2048, 4242);
-    for i in (0..ENTRIES).step_by(6) {
-        let foot = foot_of(i);
-        let w = weights(&k, foot);
-        let (mh, ma) = means(&k, 0x5eed, &w, &pts);
-        let (th, ta) = t.lookup(foot);
-        let dmax = k.oct.iter().zip(&w).filter(|(_, w)| **w > 0.0).map(|(o, _)| o.d as f64).fold(0.0, f64::max);
-        if dmax > 0.0 {
-            assert!((mh - th).abs() <= 0.01 * dmax, "foot {foot}: mean h {mh} vs table {th} (largest grain {dmax})");
-        } else {
-            assert_eq!(mh, 0.0);
-        }
+    for (l, tl) in t.levels.iter().enumerate().step_by(3) {
+        let f = level_stats(&k, &sch, 0x5eed, sch.geom_end(l), &pts);
         for c in 0..3 {
-            assert!((ma[c] / ta[c] - 1.0).abs() < 0.02, "foot {foot} channel {c}: {} vs {}", ma[c], ta[c]);
+            assert!((f.mean_albedo[c] / tl.mean_albedo[c] - 1.0).abs() < 0.02, "level {l} channel {c}: {:?} vs {:?}", f.mean_albedo, tl.mean_albedo);
+        }
+        assert!((f.sky / tl.sky - 1.0).abs() < 0.02, "level {l} sky {} vs {}", f.sky, tl.sky);
+        for i in 2..SUN_BINS {
+            assert!((f.sun[i] / tl.sun[i] - 1.0).abs() < 0.03, "level {l} sun bin {i}: {} vs {}", f.sun[i], tl.sun[i]);
         }
     }
-    // far field: nothing resolved, the drawn albedo is the matrix and the ratio maps it to the area mean
-    let (_, a_far_drawn) = t.lookup(10.0);
-    for (a, m) in a_far_drawn.iter().zip(k.matrix) {
-        assert!((a - m).abs() < 1e-12);
+    // far field: nothing drawn, the matrix pixel's albedo ratio and sun factor are 1
+    let rows = t.gpu_rows();
+    for c in 0..3 {
+        assert!((rows[1][c] * rows[2][c] - 1.0).abs() < 1e-5, "{:?} {:?}", rows[1], rows[2]);
+    }
+    for (a, b) in rows[3].iter().zip(&rows[4]) {
+        assert!((a - 1.0).abs() < 1e-5 && (b - 1.0).abs() < 1e-5);
+    }
+}
+
+/// The geometry is offset by the mean height with every octave drawn, at every level;
+/// the mean height of the drawn ground is then off terrain's surface by under half a
+/// pixel at the finest footprint of each level.
+#[test]
+fn mean_height_bias_is_sub_pixel() {
+    let k = Consts::new(&GroundRecipe::talus_broads_fork());
+    let sch = Schedule::new(&k);
+    let pts = sample_points(2048, 77);
+    let (m_all, _) = means(&k, 0, &vec![1.0; k.oct.len()], &pts);
+    for l in 0..sch.groups.len() {
+        // level l + 1 is reached at the end of group l's cross-fade
+        let gr = sch.groups[l];
+        let foot = gr.d / GEOM_PX / gr.log2_r.exp2();
+        let (m, _) = means(&k, 0, &sch.weights_upto(sch.geom_end(l + 1)), &pts);
+        let px = (m_all - m) / foot;
+        assert!(px.abs() < 0.5, "level {}: mean height {m} vs {m_all}: {px} px at foot {foot}", l + 1);
     }
 }
