@@ -266,11 +266,18 @@ void observe(uint3 id : SV_DispatchThreadID)
             ls += veil * P.view.w;
         }
         float l = dot(lum, REC709_Y);
-        // Ferwerda et al. 1996: cone and rod signals each scaled by their threshold
-        // ratio to the display; rods weighted by their share at this luminance
-        // (Hunt 1995 via Krawczyk et al. 2005), drawn in the scotopic tint.
-        float sigma = 0.04 / (0.04 + l);
-        c = P.scale.y * lum + (sigma * P.scot.w * ls) * P.wb.xyz;
+        // Rod saturation s (1 photopic, 0 scotopic) from the photopic luminance: Jensen,
+        // Premoze, Shirley, Thompson, Ferwerda and Stark 2000 ("Night Rendering", UUCS-00-016),
+        // a smooth step in log10 L from -2 to 0.6. Displayed luminance: cone and rod signals
+        // each through their threshold scale to the display (Ferwerda et al. 1996), weighted
+        // s and 1 - s so mesopic light is not counted twice. Hue: the cones' colour blended
+        // toward the scotopic tint by 1 - s (Jensen et al. blend chromaticity x, y; this
+        // blends luminance-1 Rec.709 colour, the same at the ends). time-slider-0003.
+        float t = saturate((log10(max(l, 1e-9)) + 2.0) / 2.6);
+        float s = t * t * (3.0 - 2.0 * t);
+        float d = s * P.scale.y * l + (1.0 - s) * P.scot.w * ls;
+        float3 hue = l > 1e-12 ? lum / l : P.wb.xyz;
+        c = d * lerp(P.wb.xyz, hue, s);
     }
     lin_out.Store(id.xy, float4(c, 1.0));
 }

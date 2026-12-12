@@ -246,7 +246,10 @@ pub struct EyeObserver {
     pub age: f64,
     /// Eye pigmentation factor p of CIE 146 (0 very dark, 0.5 brown, 1 light blue).
     pub pigmentation: f64,
-    /// CIE xy chromaticity given to the rod signal (the "blue shift" of night scenes).
+    /// CIE xy chromaticity scotopic vision is drawn in (the "blue shift" of night scenes):
+    /// (0.25, 0.25), the bluest of ten realist night paintings, their mean being (0.29, 0.28)
+    /// (Jensen et al. 2000, "Night Rendering", UUCS-00-016). An artistic convention, not a
+    /// measured percept; the mean looked mauve-grey on the owner pose (time-slider-0003).
     pub scotopic_tint_xy: [f64; 2],
     /// At most two glare sources (Sun and Moon) at M2.
     pub glare: Vec<GlareSource>,
