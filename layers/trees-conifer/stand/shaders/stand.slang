@@ -19,6 +19,7 @@
 #include "procgen.slang"
 #define ECO_SET 1
 #include "ecology.slang"
+#include "rock_unmix.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
@@ -42,11 +43,13 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns, 16 to 18 white: in the handover band, the nearest crown by geometry exists for the near placement (16), the stand (17), or at all (18); 19 black: the control (white there is sky, not the stand)), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap, 12 black: what remains is path radiance, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns, 16 to 18 white: in the handover band, the nearest crown by geometry exists for the near placement (16), the stand (17), or at all (18); 19 black: the control (white there is sky, not the stand)), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
+    float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
+    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -74,6 +77,7 @@ bool hand_has_cell(int3 c)
     }
     return false;
 }
+[[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -344,6 +348,41 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
     return r;
 }
 
+// Stand on rock (ADR 0025 rest class 1, trees-conifer-0024): the cover at which community
+// `id`'s crowns over rock ground `a_r` average to the canopy end member `a_c` at the
+// reference geometry (the luminance the cover table uses), by bisection on the same clumped
+// four-part model as the ground solve below. CPU twin: `rock_stand_cover` in src/lib.rs.
+float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
+{
+    float4 f = forms[id * FORM_STRIDE];
+    float3 rho = forms[id * FORM_STRIDE + 1u].rgb;
+    float3 tau = forms[id * FORM_STRIDE + 2u].rgb;
+    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
+    float z0 = abs(lat - F.refl.x);
+    float mu0 = cos(z0);
+    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
+    float d = F.refl.z;
+    float s0 = (1.0 - d) / mu0;
+    float rt0 = s0 * mu0 + d;
+    float target = a_c.r * F.unmix.x + a_c.g * F.unmix.y;
+    float lo = 0.0, hi = F.unmix.z;
+    for (int it = 0; it < 10; it++)
+    {
+        float c = 0.5 * (lo + hi);
+        float occ = F.rock.y < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // on rock no clumps (ADR 0025 amendment)
+        Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
+        float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
+        float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
+        float3 qct = rho * qc + tau * (fr.kc_tr * s0);
+        float3 A = (a_r * (occ * qg + (1.0 - occ) * rt0) + occ * qct) / rt0;
+        if (A.r * F.unmix.x + A.g * F.unmix.y > target)
+            lo = c;
+        else
+            hi = c;
+    }
+    return 0.5 * (lo + hi);
+}
+
 // CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
 // `id`'s table (rows 3..6): 0 where at least as bright as the open matrix.
 // CPU twin: `aspect_within` in src/lib.rs. The aspect term of normal n minus that of the
@@ -419,6 +458,29 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
             float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
             float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
+            // Rock (ADR 0025): the stand covers the non-rock part of the pixel, whose albedo is
+            // the cell's without its rock fraction; the resolve composites rock and the rest.
+            bool rock_field = false;
+            bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
+            float3 gap_rock = float3(0.0, 0.0, 0.0);
+            if (F.rock.x > 0.5)
+            {
+                RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
+                if (rm.valid)
+                {
+                    alb = rm.a_rest;
+                    rock_field = true;
+                    on_rock = rm.stand_on_rock;
+                    gap_rock = rm.gap;
+                    // ADR 0025 amendment (class 1): the crowns stand over rock filling the whole
+                    // pixel and match the cell's albedo f a_rock + (1 - f) a_rest. The cell's f,
+                    // not the pixel's e: the crowns' existence, size and spacing must not change
+                    // from pixel to pixel, or a crown breaks into pixel-grid speckle (per-pixel e
+                    // did that, gallery 1102).
+                    if (on_rock && F.rock.y < 0.5)
+                        alb = rm.f * rm.gap + (1.0 - rm.f) * rm.a_rest;
+                }
+            }
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
             // weights, as the resolve divides terrain's shade by them).
             float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
@@ -430,10 +492,19 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float4 c1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 1u] : float4(c0.rgb, c0.w);
                 // Per-pixel cover (trees-conifer-0018): unmixed from this pixel's albedo with
                 // the gap fixed at the open matrix, where the June table has the community.
-                float cv0 = forms[id0 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id0, alb) : f0.w;
-                float cv1 = id1 < ECO_W_WATER ? (forms[id1 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                float cv0 = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id0, alb) : f0.w;
+                float cv1 = id1 < ECO_W_WATER ? (fmod(forms[id1 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                // On rock: the cover whose crowns and rock gaps average to the canopy member.
+                if (on_rock)
+                {
+                    cv0 = rock_stand_cover(id0, alb, gap_rock, up, lat);
+                    cv1 = id1 < ECO_W_WATER ? rock_stand_cover(id1, alb, gap_rock, up, lat) : 0.0;
+                }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
-                bool per_pixel = forms[id0 * FORM_STRIDE + 2u].w > 0.5;
+                bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
+                // shrub thicket share of the pixel's stand (no explicit crowns there)
+                float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
+                float thicket1 = !on_rock && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
@@ -452,7 +523,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float w = (hand > 0.5 ? 1.0 : near_w) * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
                     // Clumps (step 3).
-                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).
+                    float occ_mean = on_rock && F.rock.y < 0.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -517,7 +589,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                     float tshift = -F.topo.x * ins + conc;
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
-                    float rock = 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
+                    // the slope fade only where geology.rock has no data (outside its box)
+                    float rock = rock_field ? 1.0 : 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
                     float zt0 = phi_inv(1.0 - occ_mean);
                     float occ = occ_mean < 0.999 ? noise_cdf(tshift - zt0) : occ_mean;
                     if (F.dbg.y > 0.5 && occ_mean < 0.999)
@@ -562,6 +635,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             occ = lerp(occ, fine, keep);
                         }
                     }
+                    // On rock the lidar mask already places rock and trees; the crowns spread
+                    // evenly over the rest as specks (no clumps or terrain shift on top).
+                    if (on_rock) occ = occ_mean;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
@@ -602,6 +678,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 mden = max(occ_mean * qg + (1.0 - occ_mean) * rt0, float3(1e-6, 1e-6, 1e-6));
                     float3 rg_raw = (alb * rt0 - occ_mean * qct) / mden;
                     float3 rg = clamp(rg_raw, float3(F.limits.x, F.limits.x, F.limits.x), float3(F.limits.y, F.limits.y, F.limits.y));
+                    if (on_rock)
+                    {
+                        // The ground is the rock; the crowns' colour carries the rest of the
+                        // canopy member per channel (the cover matched its luminance).
+                        rg = gap_rock;
+                        float3 kc = clamp((alb * rt0 - rg * mden) / max(occ_mean * qct, float3(1e-9, 1e-9, 1e-9)), float3(0.5, 0.5, 0.5), float3(2.0, 2.0, 2.0));
+                        rho_c *= kc;
+                        tau_c *= kc;
+                        qct *= kc;
+                    }
                     // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
                     float3 kfix = alb * rt0 / max(rg * mden + occ_mean * qct, float3(1e-9, 1e-9, 1e-9));
                     rg *= kfix;
@@ -627,7 +713,28 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float dgeo = 0.0, dcpu = 0.0, dkeep = 0.0; // debug 16 to 18
                     float gk = -1.0; // debug 13: the member ground's luminance factor before its clamp
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
+                    float3 lp_rock = float3(0.0, 0.0, 0.0); // class 1: the explicit pixel's crown radiance x alpha
+                    float a_exp = 0.0; // class 1: its alpha over the rock (1 crown, ds shadowed rock, 0 lit rock)
+                    // Class 1: shares of the rock's own radiance (direct ds, sky 1 - ds) that the
+                    // stand's ground terms keep: a crown's shadow removes the direct light, the
+                    // crowns occlude the sky (1 - dg), and the canopy fill (green, scattered by the
+                    // crowns) comes in instead, so shadows are dark green-grey, not sky blue.
+                    float ds = 0.0;
+                    {
+                        float3 sdir = F.sun_w.rgb * ndl * vis;
+                        float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                        ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
+                    }
+                    float3 fill_g = rg * (1.0 - fr.dg) * fill; // the ground's canopy fill radiance
+                    float3 dbg_cls = float3(0.0, 0.0, 0.0); // debug 11: crown lit / crown self-shadowed / gap lit / gap shadowed
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
+                    // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
+                    wc *= 1.0 - lerp(thicket0, thicket1, t1);
+                    // Closed stands (cover inside the clump 0.85 and up; trees-conifer-0019): the
+                    // gaps a closed canopy shows are lower crowns, not shadowed ground holes, so
+                    // the statistics carry it (mean kept; the clumps keep the texture).
+                    wc *= on_rock ? 1.0 : 1.0 - smoothstep(0.80, 0.90, c_in); // around CLOSED_COVER (src/lib.rs); on rock the gaps are rock and show
+                    float3 lin_stat = lin; // class 1 output: the statistics before the explicit crowns
                     if (wc > 0.0 && (occ > 0.0 || uint(F.dbg.x) >= 16u))
                     {
                         float cv = dot(v, n), cl = dot(l, n);
@@ -663,7 +770,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
+                            dbg_cls = dot(ns, l) > 0.0 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp_rock = lp;
+                            a_exp = 1.0;
                         }
                         else
                         {
@@ -701,6 +811,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 gk = lerp(gk, 1.0, tf * tf * (3.0 - 2.0 * tf));
                             }
                             lp = base * clamp(gk, 0.25, 4.0);
+                            // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
+                            a_exp = 1.0 - (lit * ds + fr.dg * (1.0 - ds));
+                            lp_rock = fill_g;
+                            dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
                         L = lerp(L, lp, wc);
@@ -712,6 +826,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
                     else if (mode == 8u) L = alb * tgap;
+                    else if (mode == 11u) L = dbg_cls * up_flat;
+                    else if (mode == 12u) L = float3(0.0, 0.0, 0.0);
                     else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 14u) L = (crown_px > 0.5 && wc > 0.5) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 19u) L = float3(0.0, 0.0, 0.0); // control for 13, 14, 16 to 18: what stays white is not the stand (sky)
@@ -742,6 +858,23 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 3u) L = rg * up_flat;
                     else if (mode == 4u) L = float3(any(abs(kfix - 1.0) > 0.01) ? 1.0 : 0.0, 0.0, 0.0) * up_flat;
                     outv = float4(L, w);
+                    if (on_rock && mode == 0u && w * rock > 0.999 && F.rock.y < 0.5)
+                    {
+                        // ADR 0025 amendment (class 1): crowns and their shadows over the rock,
+                        // which the resolve shades with its material (lerp(T_rock, S, a)). The
+                        // statistics: visible crowns (1 - gv) at their radiance, visible shadowed
+                        // ground (gv - kg) losing the direct share ds; the explicit pixel: a crown
+                        // (alpha 1) or rock, shadowed (alpha ds, black) or lit (alpha 0).
+                        float3 sa_stat = lin_stat - rg * tg;
+                        float a_stat = 1.0 - (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds));
+                        sa_stat += fr.gv * fill_g;
+                        float wce = (wc > 0.0 && occ > 0.0) ? wc : 0.0;
+                        float a = lerp(a_stat, a_exp, wce);
+                        float3 sa = lerp(sa_stat, lp_rock, wce);
+                        // Marked for the resolve as alpha -1 - a (its old split, below full weight,
+                        // keeps the near fade and the cliff fade as they were).
+                        outv = float4(sa / max(a, 1e-6), -1.0 - a);
+                    }
                 }
             }
         }

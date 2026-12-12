@@ -41,6 +41,28 @@ The measured fact that shapes the contract: terrain's albedo pages are reflectan
    - **Decoding** stays in the shared include: `RockMix` gains `bool cover_measured` and `float cover`. The stand uses c as its map-view cover where measured (its slope conversion, trees-conifer-0026, applies after it, and the view-mean factor still pins the cell mean) and keeps solving cover from the albedo where not.
    - **Acceptance gates** (lead): no visible step in tone or crown density at the lidar / albedo boundary on vv014 and one oblique (if there is one, the switch is blended over a few cells instead of per whole cell); the measured cost of the extra read; the default view unchanged without `--rock`.
 
+## Amendment 1 (2026-12-12, forest1; agreed with rock1, lead): rest class 1 composite
+
+Decision 4's split, e T_rock + (1 - e) lerp(T_rest, S, w), is wrong on rest class 1 (`stand_on_rock`). There the stand's own gaps are already rock, so every crown is diluted by (1 - e): a dark crown pixel shows e T_rock + (1 - e) crown, olive-grey instead of dark on pale rock. This is the soft olive tint on the vv014 face, and the drop in 0024's local contrast.
+
+On class 1 pixels, when the stand draws at full weight (near and cliff fades 1), the composite is instead:
+
+    out = lerp(T_rock, S, a)
+
+- T_rock is the rock part's shading for the whole pixel: A_r through the material's albedo ratio and normal (`rock_albedo`, `rock_normal`), with sun_vis and the sky factor, exactly as the rock part is shaded under decision 4. There is no T_rest on class 1, because the rest is that canopy.
+- The stand solves its crowns for the whole pixel's albedo, `rock_unmix`'s albedo e A_r + (1 - e) a_rest, over rock ground at A_r (`rock_stand_cover` per pixel, with no clumps on rock). Cover is 0 on bare-rock pixels, c_r on the rest, and solved at mask edges. Crowns therefore land on the mask's non-rock sub-cells (ledges, cracks).
+- S and a are crowns and their shadows over the rock.
+  - Statistics: a = (1 - gv) + (gv - kg) ds, and S a = the visible crowns' radiance. Here gv is the visible ground, kg the visible sunlit ground, and ds the direct share of the rock's radiance.
+  - Explicit crowns: a crown pixel has a = 1 and S = the crown. A shadowed rock pixel has a = ds and S = 0, so the shadow removes the direct light. A lit rock pixel has a = 0.
+- The stand marks these pixels with alpha -1 - a in `trees_conifer.stand`. Below full weight it writes decision 4's split as before, so the fades are unchanged.
+- Gating is unchanged. Only `--rock` with `--forest` changes. `--no-rock` output is byte-identical. The coverage debug (`--rock-debug` coverage) still counts e.
+
+Rule 4: `class1_crowns_over_rock_keep_the_cell_mean` (stand/tests/model.rs) holds the cell mean of the new composite to the old split within 0.1%, with binary masks and with half the pixels at mixed e. A fixed (1 - e) c_r per pixel failed this (-5.8%, because the crowns' albedo is not linear in cover). Measurements at vv014 and the flicker check are logged in trees-conifer-0024.
+
+Known limits:
+- A crown's shadow falls only on pixels the stand draws, so bare-rock pixels (e = 1) next to a crown get none. That loss is small at 6 km and should be revisited if close views show it.
+- The rock's sky term under a shadow is not occluded by the crown.
+
 ## Alternatives considered
 
 | Option | Why not (or why later) |

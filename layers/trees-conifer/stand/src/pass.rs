@@ -25,6 +25,8 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
+pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -51,9 +53,11 @@ struct StandFrame {
     crown_seed: [u32; 4],
     dbg: [f32; 4],
     unmix: [f32; 4],
+    rock_ends: [[f32; 4]; 9],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
     hand: [f32; 4],
+    rock: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -82,6 +86,9 @@ struct Shared {
     forms: wgpu::Buffer,
     cells: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
+    /// `geology.rock` is read (`--rock`); else a 1 x 1 texture with w 0 stands in.
+    rock: Option<[[f32; 4]; 9]>,
+    rock_stand_in: wgpu::TextureView,
     width: u32,
     height: u32,
 }
@@ -249,7 +256,9 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
         let tau = crown_transmittance(&f);
-        out[i + 2] = [tau[0], tau[1], tau[2], per_pixel];
+        // w: 1 per-pixel June cover, + 2 a shrub thicket (oak, maple, mahogany): one continuous,
+        // low-relief canopy, the statistics only, no explicit crowns (trees-conifer-0019).
+        out[i + 2] = [tau[0], tau[1], tau[2], per_pixel + 2.0 * thicket as u32 as f32];
         if let Some(g) = instance_group(&f).filter(|_| instances && !near_drawn(&c.name)) {
             out[i + 3 + COVER_TABLE_N / 4] = [1.0, g as f32, 0.0, 0.0];
         }
@@ -261,10 +270,12 @@ impl Stand {
     /// Uploads the community field (state pages only are read; cover comes from the table) and
     /// the forms table, imports `trees_conifer.stand` and adds the pass. `june`: terrain's June
     /// community table (empty: ecology cover), `centre_doy`: the albedo set's centre day.
-    #[allow(clippy::too_many_arguments)]
+    /// `rock_ends`: geology's rock end members per lithology (ADR 0025) when `geology.rock` is
+    /// in the graph; the stand then unmixes its cover from the albedo without the rock.
     /// `instances`: near conifer instances draw the mixed-conifer and spruce-fir crowns inside
     /// [`HANDOVER_M`] (trees-conifer-0020); the stand keeps their ground there.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool) -> Self {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool, rock_ends: Option<[[f32; 4]; 9]>) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -300,10 +311,22 @@ impl Stand {
             texture_binding_view_dimension: None,
         });
         graph.import_texture(FOREST_SURFACE, out);
+        let stand_in = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("trees_conifer.stand.rock_stand_in"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let rock_stand_in = stand_in.create_view(&Default::default());
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
         let cells = storage(gpu, "trees_conifer.stand.hand_cells", bytemuck::cast_slice(&vec![[0u32, 0, 0, u32::MAX]; if instances { HAND_CELLS } else { 1 }]));
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, width, height });
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, rock: rock_ends, rock_stand_in, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
@@ -331,7 +354,13 @@ impl Stand {
         u.shape = [self.edge, MAX_CLUMP_COVER, table_m as f32, CROWN_SKY];
         u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
         u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
-        u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
+        // `STW_CROWN_PX=a,b` overrides the explicit crowns' fade-in radii (px), for experiments.
+        let px = std::env::var("STW_CROWN_PX").ok().and_then(|v| {
+            let x: Vec<f32> = v.split(',').filter_map(|t| t.parse().ok()).collect();
+            (x.len() == 2).then(|| [x[0], x[1]])
+        });
+        let px = px.unwrap_or(CROWN_RESOLVE_PX);
+        u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
@@ -346,6 +375,12 @@ impl Stand {
         let (_, _, ch) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
         let covered = self.table.is_some_and(|(la, lo, r)| (f.camera_ecef - stw_planet_shape::geodetic_to_ecef(la, lo, ch)).length() + table_m + 50.0 <= r);
         u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, if covered { (HAND_CELLS - 1) as f32 } else { 0.0 }];
+        if let Some(e) = self.shared.rock {
+            u.rock_ends = e;
+            u.rock[0] = 1.0;
+        }
+        // y: 1 = class 1 drawn the old way (split composite, clumps), `STW_ROCK1_SPLIT=1` for A/B
+        u.rock[1] = std::env::var("STW_ROCK1_SPLIT").is_ok_and(|v| v == "1") as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -364,10 +399,11 @@ struct StandPass {
 }
 
 const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: READS, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.rock.is_some() { READS_ROCK } else { READS }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -387,6 +423,7 @@ impl Pass for StandPass {
                     tv(5, r.view(FOREST_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cells.as_entire_binding() },
+                    tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

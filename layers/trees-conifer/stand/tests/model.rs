@@ -401,6 +401,58 @@ fn member_crowns_keep_the_blend_mean() {
             let blend = occ * (s1 * y(crown) + (1.0 - s1) * y(ground)) + (1.0 - occ) * y(gap);
             assert!((new - blend).abs() < 1e-5, "pe {pe} cv {cv} occ {occ}: {new} vs {blend}");
         }
+
+/// trees-conifer-0024: on rest class 1 cells the stand's crowns over rock ground average to
+/// geology's conifer canopy member (0.043/0.065/0.026, rock1 a9a5db1) on the table luminance,
+/// and darker canopy needs more cover.
+#[test]
+fn stand_on_rock_reproduces_the_canopy_member() {
+    let f = MIXED_CONIFER;
+    let rho = crown_reflectance(&f);
+    let tau = crown_transmittance(&f);
+    let a_c = [0.043, 0.065, 0.026];
+    let a_r = [0.24, 0.23, 0.21];
+    let lat = 40.65f32.to_radians();
+    let c = rock_stand_cover(rho, tau, &f, a_c, a_r, lat, 173.0);
+    let z0 = ref_noon_zenith(lat, 173.0);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let r0 = ref_light(z0);
+    let rt0 = terrain_term(r0, l0, UP, UP);
+    let a = rock_stand_albedo(c, rho, tau, &f, a_c, a_r, r0, l0, rt0);
+    let y = |a: [f32; 3]| a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1];
+    eprintln!("cover {c:.3} albedo {a:?} vs {a_c:?}");
+    assert!(c > 0.0 && c < MAX_JUNE_COVER);
+    assert!((y(a) / y(a_c) - 1.0).abs() < 0.02, "{a:?} vs {a_c:?}");
+    let darker = rock_stand_cover(rho, tau, &f, [0.035, 0.055, 0.022], a_r, lat, 173.0);
+    assert!(darker > c);
+}
+
+/// ADR 0025 amendment (class 1): the crowns stand over rock filling each pixel, at the cover
+/// solved for the cell's albedo f a_r + (1 - f) A_c (the cell's f, not the pixel's e, so a
+/// crown's existence and size do not change from pixel to pixel). The resolved mean must equal
+/// the old split e a_r + (1 - e) A_c over the cell within 1% (the mean of e over a cell is f).
+#[test]
+fn class1_crowns_over_rock_keep_the_cell_mean() {
+    let f = MIXED_CONIFER;
+    let rho = crown_reflectance(&f);
+    let tau = crown_transmittance(&f);
+    let a_c = [0.043, 0.065, 0.026];
+    let a_r = [0.24, 0.23, 0.21];
+    let lat = 40.65f32.to_radians();
+    let z0 = ref_noon_zenith(lat, 173.0);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let r0 = ref_light(z0);
+    let rt0 = terrain_term(r0, l0, UP, UP);
+    let y = |a: [f32; 3]| 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+    let a_rest = rock_stand_albedo(rock_stand_cover(rho, tau, &f, a_c, a_r, lat, 173.0), rho, tau, &f, a_c, a_r, r0, l0, rt0);
+    for fr in [0.0f32, 0.2, 0.5, 0.8] {
+        let target: [f32; 3] = std::array::from_fn(|ch| fr * a_r[ch] + (1.0 - fr) * a_c[ch]);
+        let c = rock_stand_cover(rho, tau, &f, target, a_r, lat, 173.0);
+        let new = rock_stand_albedo(c, rho, tau, &f, target, a_r, r0, l0, rt0);
+        let old: [f32; 3] = std::array::from_fn(|ch| fr * a_r[ch] + (1.0 - fr) * a_rest[ch]);
+        let err = y(new) / y(old) - 1.0;
+        eprintln!("f {fr}: cover {c:.3} new {:.4} old {:.4} err {:+.4}", y(new), y(old), err);
+        assert!(err.abs() < 0.01, "f {fr}: {err}");
     }
 }
 /// Crowns stand per horizontal area: on a slope the surface cover keeps the crown count per
