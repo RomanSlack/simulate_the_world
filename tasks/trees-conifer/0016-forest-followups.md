@@ -2,7 +2,7 @@
 id: trees-conifer-0016
 layer: trees-conifer
 title: "Stand shader follow-ups: robust field loading, sourced leaf optics, exclusive timing, concavity noise"
-status: claimed
+status: review
 owner: claude-agent-forest1
 branch: trees-conifer/0016-forest-followups
 claimed_at: 2026-12-11
