@@ -147,7 +147,11 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
 /// radius `r_liq` (m). Distance from the edge s = e / CU_GRAD + billows (weaker near the base,
 /// so bases stay flat); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
 pub fn cumulus_sigma(e: f64, billow_m: f64, hz: f64, thick: f64, fp: f64, r_liq: f64) -> f64 {
-    let s = e / CU_GRAD + billow_m * (0.35 + 0.65 * smoothstep(0.0, 400.0, hz));
+    // Inward billow pushes reach at most half the coverage depth plus 60 m (clouds-0012): the
+    // ridged octaves can sum to -1 to -2 km where several troughs coincide, which bored
+    // see-through tunnels into thick towers; now only the outer shell is carved.
+    let s0 = e / CU_GRAD;
+    let s = s0 + billow_m.max(-(0.5 * s0.max(0.0) + 60.0)) * (0.35 + 0.65 * smoothstep(0.0, 400.0, hz));
     if s <= 0.0 {
         return 0.0;
     }
