@@ -430,7 +430,7 @@ impl Run {
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
-            rock: args.rock.unwrap_or(false),
+            rock: args.rock.unwrap_or(args.stand.is_some()),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(t) = &engine.trees {
