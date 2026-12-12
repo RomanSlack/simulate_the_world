@@ -486,11 +486,10 @@ pub struct GpuSelect {
     slot_tile: Vec<u32>,
     slot_nb: Vec<u8>,
     tile_free: Vec<u32>,
-    /// terrain-0026: each tile's slot, the steal hand, and slots whose tile was taken
-    /// this frame (their GPU records are cleared before the frame runs).
+    /// terrain-0026: each tile's slot and the steal hand. A slot whose tile is taken has
+    /// its GPU records cleared by the taking job (`GenJob::fine`).
     tile_owner: Vec<u32>,
     tile_hand: usize,
-    tile_stolen: Vec<u32>,
     /// `STW_TERRAIN_FINE_NORMALS=0`: no tiles (vertex normals; A/B).
     tiles_off: bool,
     alloc_frame: Vec<u64>,
@@ -611,7 +610,6 @@ impl GpuSelect {
             tile_free: (0..NTILE_COLS * NTILE_COLS).rev().collect(),
             tile_owner: vec![INVALID; (NTILE_COLS * NTILE_COLS) as usize],
             tile_hand: 0,
-            tile_stolen: Vec::new(),
             tiles_off: std::env::var("STW_TERRAIN_FINE_NORMALS").is_ok_and(|v| v == "0"),
             alloc_frame: vec![0; vertex_slots as usize],
             last_used: vec![0; vertex_slots as usize],
@@ -665,12 +663,13 @@ impl GpuSelect {
 
     /// terrain-0026: a free normal tile for `slot`, else one taken from a cluster not
     /// visited in the newest read-back frame (off screen), else none.
-    fn take_tile(&mut self, slot: u32) -> Option<u32> {
+    /// Returns the tile and the slot it was taken from, if any.
+    fn take_tile(&mut self, slot: u32) -> Option<(u32, Option<u32>)> {
         if self.tiles_off {
             return None;
         }
-        let tile = match self.tile_free.pop() {
-            Some(t) => t,
+        let (tile, from) = match self.tile_free.pop() {
+            Some(t) => (t, None),
             None => {
                 let n = self.tile_owner.len();
                 let mut found = None;
@@ -687,12 +686,11 @@ impl GpuSelect {
                 let o = self.tile_owner[t as usize];
                 self.slot_tile[o as usize] = NO_TILE;
                 self.slot_nb[o as usize] = 0;
-                self.tile_stolen.push(o);
-                t
+                (t, Some(o))
             }
         };
         self.tile_owner[tile as usize] = slot;
-        Some(tile)
+        Some((tile, from))
     }
 
     fn evict(&mut self, slot: u32) {
@@ -1012,8 +1010,9 @@ impl TerrainGpu {
             // one; without a tile to be had the levels are recorded anyway (vertex normals
             // then) so selection does not ask again
             let mut tile = gs.slot_tile[slot as usize];
+            let mut from = None;
             if nb > 0 && tile == NO_TILE && nb_req > 0 {
-                tile = gs.take_tile(slot).unwrap_or(NO_TILE);
+                (tile, from) = gs.take_tile(slot).unwrap_or((NO_TILE, None));
                 out.tiles_short += (tile == NO_TILE) as u32;
             } else if nb == 0 && tile != NO_TILE {
                 gs.tile_free.push(tile);
@@ -1025,24 +1024,12 @@ impl TerrainGpu {
                 nb = 0;
             }
             gs.slot_nb[slot as usize] = nb;
-            pending.push((key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb));
+            pending.push((key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from));
             if self.jobs.len() + pending.len() >= cap {
                 break;
             }
         }
         self.gsel.as_mut().unwrap().last_alloc = allocs;
-        // terrain-0026: clusters whose tile was taken shade with vertex normals (levels
-        // baked 0) and ask again if drawn
-        let stolen = std::mem::take(&mut self.gsel.as_mut().unwrap().tile_stolen);
-        if !stolen.is_empty() {
-            let r = graph.resources();
-            let gs = self.gsel.as_ref().unwrap();
-            let nt_w = (std::mem::offset_of!(crate::gpu::SlotInfo, misc) + 12) as u64;
-            for o in stolen {
-                gpu.queue.write_buffer(r.buffer(SLOT_META), o as u64 * 8 + 4, bytemuck::bytes_of(&(gs.slot_page[o as usize] as u32)));
-                gpu.queue.write_buffer(r.buffer(crate::gpu::SLOTS), o as u64 * std::mem::size_of::<crate::gpu::SlotInfo>() as u64 + nt_w, bytemuck::bytes_of(&0f32));
-            }
-        }
         lap.mark(&mut out, 4);
         // terrain-0020: job setup (anchor, geoid, albedo tiles) is pure per job and about
         // 1 to 5 us each; a fast turn asks for thousands per frame, so build them in parallel
@@ -1051,10 +1038,13 @@ impl TerrainGpu {
             use rayon::prelude::*;
             let built: Vec<_> = pending
                 .par_iter()
-                .map(|&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb)| {
+                .map(|&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from)| {
                     let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
                     let mut job = make_job(t, &s, pk, pslot, slot, coarse);
                     set_fine(t, &mut job, key, &fine, tile, nb);
+                    // terrain-0026: the slot whose tile this job took shades with vertex
+                    // normals (levels baked 0) and asks again if drawn; the job clears it
+                    job.fine[0][3] = from.map_or(0, |o| o as i32 + 1);
                     job
                 })
                 .collect();

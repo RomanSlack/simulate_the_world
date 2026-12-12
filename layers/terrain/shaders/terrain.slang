@@ -52,7 +52,8 @@ struct GenJob
     float4 cpage_q;   // (offset - h_ref, scale, 0, 0) of that page
     float4 alb0;      // albedo (terrain-0011) at level V + 2: (atlas texel x, y of vertex (0, 0),
     float4 alb1;      //   texels per vertex step, 1 = present); alb1 one level up (morph)
-    int4 fine0;       // terrain-0026: the level V + 1 page: (sample column, row of the cluster's corner cell, slot, 0)
+    int4 fine0;       // terrain-0026: the level V + 1 page: (sample column, row of the cluster's corner cell, slot,
+                      //   1 + the slot whose tile this job took, 0: none)
     int4 fine1;       //   and the level V + 2 page
     float4 fine_q;    //   their scales, 0, 0
 };
@@ -336,6 +337,15 @@ void cs_generate(uint3 gid: SV_GroupID, uint li: SV_GroupIndex)
             si.alb1 = job.alb1;
             slots_w[job.info.x] = si;
             slot_meta_w[job.info.x] = uint2(asuint(job.misc.y), P | (job.info.w << 8u));
+            // the cluster whose tile this job took (off screen) shades with vertex normals
+            // and asks again if drawn. Cleared here, not by CPU buffer writes: 2,000 to
+            // 3,000 steals a frame in a fast turn cost 6 to 7 ms of write_buffer calls.
+            if (job.fine0.w > 0)
+            {
+                uint o = uint(job.fine0.w - 1);
+                slot_meta_w[o].y = slot_meta_w[o].y & 255u;
+                slots_w[o].misc.w = 0.0;
+            }
         }
         // data part: Catmull-Rom over the page's cell centres
         float3 d = cr_data(job.page_base.x + a, job.page_base.y + b, s, uint(job.page_base.w), job.page_q.x, job.page_q.y);

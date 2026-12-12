@@ -96,7 +96,8 @@ pub struct GenJob {
     pub alb: [[f32; 4]; 2],
     /// terrain-0026: the level V + 1 and V + 2 pages for the normal tile: (sample column,
     /// row of the cluster's corner, page slot, 0); `info[2]` is the tile (`NO_TILE`: none),
-    /// `info[3]` the number of levels present (0 to 2).
+    /// `info[3]` the number of levels present (0 to 2). `fine[0][3]`: 1 + the slot the tile
+    /// was taken from (the generation pass clears that slot's shading levels), 0: none.
     pub fine: [[i32; 4]; 2],
     /// Their scales, 0, 0.
     pub fine_q: [f32; 4],
