@@ -82,11 +82,18 @@ def main():
     ap.add_argument("images", nargs="+")
     ap.add_argument("--photos", default=None)
     ap.add_argument("--mask-out", default=None)
+    ap.add_argument("--box", default=None, help="x0,y0,x1,y1 fractions: one fixed box instead of the band mask")
     a = ap.parse_args()
     out = {}
     masks = None
     for p in a.images:
         lab = srgb_to_lab(np.asarray(Image.open(p).convert("RGB")))
+        if a.box:
+            x0, y0, x1, y1 = (float(v) for v in a.box.split(","))
+            h, w = lab.shape[:2]
+            m = np.zeros((h, w), bool)
+            m[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)] = True
+            masks = {"box": m}
         if masks is None:
             masks = band_mask(lab)
             if a.mask_out:

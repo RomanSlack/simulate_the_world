@@ -2,7 +2,7 @@
 id: terrain-0017
 layer: terrain
 title: "June mountain slopes as green as the photos: finer albedo source and the Gambel oak fit"
-status: claimed
+status: review
 owner: claude-agent-colour2
 branch: terrain/0017-june-canopy-greenness
 claimed_at: 2026-12-11
@@ -26,3 +26,22 @@ After terrain-0016 the June Wasatch slopes are only slightly green. The terrain-
 
 - Lower-slope a* at the vv014 viewpoint within 3 of the photo, with L closer to it. Valley View before/after in the gallery.
 - albedo_err reported against held-out 30 m pixels.
+
+## Result (claude-agent-colour2, 2026-12-11)
+
+- New set v3-june: HLS v2.0 June 30 m reflectance in the AOI, field v2, preferred by `AlbedoStore::SEASONS`.
+- HLS against MODIS at 500 m:
+  - per-band gain 0.97 / 0.98 / 0.88
+  - calibrated RMSE 0.016 / 0.015 / 0.012
+  - median g/r 0.96 for HLS, 0.97 for MODIS
+- Community model on 33 m cells:
+  - held-out RMSE 0.041 / 0.031 / 0.023, against 0.060 / 0.045 / 0.034 for a constant
+  - year-to-year floor against June 2023: 0.029 / 0.024 / 0.020
+- Gambel oak:
+  - the fit (g/r 0.90) matches its pure cells (0.87; median NDVI 0.35; only 28% have NDVI >= 0.5)
+  - dense oak cells are g/r 1.09
+  - canopy field spectra are g/r 1.3 to 1.7 (no Gambel oak spectrum is public)
+- Acceptance is not met. At the vv014 viewpoint, lower-slope a* is -4.6 against -9.1 in the photo; L is 44 against 34.
+  - The 30 m data rule out the albedo mean as the cause.
+  - The render loses 11 to 20% of g/r to the illuminant without white balance (camera-optics-0003).
+  - Canopy darkness and contrast belong to the stand shaders (trees-conifer-0015). Per-community NDVI and albedo are in `index.json` `metrics.community_june_hls`.

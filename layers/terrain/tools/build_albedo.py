@@ -66,7 +66,8 @@ SIDE = PAGE + 2 * BORDER
 L_G, L_GSRC, L_R, L_A = 10, 11, 14, 18
 FACE = 4
 REGION_BOX = (-114.0, 38.0, -109.5, 42.0)  # lon0, lat0, lon1, lat1 (north of 42 N at 114 W is face 2)
-FIELD = STW / "derived/ecology/field/v1/S18.pages"
+FIELD = STW / "derived/ecology/field/v1/S18.pages"  # main() --field picks the version
+HLS = None  # terrain-0017: path of hls_fetch.py's composite.npz (June 30 m), or None
 NLCD = STW / "derived/ecology/aoi/nlcd.tif"
 COMMUNITIES = ROOT / "layers/ecology/data/community_ids.csv"
 HUMAN = (21, 22, 23, 24, 81, 82)
@@ -345,6 +346,30 @@ def fit_communities(F, y, train, k):
     return A
 
 
+def fit_cells(c0, c1, w0, y, sel, k):
+    """fit_communities for cells with at most two communities each (shares w0, 1 - w0):
+    the same ridge NNLS, solved through its normal equations (millions of rows)."""
+    a, b, wa = c0[sel], c1[sel], w0[sel]
+    wb = np.where(b >= 0, 1 - wa, 0.0)
+    b = np.maximum(b, 0)
+    G = np.zeros((k, k))
+    np.add.at(G, (a, a), wa * wa)
+    np.add.at(G, (b, b), wb * wb)
+    np.add.at(G, (a, b), wa * wb)
+    np.add.at(G, (b, a), wa * wb)
+    G += RIDGE * np.eye(k)
+    R = np.linalg.cholesky(G).T  # G = R^T R
+    ybar = y[sel].mean(axis=0)
+    A = np.zeros((k, 3))
+    for band in range(3):
+        h = np.zeros(k)
+        np.add.at(h, a, wa * y[sel, band])
+        np.add.at(h, b, wb * y[sel, band])
+        h += RIDGE * ybar[band]
+        A[:, band], _ = nnls(R, np.linalg.solve(R.T, h))
+    return A
+
+
 def build_aoi(store, reg, metrics, figs):
     """Level 18 pages over the community field; the targets are store.lv[14] source values."""
     field = read_field()
@@ -416,9 +441,17 @@ def build_aoi(store, reg, metrics, figs):
     metrics["community_albedo"] = [{"id": int(k), "name": names.get(k, "water"), "rgb": A[k].round(4).tolist(),
                                     "leaves_l18": int(used[k])} for k in range(K) if used[k] > 0]
     print("community model:", json.dumps(metrics["community_model"]), flush=True)
+    measured = None
+    if HLS is not None:
+        A, measured = hls_model(metrics, names, K, WATER, c0, c1, w0, has, human, px, npx, cnt, full, y, r0, c0p, nc, (ci0, cj0, ni, nj))
+        metrics["community_albedo_modis_fit"] = metrics["community_albedo"]
+        metrics["community_albedo"] = [{"id": int(k), "name": names.get(k, "water"), "rgb": A[k].round(4).tolist(),
+                                        "leaves_l18": int(used[k])} for k in range(K) if used[k] > 0]
 
     # ---- level 18 model and the level 14 targets
     model = np.where(has[..., None], w0[..., None] * A[np.maximum(c0, 0)] + (1 - w0[..., None]) * A[np.maximum(c1, 0)], np.nan)
+    if measured is not None:  # natural ground with a clear June HLS value: the measurement itself
+        model = np.where(measured[1][..., None], measured[0], model)
     i14, j14 = ci0 // 16, cj0 // 16
     n14i, n14j = ni // 16, nj // 16
     I14, J14 = np.meshgrid(i14 + np.arange(n14i), j14 + np.arange(n14j))
@@ -460,6 +493,100 @@ def build_aoi(store, reg, metrics, figs):
                       "community_share": float(has.mean()), "human_l14_cells_blended": int((wh[..., 0] > 0).sum())}
     figs["aoi"] = (a18, model, np.where(m14ok[..., None], m14rgb, 0), human)
     return (i14, j14, n14i, n14j), h14
+
+
+def hls_model(metrics, names, K, WATER, c0, c1, w0, has, human, px, npx, cnt, full, y, r0, c0p, nc, box):
+    """terrain-0017: June HLS 30 m reflectance (hls_fetch.py) on the level 18 cells.
+    Calibrated to MODIS NBAR by a per-band gain at 500 m pixels fully covered by clear HLS
+    cells; the community albedos refitted to the calibrated 33 m cells of natural ground
+    (much purer than 500 m pixels). Returns (community albedos (K, 3), (measured rgb
+    (nj, ni, 3), where to use it))."""
+    z = np.load(HLS)
+    assert (int(z["ci0"]), int(z["cj0"]), int(z["ni"]), int(z["nj"])) == box, "HLS grid != community field grid"
+    hb = z["train_bgrn"].astype(np.float64) / 1e4
+    h23 = z["y2023_bgrn"].astype(np.float64) / 1e4
+    hrgb = np.stack([hb[2], hb[1], hb[0]], axis=-1)
+    hok = hb[0] > 0
+    ndvi = (hb[3] - hb[2]) / np.maximum(hb[3] + hb[2], 1e-4)
+    rm = lambda e: np.sqrt((e ** 2).mean(axis=0))  # noqa: E731
+    # ---- calibration against MODIS NBAR at 500 m
+    hc = np.bincount(px[hok], minlength=npx).astype(np.float64)
+    hs = np.stack([np.bincount(px[hok], hrgb[hok][:, b], minlength=npx) for b in range(3)], axis=-1) / np.maximum(hc, 1)[:, None]
+    cal = full & (hc >= 0.9 * cnt) & (y[:, 0] > 0)
+    gain = (hs[cal] * y[cal]).sum(axis=0) / (hs[cal] ** 2).sum(axis=0)
+    gr = lambda x: float(np.median(x[:, 1] / x[:, 0]))  # noqa: E731
+    metrics["hls_vs_modis_500m"] = {
+        "pixels": int(cal.sum()), "gain_rgb": gain.round(4).tolist(),
+        "rmse_rgb_raw": rm(hs[cal] - y[cal]).round(5).tolist(), "rmse_rgb_calibrated": rm(hs[cal] * gain - y[cal]).round(5).tolist(),
+        "mean_modis_rgb": y[cal].mean(axis=0).round(4).tolist(), "mean_hls_rgb": hs[cal].mean(axis=0).round(4).tolist(),
+        "median_g_over_r_modis": round(gr(y[cal]), 3), "median_g_over_r_hls": round(gr(hs[cal]), 3),
+        "hls_cells_with_data": float(hok.mean()), "median_clear_dates": float(np.median(z["train_nobs"][hok])),
+    }
+    print("HLS vs MODIS:", json.dumps(metrics["hls_vs_modis_500m"]), flush=True)
+    hrgb = np.clip(hrgb * gain, ALB_MIN, ALB_MAX)
+    # ---- community fit at 33 m cells of natural ground
+    nat = hok & has & ~human
+    flat = lambda x: x.reshape(-1)  # noqa: E731
+    yc = hrgb.reshape(-1, 3)
+    pr_blk = (px // nc + r0) // 8
+    pc_blk = (px % nc + c0p) // 8
+    ub, inv = np.unique(np.stack([flat(pr_blk), flat(pc_blk)]), axis=1, return_inverse=True)
+    held = heldout_block(ub[0], ub[1])[inv.reshape(-1)]
+    c0f, c1f, w0f, natf = flat(c0), flat(c1), flat(w0), flat(nat)
+    train, test = natf & ~held, natf & held
+    A_tr = fit_cells(c0f, c1f, w0f, yc, train, K)
+
+    def pred(A, sel):
+        p = w0f[sel, None] * A[np.maximum(c0f[sel], 0)]
+        return p + np.where(c1f[sel] >= 0, 1 - w0f[sel], 0)[:, None] * A[np.maximum(c1f[sel], 0)]
+
+    e = pred(A_tr, test) - yc[test]
+    h23f = np.stack([h23[2], h23[1], h23[0]], axis=-1).reshape(-1, 3) * gain
+    yr = natf & (h23f[:, 0] > 0)
+    metrics["community_model_33m"] = {
+        "cells_train": int(train.sum()), "cells_heldout": int(test.sum()),
+        "heldout_rmse_rgb": rm(e).round(5).tolist(), "heldout_bias_rgb": e.mean(axis=0).round(5).tolist(),
+        "heldout_constant_rmse_rgb": rm(yc[train].mean(axis=0) - yc[test]).round(5).tolist(),
+        "hls_train_vs_2023_rmse_rgb": rm(yc[yr] - h23f[yr]).round(5).tolist(), "cells_2023": int(yr.sum()),
+    }
+    print("community model 33 m:", json.dumps(metrics["community_model_33m"]), flush=True)
+    A = fit_cells(c0f, c1f, w0f, yc, natf, K)
+    if (natf & (c0f == WATER)).sum() < 5:
+        A[WATER] = WATER_ALBEDO
+    # ---- Gambel oak (1098 continuous, patchy, mixed montane): what pure cells measure
+    ndf = flat(ndvi)
+    oak = []
+    for k, name in sorted(names.items()):
+        if "Gambel Oak" not in name:
+            continue
+        pure = natf & (c0f == k) & (w0f >= 0.9)
+        if pure.sum() < 20:
+            continue
+        v = yc[pure]
+        dense = pure & (ndf >= 0.5)
+        oak.append({"id": k, "name": name, "rgb_fit": A[k].round(4).tolist(), "g_over_r_fit": round(float(A[k, 1] / A[k, 0]), 3),
+                    "pure_cells": int(pure.sum()), "pure_median_rgb": np.median(v, axis=0).round(4).tolist(),
+                    "pure_median_g_over_r": round(gr(v), 3), "pure_median_ndvi": round(float(np.median(ndf[pure])), 3),
+                    "pure_ndvi_ge_0.5_share": round(float(dense.sum() / pure.sum()), 3),
+                    "dense_median_rgb": np.median(yc[dense], axis=0).round(4).tolist() if dense.any() else None,
+                    "dense_median_g_over_r": round(gr(yc[dense]), 3) if dense.sum() > 5 else None})
+    metrics["gambel_oak"] = oak
+    # per community, pure natural cells: what a stand shader under the albedo should keep
+    # (cover proxy NDVI; terrain-0017 for trees-conifer and trees-broadleaf)
+    table = []
+    for k in range(K):
+        pure = natf & (c0f == k) & (w0f >= 0.9)
+        if pure.sum() < 200:
+            continue
+        v, nd = yc[pure], ndf[pure]
+        table.append({"id": int(k), "name": names.get(k, "water"), "pure_cells": int(pure.sum()),
+                      "ndvi_p10_p50_p90": np.percentile(nd, [10, 50, 90]).round(3).tolist(),
+                      "share_ndvi_ge_0.5": round(float((nd >= 0.5).mean()), 3),
+                      "median_rgb": np.median(v, axis=0).round(4).tolist(), "median_g_over_r": round(gr(v), 3),
+                      "fit_rgb": A[k].round(4).tolist()})
+    metrics["community_june_hls"] = table
+    print("Gambel oak:", json.dumps(oak), flush=True)
+    return A, (hrgb, nat)
 
 
 # ---------------------------------------------------------------- output
@@ -610,8 +737,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--season", default="fall", choices=sorted(SEASONS))
     ap.add_argument("--out", default=None)
+    ap.add_argument("--field", default="v1", help="ecology community field version (v1 built terrain-0011/0016)")
+    ap.add_argument("--hls", action="store_true", help="terrain-0017: June HLS 30 m in the AOI (hls_fetch.py)")
     a = ap.parse_args()
-    global SRC
+    global SRC, FIELD, HLS
+    FIELD = STW / f"derived/ecology/field/{a.field}/S18.pages"
+    if a.hls:
+        HLS = STW / "derived/terrain/albedo/hls-june/composite.npz"
     sub, vname, doys = SEASONS[a.season]
     SRC = STW / "derived/terrain/albedo" / sub
     out = Path(a.out or STW / "derived/terrain/albedo" / vname)
@@ -676,7 +808,8 @@ def main():
         "format": "stw-terrain-albedo/1", "page_cells": PAGE, "border": BORDER, "side": SIDE,
         "season": a.season, "window_doy": [doys[0] - 8, doys[-1] + 8], "centre_doy": sum(doys) / len(doys),
         "sample": "cell centre; u16 r, g, b, alpha (x 65535); rgb linear albedo at 630/550/445 nm (MODIS bands 1, 4, 3), not premultiplied; alpha = land coverage",
-        "source": "MODIS MCD43A4 v6.1 NBAR (Planetary Computer modis-43A4-061), ecology-0005 community field, NLCD 2021",
+        "source": "MODIS MCD43A4 v6.1 NBAR (Planetary Computer modis-43A4-061), ecology-0005 community field, NLCD 2021"
+                  + (", HLS v2.0 S30/L30 June 30 m (hls2-s30, hls2-l30)" if HLS else ""), "field": a.field,
         "levels": files, "region_box": REGION_BOX, "metrics": metrics,
         "build_seconds": round(time.time() - t0, 1),
     }
