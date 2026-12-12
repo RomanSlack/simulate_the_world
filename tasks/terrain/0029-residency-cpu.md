@@ -2,8 +2,8 @@
 id: terrain-0029
 layer: terrain
 title: Terrain residency CPU under 1.5 ms p99 in the spin
-status: claimed
-owner: claude-agent-terrain5
+status: open
+owner:
 branch: terrain/0029-residency-cpu
 claimed_at: 2026-12-12
 depends: [terrain-0028]
@@ -63,3 +63,30 @@ Residency p99 is dominated by the other parts.
 What would reach it is taking the work off the render thread:
 - Run residency for frame N on a worker thread while frame N renders, and use its jobs in frame N + 1 (one more frame of latency on data that is already 3 frames old by read-back).
 - Or move allocation to the GPU (step (b) of the lead's original list).
+
+## Parked, 2026-12-12 (owner priority: Valley View mountain shading)
+
+Steps (a) and (b) are merged. The next step, agreed with the lead, is a worker thread with fixed latency; no code was written for it. The design notes are here for whoever picks it up.
+
+**Fixed latency.** Frame N + 1 always joins the job started in frame N, never opportunistically, so what is drawn never depends on thread timing (terrain-0027).
+
+**Split.** `GpuSelect` becomes two parts:
+- A render part: `shared`, `ring`, `ring_next`, the window starts, `counters_in`, `deepest`, `capped`, the drained pending lists, and a cache of the 6 level-6 page slots.
+- A Send core: the slot, tile, eviction and page-table tables, with `alloc`, `evict`, `take_tile` and `set_child`.
+
+**Core.** A `Core` struct holds that core plus `pages`, `page_map`, `page_events`, `staged`, `loader`, `prefetch` and `jobs`, under the same field names, so the residency body of `prepare_gpu` moves over almost verbatim:
+- It needs a gpu-free `page_slot` and `coarse_page`; the loop already uses an upload budget of 0.
+- The sync_pages A/B branch stages `store.get(key).words()`.
+
+**Per frame.**
+1. drain (render).
+2. On the first frame, `init_roots`, then build the Core.
+3. Join last frame's worker.
+4. Move the drained inputs and `near_gap` into the core.
+5. Spawn this frame's worker with `Arc<Terrain>`. The engine already holds an `Arc`; add `prepare_gpu_pipelined` and keep `prepare_gpu` inline (latency 0) for tests and benches.
+6. Write last frame's output: staged pages, edits (dedup moves into the worker), bounds, jobs, page-table mask.
+
+**Measure.**
+- The render-thread cost (join wait plus writes).
+- Wall p99 paced at 60 Hz and unpaced.
+- The missing-count change from the extra frame of age. The lead's condition: no measurable rise, or show the trade.
