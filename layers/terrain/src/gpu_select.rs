@@ -148,6 +148,8 @@ struct SelParamsGpu {
     l6a: [u32; 4],
     l6b: [u32; 4],
     caps: [u32; 4],
+    /// terrain-0019: the refinement noise's layer seed (tight node bounds).
+    ls: [u32; 4],
 }
 
 #[repr(C)]
@@ -720,6 +722,7 @@ impl TerrainGpu {
             l6a: [l6[0], l6[1], l6[2], l6[3]],
             l6b: [l6[4], l6[5], params.max_level as u32, 0],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
+            ls: t.ls.state,
         };
         let r = graph.resources();
         let q = &gpu.queue;

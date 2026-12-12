@@ -30,8 +30,11 @@
 // The interpolant can overshoot the samples by up to 0.28125 of their range (negative
 // Catmull-Rom lobes, 2 x 0.125 x 1.125 in 2D), the refinement octaves by `pad`.
 // Nodes within 4 samples also bound the interpolant at their 3 x 3 node points with a
-// quarter-node margin (S1 near-camera fix, terrain-0002).
+// quarter-node margin (S1 near-camera fix, terrain-0002). Nodes at least 4x finer than
+// their data cells replace `pad` by an interval of the refinement term itself
+// (terrain-0019, `refine_interval`; CPU twin select::refinement_interval).
 
+#include "procgen.slang"
 import planet_shape;
 
 static const uint SIDE = 68u;
@@ -43,6 +46,14 @@ static const float OCCLUDER_R = 6345752.3; // polar radius minus 11 km (select.r
 static const float CR_OVERSHOOT = 0.28125;
 static const uint MAX_PAGE_LEVEL = 26u;
 static const uint PREQ_SEEN = 16384u;  // must match PREQ_SEEN in src/gpu_select.rs
+// refinement octaves (terrain.slang, height.rs)
+static const float A0 = 0.047;
+static const float LAMBDA0 = 1.41;
+static const float BETA_H = 1.07;
+static const float LAMBDA_CAP = 256.0;
+static const float GNOISE_RMS = 0.305;
+static const float SLOPE_REF = 0.7;
+static const float NOISE_GRAD_MAX = 3.5; // select::NOISE_GRAD_MAX
 
 // counters[] layout (u32). 0 .. 31: list sizes per level.
 static const uint C_REQ = 32u;        // cluster requests
@@ -69,6 +80,7 @@ struct SelParams
     uint4 l6a;            // level-6 page slot of faces 0 .. 3
     uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
+    uint4 ls;             // terrain LayerSeed state (refinement noise, terrain-0019)
 };
 
 struct LevelU
@@ -279,6 +291,53 @@ struct ChildEval
     uint4 preq_rec;
 };
 
+// terrain-0019: interval (lo, hi) of the refinement term f(x) sum_w amp_w n_w(x) over a node
+// of 2 half finest units centred on (ic, jc), page level P, finest-unit length fm, from the
+// data heights h3 at its 3 x 3 points (row-major, j then i). Octaves of wavelength >= 4
+// nodes are evaluated at the centre plus their gradient bound over the half diagonal;
+// finer ones count their whole amplitude; f takes the quadrant slopes widened by their
+// spread. CPU twin: select::refinement_interval.
+float2 refine_interval(uint face, uint ic, uint jc, uint half, uint C, uint P, float fm, float h3[9])
+{
+    float half_m = float(half) * fm;
+    float smin = 1e30, smax = 0.0;
+    for (uint qb = 0u; qb < 2u; qb++)
+        for (uint qa = 0u; qa < 2u; qa++)
+        {
+            uint o = qb * 3u + qa;
+            float gx = 0.5 * ((h3[o + 1u] - h3[o]) + (h3[o + 4u] - h3[o + 3u])) / half_m;
+            float gy = 0.5 * ((h3[o + 3u] - h3[o]) + (h3[o + 4u] - h3[o + 1u])) / half_m;
+            float sl = length(float2(gx, gy));
+            smin = min(smin, sl);
+            smax = max(smax, sl);
+        }
+    float spread = smax - smin;
+    float f_lo = clamp(max(smin - spread, 0.0) / SLOPE_REF, 0.1, 1.0);
+    float f_hi = clamp((smax + spread) / SLOPE_REF, 0.1, 1.0);
+    uint w_coarse = max(int(34) - int(C), 1);
+    float r_units = 0.70710678 * float(2u * half);
+    LatticePoint p;
+    p.face = face;
+    p.i = ic;
+    p.j = jc;
+    p.sub = float2(0.0, 0.0);
+    float nc = 0.0, e = 0.0;
+    for (uint w = 1u; w <= 32u - P; w++)
+    {
+        float lam = fm * asfloat((127u + w) << 23u);
+        float amp = A0 * pow(min(lam, LAMBDA_CAP) / LAMBDA0, BETA_H) / GNOISE_RMS;
+        if (w >= w_coarse)
+        {
+            nc += amp * gnoise(p, w, noise_octave_seed(sp.ls, w, 0u)).x;
+            e += amp * min(NOISE_GRAD_MAX * r_units * asfloat((127u - w) << 23u), 2.0);
+        }
+        else
+            e += amp;
+    }
+    float n_lo = nc - e, n_hi = nc + e;
+    return float2(min(f_lo * n_lo, f_hi * n_lo), max(f_lo * n_hi, f_hi * n_hi));
+}
+
 // terrain-0010: offset (finest units, as f32) of the lattice coordinate `base + off`
 // from the anchor coordinate `a0`, valid over the whole face. planet_shape.camera_rel
 // forms int(I - I0), exact only while |I - I0| < 2^31 (half a face), so nodes beyond
@@ -445,16 +504,19 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     if (d <= 2)
     {
         float lo = 1e30, hi = -1e30;
+        float h3[9];
         for (uint b = 0u; b < 3u; b++)
             for (uint a2 = 0u; a2 < 3u; a2++)
             {
                 float h = off + scale * cr_q(ps, i0, j0, a2 * half, b * half, sh, uint(ppi), uint(ppj));
+                h3[b * 3u + a2] = h;
                 lo = min(lo, h);
                 hi = max(hi, h);
             }
         float node_m = float(2u * half) * fm;
-        hmin = max(hmin, lo - pad - 0.25 * node_m);
-        hmax = min(hmax, hi + pad + 0.25 * node_m);
+        float2 rr = (C >= P + 2u) ? refine_interval(face, ic, jc, half, C, P, fm, h3) : float2(-pad, pad);
+        hmin = max(hmin, lo + rr.x - 0.25 * node_m);
+        hmax = min(hmax, hi + rr.y + 0.25 * node_m);
     }
 
     // bounding sphere: 3 x 3 node points at both heights, plus the sagitta

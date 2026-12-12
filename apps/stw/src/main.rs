@@ -75,6 +75,7 @@ struct Args {
     albedo: bool,
     /// terrain-micro ground detail (talus grains below data resolution; off by default).
     micro: bool,
+    debug_levels: bool,
     /// snow-ice-0001 measured snow for the world date (`--snow`; without `--utc` the world
     /// date becomes `SNOW_SCENE_UTC`, the first clear day after the 2026-12-05/06 storm).
     snow: bool,
@@ -192,6 +193,7 @@ fn parse_args() -> Args {
         clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
+        debug_levels: has("--debug-levels"),
         snow: has("--snow"),
         materials: val("--materials").map(|s| match s.as_str() {
             "analytic" => stw_materials::Mode::Analytic,
@@ -433,6 +435,7 @@ impl Run {
         }
         engine.sun_vis = args.sun_vis;
         engine.sun_vis_debug = args.sun_vis_debug;
+        engine.debug_levels = args.debug_levels;
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
         for s in glue::SLOTS {
@@ -1104,6 +1107,10 @@ fn headless(args: Args) {
             }
             let i = &run.last_info;
             eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
+            if run.args.debug_levels {
+                let pl: Vec<String> = (0..32).filter(|&l| i.sel.per_level[l] > 0).map(|l| format!("{l}:{}", i.sel.per_level[l])).collect();
+                eprintln!("stw: per_level {} cap {} missing {} stale {} overflow {}", pl.join(" "), i.sel.cap, i.sel.missing, i.sel.stale, i.sel.overflow);
+            }
         }
     }
     let mut pop_out = run.args.pop_out.as_ref().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pop out")));

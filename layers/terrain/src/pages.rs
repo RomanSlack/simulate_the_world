@@ -84,7 +84,11 @@ pub struct PageStore {
 impl PageStore {
     /// `$STW_DATA/derived/terrain/v2`: v1 with page borders across cube-face edges taken
     /// from the neighbour face (terrain-0004, `tools/reborder_pages.py`).
+    /// `STW_TERRAIN_PAGES` (a directory) overrides it, for A/B renders of page builds.
     pub fn default_dir() -> PathBuf {
+        if let Some(d) = std::env::var_os("STW_TERRAIN_PAGES") {
+            return PathBuf::from(d);
+        }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
         data.join("derived/terrain/v2")
     }
