@@ -2,7 +2,7 @@
 id: trees-conifer-0020
 layer: trees-conifer
 title: Near conifers inside 1 km through the trees instancing pipeline, a minimal archetype (minimal 0004)
-status: review
+status: done
 owner: claude-agent-forest1
 branch: trees-conifer/0020-near-conifers
 claimed_at: 2026-12-11
