@@ -2,7 +2,7 @@
 id: terrain-0023
 layer: terrain
 title: Near-eye-first cluster generation with a per-frame budget
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0023-near-first-gen
 claimed_at: 2026-12-11
