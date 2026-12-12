@@ -12,7 +12,7 @@ cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || true
 BIN=$CARGO_TARGET_DIR/release/stw
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
 POSE=40.701214,-111.858794
-BASE="--headless --no-hud --materials analytic ${FOREST:---forest} --rock --warm 64 --shots 0 --eye 2 --size 1920x1080"
+BASE="--headless --no-hud --materials analytic ${FOREST:---forest} --rock --warm 400 --shots 0 --eye 2 --size 1920x1080"
 declare -A SHOT=(
   [sunrise]="--stand $POSE,156,2 --utc 2013-02-01T15:00 --snow"
   [sunrise_nosnow]="--stand $POSE,156,2 --utc 2013-02-01T15:00"

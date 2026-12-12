@@ -26,6 +26,11 @@ static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
 static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
+// Leaf-off canopy (ADR 0038 point 4): stems and twigs cover about 0.1 to 0.2 where the June
+// canopy is closed (forest1, 2026-12-12; an estimate, not measured), at a grey-brown bark
+// reflectance (also an estimate; aspen bark is paler).
+static const float LEAF_OFF_COVER = 0.2;
+static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
 struct StandFrame
 {
@@ -36,7 +41,7 @@ struct StandFrame
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
     float4 sun_w;           // rgb: terrain's direct weight S; w: SPAN px
     float4 sky_w;           // rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce
-    float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
+    float4 refl;            // x: solar declination at the albedo set's window centre (rad), y: 1 deciduous communities leaf-off, z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
     float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: distance (m) within which the near placement's table decides crown existence, w: crown sky visibility
     float4 limits;          // x, y: ground reflectance min, max; z, w: view-mean factor bounds
@@ -49,7 +54,7 @@ struct StandFrame
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
-    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 class 1 crowns clumped (trees-conifer-0033; STW_ROCK1_CLUMPS=0 off)
+    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 bit lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off), 2 bit class 1 crowns not clumped (trees-conifer-0033; STW_ROCK1_CLUMPS=0); w: 1 reads snow_ice.ground (ADR 0038)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -78,6 +83,7 @@ bool hand_has_cell(int3 c)
     return false;
 }
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
+[[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -369,7 +375,7 @@ float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
     for (int it = 0; it < 10; it++)
     {
         float c = 0.5 * (lo + hi);
-        float occ = F.rock.y < 0.5 && F.rock.w < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // clumped as off rock (trees-conifer-0033)
+        float occ = F.rock.y < 0.5 && F.rock.z > 1.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // clumped as off rock (trees-conifer-0033)
         Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
@@ -515,7 +521,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // five face tiles), as a function of the cell's measured cover c: radius
                         // 1.4 to 2.3 m, r / b 0.94 to 0.66, hc / b 2.15 to 1.70 from c 0.05 to 0.6.
                         // The community forms (crown base 10 to 13 m) overshaded by 0.10 above c 0.25.
-                        if (F.rock.z > 0.5)
+                        if (fmod(F.rock.z, 2.0) > 0.5)
                         {
                             float c = saturate(rock_cover);
                             float r = 1.3 + 1.6 * c;
@@ -526,6 +532,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                 }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
+                // Leaf-off (ADR 0038 point 4): a deciduous canopy keeps LEAF_OFF_COVER of its
+                // June cover as stems and branches, bark-coloured and opaque.
+                float dec0 = forms[id0 * FORM_STRIDE + 7u].z;
+                float dec1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].z : dec0;
+                if (F.refl.y > 0.5)
+                {
+                    m0 *= 1.0 - dec0 * (1.0 - LEAF_OFF_COVER);
+                    m1 *= 1.0 - dec1 * (1.0 - LEAF_OFF_COVER);
+                }
                 bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
                 // shrub thicket share of the pixel's stand (no explicit crowns there)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
@@ -539,6 +554,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
+                    if (F.refl.y > 0.5)
+                    {
+                        float dec = lerp(dec0, dec1, t1);
+                        rho_c = lerp(rho_c, LEAF_OFF_BARK, dec);
+                        tau_c *= 1.0 - dec;
+                    }
                     float near_flag = lerp(c0.w, c1.w, t1);
                     // Communities the near conifer instances draw keep their ground at every
                     // distance (ADR 0026 decision 4); their crowns hand over below.
@@ -553,7 +574,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // the canopy in isolated crowns (0.22 vs 0.41) and pair correlation 1.55 vs
                     // 1.27 at 4 m; this rule with the 8 to 32 m octaves gives 0.29 and 1.49
                     // (tools/chm_clumping.py fit). Spread evenly, they read as specks (owner, vv014).
-                    float occ_mean = on_rock && F.rock.y < 0.5 && F.rock.w < 0.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    float occ_mean = on_rock && F.rock.y < 0.5 && F.rock.z > 1.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -665,7 +686,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                     // On rock with clumps off (STW_ROCK1_CLUMPS=0): crowns spread evenly, no terrain shift.
-                    if (on_rock && F.rock.w < 0.5) occ = occ_mean;
+                    if (on_rock && F.rock.z > 1.5) occ = occ_mean;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
@@ -732,6 +753,30 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rho_c *= kv;
                     tau_c *= kv;
                     lin *= kv;
+
+                    // Snow (ADR 0038): solved and pinned snow-free above (the June albedo); the
+                    // snow then covers every ground term by its cover r before canopy hiding (the
+                    // crowns here do the hiding) and loads the crowns' upward share, about half
+                    // their surface as seen (k_load 0.5), for the interception share a.
+                    float3 alb_g = alb; // the bare (cliff) ground, snow included
+                    if (F.rock.w > 0.5)
+                    {
+                        float4 sg = snow_ground.Load(int3(px, 0));
+                        float r_s = saturate(sg.r);
+                        float k_load = 0.5 * saturate(sg.a);
+                        if (r_s > 0.0 || k_load > 0.0)
+                        {
+                            float3 a_s = float3(sg.g, sg.g, sg.g);
+                            rg = lerp(rg, a_s, r_s);
+                            rho_c = lerp(rho_c, a_s, k_load);
+                            tau_c *= 1.0 - k_load;
+                            alb_g = lerp(alb, a_s, r_s);
+                            fill = alb_g * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
+                            tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                            tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
+                            lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                        }
+                    }
 
                     // Explicit crowns where they resolve (crown radius over the footprint), the
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
@@ -849,7 +894,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                     // Cliffs carry no stand: bare terrain there, as without the forest (the
                     // solved gap ground is the stand's matrix, not rock).
-                    L = lerp(alb * tgap, L, rock);
+                    L = lerp(alb_g * tgap, L, rock);
                     uint mode = uint(F.dbg.x);
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;

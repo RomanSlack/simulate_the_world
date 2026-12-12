@@ -83,3 +83,19 @@
 - `lakes-0005c-lodpair-eye-sun30-tosun.jpg`, `lakes-0005c-lodpair-eye-sun60-right.jpg`: water-lakes-0005 step C, **live engine** (L40S, 960x540 quick), the new eye-height case of `lod-pair-gsl` (1.8 m above Gilbert Bay, 10 m/s wind): explicit waves (top) vs statistical BRDF only (bottom). Explicit waves now fade out by the visible-area masking and the geometric-mean footprint, so the far rows no longer show sparse black and white facets. lod_radiance_delta here: mean 1.9% (pass), p95 14% (fail), worst in the 40 to 80 m band and the sun-30 glint.
 - `lakes-0005c-fetch-ratio-map.png`: per-pixel fetch (step C), CPU chart from the region data: slope variance factor at each half-resolution texel over the lake's median-fetch factor, June wind at 18 UTC. Calm bands off upwind shores (Utah Lake's west shore down to 0.6); straight streaks in the Great Salt Lake are the 16-direction fetch raster.
 - `lakes-0005c-fetch-ratio-map-v2.png`: per-pixel fetch after the review, CPU chart from the region data: effective fetch over 5 rays within 45 deg of the wind (Saville 1962) and 540 m smoothing over water. The straight lanes of v1 (single-ray shadows of dry specks) are gone; the broad soft shadows of the islands remain.
+- `1474-snow-0003-stand-snow-leaf-off-sheet.jpg`: snow-ice-0003, **live engine** (L40S, `--forest --trees --grass --rock --materials analytic --warm 400`), 2013-02-01 snow. Changes:
+  - The conifer and woody stand now carries the snow (reads `snow_ice.ground`, ADR 0038), so the forested Wasatch and the valley floor are white.
+  - Deciduous stand communities (Gambel oak, maple, aspen, riparian) are leaf-off from the world date, and the explicit valley broadleaf trees are bare.
+  - Grass under snow: leaves shorter than twice the depth lodge, 30% of culms stand, and the explicit stems fade from 5 to 40 m, so there is no 60 to 90 m line.
+  - The backlit sunrise uses `--look cinematic`. The near grass shot at 19:30Z is at EV 14.
+
+  Still wrong:
+  - No snow on the grass clumps, and no drift tails.
+  - Grass blade prefilter dots near the camera.
+  - The bare branches carry snow only when interception is fresh (age under 2 days; here the load is small).
+- `1475-snow-0003-alpenglow-before-after.jpg`: **live engine**, sunset light 2013-02-02T00:30Z, EV 12, d65. Left: gallery 1458 (`--warm 64`). Right: this branch (`--warm 400`, which also deepens the terrain shadows; lighting-gi-0014). Scores on the range band (bench/snow r_range_156):
+  - dark_share: 0.238 to 0.046
+  - shade_blue: 1.10 to 1.87 (photos 1.3 to 2.1)
+  - sun_shade: 5.29 to 3.10 (photos 1.9 to 2.7)
+
+  Foreground dark_share: 0.162 to 0.044.

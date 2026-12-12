@@ -27,6 +27,9 @@ pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 /// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
 pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
+/// `snow_ice.ground` (ADR 0038): r snow cover of the ground before canopy hiding, g snow
+/// albedo, b depth / 4 m, a interception share of the crowns.
+pub const SNOW_GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -78,6 +81,8 @@ pub struct StandFrameInput {
     /// `sky_vis`, `sky_bounce`; lighting-gi-0010).
     pub sky_vis: bool,
     pub sky_bounce: bool,
+    /// Deciduous communities are leaf-off (the world date; ADR 0038 point 4, ADR 0039).
+    pub leaf_off: bool,
 }
 
 struct Shared {
@@ -89,6 +94,8 @@ struct Shared {
     /// `geology.rock` is read (`--rock`); else a 1 x 1 texture with w 0 stands in.
     rock: Option<[[f32; 4]; 9]>,
     rock_stand_in: wgpu::TextureView,
+    /// `snow_ice.ground` is read (`--snow`); else the zero 1 x 1 stand-in (no snow).
+    snow: bool,
     width: u32,
     height: u32,
 }
@@ -262,6 +269,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         if let Some(g) = instance_group(&f).filter(|_| instances && !near_drawn(&c.name)) {
             out[i + 3 + COVER_TABLE_N / 4] = [1.0, g as f32, 0.0, 0.0];
         }
+        // z: deciduous share (leaf-off in winter, the frame's refl.y)
+        out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
     }
     out
 }
@@ -272,10 +281,12 @@ impl Stand {
     /// community table (empty: ecology cover), `centre_doy`: the albedo set's centre day.
     /// `rock_ends`: geology's rock end members per lithology (ADR 0025) when `geology.rock` is
     /// in the graph; the stand then unmixes its cover from the albedo without the rock.
+    /// `snow`: `snow_ice.ground` is in the graph (ADR 0038); the stand then carries the snow
+    /// on its ground and crowns.
     /// `instances`: near conifer instances draw the mixed-conifer and spruce-fir crowns inside
     /// [`HANDOVER_M`] (trees-conifer-0020); the stand keeps their ground there.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool, rock_ends: Option<[[f32; 4]; 9]>) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool, rock_ends: Option<[[f32; 4]; 9]>, snow: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -326,7 +337,7 @@ impl Stand {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
         let cells = storage(gpu, "trees_conifer.stand.hand_cells", bytemuck::cast_slice(&vec![[0u32, 0, 0, u32::MAX]; if instances { HAND_CELLS } else { 1 }]));
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, rock: rock_ends, rock_stand_in, width, height });
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, rock: rock_ends, rock_stand_in, snow, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
@@ -346,7 +357,7 @@ impl Stand {
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];
         u.sun_w = [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX];
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
-        u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
+        u.refl = [solar_declination(self.albedo_centre_doy), f.leaf_off as u32 as f32, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
         // The table decides existence out to the outer handover distance
         // (`STW_CONIFER_TABLE_M` overrides, for calibration renders with the handover moved).
@@ -381,10 +392,11 @@ impl Stand {
         }
         // y: 1 = class 1 drawn the old way (split composite, clumps), `STW_ROCK1_SPLIT=1` for A/B
         u.rock[1] = std::env::var("STW_ROCK1_SPLIT").is_ok_and(|v| v == "1") as u32 as f32;
-        // z: 1 = measured class 1 cells take the lidar crown shape (trees-conifer-0028), `STW_CROWN_SHAPE=0` for A/B
-        u.rock[2] = (std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 as f32;
-        // w: 1 = class 1 crowns clumped as off rock (trees-conifer-0033), `STW_ROCK1_CLUMPS=0` for A/B
-        u.rock[3] = (std::env::var("STW_ROCK1_CLUMPS").as_deref() != Ok("0")) as u32 as f32;
+        // z: 1 bit = measured class 1 cells take the lidar crown shape (trees-conifer-0028), `STW_CROWN_SHAPE=0` for A/B;
+        // 2 bit = class 1 crowns not clumped (trees-conifer-0033 turned clumps on), `STW_ROCK1_CLUMPS=0` for A/B
+        u.rock[2] = ((std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 + 2 * (std::env::var("STW_ROCK1_CLUMPS").as_deref() == Ok("0")) as u32) as f32;
+        // w: 1 reads snow_ice.ground (ADR 0038)
+        u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -404,10 +416,17 @@ struct StandPass {
 
 const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
 const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
+const READS_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, SNOW_GROUND];
+const READS_ROCK_SNOW: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK, SNOW_GROUND];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.rock.is_some() { READS_ROCK } else { READS }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: match (self.shared.rock.is_some(), self.shared.snow) {
+                (false, false) => READS,
+                (true, false) => READS_ROCK,
+                (false, true) => READS_SNOW,
+                (true, true) => READS_ROCK_SNOW,
+            }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -428,6 +447,7 @@ impl Pass for StandPass {
                     tv(6, r.view(LIGHT_SKY_VIS)),
                     wgpu::BindGroupEntry { binding: 7, resource: sh.cells.as_entire_binding() },
                     tv(8, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
+                    tv(9, if sh.snow { r.view(SNOW_GROUND) } else { &sh.rock_stand_in }),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
