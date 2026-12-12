@@ -180,7 +180,8 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
     if r <= m.top && m.distance_to_ground(r, mu).is_some() {
         return [0.0; 3];
     }
-    let t = sun_band_transmittance(pos, sun_dir, p);
+    // STW_SUN_MONO=1: the monochromatic transmittance (A/B for atmosphere-0016)
+    let t = if std::env::var_os("STW_SUN_MONO").is_some() { transmittance(pos, sun_dir, p) } else { sun_band_transmittance(pos, sun_dir, p) };
     [t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]]
 }
 
