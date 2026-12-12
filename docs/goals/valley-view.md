@@ -10,6 +10,7 @@
 | Look | heading 156 deg (from the owner's Google Maps compass, about +-3 deg), pitch 2 deg | Toward the Wasatch: Twin Peaks about 136 deg, Lone Peak about 155 deg (centre), the valley opening south to Point of the Mountain on the right |
 | Date and time | 2012-06-25 21:00 UTC (15:00 MDT) | Clear summer afternoon with scattered clouds. The ERA5 clouds already come from this day (SLC cloud fraction 0.21 at 18 UTC); the 21 UTC hour is to be ingested |
 | World | Natural Present (ADR 0004): no city | Valley floor east of the Jordan: grass dominated with basin big sagebrush on drained flats, basin wildrye on moist bottoms, cottonwoods, box elder and willows along Mill Creek and the Jordan (layers/ecology/README.md) |
+| Air | Clean natural summer air: no human pollution (owner, 2026-12-11), natural dust and biogenic aerosol only, AOD at 550 nm roughly 0.04 to 0.08 | Natural Present has no humans; deep blue zenith, Lone Peak (21 km) crisp with a slight blue veil. Haze and sky references must be from very clean, high-visibility days |
 | Field of view | 40 deg vertical (66 deg horizontal at 16:9) by default, adjustable | Matches a phone main camera (about 26 mm equivalent), which is what reference photos are taken with |
 
 "Human eye" is taken to mean "a photograph a person would take standing there". A screen cannot show the sun's luminance or the eye's adaptation range, so the measurable target is a photo. Eye-like adaptation stays camera-optics' job (ADR 0013).
