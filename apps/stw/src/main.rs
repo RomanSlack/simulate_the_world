@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow] [--trees]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--no-albedo] [--micro] [--snow] [--trees]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting]
@@ -65,6 +65,7 @@ struct Args {
     sun_vis: bool,
     /// clouds-0006 volumetric clouds (over budget; off by default).
     clouds: bool,
+    clouds_snapshot: Option<String>,
     /// terrain-0011 measured land albedo (`--no-albedo`: the neutral grey stand-in).
     albedo: bool,
     /// terrain-micro ground detail (talus grains below data resolution; off by default).
@@ -155,6 +156,7 @@ fn parse_args() -> Args {
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
         clouds: has("--clouds"),
+        clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         snow: has("--snow"),
@@ -286,6 +288,7 @@ impl Run {
             timing: if args.per_pass { TimingMode::PerPass } else { TimingMode::Groups },
             page_uploads: args.page_uploads,
             clouds: args.clouds,
+            clouds_snapshot: args.clouds_snapshot.clone(),
             albedo: args.albedo,
             micro: args.micro,
             snow: args.snow.then(|| {
