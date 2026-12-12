@@ -43,7 +43,7 @@ struct HzParams
 };
 
 [[vk::binding(0, 0)]] StructuredBuffer<uint> pages;
-[[vk::binding(1, 0)]] StructuredBuffer<float2> page_dir; // (offset, scale) per slot
+[[vk::binding(1, 0)]] StructuredBuffer<float4> page_dir; // (offset, scale, max height of all samples, 0) per slot
 [[vk::binding(2, 0)]] StructuredBuffer<uint4> table;     // (key0, key1, slot, 0)
 [[vk::binding(3, 0)]] StructuredBuffer<HzJob> jobs;
 [[vk::binding(4, 0)]] StructuredBuffer<uint2> items;     // (job, texel) in mode 1
@@ -114,7 +114,7 @@ float surface_h(uint face, uint level, int2 ci, float2 cf)
                     r += wx[a] * page_q(slot, x0.x - 1 + a, x0.y - 1 + b);
                 h += wy[b] * r;
             }
-            float2 d = page_dir[slot];
+            float2 d = page_dir[slot].xy;
             return d.x + d.y * h;
         }
         cf = (float2(ci & 1) + cf) * 0.5;
@@ -171,7 +171,7 @@ void cs_horizon(uint3 grp : SV_GroupID, uint3 lt : SV_GroupThreadID)
     float cell_m = J.geo.x;
     // Observer: the texel's cell-centre sample.
     uint slot0 = find_slot(L, face, J.page.z, J.page.w);
-    float2 d0 = page_dir[slot0];
+    float2 d0 = page_dir[slot0].xy;
     float h_o = d0.x + d0.y * page_q(slot0, tx + 2, ty + 2);
     float h_ref = A.misc.y;
     // Texel centre relative to the anchor cell (pi * 64 + 32), in level-L cells.

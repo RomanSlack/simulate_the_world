@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
+//!     [--sun-vis-debug combined|contact|horizon|near] [--no-near-shadows] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
@@ -68,6 +68,7 @@ struct Args {
     shutter_max_s: Option<f64>,
     /// Apply lighting-gi's sun visibility (mountain shadows) to terrain's direct sun.
     sun_vis: bool,
+    near_shadows: bool,
     /// clouds-0006 volumetric clouds (over budget; off by default).
     clouds: bool,
     clouds_snapshot: Option<String>,
@@ -188,6 +189,7 @@ fn parse_args() -> Args {
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
+        near_shadows: !has("--no-near-shadows"),
         clouds: has("--clouds"),
         clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
@@ -210,7 +212,8 @@ fn parse_args() -> Args {
                 "combined" => T::Combined,
                 "contact" => T::Contact,
                 "horizon" => T::Horizon,
-                x => panic!("--sun-vis-debug combined|contact|horizon, not {x}"),
+                "near" => T::Near,
+                x => panic!("--sun-vis-debug combined|contact|horizon|near, not {x}"),
             }
         }),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
@@ -432,6 +435,7 @@ impl Run {
             engine.exposure.program.shutter_max_s = t;
         }
         engine.sun_vis = args.sun_vis;
+        engine.near_terrain = args.near_shadows;
         engine.sun_vis_debug = args.sun_vis_debug;
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
@@ -559,7 +563,7 @@ impl Run {
             _ => f64::NAN,
         };
         self.sched_wait_ns = w;
-        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated];
+        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated, info.horizon.near_wanted, info.horizon.near_resident, info.horizon.near_finest as u32];
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,

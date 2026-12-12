@@ -146,6 +146,16 @@ pub struct SunParams {
     pub live_taps: [u32; 4],
     /// HistoryFree tap counts: contact traces several limb-weighted rays over the disc.
     pub history_free_taps: [u32; 4],
+    /// Near-terrain march (lighting-gi-0010), active once a data page pool is set
+    /// ([`crate::Lighting::set_height_pool`]): geometric steps from `near_start_cells`
+    /// data cells (or one pixel footprint) to `near_range_texels` horizon-page texels
+    /// (r_h is 4), on the finest resident data level at most `near_max_levels` below the
+    /// page level whose cell is at least `near_footprint` pixel footprints. 0 steps: off.
+    pub near_steps: u32,
+    pub near_max_levels: u32,
+    pub near_footprint: f32,
+    pub near_range_texels: f32,
+    pub near_start_cells: f32,
 }
 
 impl Default for SunParams {
@@ -165,6 +175,11 @@ impl Default for SunParams {
             fade_fraction: 0.15,
             live_taps: [12, 8, 16, 1],
             history_free_taps: [48, 16, 48, 16],
+            near_steps: 24,
+            near_max_levels: 4,
+            near_footprint: 1.0,
+            near_range_texels: 4.4,
+            near_start_cells: 1.0,
         }
     }
 }
@@ -208,6 +223,9 @@ pub struct HorizonPageDesc {
     pub slot: u32,
     /// 1 / Earth radius for the change of up across the page (0 for flat test frames).
     pub curvature: f64,
+    /// The data page this horizon page belongs to (level, face, pi, pj), for the
+    /// near-terrain march; `None` turns the march off on this page.
+    pub page: Option<crate::horizon::PageId>,
 }
 
 /// Placement of the cloud transmittance input map: a square of half-width `half_m`
@@ -229,6 +247,8 @@ pub enum SunDebugTerm {
     Cascades = 2,
     Horizon = 3,
     Cloud = 4,
+    /// The near-terrain march alone (lighting-gi-0010).
+    Near = 5,
 }
 
 /// Per-frame CPU input of `lighting.sun`.
@@ -681,6 +701,8 @@ pub struct SunUniform {
     taps: [[f32; 4]; 64],
     disc: [[f32; 4]; 16],
     layer_state: [u32; 4],
+    march: [u32; 4],
+    march2: [f32; 4],
 }
 
 /// `n` taps over the unit disc in point-symmetric pairs (t, -t) of a Vogel spiral of n/2
@@ -728,6 +750,10 @@ pub(crate) struct SunShared {
     pub args: wgpu::Buffer,
     pub lists: wgpu::Buffer,
     pub horizon_descs: wgpu::Buffer,
+    /// lighting-gi-0002's data page pool for the near-terrain march (`None`: off).
+    pub height_pool: Option<HeightPool>,
+    /// Bumped when `height_pool` changes (the pass rebuilds its bind group).
+    pub pool_gen: u64,
     pub sampler: wgpu::Sampler,
     pub width: u32,
     pub height: u32,
@@ -736,6 +762,15 @@ pub(crate) struct SunShared {
 }
 
 pub(crate) type SharedSun = Rc<RefCell<SunShared>>;
+
+/// A data page pool (`horizon_gpu::HorizonGpu::pool`): pages, dir, hash table, mask.
+#[derive(Clone, Debug)]
+pub struct HeightPool {
+    pub pages: wgpu::Buffer,
+    pub dir: wgpu::Buffer,
+    pub table: wgpu::Buffer,
+    pub mask: u32,
+}
 
 const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_SUN_VIS, clear: Some(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 0.0 }) },
@@ -1009,7 +1044,7 @@ pub(crate) struct SunPass {
     layout: wgpu::BindGroupLayout,
     with_cascades: bool,
     dummy: DummyInputs,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    bind: Option<((u64, u64), wgpu::BindGroup)>,
 }
 
 /// Bound in place of the cluster pools and `vis.buffer` when cascades are off.
@@ -1044,6 +1079,9 @@ impl SunPass {
                     count: None,
                 },
                 storage_entry(11, f, true),
+                storage_entry(12, f, true),
+                storage_entry(13, f, true),
+                storage_entry(14, f, true),
             ],
         });
         let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1091,9 +1129,11 @@ impl Pass for SunPass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let r = ctx.resources;
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        let key = (ctx.generation, self.shared.borrow().pool_gen);
+        if self.bind.as_ref().is_none_or(|b| b.0 != key) {
             let s = self.shared.borrow();
             let dummy = self.dummy.buffer.as_entire_binding();
+            let hp = |f: fn(&HeightPool) -> &wgpu::Buffer| s.height_pool.as_ref().map_or(dummy.clone(), |h| f(h).as_entire_binding());
             let pool = |id| if self.with_cascades { r.binding(id) } else { dummy.clone() };
             let cascades = r.texture(SUN_CASCADES).create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -1116,9 +1156,12 @@ impl Pass for SunPass {
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(r.view(CLOUD_TRANSMITTANCE_INPUT)) },
                     wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::Sampler(&s.sampler) },
                     wgpu::BindGroupEntry { binding: 11, resource: r.binding(LIGHTING_BLUE_NOISE) },
+                    wgpu::BindGroupEntry { binding: 12, resource: hp(|h| &h.pages) },
+                    wgpu::BindGroupEntry { binding: 13, resource: hp(|h| &h.dir) },
+                    wgpu::BindGroupEntry { binding: 14, resource: hp(|h| &h.table) },
                 ],
             });
-            self.bind = Some((ctx.generation, bg));
+            self.bind = Some((key, bg));
         }
         let bg = &self.bind.as_ref().unwrap().1;
         let mut p = ctx.raster();
@@ -1173,6 +1216,8 @@ pub(crate) fn create(
             desc.max_horizon_descs.max(1) as u64 * size_of::<HorizonDescGpu>() as u64,
             U::STORAGE | U::COPY_DST,
         ),
+        height_pool: None,
+        pool_gen: 0,
         sampler: d.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lighting.sun cloud"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -1305,7 +1350,7 @@ impl SunShared {
                 axis_v: v4(h.axis_v, h.side as f32),
                 up: v4(h.up, h.curvature as f32),
                 north: v4(h.north, 0.0),
-                slot: [h.slot, 0, 0, 0],
+                slot: h.page.map_or([h.slot, 0, 0, 0], |g| [h.slot, g.level as u32 | (g.face as u32) << 8, g.pi, g.pj]),
             })
             .collect();
         if !descs.is_empty() {
@@ -1359,6 +1404,13 @@ impl SunShared {
             taps: tap_arr,
             disc,
             layer_state: crate::samples::layer_seed(self.world_seed).state,
+            march: [
+                self.height_pool.as_ref().map_or(0, |h| h.mask),
+                p.near_steps,
+                p.near_max_levels,
+                (self.height_pool.is_some() && p.near_steps > 0) as u32,
+            ],
+            march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, 0.0],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         self.plan.clone()

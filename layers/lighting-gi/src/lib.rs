@@ -335,6 +335,14 @@ impl Lighting {
         self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut().write_frame(gpu, f)
     }
 
+    /// Gives `lighting.sun` a data page pool for the near-terrain march (lighting-gi-0010);
+    /// the march runs while one is set and `SunParams::near_steps` > 0.
+    pub fn set_height_pool(&self, pool: sun::HeightPool) {
+        let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
+        s.height_pool = Some(pool);
+        s.pool_gen += 1;
+    }
+
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).
     pub fn reset_sun_cache(&self) {
         if let Some(s) = &self.sun

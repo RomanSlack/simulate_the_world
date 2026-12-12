@@ -14,6 +14,12 @@
 // - horizon: `light.horizon_pages` texels through per-page descriptors (stand-in for
 //   terrain's page table, terrain-0009), azimuth-interpolated horizon, then the exact
 //   limb-darkened disc fraction above it (table of horizon::disc_visible_fraction).
+// - near terrain (lighting-gi-0010): the horizon pages count occluders beyond r_h (4
+//   texels of the page level) only; from one data cell to r_h this term marches the
+//   terrain data pages (lighting-gi-0002's pool and hash table) toward the sun, at the
+//   finest resident level whose cell is not below the pixel footprint. Its horizon angle
+//   and the page's combine by maximum before the disc fraction (one horizon, so the
+//   penumbra stays analytic and nothing darkens twice).
 // - cloud: transmittance map input (stand-in for clouds::cloud_sun_transmittance).
 
 #include "common.slang"
@@ -36,7 +42,7 @@ struct HorizonDesc
     float4 axis_v;  // xyz: unit, w: texels per side
     float4 up;      // xyz: geodetic up at the origin, w: 1 / Earth radius
     float4 north;   // xyz: geodetic north at the origin
-    uint4 slot;     // x: page slot in light.horizon_pages
+    uint4 slot;     // x: page slot in light.horizon_pages, y: level | face << 8, z, w: page pi, pj
 };
 
 struct SunUniform
@@ -57,6 +63,8 @@ struct SunUniform
     float4 taps[64]; // [0, 48): PCF disc, [48, 64): blocker disc; xy unit disc, z weight
     float4 disc[16]; // 64 entries of the limb-darkened disc fraction at y = -1 + 2 i / 63
     uint4 layer_state;
+    uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
+    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SunUniform> su;
@@ -71,6 +79,10 @@ struct SunUniform
 [[vk::binding(9, 0)]] Texture2D<float> cloud_map;
 [[vk::binding(10, 0)]] SamplerState cloud_sampler;
 [[vk::binding(11, 0)]] StructuredBuffer<uint> blue_noise;
+// Near-terrain march: lighting-gi-0002's data page pool (stand-in for terrain.height_pages).
+[[vk::binding(12, 0)]] StructuredBuffer<uint> hp_pages;  // 68 x 68 u16 samples per slot
+[[vk::binding(13, 0)]] StructuredBuffer<float4> hp_dir;  // (offset, scale, interior max m, 0) per slot
+[[vk::binding(14, 0)]] StructuredBuffer<uint4> hp_table; // (key0, key1, slot, 0)
 
 static const uint PASS_SUN = 2u;
 static const float PI = 3.14159265;
@@ -305,9 +317,160 @@ float texel_horizon(uint slot, uint side, int2 t, float x, uint k)
     return lerp(sector_angle(base, k), sector_angle(base, k1), x);
 }
 
-// Visibility of the disc above the horizon pages, or -1 where no page covers p.
-float horizon_vis(float3 p, out float texel_m)
+
+// ---- near terrain: march the data pages toward the sun -----------------------------------
+
+static const uint HP_EMPTY = 0xffffffffu;
+
+uint hp_hash(uint a, uint b)
 {
+    uint h = a * 0x9E3779B1u ^ b * 0x85EBCA77u;
+    h ^= h >> 15u;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12u;
+    return h;
+}
+
+uint hp_find(uint level, uint face, uint pi, uint pj)
+{
+    uint k0 = pi | (face << 24u) | (level << 27u);
+    uint mask = su.march.x;
+    uint i = hp_hash(k0, pj) & mask;
+    uint found = HP_EMPTY;
+    bool done = false;
+    for (uint n = 0u; n < 64u && !done; n++)
+    {
+        uint4 e = hp_table[i];
+        if (e.x == k0 && e.y == pj)
+        {
+            found = e.z;
+            done = true;
+        }
+        else if (e.x == HP_EMPTY)
+            done = true;
+        i = (i + 1u) & mask;
+    }
+    return found;
+}
+
+float hp_q(uint slot, int x, int y)
+{
+    uint idx = uint(clamp(y, 0, 67)) * 68u + uint(clamp(x, 0, 67));
+    uint w = hp_pages[slot * 2312u + (idx >> 1u)];
+    return float(((idx & 1u) != 0u) ? (w >> 16u) : (w & 0xffffu));
+}
+
+// Bilinear height (m) of the level-`level` data surface at cell-edge coordinate ci + cf,
+// in the page `slot` whose first cell is `pg0`.
+float hp_height(uint slot, int2 pg0, int2 ci, float2 cf)
+{
+    float2 lc = float2(ci - pg0) + cf + 1.5; // samples: border 2, centres at +0.5
+    float2 f0 = floor(lc);
+    int2 x0 = int2(f0);
+    float2 w = lc - f0;
+    float h = lerp(lerp(hp_q(slot, x0.x, x0.y), hp_q(slot, x0.x + 1, x0.y), w.x),
+                   lerp(hp_q(slot, x0.x, x0.y + 1), hp_q(slot, x0.x + 1, x0.y + 1), w.x), w.y);
+    float4 d = hp_dir[slot];
+    return d.x + d.y * h;
+}
+
+// Highest elevation angle (rad) of the terrain seen from the data surface under texel
+// coordinate `tc` of horizon page `d`, toward the sun's azimuth, from the first step to
+// the page's r_h; -pi/2 where no data page is resident. Geometric steps (jittered by
+// `jitter`); a step whose ray height is above its data page's interior maximum jumps to
+// that page's exit (a two-level max pyramid: exact skip, never a missed occluder).
+float near_angle(HorizonDesc d, float2 tc, float3 l, float3 up, float footprint, float jitter)
+{
+    float el_s = dot(l, up);
+    float3 lh = l - up * el_s;
+    float lhl = length(lh);
+    if (lhl < 1e-4)
+        return -0.5 * PI;
+    lh /= lhl;
+    float tan_el = el_s / lhl;
+    uint lev_h = d.slot.y & 0xffu;
+    uint face = d.slot.y >> 8u;
+    if (lev_h < 6u)
+        return -0.5 * PI; // no data page behind this horizon page
+    float cell_h = d.axis_u.w;
+    // finest level whose cell is at least march2.x footprints, capped and resident at p
+    int n = clamp(int(floor(log2(cell_h / max(su.march2.x * footprint, 1e-3)))), 0, int(su.march.z));
+    int2 hpg = int2(int(d.slot.z), int(d.slot.w));
+    uint slot = HP_EMPTY;
+    int2 ci0 = int2(0, 0);
+    float2 f0 = float2(0.0, 0.0);
+    int2 pg = int2(0, 0);
+    bool found = false;
+    for (int k = n; k >= 0 && !found; k--)
+    {
+        float s2 = float(1 << k);
+        float2 loc = tc * s2;
+        float2 fl = floor(loc);
+        ci0 = hpg * (64 << k) + int2(fl);
+        f0 = loc - fl;
+        pg = ci0 >> 6;
+        slot = hp_find(lev_h + uint(k), face, uint(pg.x), uint(pg.y));
+        if (slot != HP_EMPTY)
+        {
+            found = true;
+            n = k;
+        }
+    }
+    if (!found)
+        return -0.5 * PI;
+    uint lev = lev_h + uint(n);
+    float s2 = float(1 << n);
+    float cell_m = cell_h / s2;
+    float2 dcell = float2(dot(lh, d.axis_u.xyz), dot(lh, d.axis_v.xyz)) * d.origin.w * s2; // level cells per metre
+    float h0 = hp_height(slot, pg * 64, ci0, f0);
+    float s_start = max(su.march2.z * cell_m, footprint);
+    float s_max = su.march2.y * cell_h;
+    if (s_max <= s_start)
+        return -0.5 * PI;
+    uint steps = max(su.march.y, 2u);
+    float ratio = pow(s_max / s_start, 1.0 / float(steps - 1u));
+    float s = s_start * pow(ratio, jitter);
+    float best = -0.5 * PI;
+    int2 cpg = pg;
+    uint cslot = slot;
+    for (uint k = 0u; k < 4u * steps && s <= s_max; k++)
+    {
+        float2 local = f0 + dcell * s;
+        float2 fl = floor(local);
+        int2 ci = ci0 + int2(fl);
+        int2 spg = ci >> 6;
+        if (any(spg != cpg))
+        {
+            cpg = spg;
+            cslot = hp_find(lev, face, uint(spg.x), uint(spg.y));
+        }
+        float next = s * ratio;
+        if (cslot != HP_EMPTY)
+        {
+            float4 dd = hp_dir[cslot];
+            if (h0 + s * tan_el > dd.z)
+            {
+                // above everything in this page: jump to where the ray leaves it
+                float2 pos = float2(ci - spg * 64) + (local - fl);
+                float2 tx = select(dcell > 0.0, (64.0 - pos) / max(dcell, 1e-9), select(dcell < 0.0, -pos / min(dcell, -1e-9), float2(1e30, 1e30)));
+                next = max(next, s + min(tx.x, tx.y) + 1e-3 * cell_m);
+            }
+            else
+            {
+                float hh = hp_height(cslot, spg * 64, ci, local - fl);
+                best = max(best, atan2(hh - h0, s));
+            }
+        }
+        s = next;
+    }
+    return best;
+}
+
+// Visibility of the disc above the horizon pages (and, with su.march.w, the near terrain
+// below r_h), or -1 where no page covers p. `vnear`: the near term alone (debug).
+float horizon_vis(float3 p, float footprint, float jitter, out float texel_m, out float vnear)
+{
+    vnear = 1.0;
     texel_m = 0.0;
     float3 l = su.sun.xyz;
     // Written without `continue`: the continue-and-return form of this loop hung the
@@ -340,6 +503,12 @@ float horizon_vis(float3 p, out float texel_m)
             float h01 = texel_horizon(d.slot.x, s, t + int2(0, 1), fx, k);
             float h11 = texel_horizon(d.slot.x, s, t + int2(1, 1), fx, k);
             float h = lerp(lerp(h00, h10, w.x), lerp(h01, h11, w.x), w.y);
+            if (su.march.w != 0u)
+            {
+                float hn = near_angle(d, tc, l, up, footprint, jitter);
+                vnear = disc_fraction((el - hn) / su.sun.w);
+                h = max(h, hn);
+            }
             return disc_fraction((el - h) / su.sun.w);
         }
     }
@@ -445,7 +614,8 @@ FsOut fs_sun(VsOut i)
     }
 
     float hz_texel;
-    float vh = horizon_vis(p, hz_texel);
+    float vnear;
+    float vh = horizon_vis(p, footprint, jitter, hz_texel, vnear);
 
     if (vh < 0.0)
         vh = 1.0;
@@ -468,6 +638,7 @@ FsOut fs_sun(VsOut i)
     case 2u: v = vm; break;
     case 3u: v = vh; break;
     case 4u: v = vcloud; break;
+    case 5u: v = vnear; break;
     default: break;
     }
     o.sun_vis = v;

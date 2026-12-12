@@ -375,6 +375,11 @@ pub struct Engine {
     horizon: SharedHorizon,
     /// Apply `light.sun_vis` to terrain's direct sun (`--no-sun-vis` turns it off).
     pub sun_vis: bool,
+    /// Plan and upload data pages for `lighting.sun`'s near-terrain march (lighting-gi-0010;
+    /// `--no-near-shadows` turns it off; the shader then finds no pages beyond the
+    /// generator's own and marches those).
+    pub near_terrain: bool,
+    near_pool_set: bool,
     /// Show one `lighting.sun` term as grey instead of the shaded terrain
     /// (`--sun-vis-debug combined|contact|horizon`).
     pub sun_vis_debug: Option<SunDebugTerm>,
@@ -543,6 +548,7 @@ impl Engine {
         );
         let horizon = HorizonFeed::new(gpu);
         graph.import_buffer(LIGHT_HORIZON_PAGES, horizon.borrow().hz.out.clone());
+
         graph.add_pass(Box::new(HorizonPass(horizon.clone())));
         graph.set_timing_group("app.horizon_pages", "lighting.horizon");
         graph.set_timing_group("lighting.sun", "lighting.sun");
@@ -687,6 +693,8 @@ impl Engine {
             lighting,
             horizon,
             sun_vis: true,
+            near_terrain: true,
+            near_pool_set: false,
             sun_vis_debug: None,
             clouds,
             cloud_time_s: 0.0,
@@ -876,7 +884,19 @@ impl Engine {
 
         // Sun visibility: horizon pages around the camera, then `lighting.sun`'s inputs
         // (key body refracted, Moon at night; no casters, no cloud map yet).
-        let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m);
+        if self.near_terrain && !self.near_pool_set {
+            // near-terrain march (lighting-gi-0010) reads the generator's data page pool
+            let h = self.horizon.borrow();
+            let (pages, dir, table, mask) = h.hz.pool();
+            self.lighting.set_height_pool(lighting_gi::sun::HeightPool { pages: pages.clone(), dir: dir.clone(), table: table.clone(), mask });
+            self.near_pool_set = true;
+        }
+        let near_view = crate::horizon::NearView {
+            inv_view_proj: view_proj_rte_f64(&cam).inverse(),
+            px_angle: cam.fov_y / self.height as f64,
+            sun: key_body(&self.celestial, cam.pos).key.dir,
+        };
+        let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m, self.near_terrain.then_some(&near_view));
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
