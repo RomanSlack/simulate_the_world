@@ -1102,6 +1102,9 @@ impl Engine {
             let k: [f64; 3] = std::array::from_fn(|c| if m > 1e-9 { k[c] / m } else { 0.0 });
             [k[0] as f32, k[1] as f32, k[2] as f32, lum(k) as f32]
         });
+        if std::env::var_os("STW_SUN_TABLE_DEBUG").is_some() {
+            eprintln!("sun table: el {el:.3} m {m:.4} fade {fade:.4} e0 {e0:?} lum {:?}", sun_h.iter().map(|k| (k[3] * 1000.0).round() / 1000.0).collect::<Vec<_>>());
+        }
         self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
         (e, fade)
     }
