@@ -266,13 +266,17 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // f = 1 - exp(-(eD - 0.02) / 0.4) to step-pool and cascade reaches (Dufficy, Eaton and Moore
     // 2024: 0.53 to 0.70 at eD 0.42, 0.83 to 0.96 at 0.65). Plane-bed reaches (S < 0.02,
     // Montgomery and Buffington 1997) reach only 0.05 to 0.25 (UNVERIFIED): scaled to 0.15.
-    // Patches half a standing wavelength across, advected; the threshold puts the pattern's
+    // Patches half a standing wavelength along the flow, in bands across it, advected; the threshold puts the pattern's
     // mean at f (foam_threshold), and far away the mean is drawn directly.
     float e_diss = G * s.slope * speed;
     float bedform = lerp(0.15, 1.0, smoothstep(0.02, 0.04, s.slope));
     float foam_mean = (1.0 - exp(-max(e_diss - pf.k.w, 0.0) / 0.4)) * bedform;
     float cell = clamp(0.5 * lam, 0.2, 1.5);
-    float3 fn = gnoise((q - vel * frac(t / 8.0) * 8.0) / cell, 41u);
+    // Riffle bands: the noise is stretched 3x across the flow, so patches line up across the
+    // channel at the standing-wave spacing (a linear change of coordinates keeps the value
+    // distribution, hence the calibrated mean).
+    float2 qa = q - vel * frac(t / 8.0) * 8.0;
+    float3 fn = gnoise(float2(dot(qa, fdir) / cell, dot(qa, fcross) / (3.0 * cell)), 41u);
     float th = foam_threshold(foam_mean);
     float foam = foam_mean > 1e-4 ? smoothstep(th - 0.05, th + 0.05, fn.x) : 0.0;
     float keep_foam = saturate((cell / max(foot, 1e-3) - 2.0) * 0.5);
