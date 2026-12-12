@@ -42,11 +42,29 @@ pub struct CameraObserver {
     pub lens_sigma_px: f64,
     /// Noise seed; noise is a pure function of (pixel, frame index, seed).
     pub seed: u32,
+    /// Response curve from sensor signal (fraction of saturation) to display value.
+    pub response: CameraResponse,
+}
+
+/// Camera response curve (sensor signal as a fraction of saturation to the encoded value).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CameraResponse {
+    /// The first slice's stand-in: a shoulder `(1 - exp(-1.4 x)) / (1 - exp(-1.4))`, then
+    /// the sRGB encoding. No toe: lifts the darkest stops about 3x above measured cameras.
+    #[default]
+    StandIn,
+    /// Measured consumer digital cameras (atmosphere-0013): the median of the 25 digital
+    /// camera curves in Columbia's DoRF database (Grossberg and Nayar 2003: Sony DSC-S315
+    /// x 18, Fuji FinePix 2900Z x 3, Canon Optura x 4), fitted as
+    /// `x^n / (x^n + k^n) (1 + k^n)` with n = 1.0976, k = 0.2343 (rms 0.004, max 0.014),
+    /// x = 1.4677 times the signal so the meter's 10.4% lands on 118 of 255 (ISO 12232 SOS).
+    /// Replaces curve and sRGB encoding: DoRF curves map irradiance to the final pixel.
+    DorfDigitalMedian,
 }
 
 impl CameraObserver {
     pub fn new(settings: CameraSettings) -> Self {
-        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_sigma_px: 0.0, seed: 1 }
+        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_sigma_px: 0.0, seed: 1, response: CameraResponse::StandIn }
     }
 }
 
@@ -170,7 +188,8 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
             p.misc = [c.seed, r, 0, 0];
             p.scale = [(1.0 / pre_exposure) as f32, (KM_PHOTOPIC / c.settings.saturation_luminance()) as f32, sigma as f32, 0.0];
             let fwc = c.full_well_iso100 * 100.0 / c.settings.iso;
-            p.sensor = [fwc as f32, c.read_noise_e as f32, if c.vignetting { 1.0 } else { 0.0 }, 0.0];
+            let resp = match c.response { CameraResponse::StandIn => 0.0, CameraResponse::DorfDigitalMedian => 1.0 };
+            p.sensor = [fwc as f32, c.read_noise_e as f32, if c.vignetting { 1.0 } else { 0.0 }, resp];
             p.wb = v4(c.white_balance, 0.0);
         }
         Observer::Eye(e) => {

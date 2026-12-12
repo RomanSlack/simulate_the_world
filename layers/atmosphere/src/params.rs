@@ -11,6 +11,13 @@ pub const WAVELENGTHS_NM: [f64; 3] = [630.0, 550.0, 445.0];
 /// multiple-scattering LUT carries an albedo-proportional layer instead (ADR 0016).
 pub const DEFAULT_GROUND_ALBEDO: [f32; 3] = [0.3; 3];
 
+/// Column aerosol optical depth at 550 nm of [`AtmosphereParams::natural_present_slc`]
+/// (OPAC continental clean, atmosphere-0002).
+pub const NATURAL_PRESENT_AOD550: f32 = 0.082;
+
+/// Column AOD at 550 nm of [`AtmosphereParams::natural_present_slc_clean_summer`].
+pub const CLEAN_SUMMER_AOD550: f32 = 0.050;
+
 /// Half angle of the aerosol forward peak that the delta-M truncation treats as unscattered
 /// for multiply scattered light (atmosphere-0009): within 10 deg the sky radiance a ray
 /// scatters into itself is close to its own radiance, so that scattering changes nothing.
@@ -162,6 +169,26 @@ impl AtmosphereParams {
             ozone_half_width_m: 15_000.0,
             density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
         }
+    }
+
+    /// Natural Present, clean summer (atmosphere-0013, ADR 0021 Proposed): the same OPAC
+    /// continental clean aerosol at AOD 0.050 at 550 nm, [`CLEAN_SUMMER_AOD550`]. Source:
+    /// AERONET NEON_ONAQ (40.18 N 112.45 W, remote Great Basin, no city), level 2.0 daily
+    /// means, June and July 2015 to 2025, 597 days: lower quartile 0.049 (median 0.068;
+    /// Angstrom 440-870 median 1.22, inside OPAC continental clean's 1.1 to 1.4). The
+    /// lower quartile excludes the smoke and dust episodes of today's summers; it is a
+    /// measured clean-continental state, not a pre-industrial model value.
+    pub fn natural_present_slc_clean_summer() -> Self {
+        Self { version: 4, ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550) }
+    }
+
+    /// The same aerosol type with its column optical depth at 550 nm scaled to `aod550`
+    /// (from [`NATURAL_PRESENT_AOD550`]); profile shape, phase function and single-scattering
+    /// albedo unchanged, as libRadtran's reference scales the OPAC mass profile
+    /// (atmosphere-0013). Only for presets whose aerosol is the Natural Present's.
+    pub fn with_aod550(self, aod550: f32) -> Self {
+        let k = aod550 / NATURAL_PRESENT_AOD550;
+        Self { mie_scattering: self.mie_scattering.map(|x| x * k), mie_extinction: self.mie_extinction.map(|x| x * k), ..self }
     }
 
     /// The analytic predecessor of [`Self::natural_present_slc`] (version 2: exponential

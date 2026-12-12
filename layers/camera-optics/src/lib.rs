@@ -19,4 +19,4 @@ pub mod eye;
 pub mod pass;
 pub mod photometry;
 
-pub use pass::{CameraObserver, CameraOptics, EyeObserver, GlareSource, Observer, ViewParams};
+pub use pass::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, GlareSource, Observer, ViewParams};

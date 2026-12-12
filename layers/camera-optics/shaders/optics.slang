@@ -201,6 +201,20 @@ void finish(uint3 id : SV_DispatchThreadID)
         c = min(e / fwc, 1.0); // clip at saturation
         // Standard camera response (stand-in for a measured curve, README): a shoulder
         // that puts the meter's 10.4% of saturation at 18% display, saturation at 1.
+        if (P.sensor.w > 0.5)
+        {
+            // Measured digital cameras (DoRF median of 25 curves, fit in pass.rs
+            // CameraResponse::DorfDigitalMedian): irradiance straight to the encoded value.
+            const float n = 1.0976;
+            const float kn = pow(0.2343, n);
+            // DoRF curves are normalised to their own measured range, so their irradiance
+            // scale is free: anchored so the meter's 10.4% of saturation lands on the ISO
+            // 12232 standard output (18% grey at 118 of 255): x = 1.4677 c.
+            float3 xn = pow(min(max(c, 0.0) * 1.4677, 1.0), float3(n, n, n));
+            c = xn / (xn + kn) * (1.0 + kn);
+            display_out.Store(id.xy, float4(c, 1.0));
+            return;
+        }
         c = (1.0 - exp(-1.4 * max(c, 0.0))) / (1.0 - exp(-1.4));
     }
     else
