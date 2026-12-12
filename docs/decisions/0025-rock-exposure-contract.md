@@ -48,11 +48,16 @@ The measured fact that shapes the contract: terrain's albedo pages are reflectan
    - **Acceptance gates** (lead): the stand's shadowed share of lit ground moves toward the lidar's in each cover bin (0.177, 0.332, 0.479, 0.651); rule 4 holds (class 1 mean against no forest at fixed exposure); an A/B against gallery 1106 at vv014, and per-cell tops against one constant top (5.9 m, the face mean), so the per-cell byte shows it earns its place; the measured cost of the extra load.
    - **Held (2026-12-12, forest1, agreed with rock1 and the lead):** the stand's shade model uses the form only through r / b and hc / b, so crowns sized in proportion to a measured top shade the same at any height, and this field cannot move the shade gate. The 0.405 -> 0.334 above came from crown shape. trees-conifer-0028 instead takes the crown shape measured from the CHM as a function of the measured cover (no field change). This decision is re-argued only if a crown-size test against the CHM shows the per-cell top matters visibly.
 
-10. **Mask scores from the lidar and a fitted rule** (Proposed 2026-12-12; geology-0006, terrain5, agreed with rock1 and the lead). Decision 1's masks rank each cell's 16 x 16 sub-cells by q = slope + 0.5 convexity, and exist only where terrain has level 23/21 height pages. On the Valley View owner view that covered 54% of rock pixels at Twin Peaks and 3% at Lone Peak, so the far range drew rock as smooth cell-wide blotches. On 22 held-out 2013 lidar tiles, q also placed bare ground worse than chance: within-cell IoU 0.549 against 0.564 random.
-    - **Score:** where the 2013 lidar measured the column, s = 0.8 x the measured bare share (1 m CHM at or below 0.5 m, 3 x 3 m mean) + 0.2 P. Elsewhere s = P(bare | slope, aspect, TPI 7/15/30 m, curvature 7/15/30 m), a logistic fit on the 2013 lidar with the cell's bare share as offset, so it learns placement inside a cell. Held out: within-cell IoU 0.611, calibrated within 0.03 per decile. The stored score is 8 logit(s) over the 2.4 m sub-cell (`tools/subcell_score.py`).
-    - **Heights:** the 1 m 3DEP DTMs in terrain's priority (2020 > 2023 > 2018 Central QL1 > 2013), read directly, so masks no longer need terrain's pages. Lone Peak's heights are 2018 Central QL1; terrain-0032 adds the same tiles to terrain's pages so geometry and masks share one source.
-    - **Extent:** bedrock cells with 0 < f < 1 in 40.48 to 40.74 N, 111.86 to 111.66 W (`build_rock.py --subcell`). Elsewhere the score is q, as before.
-    - **Contract:** unchanged. This is the same STWRMK02 encoding and the same thresholding to n = round(256 f), so the cell mean is f (rule 4). Only which sub-cells are rock changes.
+10. **Exact mask counts; sub-cell scores from the lidar** (Proposed 2026-12-12; geology-0006, terrain5, agreed with rock1 and the lead).
+    - **Exact counts (rule 4):** each masked cell keeps exactly n = round(256 f) rock sub-cells. A per-cell constant is added to the threshold interpolated between neighbours, so most edges still continue across cell borders. Before this, the interpolated thresholds moved each cell's count and the field mean of f by +4% (v20 build: mean absolute 0.0049 per cell; now 0.0002).
+    - **Optional sub-cell score** (`build_rock.py --subcell`, field v21, not the default):
+      - Inside the Valley View box, every cell ranks its sub-cells by one score: 0.8 x the 2013 lidar's measured bare share + 0.2 P where measured, else P(bare | slope, aspect, TPI 7/15/30 m, curvature 7/15/30 m) fitted on that lidar.
+      - Heights come from the 1 m 3DEP DTMs, so masks no longer need terrain's pages.
+      - Cells without lidar pages take their cliff share from the same 1 m DTM.
+      - Held out, P places bare ground better than q (within-cell IoU 0.611 against q 0.549 and random 0.564).
+      - It does not change the owner view: at 20 km the footprint is about one cell. At vv014 it scatters rock over grassy bare ground, where q gave outcrop patches.
+      - So q stays the default ranking until a label for rock itself (not only bare ground) is available.
+    - **Contract:** unchanged (STWRMK02).
 
 ## Amendment 1 (Accepted 2026-12-12 with trees-conifer-0024; forest1, agreed with rock1 and the lead): rest class 1 composite
 
