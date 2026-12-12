@@ -33,7 +33,7 @@ def load_model(path):
     return [np.asarray(k) for k in z["knots"]], z["w"], float(z["b"])
 
 
-def tile_score(arg, model, measured=True):
+def tile_score(arg, model, measured=True, rank="p"):
     """1 m score S over the tile plus margin (rows north to south), its ux0, uy1, and the measured share."""
     path = f"{D}/{arg}.npz"
     lab = None
@@ -43,10 +43,23 @@ def tile_score(arg, model, measured=True):
             lab, dtm, ux0, uy1 = z, z["dtm"], float(z["ux0"]), float(z["uy1"])
     if lab is None:
         ux0, uy1, n = labmod.grid(arg)
-        dtm = labmod.read_dtm(ux0, uy1, n, labmod.FEATURE_ORDER)
+        cache = os.environ.get("STW_SUBCELL_DTM_CACHE", "")
+        cp = f"{cache}/{arg}.npy"
+        if cache and os.path.exists(cp):
+            dtm = np.load(cp)
+        else:
+            dtm = labmod.read_dtm(ux0, uy1, n, labmod.FEATURE_ORDER)
+            if cache:
+                os.makedirs(cache, exist_ok=True)
+                np.save(cp + f".{os.getpid()}.npy", dtm)
+                os.replace(cp + f".{os.getpid()}.npy", cp)
     if not np.isfinite(dtm).any():
         return None
-    F, _, ok = fitmod.features(dtm)
+    F, q, ok = fitmod.features(dtm)
+    if rank == "q":  # control: rock1's q (degrees) from the same 1 m DTM, masks extended everywhere
+        S = uniform_filter(q.astype(np.float64), 3).astype(np.float32)
+        S[~ok] = np.nan
+        return S, ux0, uy1, 0.0
     knots, w, b = model
     n = dtm.shape[0]
     P = fitmod.predict(fitmod.basis(F.reshape(-1, F.shape[-1]), knots), w, b).reshape(n, n)
@@ -67,8 +80,8 @@ def tile_score(arg, model, measured=True):
 
 
 def _work(args):
-    arg, keys, E, N, model_path, measured = args
-    r = tile_score(arg, load_model(model_path), measured)
+    arg, keys, E, N, model_path, measured, rank = args
+    r = tile_score(arg, load_model(model_path), measured, rank)
     if r is None:
         return arg, keys, None, 0.0
     S, ux0, uy1, msh = r
@@ -77,7 +90,7 @@ def _work(args):
     return arg, keys, v.reshape(-1, 16, 16), msh
 
 
-def score_cells(face, ci0, cj0, cells, model_path, measured=True, workers=16, log=print):
+def score_cells(face, ci0, cj0, cells, model_path, measured=True, workers=16, log=print, rank="p"):
     """cells: array [k][2] of box-relative (cj, ci) at level 18. Returns {(cj, ci): q16}."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../terrain/tools"))
     from build_pages import cell_latlon
@@ -100,7 +113,7 @@ def score_cells(face, ci0, cj0, cells, model_path, measured=True, workers=16, lo
         sla, slo = cell_latlon(face, 22, I.ravel(), J.ravel())
         a83, b83, _, _ = itrf_to_nad.transform(slo, sla, np.full(sla.shape, 2500.0), np.full(sla.shape, EPOCH))
         e, nn = nad_to_utm.transform(a83, b83)
-        jobs.append((f"{t[0]}_{t[1]}", k, e, nn, model_path, measured))
+        jobs.append((f"{t[0]}_{t[1]}", k, e, nn, model_path, measured, rank))
     out, msum, nt = {}, 0.0, 0
     with ProcessPoolExecutor(workers) as ex:
         for arg, k, v, msh in ex.map(_work, jobs):

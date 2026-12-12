@@ -65,6 +65,8 @@ def read_dtm(ux0, uy1, n, order):
             a[(a < -1e4) | (a > 1e4)] = np.nan
             m = np.isnan(out) & np.isfinite(a)
             out[m] = a[m]
+            if np.isfinite(out).all():
+                return out
     return out
 
 
