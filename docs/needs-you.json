@@ -4,7 +4,7 @@
     {
       "id": "runpod-topup",
       "title": "Top up the Runpod balance (cloud GPU pod)",
-      "why": "The L40S pod (about $1.09/h) runs builds, tests and benches for every agent. Balance was $10.58 at 17:05 on 2026-12-11, roughly 9 hours; at $0 the pod stops and running agent work fails.",
+      "why": "The L40S pod (about $1.09/h) runs builds, tests and benches for every agent. Balance was $10.58 on 2026-12-11 evening; the pod is now stopped (only its 100 GB disk bills), so top up before the next multi-agent session.",
       "do": "Add credit at runpod.io (Billing). Or tell the lead to stop the pod when idle.",
       "drop": "runpod-topup",
       "need_files": 0
