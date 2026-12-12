@@ -551,7 +551,8 @@ impl TreesBroadleaf {
             enu_n: v4(p.enu.y_axis),
             enu_u: v4(p.enu.z_axis),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
-            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
+            // w: crown-lighting terms switched off (A/B, `STW_TREE_EXP` bits, broadleaf.slang `exp_off`).
+            sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], std::env::var("STW_TREE_EXP").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
             // x: `STW_TREE_DEBUG=1` draws every tree flat red in the sky term (a tree mask
             // for crown measurements, tools/crown_stats.py).

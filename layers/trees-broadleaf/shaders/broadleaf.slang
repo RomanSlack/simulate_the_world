@@ -11,7 +11,7 @@ struct Frame
     float4 enu_n;
     float4 enu_u;
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
-    float4 sun_w;       // rgb: terrain's direct weight S
+    float4 sun_w;       // rgb: terrain's direct weight S; w: crown-lighting terms off (A/B bits, exp_off)
     float4 sky_w;       // rgb: terrain's sky weight K
     float4 misc;        // x: 1 = debug flat red in the sky term (tree mask, STW_TREE_DEBUG); y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
 };
@@ -119,6 +119,81 @@ float crown_path(Arch a, float3 p, float3 d)
     float t1 = (-B - s) / (2.0 * A);
     float t2 = (-B + s) / (2.0 * A);
     return max(max(t2, 0.0) - max(t1, 0.0), 0.0);
+}
+
+// Crown-lighting terms switched off for A/B runs (STW_TREE_EXP bits): 1 specular prefilter
+// by lobe widening, 2 sunflecks per card (card centre, card-footprint prefilter), 4 clump
+// self-shadow, 8 crown sky visibility, 16 hotspot, 32 sky sheen from the GGX environment BRDF.
+bool exp_off(uint bit)
+{
+    return (uint(fr.sun_w.w) & bit) != 0u;
+}
+
+// Centre of the planar card under this fragment (archetype space), from the screen
+// derivatives of lp and uv (both affine on the card), so a whole card shares one light
+// decision. Call before any discard.
+float3 card_centre(float3 lp, float2 uv)
+{
+    float2 u1 = ddx(uv);
+    float2 u2 = ddy(uv);
+    float3 p1 = ddx(lp);
+    float3 p2 = ddy(lp);
+    float det = u1.x * u2.y - u2.x * u1.y;
+    if (abs(det) < 1e-14)
+        return lp;
+    float3 pu = (p1 * u2.y - p2 * u1.y) / det;
+    float3 pv = (p2 * u1.x - p1 * u2.x) / det;
+    return lp - pu * (uv.x - 0.5) - pv * (uv.y - 0.5);
+}
+
+// Foliage clumps (shoots and branchlets, clumping index 0.6 to 0.8: trees-broadleaf README):
+// spheres of radius 0.75 cell on a jittered 1.5 m grid in archetype space (nearest of the 8
+// surrounding centres). Returns the sun transmittance through the clump from point c,
+// exp(-tau L) with optical radius CLUMP_TAU, divided by its mean over the clump (0.425 for
+// tau 1.2, Monte Carlo over uniform points and directions; isotropic within 0.002), so
+// the crown-scale transmittance keeps its mean where it is not clamped.
+static const float CLUMP_M = 1.5;
+static const float CLUMP_TAU = 1.2;
+static const float CLUMP_MEAN = 0.425;
+
+float clump_sun(float3 c, float3 s, uint seed)
+{
+    float3 g = c / CLUMP_M;
+    float3 base = floor(g - 0.5);
+    float best = 1e9;
+    float3 bq = float3(0.0, 0.0, 0.0);
+    for (int i = 0; i < 8; i++)
+    {
+        float3 cell = base + float3(float(i & 1), float((i >> 1) & 1), float((i >> 2) & 1));
+        int3 ci = int3(cell);
+        uint hc = hash(uint(ci.x) * 73856093u ^ uint(ci.y) * 19349663u ^ uint(ci.z) * 83492791u ^ seed);
+        float3 ctr = cell + 0.5 + (float3(h01(hc), h01(hc + 1u), h01(hc + 2u)) - 0.5) * 0.5;
+        float3 d = g - ctr;
+        float dd = dot(d, d);
+        if (dd < best)
+        {
+            best = dd;
+            bq = d;
+        }
+    }
+    float3 q = bq / 0.75;
+    float r = length(q);
+    q *= min(1.0, 0.98 / max(r, 1e-6));
+    float b = dot(q, s);
+    float L = -b + sqrt(max(b * b - (dot(q, q) - 1.0), 0.0));
+    return exp(-CLUMP_TAU * L) / CLUMP_MEAN;
+}
+
+// Sky visibility through the crown at p: transmittance towards the zenith (weight 2) and
+// four directions at 45 degrees elevation, averaged (a cosine-weighted sky in 6 samples).
+float crown_sky(Arch a, float3 p, float k)
+{
+    float t = 2.0 * exp(-k * crown_path(a, p, float3(0.0, 0.0, 1.0)));
+    t += exp(-k * crown_path(a, p, float3(0.7071, 0.0, 0.7071)));
+    t += exp(-k * crown_path(a, p, float3(-0.7071, 0.0, 0.7071)));
+    t += exp(-k * crown_path(a, p, float3(0.0, 0.7071, 0.7071)));
+    t += exp(-k * crown_path(a, p, float3(0.0, -0.7071, 0.7071)));
+    return t / 6.0;
 }
 
 // Half width of a leaf blade (in leaf lengths) at x in [0, 1] from base to tip.
@@ -315,6 +390,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     Spec s = specs[uint(a.crown_r.w)];
     uint shape = uint(s.refl.w);
     float fw = max(length(fwidth(i.uv)), 1e-5);
+    float3 cc = exp_off(2u) ? i.lp : card_centre(i.lp, i.uv);
+    float fp = length(fwidth(i.lp)); // archetype metres per pixel
     bool spray = shape == 4u;
     uint cost = uint(fr.misc.z);
     if (spray && (cost & 4u) != 0u)
@@ -360,15 +437,33 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float2 inv = float2(i.rot.x, -i.rot.y);
     float3 sl = yaw(fr.sun.xyz, inv);
     float k = a.crown_c.w;
-    float tmean = exp(-k * crown_path(a, i.lp, sl));
+    float lsun = crown_path(a, cc, sl);
+    float tmean = exp(-k * lsun);
+    float3 v = -normalize(i.wp);
+    // Clump self-shadow: each clump's sunward side lit, its far side in its own shade.
+    // Prefiltered to the crown mean once a clump is under about a pixel (ADR 0010).
+    float tcard = tmean;
+    if (!exp_off(4u))
+        tcard = lerp(saturate(tmean * clump_sun(cc, sl, i.seed)), tmean, smoothstep(0.4, 1.0, fp / CLUMP_M));
+    // Hotspot (shadow hiding): looking along the sun, the leaves we see are the ones the
+    // sun sees, P(lit | seen) = t^(1 - h), h = exp(-xi L / l), xi the angle between the
+    // view and sun directions, L the sun path in the crown, l = 0.8 m the gap (clump) size.
+    if (!exp_off(16u))
+    {
+        float xi = acos(clamp(dot(v, fr.sun.xyz), -1.0, 1.0));
+        tcard = pow(max(tcard, 1e-4), 1.0 - exp(-xi * max(lsun, 0.05) / 0.8));
+    }
     // Sunflecks: the crown is clumped, so a shoot (card) is either in a gap of the
-    // canopy above it (full sun) or behind leaves (umbra), with probability tmean of
-    // being lit. Same mean as the smooth Beer-Lambert value, which takes over once a
-    // card is under a few pixels (prefilter, ADR 0010).
-    float lit = h01(hash(i.meta * 747796405u + i.seed)) < tmean ? 1.0 : 0.04;
-    float tsun = lerp(lit, tmean, fade);
-    float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
-    float ao = 0.45 + 0.55 * tup;
+    // canopy above it (full sun) or behind leaves (umbra), with probability tcard of
+    // being lit. Same mean as the smooth value, which takes over once the card (not the
+    // leaf) is under about a pixel (prefilter, ADR 0010).
+    float lit = h01(hash(i.meta * 747796405u + i.seed)) < tcard ? 1.0 : 0.04;
+    float tsun = exp_off(2u) ? lerp(lit, tmean, fade) : lerp(lit, tcard, smoothstep(0.6, 1.5, fw));
+    float ao;
+    if (exp_off(8u))
+        ao = 0.45 + 0.55 * exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
+    else
+        ao = 0.15 + 0.85 * crown_sky(a, cc, k); // 0.15: light scattered by the crown's own leaves
 
     // Colour: per tree, per card and per leaf variation; a lighter midrib.
     float vt = 0.85 + 0.3 * h01(i.seed);
@@ -379,7 +474,6 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     refl *= 1.0 + 0.25 * rib;
     float3 trans = s.trans.rgb * vt * vl;
     float3 l = fr.sun.xyz;
-    float3 v = -normalize(i.wp);
     // Cuticle specular (GGX, alpha 0.25, F0 0.04): the sheen of sunlit leaves. In
     // shade units (albedo x S x n.l is radiance / pi), so the BRDF is scaled by pi.
     float nl_s = max(dot(nl, l), 0.0);
@@ -391,13 +485,31 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     // needles (1 - p, p the shoot's recollision probability 0.47, near.rs SHOOT_RECOLLISION).
     float alpha_s = spray ? 0.6 : 0.25;
     float a2 = alpha_s * alpha_s;
+    // Prefilter (ADR 0010, Toksvig): the per-leaf normal jitter (0.9 x uniform +-0.5 per
+    // axis, slope variance about 0.135 per axis) fades out with `fade`, so its variance
+    // moves into the lobe (alpha^2 + 2 sigma^2) and the sheen keeps its energy.
+    if (!exp_off(1u) && !spray)
+        a2 += 0.27 * fade;
     float dd = nh * nh * (a2 - 1.0) + 1.0;
     float D = a2 / (3.14159265 * dd * dd);
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(hv, v), 0.0), 5.0);
-    float kg = 0.5 * alpha_s; // Smith-Schlick k = alpha / 2
+    float kg = 0.5 * sqrt(a2); // Smith-Schlick k = alpha / 2
     float G = (nl_s / (nl_s * (1.0 - kg) + kg)) * (nv / (nv * (1.0 - kg) + kg));
-    float spec = 3.14159265 * D * F * G / (4.0 * nv + 1e-4) * (1.0 - 0.6 * fade) * (spray ? 1.0 - 0.47 : 1.0);
-    float fsky = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
+    float spec = 3.14159265 * D * F * G / (4.0 * nv + 1e-4) * (exp_off(1u) || spray ? 1.0 - 0.6 * fade : 1.0) * (spray ? 1.0 - 0.47 : 1.0);
+    // Sky reflected by the cuticle: the split-sum environment BRDF of GGX at this
+    // roughness (Karis 2014 analytic fit, F0 0.04), which keeps the shadowing and masking
+    // of a rough surface at grazing; the older Schlick sheen (0.6 x Schlick, no masking)
+    // reflected up to 0.6 of the sky at grazing and turned crowns blue-green.
+    float fsky;
+    if (exp_off(32u))
+        fsky = 0.6 * (0.05 + 0.95 * pow(1.0 - nv, 5.0));
+    else
+    {
+        float4 r4 = sqrt(sqrt(a2)) * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
+        float a004 = min(r4.x * r4.x, exp2(-9.28 * nv)) * r4.x + r4.y;
+        float2 ab = float2(-1.04, 1.04) * a004 + r4.zw;
+        fsky = 0.04 * ab.x + ab.y;
+    }
     float t_spec = 1.0, t_sheen = 1.0, t_tr = 1.0, t_ref = 1.0, t_sky = 1.0;
     if (spray)
     {
@@ -410,7 +522,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         t_sky = (off & 32u) != 0u ? 0.0 : 1.0;
     }
     float3 direct = fr.sun_w.rgb * tsun * (t_ref * refl * max(dot(n, l), 0.0) + t_tr * trans * max(-dot(nc, l), 0.0) + t_spec * spec);
-    float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * ground_bounce(n) * (refl + 0.5 * trans)) * ao;
+    float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * fsky) + t_sky * ground_bounce(n) * (refl + 0.5 * trans)) * ao;
     if (fr.misc.x > 0.0)
         return pack(float3(0.0, 0.0, 0.0), float3(fr.misc.x, 0.0, 0.0) * dot(fr.sky_w.rgb + fr.sun_w.rgb, float3(1.0, 1.0, 1.0)));
     return pack(direct, sky);
