@@ -32,4 +32,5 @@ Candidates (sizes by allocation):
   - terrain-crack-bench (cracks, uncovered, pops);
   - `terrain` p99 on the live dive (L40S, exclusive lock);
   - missing and near-missing counters through the spin.
+- Determinism (added 2026-12-12 by the lead, from terrain-0028): frame content must not depend on readback timing beyond the fade window. Today it does: which clusters hold a normal tile while the pool is short depends on when read-backs land, so two identical vv014 runs differ in 3.7% of pixels (more than 4 codes). Trimmed caps must not make this worse, and the tile assignment must be fixed so that two identical runs of the vv014 still and the Dive stills match within the fade window. Repro: render the vv014 still twice (`out/l10/run.sh` in terrain-0028's notes) and diff.
 - experiments.jsonl, README log, journal.
