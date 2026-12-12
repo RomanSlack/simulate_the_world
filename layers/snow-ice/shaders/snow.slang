@@ -66,7 +66,7 @@ struct SnowFrame
 // emergent tuft per cell, packed (height 2 mm) << 22 | (radius 1 cm) << 16 | (x 1/256) << 8 | y.
 [[vk::binding(7, 0)]] StructuredBuffer<uint> emergent;
 
-[[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> drift_out; // r: height (rgba16f: filterable and a core storage format)
+[[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> drift_out; // r: height (rgba16f: filterable, write-only storage is core)
 [[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
 [[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
 
@@ -124,7 +124,7 @@ void drift_bake_cs(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= uint2(dn, dn)))
         return;
     float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
-    drift_out[id.xy] = float4(drift_height(x), 0.0, 0.0, 0.0);
+    drift_out.Store(id.xy, float4(drift_height(x), 0.0, 0.0, 0.0));
 }
 
 float3 rel_at(int2 px, uint2 size)
