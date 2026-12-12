@@ -109,6 +109,15 @@ pub struct Grain {
     pub rot: [f64; 2],
 }
 
+/// Edge rounding (terrain-micro-0005, shader `EDGE_K`): faces meet through a quadratic
+/// smooth minimum of this width (shape units); concave, and never above the hard minimum.
+const EDGE_K: f64 = 0.08;
+
+fn smin(a: f64, b: f64) -> f64 {
+    let h = (EDGE_K - (a - b).abs()).max(0.0);
+    a.min(b) - h * h / (4.0 * EDGE_K)
+}
+
 const FACET_DIRS: [[f64; 2]; 5] = [[1.0, 0.0], [0.309, 0.951], [-0.809, 0.588], [-0.809, -0.588], [0.309, -0.951]];
 
 /// Shape height in units of the grain's height scale; < -1 outside the outline.
@@ -131,9 +140,9 @@ pub fn grain_shape(oc: &OctaveConst, gh: u32, h2: u32, q: [f64; 2]) -> f64 {
             let k = k as u32;
             let g = 0.9 + 1.6 * b8(h4, k & 3);
             let t = 0.85 + 0.3 * b8(h3, (k + 2) & 3);
-            hp = hp.min(t + g * 0.25 - g * (v[0] * fd[0] + v[1] * fd[1]));
+            hp = smin(hp, t + g * 0.25 - g * (v[0] * fd[0] + v[1] * fd[1]));
         }
-        dome = mix(dome, (dome * 1.25).min(hp), ang);
+        dome = mix(dome, smin(dome * 1.25, hp), ang);
     }
     if oc.kind == Kind::Crumb as u32 {
         dome *= 0.85 + 0.15 * (v[0] * (b8(h3, 0) - 0.5) + v[1] * (b8(h3, 1) - 0.5)) * 4.0;

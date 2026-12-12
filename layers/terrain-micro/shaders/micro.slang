@@ -84,6 +84,71 @@ float vnoise(float2 p, uint seed) {
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 }
 
+// 3D value noise in [-0.5, 0.5] with its gradient (per unit of p), quintic fade
+// (terrain-micro-0005). Lattice values from integer hashes; zero mean.
+float4 vnoise3g(float3 p, uint seed) {
+    float3 i = floor(p);
+    float3 f = p - i;
+    int3 c = int3(i);
+    float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float v[8];
+    for (uint k = 0; k < 8u; k++) {
+        int3 o = int3(int(k & 1u), int((k >> 1) & 1u), int(k >> 2));
+        uint hk = lowbias32(seed ^ (uint(c.x + o.x) * 0x8DA6B343u) ^ (uint(c.y + o.y) * 0xD8163841u) ^ (uint(c.z + o.z) * 0xCB1AB31Fu));
+        v[k] = u01(hk) - 0.5;
+    }
+    float x00 = lerp(v[0], v[1], u.x), x10 = lerp(v[2], v[3], u.x);
+    float x01 = lerp(v[4], v[5], u.x), x11 = lerp(v[6], v[7], u.x);
+    float y0 = lerp(x00, x10, u.y), y1 = lerp(x01, x11, u.y);
+    float val = lerp(y0, y1, u.z);
+    float dx = lerp(lerp(v[1] - v[0], v[3] - v[2], u.y), lerp(v[5] - v[4], v[7] - v[6], u.y), u.z) * du.x;
+    float dy = lerp(x10 - x00, x11 - x01, u.z) * du.y;
+    float dz = (y1 - y0) * du.z;
+    return float4(val, dx, dy, dz);
+}
+
+// Rock surface texture (terrain-micro-0005), in the block's own frame so it stays on the
+// block: p = rotated offset from its centre (m) and its height (m). Returns (albedo factor,
+// relief gradient xy in ENU per metre). Every term is zero-mean noise faded in from 4 to 2
+// footprints (ADR 0010: no shimmer, rule 4: the block's mean albedo and slope hold), so the
+// statistics tables (built from the untextured CPU twin) stay valid.
+//   speckle and chips: one 3D noise per octave, 32 mm down to 0.5 mm (mineral grains 0.5
+//     to 5 mm, materials README): the value modulates albedo, the gradient is relief of
+//     height 0.15 x the cell
+//   bedding bands: 3 to 30 mm, one plane per block (siltstone and shale stronger)
+float3 rock_tex(uint o, Grain g, float2 x, float hm, float foot, uint li) {
+    float2 rel = x - g.ctr;
+    float2 lr = float2(g.rot.x * rel.x + g.rot.y * rel.y, -g.rot.y * rel.x + g.rot.x * rel.y);
+    float3 p = float3(lr, hm);
+    uint sd = lowbias32(g.id ^ 0x5BD1E995u);
+    float fac = 0.0;
+    float2 grad = float2(0.0, 0.0);
+    // one noise evaluation per octave serves both: its value is mineral speckle, its
+    // gradient the chips (height 0.15 x the cell)
+    float c = 0.032;
+    for (uint k = 0; k < 7u; k++) {
+        float w = saturate((c / foot - 2.0) * 0.5);
+        if (w > 0.0) {
+            float4 nz = vnoise3g(p / c, sd + k * 0x9E3779B9u);
+            fac += w * 0.22 * nz.x;
+            float2 gl = nz.yz * 0.15;
+            grad += w * float2(g.rot.x * gl.x - g.rot.y * gl.y, g.rot.y * gl.x + g.rot.x * gl.y);
+        }
+        c *= 0.5;
+    }
+    // bedding: a plane per block, tilted up to about 35 deg from the block's base
+    float3 bn = normalize(float3(b8(sd, 0u) - 0.5, b8(sd, 1u) - 0.5, 1.2));
+    float lam = 0.003 * exp2(3.3 * b8(sd, 2u));
+    float wb = saturate((lam / foot - 4.0) * 0.25);
+    float bamp = li == 3u ? 0.10 : 0.2;
+    if (wb > 0.0) {
+        float warp = vnoise3g(p / (6.0 * lam), sd ^ 77u).x * 2.0;
+        fac += wb * bamp * sin(6.2831853 * (dot(p, bn) / lam + warp));
+    }
+    return float3(max(1.0 + fac, 0.2), grad);
+}
+
 // cost counters (debug mode, FrameOpts::count): grain-function evaluations per pixel
 static uint n_march;
 static uint n_bisect;
@@ -101,6 +166,17 @@ struct Grain {
 };
 
 static const float2 FACET_DIRS[5] = { float2(1.0, 0.0), float2(0.309, 0.951), float2(-0.809, 0.588), float2(-0.809, -0.588), float2(0.309, -0.951) };
+// Edge rounding (terrain-micro-0005): the faces of a block meet through a quadratic
+// smooth minimum of width EDGE_K (shape units) instead of a hard crease. smin is concave
+// and nondecreasing in each argument, so the shape stays concave (Newton in `trace`)
+// and never exceeds the hard minimum (the shell bound shmax holds).
+static const float EDGE_K = 0.08;
+// smooth minimum and the weight of a in it (d smin / d a)
+float2 smin_w(float a, float b) {
+    float d = a - b;
+    float h = max(EDGE_K - abs(d), 0.0);
+    return float2(min(a, b) - h * h / (4.0 * EDGE_K), clamp(0.5 - d / (2.0 * EDGE_K), 0.0, 1.0));
+}
 
 float grain_shape(Oct od, uint gh, uint h2, float2 q) {
     uint h3 = lowbias32(gh ^ 0x68E31DA4u);
@@ -118,9 +194,9 @@ float grain_shape(Oct od, uint gh, uint h2, float2 q) {
         for (uint k = 0; k < nf; k++) {
             float g = 0.9 + 1.6 * b8(h4, k & 3u);
             float t = 0.85 + 0.3 * b8(h3, (k + 2u) & 3u);
-            hp = min(hp, t + g * 0.25 - g * dot(v, FACET_DIRS[k]));
+            hp = smin_w(hp, t + g * 0.25 - g * dot(v, FACET_DIRS[k])).x;
         }
-        dome = lerp(dome, min(dome * 1.25, hp), ang);
+        dome = lerp(dome, smin_w(dome * 1.25, hp).x, ang);
     }
     if (kind == KIND_CRUMB) {
         dome *= 0.85 + 0.15 * (v.x * (b8(h3, 0u) - 0.5) + v.y * (b8(h3, 1u) - 0.5)) * 4.0;
@@ -204,11 +280,14 @@ float3 grain_shape_g(Oct od, uint gh, uint h2, float2 q) {
             float g = 0.9 + 1.6 * b8(h4, k & 3u);
             float t = 0.85 + 0.3 * b8(h3, (k + 2u) & 3u);
             float pk = t + g * 0.25 - g * dot(v, FACET_DIRS[k]);
-            if (pk < hp) { hp = pk; gp = -g * FACET_DIRS[k]; }
+            float2 sw = smin_w(hp, pk);
+            hp = sw.x;
+            gp = sw.y * gp - (1.0 - sw.y) * g * FACET_DIRS[k];
         }
         float d125 = dome * 1.25;
-        float mm = d125 < hp ? d125 : hp;
-        float2 gm = d125 < hp ? 1.25 * gd : gp;
+        float2 sm = smin_w(d125, hp);
+        float mm = sm.x;
+        float2 gm = sm.y * 1.25 * gd + (1.0 - sm.y) * gp;
         dome = lerp(dome, mm, ang);
         gd = lerp(gd, gm, ang);
     }
@@ -644,10 +723,24 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
                 float3 xh = r.dir * h.t;
                 float e = max(h.t * r.pixang, 1e-3 * octs[o].a.x);
                 float w = r.steep;
-                float dhx = w * (grain_h(o, h.g, xh.xy + float2(e, 0.0)) - grain_h(o, h.g, xh.xy - float2(e, 0.0))) / (2.0 * e);
+                float hxp = grain_h(o, h.g, xh.xy + float2(e, 0.0));
+                float hxm = grain_h(o, h.g, xh.xy - float2(e, 0.0));
+                float dhx = w * (hxp - hxm) / (2.0 * e);
                 float dhy = w * (grain_h(o, h.g, xh.xy + float2(0.0, e)) - grain_h(o, h.g, xh.xy - float2(0.0, e))) / (2.0 * e);
-                nrm = normalize(float3(nb.x / nb.z - dhx, nb.y / nb.z - dhy, 1.0));
                 alb = grain_albedo(o, h.g, xh.xy);
+                if (uint(octs[o].b.z) == KIND_ROCK) {
+                    uint li = 0u;
+                    float u = rnd(h.g.id, 70u);
+                    for (uint q = 0; q < F.iflags.z; q++) { if (u >= rc[q].w) li = q + 1u; }
+                    // footprint on the face: stretched by the incidence (as materials)
+                    float3 n0 = normalize(float3(nb.x / nb.z - dhx, nb.y / nb.z - dhy, 1.0));
+                    float ft = max(h.t * r.pixang, 1e-6) / max(abs(dot(n0, r.dir)), 0.2);
+                    float3 tx = rock_tex(o, h.g, xh.xy, 0.5 * (hxp + hxm), ft, li);
+                    alb *= tx.x;
+                    dhx += w * tx.y;
+                    dhy += w * tx.z;
+                }
+                nrm = normalize(float3(nb.x / nb.z - dhx, nb.y / nb.z - dhy, 1.0));
             }
             vis = 1.0;
         } else if (h.top < 0) {
