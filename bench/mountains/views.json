@@ -1,0 +1,574 @@
+{
+ "vv009": {
+  "photo": "refs/valley-view/photos/vv009.jpg",
+  "about": "Draper, 370 m ENE of the FrontRunner station, looking ENE (60 deg true) at the Twin Peaks / Broads Fork granite (17 km) with Mount Raymond at left (23 km); Lone Peak (86 deg) and Olympus (36 deg) are outside the frame. Sony DSC-H300 10.8 mm, EXIF 2016-07-06 14:36:29 (camera local time, taken as MDT); primary reference (lead, 2026-12-12)",
+  "utc": "2016-07-06T20:36:29",
+  "region": [
+   [
+    0,
+    0
+   ],
+   [
+    1920,
+    0
+   ],
+   [
+    1920,
+    300
+   ],
+   [
+    0,
+    300
+   ]
+  ],
+  "exclude": [
+   [
+    [
+     0,
+     270
+    ],
+    [
+     40,
+     265
+    ],
+    [
+     60,
+     300
+    ],
+    [
+     0,
+     300
+    ]
+   ],
+   [
+    [
+     270,
+     245
+    ],
+    [
+     320,
+     200
+    ],
+    [
+     360,
+     195
+    ],
+    [
+     400,
+     235
+    ],
+    [
+     430,
+     200
+    ],
+    [
+     460,
+     160
+    ],
+    [
+     540,
+     155
+    ],
+    [
+     600,
+     190
+    ],
+    [
+     640,
+     200
+    ],
+    [
+     670,
+     260
+    ],
+    [
+     700,
+     280
+    ],
+    [
+     700,
+     300
+    ],
+    [
+     270,
+     300
+    ]
+   ],
+   [
+    [
+     680,
+     280
+    ],
+    [
+     800,
+     270
+    ],
+    [
+     880,
+     255
+    ],
+    [
+     1000,
+     262
+    ],
+    [
+     1240,
+     265
+    ],
+    [
+     1240,
+     300
+    ],
+    [
+     680,
+     300
+    ]
+   ],
+   [
+    [
+     925,
+     210
+    ],
+    [
+     1015,
+     210
+    ],
+    [
+     1015,
+     270
+    ],
+    [
+     925,
+     270
+    ]
+   ],
+   [
+    [
+     1235,
+     240
+    ],
+    [
+     1260,
+     160
+    ],
+    [
+     1300,
+     140
+    ],
+    [
+     1340,
+     200
+    ],
+    [
+     1360,
+     120
+    ],
+    [
+     1400,
+     70
+    ],
+    [
+     1440,
+     50
+    ],
+    [
+     1480,
+     60
+    ],
+    [
+     1520,
+     140
+    ],
+    [
+     1545,
+     200
+    ],
+    [
+     1580,
+     195
+    ],
+    [
+     1620,
+     200
+    ],
+    [
+     1660,
+     170
+    ],
+    [
+     1700,
+     80
+    ],
+    [
+     1760,
+     40
+    ],
+    [
+     1840,
+     40
+    ],
+    [
+     1920,
+     60
+    ],
+    [
+     1920,
+     300
+    ],
+    [
+     1235,
+     300
+    ]
+   ],
+   [
+    [
+     1240,
+     0
+    ],
+    [
+     1430,
+     0
+    ],
+    [
+     1430,
+     30
+    ],
+    [
+     1240,
+     30
+    ]
+   ]
+  ],
+  "sky_max_row": 230,
+  "resect": "--cols 0 790 --max-row 230 -- --focal-mm 10.8 --sensor-mm 6.17 --box 421500 425500 4481000 4490000 --target 436051 4486525 --target-px 800 0 --step 500 --rmax 25000 --az-step 0.05 --free-focal",
+  "pose": {
+   "e": 423700.0,
+   "n": 4485750.0,
+   "hag": 1.7,
+   "heading_grid": 60.98,
+   "pitch": -5.85,
+   "z_ground": 1348.93,
+   "focal_px": 3360.8,
+   "median_px": 3.93,
+   "p90_px": 14.5,
+   "lat": 40.518969,
+   "lon": -111.900714,
+   "heading_true": 60.395,
+   "roll": 0.0,
+   "fov_v_deg": 24.184,
+   "source": "bench/mountains/resect_global.py, 50 m grid within 800 m of Draper FrontRunner station (Commons caption: 'on the tracks east of the Draper station'); roll fixed 0. The unconstrained best (E 425250 N 4485700, 4.6 px) put a foothill on the skyline: wrong, rejected by the horizon overlay; hag 1.7 m (standing) chosen over the 6 m best (3.83 px): the fit cannot tell them apart"
+  },
+  "size": [
+   1920,
+   1440
+  ],
+  "sky_mode": "haze",
+  "sky_cols": [
+   0,
+   790
+  ]
+ },
+ "vv001": {
+  "photo": "refs/valley-view/photos/vv001.jpg",
+  "about": "West Jordan City Center station looking ENE (70 deg true) at Mount Olympus (15 km) and Mount Raymond (20 km); Twin Peaks (94 deg) is outside the frame. Sony DSC-H2, EXIF 19.2 mm (fits as 1.10x that), EXIF 2015-07-05 17:21:50 (camera local time, taken as MDT); second reference (lead, 2026-12-12)",
+  "utc": "2015-07-05T23:21:50",
+  "size": [
+   2816,
+   2112
+  ],
+  "sky_mode": "blue",
+  "region": [
+   [
+    0,
+    0
+   ],
+   [
+    2816,
+    0
+   ],
+   [
+    2816,
+    960
+   ],
+   [
+    0,
+    960
+   ]
+  ],
+  "exclude": [
+   [
+    [
+     930,
+     0
+    ],
+    [
+     1040,
+     0
+    ],
+    [
+     1040,
+     1500
+    ],
+    [
+     930,
+     1500
+    ]
+   ],
+   [
+    [
+     1110,
+     320
+    ],
+    [
+     1210,
+     320
+    ],
+    [
+     1210,
+     1400
+    ],
+    [
+     1110,
+     1400
+    ]
+   ],
+   [
+    [
+     700,
+     470
+    ],
+    [
+     950,
+     470
+    ],
+    [
+     950,
+     620
+    ],
+    [
+     700,
+     620
+    ]
+   ],
+   [
+    [
+     1170,
+     370
+    ],
+    [
+     1650,
+     370
+    ],
+    [
+     1650,
+     610
+    ],
+    [
+     1170,
+     610
+    ]
+   ],
+   [
+    [
+     1890,
+     420
+    ],
+    [
+     2130,
+     420
+    ],
+    [
+     2130,
+     820
+    ],
+    [
+     1890,
+     820
+    ]
+   ],
+   [
+    [
+     2190,
+     720
+    ],
+    [
+     2816,
+     370
+    ],
+    [
+     2816,
+     1500
+    ],
+    [
+     2190,
+     1500
+    ]
+   ],
+   [
+    [
+     0,
+     790
+    ],
+    [
+     230,
+     790
+    ],
+    [
+     230,
+     1000
+    ],
+    [
+     0,
+     1000
+    ]
+   ],
+   [
+    [
+     470,
+     730
+    ],
+    [
+     950,
+     730
+    ],
+    [
+     950,
+     1000
+    ],
+    [
+     470,
+     1000
+    ]
+   ],
+   [
+    [
+     370,
+     730
+    ],
+    [
+     450,
+     730
+    ],
+    [
+     450,
+     1000
+    ],
+    [
+     370,
+     1000
+    ]
+   ],
+   [
+    [
+     1210,
+     650
+    ],
+    [
+     1330,
+     650
+    ],
+    [
+     1330,
+     1000
+    ],
+    [
+     1210,
+     1000
+    ]
+   ],
+   [
+    [
+     1520,
+     730
+    ],
+    [
+     1620,
+     730
+    ],
+    [
+     1620,
+     1000
+    ],
+    [
+     1520,
+     1000
+    ]
+   ],
+   [
+    [
+     1720,
+     670
+    ],
+    [
+     1800,
+     670
+    ],
+    [
+     1800,
+     1000
+    ],
+    [
+     1720,
+     1000
+    ]
+   ]
+  ],
+  "resect": "--cols 1380 2816 --max-row 700 -- --focal-mm 19.2 --sensor-mm 5.76 --box 418500 423000 4493000 4498500 --target 439924 4494042 --target-px 1620 60 --step 500 --rmax 30000 --az-step 0.05 --free-focal",
+  "pose": {
+   "e": 420900.0,
+   "n": 4495300.0,
+   "hag": 1.7,
+   "heading_grid": 70.16,
+   "pitch": -0.1,
+   "z_ground": 1329.31,
+   "focal_px": 10325.4,
+   "median_px": 13.3,
+   "p90_px": 228.0,
+   "lat": 40.604731,
+   "lon": -111.93496,
+   "heading_true": 69.551,
+   "roll": 0.0,
+   "fov_v_deg": 11.679,
+   "source": "bench/mountains/resect_global.py, 50 m grid within 300 m of West Jordan City Center station (Commons caption), roll fixed 0, focal scanned 0.8-1.2x the EXIF 19.2 mm: 1.10x fits best (13.3 px vs 24 at 1.05x, 38 at 0.9x). The free-eye best at EXIF focal (E 422700, 15.5 px) sat 1.9 km east of the station, which a 10% longer lens mimics. Median is inflated by catenary wires on the skyline (p90 about 220 px)"
+  }
+ },
+ "vv014": {
+  "photo": "refs/valley-view/photos/vv014.jpg",
+  "about": "Mount Olympus from the valley, Nikon D80 55 mm, 2008-06-11 18:52 MDT (valley-view-0003); pose from terrain-0018's resection (1.85 px RMS; roll 1.30 deg not applied by the app)",
+  "utc": "2008-06-12T00:52",
+  "size": [
+   1920,
+   1285
+  ],
+  "sky_mode": "blue",
+  "region": [
+   [
+    0,
+    0
+   ],
+   [
+    1920,
+    0
+   ],
+   [
+    1920,
+    1195
+   ],
+   [
+    0,
+    1195
+   ]
+  ],
+  "exclude": [],
+  "pose": {
+   "lat": 40.684627,
+   "lon": -111.79797,
+   "heading_true": 145.63,
+   "pitch": 14.64,
+   "roll": 1.3,
+   "hag": 1.7,
+   "fov_v_deg": 16.2,
+   "source": "layers/terrain/README.md 2026-12-11 terrain-0018"
+  }
+ }
+}
