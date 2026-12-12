@@ -168,6 +168,9 @@ pub struct EngineDesc {
     /// Mountain forests as the stand shader (trees-conifer-0015, `--forest`): ecology's
     /// community field (`$STW_FOREST_FIELD`, default the `wasatch` crop of ecology's field).
     pub forest: bool,
+    /// Shrub thickets and sagebrush (shrubs-0002, `--shrubs`): `shrubs.surface` from the lidar
+    /// cover grid (`$STW_SHRUBS_COVER`) and ecology's field (as `--forest`'s).
+    pub shrubs: bool,
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
@@ -247,6 +250,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
         "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
+        "shrubs" => (3.13, "shrubs README: ADR 0017 shrubs T 0.75 ms at B2 x 4.17 (Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
@@ -587,6 +591,8 @@ pub struct Engine {
     rivers_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
+    /// shrubs-0002 shrub pass when `--shrubs`.
+    pub shrubs: Option<stw_shrubs::Shrubs>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -850,17 +856,38 @@ impl Engine {
         } else {
             None
         };
+        // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
+        // `shrubs.surface` over the rest before the stand's.
+        let shrubs = if d.shrubs {
+            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
+            match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
+                (Ok(field), Ok(cover)) => {
+                    let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members));
+                    graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
+                    Some(s)
+                }
+                (f, c) => {
+                    eprintln!("stw: WARNING --shrubs disabled: field {:?}, cover {:?}", f.err(), c.err());
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
                 s.handover = Some(hand_slot.clone());
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
+            if shrubs.is_some() {
+                s.leave_to(gpu, &stw_shrubs::draws_canopy);
+            }
             Some(s)
         } else {
             None
         };
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
@@ -998,6 +1025,7 @@ impl Engine {
             rivers,
             rivers_time_s: 0.0,
             forest,
+            shrubs,
             star_profile,
             utc,
             sun_cache: None,
@@ -1249,7 +1277,7 @@ impl Engine {
             camera: v4(cam.pos),
             micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
-            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, 0.0],
+            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, 0.0, 0.0],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
         };
@@ -1290,6 +1318,22 @@ impl Engine {
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                },
+            );
+        }
+        if let Some(s) = &mut self.shrubs {
+            s.set_frame(
+                gpu,
+                &stw_shrubs::ShrubFrameInput {
+                    camera_ecef: cam.pos,
+                    inv_view_proj: vp.inverse().as_mat4(),
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    sun_vis: self.sun_vis,
+                    sky_vis: self.sky_vis,
+                    sky_bounce: self.sky_bounce,
                 },
             );
         }

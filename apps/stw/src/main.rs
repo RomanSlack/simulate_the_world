@@ -128,6 +128,9 @@ struct Args {
     /// geology-0001 rock exposure: `--rock` / `--no-rock` (default on with `--stand`);
     /// `--rock-debug` shows the cover.
     rock: Option<bool>,
+    /// shrubs-0002 shrub thickets and sagebrush (`shrubs.surface`): `--shrubs`, off by default
+    /// until its acceptance views are scored.
+    shrubs: bool,
     rock_debug: u32,
     /// `--no-rock-material`: rock keeps geology's flat end member (no quartzite material).
     no_rock_material: bool,
@@ -268,6 +271,7 @@ fn parse_args() -> Args {
         pop_out: val("--pop-out").map(PathBuf::from),
         trees: has("--trees"),
         grass: has("--grass"),
+        shrubs: has("--shrubs"),
         rock: if has("--no-rock") { Some(false) } else if has("--rock") || has("--rock-debug") || has("--rock-coverage") { Some(true) } else { None },
         rock_debug: if has("--rock-coverage") { 2 } else { has("--rock-debug") as u32 },
         no_rock_material: has("--no-rock-material"),
@@ -543,6 +547,7 @@ impl Run {
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
             trees: args.trees,
             grass: args.grass,
+            shrubs: args.shrubs,
             forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
             // ADR 0024: on in the Valley View profile, live and headless alike, so stills match

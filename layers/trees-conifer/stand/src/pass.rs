@@ -139,6 +139,8 @@ pub struct Stand {
     pub handover: Option<HandoverSlot>,
     /// Centre (lat, lon radians) and radius (m) of the uploaded crown table.
     table: Option<(f64, f64, f64)>,
+    /// The forms table as uploaded ([`Stand::leave_to`] edits it).
+    forms_cpu: Vec<[f32; 4]>,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -303,7 +305,8 @@ impl Stand {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn, june, centre_doy, instances)));
+        let forms_cpu = forms_table(near_drawn, june, centre_doy, instances);
+        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_cpu));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
             .iter()
@@ -341,7 +344,20 @@ impl Stand {
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, handover: None, table: None }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, handover: None, table: None, forms_cpu }
+    }
+
+    /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
+    /// mahogany thickets when `shrubs.surface` runs, ADR 0031): the stand keeps no woody cover
+    /// there (row 7 z of the forms table; the shader scales their cover by 1 - z).
+    pub fn leave_to(&mut self, gpu: &GpuContext, drawn: &dyn Fn(&str) -> bool) {
+        for c in stw_ecology::table::communities() {
+            let i = c.id as usize * FORM_STRIDE + 3 + COVER_TABLE_N / 4;
+            if i < self.forms_cpu.len() && drawn(&c.name) {
+                self.forms_cpu[i][2] = 1.0;
+            }
+        }
+        gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &StandFrameInput) {

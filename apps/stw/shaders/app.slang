@@ -29,7 +29,7 @@ struct ResolveParams
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
-    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
+    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
     float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
 };
@@ -65,6 +65,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(25, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
@@ -284,6 +285,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out;
+    if (rp.trees.w > 0.5)
+    {
+        // shrubs-0002: shrubs and the ground between them over the rest, before the stand
+        // (the rock part below stays rock; snow on shrubs is ADR 0038's, later).
+        float4 sb = shrubs_surface.Load(int3(px, 0));
+        if (sb.a > 0.0 && !on_rock1)
+            outc = lerp(outc, sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out, sb.a);
+    }
     if (rp.trees.z > 0.5)
     {
         // trees-conifer-0015: the stand over terrain's shading; materials' albedo ratio

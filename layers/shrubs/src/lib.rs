@@ -1,0 +1,285 @@
+//! `stw-shrubs`: woody plants from 0.5 m to about 6 m that are not trees (layer README).
+//!
+//! shrubs-0002 / shrubs-0004: one compute pass, `shrubs.surface`, per pixel of `vis.depth`:
+//!
+//! 1. the shrub canopy share s of the pixel's 38 m cell, bilinear between cell centres, from
+//!    data-pipeline-0015's lidar cover (`tools/build_cover.py`): the 0.5 to 3 m share
+//!    everywhere, plus the 3 to 6 m share where ecology's community is an oak, maple or
+//!    mahogany thicket (ADR 0031, proposed). Outside the lidar box, ecology's shrub strata;
+//! 2. thicket patches: planet-fixed fBm (ADR 0009, 2 to 64 m) plus a terrain shift (drainages
+//!    and the aspect within the cell) thresholded so the patches cover s / c_in of the cell,
+//!    c_in the canopy cover inside a patch; octaves under the footprint blend to that share
+//!    (ADR 0010), so far views get the cell's expected cover, never a hashed swap;
+//! 3. crowns where they resolve (radius over about 1 to 2 px): a jittered planet-fixed 3D
+//!    lattice (2.4 m), one spheroid crown per cell, sized so the crowns cover c_in, shaded
+//!    by the spheroid normal with a mean-1 texture (the patch's mean tone is kept), and
+//!    their cast shadows on the ground between them;
+//! 4. rule 4: the ground between the shrubs is solved from terrain's albedo so the cell's
+//!    mean at the albedo's reference geometry is terrain's (canopy at the measured NEON REDB
+//!    canopy reflectance, data-pipeline-0013).
+//!
+//! Output rgb is radiance in terrain shade units with `light.sun_vis` applied, a the weight
+//! the resolve mixes it with over the rest (before the conifer stand).
+
+pub mod pass;
+
+pub use pass::{PASS_NAME, SHRUBS_SURFACE, ShrubFrameInput, Shrubs};
+
+use std::path::{Path, PathBuf};
+
+/// ADR 0015 layer id of `shrubs` (procgen-core's table).
+pub const LAYER_ID: u16 = 26;
+/// Generator version of the clump noise and crown lattice (bump when their look changes).
+pub const GENERATOR_VERSION: u32 = 1;
+/// Natural Present world seed (same constant as the stand, clouds and snow-ice).
+pub const NP_WORLD_SEED: u64 = 0x4e50_3139_3931_2030;
+
+/// Crown lattice cell (m). Gambel oak clones: 1.6 to 5.5 stems per m^2 (Chalmers et al.
+/// 2015), so a 2 m cell (a power of two of the 2^-8 m lattice units) holds one crown of
+/// several stems; crown diameter 2.8 m at the
+/// thicket's inside cover (computed below).
+pub const CROWN_CELL_M: f32 = 2.0;
+/// Canopy cover inside a thicket patch: oak clones 97.7% inside the clone (S14, computed from
+/// the stem density); 0.92 leaves the deep gaps between crowns that the vv014 photo shows.
+/// UNVERIFIED against the 1 m CHM (shrubs-0004 next step).
+pub const THICKET_COVER_IN: f32 = 0.92;
+/// Clump octaves w: wavelength 2^(w - 8) m, 2 to 64 m (clones 7 to 18 m across, 28 to 107 m
+/// apart, Chalmers et al. 2015).
+pub const OCT_W: std::ops::RangeInclusive<u32> = 9..=14;
+/// Amplitude grows as wavelength^OCT_EXPONENT (as the stand; UNVERIFIED, to be fitted to
+/// the 1 m CHM's patch spectrum).
+pub const OCT_EXPONENT: f32 = 0.5;
+/// RMS of procgen-core's gnoise3 (the stand's measured value).
+pub const GNOISE3_RMS: f32 = 0.3046;
+/// Patch edge half-width in units of the normalized noise.
+pub const EDGE_HALF_WIDTH: f32 = 0.35;
+/// Terrain shift of the patch threshold (noise standard deviations): concavity at
+/// [`CONCAVITY_SPACING_M`] per 1 m of depth, and the aspect within the cell (north faces
+/// denser; the cell mean already carries the measured aspect effect, rule 4).
+pub const TOPO_CONCAVITY: f32 = 0.8;
+pub const TOPO_ASPECT: f32 = 2.0;
+pub const CONCAVITY_SPACING_M: f32 = 12.0;
+/// Crowns are drawn one by one from this radius in pixels (statistics below, blended).
+pub const CROWN_RESOLVE_PX: [f32; 2] = [0.8, 1.6];
+/// Ground reflectance bounds of the solved gap, relative to terrain's albedo.
+pub const GAP_RATIO: [f32; 2] = [0.4, 1.8];
+/// Canopy reflectance bounds relative to the measured canopy when the gap clamps.
+pub const CANOPY_RATIO: [f32; 2] = [0.5, 2.0];
+
+/// Measured canopy reflectance (Sentinel-2 B4 / B3 / B2 as linear r, g, b), NEON REDB
+/// DP3.30006.002, 2026-07 flight, all canopy pixels per community (layer README table).
+pub const THICKET_RGB: [f32; 3] = [0.025, 0.050, 0.024];
+pub const MAHOGANY_RGB: [f32; 3] = [0.029, 0.054, 0.026];
+/// PLACEHOLDER (shrubs-0007): sagebrush canopy, S14's leaf (splib07a 0.243 / 0.241 / 0.173)
+/// times 0.5 for the canopy's own shade. Replace with measured bench canopy reflectance.
+pub const SAGE_RGB: [f32; 3] = [0.12, 0.12, 0.087];
+
+/// Mean height (m) of a lidar height class, for the crown height.
+pub const H_SHRUB_LOW_M: f32 = 1.3; // 0.5 to 2 m
+pub const H_2_3_M: f32 = 2.5;
+pub const H_3_6_M: f32 = 4.5;
+
+/// The shrub form of an ecology community (by its BpS name).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShrubForm {
+    /// No shrub stratum drawn by this layer.
+    None,
+    /// Gambel oak and bigtooth maple: clonal thickets; the 3 to 6 m class is shrub canopy.
+    Thicket,
+    /// Curl-leaf mountain mahogany: thickets on rocky ground, same rule.
+    Mahogany,
+    /// Sagebrush and other shrublands: the 0.5 to 3 m class only.
+    Sage,
+}
+
+pub fn form_of(name: &str) -> ShrubForm {
+    let has = |s: &str| name.contains(s);
+    if has("Gambel Oak") || has("Maple") {
+        ShrubForm::Thicket
+    } else if has("Mahogany") {
+        ShrubForm::Mahogany
+    } else if has("Sagebrush") || has("Shrubland") || has("Shrub Steppe") {
+        ShrubForm::Sage
+    } else {
+        ShrubForm::None
+    }
+}
+
+/// Communities whose woody canopy this layer draws in full (the stand leaves them, ADR 0031).
+pub fn draws_canopy(name: &str) -> bool {
+    matches!(form_of(name), ShrubForm::Thicket | ShrubForm::Mahogany)
+}
+
+/// float4 rows per community in the forms table.
+pub const FORM_STRIDE: usize = 2;
+
+/// Per community id ([`FORM_STRIDE`] rows): (thicket 1 / 0, fallback cover, shrub form code,
+/// 0), (canopy reflectance rgb, 0). Fallback cover (outside the lidar box): ecology's shrub
+/// strata 1 - (1 - tall)(1 - shrub), with the tree stratum for thickets (their "trees" are
+/// oak and maple). Form code: 0 none, 1 thicket, 2 mahogany, 3 sage.
+pub fn forms_table() -> Vec<[f32; 4]> {
+    let comms = stw_ecology::table::communities();
+    let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
+    let table = stw_ecology::table::cover_table();
+    let mut out = vec![[0.0f32; 4]; n * FORM_STRIDE];
+    for c in comms {
+        if c.nonvegetated {
+            continue;
+        }
+        let form = form_of(&c.name);
+        let (code, rgb) = match form {
+            ShrubForm::None => continue,
+            ShrubForm::Thicket => (1.0, THICKET_RGB),
+            ShrubForm::Mahogany => (2.0, MAHOGANY_RGB),
+            ShrubForm::Sage => (3.0, SAGE_RGB),
+        };
+        let thicket = matches!(form, ShrubForm::Thicket | ShrubForm::Mahogany);
+        let cover = table.get(c.id as usize).map_or(0.0, |q| fallback_cover(q, thicket));
+        let i = c.id as usize * FORM_STRIDE;
+        out[i] = [thicket as u32 as f32, cover, code, 0.0];
+        out[i + 1] = [rgb[0], rgb[1], rgb[2], 0.0];
+    }
+    out
+}
+
+/// Ecology's cover strata (q16: tree, tall shrub, shrub, ...) to this layer's canopy share.
+pub fn fallback_cover(q16: &[u16], thicket: bool) -> f32 {
+    let q = |s: usize| q16.get(s).copied().unwrap_or(0) as f32 / 65536.0;
+    let shrub = 1.0 - (1.0 - q(1)) * (1.0 - q(2));
+    if thicket { 1.0 - (1.0 - q(0)) * (1.0 - shrub) } else { shrub }
+}
+
+/// Canopy share of a cell from its lidar texel (r 0.5-3 m, g 3-6 m, b 2-3 m, shares) and the
+/// community's thicket weight. CPU twin of `cell_share` in `shaders/shrubs.slang`.
+pub fn canopy_share(r: f32, g: f32, thicket: f32) -> f32 {
+    (r + g * thicket).min(1.0)
+}
+
+/// Mean crown height (m) from the lidar texel; twin of `cell_height` in the shader.
+pub fn crown_height(r: f32, g: f32, b: f32, thicket: f32) -> f32 {
+    let low = (r - b).max(0.0);
+    let gt = g * thicket;
+    let w = low + b + gt;
+    if w < 1e-4 { H_SHRUB_LOW_M } else { (low * H_SHRUB_LOW_M + b * H_2_3_M + gt * H_3_6_M) / w }
+}
+
+/// Jittered-lattice correction (the stand's `lattice_m`): the mean crown count m per cell
+/// whose Boolean coverage 1 - exp(-target) a jittered lattice with keep probability pe gives.
+pub fn lattice_m(target: f32, pe: f32) -> f32 {
+    let a = 0.4 * pe;
+    if a < 1e-4 { target } else { (-1.0 + (1.0 + 4.0 * a * target).sqrt()) / (2.0 * a) }
+}
+
+/// Crown radius (in cells) that covers `c_in` of the plane with one crown per cell.
+pub fn crown_radius_cells(c_in: f32) -> f32 {
+    let m = lattice_m(-(1.0 - c_in.min(0.995)).ln(), 1.0);
+    (m / std::f32::consts::PI).sqrt()
+}
+
+/// Ground between the shrubs, solved so the cell's mean at the albedo's reference geometry is
+/// terrain's albedo `a` (rule 4): a = s A + (1 - s) a_gap k_ref, k_ref the ground's mean
+/// light at the reference relative to open ground (cast shadows of the shrubs). Returns
+/// (a_gap, canopy reflectance used): the gap within [`GAP_RATIO`] x a; where that clamps the
+/// canopy takes the rest within [`CANOPY_RATIO`]. CPU twin of `solve_gap` in the shader.
+pub fn solve_gap(a: f32, s: f32, canopy: f32, k_ref: f32) -> (f32, f32) {
+    if s < 1e-4 {
+        return (a, canopy);
+    }
+    let k = k_ref.max(0.05);
+    let open = 1.0 - s;
+    let gap = if open > 1e-3 { ((a - s * canopy) / (open * k)).clamp(GAP_RATIO[0] * a, GAP_RATIO[1] * a) } else { a };
+    let c = ((a - open * k * gap) / s).clamp(CANOPY_RATIO[0] * canopy, CANOPY_RATIO[1] * canopy);
+    (gap, c)
+}
+
+/// Sunlit share of the ground between crowns (Boolean model): a ground point not under a
+/// crown is shadowed by the crowns whose shadows reach it; for spheroid crowns of cover
+/// c_in the shadow area beyond the crown's own footprint is (1 / cos(theta) - 1) of it.
+pub fn gap_sunlit(c_in: f32, cos_sun: f32) -> f32 {
+    let k = (1.0 / cos_sun.max(0.15) - 1.0).max(0.0);
+    (1.0 - c_in.min(0.995)).powf(k)
+}
+
+/// The per-cell lidar placement statistics (`tools/build_cover.py`, data-pipeline-0015).
+pub struct ShrubCover {
+    pub face: u32,
+    pub ci0: u32,
+    pub cj0: u32,
+    pub ni: u32,
+    pub nj: u32,
+    /// RGBA8 per cell (little-endian u32: r low byte), row-major j then i.
+    pub texels: Vec<u32>,
+}
+
+impl ShrubCover {
+    pub fn default_dir() -> PathBuf {
+        let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+        std::env::var_os("STW_SHRUBS_COVER").map(PathBuf::from).unwrap_or_else(|| data.join("derived/shrubs/cover/v1"))
+    }
+
+    pub fn open(dir: &Path) -> Result<Self, String> {
+        let idx: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("index.json")).map_err(|e| format!("{}: {e}", dir.display()))?)
+            .map_err(|e| e.to_string())?;
+        if idx["format"].as_str() != Some("stw-shrubs-cover/1") || idx["level"].as_u64() != Some(18) {
+            return Err(format!("{}: not stw-shrubs-cover/1 at level 18", dir.display()));
+        }
+        let g = |k: &str| idx[k].as_u64().map(|v| v as u32).ok_or(format!("index.json: no {k}"));
+        let (face, ci0, cj0, ni, nj) = (g("face")?, g("ci0")?, g("cj0")?, g("ni")?, g("nj")?);
+        let bytes = std::fs::read(dir.join("cover.bin")).map_err(|e| format!("cover.bin: {e}"))?;
+        if bytes.len() != (ni * nj * 4) as usize {
+            return Err(format!("cover.bin: {} bytes, expected {}", bytes.len(), ni * nj * 4));
+        }
+        let texels = bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        Ok(Self { face, ci0, cj0, ni, nj, texels })
+    }
+
+    /// Texel of level-18 cell (ci, cj) on `face` as (r, g, b, a) in [0, 1]; None outside.
+    pub fn cell(&self, face: u32, ci: u32, cj: u32) -> Option<[f32; 4]> {
+        if face != self.face || ci < self.ci0 || cj < self.cj0 || ci - self.ci0 >= self.ni || cj - self.cj0 >= self.nj {
+            return None;
+        }
+        let t = self.texels[((cj - self.cj0) * self.ni + (ci - self.ci0)) as usize];
+        Some(std::array::from_fn(|k| ((t >> (8 * k)) & 255) as f32 / 255.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forms_by_name() {
+        assert_eq!(form_of("Rocky Mountain Gambel Oak-Mixed Montane Shrubland"), ShrubForm::Thicket);
+        assert_eq!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland"), ShrubForm::Thicket);
+        assert_eq!(form_of("Inter-Mountain Basins Curl-leaf Mountain Mahogany Woodland and Shrubland"), ShrubForm::Mahogany);
+        assert_eq!(form_of("Inter-Mountain Basins Montane Sagebrush Steppe"), ShrubForm::Sage);
+        assert_eq!(form_of("Rocky Mountain Subalpine Mesic-Wet Spruce-Fir Forest and Woodland"), ShrubForm::None);
+        let t = forms_table();
+        assert!(t.chunks(FORM_STRIDE).filter(|r| r[0][2] == 1.0).count() >= 2, "oak and maple thickets in the table");
+    }
+
+    #[test]
+    fn crown_radius_covers_c_in() {
+        // The jittered lattice with this radius covers c_in (the stand's lattice_m fit).
+        let r = crown_radius_cells(THICKET_COVER_IN);
+        assert!(r > 0.6 && r < 0.8, "{r}");
+        let m = std::f32::consts::PI * r * r;
+        let cover = 1.0 - (-(m + 0.4 * m * m)).exp();
+        assert!((cover - THICKET_COVER_IN).abs() < 1e-3, "{cover}");
+    }
+
+    #[test]
+    fn gap_solve_keeps_the_mean() {
+        for &(a, s, k) in &[(0.06f32, 0.46f32, 0.85f32), (0.04, 0.9, 0.7), (0.1, 0.1, 1.0), (0.02, 0.6, 0.8)] {
+            let (gap, c) = solve_gap(a, s, THICKET_RGB[1], k);
+            let mean = s * c + (1.0 - s) * k * gap;
+            assert!((mean - a).abs() < 1e-5 || gap <= GAP_RATIO[0] * a + 1e-6 || c >= CANOPY_RATIO[1] * THICKET_RGB[1] - 1e-6, "{a} {s} {k}: {mean}");
+        }
+    }
+
+    #[test]
+    fn gap_sunlit_limits() {
+        assert!((gap_sunlit(0.5, 1.0) - 1.0).abs() < 1e-6);
+        assert!(gap_sunlit(0.92, 0.5) < 0.1);
+    }
+}
