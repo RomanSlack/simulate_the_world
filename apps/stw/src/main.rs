@@ -13,11 +13,15 @@
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
-//!     [--exif N,T,ISO]
+//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
 //! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
+//! `--lens-vignetting K1,K2,K3`: a measured lens's falloff (lensfun `pa` model, r = 1 at the
+//! image half-diagonal) instead of cos^4, for photo-matched views with a known lens
+//! (camera-optics-0013). `--no-shadow-chroma` turns off the cameras' deep-shadow chroma
+//! reduction (on by default for every camera response).
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
@@ -464,6 +468,14 @@ impl Run {
         }
         if std::env::args().any(|a| a == "--vignetting") {
             engine.exposure.vignetting = true;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--lens-vignetting").nth(1) {
+            let k: Vec<f64> = a.split(',').map(|x| x.trim().parse().expect("--lens-vignetting K1,K2,K3")).collect();
+            assert!(k.len() == 3, "--lens-vignetting K1,K2,K3");
+            engine.exposure.lens_vignetting = Some([k[0], k[1], k[2]]);
+        }
+        if std::env::args().any(|a| a == "--no-shadow-chroma") {
+            engine.exposure.shadow_chroma = false;
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--aod").nth(1) {
             engine.set_aod550(a.parse().expect("--aod <aerosol optical depth at 550 nm>"));

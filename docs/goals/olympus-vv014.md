@@ -17,6 +17,10 @@
 
 Every score is taken at the resected pose, the photo's time (2008-06-12T00:52Z, or the same sun position on 2012-06-25), and the photo's FOV, against vv014 with masks for sky, rock face, forest, and the couloir.
 
+**Scoring settings (lead decision, 2026-12-12):**
+- **Aerosol:** `--aod 0.02`. camera-optics-0012 found the photo's darkest shade at or below the aerosol-free path radiance at its DEM-traced 2.55 km, so the day was nearly aerosol-free. The `--stand` default stays 0.05.
+- **Lens:** `--lens-vignetting -0.8226,0.6387,-0.2484`. This is the measured falloff of the Nikon AF-S DX 18-55mm f/3.5-5.6G VR at 55 mm f/5.6, from lensfun `slr-nikon.xml` (camera-optics-0013). The EXIF max aperture of f/5.7 at 55 mm fits an 18-55. Of the 18-55 versions, only the VR has vignetting data in lensfun.
+
 - Silhouette and ridge-line error (px) vs the photo.
 - Per-region CIELAB mean and spread (rock, forest, shade, sky).
 - Shading contrast p95/p5 and the cast-shadow mask IoU vs the photo's shadows.
