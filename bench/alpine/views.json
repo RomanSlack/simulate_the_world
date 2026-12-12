@@ -1,0 +1,43 @@
+{
+ "ab015": {
+  "photo": "refs/alpine/photos/ab015.jpg",
+  "utc": "2023-07-21T19:49:09",
+  "aod550": 0.1,
+  "size": [
+   1920,
+   1280
+  ],
+  "pose": {
+   "lat": 40.5717115,
+   "lon": -111.6219237,
+   "heading_true": 138.344,
+   "pitch": 0.661,
+   "roll_fit": 0.399,
+   "hag": 1.2,
+   "heading_grid": 138.748,
+   "fov_v_deg": 44.877,
+   "e": 447358.0,
+   "n": 4491400.6,
+   "z_ground": 3007.8,
+   "skyline_median_px": 2.81,
+   "skyline_p90_px": 8.89
+  }
+ },
+ "aerial_sw": {
+  "about": "Showcase, no photo: 500 m over the head of Albion Basin, looking SW at Cecret Lake, Sugarloaf and Devils Castle in low evening side light (the watershed 03-basin composition). Not scored.",
+  "utc": "2023-07-22T01:30:00",
+  "aod550": 0.1,
+  "size": [
+   1920,
+   1080
+  ],
+  "pose": {
+   "lat": 40.5798733,
+   "lon": -111.610869,
+   "heading_true": 225.0,
+   "pitch": -16.0,
+   "hag": 500.0,
+   "fov_v_deg": 40.0
+  }
+ }
+}
