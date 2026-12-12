@@ -49,7 +49,7 @@ struct StandFrame
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
-    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off)
+    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -78,6 +78,7 @@ bool hand_has_cell(int3 c)
     return false;
 }
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
+[[vk::binding(9, 0)]] Texture2D<float4> snow_ground;   // snow_ice.ground (ADR 0038): r cover before canopy, g albedo, b depth / 4 m, a interception share
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -730,6 +731,30 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     tau_c *= kv;
                     lin *= kv;
 
+                    // Snow (ADR 0038): solved and pinned snow-free above (the June albedo); the
+                    // snow then covers every ground term by its cover r before canopy hiding (the
+                    // crowns here do the hiding) and loads the crowns' upward share, about half
+                    // their surface as seen (k_load 0.5), for the interception share a.
+                    float3 alb_g = alb; // the bare (cliff) ground, snow included
+                    if (F.rock.w > 0.5)
+                    {
+                        float4 sg = snow_ground.Load(int3(px, 0));
+                        float r_s = saturate(sg.r);
+                        float k_load = 0.5 * saturate(sg.a);
+                        if (r_s > 0.0 || k_load > 0.0)
+                        {
+                            float3 a_s = float3(sg.g, sg.g, sg.g);
+                            rg = lerp(rg, a_s, r_s);
+                            rho_c = lerp(rho_c, a_s, k_load);
+                            tau_c *= 1.0 - k_load;
+                            alb_g = lerp(alb, a_s, r_s);
+                            fill = alb_g * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
+                            tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                            tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
+                            lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                        }
+                    }
+
                     // Explicit crowns where they resolve (crown radius over the footprint), the
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
@@ -846,7 +871,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                     // Cliffs carry no stand: bare terrain there, as without the forest (the
                     // solved gap ground is the stand's matrix, not rock).
-                    L = lerp(alb * tgap, L, rock);
+                    L = lerp(alb_g * tgap, L, rock);
                     uint mode = uint(F.dbg.x);
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
