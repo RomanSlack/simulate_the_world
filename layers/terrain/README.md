@@ -135,6 +135,7 @@ Against the ARCHITECTURE §6 frame plan (Generation 1.5 ms, Culling + visibility
 6. **Raster cost at 4 px.** S1 already uses 0.8 to 1.1 ms; the 0.7 ms target depends on occlusion culling that does not exist yet. If it fails, either the far-field error target rises or ARCHITECTURE §6 gives geometry more than 2.0 ms.
 7. **Appearance below 4 px.** Geometry stops at about 4 px per cell; finer shading detail (normals from octaves that are not tessellated) must come from per-pixel evaluation in material resolve. Contract between `terrain` and `materials` to be written.
 8. **Data quality outside the lidar area.** GEDTM30 vs FABDEM vs Copernicus minus canopy height, benchmarked against 3DEP lidar in the Wasatch (research 03 open question 8).
+9. **Residency off the render thread (open idea, terrain-0023 option 7).** After 0023 the spin residency p99 is 3.3 to 3.8 ms on the L40S, mostly job setup and slot bookkeeping (about 1 us per cluster at about 3,500 clusters per frame). Two ways to remove it from the render thread: do job setup and allocation on a worker with one frame of latency (the GPU already tolerates one frame of missing clusters through the ancestor fallback), or allocate slots on the GPU (an append-consume free list written by the select pass). Not pursued: the live app is far from CPU-bound (lead, 2026-12-12). Measure with `res_parts` before and after.
 
 ## Implementation (terrain-0002, terrain-0005, terrain-0003, terrain-0004, terrain-0010)
 
