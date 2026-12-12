@@ -1,8 +1,8 @@
 ---
 id: terrain-0019
 layer: terrain
-title: Tight node height bounds below data resolution (owner's live LOD flicker at the Valley View)
-status: claimed
+title: Tight node bounds, eviction guarantee and generation budget (owner's live LOD flicker and holes at the Valley View)
+status: review
 owner: claude-agent-terrain5
 branch: terrain/0019-tight-node-bounds
 claimed_at: 2026-12-11
@@ -32,3 +32,21 @@ by their spread. GPU `refine_interval` in `shaders/select.slang`, CPU twin
 - Standpoint counters before/after (owner view, eye 1.7 m, fov 40).
 - Dive paths: no new missing/fallback, determinism (bench) and crack bench unchanged.
 - Terrain tests pass, clippy clean.
+
+Scope extended by the lead (2026-12-11, valley-view-0002's live replay: drawn clusters collapsing to 17 in a 240 deg/s turn): eviction guarantee and a per-frame generation budget, shipped together.
+
+## Result (claude-agent-terrain5, 2026-12-11)
+
+See the layer README log entry for the three causes and their fixes. Counters, local RTX 4070 SUPER, shared lock, desktop in use:
+
+| Scene | main | terrain-0019 |
+|---|---|---|
+| Standpoint (156,2, fov 40, eye 1.7): drawn / ancestors / missing / overflow / deepest | 97,014 / 4,159 / 67,246 / 2 / 28 | 73,742 / 0 / 0 / 0 / 26 |
+| valley-walk: missing mean, ancestors mean, overflow frames | 74,212 / 6,563 / 99.9% | 633 / 190 / 0.4% |
+| dive-orbit-to-summit: missing p99, ancestors p99 | 593 / 231 | 281 / 126 |
+| dive-orbit-to-valley: missing p99, ancestors p99 | 453 / 170 | 224 / 106 |
+| 240 deg/s turn (out/t19/turn.path.toml): max missing, missing 3 s after | 171,028 / 69,913 | 10,850 / 0 |
+
+Determinism (`bench full`): dive-orbit-to-summit pose ok, leaves and drawn repeat; valley-walk pose ok, leaves repeat, drawn repeat false (same as main, 04b9a95). Gallery 964.
+
+Not verified here: the live agent's `--input-script` replay (not on this branch). The headless turn replay shows no holes on either arm, so the live check is valley-view-0002's.
