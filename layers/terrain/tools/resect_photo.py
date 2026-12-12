@@ -2,7 +2,7 @@
 
 The skyline (first non-sky row per column) is matched to the DEM horizon traced from a
 candidate eye. Unknowns: east, north, eye height above ground, heading, pitch, roll and
-optionally the focal length in px (a crop of the frame changes it). For each eye on a grid
+optionally the focal length in px (a crop of the frame changes it; bounded to 0.8-1.25x the EXIF focal). For each eye on a grid
 the three angles (and focal) are solved by robust least squares on the elevation residual;
 the grid is refined around the best eye. Residuals are reported in photo px.
 
@@ -45,7 +45,9 @@ class Dem:
         from rasterio.windows import from_bounds
         with rasterio.open(path) as s:
             w = from_bounds(box[0], box[2], box[1], box[3], s.transform).round_offsets().round_lengths()
-            self.z = s.read(1, window=w).astype(np.float32)
+            # boundless: a box past the DEM's top or left edge must not shift the window (heights off by
+            # hundreds of m); cells outside the DEM read NaN and drop out of the horizon
+            self.z = s.read(1, window=w, boundless=True, fill_value=np.nan).astype(np.float32)
             self.tr = s.window_transform(w)
         self.res = self.tr.a
 
@@ -75,14 +77,22 @@ def rays(cols, rows, W, H, f, heading, pitch, roll):
     return heading + np.degrees(np.arctan2(x, fwd)), np.degrees(np.arctan2(up, np.hypot(x, fwd)))
 
 
+FOCAL_BOUND = (0.8, 1.25)  # free focal stays within this factor of the EXIF focal
+
+
 def fit_angles(cols, rows, W, H, f0, az_grid, hz, x0, free_focal):
+    # Residuals are angles converted to px at the fixed f0: scaling by the free focal let the fit
+    # shrink every residual by shrinking f (focal -> 0 gave 0 px RMS). The focal is also bounded.
     def res(p):
         hd, pt, rl = p[:3]
         f = p[3] if free_focal else f0
         az, el = rays(cols, rows, W, H, f, hd, pt, rl)
-        return (el - np.interp(az, az_grid, hz)) * math.radians(1) * f
+        return (el - np.interp(az, az_grid, hz)) * math.radians(1) * f0
     x0 = list(x0) + ([f0] if free_focal else [])
-    r = optimize.least_squares(res, x0, loss="soft_l1", f_scale=3.0, x_scale=[0.1, 0.1, 0.1] + ([f0 * 0.01] if free_focal else []))
+    lo = [-np.inf] * 3 + ([f0 * FOCAL_BOUND[0]] if free_focal else [])
+    hi = [np.inf] * 3 + ([f0 * FOCAL_BOUND[1]] if free_focal else [])
+    r = optimize.least_squares(res, x0, bounds=(lo, hi), loss="soft_l1", f_scale=3.0,
+                               x_scale=[0.1, 0.1, 0.1] + ([f0 * 0.01] if free_focal else []))
     e = res(r.x)
     return r.x, float(np.sqrt(np.mean(e ** 2))), float(np.median(np.abs(e))), float(np.percentile(np.abs(e), 95))
 
