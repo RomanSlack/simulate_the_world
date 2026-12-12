@@ -112,13 +112,14 @@ float3 gnoise(float2 x, uint s)
 // Calibrated (tools/aeration_calib.py, bit-exact noise twin) on Dufficy, Eaton and Moore 2024's
 // fully aerated reach fractions 0.07 to 0.43 (reach means 0.13 to 0.33) and the reference photo
 // bench/references/heldout/creek/bcc_hurley_2008-07.jpg (dense white 20 to 25%): Big Cottonwood
-// at the canyon mouth (eD 0.79) is 0.28 white (a > 0.7), mean a 0.30, reach albedo 0.18; a
-// low-flow step-pool (eD 0.3) 0.16 white. Foam is drawn bimodal (foam or clear water, soft
+// at the canyon mouth (eD 0.79) is 0.25 white (a > 0.7), mean a 0.27, reach albedo 0.17; a
+// low-flow step-pool (eD 0.3) 0.14 white; the far field is within 0.012 of the near mean. Foam is drawn bimodal (foam or clear water, soft
 // edges) with a local fraction, as it looks, never as a uniform grey; the far field is the mean.
 static const float WW_TAIL = 0.5;      // tuned in tools/aeration_calib.py
-static const float WW_CORE_LO = 0.75;
+static const float WW_CORE_LO = 0.25;  // core strength where the patch noise is 0 (patch adds 0 to 1)
 static const float WW_RIFFLE = 0.5;
-static const float WW_CORE_MEAN = 0.6267; // sqrt(pi / 8) x 1 (patch mean ~0.5): core period integral / Lr
+static const float WW_WARP = 0.3;      // step coordinate warp across the channel (cycles)
+static const float WW_CORE_MEAN = 0.6267; // sqrt(pi / 8): Gaussian core period integral / Lr (x mean multiplier)
 static const float WW_FAR_C = 2.0;
 
 float ww_hash01(float k)
@@ -142,49 +143,50 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
     float Lt = 6.0 * (s.d_mean + H);
     float lat = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
     // period mean of the near field (tools/aeration_calib.py fit, within WW_FAR_ERR)
-    float pbar = (WW_CORE_MEAN * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
+    float pbar = (WW_CORE_MEAN * (WW_CORE_LO + 0.5) * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
     float far_a = saturate(WW_FAR_C * (1.0 - exp(-I * pbar * lat / WW_FAR_C)));
     float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
     if (keep <= 0.0)
         return far_a;
     // step coordinate warped across the channel (+-0.1 step), so the bands wobble and break
     float3 g = gnoise(float2(s.across_m / 2.0, s.step_cyc / 0.7), 71u);
-    float kc = s.step_cyc + 0.15 * g.x;
+    float kc = s.step_cyc + WW_WARP * g.x;
     float k = floor(kc);
     float u = kc - k;
-    float jk = 0.2 + 0.6 * ww_hash01(k);
-    float jp = 0.2 + 0.6 * ww_hash01(k - 1.0);
-    float jn = 0.2 + 0.6 * ww_hash01(k + 1.0);
+    float jk = 0.1 + 0.8 * ww_hash01(k);
+    float jp = 0.1 + 0.8 * ww_hash01(k - 1.0);
+    float jn = 0.1 + 0.8 * ww_hash01(k + 1.0);
     float x = u >= jk ? (u - jk) * L : (u + 1.0 - jp) * L;  // downstream of the last toe (m)
     float xn = u >= jk ? (u - 1.0 - jn) * L : (u - jk) * L; // to the next toe (m, negative)
     // local foam fraction: dense roller cores (patchy across the channel: boulders, chutes;
     // continuous along it) and the partial tail decaying over the jump length
     float patch = saturate(0.5 + 2.0 * gnoise(float2(s.across_m / 1.5, kc / 0.7), 73u).x);
-    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + 0.5 * patch);
+    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + patch);
     float p_core = saturate(I * core * lat);
     float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn
-    // bimodal: two streak octaves (1.2 x 0.2 m and 0.4 x 0.07 m, along x across), each faded
-    // below 2 px, normalised by their combined amplitude and thresholded softly at the quantile
-    // that covers p (foam_threshold). Two flow-map phases (2 s) are thresholded separately and
-    // blended, which keeps the mean at p; at large footprints the result is p itself.
+    // bimodal: three streak octaves (3.6 x 0.6, 1.2 x 0.2 and 0.4 x 0.07 m, along x across),
+    // each faded below 2 px, normalised by their combined amplitude and thresholded softly at
+    // the quantile that covers p (foam_threshold), which keeps the mean at p; at footprints
+    // past the coarse octave the result is p itself. Advected along the chain with the reach's
+    // section velocity: shear-free, no flow-map reset (the offset wraps with time every
+    // 2,048 s); the texture has a seam where the velocity changes between reaches.
+    float k_C = saturate((0.6 / max(foot, 1e-3) - 2.0) * 0.5);
     float k_c = saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5);
     float k_f = saturate((0.07 / max(foot, 1e-3) - 2.0) * 0.5);
     float streak = p;
-    if (k_c > 0.0)
+    if (k_C > 0.0)
     {
         float th = foam_threshold(p);
-        float ph = frac(t / 2.0);
-        float w1 = 1.0 - abs(2.0 * ph - 1.0);
-        float2 sc = float2(s.chain_s, s.across_m);
-        float o1 = s.u_mean * ph * 2.0;
-        float o2 = s.u_mean * frac(ph + 0.5) * 2.0;
-        float norm = rsqrt(1.0 + k_f * k_f);
-        float n1 = (gnoise((sc - float2(o1, 0.0)) / float2(1.2, 0.2), 61u).x + k_f * gnoise((sc - float2(o1, 0.0)) / float2(0.4, 0.07), 63u).x) * norm;
-        float n2 = (gnoise((sc - float2(o2, 0.0)) / float2(1.2, 0.2), 67u).x + k_f * gnoise((sc - float2(o2, 0.0)) / float2(0.4, 0.07), 69u).x) * norm;
-        float b = lerp(smoothstep(th - 0.06, th + 0.06, n2), smoothstep(th - 0.06, th + 0.06, n1), w1);
-        streak = lerp(p, b, k_c);
+        float2 sc = float2(s.chain_s - s.u_mean * t, s.across_m);
+        float n = gnoise(sc / float2(3.6, 0.6), 61u).x;
+        if (k_c > 0.0)
+            n += k_c * gnoise(sc / float2(1.2, 0.2), 63u).x;
+        if (k_f > 0.0)
+            n += k_f * gnoise(sc / float2(0.4, 0.07), 65u).x;
+        n *= rsqrt(1.0 + k_c * k_c + k_f * k_f);
+        streak = lerp(p, smoothstep(th - 0.06, th + 0.06, n), k_C);
     }
     float near_a = streak;
     return lerp(far_a, near_a, keep);

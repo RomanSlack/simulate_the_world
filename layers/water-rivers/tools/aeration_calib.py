@@ -41,7 +41,7 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-P = dict(H=0.5, TAIL=0.5, CORE_LO=0.75, FAR_C=2.0, CORE_MEAN=0.6267)
+P = dict(H=0.5, TAIL=0.5, CORE_LO=0.25, FAR_C=2.0, CORE_MEAN=0.6267)
 
 
 def field(chain_s, across, L, d_mean, hw, I, p=P):
@@ -50,22 +50,21 @@ def field(chain_s, across, L, d_mean, hw, I, p=P):
     lat = 1 - 0.5 * smoothstep(0.6, 1.0, np.abs(across) / hw)
     step_cyc = chain_s / L
     g = gnoise(across / 2.0, step_cyc / 0.7, 71)
-    kc = step_cyc + 0.15 * g
+    kc = step_cyc + p.get('WARP', 0.3) * g
     k = np.floor(kc); u = kc - k; ki = k.astype(np.int64)
-    jk = 0.2 + 0.6 * h01(ki); jp = 0.2 + 0.6 * h01(ki - 1); jn = 0.2 + 0.6 * h01(ki + 1)
+    jk = 0.1 + 0.8 * h01(ki); jp = 0.1 + 0.8 * h01(ki - 1); jn = 0.1 + 0.8 * h01(ki + 1)
     x = np.where(u >= jk, (u - jk) * L, (u + 1 - jp) * L)
     xn = np.where(u >= jk, (u - 1 - jn) * L, (u - jk) * L)
     patch = np.clip(0.5 + 2.0 * gnoise(across / 1.5, kc / 0.7, 73), 0, 1)
-    core = np.maximum(np.exp(-2 * (x / Lr) ** 2), smoothstep(-0.4, 0.0, xn)) * (p['CORE_LO'] + 0.5 * patch)
+    core = np.maximum(np.exp(-2 * (x / Lr) ** 2), smoothstep(-0.4, 0.0, xn)) * (p['CORE_LO'] + patch)
     p_core = np.clip(I * core * lat, 0, 1)
     p_tail = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat, 0, 1)
     pf = 1 - (1 - p_core) * (1 - p_tail)
     th = foam_threshold(pf)
-    kf = p.get('KF', 1.0)
-    n = (gnoise(chain_s / 1.2, across / 0.2, 61) + kf * gnoise(chain_s / 0.4, across / 0.07, 63)) / np.sqrt(1 + kf * kf)
+    n = (gnoise(chain_s / 3.6, across / 0.6, 61) + gnoise(chain_s / 1.2, across / 0.2, 63) + gnoise(chain_s / 0.4, across / 0.07, 65)) / np.sqrt(3)
     a = smoothstep(th - 0.06, th + 0.06, n)
     field.p_mean = float(pf.mean())
-    pbar = (p['CORE_MEAN'] * Lr + p['TAIL'] * Lt * (1 - np.exp(-L / Lt))) / L
+    pbar = (p['CORE_MEAN'] * (p['CORE_LO'] + 0.5) * Lr + p['TAIL'] * Lt * (1 - np.exp(-L / Lt))) / L
     far = np.clip(p['FAR_C'] * (1 - np.exp(-I * pbar * lat / p['FAR_C'])), 0, 1)
     return a, far
 
