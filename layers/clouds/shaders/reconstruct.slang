@@ -56,6 +56,8 @@ void reconstruct_main(uint3 id: SV_DispatchThreadID)
         float4 mx = -mn;
         float4 sum = float4(0.0, 0.0, 0.0, 0.0);
         float cnt = 0.0;
+        float dsum = 0.0;
+        float dcnt = 0.0;
         int2 lim = int2(msz) - 1;
         for (int dy = -1; dy <= 1; dy++)
         {
@@ -68,6 +70,12 @@ void reconstruct_main(uint3 id: SV_DispatchThreadID)
                     mx = max(mx, c);
                     sum += c;
                     cnt += 1.0;
+                }
+                float dq = r_fdepth.Load(int3(clamp(px + int2(dx, dy), int2(0, 0), lim), 0));
+                if (dq < CL_NONE)
+                {
+                    dsum += dq;
+                    dcnt += 1.0;
                 }
             }
         }
@@ -95,6 +103,12 @@ void reconstruct_main(uint3 id: SV_DispatchThreadID)
                 }
             }
         }
+        // clouds-0012: a pixel whose current far march missed the cloud (a jittered thin edge)
+        // while the accumulated history still holds some: no far depth would skip the aerial
+        // perspective for that cloud light, leaving dark speckle along the silhouettes; take
+        // the depth of its cloudy neighbours instead.
+        if (df >= CL_NONE && acc.a < 0.999 && dcnt > 0.0)
+            df = dsum / dcnt;
     }
     else if (!fresh)
         acc = float4(0.0, 0.0, 0.0, 1.0);
