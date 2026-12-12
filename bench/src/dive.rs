@@ -111,11 +111,12 @@ impl EnginePath {
 pub struct Flags {
     pub clouds: bool,
     pub micro: bool,
+    pub trees: bool,
 }
 
 impl Flags {
     pub fn json(&self) -> Value {
-        json!({"clouds": self.clouds, "micro": self.micro, "albedo": true, "placeholders": true, "hud": false,
+        json!({"clouds": self.clouds, "micro": self.micro, "trees": self.trees, "albedo": true, "placeholders": true, "hud": false,
                "target_px": 4.0, "page_uploads": 256, "sun_vis": true, "timing": "groups"})
     }
 }
@@ -143,11 +144,13 @@ impl DiveScene {
             timing: TimingMode::Groups,
             page_uploads: 256,
             clouds: flags.clouds,
+            clouds_snapshot: None,
             albedo: true,
             micro: flags.micro,
             snow: None,
             materials: None,
             pvt: Default::default(),
+            trees: flags.trees,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);
