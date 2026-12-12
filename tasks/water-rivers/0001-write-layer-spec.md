@@ -2,7 +2,7 @@
 id: water-rivers-0001
 layer: water-rivers
 title: Research flowing water, write the layer spec (reach M1), build the Salt Lake stream network
-status: claimed
+status: review
 owner: claude-agent-rivers
 branch: water-rivers/0001-spec-and-network
 claimed_at: 2026-12-12
