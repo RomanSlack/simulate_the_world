@@ -50,6 +50,7 @@ use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingM
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{SelectParams, Terrain};
+use stw_snow_ice::{SnowField, SnowFrameInput, SnowIce};
 use stw_terrain_micro::{FrameOpts, GroundRecipe, TerrainMicro};
 
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
@@ -118,7 +119,13 @@ pub struct EngineDesc {
     pub albedo: bool,
     /// Ground detail (terrain-micro-0003): talus grains on the terrain, off by default.
     pub micro: bool,
+    /// Snow cover (snow-ice-0001, `--snow`): the world date (UTC y, mo, d, h, mi) whose
+    /// measured snow field is drawn (ADR 0020, proposed: one world date for every layer).
+    pub snow: Option<(i32, u32, u32, u32, u32)>,
 }
+
+/// Largest offset between the world date and the snow field built for it (ADR 0020).
+pub const SNOW_FIELD_MAX_MINUTES: i64 = 12 * 60;
 
 /// Budget lines (GPU ms) shown next to each timing group, with their source.
 pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
@@ -130,6 +137,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "lighting.horizon" => (0.10, "lighting-gi README: lighting.horizon"),
         "clouds" => (1.5, "ARCHITECTURE 6 (0.6 below 1 km proposed)"),
         "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
+        "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -329,6 +337,8 @@ pub struct Engine {
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
+    /// snow-ice-0001 snow cover when `--snow`.
+    snow: Option<SnowIce>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -423,7 +433,19 @@ impl Engine {
         for p in ["lighting.horizon", "lighting.sky", "lighting.env", "lighting.reflect"] {
             graph.set_timing_group(p, PLACEHOLDER_GROUP);
         }
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro);
+        // Snow cover (snow-ice-0001): reads `vis.depth`, writes `snow_ice.surface`, which the
+        // resolve mixes over terrain's shade. The field is the one built for the world date.
+        let snow = match d.snow {
+            Some(utc) => {
+                let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
+                eprintln!("stw: snow field {} ({off:+} min from the world date)", field.key);
+                let s = SnowIce::new(gpu, &mut graph, w, h, field);
+                graph.set_timing_group(stw_snow_ice::PASS_NAME, "snow_ice");
+                Some(s)
+            }
+            None => None,
+        };
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -518,6 +540,7 @@ impl Engine {
             cloud_time_s: 0.0,
             cloud_last_pos: None,
             micro,
+            snow,
             star_profile,
             utc,
             sun_cache: None,
@@ -596,7 +619,13 @@ impl Engine {
             return Some(v);
         }
         let (lat, lon) = stw_planet_shape::geodetic_from_normal(up);
-        let (v, _) = a.regional_mean(lat, lon, r);
+        let (mut v, _) = a.regional_mean(lat, lon, r);
+        if let Some(s) = &self.snow {
+            // Snow over the snow-free composite: (1 - c) bg + c snow, c the mean visible
+            // cover of the same disc (ignores the cover-background covariance).
+            let (c, sa) = s.field.regional(lat.to_degrees(), lon.to_degrees(), r);
+            v = std::array::from_fn(|k| (1.0 - c) * v[k] + c * sa[k]);
+        }
         self.albedo_cache = Some((up, r, v));
         Some(v)
     }
@@ -703,10 +732,25 @@ impl Engine {
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
             micro: [self.micro.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
+        }
+        if let Some(s) = &self.snow {
+            s.set_frame(
+                gpu,
+                &SnowFrameInput {
+                    camera_ecef: cam.pos,
+                    inv_view_proj: vp.inverse().as_mat4(),
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    detail: true,
+                },
+            );
         }
 
         // Atmosphere sky input.

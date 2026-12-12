@@ -76,7 +76,8 @@ pub struct Octaves {
 impl Octaves {
     pub fn new() -> Self {
         let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
-        let w: Vec<u32> = OCT_W.collect();
+        // Coarse to fine: the shader stops once the coarse octaves have decided a pixel.
+        let w: Vec<u32> = OCT_W.rev().collect();
         let amp = w.iter().map(|&w| 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT)).collect();
         let seed = w.iter().map(|&w| octave_seed3(&ls, w, 0)).collect();
         Octaves { w, amp, seed }

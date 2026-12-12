@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!
@@ -65,6 +65,9 @@ struct Args {
     albedo: bool,
     /// terrain-micro ground detail (talus grains below data resolution; off by default).
     micro: bool,
+    /// snow-ice-0001 measured snow for the world date (`--snow`; without `--utc` the world
+    /// date becomes `SNOW_SCENE_UTC`, the first clear day after the 2026-12-05/06 storm).
+    snow: bool,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -89,6 +92,10 @@ fn parse_wh(s: &str) -> (u32, u32) {
     let (a, b) = s.split_once('x').expect("size as WxH");
     (a.parse().expect("width"), b.parse().expect("height"))
 }
+
+/// World date of `--snow` without `--utc`: 2026-12-07 20:30 UTC (13:30 MST, the Aqua
+/// overpass), one day after 6 to 7 cm fell on the valley floor (snow-ice-0001, ADR 0020).
+const SNOW_SCENE_UTC: (i32, u32, u32, u32, u32, f64) = (2026, 12, 7, 20, 30, 0.0);
 
 fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     // YYYY-MM-DDTHH:MM[:SS]
@@ -135,6 +142,7 @@ fn parse_args() -> Args {
         clouds: has("--clouds"),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
+        snow: has("--snow"),
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -254,9 +262,13 @@ impl Run {
             clouds: args.clouds,
             albedo: args.albedo,
             micro: args.micro,
+            snow: args.snow.then(|| {
+                let (y, mo, d, h, mi, _) = args.utc.unwrap_or(SNOW_SCENE_UTC);
+                (y, mo, d, h, mi)
+            }),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
-        if let Some(u) = args.utc {
+        if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
         }
         if let Some(t) = args.shutter_max_s {

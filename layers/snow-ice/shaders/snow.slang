@@ -22,6 +22,7 @@
 static const uint MAX_OCT = 12u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float RAD = 0.0174532925;
+static const float EARLY_SIGMA = 3.5;
 
 struct SnowFrame
 {
@@ -132,30 +133,45 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         LatticePoint3 lp;
         lp.p = F.cam_units.xyz + int3(ui);
         lp.sub = u - ui;
-        float z = 0.0, var_kept = 0.0, var_all = 0.0;
+        // Octaves are ordered coarse to fine (src/lib.rs). The threshold in z for this F is
+        // zf = phi^-1(F) - shed; once the octaves left cannot move z across it by more than
+        // EARLY_SIGMA of their spread, the pixel is decided and the rest is skipped (tail
+        // probability 5e-4 per pixel; the CPU twin evaluates every octave).
         uint no = uint(F.misc.w);
+        float var_all = 0.0, var_kept = 0.0;
         for (uint o = 0u; o < no; o++)
         {
-            uint w = F.oct[o].w;
             float amp = asfloat(F.off[o].w);
-            float lambda = exp2(float(w) - 8.0);
-            float m = saturate((lambda / foot - 2.0) * 0.5);
+            float m = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
             var_all += amp * amp;
-            if (m > 0.0)
-            {
-                OctaveSeed3 os;
-                os.s = F.oct[o].xyz;
-                os.off = F.off[o].xyz;
-                z += amp * m * gnoise3(lp, w, os).x;
-                var_kept += amp * amp * m * m;
-            }
+            var_kept += amp * amp * m * m;
         }
         float keep = sqrt(var_kept / max(var_all, 1e-12));
         if (keep > 1e-3)
         {
-            float zn = z * F.alb_aged.w / sqrt(var_kept);
             float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
-            float t = phi(zn + F.shape.y * steep);
+            float fc = clamp(f_ground, 0.001, 0.999);
+            float zf = atanh(2.0 * fc - 1.0) / 0.851 - F.shape.y * steep; // in normalized units
+            float scale = F.alb_aged.w / sqrt(var_kept);                  // raw z -> normalized
+            // No `continue` or `break` in loops: they hung the L40S (docs/STATUS.md).
+            float z = 0.0, var_left = var_kept;
+            bool open = true;
+            for (uint o = 0u; o < no; o++)
+            {
+                float amp = asfloat(F.off[o].w);
+                uint w = F.oct[o].w;
+                float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
+                if (open && m > 0.0)
+                {
+                    OctaveSeed3 os;
+                    os.s = F.oct[o].xyz;
+                    os.off = F.off[o].xyz;
+                    z += amp * m * gnoise3(lp, w, os).x;
+                    var_left -= amp * amp * m * m;
+                    open = abs(z * scale - zf) <= EARLY_SIGMA * sqrt(max(var_left, 0.0) / var_kept) + 0.2;
+                }
+            }
+            float t = phi(z * scale + F.shape.y * steep);
             float fine = smoothstep(t - F.shape.x, t + F.shape.x, f_ground);
             s = lerp(f_ground, fine, keep);
         }

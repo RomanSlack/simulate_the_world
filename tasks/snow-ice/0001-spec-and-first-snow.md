@@ -2,7 +2,7 @@
 id: snow-ice-0001
 layer: snow-ice
 title: Spec the snow layer and put measured snow on the Wasatch in the Dive
-status: claimed
+status: review
 owner: claude-agent-snow1
 branch: snow-ice/0001-spec-and-first-snow
 claimed_at: 2026-12-11

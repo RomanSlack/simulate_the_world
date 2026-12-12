@@ -1,6 +1,5 @@
 //! Compiles `shaders/snow.slang` to SPIR-V in `$OUT_DIR` (ADR 0001: Slang -> SPIR-V
-//! -> naga), with the published shader modules of `planet-shape` (`rel_offset`) and
-//! `procgen-core` (keys, seeds, noise) on the include path. slangc is found like
+//! -> naga), with `procgen-core`'s shader module (seeds, 3D noise) on the include path. slangc is found like
 //! render-core's build script: `$SLANGC`, else `$STW_DATA/tools/slang/<pinned>/bin/slangc`.
 
 use std::path::PathBuf;
@@ -22,7 +21,8 @@ fn main() {
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
     assert!(slangc.is_file(), "stw-snow-ice: slangc not found at {} (see render-core build.rs)", slangc.display());
-    for name in ["snow"] {
+    {
+        let name = "snow";
         let result = Command::new(&slangc)
             .arg(root.join(format!("shaders/{name}.slang")))
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])

@@ -73,21 +73,27 @@ pub struct SnowIce {
     octaves: Octaves,
 }
 
-/// Area-mean mip chain of an image with `ch` u8 channels (odd sizes: edge texels average
-/// the children that exist).
+/// Area-mean mip chain of an image with `ch` u8 channels, wgpu sizes (max(1, w >> k));
+/// on odd sizes the last texel of a row or column also averages the third child, so every
+/// source texel is counted once.
 fn mips(w: usize, h: usize, ch: usize, base: &[u8]) -> Vec<(usize, usize, Vec<u8>)> {
     let mut out = vec![(w, h, base.to_vec())];
     while out.last().is_some_and(|(w, h, _)| *w > 1 || *h > 1) {
         let (pw, ph, p) = out.last().unwrap();
-        let (nw, nh) = (pw.div_ceil(2), ph.div_ceil(2));
+        let (pw, ph) = (*pw, *ph);
+        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+        let span = |i: usize, n: usize, pn: usize| {
+            let lo = (2 * i).min(pn - 1);
+            let hi = if i + 1 == n { pn } else { (2 * i + 2).min(pn) };
+            lo..hi
+        };
         let mut v = vec![0u8; nw * nh * ch];
         for j in 0..nh {
             for i in 0..nw {
                 for c in 0..ch {
                     let (mut s, mut n) = (0u32, 0u32);
-                    for (di, dj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let (x, y) = (2 * i + di, 2 * j + dj);
-                        if x < *pw && y < *ph {
+                    for y in span(j, nh, ph) {
+                        for x in span(i, nw, pw) {
                             s += p[(y * pw + x) * ch + c] as u32;
                             n += 1;
                         }
@@ -250,8 +256,13 @@ mod tests {
         let (w, h) = (5usize, 3usize);
         let base: Vec<u8> = (0..w * h).map(|i| (i * 17 % 256) as u8).collect();
         let m = mips(w, h, 1, &base);
-        assert_eq!(m.last().unwrap().0, 1);
-        assert_eq!(m[1].0, 3);
-        assert_eq!(m[1].1, 2);
+        assert_eq!(m.len(), 3); // 5x3, 2x1, 1x1 (wgpu: floor(log2 5) + 1)
+        assert_eq!((m[1].0, m[1].1), (2, 1));
+        // A uniform image stays uniform at every level (no edge texel dropped or doubled).
+        for (_, _, v) in mips(7, 5, 2, &[77u8; 70]) {
+            assert!(v.iter().all(|&x| x == 77));
+        }
+        assert_eq!(mips(540, 480, 4, &vec![0; 540 * 480 * 4]).len(), 10);
+        assert_eq!(mips(7200, 1800, 1, &vec![0; 7200 * 1800]).len(), 13);
     }
 }

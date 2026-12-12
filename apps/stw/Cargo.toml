@@ -36,6 +36,8 @@ stw-lighting-gi = { path = "../../layers/lighting-gi" }
 stw-clouds = { path = "../../layers/clouds" }
 # Ground detail below data resolution (terrain-micro-0003), behind --micro.
 stw-terrain-micro = { path = "../../layers/terrain-micro" }
+# Measured snow cover for the world date (snow-ice-0001), behind --snow.
+stw-snow-ice = { path = "../../layers/snow-ice" }
 
 [lints]
 workspace = true

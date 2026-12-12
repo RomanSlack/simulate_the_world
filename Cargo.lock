@@ -1834,6 +1834,7 @@ dependencies = [
  "stw-lighting-gi",
  "stw-planet-shape",
  "stw-render-core",
+ "stw-snow-ice",
  "stw-terrain",
  "stw-terrain-micro",
  "wgpu",

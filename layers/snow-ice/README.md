@@ -1,0 +1,117 @@
+# Layer: Snow and ice (`snow-ice`)
+
+**Maturity:** M1 (Specced), with a first measured cover in `apps/stw --snow` (path to M2; over its proposed budget, see Budgets)
+**Bands:** B0-B5
+**Depends on:** `core-coords` (world date, `SimTime`; ADR 0020 proposed), `procgen-core` (seeds, `gnoise3`, ADR 0009), `render-core` (`vis.depth`), `pipeline/snow` (measured fields), `ecology` (canopy gap fraction; placeholder table today), `terrain` (heights, slope; through `vis.depth` today), `materials` (surface detail and BRDF, ADR 0018, not yet)
+**Depended on by:** `ecology` (land composite `s_vis`), `atmosphere` (regional ground albedo, ADR 0016), `terrain` / material resolve (snow over the land albedo), later `trees-conifer` (snow on branches), `water-lakes` (lake ice), `lighting-gi`
+
+## Purpose
+
+`snow-ice` owns snow on the ground and on objects, and later glacier and lake ice: where it lies, how deep, how old, and what it looks like, **for the world date** (ADR 0020). Measured snow (cover, depth, age) comes in at data resolution (1 km SNODAS in the US, 4 km IMS for the Northern Hemisphere); below that, procedural redistribution keeps the measured mean (rule 4).
+
+Not responsible for: falling snow in the air (`weather`, later), the snow-free land underneath (`terrain` albedo pages, `ecology`), shading models in general (`materials`; this layer publishes what snow needs from it), sea ice (`ocean`).
+
+## What reality looks like
+
+**Optics.**
+- Pure fresh snow: spectral albedo above 0.98 from 400 to 600 nm, about 0.97 at 650 nm, falling steeply in the near-infrared (about 0.8 at 1.0 um, under 0.1 at 1.5 and 2.0 um; grain radius 50 to 100 um) (Wiscombe and Warren 1980, J. Atmos. Sci. 37). Visible albedo barely depends on grain size; the near-infrared drop grows with grain size, so ageing shows mostly outside the visible.
+- Impurities lower the visible albedo, blue first: tens of ppb of soot take 0.01 to 0.05 off at 400 to 500 nm (Warren and Wiscombe 1980). Mid-latitude new snow, visible broadband: 0.90 to 0.95; old snow 0.7 to 0.8 (Warren 1982, Rev. Geophys. 20; Oke 1987 table 1.1 gives fresh snow 0.75 to 0.95 shortwave). Spring dust in the Wasatch and Colorado drops visible albedo to 0.6 to 0.7 (Skiles and Painter 2017; not a December effect).
+- Ageing parameterization used here: BATS (Dickinson et al. 1993) alpha_vis = alpha_0 (1 - 0.2 F_age), F_age = tau / (1 + tau), non-dimensional age tau growing 0.1 to 0.3 per day when cold.
+- Engine values (src/lib.rs, linear 630 / 550 / 445 nm): fresh **0.94 / 0.955 / 0.96**, fully aged **0.76 / 0.765 / 0.75**, half of the ageing in 5 days.
+- BRDF: strongly forward scattering at low sun, anisotropy factor up to 2 to 3 in the forward direction at sun zenith 60 to 80 deg (Painter and Dozier 2004; Dumont et al. 2010). Specular glints from facets ("sparkle") are individual crystals of 0.1 to 3 mm. Shadowed snow is lit by the sky and looks blue: under a clear sky the diffuse fraction is 10 to 20% of global irradiance and much bluer (the sky term in the shade carries it; no special case).
+- Thin snow is translucent: under about 2 to 5 cm (SWE under 5 mm for fine grains) the ground albedo shows through (Wiscombe and Warren 1980). Not modelled yet.
+
+**Cover in the Wasatch, measured for this layer** (SNODAS, `pipeline/snow`):
+- 2026-10-01 (the default Dive date): no snow anywhere in the central Wasatch.
+- 2026-11-18 to 21 storms then melt; 2026-12-05/06 storm: valley floor 6 to 7 cm (SWE 6 mm), central Wasatch mean depth 0.35 m (max 1.0 m), SWE 75 mm. On 2026-12-11 06 UTC the valley was melting (25% of cells with snow).
+- 2012-06-25 (Valley View date): 3 of about 6,000 1 km cells of the Dive area with snow (high cirques near Twin Peaks, up to 44 cm). 2012 was a record low snow year in Utah.
+- 1 km cells are rarely all-or-nothing in thin snow: on 2026-12-07 MODIS saw 48% cover where SNODAS had 3 to 10 cm, 82% at 10 to 30 cm, 88% above 30 cm (urban surfaces under today's city melt first: in the un-humaned valley, more snow would stay).
+
+**Spatial structure below 1 km.** Snow depth is fractal with dimension 2.3 to 2.5 below a break at 15 to 40 m, smoother above (Deems et al. 2006, airborne lidar, Colorado). Slopes above about 50 to 60 deg shed new snow as sluffs; slab avalanches start mostly on 30 to 45 deg (McClung and Schaerer 2006). Wind scours ridges and loads lee slopes (snow is 2 to 5 times deeper in lee pockets); conifers intercept up to 30 to 60% of a storm's snowfall on branches (Hedstrom and Pomeroy 1998), which falls or sublimates within days: the forest is whiter right after a storm.
+
+## Representation per scale band
+
+| Band | Representation | Source (data / procedural) | Handoff to next band |
+|---|---|---|---|
+| B0 (10,000 to 200 km) | Visible snow fraction per 0.05 deg cell, Northern Hemisphere; per 1/120 deg in the US region box | IMS 4 km daily (binary, analyst blend); SNODAS-driven field in the region | Textures are sampled at the footprint mip; mips are area means |
+| B1 (200 to 10 km) | Same fields; region box blends into IMS over 0.1 deg at its edge | data | Box-edge agreement measured (`box_edge` metric) |
+| B2 (10 to 1 km) | 1 km cells: ground fraction F from SNODAS depth and density through a fitted depletion curve; canopy hiding (1 - k canopy) | data plus 3 fitted parameters | Below a 4 km footprint the sub-data noise fades in octave by octave |
+| B3 (1 km to 100 m) | Covered where F exceeds a planet-fixed threshold t = Phi(z), z = fbm3 normalized to the resolved octaves; shedding on steep slopes | procedural, seeded (layer 13) | Mean over a footprint stays F (tested, max error 0.016) |
+| B4 (100 to 1 m) | Same, octaves down to 0.25 m: patches, rocks and tussocks through thin cover | procedural | Surface detail of the snow itself (grains, sastrugi, sparkle) from `materials` (not built) |
+| B5 (under 1 m) | Not built: snow surface micro-relief, crystals, sparkle; snow on branches and rocks | `materials`, `trees-conifer`, `terrain-micro` | n/a |
+
+## Inputs
+
+- **World date** (ADR 0020): `apps/stw` `--utc`; `--snow` without `--utc` uses 2026-12-07T20:30. The field built for that instant is loaded (`SnowField::for_instant`, tolerance 12 h) or startup fails with the pipeline command to build it.
+- **Measured fields** (`$STW_DATA/derived/snow-ice/field/v1/<YYYYMMDDTHHMM>/`, built by `pipeline/snow/build.py`): `region.rgba8` (540 x 480 cells of 1/120 deg over 38 to 42 N, 114 to 109.5 W: R ground fraction, G 1 - k canopy, B sqrt(depth / 4 m), A age in quarter days), `global.r8` (IMS share, 0.05 deg, 0 to 90 N), `meta.json` (sources with sha256, licences, fitted parameters, metrics).
+- **Sources** (all anonymous, public domain): SNODAS G02158 (NOAA NOHRSC, doi:10.7265/N5TB14TC; NSIDC HTTPS archive, 2003 to today, about 14 MB a day); MODIS MOD10A1 / MYD10A1 v6.1 (Hall and Riggs 2021, doi:10.5067/MODIS/MYD10A1.061; Planetary Computer COGs; evaluation and fitting only; Terra ends 2026-11-30 on the mirror); IMS G02156 (US National Ice Center, doi:10.7265/N52R3PMC; 4 km since 2004, 1 km since 2014). VIIRS VNP10A1 and ERA5-Land were not needed; NSIDC's own MOD10A1 distribution needs an Earthdata login, the Planetary Computer copy does not.
+- **Canopy:** `layers/ecology/data/community_ids.csv` `cover_tree_q16` over LANDFIRE BpS (`derived/ecology/aoi/region_bps.tif`, about 57% of the box). A stand-in for ecology's `canopy_gap_fraction`; noisy (shrub communities carry tree cover).
+- **Per frame:** `vis.depth`, camera, sun direction, terrain's Lambert weights (`sun_w`, `sky_w`).
+
+## Outputs (contract)
+
+GPU, per frame (`snow_ice.cover` pass, after `app.terrain_bridge`, before the material resolve):
+
+```
+snow_ice.surface  Rgba16Float, render size
+  rgb = s x albedo_snow(age) x (S max(n.l, 0) + K (0.6 + 0.4 n.up))   in terrain shade units, no sun visibility
+  a   = s = visible snow cover of the pixel (ground cover x canopy hiding)
+```
+
+The resolve mixes `c (1 - a) + rgb` over terrain's shade, then applies `light.sun_vis`. When terrain draws through `vis.buffer` and a real material resolve exists, the contract becomes per-pixel (cover, albedo, age) without lighting, and the resolve shades.
+
+CPU (`stw-snow-ice`):
+
+```rust
+SnowField::for_instant(utc, max_minutes) -> Result<(SnowField, offset_minutes)>
+SnowField::sample(lat_deg, lon_deg) -> FieldSample { f_ground, vis, depth_m, age_days }
+SnowField::regional(lat_deg, lon_deg, radius_m) -> (mean visible cover, mean snow albedo rgb)  // ADR 0016
+albedo(age_days) -> [f32; 3]
+cover_fine(f, zn, keep, cos_slope) -> f32, Octaves::z(point, footprint) // CPU twins
+```
+
+Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materials`; needs an ADR when a second layer reads it): snow cover fraction of the ground, depth (m), age (days since the last snowfall of at least 3 mm SWE), density (kg m^-3), and a fresh-interception flag (snowfall within 2 days, cold) for branch snow.
+
+**What snow needs from `materials` (ADR 0018, not reached into):**
+1. A snow material function: prefiltered albedo with the grain and impurity spectrum above, micro-normals for wind ripples, sastrugi and sun crusts (0.01 to 1 m), roughness, and the mean-preservation contract per footprint.
+2. A forward-scattering BRDF lobe (anisotropy factor 2 to 3 at grazing sun) and sub-pixel glints as a prefiltered statistic (sparkle density by footprint), never per-pixel random speckle.
+3. Translucency for thin snow (ground albedo through under 5 cm).
+4. Cover as an input mask, so rock, soil and snow materials blend by the snow fraction with the same mip rules.
+
+**Hooks proposed to other layers:** `ecology` composes `s_vis` with its canopy gap fraction (replaces the placeholder canopy here); `trees-conifer` reads the interception flag for snow on branches; `atmosphere` already takes the snow-aware regional albedo from the app (ADR 0016 decision 5); `terrain` keeps its albedo pages snow-free and seasonal (ADR 0020 point 3).
+
+## Budgets
+
+- GPU time: **0.15 ms proposed** (from the material resolve line, 1.5 ms shared, ADR 0017), worst point the ground. Measured on the RTX 4070 SUPER (below): 0.23 ms p50, 0.51 ms p99 at the ground; 0.62 ms p99 at 10 to 100 km. **Over budget**, so `--snow` is off by default.
+- VRAM: about 35 MB: region 1.4 MB and global 17 MB with mips, plus `snow_ice.surface` 16.6 MB at 1080p.
+- Disk: SNODAS raw 14 MB per day (900 MB for Oct to Dec 2026 plus 2 months of 2012), field 14 MB per instant.
+- CPU: field load 0.2 s at startup; regional albedo when the nadir moves (288 samples).
+
+## Metrics
+
+| Metric | Bench scene / camera path | Target | Current (2026-12-11) |
+|---|---|---|---|
+| `snow-ice/cover_mae_vs_modis` (data accuracy) | `pipeline/snow/build.py`: f_vis vs MODIS Aqua FSC at 1 km, clear cells (> 90%), held-out half of a 20-cell checkerboard on the fit day; plus held-out days and Terra | at the sensor floor (Terra vs Aqua same day: MAE 0.095) | **0.180** on 2026-12-07 (bias -0.009, binary agreement 0.839; Dive area 0.212 / 0.716); held-out days: 0.092 (Terra 11-29), 0.143 (Aqua 11-29), 0.114 (11-30), 0.300 during the storm (12-06, bias -0.25); June 2012: 0.007. Depth > 0 baseline: 0.436 |
+| `snow-ice/cover_vs_ims1km` (held-out product) | f_ground vs IMS 1 km binary on the fit day | binary agreement >= 0.9 | 0.812 (Dive area 0.768) |
+| `snow-ice/footprint_mean_err` (rule 4) | `tests/cover.rs`, 60,000 points over 20 km, footprints 0.02 m to 1 km, F 0.1 to 0.9, flat ground | <= 0.02 | **0.016** (steep ground unmeasured) |
+| `perf/snow_ice_ms_p99` | `stw --headless --snow --step 3`, golden path, 1920x1080, RTX 4070 SUPER exclusive | <= 0.15 ms | 0.51 ground, 0.87 at 3.2 to 10 km, 0.62 at 10 to 100 km, 0.23 above 100 km |
+| `snow-ice/box_edge_err` (B1 handoff) | IMS 4 km vs f_vis in the 12 cells inside the box edge | MAE <= 0.1 | 0.217 (bias -0.15) |
+
+## Reference material for evaluation
+
+- MODIS and IMS maps (above) for cover. MODIS Snow_Albedo_Daily_Tile for albedo (not yet used).
+- Owner photos of the fresh snow on the Wasatch: `$STW_DATA/inbox/wasatch-snow-photos/` (needs-you item); empty on 2026-12-11. Evaluation only, never textures.
+- Snow spectra: Wiscombe and Warren 1980; Grenfell et al. 1994 (Antarctic, 0.96 to 0.98 visible).
+
+## Open questions
+
+1. Cost: snow is static for a date, so the cover belongs in the `materials` PVT cache (ADR 0018) rather than per pixel per frame; or half-resolution evaluation. Which first?
+2. During storms SNODAS lags MODIS (2026-12-06: model 0.60 vs measured 0.85). Fresh-snow scenes should be picked on the first clear day after a storm (as 2026-12-07), or nudge with MODIS where clear.
+3. The valley-floor error (3 to 10 cm class) is partly today's city in MODIS: score on natural cells only once a human-footprint mask is shared by `pipeline`.
+4. The shedding term moves the local mean on steep ground (not compensated). Measure against 1 m lidar slopes, or fold the expected shedding per cell into F offline.
+5. The 2026-12-11 snowfall the owner watched: SNODAS for 12-12 and MODIS for 12-11 to 12-13 are not published yet; rebuild with `snow.build 2026-12-12T20:30` when they are.
+6. Snow albedo is a flat colour per pixel (rule 9 placeholder) until `materials` provides the snow function; task to open in `materials` with the four needs above.
+
+## Log
+
+- 2026-12-11: `snow-ice-0001` (claude-agent-snow1). M0 to M1. World date ADR 0020 (Proposed). `pipeline/snow` (SNODAS, MODIS, IMS fetchers, field builder with fit and scores). Crate `stw-snow-ice`: field, `snow_ice.cover` pass, CPU twins, tests (footprint mean 0.016, gnoise3 RMS 0.3046). `apps/stw --snow`. Fields for 2026-12-07T20:30 (fresh-snow scene) and 2012-06-25T21:00 (Valley View). Cover MAE 0.180 vs MODIS held out; 4070 SUPER 0.23 / 0.51 ms p50 / p99 at the ground (over the proposed 0.15). Gallery 910 to 913.
