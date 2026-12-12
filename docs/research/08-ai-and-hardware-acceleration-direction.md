@@ -22,7 +22,7 @@ The RTX 4070 SUPER has RT cores (hardware ray tracing) and tensor cores (fast sm
 1. Spike `ai-0001`: neural reconstruction for one over-budget pass (clouds first: march 1 in 4 pixels or 1/4 the steps, reconstruct with a small network trained on the full-quality clouds-0006/0010 output and clouds-0003 references), measured on the 4070 SUPER against the clouds budget, temporal_err and the pop gate.
 2. Spike `ai-0002`: tensor-core access from our stack (wgpu-hal Vulkan interop or Slang cooperative vectors) with a tiny MLP per pixel, to learn the real per-pixel cost on the 4070 SUPER. Directions 2 and 4 depend on it.
 3. Spike `ai-0003`: hardware ray query in wgpu for sun visibility of rocks (terrain-micro) and trees.
-4. Generative enhancement stays a research question until the owner decides on photo-trained models in the engine.
+4. Generative enhancement: on 2026-12-12 the owner chose to explore it as a state-to-pixels finishing pass. See [09-state-to-pixels-neural-renderer.md](09-state-to-pixels-neural-renderer.md) and task `ai-0004` (offline first; engine use still needs an ADR).
 
 ## How we would know this direction is wrong
 
