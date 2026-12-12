@@ -22,7 +22,9 @@ Late June, Salt Lake Valley floor, 1,300 to 1,400 m, pre-settlement:
 | Basin wildrye (LECI4) | 0.6-0.9 / 1-2 m | large coarse bunch, crown 0.3-0.6 m | green with cured heads | USDA Plant Guide LECI4 |
 | Saltgrass (DISP) | 0.1-0.2 m | rhizomatous sod | green | USDA Plant Guide DISP |
 
-Cover and spacing: the curated reference set (`$STW_DATA/refs/valley-view/grass/targets/`, wide-native-field group, East Butte ID series by Matt Lavin, CC BY-SA) shows near-continuous foliar cover from a standing eye (60 to 90 %, almost no bare soil visible beyond about 5 m), basal spacing 20 to 50 cm, seed heads standing above the leaves, a field that leans one way in the wind, and a mix of grey-green living leaves with golden-tan cured culms. Measured ground-band statistics of that group (tools/ground_score.py, bottom 43 % of each photo, 34 tiles): mean chromaticity r 0.412, g 0.366; mean saturation 0.457; texture (mean |Laplacian| / mean luma) 0.274; smooth fraction 0.153.
+Cover and spacing: the curated reference set (`$STW_DATA/refs/valley-view/grass/targets/`, wide-native-field group, East Butte ID series by Matt Lavin, CC BY-SA) shows near-continuous foliar cover from a standing eye (60 to 90 %, almost no bare soil visible beyond about 5 m), basal spacing 20 to 50 cm, seed heads standing above the leaves, a field that leans one way in the wind, and a mix of grey-green living leaves with golden-tan cured culms. Measured ground-band statistics of that group: CIELAB of the lower 45 % L 52.9, a* -0.8, b* 27.6 (tools/ground_lab.py; north-of-slc group L 51.0, a* 1.7, b* 20.5); texture (mean |Laplacian| / mean luma) 0.274 (tools/ground_score.py, 34 tiles).
+
+Reflectance (linear sRGB albedo): cured grass 0.36, 0.28, 0.10 and live bluebunch leaves 0.075, 0.115, 0.055, hand band-averages of the shape of published dry and green grass spectra (USGS splib07, ECOSTRESS); not yet integrated from the library files (open).
 
 Composition shares from ecology's community map (ESD production shares via composition.csv). At the owner's standpoint the field is a mix of Gambel oak-mixed montane shrubland and montane sagebrush steppe; within 1 km, steppe dominates (grass-probe, 2026-12-11).
 
@@ -34,7 +36,7 @@ Composition shares from ecology's community map (ESD production shares via compo
 | 6-20 m | 64 x 4 | same | same |
 | 20-60 m | 16 x 2 | same | same |
 | 60-90 m | 6 x 1 | same | explicit weight fades by integer hash 60-90 m, area-compensated by the canopy's (1-b) |
-| beyond 60 m (and between clumps everywhere), to 2 km | canopy pass over the terrain: interspace ground plus residual clumps as a Boolean gap fraction, C = 1 - exp(-lambda (1-b) A(theta) fill), A = pi r^2 + 2 r h tan(theta_v); clump shade = the blades' own shading function averaged over azimuth and lean | profile tables derived from the species table | alpha by ecology grass share, faded out 1.2-2 km so far terrain keeps its own shading; same mean reflectance as the blades (derived, not tuned: ADR 0010); lit with local up |
+| beyond 60 m (and between clumps everywhere), to 8.5 km | canopy pass over the terrain: interspace ground plus residual clumps as a Boolean gap fraction, C = 1 - exp(-lambda (1-b) A(theta) fill), A = pi r^2 + 2 r h tan(theta_v); clump shade = the blades' own shading function averaged over azimuth and lean | profile tables derived from the species table | alpha by ecology grass share (lookup warped by planet-fixed noise so community edges are organic), faded out 6.5-8.5 km; same mean reflectance as the blades (derived, not tuned: ADR 0010); lit with terrain's own smooth normals (height_at_key level 20 in a 512 x 35 m window) |
 
 ## Inputs
 
@@ -56,9 +58,8 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 |---|---|---|---|
 | grass GPU ms p50 | Valley View stand view, 1920x1080 | < 2.75 (ADR 0017) | 1.66 RTX 4070 SUPER (exclusive, desktop in use); 0.82 L40S |
 | frame GPU total p50, grass off / on | same | profile 41.7 ms p99 (ADR 0019) | 3.01 / 4.55 ms (4070 SUPER) |
-| ground-band r chromaticity vs wide-native-field (0.412) | stand, south, w1-w4 tiles | 0.41 | 0.367 (bare engine ground 0.389) |
-| ground-band saturation (ref 0.457) | same | 0.46 | 0.246 (bare engine ground 0.306) |
-| ground-band texture, mean abs Laplacian / luma (ref 0.274) | same | 0.27 | 0.634 (aliasing of sub-pixel blades) |
+| ground-band CIELAB at matched exposure vs wide-native-field (L 52.9, a -0.8, b 27.6) | stand, south, w1-w4, lower 45 % (tools/ground_lab.py) | within 3 in a*, b*, L* | v9: L 47.5, a -4.2, b 26.1 (v8: L 47.2, a -3.9, b 28.2; v7: L 48.4, a -3.1, b 14.9) |
+| ground-band texture, mean abs Laplacian / luma (ref 0.274) | stand, south, w1-w4 tiles | 0.27 | v8 1.04, v7 0.63 (aliasing of sub-pixel blades; no AA in the engine) |
 | judge set (18 tiles vs 34): stats_z_mean / kid_inception | same | lower | 2.59 / 145 (v5: 2.80 / 170) |
 | clump density, steppe | ecology profile | basal spacing 20-50 cm (refs) | 16 clumps/m2 (stand-in for ecology class_t24) |
 
@@ -71,6 +72,8 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 - ecology-0006 `class_t24` (herb stratum density) is not published yet; clump density per profile is a stand-in from the species table.
 - Self-shading inside a tuft is a height-fraction stand-in, not derived.
 - Wind is a constant stand-in direction and amplitude (no `wind` layer yet).
+- Integrate cured and green grass albedo from USGS splib07 / ECOSTRESS files (current values are hand band-averages).
+- The 100 m view shows a long straight boundary in ecology's community shares at this spot (map data; ecology-0009 is changing the community here).
 - Shrubs (basin big sagebrush, rabbitbrush) and Gambel oak are missing: the owner's spot is part oak shrubland.
 
 ## Log
@@ -78,4 +81,5 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 Every attempt is in `experiments.jsonl`.
 
 - 2026-12-11 (grass-0002, claude-agent-grass1): v1 in the live engine behind `--grass` (gallery 970); owner rejected it as far too sparse. v5 density x2.3 and wind lean (gallery 971). v7: canopy no longer re-lights the Wasatch (it covered every pixel ecology maps as steppe or oak; now fades 1.2-2 km), dry-grass reflectance from spectral data, explicit blades to 60 m (gallery 972). Grass 1.66 ms p50 on the 4070 SUPER at the stand view.
+- 2026-12-11: v8/v9 colour (gallery 973, 974): cured and green albedo from the shape of published grass spectra; chroma at matched exposure 15 -> 26.5 (photos 27.6). Canopy lit with terrain's own normals; ecology lookup now maps east/north metres to the lattice correctly (it assumed i = east, j = north).
 - Open: a straight-edged 10 % brightness step in the 100 m view (not in grass's shares or alpha: debug render uniform); greyer than the photos (partly upstream: bare engine ground saturation 0.31 vs photos 0.46); pixel aliasing of sub-pixel blades (no AA in the engine); terrain-0013 lidar grading: not assessed at this standpoint (the low rise south of the old standpoint is out of this camera's view).

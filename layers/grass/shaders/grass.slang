@@ -502,8 +502,8 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
-float tuft_vis_sun(float hf) { return lerp(0.45, 1.0, smoothstep(0.0, 0.75, hf)); }
-float tuft_vis_sky(float hf) { return lerp(0.50, 1.0, smoothstep(0.0, 0.9, hf)); }
+float tuft_vis_sun(float hf) { return lerp(0.55, 1.0, smoothstep(0.0, 0.6, hf)); }
+float tuft_vis_sky(float hf) { return lerp(0.60, 1.0, smoothstep(0.0, 0.8, hf)); }
 
 [shader("fragment")]
 float4 blade_fs(BladeOut i) : SV_Target
@@ -696,7 +696,7 @@ float4 canopy_fs(FsIn i) : SV_Target
         amp *= 0.8;
     }
     float3 straw = float3(0.30, 0.235, 0.09); // litter: cured grass, a little darker
-    float3 gcol = lerp(ground, straw, saturate(litter) * 0.7) * (1.0 + 0.22 * nv) * (1.0 - 0.5 * saturate(crust));
+    float3 gcol = lerp(ground, straw, saturate(litter) * 0.5) * (1.0 + 0.22 * nv) * (1.0 - 0.5 * saturate(crust));
     gn = normalize(gn - (fr.basis_e.xyz * grad.x + fr.basis_n.xyz * grad.y));
     // ground under residual clumps sits in their shade near the bases: Boolean sun gap
     float3 ground_lit = gcol * (fr.sun_w.rgb * max(dot(gn, L), 0.0) + fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)));
