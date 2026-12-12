@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rerun-if-changed=shaders");
     println!("cargo:rerun-if-changed=../../ecology/shaders/ecology.slang");
     println!("cargo:rerun-if-changed=../../procgen-core/shaders/procgen.slang");
+    println!("cargo:rerun-if-changed=../../geology/shaders/rock_unmix.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
     let slangc = std::env::var_os("SLANGC").map(PathBuf::from).unwrap_or_else(|| {
@@ -32,6 +33,8 @@ fn main() {
             .arg(layers.join("ecology/shaders"))
             .arg("-I")
             .arg(layers.join("procgen-core/shaders"))
+            .arg("-I")
+            .arg(layers.join("geology/shaders"))
             .arg("-o")
             .arg(out.join(format!("{name}.spv")))
             .output()

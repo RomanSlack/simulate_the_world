@@ -19,6 +19,7 @@
 #include "procgen.slang"
 #define ECO_SET 1
 #include "ecology.slang"
+#include "rock_unmix.slang"
 
 static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
@@ -37,13 +38,14 @@ struct StandFrame
     float4 sky_w;           // rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce
     float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
-    float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: unused, w: crown sky visibility
+    float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: 1 reads geology.rock, w: crown sky visibility
     float4 limits;          // x, y: ground reflectance min, max; z, w: view-mean factor bounds
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
     float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
+    float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
 };
@@ -55,6 +57,7 @@ struct StandFrame
 [[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // FORM_STRIDE per community id (src/pass.rs forms_table)
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_stand;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(7, 0)]] Texture2D<float4> geology_rock;  // geology.rock (ADR 0025); a 1 x 1 stand-in with w 0 without --rock
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -320,6 +323,18 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
             float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
             float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
+            // Rock (ADR 0025): the stand covers the non-rock part of the pixel, whose albedo is
+            // the cell's without its rock fraction; the resolve composites rock and the rest.
+            bool rock_field = false;
+            if (F.shape.z > 0.5)
+            {
+                RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
+                if (rm.valid)
+                {
+                    alb = rm.a_rest;
+                    rock_field = true;
+                }
+            }
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
             // weights, as the resolve divides terrain's shade by them).
             float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
@@ -413,7 +428,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                     float tshift = -F.topo.x * ins + conc;
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
-                    float rock = 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
+                    // the slope fade only where geology.rock has no data (outside its box)
+                    float rock = rock_field ? 1.0 : 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
                     float zt0 = phi_inv(1.0 - occ_mean);
                     float occ = occ_mean < 0.999 ? noise_cdf(tshift - zt0) : occ_mean;
                     if (F.dbg.y > 0.5 && occ_mean < 0.999)

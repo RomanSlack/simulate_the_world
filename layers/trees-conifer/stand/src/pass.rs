@@ -24,6 +24,8 @@ pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
 pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
+/// `geology.rock` (ADR 0025): rock cover, cell fraction, lithology and k, valid.
+pub const GEOLOGY_ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -50,6 +52,7 @@ struct StandFrame {
     crown_seed: [u32; 4],
     dbg: [f32; 4],
     unmix: [f32; 4],
+    rock_ends: [[f32; 4]; 9],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
 }
@@ -79,6 +82,9 @@ struct Shared {
     uniforms: wgpu::Buffer,
     forms: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
+    /// `geology.rock` is read (`--rock`); else a 1 x 1 texture with w 0 stands in.
+    rock: Option<[[f32; 4]; 9]>,
+    rock_stand_in: wgpu::TextureView,
     width: u32,
     height: u32,
 }
@@ -167,8 +173,20 @@ impl Stand {
     /// Uploads the community field (state pages only are read; cover comes from the table) and
     /// the forms table, imports `trees_conifer.stand` and adds the pass. `june`: terrain's June
     /// community table (empty: ecology cover), `centre_doy`: the albedo set's centre day.
+    /// `rock_ends`: geology's rock end members per lithology (ADR 0025) when `geology.rock` is
+    /// in the graph; the stand then unmixes its cover from the albedo without the rock.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Self {
+    pub fn new(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        width: u32,
+        height: u32,
+        field: &CommunityField,
+        near_drawn: &dyn Fn(&str) -> bool,
+        june: &[JuneCommunity],
+        centre_doy: f32,
+        rock_ends: Option<[[f32; 4]; 9]>,
+    ) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -204,7 +222,19 @@ impl Stand {
             texture_binding_view_dimension: None,
         });
         graph.import_texture(FOREST_SURFACE, out);
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, eco, width, height });
+        let stand_in = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("trees_conifer.stand.rock_stand_in"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let rock_stand_in = stand_in.create_view(&Default::default());
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, eco, rock: rock_ends, rock_stand_in, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
         let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT), octave_seed3(&ls, w, 0))).collect();
@@ -238,6 +268,10 @@ impl Stand {
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
+        if let Some(e) = self.shared.rock {
+            u.rock_ends = e;
+            u.shape[2] = 1.0;
+        }
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -256,10 +290,11 @@ struct StandPass {
 }
 
 const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
+const READS_ROCK: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS, GEOLOGY_ROCK];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: READS, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.rock.is_some() { READS_ROCK } else { READS }, writes: &[FOREST_SURFACE], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -278,6 +313,7 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(FOREST_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
+                    tv(7, if sh.rock.is_some() { r.view(GEOLOGY_ROCK) } else { &sh.rock_stand_in }),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

@@ -605,6 +605,23 @@ impl Engine {
         });
         // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
         // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
+        // Rock exposure (geology-0001): reads only the depth, written before the resolve.
+        let geology = if d.rock {
+            let dir = stw_geology::RockField::default_dir();
+            match stw_geology::RockField::open(&dir) {
+                Ok(field) => {
+                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
+                    graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
+                    Some(g)
+                }
+                Err(e) => {
+                    eprintln!("stw: WARNING --rock disabled: rock field {}: {e} (layers/geology/tools/build_rock.py)", dir.display());
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
         // A missing field turns the forest off with a warning (the rest of the frame runs).
         let forest_field = if d.forest {
@@ -635,26 +652,9 @@ impl Engine {
                         .collect()
                 })
                 .unwrap_or_default();
-            let s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy);
+            let s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, geology.as_ref().map(|g| g.end_members));
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             Some(s)
-        } else {
-            None
-        };
-        // Rock exposure (geology-0001): reads only the depth, written before the resolve.
-        let geology = if d.rock {
-            let dir = stw_geology::RockField::default_dir();
-            match stw_geology::RockField::open(&dir) {
-                Ok(field) => {
-                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
-                    graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
-                    Some(g)
-                }
-                Err(e) => {
-                    eprintln!("stw: WARNING --rock disabled: rock field {}: {e} (layers/geology/tools/build_rock.py)", dir.display());
-                    None
-                }
-            }
         } else {
             None
         };
