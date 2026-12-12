@@ -2,7 +2,7 @@
 id: lighting-gi-0014
 layer: lighting-gi
 title: Mountain shadows from the valley feel off or not sharp enough; measure why, then fix
-status: review
+status: done
 owner: claude-agent-shadow1
 branch: lighting-gi/0014-mountain-shadows
 claimed_at: 2026-12-12

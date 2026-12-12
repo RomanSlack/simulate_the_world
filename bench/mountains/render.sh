@@ -19,7 +19,7 @@ PY
 given=" $* "
 D=()
 add() { case "$given" in *" $1 "*) ;; *) D+=("$@") ;; esac; }
-add --materials analytic; add --trees; add --forest; add --rock; add --warm 64
+add --materials analytic; add --trees; add --forest; add --rock; add --warm 400
 while read -r f val; do add "$f" "$val"; done <<< "$ARGS"
 ARGS=$(printf '%s\n' "$ARGS" | tr '\n' ' ')
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
