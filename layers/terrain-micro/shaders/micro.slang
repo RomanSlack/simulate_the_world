@@ -1,35 +1,38 @@
-// terrain-micro: ground detail on the terrain drawn this frame (terrain-micro-0002).
+// terrain-micro: ground detail on the terrain drawn this frame (terrain-micro-0002,
+// prefiltered sub-pixel grains terrain-micro-0003).
 //
-// The ground is H = T + max(0, max_o w_o h_o) - m(foot) (CPU twin: src/ground.rs):
+// The ground is H = T + max(0, max_{o in S} h_o) - m (CPU twin: src/ground.rs):
 //   T    terrain: the surface in vis.depth, locally a plane through the pixel's terrain
 //        point whose slope is a depth finite difference over about 0.5 m (continuous
 //        from pixel to pixel, so rays never jump between neighbouring base planes)
-//   h_o  octave o's grains (S10), integer-keyed on a lattice of cell d_o in the region's
-//        tangent plane; the camera's lattice cell and offset come from the CPU in f64,
-//        so every position here is camera-relative and small (no absolute heights:
-//        S17's precision stripes)
-//   w_o  smoothstep(1 px, 4 px, d_o): an octave grows in from 1 px to full height
-//   m    mean of the max term at this footprint (table), so the detail is zero-mean
+//   h_o  octave o's grains at full height, integer-keyed on a lattice of cell d_o in the
+//        region's tangent plane; the camera's lattice cell and offset come from the CPU
+//        in f64, so every position here is camera-relative and small (no absolute
+//        heights: S17's precision stripes)
+//   S    the octaves drawn as geometry: groups of octaves (same size) whose grains are
+//        at least GEOM_PX (4 px) at the LOD camera's footprint. Finer octaves are
+//        statistics (src/tables.rs: mean albedo, Lambert factors). A group cross-fades
+//        from its statistics to its geometry over a footprint factor of at most 2: the
+//        pixel is mix(A, B, g), A drawn with S, B with S and the group. Neither A nor B
+//        depends on the footprint, so the image is continuous in the LOD camera
+//   m    mean of the max term with every octave drawn: one constant
 // Because H is a max over octaves, the first hit of a ray with H is the earliest of
 // its hits with each octave alone: each octave is marched only through its own thin
 // shell, coarse to fine, and a finer octave is skipped once the ray has hit something
-// above its shell.
+// above its shell. B's hit is the earlier of A's hit and the cross-fading group's.
 
 static const float PI = 3.14159265;
 static const uint KIND_ROCK = 0;
 static const uint KIND_SAND = 1;
 static const uint KIND_CRUMB = 5;
-static const float LOG2_FOOT0 = -16.0;   // tables.rs
-static const float PER_OCTAVE = 4.0;
-static const int ENTRIES = 73;
-static const float FADE0 = 1.0;          // px, ground.rs FADE_PX
-static const float FADE1 = 4.0;
+static const uint ROWS_PER_LEVEL = 6;    // tables.rs
+static const float SUN_BINS = 8.0;
 
 struct Oct {
     float4 a;   // d, cell, occupancy per slot, h_ratio
     float4 b;   // angular, pe, kind, slots
     float4 c;   // elong min, elong max, bury min, bury max
-    float4 x;   // hmax (m), 0, 0, 0
+    float4 x;   // hmax (m), log2(d) of its group, log2 of its cross-fade factor, group index
 };
 
 struct MicroFrame {
@@ -41,13 +44,14 @@ struct MicroFrame {
     float4 lod;      // xyz: camera the octave weights are computed from, minus the camera (ENU, m)
     float4 sun;      // xyz: direction to the sun (ENU)
     uint4 iflags;    // n octaves, region seed, n lithologies, max march steps
+    float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), 0, 0, 0
     int4 cam[16];    // per octave: camera lattice cell xy, offset in the cell xy (f32 bits)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<MicroFrame> F;
 [[vk::binding(1, 0)]] StructuredBuffer<Oct> octs;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> rc;    // 0..3 lith (rgb, cumulative p), 4 (sat, val, var, lichen), 5 (matrix rgb, 0)
-[[vk::binding(3, 0)]] StructuredBuffer<float4> tbl;   // per footprint: mean height, 1 / mean albedo rgb
+[[vk::binding(3, 0)]] StructuredBuffer<float4> tbl;   // tables.rs gpu_rows: (m_all, groups), then 6 rows per level
 [[vk::binding(4, 0)]] Texture2D<float> vis_depth;     // reversed Z, 0 = nothing drawn
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> gb_surface;
 [[vk::binding(6, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> gb_material;
@@ -78,6 +82,11 @@ float vnoise(float2 p, uint seed) {
     float d = rnd(hash4(seed, ii.x + 1, ii.y + 1, 3u), 0u);
     return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
 }
+
+// cost counters (debug mode, FrameOpts::count): grain-function evaluations per pixel
+static uint n_march;
+static uint n_bisect;
+static uint n_shadow;
 
 // ------------------------------------------------------------------ grains ---
 struct Grain {
@@ -217,15 +226,23 @@ float3 grain_albedo(uint o, Grain g, float2 x) {
     return rc[5].rgb * (0.75 + 0.5 * rnd(g.id, 86u));
 }
 
-float weight(uint o, float foot) {
-    return smoothstep(FADE0 * foot, FADE1 * foot, octs[o].a.x);
+// cross-fade of octave o's group at footprint foot: 0 statistics, 1 geometry
+float fade(uint o, float foot) {
+    float4 x = octs[o].x;
+    return saturate((x.y - F.misc.x - log2(foot)) / x.z);
 }
 
-// mean height (x) and 1 / mean albedo (yzw) at a footprint
-float4 table_at(float foot) {
-    float x = clamp((log2(foot) - LOG2_FOOT0) * PER_OCTAVE, 0.0, float(ENTRIES - 1));
-    int i = min(int(floor(x)), ENTRIES - 2);
-    return lerp(tbl[i], tbl[i + 1], x - float(i));
+// value i (0..7) of the 8 per-sun-bin values starting at row r
+float tbl8(uint r, int i) {
+    float4 v = tbl[r + uint(i >> 2)];
+    int j = i & 3;
+    return j == 0 ? v.x : (j == 1 ? v.y : (j == 2 ? v.z : v.w));
+}
+// linear in sun elevation (bins at (i + 0.5) / 8 x 90 deg), clamped at the end bins
+float tbl_sun(uint r, float mu) {
+    float x = clamp(asin(saturate(mu)) * (2.0 / PI) * SUN_BINS - 0.5, 0.0, SUN_BINS - 1.0);
+    int i = min(int(floor(x)), int(SUN_BINS) - 2);
+    return lerp(tbl8(r, i), tbl8(r, i + 1), x - float(i));
 }
 
 // ------------------------------------------------------------- the pass ------
@@ -262,11 +279,59 @@ struct Hit {
     Grain g;
 };
 
+// Ray geometry shared by the march, the shading and the shadows.
+struct Ray {
+    float3 dir;     // normalized, ENU
+    float t0;       // where the ray meets the base plane
+    float a;        // d(height above the base plane) / dt, < 0
+    float lxy;      // horizontal length of dir
+    float m;        // geometry offset (m_all x steep)
+    float steep;    // height scale on steep ground
+    float pixang;
+};
+
+// Sun visibility at a hit through the grains of octaves o0..o1 (binary per octave).
+float shadow(Ray r, Hit hit, float as_, uint o0, uint o1) {
+    if (as_ <= 0.0) return 0.0;
+    float3 xh = r.dir * hit.t;
+    float hs0 = r.a * (hit.t - r.t0) + r.m;
+    float sxy = length(F.sun.xy);
+    float vis = 1.0;
+    for (uint o = o0; o < o1 && vis > 0.0; o++) {
+        float w = r.steep;
+        Oct od = octs[o];
+        float topo = w * od.x.x;
+        float tex = (topo - hs0) / as_;
+        int steps = hs0 >= topo ? 0 : clamp(int(ceil(tex * sxy / (0.3 * od.a.x))), 1, 8);
+        float dtau = tex / float(max(steps, 1));
+        bool blocked = false;
+        for (int i = 1; i <= steps && !blocked; i++) {
+            float tau = dtau * float(i);
+            float hs = hs0 + as_ * tau;
+            Grain g = octave_eval(o, xh.xy + F.sun.xy * tau, hs / w);
+            n_shadow++;
+            if (g.found) blocked = true;
+        }
+        if (blocked) vis = 0.0;
+    }
+    return vis;
+}
+
+struct Shade {
+    float3 n;       // ENU
+    float disp;     // along the ray (m)
+    float3 ratio;   // albedo ratio (normalized, tables.rs)
+    float sun;      // direct-sun factor
+};
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void micro_main(uint3 gid: SV_DispatchThreadID) {
     int2 px = int2(gid.xy);
     if (px.x >= int(F.res.x) || px.y >= int(F.res.y)) return;
+    n_march = 0u;
+    n_bisect = 0u;
+    n_shadow = 0u;
     float4 c = pos_at(px);
     if (c.w <= 0.0) {
         gb_surface.Store(uint2(px), float4(0.0));
@@ -276,9 +341,9 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
     float zc = -c.z;
     float pixang = F.proj.w;
     // base plane: slope over about 0.5 m of ground, at most 64 px
-    int r = int(clamp(round(0.5 / (zc * pixang)), 2.0, 64.0));
-    float3 tx = tangent(px, c, int2(r, 0));
-    float3 ty = tangent(px, c, int2(0, -r));
+    int rr = int(clamp(round(0.5 / (zc * pixang)), 2.0, 64.0));
+    float3 tx = tangent(px, c, int2(rr, 0));
+    float3 ty = tangent(px, c, int2(0, -rr));
     float3 nb_cam = cross(tx, ty);
     float3 p0 = enu(c.xyz);
     float3 nb = float3(0.0, 0.0, 1.0);
@@ -290,56 +355,93 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
     float2 ndc = float2((float(px.x) + 0.5 + F.jit.x) * F.res.z * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5 + F.jit.y) * F.res.w * 2.0);
     float3 dir = normalize(enu(float3(ndc.x * F.proj.x, ndc.y * F.proj.y, -1.0)));
     float nd = dot(nb, dir);
-    float foot = length(p0 - F.lod.xyz) * pixang;
     float steep = smoothstep(0.25, 0.45, nb.z);
     bool on = F.jit.z > 0.5 && nd < -1e-6 && steep > 0.0;
-    float t0 = nd < -1e-6 ? dot(nb, p0) / nd : length(p0);
     if (!on) {
         gb_surface.Store(uint2(px), float4(to_ecef(nb), 0.0));
         gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, -1.0));
         return;
     }
-    float a = nd / nb.z;                   // d(height above the base plane) / dt, < 0
-    float2 gneg = nb.xy / nb.z;            // minus the base slope
-    float lxy = length(dir.xy);
-    float4 tb4 = table_at(foot);
-    float m = tb4.x;
+    // level of detail from the LOD camera's footprint at the terrain point
+    float foot = max(length(p0 - F.lod.xyz) * pixang, 1e-9);
     uint n = F.iflags.x;
-    int maxs = int(F.iflags.w);
-
-    Hit hit;
-    hit.t = t0 - m / a;                    // the matrix plane, m below the terrain
-    hit.top = -1;
+    uint oS = n;          // octaves 0..oS are geometry in full
+    float g = 0.0;        // cross-fade of the group starting at oS
     for (uint o = 0; o < n; o++) {
-        float w = weight(o, foot) * steep;  // 0 for every finer octave once 0 (sorted coarse to fine)
+        if (oS == n) {
+            float f = fade(o, foot);
+            if (f < 1.0) { oS = o; g = f; }
+        }
+    }
+    // Level 0 and nothing cross-fading: the ground is exactly the base (ratio 1, sun
+    // factor 1), so say "no detail" and let material resolve keep terrain's own shading
+    // (the app's depth-derivative normal is noisy from orbit; dividing by it sparkled).
+    if (oS == 0u && g == 0.0) {
+        gb_surface.Store(uint2(px), float4(to_ecef(nb), 0.0));
+        gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, -1.0));
+        return;
+    }
+    uint oT = oS;         // end of the cross-fading group
+    for (uint o = oS; o < n; o++) {
+        if (octs[o].x.w == octs[oS].x.w) oT = o + 1u;
+    }
+    uint lvl = oS < n ? uint(octs[oS].x.w) : uint(tbl[0].y);
+
+    Ray r;
+    r.dir = dir;
+    r.t0 = dot(nb, p0) / nd;
+    r.a = nd / nb.z;
+    r.lxy = length(dir.xy);
+    r.steep = steep;
+    r.m = tbl[0].x * steep;
+    r.pixang = pixang;
+    float mu = dot(nb, F.sun.xyz);
+    float as_ = mu / nb.z;
+
+    // One march over octaves 0..oEnd, coarse to fine, each through its own shell
+    // [-m, steep hmax - m] and only up to the earliest hit so far. A's hit is the hit
+    // before the cross-fading group (octaves oS..oT); B's includes it.
+    int maxs = int(F.iflags.w);
+    Hit hit;
+    hit.t = r.t0 - r.m / r.a;   // the matrix plane, m below the terrain
+    hit.top = -1;
+    Hit ha = hit;
+    uint nseg = g > 0.0 ? 2u : 1u;
+    for (uint seg = 0; seg < nseg; seg++) {
+    uint o0 = seg == 0u ? 0u : oS;
+    uint o1 = seg == 0u ? oS : oT;
+    for (uint o = o0; o < o1; o++) {
+        float w = r.steep;
         Oct od = octs[o];
-        float te = t0 + (w * od.x.x - m) / a;
-        // Lateral step: at most 0.25 d, and at most 2 sqrt(d foot(t)) so a ray that grazes a
+        float te = r.t0 + (w * od.x.x - r.m) / r.a;
+        // Lateral step: at most 0.25 d, and at most k sqrt(d foot(t)) so a ray that grazes a
         // block misses at most about one pixel of it (a step of 0.25 d drew sawtooth
         // silhouettes on blocks within a metre of the camera). Steps never exceed `maxs`:
         // when they would, they widen so the march still reaches the end of the shell.
-        bool live = te < hit.t && w > 0.0;
+        bool live = te < hit.t;
         float tend = hit.t;
         float tp = te;
         bool done = false;
         int i = 0;
         for (; live && !done && tp < tend && i < maxs; i++) {
-            float ft = max(tp * pixang, 1e-6);
+            float ft = max(tp * r.pixang, 1e-6);
             float stepl = min(0.25 * od.a.x, F.lod.w * sqrt(od.a.x * ft));
-            float dtt = max(stepl / max(lxy, 1e-4), (tend - tp) / float(maxs - i));
+            float dtt = max(stepl / max(r.lxy, 1e-4), (tend - tp) / float(maxs - i));
             float t = min(tp + dtt, tend);
-            float hs = a * (t - t0) + m;
-            Grain g = octave_eval(o, (dir * t).xy, hs / w);
-            if (g.found) {
+            float hs = r.a * (t - r.t0) + r.m;
+            Grain gr = octave_eval(o, (r.dir * t).xy, hs / w);
+            n_march++;
+            if (gr.found) {
                 // bisect down to `bisect_px` pixels at this distance
-                int kb = clamp(int(ceil(log2((t - tp) * lxy / (F.sun.w * ft)))), 1, 8);
+                int kb = clamp(int(ceil(log2((t - tp) * r.lxy / (F.sun.w * ft)))), 1, 8);
                 float lo = tp;
                 float hi = t;
-                Grain gb = g;
+                Grain gb = gr;
                 for (int k = 0; k < kb; k++) {
                     float mid = 0.5 * (lo + hi);
-                    float hm = a * (mid - t0) + m;
-                    Grain g2 = octave_eval(o, (dir * mid).xy, hm / w);
+                    float hm = r.a * (mid - r.t0) + r.m;
+                    Grain g2 = octave_eval(o, (r.dir * mid).xy, hm / w);
+                    n_bisect++;
                     if (g2.found) { hi = mid; gb = g2; } else { lo = mid; }
                 }
                 hit.t = hi;
@@ -350,52 +452,70 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
             tp = t;
         }
     }
+    if (seg == 0u) ha = hit;
+    }
 
-    float3 xh = dir * hit.t;
+    // Shade A (level lvl, geometry 0..oS) and, while a group cross-fades, B (level
+    // lvl + 1, geometry 0..oT) in one loop; B reuses A's normal, albedo and shadow when
+    // the group was not hit, and then only marches the group's own shadow.
+    bool same = hit.top == ha.top && hit.t == ha.t;
+    uint nk = g > 0.0 ? 2u : 1u;
+    float3 n_acc = float3(0.0);
+    float disp = 0.0;
+    float3 ratio = float3(0.0);
+    float sun = 0.0;
     float3 nrm = nb;
-    float3 alb = rc[5].rgb;
-    if (hit.top >= 0) {
-        uint o = uint(hit.top);
-        float w = weight(o, foot) * steep;
-        float e = max(foot, 1e-3 * octs[o].a.x);
-        float dhx = w * (grain_h(o, hit.g, xh.xy + float2(e, 0.0)) - grain_h(o, hit.g, xh.xy - float2(e, 0.0))) / (2.0 * e);
-        float dhy = w * (grain_h(o, hit.g, xh.xy + float2(0.0, e)) - grain_h(o, hit.g, xh.xy - float2(0.0, e))) / (2.0 * e);
-        nrm = normalize(float3(gneg.x - dhx, gneg.y - dhy, 1.0));
-        alb = lerp(rc[5].rgb, grain_albedo(o, hit.g, xh.xy), w);
-    }
-
-    // sun visibility through the grain shells (octaves above about 2 px cast shadows)
+    float3 alb = float3(0.0);
     float vis = 1.0;
-    float as_ = dot(nb, F.sun.xyz) / nb.z;
-    if (F.jit.w > 0.5) {
-        if (as_ <= 0.0) {
-            vis = 0.0;
-        } else {
-            float hs0 = a * (hit.t - t0) + m;
-            float sxy = length(F.sun.xy);
-            for (uint o = 0; o < n; o++) {
-                float w = weight(o, foot) * steep;
-                Oct od = octs[o];
-                float sw = w * smoothstep(2.0 * foot, 8.0 * foot, od.a.x);
-                float topo = w * od.x.x;
-                float tex = (topo - hs0) / as_;
-                int steps = (sw <= 0.0 || hs0 >= topo || w <= 0.0) ? 0 : clamp(int(ceil(tex * sxy / (0.3 * od.a.x))), 1, 8);
-                float dtau = tex / float(max(steps, 1));
-                bool blocked = false;
-                for (int i = 1; i <= steps && !blocked; i++) {
-                    float tau = dtau * float(i);
-                    float hs = hs0 + as_ * tau;
-                    Grain g = octave_eval(o, xh.xy + F.sun.xy * tau, hs / w);
-                    if (g.found) { vis *= 1.0 - sw; blocked = true; }
-                }
+    for (uint k = 0; k < nk; k++) {
+        Hit h = k == 0u ? ha : hit;
+        uint lv = lvl + k;
+        uint row = 1u + lv * ROWS_PER_LEVEL;
+        float4 norm = tbl[row];
+        bool fresh = k == 0u || !same;
+        if (fresh) {
+            nrm = nb;
+            alb = tbl[row + 1u].xyz;
+            if (h.top >= 0) {
+                uint o = uint(h.top);
+                float3 xh = r.dir * h.t;
+                float e = max(h.t * r.pixang, 1e-3 * octs[o].a.x);
+                float w = r.steep;
+                float dhx = w * (grain_h(o, h.g, xh.xy + float2(e, 0.0)) - grain_h(o, h.g, xh.xy - float2(e, 0.0))) / (2.0 * e);
+                float dhy = w * (grain_h(o, h.g, xh.xy + float2(0.0, e)) - grain_h(o, h.g, xh.xy - float2(0.0, e))) / (2.0 * e);
+                nrm = normalize(float3(nb.x / nb.z - dhx, nb.y / nb.z - dhy, 1.0));
+                alb = grain_albedo(o, h.g, xh.xy);
             }
+            vis = 1.0;
+        } else if (h.top < 0) {
+            alb = tbl[row + 1u].xyz;   // the matrix's statistics change with the level
         }
+        float lit = h.top >= 0 ? dot(nrm, F.sun.xyz) : mu;
+        uint s0 = fresh ? 0u : oS;
+        uint s1 = k == 0u ? oS : oT;
+        if (F.jit.w > 0.5 && lit > 0.0 && vis > 0.0) vis *= shadow(r, h, as_, s0, s1);
+        float wk = nk == 1u ? 1.0 : (k == 0u ? 1.0 - g : g);
+        n_acc += wk * nrm;
+        disp += wk * (h.t - r.t0);
+        ratio += wk * alb * norm.xyz;
+        sun += wk * vis * tbl_sun(row + (h.top >= 0 ? 4u : 2u), mu);
     }
-    gb_surface.Store(uint2(px), float4(to_ecef(nrm), hit.t - t0));
-    gb_material.Store(uint2(px), float4(alb * tb4.yzw, vis));
+    Shade sa;
+    sa.n = normalize(n_acc);
+    sa.disp = disp;
+    sa.ratio = ratio;
+    sa.sun = sun;
+    gb_surface.Store(uint2(px), float4(to_ecef(sa.n), sa.disp));
+    if (F.jit.z > 1.5) {
+        gb_material.Store(uint2(px), float4(float(n_march), float(n_bisect), float(n_shadow), float(oS) + 0.01 * g));
+        return;
+    }
+    gb_material.Store(uint2(px), float4(sa.ratio, max(sa.sun, 0.0)));
 }
 
-// CPU vs GPU parity (tests): the point sample of src/ground.rs at probe points.
+// CPU vs GPU parity (tests): the point sample of src/ground.rs at probe points, with
+// every octave (foot <= 0) or the octaves drawn as geometry at that footprint, the
+// cross-fading group included (Schedule::geom_weights).
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void probe_main(uint3 gid: SV_DispatchThreadID) {
@@ -410,17 +530,14 @@ void probe_main(uint3 gid: SV_DispatchThreadID) {
     gt.id = 0u;
     uint n = F.iflags.x;
     for (uint o = 0; o < n; o++) {
-        float w = p.z <= 0.0 ? 1.0 : weight(o, p.z);
-        if (w > 0.0) {
-            Grain g = octave_eval(o, p.xy, mh / w);
-            if (g.found && w * g.h > mh) { mh = w * g.h; top = int(o); gt = g; }
+        bool on = p.z <= 0.0 || fade(o, p.z) > 0.0;
+        if (on) {
+            Grain g = octave_eval(o, p.xy, mh);
+            if (g.found && g.h > mh) { mh = g.h; top = int(o); gt = g; }
         }
     }
     float3 alb = rc[5].rgb;
-    if (top >= 0) {
-        float w = p.z <= 0.0 ? 1.0 : weight(uint(top), p.z);
-        alb = lerp(rc[5].rgb, grain_albedo(uint(top), gt, p.xy), w);
-    }
+    if (top >= 0) alb = grain_albedo(uint(top), gt, p.xy);
     probe_out[2 * i] = float4(mh, float(top), asfloat(gt.id), 0.0);
     probe_out[2 * i + 1] = float4(alb, 0.0);
 }

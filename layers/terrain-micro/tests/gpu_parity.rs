@@ -3,7 +3,7 @@
 //! `tools/gpu-lock --shared`. Skips (passes with a note) when no adapter is found.
 
 use stw_render_core::{FrameGraph, GpuContext};
-use stw_terrain_micro::ground::{Consts, OctCam, point_sample, weights};
+use stw_terrain_micro::ground::{Consts, OctCam, Schedule, point_sample};
 use stw_terrain_micro::{GroundRecipe, MicroFrame, TerrainMicro, Tables};
 
 #[test]
@@ -38,7 +38,7 @@ fn gpu_matches_cpu_twin() {
     let g = micro.probe(&gpu, &f, &pts);
     let (mut max_dh, mut mismatch, mut grains) = (0.0f64, 0, 0);
     for (p, r) in pts.iter().zip(&g) {
-        let w = if p[2] <= 0.0 { vec![1.0; k.oct.len()] } else { weights(&k, p[2] as f64) };
+        let w = if p[2] <= 0.0 { vec![1.0; k.oct.len()] } else { Schedule::new(&k).geom_weights(p[2] as f64) };
         let s = point_sample(&k, seed, &cams, &w, [p[0] as f64, p[1] as f64]);
         max_dh = max_dh.max((s.h - r[0][0] as f64).abs());
         let cpu = s.top.map(|t| (t.0 as i32, t.1.id));

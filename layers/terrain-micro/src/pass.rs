@@ -8,7 +8,7 @@ use stw_core_coords::CameraState;
 use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::ground::{Consts, OctCam, lowbias32};
+use crate::ground::{Consts, GEOM_PX, OctCam, Schedule, lowbias32};
 use crate::recipe::GroundRecipe;
 use crate::tables::Tables;
 
@@ -17,9 +17,12 @@ pub const PASS_NAME: &str = "terrain_micro.detail";
 /// Rgba16Float: xyz shading normal (ECEF axes, unit), w displacement along the view
 /// ray (m, negative: the ground is nearer than terrain's surface). Sky: all 0.
 pub const SURFACE: ResourceId = ResourceId::Shared("terrain_micro.surface");
-/// Rgba16Float: rgb albedo ratio (mean 1 at every footprint: multiply the ground's
-/// base albedo by it), a sun visibility through the grains in [0, 1]; a < 0 where no
-/// detail is drawn (keep terrain's own shading there).
+/// Rgba16Float: rgb albedo ratio (multiply the ground's base albedo by it), a direct-sun
+/// factor (multiply the direct sun term by it: sun visibility through the grains times
+/// the sub-pixel Lambert and normalization factors, >= 0, about 1 on average); a < 0
+/// where no detail is drawn (keep terrain's own shading there). Normalized so the area
+/// mean of the shaded ground equals the base albedo with flat shading at every
+/// footprint (tables.rs).
 pub const MATERIAL: ResourceId = ResourceId::Shared("terrain_micro.material");
 /// Octaves the GPU frame uniform has room for.
 pub const MAX_OCTAVES: usize = 16;
@@ -30,7 +33,7 @@ pub const REGION_DEG: f64 = 0.25;
 pub const MAX_STEPS: u32 = 16;
 pub const SILHOUETTE: f32 = 8.0;
 pub const BISECT_PX: f32 = 2.0;
-/// Samples per table entry.
+/// Sample points per level of the statistics tables.
 pub const TABLE_SAMPLES: usize = 4096;
 
 #[repr(C)]
@@ -44,6 +47,7 @@ pub struct MicroFrame {
     pub lod: [f32; 4],
     pub sun: [f32; 4],
     pub iflags: [u32; 4],
+    pub misc: [f32; 4],
     pub cam: [[i32; 4]; MAX_OCTAVES],
 }
 
@@ -55,8 +59,8 @@ pub struct FrameOpts {
     pub shadows: bool,
     /// Sub-pixel jitter (px) of the view rays (resolved frames of the pop gate).
     pub jitter: [f32; 2],
-    /// Camera the octave weights and tables are evaluated from (ECEF); None = the
-    /// camera. The pop gate renders a frame with the previous frame's camera here.
+    /// Camera the level of detail is chosen from (ECEF); None = the camera. The pop
+    /// gate renders a frame with the previous frame's camera here.
     pub lod_camera: Option<DVec3>,
     /// March step cap per octave.
     pub max_steps: u32,
@@ -64,6 +68,11 @@ pub struct FrameOpts {
     pub silhouette: f32,
     /// Bisect a hit down to this many pixels.
     pub bisect_px: f32,
+    /// Size (px) at which a group of octaves starts to become geometry (ground::GEOM_PX).
+    pub geom_px: f32,
+    /// Debug: `terrain_micro.material` holds grain-function evaluations per pixel
+    /// (march, bisection, shadows) and the geometric octave count instead.
+    pub count: bool,
 }
 
 impl Default for FrameOpts {
@@ -76,6 +85,8 @@ impl Default for FrameOpts {
             max_steps: MAX_STEPS,
             silhouette: SILHOUETTE,
             bisect_px: BISECT_PX,
+            geom_px: GEOM_PX as f32,
+            count: false,
         }
     }
 }
@@ -139,16 +150,20 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     b
 }
 
-/// GPU octave table (64 bytes per octave, `Oct` in the shader).
+/// GPU octave table (64 bytes per octave, `Oct` in the shader): the octave's constants
+/// and its group's cross-fade (`Schedule`).
 pub fn gpu_octaves(k: &Consts) -> Vec<[[f32; 4]; 4]> {
+    let sch = Schedule::new(k);
     k.oct
         .iter()
-        .map(|o| {
+        .enumerate()
+        .map(|(i, o)| {
+            let (g, gr) = sch.groups.iter().enumerate().find(|(_, g)| (g.first..g.end).contains(&i)).unwrap();
             [
                 [o.d, o.cell, o.occ, o.h_ratio],
                 [o.angular, o.pe, o.kind as f32, o.slots as f32],
                 [o.elong[0], o.elong[1], o.bury[0], o.bury[1]],
-                [o.hmax, 0.0, 0.0, 0.0],
+                [o.hmax, gr.d.log2() as f32, gr.log2_r as f32, g as f32],
             ]
         })
         .collect()
@@ -173,6 +188,7 @@ impl MicroFrame {
         f.c2e = id;
         f.e2w = id;
         f.iflags = [k.oct.len() as u32, seed, k.lith.len() as u32, MAX_STEPS];
+        f.misc = [(GEOM_PX as f32).log2(), 0.0, 0.0, 0.0];
         for (i, c) in cams.iter().enumerate().take(MAX_OCTAVES) {
             f.cam[i] = [c.cell[0], c.cell[1], c.frac[0].to_bits() as i32, c.frac[1].to_bits() as i32];
         }
@@ -243,11 +259,12 @@ impl TerrainMicro {
         let (w, h) = (cam.viewport.x as f64, cam.viewport.y as f64);
         f.proj = [(tany * w / h) as f32, tany as f32, cam.near as f32, (cam.fov_y / h) as f32];
         f.res = [w as f32, h as f32, (1.0 / w) as f32, (1.0 / h) as f32];
-        f.jit = [o.jitter[0], o.jitter[1], o.detail as u32 as f32, o.shadows as u32 as f32];
+        f.jit = [o.jitter[0], o.jitter[1], if o.count { 2.0 } else { o.detail as u32 as f32 }, o.shadows as u32 as f32];
         let lod = reg.basis.transpose() * (o.lod_camera.unwrap_or(cam.pos) - cam.pos);
         f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, o.silhouette];
         let s = (reg.basis.transpose() * sun).normalize();
         f.sun = [s.x as f32, s.y as f32, s.z as f32, o.bisect_px];
+        f.misc = [o.geom_px.log2(), 0.0, 0.0, 0.0];
         f.iflags = [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps];
         for (i, oc) in self.consts.oct.iter().enumerate() {
             let c = OctCam::new([local.x, local.y], oc.cell as f64);

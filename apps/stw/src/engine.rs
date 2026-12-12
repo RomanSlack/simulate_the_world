@@ -7,7 +7,8 @@
 //! terrain.sel_readback, terrain.generate,       and forward Lambert stand-in)
 //! terrain.draw_forward
 //! app.terrain_bridge                          glue: terrain targets -> vis.depth
-//! vegetation.envelope, terrain_micro.raster   placeholders (geometry)
+//! vegetation.envelope, terrain_micro.raster   placeholders (geometry); with `--micro`
+//!                                             terrain_micro.detail (terrain-micro-0003)
 //! app.horizon_pages, lighting.sun             lighting-gi-0004: horizon pages fed by the app
 //!                                             (src/horizon.rs), sun visibility; four stubs
 //! app.surface_resolve                         material-resolve placeholder -> color.hdr
@@ -49,6 +50,7 @@ use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingM
 use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{SelectParams, Terrain};
+use stw_terrain_micro::{FrameOpts, GroundRecipe, TerrainMicro};
 
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
 use crate::horizon::{HorizonFeed, HorizonPass, HorizonStats, SharedHorizon};
@@ -114,6 +116,8 @@ pub struct EngineDesc {
     pub clouds: bool,
     /// Terrain's measured land albedo (terrain-0011); off keeps the neutral grey stand-in.
     pub albedo: bool,
+    /// Ground detail (terrain-micro-0003): talus grains on the terrain, off by default.
+    pub micro: bool,
 }
 
 /// Budget lines (GPU ms) shown next to each timing group, with their source.
@@ -125,6 +129,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "lighting.sun" => (0.80, "lighting-gi README: lighting.sun"),
         "lighting.horizon" => (0.10, "lighting-gi README: lighting.horizon"),
         "clouds" => (1.5, "ARCHITECTURE 6 (0.6 below 1 km proposed)"),
+        "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -319,6 +324,8 @@ pub struct Engine {
     clouds: Option<SharedCloudState>,
     cloud_time_s: f64,
     cloud_last_pos: Option<DVec3>,
+    /// terrain-micro-0003 ground detail when `--micro`.
+    micro: Option<TerrainMicro>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -376,7 +383,17 @@ impl Engine {
             }
         };
         add_slot(&mut graph, "vegetation.envelope");
-        add_slot(&mut graph, "terrain_micro.raster");
+        // Ground detail (terrain-micro-0003, layer README integration note): reads
+        // `vis.depth`, writes `terrain_micro.surface` and `terrain_micro.material`, which
+        // the resolve applies. Talus everywhere until `soil` publishes recipes.
+        let micro = if d.micro {
+            let m = TerrainMicro::new(gpu, &mut graph, w, h, GroundRecipe::talus_broads_fork(), None);
+            graph.set_timing_group(stw_terrain_micro::PASS_NAME, "terrain_micro");
+            Some(m)
+        } else {
+            add_slot(&mut graph, "terrain_micro.raster");
+            None
+        };
         // Lighting (lighting-gi-0004): the real `lighting.sun` without cascades (no caster
         // geometry in render-core's pools yet), so contact, horizon and cloud terms from
         // `vis.depth`; the other four lighting passes are the layer's stubs. Horizon pages
@@ -403,7 +420,7 @@ impl Engine {
         for p in ["lighting.horizon", "lighting.sky", "lighting.env", "lighting.reflect"] {
             graph.set_timing_group(p, PLACEHOLDER_GROUP);
         }
-        let resolve = SurfaceResolve::new(gpu, &module);
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro);
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -497,6 +514,7 @@ impl Engine {
             clouds,
             cloud_time_s: 0.0,
             cloud_last_pos: None,
+            micro,
             star_profile,
             utc,
             sun_cache: None,
@@ -681,8 +699,12 @@ impl Engine {
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
+            micro: [self.micro.is_some() as u32 as f32, 0.0, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
+        if let Some(m) = &self.micro {
+            m.set_frame(gpu, &cam, sun, &FrameOpts::default());
+        }
 
         // Atmosphere sky input.
         let ground_albedo = self.ground_albedo(up, cs.d_raw_m);
