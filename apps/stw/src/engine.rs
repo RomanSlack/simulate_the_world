@@ -36,7 +36,8 @@ use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
-use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, Observer, ViewParams};
+use stw_camera_optics::eye::EyeState;
+use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
 use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
@@ -263,7 +264,27 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
 /// aperture-priority handheld program, smoothed in log space.
+/// Who looks at the scene (time-slider-0003, lead decision 2026-12-12): `Auto` is the camera
+/// while it can expose the scene and a dark-adapting human eye once the camera runs out of
+/// exposure (night); `Camera` keeps the camera (with `--shutter-max S` a tripod long
+/// exposure); `Eye` is the eye always.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObserverMode {
+    Auto,
+    Camera,
+    Eye,
+}
+
 pub struct Exposure {
+    pub observer_mode: ObserverMode,
+    /// The eye's adaptation state (camera-optics `EyeState`), stepped every frame so a
+    /// switch to the eye finds it adapted.
+    pub eye: EyeState,
+    /// Set the eye to the steady state of the next metered scene (startup and clock jumps:
+    /// the observer has been standing there, not walking in from daylight).
+    pub eye_reset: bool,
+    /// True while the eye is the observer.
+    pub eye_active: bool,
     pub program: ExposureProgram,
     pub metered: f64,
     log_l: f64,
@@ -296,6 +317,12 @@ impl Exposure {
         let program = ExposureProgram::handheld();
         let settings = program.settings_for(start_luminance);
         Self {
+            // Auto becomes the default once the eye's twilight and night look are tuned and
+            // the night has a light floor (time-slider-0003, celestial-0006); `--observer auto`.
+            observer_mode: ObserverMode::Camera,
+            eye: EyeState::steady(start_luminance),
+            eye_reset: true,
+            eye_active: false,
             program,
             metered: start_luminance,
             log_l: start_luminance.ln(),
@@ -320,6 +347,27 @@ impl Exposure {
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
+        if self.eye_reset && hist.is_some() {
+            self.eye = EyeState::steady(self.metered);
+            self.eye_reset = false;
+        } else {
+            self.eye.step(self.metered, dt_s.max(0.0));
+        }
+        // Auto: the eye takes over below the luminance where the program runs out of
+        // shutter and ISO (0.47 cd/m^2 handheld; lower with a tripod `--shutter-max`), back
+        // to the camera above twice that.
+        let p = &self.program;
+        let floor = p.f_number * p.f_number * stw_camera_optics::exposure::METER_K / (p.shutter_max_s * p.iso_max);
+        let l = self.log_l.exp();
+        self.eye_active = match self.observer_mode {
+            ObserverMode::Eye => true,
+            ObserverMode::Camera => false,
+            ObserverMode::Auto => self.fixed.is_none() && if self.eye_active { l < 2.0 * floor } else { l < floor },
+        };
+        if self.eye_active {
+            self.observer = Observer::Eye(EyeObserver::new(self.eye));
+            return;
+        }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
             Observer::Camera(CameraObserver {

@@ -8,7 +8,7 @@
 //! ```text
 //! 0.5  button right down     # mouse buttons: left | right, down | up
 //! 1.0  key W down            # keys: W A S D Q E C F V Space Shift Ctrl Tab Esc Up Down Left Right,
-//!                            #   clock keys T G R H Period Comma 1 to 7
+//!                            #   clock keys T G R H Period Comma 1 to 7, scene keys F1 to F3
 //! 3.0  look 90 0             # mouse motion: yaw and pitch rate in deg/s (right, up), held
 //! 4.0  look 0 0
 //! 9.0  quit
@@ -70,6 +70,9 @@ fn key(name: &str) -> Option<KeyCode> {
         "5" => KeyCode::Digit5,
         "6" => KeyCode::Digit6,
         "7" => KeyCode::Digit7,
+        "f1" => KeyCode::F1,
+        "f2" => KeyCode::F2,
+        "f3" => KeyCode::F3,
         _ => return None,
     })
 }

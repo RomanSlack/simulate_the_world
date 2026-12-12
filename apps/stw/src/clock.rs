@@ -185,12 +185,21 @@ pub fn load_scenes() -> Result<Vec<Scene>, String> {
             note: s.get("note").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         });
     }
+    // File order (the F1 to F8 keys): the table itself comes back sorted by name.
+    out.sort_by_key(|s| text.find(&format!("\n[{}]", s.name)).unwrap_or(usize::MAX));
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenes_load_in_file_order() {
+        let s = load_scenes().unwrap();
+        assert_eq!(s[0].name, "blanche-golden");
+        assert_eq!(s.last().unwrap().name, "dive");
+    }
 
     #[test]
     fn calendar_round_trip() {

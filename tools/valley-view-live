@@ -20,8 +20,9 @@ echo "building stw (release, if changed)..."
 CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
 # stw takes the first occurrence of a flag, so the default time is added only if none given.
 utc=(--utc 2012-06-25T21:00)
-for a in "$@"; do case "$a" in --utc|--date|--scene) utc=() ;; esac; done
-echo "keys: T/G +-30 min (Shift 5)  . , +-1 day (Shift month)  R clock speed  1-7 sunrise noon golden sunset civil nautical night  H HUD" 
+stand=(--stand 40.701214,-111.858794,156,2)
+for a in "$@"; do case "$a" in --utc|--date) utc=() ;; --scene) utc=(); stand=() ;; --stand) stand=() ;; esac; done
+echo "keys: T/G +-30 min (Shift 5)  . , +-1 day (Shift month)  R clock speed  1-7 sunrise noon golden sunset civil nautical night  F1-F8 scenes  H HUD" 
 exec target/release/stw --clouds --trees --grass --materials analytic \
-    --stand 40.701214,-111.858794,156,2 "${utc[@]}" "$@" \
+    "${stand[@]}" "${utc[@]}" "$@" \
     2>&1 | tee "$log_dir/last.log"

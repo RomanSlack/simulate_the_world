@@ -350,6 +350,22 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
     PathFile::parse_with_planet(&text, planet).expect("stand path")
 }
 
+/// Live start at a standpoint: from the still path into the interactive camera, on foot
+/// at eye height `walk_eye` (or flying, for an aerial standpoint more than 10 m up).
+fn enter_stand(ctl: &mut Controller, walk_eye: Option<f64>, fov_deg: Option<f64>, surface: &TerrainSurface) {
+    ctl.next(0.0, surface);
+    ctl.toggle_mode();
+    ctl.walk = walk_eye.filter(|&e| e <= 10.0);
+    if let (Some(f), Some(cam)) = (fov_deg, ctl.fly.as_mut()) {
+        cam.fov_y_rad = f.to_radians();
+    }
+}
+
+/// Value of `--flag` in a scene's flag list.
+fn scene_flag(flags: &[String], flag: &str) -> Option<f64> {
+    flags.iter().position(|x| x == flag).and_then(|i| flags.get(i + 1)).and_then(|v| v.parse().ok())
+}
+
 /// Everything a run needs besides the window.
 struct Run {
     args: Args,
@@ -400,7 +416,7 @@ struct Run {
 }
 
 /// One-line key help for the clock (ADR 0039), printed at startup and in the HUD.
-const KEY_HELP: &str = "TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  H HUD";
+const KEY_HELP: &str = "TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
@@ -592,6 +608,13 @@ impl Run {
         if let Some(a) = std::env::args().skip_while(|a| a != "--aod").nth(1) {
             engine.set_aod550(a.parse().expect("--aod <aerosol optical depth at 550 nm>"));
         }
+        match std::env::args().skip_while(|a| a != "--observer").nth(1).as_deref() {
+            None => {}
+            Some("auto") => engine.exposure.observer_mode = engine::ObserverMode::Auto,
+            Some("camera") => engine.exposure.observer_mode = engine::ObserverMode::Camera,
+            Some("eye") => engine.exposure.observer_mode = engine::ObserverMode::Eye,
+            Some(x) => panic!("--observer auto|camera|eye, not {x}"),
+        }
         if let Some(t) = args.shutter_max_s {
             // A tripod: camera-optics' handheld program with a longer shutter limit.
             engine.exposure.program.shutter_max_s = t;
@@ -635,14 +658,7 @@ impl Run {
         ctl.realtime = args.live() && !args.frame_locked;
         ctl.sens = args.sens;
         if args.fly || (args.stand.is_some() && args.live()) {
-            ctl.next(0.0, &surface);
-            ctl.toggle_mode();
-            if args.stand.is_some() {
-                ctl.walk = Some(args.eye_m);
-            }
-            if let (Some(f), Some(cam)) = (args.fov_deg, ctl.fly.as_mut()) {
-                cam.fov_y_rad = f.to_radians();
-            }
+            enter_stand(&mut ctl, args.stand.is_some().then_some(args.eye_m), args.fov_deg, &surface);
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
         }
@@ -698,6 +714,12 @@ impl Run {
     fn tick_clock(&mut self, gpu: &GpuContext, wall_dt: f64) {
         if self.clock.rate != 0.0 {
             self.clock.advance(wall_dt);
+        }
+        // A jump of more than 10 minutes (keys, not the running clock): the observer has been
+        // standing in the new light, so the eye starts adapted to it.
+        let jump = (self.clock.t - clock::to_seconds(self.engine.utc)).abs() > 600.0 + self.clock.rate * wall_dt;
+        if jump {
+            self.engine.exposure.eye_reset = true;
         }
         let u = self.clock.utc();
         if (u.0, u.1, u.2, u.3, u.4) != (self.engine.utc.0, self.engine.utc.1, self.engine.utc.2, self.engine.utc.3, self.engine.utc.4) {
@@ -767,6 +789,39 @@ impl Run {
             }
             _ => {}
         }
+    }
+
+    /// F1 to F8 (ADR 0039, hero scenes): jump to the k-th scene of `apps/stw/scenes.toml`:
+    /// its instant and standpoint (eye height and field of view from its flags). Other
+    /// scene flags (`--snow`) need a restart with `--scene`.
+    fn jump_scene(&mut self, k: usize) {
+        let scenes = match clock::load_scenes() {
+            Ok(s) => s,
+            Err(e) => return eprintln!("stw: {e}"),
+        };
+        let Some(sc) = scenes.get(k) else { return };
+        eprintln!("stw: scene {} ({})", sc.name, sc.note);
+        self.clock.t = clock::to_seconds(parse_utc(&sc.utc));
+        self.engine.exposure.eye_reset = true;
+        let Some(st) = &sc.stand else { return };
+        let v: Vec<f64> = st.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        if v.len() < 3 {
+            return eprintln!("stw: scene {}: bad stand {st}", sc.name);
+        }
+        let st = (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0));
+        let eye = scene_flag(&sc.flags, "--eye").unwrap_or(camera::EYE_M);
+        let fov = scene_flag(&sc.flags, "--fov");
+        let path = stand_path(st, eye, fov.unwrap_or(40.0), &self.surface);
+        let end = path.frame_count();
+        let mut ctl = Controller::new(path, 0, end, self.args.step, true);
+        ctl.realtime = self.ctl.realtime;
+        ctl.sens = self.ctl.sens;
+        enter_stand(&mut ctl, Some(eye), fov, &self.surface);
+        self.ctl = ctl;
+        self.args.stand = Some(st);
+        self.args.eye_m = eye;
+        self.args.fov_deg = fov;
+        self.engine.taa_reset = true;
     }
 
     /// One frame into `target`. Returns false when the run is over.
@@ -860,6 +915,7 @@ impl Run {
         });
         let mut rec = rec;
         rec["cpu_parts"] = serde_json::json!(info.cpu_parts);
+        rec["observer"] = serde_json::json!({"eye": self.engine.exposure.eye_active, "eye_adapt_cd_m2": self.engine.exposure.eye.adapt_luminance(), "metered_cd_m2": self.engine.exposure.metered});
         rec["pvt"] = serde_json::json!([info.pvt.baked, info.pvt.queued, info.pvt.resident, info.pvt.requested, info.pvt.evicted, info.pvt.atlas_full]);
         let _ = writeln!(out, "{rec}");
         for t in timings {
@@ -931,13 +987,14 @@ impl Run {
         h.line(
             Tone::White,
             &format!(
-                "HEIGHT {} GROUND {:.1} M  D {}  BAND {:?}  V {}  EV100 {:.1}",
+                "HEIGHT {} GROUND {:.1} M  D {}  BAND {:?}  V {}  EV100 {:.1}  {}",
                 fmt_m(i.height_m),
                 i.ground_m,
                 fmt_m(cs.d_raw_m),
                 cs.band,
                 fmt_speed(cs.speed()),
-                i.ev100
+                i.ev100,
+                if self.engine.exposure.eye_active { format!("EYE ADAPTED TO {:.2e} CD/M2", self.engine.exposure.eye.adapt_luminance()) } else { "CAMERA".to_string() }
             ),
         );
         let (lt, zone) = clock::mountain_time(self.clock.t);
@@ -1150,7 +1207,8 @@ impl Run {
             KeyCode::KeyV | KeyCode::KeyF => {
                 self.ctl.walk = match self.ctl.walk {
                     Some(_) => None,
-                    None => Some(self.args.eye_m),
+                    // an aerial standpoint (scene eye over 10 m) lands at standing height
+                    None => Some(if self.args.eye_m <= 10.0 { self.args.eye_m } else { camera::EYE_M }),
                 }
             }
             KeyCode::KeyB => self.ctl.fly_auto = !self.ctl.fly_auto,
@@ -1159,6 +1217,10 @@ impl Run {
             KeyCode::KeyT | KeyCode::KeyG | KeyCode::Period | KeyCode::Comma | KeyCode::KeyR | KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::Digit5 | KeyCode::Digit6 | KeyCode::Digit7 => {
                 let shift = self.ctl.held.run;
                 self.clock_key(code, shift)
+            }
+            KeyCode::F1 | KeyCode::F2 | KeyCode::F3 | KeyCode::F4 | KeyCode::F5 | KeyCode::F6 | KeyCode::F7 | KeyCode::F8 if down => {
+                let k = [KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4, KeyCode::F5, KeyCode::F6, KeyCode::F7, KeyCode::F8].iter().position(|&c| c == code).unwrap_or(0);
+                self.jump_scene(k)
             }
             KeyCode::KeyL => self.engine.debug_levels = !self.engine.debug_levels,
             KeyCode::Equal => self.ctl.scroll += 1,
