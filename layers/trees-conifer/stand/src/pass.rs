@@ -81,6 +81,8 @@ pub struct StandFrameInput {
     /// `sky_vis`, `sky_bounce`; lighting-gi-0010).
     pub sky_vis: bool,
     pub sky_bounce: bool,
+    /// Deciduous communities are leaf-off (the world date; ADR 0038 point 4, ADR 0039).
+    pub leaf_off: bool,
 }
 
 struct Shared {
@@ -267,6 +269,8 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         if let Some(g) = instance_group(&f).filter(|_| instances && !near_drawn(&c.name)) {
             out[i + 3 + COVER_TABLE_N / 4] = [1.0, g as f32, 0.0, 0.0];
         }
+        // z: deciduous share (leaf-off in winter, the frame's refl.y)
+        out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
     }
     out
 }
@@ -353,7 +357,7 @@ impl Stand {
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];
         u.sun_w = [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX];
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
-        u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
+        u.refl = [solar_declination(self.albedo_centre_doy), f.leaf_off as u32 as f32, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
         // The table decides existence out to the outer handover distance
         // (`STW_CONIFER_TABLE_M` overrides, for calibration renders with the handover moved).

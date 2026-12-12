@@ -118,7 +118,7 @@ pub const LEAF_OUT_DOY: u32 = 110;
 
 /// True when deciduous trees are bare on day of year `doy` (1 to 366).
 pub fn leaf_off(doy: u32) -> bool {
-    doy >= LEAF_FALL_DOY || doy < LEAF_OUT_DOY
+    !(LEAF_OUT_DOY..LEAF_FALL_DOY).contains(&doy)
 }
 
 /// Ground height for placement: ellipsoidal height (m) at (lat, lon) degrees.

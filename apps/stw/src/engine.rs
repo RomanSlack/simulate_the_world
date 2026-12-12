@@ -1187,6 +1187,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
         }
@@ -1437,6 +1438,13 @@ fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
     SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).map_err(|e| e.to_string())
 }
 
+/// Day of year (1 to 366) of a proleptic Gregorian date.
+fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
+    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    CUM[(m.clamp(1, 12) - 1) as usize] + d + (leap && m > 2) as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1510,9 +1518,3 @@ mod tests {
     }
 }
 
-/// Day of year (1 to 366) of a proleptic Gregorian date.
-fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
-    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    CUM[(m.clamp(1, 12) - 1) as usize] + d + (leap && m > 2) as u32
-}

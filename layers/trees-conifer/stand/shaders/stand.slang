@@ -26,6 +26,11 @@ static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
 static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
+// Leaf-off canopy (ADR 0038 point 4): stems and twigs cover about 0.1 to 0.2 where the June
+// canopy is closed (forest1, 2026-12-12; an estimate, not measured), at a grey-brown bark
+// reflectance (also an estimate; aspen bark is paler).
+static const float LEAF_OFF_COVER = 0.2;
+static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
 struct StandFrame
 {
@@ -36,7 +41,7 @@ struct StandFrame
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
     float4 sun_w;           // rgb: terrain's direct weight S; w: SPAN px
     float4 sky_w;           // rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce
-    float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
+    float4 refl;            // x: solar declination at the albedo set's window centre (rad), y: 1 deciduous communities leaf-off, z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
     float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: distance (m) within which the near placement's table decides crown existence, w: crown sky visibility
     float4 limits;          // x, y: ground reflectance min, max; z, w: view-mean factor bounds
@@ -527,6 +532,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                 }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
+                // Leaf-off (ADR 0038 point 4): a deciduous canopy keeps LEAF_OFF_COVER of its
+                // June cover as stems and branches, bark-coloured and opaque.
+                float dec0 = forms[id0 * FORM_STRIDE + 7u].z;
+                float dec1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].z : dec0;
+                if (F.refl.y > 0.5)
+                {
+                    m0 *= 1.0 - dec0 * (1.0 - LEAF_OFF_COVER);
+                    m1 *= 1.0 - dec1 * (1.0 - LEAF_OFF_COVER);
+                }
                 bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
                 // shrub thicket share of the pixel's stand (no explicit crowns there)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
@@ -540,6 +554,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
+                    if (F.refl.y > 0.5)
+                    {
+                        float dec = lerp(dec0, dec1, t1);
+                        rho_c = lerp(rho_c, LEAF_OFF_BARK, dec);
+                        tau_c *= 1.0 - dec;
+                    }
                     float near_flag = lerp(c0.w, c1.w, t1);
                     // Communities the near conifer instances draw keep their ground at every
                     // distance (ADR 0026 decision 4); their crowns hand over below.
