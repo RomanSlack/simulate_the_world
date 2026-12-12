@@ -92,7 +92,7 @@ struct SelParams
     uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
     uint4 ls;             // terrain LayerSeed state (refinement noise, terrain-0019)
-    float4 ring;          // (RING_M, 0, 0, 0): terrain-0020 ring radius around the eye, metres
+    float4 ring;          // (RING_M, k, g_min, 0): terrain-0020 ring radius around the eye, metres; geology-0014 incidence split
 };
 
 struct LevelU
@@ -537,6 +537,9 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     float off = pg.f.x, scale = pg.f.y, fm = pg.f.z, pad = pg.f.w;
     float hmin = off + scale * float(qlo);
     float hmax = off + scale * float(qhi);
+    // geology-0014: the data's own rise over the stencil (no pads: those grow with the node
+    // and made every deep node look steep), for the incidence-aware split
+    float rise_data = scale * float(qhi - qlo) / max(max(float(2u * half) * fm, 5.0 * fm * float(1u << sh)), 1e-3);
     float over = CR_OVERSHOOT * (hmax - hmin);
     hmin -= over + pad;
     hmax += over + pad;
@@ -620,13 +623,17 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     float qh = length(-c - qv * up);
     float2 cyl = max(float2(qh - hh - sag, abs(qv) - hv - sag), float2(0.0, 0.0));
     float dd = max(max(dist - rad, length(cyl)), 1e-3);
-    bool want = r.cell_m / dd * sp.p.x > sp.p.y;
     // terrain-0026: the draw blends in the normal tile where a cell spans over a pixel in
     // both screen directions; the compressed one is the cell times the cosine of the
     // incidence, bounded above by the radial one plus the node's steepest slope (its
     // height range over its width)
     float s_up = (hmax - hmin) / max(float(2u * half) * pg.f.z, 1e-3);
     float c_inc = min(1.0, abs(dot(c, up)) / dist + s_up * rsqrt(1.0 + s_up * s_up));
+    // geology-0014: incidence-aware split, g = clamp(k c_inc, g_min, 1) (ring.y = k, 0: off;
+    // ring.z = g_min). CPU twin: select::incidence_factor.
+    float c_split = min(1.0, abs(dot(c, up)) / dist + rise_data * rsqrt(1.0 + rise_data * rise_data));
+    float g_inc = sp.ring.y > 0.0 ? clamp(sp.ring.y * c_split, sp.ring.z, 1.0) : 1.0;
+    bool want = r.cell_m / dd * sp.p.x * g_inc > sp.p.y;
     r.fine_ok = r.cell_m / dd * sp.p.x * c_inc > FINE_SEL_PX;
     r.split = C < sp.q.x && want;
     r.capped = want && C >= sp.q.x && C < sp.l6b.z;

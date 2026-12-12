@@ -106,3 +106,14 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - **Rule 4 fix:** masks now keep exactly round(256 f) sub-cells. The field mean drift from interpolated thresholds goes from +4% (v20) to 0.0002 mean absolute.
   - Gallery 1373.
 - 2026-12-12 (geology-0008, claude-agent-forest1): the valley views' bright-rock gap, decomposed before any change (`tools/slab_gap.py`, `tools/slab_arms.sh`). vv009 Y p95 0.70 is about 79% frame exposure (the render's sky just above the ridge is 0.73 to 0.75 of the photo's), about 0 sunlit-slope shading (sun el 67.5; the photo's brightest pixels are not more sun-facing), and at most 7% rock. Arms: end members x1.6 / x2.2 move p95 0.70 / 0.94 / 1.17 (linear); field v21q and rock1's v5 albedo change nothing beyond noise. Exposure-matched (ADR 0035 amendment 1) the acceptance holds with no rock change: p95 0.95 (vv009), 1.03 (vv001). The splib07 granitoid mineral mix bounds weathered granite at 0.40 luminance (now 0.183). Bare-granite f stays geology-0010's.
+- 2026-12-12 (geology-0014, claude-agent-rockrelief): where the relief is lost from the valley, measured before adding any detail.
+  - **vv014 (3 km): the lidar reaches the screen.** `tools/relief_budget.py` ray-casts the 1 m 3DEP DTM at the engine's camera and compares Lambert shading of the DTM normals (footprint-prefiltered) with `terrain.normal`: band power 1.04 / 1.04 / 1.02 / 1.01 / 1.00 at 0.5 to 16 px, correlation 0.80 to 0.996. The vv014 gap is not geometry delivery.
+  - **vv001 (15 km, 10,325 px focal) and vv009: data filtered away by residency.** The valley floor seen at grazing incidence filled the cluster pool. vv001 drew its faces from level-17 stand-ins (14.9k, never resolving); vv009 had 3.5k stand-ins. Fixed in terrain's selection (incidence-aware split; terrain README log, terrain-0038 and terrain-0039 filed). vv001 now has 0 stand-ins and the faces at level 21, with ribs and crags (gallery 1960).
+  - **Scores, main / forest1's anchor / anchor + split (class_gaps, score.py, --warm 400):**
+    - vv001 rock texture 2-8 px: 0.44 / 0.36 / 0.54.
+    - vv001 relief 4-16 px: 0.571 / 0.525 / 0.615.
+    - vv009 and vv014 unchanged by the split.
+  - **Larger page and tile pools (32k each):** move vv001's bands by under 1%. Not kept.
+  - **Within-rock albedo** is about 1% log-Y std per octave on NAIP (forest1). The remaining vv001 texture gap (about 0.5 in every class) is rock/vegetation mixing at 3 to 12 m.
+  - **The vv001 squares** are class-1 cells (per-cell rest class in `rock_unmix`), not the rock cover. The anchor removes most of the level step; faint cell outlines remain.
+

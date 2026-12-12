@@ -52,6 +52,38 @@ pub struct SelectParams {
     pub max_level: u8,
 }
 
+/// geology-0014: incidence-aware split. A node's projected cell is compressed along one
+/// screen axis by the cosine of the view incidence; on ground seen at a grazing angle (the
+/// valley floor from a standpoint, a long lens) the isotropic rule refined that axis to
+/// sub-pixel cells and filled the cluster pool, so the far mountain faces were drawn from
+/// level-17 stand-ins (vv001). The split test multiplies the projected cell by
+/// g = clamp(k c_inc, g_min, 1), with c_inc the same upper bound on the incidence cosine as
+/// the normal-tile test (`fine_ok`): the radial elevation of the node plus the sine of its
+/// steepest slope. Steep faces (c_inc >= 1 / k) are unchanged. `STW_TERRAIN_INC=k,g_min`
+/// (`0`: off, the isotropic rule).
+pub fn incidence() -> (f64, f64) {
+    static INC: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
+    *INC.get_or_init(|| match std::env::var("STW_TERRAIN_INC") {
+        Ok(v) if v.trim() == "0" => (0.0, 1.0),
+        Ok(v) => {
+            let x: Vec<f64> = v.split(',').map(|s| s.trim().parse().expect("STW_TERRAIN_INC=k,g_min")).collect();
+            (x[0], x[1])
+        }
+        Err(_) => (1.0, 0.25),
+    })
+}
+
+/// The incidence factor g for a node (see `incidence`): `c` node centre from the eye, `up`
+/// the local up there, `rise` its height range over its width.
+pub fn incidence_factor(c: DVec3, up: DVec3, rise: f64) -> f64 {
+    let (k, gmin) = incidence();
+    if k <= 0.0 {
+        return 1.0;
+    }
+    let c_inc = (c.dot(up).abs() / c.length() + rise / (1.0 + rise * rise).sqrt()).min(1.0);
+    (k * c_inc).clamp(gmin, 1.0)
+}
+
 impl Default for SelectParams {
     fn default() -> Self {
         SelectParams { target_px: 4.0, min_level: 3, max_level: 29 }
@@ -261,7 +293,10 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
         ev.fate = Fate::CulledHorizon;
         return ev;
     }
-    ev.fate = Fate::Visible { ratio: cell_m / ev.dist * view.ppr / target_px };
+    // the data's own rise over the stencil, without pads (GPU: `rise_data` in select.slang)
+    let sample_m = fm * (1u64 << sh) as f64;
+    let g = incidence_factor(c, up, s * (qmax - qmin) / (size as f64 * fm).max(5.0 * sample_m).max(1e-3));
+    ev.fate = Fate::Visible { ratio: cell_m / ev.dist * view.ppr * g / target_px };
     ev
 }
 
