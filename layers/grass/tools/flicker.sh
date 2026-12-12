@@ -22,7 +22,7 @@ small() { # keep a crop that shows flicker at full resolution, drop the lossless
   rm -f "$OUT/$1.mp4"
 }
 d2() { python3 layers/grass/tools/flicker.py "$OUT/$1.mp4" --label "$1" | tee -a "$OUT/flicker.jsonl"; }
-for v in ${RECS:-walk static ref}; do
+for v in ${RECS:-walk static}; do
   case $v in
     walk) rec walk 300:600 --grass "$@"; d2 walk; small walk ;;
     static) rec static 20:150 --grass "$@"; d2 static; small static ;;
