@@ -146,7 +146,17 @@ pub struct ResolveParams {
     pub rock: [f32; 4],
     /// Per lithology id: the rock albedo end member (linear rgb), w 1 where measured.
     pub rock_rgb: [[f32; 4]; 9],
+    /// atmosphere-0017: x step (m) of `sun_h`, y the atmosphere's ground radius (m, f32),
+    /// z 1 scales terrain's and rock's direct sun by `sun_h` at the pixel's height.
+    pub sun_h_info: [f32; 4],
+    /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
+    /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
+    pub sun_h: [[f32; 4]; SUN_H_N],
 }
+
+/// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
+pub const SUN_H_N: usize = 16;
+pub const SUN_H_STEP_M: f64 = 250.0;
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
 /// Turns terrain's 8-bit Lambert shade (sun plus sky light, set up per frame by

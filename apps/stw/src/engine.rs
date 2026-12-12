@@ -97,7 +97,7 @@ fn twilight_lx(el_deg: f64) -> f64 {
 }
 
 /// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
-type SunCache = (DVec3, DVec3, [f64; 3], f64, [f32; 3]);
+type SunCache = (DVec3, DVec3, [f64; 3], f64, [f32; 3], [[f32; 4]; glue::SUN_H_N]);
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
 ///
@@ -597,6 +597,8 @@ pub struct Engine {
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
     sun_cache: Option<SunCache>,
+    /// atmosphere-0017: terrain and rock lit by the sun at their own height (STW_SUN_HEIGHT=0: off)
+    sun_height: bool,
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
     albedo_cache: Option<(DVec3, f64, [f32; 3])>,
     albedo_on: bool,
@@ -1029,6 +1031,7 @@ impl Engine {
             star_profile,
             utc,
             sun_cache: None,
+            sun_height: std::env::var("STW_SUN_HEIGHT").as_deref() != Ok("0"),
             albedo_cache: None,
             albedo_on: d.albedo,
             sh9,
@@ -1066,7 +1069,7 @@ impl Engine {
     /// to at least `SUN_FADE_DEG.1`, and the fade (0..1) that takes it out below the
     /// horizon. Cached.
     fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
-        if let Some((u, s, e, f, t)) = self.sun_cache
+        if let Some((u, s, e, f, t, _)) = self.sun_cache
             && (u - up).length() < 1e-3
             && (s - sun).length() < 1e-4
             && t == toa
@@ -1085,8 +1088,15 @@ impl Engine {
         let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
+        // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
+        // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
+        let tab = stw_atmosphere::sun_by_height(up.to_array(), s.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        let sun_h: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
+            let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
+            [k[0], k[1], k[2], 0.0]
+        });
         let e = e.map(|x| x as f64);
-        self.sun_cache = Some((up, sun, e, fade, toa));
+        self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
         (e, fade)
     }
 
@@ -1285,6 +1295,8 @@ impl Engine {
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, 0.0, 0.0],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
+            sun_h_info: [glue::SUN_H_STEP_M as f32, self.frame_params.bottom_radius_m, self.sun_height as u32 as f32, 0.0],
+            sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
