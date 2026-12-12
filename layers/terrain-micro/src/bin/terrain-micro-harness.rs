@@ -419,7 +419,7 @@ fn frames_arg(args: &[String]) -> Vec<u64> {
     arg(args, "--frames").map(|s| s.split(',').map(|x| x.trim().parse().unwrap()).collect()).unwrap_or_default()
 }
 
-/// Default options; `STW_MICRO_STEPS`, `_SIL`, `_BISECT`, `_GEOM_PX`, `_SHADOWS=0` override them (experiments).
+/// Default options; `STW_MICRO_STEPS`, `_SIL`, `_BISECT`, `_GEOM_PX`, `_SHADOWS=0`, `_TRACE=0` override them (experiments).
 fn opts0() -> FrameOpts {
     let mut o = FrameOpts::default();
     if let Some(s) = std::env::var("STW_MICRO_STEPS").ok().and_then(|s| s.parse().ok()) {
@@ -433,6 +433,9 @@ fn opts0() -> FrameOpts {
     }
     if let Some(s) = std::env::var("STW_MICRO_GEOM_PX").ok().and_then(|s| s.parse().ok()) {
         o.geom_px = s;
+    }
+    if std::env::var("STW_MICRO_TRACE").as_deref() == Ok("0") {
+        o.trace = false;
     }
     if std::env::var("STW_MICRO_SHADOWS").as_deref() == Ok("0") {
         o.shadows = false;

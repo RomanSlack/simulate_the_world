@@ -70,6 +70,9 @@ pub struct FrameOpts {
     pub bisect_px: f32,
     /// Size (px) at which a group of octaves starts to become geometry (ground::GEOM_PX).
     pub geom_px: f32,
+    /// Primary march: grid traversal with per-grain Newton intersection (terrain-micro-0004)
+    /// instead of fixed lateral steps and bisection.
+    pub trace: bool,
     /// Debug: `terrain_micro.material` holds grain-function evaluations per pixel
     /// (march, bisection, shadows) and the geometric octave count instead.
     pub count: bool,
@@ -86,6 +89,7 @@ impl Default for FrameOpts {
             silhouette: SILHOUETTE,
             bisect_px: BISECT_PX,
             geom_px: GEOM_PX as f32,
+            trace: true,
             count: false,
         }
     }
@@ -264,7 +268,7 @@ impl TerrainMicro {
         f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, o.silhouette];
         let s = (reg.basis.transpose() * sun).normalize();
         f.sun = [s.x as f32, s.y as f32, s.z as f32, o.bisect_px];
-        f.misc = [o.geom_px.log2(), 0.0, 0.0, 0.0];
+        f.misc = [o.geom_px.log2(), o.trace as u32 as f32, 0.0, 0.0];
         f.iflags = [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps];
         for (i, oc) in self.consts.oct.iter().enumerate() {
             let c = OctCam::new([local.x, local.y], oc.cell as f64);
