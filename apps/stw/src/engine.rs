@@ -678,7 +678,6 @@ impl Engine {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
                     graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
-                    graph.set_timing_group(stw_geology::COARSE_PASS, "geology.material");
                     Some(g)
                 }
                 Err(e) => {

@@ -107,30 +107,6 @@ struct QzIn
     float sky_l;
     float pkg_on;       // 1 near, 0 far: the 12 m package term's weight (provisional, see quartzite_eval)
     uint off;           // A/B switches, 0 in normal use: each set bit replaces a term by its mean (QZ_OFF_*)
-    // Decoupled octaves (materials-0008): the smooth octaves whose cells span 16 to 32
-    // footprints or more are evaluated at half resolution (quartzite_coarse) and arrive here
-    // reconstructed from up to four coarse samples; each octave is then evaluated here only
-    // for the share the samples did not take (qz_keep). cs_b all 0: everything is evaluated here.
-    float4 cs_fp;       // the coarse samples' footprints (m)
-    float4 cs_b;        // their reconstruction weights (sum 1, or all 0)
-    float cs_lichen;    // the samples' share of the lichen sum, the streak sum, the fade noise
-    float cs_streak;
-    float cs_fade;
-    float cs_grain;     // and of the grain tone
-    float4 cs_warp;     // of the warp noise (value, gradient per finest unit)
-    float3 cs_grad;     // of the relief gradient (per metre)
-};
-
-// The coarse samples' sums (quartzite_coarse): value and gradient per metre (ECEF), the
-// gradient for the Taylor step to the pixel; grad is the relief gradient, interpolated as is.
-struct QzCoarse
-{
-    float4 lichen;
-    float4 streak;
-    float4 fade;
-    float4 grain;
-    float4 warp;
-    float3 grad;
 };
 
 struct QzOut
@@ -159,43 +135,13 @@ float4 qz_noise(LatticePoint3 q, uint w, uint slot)
     return gnoise3(q, w, qz_seed(slot));
 }
 
-// Decoupled octaves: the coarse share of an octave of cell `cell` (m) at a sample of footprint
-// fp: 0 under 16 footprints, 1 from 32 (the reconstruction's Taylor error is second order in
-// sample spacing / cell, about 1% of the octave's amplitude at 32).
-static const float QZ_CS_LO = 16.0;
-static const float QZ_CS_HI = 32.0;
-float qz_cs(float cell, float fp)
-{
-    return fp > 0.0 ? qz_smooth(QZ_CS_LO, QZ_CS_HI, cell / fp) : 0.0;
-}
-
-// The share of an octave left to the pixel: 1 minus the coarse samples' weighted shares.
-float qz_keep(QzIn i, float cell)
-{
-    float4 c = float4(qz_cs(cell, i.cs_fp.x), qz_cs(cell, i.cs_fp.y), qz_cs(cell, i.cs_fp.z), qz_cs(cell, i.cs_fp.w));
-    return saturate(1.0 - dot(i.cs_b, c));
-}
-
-// Coarse share of octave w at footprint fp: (c x value, c x gradient per metre); `drop` is the
-// share of the vertical the domain removes (q 0, q_drip 0.75, q_streak 1).
-float4 qz_cs_octave(LatticePoint3 q, uint w, uint slot, float fp, float drop, float3 up)
-{
-    float c = qz_cs(float(1u << w) / 256.0, fp);
-    if (c <= 0.0)
-        return float4(0.0, 0.0, 0.0, 0.0);
-    float4 r = qz_noise(q, w, slot);
-    float3 g = r.yzw - drop * dot(r.yzw, up) * up;
-    return c * float4(r.x, 256.0 * g);
-}
-
 // Coverage of a line of width lw at distance d (m) from its centre, over a footprint fp:
 // the box overlap; lines closer than the footprint merge into their mean lw / spacing.
 // Octave w of slot's noise weighted by its footprint fade: (weight x value, weight).
-float2 qz_octave(LatticePoint3 q, uint w, uint slot, float fp, float keep)
+float2 qz_octave(LatticePoint3 q, uint w, uint slot, float fp)
 {
     float ww = qz_w(float(1u << w) / 256.0, fp);
-    float k = ww * keep;
-    return float2(k > 0.0 ? k * qz_noise(q, w, slot).x : 0.0, ww);
+    return float2(ww > 0.0 ? ww * qz_noise(q, w, slot).x : 0.0, ww);
 }
 
 float qz_line(float d, float lw, float spacing, float fp)
@@ -361,8 +307,7 @@ QzOut quartzite_eval(QzIn i)
     float sig2 = 0.0;
 
     // ---- beds: warped phase (thickness varies 0.6 to 2.4 m along and across)
-    float kw = qz_keep(i, 8.0);
-    float4 nw = (kw > 0.0 ? kw * qz_noise(i.q, 11u, QZ_SLOT_WARP) : float4(0.0, 0.0, 0.0, 0.0)) + i.cs_warp; // 8 m cells
+    float4 nw = qz_noise(i.q, 11u, QZ_SLOT_WARP);               // 8 m cells
     float warp = nw.x;
     float s = i.bed + 0.35 * QZ_BED * warp;
     float u = s / QZ_BED;
@@ -488,12 +433,10 @@ QzOut quartzite_eval(QzIn i)
     // ---- lichen: half the surface, patches 0.25 to 4 m (octaves w 6, 8, 10)
     // (explicit octaves: as loops over w = 6 + 2k these two terms took 17 ms on the L40S)
     bool l_on = (i.off & QZ_OFF_LICHEN) == 0u;
-    float2 l6 = l_on ? qz_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp, qz_keep(i, 0.25)) : float2(0.0, 0.0);
-    float2 l8 = l_on ? qz_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp, qz_keep(i, 1.0)) : float2(0.0, 0.0);
-    float2 l10 = l_on ? qz_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp, qz_keep(i, 4.0)) : float2(0.0, 0.0);
-    // weight cell / 2: more on the larger patches. (lf_soft below reads l10 alone, without its
-    // coarse share: its weight is 0 wherever the 4 m octave has one, since that needs fp < 0.25 m.)
-    float vl = 0.125 * l6.x + 0.5 * l8.x + 2.0 * l10.x + i.cs_lichen;
+    float2 l6 = l_on ? qz_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp) : float2(0.0, 0.0);
+    float2 l8 = l_on ? qz_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp) : float2(0.0, 0.0);
+    float2 l10 = l_on ? qz_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp) : float2(0.0, 0.0);
+    float vl = 0.125 * l6.x + 0.5 * l8.x + 2.0 * l10.x; // weight cell / 2: more on the larger patches
     float al = 0.125 * l6.y + 0.5 * l8.y + 2.0 * l10.y;
     // Patch edges sharp where the patches are resolved (the transition a fixed share of the
     // resolved spread); where only the 4 m octave is, it shifts the lichen share softly
@@ -507,17 +450,15 @@ QzOut quartzite_eval(QzIn i)
     // ---- varnish streaks down the vertical: across noise at 0.5 to 8 m (w 7, 9, 11), fading
     // in and out along their length over 8 to 16 m
     bool v_on = (i.off & QZ_OFF_VARNISH) == 0u;
-    float2 s7 = v_on ? qz_octave(i.q_streak, 7u, QZ_SLOT_STREAK, fp, qz_keep(i, 0.5)) : float2(0.0, 0.0);
-    float2 s9 = v_on ? qz_octave(i.q_streak, 9u, QZ_SLOT_STREAK + 1u, fp, qz_keep(i, 2.0)) : float2(0.0, 0.0);
-    float2 s11 = v_on ? qz_octave(i.q_streak, 11u, QZ_SLOT_STREAK + 2u, fp, qz_keep(i, 8.0)) : float2(0.0, 0.0);
-    float vs = s7.x + s9.x + s11.x + i.cs_streak;
+    float2 s7 = v_on ? qz_octave(i.q_streak, 7u, QZ_SLOT_STREAK, fp) : float2(0.0, 0.0);
+    float2 s9 = v_on ? qz_octave(i.q_streak, 9u, QZ_SLOT_STREAK + 1u, fp) : float2(0.0, 0.0);
+    float2 s11 = v_on ? qz_octave(i.q_streak, 11u, QZ_SLOT_STREAK + 2u, fp) : float2(0.0, 0.0);
+    float vs = s7.x + s9.x + s11.x;
     float as_ = s7.y + s9.y + s11.y;
     float st = as_ > 1e-4 ? saturate(0.5 + 2.5 * vs / as_) : 0.5;
     st = lerp(0.5, st, saturate(as_));
     float wfd = qz_w(16.0, fp);
-    float kf = qz_keep(i, 16.0);
-    float nf = (v_on && wfd > 0.0 && kf > 0.0 ? kf * qz_noise(i.q, 12u, QZ_SLOT_FADE).x : 0.0) + i.cs_fade;
-    float fd = v_on && wfd > 0.0 ? 0.5 + 0.5 * clamp(2.0 * nf, -1.0, 1.0) : 0.5;
+    float fd = v_on && wfd > 0.0 ? 0.5 + 0.5 * clamp(2.0 * qz_noise(i.q, 12u, QZ_SLOT_FADE).x, -1.0, 1.0) : 0.5;
     fd = lerp(0.5, fd, wfd);
     float3 r_var = 1.0 - QZ_STREAK_D * st * fd * (1.0 - QZ_VARNISH);
     float3 e_var = 1.0 - QZ_STREAK_D * 0.25 * (1.0 - QZ_VARNISH);
@@ -531,20 +472,14 @@ QzOut quartzite_eval(QzIn i)
         float ww = (i.off & QZ_OFF_GRAIN) != 0u ? 0.0 : qz_w(cell, fp);
         if (ww > 0.0)
         {
-            float k = ww * qz_keep(i, cell);
-            if (k > 0.0)
-            {
-                float4 r = qz_noise(i.q, w, QZ_SLOT_RELIEF + w - 3u);
-                if (w <= 6u)
-                    g += k * QZ_GRAIN * r.x;
-                float hamp = 0.5 * QZ_RELIEF * cell;      // height amplitude (m)
-                grad += (k * hamp * 256.0) * r.yzw;       // per unit -> per metre
-            }
+            float4 r = qz_noise(i.q, w, QZ_SLOT_RELIEF + w - 3u);
+            if (w <= 6u)
+                g += ww * QZ_GRAIN * r.x;
+            float hamp = 0.5 * QZ_RELIEF * cell;          // height amplitude (m)
+            grad += (ww * hamp * 256.0) * r.yzw;          // per unit -> per metre
             sig2 += ww * ww * 0.25 * QZ_RELIEF * QZ_RELIEF;
         }
     }
-    g += i.cs_grain;
-    grad += i.cs_grad;
     lum += g;
 
     if ((i.off & QZ_OFF_LICHEN) != 0u) r_lichen = float3(1.0, 1.0, 1.0);
@@ -556,45 +491,5 @@ QzOut quartzite_eval(QzIn i)
     o.ratio = ratio;
     o.grad = grad;
     o.sigma2 = sig2;
-    return o;
-}
-
-// Decoupled octaves (materials-0008): the coarse shares of the smooth octaves at a half-resolution
-// sample (footprint i.fp), for quartzite_eval's pixels around it (QzIn.cs_*). Terms switched
-// off by i.off give 0, as quartzite_eval's own octaves do.
-QzCoarse quartzite_coarse(QzIn i)
-{
-    QzCoarse o;
-    float fp = i.fp;
-    float3 up = i.up;
-    float4 z = float4(0.0, 0.0, 0.0, 0.0);
-    o.warp = qz_cs_octave(i.q, 11u, QZ_SLOT_WARP, fp, 0.0, up);
-    o.lichen = z;
-    if ((i.off & QZ_OFF_LICHEN) == 0u)
-        o.lichen = 0.125 * qz_cs_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp, 0.75, up)
-                 + 0.5 * qz_cs_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp, 0.75, up)
-                 + 2.0 * qz_cs_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp, 0.75, up);
-    o.streak = z;
-    o.fade = z;
-    if ((i.off & QZ_OFF_VARNISH) == 0u)
-    {
-        o.streak = qz_cs_octave(i.q_streak, 7u, QZ_SLOT_STREAK, fp, 1.0, up)
-                 + qz_cs_octave(i.q_streak, 9u, QZ_SLOT_STREAK + 1u, fp, 1.0, up)
-                 + qz_cs_octave(i.q_streak, 11u, QZ_SLOT_STREAK + 2u, fp, 1.0, up);
-        o.fade = qz_cs_octave(i.q, 12u, QZ_SLOT_FADE, fp, 0.0, up);
-    }
-    o.grain = z;
-    o.grad = float3(0.0, 0.0, 0.0);
-    if ((i.off & QZ_OFF_GRAIN) == 0u)
-    {
-        for (uint w = 3u; w <= 8u; w++)
-        {
-            float4 r = qz_cs_octave(i.q, w, QZ_SLOT_RELIEF + w - 3u, fp, 0.0, up);
-            if (w <= 6u)
-                o.grain += QZ_GRAIN * r;
-            // r.yzw is c x gradient per metre; the relief's height amplitude is 0.5 RELIEF cell
-            o.grad += (0.5 * QZ_RELIEF * float(1u << w) / 256.0) * r.yzw;
-        }
-    }
     return o;
 }
