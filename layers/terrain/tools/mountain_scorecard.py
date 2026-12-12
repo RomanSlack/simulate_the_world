@@ -37,9 +37,9 @@ EYE_M = 1.7
 W, H = 1920, 1080
 R_EARTH = 6_371_000.0
 # UTM 12N grid north vs true north at the standpoint (pyproj meridian convergence, -0.56
-# deg here): grid azimuth = true azimuth + convergence. Checked: with it the engine's
+# deg here): grid azimuth = true azimuth - convergence. Checked: with it the engine's
 # skyline over its own Copernicus pages matches the DEM's to 0.5-2 px RMS; without, 4-6 px.
-CONV_DEG = -Proj("EPSG:26912").get_factors(STAND[1], STAND[0]).meridian_convergence
+CONV_DEG = Proj("EPSG:26912").get_factors(STAND[1], STAND[0]).meridian_convergence
 REFS = Path("/data/stw/refs/valley-view/photos")
 
 FOV = 40.0  # the owner view's vertical fov; scores use the central third (a 3x crop)
