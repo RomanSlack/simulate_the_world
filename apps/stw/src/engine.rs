@@ -511,6 +511,59 @@ impl Engine {
                 graph.set_timing_group(slot(name).name, PLACEHOLDER_GROUP);
             }
         };
+        // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
+        // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
+        let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
+        // A missing field turns the forest off with a warning (the rest of the frame runs).
+        let forest_field = if d.forest {
+            stw_ecology::CommunityField::load(&forest_dir)
+                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
+                .ok()
+        } else {
+            None
+        };
+        let forest_field = forest_field.map(Arc::new);
+        // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
+        let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
+        // Per-community June statistics (terrain-0017's albedo index) set the woody cover
+        // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
+        let idx = terrain.albedo.as_ref().map(|a| &a.index);
+        let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
+        let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
+            .and_then(|i| i["metrics"]["community_june_hls"].as_array())
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|r| {
+                        Some(stw_trees_conifer_stand::JuneCommunity {
+                            id: r["id"].as_u64()? as u16,
+                            ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
+                            median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Near conifers (trees-conifer-0020, ADR 0026): the stand's mixed-conifer and spruce-fir
+        // crowns inside about 1 km, drawn by trees-broadleaf's instancing pass.
+        let near_conifers = match (&forest_field, d.trees) {
+            (Some(field), true) => {
+                let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
+                let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
+                let th = terrain.clone();
+                let ta = terrain.clone();
+                Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
+                    field: field.clone(),
+                    forms: stw_trees_conifer_stand::pass::forms_table(&near, &june, centre_doy, true),
+                    octaves,
+                    crown_seed,
+                    topo,
+                    edge,
+                    height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
+                    albedo: Arc::new(move |n| ta.albedo.as_ref().and_then(|a| a.at_normal(n, 32)).map(|x| x.0)),
+                }))
+            }
+            _ => None,
+        };
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let trees = if d.trees {
@@ -518,7 +571,8 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, None);
+            let extra = near_conifers.clone().map(|p| p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m()));
+            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             Some(tb)
         } else {
@@ -600,39 +654,14 @@ impl Engine {
             }
             m
         });
-        // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
-        // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
-        let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
-        // A missing field turns the forest off with a warning (the rest of the frame runs).
-        let forest_field = if d.forest {
-            stw_ecology::CommunityField::load(&forest_dir)
-                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
-                .ok()
-        } else {
-            None
-        };
         let forest = if let Some(field) = forest_field {
-            // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
-            let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
-            // Per-community June statistics (terrain-0017's albedo index) set the woody cover
-            // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
-            let idx = terrain.albedo.as_ref().map(|a| &a.index);
-            let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
-            let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
-                .and_then(|i| i["metrics"]["community_june_hls"].as_array())
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|r| {
-                            Some(stw_trees_conifer_stand::JuneCommunity {
-                                id: r["id"].as_u64()? as u16,
-                                ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
-                                median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy);
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some());
+            if let Some(p) = near_conifers.clone() {
+                s.debug_crowns = Some(Box::new(move |c| {
+                    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(c);
+                    p.crowns(lat.to_degrees(), lon.to_degrees(), stw_trees_conifer_stand::pass::HANDOVER_M[0] + 100.0).iter().map(|k| k.cell).collect()
+                }));
+            }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             Some(s)
         } else {
@@ -999,7 +1028,7 @@ impl Engine {
                 &TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: cam.fov_y / self.height as f64, sun_dir: sun, sun_w: sw, sky_w: light.sky },
             );
         }
-        if let Some(s) = &self.forest {
+        if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {

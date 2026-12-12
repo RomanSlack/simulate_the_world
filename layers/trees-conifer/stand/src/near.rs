@@ -14,12 +14,23 @@
 //! vol. 1: Douglas fir (Hermann and Lavender), white fir (Laacke), subalpine fir (Alexander
 //! et al.), Engelmann spruce (Alexander and Shepperd).
 
-use glam::Vec3;
+use std::sync::Arc;
+
+use glam::{DVec3, Vec3};
+use stw_ecology::CommunityField;
+use stw_ecology::field::W_WATER;
+use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
+use stw_planet_shape::ellipsoid::enu_basis;
+use stw_procgen_core::noise::pcg3d;
+use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3};
 use stw_trees_broadleaf::grow::{Archetype, CARD_KEEP, LODS, MIN_RADIUS, Mesh, Rng, Vertex};
 use stw_trees_broadleaf::species::LeafShape;
-use stw_trees_broadleaf::SpeciesOptics;
+use stw_trees_broadleaf::{ExtTree, ExtraPlaceFn, ExtraTrees, SpeciesOptics};
 
-use crate::{Form, MIXED_CONIFER, SPRUCE_FIR};
+use crate::pass::FORM_STRIDE;
+use crate::{
+    CLIFF_SLOPE_DEG, COVER_TABLE_N, CROWN_CELL_M, Form, GNOISE3_RMS, MAX_CLUMP_COVER, MIXED_CONIFER, PIXEL_CLUMP_MAX_W, SPRUCE_FIR, TOPO_SPACING_M, aspect_insolation, aspect_within, member_threshold, pixel_cover,
+};
 
 /// One conifer species' shape inside its stand form's envelope.
 #[derive(Clone, Copy, Debug)]
@@ -452,6 +463,323 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
 /// All conifer archetypes, species-major: index = species * VARIANTS + variant.
 pub fn library() -> Vec<Archetype> {
     (0..CONIFERS.len() as u8).flat_map(|s| (0..VARIANTS).map(move |v| grow_conifer(s, v))).collect()
+}
+
+/// Placement radius of the near conifers around trees-broadleaf's anchor (m): the outer
+/// handover distance plus the farthest a camera gets from its anchor cell's centre (level 14,
+/// about 430 m).
+pub const PLACE_RADIUS_M: f64 = 1_450.0;
+
+/// Height of the ground (ellipsoidal, m) at (lat, lon) degrees: terrain's CPU `height_at`.
+pub type HeightFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
+/// Terrain's land albedo (linear rgb) at a unit geodetic normal, if any.
+pub type AlbedoFn = Arc<dyn Fn(DVec3) -> Option<[f32; 3]> + Send + Sync>;
+
+/// One crown of the stand's lattice that the near placement keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NearCrown {
+    /// Lattice cell (4 m, planet-fixed ECEF).
+    pub cell: [i32; 3],
+    /// Jittered lattice point (ECEF, m): the crown's base.
+    pub base: DVec3,
+    /// Handover hash ([`handover_u`]).
+    pub u: f32,
+    /// Index into [`library`] and the tree height (m).
+    pub archetype: u32,
+    pub height_m: f32,
+    pub yaw: f32,
+    pub seed: u32,
+}
+
+/// What the near placement shares with the stand: the forms table, seeds and terrain terms.
+pub struct NearPlacement {
+    pub field: Arc<CommunityField>,
+    pub forms: Vec<[f32; 4]>,
+    pub octaves: Vec<(u32, f32, OctaveSeed3)>,
+    pub crown_seed: [u32; 3],
+    pub topo: f32,
+    pub edge: f32,
+    pub height: HeightFn,
+    pub albedo: AlbedoFn,
+}
+
+/// Handover hash of a crown cell from its jitter hash `h2`: the low bytes, which the jitter
+/// (high 24 bits) does not use. Twin of `handover_u` in `shaders/stand.slang`.
+pub fn handover_u(h2: [u32; 3]) -> f32 {
+    (((h2[0] & 255) << 16) | ((h2[1] & 255) << 8) | (h2[2] & 255)) as f32 / 16_777_216.0
+}
+
+/// Raster spacing of the local height grid (m): an eighth of the concavity spacing, so the
+/// 30 m ring falls on grid points along the axes.
+const RASTER_M: f64 = TOPO_SPACING_M as f64 / 8.0;
+
+/// Terrain positions on a local east-north grid around an anchor.
+struct Raster {
+    origin: DVec3,
+    east: DVec3,
+    north: DVec3,
+    half: f64,
+    n: usize,
+    pos: Vec<DVec3>,
+}
+
+impl Raster {
+    fn build(height: &HeightFn, lat_deg: f64, lon_deg: f64, half: f64) -> Raster {
+        let (lat0, lon0) = (lat_deg.to_radians(), lon_deg.to_radians());
+        let (a, e2) = (6_378_137.0f64, 6.694_379_990_14e-3f64);
+        let sl = lat0.sin();
+        let w = 1.0 - e2 * sl * sl;
+        let (rn, rm) = (a / w.sqrt(), a * (1.0 - e2) / (w * w.sqrt()));
+        let n = (2.0 * half / RASTER_M).ceil() as usize + 1;
+        let mut pos = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            for ix in 0..n {
+                let (x, y) = (-half + ix as f64 * RASTER_M, -half + iy as f64 * RASTER_M);
+                let (la, lo) = (lat0 + y / rm, lon0 + x / (rn * lat0.cos()));
+                let h = height(la.to_degrees(), lo.to_degrees());
+                pos.push(geodetic_to_ecef(la, lo, h));
+            }
+        }
+        let enu = enu_basis(normal_from_geodetic(lat0, lon0));
+        Raster { origin: geodetic_to_ecef(lat0, lon0, 0.0), east: enu.x_axis, north: enu.y_axis, half, n, pos }
+    }
+
+    fn xy(&self, p: DVec3) -> (f64, f64) {
+        let d = p - self.origin;
+        (d.dot(self.east), d.dot(self.north))
+    }
+
+    /// Bilinear terrain position at local (x, y); None outside.
+    fn at(&self, x: f64, y: f64) -> Option<DVec3> {
+        let (gx, gy) = ((x + self.half) / RASTER_M, (y + self.half) / RASTER_M);
+        if gx < 0.0 || gy < 0.0 || gx >= (self.n - 1) as f64 || gy >= (self.n - 1) as f64 {
+            return None;
+        }
+        let (ix, iy) = (gx.floor() as usize, gy.floor() as usize);
+        let (tx, ty) = (gx - ix as f64, gy - iy as f64);
+        let p = |i: usize, j: usize| self.pos[j * self.n + i];
+        Some((p(ix, iy) * (1.0 - tx) + p(ix + 1, iy) * tx) * (1.0 - ty) + (p(ix, iy + 1) * (1.0 - tx) + p(ix + 1, iy + 1) * tx) * ty)
+    }
+
+    /// Ground normal at (x, y) from the raster (one spacing each way).
+    fn normal(&self, x: f64, y: f64) -> Option<DVec3> {
+        let dx = self.at(x + RASTER_M, y)? - self.at(x - RASTER_M, y)?;
+        let dy = self.at(x, y + RASTER_M)? - self.at(x, y - RASTER_M)?;
+        Some(dx.cross(dy).normalize())
+    }
+}
+
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn noise_cdf(z: f32) -> f32 {
+    0.5 * ((0.851 * z).tanh() + 1.0)
+}
+
+fn phi_inv(p: f32) -> f32 {
+    (2.0 * p - 1.0).clamp(-0.9999, 0.9999).atanh() / 0.851
+}
+
+impl NearPlacement {
+    /// Crowns of the instanced communities within `radius_m` of (lat, lon) degrees: the
+    /// stand's crown lattice and existence (the same cells, hashes, jitter, cover table, clump
+    /// membership and per-crown membership as `shaders/stand.slang` at full resolution), with
+    /// terms the stand takes per pixel taken at the crown's base: albedo from terrain's store
+    /// (the stand reads the rendered albedo, with materials' detail), the normal and the 30 m
+    /// concavity from a height raster (the stand: from vis.depth), the clump edge at its
+    /// half-width (the stand widens it to the footprint's noise gradient). Those differences
+    /// are what debug 16 to 18 measure.
+    pub fn crowns(&self, lat_deg: f64, lon_deg: f64, radius_m: f64) -> Vec<NearCrown> {
+        let ring = TOPO_SPACING_M as f64;
+        let raster = Raster::build(&self.height, lat_deg, lon_deg, radius_m + ring + 4.0 * RASTER_M);
+        let cell_m = CROWN_CELL_M as f64;
+        let shift = (CROWN_CELL_M.log2() + 8.0) as u32;
+        // Candidate cells: every cell within one of the ground (the stand tests 27 per pixel).
+        let mut cells = std::collections::HashSet::new();
+        let r2 = radius_m * radius_m;
+        for (k, p) in raster.pos.iter().enumerate() {
+            let (x, y) = (-raster.half + (k % raster.n) as f64 * RASTER_M, -raster.half + (k / raster.n) as f64 * RASTER_M);
+            if x * x + y * y > r2 {
+                continue;
+            }
+            let c = (*p * 256.0).floor().as_i64vec3();
+            let c = [(c.x >> shift) as i32, (c.y >> shift) as i32, (c.z >> shift) as i32];
+            for d in 0..27 {
+                cells.insert([c[0] + d % 3 - 1, c[1] + (d / 3) % 3 - 1, c[2] + d / 9 - 1]);
+            }
+        }
+        let mut cells: Vec<[i32; 3]> = cells.into_iter().collect();
+        cells.sort_unstable();
+        let var_all: f32 = self.octaves.iter().map(|o| o.1 * o.1).sum();
+        let s = self.crown_seed;
+        let mut out = Vec::new();
+        for c in cells {
+            let h = pcg3d([c[0] as u32 ^ s[0], c[1] as u32 ^ s[1], c[2] as u32 ^ s[2]]);
+            let h2 = pcg3d([h[0] ^ s[2], h[1] ^ s[0], h[2] ^ s[1]]);
+            let j = h2.map(|v| (v >> 8) as f64 / 16_777_216.0);
+            let q = DVec3::new((c[0] as f64 + j[0]) * cell_m, (c[1] as f64 + j[1]) * cell_m, (c[2] as f64 + j[2]) * cell_m);
+            let (x, y) = raster.xy(q);
+            if x * x + y * y > r2 {
+                continue;
+            }
+            let (Some(t), Some(n)) = (raster.at(x, y), raster.normal(x, y)) else { continue };
+            let (lat, lon, _) = ecef_to_geodetic(t);
+            let up = normal_from_geodetic(lat, lon);
+            let n = if n.dot(up) < 0.0 { -n } else { n };
+            // Plane test: the stand keeps lattice points within half a cell of the ground plane.
+            if (q - t).dot(n).abs() >= 0.5 * cell_m {
+                continue;
+            }
+            let hx = (h[0] >> 8) as f32 / 16_777_216.0;
+            let hz = (h[2] >> 8) as f32 / 16_777_216.0;
+            // Community at level 20 (the stand's level at metre footprints).
+            let (key, _) = normal_to_key(up, 32);
+            let wd = self.field.state_word(key.face as u32, key.i, key.j, 20);
+            let (id0, id1) = (wd & 1023, (wd >> 10) & 1023);
+            if id0 >= W_WATER {
+                continue;
+            }
+            let w0 = ((wd >> 20) & 255) as f32 / 255.0;
+            let row = |id: u32, r: usize| self.forms.get(id as usize * FORM_STRIDE + r).copied().unwrap_or([0.0; 4]);
+            let alb = (self.albedo)(up);
+            let cover_of = |id: u32| {
+                if row(id, 2)[3] > 0.5 {
+                    let Some(a) = alb else { return 0.0 };
+                    let mut t = [0.0f32; COVER_TABLE_N];
+                    for (k, v) in t.iter_mut().enumerate() {
+                        *v = row(id, 3 + k / 4)[k % 4];
+                    }
+                    pixel_cover(a, &t)
+                } else {
+                    row(id, 0)[3]
+                }
+            };
+            let valid1 = id1 < W_WATER;
+            let m0 = w0 * cover_of(id0);
+            let m1 = if valid1 { (1.0 - w0) * cover_of(id1) } else { 0.0 };
+            let cover = m0 + m1;
+            if cover <= 1e-3 {
+                continue;
+            }
+            let t1 = m1 / cover;
+            let (f0, f1) = (row(id0, 0), if valid1 { row(id1, 0) } else { row(id0, 0) });
+            let r = f0[0] + (f1[0] - f0[0]) * t1;
+            let i0 = row(id0, 7)[0];
+            let inst = i0 + ((if valid1 { row(id1, 7)[0] } else { i0 }) - i0) * t1;
+            if inst <= 0.5 {
+                continue;
+            }
+            let per_pixel = row(id0, 2)[3] > 0.5;
+            // Cliffs carry no stand.
+            let slope = n.dot(up).clamp(-1.0, 1.0).acos().to_degrees() as f32;
+            if 1.0 - smoothstep(CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1], slope) < 0.5 {
+                continue;
+            }
+            // Clump membership (shader step 3, 3b).
+            let occ_mean = cover.sqrt().max(cover / MAX_CLUMP_COVER).min(1.0);
+            let (nf, upf) = (n.as_vec3(), up.as_vec3());
+            let south = -(Vec3::Z - upf * upf.z).normalize();
+            let latf = lat as f32;
+            let mut ins = aspect_insolation(nf, south, latf);
+            let mut conc = 0.0f32;
+            {
+                let mut ringp = DVec3::ZERO;
+                let mut ctr = DVec3::ZERO;
+                let mut r2s = 0.0f64;
+                let mut qa = [DVec3::ZERO; 4];
+                let mut ok = true;
+                for k in 0..8 {
+                    let ang = k as f64 * std::f64::consts::FRAC_PI_4;
+                    let (cx, cy) = (ang.cos(), ang.sin());
+                    let Some(pr) = raster.at(x + ring * cx, y + ring * cy) else {
+                        ok = false;
+                        break;
+                    };
+                    ringp += pr;
+                    r2s += (pr - t).length_squared();
+                    if k % 2 == 0 {
+                        qa[k / 2] = pr;
+                        let Some(pc) = raster.at(x + ring / 8.0 * cx, y + ring / 8.0 * cy) else {
+                            ok = false;
+                            break;
+                        };
+                        ctr += pc;
+                    }
+                }
+                if ok {
+                    let (ringp, ctr, r2s) = (ringp / 8.0, ctr / 4.0, r2s / 8.0);
+                    let hgt = n.dot(ringp - ctr) * ring * ring / r2s.max(1.0);
+                    conc = (hgt as f32 / 3.0).clamp(-2.0, 2.0);
+                    if per_pixel {
+                        let n30 = (qa[2] - qa[0]).cross(qa[3] - qa[1]);
+                        let n30 = if n30.length() > 0.0 { n30.normalize() } else { n };
+                        let n30 = if n30.dot(n) < 0.0 { -n30 } else { n30 };
+                        ins = aspect_within(nf, n30.as_vec3(), south, latf);
+                    }
+                }
+            }
+            let tshift = -self.topo * ins + conc;
+            let zt0 = phi_inv(1.0 - occ_mean);
+            let mut occ = if occ_mean < 0.999 { noise_cdf(tshift - zt0) } else { occ_mean };
+            if occ_mean < 0.999 {
+                let u = q * 256.0;
+                let ui = u.floor();
+                let lp = LatticePoint3 { p: [ui.x as i32, ui.y as i32, ui.z as i32], sub: (u - ui).as_vec3().to_array() };
+                let (mut z, mut var_kept) = (0.0f32, 0.0f32);
+                for (w, amp, sd) in &self.octaves {
+                    if per_pixel && *w > PIXEL_CLUMP_MAX_W {
+                        continue;
+                    }
+                    var_kept += amp * amp;
+                    z += amp * gnoise3(&lp, *w, sd).v;
+                }
+                let keep = (var_kept / var_all.max(1e-12)).sqrt();
+                if keep > 1e-3 {
+                    let zn = z * (1.0 / GNOISE3_RMS) / var_kept.sqrt();
+                    let zt = zt0 - tshift;
+                    let fine = smoothstep(zt - self.edge, zt + self.edge, zn);
+                    occ += (fine - occ) * keep;
+                }
+            }
+            let c_in = (cover / occ_mean).min(MAX_CLUMP_COVER);
+            let lam = (-(1.0 - c_in.min(0.999)).ln() / (std::f32::consts::PI * r * r)).min(1.0 / (CROWN_CELL_M * CROWN_CELL_M));
+            let pe = lam * CROWN_CELL_M * CROWN_CELL_M;
+            let tm = member_threshold(occ, c_in, r);
+            if hx >= pe || hz >= tm {
+                continue;
+            }
+            // Species: the instance group of the larger community, then a hash.
+            let group = row(if t1 > 0.5 { id1 } else { id0 }, 7)[1] as u32;
+            let sp = group * 2 + (h[1] & 1);
+            let archetype = sp * VARIANTS + (h[1] >> 1) % VARIANTS;
+            let f = CONIFERS[sp as usize].form;
+            // Seeded height variety of mean square 1 (ADR 0026 decision 4).
+            let v = ((h[1] >> 8) & 0xffff) as f32 / 65_536.0;
+            out.push(NearCrown {
+                cell: c,
+                base: q,
+                u: handover_u(h2),
+                archetype,
+                height_m: form_height(&f) * (0.7 + 0.6 * v).sqrt(),
+                yaw: (h[2] & 0xff) as f32 / 256.0 * std::f32::consts::TAU,
+                seed: h[1] ^ h2[0],
+            });
+        }
+        out
+    }
+
+    /// The near conifers as trees-broadleaf extra trees (ADR 0026 decision 1).
+    pub fn extra_trees(self: Arc<Self>, radius_m: f64, fade_m: [f64; 2]) -> ExtraTrees {
+        let place: ExtraPlaceFn = Arc::new(move |lat, lon, r| {
+            self.crowns(lat, lon, r)
+                .into_iter()
+                .map(|c| ExtTree { base: c.base, archetype: c.archetype, height_m: c.height_m, yaw: c.yaw, seed: c.seed, fade_u: c.u })
+                .collect()
+        });
+        ExtraTrees { archetypes: library(), optics: CONIFERS.iter().map(optics).collect(), place, radius_m, fade_m }
+    }
 }
 
 #[cfg(test)]

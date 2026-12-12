@@ -24,7 +24,7 @@ static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
-static const uint FORM_STRIDE = 7u; // float4 rows per community (src/pass.rs FORM_STRIDE)
+static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
 
 struct StandFrame
 {
@@ -42,10 +42,11 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns, 16 to 18 white: in the handover band, the nearest crown by geometry exists for the near placement (16), the stand (17), or at all (18)), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
+    float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -55,6 +56,24 @@ struct StandFrame
 [[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // FORM_STRIDE per community id (src/pass.rs forms_table)
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_stand;
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(7, 0)]] StructuredBuffer<uint4> debug_cells; // debug 16 to 18: the near placement's crown cells (src/pass.rs debug_cell_table)
+
+// CPU twin: `debug_cell_table` in src/pass.rs.
+bool debug_has_cell(int3 c)
+{
+    uint mask = uint(F.hand.w);
+    uint k = pcg3d(asuint(c)).x & mask;
+    for (uint i = 0u; i < 64u; i++)
+    {
+        uint4 e = debug_cells[k];
+        if (e.w == 0xffffffffu)
+            return false;
+        if (all(e.xyz == asuint(c)))
+            return true;
+        k = (k + 1u) & mask;
+    }
+    return false;
+}
 
 // Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
 // apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
@@ -221,7 +240,19 @@ struct CrownHit
     float hit;
     float3 o;
     float tint;
+    // Debug 16 to 18: the nearest crown by geometry alone (existence ignored), its cell, and
+    // whether the stand keeps it.
+    float geo;
+    int3 gcell;
+    float gkeep;
 };
+
+// Handover hash u of a crown cell (CPU twin: `handover_u` in src/near.rs): the low bytes of
+// the jitter hash, which the jitter (high 24 bits) does not use.
+float handover_u(uint3 h2)
+{
+    return float(((h2.x & 255u) << 16u) | ((h2.y & 255u) << 8u) | (h2.z & 255u)) * (1.0 / 16777216.0);
+}
 
 // Per-crown membership (CPU twin: `member_threshold` in src/lib.rs): a crown in a clump's soft
 // edge is drawn whole or not at all; the thinned crowns keep the blend's mean cover occ x c_in.
@@ -240,12 +271,18 @@ float drawn_share(float pe, float rv, float cosv, float tm)
     return 1.0 - exp(-(m + 0.4 * pe * tm * m * m));
 }
 
-CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm)
+// pt: the test point, camera-relative (m); hand > 0.5 leaves the crowns the near instances draw
+// (handover_u under f(distance), ADR 0026 decision 3) to them.
+CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand)
 {
     CrownHit r;
     r.hit = 0.0;
     r.o = float3(0.0, 0.0, 0.0);
     r.tint = 1.0;
+    r.geo = 0.0;
+    r.gcell = int3(0, 0, 0);
+    r.gkeep = 0.0;
+    float gbest = 1.0;
     int sh = int(F.crowns.y);
     float cell = F.crowns.x;
     float3 u = sub + t * 256.0;
@@ -267,7 +304,20 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
         float oa = dot(o, a);
         float3 ob = o - a * oa;
         float e = ((oa * cosa) * (oa * cosa) + dot(ob, ob)) / max(rho * rho, 1e-6);
-        bool keep = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm && e < best;
+        bool exists = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm;
+        if (abs(hn) < 0.5 * cell && e < gbest)
+        {
+            gbest = e;
+            r.geo = 1.0;
+            r.gcell = cc;
+            r.gkeep = exists ? 1.0 : 0.0;
+        }
+        if (exists && hand > 0.5)
+        {
+            float tt = saturate((length(pt + q) - F.hand.x) / (F.hand.y - F.hand.x));
+            exists = handover_u(h2) >= tt * tt * (3.0 - 2.0 * tt);
+        }
+        bool keep = exists && e < best;
         if (keep)
         {
             best = e;
@@ -319,7 +369,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
         float3 p = rel_at(px, size);
         float dist = length(p);
         float near_w = smoothstep(F.ramp.x, F.ramp.y, dist);
-        if (near_w > 0.0)
+        if (near_w > 0.0 || F.hand.z > 0.5)
         {
             int k = int(F.sun_w.w);
             float3 dx = diff_axis(p, rel_at(px + int2(k, 0), size), rel_at(px - int2(k, 0), size));
@@ -379,7 +429,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
-                    float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+                    // Communities the near conifer instances draw keep their ground at every
+                    // distance (ADR 0026 decision 4); their crowns hand over below.
+                    float i0 = forms[id0 * FORM_STRIDE + 7u].x;
+                    float inst = lerp(i0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].x : i0, t1);
+                    float hand = F.hand.z > 0.5 && inst > 0.5 ? 1.0 : 0.0;
+                    float w = (hand > 0.5 ? 1.0 : near_w) * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
                     // Clumps (step 3).
                     float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
@@ -548,10 +603,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
                     float3 lgap = rg * tgap;
                     float3 L = occ * lin + (1.0 - occ) * lgap;
+                    float dgeo = 0.0, dcpu = 0.0, dkeep = 0.0; // debug 16 to 18
                     float gk = -1.0; // debug 13: the member ground's luminance factor before its clamp
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
-                    if (wc > 0.0 && occ > 0.0)
+                    if (wc > 0.0 && (occ > 0.0 || uint(F.dbg.x) >= 16u))
                     {
                         float cv = dot(v, n), cl = dot(l, n);
                         float un = dot(up, n);
@@ -566,9 +622,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 ufl = floor(uu);
                         int3 P = F.cam_units.xyz + int3(ufl);
                         float3 sub = uu - ufl;
-                        CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm);
+                        CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, uint(F.dbg.x) >= 16u ? 0.0 : hand);
                         float3 lp;
                         crown_px = hv.hit;
+                        dgeo = hv.geo;
+                        dcpu = hv.geo > 0.5 && debug_has_cell(hv.gcell) ? 1.0 : 0.0;
+                        dkeep = hv.gkeep;
                         if (hv.hit > 0.5)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
@@ -583,7 +642,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
                                 float3 tl = -form.z * (up - l * (un / cl));
-                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0);
+                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0);
                                 lit = 1.0 - hl.hit;
                             }
                             // The stand's ground keeps the shadows of the whole statistical canopy.
@@ -616,6 +675,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 8u) L = alb * tgap;
                     else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 14u) L = (crown_px > 0.5 && wc > 0.5) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
+                    else if (mode >= 16u && mode <= 18u)
+                    {
+                        // Existence of the nearest crown by geometry, in the handover band of the
+                        // instanced communities: 16 the near placement's, 17 the stand's, 18 any.
+                        bool band = hand > 0.5 && wc > 0.5 && dist >= F.hand.y && dist <= F.hand.x && dgeo > 0.5;
+                        float on = mode == 16u ? dcpu : (mode == 17u ? dkeep * step(0.5, rock) : 1.0);
+                        L = band && on > 0.5 ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
+                    }
                     else if (mode == 6u) L = crown_px > 0.5 ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 7u) L = (crown_px > -0.5 && crown_px < 0.5) ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
