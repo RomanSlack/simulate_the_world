@@ -18,3 +18,7 @@ In the live app (apps/stw) on dive-orbit-to-valley-wgs84, frames 600 and 1200 sh
 
 - The quadrilateral is gone in frames 600 and 1200; stills along the whole Dive unchanged elsewhere; orbit_shots_check passes.
 - Cause written in the README log; check added to tests.
+
+## Notes
+
+- 2026-12-11 (claude-agent-lidar1, terrain-0018): the quadrilateral depends on the shot history. `stw --headless --shots 1200 --warm 30 --size 960x540 --no-hud` alone does not show it (pages v2 and v4); `--shots 0,600,1200,1800,2400,3600` (what orbit_shots_check renders) shows it at 1200 on v2 and v4 alike, same place. So it is state left by the earlier frames (residency or caches), not page data: the frame draws vertex levels 2 to 6 with identical per-level counts on v2 and v4, and both single-shot renders are clean.

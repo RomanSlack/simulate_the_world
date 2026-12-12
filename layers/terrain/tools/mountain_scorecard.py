@@ -146,6 +146,9 @@ def relief(lum, mask):
     return bands, {"p95_over_p5": round(float(p95 / max(p5, 1e-6)), 3), "dark_frac": round(float((lum[m] < 0.5 * p50).mean()), 4)}
 
 
+_HZ = {}
+
+
 def score_render(dem, v, plain, dbg):
     img = np.asarray(Image.open(plain).convert("RGB")).astype(np.float64)
     d = np.asarray(Image.open(dbg).convert("RGB")).astype(np.float64)
@@ -163,7 +166,10 @@ def score_render(dem, v, plain, dbg):
     az, el = pixel_dirs(v["heading"], v["pitch"], v["fov"])
     a0, a1 = az.min() - 0.05, az.max() + 0.05
     grid = np.arange(a0, a1, (a1 - a0) / (4 * W))
-    hz = np.degrees(dem.horizon(grid - CONV_DEG, z0, ce, cn))
+    key = (v["heading"], v["pitch"], v["fov"])
+    if key not in _HZ:  # the DEM horizon depends on the view only, not on the run
+        _HZ[key] = np.degrees(dem.horizon(grid - CONV_DEG, z0, ce, cn))
+    hz = _HZ[key]
     az, el = az[CROP], el[CROP]
     truth = skyline_rows(el <= np.interp(az, grid, hz))
     hc = terrain.shape[0]
