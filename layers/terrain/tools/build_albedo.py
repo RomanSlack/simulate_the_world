@@ -24,10 +24,17 @@ Levels and sources (albedo_fetch.py makes the composites on the pod):
           to the community model (natural present, ADR 0004): weight clip((h - 0.1) / 0.4).
 
 Output: $STW_DATA/derived/terrain/albedo/v1/A<level>.pages, index.json (metrics included).
+
+Seasons (terrain-0016, ADR 0020 decision 3): `--season june` builds the same pyramid from the
+June composites (albedo_fetch.py --season june: windows centred on day 169 and 177) into
+v2-june/. Cells with no snow-free June date (seasonal snow in every window, or no data: the
+southern polar night) take the fall composite's value where that one is snow-free, so the
+background stays snow-free (snow comes from snow-ice) and keeps land everywhere. The community
+model (levels 15 to 18) is refitted to the June pixels.
 Page file: b"STWAPG01", u32 level, u32 count, u32 side (68); count x (u32 face, pi, pj)
 sorted; then count x 68 x 68 x 4 u16 (r, g, b, alpha), rows along j.
 
-Usage: python -I build_albedo.py [--out DIR]   (pod: /workspace/venv-pipe/bin/python)
+Usage: python -I build_albedo.py [--season fall|june] [--out DIR]   (pod: /workspace/venv-pipe/bin/python)
 """
 import argparse
 import csv
@@ -47,7 +54,12 @@ from build_pages import cell_area_weight, cell_latlon, face_uv_to_xyz, st_to_uv 
 from albedo_fetch import PIX, R_SIN, TILE_M, latlon_to_face_cell  # noqa: E402
 
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
-SRC = STW / "derived/terrain/albedo/src"
+SRC = STW / "derived/terrain/albedo/src"  # main() switches it per season
+FALL_SRC = STW / "derived/terrain/albedo/src"
+SEASONS = {  # name: (source dir, default output, days of year of the window centres)
+    "fall": ("src", "v1", (266, 282)),
+    "june": ("src-june", "v2-june", (169, 177)),
+}
 ROOT = Path(__file__).resolve().parents[3]
 PAGE, BORDER = 64, 2
 SIDE = PAGE + 2 * BORDER
@@ -108,7 +120,21 @@ class Region:
     def __init__(self):
         z = np.load(SRC / "region.npz")
         assert [tuple(t) for t in z["tiles"]] == [(9, 4), (9, 5)]
-        self.c = {k: z[f"{k}_rgb"].astype(np.float64) / 1e4 for k in ("all", "train", "y2023") if f"{k}_rgb" in z}
+        keys = [k[:-4] for k in z.files if k.endswith("_rgb")]
+        self.c = {k: z[f"{k}_rgb"].astype(np.float64) / 1e4 for k in keys}
+        self.fallback_px = {}
+        if SRC != FALL_SRC:
+            # no snow-free date this season: the fall composite (snow-free there) for the build
+            # inputs; the held-out and diagnostic years drop those pixels instead
+            fz = np.load(FALL_SRC / "region.npz")
+            for k in keys:
+                m = z[f"{k}_nfree"] == 0
+                if k in ("all", "train"):
+                    fb = m & (fz[f"{k}_nfree"] > 0)
+                    self.c[k][:, fb] = fz[f"{k}_rgb"][:, fb].astype(np.float64) / 1e4
+                    self.fallback_px[k] = int(fb.sum())
+                else:
+                    self.c[k][:, m] = 0.0
         if "y2023" not in self.c:  # quick test data (albedo_fetch.py --quick): no held-out year
             self.c["y2023"] = self.c["all"]
 
@@ -248,10 +274,23 @@ def load_global():
     assert int(z["level"]) == L_GSRC
     n = 1 << L_GSRC
     rgb = z["rgb"].astype(np.float64).reshape(3, 6, n, n) / 1e4
+    snow = z["snow"].reshape(6, n, n)
+    nfb = 0
+    if SRC != FALL_SRC:
+        # no snow-free date this season (seasonal snow, polar night): the fall value where
+        # that is snow-free or where this season has no data at all
+        fz = np.load(FALL_SRC / "global_l11.npz")
+        frgb = fz["rgb"].astype(np.float64).reshape(3, 6, n, n) / 1e4
+        fsnow = fz["snow"].reshape(6, n, n)
+        have, fhave = rgb[0] > 0, frgb[0] > 0
+        fb = (z["n_free"].reshape(6, n, n) == 0) & fhave & (~fsnow.astype(bool) | ~have)
+        rgb[:, fb] = frgb[:, fb]
+        snow = np.where(fb, fsnow, snow)
+        nfb = int(fb.sum())
     alpha = (rgb[0] > 0).astype(np.float64)
     rgb = np.clip(rgb, ALB_MIN, ALB_MAX)
     prem = np.concatenate([np.moveaxis(rgb, 0, -1) * alpha[..., None], alpha[..., None]], axis=-1)  # (6, n, n, 4)
-    return prem, z["snow"].reshape(6, n, n)
+    return prem, snow, nfb
 
 
 def region_pages(L):
@@ -569,15 +608,21 @@ def figures(out, store, figs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(STW / "derived/terrain/albedo/v1"))
+    ap.add_argument("--season", default="fall", choices=sorted(SEASONS))
+    ap.add_argument("--out", default=None)
     a = ap.parse_args()
-    out = Path(a.out)
+    global SRC
+    sub, vname, doys = SEASONS[a.season]
+    SRC = STW / "derived/terrain/albedo" / sub
+    out = Path(a.out or STW / "derived/terrain/albedo" / vname)
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     metrics, figs = {}, {}
-    gprem, gsnow = load_global()
-    metrics["global_l11"] = {"land_cells": int((gprem[..., 3] > 0).sum()), "permanent_snow_cells": int(gsnow.sum())}
+    gprem, gsnow, gfb = load_global()
+    metrics["global_l11"] = {"land_cells": int((gprem[..., 3] > 0).sum()), "permanent_snow_cells": int(gsnow.sum()),
+                             "fall_fallback_cells": gfb}
     reg = Region()
+    metrics["region_fall_fallback_px"] = reg.fallback_px
     store = Store()
 
     def global_up(level, key):
@@ -629,6 +674,7 @@ def main():
     figures(out, store, figs)
     index = {
         "format": "stw-terrain-albedo/1", "page_cells": PAGE, "border": BORDER, "side": SIDE,
+        "season": a.season, "window_doy": [doys[0] - 8, doys[-1] + 8], "centre_doy": sum(doys) / len(doys),
         "sample": "cell centre; u16 r, g, b, alpha (x 65535); rgb linear albedo at 630/550/445 nm (MODIS bands 1, 4, 3), not premultiplied; alpha = land coverage",
         "source": "MODIS MCD43A4 v6.1 NBAR (Planetary Computer modis-43A4-061), ecology-0005 community field, NLCD 2021",
         "levels": files, "region_box": REGION_BOX, "metrics": metrics,

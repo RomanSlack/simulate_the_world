@@ -1,0 +1,28 @@
+---
+id: terrain-0017
+layer: terrain
+title: "June mountain slopes as green as the photos: finer albedo source and the Gambel oak fit"
+status: open
+owner:
+branch:
+claimed_at:
+depends: [terrain-0016]
+metric: lower-slope CIELAB at the vv014 viewpoint vs vv014 (now L 44.7 a -2.2 b +14.0 vs L 33.5 a -9.1 b +12.6)
+---
+
+## Goal
+
+After terrain-0016 the June Wasatch slopes are only slightly green. The terrain-0016 measurements:
+- At the vv014 viewpoint (Mount Olympus, 5.5 km, `stw --stand 40.656,-111.835,92,11 --fov 16.3 --eye 10 --utc 2008-06-12T00:52`), the lower slopes are a* -2.2 against -9.1 in the photo, so haze is not the cause.
+- On the west face the level 18 pages average g/r 1.09 (linear), the same as MODIS 500 m (1.04). Their greenest tenth reaches 1.36, which matches the photo (1.32).
+
+## Suspects, in order
+
+1. **500 m mixing.** A MODIS pixel averages dense oak, maple and conifer with rock and dry grass. A 30 m June source would resolve this: Landsat 8/9 surface reflectance or Sentinel-2 L2A (both anonymous on Planetary Computer), as a median of clear June scenes. It can either replace the level 15 to 18 targets in the AOI or sharpen the community model.
+2. **The Gambel oak community fits tan** (June 0.160 / 0.141 / 0.085, g/r 0.88), while bigtooth maple (g/r 1.57) and aspen (1.40) fit green. The BpS footprint is the potential vegetation; in the foothills that land is now cheatgrass and dry grass, which are brown by late June. Fit only pixels whose NDVI shows live shrub canopy, or take the oak albedo from 30 m pure pixels. Coordinate with ecology-0009, which puts BpS oak under the city.
+3. **The render path loses about 15% of g/r** (pages about 1.07, image 0.905, under a low warm sun with fixed white balance). Hand this to camera-optics and atmosphere with a measurement; do not fix it here.
+
+## Acceptance
+
+- Lower-slope a* at the vv014 viewpoint within 3 of the photo, with L closer to it. Valley View before/after in the gallery.
+- albedo_err reported against held-out 30 m pixels.

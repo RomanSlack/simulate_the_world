@@ -112,6 +112,13 @@ fn parse_wh(s: &str) -> (u32, u32) {
 /// overpass), one day after 6 to 7 cm fell on the valley floor (snow-ice-0001, ADR 0020).
 const SNOW_SCENE_UTC: (i32, u32, u32, u32, u32, f64) = (2026, 12, 7, 20, 30, 0.0);
 
+/// Day of year (1..=366) of a Gregorian date.
+fn day_of_year(y: i32, mo: u32, d: u32) -> u32 {
+    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    CUM[(mo - 1) as usize] + d + u32::from(leap && mo > 2)
+}
+
 fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     // YYYY-MM-DDTHH:MM[:SS]
     let (d, t) = s.split_once('T').expect("utc as YYYY-MM-DDTHH:MM");
@@ -275,8 +282,21 @@ struct Run {
 impl Run {
     fn new(gpu: &GpuContext, args: Args, target_format: wgpu::TextureFormat) -> Run {
         let t0 = Instant::now();
-        let terrain = Arc::new(Terrain::open_default().expect("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py)"));
+        // Land albedo set by the world date (terrain-0016, ADR 0020 decisions 3 and 5): the
+        // seasonal composite nearest the day of year; no date keeps the default (fall) set.
+        let world = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC));
+        let doy = world.map(|(y, mo, d, ..)| day_of_year(y, mo, d));
+        let terrain = Arc::new(Terrain::open_for_day(doy).expect("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py)"));
         eprintln!("stw: terrain pages {} levels, {:.0} MB, {:.1} s", terrain.store.levels.len(), terrain.store.bytes() as f64 / 1e6, t0.elapsed().as_secs_f64());
+        if let Some(a) = &terrain.albedo {
+            let season = a.index["season"].as_str().unwrap_or("fall");
+            let centre = a.index["centre_doy"].as_f64().unwrap_or(274.0);
+            eprintln!(
+                "stw: land albedo {} ({season}, windows centred on day {centre:.0}); world day {}",
+                a.root.display(),
+                doy.map_or("default".to_string(), |d| d.to_string())
+            );
+        }
         let desc = EngineDesc {
             width: args.size.0,
             height: args.size.1,

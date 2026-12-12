@@ -46,11 +46,38 @@ pub struct AlbedoStore {
     pub index: serde_json::Value,
 }
 
+/// Seasonal albedo sets (terrain-0016, ADR 0020 decision 3): directory under
+/// `$STW_DATA/derived/terrain/albedo/` and the day of year at the centre of its windows.
+/// v1 is the fall composite (windows centred on day 266 and 282), v2-june the early summer one
+/// (169 and 177). The first entry is the default when no date is given.
+pub const SEASONS: [(&str, u32); 2] = [("v1", 274), ("v2-june", 173)];
+
+/// Days between two days of the year, around the year end (365-day year).
+fn day_distance(a: u32, b: u32) -> u32 {
+    let d = a.abs_diff(b) % 365;
+    d.min(365 - d)
+}
+
 impl AlbedoStore {
     /// `$STW_DATA/derived/terrain/albedo/v1`.
     pub fn default_dir() -> PathBuf {
+        Self::data_root().join(SEASONS[0].0)
+    }
+
+    fn data_root() -> PathBuf {
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        data.join("derived/terrain/albedo/v1")
+        data.join("derived/terrain/albedo")
+    }
+
+    /// The set for world day of year `doy` (1..=366): the one whose window centre is nearest
+    /// among the sets present on disk (ties go to the earlier entry). Returns (directory, name,
+    /// days from the window centre); `None` if no set exists.
+    pub fn dir_for_day(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
+        SEASONS
+            .iter()
+            .filter(|(name, _)| Self::data_root().join(name).join("index.json").exists())
+            .min_by_key(|(_, c)| day_distance(doy, *c))
+            .map(|&(name, c)| (Self::data_root().join(name), name, day_distance(doy, c)))
     }
 
     pub fn open(root: &Path) -> Result<Self, String> {
@@ -224,6 +251,17 @@ fn read_level(path: &Path) -> Result<AlbedoLevel, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn season_distance_wraps() {
+        assert_eq!(day_distance(177, 173), 4);
+        assert_eq!(day_distance(341, 274), 67);
+        assert_eq!(day_distance(5, 360), 10);
+        // Valley View (2012-06-25, day 177) is June; the Dive (1 Oct, day 274) and the snow
+        // scene (7 Dec, day 341) are fall.
+        let near = |d| SEASONS.iter().min_by_key(|(_, c)| day_distance(d, *c)).unwrap().0;
+        assert_eq!((near(177), near(274), near(341)), ("v2-june", "v1", "v1"));
+    }
 
     fn store() -> Option<AlbedoStore> {
         AlbedoStore::open(&AlbedoStore::default_dir()).ok()
