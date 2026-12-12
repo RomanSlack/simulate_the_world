@@ -587,6 +587,7 @@ impl Run {
             "guard_violations": info.report.guard_violations.len(),
         });
         let mut rec = rec;
+        rec["cpu_parts"] = serde_json::json!(info.cpu_parts);
         rec["pvt"] = serde_json::json!([info.pvt.baked, info.pvt.queued, info.pvt.resident, info.pvt.requested, info.pvt.evicted, info.pvt.atlas_full]);
         let _ = writeln!(out, "{rec}");
         for t in timings {
