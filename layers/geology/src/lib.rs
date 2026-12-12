@@ -261,6 +261,10 @@ pub struct Geology {
     pub end_members: [[f32; 4]; 9],
     /// Debug: cover = the cell fraction (no placement).
     pub flat: bool,
+    /// Placement weights [score, min sigma_q, edge floor, noise] and [convexity weight,
+    /// convexity distance]; `STW_ROCK_PLACE=score,noise,conv` overrides for experiments.
+    params: [f32; 4],
+    curv: [f32; 4],
 }
 
 fn buffer_init(gpu: &GpuContext, label: &str, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -321,7 +325,16 @@ impl Geology {
                 ([a / norm / sd, (1u64 << w) as f32 / 256.0, (a / norm) * (a / norm), 0.0], [os.s[0], os.s[1], os.s[2], w], [os.off.0[0], os.off.0[1], os.off.0[2], 0])
             })
             .collect();
-        Geology { shared, octaves, end_members: field.end_members, flat: false }
+        let mut params = [ROCK_WEIGHT, 3.0, 0.02, NOISE_WEIGHT];
+        let mut curv = [CONV_WEIGHT, CURV_M, 0.0, 0.0];
+        if let Ok(v) = std::env::var("STW_ROCK_PLACE") {
+            let x: Vec<f32> = v.split(',').filter_map(|t| t.parse().ok()).collect();
+            if x.len() == 3 {
+                (params[0], params[3], curv[0]) = (x[0], x[1], x[2]);
+                eprintln!("stw-geology: STW_ROCK_PLACE score {} noise {} conv {}", x[0], x[1], x[2]);
+            }
+        }
+        Geology { shared, octaves, end_members: field.end_members, flat: false, params, curv }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
@@ -335,8 +348,8 @@ impl Geology {
         f.cam_sub = [sub[0] as f32, sub[1] as f32, sub[2] as f32, pix as f32];
         f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, 0.0];
         f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
-        f.params = [ROCK_WEIGHT, 3.0, 0.02, NOISE_WEIGHT];
-        f.curv = [CONV_WEIGHT, CURV_M, 0.0, 0.0];
+        f.params = self.params;
+        f.curv = self.curv;
         for (k, o) in self.octaves.iter().enumerate() {
             f.amp[k] = o.0;
             f.seed[k] = o.1;
