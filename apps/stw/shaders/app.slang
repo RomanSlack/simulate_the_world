@@ -61,6 +61,20 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, a canopy coverage
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
+
+// The normal terrain shaded `surface_ldr` with (terrain-0025), facing like `n_face` (the
+// depth-derivative normal, unit); `n_face` where terrain has none. Dividing terrain's
+// shade by a shade at the mesh face normal imprinted its level-32 triangles (2.3 mm,
+// about 100 px at 2 cm) as flat facets.
+float3 shading_normal(int2 px, float3 n_face)
+{
+    float4 t = terrain_normal.Load(int3(px, 0));
+    if (t.w < 0.5)
+        return n_face;
+    float3 ns = normalize(t.xyz * 2.0 - 1.0);
+    return dot(ns, n_face) < 0.0 ? -ns : ns;
+}
 
 // lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
 // assumes a flat horizon, whose cosine-weighted visibility is V0 = (1 + n.up) / 2; the
@@ -139,14 +153,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
         if (dot(n, p) > 0.0)
             n = -n;
+        float3 ns = shading_normal(px, n);
         float3 up = normalize(p + rp.camera.xyz);
         // floor: a quarter of flat ground's shading (the depth-derivative normal is
         // garbage across silhouettes, and dividing by it there drew a bright fringe)
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-        float3 den = max(rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)), 0.25 * flat);
+        float3 den = max(rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)), 0.25 * flat);
         // ground normal and albedo ratio: terrain-micro's grain where it drew one, then
         // materials' detail on top (it was evaluated on the same surface)
-        float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : n;
+        float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : ns;
         float3 ratio = mm.w >= 0.0 ? mm.rgb : float3(1.0, 1.0, 1.0);
         float sunf = mm.w >= 0.0 ? mm.w : 1.0;
         if (mat_on)
@@ -155,7 +170,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio *= mat_ratio;
         }
         float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
@@ -175,6 +190,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
         if (dot(n, p) > 0.0)
             n = -n; // face the camera
+        n = shading_normal(px, n);
         float3 up = normalize(p + rp.camera.xyz);
         float ndl = max(dot(n, rp.sun.xyz), 0.0);
         float3 s = rp.sun_w.rgb * ndl;

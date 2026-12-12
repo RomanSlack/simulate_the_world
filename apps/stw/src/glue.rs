@@ -208,7 +208,7 @@ impl SurfaceResolve {
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool) -> &'static [ResourceId] {
-    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS];
+    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
@@ -290,6 +290,7 @@ impl Pass for SurfaceResolve {
                         binding: 20,
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
+                    wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

@@ -488,8 +488,24 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     return vo;
 }
 
+struct FsOut
+{
+    float4 color : SV_Target0;
+    // terrain.normal (terrain-0025, Rgb10a2Unorm): 0.5 + 0.5 x the shading normal `color`
+    // was lit with (ECEF, unit), w = 1; sky keeps the clear (0, 0, 0, 0)
+    float4 normal : SV_Target1;
+};
+
 [shader("fragment")]
-float4 fs_main(VsOut i) : SV_Target
+FsOut fs_main(VsOut i)
+{
+    FsOut o;
+    o.color = fs_color(i);
+    o.normal = float4(normalize(i.n) * 0.5 + 0.5, 1.0);
+    return o;
+}
+
+float4 fs_color(VsOut i)
 {
     float3 n = normalize(i.n);
     if (du.tint.x > 1.5)

@@ -57,6 +57,7 @@ struct MicroFrame {
 [[vk::binding(6, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> gb_material;
 [[vk::binding(7, 0)]] StructuredBuffer<float4> probe_in;     // x, y (camera-relative ENU, m), foot (<= 0: every weight 1), 0
 [[vk::binding(8, 0)]] RWStructuredBuffer<float4> probe_out;  // 2 per point: (h, top octave, id bits, 0), (albedo rgb, 0)
+[[vk::binding(9, 0)]] Texture2D<float4> terrain_normal;      // terrain.normal: 0.5 + 0.5 x the normal terrain shaded with (ECEF), w 1
 
 // ---------------------------------------------------------------- hashing ----
 uint lowbias32(uint x0) {
@@ -402,6 +403,7 @@ float tbl_sun(uint r, float mu) {
 // ------------------------------------------------------------- the pass ------
 float3 enu(float3 v) { return float3(dot(F.c2e[0].xyz, v), dot(F.c2e[1].xyz, v), dot(F.c2e[2].xyz, v)); }
 float3 to_ecef(float3 v) { return float3(dot(F.e2w[0].xyz, v), dot(F.e2w[1].xyz, v), dot(F.e2w[2].xyz, v)); }
+float3 from_ecef(float3 w) { return F.e2w[0].xyz * w.x + F.e2w[1].xyz * w.y + F.e2w[2].xyz * w.z; }
 
 // camera-axes position of the terrain at pixel p (w = 0: nothing drawn)
 float4 pos_at(int2 p) {
@@ -661,8 +663,20 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
         ratio += wk * alb * norm.xyz;
         sun += wk * vis * tbl_sun(row + (h.top >= 0 ? 4u : 2u), mu);
     }
+    // Shading normal (terrain-0025): the rays use the base plane nb, but the ground's tilt
+    // from nb is applied to the normal terrain shaded with (the resolve divides terrain's
+    // shade by its shade at that normal). nb itself follows terrain's level-32 mesh faces
+    // where 0.5 m of ground is over 64 px (2.3 mm faces, about 100 px at 2 cm), which
+    // drew them on blocks and matrix as flat facets.
+    float3 n_sh = normalize(n_acc);
+    float4 tn = terrain_normal.Load(int3(px, 0));
+    if (tn.w > 0.5) {
+        float3 ns = normalize(from_ecef(tn.xyz * 2.0 - 1.0));
+        if (dot(ns, nb) < 0.0) ns = -ns;
+        n_sh = normalize(ns + n_sh - nb);
+    }
     Shade sa;
-    sa.n = normalize(n_acc);
+    sa.n = n_sh;
     sa.disp = disp;
     sa.ratio = ratio;
     sa.sun = sun;

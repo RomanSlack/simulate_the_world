@@ -212,6 +212,7 @@ impl Harness {
         // graph M: terrain_micro.detail and the resolve (run K times per terrain frame)
         let mut gm = FrameGraph::new(&gpu, 8);
         gm.import_texture(VIS_DEPTH, depth);
+        gm.import_texture(stw_terrain::gpu::NORMAL, gt.resources().texture(stw_terrain::gpu::NORMAL).clone());
         gm.import_buffer(
             ACCUM,
             gpu.device.create_buffer(&wgpu::BufferDescriptor {
