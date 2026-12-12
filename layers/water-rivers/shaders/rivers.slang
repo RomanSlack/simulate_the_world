@@ -25,7 +25,7 @@ struct RiverPassFrame
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
     float4 cam;             // xyz: camera ECEF (f32); w: pre_exposure
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
-    float4 misc;            // x: px angle (rad); y: time (s, mod 2048); z: debug (1 = coverage); w: footprint mode (0004 isotropic, 1 area-matched, 2 major axis)
+    float4 misc;            // x: px angle (rad); y: time (s, mod 2048); z: debug (1 = coverage); w: footprint mode (0 isotropic as 0004, 1 anisotropic)
     float4 rrs;             // rgb: deep band Rrs (1/sr); w: n_water
     float4 k;               // rgb: band a + bb (1/m); w: foam stream power onset (W/m2)
     float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature + camera height (m)
@@ -135,11 +135,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float foot = dist * pf.misc.x;
     // At grazing views a pixel covers 1 / sin(elevation) more ground along the view than
     // across it; an isotropic footprint point-samples thin creeks along the view and they
-    // break into dashes (water-rivers-0009). misc.w: 0 isotropic, 1 area-matched
-    // (foot / sqrt(sin)), 2 major axis (foot / sin). Capped at 40 x.
-    float sin_g = max(abs(dot(rel, pf.up_c.xyz)) / max(dist, 1e-3), 0.025);
-    float foot_cov = pf.misc.w < 0.5 ? foot : (pf.misc.w < 1.5 ? foot / sqrt(sin_g) : foot / sin_g);
-    RiverSample s = river_at(rel, foot_cov);
+    // break into dashes (water-rivers-0009). misc.w: 0 isotropic (as 0004), 1 anisotropic.
+    RiverFootprint fp = river_pixel_footprint(rel, pf.misc.x, pf.up_c.xyz);
+    if (pf.misc.w < 0.5)
+        fp = river_footprint_iso(foot);
+    RiverSample s = river_at_fp(rel, fp);
     if (s.coverage <= 0.002)
         discard;
     // Height test: only the ground of the channel takes water, not grass, trees or a bridge

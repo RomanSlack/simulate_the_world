@@ -425,12 +425,13 @@ impl Pass for RiversPass {
 }
 
 /// GPU evaluation of `river_at(...).coverage`, `river_coverage`, `depth_m` and `surface_h`
-/// at camera-relative points (xyz, footprint), for the CPU vs GPU check (`rivers-probe`).
+/// at camera-relative points with a footprint ([xyz, minor, dir.x, dir.y, major, 0]), for
+/// the CPU vs GPU check (`rivers-probe`).
 pub fn probe(
     gpu: &GpuContext,
     rivers: &Rivers,
     camera_ecef: DVec3,
-    points: &[[f32; 4]],
+    points: &[[f32; 8]],
 ) -> Vec<[f32; 4]> {
     use wgpu::util::DeviceExt;
     let dev = &gpu.device;
@@ -472,7 +473,7 @@ pub fn probe(
         compilation_options: Default::default(),
         cache: None,
     });
-    let size = std::mem::size_of_val(points) as u64;
+    let size = (points.len() * 16) as u64;
     let pts = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("probe.points"),
         contents: bytemuck::cast_slice(points),

@@ -378,15 +378,26 @@ impl Rivers {
     /// joints close them. The capsule term fades out between f = hw and f = 2 hw, so wide
     /// footprints keep the exact area of the box sum. Mirrors `river_coverage` in Slang.
     pub fn coverage_plane(&self, e: f64, n: f64, footprint_m: f64) -> f32 {
+        self.coverage_plane_fp(e, n, Footprint::iso(footprint_m))
+    }
+
+    /// As [`Rivers::coverage_plane`] for an elliptic footprint (water-rivers-0009); axes are
+    /// clamped to [1 mm, `max_footprint_m`], minor <= major. Mirrors `river_coverage_fp`.
+    pub fn coverage_plane_fp(&self, e: f64, n: f64, fp: Footprint) -> f32 {
         let Some((c, r)) = self.cell(e, n) else {
             return 0.0;
         };
-        let f = footprint_m.clamp(1e-3, self.max_footprint_m());
+        let major = fp.major.clamp(1e-3, self.max_footprint_m());
+        let fp = Footprint {
+            major,
+            minor: fp.minor.clamp(1e-3, major),
+            ..fp
+        };
         let (mut sum, mut cap) = (0.0f64, 0.0f64);
         for &i in self.items(c, r) {
             let s = &self.segments[i as usize];
-            sum += segment_coverage(s, e, n, f);
-            cap = cap.max(capsule_coverage(s, e, n, f));
+            sum += segment_coverage_fp(s, e, n, fp);
+            cap = cap.max(capsule_coverage_fp(s, e, n, fp));
         }
         sum.min(1.0).max(cap) as f32
     }
@@ -450,6 +461,55 @@ impl SegGeom {
     }
 }
 
+/// A pixel's ground footprint (water-rivers-0009): an ellipse with axis `major` along the
+/// unit vector `dir` (river plane) and `minor` across it. Each segment sees the box of its
+/// extents along and across the segment, so the unclamped coverage sum still integrates to
+/// the wetted area exactly. Mirrors `RiverFootprint` in Slang.
+#[derive(Clone, Copy, Debug)]
+pub struct Footprint {
+    pub dir: [f64; 2],
+    pub major: f64,
+    pub minor: f64,
+}
+
+impl Footprint {
+    pub fn iso(f: f64) -> Self {
+        Self {
+            dir: [1.0, 0.0],
+            major: f,
+            minor: f,
+        }
+    }
+
+    /// Extents (along, across) in the frame of unit direction (tx, ty).
+    pub fn extents(&self, tx: f64, ty: f64) -> (f64, f64) {
+        let c = tx * self.dir[0] + ty * self.dir[1];
+        let c2 = c * c;
+        let s2 = (1.0 - c2).max(0.0);
+        let (m2, n2) = (self.major * self.major, self.minor * self.minor);
+        ((m2 * c2 + n2 * s2).sqrt(), (m2 * s2 + n2 * c2).sqrt())
+    }
+}
+
+/// [`segment_coverage`] for an elliptic footprint. Mirrors `river_segment_coverage_fp`.
+pub fn segment_coverage_fp(s: &SegmentGpu, e: f64, n: f64, fp: Footprint) -> f64 {
+    let g = SegGeom::new(s);
+    let (along, across, _) = g.local(e, n);
+    let hw = s.b[2] as f64;
+    let (ea, ec) = fp.extents(g.dx, g.dy);
+    let ov_a = ((along + 0.5 * ea).min(g.len) - (along - 0.5 * ea).max(0.0)).max(0.0);
+    let ov_c = ((across + 0.5 * ec).min(hw) - (across - 0.5 * ec).max(-hw)).max(0.0);
+    ov_a * ov_c / (ea * ec)
+}
+
+/// [`capsule_coverage`] with the footprint's extent across the segment. Mirrors
+/// `river_capsule_coverage_fp`.
+pub fn capsule_coverage_fp(s: &SegmentGpu, e: f64, n: f64, fp: Footprint) -> f64 {
+    let g = SegGeom::new(s);
+    let (_, ec) = fp.extents(g.dx, g.dy);
+    capsule_coverage(s, e, n, ec)
+}
+
 /// Overlap of a box of side f centred at (e, n), aligned with the segment, with the segment's
 /// rectangle [0, len] x [-hw, hw], divided by f^2. Mirrors `river_segment_coverage` in
 /// shaders/river_surface.slang.
@@ -505,6 +565,38 @@ mod tests {
             }
             assert!((acc / 400.0 - 1.0).abs() < 2e-3, "footprint {f}: {acc}");
         }
+    }
+
+    #[test]
+    fn elliptic_footprint_integrates_to_area() {
+        // The extents box keeps the area identity for any footprint orientation.
+        let s = seg(3.0, -2.0, 43.0, 28.0, 4.0); // 400 m2
+        for (major, minor, ang) in [(20.0f64, 2.0, 0.3f64), (40.0, 1.0, 1.4), (6.0, 6.0, 0.0)] {
+            let fp = Footprint {
+                dir: [ang.cos(), ang.sin()],
+                major,
+                minor,
+            };
+            let step = 0.25;
+            let mut acc = 0.0;
+            let mut y = -80.0;
+            while y < 110.0 {
+                let mut x = -80.0;
+                while x < 130.0 {
+                    acc +=
+                        segment_coverage_fp(&s, x + 0.5 * step, y + 0.5 * step, fp) * step * step;
+                    x += step;
+                }
+                y += step;
+            }
+            assert!((acc - 400.0).abs() < 0.5, "{major} x {minor}: {acc}");
+        }
+        // isotropic equals the square box
+        let f = Footprint::iso(3.0);
+        assert!(
+            (segment_coverage_fp(&s, 20.0, 10.0, f) - segment_coverage(&s, 20.0, 10.0, 3.0)).abs()
+                < 1e-12
+        );
     }
 
     #[test]

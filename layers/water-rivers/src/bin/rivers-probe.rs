@@ -1,6 +1,7 @@
 //! `rivers-probe`: CPU vs GPU check of the river coverage (water-rivers-0004 / 0002 acceptance:
-//! `river_coverage` within 1e-3). Evaluates `river_at` and `river_coverage` on the GPU at points
-//! around sampled segments near a camera and compares with `Rivers::coverage_plane` and
+//! `river_coverage` within 1e-3). Evaluates `river_at_fp` and `river_coverage_fp` on the GPU at points
+//! around sampled segments near a camera, for square and elliptic footprints (0009), and
+//! compares with `Rivers::coverage_plane_fp` and
 //! `Rivers::channel_at_plane` in f64. Prints one JSON line.
 //!
 //! ```text
@@ -9,7 +10,7 @@
 
 use glam::DVec3;
 use stw_render_core::GpuContext;
-use stw_water_rivers::{Rivers, default_dir, pass};
+use stw_water_rivers::{Footprint, Rivers, default_dir, pass};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -45,7 +46,29 @@ fn main() {
     let step = (near.len() / nseg).max(1);
     let mut pts = Vec::new();
     let mut cpu = Vec::new();
-    let feet = [0.5f64, 2.0, 8.0, 32.0];
+    // isotropic footprints, then elliptic ones (minor, major, major axis angle; 0009)
+    let feet: [(&str, Footprint); 6] = [
+        ("0.5", Footprint::iso(0.5)),
+        ("2", Footprint::iso(2.0)),
+        ("8", Footprint::iso(8.0)),
+        ("32", Footprint::iso(32.0)),
+        (
+            "0.5x8",
+            Footprint {
+                dir: [0.7f64.cos(), 0.7f64.sin()],
+                major: 8.0,
+                minor: 0.5,
+            },
+        ),
+        (
+            "2x40",
+            Footprint {
+                dir: [2.1f64.cos(), 2.1f64.sin()],
+                major: 40.0,
+                minor: 2.0,
+            },
+        ),
+    ];
     for &i in near.iter().step_by(step) {
         let s = &r.segments[i];
         let (mx, my) = (
@@ -66,8 +89,17 @@ fn main() {
             );
             let p: DVec3 = anchor + east * e + north * n + up * (s.b[0] as f64);
             let rel = p - cam_ecef;
-            for &f in &feet {
-                pts.push([rel.x as f32, rel.y as f32, rel.z as f32, f as f32]);
+            for (fi, &(_, f)) in feet.iter().enumerate() {
+                pts.push([
+                    rel.x as f32,
+                    rel.y as f32,
+                    rel.z as f32,
+                    f.minor as f32,
+                    f.dir[0] as f32,
+                    f.dir[1] as f32,
+                    f.major as f32,
+                    0.0,
+                ]);
                 // depth and surface compared only clear of the edge, where f32 vs f64 decides
                 let ch = if off.abs() < 0.9 {
                     r.channel_at_plane(e, n)
@@ -75,8 +107,8 @@ fn main() {
                     None
                 };
                 cpu.push((
-                    r.coverage_plane(e, n, f),
-                    f,
+                    r.coverage_plane_fp(e, n, f),
+                    fi,
                     ch.map(|c| (c.depth_m, c.surface_h)),
                 ));
             }
@@ -87,7 +119,7 @@ fn main() {
     let (mut agree_at, mut dmax_depth, mut dmax_h, mut nch) = (0.0f64, 0.0f64, 0.0f64, 0usize);
     for (k, (g, (c, f, ch))) in gpu_out.iter().zip(&cpu).enumerate() {
         let d = (g[1] as f64 - *c as f64).abs();
-        by_f[feet.iter().position(|x| x == f).unwrap()].push(d);
+        by_f[*f].push(d);
         agree_at = agree_at.max((g[0] - g[1]).abs() as f64); // river_at and river_coverage agree
         if let Some((dep, h)) = ch
             && g[0] > 0.0
@@ -111,7 +143,7 @@ fn main() {
     let parts: Vec<String> = feet
         .iter()
         .zip(by_f.iter_mut())
-        .map(|(f, v)| format!("\"{f}\":{}", stats(v)))
+        .map(|((f, _), v)| format!("\"{f}\":{}", stats(v)))
         .collect();
     println!(
         "{{\"segments_near\":{},\"points\":{},\"coverage_abs_diff_by_footprint_m\":{{{}}},\"river_at_vs_river_coverage_max\":{:.3e},\"channel_points\":{nch},\"depth_max_abs_m\":{:.3e},\"surface_h_max_abs_m\":{:.3e}}}",
