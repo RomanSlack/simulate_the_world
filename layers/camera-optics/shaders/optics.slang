@@ -69,6 +69,33 @@ float srgb_encode(float x)
     return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
 }
 
+// Measured renderings (pass.rs PHONE_CURVE, CAMERA_CURVE and their saturations): linear
+// display value at log2(signal / metered level) = -9 .. 5.
+static const float PHONE_CURVE[15] = { 0.0001, 0.00012, 0.00023, 0.00025, 0.00034, 0.00078, 0.00324, 0.01465,
+                                       0.0541, 0.1451, 0.25668, 0.3648, 0.50086, 0.67348, 0.84608 };
+static const float CAMERA_CURVE[15] = { 0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697,
+                                        0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906 };
+static const float PHONE_SATURATION = 1.481;
+static const float CAMERA_SATURATION = 0.984;
+static const float ISO_METER_FRACTION = 0.104; // q K / 78: metered level, fraction of saturation
+
+float curve_at(bool phone, int i)
+{
+    return phone ? PHONE_CURVE[i] : CAMERA_CURVE[i];
+}
+
+// Interpolated in log-log; linear below the first knot, up to 1 at log2 x = 6.
+float measured_curve(bool phone, float x)
+{
+    float l = log2(max(x, 1e-12)) + 9.0;
+    if (l <= 0.0)
+        return curve_at(phone, 0) * exp2(l);
+    if (l >= 14.0)
+        return min(exp2(lerp(log2(curve_at(phone, 14)), 0.0, saturate(l - 14.0))), 1.0);
+    int i = int(floor(l));
+    return exp2(lerp(log2(curve_at(phone, i)), log2(curve_at(phone, i + 1)), l - float(i)));
+}
+
 // ---------------------------------------------------------------------------------
 // camera_optics.meter: log-luminance histogram of the frame (integer atomics, so the
 // result is independent of thread order).
@@ -198,6 +225,18 @@ void finish(uint3 id : SV_DispatchThreadID)
         float2 n1 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x68e31da4u);
         float2 n2 = gauss2(id.xy, P.dims.w, P.misc.x ^ 0x1b873593u);
         e += sqrt(e) * float3(n0.x, n0.y, n1.x) + P.sensor.y * float3(n1.y, n2.x, n2.y);
+        if (P.sensor.w > 1.5)
+        {
+            // Measured phone (2) or camera (3) rendering: per-channel curve of the signal
+            // relative to the metered level, then saturation around luminance.
+            bool phone = P.sensor.w < 2.5;
+            float3 x = max(e / fwc, 0.0) / ISO_METER_FRACTION;
+            float3 y = float3(measured_curve(phone, x.r), measured_curve(phone, x.g), measured_curve(phone, x.b));
+            float yl = dot(y, REC709_Y);
+            y = max(yl + (phone ? PHONE_SATURATION : CAMERA_SATURATION) * (y - yl), 0.0);
+            display_out.Store(id.xy, float4(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b), 1.0));
+            return;
+        }
         c = min(e / fwc, 1.0); // clip at saturation
         // Standard camera response (stand-in for a measured curve, README): a shoulder
         // that puts the meter's 10.4% of saturation at 18% display, saturation at 1.

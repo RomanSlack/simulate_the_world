@@ -60,7 +60,34 @@ pub enum CameraResponse {
     /// x = 1.4677 times the signal so the meter's 10.4% lands on 118 of 255 (ISO 12232 SOS).
     /// Replaces curve and sRGB encoding: DoRF curves map irradiance to the final pixel.
     DorfDigitalMedian,
+    /// Measured phone rendering (camera-optics-0003): population median of 46 daylight HDR+
+    /// burst pairs (Hasinoff et al. 2016; merged linear raw vs the phone's own JPEG) relative
+    /// to the engine's meter: per-channel curve [`PHONE_CURVE`] of x = signal / 10.4% of
+    /// saturation (the metered level), saturation [`PHONE_SATURATION`], sRGB. No sensor clip.
+    /// Held out (36 scenes): darker than `DorfDigitalMedian` (frame L* 42 vs 51, as the
+    /// phone JPEGs), highlights rolled off. A global stand-in for HDR+'s local tone mapping.
+    PhoneHdrPlus,
+    /// Measured camera rendering (camera-optics-0003): population median of 35 daylight raw
+    /// files (up to 2 per camera model) on raw.pixls.us against each camera's embedded JPEG, same
+    /// form as `PhoneHdrPlus` with [`CAMERA_CURVE`] and [`CAMERA_SATURATION`].
+    CameraMedian,
 }
+
+/// [`CameraResponse::PhoneHdrPlus`] tone curve: linear display value at log2 x = -9, -8,
+/// ..., 5 (x = sensor signal over the metered level), the population median smoothed
+/// (Gaussian, 0.5 stop) and made monotonic (`tools/hdrplus_fit.py`,
+/// `$STW_DATA/derived/camera-optics/profile_fit_v2.json`). Interpolated in log-log, linear
+/// below the first knot, rising to 1 at log2 x = 6. Must match `optics.slang`.
+pub const PHONE_CURVE: [f32; 15] =
+    [0.0001, 0.00012, 0.00023, 0.00025, 0.00034, 0.00078, 0.00324, 0.01465, 0.0541, 0.1451, 0.25668, 0.3648, 0.50086, 0.67348, 0.84608];
+/// [`CameraResponse::PhoneHdrPlus`] saturation: scale of (rgb - Y) in linear display values
+/// that matches the JPEGs' mean CIELAB chroma after the curve (median of the training scenes).
+pub const PHONE_SATURATION: f32 = 1.481;
+/// [`CameraResponse::CameraMedian`] tone curve, as [`PHONE_CURVE`].
+pub const CAMERA_CURVE: [f32; 15] =
+    [0.00005, 0.00042, 0.00092, 0.00096, 0.00129, 0.00289, 0.00624, 0.01697, 0.05384, 0.15301, 0.34733, 0.60596, 0.76893, 0.83494, 0.89906];
+/// [`CameraResponse::CameraMedian`] saturation.
+pub const CAMERA_SATURATION: f32 = 0.984;
 
 impl CameraObserver {
     pub fn new(settings: CameraSettings) -> Self {
@@ -188,7 +215,12 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
             p.misc = [c.seed, r, 0, 0];
             p.scale = [(1.0 / pre_exposure) as f32, (KM_PHOTOPIC / c.settings.saturation_luminance()) as f32, sigma as f32, 0.0];
             let fwc = c.full_well_iso100 * 100.0 / c.settings.iso;
-            let resp = match c.response { CameraResponse::StandIn => 0.0, CameraResponse::DorfDigitalMedian => 1.0 };
+            let resp = match c.response {
+                CameraResponse::StandIn => 0.0,
+                CameraResponse::DorfDigitalMedian => 1.0,
+                CameraResponse::PhoneHdrPlus => 2.0,
+                CameraResponse::CameraMedian => 3.0,
+            };
             p.sensor = [fwc as f32, c.read_noise_e as f32, if c.vignetting { 1.0 } else { 0.0 }, resp];
             p.wb = v4(c.white_balance, 0.0);
         }
@@ -431,5 +463,20 @@ impl Pass for OpticsPass {
         c.set_pipeline(&sh.pipelines[pipe]);
         c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
         c.dispatch_workgroups(sh.width.div_ceil(gx), sh.height.div_ceil(gy), 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn measured_curves_are_monotonic_and_below_white() {
+        for c in [PHONE_CURVE, CAMERA_CURVE] {
+            assert!(c.windows(2).all(|w| w[1] > w[0]));
+            assert!(c[14] < 1.0 && c[0] > 0.0);
+            // The metered level (x = 1, knot 9) renders near the populations' 0.15 to 0.2.
+            assert!((0.12..0.22).contains(&c[9]));
+        }
     }
 }
