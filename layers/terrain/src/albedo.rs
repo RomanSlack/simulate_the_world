@@ -51,9 +51,12 @@ pub struct AlbedoStore {
 /// v1 is the fall composite (windows centred on day 266 and 282), v2-june the early summer one
 /// (169 and 177); v3-june (terrain-0017) is v2-june with June HLS 30 m reflectance in the AOI
 /// and is preferred when present; v4-june (terrain-0022) is v3-june with the topographic
-/// illumination of the overpass removed, preferred over both (ties go to the earlier entry). The first entry is the
-/// default when no date is given.
-pub const SEASONS: [(&str, u32); 4] = [("v1", 274), ("v4-june", 173), ("v3-june", 173), ("v2-june", 173)];
+/// illumination of the overpass removed, preferred over both (ties go to the earlier entry);
+/// v5-june (terrain-0033) is v4-june with the lidar cover un-mix, preferred over v4-june, and
+/// v5-july (terrain-0035) the same recipe on 4 to 20 Jul (MODIS windows 190 and 196), so world
+/// days 183 to 233 take July. The first entry is the default when no date is given.
+pub const SEASONS: [(&str, u32); 6] =
+    [("v1", 274), ("v5-july", 193), ("v5-june", 173), ("v4-june", 173), ("v3-june", 173), ("v2-june", 173)];
 
 /// Days between two days of the year, around the year end (365-day year).
 fn day_distance(a: u32, b: u32) -> u32 {
@@ -265,10 +268,13 @@ mod tests {
         assert_eq!(day_distance(177, 173), 4);
         assert_eq!(day_distance(341, 274), 67);
         assert_eq!(day_distance(5, 360), 10);
-        // Valley View (2012-06-25, day 177) is June; the Dive (1 Oct, day 274) and the snow
-        // scene (7 Dec, day 341) are fall.
+        // Valley View (2012-06-25, day 177) is June; vv001 (2015-07-05, day 186) and vv009
+        // (2016-07-06, day 188) are July; the Dive (1 Oct, day 274) and the snow scene (7 Dec,
+        // day 341) are fall.
         let near = |d| SEASONS.iter().min_by_key(|(_, c)| day_distance(d, *c)).unwrap().0;
-        assert_eq!((near(177), near(274), near(341)), ("v4-june", "v1", "v1"));
+        assert_eq!((near(177), near(186), near(188), near(274), near(341)), ("v5-june", "v5-july", "v5-july", "v1", "v1"));
+        assert_eq!((near(182), near(183)), ("v5-june", "v5-july")); // 183 is a tie: the earlier entry (July) wins
+        assert_eq!((near(233), near(234)), ("v5-july", "v1"));
     }
 
     fn store() -> Option<AlbedoStore> {
