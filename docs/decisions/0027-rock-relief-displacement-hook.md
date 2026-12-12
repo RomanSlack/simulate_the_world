@@ -1,7 +1,8 @@
-# ADR 0026: Rock relief as a terrain displacement hook
+# ADR 0027: Rock relief as a terrain displacement hook
 
 **Status:** Proposed
 **Date:** 2026-12-12
+**Review:** renumbered from 0026 (forest1 holds 0026). The lead accepted part 2 in principle on 2026-12-12 (silhouettes and ledge shadows need it); terrain owns the generate side and reviews the hook, its budget and its pop gates before it is built. Formal acceptance stays with a human.
 **Affects:** terrain, geology, materials (quartzite), terrain-micro (boundary)
 
 ## Context
