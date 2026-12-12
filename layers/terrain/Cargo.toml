@@ -14,6 +14,7 @@ pollster.workspace = true
 serde_json.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
+memmap2.workspace = true
 stw-core-coords = { path = "../core-coords" }
 stw-planet-shape = { path = "../planet-shape" }
 stw-procgen-core = { path = "../procgen-core" }
