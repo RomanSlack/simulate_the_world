@@ -298,15 +298,34 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float ins = dot(n, s_eq) / max(dot(up, s_eq), 0.1) - 1.0;
                     float conc = 0.0;
                     {
+                        // Ring of 8 taps at the 30 m spacing against a centre averaged over 4
+                        // taps at an eighth of it: single-pixel relief (materials, terrain_micro)
+                        // no longer speckles the measure (trees-conifer-0016).
                         int sp = int(clamp(F.topo.y / foot, 2.0, 64.0));
-                        float3 pa = rel_at(px + int2(sp, 0), size), pb = rel_at(px - int2(sp, 0), size);
-                        float3 pc = rel_at(px + int2(0, sp), size), pd = rel_at(px - int2(0, sp), size);
-                        float da = length(pa), db = length(pb), dc = length(pc), dd = length(pd);
-                        bool ok = min(min(da, db), min(dc, dd)) > 0.7 * dist && max(max(da, db), max(dc, dd)) < 1.43 * dist;
-                        float3 mid = 0.25 * (pa + pb + pc + pd);
-                        float r2 = 0.25 * (dot(pa - p, pa - p) + dot(pb - p, pb - p) + dot(pc - p, pc - p) + dot(pd - p, pd - p));
-                        // Height of the neighbours' mean over p along n, scaled to 30 m spacing.
-                        float h = dot(n, mid - p) * (F.topo.y * F.topo.y) / max(r2, 1.0);
+                        int sc = max(sp / 8, 1);
+                        float3 ring = float3(0.0, 0.0, 0.0), ctr = float3(0.0, 0.0, 0.0);
+                        float r2 = 0.0;
+                        bool ok = true;
+                        for (int k = 0; k < 8; k++)
+                        {
+                            float ang = float(k) * 0.7853982;
+                            int2 o = int2(round(float(sp) * float2(cos(ang), sin(ang))));
+                            float3 q = rel_at(px + o, size);
+                            float dq = length(q);
+                            ok = ok && dq > 0.7 * dist && dq < 1.43 * dist;
+                            ring += q;
+                            r2 += dot(q - p, q - p);
+                            if (k % 2 == 0)
+                            {
+                                int2 oc = int2(round(float(sc) * float2(cos(ang), sin(ang))));
+                                ctr += rel_at(px + oc, size);
+                            }
+                        }
+                        ring *= 0.125;
+                        ctr *= 0.25;
+                        r2 *= 0.125;
+                        // Height of the ring's mean over the centre along n, scaled to 30 m.
+                        float h = dot(n, ring - ctr) * (F.topo.y * F.topo.y) / max(r2, 1.0);
                         conc = ok ? clamp(h / 3.0, -2.0, 2.0) : 0.0;
                     }
                     float tshift = -F.topo.x * ins + conc;

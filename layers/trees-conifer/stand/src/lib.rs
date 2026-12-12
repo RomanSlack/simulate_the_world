@@ -148,19 +148,24 @@ pub struct Form {
     pub b: f32,
     /// Crown centre height above ground (m).
     pub hc: f32,
-    /// Leaf (needle) reflectance and transmittance at 630 / 550 / 445 nm.
+    /// Leaf (needle) reflectance and transmittance in terrain's albedo bands (MODIS 1 / 4 / 3:
+    /// 620-670, 545-565, 459-479 nm).
     pub leaf_r: [f32; 3],
     pub leaf_t: [f32; 3],
 }
 
-// Needles: reflectance 0.06 / 0.10 / 0.05, transmittance 0.03 / 0.06 / 0.02 (typical spruce and
-// fir needle spectra are a little darker and less transmissive than broadleaves in the
-// visible; UNVERIFIED values, to be replaced by needle optics when materials publishes them).
-const NEEDLE_R: [f32; 3] = [0.06, 0.10, 0.05];
-const NEEDLE_T: [f32; 3] = [0.03, 0.06, 0.02];
-// Broadleaves: trees-broadleaf README (LOPEX93, PROSPECT-5 at chlorophyll 35 to 50 ug cm^-2).
-const LEAF_R: [f32; 3] = [0.05, 0.12, 0.04];
-const LEAF_T: [f32; 3] = [0.04, 0.10, 0.02];
+// Leaf optics: PROSPECT-D (Feret et al. 2017, Remote Sens. Environ. 193: 204-215; `prosail`
+// 2.0.5), averaged over terrain's albedo bands; script `tools/leaf_optics.py`. Modelled, not
+// measured for these species (no open Douglas fir, white fir, Gambel oak or bigtooth maple
+// spectra with transmittance found; ECOSTRESS holds reflectance only).
+// Needles: N 2.3, chlorophyll 45 ug/cm2, carotenoids 11, water 0.035 cm, dry matter 0.025 g/cm2
+// (conifer needle ranges: Malenovsky et al. 2006, Norway spruce; LMA 200-300 g/m2).
+const NEEDLE_R: [f32; 3] = [0.0631, 0.1652, 0.0437];
+const NEEDLE_T: [f32; 3] = [0.0109, 0.0605, 0.0007];
+// Broadleaves: N 1.6, chlorophyll 40, carotenoids 9, water 0.012, dry matter 0.006 (LOPEX93 and
+// ANGERS medians for deciduous leaves, Feret et al. 2017).
+const LEAF_R: [f32; 3] = [0.0523, 0.1391, 0.0419];
+const LEAF_T: [f32; 3] = [0.0284, 0.1197, 0.0034];
 
 /// Spruce-fir: AF and ES, 14 to 30 m, crown 50 to 70% of height, crown diameter 4 m stand-grown
 /// (trees-conifer README, Silvics, Bechtold 2004).
