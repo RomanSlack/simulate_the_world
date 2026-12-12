@@ -478,6 +478,42 @@ pub fn reference_albedo(c: f32, rho: [f32; 3], f: &Form, centre_doy: f32) -> [f3
     })
 }
 
+/// Stand on rock (ADR 0025 rest class 1, trees-conifer-0024): the cover at which crowns of
+/// reflectance `rho` over rock ground `a_r` average to the canopy end member `a_c` at the
+/// reference geometry, matched on the cover table's luminance (red and green over the
+/// matrix). Bisection, 10 steps, as `rock_stand_cover` in `shaders/stand.slang` (the canopy
+/// fill there uses `a_c`, as here).
+pub fn rock_stand_cover(rho: [f32; 3], tau: [f32; 3], f: &Form, a_c: [f32; 3], a_r: [f32; 3], lat_rad: f32, centre_doy: f32) -> f32 {
+    let z0 = ref_noon_zenith(lat_rad, centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let up = Vec3::Z;
+    let r0 = ref_light(z0);
+    let rt0 = terrain_term(r0, l0, up, up);
+    let y = |a: [f32; 3]| a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1];
+    let target = y(a_c);
+    let (mut lo, mut hi) = (0.0f32, MAX_JUNE_COVER);
+    for _ in 0..10 {
+        let c = 0.5 * (lo + hi);
+        let a = rock_stand_albedo(c, rho, tau, f, a_c, a_r, r0, l0, rt0);
+        if y(a) > target { lo = c } else { hi = c }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Mean albedo of crowns over rock ground at cover `c` (reference light `r0` from `l0`).
+#[allow(clippy::too_many_arguments)]
+pub fn rock_stand_albedo(c: f32, rho: [f32; 3], tau: [f32; 3], f: &Form, a_c: [f32; 3], a_r: [f32; 3], r0: Light, l0: Vec3, rt0: f32) -> [f32; 3] {
+    let up = Vec3::Z;
+    // On rock no clumps (ADR 0025 amendment): the lidar mask places rock and crowns.
+    let phi = 1.0;
+    let c_in = c.min(MAX_CLUMP_COVER);
+    let f0 = fractions(c_in, f, up, l0, up, up);
+    std::array::from_fn(|ch| {
+        let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a_c[ch]);
+        (phi * (a_r[ch] * qg + rho[ch] * qc + tau[ch] * qt) + (1.0 - phi) * a_r[ch] * rt0) / rt0
+    })
+}
+
 /// Entries of the per-community cover table ([`cover_table`]).
 pub const COVER_TABLE_N: usize = 16;
 

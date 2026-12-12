@@ -41,7 +41,8 @@ static const float QZ_MJA = 16.0;         // major joints (open, shadowed fractu
 static const float QZ_MJB = 14.0;         // and along B (4 x QZ_JB): both divide the 64-spacing phase period
 static const float QZ_MJOINT_W = 0.6;     // their dark width (m)
 static const float QZ_MJOINT_D = 0.7;     // their darkening
-static const float QZ_MJ_SHARE = 0.321;   // mean of their length mask (stw_materials test quartzite_mask_means)
+static const float QZ_MJ_SHARE_B = 0.3238; // mean of their length masks, from the warp's derivatives (stw_materials test quartzite_derivative_masks)
+static const float QZ_DMASK = 0.3834;     // x derivative per cell to the value's spread (stw_materials::QZ_DMASK)
 static const float QZ_CRA = 8.0;          // open cracks and chutes: mean spacing along A (m, 4 x QZ_JA)
 static const float QZ_CRB = 7.0;          // and along B (2 x QZ_JB)
 static const float QZ_CR_W0 = 0.6;        // their opening, 0.6 to 2.4 m per crack (m)
@@ -68,12 +69,12 @@ static const uint QZ_S_RELIEF = 7u;
 static const uint QZ_SLOT_WARP = 0u;      // (11, WARP)
 static const uint QZ_SLOT_WIGGLE = 1u;    // (10, WARP + 8)
 static const uint QZ_SLOT_JMASK_A = 2u;   // (9, JMASK)
-static const uint QZ_SLOT_JMASK_B = 3u;   // (9, JMASK + 16)
+static const uint QZ_SLOT_JMASK_B = 3u;   // (9, JMASK + 16): unused since the B mask is JMASK_A's derivative (slot kept so the others keep their seeds)
 static const uint QZ_SLOT_LICHEN = 4u;    // + (w - 6) / 2, w 6, 8, 10 (LICHEN)
 static const uint QZ_SLOT_STREAK = 7u;    // + (w - 7) / 2, w 7, 9, 11 (STREAK)
 static const uint QZ_SLOT_FADE = 10u;     // (12, FADE)
 static const uint QZ_SLOT_RELIEF = 11u;   // + w - 3, w 3..8 (RELIEF; its value is also the grain tone)
-static const uint QZ_SLOT_MJMASK = 17u;   // + 0, 1: (11, JMASK + 32), (11, JMASK + 48)
+static const uint QZ_SLOT_MJMASK = 17u;   // + 0, 1: (11, JMASK + 32), (11, JMASK + 48): unused since the masks are the warp's derivatives (slots kept)
 static const uint QZ_SLOT_CRMASK = 19u;  // (13, JMASK + 64)
 static const uint QZ_SEEDS = 20u;
 
@@ -288,8 +289,9 @@ float4 qz_crack_terms(LatticePoint3 q, float ja, float jb, float3 n_ja, float3 n
 {
     int3 blk = q.p >> 15;
     uint sblk = qz_hash(blk.x * 73856093 ^ blk.y * 19349663 ^ blk.z * 83492791, 0x1f2bu);
-    mc = 0.5 + 0.5 * clamp(2.5 * qz_noise(q, 13u, QZ_SLOT_CRMASK).x, -1.0, 1.0);
-    mc = lerp(0.5, mc, qz_w(64.0, fp));
+    float wmc = qz_w(64.0, fp);
+    mc = wmc > 0.0 ? 0.5 + 0.5 * clamp(2.5 * qz_noise(q, 13u, QZ_SLOT_CRMASK).x, -1.0, 1.0) : 0.5;
+    mc = lerp(0.5, mc, wmc);
     float sa = qz_cr_steep(n_ja, n, up);
     float sb = qz_cr_steep(n_jb, n, up);
     float ca = sa > 0.0 ? qz_cracks(ja / QZ_CRA + 0.08 * warp, QZ_CRA, 16, sblk ^ 0x4c3bu, fp, hit) : 0.0;
@@ -305,7 +307,8 @@ QzOut quartzite_eval(QzIn i)
     float sig2 = 0.0;
 
     // ---- beds: warped phase (thickness varies 0.6 to 2.4 m along and across)
-    float warp = qz_noise(i.q, 11u, QZ_SLOT_WARP).x;           // 8 m cells
+    float4 nw = qz_noise(i.q, 11u, QZ_SLOT_WARP);               // 8 m cells
+    float warp = nw.x;
     float s = i.bed + 0.35 * QZ_BED * warp;
     float u = s / QZ_BED;
     float k = floor(u);
@@ -323,11 +326,19 @@ QzOut quartzite_eval(QzIn i)
     // joints), the 1.5 m beds within them (blocks between the joints), each faded by footprint
     uint bpk = qz_hash(qz_wrap(int(floor(i.ja / QZ_MJA)), 8) * 7919 + qz_wrap(int(floor(i.jb / QZ_MJB)), 16), 0x6b1du) ^ qz_hash(qz_wrap(int(kp), 8), 0x11u);
     uint bbd = qz_hash(qz_wrap(int(floor(i.ja / QZ_JA)), 64) * 7919 + qz_wrap(int(floor(i.jb / QZ_JB)), 64), 0x2c7fu) ^ qz_hash(qz_wrap(int(k), 64), 0x23u);
-    float3 n_pkg = qz_stairs(i.n_geo, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1);
-    n_pkg = normalize(lerp(i.n_geo, n_pkg, wpk));
-    float3 n_st = qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05);
-    o.n_macro = normalize(lerp(n_pkg, n_st, wb));
-    o.stair_comp = lerp(1.0, qz_stair_comp(i.n_geo, i.n_bed, 0.1, i), wpk) * lerp(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i), wb);
+    float3 n_pkg = i.n_geo;
+    o.stair_comp = 1.0;
+    if (wpk > 0.0)
+    {
+        n_pkg = normalize(lerp(i.n_geo, qz_stairs(i.n_geo, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1), wpk));
+        o.stair_comp = lerp(1.0, qz_stair_comp(i.n_geo, i.n_bed, 0.1, i), wpk);
+    }
+    o.n_macro = n_pkg;
+    if (wb > 0.0)
+    {
+        o.n_macro = normalize(lerp(n_pkg, qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05), wb));
+        o.stair_comp *= lerp(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i), wb);
+    }
     // joint blocks: the face broken into blocks between the open cracks (8 m along A, 7 m along
     // B, 6 m along the bed normal), each a facet tilted up to QZ_BLK_TILT by its hash. This
     // does not depend on the provisional dip's look the way the packages did, and it carries
@@ -356,14 +367,24 @@ QzOut quartzite_eval(QzIn i)
     float e_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * QZ_PART_W / QZ_BED;
 
     // ---- joints: two sets, wiggly, present along half their length (mask mean 0.5)
-    float jw = qz_noise(i.q, 10u, QZ_SLOT_WIGGLE).x;            // 4 m cells, wiggle
+    // (each term switched off by i.off skips its work, so the switches also measure cost)
+    bool j_on = (i.off & QZ_OFF_JOINTS) == 0u;
+    // noises whose weight is 0 at this footprint are skipped (the results are the same)
+    float jw = j_on && fp < max(QZ_MJA, QZ_MJB) ? qz_noise(i.q, 10u, QZ_SLOT_WIGGLE).x : 0.0; // 4 m cells, wiggle
     float ua = i.ja / QZ_JA + 0.15 * jw;
     float ub = i.jb / QZ_JB + 0.15 * jw;
     float da = abs(ua - round(ua)) * QZ_JA;
     float db = abs(ub - round(ub)) * QZ_JB;
-    float ma = 0.5 + 0.5 * clamp(2.5 * qz_noise(i.q, 9u, QZ_SLOT_JMASK_A).x, -1.0, 1.0);
-    float mb = 0.5 + 0.5 * clamp(2.5 * qz_noise(i.q, 9u, QZ_SLOT_JMASK_B).x, -1.0, 1.0);
     float wm = qz_w(2.0, fp);                                       // mask scale 2 m
+    // the B masks are the same noise call's x derivative, scaled to the value's spread
+    // (uncorrelated with it: stw_materials test quartzite_derivative_masks), one call per pair
+    float ma = 0.5, mb = 0.5;
+    if (j_on && wm > 0.0)
+    {
+        float4 nj = qz_noise(i.q, 9u, QZ_SLOT_JMASK_A);
+        ma = 0.5 + 0.5 * clamp(2.5 * nj.x, -1.0, 1.0);
+        mb = 0.5 + 0.5 * clamp(2.5 * QZ_DMASK * 512.0 * nj.y, -1.0, 1.0);
+    }
     ma = lerp(0.5, ma, wm);
     mb = lerp(0.5, mb, wm);
     float r_ja = 1.0 - QZ_JOINT_D * ma * qz_line(da, QZ_JOINT_W, QZ_JA, fp);
@@ -376,13 +397,15 @@ QzOut quartzite_eval(QzIn i)
     float umb = i.jb / QZ_MJB + 0.05 * jw;
     float dma = abs(uma - round(uma)) * QZ_MJA;
     float dmb = abs(umb - round(umb)) * QZ_MJB;
-    float mma = saturate(0.5 + 2.0 * qz_noise(i.q, 11u, QZ_SLOT_MJMASK).x - 0.33);
-    float mmb = saturate(0.5 + 2.0 * qz_noise(i.q, 11u, QZ_SLOT_MJMASK + 1u).x - 0.33);
     float wmm = qz_w(8.0, fp);
-    mma = lerp(QZ_MJ_SHARE, mma, wmm);
-    mmb = lerp(QZ_MJ_SHARE, mmb, wmm);
+    // their length masks are the y and z derivatives of the 8 m warp (same scale, uncorrelated
+    // with it and each other: quartzite_derivative_masks), so they cost no noise call
+    float mma = j_on ? saturate(0.17 + 2.0 * QZ_DMASK * 2048.0 * nw.y) : 0.0;
+    float mmb = j_on ? saturate(0.17 + 2.0 * QZ_DMASK * 2048.0 * nw.z) : 0.0;
+    mma = lerp(QZ_MJ_SHARE_B, mma, wmm);
+    mmb = lerp(QZ_MJ_SHARE_B, mmb, wmm);
     float r_mj = (1.0 - QZ_MJOINT_D * mma * qz_line(dma, QZ_MJOINT_W, QZ_MJA, fp)) * (1.0 - QZ_MJOINT_D * mmb * qz_line(dmb, QZ_MJOINT_W, QZ_MJB, fp));
-    float e_mj = (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE * QZ_MJOINT_W / QZ_MJA) * (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE * QZ_MJOINT_W / QZ_MJB);
+    float e_mj = (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE_B * QZ_MJOINT_W / QZ_MJA) * (1.0 - QZ_MJOINT_D * QZ_MJ_SHARE_B * QZ_MJOINT_W / QZ_MJB);
 
     // ---- open cracks and chutes: the far structure (vv014 at 6 km shows near-vertical dark
     // lines 1 to 3 m wide, tens of metres apart, broken along their length). Both joint sets
@@ -392,21 +415,27 @@ QzOut quartzite_eval(QzIn i)
     // hashes, wiggled by the 8 m warp, present along half its length (32 m mask cells, mean
     // 0.5; B takes the mask's complement). The phases repeat every 128 and 224 m (reduced in
     // f64 for f32 precision), so the hashes also take the planet-fixed 128 m block.
-    float mc;
-    float4 ct = qz_crack_terms(i.q, i.ja, i.jb, i.n_ja, i.n_jb, i.n_geo, i.up, warp, fp, false, mc);
-    float ca = ct.x, cb = ct.y, sa = ct.z, sb = ct.w;
-    // darkness from the slot's shading at the current sun (shadowed openings read near black)
-    float da_c = qz_crack_dark(i.n_ja, i);
-    float db_c = qz_crack_dark(i.n_jb, i);
-    float r_cr = (1.0 - da_c * sa * mc * ca) * (1.0 - db_c * sb * (1.0 - mc) * cb);
-    float wm_c = QZ_CR_W0 + 0.5 * QZ_CR_W1;
-    float e_cr = (1.0 - da_c * 0.5 * sa * wm_c / QZ_CRA) * (1.0 - db_c * 0.5 * sb * wm_c / QZ_CRB);
+    float r_cr = 1.0;
+    float e_cr = 1.0;
+    if ((i.off & QZ_OFF_CRACKS) == 0u)
+    {
+        float mc;
+        float4 ct = qz_crack_terms(i.q, i.ja, i.jb, i.n_ja, i.n_jb, i.n_geo, i.up, warp, fp, false, mc);
+        float ca = ct.x, cb = ct.y, sa = ct.z, sb = ct.w;
+        // darkness from the slot's shading at the current sun (shadowed openings read near black)
+        float da_c = qz_crack_dark(i.n_ja, i);
+        float db_c = qz_crack_dark(i.n_jb, i);
+        r_cr = (1.0 - da_c * sa * mc * ca) * (1.0 - db_c * sb * (1.0 - mc) * cb);
+        float wm_c = QZ_CR_W0 + 0.5 * QZ_CR_W1;
+        e_cr = (1.0 - da_c * 0.5 * sa * wm_c / QZ_CRA) * (1.0 - db_c * 0.5 * sb * wm_c / QZ_CRB);
+    }
 
     // ---- lichen: half the surface, patches 0.25 to 4 m (octaves w 6, 8, 10)
     // (explicit octaves: as loops over w = 6 + 2k these two terms took 17 ms on the L40S)
-    float2 l6 = qz_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp);
-    float2 l8 = qz_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp);
-    float2 l10 = qz_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp);
+    bool l_on = (i.off & QZ_OFF_LICHEN) == 0u;
+    float2 l6 = l_on ? qz_octave(i.q_drip, 6u, QZ_SLOT_LICHEN, fp) : float2(0.0, 0.0);
+    float2 l8 = l_on ? qz_octave(i.q_drip, 8u, QZ_SLOT_LICHEN + 1u, fp) : float2(0.0, 0.0);
+    float2 l10 = l_on ? qz_octave(i.q_drip, 10u, QZ_SLOT_LICHEN + 2u, fp) : float2(0.0, 0.0);
     float vl = 0.125 * l6.x + 0.5 * l8.x + 2.0 * l10.x; // weight cell / 2: more on the larger patches
     float al = 0.125 * l6.y + 0.5 * l8.y + 2.0 * l10.y;
     // Patch edges sharp where the patches are resolved (the transition a fixed share of the
@@ -420,15 +449,17 @@ QzOut quartzite_eval(QzIn i)
 
     // ---- varnish streaks down the vertical: across noise at 0.5 to 8 m (w 7, 9, 11), fading
     // in and out along their length over 8 to 16 m
-    float2 s7 = qz_octave(i.q_streak, 7u, QZ_SLOT_STREAK, fp);
-    float2 s9 = qz_octave(i.q_streak, 9u, QZ_SLOT_STREAK + 1u, fp);
-    float2 s11 = qz_octave(i.q_streak, 11u, QZ_SLOT_STREAK + 2u, fp);
+    bool v_on = (i.off & QZ_OFF_VARNISH) == 0u;
+    float2 s7 = v_on ? qz_octave(i.q_streak, 7u, QZ_SLOT_STREAK, fp) : float2(0.0, 0.0);
+    float2 s9 = v_on ? qz_octave(i.q_streak, 9u, QZ_SLOT_STREAK + 1u, fp) : float2(0.0, 0.0);
+    float2 s11 = v_on ? qz_octave(i.q_streak, 11u, QZ_SLOT_STREAK + 2u, fp) : float2(0.0, 0.0);
     float vs = s7.x + s9.x + s11.x;
     float as_ = s7.y + s9.y + s11.y;
     float st = as_ > 1e-4 ? saturate(0.5 + 2.5 * vs / as_) : 0.5;
     st = lerp(0.5, st, saturate(as_));
-    float fd = 0.5 + 0.5 * clamp(2.0 * qz_noise(i.q, 12u, QZ_SLOT_FADE).x, -1.0, 1.0);
-    fd = lerp(0.5, fd, qz_w(16.0, fp));
+    float wfd = qz_w(16.0, fp);
+    float fd = v_on && wfd > 0.0 ? 0.5 + 0.5 * clamp(2.0 * qz_noise(i.q, 12u, QZ_SLOT_FADE).x, -1.0, 1.0) : 0.5;
+    fd = lerp(0.5, fd, wfd);
     float3 r_var = 1.0 - QZ_STREAK_D * st * fd * (1.0 - QZ_VARNISH);
     float3 e_var = 1.0 - QZ_STREAK_D * 0.25 * (1.0 - QZ_VARNISH);
 
@@ -438,7 +469,7 @@ QzOut quartzite_eval(QzIn i)
     for (uint w = 3u; w <= 8u; w++)
     {
         float cell = float(1u << w) / 256.0;
-        float ww = qz_w(cell, fp);
+        float ww = (i.off & QZ_OFF_GRAIN) != 0u ? 0.0 : qz_w(cell, fp);
         if (ww > 0.0)
         {
             float4 r = qz_noise(i.q, w, QZ_SLOT_RELIEF + w - 3u);

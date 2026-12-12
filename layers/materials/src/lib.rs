@@ -939,6 +939,12 @@ impl Pass for FeedbackPass {
     }
 }
 
+/// quartzite.slang: scale of a noise's x derivative (per cell) to the value's spread, for the
+/// B joint masks (test `quartzite_derivative_masks`).
+pub const QZ_DMASK: f64 = 0.3834;
+/// quartzite.slang: mean of a major-joint length mask taken from a derivative (both sets).
+pub const QZ_MJ_SHARE_B: f64 = 0.3238;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -970,6 +976,55 @@ mod tests {
         eprintln!("major joint mask mean {mj:.4}, symmetric {sym:.4}");
         assert!((mj - 0.321).abs() < 0.005, "QZ_MJ_SHARE is {mj:.4}");
         assert!((sym - 0.5).abs() < 0.005, "{sym:.4}");
+    }
+
+    /// The B joint masks reuse the A masks' noise call: the derivative along x, times the cell
+    /// size and QZ_DMASK (so its spread matches the value's), is a second mask with about the
+    /// same statistics. Prints the scale and the B means for quartzite.slang.
+    #[test]
+    fn quartzite_derivative_masks() {
+        let seeds = quartzite_seeds();
+        let s = OctaveSeed3 { s: [seeds[34][0], seeds[34][1], seeds[34][2]], off: stw_procgen_core::noise::OctaveSeed([seeds[35][0], seeds[35][1], seeds[35][2]]) };
+        let mut h = 0x9e37_79b9u32;
+        let mut r = || {
+            h ^= h << 13;
+            h ^= h >> 17;
+            h ^= h << 5;
+            h
+        };
+        let n = 200_000;
+        let mut vs = Vec::with_capacity(n);
+        let mut ds = Vec::with_capacity(n);
+        let mut dy = Vec::with_capacity(n);
+        let mut dz = Vec::with_capacity(n);
+        for _ in 0..n {
+            let p = LatticePoint3 { p: [(r() >> 8) as i32, (r() >> 8) as i32, (r() >> 8) as i32], sub: [(r() >> 8) as f32 / 16777216.0, (r() >> 8) as f32 / 16777216.0, (r() >> 8) as f32 / 16777216.0] };
+            let g = gnoise3(&p, 11, &s);
+            vs.push(g.v as f64);
+            ds.push(g.d[0] as f64 * 2048.0);
+            dy.push(g.d[1] as f64 * 2048.0);
+            dz.push(g.d[2] as f64 * 2048.0);
+        }
+        let sd = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt();
+        let k = sd(&vs) / sd(&ds);
+        let mean = |x: &[f64], f: &dyn Fn(f64) -> f64| x.iter().map(|&v| f(v)).sum::<f64>() / x.len() as f64;
+        let mj_a = mean(&vs, &|v| (0.17 + 2.0 * v).clamp(0.0, 1.0));
+        let mj_b = mean(&ds, &|d| (0.17 + 2.0 * k * d).clamp(0.0, 1.0));
+        let sym_b = mean(&ds, &|d| (0.5 + 2.5 * k * d).clamp(0.0, 1.0));
+        let corr = vs.iter().zip(&ds).map(|(a, b)| a * b).sum::<f64>() / n as f64 / (sd(&vs) * sd(&ds));
+        eprintln!("QZ_DMASK {k:.5}; major joint mask mean A {mj_a:.4} B {mj_b:.4}; symmetric B {sym_b:.4}; corr(v, d) {corr:.3}");
+        assert!((k - QZ_DMASK).abs() < 0.02 * QZ_DMASK, "QZ_DMASK is {k:.5}");
+        assert!((mj_b - QZ_MJ_SHARE_B).abs() < 0.005, "QZ_MJ_SHARE_B is {mj_b:.4}");
+        assert!((sym_b - 0.5).abs() < 0.005 && corr.abs() < 0.05);
+        // the major-joint masks from the y and z derivatives of the 8 m warp (same scale)
+        for (name, d) in [("y", &dy), ("z", &dz)] {
+            let m = mean(d, &|v| (0.17 + 2.0 * QZ_DMASK * v).clamp(0.0, 1.0));
+            let c = vs.iter().zip(d.iter()).map(|(a, b)| a * b).sum::<f64>() / n as f64 / (sd(&vs) * sd(d));
+            eprintln!("major joint mask from d{name}: mean {m:.4}, sd ratio {:.4}, corr(v) {c:.3}", sd(&vs) / sd(d));
+            assert!((m - QZ_MJ_SHARE_B).abs() < 0.005 && c.abs() < 0.05, "d{name}: {m:.4}");
+        }
+        let cyz = dy.iter().zip(&dz).map(|(a, b)| a * b).sum::<f64>() / n as f64 / (sd(&dy) * sd(&dz));
+        assert!(cyz.abs() < 0.05, "corr(dy, dz) {cyz:.3}");
     }
 
     #[test]

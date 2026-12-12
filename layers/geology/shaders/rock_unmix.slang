@@ -2,7 +2,8 @@
 // geology.rock (the app resolve, trees-conifer's stand) so they cannot drift apart.
 //
 //   rk     the geology.rock texel: x cover e, y cell fraction f, z (lithology | k code << 4 |
-//          rest class << 7) / 255, w valid. Rest class 1 (stand on rock): bedrock on the cliff
+//          rest class << 7) / 255, w: 0 no field, 1 field without measured cover, below 1
+//          measured lidar tree cover c as (1 + round(253 c)) / 255 (ADR 0025 decision 7). Rest class 1 (stand on rock): bedrock on the cliff
 //          band, where the non-rock part is conifer crowns over rock ground; 0: ground (soil,
 //          grass, shrub).
 //   rho    terrain's albedo at the pixel (linear rgb, as measured: not topographically corrected)
@@ -32,6 +33,8 @@ struct RockMix
     float3 albedo;   // the pixel's albedo: e a_rock + (1 - e) a_rest
     bool stand_on_rock; // rest class 1: a_rest is conifer canopy (crowns, shadows, gaps), its gaps rock
     float3 gap;      // ground between the crowns where stand_on_rock (a_rock), else a_rest
+    bool cover_measured; // lidar measured the cell's tree cover (decision 7)
+    float cover;     // that cover (map view, share of the cell above 3 m), 0 where not measured
 };
 
 static const float ROCK_K_MIN = 0.76;
@@ -49,10 +52,12 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     r.albedo = rho;
     r.stand_on_rock = false;
     r.gap = rho;
+    r.cover_measured = rk.w > 0.0 && rk.w < 0.999;
+    r.cover = r.cover_measured ? saturate((rk.w * 255.0 - 1.0) / 253.0) : 0.0;
     uint code = uint(rk.z * 255.0 + 0.5);
     uint lith = min(code & 15u, 8u);
     float4 ar = ends[lith];
-    if (rk.w < 0.5 || lith == 0u || ar.w < 0.5 || rk.y <= 0.0)
+    if (rk.w <= 0.0 || lith == 0u || ar.w < 0.5 || rk.y <= 0.0)
         return r; // no field, no end member, or no rock: e = f = 0, k = 1
     float k = ROCK_K_MIN + float((code >> 4u) & 7u) * ((ROCK_K_MAX - ROCK_K_MIN) / 15.0);
     float3 rho_p = max(rho, 1e-4);

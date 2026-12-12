@@ -163,6 +163,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
         "geology" => (0.15, "geology-0001 proposal: rock placement 0.15"),
+        "geology.material" => (0.20, "ADR 0017 amendment 1 (proposed): rock material 0.20 until the page bake"),
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
         "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
@@ -669,16 +670,6 @@ impl Engine {
             }
             m
         });
-        let forest = if let Some(field) = forest_field {
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some());
-            if near_conifers.is_some() {
-                s.handover = Some(hand_slot.clone());
-            }
-            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
-            Some(s)
-        } else {
-            None
-        };
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let geology = if d.rock {
             let dir = stw_geology::RockField::default_dir();
@@ -686,7 +677,7 @@ impl Engine {
                 Ok(field) => {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
-                    graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology");
+                    graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
                     Some(g)
                 }
                 Err(e) => {
@@ -694,6 +685,16 @@ impl Engine {
                     None
                 }
             }
+        } else {
+            None
+        };
+        let forest = if let Some(field) = forest_field {
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members));
+            if near_conifers.is_some() {
+                s.handover = Some(hand_slot.clone());
+            }
+            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
+            Some(s)
         } else {
             None
         };

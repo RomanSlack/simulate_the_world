@@ -35,7 +35,7 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 
 ## Budgets
 
-- GPU: `geology.rock` 0.19 ms p50 at 1920 x 1285 on the L40S (shared lock, not a timing run). Proposed slice 0.15 ms (ADR 0025).
+- GPU (L40S, p50, shared lock, not timing runs, 2026-12-12): `geology.rock` 0.068 ms and `geology.rock_material` 0.123 ms at vv014 (1920 x 1285); 0.059 and 0.191 ms at the west-face stand (1920 x 1080). Lines on the 4070 SUPER (lead 2026-12-12; measured ratio to the L40S about 1.5): placement 0.15 ms (ADR 0025), rock material 0.20 ms (ADR 0017 amendment 1, proposed, until the page bake, materials-0008). vv014: about 0.10 and 0.18, inside. West-face stand: material about 0.29, over until the bake. Timing groups `geology` and `geology.material`.
 - VRAM: field 15 MB (level 18 box, 1920 x 1920 cells x 4 B, plus coarser levels).
 - Disk: 16 MB per field version.
 
@@ -84,3 +84,12 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - `niche_mean_holds` (200,000 points per face, A and B faces): mean ratio 1.0000. `niche_gpu_matches_twin` (4,096 points, L40S): max |niche difference| 0.0003.
   - Found while writing the twin: hashed crack, bed, package and block indices came from phases reduced at the camera, so a point's pattern jumped when the camera crossed a 96 to 224 m reduction boundary. Every hashed index is now taken modulo its cells per period (`qz_wrap`).
   - vv014 `--rock` is unchanged: rock 24.5%, L 67.7, p95/p5 26.0 (26.2). geology p50 0.273 ms (L40S, shared lock, not a timing run).
+- 2026-12-12 (claude-agent-rock1): cost cut, step 1. Timings are L40S p50 under a shared lock, not timing runs.
+  - Per pass at vv014, before: geology.rock 0.078 ms, rock_material 0.186 ms.
+  - The term switches (`STW_QZ_OFF`) now skip their work, so they measure cost: joints 0.051, varnish 0.036, cracks 0.024, lichen 0.017, grain 0 (0.048 at the west face).
+  - Exact cuts: noises with zero footprint weight skipped; terrain.normal for the footprint (instead of a four-tap depth normal); no material stores where rock_unmix is invalid (ADR 0025 decision 5 text amended).
+  - Derived masks: the B joint mask and both major-joint masks come from noise derivatives. QZ_DMASK 0.3834 and the mask mean 0.3238 are measured by `quartzite_derivative_masks`.
+  - Result: vv014 0.264 to 0.191 ms, west face 0.307 to 0.250. The look is unchanged in crops (vv014 mean +0.03 DN).
+  - At about 2x to the reference machine this is still about 2.5x the 0.15 ms slice. Options went to the lead: a separate line for the rock material, the ADR 0018 page bake, or fewer terms.
+- 2026-12-12 (claude-agent-rock1): hillshade check for ADR 0027 (gallery 1105). The ledges are in the lidar and in terrain's L23 pages. At range, shading at the drawn mesh level loses them (ledge band 0.77 at L21, 0.35 at L19). terrain-0026 takes per-pixel data normals; geology_relief is parked.
+- 2026-12-12 (claude-agent-rock1): class 1 f against lidar (forest1, 3DEP 2013). A calibration fitted on one window fails on another (NDVI rule: +0.18 on the east window), so it was reverted. ADR 0025 decision 7 (drafted): measured lidar cover and f from data-pipeline-0011, carried in `C18.cover` and `geology.rock`.w.

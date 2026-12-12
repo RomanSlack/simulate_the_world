@@ -92,6 +92,12 @@ pub struct RockField {
     /// nibble (y * 16 + x) & 7 of word (y * 16 + x) >> 3; the margin q - t is (u - 7.5) x 2 deg
     /// and u >= 8 is rock. Word 32 is the edge offset (f32 degrees).
     pub masks: Vec<u32>,
+    /// Per page slot: first word of its lidar cover page in `cover` (`u32::MAX` none).
+    pub cover_base: Vec<u32>,
+    /// Lidar tree cover (ADR 0025 decision 7), 1024 words per page: the u8 code of cell
+    /// (ci, cj) of the page is byte (cj * 64 + ci) & 3 of word (cj * 64 + ci) >> 2; 0 not
+    /// measured, else cover (code - 1) / 254.
+    pub cover: Vec<u32>,
     /// Per lithology: rock albedo end member (linear rgb), w 1 where measured. Slot 0 (lithology
     /// "none", no rock) holds the conifer canopy end member of rest class 1.
     pub end_members: [[f32; 4]; 9],
@@ -226,7 +232,29 @@ impl RockField {
                 off += count * MASK_WORDS * 4;
             }
         }
-        Ok(RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, end_members })
+        let mut cover_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
+        let mut cover = Vec::new();
+        if let Some(file) = idx["cover"]["file"].as_str() {
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            if bytes.len() < 12 || &bytes[..8] != b"STWRCV01" {
+                return Err(format!("{file}: bad header"));
+            }
+            let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+            let n = u(8) as usize;
+            if bytes.len() != 12 + 16 * n + n * PAGE * PAGE {
+                return Err(format!("{file}: bad size"));
+            }
+            for k in 0..n {
+                let e = 12 + 16 * k;
+                let key = (u(e) as usize, u(e + 4), u(e + 8), u(e + 12));
+                if let Some(&slot) = slot_of.get(&key) {
+                    let off = 12 + 16 * n + k * PAGE * PAGE;
+                    cover_base[slot as usize] = cover.len() as u32;
+                    cover.extend(bytes[off..off + PAGE * PAGE].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+                }
+            }
+        }
+        Ok(RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, cover_base, cover, end_members })
     }
 
     /// The word of cell (ci, cj) at `level` on `face`, if present.
@@ -241,6 +269,26 @@ impl RockField {
         }
         let s = l.slots[((pj - l.pj0) * l.npi + (pi - l.pi0)) as usize];
         (s != u32::MAX).then(|| self.cells[s as usize * PAGE * PAGE + (cj as usize % PAGE) * PAGE + ci as usize % PAGE])
+    }
+
+    /// Lidar tree cover of cell (ci, cj) at `level` (ADR 0025 decision 7), if measured.
+    pub fn cover(&self, level: usize, face: u32, ci: u32, cj: u32) -> Option<f32> {
+        let l = self.levels.get(level)?.as_ref()?;
+        if l.face != face {
+            return None;
+        }
+        let (pi, pj) = ((ci as usize / PAGE) as u32, (cj as usize / PAGE) as u32);
+        if pi < l.pi0 || pj < l.pj0 || pi - l.pi0 >= l.npi || pj - l.pj0 >= l.npj {
+            return None;
+        }
+        let s = l.slots[((pj - l.pj0) * l.npi + (pi - l.pi0)) as usize];
+        let b = *self.cover_base.get(s as usize)?;
+        if b == u32::MAX {
+            return None;
+        }
+        let k = (cj as usize % PAGE) * PAGE + ci as usize % PAGE;
+        let code = (self.cover[b as usize + k / 4] >> (8 * (k % 4))) & 255;
+        (code > 0).then(|| (code - 1) as f32 / 254.0)
     }
 
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
@@ -345,6 +393,8 @@ struct Shared {
     cells: wgpu::Buffer,
     mask_base: wgpu::Buffer,
     masks: wgpu::Buffer,
+    cover_base: wgpu::Buffer,
+    cover: wgpu::Buffer,
     qz_seeds: wgpu::Buffer,
     width: u32,
     height: u32,
@@ -392,6 +442,8 @@ impl Geology {
         let cells = nonempty(&field.cells);
         let mask_base = nonempty(&field.mask_base);
         let masks = nonempty(&field.masks);
+        let cover_base = nonempty(&field.cover_base);
+        let cover = nonempty(&field.cover);
         let shared = Rc::new(Shared {
             pipe,
             pipe_mat,
@@ -401,6 +453,8 @@ impl Geology {
             cells: buffer_init(gpu, "geology.rock_cells", bytemuck::cast_slice(&cells), B::STORAGE),
             mask_base: buffer_init(gpu, "geology.rock_mask_base", bytemuck::cast_slice(&mask_base), B::STORAGE),
             masks: buffer_init(gpu, "geology.rock_masks", bytemuck::cast_slice(&masks), B::STORAGE),
+            cover_base: buffer_init(gpu, "geology.rock_cover_base", bytemuck::cast_slice(&cover_base), B::STORAGE),
+            cover: buffer_init(gpu, "geology.rock_cover", bytemuck::cast_slice(&cover), B::STORAGE),
             qz_seeds: buffer_init(gpu, "geology.qz_seeds", bytemuck::cast_slice(&stw_materials::quartzite_seeds()), B::STORAGE),
             width,
             height,
@@ -502,7 +556,7 @@ fn b(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 
 impl Pass for RockPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH], writes: &[ROCK], max_dispatches: 1 }
+        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -522,6 +576,9 @@ impl Pass for RockPass {
                     b(6, &sh.mask_base),
                     b(7, &sh.masks),
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
+                    wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
+                    b(13, &sh.cover_base),
+                    b(14, &sh.cover),
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -573,6 +630,37 @@ impl Pass for MaterialPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lidar cover codes (ADR 0025 decision 7): byte k & 3 of word k >> 2, 0 not measured,
+    /// cover (code - 1) / 254; pages without a cover page read as not measured.
+    #[test]
+    fn cover_decode() {
+        let mut bytes = vec![0u8; 2 * PAGE * PAGE];
+        bytes[3 * PAGE + 5] = 1; // cover 0
+        bytes[3 * PAGE + 6] = 128; // cover 127 / 254
+        bytes[PAGE * PAGE + 7] = 255; // second page slot has no cover page
+        let words: Vec<u32> = bytes[..PAGE * PAGE].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let field = RockField {
+            dir: PathBuf::new(),
+            levels: {
+                let mut v = vec![None; MAX_LEVEL + 1];
+                v[18] = Some(Level { face: 4, pi0: 10, pj0: 20, npi: 2, npj: 1, slots: vec![0, 1] });
+                v
+            },
+            cells: vec![0; 2 * PAGE * PAGE],
+            mask_base: vec![u32::MAX; 2],
+            masks: Vec::new(),
+            cover_base: vec![0, u32::MAX],
+            cover: words,
+            end_members: [[0.0; 4]; 9],
+        };
+        let (ci, cj) = (10 * PAGE as u32, 20 * PAGE as u32 + 3);
+        assert_eq!(field.cover(18, 4, ci + 5, cj), Some(0.0));
+        assert_eq!(field.cover(18, 4, ci + 6, cj), Some(127.0 / 254.0));
+        assert_eq!(field.cover(18, 4, ci + 4, cj), None);
+        assert_eq!(field.cover(18, 4, ci + PAGE as u32 + 7, 20 * PAGE as u32), None);
+        assert_eq!(field.cover(18, 3, ci + 5, cj), None);
+    }
 
     #[test]
     fn near_key_linearisation() {

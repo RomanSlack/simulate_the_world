@@ -284,3 +284,32 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
 - 2026-12-12 (0020, popping): a 420-frame aerial fly (`tools/handover-fly.path.toml`, 300 m up, 2 m per frame, three placement swaps) shows no pops from the handover. Frame-diff d2 median is 0.03 with the cell table on and off. The spikes, at frame 244 and where the camera meets terrain, are the same without `--trees`. Gallery 1100.
 - 2026-12-12 trees-conifer-0026 (forest1), crown density on slopes: the stand's cover is per map-view area (satellite), but the crown lattice keeps a crown per 4 m cell of sloped surface and `stand_fractions` reads the cover per surface, so slopes carried 1 / cos too many crowns (2x at 60 deg; rock1's suspect while diagnosing the vv014 face). Now c_s = 1 - (1 - c)^cos (Boolean intensity scaled by cos, CPU twin `surface_cover`, test) feeds the current-geometry statistics, lattice density and membership; the level reference keeps c. The view-mean factor pins the mean: vv014 forested slopes relative Y 0.834 -> 0.832, crowns sparser, ground between darker; owner view unchanged; crop3 6.84 -> 7.04; orbit_shots_check ok. Gallery 1104.
 
+- 2026-12-11 trees-conifer-0019 (forest1): the stand reads `geology.rock` (ADR 0025): its albedo is `rock_unmix`'s a_rest, its slope fade applies only outside the field, and the resolve composites e rock + (1 - e) lerp(rest, stand, w). vv014 (vv014_score): rock 26.6%, forest 25.2%, shade 29.9% vs the photo's 23.9 / 42.4 / 22.6; forest-pixel mean 0.92 of no-forest with rock (gallery 1015). Open: forest fraction (the stand's canopy scores dark).
+- 2026-12-11 trees-conifer-0019 (forest1), canopy: shrub thickets (oak, maple, mahogany) and closed stands (cover inside the clump 0.8 to 0.9) draw no explicit crowns; the statistics carry them, mean kept. The excess shade was visible gaps, 97% in cast shadow at vv014's 21 degree sun. Lower-band shade pixels 39% -> 29% (photo 28%). Debug 11: crown and gap shadow classes. The engine's bluer greens are the camera's white balance, not the stand (gallery 1007 to 1009).
+- 2026-12-12 trees-conifer-0024 (forest1), stand on rock (ADR 0025 rest class 1, rock1's a9a5db1). On class 1 cells the stand draws crowns over rock ground:
+  - cover is solved by bisection (`rock_stand_cover`, CPU twin and test) so that crowns plus rock gaps average to geology's conifer canopy member on the table luminance;
+  - the ground is the rock, and the crowns' colour carries the per-channel remainder;
+  - membership is uniform (the lidar mask already places rock and trees);
+  - explicit crowns stay on at closed cover.
+
+  Rule 4 holds at vv014 (whole frame 0.986, lower band 0.955 of no-forest). The look changes little: local contrast 22.2 to 17.6 (photo 25.9); dark fraction and shade 0.240 and 24.0% (photo 0.226 and 22.6%). The rest share and the crown size dominate the gap to the photo. Dead ends:
+  - clump and terrain membership on rock: high-contrast rock gaps amplify the redistribution, and shaded gullies came out 11% darker than no-forest;
+  - closed-stand crown suppression on rock: a flat green rest.
+
+  Gallery 2026-12-12/1003.
+- 2026-12-12 (0024, class 1 composite, ADR 0025 amendment 1): on rest class 1 the crowns now occlude the rock (`lerp(T_rock, S, a)` in the resolve) and are no longer diluted by the rock share. The stand solves cover per pixel for the pixel's whole albedo, with no clumps on rock, and writes crown shadows as alpha ds. The rule 4 test holds the cell mean within 0.1%; a fixed (1 - e) c_r per pixel was off by 5.8%. vv014: crop3 8.00 -> 8.93, dark 0.112 -> 0.123, shade 11.2 -> 12.3%, rock 21.6% (photo 23.9). Pan tflick 4.33 -> 4.51. `STW_ROCK1_SPLIT=1` gives the old composite for A/B. Lowering the explicit crown threshold did nothing. Gallery 1102.
+- 2026-12-12 (0024, crowns per cell, rebased onto main): the lead saw pixel-grid dark dots on 1102.
+  - **Cause:** class 1 crown existence and size followed each pixel's rock cover e. At mask edges a crown's own pixels disagreed on whether it existed, so crowns broke into speckle.
+  - **Fix:** the cover is now solved for the cell's albedo `f a_rock + (1 - f) a_rest`, so crowns are planet-fixed discs again. Rule 4 still holds over the cell (test within 0.03%), because the mean of e over a cell is f.
+  - **Pan flicker vs truth:** tflick 4.51 -> 4.30 (split 4.33).
+  - **Crown shadows on rock:** they now keep the sky the crowns do not block, plus the green canopy fill, as in the statistics.
+  - **Dark-crown colour:** the darkest 5% on the face has b-g +21.5 (split +20.7, photo -0.1). The blue was there before this change, and 0021 traced it to the aerial path floor (camera-optics-0012).
+  - **Rebase:** squashed onto main after geology-0001 landed (old history on `backup/0024-pre-rebase`). The rock flags moved to a new uniform row `F.rock`, and `geology.rock` moved to binding 8, because 0020 uses `shape.z`, `dbg.w` and binding 7.
+  - **Scores and checks:** vv014 crop3 split 6.91, new 8.05 (main's newer geology lowers both). orbit_shots_check ok. Gallery 1103.
+  - **Open:** the face carries far more crowns than the photo. They should cluster in cracks, which needs qz_niche (ADR 0029, rock1 implementing).
+- 2026-12-12 (0024 + geology v18, lidar cover): on class 1 the stand now takes the lidar tree cover (map view, trees over 3 m, decoded by rock_unmix) where the cell was measured, and solves the cover only elsewhere. With v18's f (lidar bare share) the face loses most of its crowns.
+  - **vv014, class 1 pixels (49% of crop):** Y<70 photo 5.0%, main 8.1%, 0024 on v2 23.3%, 0024 on v18 13.3%. Median Y photo 155.6, main 125.7, v2 140.3, v18 157.0. Explicit crown pixels 0.431 -> 0.119 of class 1.
+  - **vv014 score:** crop3 main 7.03, v2 8.57, v18 8.96 (photo 25.85); rock 24.3% (photo 23.9).
+  - **Cost (L40S, exclusive, p50):** stand 0.511 / 0.507 / 0.502 ms (main / v2 / v18), geology 0.064 / 0.065 / 0.070, total 3.91 for all three.
+  - **Default view:** owner view without flags identical (mean abs diff 0.001 DN); owner view with --forest --rock 0.174 DN. orbit_shots_check 6/6 ok.
+  - **Seam:** a telephoto across the class 1 lidar edge (40.633, -111.773) shows the change confined to measured cells; there the edge runs along a ridge line and no straight step shows. The unmeasured face behind carries denser crowns; this view cannot separate source from distance. Gallery 1106 to 1108.

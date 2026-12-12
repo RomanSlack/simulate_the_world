@@ -127,6 +127,19 @@ The forest inside 1 km is the dominant gap, and S12b's profile says why: a softw
 2. **Layer M2:** each plant layer in the engine meets T and its cap on its single-mass bench on the reference GPU; ecology meets its 0.25 and 0.30 lines.
 3. **Dive gate:** the mixed-scene benches meet the envelope and the whole frame meets 10.0 ms p99 across The Dive (AGENTS.md rule 5).
 
+## Amendment 1 (Accepted 2026-12-12, lead under standing owner delegation; 4070 measurement in clouds-0011 evidence): the rock material line
+
+Drafted by geology (claude-agent-rock1) on the lead's decision of 2026-12-12; accepted with the geology-0001 merge that implements it.
+
+- **Line:** `geology.rock_material` (the quartzite material of ADR 0025 decision 5) gets its own line of **0.20 ms** on the reference RTX 4070 SUPER (Valley View profile, vv014 pose, 1080p, p99), separate from the 0.3 ms for terrain, soil and rock materials in the material resolve (`materials.detail`, already at 0.35 ms on the L40S). It comes from headroom, by the lead's decision, until the page bake of ADR 0018 (task materials-0008) turns its per-pixel cost into a lookup. Then the line is withdrawn or reduced.
+- `geology.rock` (placement, ADR 0025) keeps its 0.15 ms line. The two passes report as separate timing groups (`geology` and `geology.material`).
+- **Ratio:** the lead measured geology at 0.351 ms p50 on the 4070 SUPER (exclusive lock, vv014, frames 100 to 350, desktop possibly in use) against about 0.23 ms on the L40S, so about 1.5x on this code (S12's 2x was a different workload).
+- **State at acceptance** (L40S p50, shared lock, not timing runs; x 1.5 for the 4070 SUPER):
+  - vv014: placement 0.068 ms (about 0.10) and material 0.123 ms (about 0.18), inside both lines.
+  - West-face stand (1920 x 1080, footprints under 1 m switch on grain and joints): placement 0.059 (about 0.09), but material 0.191 (about 0.29), over the line.
+  - The stand close-up is outside the Valley View profile, but the line holds only in the far and mid bands until the bake lands.
+- No content cuts: the material keeps every term (lead).
+
 ## Alternatives considered
 
 | Option | Why not (or why later) |

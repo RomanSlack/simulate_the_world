@@ -77,6 +77,8 @@ static const float NEAR_KEY_M = 1500.0;
 // buffer: as a uniform array, dynamically indexed, the material pass took 14.7 ms at 1920 x 1285
 // on the L40S even with every pixel returning early (2026-12-12; per-thread copy, presumably)
 [[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
+[[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
+[[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -263,6 +265,48 @@ Cell sample_level(uint level, uint face, uint2 ij)
     return c;
 }
 
+// Lidar cover code of cell (ci, cj) at `level`: 0 not measured (or no cover page).
+uint cover_code(uint level, uint face, int ci, int cj)
+{
+    uint s = rock_slot(level, face, ci, cj);
+    if (s == NO_SLOT)
+        return 0u;
+    uint b = rock_cover_base[s];
+    if (b == NO_SLOT)
+        return 0u;
+    uint k = (uint(cj) & 63u) * 64u + (uint(ci) & 63u);
+    return (rock_cover[b + (k >> 2u)] >> ((k & 3u) * 8u)) & 255u;
+}
+
+// Measured tree cover at finest (i, j) on `level` (ADR 0025 decision 7), or -1 where the
+// point's own cell is not measured: bilinear between cell centres over the measured cells
+// only (weights renormalised), so crowns never straddle a cover step inside the lidar area
+// and the lidar edge is a whole-cell switch.
+float cover_sample(uint level, uint face, uint2 ij)
+{
+    uint sh = 32u - level;
+    int2 ci = int2(ij >> sh);
+    if (cover_code(level, face, ci.x, ci.y) == 0u)
+        return -1.0;
+    float2 fr = float2((ij >> (sh - 8u)) & 255u) / 256.0;
+    int2 b = ci + int2(fr.x < 0.5 ? -1 : 0, fr.y < 0.5 ? -1 : 0);
+    float2 t = fr + float2(fr.x < 0.5 ? 0.5 : -0.5, fr.y < 0.5 ? 0.5 : -0.5);
+    float acc = 0.0;
+    float wsum = 0.0;
+    [unroll] for (uint k = 0u; k < 4u; k++)
+    {
+        int2 q = b + int2(int(k & 1u), int(k >> 1u));
+        float w = ((k & 1u) != 0u ? t.x : 1.0 - t.x) * ((k >> 1u) != 0u ? t.y : 1.0 - t.y);
+        uint c = cover_code(level, face, q.x, q.y);
+        if (c != 0u && w > 0.0)
+        {
+            acc += w * float(c - 1u) / 254.0;
+            wsum += w;
+        }
+    }
+    return wsum > 0.0 ? acc / wsum : -1.0;
+}
+
 // Margin (degrees) of sub-cell (x, y), 0 <= x, y < 16: (u - 7.5) MARGIN_STEP, > 0 is rock.
 float margin(uint m, uint2 q)
 {
@@ -410,8 +454,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         float dj = F.cam_frac.y + dot(F.jac_j.xyz, p);
         key.yz = uint2(int2(F.cam_key.yz) + int2(floor(float2(di, dj))));
     }
-    float3 n = depth_normal(int2(px), p);
-    float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
+    // the normal only sets the footprint's grazing stretch: terrain's shading normal (ADR 0028)
+    // where drawn, the depth normal (four more depth reads) elsewhere
+    float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    float3 n = tn.w > 0.5 ? tn.xyz * 2.0 - 1.0 : depth_normal(int2(px), p);
+    float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))) / max(length(n), 1e-6), 0.25);
 
     // Field level: the finest whose cell is at least the footprint (cell 38 m at level 18).
     int lf = int(LEVEL_FINE) - int(floor(log2(max(fp / 38.0, 1.0))));
@@ -451,7 +498,10 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         }
         m = lerp(own, c.f, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
     }
-    out_rock.Store(px, float4(m, c.f, float(c.lith) / 255.0, 1.0));
+    // w: 1 field without measured cover, (1 + round(253 cover)) / 255 measured (decision 7)
+    float cv = cover_sample(lok, key.x, key.yz);
+    float w = cv >= 0.0 ? (1.0 + round(253.0 * saturate(cv))) / 255.0 : 1.0;
+    out_rock.Store(px, float4(m, c.f, float(c.lith) / 255.0, w));
 }
 
 // geology.rock_material: the quartzite material on rock pixels. A pass of its own: with the
@@ -466,22 +516,29 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
         return;
     float4 rk = rock_in.Load(int3(int2(px), 0));
     uint lith = uint(rk.z * 255.0 + 0.5) & 15u;
-    if (F.mat_on.x == 0u || rk.w < 0.5 || rk.x <= 0.0 || lith != 2u) // quartzite-sandstone only
+    // Where rock_unmix is invalid (no field, or f = 0) no consumer reads the material, so
+    // those pixels are not stored at all (about a third of the pass's cost at vv014).
+    if (rk.w <= 0.0 || rk.y <= 0.0)
+        return;
+    if (F.mat_on.x == 0u || rk.x <= 0.0 || lith != 2u) // quartzite-sandstone only
     {
         out_rock_albedo.Store(px, float4(1.0, 1.0, 1.0, 0.0));
         return;
     }
     float d = vis_depth.Load(int3(int2(px), 0));
     float3 p = rel_pos(px, d);
-    float3 n = depth_normal(int2(px), p);
     // the base under the quartzite normal is the normal terrain shaded with (ADR 0028), so
-    // the staircase and facets tilt the surface the resolve lights, not the mesh faces
+    // the staircase and facets tilt the surface the resolve lights, not the mesh faces; the
+    // depth normal (four more depth reads) only where terrain wrote none
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    float3 n;
     if (tn.w > 0.5)
     {
-        float3 ns = normalize(tn.xyz * 2.0 - 1.0);
-        n = dot(ns, n) < 0.0 ? -ns : ns;
+        n = normalize(tn.xyz * 2.0 - 1.0);
+        n = dot(n, p) > 0.0 ? -n : n; // facing the camera
     }
+    else
+        n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
     rock_material(px, p, n, fp);
 }
