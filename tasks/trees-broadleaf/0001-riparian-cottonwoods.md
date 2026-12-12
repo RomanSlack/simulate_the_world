@@ -2,10 +2,10 @@
 id: trees-broadleaf-0001
 layer: trees-broadleaf
 title: Valley View: riparian cottonwoods, box elder and willows along Mill Creek and the Jordan
-status: open
-owner: 
-branch: 
-claimed_at: 
+status: claimed
+owner: claude-agent-broadleaf1
+branch: trees-broadleaf/0001-riparian-cottonwoods
+claimed_at: 2026-12-11
 depends: []
 metric: judge set metrics vs riparian cottonwood photos; crown size and gap fraction vs measured
 ---
