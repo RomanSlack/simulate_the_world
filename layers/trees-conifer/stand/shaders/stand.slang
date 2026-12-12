@@ -42,7 +42,7 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns, 16 to 18 white: in the handover band, the nearest crown by geometry exists for the near placement (16), the stand (17), or at all (18)), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns, 16 to 18 white: in the handover band, the nearest crown by geometry exists for the near placement (16), the stand (17), or at all (18); 19 black: the control (white there is sky, not the stand)), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
@@ -622,7 +622,17 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 ufl = floor(uu);
                         int3 P = F.cam_units.xyz + int3(ufl);
                         float3 sub = uu - ufl;
-                        CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, uint(F.dbg.x) >= 16u ? 0.0 : hand);
+                        // Inside the inner handover distance (less a crown's reach) the instances
+                        // draw every crown: no view test.
+                        CrownHit hv;
+                        hv.hit = 0.0;
+                        hv.geo = 0.0;
+                        hv.gkeep = 0.0;
+                        hv.gcell = int3(0, 0, 0);
+                        hv.o = float3(0.0, 0.0, 0.0);
+                        hv.tint = 1.0;
+                        if (!(hand > 0.5 && dist < F.hand.y - 30.0 && uint(F.dbg.x) < 16u))
+                            hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, uint(F.dbg.x) >= 16u ? 0.0 : hand);
                         float3 lp;
                         crown_px = hv.hit;
                         dgeo = hv.geo;
@@ -675,6 +685,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 8u) L = alb * tgap;
                     else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 14u) L = (crown_px > 0.5 && wc > 0.5) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
+                    else if (mode == 19u) L = float3(0.0, 0.0, 0.0); // control for 13, 14, 16 to 18: what stays white is not the stand (sky)
                     else if (mode >= 16u && mode <= 18u)
                     {
                         // Existence of the nearest crown by geometry, in the handover band of the

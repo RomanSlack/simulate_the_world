@@ -194,6 +194,67 @@ float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
     return float4(best, id, bx, by);
 }
 
+// Needle spray (shape 4, conifers, ADR 0026): a flat branchlet along the card's v (from the
+// shoot at v 0.15 to the bud at 0.95), side twigs alternating at about 50 degrees, shorter
+// toward the tip, each twig carrying needles `wn` (needle length over the card edge) to
+// each side, shorter toward its tip. Resolved needles are a comb (needles a quarter of their
+// length apart, duty 0.5) outside a solid core of half their length; under about a pixel
+// the comb becomes the solid band at 0.75 of the needle length, the same area (ADR 0010).
+// CPU twin (coverage): `spray_coverage` in layers/trees-conifer/stand/src/near.rs.
+static const int SPRAY_SIDE = 16;
+static const float SPRAY_FIT_A = 0.00954;
+static const float SPRAY_FIT_B = 6.028;
+static const float SPRAY_FIT_C = -24.93;
+
+float4 spray_mask(float2 uv, uint card, float wn, float fw)
+{
+    float bend = (h01(card) - 0.5) * 0.12;
+    float best = 0.0;
+    float id = 0.0;
+    float bx = 0.0;
+    float by = 0.0;
+    float sp = 0.25 * wn;
+    float res = saturate(1.6 - fw / sp);
+    for (int k = -1; k < SPRAY_SIDE; k++)
+    {
+        float2 a = float2(0.5, 0.15);
+        float2 b = float2(0.5 + bend, 0.95);
+        if (k >= 0)
+        {
+            float t = (float(k) + 0.5) / float(SPRAY_SIDE);
+            a = float2(0.5 + bend * t, 0.15 + t * 0.8 * 0.92);
+            float side = (k & 1) == 0 ? 1.0 : -1.0;
+            float L = (0.36 * pow(1.0 - t, 0.6) + 0.05) * (0.8 + 0.4 * h01(card + 11u + uint(k)));
+            float ang = radians(50.0 + (h01(card + 31u + uint(k)) - 0.5) * 20.0);
+            b = a + float2(side * sin(ang), cos(ang)) * L;
+        }
+        float2 d = b - a;
+        float2 p = uv - a;
+        float t = saturate(dot(p, d) / dot(d, d));
+        float dist = length(p - t * d);
+        float w = wn * (0.55 + 0.45 * (1.0 - t));
+        float comb = abs(frac(t * length(d) / sp + 0.5 * h01(card + uint(k) + 51u)) - 0.5) * sp;
+        float needle = dist > 0.5 * w ? max(dist - w, comb - 0.25 * sp) : dist - w;
+        float sd = lerp(dist - 0.75 * w, needle, res);
+        float al = saturate(0.5 - sd / max(fw, 1e-4));
+        if (al > best)
+        {
+            best = al;
+            id = float(k + 1);
+            bx = t;
+            by = dist / max(w, 1e-4);
+        }
+    }
+    return float4(best, id, bx, by);
+}
+
+// Mean coverage of the spray card for needle length wn (fit to the CPU twin
+// `spray_coverage`, within 0.01 over wn 0.03 to 0.1).
+float spray_cover(float wn)
+{
+    return SPRAY_FIT_A + SPRAY_FIT_B * wn + SPRAY_FIT_C * wn * wn;
+}
+
 struct FsOut
 {
     float4 shade : SV_Target0;
@@ -216,12 +277,16 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     Spec s = specs[uint(a.crown_r.w)];
     uint shape = uint(s.refl.w);
     float fw = max(length(fwidth(i.uv)), 1e-5);
-    float4 m = leaf_mask(i.uv, i.meta, shape, s.trans.w, fw);
-    // Prefilter (ADR 0010): once a leaf is under about a pixel the card's coverage
-    // becomes a soft round clump of the same mean, instead of aliasing leaf by leaf.
-    float fade = smoothstep(0.35, 1.2, fw / s.trans.w);
-    // Radius 0.314: area 0.31, the mask's measured mean coverage (grow.rs CARD_COVERAGE).
-    float blob = saturate(0.5 - (length(i.uv - 0.5) - 0.314) / max(fw, 0.02));
+    bool spray = shape == 4u;
+    float4 m = spray ? spray_mask(i.uv, i.meta, s.trans.w, fw) : leaf_mask(i.uv, i.meta, shape, s.trans.w, fw);
+    // Prefilter (ADR 0010): once a leaf (a spray's twig spacing for conifers) is under
+    // about a pixel the card's coverage becomes a soft round clump of the same mean,
+    // instead of aliasing leaf by leaf.
+    float fade = smoothstep(0.35, 1.2, fw / (spray ? 0.1 : s.trans.w));
+    // Radius 0.314: area 0.31, the mask's measured mean coverage (grow.rs CARD_COVERAGE);
+    // sprays from their own coverage, centred on the spray (v 0.55).
+    float br = spray ? sqrt(spray_cover(s.trans.w) / 3.14159265) : 0.314;
+    float blob = saturate(0.5 - (length(i.uv - (spray ? float2(0.5, 0.55) : float2(0.5, 0.5))) - br) / max(fw, 0.02));
     float alpha = lerp(m.x, blob, fade);
     if (alpha < 0.5)
         discard;
@@ -253,7 +318,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float vl = 0.8 + 0.4 * h01(leaf + 13u);
     float yel = (h01(leaf + 21u) - 0.5) * 0.25;
     float3 refl = s.refl.rgb * vt * vl * float3(1.0 + yel, 1.0 + 0.3 * yel, 1.0 - yel);
-    float rib = (1.0 - fade) * (1.0 - smoothstep(0.03, 0.09, abs(m.w))) * step(0.08, m.z);
+    float rib = spray ? 0.0 : (1.0 - fade) * (1.0 - smoothstep(0.03, 0.09, abs(m.w))) * step(0.08, m.z);
     refl *= 1.0 + 0.25 * rib;
     float3 trans = s.trans.rgb * vt * vl;
     float3 l = fr.sun.xyz;
