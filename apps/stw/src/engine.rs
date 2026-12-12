@@ -187,7 +187,7 @@ pub struct EngineDesc {
     /// The value is the world month (the coverage raster built nearest to it is loaded).
     pub lakes: Option<u32>,
     /// Rivers (water-rivers-0004, `--rivers`): the baked creeks and the Jordan from
-    /// `$STW_DATA/derived/water-rivers/bake/v1`, drawn by `water.rivers` after the lakes.
+    /// `$STW_DATA/derived/water-rivers/bake/v2`, drawn by `water.rivers` after the lakes.
     pub rivers: bool,
 }
 

@@ -202,20 +202,20 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 slope = 0.0; // resolved slopes in plane axes
     float resolved = 0.0;
     // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al.
-    // 2021, Eq. 6) with the segment's section means, so l0 is constant within a segment: a
-    // wavelength that varies per pixel scales the km-sized plane coordinate differently at
-    // neighbouring pixels and turns the phase into per-pixel noise (seen in 0010; 0004 had
-    // it with 2 pi v^2 / g of the local speed). None below 0.23 m/s (gravity-capillary
-    // minimum phase speed). They carry the stationary-wave slope variance of river_at.
-    float fr_m = s.u_mean / sqrt(G * max(s.d_mean, 0.05));
-    float lam = TAU * s.u_mean * s.u_mean / G / (1.0 + fr_m * fr_m / 3.0);
+    // 2021, Eq. 6) with the segment's section means. Never scale the km-sized plane coordinate
+    // by a length that varies in space: neighbouring pixels land thousands of periods apart
+    // (per-pixel speckle, found in 0010). None below 0.23 m/s (gravity-capillary minimum phase
+    // speed). They carry the stationary-wave slope variance of river_at.
+    // The phase is the baked wave-cycle coordinate (water-rivers-0011, format /2): it integrates
+    // ds / l0 along the chain, so it runs on across segment joints and reaches.
+    float lam = s.wave_len;
+    float2 sn = float2(s.chain_s, s.across_m); // along-channel coordinates (m)
     if (speed > 0.23)
     {
         float keep = saturate((lam / max(foot, 1e-3) - 2.0) * 0.5);
         float amp = sqrt(2.0 * max(s.s_up - RIVER_SHORT_WAVE_MSS, 0.0)); // cos amplitude of the rms slope
-        float a = dot(q, fdir);
-        float3 mod = gnoise(q / max(4.0 * lam, 0.5), 7u); // crest bending and patchiness, bed-fixed
-        float ph = TAU * a / lam + 2.0 * mod.x;
+        float3 mod = gnoise(sn / 4.0, 7u); // crest bending and patchiness, bed-fixed
+        float ph = TAU * s.wave_cyc + 2.0 * mod.x;
         float env = saturate(0.6 + mod.x);
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
@@ -270,15 +270,15 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // 2024: 0.53 to 0.70 at eD 0.42, 0.83 to 0.96 at 0.65). Plane-bed reaches (S < 0.02,
     // Montgomery and Buffington 1997) reach only 0.05 to 0.25 (UNVERIFIED): scaled to 0.15.
     // Patches of a fixed 0.5 m cell (about half the standing wavelength at Big Cottonwood's
-    // canyon mouth, l0 1.1 m; a cell that follows the flow would need a continuous along-channel
-    // coordinate, see lam above), advected; the threshold puts the pattern's mean at f
-    // (foam_threshold), and far away the mean is drawn directly. Riffle bands across the
-    // flow need that coordinate too (not yet).
+    // canyon mouth, l0 1.1 m) in along-channel coordinates, advected shear-free along the chain
+    // with the section velocity (no flow-map reset, so no pop; the time wraps every 2,048 s);
+    // the threshold puts the pattern's mean at f (foam_threshold), and far away the mean is
+    // drawn directly. The shape of whitewater is reworked in water-rivers-0010.
     float e_diss = G * s.slope * speed;
     float bedform = lerp(0.15, 1.0, smoothstep(0.02, 0.04, s.slope));
     float foam_mean = (1.0 - exp(-max(e_diss - pf.k.w, 0.0) / 0.4)) * bedform;
     const float cell = 0.5;
-    float3 fn = gnoise((q - vel * frac(t / 8.0) * 8.0) / cell, 41u);
+    float3 fn = gnoise(float2(s.chain_s - s.u_mean * t, s.across_m) / cell, 41u);
     float th = foam_threshold(foam_mean);
     float foam = foam_mean > 1e-4 ? smoothstep(th - 0.05, th + 0.05, fn.x) : 0.0;
     float keep_foam = saturate((cell / max(foot, 1e-3) - 2.0) * 0.5);
