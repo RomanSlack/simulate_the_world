@@ -7,10 +7,12 @@
 //!   bed and the water share one datum chain (Decision 2).
 //! - [`LakeBody`]: the body table (level, seasonal anomaly, optics, bed provenance).
 //! - CPU contract: [`Lakes::water_at`], [`Lakes::shore_signed_distance_m`], [`Lakes::fetch_m`].
+//! - [`waves`]: explicit wind waves (fetch-limited spectrum, 3 FFT cascades), CPU reference.
 //! - [`pass`]: the `water.surface` pass (statistical Cox-Munk glint, sky reflection and
 //!   upwelling from `stw-ocean`'s shared water optics) for lake pixels.
 
 pub mod pass;
+pub mod waves;
 
 use std::path::{Path, PathBuf};
 
