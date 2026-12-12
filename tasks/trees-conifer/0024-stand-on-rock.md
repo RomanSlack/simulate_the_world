@@ -27,3 +27,15 @@ Rule 4 holds: whole frame 0.986/0.983/0.996, lower band 0.955/0.946/0.975 of no-
 ## Open before done (lead, 2026-12-12)
 
 Local contrast fell (crop3 22.2 to 17.6; photo 25.9), which is the wrong direction. Find out why before closing. Hypothesis: at 6 km a 4 to 8 m conifer is under a pixel, so crowns spread evenly blur to grey. The photo shows clustered dark groups along ledges. Next try: clump crowns onto the ledge sub-cells of geology's q mask (the low-q, non-rock sub-cells), rather than uniform membership. Status stays review until then; this merges with the rock stack.
+
+rock1's photo check (2026-12-12), vv014 cliff band (rows 250 to 700, share of terrain), rock / green / shade / other:
+
+| Source | rock | green | shade | other |
+|---|---|---|---|---|
+| Photo | 59.4 | 11.4 | 10.1 | 19.2 |
+| Engine, no rock | 29.0 | 18.1 | 10.5 | 42.5 |
+| Engine, --rock (field v11) | 49.2 | 20.5 | 9.9 | 20.5 |
+
+- About 41% of the band is non-rock on screen, so the face is not "mostly rock with sparse trees".
+- f may be about 0.1 low on the face. rock1 is re-checking it.
+- Green is twice the photo's. So the crowns on rock should come out darker and less saturated ("other", not "green"), not sparser. Combine this with the ledge-clumping idea.
