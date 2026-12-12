@@ -2,7 +2,7 @@
 id: time-slider-0002
 layer: time-slider
 title: One world clock and date with live controls; seasons driven by the date
-status: claimed
+status: done
 owner: claude-agent-tod1
 branch: time-slider/0002-world-clock
 claimed_at: 2026-12-12
