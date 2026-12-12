@@ -1,4 +1,4 @@
-//! Compiles `shaders/lakes.slang` to SPIR-V in `$OUT_DIR` (ADR 0001), with the shared
+//! Compiles `shaders/lakes.slang` and `shaders/waves.slang` to SPIR-V in `$OUT_DIR` (ADR 0001), with the shared
 //! water optics (`ocean/shaders`) and the atmosphere consumer functions on the include
 //! path. slangc: `$SLANGC`, else `$STW_DATA/tools/slang/<pinned>/bin/slangc`.
 
@@ -21,18 +21,20 @@ fn main() {
         data.join("tools/slang").join(SLANG_VERSION).join("bin/slangc")
     });
     assert!(slangc.is_file(), "stw-water-lakes: slangc not found at {}", slangc.display());
-    let result = Command::new(&slangc)
-        .arg(root.join("shaders/lakes.slang"))
-        .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])
-        .arg("-I")
-        .arg(root.join("shaders"))
-        .arg("-I")
-        .arg(layers.join("ocean/shaders"))
-        .arg("-I")
-        .arg(layers.join("atmosphere/shaders"))
-        .arg("-o")
-        .arg(out.join("lakes.spv"))
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
-    assert!(result.status.success(), "slangc failed on lakes.slang:\n{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+    for name in ["lakes", "waves"] {
+        let result = Command::new(&slangc)
+            .arg(root.join(format!("shaders/{name}.slang")))
+            .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name"])
+            .arg("-I")
+            .arg(root.join("shaders"))
+            .arg("-I")
+            .arg(layers.join("ocean/shaders"))
+            .arg("-I")
+            .arg(layers.join("atmosphere/shaders"))
+            .arg("-o")
+            .arg(out.join(format!("{name}.spv")))
+            .output()
+            .unwrap_or_else(|e| panic!("failed to run {}: {e}", slangc.display()));
+        assert!(result.status.success(), "slangc failed on {name}.slang:\n{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+    }
 }

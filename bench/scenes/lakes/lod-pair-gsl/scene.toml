@@ -1,0 +1,24 @@
+# Bench scene: lakes/lod-pair-gsl (water-lakes-0005).
+# Does the block-mean radiance of the Great Salt Lake change when its surface goes from
+# explicit FFT waves (near the camera) to the statistical BRDF (far)? Live engine
+# (apps/stw), fixed exposure, the same camera rendered twice: waves on (as from 1 km) and
+# STW_LAKES_WAVES=0 (the statistical surface, which is what every view from beyond the
+# 17 km wave range, such as the 30 km camera of the README's definition, draws). Same
+# camera keeps the atmosphere between camera and water identical, so the comparison is of
+# the surface alone; a 30 km camera would add 29 km of aerial perspective to one arm.
+
+name = "lakes/lod-pair-gsl"
+engine = "apps/stw --headless, layers/water-lakes/tools/lod_pair.py render"
+place = "open Gilbert Bay, 41.03 N 112.50 W (the colour_err GSL point), camera 1,000 m above the bed (flattened DEM water lowered 1.2 m)"
+camera = "pitch -35 deg, fov_y 60 deg, 1920x1080 (quick 960x540); heading toward the sun and 90 deg to its right"
+sun = "21 June: 17:35 UTC (elevation 60 deg, azimuth 117) and 14:53 UTC (elevation 30 deg, azimuth 84)"
+wind = "STW_LAKES_WIND from the NW at 5 and 10 m/s (blowing toward the SE)"
+exposure = "--exif 8,0.0025,100 --wb d65 (fixed; StandIn response inverted to linear signal)"
+frames = "3 stills 60 frames apart per arm, averaged"
+blocks = "200 m x 200 m water cells (ray-plane intersection, flat water 1,000 m below), ground range 0.5 to 6 km, cells with >= 64 px"
+
+[metric]
+name = "lakes.lod_radiance_delta"
+definition = "per cell |mean linear signal (waves on) / (waves off) - 1|; mean and p95 over all cells of all 8 cases"
+threshold = { mean = 0.03, p95 = 0.08 }
+run = "tools/remote python3 layers/water-lakes/tools/lod_pair.py render out/lod-pair && python3 layers/water-lakes/tools/lod_pair.py score out/lod-pair"
