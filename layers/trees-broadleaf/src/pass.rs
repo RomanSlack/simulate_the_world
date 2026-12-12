@@ -553,12 +553,14 @@ impl TreesBroadleaf {
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
+            // x: `STW_TREE_DEBUG=1` draws every tree flat red in the sky term (a tree mask
+            // for crown measurements, tools/crown_stats.py).
             // y: needle-spray shading terms switched off (diagnostics, `STW_SPRAY_OFF` bits: 1
             // specular, 2 sky sheen, 4 transmission, 8 sunflecks to the mean, 16 direct
             // reflection, 32 sky).
             // z: spray cost experiments (`STW_SPRAY_COST` bits: 1 plain 0.5 alpha test, 2 no
             // mask (mean coverage), 4 discard every spray fragment at once).
-            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
+            misc: [std::env::var("STW_TREE_DEBUG").map_or(0.0, |v| v.parse::<f32>().unwrap_or(0.0)), std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }

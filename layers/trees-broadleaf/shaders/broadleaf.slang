@@ -13,7 +13,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K
-    float4 misc;        // x: 1 = debug flat colour; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
+    float4 misc;        // x: 1 = debug flat red in the sky term (tree mask, STW_TREE_DEBUG); y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
 };
 
 struct Arch
@@ -411,6 +411,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     }
     float3 direct = fr.sun_w.rgb * tsun * (t_ref * refl * max(dot(n, l), 0.0) + t_tr * trans * max(-dot(nc, l), 0.0) + t_spec * spec);
     float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * ground_bounce(n) * (refl + 0.5 * trans)) * ao;
+    if (fr.misc.x > 0.0)
+        return pack(float3(0.0, 0.0, 0.0), float3(fr.misc.x, 0.0, 0.0) * dot(fr.sky_w.rgb + fr.sun_w.rgb, float3(1.0, 1.0, 1.0)));
     return pack(direct, sky);
 }
 
@@ -450,5 +452,7 @@ FsOut bark_fs(VOut i)
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     float3 direct = fr.sun_w.rgb * alb * max(dot(n, fr.sun.xyz), 0.0) * tsun;
     float3 sky = (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.55 + 0.45 * tup) + ground_bounce(n)) * alb;
+    if (fr.misc.x > 0.0)
+        return pack(float3(0.0, 0.0, 0.0), float3(fr.misc.x, 0.0, 0.0) * dot(fr.sky_w.rgb + fr.sun_w.rgb, float3(1.0, 1.0, 1.0)));
     return pack(direct, sky);
 }
