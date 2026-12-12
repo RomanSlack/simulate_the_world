@@ -6,8 +6,8 @@
 
 | | Value | Why |
 |---|---|---|
-| Standpoint | 40.7036 N, 111.8910 W (South Salt Lake, about 3000 S), eye 1.70 m above the ground | Middle of the valley floor; both ranges in view |
-| Look | heading 180 deg (south), pitch about -1 deg | Down the valley: Wasatch on the left (Mount Olympus, Twin Peaks, Lone Peak), Oquirrhs on the right, Traverse Mountains and Point of the Mountain at the end |
+| Standpoint | 40.701214 N, 111.858794 W (about 3300 S and 1300 E, Millcreek), eye 1.70 m above the ground | Owner's choice (2026-12-11): a view they see every day. Replaces the first spot (40.7036 N, 111.8910 W), where a graded rise blocked the view south |
+| Look | heading 156 deg (from the owner's Google Maps compass, about +-3 deg), pitch 2 deg | Toward the Wasatch: Twin Peaks about 136 deg, Lone Peak about 155 deg (centre), the valley opening south to Point of the Mountain on the right |
 | Date and time | 2012-06-25 21:00 UTC (15:00 MDT) | Clear summer afternoon with scattered clouds. The ERA5 clouds already come from this day (SLC cloud fraction 0.21 at 18 UTC); the 21 UTC hour is to be ingested |
 | World | Natural Present (ADR 0004): no city | Valley floor east of the Jordan: grass dominated with basin big sagebrush on drained flats, basin wildrye on moist bottoms, cottonwoods, box elder and willows along Mill Creek and the Jordan (layers/ecology/README.md) |
 | Field of view | 40 deg vertical (66 deg horizontal at 16:9) by default, adjustable | Matches a phone main camera (about 26 mm equivalent), which is what reference photos are taken with |
@@ -41,7 +41,7 @@
 
 ## Known problems (2026-12-11)
 
-- The 1 m lidar bare earth under South Salt Lake still has graded house pads, streets and freeway embankments (S15 gap 6). The foreground must be un-humaned before ground realism can be judged (terrain task).
+- The 1 m lidar bare earth under the valley floor (South Salt Lake, Millcreek) still has graded house pads, streets and freeway embankments (S15 gap 6). The foreground must be un-humaned before ground realism can be judged (terrain task).
 - Grass, trees and shrubs exist only as spikes (S12, S13, S14), not in the engine.
 - Clouds look like flat slabs with vertical walls from the ground (S15 finding).
 - Real photos from this spot today contain a city and, in December, snow. Grass and trees are judged against natural-analog photos; mountains, sky and haze against valley photos with the city masked.
