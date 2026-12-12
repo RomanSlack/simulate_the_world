@@ -2,7 +2,7 @@
 id: clouds-0015
 layer: clouds
 title: Cumulus seen from above at golden hour, compared with vitrine and real photos
-status: review
+status: done
 owner: claude-agent-clouds15
 branch: clouds/0015-cumulus-from-above
 claimed_at: 2026-12-12
