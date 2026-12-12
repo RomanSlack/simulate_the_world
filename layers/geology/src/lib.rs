@@ -12,6 +12,9 @@
 //!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
+pub mod niche;
+pub use niche::{NicheFrame, niche_frame, niche_mean, qz_niche};
+
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -20,6 +23,8 @@ use stw_core_coords::{CameraState, view_proj_rte_f64};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
+/// The qz_niche test kernel (`shaders/niche_check.slang`, entry `niche_check_main`).
+pub const NICHE_CHECK_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/niche_check.spv"));
 
 pub const ROCK_PASS: &str = "geology.rock";
 /// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).

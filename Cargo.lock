@@ -1969,6 +1969,7 @@ dependencies = [
  "serde_json",
  "stw-core-coords",
  "stw-materials",
+ "stw-procgen-core",
  "stw-render-core",
  "wgpu",
 ]

@@ -203,6 +203,16 @@ float qz_stair_comp(float3 n, float3 tread, float lean, QzIn i)
     return clamp(qz_light(n, i) / max(m, 1e-4), 0.5, 2.0);
 }
 
+// Index k modulo n (euclidean). The bed and joint phases are reduced in f64 modulo 64 of
+// their spacings at the camera (f32 precision), so the same point's phase moves by one period
+// when the camera crosses a reduction boundary: every index hashed from a phase is taken
+// modulo the cells per period, or its pattern would jump with the camera.
+int qz_wrap(int k, int n)
+{
+    int r = k % n;
+    return r < 0 ? r + n : r;
+}
+
 uint qz_hash(int k, uint salt)
 {
     uint h = uint(k) * 0x9e3779b1u ^ salt * 0x85ebca77u;
@@ -216,16 +226,24 @@ uint qz_hash(int k, uint salt)
 
 // Coverage of the open cracks along one joint phase u (in crack cells of spacing sp): one
 // crack per cell, centre and width from the cell's hash; the nearest of three cells.
-float qz_cracks(float u, float sp, uint salt, float fp)
+// hit = false: the coverage of a footprint fp by the cracks. hit = true (qz_niche): the share
+// of the nearest crack's width inside a root zone of width fp (1 when the zone holds it).
+float qz_cracks(float u, float sp, int period, uint salt, float fp, bool hit)
 {
     float k = floor(u);
     float cov = 0.0;
     for (int dk = -1; dk <= 1; dk++)
     {
-        uint h = qz_hash(int(k) + dk, salt);
+        uint h = qz_hash(qz_wrap(int(k) + dk, period), salt);
         float ctr = k + float(dk) + 0.15 + 0.7 * float(h & 0xffffu) / 65535.0;
         float wc = QZ_CR_W0 + QZ_CR_W1 * float(h >> 16u) / 65535.0;
-        cov = max(cov, qz_line(abs(u - ctr) * sp, wc, sp, fp));
+        float d = abs(u - ctr) * sp;
+        float c;
+        if (hit)
+            c = saturate((min(d + 0.5 * fp, 0.5 * wc) - max(d - 0.5 * fp, -0.5 * wc)) / min(fp, wc));
+        else
+            c = qz_line(d, wc, sp, fp);
+        cov = max(cov, c);
     }
     return cov;
 }
@@ -261,6 +279,24 @@ float qz_cr_steep(float3 nj, float3 n, float3 up)
     return qz_smooth(0.8, 0.93, c) * qz_smooth(0.5, 0.8, slope);
 }
 
+// The open cracks of both joint sets at a point (shared by the material and geology's
+// qz_niche, so the trees grow in the cracks the rock draws). q the planet-fixed lattice point,
+// ja and jb the joint phases (m), warp the 8 m warp noise at q, n the surface normal, fp the
+// footprint (m; with hit, the root zone, see qz_cracks). Returns (coverage along A, along B, weight of A, weight of B); the length
+// mask (32 m cells, mean 0.5) is returned in mc, B taking its complement.
+float4 qz_crack_terms(LatticePoint3 q, float ja, float jb, float3 n_ja, float3 n_jb, float3 n, float3 up, float warp, float fp, bool hit, out float mc)
+{
+    int3 blk = q.p >> 15;
+    uint sblk = qz_hash(blk.x * 73856093 ^ blk.y * 19349663 ^ blk.z * 83492791, 0x1f2bu);
+    mc = 0.5 + 0.5 * clamp(2.5 * qz_noise(q, 13u, QZ_SLOT_CRMASK).x, -1.0, 1.0);
+    mc = lerp(0.5, mc, qz_w(64.0, fp));
+    float sa = qz_cr_steep(n_ja, n, up);
+    float sb = qz_cr_steep(n_jb, n, up);
+    float ca = sa > 0.0 ? qz_cracks(ja / QZ_CRA + 0.08 * warp, QZ_CRA, 16, sblk ^ 0x4c3bu, fp, hit) : 0.0;
+    float cb = sb > 0.0 ? qz_cracks(jb / QZ_CRB + 0.08 * warp, QZ_CRB, 32, sblk ^ 0x7a91u, fp, hit) : 0.0;
+    return float4(ca, cb, sa, sb);
+}
+
 QzOut quartzite_eval(QzIn i)
 {
     QzOut o;
@@ -275,9 +311,9 @@ QzOut quartzite_eval(QzIn i)
     float k = floor(u);
     float fu = u - k;
     float wb = (i.off & QZ_OFF_BEDS) != 0u ? 0.0 : qz_w(QZ_BED, fp);
-    float tone = (float(qz_hash(int(k), 0x5157u) >> 8u) / 8388607.5 - 1.0) * QZ_BED_TONE;
+    float tone = (float(qz_hash(qz_wrap(int(k), 64), 0x5157u) >> 8u) / 8388607.5 - 1.0) * QZ_BED_TONE;
     float kp = floor(s / QZ_PKG);
-    float tp = (float(qz_hash(int(kp), 0x9a3du) >> 8u) / 8388607.5 - 1.0) * QZ_PKG_TONE;
+    float tp = (float(qz_hash(qz_wrap(int(kp), 8), 0x9a3du) >> 8u) / 8388607.5 - 1.0) * QZ_PKG_TONE;
     // The packages' angle on a face comes from the bed dip, which is still a guess (30 deg),
     // and from 2 km on they drew diagonal stripes across whole faces where the photo shows
     // joints and chutes. The caller fades them out with distance until the dip is measured.
@@ -285,8 +321,8 @@ QzOut quartzite_eval(QzIn i)
     float lum = (1.0 + wb * tone) * (1.0 + wpk * tp);
     // steps: 12 m packages (risers leaning back about 12 deg, blocks between the major
     // joints), the 1.5 m beds within them (blocks between the joints), each faded by footprint
-    uint bpk = qz_hash(int(floor(i.ja / QZ_MJA)) * 7919 + int(floor(i.jb / QZ_MJB)), 0x6b1du) ^ qz_hash(int(kp), 0x11u);
-    uint bbd = qz_hash(int(floor(i.ja / QZ_JA)) * 7919 + int(floor(i.jb / QZ_JB)), 0x2c7fu) ^ qz_hash(int(k), 0x23u);
+    uint bpk = qz_hash(qz_wrap(int(floor(i.ja / QZ_MJA)), 8) * 7919 + qz_wrap(int(floor(i.jb / QZ_MJB)), 16), 0x6b1du) ^ qz_hash(qz_wrap(int(kp), 8), 0x11u);
+    uint bbd = qz_hash(qz_wrap(int(floor(i.ja / QZ_JA)), 64) * 7919 + qz_wrap(int(floor(i.jb / QZ_JB)), 64), 0x2c7fu) ^ qz_hash(qz_wrap(int(k), 64), 0x23u);
     float3 n_pkg = qz_stairs(i.n_geo, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1);
     n_pkg = normalize(lerp(i.n_geo, n_pkg, wpk));
     float3 n_st = qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05);
@@ -301,7 +337,7 @@ QzOut quartzite_eval(QzIn i)
     float wbk = (i.off & QZ_OFF_BLOCKS) != 0u ? 0.0 : qz_w(QZ_BLK, fp);
     if (wbk > 0.0)
     {
-        uint hb = qz_hash(int(floor(i.ja / QZ_CRA)) * 7919 + int(floor(i.jb / QZ_CRB)) * 104729 + int(floor(i.bed / 6.0)), 0x3b5du);
+        uint hb = qz_hash(qz_wrap(int(floor(i.ja / QZ_CRA)), 16) * 7919 + qz_wrap(int(floor(i.jb / QZ_CRB)), 32) * 104729 + qz_wrap(int(floor(i.bed / 6.0)), 16), 0x3b5du);
         float t1 = (float(hb & 0xffffu) / 32767.5 - 1.0) * QZ_BLK_TILT;
         float t2 = (float(hb >> 16u) / 32767.5 - 1.0) * QZ_BLK_TILT;
         float3 nm = o.n_macro;
@@ -356,14 +392,9 @@ QzOut quartzite_eval(QzIn i)
     // hashes, wiggled by the 8 m warp, present along half its length (32 m mask cells, mean
     // 0.5; B takes the mask's complement). The phases repeat every 128 and 224 m (reduced in
     // f64 for f32 precision), so the hashes also take the planet-fixed 128 m block.
-    int3 blk = i.q.p >> 15;
-    uint sblk = qz_hash(blk.x * 73856093 ^ blk.y * 19349663 ^ blk.z * 83492791, 0x1f2bu);
-    float mc = 0.5 + 0.5 * clamp(2.5 * qz_noise(i.q, 13u, QZ_SLOT_CRMASK).x, -1.0, 1.0);
-    mc = lerp(0.5, mc, qz_w(64.0, fp));
-    float sa = qz_cr_steep(i.n_ja, i.n_geo, i.up);
-    float sb = qz_cr_steep(i.n_jb, i.n_geo, i.up);
-    float ca = sa > 0.0 ? qz_cracks(i.ja / QZ_CRA + 0.08 * warp, QZ_CRA, sblk ^ 0x4c3bu, fp) : 0.0;
-    float cb = sb > 0.0 ? qz_cracks(i.jb / QZ_CRB + 0.08 * warp, QZ_CRB, sblk ^ 0x7a91u, fp) : 0.0;
+    float mc;
+    float4 ct = qz_crack_terms(i.q, i.ja, i.jb, i.n_ja, i.n_jb, i.n_geo, i.up, warp, fp, false, mc);
+    float ca = ct.x, cb = ct.y, sa = ct.z, sb = ct.w;
     // darkness from the slot's shading at the current sun (shadowed openings read near black)
     float da_c = qz_crack_dark(i.n_ja, i);
     float db_c = qz_crack_dark(i.n_jb, i);
