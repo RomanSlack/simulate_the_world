@@ -2,7 +2,7 @@
 id: geology-0006
 layer: geology
 title: Calibrated sub-cell rock exposure (lidar bare vs canopy, fitted P(bare) elsewhere)
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: geology/0006-subcell-exposure
 claimed_at: 2026-12-12
