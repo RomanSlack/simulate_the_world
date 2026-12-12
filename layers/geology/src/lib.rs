@@ -45,6 +45,10 @@ pub const ROCK: ResourceId = ResourceId::Shared("geology.rock");
 pub const ROCK_ALBEDO: ResourceId = ResourceId::Shared("geology.rock_albedo");
 /// Rgba16Float: the rock's shading normal (ECEF axes) where `ROCK_ALBEDO`.w is 1.
 pub const ROCK_NORMAL: ResourceId = ResourceId::Shared("geology.rock_normal");
+/// Rgba16Float: the rest's albedo ratio (ADR 0025 decision 8: shrub, grass and soil patches,
+/// mean 1 over the rest), written by the rock pass wherever `ROCK`'s cell fraction is above 0
+/// when [`Geology::rest`] is set (prototype, off by default); read it only then.
+pub const REST_ALBEDO: ResourceId = ResourceId::Shared("geology.rest_albedo");
 
 /// Regional attitude of the quartzite beds and joints (Mount Olympus, Wasatch Range):
 /// anchor (geodetic lat, lon in degrees, height in m) and azimuths in degrees from north.
@@ -94,9 +98,9 @@ pub struct RockField {
     pub masks: Vec<u32>,
     /// Per page slot: first word of its lidar cover page in `cover` (`u32::MAX` none).
     pub cover_base: Vec<u32>,
-    /// Lidar tree cover (ADR 0025 decision 7), 1024 words per page: the u8 code of cell
-    /// (ci, cj) of the page is byte (cj * 64 + ci) & 3 of word (cj * 64 + ci) >> 2; 0 not
-    /// measured, else cover (code - 1) / 254.
+    /// Lidar cover (ADR 0025 decisions 7 and 8), 2048 words per page: the u16 code of cell
+    /// (ci, cj) of the page is half (cj * 64 + ci) & 1 of word (cj * 64 + ci) >> 1. Low byte:
+    /// 0 not measured, else tree cover (code - 1) / 254; high byte: shrub share of the ground / 255.
     pub cover: Vec<u32>,
     /// Per lithology: rock albedo end member (linear rgb), w 1 where measured. Slot 0 (lithology
     /// "none", no rock) holds the conifer canopy end member of rest class 1.
@@ -236,21 +240,21 @@ impl RockField {
         let mut cover = Vec::new();
         if let Some(file) = idx["cover"]["file"].as_str() {
             let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
-            if bytes.len() < 12 || &bytes[..8] != b"STWRCV01" {
+            if bytes.len() < 12 || &bytes[..8] != b"STWRCV02" {
                 return Err(format!("{file}: bad header"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
             let n = u(8) as usize;
-            if bytes.len() != 12 + 16 * n + n * PAGE * PAGE {
+            if bytes.len() != 12 + 16 * n + n * 2 * PAGE * PAGE {
                 return Err(format!("{file}: bad size"));
             }
             for k in 0..n {
                 let e = 12 + 16 * k;
                 let key = (u(e) as usize, u(e + 4), u(e + 8), u(e + 12));
                 if let Some(&slot) = slot_of.get(&key) {
-                    let off = 12 + 16 * n + k * PAGE * PAGE;
+                    let off = 12 + 16 * n + k * 2 * PAGE * PAGE;
                     cover_base[slot as usize] = cover.len() as u32;
-                    cover.extend(bytes[off..off + PAGE * PAGE].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+                    cover.extend(bytes[off..off + 2 * PAGE * PAGE].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
                 }
             }
         }
@@ -271,8 +275,9 @@ impl RockField {
         (s != u32::MAX).then(|| self.cells[s as usize * PAGE * PAGE + (cj as usize % PAGE) * PAGE + ci as usize % PAGE])
     }
 
-    /// Lidar tree cover of cell (ci, cj) at `level` (ADR 0025 decision 7), if measured.
-    pub fn cover(&self, level: usize, face: u32, ci: u32, cj: u32) -> Option<f32> {
+    /// Lidar tree cover of cell (ci, cj) at `level` (ADR 0025 decision 7) and the shrub share
+    /// of its ground (decision 8), if measured.
+    pub fn cover(&self, level: usize, face: u32, ci: u32, cj: u32) -> Option<(f32, f32)> {
         let l = self.levels.get(level)?.as_ref()?;
         if l.face != face {
             return None;
@@ -287,8 +292,8 @@ impl RockField {
             return None;
         }
         let k = (cj as usize % PAGE) * PAGE + ci as usize % PAGE;
-        let code = (self.cover[b as usize + k / 4] >> (8 * (k % 4))) & 255;
-        (code > 0).then(|| (code - 1) as f32 / 254.0)
+        let code = (self.cover[b as usize + k / 2] >> (16 * (k % 2))) & 0xFFFF;
+        (code & 255 > 0).then(|| ((code & 255) as f32 - 1.0) / 254.0).map(|t| (t, (code >> 8) as f32 / 255.0))
     }
 
     /// GPU tables: per level 0..=32 (face, pi0, pj0, npi, npj, slot_base) and the slots.
@@ -408,6 +413,9 @@ pub struct Geology {
     pub flat: bool,
     /// The quartzite material on rock (`geology.rock_albedo`, `geology.rock_normal`).
     pub material: bool,
+    /// The rest mosaic (`geology.rest_albedo`, ADR 0025 decision 8), a prototype: off unless
+    /// `STW_REST=1`. Off, the texture is neither written nor read (consumers test this flag).
+    pub rest: bool,
 }
 
 fn buffer_init(gpu: &GpuContext, label: &str, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -473,7 +481,7 @@ impl Geology {
                 texture_binding_view_dimension: None,
             }),
         );
-        for (id, label) in [(ROCK_ALBEDO, "geology.rock_albedo"), (ROCK_NORMAL, "geology.rock_normal")] {
+        for (id, label) in [(ROCK_ALBEDO, "geology.rock_albedo"), (ROCK_NORMAL, "geology.rock_normal"), (REST_ALBEDO, "geology.rest_albedo")] {
             graph.import_texture(
                 id,
                 gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -491,7 +499,7 @@ impl Geology {
         }
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(MaterialPass { shared: shared.clone(), bind: None }));
-        Geology { shared, end_members: field.end_members, flat: false, material: true }
+        Geology { shared, end_members: field.end_members, flat: false, material: true, rest: std::env::var("STW_REST").is_ok_and(|v| v == "1") }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
@@ -536,7 +544,7 @@ impl Geology {
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
         let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
-        f.mat_on = [self.material as u32, off, 0, 0];
+        f.mat_on = [self.material as u32, off, self.rest as u32, 0];
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
@@ -556,7 +564,7 @@ fn b(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 
 impl Pass for RockPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK], max_dispatches: 1 }
+        PassDesc { name: ROCK_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, TERRAIN_NORMAL], writes: &[ROCK, REST_ALBEDO], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -578,6 +586,7 @@ impl Pass for RockPass {
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     b(13, &sh.cover_base),
+                    wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(r.view(REST_ALBEDO)) },
                     b(14, &sh.cover),
                 ],
             });
@@ -631,15 +640,118 @@ impl Pass for MaterialPass {
 mod tests {
     use super::*;
 
-    /// Lidar cover codes (ADR 0025 decision 7): byte k & 3 of word k >> 2, 0 not measured,
-    /// cover (code - 1) / 254; pages without a cover page read as not measured.
+    // CPU twin of rock.slang's rest mosaic (ADR 0025 decision 8), for its area mean.
+    fn hash3(a: u32, b: u32, c: u32) -> u32 {
+        let mut h = a.wrapping_mul(0x8da6b343) ^ b.wrapping_mul(0xd8163841) ^ c.wrapping_mul(0xcb1ab31f);
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x2c1b3c6d);
+        h ^= h >> 12;
+        h = h.wrapping_mul(0x297a2d39);
+        h ^= h >> 15;
+        h
+    }
+    fn rest_value3(key: [u32; 3], level: u32) -> [f32; 3] {
+        let sh = 32 - level;
+        let (gx, gy) = (key[1] >> sh, key[2] >> sh);
+        let t = |v: u32| {
+            let t = ((v >> (sh - 8)) & 255) as f32 / 256.0;
+            t * t * (3.0 - 2.0 * t)
+        };
+        let (tx, ty) = (t(key[1]), t(key[2]));
+        let fl = (key[0] | (level << 3)) ^ 0x100;
+        let h = [hash3(fl, gx, gy), hash3(fl, gx.wrapping_add(1), gy), hash3(fl, gx, gy.wrapping_add(1)), hash3(fl, gx.wrapping_add(1), gy.wrapping_add(1))];
+        std::array::from_fn(|c| {
+            let v = |k: usize| ((h[k] >> [22, 12, 2][c]) & 1023) as f32;
+            let a = v(0) + (v(1) - v(0)) * tx;
+            let b = v(2) + (v(3) - v(2)) * tx;
+            (a + (b - a) * ty) / 511.5 - 1.0
+        })
+    }
+    const SHRUB: [f32; 3] = [0.039, 0.048, 0.026];
+    const GRASS: [f32; 3] = [0.142, 0.104, 0.082];
+    const SOIL: [f32; 3] = [0.20, 0.17, 0.13];
+    const GRASS_SHARE: f32 = 0.65;
+    fn rest_mean(s: f32, ch: usize) -> f32 {
+        s * SHRUB[ch] + (1.0 - s) * (GRASS_SHARE * GRASS[ch] + (1.0 - GRASS_SHARE) * SOIL[ch])
+    }
+    fn rest_tone(face: u32, g: (i32, i32), s: f32, ch: usize) -> f32 {
+        let h = hash3(face ^ 0x5bd1e995, g.0 as u32, g.1 as u32);
+        let u = (h >> 8) as f32 / 16777216.0;
+        let j = 0.85 + 0.3 * (h & 255) as f32 / 255.0;
+        let cut = s + (1.0 - s) * GRASS_SHARE;
+        j * if u < s { SHRUB[ch] } else if u < cut { GRASS[ch] } else { SOIL[ch] }
+    }
+    /// The ratio at footprints under half a patch (alpha = beta = 1), all three channels.
+    fn rest_ratio_near(key: [u32; 3], fp: f32, s: f32) -> [f32; 3] {
+        let nz = rest_value3(key, 19);
+        let sc = (s + nz[2] * s.min(1.0 - s)).clamp(0.0, 1.0);
+        let sh = 32 - 21;
+        let amp = 0.6 * (1u32 << sh) as f32;
+        let w = ((nz[0] * amp) as i32, (nz[1] * amp) as i32);
+        let q = ((key[1] as i32).wrapping_add(w.0), (key[2] as i32).wrapping_add(w.1));
+        let g = (q.0 >> sh, q.1 >> sh);
+        let m = (1u32 << sh) - 1;
+        let fr = ((q.0 as u32 & m) as f32 / (m + 1) as f32, (q.1 as u32 & m) as f32 / (m + 1) as f32);
+        let dm = (fr.0.min(1.0 - fr.0) * 4.77, fr.1.min(1.0 - fr.1) * 4.77);
+        let a = ((0.5 - dm.0 / fp).clamp(0.0, 1.0), (0.5 - dm.1 / fp).clamp(0.0, 1.0));
+        let nb = (if fr.0 < 0.5 { -1 } else { 1 }, if fr.1 < 0.5 { -1 } else { 1 });
+        std::array::from_fn(|ch| {
+            let t = (1.0 - a.0 - a.1) * rest_tone(key[0], g, sc, ch)
+                + a.0 * rest_tone(key[0], (g.0 + nb.0, g.1), sc, ch)
+                + a.1 * rest_tone(key[0], (g.0, g.1 + nb.1), sc, ch);
+            t / rest_mean(s, ch)
+        })
+    }
+
+    /// The rest mosaic keeps the rest's measured colour as its area mean (rule 4), and its
+    /// shrub share is the requested one, at several shares.
+    #[test]
+    fn rest_mosaic_mean() {
+        let mut x = 0x2545f491u32;
+        let mut rnd = || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
+        };
+        for s in [0.1f32, 0.35, 0.7] {
+            let n = 400_000;
+            let mut acc = [0f64; 3];
+            let mut shrub = 0u32;
+            for _ in 0..n {
+                // a 25 km x 25 km area of face 2 (2^22 finest units per level-10 cell, about 9.8 km)
+                let key = [2u32, 0x6000_0000 + (rnd() & 0x00ff_ffff) * 2, 0x3000_0000 + (rnd() & 0x00ff_ffff) * 2];
+                let r = rest_ratio_near(key, 0.3, s);
+                for ch in 0..3 {
+                    acc[ch] += r[ch] as f64;
+                }
+                // shrub tones are at most 0.045 in B4, grass and soil at least 0.12
+                if r[0] * rest_mean(s, 0) < 0.07 {
+                    shrub += 1;
+                }
+            }
+            for (ch, a) in acc.iter().enumerate() {
+                let m = a / n as f64;
+                assert!((m - 1.0).abs() < 0.02, "share {s} channel {ch}: mean ratio {m}");
+            }
+            let sh = shrub as f64 / n as f64;
+            assert!((sh - s as f64).abs() < 0.03, "share {s}: shrub area {sh}");
+        }
+    }
+
+    /// Lidar cover codes (ADR 0025 decisions 7 and 8): u16 k of the page, low byte 0 not
+    /// measured, else tree cover (code - 1) / 254, high byte the shrub share x 255; pages
+    /// without a cover page read as not measured.
     #[test]
     fn cover_decode() {
-        let mut bytes = vec![0u8; 2 * PAGE * PAGE];
-        bytes[3 * PAGE + 5] = 1; // cover 0
-        bytes[3 * PAGE + 6] = 128; // cover 127 / 254
-        bytes[PAGE * PAGE + 7] = 255; // second page slot has no cover page
-        let words: Vec<u32> = bytes[..PAGE * PAGE].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+        let mut bytes = vec![0u8; 4 * PAGE * PAGE];
+        bytes[2 * (3 * PAGE + 5)] = 1; // cover 0
+        bytes[2 * (3 * PAGE + 5) + 1] = 255; // shrub share 1
+        bytes[2 * (3 * PAGE + 6)] = 128; // cover 127 / 254
+        bytes[2 * (3 * PAGE + 6) + 1] = 51; // shrub share 0.2
+        bytes[2 * (3 * PAGE + 4) + 1] = 99; // shrub byte without a measured cover: not measured
+        bytes[2 * PAGE * PAGE + 7] = 255; // second page slot has no cover page
+        let words: Vec<u32> = bytes[..2 * PAGE * PAGE].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         let field = RockField {
             dir: PathBuf::new(),
             levels: {
@@ -655,8 +767,8 @@ mod tests {
             end_members: [[0.0; 4]; 9],
         };
         let (ci, cj) = (10 * PAGE as u32, 20 * PAGE as u32 + 3);
-        assert_eq!(field.cover(18, 4, ci + 5, cj), Some(0.0));
-        assert_eq!(field.cover(18, 4, ci + 6, cj), Some(127.0 / 254.0));
+        assert_eq!(field.cover(18, 4, ci + 5, cj), Some((0.0, 1.0)));
+        assert_eq!(field.cover(18, 4, ci + 6, cj), Some((127.0 / 254.0, 0.2)));
         assert_eq!(field.cover(18, 4, ci + 4, cj), None);
         assert_eq!(field.cover(18, 4, ci + PAGE as u32 + 7, 20 * PAGE as u32), None);
         assert_eq!(field.cover(18, 3, ci + 5, cj), None);

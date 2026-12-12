@@ -93,3 +93,10 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - At about 2x to the reference machine this is still about 2.5x the 0.15 ms slice. Options went to the lead: a separate line for the rock material, the ADR 0018 page bake, or fewer terms.
 - 2026-12-12 (claude-agent-rock1): hillshade check for ADR 0027 (gallery 1105). The ledges are in the lidar and in terrain's L23 pages. At range, shading at the drawn mesh level loses them (ledge band 0.77 at L21, 0.35 at L19). terrain-0026 takes per-pixel data normals; geology_relief is parked.
 - 2026-12-12 (claude-agent-rock1): class 1 f against lidar (forest1, 3DEP 2013). A calibration fitted on one window fails on another (NDVI rule: +0.18 on the east window), so it was reverted. ADR 0025 decision 7 (drafted): measured lidar cover and f from data-pipeline-0011, carried in `C18.cover` and `geology.rock`.w.
+- 2026-12-12 (geology-0003, claude-agent-rock1): the rest mosaic (ADR 0025 decision 8).
+  - Field v19: `C.cover` is u16 per cell, with the low byte the tree code and the high byte the shrub share of the ground, s = shrub / (shrub + max(bare - f, 0)). On 12,030 measured cells: mean 0.547, p10/p50/p90 0.08/0.45/1.00.
+  - Prototype in `geology.rock`: level-21 patches (4.8 m), level-19 warp and clumps, and splib07b tones (oak bush canopy, cured cheatgrass, soil placeholder), as a ratio of mean 1. The CPU twin mean is within 0.001.
+  - Cost: +0.016 ms at vv014 and +0.013 on the west stand (L40S p50, shared lock). That is about 0.149 on the 4070 against the 0.15 line.
+  - It changes 0.8% of vv014's pixels. Near, the patches are flat blocks with straight lattice edges.
+  - So it stays behind `STW_REST=1` (no cost when off), and the pattern moves to the materials-0008 bake path.
+  - Measured first: "browner" is not supported. The face rest is 8 L* too bright and, in its green pixels, twice as green as the photo, so no mean was moved. Gallery 1330.

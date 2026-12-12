@@ -30,7 +30,7 @@ struct ResolveParams
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
-    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
+    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug); z: 1 reads geology.rest_albedo (STW_REST=1)
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
 };
 
@@ -65,6 +65,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(25, 0)]] Texture2D<float4> rest_albedo;   // geology.rest_albedo: the rest's albedo ratio (mean 1) where rock_unmix is valid
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
@@ -171,6 +172,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
             }
             c *= clamp(mix.a_rest / rho, 0.0, 4.0);
+            if (rp.rock.z > 0.5)
+                c *= rest_albedo.Load(int3(px, 0)).rgb; // ADR 0025 decision 8 (prototype): shrub, grass and soil patches
             if (rp.rock.y > 1.5) // --rock-debug coverage: dithered cover (r) and fraction (g), counted offline
             {
                 uint hsh = (uint(px.x) * 73856093u) ^ (uint(px.y) * 19349663u);

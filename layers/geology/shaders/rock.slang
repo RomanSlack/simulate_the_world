@@ -51,7 +51,7 @@ struct RockFrame
     float4 up0;             // vertical at the anchor (streaks run along it)
     float4 anchor_rel;      // camera - anchor (m, ECEF axes)
     int4 anchor_q;          // anchor in 2^-8 m units
-    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*)
+    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*); z: 1 the rest mosaic
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
@@ -78,7 +78,8 @@ static const float NEAR_KEY_M = 1500.0;
 // on the L40S even with every pixel returning early (2026-12-12; per-thread copy, presumably)
 [[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
 [[vk::binding(13, 0)]] StructuredBuffer<uint> rock_cover_base; // per page slot: first word of its lidar cover page, or NO_SLOT
-[[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 1024 words per page: u8 code of cell k at byte k & 3 of word k >> 2; 0 not measured, else 1 + 254 tree cover
+[[vk::binding(14, 0)]] StructuredBuffer<uint> rock_cover;      // 2048 words per page: u16 code of cell k at half k & 1 of word k >> 1; low byte 0 not measured, else 1 + 254 tree cover; high byte 255 x the shrub share of the ground
+[[vk::binding(15, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_rest_albedo; // geology.rest_albedo (decision 8)
 [[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
@@ -275,36 +276,36 @@ uint cover_code(uint level, uint face, int ci, int cj)
     if (b == NO_SLOT)
         return 0u;
     uint k = (uint(cj) & 63u) * 64u + (uint(ci) & 63u);
-    return (rock_cover[b + (k >> 2u)] >> ((k & 3u) * 8u)) & 255u;
+    return (rock_cover[b + (k >> 1u)] >> ((k & 1u) * 16u)) & 0xFFFFu;
 }
 
-// Measured tree cover at finest (i, j) on `level` (ADR 0025 decision 7), or -1 where the
-// point's own cell is not measured: bilinear between cell centres over the measured cells
-// only (weights renormalised), so crowns never straddle a cover step inside the lidar area
-// and the lidar edge is a whole-cell switch.
-float cover_sample(uint level, uint face, uint2 ij)
+// Measured tree cover (x, ADR 0025 decision 7) and shrub share of the ground (y, decision 8)
+// at finest (i, j) on `level`, or x = -1 where the point's own cell is not measured: bilinear
+// between cell centres over the measured cells only (weights renormalised), so crowns never
+// straddle a cover step inside the lidar area and the lidar edge is a whole-cell switch.
+float2 cover_sample(uint level, uint face, uint2 ij)
 {
     uint sh = 32u - level;
     int2 ci = int2(ij >> sh);
-    if (cover_code(level, face, ci.x, ci.y) == 0u)
-        return -1.0;
+    if ((cover_code(level, face, ci.x, ci.y) & 255u) == 0u)
+        return float2(-1.0, 0.0);
     float2 fr = float2((ij >> (sh - 8u)) & 255u) / 256.0;
     int2 b = ci + int2(fr.x < 0.5 ? -1 : 0, fr.y < 0.5 ? -1 : 0);
     float2 t = fr + float2(fr.x < 0.5 ? 0.5 : -0.5, fr.y < 0.5 ? 0.5 : -0.5);
-    float acc = 0.0;
+    float2 acc = float2(0.0, 0.0);
     float wsum = 0.0;
     [unroll] for (uint k = 0u; k < 4u; k++)
     {
         int2 q = b + int2(int(k & 1u), int(k >> 1u));
         float w = ((k & 1u) != 0u ? t.x : 1.0 - t.x) * ((k >> 1u) != 0u ? t.y : 1.0 - t.y);
         uint c = cover_code(level, face, q.x, q.y);
-        if (c != 0u && w > 0.0)
+        if ((c & 255u) != 0u && w > 0.0)
         {
-            acc += w * float(c - 1u) / 254.0;
+            acc += w * float2(float((c & 255u) - 1u) / 254.0, float(c >> 8u) / 255.0);
             wsum += w;
         }
     }
-    return wsum > 0.0 ? acc / wsum : -1.0;
+    return wsum > 0.0 ? acc / wsum : float2(-1.0, 0.0);
 }
 
 // Margin (degrees) of sub-cell (x, y), 0 <= x, y < 16: (u - 7.5) MARGIN_STEP, > 0 is rock.
@@ -499,9 +500,100 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         m = lerp(own, c.f, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
     }
     // w: 1 field without measured cover, (1 + round(253 cover)) / 255 measured (decision 7)
-    float cv = cover_sample(lok, key.x, key.yz);
-    float w = cv >= 0.0 ? (1.0 + round(253.0 * saturate(cv))) / 255.0 : 1.0;
+    float2 cv = cover_sample(lok, key.x, key.yz);
+    float w = cv.x >= 0.0 ? (1.0 + round(253.0 * saturate(cv.x))) / 255.0 : 1.0;
     out_rock.Store(px, float4(m, c.f, float(c.lith) / 255.0, w));
+    // the rest mosaic where rock_unmix is valid (f > 0): every pixel the resolve reads
+    // (mat_on.z: the prototype is on, STW_REST=1)
+    if (c.f > 0.0 && F.mat_on.z != 0u)
+    {
+        float3 r = float3(1.0, 1.0, 1.0);
+        if ((F.mat_on.y & REST_OFF) == 0u && m < 1.0)
+        {
+            r = rest_ratio(key, fp, cv.x >= 0.0 ? cv.y : REST_SHRUB_DEFAULT);
+        }
+        out_rest_albedo.Store(px, float4(r, 1.0));
+    }
+}
+
+// ---- The rest mosaic (ADR 0025 decision 8, prototype) ----
+// The rest of a rock cell (the ground that is not bare rock) is a planet-fixed patch mosaic of
+// shrub, cured grass and soil, as an albedo ratio of mean 1 over the rest's measured colour
+// (rule 4: the cell keeps rho). Patches on the level-21 lattice of the cube face (4.8 m),
+// boundaries warped by level-19 value noise (19 m) and antialiased over the footprint; the
+// shrub share is moved by level-19 clumps (s + v min(s, 1 - s), mean s). Each patch's class is
+// its uniform hash against the shares, so the patches' area shares are the shares.
+// Tones: USGS splib07b (Kokaly et al. 2017, doi:10.5066/F7RR1WDJ), Sentinel-2 B4 / B3 / B2.
+static const float3 REST_SHRUB = float3(0.039, 0.048, 0.026); // oak bush canopy (CA01-QUDU 1 to 3, mean)
+static const float3 REST_GRASS = float3(0.142, 0.104, 0.082); // cured cheatgrass, field (ANPC1)
+static const float3 REST_SOIL = float3(0.20, 0.17, 0.13);     // PLACEHOLDER: soil / gravel, to be replaced by a measured spectrum
+static const float REST_GRASS_SHARE = 0.65;                   // PLACEHOLDER: grass share of the non-shrub ground
+static const float REST_SHRUB_DEFAULT = 0.35;                 // PLACEHOLDER: shrub share where lidar did not measure
+static const uint REST_LEVEL = 21u;                           // patch lattice (4.77 m)
+static const float REST_PATCH_M = 4.77;
+static const uint REST_OFF = 256u;                            // mat_on.y: no rest pattern (ratio 1, still stored)
+
+// Three value noises in [-1, 1] on the lattice of `level` from one set of four lattice hashes
+// (10 bits each: x warp, y warp, clump), a third of three value_noise calls.
+float3 rest_value3(uint3 key, uint level)
+{
+    uint sh = 32u - level;
+    uint2 g = key.yz >> sh;
+    float2 t = float2((key.yz >> (sh - 8u)) & 255u) / 256.0;
+    t = t * t * (3.0 - 2.0 * t);
+    uint fl = (key.x | (level << 3u)) ^ 0x100u; // above value_noise's level bits
+    uint h[4] = { hash3(fl, g.x, g.y), hash3(fl, g.x + 1u, g.y), hash3(fl, g.x, g.y + 1u), hash3(fl, g.x + 1u, g.y + 1u) };
+    float3 v[4];
+    [unroll] for (uint k = 0u; k < 4u; k++)
+        v[k] = float3(uint3(h[k] >> 22u, (h[k] >> 12u) & 1023u, (h[k] >> 2u) & 1023u));
+    return lerp(lerp(v[0], v[1], t.x), lerp(v[2], v[3], t.x), t.y) / 511.5 - 1.0;
+}
+
+float3 rest_mean(float s)
+{
+    return s * REST_SHRUB + (1.0 - s) * (REST_GRASS_SHARE * REST_GRASS + (1.0 - REST_GRASS_SHARE) * REST_SOIL);
+}
+
+// tone of patch g (face lattice at REST_LEVEL) at shrub share s: its class tone times a
+// per-patch jitter of mean 1 (0.85 to 1.15)
+float3 rest_tone(uint face, int2 g, float s)
+{
+    uint h = hash3(face ^ 0x5bd1e995u, uint(g.x), uint(g.y));
+    float u = float(h >> 8u) / 16777216.0;
+    float j = 0.85 + 0.3 * float(h & 255u) / 255.0;
+    float g_cut = s + (1.0 - s) * REST_GRASS_SHARE;
+    float3 t = u < s ? REST_SHRUB : (u < g_cut ? REST_GRASS : REST_SOIL);
+    return t * j;
+}
+
+// albedo ratio of the rest at key (finest face coordinates), footprint fp (m), shrub share s
+float3 rest_ratio(uint3 key, float fp, float s)
+{
+    float3 e0 = rest_mean(s);
+    float beta = saturate(2.0 - 2.0 * fp / (4.0 * REST_PATCH_M)); // clumps fade out past 2 patches
+    if (beta <= 0.0)
+        return float3(1.0, 1.0, 1.0);
+    float3 nz = rest_value3(key, 19u);
+    float sc = clamp(s + nz.z * min(s, 1.0 - s), 0.0, 1.0);
+    float3 ec = rest_mean(sc);
+    float alpha = saturate(2.0 - 2.0 * fp / REST_PATCH_M);         // patches fade out past half a patch to one
+    float3 t = ec;
+    if (alpha > 0.0)
+    {
+        uint sh = 32u - REST_LEVEL;
+        float amp = 0.6 * float(1u << sh);
+        int2 w = int2(nz.xy * amp);
+        int2 q = int2(key.yz) + w; // wraps like the key
+        int2 g = q >> int(sh);
+        float2 fr = float2(uint2(q) & ((1u << sh) - 1u)) / float(1u << sh);
+        float2 dm = min(fr, 1.0 - fr) * REST_PATCH_M;
+        float2 a = saturate(0.5 - dm / max(fp, 1e-3)); // box footprint over the nearest edges
+        int2 nb = int2(fr.x < 0.5 ? -1 : 1, fr.y < 0.5 ? -1 : 1);
+        float3 tp = (1.0 - a.x - a.y) * rest_tone(key.x, g, sc) + a.x * rest_tone(key.x, g + int2(nb.x, 0), sc)
+            + a.y * rest_tone(key.x, g + int2(0, nb.y), sc);
+        t = lerp(ec, tp, alpha);
+    }
+    return lerp(float3(1.0, 1.0, 1.0), t / e0, beta);
 }
 
 // geology.rock_material: the quartzite material on rock pixels. A pass of its own: with the
