@@ -34,4 +34,7 @@ Cumulus seen from above (gallery 1192, clouds-0015) cast no shadows on the groun
   - **Open.**
     - Edge softness at 15:00: 9 px median, against about 2 px physical. This is the near-cascade decision.
     - Golden-hour texel error: 12% of points over 0.02 (step aliasing on long slant paths).
-    - Shadowed terrain is 3.4% of sunlit radiance, too dark. That is the app's sky term, outside clouds.
+    - Shade level (lead OK for cross-layer). The 3.4% was a measurement error (sRGB inverse on a DoRF still); the true clear-sky fill was 9.9%.
+      - Added `clouds.sky` (the cloudy-sky irradiance ratio, Berg et al. 2011): shaded over sunlit is now 13.8% at 15:00, inside the 10 to 20% range. Gallery 1482.
+      - Step two is clouds-0022.
+  - **Added:** `CloudState::set_field` for snapshot swaps (time-slider-0004). Fixed the teleport catch-up in clouds.shadow.

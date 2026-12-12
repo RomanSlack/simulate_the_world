@@ -275,7 +275,7 @@ pub struct CloudState {
     pub params: CloudParams,
     pub noise: Arc<CloudNoise>,
     pub field: CloudField,
-    uniform: Option<wgpu::Buffer>,
+    pub(crate) uniform: Option<wgpu::Buffer>,
     prev: Option<Prev>,
     /// The clipmap's planner, bake pipeline and uniform (created by `cloud_passes`).
     pub clipmap: Option<Clipmap>,
@@ -291,6 +291,15 @@ pub struct CloudState {
     /// Mapping of the published `clouds.sun_transmittance` (ADR 0037; None until the first
     /// build completes). Pass it to lighting-gi's `SunFrame::cloud`.
     pub sun_map: Option<crate::shadow::SunMapping>,
+    /// Cloudy over clear sky irradiance at the camera, per channel, smoothed over
+    /// `sky::SMOOTH_S` (clouds.sky, clouds-0016; None until the first readback). Multiply the
+    /// clear-sky irradiance by it.
+    pub sky_ratio: Option<[f32; 3]>,
+    /// Bumped by `set_field`: passes that cache bind groups over the field's resources key
+    /// them on it (`bind_key`).
+    pub(crate) field_gen: u64,
+    /// `set_field` happened: the next frame drops every derived cache like `frame.reset`.
+    swap_reset: bool,
 }
 
 pub type SharedCloudState = Arc<Mutex<CloudState>>;
@@ -373,18 +382,40 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         d_near_m: 0.0,
         region_m: [None; 2],
         sun_map: None,
+        sky_ratio: None,
+        field_gen: 0,
+        swap_reset: false,
     }))
 }
 
+/// Key of a cached bind group over the field's resources: the graph's resource generation
+/// and the field generation (`CloudState::set_field`).
+pub(crate) fn bind_key(generation: u64, field_gen: u64) -> u64 {
+    generation ^ field_gen.rotate_left(32)
+}
+
 impl CloudState {
+    /// Replaces the cloud field (a new snapshot, for example a date change) without
+    /// rebuilding the passes. The next frame drops everything derived from the old field,
+    /// as a history reset does: the temporal history, the clipmap's planner (everything is
+    /// baked again), `clouds.sun_transmittance` (rebuilt in catch-up mode) and `sky_ratio`;
+    /// bind groups over the field's textures are rebuilt. The caller sets the matching
+    /// `frame.seconds_since_snapshot`.
+    pub fn set_field(&mut self, field: CloudField) {
+        self.field = field;
+        self.field_gen += 1;
+        self.swap_reset = true;
+    }
+
     /// Builds this frame's uniform and advances the history state (called once per frame by
     /// `clouds.march`).
     fn begin_frame(&mut self) -> CloudFrameGpu {
         let f = self.frame;
-        if f.reset {
+        if f.reset || self.swap_reset {
             self.prev = None;
             self.frames = 0;
             self.frame.reset = false;
+            self.swap_reset = false;
             if let Some(c) = &mut self.clipmap {
                 c.planner.reset();
             }
@@ -474,7 +505,7 @@ fn sampled_tex(binding: u32, visibility: wgpu::ShaderStages, filterable: bool) -
     }
 }
 
-fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
@@ -487,7 +518,7 @@ fn depth_view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() })
 }
 
-fn compute_pipeline(gpu: &GpuContext, label: &str, spirv: &[u8], entry: &str, layouts: &[&wgpu::BindGroupLayout]) -> wgpu::ComputePipeline {
+pub(crate) fn compute_pipeline(gpu: &GpuContext, label: &str, spirv: &[u8], entry: &str, layouts: &[&wgpu::BindGroupLayout]) -> wgpu::ComputePipeline {
     let module = gpu.shader_module(label, spirv);
     let pl = gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(label), bind_group_layouts: &layouts.iter().map(|l| Some(*l)).collect::<Vec<_>>(), immediate_size: 0 });
     gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -524,10 +555,11 @@ impl Pass for BakePass {
         st.gpu_frame = Some(g);
         let (_, _, h) = WGS84.ecef_to_geodetic(f.camera_ecef);
         let clip_settings = st.settings.clip;
+        let field_gen = st.field_gen;
         let CloudState { clipmap, field, .. } = st;
         if let Some(c) = clipmap.as_mut() {
             c.prepare(ctx.gpu, &clip_settings, f.camera_ecef, h, g.cam[2] as f64, field.shell_m, &field.cells);
-            if let Some((p, bg, wx, wy)) = c.dispatch_args(ctx.gpu, field, ctx.resources.view(CLIPMAP), ctx.generation) {
+            if let Some((p, bg, wx, wy)) = c.dispatch_args(ctx.gpu, field, ctx.resources.view(CLIPMAP), bind_key(ctx.generation, field_gen)) {
                 let mut e = ctx.compute();
                 e.set_pipeline(p);
                 e.set_bind_group(0, bg, &[]);
@@ -568,13 +600,13 @@ impl Pass for MarchPass {
         PassDesc { name: MARCH_PASS, kind: PassKind::Compute, reads: MARCH_READS, writes: MARCH_WRITES, max_dispatches: 2 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
-        let (g, size) = {
+        let (g, size, key) = {
             let st = self.state.lock().unwrap();
             let g = st.gpu_frame.expect("clouds.bake runs before clouds.march");
-            (g, (g.size[0], g.size[1]))
+            (g, (g.size[0], g.size[1]), bind_key(ctx.generation, st.field_gen))
         };
         let sparse = g.light2[1] > 1.5;
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+        if self.bind.as_ref().is_none_or(|b| b.0 != key) {
             let res = ctx.resources;
             let st = self.state.lock().unwrap();
             let dv = depth_view(res.texture(VIS_DEPTH));
@@ -592,7 +624,7 @@ impl Pass for MarchPass {
             entries.push(wgpu::BindGroupEntry { binding: 23, resource: tv(res.view(MARCH_FDEPTH)) });
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(MARCH_PASS), layout: &self.layout, entries: &entries });
             let ag = consumer_bind_group(ctx.gpu, res, &self.atmo_layout);
-            self.bind = Some((ctx.generation, bg, ag));
+            self.bind = Some((key, bg, ag));
         }
         let (_, bg, ag) = self.bind.as_ref().unwrap();
         let mut c = ctx.compute();
@@ -851,11 +883,12 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
     });
     let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
     let shadow = crate::shadow::ShadowPass::new(gpu, state.clone());
-    vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(reconstruct), Box::new(composite)]
+    let sky = crate::sky::SkyPass::new(gpu, state.clone());
+    vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(sky), Box::new(reconstruct), Box::new(composite)]
 }
 
 /// Names of the passes in `cloud_passes` order, for `FrameGraph::set_timing_group(name, TIMING_GROUP)`.
-pub const PASSES: [&str; 5] = [BAKE_PASS, crate::shadow::SHADOW_PASS, MARCH_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
+pub const PASSES: [&str; 6] = [BAKE_PASS, crate::shadow::SHADOW_PASS, MARCH_PASS, crate::sky::SKY_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
 
 #[cfg(test)]
 mod tests {

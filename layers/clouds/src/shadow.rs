@@ -140,6 +140,8 @@ pub struct ShadowPass {
     /// The completed build waiting to be copied to the published texture (next frame).
     pending: Option<Build>,
     published: Option<Build>,
+    /// `CloudState::field_gen` the bind groups were made for.
+    field_gen: u64,
 }
 
 fn map_texture(gpu: &GpuContext, label: &str, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -292,6 +294,7 @@ impl ShadowPass {
             partial_bind: None,
             build: None,
             pending: None,
+            field_gen: 0,
             published: None,
         }
     }
@@ -314,16 +317,23 @@ impl Pass for ShadowPass {
         let mut st = self.state.lock().unwrap();
         let f = st.frame;
         let shell = st.field.shell_m;
+        // history reset (path start, teleport, `set_field`): clouds.bake's begin_frame cleared
+        // frame.reset already; frames restarts at 1 on that frame
+        if st.frames <= 1 {
+            self.build = None;
+            self.pending = None;
+            self.published = None;
+            if st.field_gen != self.field_gen {
+                self.field_gen = st.field_gen;
+                self.bind = None;
+            }
+        }
         // Publish the build completed last frame (its mapping went to the app at the end of
         // that frame's record, so lighting reads both from this frame on).
         if let Some(b) = self.pending.take() {
             let front = ctx.resources.texture(SUN_TRANSMITTANCE).clone();
             ctx.encoder().copy_texture_to_texture(self.back.as_image_copy(), front.as_image_copy(), wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 });
             self.published = Some(b);
-        }
-        if f.reset {
-            self.build = None;
-            self.published = None;
         }
         let sun = f.sun_dir;
         if sun.length_squared() == 0.0 {
