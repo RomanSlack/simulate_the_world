@@ -109,6 +109,8 @@ struct Args {
     /// `--rock-debug` shows the cover.
     rock: Option<bool>,
     rock_debug: u32,
+    /// `--no-rock-material`: rock keeps geology's flat end member (no quartzite material).
+    no_rock_material: bool,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -230,6 +232,7 @@ fn parse_args() -> Args {
         grass: has("--grass"),
         rock: if has("--no-rock") { Some(false) } else if has("--rock") || has("--rock-debug") || has("--rock-coverage") { Some(true) } else { None },
         rock_debug: if has("--rock-coverage") { 2 } else { has("--rock-debug") as u32 },
+        no_rock_material: has("--no-rock-material"),
         forest: if has("--no-forest") { Some(false) } else if has("--forest") { Some(true) } else { None },
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
@@ -477,6 +480,9 @@ impl Run {
         engine.sky_vis_debug = args.sky_vis_debug;
         engine.sun_vis_debug = args.sun_vis_debug;
         engine.rock_debug = args.rock_debug;
+        if let Some(g) = engine.geology.as_mut() {
+            g.material = !args.no_rock_material;
+        }
         engine.debug_levels = args.debug_levels;
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));

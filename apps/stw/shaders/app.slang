@@ -63,6 +63,8 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, a canopy coverage
 #include "rock_unmix.slang"
 [[vk::binding(21, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
+[[vk::binding(22, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
+[[vk::binding(23, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
 
@@ -96,6 +98,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 wp = mul(rp.inv_view_proj, float4(ndc, max(depth, 1e-30), 1.0));
     float3 p = wp.xyz / wp.w;
     float3 n = cross(ddx(p), ddy(p));
+    float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
     if (rp.trees.x > 0.5)
@@ -124,6 +127,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float rock_m = 0.0;
     float rock_f = 0.0;
     float3 c_rock = float3(0.0, 0.0, 0.0);
+    float4 rock_nm = float4(0.0, 0.0, 0.0, 0.0); // the rock's material normal, w 1 where evaluated
     if (rp.rock.x > 0.5)
     {
         float4 rk = geology_rock.Load(int3(px, 0));
@@ -142,6 +146,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            // the quartzite material (geology.rock_albedo, ratio of mean 1): beds, joints,
+            // lichen, varnish and grain; its normal shades the rock part below
+            float4 ra = rock_albedo.Load(int3(px, 0));
+            if (ra.w > 0.5)
+            {
+                c_rock *= ra.rgb;
+                rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
+            }
             c *= clamp(mix.a_rest / rho, 0.0, 4.0);
             if (rp.rock.y > 1.5) // --rock-debug coverage: dithered cover (r) and fraction (g), counted offline
             {
@@ -245,7 +257,26 @@ float4 resolve_fs(VsOut i) : SV_Target0
             outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, rock_f > 0.0 ? min(st.a / (1.0 - rock_f), 1.0) : st.a); // geology-0001 interim, until the stand reads geology.rock (trees-conifer-0019): its cover is a share of the whole cell, moved onto the rest (/(1 - f), mean kept)
     }
     if (rock_m > 0.0) // geology-0001: the rock part of the pixel
-        outc = rock_m * c_rock * f + (1.0 - rock_m) * outc;
+    {
+        float3 f_rock = f;
+        if (rock_nm.w > 0.5)
+        {
+            // shaded with the rock material's normal, over the same terrain weights
+            float3 n0 = n_dd;
+            float nl = length(n0);
+            n0 = nl > 0.0 ? n0 / nl : float3(0.0, 0.0, 0.0);
+            if (dot(n0, p) > 0.0)
+                n0 = -n0;
+            float3 up = normalize(p + rp.camera.xyz);
+            float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
+            float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
+            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+            float3 skf = sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            float3 nr = rock_nm.xyz;
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nr, up)) * skf) / max(den, 1e-6);
+        }
+        outc = rock_m * c_rock * f_rock + (1.0 - rock_m) * outc;
+    }
     return float4(outc * rp.scale.rgb, 1.0);
 }
 

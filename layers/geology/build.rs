@@ -12,6 +12,12 @@ fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("shaders");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=shaders");
+    // the quartzite material (stw-materials) and the noise it uses (stw-procgen-core)
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
+    let mat = root.join("materials/shaders/include");
+    let procgen = root.join("procgen-core/shaders");
+    println!("cargo:rerun-if-changed=../materials/shaders/include");
+    println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
 
@@ -40,6 +46,10 @@ fn main() {
             .arg(&src)
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-I"])
             .arg(&dir)
+            .arg("-I")
+            .arg(&mat)
+            .arg("-I")
+            .arg(&procgen)
             .arg("-o")
             .arg(&spv)
             .output()

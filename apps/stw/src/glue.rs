@@ -236,7 +236,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.push(stw_trees_conifer_stand::FOREST_SURFACE);
     }
     if rock {
-        v.push(stw_geology::ROCK);
+        v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -281,9 +281,9 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => v,
                 _ => r.view(stw_trees_conifer_stand::FOREST_SURFACE),
             };
-            let rk = match (self.rock, &self.stand_in) {
-                (false, Some(v)) => v,
-                _ => r.view(stw_geology::ROCK),
+            let (rk, ra, rn) = match (self.rock, &self.stand_in) {
+                (false, Some(v)) => (v, v, v),
+                _ => (r.view(stw_geology::ROCK), r.view(stw_geology::ROCK_ALBEDO), r.view(stw_geology::ROCK_NORMAL)),
             };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
@@ -306,6 +306,8 @@ impl Pass for SurfaceResolve {
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
                     wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(rk) },
+                    wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(ra) },
+                    wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(rn) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

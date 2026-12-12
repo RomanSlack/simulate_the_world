@@ -18,6 +18,12 @@
 // Output geology.rock (Rgba8Unorm): x rock cover, y cell fraction f, z (lithology | topographic
 // albedo code << 4 | rest class << 7) / 255, w 1 where the field has data.
 //
+// Rock pixels (cover > 0) also get the quartzite material (materials' quartzite.slang, ADR
+// 0018): geology.rock_albedo (Rgba16Float: albedo ratio of the rock, area mean 1, w 1 where
+// evaluated) and geology.rock_normal (Rgba16Float: shading normal of the rock, ECEF). Beds and
+// joints are planes of the regional attitude (RockFrame n_bed, n_ja, n_jb; joints from the lidar
+// cliff strike), varnish streaks run down the vertical at the anchor.
+//
 // No `continue` or `break` in loops (they hung the L40S after naga, journal 2026-12-10).
 
 
@@ -37,6 +43,15 @@ struct RockFrame
     float4 cam_frac;        // fractions of the camera's i, j
     float4 jac_i;           // d i / d position at the camera (key units per metre)
     float4 jac_j;
+    int4 cam_q;             // camera ECEF in 2^-8 m units (floor), materials' lattice
+    float4 cam_sub;         // its fraction
+    float4 n_bed;           // bed normal (ECEF), w: dot(n, camera - anchor) mod 64 beds (f64 on the CPU)
+    float4 n_ja;            // joint set A normal, w its camera phase mod 64 spacings
+    float4 n_jb;            // joint set B normal, w likewise
+    float4 up0;             // vertical at the anchor (streaks run along it)
+    float4 anchor_rel;      // camera - anchor (m, ECEF axes)
+    int4 anchor_q;          // anchor in 2^-8 m units
+    uint4 mat_on;           // x: 1 evaluates the quartzite material
 };
 
 // Within this range a pixel's key is the camera's f64 key plus the Jacobian times its
@@ -52,6 +67,60 @@ static const float NEAR_KEY_M = 1500.0;
 [[vk::binding(6, 0)]] StructuredBuffer<uint> rock_mask_base; // per page slot: first word of its masks, or NO_SLOT
 [[vk::binding(7, 0)]] StructuredBuffer<uint> rock_masks;     // MASK_WORDS per mask: 4-bit margin of sub-cell y * 16 + x, edge offset
 [[vk::binding(5, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_rock;
+[[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_rock_albedo; // geology.rock_material
+[[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_rock_normal;
+[[vk::binding(10, 0)]] Texture2D<float4> rock_in;                                           // geology.rock, as written by rock_main
+// quartzite octave seeds, per slot (s, 0), (off, 0) (stw_materials::quartzite_seeds). A storage
+// buffer: as a uniform array, dynamically indexed, the material pass took 14.7 ms at 1920 x 1285
+// on the L40S even with every pixel returning early (2026-12-12; per-thread copy, presumably)
+[[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
+
+#include "procgen.slang"
+
+OctaveSeed3 qz_seed(uint slot)
+{
+    OctaveSeed3 o;
+    o.s = qz_seeds[2u * slot].xyz;
+    o.off = qz_seeds[2u * slot + 1u].xyz;
+    return o;
+}
+
+#include "quartzite.slang"
+
+// The quartzite material at camera-relative position p (normal n, footprint fp): writes
+// geology.rock_albedo and geology.rock_normal.
+void rock_material(uint2 px, float3 p, float3 n, float fp)
+{
+    QzIn i;
+    float3 u = F.cam_sub.xyz + p * 256.0;
+    float3 fl = floor(u);
+    i.q.p = F.cam_q.xyz + int3(fl);
+    i.q.sub = u - fl;
+    float3 rel = F.anchor_rel.xyz + p;
+    float3 pr = (rel - dot(rel, F.up0.xyz) * F.up0.xyz) * 256.0; // along the vertical: streaks
+    float3 pf = floor(pr);
+    i.q_streak.p = F.anchor_q.xyz + int3(pf);
+    i.q_streak.sub = pr - pf;
+    float3 pd = (rel - 0.75 * dot(rel, F.up0.xyz) * F.up0.xyz) * 256.0; // vertical / 4: drips
+    float3 df = floor(pd);
+    i.q_drip.p = F.anchor_q.xyz + int3(df);
+    i.q_drip.sub = pd - df;
+    i.bed = F.n_bed.w + dot(F.n_bed.xyz, p);
+    i.ja = F.n_ja.w + dot(F.n_ja.xyz, p);
+    i.jb = F.n_jb.w + dot(F.n_jb.xyz, p);
+    i.n_bed = F.n_bed.xyz;
+    i.n_ja = F.n_ja.xyz;
+    i.n_jb = F.n_jb.xyz;
+    i.fp = fp;
+    QzOut o = quartzite_eval(i);
+    float3 g = o.grad - dot(o.grad, n) * n; // relief gradient in the surface
+    float3 nm = normalize(n - g);
+    // Lambert darkening of resolved relief (about sigma^2 / 2) compensated in the albedo,
+    // as materials.detail does
+    float comp = 1.0 / (1.0 - 0.5 * min(o.sigma2, 0.8));
+    out_rock_albedo.Store(px, float4(clamp(o.ratio * comp, 0.25, 2.0), 1.0));
+    out_rock_normal.Store(px, float4(nm, 1.0));
+}
 
 float3 rel_pos(uint2 px, float d)
 {
@@ -371,4 +440,28 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         m = lerp(own, c.f, saturate(l - 4.0)); // past one cell: the cells' bilinear fraction
     }
     out_rock.Store(px, float4(m, c.f, float(c.lith) / 255.0, 1.0));
+}
+
+// geology.rock_material: the quartzite material on rock pixels. A pass of its own: with the
+// material inside rock_main, the L40S driver (595.112) crashed compiling the pipeline
+// (SIGSEGV in libnvidia-gpucomp, 2026-12-12).
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void rock_material_main(uint3 id : SV_DispatchThreadID)
+{
+    uint2 px = id.xy;
+    if (px.x >= F.dims.x || px.y >= F.dims.y)
+        return;
+    float4 rk = rock_in.Load(int3(int2(px), 0));
+    uint lith = uint(rk.z * 255.0 + 0.5) & 15u;
+    if (F.mat_on.x == 0u || rk.w < 0.5 || rk.x <= 0.0 || lith != 2u) // quartzite-sandstone only
+    {
+        out_rock_albedo.Store(px, float4(1.0, 1.0, 1.0, 0.0));
+        return;
+    }
+    float d = vis_depth.Load(int3(int2(px), 0));
+    float3 p = rel_pos(px, d);
+    float3 n = depth_normal(int2(px), p);
+    float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
+    rock_material(px, p, n, fp);
 }

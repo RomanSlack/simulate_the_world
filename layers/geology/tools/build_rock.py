@@ -73,6 +73,11 @@ UNCONS = 0.2
 # conifer canopy end member (dense steep forest on bedrock) and the cliff share above which a
 # bedrock cell's rest is conifers on rock (rest class 1)
 CONIFER_NDVI, CONIFER_SLOPE, CLASS1_CLIFF = 0.75, 25.0, 0.2
+# share of the shade member that lies on rock in class 1 cells (crown shadows fall on the rock
+# gaps). Calibrated, not measured: 0.75 brings the Olympus west face (1,144 cells) from 0.42
+# (shade split in proportion, a / (a + b)) to 0.51, the photo's hand count of about 0.5
+# (vv014 cliff band: 59% rock on screen in the photo, 49% rendered at f 0.42).
+CLASS1_SHADE_ROCK = 0.75
 # purest rock cells for the end member
 LUM = np.array([0.2126, 0.7152, 0.0722])
 # Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
@@ -611,8 +616,8 @@ def main():
     # Rest class 1, stand on rock (lead 2026-12-12): on the cliff band the non-rock part is
     # conifer crowns over rock, not ground. There June NDVI measures the trees, so the rock
     # fraction comes from spectral mixture analysis with a shade end member (Adams, Smith &
-    # Gillespie 1993): rho = a A_r + b A_c + s 0 in rgb, least squares, and f = a / (a + b),
-    # the rock share of the sunlit part. Two-member red unmixing without shade gave 0.25 on
+    # Gillespie 1993): rho = a A_r + b A_c + s 0 in rgb, least squares, s = 1 - a - b, and
+    # f = (a + CLASS1_SHADE_ROCK s) / (a + b + s): the shade goes mostly to rock. Two-member red unmixing without shade gave 0.25 on
     # the Olympus face, because the overpass sees tree shadows on the rock gaps (s 0.27
     # there); those shadows are lighting, which the renderer makes itself.
     con = (lith >= 2) & (ndvi > CONIFER_NDVI) & (mu > CONIFER_SLOPE) & np.isfinite(alb[..., 0]) & (alb[..., 3] > 0.99)
@@ -627,7 +632,9 @@ def main():
         E = np.stack([np.array(ends[name]["rgb"]), a_c], 1)  # [rgb][rock, conifer]
         rho = np.nan_to_num(alb[m][:, :3])
         ab = np.clip(np.linalg.lstsq(E, rho.T, rcond=None)[0], 0.0, None)
-        f[m] = np.where(ab.sum(0) > 1e-3, np.clip(ab[0] / np.maximum(ab.sum(0), 1e-6), 0.0, 0.97), 0.0)
+        sh = np.clip(1.0 - ab.sum(0), 0.0, 1.0)  # shade member
+        tot = ab.sum(0) + sh
+        f[m] = np.where(ab.sum(0) > 1e-3, np.clip((ab[0] + CLASS1_SHADE_ROCK * sh) / np.maximum(tot, 1e-6), 0.0, 0.97), 0.0)
     cls1 &= f > 0
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
@@ -681,7 +688,7 @@ def main():
         "conifer_canopy_rgb": [round(float(v), 4) for v in a_c],
         "class1_cells": int(cls1.sum()),
         "end_members": ends,
-        "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS,
+        "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS, "class1_shade_rock_calibrated_not_measured": CLASS1_SHADE_ROCK,
                    "pure": [PURE_F, PURE_NDVI, PURE_COS],
                    "ndvi_bare": round(float(n_bare), 4), "ndvi_veg": round(float(n_veg), 4)},
         "sources": {"ndvi": str(HLS / "composite.npz"), "heights": str(PAGES), "lithology": "USGS SGMC Utah (UT.zip, 2022-01-12)",
