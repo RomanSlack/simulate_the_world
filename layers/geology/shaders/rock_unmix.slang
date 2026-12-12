@@ -80,6 +80,20 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
         r.f = min(rk.y, 0.97);
         r.e = saturate(rk.x * r.f / rk.y);
         r.a_rest = ends[0].rgb;
+        // trees-conifer-0032: the cell mean f A_r + (1 - f) A_c is pinned to the measured rho in
+        // luminance (rule 4), so the end members set only the split between rock and canopy, not
+        // the level. Without it the p95 A_r carried straight to the screen (vv001 rock 1.19x and
+        // vv014 1.25x the photo, against 0.97x and 0.68x with rock off). The lidar shows the
+        // overpass-to-view canopy shadow factor is 1.00 on vv014's face (overpass_shadow.py), so
+        // no geometric factor. ends[0].w 2: on (STW_ROCK1_ANCHOR=0 for A/B).
+        if (ends[0].w > 1.5)
+        {
+            float3 Yw = float3(0.2126, 0.7152, 0.0722);
+            float m = dot(r.f * ar.rgb + (1.0 - r.f) * r.a_rest, Yw);
+            float s = clamp(dot(rho_p, Yw) / max(m, 1e-4), 0.25, 4.0);
+            r.a_rock = ar.rgb * s;
+            r.a_rest = r.a_rest * s;
+        }
     }
     r.albedo = r.e * r.a_rock + (1.0 - r.e) * r.a_rest;
     r.gap = r.stand_on_rock ? r.a_rock : r.a_rest;
