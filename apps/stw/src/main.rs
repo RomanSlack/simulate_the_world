@@ -396,6 +396,8 @@ struct Run {
     clock: clock::WorldClock,
     season: String,
     season_pending: Option<Instant>,
+    /// Worker loading the season data for (key, instant).
+    season_job: Option<(String, clock::Utc, Instant, std::thread::JoinHandle<SeasonPreload>)>,
     target_format: wgpu::TextureFormat,
     ctl: Controller,
     surface: TerrainSurface,
@@ -488,6 +490,34 @@ fn clouds_snapshot_for(args: &Args, world: clock::Utc) -> Option<String> {
     (valley && data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists()).then_some(id)
 }
 
+/// Terrain pages with the land albedo composite of the world date.
+fn open_terrain(world: clock::Utc) -> Result<Terrain, String> {
+    Terrain::open_for_day(Some(day_of_year(world.0, world.1, world.2)))
+}
+
+/// Date-dependent data read on a worker thread before a season reload (time-slider-0004):
+/// plain data only, so the old engine keeps rendering while it loads.
+struct SeasonPreload {
+    terrain: Result<Terrain, String>,
+    clouds: Option<Arc<stw_clouds::Snapshot>>,
+}
+
+impl SeasonPreload {
+    fn load(args: &Args, world: clock::Utc) -> std::thread::JoinHandle<SeasonPreload> {
+        let snapshot = args.clouds.then(|| clouds_snapshot_for(args, world));
+        std::thread::spawn(move || SeasonPreload {
+            terrain: open_terrain(world),
+            clouds: snapshot.and_then(|id| match engine::load_cloud_snapshot(id.as_deref()) {
+                Ok(s) => Some(Arc::new(s)),
+                Err(e) => {
+                    eprintln!("stw: {e} (the reload reads it again)");
+                    None
+                }
+            }),
+        })
+    }
+}
+
 /// Which built data a world instant selects (ADR 0039 decision 2): the albedo composite,
 /// the lake month, the snow field's half day and the cloud snapshot. Equal keys mean the
 /// loaded data is already right; time of day alone never changes it (except the hourly
@@ -504,12 +534,15 @@ fn season_key(args: &Args, w: clock::Utc) -> String {
 impl Run {
     /// Builds the engine for world instant `world` (startup, and again when the date moves
     /// into another season's data, ADR 0039 decision 3).
-    fn build_engine(gpu: &GpuContext, args: &Args, world: clock::Utc, target_format: wgpu::TextureFormat) -> (Engine, Arc<Terrain>) {
+    fn build_engine(gpu: &GpuContext, args: &Args, world: clock::Utc, target_format: wgpu::TextureFormat, pre: Option<SeasonPreload>) -> Result<(Engine, Arc<Terrain>), String> {
         let t0 = Instant::now();
         // Land albedo set by the world date (terrain-0016, ADR 0020 decisions 3 and 5): the
-        // seasonal composite nearest the day of year.
-        let doy = Some(day_of_year(world.0, world.1, world.2));
-        let terrain = Arc::new(Terrain::open_for_day(doy).expect("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py)"));
+        // seasonal composite nearest the day of year. A season reload opened it on a worker.
+        let (terrain, clouds_preloaded) = match pre {
+            Some(p) => (p.terrain, p.clouds),
+            None => (open_terrain(world), None),
+        };
+        let terrain = Arc::new(terrain.map_err(|e| format!("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py): {e}"))?);
         eprintln!("stw: terrain pages {} levels, {:.0} MB, {:.1} s", terrain.store.levels.len(), terrain.store.bytes() as f64 / 1e6, t0.elapsed().as_secs_f64());
         if let Some(a) = &terrain.albedo {
             let season = a.index["season"].as_str().unwrap_or("fall");
@@ -517,7 +550,7 @@ impl Run {
             eprintln!(
                 "stw: land albedo {} ({season}, windows centred on day {centre:.0}); world day {}",
                 a.root.display(),
-                doy.map_or("default".to_string(), |d| d.to_string())
+                day_of_year(world.0, world.1, world.2)
             );
         }
         // clouds-0012: the Valley View profile (--stand or --clouds-profile valley-view) uses the
@@ -538,6 +571,7 @@ impl Run {
             page_uploads: args.page_uploads,
             clouds: args.clouds,
             clouds_snapshot,
+            clouds_preloaded,
             albedo: args.albedo,
             micro: args.micro,
             snow: args.snow.then(|| {
@@ -562,7 +596,7 @@ impl Run {
             // water-rivers-0004: off unless --rivers until it is measured on the Dive.
             rivers: std::env::args().any(|a| a == "--rivers"),
         };
-        let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
+        let mut engine = Engine::new(gpu, &desc, terrain.clone()).map_err(|e| format!("engine: {e}"))?;
         if let Some(t) = &engine.trees {
             // Windowed: never wait for a background placement (headless keeps the
             // deterministic fixed-frame apply).
@@ -663,14 +697,14 @@ impl Run {
         if args.stand.is_some() || clouds_profile.is_some_and(|p| p == "valley-view") {
             engine.clouds_valley_view_profile();
         }
-        (engine, terrain)
+        Ok((engine, terrain))
     }
 
     fn new(gpu: &GpuContext, args: Args, target_format: wgpu::TextureFormat) -> Run {
         let world = world_start(&args);
         let clock = clock::WorldClock::new(world, args.clock_rate);
         let season = season_key(&args, world);
-        let (engine, terrain) = Run::build_engine(gpu, &args, world, target_format);
+        let (engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {
             Some(st) => stand_path(st, args.eye_m, args.fov_deg.unwrap_or(40.0), &surface),
@@ -701,6 +735,7 @@ impl Run {
             clock,
             season,
             season_pending: None,
+            season_job: None,
             target_format,
             ctl,
             surface,
@@ -760,17 +795,36 @@ impl Run {
         {
             self.season_pending = None;
             let key = season_key(&self.args, u);
-            if key != self.season {
+            if key != self.season && self.season_job.as_ref().is_none_or(|j| j.0 != key) {
+                eprintln!("stw: season data {} -> {} for {}-{:02}-{:02}: loading", self.season, key, u.0, u.1, u.2);
+                // a job for an older key finishes on its own and is dropped
+                self.season_job = Some((key, u, Instant::now(), SeasonPreload::load(&self.args, u)));
+            }
+        }
+        // The worker's data is in: build the engine for it on this thread (the hitch).
+        if self.season_job.as_ref().is_some_and(|j| j.3.is_finished()) {
+            let (key, at, started, job) = self.season_job.take().unwrap();
+            let pre = job.join().expect("season loader");
+            if key == season_key(&self.args, self.clock.utc()) {
                 let t0 = Instant::now();
-                eprintln!("stw: season data {} -> {} for {}-{:02}-{:02}", self.season, key, u.0, u.1, u.2);
                 let overlay = self.engine.overlay_on.get();
                 // the old engine is dropped after the new one exists: peak memory is two engines
-                let (engine, terrain) = Run::build_engine(gpu, &self.args, u, self.target_format);
-                self.engine = engine;
-                self.engine.overlay_on.set(overlay);
-                self.surface = TerrainSurface(terrain);
+                match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
+                    Ok((mut engine, terrain)) => {
+                        engine.set_utc(self.clock.utc()).ok();
+                        self.engine = engine;
+                        self.engine.overlay_on.set(overlay);
+                        self.surface = TerrainSurface(terrain);
+                    }
+                    // e.g. no snow field for the new date: keep drawing the old data
+                    Err(e) => eprintln!("stw: season data for {}-{:02}-{:02} not loaded, keeping the old: {e}", at.0, at.1, at.2),
+                }
                 self.season = key;
-                eprintln!("stw: season data reloaded in {:.1} s", t0.elapsed().as_secs_f64());
+                eprintln!(
+                    "stw: season data reloaded: loaded on a worker in {:.1} s, main-thread build {:.2} s",
+                    (t0 - started).as_secs_f64(),
+                    t0.elapsed().as_secs_f64()
+                );
             }
         }
     }
@@ -1038,7 +1092,7 @@ impl Run {
                 lt.0, lt.1, lt.2, lt.3, lt.4, i.sun_el_deg, i.sun_az_deg, moon_el, moon_lit * 100.0, if i.moon_key { " (THE LIGHT)" } else { "" }, i.e_sun_g, i.e_sky_g
             ),
         );
-        h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
+        h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() || self.season_job.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
         h.line(Tone::Grey, KEY_HELP);
         let yn = |b: bool| if b { "YES" } else { "NO" };
         h.line(

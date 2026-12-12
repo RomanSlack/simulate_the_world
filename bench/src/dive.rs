@@ -146,6 +146,7 @@ impl DiveScene {
             page_uploads: 256,
             clouds: flags.clouds,
             clouds_snapshot: None,
+            clouds_preloaded: None,
             albedo: true,
             micro: flags.micro,
             snow: None,

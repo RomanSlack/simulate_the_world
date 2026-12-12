@@ -148,6 +148,9 @@ pub struct EngineDesc {
     pub clouds: bool,
     /// Weather snapshot id for `clouds` (default era5-2012-06-25T18; clouds-0012).
     pub clouds_snapshot: Option<String>,
+    /// That snapshot already read and calibrated on a worker thread (`load_cloud_snapshot`,
+    /// time-slider-0004): the engine only uploads it.
+    pub clouds_preloaded: Option<Arc<stw_clouds::Snapshot>>,
     /// Terrain's measured land albedo (terrain-0011); off keeps the neutral grey stand-in.
     pub albedo: bool,
     /// Ground detail (terrain-micro-0003): talus grains on the terrain, off by default.
@@ -942,7 +945,7 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref())?) } else { None };
+        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref(), d.clouds_preloaded.as_deref())?) } else { None };
         if clouds.is_none() {
             add_slot(&mut graph, "clouds.march");
         }
@@ -1566,26 +1569,49 @@ impl Engine {
 /// clouds-0006 integration note: the ERA5 snapshot, the noise, the cached calibration
 /// (`$STW_DATA/derived/clouds/calibration`; solving it takes minutes of CPU, so a missing
 /// cache is an error here instead), the field, and the three passes after the atmosphere.
-fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>) -> Result<SharedCloudState, String> {
-    use stw_clouds::{CloudNoise, CloudParams, NP_WORLD_SEED, Snapshot, calibrate, field::CloudField, layer_seed};
+/// The clouds' procedural noise volume: date-independent, so built once per process and
+/// shared by every engine (time-slider-0004).
+pub fn cloud_noise() -> Arc<stw_clouds::CloudNoise> {
+    static NOISE: std::sync::OnceLock<Arc<stw_clouds::CloudNoise>> = std::sync::OnceLock::new();
+    NOISE.get_or_init(|| Arc::new(stw_clouds::CloudNoise::new(&stw_clouds::layer_seed(stw_clouds::NP_WORLD_SEED)))).clone()
+}
+
+/// CPU half of a cloud snapshot load (read, decode, calibrate from the cache): plain data,
+/// safe on a worker thread while the old engine keeps rendering (time-slider-0004).
+/// `None` is the default snapshot.
+pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapshot, String> {
+    use stw_clouds::{Snapshot, calibrate};
     let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
     let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or("era5-2012-06-25T18")));
-    let t0 = Instant::now();
     let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
-    let noise = CloudNoise::new(&layer_seed(NP_WORLD_SEED));
     let cal = data.join("derived/clouds/calibration");
     let has_cache = std::fs::read_dir(&cal).is_ok_and(|mut d| d.next().is_some());
     if !has_cache {
         return Err(format!("clouds: no calibration cache in {} (run `clouds_bench calibrate` first)", cal.display()));
     }
-    let cached = calibrate::calibrate_cached(&mut snap, &noise, &cal, 4, 4).map_err(|e| format!("clouds calibration: {e}"))?;
+    let cached = calibrate::calibrate_cached(&mut snap, &cloud_noise(), &cal, 4, 4).map_err(|e| format!("clouds calibration: {e}"))?;
     if !cached {
         eprintln!("stw: clouds calibration was solved (cache did not match)");
     }
-    let field = CloudField::new(gpu, &snap, &noise);
-    eprintln!("stw: clouds {} loaded in {:.1} s", snap.id, t0.elapsed().as_secs_f64());
+    Ok(snap)
+}
+
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>, preloaded: Option<&stw_clouds::Snapshot>) -> Result<SharedCloudState, String> {
+    use stw_clouds::{CloudParams, field::CloudField};
+    let t0 = Instant::now();
+    let loaded;
+    let snap = match preloaded {
+        Some(s) => s,
+        None => {
+            loaded = load_cloud_snapshot(snapshot)?;
+            &loaded
+        }
+    };
+    let noise = cloud_noise();
+    let field = CloudField::new(gpu, snap, &noise);
+    eprintln!("stw: clouds {} loaded in {:.1} s{}", snap.id, t0.elapsed().as_secs_f64(), if preloaded.is_some() { " (read on a worker)" } else { "" });
     clouds_pass::import_clouds(graph, gpu, w, h);
-    let state = clouds_pass::shared_state(field, Arc::new(noise), CloudParams::default());
+    let state = clouds_pass::shared_state(field, noise, CloudParams::default());
     {
         let mut st = state.lock().unwrap();
         st.frame.width = w;
