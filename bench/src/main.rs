@@ -730,10 +730,16 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     let mut clock_json = Value::Null;
     let mut windows_s = 0.0;
     let mut setup_s = serde_json::Map::new();
-    for e in &man.path {
+    let selected: Vec<&dive::EnginePath> = man.path.iter().filter(|e| o.path.as_ref().is_none_or(|p| *p == e.name)).collect();
+    if selected.is_empty() {
+        eprintln!("bench: no engine path named {:?} in bench/paths/engine.toml", o.path);
+        return 2;
+    }
+    let mut gates = serde_json::Map::new();
+    for e in selected {
         let p = e.load_path();
         let t_setup = Instant::now();
-        let mut sc = match DiveScene::new(&gpu, terrain.clone(), o.flags, w, h, o.ballast_ms, o.fif) {
+        let mut sc = match DiveScene::new(&gpu, terrain.clone(), o.flags, e.utc.as_deref(), w, h, o.ballast_ms, o.fif) {
             Ok(s) => s,
             Err(err) => {
                 eprintln!("bench: engine for {}: {err}", e.name);
@@ -778,7 +784,8 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         }));
 
         // Perf (rules 3 to 9), only with the exclusive lock.
-        if !lock.held() || (quick && e.quick_segment.is_none()) {
+        // Quick measures the paths with a quick segment, or the one named by --path.
+        if !lock.held() || (quick && e.quick_segment.is_none() && o.path.is_none()) {
             continue;
         }
         let mut warm = segment_frames(&p, &e.warm_segment);
@@ -786,9 +793,13 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
             for l in &e.lead_segments {
                 warm.extend(segment_frames(&p, l));
             }
-            let seg = e.quick_segment.clone().unwrap();
-            let frames = segment_frames(&p, &seg);
-            (1..=2).map(|r| Block { name: format!("{seg}#{r}"), frames: frames.clone() }).collect()
+            match e.quick_segment.clone() {
+                Some(seg) => {
+                    let frames = segment_frames(&p, &seg);
+                    (1..=2).map(|r| Block { name: format!("{seg}#{r}"), frames: frames.clone() }).collect()
+                }
+                None => p.segments.iter().filter(|s| s.name != e.warm_segment && !e.lead_segments.contains(&s.name)).map(|s| Block { name: s.name.clone(), frames: segment_frames(&p, &s.name) }).collect(),
+            }
         } else {
             p.segments.iter().filter(|s| s.name != e.warm_segment).map(|s| Block { name: s.name.clone(), frames: segment_frames(&p, &s.name) }).collect()
         };
@@ -802,6 +813,10 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         busy_all.extend(&m.played.busy);
         clock_json = m.clock.json.clone();
         let mut pp = path_perf(dive::SOURCE, &p, &m);
+        pp["profile"] = json!(e.profile);
+        pp["gate_ms"] = json!(e.gate_ms);
+        pp["utc"] = json!(e.utc);
+        gates.insert(e.name.clone(), json!(e.gate_ms));
         pp["groups"] = group_table(&m.played.frames.iter().collect::<Vec<_>>());
         perf_paths.insert(e.name.clone(), pp);
         all_frames.extend(m.played.frames);
@@ -831,8 +846,10 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     let gpu_p99 = pct(&all.iter().map(|r| r.gpu_ms).collect::<Vec<_>>(), 0.99);
     let cpu_p99 = pct(&all.iter().map(|r| r.cpu_ms).collect::<Vec<_>>(), 0.99);
     let frame_p99 = pct(&all.iter().map(|r| r.frame_ms()).collect::<Vec<_>>(), 0.99);
+    // Each path against its own profile's gate (Dive 10 ms, Valley View 41.7 ms).
     let over_budget = perf_paths.values().any(|p| {
-        p["gpu_ms"]["p99"].as_f64().unwrap_or(0.0) > GATE_MS || (cpu_valid && p["cpu_ms"]["p99"].as_f64().unwrap_or(0.0) > GATE_MS)
+        let gate = p["gate_ms"].as_f64().unwrap_or(GATE_MS);
+        p["gpu_ms"]["p99"].as_f64().unwrap_or(0.0) > gate || (cpu_valid && p["cpu_ms"]["p99"].as_f64().unwrap_or(0.0) > gate)
     });
     let wall_s = run.t_start.elapsed().as_secs_f64();
     let valid = invalid.is_empty();
@@ -859,6 +876,7 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
         "bench": {"version": VERSION, "mode": o.mode, "scene": "engine", "paths_version": man.paths_version, "wall_s": round4(wall_s),
                   "terrain_load_s": round4(terrain_load_s), "engine_setup_s": setup_s},
         "engine": o.flags.json(),
+        "gates_ms": gates,
         "machine": cond::machine_info(&gpu.adapter_info),
         "conditions": {
             "gpu_lock": lock.describe(), "lock_wait_s": round4(lock.wait_s()),
@@ -895,8 +913,8 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     );
     for (name, p) in card["perf"]["paths"].as_object().into_iter().flatten() {
         println!(
-            "{name}: gpu p50/p95/p99 {}/{}/{} ms  cpu p50/p95/p99 {}/{}/{} ms  ({} frames)",
-            p["gpu_ms"]["p50"], p["gpu_ms"]["p95"], p["gpu_ms"]["p99"], p["cpu_ms"]["p50"], p["cpu_ms"]["p95"], p["cpu_ms"]["p99"], p["frames"]
+            "{name}: gpu p50/p95/p99 {}/{}/{} ms  cpu p50/p95/p99 {}/{}/{} ms  ({} frames, gate {} ms)",
+            p["gpu_ms"]["p50"], p["gpu_ms"]["p95"], p["gpu_ms"]["p99"], p["cpu_ms"]["p50"], p["cpu_ms"]["p95"], p["cpu_ms"]["p99"], p["frames"], p["gate_ms"]
         );
     }
     for (name, g) in card["perf"]["groups"].as_object().into_iter().flatten() {
@@ -919,6 +937,51 @@ fn cmd_bench_engine(o: &Opts) -> i32 {
     } else {
         0
     }
+}
+
+/// `bench bake-walk`: writes `bench/paths/valley-walk.path.toml`, the Valley View timing
+/// path (docs/goals/valley-view.md, ADR 0019): 3 s standing at 40.7036 N 111.8910 W
+/// looking south (warm), then a 100 m walk south at 1.4 m/s with the eye 1.70 m above
+/// terrain's surface (`height_at` level 32, the surface the app's camera queries),
+/// panning +-35 deg about south every 24 s, pitch -1 deg, fov_y 40 deg. Keys every 0.5 s.
+fn cmd_bake_walk() -> i32 {
+    let terrain = stw_terrain::Terrain::open_default().expect("terrain pages ($STW_DATA/derived/terrain/v1)");
+    let (lat0, lon0, eye, speed, dist): (f64, f64, f64, f64, f64) = (40.7036, -111.8910, 1.70, 1.4, 100.0);
+    // WGS84 meridian radius of curvature at lat0 (m per radian of latitude).
+    let (a, e2) = (6_378_137.0f64, 6.694_379_990_14e-3);
+    let sl = lat0.to_radians().sin();
+    let m = a * (1.0 - e2) / (1.0 - e2 * sl * sl).powf(1.5);
+    let ground = |lat: f64| terrain.height_at(lat, lon0, stw_app::surface::SURFACE_LEVEL).0;
+    let key = |t: f64, lat: f64, heading: f64| {
+        format!(
+            "  {{ t = {t:.2}, position = [{lat:.10}, {lon0:.10}, {:.4}], heading_deg = {heading:.6}, pitch_deg = -1.0, roll_deg = 0.0, fov_y_deg = 40.0 }},\n",
+            ground(lat) + eye
+        )
+    };
+    let walk_s = dist / speed;
+    let mut out = String::new();
+    out.push_str("# Generated by `bench bake-walk` (bench/src/main.rs); edit that, not this.\n");
+    out.push_str("format = \"stw.path/1\"\nname = \"valley-walk\"\nplanet = \"wgs84\"\n");
+    out.push_str(&format!(
+        "description = \"Valley View timing path (ADR 0019): 3 s standing at 40.7036 N 111.8910 W, eye 1.70 m, heading 180, pitch -1, fov_y 40 deg (warm), then {dist:.0} m south at {speed} m/s ({walk_s:.1} s) with the eye 1.70 m above terrain height_at level 32, heading 180 +- 35 deg (sine, 24 s period). Heights WGS84 ellipsoidal.\"\n\n"
+    ));
+    out.push_str("[[segment]]\nkind = \"fly\"\nname = \"warm\"\nkey = [\n");
+    out.push_str(&key(0.0, lat0, 180.0));
+    out.push_str(&key(3.0, lat0, 180.0));
+    out.push_str("]\n\n[[segment]]\nkind = \"fly\"\nname = \"walk\"\nvelocity_break = true\nkey = [\n");
+    let n = (walk_s / 0.5).ceil() as usize;
+    for k in 0..=n {
+        let tw = (k as f64 * 0.5).min(walk_s);
+        let lat = lat0 - (speed * tw / m).to_degrees();
+        let heading = 180.0 + 35.0 * (std::f64::consts::TAU * tw / 24.0).sin();
+        out.push_str(&key(3.0 + tw, lat, heading));
+    }
+    out.push_str("]\n");
+    let dest = manifest::bench_dir().join("paths/valley-walk.path.toml");
+    std::fs::write(&dest, &out).expect("write valley-walk");
+    let p = PathFile::parse(&out).expect("valley-walk parses");
+    println!("{}: {} frames, ground {:.2} to {:.2} m", dest.display(), manifest::played_frames(&p), ground(lat0), ground(lat0 - (dist / m).to_degrees()));
+    0
 }
 
 /// bench.idle_detect_rate: warm normally, then starve the GPU (CPU sleeps per frame).
@@ -1474,6 +1537,7 @@ fn main() {
         "quick" | "full" => cmd_bench_engine(&o),
         "idle-detect" => cmd_idle_detect(&o),
         "poses" => cmd_poses(),
+        "bake-walk" => cmd_bake_walk(),
         "det" => cmd_det(&o),
         "serve" => cmd_serve(&o),
         "compare" => cmd_compare(&o),

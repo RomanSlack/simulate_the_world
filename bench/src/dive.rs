@@ -54,6 +54,42 @@ pub struct EnginePath {
     pub hold_frames: u32,
     /// `pose_hash` over the determinism frames (CPU, every machine).
     pub pose_hash_det: Option<String>,
+    /// p99 gate for this path, ms: 10.0 for the Dive (ADR 0005), 41.7 for the Valley
+    /// View profile (ADR 0019).
+    #[serde(default = "default_gate_ms")]
+    pub gate_ms: f64,
+    /// Profile label in the scorecard ("dive" or "valley-view").
+    #[serde(default = "default_profile")]
+    pub profile: String,
+    /// UTC the sun is computed for, `YYYY-MM-DDTHH:MM` (default: the app's).
+    pub utc: Option<String>,
+}
+
+fn default_gate_ms() -> f64 {
+    10.0
+}
+
+fn default_profile() -> String {
+    "dive".into()
+}
+
+/// `YYYY-MM-DDTHH:MM[:SS]` as the engine's UTC tuple.
+pub fn parse_utc(s: &str) -> Result<(i32, u32, u32, u32, u32, f64), String> {
+    let bad = || format!("utc {s:?}: want YYYY-MM-DDTHH:MM[:SS]");
+    let (d, t) = s.split_once('T').ok_or_else(bad)?;
+    let d: Vec<&str> = d.split('-').collect();
+    let t: Vec<&str> = t.split(':').collect();
+    if d.len() != 3 || t.len() < 2 {
+        return Err(bad());
+    }
+    Ok((
+        d[0].parse().map_err(|_| bad())?,
+        d[1].parse().map_err(|_| bad())?,
+        d[2].parse().map_err(|_| bad())?,
+        t[0].parse().map_err(|_| bad())?,
+        t[1].parse().map_err(|_| bad())?,
+        t.get(2).map_or(Ok(0.0), |x| x.parse()).map_err(|_| bad())?,
+    ))
 }
 
 pub fn load_manifest() -> EngineManifest {
@@ -95,7 +131,8 @@ pub struct DiveScene {
 }
 
 impl DiveScene {
-    pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, flags: Flags, width: u32, height: u32, ballast_ms: f64, frames_in_flight: usize) -> Result<DiveScene, String> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, terrain: Arc<Terrain>, flags: Flags, utc: Option<&str>, width: u32, height: u32, ballast_ms: f64, frames_in_flight: usize) -> Result<DiveScene, String> {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let desc = EngineDesc {
             width,
@@ -111,6 +148,9 @@ impl DiveScene {
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);
+        if let Some(u) = utc {
+            engine.set_utc(parse_utc(u)?)?;
+        }
         engine.graph.max_frames_in_flight = frames_in_flight;
         add_ballast(&mut engine.graph, gpu, ballast_ms);
         let target = glue::texture(gpu, "bench.offscreen", width, height, format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
@@ -124,7 +164,7 @@ impl DiveScene {
             self.submit(gpu, path, n, 0.0);
             self.engine.graph.drain_timings();
         }
-        let (leaves, drawn, _) = self.engine.read_selection(gpu);
+        let (leaves, drawn) = self.engine.read_selection(gpu);
         self.engine.graph.drain_timings();
         let mut l: Vec<(u8, u8, u32, u32, u8)> = leaves.iter().map(|x| (x.key.face, x.key.level, x.key.i, x.key.j, x.page_level)).collect();
         l.sort_unstable();
