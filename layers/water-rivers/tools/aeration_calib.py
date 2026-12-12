@@ -45,7 +45,23 @@ def soft_th(p, tab):
     return tab[i] + (tab[i + 1] - tab[i]) * f
 
 
-P = dict(H=0.5, TAIL=0.5, CORE_LO=0.25, FAR_C=2.0, CORE_MEAN=0.6267)
+P = dict(H=0.5, TAIL=0.9, CORE_SCALE=1.5, TAIL_FLOOR=0.1, FAR_C=2.0, CORE_MEAN=0.0, TAIL_MEAN=0.0)
+CHUTE_W = 1.6
+
+
+def chutes(across, ks, x, Lr, lip):
+    """ww_chutes: max over the 3 nearest boulder chutes of step ks (tongue, tail across factor)."""
+    tq = across / CHUTE_W + h01(ks, 57)
+    j = np.floor(tq).astype(np.int64); best = np.zeros_like(tq); wide = np.zeros_like(tq)
+    for d in (-1, 0, 1):
+        h = hash3(j + d, ks, 81)
+        c = j + d + 0.2 + 0.6 * (h & 0xff) / 256; w = 0.15 + 0.15 * ((h >> 8) & 0xff) / 256
+        ln = 0.5 + ((h >> 16) & 0xff) / 256; st = 0.4 + 0.6 * (h >> 24) / 256
+        dc = tq - c; acr = st * np.exp(-(dc / w) ** 2)
+        tongue = acr if lip else acr * np.exp(-2 * (x / (Lr * ln)) ** 2)
+        ww = w * (1.5 + 2.0 * np.maximum(x, 0) / Lr)
+        best = np.maximum(best, tongue); wide = np.maximum(wide, st * np.exp(-(dc / ww) ** 2))
+    return best, wide
 
 
 def field(chain_s, across, L, d_mean, hw, I, p=P):
@@ -59,10 +75,12 @@ def field(chain_s, across, L, d_mean, hw, I, p=P):
     jk = 0.1 + 0.8 * h01(ki); jp = 0.1 + 0.8 * h01(ki - 1); jn = 0.1 + 0.8 * h01(ki + 1)
     x = np.where(u >= jk, (u - jk) * L, (u + 1 - jp) * L)
     xn = np.where(u >= jk, (u - 1 - jn) * L, (u - jk) * L)
-    patch = np.clip(0.5 + 2.0 * gnoise(across / 1.5, kc / 0.7, 73), 0, 1)
-    core = np.maximum(np.exp(-2 * (x / Lr) ** 2), smoothstep(-0.4, 0.0, xn)) * (p['CORE_LO'] + patch)
+    ks = np.where(u >= jk, ki, ki - 1)
+    lobe, wide = chutes(across, ks, x, Lr, False)
+    lip = smoothstep(-0.4, 0.0, xn) * chutes(across, ks + 1, 0.0 * x, Lr, True)[0]
+    core = np.maximum(lobe, lip) * p['CORE_SCALE']
     p_core = np.clip(I * core * lat, 0, 1)
-    p_tail = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat, 0, 1)
+    p_tail = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat * (p['TAIL_FLOOR'] + (1 - p['TAIL_FLOOR']) * wide), 0, 1)
     pf = 1 - (1 - p_core) * (1 - p_tail)
     n = (gnoise(chain_s / 3.6, across / 0.6, 61) + gnoise(chain_s / 1.2, across / 0.2, 63) + gnoise(chain_s / 0.4, across / 0.07, 65)) / np.sqrt(3)
     pc = np.minimum(pf, P_CAP)
@@ -74,7 +92,7 @@ def field(chain_s, across, L, d_mean, hw, I, p=P):
     a = a_lace + (a_body - a_lace) * smoothstep(0.15, 0.5, pf)
     a = a + (1 - a) * np.clip((pf - P_CAP) / (1 - P_CAP), 0, 1)
     field.p_mean = float(pf.mean())
-    pbar = (p['CORE_MEAN'] * (p['CORE_LO'] + 0.5) * Lr + p['TAIL'] * Lt * (1 - np.exp(-L / Lt))) / L
+    pbar = (p['CORE_MEAN'] * Lr + p['TAIL_MEAN'] * Lt * (1 - np.exp(-L / Lt))) / L
     far = np.clip(p['FAR_C'] * (1 - np.exp(-I * pbar * lat / p['FAR_C'])), 0, 1)
     return a, far
 

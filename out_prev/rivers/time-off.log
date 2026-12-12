@@ -1,0 +1,241 @@
+stw: headless on NVIDIA L40S (Vulkan)
+stw: terrain pages 18 levels, 7803 MB, 0.2 s
+stw: land albedo /workspace/stw/derived/terrain/albedo/v4-june (june, windows centred on day 173); world day 177
+trees-broadleaf: 36 archetypes, 356389 vertices, 227790 triangles (15.6 MB)
+stw: lake Great Salt Lake wind at 18 UTC 2.6 m/s (gsl), slope variance factor 0.894
+stw: lake Utah Lake wind at 18 UTC 2.6 m/s (utah), slope variance factor 0.768
+stw: lake tarn 1 (Twin Peaks cirques) wind at 18 UTC 2.4 m/s (tarns), slope variance factor 0.492
+stw: lake tarn 2 (Twin Peaks cirques) wind at 18 UTC 2.4 m/s (tarns), slope variance factor 0.492
+stw: lake tarn 3 (Twin Peaks cirques) wind at 18 UTC 2.4 m/s (tarns), slope variance factor 0.492
+stw: lakes from /workspace/stw/derived/water-lakes/v1 (month 6)
+stw: frame graph order: terrain.generate, terrain.bake_normals, terrain.page_bounds, terrain.select, terrain.draw_forward, terrain.sel_readback, app.terrain_bridge, grass.place, terrain_micro.raster, trees_broadleaf.draw, grass.canopy, grass.draw, lighting.horizon, lighting.env, app.horizon_pages, lighting.sun, materials.detail, geology.rock, geology.rock_material, trees_conifer.stand, app.surface_resolve, lighting.reflect, water.waves, atmosphere.lut, atmosphere.sky, water.surface, app.sky_sh9_readback, atmosphere.composite, celestial.sky, clouds.march, render.taau, camera_optics.meter_clear, camera_optics.meter, camera_optics.meter_readback, camera_optics.observe, camera_optics.blur_h, camera_optics.finish, app.present
+stw: placeholder vegetation.envelope     3.00 ms (ADR 0017 (3.9 below 1 km with the clouds split)), owners ecology trees-conifer grass shrubs flowers: spikes S12 S13 S14 only
+stw: placeholder terrain_micro.raster    0.10 ms (ADR 0017 rocks and other geometry), owners terrain-micro (M0): not specced; S10 ground spike
+stw: placeholder water.surface           0.40 ms (ADR 0017 frame plan), owners water-lakes ocean: ocean-0005 open
+stw: placeholder clouds.march            1.50 ms (ARCHITECTURE 6 (0.6 below 1 km proposed)), owners clouds: clouds-0006 merged: --clouds (over budget, off by default)
+stw: placeholder render.taau             0.30 ms (render-core README (post 0.7)), owners render-core: render-core-0012: --taa on fills it (on for the live --stand profile)
+stw: stand at 40.62275, -111.75493: ground 1636.80 m ellipsoidal, eye 1638.50 m, heading 45 deg, pitch -12 deg, fov_y 40 deg
+trees-broadleaf: placed 0 trees and 25225 extra within 800 m in 477 ms
+stw: waves for tarn 2 (Twin Peaks cirques) at 3.0 m/s, fetch 0 m, tiles 0.9 / 0.13 / 0.016 m, resolved slope variance NaN of 0.0098, built in 106 ms (worker thread)
+trees-broadleaf: placed 1463 trees and 95007 extra within 3000 m in 2082 ms
+stw: shot 0 -> out/rivers/time_off/shot-00000.ppm (height 1638.50 m, d 1.700 m, drawn 55279, ancestor 0, capped 0, ev100 14.4)
+stw: summary {
+  "fps_mean": 78.72322270495053,
+  "frame_ms": {
+    "max": 1861.9909699999998,
+    "p50": 5.075266999999999,
+    "p99": 52.818197
+  },
+  "frames": 400,
+  "gpu": "NVIDIA L40S",
+  "gpu_frames": 400,
+  "gpu_ms_total": {
+    "max": 38.131744,
+    "p50": 5.064992,
+    "p99": 24.296736
+  },
+  "groups": {
+    "app.horizon_pages": {
+      "max": 3.623296,
+      "p50": 0.038528,
+      "p99": 1.3027199999999999
+    },
+    "app.present": {
+      "max": 0.117792,
+      "p50": 0.009951999999999999,
+      "p99": 0.065664
+    },
+    "app.sky_sh9_readback": {
+      "max": 0.017055999999999998,
+      "p50": 0.006751999999999999,
+      "p99": 0.014079999999999999
+    },
+    "app.surface_resolve": {
+      "max": 2.176672,
+      "p50": 0.080512,
+      "p99": 1.511008
+    },
+    "app.terrain_bridge": {
+      "max": 0.44172799999999995,
+      "p50": 0.018144,
+      "p99": 0.170816
+    },
+    "atmosphere.composite": {
+      "max": 1.1162239999999999,
+      "p50": 0.10991999999999999,
+      "p99": 0.595488
+    },
+    "atmosphere.lut": {
+      "max": 0.68656,
+      "p50": 0.000096,
+      "p99": 0.000128
+    },
+    "atmosphere.sky": {
+      "max": 0.8371839999999999,
+      "p50": 0.082464,
+      "p99": 0.49142399999999997
+    },
+    "camera_optics.blur_h": {
+      "max": 0.72112,
+      "p50": 0.022688,
+      "p99": 0.47926399999999997
+    },
+    "camera_optics.finish": {
+      "max": 0.22358399999999998,
+      "p50": 0.02384,
+      "p99": 0.20649599999999999
+    },
+    "camera_optics.meter": {
+      "max": 0.0712,
+      "p50": 0.02112,
+      "p99": 0.043775999999999995
+    },
+    "camera_optics.meter_clear": {
+      "max": 0.013727999999999999,
+      "p50": 0.005984,
+      "p99": 0.01184
+    },
+    "camera_optics.meter_readback": {
+      "max": 0.013312,
+      "p50": 0.006719999999999999,
+      "p99": 0.01184
+    },
+    "camera_optics.observe": {
+      "max": 0.164096,
+      "p50": 0.021311999999999998,
+      "p99": 0.10300799999999999
+    },
+    "celestial.sky": {
+      "max": 0.144896,
+      "p50": 0.030879999999999998,
+      "p99": 0.094112
+    },
+    "clouds.march": {
+      "max": 0.00015999999999999999,
+      "p50": 0.000096,
+      "p99": 0.000128
+    },
+    "geology.rock": {
+      "max": 1.0309439999999999,
+      "p50": 0.09344,
+      "p99": 0.5176959999999999
+    },
+    "geology.rock_material": {
+      "max": 1.150464,
+      "p50": 0.07772799999999999,
+      "p99": 0.6893119999999999
+    },
+    "grass.canopy": {
+      "max": 6.00608,
+      "p50": 0.8421759999999999,
+      "p99": 4.353184
+    },
+    "grass.draw": {
+      "max": 2.1800319999999997,
+      "p50": 0.25801599999999997,
+      "p99": 1.163584
+    },
+    "grass.place": {
+      "max": 1.6868159999999999,
+      "p50": 0.169728,
+      "p99": 0.9547519999999999
+    },
+    "lighting.env": {
+      "max": 0.002208,
+      "p50": 0.0014399999999999999,
+      "p99": 0.002176
+    },
+    "lighting.horizon": {
+      "max": 0.00224,
+      "p50": 0.0014399999999999999,
+      "p99": 0.002176
+    },
+    "lighting.reflect": {
+      "max": 0.03184,
+      "p50": 0.000736,
+      "p99": 0.004352
+    },
+    "lighting.sun": {
+      "max": 1.87296,
+      "p50": 0.609792,
+      "p99": 0.9467519999999999
+    },
+    "materials.detail": {
+      "max": 4.790432,
+      "p50": 0.45699199999999995,
+      "p99": 2.493568
+    },
+    "render.taau": {
+      "max": 0.000128,
+      "p50": 0.000096,
+      "p99": 0.000128
+    },
+    "terrain.bake_normals": {
+      "max": 0.13391999999999998,
+      "p50": 0.000128,
+      "p99": 0.07292799999999999
+    },
+    "terrain.draw_forward": {
+      "max": 1.415872,
+      "p50": 0.9526399999999999,
+      "p99": 1.308384
+    },
+    "terrain.generate": {
+      "max": 0.22047999999999998,
+      "p50": 0.000096,
+      "p99": 0.123072
+    },
+    "terrain.page_bounds": {
+      "max": 0.6305919999999999,
+      "p50": 0.000096,
+      "p99": 0.067648
+    },
+    "terrain.sel_readback": {
+      "max": 0.37491199999999997,
+      "p50": 0.037376,
+      "p99": 0.24451199999999998
+    },
+    "terrain.select": {
+      "max": 1.728576,
+      "p50": 0.23555199999999998,
+      "p99": 1.014176
+    },
+    "terrain_micro.raster": {
+      "max": 0.00015999999999999999,
+      "p50": 0.000096,
+      "p99": 0.000128
+    },
+    "trees_broadleaf.draw": {
+      "max": 0.584256,
+      "p50": 0.022879999999999998,
+      "p99": 0.281184
+    },
+    "trees_conifer.stand": {
+      "max": 7.1735999999999995,
+      "p50": 0.547648,
+      "p99": 4.357343999999999
+    },
+    "water.surface": {
+      "max": 0.275424,
+      "p50": 0.027999999999999997,
+      "p99": 0.1488
+    },
+    "water.waves": {
+      "max": 0.305568,
+      "p50": 0.016576,
+      "p99": 0.15731199999999998
+    }
+  },
+  "path": "stand",
+  "size": [
+    1920,
+    1080
+  ],
+  "step": 1,
+  "terrain_cpu_ms": {
+    "max": 85.991366,
+    "p50": 0.10287400000000001,
+    "p99": 9.510045999999999
+  },
+  "wall_s": 5.135435521
+}

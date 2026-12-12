@@ -115,11 +115,14 @@ float3 gnoise(float2 x, uint s)
 // at the canyon mouth (eD 0.79) is 0.25 white (a > 0.7), mean a 0.27, reach albedo 0.17; a
 // low-flow step-pool (eD 0.3) 0.14 white; the far field is within 0.012 of the near mean. Foam is drawn bimodal (foam or clear water, soft
 // edges) with a local fraction, as it looks, never as a uniform grey; the far field is the mean.
-static const float WW_TAIL = 0.5;      // tuned in tools/aeration_calib.py
-static const float WW_CORE_LO = 0.25;  // core strength where the patch noise is 0 (patch adds 0 to 1)
+static const float WW_TAIL = 0.9;      // tuned in tools/aeration_calib.py
+static const float WW_CORE_SCALE = 1.5;
+static const float WW_TAIL_FLOOR = 0.1; // tail share between chutes at the toe
+static const float WW_CHUTE_W = 1.6;    // chute cell across the channel (m, UNVERIFIED)
 static const float WW_RIFFLE = 0.5;
 static const float WW_WARP = 0.3;      // step coordinate warp across the channel (cycles)
-static const float WW_CORE_MEAN = 0.6267; // sqrt(pi / 8): Gaussian core period integral / Lr (x mean multiplier)
+static const float WW_CORE_MEAN = 0.0;  // fitted below
+static const float WW_TAIL_MEAN = 0.0;  // fitted below
 static const float WW_FAR_C = 2.0;
 
 float ww_hash01(float k)
@@ -137,6 +140,32 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
+// Boulder-scale chutes of step ks (UNVERIFIED geometry: cells WW_CHUTE_W wide, one chute
+// per cell at a hashed position, half width 0.24 to 0.48 m, tongue 0.5 to 1.5 roller lengths,
+// strength 0.4 to 1; step-pool boulders are about a metre and steps span the channel through
+// 2 to 4 of them, Chin 2002). Returns the 3 nearest chutes' max of x: tongue (or across
+// profile alone at lip), y: the tail's across factor, which fans out downstream (x >= 0).
+float2 ww_chutes(float across, int ks, float x, float Lr, bool lip)
+{
+    float tq = across / WW_CHUTE_W + float(hash3(int2(ks, 0), 57u) & 0xffffu) / 65536.0;
+    float j = floor(tq);
+    float2 r = float2(0.0, 0.0);
+    for (int d = -1; d <= 1; d++)
+    {
+        uint h = hash3(int2(int(j) + d, ks), 81u);
+        float c = j + float(d) + 0.2 + 0.6 * float(h & 0xffu) / 256.0;
+        float w = 0.15 + 0.15 * float((h >> 8) & 0xffu) / 256.0;
+        float ln = 0.5 + float((h >> 16) & 0xffu) / 256.0;
+        float st = 0.4 + 0.6 * float(h >> 24) / 256.0;
+        float dc = tq - c;
+        float acr = st * exp(-(dc / w) * (dc / w));
+        float tongue = lip ? acr : acr * exp(-2.0 * (x / (Lr * ln)) * (x / (Lr * ln)));
+        float ww = w * (1.5 + 2.0 * max(x, 0.0) / Lr);
+        r = max(r, float2(tongue, st * exp(-(dc / ww) * (dc / ww))));
+    }
+    return r;
+}
+
 float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset)
 {
     if (s.bed == 5u)
@@ -153,7 +182,7 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     float Lt = 6.0 * (s.d_mean + H);
     float lat = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
     // period mean of the near field (tools/aeration_calib.py fit, within WW_FAR_ERR)
-    float pbar = (WW_CORE_MEAN * (WW_CORE_LO + 0.5) * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
+    float pbar = (WW_CORE_MEAN * Lr + WW_TAIL_MEAN * Lt * (1.0 - exp(-L / Lt))) / L;
     float far_a = saturate(WW_FAR_C * (1.0 - exp(-I * pbar * lat / WW_FAR_C)));
     float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
     float2 far = float2(far_a, ww_albedo_weight(far_a));
@@ -169,12 +198,15 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     float jn = 0.1 + 0.8 * ww_hash01(k + 1.0);
     float x = u >= jk ? (u - jk) * L : (u + 1.0 - jp) * L;  // downstream of the last toe (m)
     float xn = u >= jk ? (u - 1.0 - jn) * L : (u - jk) * L; // to the next toe (m, negative)
-    // local foam fraction: dense roller cores (patchy across the channel: boulders, chutes;
-    // continuous along it) and the partial tail decaying over the jump length
-    float patch = saturate(0.5 + 2.0 * gnoise(float2(s.across_m / 1.5, kc / 0.7), 73u).x);
-    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + patch);
+    // local foam fraction: white tongues below boulder chutes, the lip of the next step where
+    // its chutes pour, and the partial tail decaying over the jump length while it fans out
+    // from the chutes across the channel
+    int ks = int(k) - (u >= jk ? 0 : 1); // step whose toe is upstream of this point
+    float2 ch = ww_chutes(s.across_m, ks, x, Lr, false);
+    float lip = smoothstep(-0.4, 0.0, xn) * ww_chutes(s.across_m, ks + 1, 0.0, Lr, true).x;
+    float core = max(ch.x, lip) * WW_CORE_SCALE;
     float p_core = saturate(I * core * lat);
-    float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
+    float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat * (WW_TAIL_FLOOR + (1.0 - WW_TAIL_FLOOR) * ch.y));
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
     // soft foam over a three-octave streak noise (3.6 x 0.6, 1.2 x 0.2 and 0.4 x 0.07 m, along
