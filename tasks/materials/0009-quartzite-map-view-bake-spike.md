@@ -69,3 +69,4 @@ Then a go or no-go for materials-0008.
 ## Notes
 
 - Lead 2026-12-12: if decoupled octaves left the west stand over the line, write the map-view bake up as a spike. This is that write-up (claude-agent-rock1).
+- 2026-12-12 (lead order 1, measured first): the cheap alternative does not pay. A fast corner hash plus arithmetic gradients cut `geology.rock_material` by 4% at the west stand and 8% at vv014 (L40S), and the fast hash is statistically equivalent to pcg3d (index uniformity, value variance, spectrum, rendered mean and high-pass power). The cost is the per-octave trilinear value and derivative math and the octave count. No procgen-core ADR. Row in `layers/materials/experiments.jsonl`. The bake stays the only lever measured to be big enough.
