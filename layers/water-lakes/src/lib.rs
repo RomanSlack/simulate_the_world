@@ -1,0 +1,326 @@
+//! `stw-water-lakes`: standing inland water (layers/water-lakes/README.md).
+//!
+//! - [`Region`]: the water raster of the Salt Lake showcase region written by
+//!   `water-build` (`$STW_DATA/derived/water-lakes/v1/`): body id, coverage (fraction of
+//!   the texel's terrain samples below the body's level and connected to it), signed
+//!   shore distance and 16-direction fetch. Built from terrain v4's own heights, so the
+//!   bed and the water share one datum chain (Decision 2).
+//! - [`LakeBody`]: the body table (level, seasonal anomaly, optics, bed provenance).
+//! - CPU contract: [`Lakes::water_at`], [`Lakes::shore_signed_distance_m`], [`Lakes::fetch_m`].
+//! - [`pass`]: the `water.surface` pass (statistical Cox-Munk glint, sky reflection and
+//!   upwelling from `stw-ocean`'s shared water optics) for lake pixels.
+
+pub mod pass;
+
+use std::path::{Path, PathBuf};
+
+/// ADR 0015 layer id (unregistered until the table gets a water-lakes row; used only to
+/// separate this layer's hash streams).
+pub const LAYER_ID: u16 = 21;
+/// Natural Present world seed (same constant as `stw-clouds` and `stw-snow-ice`).
+pub const NP_WORLD_SEED: u64 = 0x4e50_3139_3931_2030;
+
+/// Region raster file format version (directory `v1`).
+pub const FORMAT: &str = "stw.water-lakes.region/1";
+/// Shore distance units of the signed distance raster (m).
+pub const SHORE_UNIT_M: f64 = 10.0;
+/// Fetch units (m) of the u16 fetch raster.
+pub const FETCH_UNIT_M: f64 = 4.0;
+/// Fetch directions (toward which the wind blows, from north, clockwise).
+pub const FETCH_DIRS: usize = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaterKind {
+    SalineLake,
+    FreshLake,
+    Pond,
+    Marsh,
+}
+
+impl WaterKind {
+    pub fn code(self) -> u32 {
+        match self {
+            WaterKind::SalineLake => 1,
+            WaterKind::FreshLake => 2,
+            WaterKind::Pond => 3,
+            WaterKind::Marsh => 4,
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "SalineLake" => WaterKind::SalineLake,
+            "FreshLake" => WaterKind::FreshLake,
+            "Pond" => WaterKind::Pond,
+            "Marsh" => WaterKind::Marsh,
+            _ => return None,
+        })
+    }
+}
+
+/// Smooth level field of a body (ellipsoidal metres on a lat/lon lattice): the level in
+/// its gauge datum taken through the bed's datum chain (`tools/level_grid.py`).
+#[derive(Clone, Debug)]
+pub struct LevelGrid {
+    pub north: f64,
+    pub west: f64,
+    pub step_deg: f64,
+    pub rows: usize,
+    pub cols: usize,
+    pub h: Vec<f64>,
+}
+
+impl LevelGrid {
+    /// Bilinear, clamped to the lattice.
+    pub fn at(&self, lat: f64, lon: f64) -> f64 {
+        let y = ((self.north - lat) / self.step_deg).clamp(0.0, (self.rows - 1) as f64);
+        let x = ((lon - self.west) / self.step_deg).clamp(0.0, (self.cols - 1) as f64);
+        let (x0, y0) = (x.floor().min((self.cols - 2) as f64), y.floor().min((self.rows - 2) as f64));
+        let (fx, fy) = (x - x0, y - y0);
+        let (x0, y0) = (x0 as usize, y0 as usize);
+        let g = |i: usize, j: usize| self.h[j * self.cols + i];
+        let a = g(x0, y0) * (1.0 - fx) + g(x0 + 1, y0) * fx;
+        let b = g(x0, y0 + 1) * (1.0 - fx) + g(x0 + 1, y0 + 1) * fx;
+        a * (1.0 - fy) + b * fy
+    }
+
+    pub fn from_json(v: &serde_json::Value) -> Result<Self, String> {
+        let f = |k: &str| v[k].as_f64().ok_or(format!("level grid: no {k}"));
+        let rows = f("rows")? as usize;
+        let cols = f("cols")? as usize;
+        let h: Vec<f64> = v["h_ellipsoidal_m"].as_array().ok_or("level grid: no h")?.iter().flat_map(|r| r.as_array().into_iter().flatten().filter_map(|x| x.as_f64())).collect();
+        if h.len() != rows * cols || rows < 2 || cols < 2 {
+            return Err(format!("level grid: {} values for {rows} x {cols}", h.len()));
+        }
+        Ok(LevelGrid { north: f("north")?, west: f("west")?, step_deg: f("step_deg")?, rows, cols, h })
+    }
+}
+
+/// One row of the body table (README "Outputs").
+#[derive(Clone, Debug)]
+pub struct LakeBody {
+    pub id: u8,
+    pub kind: WaterKind,
+    pub name: String,
+    /// Annual-mean level, ellipsoidal metres (terrain's frame), where `grid` is `None`.
+    pub level_m: f64,
+    /// Level field for large bodies (geoid and datum offsets vary across them).
+    pub grid: Option<LevelGrid>,
+    /// Seasonal cycle added to the level (m), January first.
+    pub monthly_anomaly_m: [f64; 12],
+    pub salinity_g_per_l: f32,
+    pub n_water: f32,
+    /// Key into `iop_sets.json`.
+    pub iop_set: String,
+    /// Synthesized bed where the data bed is not a measured bed (flattened DEM water,
+    /// no bathymetry): depth = min(max_depth, shore distance x bed_slope).
+    pub max_depth_m: f32,
+    pub bed_slope: f32,
+    pub provenance: String,
+}
+
+impl LakeBody {
+    /// Ellipsoidal water-surface height at (lat, lon) in month `m` (1..=12).
+    pub fn surface_h(&self, lat: f64, lon: f64, month: u32) -> f64 {
+        let base = self.grid.as_ref().map_or(self.level_m, |g| g.at(lat, lon));
+        base + self.monthly_anomaly_m[(month.clamp(1, 12) - 1) as usize]
+    }
+}
+
+/// The water raster of one region (lat/lon, `step_deg` texels, rows north to south).
+#[derive(Clone, Debug)]
+pub struct Region {
+    pub north: f64,
+    pub west: f64,
+    pub step_deg: f64,
+    pub rows: usize,
+    pub cols: usize,
+    /// Month the coverage was built for (the level's seasonal anomaly).
+    pub month: u32,
+    /// Body id per texel (0: none), dilated one texel around every body texel so the
+    /// per-pixel shoreline test has a domain.
+    pub body: Vec<u8>,
+    /// Water fraction per texel (u8, connected-component aware).
+    pub coverage: Vec<u8>,
+    /// Signed distance to the shore (negative in water), units of [`SHORE_UNIT_M`].
+    pub shore: Vec<i16>,
+    /// Fetch per texel of the half-resolution grid (`fetch_rows` x `fetch_cols`) and
+    /// direction, units of [`FETCH_UNIT_M`]; 0 off water.
+    pub fetch: Vec<u16>,
+    pub fetch_rows: usize,
+    pub fetch_cols: usize,
+    pub bodies: Vec<LakeBody>,
+}
+
+pub fn default_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("STW_WATER_LAKES") {
+        return PathBuf::from(d);
+    }
+    let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+    data.join("derived/water-lakes/v1")
+}
+
+fn read_bytes(dir: &Path, name: &str, len: usize) -> Result<Vec<u8>, String> {
+    let v = std::fs::read(dir.join(name)).map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
+    if v.len() != len {
+        return Err(format!("{name}: {} bytes, expected {len}", v.len()));
+    }
+    Ok(v)
+}
+
+impl Region {
+    pub fn open(dir: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(dir.join("region.json")).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let j: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if j["format"].as_str() != Some(FORMAT) {
+            return Err(format!("region.json: format {:?}, expected {FORMAT}", j["format"]));
+        }
+        let f = |k: &str| j[k].as_f64().ok_or(format!("region.json: no {k}"));
+        let (rows, cols) = (f("rows")? as usize, f("cols")? as usize);
+        let (frows, fcols) = (f("fetch_rows")? as usize, f("fetch_cols")? as usize);
+        let n = rows * cols;
+        let shore = read_bytes(dir, "shore.i16", 2 * n)?.chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        let fetch = read_bytes(dir, "fetch.u16", 2 * frows * fcols * FETCH_DIRS)?.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let mut bodies = Vec::new();
+        for b in j["bodies"].as_array().ok_or("region.json: no bodies")? {
+            bodies.push(body_from_json(b, dir)?);
+        }
+        Ok(Region {
+            north: f("north")?,
+            west: f("west")?,
+            step_deg: f("step_deg")?,
+            rows,
+            cols,
+            month: f("month")? as u32,
+            body: read_bytes(dir, "body.u8", n)?,
+            coverage: read_bytes(dir, "coverage.u8", n)?,
+            shore,
+            fetch,
+            fetch_rows: frows,
+            fetch_cols: fcols,
+            bodies,
+        })
+    }
+
+    /// Texel (column, row) holding (lat, lon), if inside.
+    pub fn texel(&self, lat: f64, lon: f64) -> Option<(usize, usize)> {
+        let y = (self.north - lat) / self.step_deg;
+        let x = (lon - self.west) / self.step_deg;
+        if x < 0.0 || y < 0.0 || x >= self.cols as f64 || y >= self.rows as f64 {
+            return None;
+        }
+        Some((x as usize, y as usize))
+    }
+
+    pub fn body(&self, id: u8) -> Option<&LakeBody> {
+        self.bodies.iter().find(|b| b.id == id)
+    }
+}
+
+pub fn body_from_json(b: &serde_json::Value, dir: &Path) -> Result<LakeBody, String> {
+    let s = |k: &str| b[k].as_str().map(str::to_string).ok_or(format!("body: no {k}"));
+    let f = |k: &str| b[k].as_f64().ok_or(format!("body {:?}: no {k}", b["name"]));
+    let anomaly: Vec<f64> = b["monthly_anomaly_m"].as_array().ok_or("body: no monthly_anomaly_m")?.iter().filter_map(|x| x.as_f64()).collect();
+    let grid = match b["level_grid"].as_str() {
+        Some(file) => {
+            let t = std::fs::read_to_string(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            Some(LevelGrid::from_json(&serde_json::from_str(&t).map_err(|e| e.to_string())?)?)
+        }
+        None => None,
+    };
+    Ok(LakeBody {
+        id: f("id")? as u8,
+        kind: WaterKind::parse(&s("kind")?).ok_or("body: bad kind")?,
+        name: s("name")?,
+        level_m: f("level_m")?,
+        grid,
+        monthly_anomaly_m: std::array::from_fn(|i| anomaly.get(i).copied().unwrap_or(0.0)),
+        salinity_g_per_l: f("salinity_g_per_l")? as f32,
+        n_water: f("n_water")? as f32,
+        iop_set: s("iop_set")?,
+        max_depth_m: f("max_depth_m")? as f32,
+        bed_slope: f("bed_slope")? as f32,
+        provenance: s("provenance")?,
+    })
+}
+
+/// A water sample (README "Outputs").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterSample {
+    pub body: u8,
+    pub surface_h_ellipsoidal: f64,
+    pub depth_m: f32,
+    pub coverage: f32,
+}
+
+/// The CPU contract over a [`Region`] and the terrain it was built from.
+pub struct Lakes {
+    pub region: Region,
+}
+
+impl Lakes {
+    /// Water at (lat, lon) for a bed at ellipsoidal height `bed_h` (terrain's `height_at`)
+    /// in month `month`: `None` off every body or where the bed is above the level.
+    /// Depth is the synthesized bed's where the data bed is flattened DEM water.
+    pub fn water_at(&self, lat: f64, lon: f64, month: u32, bed_h: f64) -> Option<WaterSample> {
+        let r = &self.region;
+        let (x, y) = r.texel(lat, lon)?;
+        let k = y * r.cols + x;
+        let b = r.body(r.body[k])?;
+        let s = b.surface_h(lat, lon, month);
+        if bed_h >= s {
+            return None;
+        }
+        let shore_m = (-(r.shore[k] as f64) * SHORE_UNIT_M).max(0.0);
+        let synth = (shore_m as f32 * b.bed_slope).min(b.max_depth_m);
+        Some(WaterSample { body: b.id, surface_h_ellipsoidal: s, depth_m: ((s - bed_h) as f32).max(synth), coverage: r.coverage[k] as f32 / 255.0 })
+    }
+
+    /// Signed distance to the shoreline (m, negative in water), at texel resolution.
+    pub fn shore_signed_distance_m(&self, lat: f64, lon: f64) -> f32 {
+        let r = &self.region;
+        r.texel(lat, lon).map_or(f32::MAX, |(x, y)| (r.shore[y * r.cols + x] as f64 * SHORE_UNIT_M) as f32)
+    }
+
+    /// Fetch (m) for a wind blowing toward `wind_dir_rad` (from north, clockwise), linear
+    /// between the two nearest of the 16 directions; 0 off water.
+    pub fn fetch_m(&self, lat: f64, lon: f64, wind_dir_rad: f32) -> f32 {
+        let r = &self.region;
+        let y = ((r.north - lat) / (2.0 * r.step_deg)).floor();
+        let x = ((lon - r.west) / (2.0 * r.step_deg)).floor();
+        if x < 0.0 || y < 0.0 || x >= r.fetch_cols as f64 || y >= r.fetch_rows as f64 {
+            return 0.0;
+        }
+        let base = (y as usize * r.fetch_cols + x as usize) * FETCH_DIRS;
+        let d = (wind_dir_rad as f64).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * FETCH_DIRS as f64;
+        let (i0, t) = (d.floor() as usize % FETCH_DIRS, d.fract());
+        let i1 = (i0 + 1) % FETCH_DIRS;
+        ((r.fetch[base + i0] as f64 * (1.0 - t) + r.fetch[base + i1] as f64 * t) * FETCH_UNIT_M) as f32
+    }
+}
+
+/// Band optics of an IOP set: deep-water band Rrs (1/sr, Rec.709 channels under the TSIS
+/// sun, signed) and attenuation-matched band k = a + bb (1/m), integrated exactly as
+/// `stw_ocean::bio::band_upwelling` does for the ocean, from the spectra in
+/// `iop_spectra.json` (`tools/iop_spectra.py`). Outside 400 to 720 nm the end values hold.
+pub fn band_optics(set: &str) -> Result<([f32; 3], [f32; 3]), String> {
+    let j: serde_json::Value = serde_json::from_str(include_str!("../iop_spectra.json")).map_err(|e| e.to_string())?;
+    let wl: Vec<f64> = j["wavelength_nm"].as_array().ok_or("no wavelengths")?.iter().filter_map(|x| x.as_f64()).collect();
+    let s = &j["sets"][set];
+    let vec = |k: &str| -> Result<Vec<f64>, String> { Ok(s[k].as_array().ok_or(format!("iop set {set}: no {k}"))?.iter().filter_map(|x| x.as_f64()).collect()) };
+    let (rrs, k) = (vec("rrs")?, vec("k")?);
+    let interp = |v: &[f64], x: f64| -> f64 {
+        if x <= wl[0] {
+            return v[0];
+        }
+        if x >= wl[wl.len() - 1] {
+            return v[v.len() - 1];
+        }
+        let i = wl.partition_point(|&w| w <= x) - 1;
+        let t = (x - wl[i]) / (wl[i + 1] - wl[i]);
+        v[i] * (1.0 - t) + v[i + 1] * t
+    };
+    let e = stw_ocean::bio::solar;
+    let r = stw_ocean::bio::band_effective(|x| interp(&rrs, x), e);
+    let kk = stw_ocean::bio::band_attenuation(|x| interp(&k, x), e, stw_ocean::bio::LUT_K_PATH_M);
+    Ok((r.map(|x| x as f32), kk.map(|x| x as f32)))
+}

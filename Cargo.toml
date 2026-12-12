@@ -24,6 +24,7 @@ members = [
     "layers/terrain-micro",
     "layers/trees-broadleaf",
     "layers/trees-conifer",
+    "layers/water-lakes",
     "layers/world-state",
     "apps/stw",
     "bench",

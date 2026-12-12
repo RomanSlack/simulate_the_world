@@ -9,7 +9,7 @@
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon|near] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
-//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest]
+//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
@@ -436,6 +436,9 @@ impl Run {
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
             rock: args.rock.unwrap_or(args.stand.is_some()),
+            // water-lakes-0003: on unless --no-lakes; the world month picks the raster
+            // (default world date 2026-10-01, engine.rs).
+            lakes: (!std::env::args().any(|a| a == "--no-lakes")).then(|| world.map_or(10, |(_, mo, ..)| mo)),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(t) = &engine.trees {

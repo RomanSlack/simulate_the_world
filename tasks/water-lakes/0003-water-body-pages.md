@@ -2,7 +2,7 @@
 id: water-lakes-0003
 layer: water-lakes
 title: "Water body, coverage and fetch pages for the Salt Lake region (Great Salt Lake, Utah Lake, Bear Lake, Twin Peaks tarns)"
-status: claimed
+status: review
 owner: claude-agent-lakes
 branch: water-lakes/0003-water-bodies-and-surface-pass
 claimed_at: 2026-12-12

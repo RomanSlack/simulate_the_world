@@ -1,0 +1,492 @@
+//! `water-build`: the water raster of the Salt Lake showcase region (water-lakes-0003),
+//! from terrain v4's own heights so the bed and the water share one datum chain.
+//!
+//! ```text
+//! water-build [--month M] [--out DIR] [--sub N]
+//! ```
+//! Writes `DIR/m{MM}/` (default `$STW_DATA/derived/water-lakes/v1/m06`): `region.json`
+//! (box, body table, report), `body.u8`, `coverage.u8`, `shore.i16`, `fetch.u16`, and
+//! copies the Great Salt Lake level grid (`tools/level_grid.py`, built first) next to them.
+//!
+//! Bodies:
+//! - Great Salt Lake: 4,207.0 ft NGVD29 annual mean (README Decision 1) plus the month's
+//!   measured anomaly, through VERTCON, GEOID18 and NAD83(2011) -> ITRF2014 @2020.0
+//!   (`level_grid.py`), the chain terrain's lidar heights went through. Flood fill from
+//!   one seed per bay over the terrain samples below the level (connected only).
+//! - Utah Lake: the level of its flattened DEM water surface (median in a 2 km box at the
+//!   seed) + 0.15 m; fill limited to the lake box and to 1.5 m below the level, so the
+//!   outlet channel (the Jordan River) is not flooded downstream. Provenance: today's
+//!   level, not the natural one (README Open question 6).
+//! - Tarns within 5 km of Broads Fork Twin Peaks: hydro-flattened lidar surfaces (3 x 3
+//!   height range under 2 cm over at least 1,000 m^2) at 4 m sampling; level = the flat
+//!   surface + 0.05 m. Beds synthesized.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use rayon::prelude::*;
+use stw_terrain::Terrain;
+use stw_water_lakes::{FETCH_DIRS, FETCH_UNIT_M, FORMAT, LevelGrid, SHORE_UNIT_M};
+
+/// Region box (S, N, W, E), degrees: the Great Salt Lake, Utah Lake and the Wasatch tarns.
+const BOX: (f64, f64, f64, f64) = (39.95, 42.05, -113.85, -111.55);
+/// Texel: 3 arcsec (about 93 m N-S, 70 m E-W at 41 N).
+const STEP: f64 = 1.0 / 1200.0;
+/// Terrain level sampled for the coverage (Copernicus native level in v4 pages).
+const LEVEL_MAIN: u8 = 19;
+/// Terrain level for tarn detection (4 m class lattice under the lidar).
+const LEVEL_TARN: u8 = 22;
+const FT: f64 = 1200.0 / 3937.0;
+/// Great Salt Lake monthly level anomaly, ft (README Decision 1, measured 1991 to 2020
+/// south arm). February, April and September are interpolated (not in the README table).
+const GSL_ANOMALY_FT: [f64; 12] = [-0.19, 0.15, 0.49, 0.70, 0.88, 0.83, 0.40, -0.19, -0.55, -0.85, -0.86, -0.73];
+const GSL_SEEDS: [(&str, f64, f64); 4] = [
+    ("Gilbert Bay", 41.00, -112.45),
+    ("Gunnison Bay", 41.45, -112.75),
+    ("Farmington Bay", 40.98, -112.05),
+    ("Bear River Bay", 41.38, -112.25),
+];
+const UTAH_SEED: (f64, f64) = (40.22, -111.80);
+const UTAH_BOX: (f64, f64, f64, f64) = (39.98, 40.38, -111.96, -111.62);
+/// Broads Fork Twin Peaks summit (approximate; distances reported from here).
+const TWIN_PEAKS: (f64, f64) = (40.5946, -111.7251);
+const TARN_RADIUS_M: f64 = 5_000.0;
+const TARN_STEP_M: f64 = 4.0;
+const TARN_FLAT_M: f64 = 0.02;
+const TARN_MIN_AREA_M2: f64 = 1_000.0;
+
+const M_PER_DEG: f64 = 111_195.0;
+
+struct Grid {
+    rows: usize,
+    cols: usize,
+    north: f64,
+    west: f64,
+    step: f64,
+}
+
+impl Grid {
+    fn latlon(&self, x: usize, y: usize) -> (f64, f64) {
+        (self.north - (y as f64 + 0.5) * self.step, self.west + (x as f64 + 0.5) * self.step)
+    }
+    fn at(&self, lat: f64, lon: f64) -> Option<(usize, usize)> {
+        let (x, y) = ((lon - self.west) / self.step, (self.north - lat) / self.step);
+        (x >= 0.0 && y >= 0.0 && (x as usize) < self.cols && (y as usize) < self.rows).then_some((x as usize, y as usize))
+    }
+}
+
+fn sample(t: &Terrain, g: &Grid, level: u8) -> Vec<f32> {
+    (0..g.rows)
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            (0..g.cols).map(move |x| {
+                let (lat, lon) = g.latlon(x, y);
+                t.height_at(lat, lon, level).0 as f32
+            })
+        })
+        .collect()
+}
+
+/// 4-connected flood fill over `ok`, from `seeds`; marks `out` with `id`. Returns the count.
+fn fill(g: &Grid, ok: &dyn Fn(usize, usize) -> bool, seeds: &[(usize, usize)], out: &mut [u8], id: u8) -> usize {
+    let mut q = VecDeque::new();
+    for &(x, y) in seeds {
+        if ok(x, y) && out[y * g.cols + x] == 0 {
+            out[y * g.cols + x] = id;
+            q.push_back((x, y));
+        }
+    }
+    let mut n = q.len();
+    while let Some((x, y)) = q.pop_front() {
+        let nb = [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)];
+        for (a, b) in nb {
+            if a < g.cols && b < g.rows && out[b * g.cols + a] == 0 && ok(a, b) {
+                out[b * g.cols + a] = id;
+                q.push_back((a, b));
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+fn median(mut v: Vec<f32>) -> f32 {
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[v.len() / 2]
+}
+
+struct Tarn {
+    level: f64,
+    lat: f64,
+    lon: f64,
+    area_m2: f64,
+    mask: Vec<(f64, f64)>,
+}
+
+/// Hydro-flattened water surfaces near Twin Peaks.
+fn find_tarns(t: &Terrain) -> Vec<Tarn> {
+    let (plat, plon) = TWIN_PEAKS;
+    let coslat = plat.to_radians().cos();
+    let dlat = TARN_STEP_M / M_PER_DEG;
+    let dlon = TARN_STEP_M / (M_PER_DEG * coslat);
+    let n = (2.0 * TARN_RADIUS_M / TARN_STEP_M) as usize;
+    let g = Grid { rows: n, cols: n, north: plat + TARN_RADIUS_M / M_PER_DEG, west: plon - TARN_RADIUS_M / (M_PER_DEG * coslat), step: dlat };
+    let h: Vec<f32> = (0..n)
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            (0..n).map(move |x| {
+                let lat = g.north - (y as f64 + 0.5) * dlat;
+                let lon = g.west + (x as f64 + 0.5) * dlon;
+                t.height_at(lat, lon, LEVEL_TARN).0 as f32
+            })
+        })
+        .collect();
+    let flat = |x: usize, y: usize| {
+        if x == 0 || y == 0 || x + 1 >= n || y + 1 >= n {
+            return false;
+        }
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for b in y - 1..=y + 1 {
+            for a in x - 1..=x + 1 {
+                lo = lo.min(h[b * n + a]);
+                hi = hi.max(h[b * n + a]);
+            }
+        }
+        ((hi - lo) as f64) < TARN_FLAT_M
+    };
+    let mut lab = vec![0u8; n * n];
+    let mut out = Vec::new();
+    for y in 0..n {
+        for x in 0..n {
+            if lab[y * n + x] != 0 || !flat(x, y) {
+                continue;
+            }
+            // Fill this component (label 1 temporarily, then 2 when done).
+            let h0 = h[y * n + x];
+            let ok = |a: usize, b: usize| flat(a, b) && (h[b * n + a] - h0).abs() < 0.05;
+            let mut q = VecDeque::from([(x, y)]);
+            lab[y * n + x] = 1;
+            let mut cells = vec![(x, y)];
+            while let Some((cx, cy)) = q.pop_front() {
+                for (a, b) in [(cx.wrapping_sub(1), cy), (cx + 1, cy), (cx, cy.wrapping_sub(1)), (cx, cy + 1)] {
+                    if a < n && b < n && lab[b * n + a] == 0 && ok(a, b) {
+                        lab[b * n + a] = 1;
+                        q.push_back((a, b));
+                        cells.push((a, b));
+                    }
+                }
+            }
+            let area = cells.len() as f64 * TARN_STEP_M * TARN_STEP_M;
+            if area < TARN_MIN_AREA_M2 {
+                continue;
+            }
+            let level = median(cells.iter().map(|&(a, b)| h[b * n + a]).collect()) as f64 + 0.05;
+            let ll: Vec<(f64, f64)> = cells.iter().map(|&(a, b)| (g.north - (b as f64 + 0.5) * dlat, g.west + (a as f64 + 0.5) * dlon)).collect();
+            let (sl, so) = ll.iter().fold((0.0, 0.0), |(a, b), &(p, q)| (a + p, b + q));
+            let k = ll.len() as f64;
+            out.push(Tarn { level, lat: sl / k, lon: so / k, area_m2: area, mask: ll });
+        }
+    }
+    out.sort_by(|a, b| b.area_m2.total_cmp(&a.area_m2));
+    out
+}
+
+fn bearing_km(lat: f64, lon: f64) -> (f64, f64) {
+    let (plat, plon) = TWIN_PEAKS;
+    let dn = (lat - plat) * M_PER_DEG;
+    let de = (lon - plon) * M_PER_DEG * plat.to_radians().cos();
+    ((dn * dn + de * de).sqrt() / 1000.0, de.atan2(dn).to_degrees().rem_euclid(360.0))
+}
+
+/// Anisotropic two-pass chamfer distance (m) to the nearest texel where `src` holds.
+fn chamfer(g: &Grid, src: &[bool]) -> Vec<f32> {
+    let dy = (g.step * M_PER_DEG) as f32;
+    let mut d = vec![f32::MAX; g.rows * g.cols];
+    for (i, &s) in src.iter().enumerate() {
+        if s {
+            d[i] = 0.0;
+        }
+    }
+    let dx_row: Vec<f32> = (0..g.rows).map(|y| (g.step * M_PER_DEG * g.latlon(0, y).0.to_radians().cos()) as f32).collect();
+    for pass in 0..2 {
+        let ys: Vec<usize> = if pass == 0 { (0..g.rows).collect() } else { (0..g.rows).rev().collect() };
+        for &y in &ys {
+            let dx = dx_row[y];
+            let dd = (dx * dx + dy * dy).sqrt();
+            let xs: Vec<usize> = if pass == 0 { (0..g.cols).collect() } else { (0..g.cols).rev().collect() };
+            let (sx, sy): (isize, isize) = if pass == 0 { (-1, -1) } else { (1, 1) };
+            for &x in &xs {
+                let mut best = d[y * g.cols + x];
+                let mut try_ = |a: isize, b: isize, w: f32| {
+                    if a >= 0 && b >= 0 && (a as usize) < g.cols && (b as usize) < g.rows {
+                        best = best.min(d[b as usize * g.cols + a as usize] + w);
+                    }
+                };
+                let (xi, yi) = (x as isize, y as isize);
+                try_(xi + sx, yi, dx);
+                try_(xi, yi + sy, dy);
+                try_(xi + sx, yi + sy, dd);
+                try_(xi - sx, yi + sy, dd);
+                d[y * g.cols + x] = best;
+            }
+        }
+    }
+    d
+}
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().collect();
+    let val = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
+    let month: u32 = val("--month").map_or(6, |m| m.parse().expect("--month 1..12"));
+    let sub: usize = val("--sub").map_or(3, |m| m.parse().expect("--sub N"));
+    let root = val("--out").map(PathBuf::from).unwrap_or_else(stw_water_lakes::default_dir);
+    let out = root.join(format!("m{month:02}"));
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let t0 = Instant::now();
+    let terrain = Terrain::open_default()?;
+    let level_json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("gsl_level_grid.json")).map_err(|e| format!("gsl_level_grid.json (run tools/level_grid.py first): {e}"))?).map_err(|e| e.to_string())?;
+    let gsl_grid = LevelGrid::from_json(&level_json)?;
+    let gsl_anom = GSL_ANOMALY_FT[(month - 1) as usize] * FT;
+
+    let (s, n, w, e) = BOX;
+    // Padded east and south to multiples of 256 texels, so the area-mean pyramid halves
+    // exactly for 8 levels (odd sizes fold three children into edge parents).
+    let _ = s;
+    let pad = |x: f64| ((x / STEP).round() as usize).div_ceil(256) * 256;
+    let tex = Grid { rows: pad(n - s), cols: pad(e - w), north: n, west: w, step: STEP };
+    let fine = Grid { rows: tex.rows * sub, cols: tex.cols * sub, north: n, west: w, step: STEP / sub as f64 };
+    eprintln!("water-build: month {month}, {} x {} texels, {} x {} samples at level {LEVEL_MAIN}", tex.cols, tex.rows, fine.cols, fine.rows);
+    let h = sample(&terrain, &fine, LEVEL_MAIN);
+    eprintln!("  sampled in {:.1} s", t0.elapsed().as_secs_f64());
+
+    let mut lab = vec![0u8; fine.rows * fine.cols];
+    let mut report = serde_json::Map::new();
+    // 1: Great Salt Lake.
+    let gsl_level: Vec<f32> = (0..fine.rows)
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            let g = &gsl_grid;
+            let f = &fine;
+            (0..f.cols).map(move |x| {
+                let (lat, lon) = f.latlon(x, y);
+                (g.at(lat, lon) + gsl_anom) as f32
+            })
+        })
+        .collect();
+    let mut seeds = Vec::new();
+    let mut seed_rep = Vec::new();
+    for (name, lat, lon) in GSL_SEEDS {
+        let (x, y) = fine.at(lat, lon).unwrap();
+        let k = y * fine.cols + x;
+        seed_rep.push(serde_json::json!({"name": name, "lat": lat, "lon": lon, "bed_m": h[k], "level_m": gsl_level[k], "depth_m": gsl_level[k] - h[k]}));
+        seeds.push((x, y));
+    }
+    let ok_gsl = |x: usize, y: usize| h[y * fine.cols + x] < gsl_level[y * fine.cols + x];
+    let n_gsl = fill(&fine, &ok_gsl, &seeds, &mut lab, 1);
+    report.insert("gsl_seeds".into(), serde_json::json!(seed_rep));
+    eprintln!("  Great Salt Lake: {n_gsl} samples; seeds {seed_rep:?}");
+
+    // 2: Utah Lake.
+    let (ux, uy) = fine.at(UTAH_SEED.0, UTAH_SEED.1).unwrap();
+    let r = (1000.0 / (fine.step * M_PER_DEG)) as usize;
+    let mut box_h = Vec::new();
+    for y in uy - r..=uy + r {
+        for x in ux - r..=ux + r {
+            box_h.push(h[y * fine.cols + x]);
+        }
+    }
+    let utah_flat = median(box_h) as f64;
+    let utah_level = utah_flat + 0.15;
+    let ok_utah = |x: usize, y: usize| {
+        let (lat, lon) = fine.latlon(x, y);
+        let hh = h[y * fine.cols + x] as f64;
+        lat > UTAH_BOX.0 && lat < UTAH_BOX.1 && lon > UTAH_BOX.2 && lon < UTAH_BOX.3 && hh < utah_level && hh > utah_level - 1.5
+    };
+    let n_utah = fill(&fine, &ok_utah, &[(ux, uy)], &mut lab, 2);
+    eprintln!("  Utah Lake: flat {utah_flat:.3} m, {n_utah} samples");
+
+    // 3..: tarns.
+    let tarns = find_tarns(&terrain);
+    eprintln!("  tarns: {}", tarns.len());
+
+    // Texel coverage and body ids.
+    let mut body = vec![0u8; tex.rows * tex.cols];
+    let mut cov_count = vec![0u32; tex.rows * tex.cols];
+    let mut owner = vec![0u8; tex.rows * tex.cols];
+    for y in 0..fine.rows {
+        for x in 0..fine.cols {
+            let l = lab[y * fine.cols + x];
+            if l != 0 {
+                let k = (y / sub) * tex.cols + x / sub;
+                cov_count[k] += 1;
+                owner[k] = l;
+            }
+        }
+    }
+    let per = (sub * sub) as f64;
+    let mut cov: Vec<f64> = cov_count.iter().map(|&c| c as f64 / per).collect();
+    // Tarns: coverage from their 4 m masks (each sample is 16 m^2 of the texel's area).
+    let mut tarn_rep = Vec::new();
+    for (i, tn) in tarns.iter().enumerate() {
+        let id = 3 + i as u8;
+        for &(lat, lon) in &tn.mask {
+            if let Some((x, y)) = tex.at(lat, lon) {
+                let k = y * tex.cols + x;
+                let area = (tex.step * M_PER_DEG) * (tex.step * M_PER_DEG * lat.to_radians().cos());
+                cov[k] += TARN_STEP_M * TARN_STEP_M / area;
+                owner[k] = id;
+            }
+        }
+        let (d, b) = bearing_km(tn.lat, tn.lon);
+        tarn_rep.push(serde_json::json!({"id": id, "lat": tn.lat, "lon": tn.lon, "area_m2": tn.area_m2, "level_m": tn.level, "dist_km": d, "bearing_deg": b}));
+        eprintln!("  tarn {id}: {:.5} {:.5} area {:.0} m^2 level {:.2} m, {d:.2} km at {b:.0} deg from Twin Peaks", tn.lat, tn.lon, tn.area_m2, tn.level);
+    }
+    let coverage: Vec<u8> = cov.iter().map(|&c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
+    for y in 0..tex.rows {
+        for x in 0..tex.cols {
+            let k = y * tex.cols + x;
+            if owner[k] == 0 {
+                continue;
+            }
+            for b in y.saturating_sub(1)..=(y + 1).min(tex.rows - 1) {
+                for a in x.saturating_sub(1)..=(x + 1).min(tex.cols - 1) {
+                    if body[b * tex.cols + a] == 0 || owner[b * tex.cols + a] == owner[k] {
+                        body[b * tex.cols + a] = owner[k];
+                    }
+                }
+            }
+        }
+    }
+    for k in 0..body.len() {
+        if owner[k] != 0 {
+            body[k] = owner[k];
+        }
+    }
+
+    // Areas (exact over samples) and the coverage pyramid check.
+    let area_of = |id: u8| -> f64 {
+        let mut a = 0.0;
+        for y in 0..fine.rows {
+            let lat = fine.latlon(0, y).0;
+            let cell = (fine.step * M_PER_DEG).powi(2) * lat.to_radians().cos();
+            a += lab[y * fine.cols..(y + 1) * fine.cols].iter().filter(|&&l| l == id).count() as f64 * cell;
+        }
+        a / 1e6
+    };
+    let gsl_km2 = area_of(1);
+    let utah_km2 = area_of(2);
+    let cov_km2 = |pred: &dyn Fn(u8) -> bool| -> f64 {
+        let mut a = 0.0;
+        for y in 0..tex.rows {
+            let lat = tex.latlon(0, y).0;
+            let cell = (tex.step * M_PER_DEG).powi(2) * lat.to_radians().cos();
+            for x in 0..tex.cols {
+                let k = y * tex.cols + x;
+                if pred(owner[k]) {
+                    a += coverage[k] as f64 / 255.0 * cell;
+                }
+            }
+        }
+        a / 1e6
+    };
+    let gsl_cov_km2 = cov_km2(&|o| o == 1);
+    eprintln!("  areas: Great Salt Lake {gsl_km2:.1} km^2 (texel coverage {gsl_cov_km2:.1}), Utah Lake {utah_km2:.1} km^2");
+
+    // Signed shore distance (texel grid; water = coverage >= 0.5).
+    let wet: Vec<bool> = coverage.iter().map(|&c| c >= 128).collect();
+    let dry: Vec<bool> = wet.iter().map(|w| !w).collect();
+    let d_to_dry = chamfer(&tex, &dry);
+    let d_to_wet = chamfer(&tex, &wet);
+    let shore: Vec<i16> = (0..wet.len())
+        .map(|k| {
+            let d = if wet[k] { -(d_to_dry[k] as f64) } else { d_to_wet[k] as f64 };
+            (d / SHORE_UNIT_M).round().clamp(-32767.0, 32767.0) as i16
+        })
+        .collect();
+
+    // Fetch at half resolution: upwind distance to the shore over `wet`, 16 directions.
+    let (frows, fcols) = (tex.rows / 2, tex.cols / 2);
+    let fetch: Vec<u16> = (0..frows)
+        .into_par_iter()
+        .flat_map_iter(|fy| {
+            let tex = &tex;
+            let wet = &wet;
+            (0..fcols).flat_map(move |fx| {
+                let (x0, y0) = (2 * fx + 1, 2 * fy + 1);
+                let here = wet[y0 * tex.cols + x0];
+                let lat = tex.latlon(x0, y0).0;
+                let mx = tex.step * M_PER_DEG * lat.to_radians().cos();
+                let my = tex.step * M_PER_DEG;
+                (0..FETCH_DIRS).map(move |d| {
+                    if !here {
+                        return 0u16;
+                    }
+                    // Wind blowing toward azimuth a: the fetch lies upwind, toward a + 180.
+                    let a = (d as f64 / FETCH_DIRS as f64) * std::f64::consts::TAU + std::f64::consts::PI;
+                    let (ue, un) = (a.sin(), a.cos());
+                    let step_m = 0.5 * mx.min(my);
+                    let mut s = 0.0;
+                    loop {
+                        s += step_m;
+                        let px = x0 as f64 + 0.5 + ue * s / mx;
+                        let py = y0 as f64 + 0.5 - un * s / my;
+                        if px < 0.0 || py < 0.0 || px >= tex.cols as f64 || py >= tex.rows as f64 || !wet[py as usize * tex.cols + px as usize] || s > 250_000.0 {
+                            break;
+                        }
+                    }
+                    (s / FETCH_UNIT_M).round().min(65535.0) as u16
+                })
+            })
+        })
+        .collect();
+
+    // Body table.
+    let mut bodies = vec![
+        serde_json::json!({
+            "id": 1, "kind": "SalineLake", "name": "Great Salt Lake",
+            "level_m": gsl_grid.at(41.0, -112.5), "level_grid": "../gsl_level_grid.json",
+            "level_ngvd29_ft": 4207.0,
+            "monthly_anomaly_m": GSL_ANOMALY_FT.map(|f| f * FT),
+            "salinity_g_per_l": 150.0, "n_water": 1.361, "iop_set": "gsl_open",
+            "max_depth_m": 12.0, "bed_slope": 5.0e-4,
+            "provenance": "level: README Decision 1 (Wurtsbaugh et al. 2017) through VERTCON + GEOID18 + ITRF2014@2020.0 (tools/level_grid.py; NGVD29 to NAVD88 offset still to be checked against the USGS corrections file, water-lakes-0002); bed: terrain v4 (Copernicus GLO-30, hydro-flattened at the 2011 to 2015 level and lowered 1.2 m), so depth under the flattened water is synthesized: min(12 m, 5e-4 x shore distance); anomalies for Feb, Apr, Sep interpolated"
+        }),
+        serde_json::json!({
+            "id": 2, "kind": "FreshLake", "name": "Utah Lake",
+            "level_m": utah_level, "monthly_anomaly_m": ([0.0f64; 12]),
+            "salinity_g_per_l": 1.0, "n_water": 1.333, "iop_set": "utah_lake_clear_natural",
+            "max_depth_m": 4.0, "bed_slope": 1.0e-3,
+            "provenance": "level: flattened DEM water surface + 0.15 m (today's level, not the natural one: README Open question 6); salinity about 1 g/L UNVERIFIED; bed synthesized min(4 m, 1e-3 x shore distance)"
+        }),
+    ];
+    for (i, tn) in tarns.iter().enumerate() {
+        bodies.push(serde_json::json!({
+            "id": 3 + i, "kind": "FreshLake", "name": format!("tarn {} (Twin Peaks cirques)", i + 1),
+            "level_m": tn.level, "monthly_anomaly_m": ([0.0f64; 12]),
+            "salinity_g_per_l": 0.02, "n_water": 1.333, "iop_set": "alpine_tarn",
+            "max_depth_m": 10.0, "bed_slope": 0.15,
+            "provenance": "level: hydro-flattened lidar surface + 0.05 m; bed synthesized min(10 m, 0.15 x shore distance); depth UNVERIFIED"
+        }));
+    }
+    report.insert("gsl_area_km2".into(), gsl_km2.into());
+    report.insert("gsl_area_from_texel_coverage_km2".into(), gsl_cov_km2.into());
+    report.insert("utah_area_km2".into(), utah_km2.into());
+    report.insert("utah_flat_m".into(), utah_flat.into());
+    report.insert("tarns".into(), serde_json::json!(tarn_rep));
+    report.insert("seconds".into(), t0.elapsed().as_secs_f64().into());
+    let header = serde_json::json!({
+        "format": FORMAT, "month": month, "north": n, "west": w, "step_deg": STEP,
+        "rows": tex.rows, "cols": tex.cols, "fetch_rows": frows, "fetch_cols": fcols,
+        "terrain_pages": stw_terrain::pages::PageStore::default_dir(), "terrain_level": LEVEL_MAIN, "subsamples": sub * sub,
+        "bodies": bodies, "report": report,
+    });
+    let wr = |name: &str, b: &[u8]| std::fs::write(out.join(name), b).map_err(|e| format!("{name}: {e}"));
+    wr("body.u8", &body)?;
+    wr("coverage.u8", &coverage)?;
+    wr("shore.i16", &shore.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())?;
+    wr("fetch.u16", &fetch.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())?;
+    wr("region.json", serde_json::to_string_pretty(&header).unwrap().as_bytes())?;
+    eprintln!("water-build: wrote {} in {:.1} s", out.display(), t0.elapsed().as_secs_f64());
+    Ok(())
+}

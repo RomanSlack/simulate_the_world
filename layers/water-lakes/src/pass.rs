@@ -1,0 +1,422 @@
+//! `water.surface` (lake rows): one full-screen raster draw over `color.hdr` after the
+//! material resolve and before `atmosphere.composite`, blended by the pixel's water
+//! fraction (shaders/lakes.slang). Reads `vis.depth`, `light.sun_vis` and the
+//! atmosphere's consumer set (sun and sky radiance).
+
+use std::rc::Rc;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DMat4, DVec3};
+use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
+
+use crate::{LakeBody, Region};
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lakes.spv"));
+/// The shared pass name (ocean spec "Outputs"); this crate draws its lake rows.
+pub const PASS_NAME: &str = "water.surface";
+pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
+pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+/// Body rows on the GPU (ids 0..MAX_BODIES; row 0 is the ocean's, unused here).
+pub const MAX_BODIES: usize = 32;
+/// Shore distance unit in the GPU coverage texture's second channel (m per step).
+pub const GPU_SHORE_UNIT_M: f32 = 50.0;
+/// Footprints (m) over which the per-pixel shoreline hands over to the coverage pyramid:
+/// terrain's data under the lakes is Copernicus at about 19 m (v4 level 19).
+pub const FINE_FOOTPRINT_M: [f32; 2] = [20.0, 80.0];
+/// Noise anchor of the gust field (planet-fixed): the Great Salt Lake's centre.
+pub const ANCHOR_LATLON: (f64, f64) = (41.0, -112.5);
+/// Gust modulation of the slope variance (zero-mean, relative). Unmeasured first cut;
+/// README Decision 3 (gust patches); `wind` will supply the field.
+pub const GUST_AMPLITUDE: f32 = 0.6;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct LakeFrame {
+    inv_view_proj: [[f32; 4]; 4],
+    cam: [f32; 4],
+    up_c: [f32; 4],
+    anchor_rel: [f32; 4],
+    anchor_e: [f32; 4],
+    anchor_n: [f32; 4],
+    region: [f32; 4],
+    region_size: [f32; 4],
+    grid: [f32; 4],
+    grid_size: [f32; 4],
+    wind: [f32; 4],
+    fine: [f32; 4],
+    sun: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct LakeGpu {
+    level: [f32; 4],
+    rrs: [f32; 4],
+    k: [f32; 4],
+    bed: [f32; 4],
+}
+
+/// Per-frame inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct LakeFrameInput {
+    pub camera_ecef: DVec3,
+    /// Camera-relative view-projection.
+    pub view_proj: DMat4,
+    /// Vertical field of view / image height (radians per pixel).
+    pub px_angle: f64,
+    pub sun_dir: DVec3,
+    /// Apply `light.sun_vis`.
+    pub sun_vis: bool,
+    pub pre_exposure: f64,
+    /// World month (1..=12): the level's seasonal anomaly.
+    pub month: u32,
+    /// Seconds of world time (waves and gusts move with it; reduced mod 2,048 s here).
+    pub time_s: f64,
+    /// 10 m wind (east, north), m/s.
+    pub wind10: [f32; 2],
+}
+
+struct Shared {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    atmo_layout: wgpu::BindGroupLayout,
+    uniforms: wgpu::Buffer,
+    bodies: wgpu::Buffer,
+    body_tex: wgpu::TextureView,
+    cov_tex: wgpu::TextureView,
+    grid_tex: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+}
+
+pub struct LakesPass {
+    shared: Rc<Shared>,
+    reads: &'static [ResourceId],
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+}
+
+/// The handle the app keeps (per-frame inputs).
+pub struct Lakes {
+    shared: Rc<Shared>,
+    pub region: Region,
+    cov_mips: u32,
+}
+
+/// Dominant-body mip chain: each parent texel takes the most frequent non-zero id of its
+/// children (so a coarse pixel finds the body its coverage belongs to).
+pub fn body_mips(w: usize, h: usize, base: &[u8]) -> Vec<(usize, usize, Vec<u8>)> {
+    let mut out = vec![(w, h, base.to_vec())];
+    while out.last().is_some_and(|(w, h, _)| *w > 1 || *h > 1) {
+        let (pw, ph, p) = out.last().unwrap();
+        let (pw, ph) = (*pw, *ph);
+        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+        let mut v = vec![0u8; nw * nh];
+        for j in 0..nh {
+            for i in 0..nw {
+                let mut ids = [0u8; 9];
+                let mut cnt = [0u8; 9];
+                let mut n = 0;
+                let yr = (2 * j).min(ph - 1)..if j + 1 == nh { ph } else { (2 * j + 2).min(ph) };
+                for y in yr {
+                    let xr = (2 * i).min(pw - 1)..if i + 1 == nw { pw } else { (2 * i + 2).min(pw) };
+                    for x in xr {
+                        let id = p[y * pw + x];
+                        if id == 0 {
+                            continue;
+                        }
+                        match ids[..n].iter().position(|&a| a == id) {
+                            Some(k) => cnt[k] += 1,
+                            None => {
+                                ids[n] = id;
+                                cnt[n] = 1;
+                                n += 1;
+                            }
+                        }
+                    }
+                }
+                if n > 0 {
+                    let best = (0..n).max_by_key(|&k| (cnt[k], std::cmp::Reverse(ids[k]))).unwrap();
+                    v[j * nw + i] = ids[best];
+                }
+            }
+        }
+        out.push((nw, nh, v));
+    }
+    out
+}
+
+/// Area-mean mip chain of interleaved u8 channels (same rule as `stw-snow-ice`): parent
+/// = rounded mean of its children, odd edges folding in the third child, so every
+/// source texel counts once and coverage aggregates exactly up to rounding.
+pub fn mean_mips(w: usize, h: usize, ch: usize, base: &[u8]) -> Vec<(usize, usize, Vec<u8>)> {
+    let mut out = vec![(w, h, base.to_vec())];
+    while out.last().is_some_and(|(w, h, _)| *w > 1 || *h > 1) {
+        let (pw, ph, p) = out.last().unwrap();
+        let (pw, ph) = (*pw, *ph);
+        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
+        let span = |i: usize, n: usize, pn: usize| {
+            let lo = (2 * i).min(pn - 1);
+            let hi = if i + 1 == n { pn } else { (2 * i + 2).min(pn) };
+            lo..hi
+        };
+        let mut v = vec![0u8; nw * nh * ch];
+        for j in 0..nh {
+            for i in 0..nw {
+                for c in 0..ch {
+                    let (mut s, mut n) = (0u32, 0u32);
+                    for y in span(j, nh, ph) {
+                        for x in span(i, nw, pw) {
+                            s += p[(y * pw + x) * ch + c] as u32;
+                            n += 1;
+                        }
+                    }
+                    v[(j * nw + i) * ch + c] = ((s + n / 2) / n) as u8;
+                }
+            }
+        }
+        out.push((nw, nh, v));
+    }
+    out
+}
+
+fn upload(gpu: &GpuContext, label: &str, format: wgpu::TextureFormat, bpp: usize, levels: &[(usize, usize, Vec<u8>)]) -> wgpu::TextureView {
+    let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: levels[0].0 as u32, height: levels[0].1 as u32, depth_or_array_layers: 1 },
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (mip, (w, h, data)) in levels.iter().enumerate() {
+        gpu.queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture: &t, mip_level: mip as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            data,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((w * bpp) as u32), rows_per_image: Some(*h as u32) },
+            wgpu::Extent3d { width: *w as u32, height: *h as u32, depth_or_array_layers: 1 },
+        );
+    }
+    t.create_view(&Default::default())
+}
+
+/// Bottom albedo per IOP set (lakebed_class pages do not exist yet): oolitic sand for
+/// the Great Salt Lake (bright, about 0.3; UNVERIFIED), silt for Utah Lake, rock for tarns.
+fn bottom_albedo(set: &str) -> [f32; 3] {
+    match set {
+        s if s.starts_with("gsl") => [0.32, 0.30, 0.26],
+        s if s.starts_with("utah") => [0.14, 0.13, 0.11],
+        _ => [0.12, 0.12, 0.11],
+    }
+}
+
+fn body_rows(bodies: &[LakeBody], month: u32) -> Result<Vec<LakeGpu>, String> {
+    let mut rows = vec![LakeGpu::zeroed(); MAX_BODIES];
+    for b in bodies {
+        let (rrs, k) = crate::band_optics(&b.iop_set)?;
+        let alb = bottom_albedo(&b.iop_set);
+        let anom = b.monthly_anomaly_m[(month.clamp(1, 12) - 1) as usize] as f32;
+        let row = rows.get_mut(b.id as usize).ok_or(format!("body id {} >= {MAX_BODIES}", b.id))?;
+        *row = LakeGpu {
+            level: [b.level_m as f32, anom, b.grid.is_some() as u32 as f32, b.kind.code() as f32],
+            rrs: [rrs[0], rrs[1], rrs[2], b.n_water],
+            k: [k[0], k[1], k[2], b.max_depth_m],
+            bed: [b.bed_slope, alb[0], alb[1], alb[2]],
+        };
+    }
+    Ok(rows)
+}
+
+impl Lakes {
+    /// Uploads the region (body ids with dominant-body mips, coverage and shore distance
+    /// with area-mean mips, the level grid, the body table) and adds the pass.
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, region: Region) -> Result<Self, String> {
+        let dev = &gpu.device;
+        let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let tex = |binding, sample_type| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: vis,
+            ty: wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+            count: None,
+        };
+        use wgpu::TextureSampleType as T;
+        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(PASS_NAME),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+                tex(1, T::Float { filterable: false }), // vis.depth (depth-only view read as float, as celestial does)
+                tex(2, T::Float { filterable: false }),
+                tex(3, T::Uint),
+                tex(4, T::Float { filterable: true }),
+                wgpu::BindGroupLayoutEntry { binding: 5, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                tex(6, T::Float { filterable: false }),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+            ],
+        });
+        let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
+        let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some(PASS_NAME), bind_group_layouts: &[Some(&layout), Some(&atmo_layout)], ..Default::default() });
+        let module = gpu.shader_module(PASS_NAME, SPIRV);
+        let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(PASS_NAME),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_full"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_lakes"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    // Water over the resolved surface by its fraction; alpha (rod channel,
+                    // ADR 0013) kept.
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+                        alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water_lakes.frame"),
+            size: std::mem::size_of::<LakeFrame>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bodies = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water.body_table (lakes)"),
+            size: (MAX_BODIES * std::mem::size_of::<LakeGpu>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&body_rows(&region.bodies, region.month)?));
+        let (w, h) = (region.cols, region.rows);
+        let body_tex = upload(gpu, "water_lakes.body", wgpu::TextureFormat::R8Uint, 1, &body_mips(w, h, &region.body));
+        let rg: Vec<u8> = region
+            .coverage
+            .iter()
+            .zip(&region.shore)
+            .flat_map(|(&c, &s)| {
+                let d = (-(s as f32) * crate::SHORE_UNIT_M as f32).max(0.0);
+                [c, (d / GPU_SHORE_UNIT_M).round().min(255.0) as u8]
+            })
+            .collect();
+        let cov_levels = mean_mips(w, h, 2, &rg);
+        let cov_mips = cov_levels.len() as u32;
+        let cov_tex = upload(gpu, "water_lakes.coverage", wgpu::TextureFormat::Rg8Unorm, 2, &cov_levels);
+        let grid = region.bodies.iter().find_map(|b| b.grid.clone());
+        let (gw, gh, gdata) = match &grid {
+            Some(g) => (g.cols, g.rows, g.h.iter().map(|&x| x as f32).collect::<Vec<f32>>()),
+            None => (1, 1, vec![0.0]),
+        };
+        let grid_tex = upload(gpu, "water_lakes.level_grid", wgpu::TextureFormat::R32Float, 4, &[(gw, gh, bytemuck::cast_slice(&gdata).to_vec())]);
+        let sampler = dev.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("water_lakes.linear"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler });
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
+        graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
+        Ok(Lakes { shared, region, cov_mips })
+    }
+
+    /// Per-frame uniforms (and the body table when the month changes the anomaly).
+    pub fn set_frame(&self, gpu: &GpuContext, f: &LakeFrameInput) {
+        let r = &self.region;
+        let mut u = LakeFrame::zeroed();
+        u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
+        let c = f.camera_ecef;
+        let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
+        let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+        // Radius of curvature: prime vertical N at the camera's latitude (WGS84).
+        let e2 = 0.006_694_379_990_14;
+        let rn = 6_378_137.0 / (1.0 - e2 * lat.sin().powi(2)).sqrt();
+        u.cam = [c.x as f32, c.y as f32, c.z as f32, hc as f32];
+        u.up_c = [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32];
+        let (alat, alon) = (ANCHOR_LATLON.0.to_radians(), ANCHOR_LATLON.1.to_radians());
+        let anchor = stw_planet_shape::geodetic_to_ecef(alat, alon, 0.0);
+        let ae = DVec3::new(-alon.sin(), alon.cos(), 0.0);
+        let au = stw_planet_shape::normal_from_geodetic(alat, alon);
+        let an = au.cross(ae);
+        let d = c - anchor;
+        u.anchor_rel = [d.x as f32, d.y as f32, d.z as f32, f.time_s.rem_euclid(2048.0) as f32];
+        u.anchor_e = [ae.x as f32, ae.y as f32, ae.z as f32, f.pre_exposure as f32];
+        u.anchor_n = [an.x as f32, an.y as f32, an.z as f32, f.px_angle as f32];
+        let texel_m = (r.step_deg * 111_195.0) as f32;
+        u.region = [r.north as f32, r.west as f32, (1.0 / r.step_deg) as f32, texel_m];
+        u.region_size = [r.cols as f32, r.rows as f32, self.cov_mips as f32, GPU_SHORE_UNIT_M];
+        if let Some(g) = r.bodies.iter().find_map(|b| b.grid.as_ref()) {
+            u.grid = [g.north as f32, g.west as f32, (1.0 / g.step_deg) as f32, g.cols as f32];
+            u.grid_size = [g.rows as f32, 0.0, 0.0, 0.0];
+        }
+        u.wind = [f.wind10[0], f.wind10[1], 0.0, GUST_AMPLITUDE];
+        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], std::env::var("STW_LAKES_DEBUG").is_ok_and(|v| v == "1") as u32 as f32, 0.0];
+        let s = f.sun_dir;
+        u.sun = [s.x as f32, s.y as f32, s.z as f32, f.sun_vis as u32 as f32];
+        gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+        if f.month != r.month {
+            // Level anomaly for the world month (the coverage raster stays the build's).
+            if let Ok(rows) = body_rows(&r.bodies, f.month) {
+                gpu.queue.write_buffer(&self.shared.bodies, 0, bytemuck::cast_slice(&rows));
+            }
+        }
+    }
+}
+
+impl Pass for LakesPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: PASS_NAME, kind: PassKind::Raster(RasterTargets { color: &[ColorTarget { id: COLOR_HDR, clear: None }], depth: None }), reads: self.reads, writes: &[], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        let res = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let tv = wgpu::BindingResource::TextureView;
+            let depth = res.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let own = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(PASS_NAME),
+                layout: &sh.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: tv(&depth) },
+                    wgpu::BindGroupEntry { binding: 2, resource: tv(res.view(LIGHT_SUN_VIS)) },
+                    wgpu::BindGroupEntry { binding: 3, resource: tv(&sh.body_tex) },
+                    wgpu::BindGroupEntry { binding: 4, resource: tv(&sh.cov_tex) },
+                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
+                    wgpu::BindGroupEntry { binding: 6, resource: tv(&sh.grid_tex) },
+                    wgpu::BindGroupEntry { binding: 7, resource: sh.bodies.as_entire_binding() },
+                ],
+            });
+            let atmo = stw_atmosphere::sky_pass::consumer_bind_group(ctx.gpu, res, &sh.atmo_layout);
+            self.bind = Some((ctx.generation, own, atmo));
+        }
+        let (_, own, atmo) = self.bind.as_ref().unwrap();
+        let mut r = ctx.raster();
+        r.set_pipeline(&sh.pipeline);
+        r.set_bind_group(0, own, &[]);
+        r.set_bind_group(1, atmo, &[]);
+        r.draw(0..3, 0..1);
+    }
+}

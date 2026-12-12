@@ -146,6 +146,38 @@ pub struct EngineDesc {
     pub rock: bool,
     /// `light.sky_vis` from the horizons in `lighting.sun` (lighting-gi-0010; `--no-sky-vis`).
     pub sky_horizon: bool,
+    /// Lakes in `water.surface` (water-lakes-0003, ocean-0005): the Great Salt Lake, Utah
+    /// Lake and the Twin Peaks tarns from `$STW_DATA/derived/water-lakes/v1` (`--no-lakes`).
+    /// The value is the world month (the coverage raster built nearest to it is loaded).
+    pub lakes: Option<u32>,
+}
+
+/// 10 m wind over the lakes (east, north; m/s) until the ERA5 ocean snapshot or `wind`
+/// supplies it: 4 m/s from the north-west, a summer-afternoon lake breeze (placeholder,
+/// water-lakes README Decision 3).
+pub const LAKE_WIND10: [f32; 2] = [2.83, -2.83];
+
+/// Lake raster for the world month: `m{MM}` if built, else the nearest built month
+/// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
+/// nothing is built (`water-build`).
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+    let root = stw_water_lakes::default_dir();
+    let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
+    let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
+        eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
+        return None;
+    };
+    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::new(gpu, graph, r)) {
+        Ok(l) => {
+            graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
+            eprintln!("stw: lakes from {} (month {m})", root.display());
+            Some(l)
+        }
+        Err(e) => {
+            eprintln!("stw: WARNING lakes disabled: {e}");
+            None
+        }
+    }
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -162,6 +194,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "clouds" => (1.5, "ARCHITECTURE 6 (0.6 below 1 km proposed)"),
         "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
+        "water" => (0.4, "ocean README: pass.water 0.4 inside material resolve 1.5 (proposed)"),
         "geology" => (0.15, "geology-0001 proposal: rock placement 0.15"),
         "geology.material" => (0.20, "ADR 0017 amendment 1 (proposed): rock material 0.20 until the page bake"),
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
@@ -441,6 +474,9 @@ pub struct Engine {
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
+    /// water-lakes-0003 lakes in `water.surface` (default on when the raster exists).
+    lakes: Option<stw_water_lakes::pass::Lakes>,
+    water_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
@@ -712,7 +748,13 @@ impl Engine {
         let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
-        add_slot(&mut graph, "water.surface");
+        // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
+        // before `atmosphere.composite`; registered here so it runs before the composite
+        // (both load `color.hdr`; ties keep registration order).
+        let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
+        if lakes.is_none() {
+            add_slot(&mut graph, "water.surface");
+        }
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
         let params = AtmosphereParams::natural_present_slc();
@@ -826,6 +868,8 @@ impl Engine {
             trees,
             grass,
             grass_time_s: 0.0,
+            lakes,
+            water_time_s: 0.0,
             forest,
             star_profile,
             utc,
@@ -1120,6 +1164,24 @@ impl Engine {
             let tg = std::time::Instant::now();
             g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
+        }
+
+        if let Some(l) = &self.lakes {
+            self.water_time_s += dt_s;
+            l.set_frame(
+                gpu,
+                &stw_water_lakes::pass::LakeFrameInput {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_vis: self.sun_vis,
+                    pre_exposure: pre,
+                    month: self.utc.1,
+                    time_s: self.water_time_s,
+                    wind10: LAKE_WIND10,
+                },
+            );
         }
 
         info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;

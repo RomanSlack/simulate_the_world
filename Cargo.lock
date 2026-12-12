@@ -1843,6 +1843,7 @@ dependencies = [
  "stw-terrain-micro",
  "stw-trees-broadleaf",
  "stw-trees-conifer-stand",
+ "stw-water-lakes",
  "wgpu",
  "winit",
 ]
@@ -2160,6 +2161,23 @@ dependencies = [
  "stw-procgen-core",
  "stw-render-core",
  "stw-trees-broadleaf",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-water-lakes"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "rayon",
+ "serde_json",
+ "stw-atmosphere",
+ "stw-ocean",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
+ "stw-terrain",
  "wgpu",
 ]
 
