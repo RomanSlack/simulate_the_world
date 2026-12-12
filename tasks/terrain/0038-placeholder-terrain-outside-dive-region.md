@@ -1,5 +1,5 @@
 ---
-id: terrain-0037
+id: terrain-0038
 layer: terrain
 title: Placeholder and smeared terrain outside the Dive data region, seen from 1,000 to 60 km (clouds off)
 status: open
