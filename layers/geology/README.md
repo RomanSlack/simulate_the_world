@@ -27,7 +27,7 @@ What the ground is made of where it is not covered: rock types, outcrops, their 
 ## Inputs
 
 - `vis.depth` (render-core).
-- Rock field pages `$STW_DATA/derived/geology/rock/v1` (`$STW_GEOLOGY_ROCK` overrides), built by `tools/build_rock.py` on the pod from HLS June composite (terrain-0017), terrain height pages (v4 lidar via `$STW_TERRAIN_PAGES`), the USGS SGMC Utah shapefile (`raw/geology/UT.zip`) and terrain's June albedo level 18.
+- Rock field pages `$STW_DATA/derived/geology/rock/v2` (`$STW_GEOLOGY_ROCK` overrides), built by `tools/build_rock.py` on the pod from HLS June composite (terrain-0017), terrain height pages (v4 lidar via `$STW_TERRAIN_PAGES`), the USGS SGMC Utah shapefile (`raw/geology/UT.zip`) and terrain's June albedo level 18.
 
 ## Outputs (contract)
 
@@ -56,3 +56,4 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 ## Log
 
 - 2026-12-11 (geology-0001, claude-agent-rock1): layer started. `tools/build_rock.py` (field from HLS NDVI, 1.2 m lidar slopes, SGMC Utah lithology, unmixed end members, topographic factor), `geology.rock` pass, resolve unmixing and stand interim behind `--rock`, ADR 0025 proposed. Numbers in `experiments.jsonl` and the journal.
+- 2026-12-12 (claude-agent-rock1): field v2. f = min(NDVI bare fraction, the lidar cliff share), where the structure score is q = slope + 0.5 convexity over 47 +- 5 deg, following the lead's review of 1052. Each level-18 cell on lidar with 0 < f < 1 gets a 16 x 16 rock mask at 2.4 m: the round(256 f) highest-q sub-cells. 390,871 masks, 12.5 MB. The pass reads the mask with footprint box means, so the cell mean is f at every footprint. A screen-space score from depth was tried first and dropped: at 6 km the drawn mesh is flat at pixel scale, and every placement arm gave the same cover. The albedo is now terrain-0022's corrected v4-june, so k = 1. Quartzite A_r is 0.237/0.208/0.152: the chroma comes from USGS splib07 lab spectra, because the purest 30 m cliff cells are tan mixtures with cured grass (b/r 0.50). At vv014: screen cover 0.171 vs f 0.180; rock 22.4% (photo 23.9); cliff band 47.8% (59.4); lower band 9.5% (6.0); radiance b/r 0.705 (0.710). Gallery 1053 to 1055. The close west-face view fails: square cell edges, a saturated green rest, and no rock material.

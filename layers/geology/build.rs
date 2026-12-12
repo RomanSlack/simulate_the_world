@@ -12,8 +12,6 @@ fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("shaders");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=shaders");
-    println!("cargo:rerun-if-changed=../procgen-core/shaders/procgen.slang");
-    let procgen = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../procgen-core/shaders");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
 
@@ -42,8 +40,6 @@ fn main() {
             .arg(&src)
             .args(["-target", "spirv", "-O2", "-matrix-layout-column-major", "-fvk-use-entrypoint-name", "-I"])
             .arg(&dir)
-            .arg("-I")
-            .arg(&procgen)
             .arg("-o")
             .arg(&spv)
             .output()

@@ -3,35 +3,38 @@
 Per level-18 cell (about 38 m) of the HLS June grid (terrain-0017, face 4, 1920 x 1920 cells):
 
   f      fraction of the cell that is bare rock (0 to 1)
-  mu     mean slope (degrees) of the cell's finest terrain samples
-  sigma  spread (standard deviation, degrees) of those slopes
+  mask   for cells on lidar (levels 23, 21) with 0 < f < 1: which of the cell's 16 x 16
+         sub-cells (2.4 m) are rock: the round(256 f) with the highest structure score q
   lith   lithology class of the cell centre (LITH below)
 
-f = bare x rock_given_bare:
-  bare             1 - fractional vegetation cover from June NDVI, FVC = (NDVI - NDVI_bare) /
-                   (NDVI_veg - NDVI_bare) clamped to [0, 1] (Gutman and Ignatov 1998), the end
-                   members the 1st and 99th NDVI percentiles of the land cells in the box
-  rock_given_bare  for bedrock units, the share of the cell's samples steeper than STEEP
-                   degrees plus half the share between GENTLE and STEEP (bare ground on gentle
-                   slopes is soil or dry grass, on steep slopes bedrock); unconsolidated units
-                   (alluvium, lake deposits, colluvium) carry UNCONS of that.
+f = min(bare, cliff share):
+  bare         1 - fractional vegetation cover from June NDVI, FVC = (NDVI - NDVI_bare) /
+               (NDVI_veg - NDVI_bare) clamped to [0, 1] (Gutman and Ignatov 1998), the end
+               members the 1st and 99th NDVI percentiles of the land cells in the box; times
+               UNCONS on unconsolidated units, 0 where there is no unit
+  cliff share  mean over the cell's finest height samples of smoothstep(Q_CLIFF - Q_RAMP,
+               Q_CLIFF + Q_RAMP, q), q = slope + CONV_W x convexity (degrees; convexity the
+               height over the mean of the four samples CURV_M away, as an angle): cliff bands
+               and ribs, not the 25 to 38 deg slopes (lead review of gallery 1052)
 
 Sources:
   NDVI   HLS v2.0 June median composite, $STW_DATA/derived/terrain/albedo/hls-june/composite.npz
          (terrain-0017, hls_fetch.py; NIR S30 B8A / L30 B05)
   slope  terrain height pages ($STW_TERRAIN_PAGES or derived/terrain/v4): level 23 (1.2 m, the
-         lidar of terrain-0018; the scale terrain draws within a few km) where present, else
-         21, 19, 18
+         lidar of terrain-0018) where present, else 21, 19, 18
   lith   USGS State Geologic Map Compilation, Utah (Horton et al. 2017, from Hintze et al. 2000,
          1:500,000), https://mrdata.usgs.gov/geology/state/shp/UT.zip into raw/geology/
-  albedo terrain's June albedo level 18 (derived/terrain/albedo/v3-june) for the per-lithology
-         rock end member: the median albedo of cells with f >= 0.6
+  albedo terrain's June albedo level 18 (derived/terrain/albedo/v4-june, topographically
+         corrected by terrain-0022) for the end members (see "end members" in main)
 
-Output $STW_DATA/derived/geology/rock/v1/:
+Output $STW_DATA/derived/geology/rock/v2/:
   R18.pages ... R12.pages  "STWRPG01", level, count, 64; directory of (face, pi, pj) u32; then per
-                           page 64 x 64 x 4 u8 (f x 255, mu x 255/90, sigma x 255/45, lith), rows j.
-                           Coarser levels: area means of f, mu, sigma (pooled), lith the mode.
-  index.json               levels, classes, end members, sources, metrics
+                           page 64 x 64 x 4 u8 (f x 255, page-local mask index u16 (0xFFFF none),
+                           lith | k code << 4; k is 1, code 3, since terrain corrects), rows j.
+                           Coarser levels: area means of f, lith the mode, no masks.
+  M18.masks                "STWRMK01", level, count; per page (face, pi, pj, n); then per page n
+                           masks of 8 u32 (bit y * 16 + x = sub-cell (x, y) is rock)
+  index.json               levels, masks, classes, end members, sources, metrics
   preview_l18.png          f over the box (diagnostic)
 
 Usage (pod): /workspace/venv-pipe/bin/python -I build_rock.py [--box lat0,lat1,lon0,lon1]
@@ -53,7 +56,7 @@ from build_pages import cell_latlon  # noqa: E402
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
 HLS = STW / "derived/terrain/albedo/hls-june"
 PAGES = Path(os.environ.get("STW_TERRAIN_PAGES", STW / "derived/terrain/v4"))
-ALBEDO = STW / "derived/terrain/albedo/v3-june"
+ALBEDO = STW / "derived/terrain/albedo/v4-june"  # terrain-0022: topographically corrected
 GEOL = STW / "raw/geology"
 OUT = STW / "derived/geology/rock/v2"
 PAGE = 64
@@ -159,6 +162,8 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
     with share(q > t) = f, the spread of q, mean slope and gradient, and the source level.
     Convexity only where the samples resolve CURV_M (level 23 and 21); coarser levels slope only."""
     out = {k: np.zeros((nj, ni)) for k in ("f", "t", "sq", "mu", "cliff", "gxm", "gym")}
+    # rock masks (16 x 16 bits per cell, MASK_M sub-cells): cells (tj, ti) and their 8 words
+    mask_tj, mask_ti, mask_w = [], [], []
     seen = np.zeros((nj, ni), bool)
     src = np.zeros((nj, ni), np.uint8)
     for L in (23, 21, 19, 18):
@@ -215,6 +220,23 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
                 fr = pos - lo
                 t = (1 - fr) * np.take_along_axis(qs, lo[:, None], -1)[:, 0] + fr * np.take_along_axis(qs, hi[:, None], -1)[:, 0]
                 t = np.where(f <= 0.0, qs[:, -1] + 1.0, t)
+                if r >= 8:
+                    # the cell's rock at 16 x 16: the n = round(256 f) sub-cells of highest q
+                    qc = q.reshape(cells, r, cells, r).transpose(0, 2, 1, 3)[mj][:, mi][e]  # [cell][y][x]
+                    if r == 32:
+                        q16 = qc.reshape(-1, 16, 2, 16, 2).mean((2, 4))
+                    elif r == 16:
+                        q16 = qc
+                    else:
+                        q16 = qc.repeat(16 // r, 1).repeat(16 // r, 2)
+                    q16 = q16.reshape(-1, 256)
+                    nb = np.rint(f * 256).astype(int)
+                    rank = np.argsort(np.argsort(-q16, -1, kind="stable"), -1, kind="stable")
+                    bits = rank < nb[:, None]
+                    f = nb / 256.0
+                    part = (nb > 0) & (nb < 256)
+                    w = (bits[part].reshape(-1, 8, 32).astype(np.uint64) << np.arange(32, dtype=np.uint64)).sum(-1).astype(np.uint32)
+                    mask_tj.append(tj[part]); mask_ti.append(ti[part]); mask_w.append(w)
                 out["f"][tj, ti] = f
                 out["t"][tj, ti] = t
                 out["sq"][tj, ti] = qb.std(-1)
@@ -227,6 +249,8 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
                 done += 1
         log(f"slope: level {L}: {done} pages, cells still empty {int((~seen).sum())}")
     out["src"] = src
+    out["masks"] = (np.concatenate(mask_tj) if mask_tj else np.zeros(0, int), np.concatenate(mask_ti) if mask_ti else np.zeros(0, int),
+                    np.concatenate(mask_w) if mask_w else np.zeros((0, 8), np.uint32))
     return out
 
 
@@ -318,6 +342,20 @@ def write_level(level, face, ci, cj, data):
     return {"level": level, "file": name, "pages": len(keys), "bytes": 20 + 12 * len(keys) + len(payload)}
 
 
+def write_masks(level, page_masks):
+    """M18.masks: "STWRMK01", level, page count; per page (face, pi, pj, count); then per page
+    its masks, 8 u32 each (bit y*16+x of the cell's 16 x 16 sub-cells)."""
+    keys = sorted(page_masks)
+    name = f"M{level:02d}.masks"
+    with open(OUT / name, "wb") as fh:
+        fh.write(b"STWRMK01" + struct.pack("<II", level, len(keys)))
+        fh.write(b"".join(struct.pack("<IIII", *k, len(page_masks[k])) for k in keys))
+        for k in keys:
+            fh.write(np.ascontiguousarray(np.array(page_masks[k], np.uint32)).tobytes())
+    n = sum(len(v) for v in page_masks.values())
+    return {"level": level, "file": name, "pages": len(keys), "masks": n, "bytes": 16 + 16 * len(keys) + 32 * n}
+
+
 def downsample(f, mu, sd, lith):
     """Area means over 2 x 2 (cells of one level are equal-area enough within a page box: the
     quadratic projection's sibling area ratio is within 0.1% here); sigma pooled; lith mode."""
@@ -387,8 +425,10 @@ def main():
     bb, aa = np.polyfit(cos_i[fit], alb[..., 0][fit], 1)
     C = float(aa / bb)
     k_topo = np.clip((np.sin(el) + C) / (np.maximum(cos_i, 0.05) + C), K_MIN, K_MAX)
-    # interim (ADR 0025): k on quartzite only, until terrain-0022 publishes corrected albedo
-    k_topo = np.where(lith == 2, k_topo, 1.0)
+    # ADR 0025 decision 6: terrain-0022's v4-june albedo is topographically corrected (per
+    # community and band, SCS+C), so k is 1 everywhere (code 3); the fit above is diagnostic
+    # (it should find little cos i dependence left)
+    k_topo = np.ones_like(k_topo)
     kq = np.rint((k_topo - K_MIN) / (K_MAX - K_MIN) * 15)
     k_topo = K_MIN + kq * (K_MAX - K_MIN) / 15  # as stored
     log(f"topographic C {C:.3f} (red = {aa:.3f} + {bb:.3f} cos i); k p5/p50/p95 {np.percentile(k_topo[lith >= 2], [5, 50, 95]).round(2)}")
@@ -423,10 +463,20 @@ def main():
     log("end members", ends)
 
     # pack level 18
-    q = np.stack([np.rint(f * 255), np.rint(np.clip(t_q, 0, 90) * 255 / 90), np.rint(np.clip(sq, 0, 45) * 255 / 45),
-                  lith.astype(np.float64) + 16 * kq], -1).astype(np.uint8)
+    # masks: per field page, in row order; the cell word carries the page-local mask index
+    mtj, mti, mw = st["masks"]
+    midx = np.full((nj, ni), 0xFFFF, np.int64)
+    page_masks = {}
+    order = np.lexsort((mti, mtj, mti // PAGE, mtj // PAGE))
+    for k in order:
+        pk = (face, (ci0 + int(mti[k])) // PAGE, (cj0 + int(mtj[k])) // PAGE)
+        lst = page_masks.setdefault(pk, [])
+        midx[mtj[k], mti[k]] = len(lst)
+        lst.append(mw[k])
+    q = np.stack([np.rint(f * 255), midx & 255, midx >> 8, lith.astype(np.float64) + 16 * kq], -1).astype(np.uint8)
     levels = [write_level(L_FIELD, face, ci0, cj0, q)]
-    fl, mul, sdl, ll = f, t_q, sq, lith
+    mfile = write_masks(L_FIELD, page_masks)
+    fl, mul, sdl, ll = f, t_q, sq, lith  # (t, sigma_q pooled only for the diagnostics)
     # coarser levels carry k = 1: their albedo is mostly MODIS at 500 m, no slope resolved
     k1 = np.rint((1.0 - K_MIN) / (K_MAX - K_MIN) * 15)
     ci, cj = ci0, cj0
@@ -439,14 +489,15 @@ def main():
         nj2 = -(-(cj - pj0 + fl.shape[0]) // PAGE) * PAGE
         qq = np.zeros((nj2, ni2, 4), np.uint8)
         qq[cj - pj0:cj - pj0 + fl.shape[0], ci - pi0:ci - pi0 + fl.shape[1]] = np.stack(
-            [np.rint(fl * 255), np.rint(np.clip(mul, 0, 90) * 255 / 90), np.rint(np.clip(sdl, 0, 45) * 255 / 45),
+            [np.rint(fl * 255), np.full_like(fl, 255), np.full_like(fl, 255),
              ll.astype(np.float64) + 16 * k1], -1).astype(np.uint8)
         levels.append(write_level(L, face, pi0, pj0, qq))
     land = lith > 0
     idx = {
         "format": "stw-geology-rock/2",
         "page_cells": PAGE,
-        "sample": "cell; u8 x 4: rock fraction x 255, rock score threshold t x 255/90 (deg; share(q > t) = f), rock score std x 255/45 (deg), lithology id | topographic albedo factor code << 4 (k = k_min + code (k_max - k_min) / 15)",
+        "masks": mfile,
+        "sample": "cell; u8 x 4: rock fraction x 255, page-local rock mask index (u16 little-endian in bytes 1-2, 0xFFFF none; masks file: 16 x 16 bits per cell, bit y*16+x set where rock, the round(256 f) sub-cells of highest q), lithology id | topographic albedo factor code << 4 (k = k_min + code (k_max - k_min) / 15)",
         "topographic": {"k_min": K_MIN, "k_max": K_MAX, "C": round(C, 4), "fit": [round(float(aa), 4), round(float(bb), 4)],
                         "sun_overpass_el_az_deg": [63.0, 118.0]},
         "lithology": LITH,
