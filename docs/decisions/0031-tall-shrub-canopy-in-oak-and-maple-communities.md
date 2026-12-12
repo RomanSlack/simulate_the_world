@@ -12,6 +12,8 @@ On the Wasatch foothills, Gambel oak and bigtooth maple thickets are commonly 2 
 
 lidar_canopy v2 (data-pipeline-0012, forest1) adds a height histogram per cell: shares of 0.5-1, 1-2, 2-3, 3-6 and over 6 m. The first three sum to `shrub` and the last two to `tree`, exactly.
 
+Measured on v2 (forest1, 2026-12-12; 6,997 valid class 1 cells, all from the 2013 flight), shares of 1 m columns: 0.5-1 m 0.011, 1-2 m 0.048, 2-3 m 0.082, 3-6 m 0.149, over 6 m 0.097. So 61% of class 1's lidar "tree" cover (0.246) is 3 to 6 m. Other rock cells are alike (3-6 m 0.153, over 6 m 0.112). The rule therefore moves most of the measured tree cover in those cells, not a margin. Coverage: 23,353 of 77,875 front rock cells are valid (2013 stops near -111.75 and has holes south of about 40.61). Sources are not blended within a cell: on 4,917 cells where both are valid, the 2023 D23 flight differs from 2013 by tree +0.078, shrub +0.150, bare -0.228 (the source column is kept).
+
 ## Decision
 
 1. **Ownership by community.** In cells whose ecology community is a broadleaf shrub community (LANDFIRE BpS Gambel Oak-Mixed Montane Shrubland 11070, 11071 and 11072; Bigtooth Maple Ravine Woodland 10120), the 3 to 6 m share is shrub canopy, drawn by `shrubs`. The over 6 m share stays tree cover. Elsewhere the 3 m split is unchanged.
