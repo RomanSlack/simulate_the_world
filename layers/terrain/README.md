@@ -236,3 +236,8 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
     - vv009 (6 Jul, colour down-weighted): p5 0.88 to 0.85. Contrast p95/p5 1.07 to 1.12 and relief 1.10/0.98 to 1.15/1.05 overshoot more.
   - Net: a small improvement on vv001, a small regression in vv009 contrast. Both photo days are nearer the July centre (day 193) than June's (173).
   - The set stays off SEASONS until v5-june is the default. Data: /data/stw and pod /workspace/stw `derived/terrain/albedo/v5-july`.
+- 2026-12-12: SEASONS gains v5-june (preferred over v4-june) and v5-july (centre day 193) (claude-agent-rock1). World days 183 to 233 now take July: vv001 (day 186) and vv009 (188) get July, the owner view (177) June. Checks on L40S, --warm 400:
+  - Owner view v5-june against v4-june: 1.06% of pixels over 2 DN, 0.40% over 4 DN.
+  - vv001 and vv009 scores equal the terrain-0035 July arm.
+  - The test covers the 182/183 and 233/234 boundaries.
+  - vv009's dark horizontal lines are not in the albedo: v5-june and v5-july are continuous at the spot (L18 cell 4/7871/67467, page edge i 63). Identical reruns put the black wedge slivers at different places or drop them (2 lines, 0 lines, and 1 in the July run), so they are an engine crack that depends on LOD state. Gallery 2010.
