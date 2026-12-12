@@ -1,6 +1,6 @@
 # ADR 0020: One world date for every dated layer; snow follows it from measured data
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-12, lead under owner delegation)
 **Date:** 2026-12-11
 **Affects:** `apps/stw` (owner of the world clock today), `core-coords` (`SimTime`), `celestial` (sun, moon, stars), `clouds` (weather snapshot), `terrain` (albedo pages), `ecology` (phenology, land composite), `snow-ice` (new), `atmosphere` (regional ground albedo, ADR 0016), `water-lakes` (seasonal level, ADR 0004 amendment), `bench` (paths and references carry a date)
 

@@ -2,7 +2,7 @@
 id: water-rivers-0010
 layer: water-rivers
 title: Measured creek surface (slope variance, whitewater, water colour) replacing the 0004 placeholders
-status: claimed
+status: review
 owner: claude-agent-rivers
 branch: water-rivers/0010-measured-surface
 claimed_at: 2026-12-12
@@ -35,3 +35,12 @@ The literature pass is in `docs/research/creek-surface-optics.md` (2026-12-12). 
 - Pan shimmer: d2 on water within noise of 0009, on both the 40 degree pan and the grazing pan.
 - A/B stills (bank, above, owner) are in the gallery.
 - The first pod session includes the grazing-angle shimmer pan of the 0009 footprint (lead request).
+
+## Result (2026-12-12)
+
+- **Placeholders:** none UNMEASURED left. UNVERIFIED parts (sigma/D line, short-wave floor, plane-bed factor, IOP split) are labelled in the README table.
+- **Bank view:** `water.rivers` 0.142 ms p99 (L40S), unchanged.
+- **40 degree pan:** d2 on water 1.015 (0009: 2.558).
+- **Grazing pan:** creek d2 2.372 against 0009's 2.232 (+6%). Both rivers-off arms measured 1.58 to 1.62, i.e. 2% run to run. My guess is that the brighter water adds contrast, but this is not measured.
+- **Fixed on the way:** per-pixel speckle from a varying scale on the km-sized plane coordinates (it was in 0004's standing waves too).
+- **Open:** the BCC canyon mouth renders about 85% whitewater from the cited data. It needs a reference photo of the reach in late June before it is trusted.
