@@ -2,7 +2,7 @@
 id: terrain-micro-0003
 layer: terrain-micro
 title: Prefiltered sub-pixel grains (pass the pop gate and reach 1.5 ms)
-status: review
+status: done
 owner: claude-agent-micro2
 branch: terrain-micro/0003-prefiltered-grains
 claimed_at: 2026-12-11
