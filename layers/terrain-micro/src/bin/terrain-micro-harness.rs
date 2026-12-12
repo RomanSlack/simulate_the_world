@@ -441,6 +441,9 @@ fn opts0() -> FrameOpts {
     if let Some(s) = std::env::var("STW_MICRO_SHSTEP").ok().and_then(|s| s.parse().ok()) {
         o.shadow_step = s;
     }
+    if let Ok(v) = std::env::var("STW_MICRO_SHQ") {
+        o.shadow_quarter = v == "1";
+    }
     if let Some(s) = std::env::var("STW_MICRO_SHN").ok().and_then(|s| s.parse().ok()) {
         o.shadow_steps = s;
     }

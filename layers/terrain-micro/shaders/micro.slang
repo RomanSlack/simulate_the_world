@@ -45,7 +45,7 @@ struct MicroFrame {
     float4 sun;      // xyz: direction to the sun (ENU)
     uint4 iflags;    // n octaves, region seed, n lithologies, max march steps
     float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), trace (1: grid traversal, 0: fixed-step march), 0, 0
-    float4 shd;      // shadow march: step (x grain size), min shadow-casting grain size (px), max steps per octave, 0
+    float4 shd;      // shadow march: step (x grain size), min shadow-casting grain size (px), max steps per octave, mode (0: fixed steps per pixel, 1: exact at quarter resolution, casters >= shd.y px)
     int4 cam[16];    // per octave: camera lattice cell xy, offset in the cell xy (f32 bits)
 };
 
@@ -59,6 +59,21 @@ struct MicroFrame {
 [[vk::binding(7, 0)]] StructuredBuffer<float4> probe_in;     // x, y (camera-relative ENU, m), foot (<= 0: every weight 1), 0
 [[vk::binding(8, 0)]] RWStructuredBuffer<float4> probe_out;  // 2 per point: (h, top octave, id bits, 0), (albedo rgb, 0)
 [[vk::binding(9, 0)]] Texture2D<float4> terrain_normal;      // terrain.normal: 0.5 + 0.5 x the normal terrain shaded with (ECEF), w 1
+// Quarter-resolution sun shadows (terrain-micro-0005): micro_main writes its material to
+// the private pre-material (binding 6) and its hit distance per pixel; shadow_main rebuilds
+// the ray of every even pixel and traces its hit exactly through the casters of at least
+// shd.y px; apply_main multiplies the sun factor by the depth-weighted upsampled result.
+// (Writing the shadow request from micro_main crashed the NVIDIA 595 shader compiler.)
+[[vk::binding(12, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> hit_t_w;        // full: hit distance (< 0: none)
+[[vk::binding(10, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> hit_ta_w;       // full: A's hit distance (without the cross-fading group)
+[[vk::binding(11, 0)]] Texture2D<float> hit_ta;
+[[vk::binding(20, 0)]] [[vk::image_format("rgba32ui")]] WTexture2D<uint4> hit_id_w;     // full: A's grain id, B's grain id, top octaves (A | B << 8, 255: none), 0
+[[vk::binding(21, 0)]] Texture2D<uint4> hit_id;
+[[vk::binding(15, 0)]] [[vk::image_format("rgba32f")]] WTexture2D<float4> sh_vis_w;   // quarter: visibility, t, 0, 0
+[[vk::binding(16, 0)]] Texture2D<float4> sh_vis;
+[[vk::binding(17, 0)]] Texture2D<float> hit_t;
+[[vk::binding(18, 0)]] Texture2D<float4> pre_material;
+[[vk::binding(19, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_material;
 
 // ---------------------------------------------------------------- hashing ----
 uint lowbias32(uint x0) {
@@ -314,8 +329,10 @@ struct THit {
 // first joins a visited dual cell, on their whole outline chord; inside the chord the
 // first root of hs - h is found by Newton from the left, which never overshoots on a
 // concave grain and stops at once when the ray passes over it. Stops when the next dual
-// cell starts beyond the best hit. tol: height tolerance per metre of t.
-THit trace(uint o, float2 org, float2 dir, float A, float B, float tlo, float thi, float tol) {
+// cell starts beyond the best hit. tol: height tolerance per metre of t. skip: a grain id
+// to ignore (a sun-facing point on a grain cannot be shadowed by that grain: the solid is
+// convex), 0 for none.
+THit trace(uint o, float2 org, float2 dir, float A, float B, float tlo, float thi, float tol, uint skip) {
     Oct od = octs[o];
     THit best;
     best.t = thi; best.found = false;
@@ -345,7 +362,7 @@ THit trace(uint o, float2 org, float2 dir, float A, float B, float tlo, float th
             for (uint s = 0; s < slots; s++) {
                 uint gh = hash4(seed_o, ca.x, ca.y, s);
                 n_march++;
-                if (u01(gh) < od.a.z) {
+                if (u01(gh) < od.a.z && gh != skip) {
                     uint h1 = lowbias32(gh ^ 0x9E3779B9u);
                     uint h2 = lowbias32(gh ^ 0x85EBCA6Bu);
                     float d = od.a.x * exp2(-b8(h2, 0u));
@@ -562,6 +579,7 @@ struct Shade {
     float sun;      // direct-sun factor
 };
 
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void micro_main(uint3 gid: SV_DispatchThreadID) {
@@ -572,6 +590,7 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
     n_shadow = 0u;
     float4 c = pos_at(px);
     if (c.w <= 0.0) {
+        hit_t_w.Store(uint2(px), -1.0);
         gb_surface.Store(uint2(px), float4(0.0));
         gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, 1.0));
         return;
@@ -596,6 +615,7 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
     float steep = smoothstep(0.25, 0.45, nb.z);
     bool on = F.jit.z > 0.5 && nd < -1e-6 && steep > 0.0;
     if (!on) {
+        hit_t_w.Store(uint2(px), -1.0);
         gb_surface.Store(uint2(px), float4(to_ecef(nb), 0.0));
         gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, -1.0));
         return;
@@ -615,6 +635,7 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
     // factor 1), so say "no detail" and let material resolve keep terrain's own shading
     // (the app's depth-derivative normal is noisy from orbit; dividing by it sparkled).
     if (oS == 0u && g == 0.0) {
+        hit_t_w.Store(uint2(px), -1.0);
         gb_surface.Store(uint2(px), float4(to_ecef(nb), 0.0));
         gb_material.Store(uint2(px), float4(1.0, 1.0, 1.0, -1.0));
         return;
@@ -656,7 +677,7 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
         if (use_trace && te < hit.t) {
             // grid traversal with per-grain Newton intersection (terrain-micro-0004);
             // height tolerance 0.05 px of footprint
-            THit th = trace(o, float2(0.0), r.dir.xy, (r.m - r.a * r.t0) / w, r.a / w, max(te, 0.0), hit.t, 0.05 * r.pixang / w);
+            THit th = trace(o, float2(0.0), r.dir.xy, (r.m - r.a * r.t0) / w, r.a / w, max(te, 0.0), hit.t, 0.05 * r.pixang / w, 0u);
             if (th.found) { hit.t = th.t; hit.top = int(o); hit.g = th.g; }
         }
         // Lateral step: at most 0.25 d, and at most k sqrt(d foot(t)) so a ray that grazes a
@@ -699,6 +720,10 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
     }
     if (seg == 0u) ha = hit;
     }
+
+    hit_t_w.Store(uint2(px), hit.t);
+    hit_ta_w.Store(uint2(px), ha.t);
+    hit_id_w.Store(uint2(px), uint4(ha.top >= 0 ? ha.g.id : 0u, hit.top >= 0 ? hit.g.id : 0u, uint(ha.top >= 0 ? ha.top : 255) | (uint(hit.top >= 0 ? hit.top : 255) << 8u), 0u));
 
     // Shade A (level lvl, geometry 0..oS) and, while a group cross-fades, B (level
     // lvl + 1, geometry 0..oT) in one loop; B reuses A's normal, albedo and shadow when
@@ -752,7 +777,7 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
         float lit = h.top >= 0 ? dot(nrm, F.sun.xyz) : mu;
         uint s0 = fresh ? 0u : oS;
         uint s1 = k == 0u ? oS : oT;
-        if (F.jit.w > 0.5 && lit > 0.0 && vis > 0.0) vis *= shadow(r, h, as_, s0, s1);
+        if (F.jit.w > 0.5 && F.shd.w < 0.5 && lit > 0.0 && vis > 0.0) vis *= shadow(r, h, as_, s0, s1);
         float wk = nk == 1u ? 1.0 : (k == 0u ? 1.0 - g : g);
         n_acc += wk * nrm;
         disp += wk * (h.t - r.t0);
@@ -782,6 +807,139 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
         return;
     }
     gb_material.Store(uint2(px), float4(sa.ratio, max(sa.sun, 0.0)));
+}
+
+// Exact sun visibility at distance t along dir through octaves o0..oE (casters weighted
+// by their size in px), each by grid traversal along the sun through the octave's shell;
+// the start is lifted by twice the hit's height tolerance and the hit grain (octave top,
+// id) is skipped (grazing sun on its own face drew per-pixel acne). Grain units.
+float sun_vis_exact(float3 dir, float t, float t0, float ra, float m, float w, float sb, float pixang, uint o0, uint oE, uint top, uint id, float lfoot) {
+    if (t <= 0.0) return 1.0;
+    float hs = (ra * (t - t0) + m + 0.1 * pixang * t) / w;
+    float2 org = (dir * t).xy;
+    float v = 1.0;
+    for (uint o = o0; o < oE && v > 0.0; o++) {
+        Oct od = octs[o];
+        // casters fade in from shd.y / 4 to shd.y px (LOD footprint): smaller ones drew
+        // pixel-sized binary noise at grazing sun
+        float wc = smoothstep(0.25 * F.shd.y, F.shd.y, od.a.x / lfoot);
+        if (wc > 0.0 && hs < od.x.x) {
+            THit th = trace(o, org, F.sun.xy, hs, sb, 0.0, (od.x.x - hs) / sb, 0.05 * pixang / w, o == top ? id : 0u);
+            if (th.found) v *= 1.0 - wc;
+        }
+    }
+    return v;
+}
+
+// Exact sun visibility at quarter resolution (terrain-micro-0005): each even pixel's hit
+// against octaves 0..end whose grains are at least shd.y px there, each by grid traversal
+// with per-grain Newton (`trace`) along the sun through the octave's shell.
+// Sun visibility of pixel px's hit (distance t): A's and B's blended (see shadow_main).
+float shadow_at(int2 px, float t) {
+    float v = 1.0;
+    if (t > 0.0 && F.jit.w > 0.5 && F.shd.w > 0.5) {
+        // the ray and base plane exactly as micro_main builds them
+        float4 c = pos_at(px);
+        float zc = -c.z;
+        float pixang = F.proj.w;
+        int rr = int(clamp(round(0.5 / (zc * pixang)), 2.0, 64.0));
+        float3 tx = tangent(px, c, int2(rr, 0));
+        float3 ty = tangent(px, c, int2(0, -rr));
+        float3 nb_cam = cross(tx, ty);
+        float3 p0 = enu(c.xyz);
+        float3 nb = float3(0.0, 0.0, 1.0);
+        if (dot(nb_cam, nb_cam) > 0.0) {
+            nb = normalize(enu(nb_cam));
+            if (dot(nb, p0) > 0.0) nb = -nb;
+        }
+        float2 ndc = float2((float(px.x) + 0.5 + F.jit.x) * F.res.z * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5 + F.jit.y) * F.res.w * 2.0);
+        float3 dir = normalize(enu(float3(ndc.x * F.proj.x, ndc.y * F.proj.y, -1.0)));
+        float nd = dot(nb, dir);
+        float w = smoothstep(0.25, 0.45, nb.z);
+        float lfoot = max(length(p0 - F.lod.xyz) * pixang, 1e-9);
+        uint n = F.iflags.x;
+        uint oS = n;
+        float g = 0.0;
+        for (uint o = 0; o < n; o++) {
+            if (oS == n) {
+                float f = fade(o, lfoot);
+                if (f < 1.0) { oS = o; g = f; }
+            }
+        }
+        uint oT = oS;
+        for (uint o = oS; o < n; o++) {
+            if (octs[o].x.w == octs[oS].x.w) oT = o + 1u;
+        }
+        float t0 = dot(nb, p0) / nd;
+        float ra = nd / nb.z;
+        float m = tbl[0].x * w;
+        float as_ = dot(nb, F.sun.xyz) / nb.z;
+        if (as_ <= 0.0) {
+            v = 0.0;
+        } else if (w > 0.0) {
+            // A (octaves 0..oS, from A's hit) and B (0..oT, from B's hit, with the cross-
+            // fading group), blended by the group's weight like the shading, so a group
+            // joining never pops a shadow
+            float ta = hit_ta.Load(int3(px, 0));
+            uint4 hid = hit_id.Load(int3(px, 0));
+            uint topa = hid.z & 255u;
+            uint topb = (hid.z >> 8u) & 255u;
+            float va = sun_vis_exact(dir, ta, t0, ra, m, w, as_ / w, pixang, 0u, oS, topa, hid.x, lfoot);
+            float vb = va;
+            if (g > 0.0) {
+                // same hit: only the group's own octaves are new
+                if (ta == t) vb = va > 0.0 ? va * sun_vis_exact(dir, t, t0, ra, m, w, as_ / w, pixang, oS, oT, topb, hid.y, lfoot) : 0.0;
+                else vb = sun_vis_exact(dir, t, t0, ra, m, w, as_ / w, pixang, 0u, oT, topb, hid.y, lfoot);
+            }
+            v = lerp(va, vb, g);
+        }
+    }
+    return v;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void shadow_main(uint3 gid: SV_DispatchThreadID) {
+    int2 q = int2(gid.xy);
+    uint qw, qh;
+    sh_vis_w.GetDimensions(qw, qh);
+    if (q.x >= int(qw) || q.y >= int(qh)) return;
+    int2 px = 2 * q;
+    float t = hit_t.Load(int3(px, 0));
+    sh_vis_w.Store(uint2(q), float4(shadow_at(px, t), t, 0.0, 0.0));
+}
+
+// Upsample: bilinear between the four nearest requests, weighted by how close their hit
+// distance is to this pixel's (4 %), times the sun factor of the pre-material.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void apply_main(uint3 gid: SV_DispatchThreadID) {
+    int2 px = int2(gid.xy);
+    if (px.x >= int(F.res.x) || px.y >= int(F.res.y)) return;
+    float4 m = pre_material.Load(int3(px, 0));
+    float t = hit_t.Load(int3(px, 0));
+    if (F.shd.w > 0.5 && F.jit.z < 1.5 && m.w > 0.0 && t > 0.0) {
+        uint qw, qh;
+        sh_vis.GetDimensions(qw, qh);
+        int2 q0 = px / 2;
+        float2 f = float2(px & 1) * 0.5;
+        float ws = 0.0;
+        float vs = 0.0;
+        for (int k = 0; k < 4; k++) {
+            int2 d = int2(k & 1, k >> 1);
+            int2 q = min(q0 + d, int2(qw, qh) - 1);
+            float4 sv = sh_vis.Load(int3(q, 0));
+            float bw = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y);
+            float dw = sv.y > 0.0 ? saturate(1.0 - abs(sv.y - t) / (0.04 * t)) : 0.0;
+            ws += bw * dw;
+            vs += bw * dw * sv.x;
+        }
+        // no request at a similar distance: the own 2 x 2 block's (tracing the pixel itself
+        // here cost 0.07 ms p99 and did not change the look, terrain-micro-0005)
+        float v = ws > 1e-4 ? vs / ws : sh_vis.Load(int3(q0, 0)).x;
+        m.w *= v;
+    }
+    out_material.Store(uint2(px), m);
 }
 
 // CPU vs GPU parity (tests): the point sample of src/ground.rs at probe points, with

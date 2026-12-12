@@ -1,4 +1,4 @@
-//! `terrain_micro.detail`: the GPU pass (one compute dispatch) and its per-frame inputs.
+//! `terrain_micro.detail`: the GPU pass (three compute dispatches: detail, quarter-resolution shadows, apply) and its per-frame inputs.
 
 use std::rc::Rc;
 
@@ -76,10 +76,14 @@ pub struct FrameOpts {
     pub trace: bool,
     /// Shadow march step (x grain size).
     pub shadow_step: f32,
-    /// Grains smaller than this (px) cast no marched shadow.
+    /// Fixed-step shadows: grains smaller than this (px) cast none. Quarter-resolution
+    /// shadows: casters fade in from a quarter of this to this size (px).
     pub shadow_px: f32,
     /// Shadow march step cap per octave.
     pub shadow_steps: u32,
+    /// Sun shadows traced exactly at quarter resolution from casters of at least
+    /// `shadow_px` px (terrain-micro-0005), instead of the fixed-step march per pixel.
+    pub shadow_quarter: bool,
     /// Debug: `terrain_micro.material` holds grain-function evaluations per pixel
     /// (march, bisection, shadows) and the geometric octave count instead.
     pub count: bool,
@@ -98,8 +102,9 @@ impl Default for FrameOpts {
             geom_px: GEOM_PX as f32,
             trace: true,
             shadow_step: 0.3,
-            shadow_px: 0.0,
+            shadow_px: 16.0,
             shadow_steps: 8,
+            shadow_quarter: true,
             count: false,
         }
     }
@@ -136,6 +141,14 @@ impl Region {
 
 struct Shared {
     pipeline: wgpu::ComputePipeline,
+    shadow: wgpu::ComputePipeline,
+    apply: wgpu::ComputePipeline,
+    /// Private targets of the quarter-resolution shadows (terrain-micro-0005).
+    pre: wgpu::TextureView,
+    hit_t: wgpu::TextureView,
+    hit_ta: wgpu::TextureView,
+    hit_id: wgpu::TextureView,
+    vis: wgpu::TextureView,
     uniforms: wgpu::Buffer,
     octs: wgpu::Buffer,
     rc: wgpu::Buffer,
@@ -221,14 +234,19 @@ impl TerrainMicro {
         let tables = tables.unwrap_or_else(|| Tables::build(&consts, TABLE_SAMPLES));
         let dev = &gpu.device;
         let module = gpu.shader_module("terrain_micro", SPIRV);
-        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some(PASS_NAME),
-            layout: None,
-            module: &module,
-            entry_point: Some("micro_main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let pipe = |entry: &str| {
+            dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(PASS_NAME),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        let pipeline = pipe("micro_main");
+        let shadow = pipe("shadow_main");
+        let apply = pipe("apply_main");
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain_micro.frame"),
             size: std::mem::size_of::<MicroFrame>() as u64,
@@ -238,22 +256,41 @@ impl TerrainMicro {
         let octs = storage(gpu, "terrain_micro.octaves", bytemuck::cast_slice(&gpu_octaves(&consts)));
         let rc = storage(gpu, "terrain_micro.recipe", bytemuck::cast_slice(&gpu_recipe(&consts)));
         let tbl = storage(gpu, "terrain_micro.tables", bytemuck::cast_slice(&tables.gpu_rows()));
-        let tex = |id: ResourceId| {
+        let tex_f = |label: &str, width: u32, height: u32, format: wgpu::TextureFormat| {
             dev.create_texture(&wgpu::TextureDescriptor {
-                label: Some(id.name()),
+                label: Some(label),
                 size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
+                format,
                 usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             })
         };
+        let tex = |id: ResourceId| tex_f(id.name(), width, height, wgpu::TextureFormat::Rgba16Float);
         graph.import_texture(SURFACE, tex(SURFACE));
         graph.import_texture(MATERIAL, tex(MATERIAL));
-        let shared = Rc::new(Shared { pipeline, uniforms, octs, rc, tbl, width, height });
+        let view = |t: wgpu::Texture| t.create_view(&Default::default());
+        let (qw, qh) = (width.div_ceil(2), height.div_ceil(2));
+        use wgpu::TextureFormat as Tf;
+        let shared = Rc::new(Shared {
+            pipeline,
+            shadow,
+            apply,
+            pre: view(tex_f("terrain_micro.pre_material", width, height, Tf::Rgba16Float)),
+            hit_t: view(tex_f("terrain_micro.hit_t", width, height, Tf::R32Float)),
+            hit_ta: view(tex_f("terrain_micro.hit_ta", width, height, Tf::R32Float)),
+            hit_id: view(tex_f("terrain_micro.hit_id", width, height, Tf::Rgba32Uint)),
+            vis: view(tex_f("terrain_micro.shadow_vis", qw, qh, Tf::Rgba32Float)),
+            uniforms,
+            octs,
+            rc,
+            tbl,
+            width,
+            height,
+        });
         graph.add_pass(Box::new(MicroPass { shared: shared.clone(), bind: None }));
         TerrainMicro { shared, consts, tables, recipe, module }
     }
@@ -280,7 +317,7 @@ impl TerrainMicro {
         let s = (reg.basis.transpose() * sun).normalize();
         f.sun = [s.x as f32, s.y as f32, s.z as f32, o.bisect_px];
         f.misc = [o.geom_px.log2(), o.trace as u32 as f32, 0.0, 0.0];
-        f.shd = [o.shadow_step, o.shadow_px, o.shadow_steps as f32, 0.0];
+        f.shd = [o.shadow_step, o.shadow_px, o.shadow_steps as f32, o.shadow_quarter as u32 as f32];
         f.iflags = [self.consts.oct.len() as u32, reg.seed, self.consts.lith.len() as u32, o.max_steps];
         for (i, oc) in self.consts.oct.iter().enumerate() {
             let c = OctCam::new([local.x, local.y], oc.cell as f64);
@@ -358,18 +395,23 @@ impl TerrainMicro {
     }
 }
 
+fn pv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }
+}
+
 fn entry(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }
 }
 
 struct MicroPass {
     shared: Rc<Shared>,
-    bind: Option<(u64, wgpu::BindGroup)>,
+    /// Bind groups of micro_main, shadow_main and apply_main.
+    bind: Option<(u64, [wgpu::BindGroup; 3])>,
 }
 
 impl Pass for MicroPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, stw_terrain::gpu::NORMAL], writes: &[SURFACE, MATERIAL], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, stw_terrain::gpu::NORMAL], writes: &[SURFACE, MATERIAL], max_dispatches: 3 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -377,16 +419,40 @@ impl Pass for MicroPass {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let tv = |binding, id| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(r.view(id)) };
-            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(PASS_NAME),
-                layout: &sh.pipeline.get_bind_group_layout(0),
-                entries: &[entry(0, &sh.uniforms), entry(1, &sh.octs), entry(2, &sh.rc), entry(3, &sh.tbl), tv(4, VIS_DEPTH), tv(5, SURFACE), tv(6, MATERIAL), tv(9, stw_terrain::gpu::NORMAL)],
-            });
-            self.bind = Some((ctx.generation, bg));
+            let dev = &ctx.gpu.device;
+            let bg = |p: &wgpu::ComputePipeline, entries: &[wgpu::BindGroupEntry]| {
+                dev.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_NAME), layout: &p.get_bind_group_layout(0), entries })
+            };
+            let main = bg(
+                &sh.pipeline,
+                &[
+                    entry(0, &sh.uniforms),
+                    entry(1, &sh.octs),
+                    entry(2, &sh.rc),
+                    entry(3, &sh.tbl),
+                    tv(4, VIS_DEPTH),
+                    tv(5, SURFACE),
+                    pv(6, &sh.pre),
+                    tv(9, stw_terrain::gpu::NORMAL),
+                    pv(10, &sh.hit_ta),
+                    pv(12, &sh.hit_t),
+                    pv(20, &sh.hit_id),
+                ],
+            );
+            let shadow = bg(&sh.shadow, &[entry(0, &sh.uniforms), entry(1, &sh.octs), entry(3, &sh.tbl), tv(4, VIS_DEPTH), pv(11, &sh.hit_ta), pv(15, &sh.vis), pv(17, &sh.hit_t), pv(21, &sh.hit_id)]);
+            let apply = bg(&sh.apply, &[entry(0, &sh.uniforms), pv(16, &sh.vis), pv(17, &sh.hit_t), pv(18, &sh.pre), tv(19, MATERIAL)]);
+            self.bind = Some((ctx.generation, [main, shadow, apply]));
         }
+        let b = &self.bind.as_ref().unwrap().1;
         let mut c = ctx.compute();
         c.set_pipeline(&sh.pipeline);
-        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.set_bind_group(0, &b[0], &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
+        c.set_pipeline(&sh.shadow);
+        c.set_bind_group(0, &b[1], &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(2).div_ceil(8), sh.height.div_ceil(2).div_ceil(8), 1);
+        c.set_pipeline(&sh.apply);
+        c.set_bind_group(0, &b[2], &[]);
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
     }
 }

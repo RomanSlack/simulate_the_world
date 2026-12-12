@@ -372,8 +372,11 @@ pub fn grain_normal(oc: &OctaveConst, g: &Grain, x: [f64; 2], e: f64) -> [f64; 3
 }
 
 /// Sun visibility at `x`, height `h0` (grain coordinates), through the grains of
-/// octaves `octs` at full height on a horizontal base: the GPU's shadow march step for
-/// step (binary per octave, at most 8 steps per octave).
+/// octaves `octs` at full height on a horizontal base. The GPU traces its shadows exactly
+/// (terrain-micro-0005, `shadow_main`); this twin marches in steps of `SUN_STEP` grain
+/// sizes, which converges on the exact result (the old 0.3-grain, 8-step march missed
+/// most shadows and is kept on the GPU only for A/B).
+pub const SUN_STEP: f64 = 0.05;
 pub fn sun_visibility(k: &Consts, seed: u32, cams: &[OctCam], octs: std::ops::Range<usize>, x: [f64; 2], h0: f64, sun: [f64; 3]) -> f64 {
     if sun[2] <= 0.0 {
         return 0.0;
@@ -386,7 +389,7 @@ pub fn sun_visibility(k: &Consts, seed: u32, cams: &[OctCam], octs: std::ops::Ra
             continue;
         }
         let tex = (topo - h0) / sun[2];
-        let steps = ((tex * sxy / (0.3 * oc.d as f64)).ceil() as i64).clamp(1, 8);
+        let steps = ((tex * sxy / (SUN_STEP * oc.d as f64)).ceil() as i64).clamp(1, 256);
         for i in 1..=steps {
             let tau = tex * i as f64 / steps as f64;
             let p = [x[0] + sun[0] * tau, x[1] + sun[1] * tau];

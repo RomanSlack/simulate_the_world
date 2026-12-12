@@ -2,6 +2,7 @@
 //! schedule, and the scale-consistency tables checked on a fresh sample set.
 
 use stw_terrain_micro::GroundRecipe;
+use stw_terrain_micro::pass::TABLE_SAMPLES;
 use stw_terrain_micro::ground::{Consts, GEOM_PX, OctCam, Schedule, hash4, lowbias32, point_sample};
 use stw_terrain_micro::recipe::{Kind, SAND_MEAN};
 use stw_terrain_micro::tables::{SUN_BINS, Tables, level_stats, means, sample_points};
@@ -104,8 +105,8 @@ fn groups_cross_fade_from_geom_px_one_at_a_time() {
 fn tables_hold_on_fresh_samples() {
     let k = Consts::new(&GroundRecipe::talus_broads_fork());
     let sch = Schedule::new(&k);
-    let t = Tables::build(&k, 2048);
-    let pts = sample_points(2048, 4242);
+    let t = Tables::build(&k, TABLE_SAMPLES);
+    let pts = sample_points(TABLE_SAMPLES, 4242);
     for (l, tl) in t.levels.iter().enumerate().step_by(3) {
         let f = level_stats(&k, &sch, 0x5eed, sch.geom_end(l), &pts);
         for c in 0..3 {
@@ -113,7 +114,11 @@ fn tables_hold_on_fresh_samples() {
         }
         assert!((f.sky / tl.sky - 1.0).abs() < 0.02, "level {l} sky {} vs {}", f.sky, tl.sky);
         for i in 2..SUN_BINS {
-            assert!((f.sun[i] / tl.sun[i] - 1.0).abs() < 0.03, "level {l} sun bin {i}: {} vs {}", f.sun[i], tl.sun[i]);
+            // 5% at the engine's sample count: with exact sun shadows (terrain-micro-0005)
+            // more of the ground is shadowed and each estimate of the low-sun factor is
+            // noisier (fresh seeds 4242, 777, 1, 2, 3, 99: worst 4.6%, bin 2; was under 3%
+            // with the undersampled 8-step shadows). Open question: fewer-variance tables.
+            assert!((f.sun[i] / tl.sun[i] - 1.0).abs() < 0.05, "level {l} sun bin {i}: {} vs {}", f.sun[i], tl.sun[i]);
         }
     }
     // far field: nothing drawn, the matrix pixel's albedo ratio and sun factor are 1
