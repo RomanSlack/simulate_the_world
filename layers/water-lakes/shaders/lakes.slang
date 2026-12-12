@@ -9,7 +9,7 @@
 //   3. shading from the shared water optics (ocean/shaders/water_surface.slang): Cox-Munk
 //      glint for the frame's wind with a zero-mean gust modulation of the slope variance
 //      (prefiltered by footprint, ADR 0010), facet Fresnel times the sky radiance in each
-//      facet's mirror direction (3 x 3 quadrature over the unresolved slopes), explicit
+//      facet's mirror direction (visible-area Gauss rule over the unresolved slopes), explicit
 //      wave slopes from water.waves near the camera (water-lakes-0005), upwelling Rrs x
 //      downwelling irradiance with the Lee et al. 1999 shallow term over the body's bed (synthesized where the data bed is flattened DEM water).
 // Aerial perspective and clouds composite over it afterwards, as over terrain.
@@ -39,7 +39,7 @@ struct LakeFrame
     float4 wave_n;          // xyz: anchor north
     float4 wave_tile;       // xyz: cascade tile lengths (m)
     float4 wave_var0;       // slope variance (up, cross) of cascades 0 and 1
-    float4 wave_var1;       // xy: of cascade 2
+    float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
 };
 
 struct LakeGpu
@@ -61,6 +61,8 @@ struct LakeGpu
 [[vk::binding(7, 0)]] StructuredBuffer<LakeGpu> lakes;
 [[vk::binding(8, 0)]] Texture2DArray<float4> wave_slopes; // water.waves: rg = (d eta / d east, d eta / d north)
 [[vk::binding(9, 0)]] SamplerState wave_lin;              // repeat
+[[vk::binding(11, 0)]] RWStructuredBuffer<float4> terms;  // STW_LAKES_TERMS: per pixel (glint, sky, upwelling, tag), (alpha, vis ratio, resolved var, v.z)
+[[vk::binding(10, 0)]] Texture2D<float> fetch_ratio;      // per-pixel fetch: slope variance factor over the body's, x 1/2 (half resolution)
 
 static const float DEG = 0.0174532925199433;
 
@@ -122,26 +124,55 @@ float vis_weight(float3 v, float3 nf)
     return max(dot(v, nf), 0.25 * v.z) / (nf.z * v.z);
 }
 
-// Mean of vis_weight over Gaussian slopes s (along, across the wind, azimuth s.z), 3 x 3
-// Gauss-Hermite.
+// Slopes s (variance along, across the wind; s.z wind azimuth) in the frame of the view
+// azimuth: unit vectors along (dv) and across (dp) it, the standard deviation along it, and
+// the across-slope's regression on the along-slope and its conditional deviation.
+void view_slopes(float3 v, float3 s, out float2 dv, out float2 dp, out float su, out float beta, out float sc)
+{
+    float kh = length(v.xy);
+    dv = kh > 1e-6 ? v.xy / kh : float2(1.0, 0.0);
+    dp = float2(-dv.y, dv.x);
+    float2 w = float2(cos(s.z), sin(s.z));
+    float2 wp = float2(-w.y, w.x);
+    float a1 = dot(dv, w), a2 = dot(dv, wp), b1 = dot(dp, w), b2 = dot(dp, wp);
+    float vu = max(s.x * a1 * a1 + s.y * a2 * a2, 1e-12);
+    float vc = s.x * b1 * b1 + s.y * b2 * b2;
+    float cov = s.x * a1 * b1 + s.y * a2 * b2;
+    su = sqrt(vu);
+    beta = cov / vu;
+    sc = sqrt(max(vc - cov * beta, 0.0));
+}
+
+// Standard normal CDF (Abramowitz and Stegun 7.1.26 erf, |error| < 1.5e-7).
+float norm_cdf(float x)
+{
+    float z = abs(x) * 0.70710678;
+    float t = 1.0 / (1.0 + 0.3275911 * z);
+    float e = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-z * z);
+    return 0.5 + 0.5 * (x < 0.0 ? -e : e);
+}
+
+// Mean of vis_weight over Gaussian slopes s, closed form: along the view azimuth the weight
+// is max(1 - a z, 1/4) with z ~ N(0, 1) and a = sigma |v_h| / v.z, whose mean is
+// 1/4 + 3/4 Phi(3/(4a)) + a phi(3/(4a)). The 3 x 3 Gauss-Hermite estimate it replaces was up to
+// 26% low at grazing view (tools/vis_quadrature.py), which brightened distant explicit waves.
 float vis_mean(float3 v, float3 s)
 {
-    float2 sd = sqrt(s.xy) * 1.7320508;
-    float cw = cos(s.z), sw = sin(s.z);
-    float m = 0.0;
-    [ForceUnroll]
-    for (int iu = -1; iu <= 1; iu++)
-    {
-        [ForceUnroll]
-        for (int ic = -1; ic <= 1; ic++)
-        {
-            float wq = (iu == 0 ? 0.6666667 : 0.1666667) * (ic == 0 ? 0.6666667 : 0.1666667);
-            float zu = float(iu) * sd.x, zc = float(ic) * sd.y;
-            m += wq * vis_weight(v, normalize(float3(-(zu * cw - zc * sw), -(zu * sw + zc * cw), 1.0)));
-        }
-    }
-    return m;
+    float2 dv, dp;
+    float su, beta, sc;
+    view_slopes(v, s, dv, dp, su, beta, sc);
+    float a = su * length(v.xy) / v.z;
+    if (a < 1e-4)
+        return 1.0;
+    float c = 0.75 / a;
+    return 0.25 + 0.75 * norm_cdf(c) + a * 0.39894228 * exp(-0.5 * c * c);
 }
+
+// Visible-area Gauss rule (tools/vis_quadrature.py): 33 steps of t = log2(1 + a) from 0 to
+// 14, each two float4 (4 nodes z, then 4 weights summing to 1). In a buffer, not a static
+// const array: indexed dynamically, the array was copied into every invocation and made
+// the lakes pass 100x slower (21.7 ms full screen on the L40S, step C review).
+[[vk::binding(12, 0)]] StructuredBuffer<float4> vis_rule;
 
 [shader("fragment")]
 float4 fs_lakes(VsOut i) : SV_Target0
@@ -216,13 +247,18 @@ float4 fs_lakes(VsOut i) : SV_Target0
         g += keep * (0.6 / float(o + 1)) * value_noise(xy / lam, o + 16u * id);
         lam *= 0.37;
     }
-    float m = max(1.0 + lf.wind.w * g, 0.2);
+    // Per-pixel fetch (step C): the fetch-limited factor at this point's fetch along the
+    // wind over the body's median-fetch factor, so the calm band off an upwind shore is
+    // smoother. It scales the whole slope variance like the gusts (explicit slopes by its
+    // square root: the cascades are built for the median fetch).
+    float fr = 2.0 * fetch_ratio.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, max(lod - 1.0, 0.0));
+    float m = max(1.0 + lf.wind.w * g, 0.2) * fr;
 
     // Explicit waves (water-lakes-0005 step B): slopes of the three cascades, each faded out
     // by footprint before its shortest waves reach 2 px (cascades 0 and 1 keep waves of 4
     // texels and longer, cascade 2 of 2 texels; ADR 0010), so nothing aliases. The faded
     // share of slope variance stays in the BRDF (ocean Decision 4): residual = total minus
-    // sum w_c^2 var_c, and the zero-mean gust modulation acts on the residual only.
+    // sum w_c^2 var_c.
     float2 slope = float2(0.0, 0.0);
     float2 res = float2(0.0, 0.0);
     if (lf.waves.x > 0.5 && uint(lf.waves.x) == id)
@@ -231,12 +267,23 @@ float4 fs_lakes(VsOut i) : SV_Target0
         float2 pw = float2(dot(qw, lf.wave_e.xyz), dot(qw, lf.wave_n.xyz));
         float var_up[3] = { lf.wave_var0.x, lf.wave_var0.z, lf.wave_var1.x };
         float var_cr[3] = { lf.wave_var0.y, lf.wave_var0.w, lf.wave_var1.y };
+        // Two fades beyond the isotropic footprint (eye-height lod-pair, step C). Footprint:
+        // the geometric mean of the pixel's axes on the water, foot / sqrt(cos view zenith),
+        // so grazing pixels that span many waves along the view do not alias (the long axis
+        // alone erased all ripples past 40 m at eye height). Masking: one sampled normal per
+        // pixel stands for the visible facets only while a = sigma |v_h| / v.z stays small;
+        // beyond, its visible-area weight (up to ~50x at 0.5 deg) turns the average into
+        // sparse black and white facets, so a cascade with a > 1.5 hands its slopes to the
+        // statistical path, whose Gauss rule handles masking.
+        float foot_w = foot * rsqrt(max(v.z, 1e-3));
+        float kv = length(v.xy) / v.z;
         [ForceUnroll]
         for (uint c = 0; c < 3; c++)
         {
             float tex_m = lf.wave_tile[c] / 256.0;
             float shortest = (c == 2 ? 2.0 : 4.0) * tex_m;
-            float wc = 1.0 - smoothstep(0.25 * shortest, 0.5 * shortest, foot);
+            float a_c = sqrt(0.5 * (var_up[c] + var_cr[c])) * kv;
+            float wc = (1.0 - smoothstep(0.25 * shortest, 0.5 * shortest, foot_w)) * (1.0 - smoothstep(1.5, 3.0, a_c));
             if (wc > 0.0)
             {
                 float2 sc = wave_slopes.SampleLevel(wave_lin, float3(pw / lf.wave_tile[c], float(c)), 0.0).xy;
@@ -245,7 +292,13 @@ float4 fs_lakes(VsOut i) : SV_Target0
             }
         }
     }
-    s2.xy = max(max(s2.xy - res, float2(0.0, 0.0)) * m, float2(1e-3, 1e-3));
+    // The gust modulation scales the whole slope variance, resolved and residual alike: the
+    // far (statistical) view can only modulate the total, so the near view must too, or a
+    // calm patch reads glassier from afar than up close (eye-height lod-pair, step C: the
+    // residual-only version left off-specular glint 15 to 37% dark).
+    slope *= sqrt(m);
+    res *= m;
+    s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
 
     // Light.
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
@@ -260,41 +313,43 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 lt = float3(dot(l, t1), dot(l, t2), dot(l, nt));
     float3 vt = float3(dot(v, t1), dot(v, t2), max(dot(v, nt), 1e-4));
     float glint = (lt.z > 0.0 && l.z > 0.0) ? water_brdf_glint(n_w, s2, lt, vt) * lt.z : 0.0;
-    // Sky reflection over the unresolved slopes: 3 x 3 Gauss-Hermite quadrature of facet
-    // Fresnel x sky radiance in the facet's mirror direction, each facet weighted by its
-    // projected area and Smith masking (as the explicit normal is below), so the statistical
+    // Sky reflection over the unresolved slopes: quadrature of facet Fresnel x sky radiance
+    // in the facet's mirror direction, each facet weighted by its visible projected area
+    // (as the explicit normal is below), so the statistical
     // and the explicit paths average the same integrand (ocean Decision 4). Replaces the
     // single mirror direction with Bruneton's mean-Fresnel fit (water-lakes-0005 step B).
     float f = 0.0;
     float3 l_sky = float3(0.0, 0.0, 0.0);
     {
-        float2 sd = sqrt(s2.xy) * 1.7320508;
-        float cw = cos(s2.z), sw = sin(s2.z);
-        float wsum = 0.0;
+        // Nodes: a 4-point Gauss rule along the view azimuth for the visible-area weight
+        // itself (vis_rule, by a = sigma |v_h| / v.z), 2 points across it. 3 x 3 Gauss-Hermite
+        // nodes weighted by visible area missed the weight's tail at grazing view (statistical
+        // average up to 33% off at 0.1 to 1 deg elevation; now within 4%, tools/vis_quadrature.py).
+        float2 dv, dp;
+        float su, beta, sc;
+        view_slopes(vt, s2, dv, dp, su, beta, sc);
+        float tq = saturate(log2(1.0 + su * length(vt.xy) / vt.z) / 14.0) * 32.0;
+        int iq = min(int(tq), 31);
+        float4 zn = lerp(vis_rule[2 * iq], vis_rule[2 * iq + 2], tq - float(iq));
+        float4 wn = lerp(vis_rule[2 * iq + 1], vis_rule[2 * iq + 3], tq - float(iq));
         [ForceUnroll]
-        for (int iu = -1; iu <= 1; iu++)
+        for (int j = 0; j < 4; j++)
         {
             [ForceUnroll]
-            for (int ic = -1; ic <= 1; ic++)
+            for (int ic = -1; ic <= 1; ic += 2)
             {
-                float wq = (iu == 0 ? 0.6666667 : 0.1666667) * (ic == 0 ? 0.6666667 : 0.1666667);
-                float zu = float(iu) * sd.x, zc = float(ic) * sd.y;
-                float3 nf = normalize(float3(-(zu * cw - zc * sw), -(zu * sw + zc * cw), 1.0));
-                float vis_q = vis_weight(vt, nf);
+                float u = zn[j] * su;
+                float2 sl = u * dv + (beta * u + float(ic) * sc) * dp;
+                float3 nf = normalize(float3(-sl, 1.0));
                 float3 rq = reflect(-vt, nf);
                 float3 rl = rq.x * t1 + rq.y * t2 + rq.z * nt; // tilted frame -> local
                 rl.z = max(rl.z, 0.02);
                 float3 rwq = normalize(rl.x * east + rl.y * north + rl.z * n);
-                float fq = water_fresnel(dot(vt, nf), n_w) * wq * vis_q;
+                float fq = water_fresnel(dot(vt, nf), n_w) * wn[j] * 0.5;
                 f += fq;
                 l_sky += fq * sky_radiance(rwq);
-                wsum += wq * vis_q;
             }
         }
-        // Normalize by the quadrature's own visible area (its estimate of 1 + Lambda).
-        float norm = 1.0 / max(wsum, 1e-4);
-        f *= norm;
-        l_sky *= norm;
         f = min(f, 1.0);
         l_sky = f > 0.0 ? l_sky / f : l_sky;
     }
@@ -308,16 +363,26 @@ float4 fs_lakes(VsOut i) : SV_Target0
     us.k = b.k.rgb;
     float3 rrs = water_upwelling_rrs(us, max(depth, 0.01), b.bed.yzw, max(cs_w, 0.05), max(cv_w, 0.05));
     float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
-    float3 rad = glint * e_sun + f * l_sky + (1.0 - f) * rrs * e_d;
+    // STW_LAKES_DEBUG=3 / 4 / 5: glint only / sky reflection only / upwelling only.
+    float3 wt = lf.fine.z > 4.5 ? float3(0, 0, 1) : (lf.fine.z > 3.5 ? float3(0, 1, 0) : (lf.fine.z > 2.5 ? float3(1, 0, 0) : float3(1, 1, 1)));
+    float3 rad = wt.x * glint * e_sun + wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d;
     // One explicit normal per pixel samples facets by area, but the eye sees them by
     // projected area: weight by vis_weight over its mean for the resolved slopes, the same
     // weighting the statistical path uses, so the block-mean radiance does not change where
     // waves fade from geometry into the BRDF (ocean Decision 4, lakes.lod_radiance_delta).
-    if (res.x + res.y > 0.0)
-        rad *= vis_weight(v, nt) / vis_mean(v, float3(max(res, float2(1e-6, 1e-6)), s2.z));
-    if (lf.fine.z > 1.5)
+    float vr = res.x + res.y > 0.0 ? vis_weight(v, nt) / vis_mean(v, float3(max(res, float2(1e-6, 1e-6)), s2.z)) : 1.0;
+    rad *= vr;
+    if (lf.wave_var1.z > 0.5)
+    {
+        // Per-term dump (linear radiance, before exposure), read back by Lakes::set_frame.
+        uint ti = (uint(px.y) * uint(lf.wave_var1.z) + uint(px.x)) * 2u;
+        float3 gl3 = glint * e_sun * vr, sk3 = f * l_sky * vr, up3 = (1.0 - f) * rrs * e_d * vr;
+        terms[ti] = float4((gl3.r + gl3.g + gl3.b) / 3.0, (sk3.r + sk3.g + sk3.b) / 3.0, (up3.r + up3.g + up3.b) / 3.0, lf.wave_var1.w);
+        terms[ti + 1u] = float4(a, vr, res.x + res.y, v.z);
+    }
+    if (lf.fine.z > 1.5 && lf.fine.z < 2.5)
         return float4(lf.grid_size.yzw * e_d * lf.anchor_e.w, a); // STW_LAKES_DEBUG=2: measured reflectance, Lambertian
-    if (lf.fine.z > 0.5)
+    if (lf.fine.z > 0.5 && lf.fine.z < 1.5)
         return float4(float3(1.0, 0.0, 1.0) * 1e3 * lf.anchor_e.w, a); // STW_LAKES_DEBUG=1: water fraction in magenta
     return float4(rad * lf.anchor_e.w, a);
 }

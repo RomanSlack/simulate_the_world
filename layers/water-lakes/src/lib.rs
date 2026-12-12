@@ -148,7 +148,7 @@ pub struct Region {
     pub shore: Vec<i16>,
     /// Fetch per texel of the half-resolution grid (`fetch_rows` x `fetch_cols`) and
     /// direction, units of [`FETCH_UNIT_M`]; 0 off water.
-    pub fetch: Vec<u16>,
+    pub fetch: std::sync::Arc<Vec<u16>>,
     pub fetch_rows: usize,
     pub fetch_cols: usize,
     pub bodies: Vec<LakeBody>,
@@ -182,7 +182,7 @@ impl Region {
         let (frows, fcols) = (f("fetch_rows")? as usize, f("fetch_cols")? as usize);
         let n = rows * cols;
         let shore = read_bytes(dir, "shore.i16", 2 * n)?.chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
-        let fetch = read_bytes(dir, "fetch.u16", 2 * frows * fcols * FETCH_DIRS)?.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let fetch = std::sync::Arc::new(read_bytes(dir, "fetch.u16", 2 * frows * fcols * FETCH_DIRS)?.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect());
         let mut bodies = Vec::new();
         for b in j["bodies"].as_array().ok_or("region.json: no bodies")? {
             bodies.push(body_from_json(b, dir)?);
