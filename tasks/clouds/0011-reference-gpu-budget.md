@@ -2,10 +2,10 @@
 id: clouds-0011
 layer: clouds
 title: Clouds within budget on the RTX 4070 SUPER (turn --clouds on by default)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-clouds15
+branch: clouds/0011-valley-cost
+claimed_at: 2026-12-12
 depends: [clouds-0010]
 metric: pass.clouds p99 on the 4070 SUPER, dive-orbit-to-valley-wgs84 (above 1 km <= 1.5 ms, at or below <= 0.6 ms)
 ---
@@ -44,3 +44,7 @@ Partial work merged (local cloud height range per ray; live-app stills with --cl
 ## Evidence 2026-12-12 (lead, 4070 SUPER, exclusive lock, desktop possibly in use)
 
 vv014 pose (`--stand 40.656,-111.835,92,11 --eye 10 --fov 16.3 --utc 2008-06-12T00:52`, `--forest --clouds --trees --grass --materials analytic`, 1920x1080, frames 100 to 350 of 350): **clouds 7.99 ms p50**, whole frame 15.08 ms p50 / 16.45 p99. Next largest: lighting.sun 2.04, grass 1.42, terrain 1.26, trees_conifer_stand 0.85. Clock median 2475 MHz. Clouds is now about 2.7x the 2.95 ms measured after clouds-0010 at Dive poses; check whether the narrow-FOV telephoto (most pixels sky or cloud), the vbase 0.5 change or clouds-0012 caused it. Stats in `/data/stw/out/t4070/` (local only).
+
+## Claim note (claude-agent-clouds15, 2026-12-12)
+
+Lead's direction: the Valley View comes first, so this pass profiles the Valley View clouds profile (owner view 5.4 ms and vv014 on the L40S) and takes the biggest cut that does not change the image beyond noise. Dive numbers are rechecked at the end.
