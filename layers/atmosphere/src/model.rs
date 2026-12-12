@@ -181,8 +181,32 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
         return [0.0; 3];
     }
     // STW_SUN_MONO=1: the monochromatic transmittance (A/B for atmosphere-0016)
-    let t = if std::env::var_os("STW_SUN_MONO").is_some() { transmittance(pos, sun_dir, p) } else { sun_band_transmittance(pos, sun_dir, p) };
-    [t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]]
+    if std::env::var_os("STW_SUN_MONO").is_some() {
+        let t = transmittance(pos, sun_dir, p);
+        return [t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]];
+    }
+    let t = sun_band_transmittance(pos, sun_dir, p);
+    gamut_floor([t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]])
+}
+
+/// Smallest channel of the sun as a share of its luminance (see [`gamut_floor`]).
+pub const SUN_GAMUT_FLOOR: f32 = 0.02;
+
+/// A grazing beam lies outside the Rec.709 gamut (libRadtran's own b/g reaches -0.13 at
+/// 0.5 deg). The renderer's light cannot be negative or near zero in a channel: lighting
+/// normalises the sky by the sun per channel (apps/stw `Lighting::new`), and a 0 blue sun made
+/// the F3 frame black with a white sky. Desaturate towards the luminance Y (Rec.709) until the
+/// smallest channel is `SUN_GAMUT_FLOOR` Y: hue and luminance kept, chroma reduced (r/g 3.54
+/// -> 3.40 at 1 deg, 1.3 km). A no-op for in-gamut light with every channel above the floor.
+pub fn gamut_floor(e: [f32; 3]) -> [f32; 3] {
+    let y = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
+    let lo = e[0].min(e[1]).min(e[2]);
+    let f = SUN_GAMUT_FLOOR * y;
+    if y <= 0.0 || lo >= f {
+        return e.map(|x| x.max(0.0));
+    }
+    let s = (y - f) / (y - lo);
+    e.map(|x| y + s * (x - y))
 }
 
 /// [`sun_irradiance_at`] with the monochromatic 630/550/445 nm transmittance (the GPU LUT's
@@ -262,11 +286,8 @@ pub fn sun_band_transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams
             num += BAND_W[c][k] * (-tau).exp();
             den += BAND_W[c][k];
         }
-        // A grazing beam is outside the Rec.709 gamut (libRadtran's own b/g goes to -0.13 at
-        // 0.5 deg): the negative lobe of a channel's response outweighs the rest. Light cannot
-        // be negative in the renderer, so the channel is clipped at 0 (a negative sun made the
-        // F3 frame black: exposure and shading broke).
-        out[c] = (num / den).max(0.0) as f32;
+        // may be negative at grazing sun (out of gamut): sun_irradiance_at maps it (gamut_floor)
+        out[c] = (num / den) as f32;
     }
     out
 }
