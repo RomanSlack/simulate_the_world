@@ -451,24 +451,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float hh = rxy / cos(lat) - nn;
             lat = atan2(a.z, rxy * (1.0 - E2 * nn / (nn + hh)));
             float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
-            // A sub-resolution step (a bank or cut two to four pixels tall on the valley floor,
-            // vv009 at 55 m): the 2 px normal is near vertical while the ground around it is not.
-            // The stand's model at that normal went up to 16x dark (trees-conifer-0034), run to
-            // run with the terrain's streaming. Where the normal over 4x the span is not steep,
-            // that one is used; real steep faces stay steep at both spans.
-            if (dot(n, up) < 0.5)
-            {
-                int k4 = 4 * k;
-                float3 wx = diff_axis(p, rel_at(px + int2(k4, 0), size), rel_at(px - int2(k4, 0), size));
-                float3 wy = diff_axis(p, rel_at(px + int2(0, k4), size), rel_at(px - int2(0, k4), size));
-                float3 nw = cross(wx, wy);
-                float lw = length(nw);
-                nw = lw > 0.0 ? nw / lw : n;
-                if (dot(nw, p) > 0.0)
-                    nw = -nw;
-                if (dot(nw, up) >= 0.5)
-                    n = nw;
-            }
             float foot = max(dist * F.camera.w, 1e-3);
 
             // Community at the footprint's level: 4.2 m leaves at 21; the crop stops at 20.
@@ -929,6 +911,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
                     else if (mode == 8u) L = alb * tgap;
+                    else if (mode == 25u) // sliver debug: r stand over bare terrain / 2, g explicit weight, b crown 1 / ground 0.5 / stats 0
+                    {
+                        float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                        L = float3(saturate(0.5 * dot(L, Yw) / max(dot(alb * tgap, Yw), 1e-6)), wc, crown_px > 0.5 ? 1.0 : (crown_px > -0.5 ? 0.5 : 0.0)) * up_flat;
+                    }
                     else if (mode == 11u) L = dbg_cls * up_flat;
                     else if (mode == 12u) L = float3(0.0, 0.0, 0.0);
                     else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
@@ -961,6 +948,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 3u) L = rg * up_flat;
                     else if (mode == 4u) L = float3(any(abs(kfix - 1.0) > 0.01) ? 1.0 : 0.0, 0.0, 0.0) * up_flat;
                     outv = float4(L, w);
+                    if (mode == 26u) // sliver debug: r stand weight w, g hand, b cover, opaque
+                        outv = float4(float3(w, hand, saturate(cover)) * up_flat, 1.0);
                     if (on_rock && mode == 0u && w * rock > 0.999 && F.rock.y < 0.5)
                     {
                         // ADR 0025 amendment (class 1): crowns and their shadows over the rock,

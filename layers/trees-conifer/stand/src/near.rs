@@ -882,7 +882,12 @@ impl NearPlacement {
 
     /// The near conifers as trees-broadleaf extra trees (ADR 0026 decision 1).
     pub fn extra_trees(self: Arc<Self>, radius_m: f64, fade_m: [f64; 2]) -> ExtraTrees {
+        // TEMP sliver A/B (trees-conifer-0036): STW_NEAR_CONIFERS=0 places no instances
+        let off = std::env::var("STW_NEAR_CONIFERS").as_deref() == Ok("0");
         let place: ExtraPlaceFn = Arc::new(move |lat, lon, r| {
+            if off {
+                return Vec::new();
+            }
             self.crowns(lat, lon, r)
                 .into_iter()
                 .map(|c| ExtTree { base: c.base, archetype: c.archetype, height_m: c.height_m, yaw: c.yaw, seed: c.seed, fade_u: c.u })
