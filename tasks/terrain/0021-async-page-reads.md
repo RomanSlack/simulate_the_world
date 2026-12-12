@@ -23,3 +23,4 @@ Page data must never be read from disk on the render thread. Pages v4 (terrain-0
 ## Notes
 
 - Lead, 2026-12-11: yes to async page reads with prefetch along the view and motion direction; v4 pages are bigger, so cold reads will be worse.
+- terrain-0021a (split out at the lead's request, pushed first): mmap the level files, `get()` unchanged. v4 on the local desktop: page open 14 to 58 s to 0.2 to 1.7 s, engine peak RSS 12.8 GB to 0.79 GB.

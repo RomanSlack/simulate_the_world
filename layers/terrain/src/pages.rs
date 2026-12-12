@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use memmap2::Mmap;
 use rustc_hash::FxHashMap;
 
 pub const PAGE_CELLS: u32 = 64;
@@ -37,7 +38,11 @@ pub struct LevelPages {
     pub level: u8,
     pub dir: Vec<PageDir>,
     index: FxHashMap<(u8, u32, u32), u32>,
-    data: Vec<u16>,
+    /// The level file, memory-mapped (terrain-0021): page samples are read from disk on
+    /// first touch and live in the OS file cache, not in this process's heap.
+    map: Mmap,
+    /// Byte offset of the first page's samples in `map`.
+    start: usize,
 }
 
 /// Identifies a page: level and node (face, pi, pj) at level - 6.
@@ -74,7 +79,7 @@ impl PageRef<'_> {
     }
 }
 
-/// The whole pyramid in memory.
+/// The whole pyramid: directories in memory, samples memory-mapped.
 pub struct PageStore {
     pub root: PathBuf,
     pub levels: BTreeMap<u8, LevelPages>,
@@ -120,7 +125,8 @@ impl PageStore {
         let &n = lp.index.get(&(key.face, key.pi, key.pj))?;
         let n = n as usize;
         let len = (SIDE * SIDE) as usize;
-        Some(PageRef { key, dir: &lp.dir[n], q: &lp.data[n * len..(n + 1) * len] })
+        let data: &[u16] = bytemuck::cast_slice(&lp.map[lp.start..]);
+        Some(PageRef { key, dir: &lp.dir[n], q: &data[n * len..(n + 1) * len] })
     }
 
     /// The page of level `level` containing finest-unit point (face, I, J).
@@ -141,14 +147,23 @@ impl PageStore {
         None
     }
 
-    /// Total bytes of sample data in memory.
+    /// Total bytes of sample data (mapped; resident only once touched).
     pub fn bytes(&self) -> usize {
-        self.levels.values().map(|l| l.data.len() * 2).sum()
+        self.levels.values().map(|l| l.map.len() - l.start).sum()
     }
 }
 
+#[cfg(target_endian = "big")]
+compile_error!("page files are little-endian u16, mapped in place");
+
+#[allow(unsafe_code)]
 fn read_level(path: &Path) -> Result<LevelPages, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: page files are written once by the offline tools and only read here; the
+    // map is read-only. Truncating a file while an engine maps it is not supported (it
+    // would fault like any memory-mapped reader).
+    let map = unsafe { Mmap::map(&file) }.map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = &map[..];
     if bytes.len() < 20 || &bytes[..8] != b"STWTPG01" {
         return Err(format!("{}: bad magic", path.display()));
     }
@@ -181,6 +196,35 @@ fn read_level(path: &Path) -> Result<LevelPages, String> {
     if bytes.len() != start + len * 2 {
         return Err(format!("{}: size {} != {}", path.display(), bytes.len(), start + len * 2));
     }
-    let data = bytes[start..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    Ok(LevelPages { level, dir, index, data })
+    // samples are u16 in place: the map is page-aligned and `start` (20 + 28 n) is even
+    Ok(LevelPages { level, dir, index, map, start })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// terrain-0021: mapped samples equal the file's little-endian u16 read the old way
+    /// (first, middle and last page of every level).
+    #[test]
+    fn mapped_samples_match_file() {
+        let Ok(store) = PageStore::open(&PageStore::default_dir()) else {
+            eprintln!("no pages, skipped");
+            return;
+        };
+        let len = (SIDE * SIDE) as usize;
+        for (l, lp) in &store.levels {
+            use std::os::unix::fs::FileExt;
+            let f = std::fs::File::open(store.root.join(format!("L{l:02}.pages"))).unwrap();
+            let start = 20 + lp.dir.len() * 28;
+            for n in [0, lp.dir.len() / 2, lp.dir.len() - 1] {
+                let d = lp.dir[n];
+                let page = store.get(PageKey { level: *l, face: d.face, pi: d.pi, pj: d.pj }).unwrap();
+                let mut bytes = vec![0u8; len * 2];
+                f.read_exact_at(&mut bytes, (start + n * len * 2) as u64).unwrap();
+                let want: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                assert_eq!(page.q, &want[..], "level {l} page {n}");
+            }
+        }
+    }
 }
