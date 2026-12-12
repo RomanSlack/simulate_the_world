@@ -262,7 +262,11 @@ pub fn sun_band_transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams
             num += BAND_W[c][k] * (-tau).exp();
             den += BAND_W[c][k];
         }
-        out[c] = (num / den) as f32;
+        // A grazing beam is outside the Rec.709 gamut (libRadtran's own b/g goes to -0.13 at
+        // 0.5 deg): the negative lobe of a channel's response outweighs the rest. Light cannot
+        // be negative in the renderer, so the channel is clipped at 0 (a negative sun made the
+        // F3 frame black: exposure and shading broke).
+        out[c] = (num / den).max(0.0) as f32;
     }
     out
 }
