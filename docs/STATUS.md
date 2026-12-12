@@ -51,6 +51,7 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 | Atmosphere within budget | atmosphere group 0.7 ms median above 100 km vs 0.5 on the 4070 | (new) |
 | First vegetation in the Dive | trees at 30 m to 1 km: S12c stand table is about 10x over its 1.5 ms slice | S12d / trees-conifer |
 | No flat surfaces (owner rule, AGENTS.md rule 9) | procedural surface detail via a virtual texture cache: lookup + bake within 0.8 ms, pop gate held | ADR 0018 (Proposed), materials-0001, materials-0002 |
+| AI and RTX hardware for more realism from less (owner direction) | first spike: clouds rendered cheap and reconstructed by a small network, measured against the clouds budget | docs/research/12-ai-and-hardware-acceleration-direction.md, tasks/ai/0001 to 0003 |
 | Photoreal colour | camera response matched to real photos, then A/B against reference photos | camera-optics-0003 |
 | The gate | `bench full` on apps/stw with determinism hash, exclusive run on the reference machine | bench / render-core |
 
