@@ -24,7 +24,7 @@ use stw_planet_shape::cube::finest_to_normal;
 use stw_procgen_core::CellKey;
 
 use crate::gpu::quantize_href;
-use crate::height::{Terrain, octave_amp, page_finest_m};
+use crate::height::{SLOPE_REF, Terrain, octave_amp, page_finest_m, refine_noise};
 use crate::pages::{BORDER, PAGE_CELLS, PageKey};
 
 /// Coarsest level the traversal visits; its 384 clusters are always resident.
@@ -69,6 +69,52 @@ pub struct SelectStats {
 /// Largest refinement amplitude sum below data level `p` (bounds padding).
 pub fn refinement_pad(p: u8, finest_m: f64) -> f64 {
     (1..=(32 - p as u32)).map(|w| octave_amp(w, finest_m, 1.0)).sum()
+}
+
+/// Max |gradient| of the refinement noise per lattice cell of its octave: 2.92 measured
+/// over 2 x 10^7 points (`examples/noise_bounds.rs`), with margin. Its max |value| is 1.
+pub const NOISE_GRAD_MAX: f64 = 3.5;
+
+/// terrain-0019: interval of the refinement term `f(x) sum_w amp_w n_w(x)` over a node of
+/// `size` finest units centred on (ic, jc), for nodes at least 4x finer than their data
+/// cells (`size * 4 <= 2^(32 - p)`). `h3` are the data heights at the node's 3 x 3 points.
+/// Octaves of wavelength >= 4 node sizes are evaluated at the centre and bounded by their
+/// gradient over the half diagonal; finer ones by their amplitude; the slope factor f by
+/// the data gradients of the four quadrants, widened by their spread. Replaces the full
+/// `refinement_pad` (4.7 m on 1 arc-second data), which near a camera 1.7 m above ground
+/// kept centimetre nodes below the frame inside the frustum (67,000 missing nodes, the
+/// request list full every frame at the Valley View).
+#[allow(clippy::too_many_arguments)]
+pub fn refinement_interval(t: &Terrain, face: u8, ic: u64, jc: u64, size: u64, level: u8, p: u8, fm: f64, h3: &[[f64; 3]; 3]) -> (f64, f64) {
+    let half_m = 0.5 * size as f64 * fm;
+    let (mut smin, mut smax) = (f64::MAX, 0.0f64);
+    for qb in 0..2 {
+        for qa in 0..2 {
+            let gx = 0.5 * ((h3[qb][qa + 1] - h3[qb][qa]) + (h3[qb + 1][qa + 1] - h3[qb + 1][qa])) / half_m;
+            let gy = 0.5 * ((h3[qb + 1][qa] - h3[qb][qa]) + (h3[qb + 1][qa + 1] - h3[qb][qa + 1])) / half_m;
+            let sl = gx.hypot(gy);
+            smin = smin.min(sl);
+            smax = smax.max(sl);
+        }
+    }
+    let spread = smax - smin;
+    let f_lo = ((smin - spread).max(0.0) / SLOPE_REF).clamp(0.1, 1.0);
+    let f_hi = ((smax + spread) / SLOPE_REF).clamp(0.1, 1.0);
+    let w_coarse = 34u32.saturating_sub(level as u32).max(1);
+    let r_units = 0.5 * std::f64::consts::SQRT_2 * size as f64;
+    let (mut nc, mut e) = (0.0, 0.0);
+    let (iu, ju) = (ic.min(u32::MAX as u64) as u32, jc.min(u32::MAX as u64) as u32);
+    for w in 1..=(32 - p as u32) {
+        let amp = octave_amp(w, fm, 1.0);
+        if w >= w_coarse {
+            nc += amp * refine_noise(&t.ls, face, iu, ju, DVec2::ZERO, w).v;
+            e += amp * (NOISE_GRAD_MAX * r_units / (w as f64).exp2()).min(2.0);
+        } else {
+            e += amp;
+        }
+    }
+    let (n_lo, n_hi) = (nc - e, nc + e);
+    ((f_lo * n_lo).min(f_hi * n_lo), (f_lo * n_hi).max(f_hi * n_hi))
 }
 
 /// Smallest geocentric radius of the solid surface, used as the horizon occluder:
@@ -155,16 +201,23 @@ pub fn eval_node(t: &Terrain, view: &View, k: CellKey, target_px: f64) -> NodeEv
         // at 4 m above ground, terrain-0002). Bound the data interpolant at the 3 x 3
         // node points instead, with a margin for its curvature between them.
         let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+        let mut h3 = [[0.0; 3]; 3];
         for b in 0..3u64 {
             for a in 0..3u64 {
                 let h = t.eval(&pr, fm, face, i0 + a * size / 2, j0 + b * size / 2, DVec2::ZERO, page.level, 0.0).h_rel;
+                h3[b as usize][a as usize] = h;
                 lo = lo.min(h);
                 hi = hi.max(h);
             }
         }
         let node_m = size as f64 * fm;
-        hmin = hmin.max(lo - pad - 0.25 * node_m);
-        hmax = hmax.min(hi + pad + 0.25 * node_m);
+        let (r_lo, r_hi) = if size * 4 <= 1u64 << sh {
+            refinement_interval(t, face, ic, jc, size, k.level, page.level, fm, &h3)
+        } else {
+            (-pad, pad)
+        };
+        hmin = hmin.max(lo + r_lo - 0.25 * node_m);
+        hmax = hmax.min(hi + r_hi + 0.25 * node_m);
     }
     // bounding sphere: 3 x 3 grid of points at both heights, padded by the sagitta
     let mut pts = [DVec3::ZERO; 18];
@@ -257,4 +310,50 @@ pub fn cluster_href(t: &Terrain, k: CellKey, page: PageKey) -> f64 {
     let sh = 32 - page.level as u32;
     let px = |c: u64, p0: u32| (c >> sh) as i64 - (p0 * PAGE_CELLS) as i64 + BORDER as i64;
     quantize_href(pr.h_at(px(ic, page.pi).clamp(0, 67), px(jc, page.pj).clamp(0, 67)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stw_planet_shape::cube::normal_to_key;
+
+    /// terrain-0019: the tightened node bounds still contain the full-resolution surface
+    /// (every refinement octave, the node's data page) at random points of small nodes on
+    /// 1 arc-second data (the Valley View floor on main's pages, Olympus' face) and on lidar.
+    /// Skipped when the pages have not been built.
+    #[test]
+    fn node_bounds_contain_refined_surface() {
+        let Ok(t) = Terrain::open_default() else {
+            eprintln!("pages not built, skipped");
+            return;
+        };
+        let view = View { planes: [DVec4::ZERO; 4], ppr: 1000.0, eye: DVec3::ZERO, dh: 0.0 };
+        let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut rnd = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let (mut checked, mut worst) = (0u32, f64::MAX);
+        for &(lat, lon) in &[(40.701214f64, -111.858794f64), (40.6545, -111.7760), (40.6100, -111.7600), (40.5980, -111.7900)] {
+            let n = stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians());
+            for level in 12..=29u8 {
+                let (pk, _) = normal_to_key(n, level);
+                let k = CellKey::new(pk.face, pk.level, pk.i, pk.j);
+                let ev = eval_node(&t, &view, k, 4.0);
+                let pr = t.store.get(ev.page).unwrap();
+                let fm = page_finest_m(ev.page);
+                let (face, i0, j0, size) = k.footprint();
+                for _ in 0..200 {
+                    let (i, j) = (i0 + (rnd() * size as f64) as u64, j0 + (rnd() * size as f64) as u64);
+                    let h = t.eval(&pr, fm, face, i, j, DVec2::ZERO, 32, 0.0).h_rel;
+                    assert!(h >= ev.hmin && h <= ev.hmax, "level {level} at {lat},{lon}: h {h} outside [{}, {}]", ev.hmin, ev.hmax);
+                    worst = worst.min((h - ev.hmin).min(ev.hmax - h));
+                    checked += 1;
+                }
+            }
+        }
+        eprintln!("{checked} points inside, closest to a bound {worst:.4} m");
+    }
 }

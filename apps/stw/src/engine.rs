@@ -321,6 +321,8 @@ pub struct FrameInfo {
     pub sel: SelCounters,
     /// Terrain CPU this frame (`prepare_gpu` wall time).
     pub terrain_cpu_ms: f64,
+    /// Grass CPU this frame (`Grass::set_frame` wall time; window builds run on workers).
+    pub grass_cpu_ms: f64,
     pub engine_cpu_ms: f64,
     pub sun_el_deg: f64,
     pub sun_az_deg: f64,
@@ -344,6 +346,9 @@ pub struct FrameInfo {
     pub ev100: f64,
     /// materials page cache this frame (`--materials pvt`).
     pub pvt: stw_materials::PvtStats,
+    /// CPU ms of the engine's per-frame feeds (valley-view-0002 hitch hunt): histogram and
+    /// SH9 polls, horizon pages, trees, grass, materials, sky and the rest.
+    pub cpu_parts: [f64; 6],
 }
 
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
@@ -394,7 +399,7 @@ pub struct Engine {
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
-    grass: Option<stw_grass::Grass>,
+    pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
@@ -574,9 +579,16 @@ impl Engine {
         });
         // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
         // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
-        let forest = if d.forest {
-            let dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
-            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--forest: ecology field {}: {e}", dir.display()))?;
+        let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
+        // A missing field turns the forest off with a warning (the rest of the frame runs).
+        let forest_field = if d.forest {
+            stw_ecology::CommunityField::load(&forest_dir)
+                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
+                .ok()
+        } else {
+            None
+        };
+        let forest = if let Some(field) = forest_field {
             // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
             let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near);
@@ -817,6 +829,7 @@ impl Engine {
         info.sun_el_deg = el.to_degrees();
         info.height_m = h;
         info.ground_m = h - cs.d_raw_m;
+        let tq = Instant::now();
         let hist = self.optics.poll_histogram(gpu).map(|(_, v)| v);
         self.exposure.update(hist.as_deref(), dt_s);
         let pre = self.exposure.pre_exposure();
@@ -840,6 +853,7 @@ impl Engine {
             l.params = self.frame_params;
             info.lut_recomputes = l.recomputes;
         }
+        info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
         let (e_ref, fade) = self.ground_irradiance(up, sun);
         let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         let light = Lighting::new(e_ref, fade, e_sky);
@@ -876,7 +890,9 @@ impl Engine {
 
         // Sun visibility: horizon pages around the camera, then `lighting.sun`'s inputs
         // (key body refracted, Moon at night; no casters, no cloud map yet).
+        let th = Instant::now();
         let descs = self.horizon.borrow_mut().update(gpu, &self.terrain.store, cam.pos, cs.d_raw_m);
+        info.cpu_parts[1] = th.elapsed().as_secs_f64() * 1e3;
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
@@ -916,6 +932,7 @@ impl Engine {
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
+        let tt = Instant::now();
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
@@ -936,6 +953,7 @@ impl Engine {
                 },
             );
         }
+        info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         if let Some(s) = &self.snow {
             s.set_frame(
                 gpu,
@@ -950,15 +968,22 @@ impl Engine {
                 },
             );
         }
+        let tm = Instant::now();
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
         }
+        info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
+        let tg = Instant::now();
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
+            let tg = std::time::Instant::now();
             g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s });
+            info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
 
+        info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;
         // Atmosphere sky input.
+        let ts = Instant::now();
         let ground_albedo = self.ground_albedo(up, cs.d_raw_m);
         {
             let mut st = self.sky.lock().unwrap();
@@ -1045,6 +1070,7 @@ impl Engine {
         }
         gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
         *self.present_target.borrow_mut() = Some(target);
+        info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
         info.report = self.graph.run_frame(gpu)?;
         self.tg.end_frame();

@@ -89,16 +89,29 @@ const PREQ_SEEN: u64 = 16_384;
 pub const LEAF_CAP: u32 = 262_144;
 const MAX_EDITS: usize = 1 << 17;
 const MAX_BOUNDS: usize = 1 << 14;
-const SLOT_WINDOW: u32 = 16_384;
+/// Cluster slot stamps read back per frame: the whole pool (512 KB at 131,072 slots), so
+/// every slot's last use is known with only the readback lag (terrain-0019; a 16,384
+/// window took 8 frames to sweep the pool and eviction had to wait 30 frames).
+const SLOT_WINDOW: u32 = 131_072;
 const PAGE_WINDOW: u32 = 4_096;
 /// Readback ring entries. More than the frames the graph keeps in flight (3 in the
 /// window, 6 in the bench), so the entry reused is normally mapped already; if not,
 /// that frame skips its readback instead of waiting (terrain-0014).
 const RING: usize = 8;
-/// Frames a cluster slot must be unused before it may be evicted.
-const EVICT_AGE: u64 = 30;
-/// Start evicting cluster slots when fewer than this many are free.
+/// Read-back frames a cluster slot must be unused in before it may be evicted. Counted
+/// against the newest read-back frame, not the current one, so the readback lag never
+/// lets a cluster the view still draws (or a drawn ancestor: interior nodes are stamped
+/// too) be evicted (terrain-0019).
+const EVICT_AGE: u64 = 4;
+/// Start evicting cluster slots when fewer than this many are free ...
 const FREE_LOW: usize = 16_384;
+/// ... and evict, least recently used first, until this many are free.
+const FREE_TARGET: usize = 32_768;
+/// Cluster generations per frame when the caller sets no budget (terrain-0019). Requests
+/// are taken coarse first, so a fast turn shows coarser clusters for a few frames instead
+/// of one long frame: about 1 ms of CPU per 1,000 jobs at the Valley View (job setup and
+/// page lookups), and 6,500 in one frame were measured in a 240 deg/s turn.
+const GEN_FRAME_CAP: u32 = 4_096;
 const MAX_PAGE_LEVEL: u8 = 26;
 /// Counter indices (see `shaders/select.slang`).
 const C_REQ: usize = 32;
@@ -148,6 +161,8 @@ struct SelParamsGpu {
     l6a: [u32; 4],
     l6b: [u32; 4],
     caps: [u32; 4],
+    /// terrain-0019: the refinement noise's layer seed (tight node bounds).
+    ls: [u32; 4],
 }
 
 #[repr(C)]
@@ -333,6 +348,10 @@ pub struct GpuSelect {
     slot_key: Vec<Option<CellKey>>,
     slot_page: Vec<u8>,
     alloc_frame: Vec<u64>,
+    /// Newest read-back frame each slot was used in (terrain-0019).
+    last_used: Vec<u64>,
+    /// Newest frame whose readback has been consumed.
+    rb_frame: u64,
     pinned: Vec<bool>,
     free: Vec<u32>,
     child: Vec<u32>,
@@ -435,6 +454,8 @@ impl GpuSelect {
             slot_key: vec![None; vertex_slots as usize],
             slot_page: vec![0; vertex_slots as usize],
             alloc_frame: vec![0; vertex_slots as usize],
+            last_used: vec![0; vertex_slots as usize],
+            rb_frame: 0,
             pinned: vec![false; vertex_slots as usize],
             free: (0..vertex_slots).rev().collect(),
             child: vec![INVALID; vertex_slots as usize * 4],
@@ -526,6 +547,7 @@ impl GpuSelect {
             let sw = (SLOT_WINDOW.min(self.vertex_slots)) as usize;
             let pw = (PAGE_WINDOW.min(self.page_slots)) as usize;
             self.pending_stamps.push((rb.slot_ws.get(), u(RB_SLOTS, sw).to_vec(), rb.page_ws.get(), u(RB_PAGES, pw).to_vec()));
+            self.rb_frame = self.rb_frame.max(rb.frame.get());
             self.counters_in.push(sc);
             drop(data);
             rb.buf.unmap();
@@ -599,17 +621,30 @@ impl TerrainGpu {
                 }
             }
             let gs = self.gsel();
-            if gs.free.len() < FREE_LOW {
-                for (k, &f) in sv.iter().enumerate() {
-                    let s = (sws as usize + k) % gs.vertex_slots as usize;
-                    if gs.pinned[s] || gs.slot_key[s].is_none() {
-                        continue;
-                    }
-                    if (f as u64).max(gs.alloc_frame[s]) + EVICT_AGE < frame {
-                        gs.evict(s as u32);
-                        evicted += 1;
-                    }
-                }
+            // the window wraps at the end of the pool: two contiguous pieces (vectorizes)
+            let first = sv.len().min(gs.vertex_slots as usize - sws as usize);
+            let (lu_tail, lu_head) = (&mut gs.last_used[sws as usize..sws as usize + first], &sv[..first]);
+            lu_tail.iter_mut().zip(lu_head).for_each(|(u, &f)| *u = (*u).max(f as u64));
+            gs.last_used[..sv.len() - first].iter_mut().zip(&sv[first..]).for_each(|(u, &f)| *u = (*u).max(f as u64));
+        }
+        // terrain-0019: least recently used first, only slots unused in the last EVICT_AGE
+        // read-back frames (and not allocated since), down to FREE_TARGET free
+        let gs = self.gsel();
+        if gs.free.len() < FREE_LOW {
+            let horizon = gs.rb_frame.saturating_sub(EVICT_AGE);
+            let mut cand: Vec<(u64, u32)> = (0..gs.vertex_slots as usize)
+                .filter(|&s| !gs.pinned[s] && gs.slot_key[s].is_some())
+                .map(|s| (gs.last_used[s].max(gs.alloc_frame[s]), s as u32))
+                .filter(|&(u, _)| u < horizon)
+                .collect();
+            let need = FREE_TARGET - gs.free.len();
+            if cand.len() > need {
+                cand.select_nth_unstable(need);
+                cand.truncate(need);
+            }
+            for (_, s) in cand {
+                gs.evict(s);
+                evicted += 1;
             }
         }
         out.evicted = evicted;
@@ -655,7 +690,7 @@ impl TerrainGpu {
         req.dedup_by_key(|r| (r[0] & 0xffff, r[1], r[2]));
         let mut gen_uploads = 0u32;
         for r in req {
-            if budget.generations.is_some_and(|b| self.jobs.len() as u32 >= b) || self.jobs.len() >= crate::gpu::MAX_JOBS as usize {
+            if self.jobs.len() as u32 >= budget.generations.unwrap_or(GEN_FRAME_CAP).min(crate::gpu::MAX_JOBS) {
                 break;
             }
             let key = CellKey::new(((r[0] >> 8) & 255) as u8, (r[0] & 255) as u8, r[1], r[2]);
@@ -709,6 +744,16 @@ impl TerrainGpu {
             _ => params.max_level as u32,
         }
         .min(params.max_level as u32);
+        // terrain-0019: the GPU applies edits in parallel, so two edits of one entry in a
+        // frame (a child pointer cleared by an eviction and set by an allocation, a page
+        // table entry removed and inserted) raced and could leave the older value: resident
+        // clusters the selection never reached ("missing" forever). Keep the last per entry.
+        if gs.edits.len() > 1 {
+            let mut seen = FxHashSet::default();
+            let mut kept: Vec<Edit> = gs.edits.iter().rev().filter(|e| seen.insert((e.h[0], e.h[1]))).copied().collect();
+            kept.reverse();
+            gs.edits = kept;
+        }
         assert!(gs.edits.len() <= MAX_EDITS, "too many selection edits in one frame: {}", gs.edits.len());
         let sp = SelParamsGpu {
             faces: whole_globe_faces(&cell, cam.pos),
@@ -720,6 +765,7 @@ impl TerrainGpu {
             l6a: [l6[0], l6[1], l6[2], l6[3]],
             l6b: [l6[4], l6[5], params.max_level as u32, 0],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
+            ls: t.ls.state,
         };
         let r = graph.resources();
         let q = &gpu.queue;

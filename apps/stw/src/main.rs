@@ -9,19 +9,25 @@
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
-//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest]
+//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
-//! (`--wb scene`, atmosphere-0014). `--exif` alone also turns auto white balance on.
+//! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
+//! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
-//! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
-//! Shift runs, mouse look, V toggles walk and flight); headless it renders that still view.
+//! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking: WASD jog
+//! 3.5 m/s, Shift sprint 6.5, Ctrl walk 1.4, Space jump, click to capture the mouse (Esc
+//! frees it, Esc twice quits), F flies (wheel sets the speed, Shift x5, Space/E up, C/Q
+//! down, B speed grows with height). Headless it renders that still view.
+//!     [--input-script FILE] [--pace HZ] [--record-width PX] [--taa on|off] [--sens DEG]
+//! `--input-script` replays keys and mouse (src/script.rs) in the window, or with
+//! `--headless` offscreen through the same live paths (valley-view-0002).
 //! ```
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
@@ -40,7 +46,7 @@ use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 use camera::{Controller, Mode};
 use engine::{Engine, EngineDesc, FrameInfo, group_budget};
@@ -75,6 +81,7 @@ struct Args {
     albedo: bool,
     /// terrain-micro ground detail (talus grains below data resolution; off by default).
     micro: bool,
+    debug_levels: bool,
     /// snow-ice-0001 measured snow for the world date (`--snow`; without `--utc` the world
     /// date becomes `SNOW_SCENE_UTC`, the first clear day after the 2026-12-05/06 storm).
     snow: bool,
@@ -91,8 +98,9 @@ struct Args {
     trees: bool,
     /// Valley-floor grass (grass-0002; off by default until it is in a profile budget).
     grass: bool,
-    /// trees-conifer-0015 mountain forests as the stand shader (`--forest`).
-    forest: bool,
+    /// trees-conifer-0015 mountain forests as the stand shader: `--forest` / `--no-forest`;
+    /// default on with `--stand` (Valley View profile), off otherwise.
+    forest: Option<bool>,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -120,6 +128,8 @@ struct Args {
     pace_hz: f64,
     /// Temporal anti-aliasing (`--taa on|off`; default on in the live Valley View profile).
     taa: Option<bool>,
+    /// Mouse look, degrees per raw mouse count (`--sens`).
+    sens: f64,
 }
 
 impl Args {
@@ -192,6 +202,7 @@ fn parse_args() -> Args {
         clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
+        debug_levels: has("--debug-levels"),
         snow: has("--snow"),
         materials: val("--materials").map(|s| match s.as_str() {
             "analytic" => stw_materials::Mode::Analytic,
@@ -203,7 +214,7 @@ fn parse_args() -> Args {
         pop_out: val("--pop-out").map(PathBuf::from),
         trees: has("--trees"),
         grass: has("--grass"),
-        forest: has("--forest"),
+        forest: if has("--no-forest") { Some(false) } else if has("--forest") { Some(true) } else { None },
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -238,6 +249,7 @@ fn parse_args() -> Args {
         input_script: val("--input-script").map(PathBuf::from),
         record_width: val("--record-width").map_or(960, |s| s.parse().unwrap()),
         pace_hz: val("--pace").map_or(60.0, |s| s.parse().unwrap()),
+        sens: val("--sens").map_or(camera::MOUSE_DEG_PER_COUNT, |s| s.parse().expect("--sens degrees per count")),
         taa: val("--taa").map(|s| match s.as_str() {
             "on" => true,
             "off" => false,
@@ -317,6 +329,10 @@ struct Run {
     dt_zero: bool,
     /// Mouse look active (button held).
     look: bool,
+    /// Mouse captured (left click; Esc frees it). The window grabs and hides the cursor.
+    captured: bool,
+    /// Last Esc that did not quit (a second one within 2 s quits).
+    esc_at: Option<Instant>,
     /// `--input-script`: replayed instead of the keyboard and mouse, from the first frame.
     script: Option<script::Script>,
     t0: Option<Instant>,
@@ -375,7 +391,7 @@ impl Run {
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
             trees: args.trees,
             grass: args.grass,
-            forest: args.forest,
+            forest: args.forest.unwrap_or(false),
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
@@ -385,6 +401,9 @@ impl Run {
             // Windowed: never wait for a background placement (headless keeps the
             // deterministic fixed-frame apply).
             t.set_deterministic(!args.live());
+        }
+        if let Some(g) = &engine.grass {
+            g.set_deterministic(!args.live()); // same rule as trees
         }
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
@@ -433,6 +452,7 @@ impl Run {
         }
         engine.sun_vis = args.sun_vis;
         engine.sun_vis_debug = args.sun_vis_debug;
+        engine.debug_levels = args.debug_levels;
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
         for s in glue::SLOTS {
@@ -451,6 +471,7 @@ impl Run {
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
         ctl.realtime = args.live() && !args.frame_locked;
+        ctl.sens = args.sens;
         if args.fly || (args.stand.is_some() && args.live()) {
             ctl.next(0.0, &surface);
             ctl.toggle_mode();
@@ -496,6 +517,8 @@ impl Run {
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
             look: false,
+            captured: false,
+            esc_at: None,
             script,
             t0: None,
             t_last: 0.0,
@@ -563,7 +586,7 @@ impl Run {
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
-            "wall_ms": wall_dt * 1e3, "cpu_record_ms": info.report.cpu_ms_record, "engine_cpu_ms": info.engine_cpu_ms,
+            "wall_ms": wall_dt * 1e3, "cpu_record_ms": info.report.cpu_ms_record, "engine_cpu_ms": info.engine_cpu_ms, "grass_cpu_ms": info.grass_cpu_ms,
             "terrain_cpu_ms": info.terrain_cpu_ms, "terrain_residency_ms": info.terrain.cpu_residency_ms, "terrain_select_cpu_ms": info.terrain.cpu_select_ms,
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
@@ -572,6 +595,7 @@ impl Run {
             "guard_violations": info.report.guard_violations.len(),
         });
         let mut rec = rec;
+        rec["cpu_parts"] = serde_json::json!(info.cpu_parts);
         rec["pvt"] = serde_json::json!([info.pvt.baked, info.pvt.queued, info.pvt.resident, info.pvt.requested, info.pvt.evicted, info.pvt.atlas_full]);
         let _ = writeln!(out, "{rec}");
         for t in timings {
@@ -588,7 +612,7 @@ impl Run {
         let s = &self.engine.stats;
         let i = &self.last_info;
         let fps = 1e3 / s.frame_ms.mean();
-        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE (RENDER-CORE-0010)   TAB FLY/PLAYBACK  H HUD  SPACE PAUSE  T/G TIME  L LEVELS  ESC QUIT");
+        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE (RENDER-CORE-0010)   TAB FLY/PLAYBACK  H HUD  P PAUSE  T/G TIME  L LEVELS  ESC ESC QUIT");
         h.line(
             Tone::White,
             &format!(
@@ -620,8 +644,22 @@ impl Run {
                 )
             }
             Mode::Fly => {
-                let k = self.ctl.fly.as_ref().map_or(0.0, |f| f.speed.k());
-                format!("FLY  WASD MOVE  E/Q UP/DOWN  RIGHT-DRAG LOOK  WHEEL SPEED  K {k:.3}/S")
+                let esc = if self.esc_at.is_some_and(|t| t.elapsed().as_secs_f64() < 2.0) { "   ESC AGAIN TO QUIT" } else { "" };
+                let look = if self.captured { "MOUSE LOOK (ESC FREES)" } else { "CLICK TO LOOK" };
+                match self.ctl.walk {
+                    Some(_) => format!(
+                        "WALK {:.1} M/S  WASD  SHIFT SPRINT {:.1}  CTRL WALK {:.1}  SPACE JUMP  F FLY  {look}{esc}",
+                        self.ctl.body.vel.length(),
+                        camera::SPRINT_M_S,
+                        camera::WALK_M_S
+                    ),
+                    None => format!(
+                        "FLY {} (SET {}{})  WASD  SPACE/E UP  C/Q DOWN  WHEEL SPEED  SHIFT X5  CTRL X0.2  B HEIGHT-SPEED  F WALK  {look}{esc}",
+                        fmt_speed(self.ctl.body.vel.length()),
+                        fmt_speed(self.ctl.fly_speed),
+                        if self.ctl.fly_auto { ", AUTO" } else { "" }
+                    ),
+                }
             }
         };
         h.line(Tone::White, &mode);
@@ -757,8 +795,13 @@ impl Run {
         }
     }
 
-    fn mouse_button(&mut self, _right: bool, down: bool) {
-        self.look = down;
+    /// Left click captures the mouse (look without holding a button, as in games); the
+    /// right button looks while held.
+    fn mouse_button(&mut self, right: bool, down: bool) {
+        if !right && down {
+            self.captured = true;
+        }
+        self.look = self.captured || (right && down);
     }
 
     fn mouse_motion(&mut self, dx: f64, dy: f64) {
@@ -777,7 +820,7 @@ impl Run {
         self.t_last = t;
         let Some(sc) = self.script.as_mut() else { return true };
         let due = sc.due(t);
-        let (dx, dy) = sc.mouse(dt, camera::MOUSE_DEG_PER_COUNT);
+        let (dx, dy) = sc.mouse(dt, self.ctl.sens);
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
@@ -797,6 +840,7 @@ impl Run {
     }
 
     fn key(&mut self, code: KeyCode, down: bool) -> bool {
+        let fly = self.ctl.mode == Mode::Fly;
         let h = &mut self.ctl.held;
         match code {
             KeyCode::KeyW => h.forward = down,
@@ -804,23 +848,38 @@ impl Run {
             KeyCode::KeyA => h.left = down,
             KeyCode::KeyD => h.right = down,
             KeyCode::KeyE => h.up = down,
-            KeyCode::KeyQ => h.down = down,
+            KeyCode::KeyQ | KeyCode::KeyC => h.down = down,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => h.run = down,
+            KeyCode::ControlLeft | KeyCode::ControlRight => h.slow = down,
+            KeyCode::Space if fly => h.jump = down,
             KeyCode::ArrowLeft => h.turn_left = down,
             KeyCode::ArrowRight => h.turn_right = down,
             KeyCode::ArrowUp => h.turn_up = down,
             KeyCode::ArrowDown => h.turn_down = down,
             _ if !down => {}
-            KeyCode::Escape => return false,
-            KeyCode::Tab => self.ctl.toggle_mode(),
-            KeyCode::KeyV => {
+            // Esc frees a captured mouse; quitting takes a second Esc within 2 s (players
+            // press Esc to get the mouse back, valley-view-0002).
+            KeyCode::Escape => {
+                if self.captured {
+                    self.captured = false;
+                    self.look = false;
+                } else if self.esc_at.is_some_and(|t| t.elapsed().as_secs_f64() < 2.0) {
+                    return false;
+                } else {
+                    self.esc_at = Some(Instant::now());
+                }
+            }
+            // A standpoint has no path to play back (Tab used to freeze the view there).
+            KeyCode::Tab if self.args.stand.is_none() => self.ctl.toggle_mode(),
+            KeyCode::KeyV | KeyCode::KeyF => {
                 self.ctl.walk = match self.ctl.walk {
                     Some(_) => None,
                     None => Some(self.args.eye_m),
                 }
             }
+            KeyCode::KeyB => self.ctl.fly_auto = !self.ctl.fly_auto,
             KeyCode::KeyH => self.engine.overlay_on.set(!self.engine.overlay_on.get()),
-            KeyCode::Space => self.ctl.paused = !self.ctl.paused,
+            KeyCode::Space | KeyCode::KeyP => self.ctl.paused = !self.ctl.paused,
             KeyCode::KeyT => self.engine.shift_minutes(30),
             KeyCode::KeyG => self.engine.shift_minutes(-30),
             KeyCode::KeyL => self.engine.debug_levels = !self.engine.debug_levels,
@@ -851,9 +910,26 @@ struct Windowed {
     run: Run,
     /// `--record` in the window: the presented images as a screen recording.
     rec: Option<record::Recorder>,
+    /// Cursor grabbed and hidden (follows `run.captured`).
+    grabbed: bool,
 }
 
 impl Windowed {
+    /// Grabs and hides the cursor while the mouse is captured (X11 offers Confined, Wayland
+    /// Locked); raw device motion keeps arriving either way.
+    fn sync_cursor(&mut self) {
+        if self.run.captured == self.grabbed {
+            return;
+        }
+        self.grabbed = self.run.captured;
+        if self.grabbed {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::Confined).or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Locked));
+        } else {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+        }
+        self.window.set_cursor_visible(!self.grabbed);
+    }
+
     fn finish(&mut self) {
         self.run.finish(&self.gpu);
         if let Some(r) = self.rec.as_mut() {
@@ -910,7 +986,7 @@ impl ApplicationHandler for App {
         let run = Run::new(&gpu, args, surface.config.format);
         el.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
-        self.state = Some(Windowed { window, gpu, surface, run, rec });
+        self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false });
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
@@ -943,9 +1019,17 @@ impl ApplicationHandler for App {
                     s.finish();
                     el.exit();
                 }
+                s.sync_cursor();
             }
             WindowEvent::MouseInput { state, button: b @ (MouseButton::Right | MouseButton::Left), .. } if !scripted => {
                 s.run.mouse_button(b == MouseButton::Right, state == ElementState::Pressed);
+                s.sync_cursor();
+            }
+            WindowEvent::Focused(false) if !scripted => {
+                s.run.captured = false;
+                s.run.look = false;
+                s.run.ctl.held = camera::Held::default();
+                s.sync_cursor();
             }
             WindowEvent::MouseWheel { delta, .. } if !scripted => {
                 let steps = match delta {
@@ -1047,11 +1131,13 @@ fn headless(args: Args) {
     let record = args.record.clone();
     let fps = args.record_fps;
     let mut run = Run::new(&gpu, args, fmt);
+    // STW_RECORD_CRF=0: lossless luma for temporal measurements (grass flicker metric)
+    let crf = std::env::var("STW_RECORD_CRF").unwrap_or_else(|_| "23".into());
     let mut ff = record.map(|out| {
         std::process::Command::new("nice")
             .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
             .arg(format!("{w}x{h}"))
-            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "4"])
+            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", &crf, "-pix_fmt", "yuv420p", "-threads", "4"])
             .arg(out)
             .stdin(std::process::Stdio::piped())
             .spawn()
@@ -1104,6 +1190,10 @@ fn headless(args: Args) {
             }
             let i = &run.last_info;
             eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
+            if run.args.debug_levels {
+                let pl: Vec<String> = (0..32).filter(|&l| i.sel.per_level[l] > 0).map(|l| format!("{l}:{}", i.sel.per_level[l])).collect();
+                eprintln!("stw: per_level {} cap {} missing {} stale {} overflow {}", pl.join(" "), i.sel.cap, i.sel.missing, i.sel.stale, i.sel.overflow);
+            }
         }
     }
     let mut pop_out = run.args.pop_out.as_ref().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pop out")));

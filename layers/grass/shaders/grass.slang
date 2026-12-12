@@ -134,6 +134,10 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 }
 
 // Explicit weight b(d): 1 inside R0, 0 beyond R1.
+// Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
+static const float WMIN_PX = 1.5;
+static const float WMIN_TIP_PX = 0.75;
+
 float explicit_weight(float d)
 {
     return 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
@@ -291,35 +295,45 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             bool vis = cp.w > -rr && cp.x > -cp.w - rr * 3.0 && cp.x < cp.w + rr * 3.0 && cp.y > -cp.w - rr * 3.0 && cp.y < cp.w + rr * 3.0;
             if (alive && vis)
             {
-                // LOD: blade width in pixels at this distance
+                // LOD and footprint prefilter (ADR 0010, v12): no element narrower than
+                // WMIN_PX. Thinned elements keep the clump's leaf area (Cook et al. 2007):
+                // the survivors widen by n / kept, so coverage and mean colour hold. Kept
+                // counts are continuous (the last element shrinks instead of popping).
+                // v1-v11 floored the count at the bucket cap, which left blades at 0.1 to
+                // 0.6 px from 20 m out: sub-pixel blades toggling on and off was the flicker.
                 float dist = max(length(dl), 0.05);
-                float wpx = S.shape.z * fr.anchor_rel.w / dist;
+                float ppm = fr.anchor_rel.w / dist; // px per metre
                 uint bucket = dist < 6.0 ? 0u : (dist < 20.0 ? 1u : (dist < 60.0 ? 2u : 3u));
                 uint nl = S.count.x;
                 uint nc = S.count.y;
-                uint cap = BUCKET_BLADES[bucket];
-                // thinned blades keep the clump's leaf area (Cook et al. 2007): survivors widen
-                float keep = saturate(max(wpx / 1.5, float(cap) / float(nl + nc)));
-                uint dl_n = clamp(uint(ceil(float(nl) * keep)), 1u, nl);
-                uint dc_n = nc == 0u ? 0u : clamp(uint(ceil(float(nc) * keep)), 1u, nc);
-                while (dl_n + dc_n > cap)
+                float fl = float(nl) * saturate(S.shape.z * ppm / WMIN_PX);
+                float fcn = float(nc) * saturate(max(S.shape.z * 0.45, 0.0012) * ppm / WMIN_PX);
+                float capf = float(BUCKET_BLADES[bucket]);
+                if (fr.debug.y > 0.5)
                 {
-                    if (dl_n > dc_n * 3u && dl_n > 1u)
-                        dl_n -= 1u;
-                    else if (dc_n > 0u)
-                        dc_n -= 1u;
-                    else
-                        dl_n -= 1u;
+                    // v11 counts unless STW_GRASS_AA=1 (floored at the cap; sub-pixel blades)
+                    float keep = saturate(max(S.shape.z * ppm / 1.5, capf / float(nl + nc)));
+                    fl = ceil(float(nl) * keep);
+                    fcn = nc == 0u ? 0.0 : ceil(float(nc) * keep);
                 }
-                float widen = float(nl) / float(dl_n);
+                float over = (fl + fcn) / capf;
+                if (over > 1.0)
+                {
+                    fl /= over;
+                    fcn /= over;
+                }
+                fl = max(fl, 0.5);
+                uint dl_n = min(uint(ceil(fl)), nl);
+                uint dc_n = nc == 0u ? 0u : min(uint(ceil(fcn)), nc);
                 uint slot_i;
                 InterlockedAdd(args[bucket * 4u + 1u], 1u, slot_i);
                 if (slot_i < CAPACITY)
                 {
                     Clump o;
-                    // camera-relative root: anchor_rel + basis * loc
-                    o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), widen);
-                    o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u) | (pc << 24u), a.z, a.w, asuint(hs));
+                    // camera-relative root: anchor_rel + basis * loc; w: kept leaves (float)
+                    o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), fl);
+                    // w: plant size (1/16384) and kept culms (1/256), 16 bits each
+                    o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u) | (pc << 24u), a.z, a.w, uint(hs * 16384.0 + 0.5) | (min(uint(fcn * 256.0 + 0.5), 0xffffu) << 16u));
                     clumps[bucket * CAPACITY + slot_i] = o;
                 }
             }
@@ -361,6 +375,7 @@ struct BladeOut
     float3 refl : REFL;
     float4 misc : MISC; // x: height along the plant 0..1, y: transmittance scale, z: side (-1..1), w: 1 = round (cylinder shading)
     float3 t : TANGENT;
+    float aa : AA; // footprint prefilter: true width / geometric width (<= 1, tips and floors)
 };
 
 // Quadratic Bezier.
@@ -392,13 +407,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
     Species S = species[sp];
-    float hs = asfloat(c.info.w);
+    float hs = float(c.info.w & 0xffffu) / 16384.0;
+    float fcn = float(c.info.w >> 16u) / 256.0;
     o.pos = float4(0.0, 0.0, -1.0, 1.0); // degenerate unless written below
     o.n = float3(0.0, 0.0, 1.0);
     o.rel = float3(0.0, 0.0, 0.0);
     o.refl = float3(0.0, 0.0, 0.0);
     o.misc = float4(0.0, 0.0, 0.0, 0.0);
     o.t = float3(0.0, 0.0, 1.0);
+    o.aa = 0.0;
     if (blade >= nl + nc)
         return o;
     bool culm = blade >= nl;
@@ -443,7 +460,21 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         trans = cured ? 0.35 : S.green.w;
         tip_cure = cured ? 0.0 : 0.25 + 0.5 * r8; // green leaves with cured tips
     }
-    w *= c.pos.w;
+    // footprint prefilter: widen survivors by n / kept; the last kept element of each kind
+    // shrinks with the fractional count (see place_cs)
+    float partial;
+    if (culm)
+    {
+        float j = float(blade - nl);
+        w *= float(S.count.y) / max(fcn, 1e-3);
+        partial = saturate(fcn - j);
+    }
+    else
+    {
+        w *= float(S.count.x) / max(c.pos.w, 1e-3);
+        partial = saturate(c.pos.w - float(blade));
+    }
+    w *= partial;
     // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
     float3 wdir = ea * fr.wind.x + no * fr.wind.y;
     float2 wp = to_local(c.pos.xyz - fr.anchor_rel.xyz).xy; // anchor-local position (planet-fixed)
@@ -477,8 +508,16 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         // taper 1 - t^3, kept wider than zero at the tip so 1-segment strips are trapezoids
         width = w * max(1.0 - t * t * t, 0.08);
     }
+    // Analytic coverage (v12): tapered tips no narrower than WMIN_TIP_PX geometrically, with
+    // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
+    // pixel wider on each side so the fragment shader can fade both edges by distance.
+    float fp = length(pc) / fr.anchor_rel.w; // metres per pixel here
+    bool legacy = fr.debug.y > 0.5; // v11 unless STW_GRASS_AA=1 (no floor, no margin, opaque)
+    float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
+    o.aa = legacy ? 2.0 : width / wg;
     float sgn = float(cs.x) * 2.0 - 1.0;
-    float3 p = pc + side * (0.5 * width * sgn);
+    float wd = legacy ? wg : wg + fp;
+    float3 p = pc + side * (0.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.n = normalize(cross(tg, side));
     o.rel = p;
@@ -489,7 +528,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         refl = S.head.rgb * 1.1;
     o.refl = refl;
     // culms and involute (rolled, thread-like) leaves are round: cylinder shading
-    o.misc = float4(hfrac, trans, sgn, (culm || S.count.z != 0u) ? 1.0 : 0.0);
+    // z: across the strip, +-1 at the geometric edges (beyond 1 in the AA margin)
+    o.misc = float4(hfrac, trans, sgn * wd / wg, (culm || S.count.z != 0u) ? 1.0 : 0.0);
     o.t = tg;
     return o;
 }
@@ -573,10 +613,11 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 float tuft_vis_sun(float hf) { return lerp(0.55, 1.0, smoothstep(0.0, 0.6, hf)); }
 float tuft_vis_sky(float hf) { return lerp(0.60, 1.0, smoothstep(0.0, 0.8, hf)); }
 
-// Two targets: app.surface_ldr (terrain's forward-shade convention) and grass.surface, the
-// contract with the material resolve (same convention as trees_broadleaf.surface): blade
-// pixels rgb = shade, a = 1 + direct share (light.sun_vis scales that share); canopy pixels
-// a = coverage in [0, 1) (terrain detail is held back by it).
+// Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
+// their coverage) and grass.surface, the contract with the material resolve: r = blade
+// coverage of the pixel, g = blade coverage times the direct sun's share of the blade shade
+// (light.sun_vis scales that share), a = canopy coverage of the ground under the blades (the
+// canopy writes it; ground detail is held back by it). rgb of app.surface_ldr is the shade.
 struct GrassTargets
 {
     float4 ldr : SV_Target0;
@@ -592,9 +633,15 @@ GrassTargets blade_fs(BladeOut i)
     float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, i.refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
     float ls = dot(lit, float3(0.2126, 0.7152, 0.0722));
     float share = ls > 1e-6 ? saturate(dot(dp, float3(0.2126, 0.7152, 0.0722)) / ls) : 0.0;
+    // coverage: distance to the strip's geometric edge in pixels (z is +-1 there), box filter
+    float z = i.misc.z;
+    float dpx = (1.0 - abs(z)) / max(fwidth(z), 1e-5);
+    float alpha = i.aa > 1.5 ? 1.0 : saturate(dpx + 0.5) * saturate(i.aa);
+    if (alpha < 1.0 / 255.0)
+        discard;
     GrassTargets o;
-    o.ldr = float4(lit, 1.0);
-    o.surf = float4(lit, 1.0 + share);
+    o.ldr = float4(lit, alpha);
+    o.surf = float4(1.0, share, 0.0, alpha);
     return o;
 }
 
@@ -815,6 +862,6 @@ GrassTargets canopy_fs(FsIn i)
 {
     GrassTargets o;
     o.ldr = canopy_main(i);
-    o.surf = float4(0.0, 0.0, 0.0, min(o.ldr.a, 0.999));
+    o.surf = float4(0.0, 0.0, 0.0, o.ldr.a);
     return o;
 }

@@ -25,6 +25,10 @@ Every score is taken at the resected pose, the photo's time (2008-06-12T00:52Z, 
 
 Every iteration produces a side-by-side (engine | photo | 3x crops) in the gallery, so the owner can watch the climb.
 
+## Every scale
+
+Owner (2026-12-11): "we want up close and far away really nice mountains". The same rock, forest and light must hold from 25 km down to standing on the face (1 cm), one field per property, consistent across scales (rule 4). Views checked every step: vv014, the owner view, dive-orbit-to-summit frames 3300 to 5300, and a stand on Olympus's west face.
+
 ## Log
 
 - 2026-12-11: goal set by the owner after gallery 1024. Pose found to be a guess; resection assigned to terrain-0018.

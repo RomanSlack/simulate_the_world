@@ -13,7 +13,7 @@ tools/gpu-lock --shared target/release/stw --frames 2400:4278   # only the last 
 
 Needs the terrain pages at `$STW_DATA/derived/terrain/v1` (1.5 GB, built by `layers/terrain/tools/build_pages.py`) and slangc (see render-core's build.rs). Loading takes 2 to 14 s.
 
-Keys: **Tab** playback / fly (fly starts from the current pose). Fly: **W A S D** move, **E Q** up and down, left or right mouse drag to look, arrows turn, mouse wheel or **+ -** speed (`v = k d`, flight-camera's speed model). **Space** pause, **[ ]** playback step, **T G** sun time +/- 30 min, **L** terrain level colours, **H** hide the overlay, **Esc** quit.
+Keys (interactive, valley-view-0002): **left click** captures the mouse (mouse look without a button; right-drag also looks), **Esc** frees it, **Esc Esc** (within 2 s) quits. On foot (`--stand` starts there): **W A S D** jog 3.5 m/s, **Shift** sprint 6.5, **Ctrl** walk 1.4, **Space** jump, **F** (or **V**) fly. Flying: **W A S D** along the view, **Space/E** up, **C/Q** down, mouse wheel or **+ -** speed setting (1 to 3,000 m/s, x1.5 per notch, default 10), **Shift** x5, **Ctrl** x0.2, **B** speed at least half the height above ground per second, **F** back on foot (falls to the ground). Arrows turn. **Tab** playback / fly (not with `--stand`), **P** (or Space in playback) pause, **[ ]** playback step, **T G** sun time +/- 30 min, **L** terrain level colours, **H** hide the overlay.
 
 Options:
 
@@ -44,6 +44,9 @@ Options:
 | `--sun-vis-debug combined\|contact\|horizon` | show one `lighting.sun` term as grey (0.3 albedo) instead of the shaded terrain |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
+| `--input-script FILE` | replay keys, mouse buttons and mouse motion (`src/script.rs`, examples in `scripts/`) through the live handlers on the wall clock. In the window real input is ignored and the window opens unfocused; with `--headless` the same live paths run offscreen (interactive controller, trees applying placements when ready, Fifo latency-1 present emulated at `--pace` Hz, default 60). `--record OUT.mp4` then writes a constant-rate screen recording of the presented image (`--record-width`, default 960; `STW_RECORD_CRF`, default 26) |
+| `--taa on\|off` | temporal anti-aliasing (`app.taa`, ADR 0024 Proposed); default on for `--stand` in the window or a replay, off headless and in the bench |
+| `--sens DEG` | mouse look, degrees per raw mouse count (default 0.066, Source's 0.022 x 3) |
 
 ## Smoothness (render-core-0011)
 
@@ -64,6 +67,17 @@ Measured, scripted flight (`--fly --fly-forward`, 15 s from the path start, RTX 
 | after, window playback (Fifo, latency 1) | 0.994 | 0.039 | 16.66 / 18.53 / 66.2 | 2 of 679 |
 
 Playback before: 317 path frames per wall second (3.2x real time at 1 kHz render, varying with frame time); after: 100.0. Raw data: `out/stw/smooth/` (local).
+
+## Live walk (valley-view-0002, 2026-12-11)
+
+The owner's live sessions (`--clouds --trees --grass --materials analytic --stand ...`) showed holes and garbage when turning, flickering grass, movement that "felt terrible", and two "crashes". A scripted headless walk had looked clean, because it ran the deterministic still path. `--headless --input-script` now replays the window's live paths offscreen, so each fix is checked on the same input (`scripts/valley-walk-look.txt`: walk, sprint, look around, a 240 deg/s turn; `scripts/flicker.txt`: still, slow turn, walk).
+
+Findings, each with its evidence:
+
+1. **Holes on fast turns: terrain residency.** During the 240 deg/s turn the cluster pool fills (131,072), drawn clusters fall from 76,749 to 17, and missing nodes reach 61,496 (request list overflow). The ground vanishes under the grass for about 1 s (gallery 1031). Terrain owns this (node-bound padding, terrain-0019, and eviction of still-drawn ancestors).
+2. **Flicker: no anti-aliasing at all.** `render.taau` was an empty slot and grass blades alias at 1 sample per pixel. `app.taa` (ADR 0024) cuts the ground-band flicker (mean frame-to-frame luma change, 8-bit levels) from 14.3 to 2.2 standing still, 53.4 to 20.7 turning and 40.9 to 13.3 walking, at 0.12 ms p50 GPU (gallery 1032, 1033).
+3. **"Crashes" were the normal exit.** Both owner logs end with the summary that only the exit path writes, and the NVRM VA errors came 51 s after stw had exited. The /dev/nvidia mapping count stayed flat (114) over a 40 s windowed walk. Esc quit at once, and players press Esc to get the mouse back: now Esc frees the mouse and quitting takes Esc twice.
+4. **Movement.** flight-camera's `v = k d` crawls near the ground, walking was a fixed 1.4 m/s with Shift 4, and Tab froze the view on the still `--stand` path. The movement is now a Quake/Source-style controller (`camera.rs`, unit tests for jog, sprint, stop, steps, a 56 deg ramp, fly speed and clearance) and a game fly mode.
 
 ## The frame
 
