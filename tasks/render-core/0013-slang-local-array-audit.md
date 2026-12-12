@@ -2,7 +2,7 @@
 id: render-core-0013
 layer: render-core
 title: Audit every Slang layer for function-scope array zero-init (the clouds-0011 floor)
-status: review
+status: done
 owner: claude-agent-clouds15
 branch: render-core/0013-slang-local-array-audit
 claimed_at: 2026-12-12
