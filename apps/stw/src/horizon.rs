@@ -27,6 +27,10 @@ use stw_terrain::{PageKey, PageStore};
 pub const LEVELS: u8 = 6;
 /// Finest and coarsest clipmap levels (lighting-gi-0002 measured L9 to L23).
 const FINEST: u8 = 18;
+/// March levels of a horizon page generated per frame (lighting-gi-0010; a page has
+/// level - 5 of them, about 4 frames at L19). `STW_HZ_LEVELS` overrides it (A/B; 64 is a
+/// whole page per frame).
+const LEVELS_PER_FRAME_DEFAULT: u32 = 4;
 const COARSEST: u8 = 9;
 /// Generated horizon pages kept (128 KB each).
 const OUT_PAGES: u32 = 128;
@@ -113,8 +117,12 @@ pub struct HorizonFeed {
     /// and the plan in progress.
     targets: Vec<PageId>,
     target_hits: Vec<(f64, PageId)>,
-    /// The job recorded by `HorizonPass` this frame.
-    job: Option<HzJob>,
+    /// The page being generated, `levels_per_frame()` march levels a frame (lighting-gi-0010:
+    /// a whole page in one frame cost up to 4.7 ms on the L40S and hitched turns). It joins
+    /// `pages` on the frame its last levels are recorded.
+    in_gen: Option<Gen>,
+    /// What `HorizonPass` records this frame: (job, march levels n0 .. n1, n1 0: to the end).
+    job: Option<(HzJob, u32, u32)>,
     frame: u64,
     pub stats: HorizonStats,
     /// Data pages the near-terrain march wants (nearest first), from the last complete plan.
@@ -126,12 +134,28 @@ pub struct HorizonFeed {
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
 
+fn levels_per_frame() -> u32 {
+    std::env::var("STW_HZ_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(LEVELS_PER_FRAME_DEFAULT).clamp(1, 64)
+}
+
+/// A horizon page in generation (see `HorizonFeed::in_gen`).
+struct Gen {
+    id: PageId,
+    job: HzJob,
+    slot: u32,
+    /// Next march level to record, and the last level (page level - 6).
+    level: u32,
+    levels: u32,
+    target: bool,
+}
+
 impl HorizonFeed {
     pub fn new(gpu: &stw_render_core::GpuContext) -> SharedHorizon {
         Rc::new(RefCell::new(Self {
             hz: HorizonGpu::new(gpu, DATA_SLOTS, 1, 1, OUT_PAGES),
             kp: KernelParams::default(),
             pages: HashMap::new(),
+            in_gen: None,
             job: None,
             frame: 0,
             stats: HorizonStats::default(),
@@ -178,7 +202,19 @@ impl HorizonFeed {
         // One missing page, the clipmap coarsest first, then the targets nearest first:
         // upload its data, then generate it.
         let next = wanted[..clip].iter().rev().chain(wanted[clip..].iter()).find(|id| !self.pages.contains_key(id)).copied();
-        if let Some(id) = next {
+        if let Some(g) = self.in_gen.as_mut() {
+            // continue the page in progress (its data stays resident: the pool is only
+            // cleared by this branch's start, and a near-plan clear below restarts it)
+            let n1 = g.level + levels_per_frame();
+            let last = n1 > g.levels;
+            self.job = Some((g.job, g.level, if last { 0 } else { n1 }));
+            g.level = n1;
+            st.generated = 1;
+            if last {
+                let g = self.in_gen.take().unwrap();
+                self.pages.insert(g.id, (g.slot, frame, frame, g.target));
+            }
+        } else if let Some(id) = next {
             let f = page_frame(&src, id);
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
             let need = needed_pages(id, f.cell_m, &self.kp, &exists);
@@ -194,9 +230,18 @@ impl HorizonFeed {
             if batch.len() == missing.len()
                 && let Some(slot) = self.free_slot(frame)
             {
-                self.job = Some(job(&f, slot));
-                self.pages.insert(id, (slot, frame, frame, !wanted[..clip].contains(&id)));
+                let j = job(&f, slot);
+                let n1 = levels_per_frame();
+                let levels = id.level as u32 - 6;
+                let last = n1 > levels;
+                self.job = Some((j, 0, if last { 0 } else { n1 }));
                 st.generated = 1;
+                let g = Gen { id, job: j, slot, level: n1, levels, target: !wanted[..clip].contains(&id) };
+                if last {
+                    self.pages.insert(id, (slot, frame, frame, g.target));
+                } else {
+                    self.in_gen = Some(g);
+                }
             }
         }
         // Near-terrain data pages (lighting-gi-0010): a fixed number of plan rays per frame
@@ -231,6 +276,8 @@ impl HorizonFeed {
             let budget = MAX_UPLOADS.saturating_sub(st.uploads as usize);
             if self.hz.resident() + missing.len().min(budget) > self.hz.page_slots as usize {
                 self.hz.clear_pages();
+                // the page in progress lost its data: start it again (its slot is unused)
+                self.in_gen = None;
             }
             let batch = &missing[..missing.len().min(budget)];
             if !batch.is_empty() {
@@ -434,8 +481,8 @@ impl Pass for HorizonPass {
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let mut f = self.0.borrow_mut();
-        let Some(j) = f.job.take() else { return };
+        let Some((j, n0, n1)) = f.job.take() else { return };
         let gpu = ctx.gpu;
-        f.hz.dispatch_pages(gpu, ctx.encoder(), &[j], &f.kp, None);
+        f.hz.dispatch_page_levels(gpu, ctx.encoder(), &[j], n0, n1, &f.kp, None);
     }
 }

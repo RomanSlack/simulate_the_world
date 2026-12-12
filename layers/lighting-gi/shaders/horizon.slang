@@ -40,6 +40,8 @@ struct HzParams
     uint4 counts; // (jobs, items, hash mask, mode: 0 = whole pages, 1 = item list)
     float4 kp;    // (band K, fine_step, step_cells, r_h cells)
     float4 kp2;   // (gc_from_m, max_dist_m, refraction k / (2 R0), fine_step^2 / r_h)
+    uint4 slice;  // x, y: march levels n0 .. n1 of this dispatch (y = 0: all); levels below n0
+                  // come from the stored words (a page job over several frames, lighting-gi-0010)
 };
 
 [[vk::binding(0, 0)]] StructuredBuffer<uint> pages;
@@ -199,6 +201,10 @@ void cs_horizon(uint3 grp : SV_GroupID, uint3 lt : SV_GroupThreadID)
     float K = P.kp.x;
     float kref = P.kp2.z;
 
+    uint n0 = P.slice.x;
+    uint n1 = P.slice.y == 0u ? 64u : P.slice.y;
+    // a later slice starts from the horizons the earlier slices stored
+    uint prev = n0 > 0u ? out_words[out_index] : 0u;
     uint packed = 0u;
     [unroll] for (uint hs = 0u; hs < 2u; hs++)
     {
@@ -208,10 +214,10 @@ void cs_horizon(uint3 grp : SV_GroupID, uint3 lt : SV_GroupThreadID)
         float3 tv = east * sa + north * ca;
         float3 tl = float3(dot(A.m[0].xyz, tv), dot(A.m[1].xyz, tv), dot(A.m[2].xyz, tv));
         float inv_r = ca * ca * J.geo.y + sa * sa * J.geo.z;
-        float best = -HALF_PI;
+        float best = n0 > 0u ? float((prev >> (16u * hs)) & 0xffffu) / 65535.0 * PI - HALF_PI : -HALF_PI;
         float last = 0.0;
         bool done = false;
-        for (uint n = 0u; n + 6u <= L && !done; n++)
+        for (uint n = 0u; n + 6u <= L && n < n1 && !done; n++)
         {
             uint lv = L - n;
             float s = float(1u << n);
@@ -225,29 +231,35 @@ void cs_horizon(uint3 grp : SV_GroupID, uint3 lt : SV_GroupThreadID)
                     done = true;
                     break;
                 }
-                // Sample position in level-L cells relative to the texel centre.
-                float2 q;
-                if (d > P.kp2.x)
+                // Levels below n0 (an earlier slice's) only run the step sequence, the same
+                // for every texel, to find where this slice starts. Written without
+                // `continue` (that form hung the L40S once, lighting-gi-0004).
+                if (n >= n0)
                 {
-                    float th = d * inv_r;
-                    float3 nn = nt * cos(th) + tl * sin(th);
-                    q = float2(uv_to_st(nn.y / nn.x) - st0, uv_to_st(nn.z / nn.x) - tt0) * scale_l;
+                    // Sample position in level-L cells relative to the texel centre.
+                    float2 q;
+                    if (d > P.kp2.x)
+                    {
+                        float th = d * inv_r;
+                        float3 nn = nt * cos(th) + tl * sin(th);
+                        q = float2(uv_to_st(nn.y / nn.x) - st0, uv_to_st(nn.z / nn.x) - tt0) * scale_l;
+                    }
+                    else
+                        q = u * d;
+                    // Cell-edge coordinate at level lv: (tcell + 0.5 + q) / 2^n.
+                    float2 g = (float2(tcell & int2((1u << n) - 1u)) + 0.5 + q) / s;
+                    float2 gf = floor(g);
+                    int2 ci = (tcell >> n) + int2(gf);
+                    float h = surface_h(face, lv, ci, g - gf);
+                    int sI, sJ;
+                    float qu, qv;
+                    finest_split(tc.x + q.x, sh, sI, qu);
+                    finest_split(tc.y + q.y, sh, sJ, qv);
+                    float3 v = rel_offset(A, sI, sJ, float2(qu, qv), h - h_ref) - o;
+                    float vu = dot(v, up);
+                    float vh = length(v - up * vu);
+                    best = max(best, atan2(vu, vh) + kref * vh);
                 }
-                else
-                    q = u * d;
-                // Cell-edge coordinate at level lv: (tcell + 0.5 + q) / 2^n.
-                float2 g = (float2(tcell & int2((1u << n) - 1u)) + 0.5 + q) / s;
-                float2 gf = floor(g);
-                int2 ci = (tcell >> n) + int2(gf);
-                float h = surface_h(face, lv, ci, g - gf);
-                int sI, sJ;
-                float qu, qv;
-                finest_split(tc.x + q.x, sh, sI, qu);
-                finest_split(tc.y + q.y, sh, sJ, qv);
-                float3 v = rel_offset(A, sI, sJ, float2(qu, qv), h - h_ref) - o;
-                float vu = dot(v, up);
-                float vh = length(v - up * vu);
-                best = max(best, atan2(vu, vh) + kref * vh);
                 last = j * s;
                 j += step_at(j);
             }
