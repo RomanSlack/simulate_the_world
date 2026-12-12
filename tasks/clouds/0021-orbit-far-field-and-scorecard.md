@@ -2,7 +2,7 @@
 id: clouds-0021
 layer: clouds
 title: Orbit-to-ground cloud far field (B0 to B2) and the orbit-cloud scorecard
-status: review
+status: done
 owner: claude-agent-orbitclouds
 branch: clouds/0021-orbit-far-field
 claimed_at: 2026-12-12

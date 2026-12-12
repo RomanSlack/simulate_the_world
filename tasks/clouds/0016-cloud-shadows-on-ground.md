@@ -2,7 +2,7 @@
 id: clouds-0016
 layer: clouds
 title: Cloud shadows on the ground (clouds.shadow output consumed by terrain lighting)
-status: review
+status: done
 owner: claude-agent-clouds15
 branch: clouds/0016-cloud-shadows
 claimed_at: 2026-12-12
