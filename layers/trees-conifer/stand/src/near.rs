@@ -201,27 +201,39 @@ fn shader_h01(x: u32) -> f32 {
 
 /// Mean opaque fraction of a needle-spray card with needles `wn` long (over the card edge):
 /// CPU twin of trees-broadleaf's `spray_mask` (the unresolved band at 0.75 of the needle
-/// length, the comb's mean), 64 cards at 128 x 128 samples: 0.165 at 0.03, 0.252 at 0.05,
+/// length, the comb's mean), 64 cards at 128 x 128 samples: 0.164 at 0.03, 0.251 at 0.05,
 /// 0.308 at 0.07, 0.366 at 0.1. The shader's blob uses a quadratic fit (`spray_cover`, within
 /// 0.003 over 0.03 to 0.1; test `spray_fit_matches_the_twin`).
 pub fn spray_coverage(wn: f32) -> f32 {
-    const SIDE: usize = 16;
+    const SIDE: i32 = 16;
     const N: usize = 128;
     let mut hit = 0usize;
     for card in 1..=64u32 {
         let bend = (shader_h01(card) - 0.5) * 0.12;
-        let mut segs = vec![([0.5f32, 0.15f32], [0.5 + bend, 0.95f32])];
-        for k in 0..SIDE {
+        let twig = |k: i32| -> ([f32; 2], [f32; 2]) {
             let t = (k as f32 + 0.5) / SIDE as f32;
             let a = [0.5 + bend * t, 0.15 + t * 0.8 * 0.92];
             let side = if k % 2 == 0 { 1.0 } else { -1.0 };
             let l = (0.36 * (1.0 - t).powf(0.6) + 0.05) * (0.8 + 0.4 * shader_h01(card + 11 + k as u32));
             let ang = (50.0 + (shader_h01(card + 31 + k as u32) - 0.5) * 20.0f32).to_radians();
-            segs.push((a, [a[0] + side * ang.sin() * l, a[1] + ang.cos() * l]));
-        }
+            (a, [a[0] + side * ang.sin() * l, a[1] + ang.cos() * l])
+        };
         for iy in 0..N {
             for ix in 0..N {
                 let (x, y) = ((ix as f32 + 0.5) / N as f32, (iy as f32 + 0.5) / N as f32);
+                // The shader's candidates: the axis and three twigs of the point's side.
+                let ax = 0.5 + bend * ((y - 0.15) / 0.736).clamp(0.0, 1.0);
+                let par = if x >= ax { 0 } else { 1 };
+                let y0 = y - (x - ax).abs() * 0.8391;
+                let tk = (y0 - 0.15) / 0.736 * SIDE as f32 - 0.5;
+                let k0 = ((tk - par as f32) * 0.5).round() as i32 * 2 + par;
+                let mut segs = vec![([0.5f32, 0.15f32], [0.5 + bend, 0.95f32])];
+                for j in 1..4 {
+                    let k = k0 + 2 * (j - 2);
+                    if (0..SIDE).contains(&k) {
+                        segs.push(twig(k));
+                    }
+                }
                 let inside = segs.iter().any(|(a, b)| {
                     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
                     let (px, py) = (x - a[0], y - a[1]);
@@ -433,16 +445,19 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
             // Reach: the crown radius at the tip's height, so the outline follows the
             // profile; lower branches droop, so they reach out a little farther.
             let len = (radius_at(t) * rng.range(0.8, 1.05) / a.cos().max(0.3)).max(0.15);
-            let r0 = (0.012 + 0.018 * len).min(0.6 * r_stem);
+            // Basal diameter about 1.4 cm per metre of branch (estimate, PLACEHOLDER until a
+            // branch allometry is cited), tapering to 15% at the tip; the sprays clothe the
+            // outer two thirds (lead 2026-12-12: bare inner branch only near the trunk).
+            let r0 = (0.006 + 0.007 * len).min(0.6 * r_stem);
             let droop = sp.droop * (1.0 - t) * 2.0;
-            let b = bend(stem_at(z) + dir * r_stem, dir, len, r0, r0 * 0.25, droop, sp.upturn * (1.0 - t), &mut rng);
+            let b = bend(stem_at(z) + dir * r_stem, dir, len, r0, r0 * 0.15, droop, sp.upturn * (1.0 - t), &mut rng);
             branches.push(b);
             let bi = branches.len() - 1;
-            shoots.push((bi, 0.35));
+            shoots.push((bi, 0.33));
             // Side shoots, alternating, in the branch's plane or hanging below it.
             let m = ((len / 0.3) as u32).clamp(1, 10);
             for j in 0..m {
-                let tj = 0.2 + 0.7 * (j as f32 + rng.range(0.0, 0.6)) / m as f32;
+                let tj = 0.33 + 0.6 * (j as f32 + rng.range(0.0, 0.6)) / m as f32;
                 let (p, d) = point_at(&branches[bi], tj);
                 let side = d.cross(Vec3::Z).normalize_or_zero() * if j % 2 == 0 { 1.0 } else { -1.0 };
                 let sdir = (d * 0.6 + side * 0.8 + Vec3::NEG_Z * sp.pendent).normalize();
@@ -464,7 +479,8 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     // of cards sharing the shoot axis (so no spray vanishes edge-on), half as many pairs.
     let crown_area = std::f32::consts::PI * r_max * r_max;
     let card = sp.card_m;
-    let n_cards = (CROWN_SHOOT_INDEX * crown_area / (2.0 * spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
+    let shoot_index = std::env::var("STW_SHOOT_INDEX").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(CROWN_SHOOT_INDEX);
+    let n_cards = (shoot_index * crown_area / (2.0 * spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
     let lens: Vec<f32> = shoots.iter().map(|&(bi, t0)| (1.0 - t0) * branches[bi].pts.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f32>()).collect();
     let total: f32 = lens.iter().sum();
     let mut cards: Vec<(Vec3, Vec3, Vec3, u32)> = Vec::with_capacity(n_cards);
@@ -894,9 +910,18 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn print_spray_coverage() {
+        for k in 0..8 {
+            let w = 0.03 + 0.01 * k as f32;
+            eprintln!("COV {w} {}", spray_coverage(w));
+        }
+    }
+
+    #[test]
     fn spray_fit_matches_the_twin() {
         for w in [0.03f32, 0.05, 0.08, 0.1] {
-            let fit = 0.00954 + 6.028 * w - 24.93 * w * w;
+            let fit = 0.00740 + 6.081 * w - 25.26 * w * w;
             assert!((spray_coverage(w) - fit).abs() < 0.005, "{w}: {} vs {fit}", spray_coverage(w));
         }
     }
