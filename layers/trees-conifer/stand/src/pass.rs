@@ -164,7 +164,9 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
         let tau = crown_transmittance(&f);
-        out[i + 2] = [tau[0], tau[1], tau[2], per_pixel];
+        // w: 1 per-pixel June cover, + 2 a shrub thicket (oak, maple, mahogany): one continuous,
+        // low-relief canopy, the statistics only, no explicit crowns (trees-conifer-0019).
+        out[i + 2] = [tau[0], tau[1], tau[2], per_pixel + 2.0 * thicket as u32 as f32];
     }
     out
 }

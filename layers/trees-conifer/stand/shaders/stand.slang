@@ -43,7 +43,7 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 11 explicit crowns: white lit crown, red self-shadowed crown, blue lit gap, green shadowed gap), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     float4 rock_ends[9];    // geology's rock end member per lithology (linear rgb, w 1 where measured; ADR 0025)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
@@ -346,10 +346,13 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float4 c1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 1u] : float4(c0.rgb, c0.w);
                 // Per-pixel cover (trees-conifer-0018): unmixed from this pixel's albedo with
                 // the gap fixed at the open matrix, where the June table has the community.
-                float cv0 = forms[id0 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id0, alb) : f0.w;
-                float cv1 = id1 < ECO_W_WATER ? (forms[id1 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                float cv0 = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id0, alb) : f0.w;
+                float cv1 = id1 < ECO_W_WATER ? (fmod(forms[id1 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
-                bool per_pixel = forms[id0 * FORM_STRIDE + 2u].w > 0.5;
+                bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
+                // shrub thicket share of the pixel's stand (no explicit crowns there)
+                float thicket0 = forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
+                float thicket1 = id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
@@ -529,7 +532,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
+                    float3 dbg_cls = float3(0.0, 0.0, 0.0); // debug 11: crown lit / crown self-shadowed / gap lit / gap shadowed
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
+                    // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
+                    wc *= 1.0 - lerp(thicket0, thicket1, t1);
                     if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
@@ -551,6 +557,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
+                            dbg_cls = dot(ns, l) > 0.0 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
                         }
                         else
@@ -565,6 +572,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = 1.0 - hl.hit;
                             }
                             lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                            dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         lin = lerp(lin, lp, wc);
                     }
@@ -577,6 +585,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
                     else if (mode == 8u) L = alb * tgap;
+                    else if (mode == 11u) L = dbg_cls * up_flat;
                     else if (mode == 6u) L = crown_px > 0.5 ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 7u) L = (crown_px > -0.5 && crown_px < 0.5) ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
