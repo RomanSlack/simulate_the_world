@@ -591,6 +591,8 @@
   "photo": "refs/valley-view/photos/vv014.jpg",
   "about": "Mount Olympus from the valley, Nikon D80 55 mm, 2008-06-11 18:52 MDT (valley-view-0003); pose from terrain-0018's resection (1.85 px RMS; roll 1.30 deg not applied by the app)",
   "utc": "2008-06-12T00:52",
+  "aod550": 0.07,
+  "aod_note": "MERRA-2 via NASA POWER at 2008-06-12 00 and 01 UTC (photo 00:52): 0.07 (daily 0.04); $STW_DATA/refs/valley-view/power/hourly_20080611.json. Replaces the 0.02 of camera-optics-0012, which was fitted to the photo's shadow roll-off (trees-conifer-0031)",
   "low_confidence": {
    "Y_p5": "the photo's shadows are below the physical floor: at 2.5-3 km its darkest pixels decode (sRGB) to 0.02 of the sky band while the path radiance in front of them is 0.09 (engine) and >= 0.10 (libRadtran); 13% of stand pixels sit below the engine's path radiance there, the darkest 1% at 0.12 of it (vv009 1%, 0.96; vv001 10%, 0.67). The camera's toe (Nikon D80 JPEG, Wikimedia upload, edits unknown) is not the sRGB decode; a 0.04 black point alone moves p5 1.72 -> 1.06. bench/mountains/dark_object.py, lrt_path.py; trees-conifer-0031",
    "Y_p95_over_p5": "uses Y_p5 (see Y_p5)"
