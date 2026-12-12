@@ -2,7 +2,7 @@
 id: data-pipeline-0012
 layer: data-pipeline
 title: Lidar canopy product over the Wasatch front visible from the valley (Olympus to Little Cottonwood and Grandeur), with a canopy height histogram
-status: review
+status: done
 owner: claude-agent-forest1
 branch: data-pipeline/0012-lidar-canopy-front
 claimed_at: 2026-12-12
