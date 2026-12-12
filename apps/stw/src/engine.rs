@@ -135,15 +135,12 @@ pub struct EngineDesc {
     /// Valley-floor grass (grass-0002): `grass.place`, `grass.canopy`, `grass.draw` in the
     /// vegetation.envelope slot; off by default.
     pub grass: bool,
-<<<<<<< HEAD
     /// Mountain forests as the stand shader (trees-conifer-0015, `--forest`): ecology's
     /// community field (`$STW_FOREST_FIELD`, default the `wasatch` crop of ecology's field).
     pub forest: bool,
-=======
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
->>>>>>> valley-view/0002-live-walk-experience
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
