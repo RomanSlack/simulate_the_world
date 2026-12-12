@@ -1,4 +1,4 @@
-"""Usage: shadow_model_vs_lidar.py DIR [HEIGHTS.npz] (prior.npz, LF16_BPS.csv and shadow/*.npy from shadow_direct_lidar.py). Stand's Boolean shadow model (CPU twin of fractions: gv, kg) vs the lidar ray-cast, class 1 face cells."""
+"""Usage: shadow_model_vs_lidar.py DIR [CROWNS_DIR] (prior.npz, LF16_BPS.csv and shadow/*.npy from shadow_direct_lidar.py). Stand's Boolean shadow model (CPU twin of fractions: gv, kg) vs the lidar ray-cast, class 1 face cells."""
 import numpy as np, csv, math, glob, sys
 from collections import Counter
 FORMS = {'spruce-fir': (2.0, 6.0, 10.0), 'mixed conifer': (2.8, 7.0, 13.0), 'pine': (2.5, 4.0, 11.0), 'aspen-conifer': (2.3, 5.0, 10.0),
@@ -50,14 +50,21 @@ names = {int(r['VALUE']): r['BPS_NAME'] for r in csv.DictReader(open(sys.argv[1]
 P = np.load(sys.argv[1] + '/prior.npz'); key = lambda j, i: (j.astype(np.int64) * 100000 + i.astype(np.int64))
 pidx = {k: n for n, k in enumerate(key(P['j'], P['i']))}
 S = np.concatenate([np.load(f) for f in sorted(glob.glob(sys.argv[1] + '/shadow/*.npy'))])
+TEST = [f.split('/')[-1][:-4] for f in glob.glob(sys.argv[1] + '/shadow/*.npy')]  # ray-cast tiles: held out of the crown shape
 print(f'sun elevation {EL:.1f}, azimuth {AZ:.1f}; class 1 cells with ray-cast: {len(S)}')
-# optional measured canopy tops per cell (j, i, top3, top6, p90): crowns sized from each statistic
-H = {}
+# optional measured crown shape (crown_shape_chm.py on other tiles): per cover bin, median r / b and hc / b
+BINS = [(0, 0.1), (0.1, 0.25), (0.25, 0.4), (0.4, 1)]
+SH = None
 if len(sys.argv) > 2:
-    Hz = np.load(sys.argv[2])
-    H = {int(a) * 100000 + int(b): (t3, t6, p9) for a, b, t3, t6, p9 in zip(Hz['j'], Hz['i'], Hz['top3'], Hz['top6'], Hz['p90'])}
-HV = ['top3', 'top6 else top3', 'p90']
-rows = []; hrows = []
+    C = np.concatenate([np.load(f) for f in sorted(glob.glob(sys.argv[2] + '/*.npy')) if not any(t in f for t in TEST)])
+    C = C[np.isfinite(C[:, 5]) & (C[:, 3] > C[:, 5] + 0.5)]
+    b_ = (C[:, 3] - C[:, 5]) / 2; s_ = C[:, 4] / b_; h_ = (C[:, 5] + b_) / b_
+    SH = []
+    for lo_, hi_ in BINS:
+        m = (C[:, 2] >= lo_) & (C[:, 2] < hi_)
+        SH.append((np.median(s_[m]), np.median(h_[m]), m.sum(), np.median(C[m, 3]), np.median(C[m, 4]), np.median(C[m, 5])))
+        print(f'  measured crowns, tree {lo_}-{hi_}: n {m.sum()}, H {SH[-1][3]:.1f} m, r {SH[-1][4]:.2f} m, base {SH[-1][5]:.1f} m; r/b {SH[-1][0]:.2f}, hc/b {SH[-1][1]:.2f}')
+rows = []
 for j, i, la_, lo_, tree, h36, hgt6, shc, sht, gshare in S:
     n_ = pidx.get(int(j) * 100000 + int(i))
     if n_ is None: continue
@@ -73,25 +80,18 @@ for j, i, la_, lo_, tree, h36, hgt6, shc, sht, gshare in S:
     top = (4.5 * h36 + 9.0 * hgt6) / max(h36 + hgt6, 1e-6)
     r2, b2, hc2 = 0.3 * top, 0.35 * top, top - 0.35 * top
     gv2, kg2 = fractions(cs, r2, b2, hc2, up, l, nn, up)
+    if SH is not None:  # measured shape replaces the height-mix guess (only the ratios matter to the model)
+        sb = SH[next(k for k, (lo_, hi_) in enumerate(BINS) if lo_ <= tree < hi_ or hi_ == 1)]
+        gv2, kg2 = fractions(cs, sb[0], 1.0, sb[1], up, l, nn, up)
+        # the stand's shipped fit of the measured shape vs cover (stand.slang, trees-conifer-0028)
+        rr = 1.3 + 1.6 * tree; bb = rr / (0.94 - 0.5 * tree); gv3, kg3 = fractions(cs, rr, bb, bb * (2.15 - 0.8 * tree), up, l, nn, up)
+        top = 1 - kg3 / max(gv3, 1e-6)
     rows.append((shc, stand, 1 - kg2 / max(gv2, 1e-6), tree, fname, top))
-    h = H.get(int(j) * 100000 + int(i))
-    if h is not None and np.isfinite(h[0]):
-        sh = []
-        for t in (h[0], h[1] if np.isfinite(h[1]) else h[0], h[2] if np.isfinite(h[2]) else h[0]):
-            g3, k3 = fractions(cs, 0.3 * t, 0.35 * t, 0.65 * t, up, l, nn, up)
-            sh.append(1 - k3 / max(g3, 1e-6))
-        hrows.append((shc, stand, tree, *sh, h[0]))
 A = np.array([r[:4] + (r[5],) for r in rows], float); fc = Counter(r[4] for r in rows)
 print('cells', len(A), 'forms', dict(fc))
-print(f'lidar tree {A[:,3].mean():.3f}; lidar canopy top (mix) {A[:,4].mean():.1f} m')
-print(f'shadowed share of terrain-lit ground (map view): lidar ray-cast {A[:,0].mean():.3f} | stand model, its form {A[:,1].mean():.3f} | same model, lidar-height form {A[:,2].mean():.3f}')
+print(f'lidar tree {A[:,3].mean():.3f}; ' + (f'shipped shape fit {A[:,4].mean():.3f}' if SH else f'lidar canopy top (mix) {A[:,4].mean():.1f} m'))
+print(f'shadowed share of terrain-lit ground (map view): lidar ray-cast {A[:,0].mean():.3f} | stand model, its form {A[:,1].mean():.3f} | same model, {"measured crown shape" if SH else "lidar-height form"} {A[:,2].mean():.3f}')
 print('ratio stand/lidar', round(A[:,1].mean() / A[:,0].mean(), 2), ' per-cell corr', round(np.corrcoef(A[:,0], A[:,1])[0,1], 2))
 for lo_, hi_ in [(0, 0.1), (0.1, 0.25), (0.25, 0.4), (0.4, 1)]:
     m = (A[:,3] >= lo_) & (A[:,3] < hi_)
-    if m.sum(): print(f'  tree {lo_}-{hi_}: n {m.sum()}, lidar {A[m,0].mean():.3f}, stand {A[m,1].mean():.3f}, lidar-height form {A[m,2].mean():.3f}')
-if hrows:
-    B = np.array(hrows, float)
-    print(f'measured-top cells {len(B)} (mean top3 {B[:,6].mean():.1f} m): lidar {B[:,0].mean():.3f}, stand {B[:,1].mean():.3f}, ' + ', '.join(f'{v} {B[:,3+k].mean():.3f}' for k, v in enumerate(HV)))
-    for lo_, hi_ in [(0, 0.1), (0.1, 0.25), (0.25, 0.4), (0.4, 1)]:
-        m = (B[:,2] >= lo_) & (B[:,2] < hi_)
-        if m.sum(): print(f'  tree {lo_}-{hi_}: n {m.sum()}, lidar {B[m,0].mean():.3f}, stand {B[m,1].mean():.3f}, ' + ', '.join(f'{v} {B[m,3+k].mean():.3f}' for k, v in enumerate(HV)))
+    if m.sum(): print(f'  tree {lo_}-{hi_}: n {m.sum()}, lidar {A[m,0].mean():.3f}, stand {A[m,1].mean():.3f}, {"measured shape" if SH else "lidar-height form"} {A[m,2].mean():.3f}' + (f', shipped fit {A[m,4].mean():.3f}' if SH else ''))

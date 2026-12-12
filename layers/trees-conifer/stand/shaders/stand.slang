@@ -49,7 +49,7 @@ struct StandFrame
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
-    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1)
+    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -510,6 +510,19 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     {
                         cv0 = min(rock_cover, F.unmix.z);
                         cv1 = cv0;
+                        // trees-conifer-0028: crown shape measured from the 2013 lidar's 1 m CHM
+                        // (tools/crown_shape_chm.py; 31,299 segmented crowns on class 1 cells of
+                        // five face tiles), as a function of the cell's measured cover c: radius
+                        // 1.4 to 2.3 m, r / b 0.94 to 0.66, hc / b 2.15 to 1.70 from c 0.05 to 0.6.
+                        // The community forms (crown base 10 to 13 m) overshaded by 0.10 above c 0.25.
+                        if (F.rock.z > 0.5)
+                        {
+                            float c = saturate(rock_cover);
+                            float r = 1.3 + 1.6 * c;
+                            float b = r / (0.94 - 0.5 * c);
+                            f0.xyz = float3(r, b, b * (2.15 - 0.8 * c));
+                            f1.xyz = f0.xyz;
+                        }
                     }
                 }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;

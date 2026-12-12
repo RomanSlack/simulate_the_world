@@ -1,7 +1,7 @@
 """trees-conifer (forest1): direct shadowed-ground fraction on class 1 cells from the lidar surface itself.
 Per 1 km UTM tile: 1 m DSM = DTM + canopy height (highest multi-return, as lidar_canopy v2), sun at 2008-06-12T00:52Z.
 For each 1 m ground column (canopy <= 0.5 m) march toward the sun: shadowed by canopy if the DSM rises above the ray
-(within 80 m), by terrain if the bare DTM does. Per class 1 cell (+-19 m): canopy-shadow share of terrain-lit ground.
+(within 80 m), by terrain if the bare DTM does; also with the canopy cut to trees over 3 m (column 10). Per class 1 cell (+-19 m): canopy-shadow share of terrain-lit ground.
 Usage: shadow_direct.py TX_TY [TX_TY ...]"""
 import sys, os, json, math, urllib.request, glob
 from concurrent.futures import ThreadPoolExecutor
@@ -69,15 +69,17 @@ for arg in sys.argv[1:]:
     gx, gy = np.meshgrid(ux0 + 0.5 + np.arange(nx), uy0 + 0.5 + np.arange(ny))
     dtm = ground(gx.ravel(), gy.ravel()).reshape(ny, nx)
     dsm = dtm + can
+    dsm3 = dtm + np.where(can > 3, can, 0)  # trees only (over 3 m): the stand's crowns; shrubs 0.5 to 3 m cast the rest
     # march toward the sun (azimuth from north, clockwise): +x east, +y north (row index grows with y)
     sx, sy = math.sin(math.radians(AZ)), math.cos(math.radians(AZ)); tz = math.tan(math.radians(EL))
-    sh_c = np.zeros((ny, nx), bool); sh_t = np.zeros((ny, nx), bool)
+    sh_c = np.zeros((ny, nx), bool); sh_3 = np.zeros((ny, nx), bool); sh_t = np.zeros((ny, nx), bool)
     jj, ii = np.mgrid[0:ny, 0:nx]
     for d in np.arange(0.7, 80.0, 0.7):
         si = np.clip(np.round(ii + d * sx).astype(int), 0, nx - 1); sj = np.clip(np.round(jj + d * sy).astype(int), 0, ny - 1)
         ray = dtm + d * tz
         sh_t |= dtm[sj, si] > ray + 0.3
         sh_c |= dsm[sj, si] > ray + 0.3
+        sh_3 |= dsm3[sj, si] > ray + 0.3
     groundcol = have & (can <= 0.5) & np.isfinite(dtm)
     rows = []
     sel_c = np.argwhere(c1 & (lat > 0))
@@ -88,6 +90,6 @@ for arg in sys.argv[1:]:
         gcol = groundcol[s]; lit_t = gcol & ~sh_t[s]
         if lit_t.sum() < 200: continue
         tree = (can[s][have[s]] > 3).mean(); h36 = ((can[s] > 3) & (can[s] <= 6))[have[s]].mean(); hgt6 = (can[s] > 6)[have[s]].mean()
-        rows.append((j, i, lat[j, i], lon[j, i], tree, h36, hgt6, (sh_c[s] & lit_t).sum() / lit_t.sum(), sh_t[s][gcol].mean(), gcol.mean()))
+        rows.append((j, i, lat[j, i], lon[j, i], tree, h36, hgt6, (sh_c[s] & lit_t).sum() / lit_t.sum(), sh_t[s][gcol].mean(), gcol.mean(), (sh_3[s] & lit_t).sum() / lit_t.sum()))
     R = np.array(rows); res[arg] = R; np.save(f'{OUT}/{arg}.npy', R)
-    print(f'tile {arg}: {len(R)} class 1 cells; tree {R[:, 4].mean():.3f} (3-6 m {R[:, 5].mean():.3f}, >6 m {R[:, 6].mean():.3f}); canopy-shadowed share of terrain-lit ground {R[:, 7].mean():.3f}; terrain-shadowed ground {R[:, 8].mean():.3f}', flush=True)
+    print(f'tile {arg}: {len(R)} class 1 cells; tree {R[:, 4].mean():.3f} (3-6 m {R[:, 5].mean():.3f}, >6 m {R[:, 6].mean():.3f}); canopy-shadowed share of terrain-lit ground {R[:, 7].mean():.3f} (trees over 3 m only {R[:, 10].mean():.3f}); terrain-shadowed ground {R[:, 8].mean():.3f}', flush=True)
