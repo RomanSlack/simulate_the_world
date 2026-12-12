@@ -27,7 +27,7 @@ What is in it, with cost on the RTX 4070 SUPER (HUD timings, desktop in use; bud
 | Exposure (space-aware meter), camera response | camera-optics | 0.3 ms (0.4) | in |
 | Mountain shadows (horizon pages + contact) | lighting-gi | sun 0.3 to 0.4 (0.8); horizon page builds up to 1 to 3 ms (0.1) | in, horizon over budget |
 | Clouds (baked density clipmap) | clouds | about 2.9 ms (1.5 / 0.6) | `--clouds`, off |
-| Ground detail, talus to sand, prefiltered sub-pixel grains | terrain-micro | about 8 ms (1.5) | `--micro`, off |
+| Ground detail, talus to sand, prefiltered sub-pixel grains, grid traversal | terrain-micro | about 8 ms before traversal; 2.6 ms on L40S after (1.5) | `--micro`, off |
 
 Whole frame on the golden path: p50 1.4 ms, p99 2.4 ms without the flags. The 10 ms p99 gate has not had its exclusive reference run yet.
 
@@ -45,7 +45,7 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 | Target | Metric, today vs goal | Task |
 |---|---|---|
 | Clouds on by default | clouds p99 on the 4070 SUPER: 3.4 ms vs 1.5 above 1 km, 2.1 vs 0.6 below (best variant 1.9 / 1.1, quality unmeasured) | clouds-0011 (open, next steps listed) |
-| Ground detail on by default | terrain_micro p99 below 10 m on the 4070: 8 to 12 ms vs 1.5; grazing bias +7 to +18 luma levels vs 2 | terrain-micro-0004 |
+| Ground detail on by default | terrain_micro p99 below 10 m: L40S 4.92 to 2.61 ms after grid traversal (4070 not yet measured, was 12.0) vs 1.5; grazing bias +7 to +18 luma levels vs 2 | terrain-micro-0004 (open, next steps listed) |
 | Horizon pages within budget | lighting.horizon p99 ~1 ms vs 0.1 on main; branch `lighting-gi/0009-horizon-sweep` reaches 0.088 ms on the L40S and removes stair-steps but shows a shadow seam while pages fill (not merged) | lighting-gi-0009 (open) |
 | Atmosphere within budget | atmosphere group 0.7 ms median above 100 km vs 0.5 on the 4070 | (new) |
 | First vegetation in the Dive | trees at 30 m to 1 km: S12c stand table is about 10x over its 1.5 ms slice | S12d / trees-conifer |
