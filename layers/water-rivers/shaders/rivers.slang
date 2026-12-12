@@ -28,6 +28,8 @@ struct RiverPassFrame
     float4 misc;            // x: px angle (rad); y: time (s, mod 2048); z: debug (1 = coverage); w: 0
     float4 rrs;             // rgb: deep band Rrs (1/sr); w: n_water
     float4 k;               // rgb: band a + bb (1/m); w: foam stream power onset (W/m2)
+    float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature + camera height (m)
+    float4 cam_h;           // x: camera ellipsoidal height (m); yzw: 0
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
@@ -134,6 +136,17 @@ float4 fs_rivers(VsOut i) : SV_Target0
     RiverSample s = river_at(rel, foot);
     if (s.coverage <= 0.002)
         discard;
+    // Height test: only the ground of the channel takes water, not grass, trees or a bridge
+    // standing in it. The pixel's ellipsoidal height from the camera's (lakes do the same):
+    // exact to about 1 cm at 5 km. Tolerance grows with the footprint, because coarse
+    // terrain levels stand off the lidar surface by more at a distance.
+    float up_off = dot(rel, pf.up_c.xyz);
+    float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
+    float h_px = pf.cam_h.x + up_off - hor2 / (2.0 * pf.up_c.w);
+    float tol = 0.3 + 0.5 * foot;
+    s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, h_px - s.surface_h);
+    if (s.coverage <= 0.002)
+        discard;
     if (pf.misc.z > 0.5)
         return float4(float3(0.0, 1.0, 1.0) * 1e3 * pf.cam.w * s.coverage, s.coverage); // STW_RIVERS_DEBUG=1
 
@@ -217,16 +230,20 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Foam: where the local dissipation scale v^3 / d passes the onset pf.k.w (m^2/s^3,
     // UNMEASURED first cut); patches advected with the flow.
     float diss = speed * speed * speed / max(depth, 0.05);
-    float foam_amt = saturate((diss - pf.k.w) / (4.0 * pf.k.w));
+    float foam_amt = saturate((diss - pf.k.w) / (3.0 * pf.k.w));
     float2 fs = flow_slopes(q, vel, 0.9, t, 31u);
     float3 fn = gnoise((q - vel * frac(t / 8.0) * 8.0) / 0.35, 41u);
-    float foam = foam_amt * saturate(0.5 + 1.5 * fn.x + 0.2 * length(fs));
+    float foam = saturate(2.0 * foam_amt) * smoothstep(0.15, 0.45, fn.x + 0.1 * length(fs) + 0.3 * (foam_amt - 0.5));
     float keep_foam = saturate((0.35 / max(foot, 1e-3) - 2.0) * 0.5);
-    foam = lerp(foam_amt * 0.5, foam, keep_foam); // prefiltered mean far away
+    foam = lerp(saturate(2.0 * foam_amt) * 0.4, foam, keep_foam); // about the mean of the pattern, far away
     float3 foam_rad = 0.75 / 3.14159265 * e_d;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
-    float bed_t = (1.0 - f) * tr.g; // bed radiance already in color.hdr, attenuated by this
+    // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface
+    // transmission, the water column (green band) and wetting, which darkens a rough
+    // mineral surface to about 0.6 of its dry albedo (Twomey, Bohren and Mergenthaler 1986,
+    // Applied Optics 25(3), 431-437; Lekner and Dorf 1988).
+    float bed_t = (1.0 - f) * tr.g * 0.6;
     float3 rad = lerp(water, foam_rad, foam);
     float bed_w = lerp(bed_t, 0.0, foam);
     float a = s.coverage * (1.0 - bed_w);
