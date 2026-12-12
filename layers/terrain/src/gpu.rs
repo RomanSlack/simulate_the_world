@@ -240,6 +240,11 @@ pub struct TerrainGpu {
     pub(crate) loader: Option<crate::loader::PageLoader>,
     /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
     pub(crate) prefetch: crate::gpu_select::Prefetch,
+    /// terrain-0029: pages the loader delivered this frame, (slot, words), written by
+    /// `flush_uploads` in one staging write plus one copy each. A `write_buffer` per page
+    /// (a staging allocation each) cost 0.9 ms for 256 pages in the spin.
+    pub(crate) staged: Vec<(u32, Vec<u32>)>,
+    upload_buf: Option<wgpu::Buffer>,
 }
 
 fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -345,6 +350,8 @@ impl TerrainGpu {
             jobs: Vec::new(),
             instances: Vec::new(),
             page_events: Vec::new(),
+            staged: Vec::new(),
+            upload_buf: None,
             gsel: None,
             morph: true,
             morph_target_px: 4.0,
@@ -396,6 +403,54 @@ impl TerrainGpu {
         self.pages.pinned[s] = pin;
         self.page_map.insert(key, s as u32);
         Some(s as u32)
+    }
+
+    /// Like `upload_words`, the words written later by `flush_uploads` (this frame).
+    pub(crate) fn stage_words(&mut self, key: PageKey, words: Vec<u32>) -> Option<u32> {
+        let (s, old) = self.pages.take(self.frame)?;
+        if let Some(o) = old {
+            self.page_map.remove(&o);
+        }
+        self.page_events.push((s as u32, key, old));
+        self.staged.push((s as u32, words));
+        self.pages.keys[s] = Some(key);
+        self.pages.used[s] = self.frame;
+        self.pages.pinned[s] = false;
+        self.page_map.insert(key, s as u32);
+        Some(s as u32)
+    }
+
+    /// Writes the staged pages: one staging write of all of them into an upload buffer,
+    /// then a copy per page into its slot, submitted before the frame (as `write_buffer`
+    /// was).
+    pub(crate) fn flush_uploads(&mut self, gpu: &GpuContext, graph: &FrameGraph) {
+        if self.staged.is_empty() {
+            return;
+        }
+        let pb = PAGE_WORDS as u64 * 4;
+        let size = self.staged.len() as u64 * pb;
+        if self.upload_buf.as_ref().is_none_or(|b| b.size() < size) {
+            self.upload_buf = Some(gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("terrain.page_upload"),
+                size: size.next_power_of_two(),
+                usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        let ub = self.upload_buf.as_ref().unwrap();
+        {
+            let mut view = gpu.queue.write_buffer_with(ub, 0, wgpu::BufferSize::new(size).unwrap()).expect("page upload staging");
+            for (k, (_, w)) in self.staged.iter().enumerate() {
+                view.slice(k * pb as usize..(k + 1) * pb as usize).copy_from_slice(bytemuck::cast_slice(w));
+            }
+        }
+        let pages = graph.resources().buffer(PAGES);
+        let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("terrain.page_upload") });
+        for (k, (s, _)) in self.staged.iter().enumerate() {
+            enc.copy_buffer_to_buffer(ub, k as u64 * pb, pages, *s as u64 * pb, pb);
+        }
+        gpu.queue.submit([enc.finish()]);
+        self.staged.clear();
     }
 
     /// Uploads every page of levels 6 to `max_level` and pins them (no holes).

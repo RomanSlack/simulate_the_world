@@ -219,3 +219,8 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
   - **Change:** the resident clusters are now a fixed open-addressing table (FxHashMap rehashed in place: 3 to 5 ms frames). Requests are bucketed by level, with a partial select and sort of what the cap lets through, in the same processing order as before. The tile-steal search is bounded.
   - **Spin results** (L40S): part 4 p99 went from 2.4-2.9 to 2.1-2.2 ms, and its run max from 4.8-7.2 to 2.9-3.9 ms. Total residency p99 is unchanged within noise (5.1 to 5.2 ms); it is now set by page uploads, eviction and job setup.
   - **Checks:** missing counts are unchanged; Dive stills are identical (0 px over 4 codes).
+- 2026-12-12: terrain-0029 step (b) (claude-agent-terrain5).
+  - **Change:** loader pages are uploaded in one staging write plus a copy per page, instead of a `write_buffer` per page (0.9 ms for 256 pages).
+  - **Spin results:** part 1 p99 went from 1.7 to 1.3-1.5 ms. Total residency p99 is within noise (4.8 to 5.2 ms).
+  - **Checks:** missing counts are unchanged; Dive stills are identical.
+  - **Remaining:** full-cap turn frames spend about 4.5 ms across all parts. Reaching the 1.5 ms gate needs residency off the render thread; see the task.

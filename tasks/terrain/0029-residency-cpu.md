@@ -46,3 +46,20 @@ Residency p99 is dominated by the other parts.
 **Checks:**
 - Dive stills: 0 px over 4 codes against main. Max 1 to 2 codes, the same class as main against itself.
 - stw-terrain tests pass on the pod, including a new resident-table test against a hash map.
+
+## Step (b), 2026-12-12
+
+**Change.** Pages delivered by the loader are staged during the page-request pass. `flush_uploads` then makes one `write_buffer_with` into an upload buffer, records one copy per page into its slot, and submits once before the frame. Before, there was one `write_buffer` per page, with a staging allocation each. A probe measured that at 0.9 ms for 256 pages, out of a 1.8 ms section; `loader.take` was a further 0.36 ms.
+
+**Results** (3 runs each):
+- Part 1 (page requests and uploads) p99: 1.68-1.72 ms before, 1.31-1.46 ms after.
+- Residency p99: 5.10-5.18 ms before, 4.78-5.16 ms after.
+- Missing mean: 1,261 to 1,509 after (unchanged). Near-missing p99: 11 to 14.
+- Dive stills: 0 px over 4 codes against main.
+- stw-terrain tests pass.
+
+**Where the gate stands.** The frames at the residency p99 are the turn frames with a full generation cap (4,096 jobs) and a full upload cap (256 pages). Every part scales with that work: requests and allocation about 1.8 ms, uploads 1.4, job setup 0.9, eviction 0.5. Per-item tuning of each part will not reach 1.5 ms total.
+
+What would reach it is taking the work off the render thread:
+- Run residency for frame N on a worker thread while frame N renders, and use its jobs in frame N + 1 (one more frame of latency on data that is already 3 frames old by read-back).
+- Or move allocation to the GPU (step (b) of the lead's original list).

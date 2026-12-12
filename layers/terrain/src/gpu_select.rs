@@ -937,7 +937,7 @@ impl TerrainGpu {
                     }
                     break;
                 };
-                if self.upload_words(gpu, graph, key, &words, false).is_none() {
+                if self.stage_words(key, words).is_none() {
                     break;
                 }
                 uploads += 1;
@@ -945,6 +945,7 @@ impl TerrainGpu {
         }
         out.page_uploads = uploads;
         out.loader = self.loader.as_ref().unwrap().stats();
+        self.flush_uploads(gpu, graph);
 
         lap.mark(&mut out, 1);
         // GPU last-used stamps: page CLOCK ages, cluster eviction windows
