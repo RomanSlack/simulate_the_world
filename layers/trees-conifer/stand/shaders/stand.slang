@@ -451,6 +451,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float hh = rxy / cos(lat) - nn;
             lat = atan2(a.z, rxy * (1.0 - E2 * nn / (nn + hh)));
             float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+            // A sub-resolution step (a bank or cut two to four pixels tall on the valley floor,
+            // vv009 at 55 m): the 2 px normal is near vertical while the ground around it is not.
+            // The stand's model at that normal went up to 16x dark (trees-conifer-0034), run to
+            // run with the terrain's streaming. Where the normal over 4x the span is not steep,
+            // that one is used; real steep faces stay steep at both spans.
+            if (dot(n, up) < 0.5)
+            {
+                int k4 = 4 * k;
+                float3 wx = diff_axis(p, rel_at(px + int2(k4, 0), size), rel_at(px - int2(k4, 0), size));
+                float3 wy = diff_axis(p, rel_at(px + int2(0, k4), size), rel_at(px - int2(0, k4), size));
+                float3 nw = cross(wx, wy);
+                float lw = length(nw);
+                nw = lw > 0.0 ? nw / lw : n;
+                if (dot(nw, p) > 0.0)
+                    nw = -nw;
+                if (dot(nw, up) >= 0.5)
+                    n = nw;
+            }
             float foot = max(dist * F.camera.w, 1e-3);
 
             // Community at the footprint's level: 4.2 m leaves at 21; the crop stops at 20.
