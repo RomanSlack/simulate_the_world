@@ -1,6 +1,6 @@
 # ADR 0028: terrain publishes its shading normal (`terrain.normal`)
 
-**Status:** Proposed
+Status: Accepted (lead, standing owner delegation, 2026-12-12)
 **Date:** 2026-12-12
 **Affects:** terrain (new output), apps/stw `app.surface_resolve`, terrain-micro, materials
 

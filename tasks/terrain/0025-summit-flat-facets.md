@@ -2,7 +2,7 @@
 id: terrain-0025
 layer: terrain
 title: Flat faceted triangles at 2 cm above the Olympus summit rock (rule 9)
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0025-summit-flat-facets
 claimed_at: 2026-12-12
