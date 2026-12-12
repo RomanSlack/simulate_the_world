@@ -2,10 +2,10 @@
 id: clouds-0011
 layer: clouds
 title: Clouds within budget on the RTX 4070 SUPER (turn --clouds on by default)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-clouds5
+branch: clouds/0011-reference-gpu-budget
+claimed_at: 2026-12-11
 depends: [clouds-0010]
 metric: pass.clouds p99 on the 4070 SUPER, dive-orbit-to-valley-wgs84 (above 1 km <= 1.5 ms, at or below <= 0.6 ms)
 ---
