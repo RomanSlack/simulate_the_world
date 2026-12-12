@@ -227,9 +227,16 @@ const JUNE_ROWS: [(&str, f32, [f32; 3]); 4] = [
     ("Southern Rocky Mountain Mesic Montane Mixed Conifer Forest", 0.75, [0.0320, 0.0460, 0.0190]),
 ];
 
+/// Crowns as the forms table makes them: anchored on mesic conifer (needles) or maple.
+fn crowns_of(f: &Form) -> [f32; 3] {
+    let (a, ndvi) = if is_needle(f) { (JUNE_ROWS[3].2, JUNE_ROWS[3].1) } else { (JUNE_ROWS[2].2, JUNE_ROWS[2].1) };
+    anchored_crowns(a, cover_from_ndvi(ndvi), f, 173.0)
+}
+
 fn check_gap(name: &str, ndvi: f32, a: [f32; 3]) -> f32 {
     let (f, _) = form_of(name);
-    let (rho, c) = community_crowns(a, &f, 173.0);
+    let rho = if cover_from_ndvi(ndvi) >= CLOSED_COVER { anchored_crowns(a, cover_from_ndvi(ndvi), &f, 173.0) } else { crowns_of(&f) };
+    let c = unmix_cover(a, rho, &f, 173.0);
     let (gap, clamped) = reference_gap_with(a, rho, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
     eprintln!("{name}: ndvi {ndvi} cover {c:.2} (ndvi-linear {:.2}) gap {gap:?}", cover_from_ndvi(ndvi));
     assert!(c == 0.0 || (!clamped && gap_plausible(gap)), "{name}: cover {c} leaves gap {gap:?} (clamped {clamped}) outside {GAP_RANGE:?}");
@@ -271,20 +278,25 @@ fn solved_gaps_stay_plausible_over_the_whole_june_table() {
 
 #[test]
 fn community_crowns_and_pixel_cover_invert_the_reference() {
+    let (needle, broad) = (crowns_of(&form_of(JUNE_ROWS[3].0).0), crowns_of(&form_of(JUNE_ROWS[2].0).0));
+    eprintln!("crowns needle {needle:?} g/r {:.2}; broadleaf {broad:?} g/r {:.2}", needle[1] / needle[0], broad[1] / broad[0]);
+    // Closed maple reads lighter and yellower than closed conifer (June g/r 1.54 vs 1.44).
+    let (am, ac) = (reference_albedo(0.9, broad, &form_of(JUNE_ROWS[2].0).0, 173.0), reference_albedo(0.9, needle, &form_of(JUNE_ROWS[3].0).0, 173.0));
+    assert!(am[1] > ac[1] && am[1] / am[0] > ac[1] / ac[0], "{am:?} {ac:?}");
     for (name, _, a) in JUNE_ROWS {
         let (f, _) = form_of(name);
-        let (rho, c) = community_crowns(a, &f, 173.0);
+        let rho = crowns_of(&f);
+        let c = unmix_cover(a, rho, &f, 173.0);
         let t = cover_table(rho, &f, 173.0);
         // The community median unmixes back to its own cover.
         let cp = pixel_cover(a, &t);
-        eprintln!("{name}: cover {c:.3} pixel {cp:.3} rho {rho:?} g/r {:.2}", rho[1] / rho[0]);
-        assert!((cp - c).abs() < 0.03 || c < 0.05, "{name}: {cp} vs {c}");
+        eprintln!("{name}: cover {c:.3} pixel {cp:.3}");
+        // Within 0.06: near closure the gap-ratio and albedo-ratio inversions part slightly.
+        assert!((cp - c).abs() < 0.06 || c < 0.05, "{name}: {cp} vs {c}");
         // A pixel brighter than the matrix has no stand; a darker one more.
         assert_eq!(pixel_cover(OPEN_MATRIX_RGB.map(|m| 1.2 * m), &t), 0.0);
         if c > 0.05 {
-            assert!(pixel_cover(a.map(|x| 0.8 * x), &t) > cp);
-            let (gap, clamped) = reference_gap(a, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
-            let _ = (gap, clamped);
+            assert!(pixel_cover(a.map(|x| 0.8 * x), &t) > cp || cp >= MAX_JUNE_COVER - 1e-3);
         }
     }
 }

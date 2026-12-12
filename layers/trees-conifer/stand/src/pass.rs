@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, community_crowns, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -119,15 +119,24 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
     let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
     let table = stw_ecology::table::cover_table();
     let mut out = vec![[0.0f32; 4]; n * FORM_STRIDE];
+    // Crown anchors: closed conifer and closed broadleaf communities of the June table.
+    let anchor = |key: &str| {
+        comms.iter().filter(|c| c.name.contains(key)).find_map(|c| june.iter().find(|j| j.id == c.id)).map(|j| (j.median_rgb, cover_from_ndvi(j.ndvi_p50)))
+    };
+    let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
             continue;
         }
         let (f, thicket) = form_of(&c.name);
         let i = c.id as usize * FORM_STRIDE;
-        let (rho, cov, per_pixel) = match june.iter().find(|j| j.id == c.id) {
-            Some(j) => {
-                let (rho, cov) = community_crowns(j.median_rgb, &f, centre_doy);
+        let (rho, cov, per_pixel) = match (june.iter().find(|j| j.id == c.id), anchors[if is_needle(&f) { 0 } else { 1 }]) {
+            (Some(j), Some(class_anchor)) => {
+                // A closed community (NDVI cover 0.85 or more) anchors its own crowns.
+                let own = cover_from_ndvi(j.ndvi_p50);
+                let (a_rgb, a_cov) = if own >= CLOSED_COVER { (j.median_rgb, own) } else { class_anchor };
+                let rho = anchored_crowns(a_rgb, a_cov, &f, centre_doy);
+                let cov = unmix_cover(j.median_rgb, rho, &f, centre_doy);
                 let (gap, clamped) = reference_gap_with(j.median_rgb, rho, cov, &f, TABLE_LAT_DEG.to_radians(), centre_doy);
                 if cov > 0.0 && (clamped || !gap_plausible(gap)) {
                     eprintln!("trees-conifer stand: WARNING community {} ({}) cover {cov:.2}: gap reflectance {gap:?} outside {GAP_RANGE:?}", c.id, c.name);
@@ -138,7 +147,7 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
                 }
                 (rho, cov, 1.0)
             }
-            None => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
+            _ => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
         };
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];

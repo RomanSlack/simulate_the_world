@@ -465,58 +465,35 @@ pub fn pixel_cover(a: [f32; 3], t: &[f32; COVER_TABLE_N]) -> f32 {
     MAX_JUNE_COVER
 }
 
-/// Crown reflectance and median cover of a community from its June median colour: crowns keep
-/// the leaf optics' hue ([`crown_reflectance`]) times one brightness factor s in [0.5, 3]
-/// (bark, branches and litter seen through real crowns; broadleaf crowns are lighter), and
-/// (cover, s) minimise the squared relative gap error over r, g, b against the matrix
-/// (grid search, then the cover is re-unmixed at the chosen s). Below cover 0.05 s = 1.
-/// An exact per-channel fit was tried first and rejected: it made crowns g/r 12.
-pub fn community_crowns(a: [f32; 3], f: &Form, centre_doy: f32) -> ([f32; 3], f32) {
-    let leaf = crown_reflectance(f);
-    let err = |rho: [f32; 3], c: f32| -> f32 {
-        let (gap, _) = gap_unclamped(a, rho, c, f, centre_doy);
-        (0..3).map(|ch| (gap[ch] / OPEN_MATRIX_RGB[ch] - 1.0).powi(2)).sum()
-    };
-    let mut best = (f32::INFINITY, 1.0f32);
-    for i in 0..=50 {
-        let sc = 0.5 + 2.5 * i as f32 / 50.0;
-        let rho = leaf.map(|x| x * sc);
-        let c = unmix_cover(a, rho, f, centre_doy);
-        if c < 0.05 || !gap_plausible(gap_unclamped(a, rho, c, f, centre_doy).0) {
-            continue;
+/// Crown reflectance (rgb) anchored on a closed community's June median colour `anchor` at its
+/// cover `anchor_cover`: per channel, the reflectance for which the forward model
+/// ([`reference_albedo`]) reproduces the anchor. Anchors (trees-conifer-0018): mesic montane
+/// mixed conifer for needle-leaf forms, bigtooth maple ravine woodland for broadleaf ones, both
+/// over 97% of pixels at NDVI 0.5 or more; maple comes out lighter and yellower (June g/r 1.54
+/// vs 1.44). Leaf optics alone gave crowns red 0.02 and too little cover on bright green
+/// broadleaf slopes (vv014 at the solved pose, gallery 1029). Bisection in [0.005, 0.5].
+pub fn anchored_crowns(anchor: [f32; 3], anchor_cover: f32, f: &Form, centre_doy: f32) -> [f32; 3] {
+    let mut rho = crown_reflectance(f);
+    for ch in 0..3 {
+        let (mut lo, mut hi) = (0.005f32, 0.5f32);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            let mut r = rho;
+            r[ch] = mid;
+            if reference_albedo(anchor_cover, r, f, centre_doy)[ch] < anchor[ch] { lo = mid } else { hi = mid }
         }
-        let e = err(rho, c);
-        if e < best.0 {
-            best = (e, sc);
-        }
+        rho[ch] = 0.5 * (lo + hi);
     }
-    let rho = leaf.map(|x| x * best.1);
-    let c = unmix_cover(a, rho, f, centre_doy);
-    if c < 0.05 {
-        let c = unmix_cover(a, leaf, f, centre_doy);
-        return (leaf, c);
-    }
-    (rho, c)
+    rho
 }
 
-/// Unclamped rule-4 gap (rgb) at the reference for albedo `a`, crowns `rho` and cover `c`.
-fn gap_unclamped(a: [f32; 3], rho: [f32; 3], c: f32, f: &Form, centre_doy: f32) -> ([f32; 3], ()) {
-    let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
-    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
-    let tau = crown_transmittance(f);
-    let up = Vec3::Z;
-    let phi = clump_occupancy(c);
-    let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
-    let r0 = ref_light(z0);
-    let f0 = fractions(c_in, f, up, l0, up, up);
-    let rt0 = terrain_term(r0, l0, up, up);
-    (
-        std::array::from_fn(|ch| {
-            let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a[ch]);
-            (a[ch] * rt0 - phi * (rho[ch] * qc + tau[ch] * qt)) / (phi * qg + (1.0 - phi) * rt0).max(1e-6)
-        }),
-        (),
-    )
+/// NDVI cover ([`cover_from_ndvi`]) from which a community counts as closed and anchors its
+/// own crowns ([`anchored_crowns`]).
+pub const CLOSED_COVER: f32 = 0.85;
+
+/// Whether a form is needle-leaf (its crowns anchor on conifer, [`anchored_crowns`]).
+pub fn is_needle(f: &Form) -> bool {
+    f.leaf_r == NEEDLE_R
 }
 
 /// Whether a gap reflectance lies in [`GAP_RANGE`].
