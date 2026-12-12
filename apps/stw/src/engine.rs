@@ -669,16 +669,6 @@ impl Engine {
             }
             m
         });
-        let forest = if let Some(field) = forest_field {
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some());
-            if near_conifers.is_some() {
-                s.handover = Some(hand_slot.clone());
-            }
-            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
-            Some(s)
-        } else {
-            None
-        };
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
         let geology = if d.rock {
             let dir = stw_geology::RockField::default_dir();
@@ -694,6 +684,16 @@ impl Engine {
                     None
                 }
             }
+        } else {
+            None
+        };
+        let forest = if let Some(field) = forest_field {
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members));
+            if near_conifers.is_some() {
+                s.handover = Some(hand_slot.clone());
+            }
+            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
+            Some(s)
         } else {
             None
         };

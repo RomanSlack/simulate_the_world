@@ -1,3 +1,7 @@
+# Gallery 2026-12-12
+
+- `1001-trees-conifer-0021-vv014-path-floor.jpg`: **live engine** (L40S, v4 pages, `--forest`, fixed exposure `--exif 11,0.008,100`, solved vv014 pose) vs photo, two lower-slope crops. Left: engine. Middle: stand radiance set to zero (`STW_STAND_DEBUG=12`), so what remains over the forest is the aerial path radiance alone. Right: photo. The photo's darkest 1% in the band is L* 4.8 and neutral. The engine cannot go below its path floor (L* 10, b* -17), so its shade reads blue whatever the canopy does.
+- `1003-trees-conifer-0024-stand-on-rock-vv014.jpg`: **live engine** (L40S, v4 pages, `--rock --forest`, rock field v2 with rock1's rest class 1 from a9a5db1, solved vv014 pose, fixed exposure). Left: class 1 rest drawn as a ground stand (crowns over solved ground). Middle: trees-conifer-0024, where the stand on class 1 cells draws crowns over rock ground. Cover is solved so that crowns plus rock gaps average to geology's conifer canopy member, crowns are spread evenly (the lidar mask already places rock), and explicit crowns show at closed cover. Right: photo. Top: cliff band; bottom: 2x crop. Rule 4 holds (whole frame 0.986, lower band 0.955 of no-forest). The look changes little: the rest share and crown size, not the ground, dominate the gap to the photo.
 # 2026-12-12
 
 - `967-terrain-0023-spin-residency.png`: terrain-0023, live engine offscreen replay of `spin.txt` on the L40S (pages v4 warm, `--no-near-shadows`): terrain residency CPU ms and near-eye missing per frame, terrain-0021 (red, evicting 16k to 19k at once) vs terrain-0023 (blue, eviction spread over frames).
@@ -35,3 +39,4 @@
   - Bottom left: geology-0001 now, with sun-shaded cracks and joint blocks.
   - Bottom right: a temporary resolve edit (not committed) that draws rock over every rock cell, with the material off. The blotches and banding vanish.
   - Source: the class 1 rest composite (`e x rock + (1 - e) x crown` washes dark crowns to olive). forest1 fixes it on trees-conifer 0024. Band powers: `layers/geology/tools/vv014_spectrum.py`.
+- `1102-trees-conifer-0024-class1-crowns-over-rock-ab.jpg`: trees-conifer-0024, **live engine** (L40S), vv014 pose, upper west face at 2x zoom (nearest neighbour). Left: the old split composite on rest class 1, where crowns are diluted by the rock share and read as an olive tint. Right: ADR 0025 amendment 1, crowns and their shadows occluding the rock material, solved per pixel for the pixel's albedo. vv014: crop3 8.00 -> 8.93, shade 11.2 -> 12.3%, dark 0.112 -> 0.123.
