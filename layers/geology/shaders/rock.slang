@@ -410,8 +410,11 @@ void rock_main(uint3 id : SV_DispatchThreadID)
         float dj = F.cam_frac.y + dot(F.jac_j.xyz, p);
         key.yz = uint2(int2(F.cam_key.yz) + int2(floor(float2(di, dj))));
     }
-    float3 n = depth_normal(int2(px), p);
-    float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
+    // the normal only sets the footprint's grazing stretch: terrain's shading normal (ADR 0028)
+    // where drawn, the depth normal (four more depth reads) elsewhere
+    float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    float3 n = tn.w > 0.5 ? tn.xyz * 2.0 - 1.0 : depth_normal(int2(px), p);
+    float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))) / max(length(n), 1e-6), 0.25);
 
     // Field level: the finest whose cell is at least the footprint (cell 38 m at level 18).
     int lf = int(LEVEL_FINE) - int(floor(log2(max(fp / 38.0, 1.0))));
@@ -466,22 +469,29 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
         return;
     float4 rk = rock_in.Load(int3(int2(px), 0));
     uint lith = uint(rk.z * 255.0 + 0.5) & 15u;
-    if (F.mat_on.x == 0u || rk.w < 0.5 || rk.x <= 0.0 || lith != 2u) // quartzite-sandstone only
+    // Where rock_unmix is invalid (no field, or f = 0) no consumer reads the material, so
+    // those pixels are not stored at all (about a third of the pass's cost at vv014).
+    if (rk.w < 0.5 || rk.y <= 0.0)
+        return;
+    if (F.mat_on.x == 0u || rk.x <= 0.0 || lith != 2u) // quartzite-sandstone only
     {
         out_rock_albedo.Store(px, float4(1.0, 1.0, 1.0, 0.0));
         return;
     }
     float d = vis_depth.Load(int3(int2(px), 0));
     float3 p = rel_pos(px, d);
-    float3 n = depth_normal(int2(px), p);
     // the base under the quartzite normal is the normal terrain shaded with (ADR 0028), so
-    // the staircase and facets tilt the surface the resolve lights, not the mesh faces
+    // the staircase and facets tilt the surface the resolve lights, not the mesh faces; the
+    // depth normal (four more depth reads) only where terrain wrote none
     float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    float3 n;
     if (tn.w > 0.5)
     {
-        float3 ns = normalize(tn.xyz * 2.0 - 1.0);
-        n = dot(ns, n) < 0.0 ? -ns : ns;
+        n = normalize(tn.xyz * 2.0 - 1.0);
+        n = dot(n, p) > 0.0 ? -n : n; // facing the camera
     }
+    else
+        n = depth_normal(int2(px), p);
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
     rock_material(px, p, n, fp);
 }
