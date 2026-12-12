@@ -138,4 +138,11 @@
   - bottom right: |difference| x 8.
 
   The tails are 12 tuft heights long, capped at 3 m, 0.4 H deep. They follow the storm's two transport-weighted winds from KSLC: downwind 348 deg (0.46) and 110 deg (0.40). They come from a height map baked once per grass anchor and fade from 5 to 40 m like the drawn tufts. A first try that took the highest tuft per pixel from a narrow search window drew faceted creases; the baked, summed map is smooth.
-- `1478-rivers-0010-whitewater-run3-vs-run4.jpg`: live engine (`apps/stw --rivers`, L40S), Big Cottonwood Creek near the canyon mouth from 60 m. Left is run 3 (regular white step bands). Right is run 4: partial foam coverage over olive water, calibrated to 0.25 white (Dufficy 2024 fit, extrapolated to the late-June flow). Not yet right: the patches are hard-edged, flat white blobs, while the reference photo (bcc_hurley_2008-07, evaluation only, not in git) shows soft streaky foam with internal texture.
+- `2156-rivers-0010-whitewater-run3-vs-run4.jpg`: live engine (`apps/stw --rivers`, L40S), Big Cottonwood Creek near the canyon mouth from 60 m. Left is run 3 (regular white step bands). Right is run 4: partial foam coverage over olive water, calibrated to 0.25 white (Dufficy 2024 fit, extrapolated to the late-June flow). Not yet right: the patches are hard-edged, flat white blobs, while the reference photo (bcc_hurley_2008-07, evaluation only, not in git) shows soft streaky foam with internal texture.
+- `2157-rivers-0010-whitewater-run7-vs-run8.jpg`: live engine (`apps/stw --rivers`, L40S), the same Big Cottonwood view from 60 m.
+  - Left, run 7: tail foam drawn as the zero contour of the coarse noise octave, which reads as topographic lines.
+  - Right, run 8:
+    - soft, translucent foam, with albedo rising from 0.25 (thin) to 0.5 (dense);
+    - dense crests at the steps, with fingers trailing downstream;
+    - tails as lace on the fine octaves, replaced by its along-flow density where those octaves are below 2 px.
+  - Mean cover is unchanged (0.275 at BCC). The crests still form fairly regular bands across the channel.

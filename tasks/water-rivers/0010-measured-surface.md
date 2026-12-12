@@ -56,4 +56,11 @@ The literature pass is in `docs/research/creek-surface-optics.md` (2026-12-12). 
   - water.rivers 0.191 ms p99 (slice 0.2);
   - 40 degree pan d2 water 0.788;
   - grazing creek d2 2.297 with ell (0009 2.232). The +6% grazing shimmer is now +3%.
-- **Not done:** the look. Foam patches are hard-edged, flat white blobs. The reference shows soft streaky foam with internal texture, and translucent at the edges. Gallery 1478.
+- **Not done:** the look. Foam patches are hard-edged, flat white blobs. The reference shows soft streaky foam with internal texture, and translucent at the edges. Gallery 2156.
+- **Soft foam (runs 5 to 8, gallery 2157):**
+  - Foam is soft and translucent: an exp transfer with mean-keeping tables, and albedo 0.25 to 0.5 by cover. A prefiltered albedo weight keeps near and far within 2%.
+  - Tails are lace on the fine octaves, falling back to a density streak where those octaves are unresolved.
+  - Runs 5 to 7 drew the lace on the coarse octave from the 60 m view, which gave contour lines.
+  - Run 8: water.rivers 0.196 ms p99, pan water d2 0.817, grazing ell 2.287 (+2.5% vs 0009).
+  - Still open: crests are fairly regular bands across the channel.
+
