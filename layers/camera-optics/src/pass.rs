@@ -74,6 +74,10 @@ pub struct CameraObserver {
     /// In-camera sharpening (camera-optics-0015, `--sharpen A`): 3-tap [-a, 1 + 2a, -a] per axis
     /// after the lens PSF core. 0 = none.
     pub sharpen: f64,
+    /// JPEG round trip of the finished frame at this quality, 1 to 100 (camera-optics-0015,
+    /// `--jpeg Q`): 8 x 8 DCT, Annex K tables scaled by the IJG rule, 4:2:0 chroma. 0 = off.
+    /// Opt-in for scoring experiments, not a default.
+    pub jpeg_quality: f64,
     /// Camera-processed sensor noise (camera-optics-0015, `--noise-nr B|off`): the white
     /// per-photosite noise through the demosaic's 5-tap cross (0.5, 4 x 0.125) and the JPEG
     /// engine's chroma noise reduction, which keeps fraction B of the chroma noise. 0 = white,
@@ -302,6 +306,7 @@ impl CameraObserver {
             response: CameraResponse::StandIn,
             lateral_ca: [0.0; 2],
             chroma_sigma_px: 0.0,
+            jpeg_quality: 0.0,
             distortion: 0.0,
             veiling_glare: 0.0,
             sharpen: 0.0,
@@ -320,6 +325,7 @@ impl CameraObserver {
             veiling_glare: p.veiling_glare,
             sharpen: p.sharpen,
             noise_chroma: p.noise_chroma,
+            jpeg_quality: p.jpeg_quality,
             full_well_iso100: p.full_well_iso100,
             read_noise_e: p.read_noise_e,
             lens_vignetting: self.lens_vignetting.or(p.lens_falloff),
@@ -338,6 +344,7 @@ pub struct PhotoCamera {
     pub veiling_glare: f64,
     pub sharpen: f64,
     pub noise_chroma: f64,
+    pub jpeg_quality: f64,
     pub full_well_iso100: f64,
     pub read_noise_e: f64,
     /// Residual lens falloff of the camera's JPEG, lensfun `pa` k1, k2, k3 (r = 1 at the
@@ -354,14 +361,17 @@ impl PhotoCamera {
         veiling_glare: 0.0,
         sharpen: 0.0,
         noise_chroma: 0.0,
+        jpeg_quality: 0.0,
         full_well_iso100: 30_000.0,
         read_noise_e: 3.0,
         lens_falloff: None,
     };
     /// Measured on the reference photos (camera-optics-0015, `tools/photo_pairs.py`; README log):
-    /// - lens PSF core sigma 1.0 px: ridgeline 10-90% edge widths of 2.8 px (vv009) and 3.5 px
-    ///   (vv001 at 1920 px wide) against 1.4 px in the render, Gaussian sigma = width / 2.56,
-    ///   subtracted in quadrature (0.95 and 1.25 px);
+    /// - lens PSF core: **off** (lead, 2026-12-12). The measured target is sigma 1.0 px (ridgeline
+    ///   10-90% edge widths of 2.8 px on vv009 and 3.5 px on vv001 at 1920 px wide, against 1.4 px
+    ///   in the render; Gaussian sigma = width / 2.56, in quadrature: 0.95 and 1.25 px), but the
+    ///   terrain still lacks the photos' fine rock texture, and blurring it reads as blobby
+    ///   mountains (NIQE agrees). Turn it on (`--lens-psf 1`) once the content has that detail;
     /// - processed noise, chroma share 0.15: photo sky noise keeps 0.22 to 0.32 of its luma noise
     ///   in chroma (render 0.87 to 0.93; 0.47 to 0.51 with a share of 0.3, as blue sky has more
     ///   shot noise in B than in G) and falls 1.6 to 2.8 stops from mid to high frequencies
@@ -378,12 +388,13 @@ impl PhotoCamera {
     /// - no lateral CA (0 within 0.3 px at the corner on vv001, vv003, vv005, vv009, vv014: the
     ///   cameras correct it in the JPEG; the estimator recovers a synthetic 1.5 px), no sharpening, no extra glare: not found in the photos (see README log).
     pub const MEASURED: PhotoCamera = PhotoCamera {
-        lens_sigma_px: 1.0,
+        lens_sigma_px: 0.0,
         chroma_sigma_px: 1.5,
         lateral_ca: [0.0, 0.0],
         veiling_glare: 0.0,
         sharpen: 0.0,
         noise_chroma: 0.15,
+        jpeg_quality: 0.0,
         full_well_iso100: 30_000.0,
         read_noise_e: 3.0,
         lens_falloff: Some([-0.25, 0.0, 0.0]),
@@ -478,6 +489,7 @@ struct OpticsParams {
     engine: [f32; 4],
     grade: [f32; 4],
     glare_dims: [u32; 4],
+    jpeg_q: [[f32; 4]; 32],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -498,6 +510,25 @@ pub fn acuity_blur_px(la: f64, fov_y_deg: f64, height: u32) -> (f64, u32) {
 
 fn blur_radius(sigma: f64) -> (f64, u32) {
     if sigma < 0.3 { (sigma, 0) } else { (sigma, ((3.0 * sigma).ceil() as u32).min(24)) }
+}
+
+/// JPEG quantisers at quality `q` (1 to 100): the Annex K luma and chroma tables (ITU-T T.81,
+/// row order) scaled by the IJG rule (5000 / q below 50, else 200 - 2 q, percent), clamped to 1..255.
+pub fn jpeg_quantisers(q: f64) -> [[f32; 64]; 2] {
+    const L: [f32; 64] = [
+        16., 11., 10., 16., 24., 40., 51., 61., 12., 12., 14., 19., 26., 58., 60., 55., 14., 13., 16., 24., 40., 57., 69., 56., 14., 17., 22., 29., 51.,
+        87., 80., 62., 18., 22., 37., 56., 68., 109., 103., 77., 24., 35., 55., 64., 81., 104., 113., 92., 49., 64., 78., 87., 103., 121., 120., 101.,
+        72., 92., 95., 98., 112., 100., 103., 99.,
+    ];
+    const C: [f32; 64] = [
+        17., 18., 24., 47., 99., 99., 99., 99., 18., 21., 26., 66., 99., 99., 99., 99., 24., 26., 56., 99., 99., 99., 99., 99., 47., 66., 99., 99., 99.,
+        99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99., 99.,
+        99., 99., 99., 99., 99., 99.,
+    ];
+    let q = q.clamp(1.0, 100.0) as f32;
+    let sc = if q < 50.0 { 5000.0 / q } else { 200.0 - 2.0 * q };
+    let scale = |t: &[f32; 64]| t.map(|v| ((v * sc + 50.0) / 100.0).floor().clamp(1.0, 255.0));
+    [scale(&L), scale(&C)]
 }
 
 /// Glare grid size for a frame.
@@ -530,6 +561,14 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
             p.misc = [c.seed, r, 0, 0];
             p.scale = [(1.0 / pre_exposure) as f32, (KM_PHOTOPIC / c.settings.saturation_luminance()) as f32, sigma as f32, 0.0];
             p.grade[2] = if rc > 0 { c.chroma_sigma_px as f32 } else { 0.0 };
+            p.grade[3] = c.jpeg_quality.clamp(0.0, 100.0) as f32;
+            if c.jpeg_quality > 0.0 {
+                let [lq, cq] = jpeg_quantisers(c.jpeg_quality);
+                for k in 0..16 {
+                    p.jpeg_q[k] = [lq[4 * k], lq[4 * k + 1], lq[4 * k + 2], lq[4 * k + 3]];
+                    p.jpeg_q[16 + k] = [cq[4 * k], cq[4 * k + 1], cq[4 * k + 2], cq[4 * k + 3]];
+                }
+            }
             let glare = c.veiling_glare + look.extra_glare as f64;
             let distortion = if look.distortion != 0.0 { look.distortion as f64 } else { c.distortion };
             p.optic = [distortion as f32, c.lateral_ca[0] as f32, c.lateral_ca[1] as f32, glare.clamp(0.0, 0.5) as f32];
@@ -597,11 +636,13 @@ struct Shared {
     readback: Vec<(wgpu::Buffer, Arc<AtomicU8>, AtomicU64)>,
     /// Slot written by this frame's readback copy, mapped in `after_frame`.
     pending: Mutex<Option<usize>>,
-    pipelines: [wgpu::ComputePipeline; 6],
+    pipelines: [wgpu::ComputePipeline; 7],
     width: u32,
     height: u32,
     /// Veiling glare on this frame (camera with `veiling_glare` > 0): the glare passes dispatch.
     glare_on: std::sync::atomic::AtomicBool,
+    /// JPEG round trip on this frame: `jpeg` writes `color.display` in place of `finish`.
+    jpeg_on: std::sync::atomic::AtomicBool,
 }
 
 /// Owns the observer passes and the CPU side of metering.
@@ -626,7 +667,7 @@ impl CameraOptics {
                 cache: None,
             })
         };
-        let pipelines = [pipe("meter"), pipe("observe"), pipe("blur_h"), pipe("finish"), pipe("glare_down"), pipe("glare_conv")];
+        let pipelines = [pipe("meter"), pipe("observe"), pipe("blur_h"), pipe("finish"), pipe("glare_down"), pipe("glare_conv"), pipe("jpeg")];
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera_optics.params"),
             size: std::mem::size_of::<OpticsParams>() as u64,
@@ -692,8 +733,9 @@ impl CameraOptics {
             width,
             height,
             glare_on: std::sync::atomic::AtomicBool::new(false),
+            jpeg_on: std::sync::atomic::AtomicBool::new(false),
         });
-        for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::GlareDown, Stage::GlareConv, Stage::BlurH, Stage::Finish] {
+        for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::GlareDown, Stage::GlareConv, Stage::BlurH, Stage::Finish, Stage::Jpeg] {
             graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), bind: None }));
         }
         Self { shared, frame: 0 }
@@ -705,6 +747,7 @@ impl CameraOptics {
         self.frame = frame;
         let p = params(obs, view, pre_exposure, self.shared.width, self.shared.height, frame);
         self.shared.glare_on.store(p.dims[2] == 0 && p.optic[3] > 0.0, Ordering::SeqCst);
+        self.shared.jpeg_on.store(p.dims[2] == 0 && p.grade[3] > 0.0, Ordering::SeqCst);
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&p));
     }
 
@@ -754,6 +797,7 @@ enum Stage {
     GlareConv,
     BlurH,
     Finish,
+    Jpeg,
 }
 
 struct OpticsPass {
@@ -773,6 +817,7 @@ impl Pass for OpticsPass {
             Stage::GlareConv => ("camera_optics.glare_conv", PassKind::Compute, &[GLARE_LO], &[GLARE]),
             Stage::BlurH => ("camera_optics.blur_h", PassKind::Compute, &[LINEAR], &[BLUR_TMP]),
             Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP, GLARE], &[COLOR_DISPLAY]),
+            Stage::Jpeg => ("camera_optics.jpeg", PassKind::Compute, &[BLUR_TMP, GLARE], &[COLOR_DISPLAY]),
         };
         PassDesc { name, kind, reads, writes, max_dispatches: 1 }
     }
@@ -797,6 +842,8 @@ impl Pass for OpticsPass {
                 return;
             }
             Stage::GlareDown | Stage::GlareConv if !sh.glare_on.load(Ordering::SeqCst) => return,
+            Stage::Finish if sh.jpeg_on.load(Ordering::SeqCst) => return,
+            Stage::Jpeg if !sh.jpeg_on.load(Ordering::SeqCst) => return,
             _ => {}
         }
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
@@ -809,6 +856,7 @@ impl Pass for OpticsPass {
                 Stage::BlurH => (2, vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)]),
                 Stage::GlareDown => (4, vec![u, tv(7, LINEAR), tv(8, GLARE_LO)]),
                 Stage::GlareConv => (5, vec![u, tv(7, GLARE_LO), tv(8, GLARE)]),
+                Stage::Jpeg => (6, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(9, GLARE)]),
                 _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(9, GLARE)]),
             };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -824,11 +872,13 @@ impl Pass for OpticsPass {
             Stage::BlurH => 2,
             Stage::GlareDown => 4,
             Stage::GlareConv => 5,
+            Stage::Jpeg => 6,
             _ => 3,
         };
         let (gx, gy) = match self.stage {
             Stage::Meter => (16, 16),
             Stage::GlareDown | Stage::GlareConv => (1, 1), // one workgroup per glare texel
+            Stage::Jpeg => (16, 16),                         // one workgroup per 16 x 16 MCU
             _ => (8, 8),
         };
         let (w, h) = match self.stage {
@@ -894,10 +944,20 @@ mod tests {
         assert_eq!((p.sensor[2], p.lens[3]), (1.0, 0.0)); // cos^4 as before
         // the measured camera: blur, processed noise, cos^6, glare passes off
         let m = params(&Observer::Camera(CameraObserver { vignetting: false, ..CameraObserver::new(s) }.with_photo_signature(&PhotoCamera::MEASURED)), &view, 1.0, 1920, 1080, 7);
-        assert_eq!((m.misc[1], m.scale[2], m.grade[2], m.engine[1], m.lens, m.optic[3]), (5, 1.0, 1.5, 0.15, [-0.25, 0.0, 0.0, 1.0], 0.0));
+        assert_eq!((m.misc[1], m.scale[2], m.grade[2], m.grade[3], m.engine[1], m.lens, m.optic[3]), (5, 0.0, 1.5, 0.0, 0.15, [-0.25, 0.0, 0.0, 1.0], 0.0));
         // the photo look adds glare, clarity (one more tap), its lens falloff and distortion
         let l = params(&Observer::Camera(CameraObserver { look: Some(Look::PHOTO), ..CameraObserver::new(s) }), &view, 1.0, 1920, 1080, 7);
         assert!(l.optic[3] > 0.0 && l.optic[0] < 0.0 && l.misc[1] == 1 && l.lens[3] == 1.0 && l.grade[1] == 1.05);
+    }
+
+    /// IJG scaling: quality 50 is the Annex K table itself, 100 is all ones, 90 is 0.2 of it.
+    #[test]
+    fn jpeg_quantisers_follow_ijg_scaling() {
+        let [l50, c50] = jpeg_quantisers(50.0);
+        assert_eq!((l50[0], l50[63], c50[0], c50[63]), (16.0, 99.0, 17.0, 99.0));
+        assert!(jpeg_quantisers(100.0).iter().all(|t| t.iter().all(|&v| v == 1.0)));
+        let [l90, _] = jpeg_quantisers(90.0);
+        assert_eq!((l90[0], l90[1], l90[63]), (3.0, 2.0, 20.0));
     }
 
     #[test]

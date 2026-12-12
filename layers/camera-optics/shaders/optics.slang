@@ -23,8 +23,9 @@ struct OpticsParams
     // camera-optics-0015 (camera only; all zero = off, byte-identical to before)
     float4 optic;    // x radial distortion k1 (r = 1 at the half-diagonal), y R and z B magnification vs G (lateral CA), w veiling glare fraction
     float4 engine;   // x in-camera sharpening amount (per axis, 3-tap), y camera-processed noise: chroma share kept (0 = white per-channel noise), z glare kernel normalisation, w glare core radius (low-res texels)
-    float4 grade;    // x, y look grade choices (misc.w = 1): split-tone strength, saturation after the curve; z camera chroma PSF sigma px (0 = chroma as luma), w unused
+    float4 grade;    // x, y look grade choices (misc.w = 1): split-tone strength, saturation after the curve; z camera chroma PSF sigma px (0 = chroma as luma), w JPEG quality (jpeg pass)
     uint4 glare_dims; // xy low-res glare grid size, z downsample factor, w unused
+    float4 jpeg_q[32]; // JPEG quantisers (jpeg pass): [0, 16) luma, [16, 32) chroma, row order (v, u), 4 per float4
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -497,12 +498,11 @@ void blur_h(uint3 id : SV_DispatchThreadID)
     blur_dst.Store(id.xy, float4(blur_line(int2(id.xy), int2(1, 0)), 1.0));
 }
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void finish(uint3 id : SV_DispatchThreadID)
+// The display value of one pixel (sRGB-encoded, 0..1): camera or eye. `finish` stores it; the
+// JPEG pass (camera-optics-0015) computes it for a whole 16 x 16 block first.
+float3 finish_pixel(uint2 idxy)
 {
-    if (any(id.xy >= P.dims.xy))
-        return;
+    uint3 id = uint3(idxy, 0u);
     float3 c = blur_line(int2(id.xy), int2(0, 1));
     if (P.dims.z == 0u)
     {
@@ -534,8 +534,7 @@ void finish(uint3 id : SV_DispatchThreadID)
                 float3 u2 = float3(float(g & 1023u), float((g >> 10) & 1023u), float((g >> 20) & 1023u));
                 s += (u1 - u2) * (1.0 / (1023.0 * 255.0));
             }
-            display_out.Store(id.xy, float4(saturate(s), 1.0));
-            return;
+            return saturate(s);
         }
         if (P.sensor.w > 1.5)
         {
@@ -548,8 +547,7 @@ void finish(uint3 id : SV_DispatchThreadID)
             y = max(yl + (phone ? PHONE_SATURATION : CAMERA_SATURATION) * (y - yl), 0.0);
             if (P.wb.w > 0.5)
                 y = shadow_chroma(y);
-            display_out.Store(id.xy, float4(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b), 1.0));
-            return;
+            return float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
         }
         c = min(e / fwc, 1.0); // clip at saturation
         // Standard camera response (stand-in for a measured curve, README): a shoulder
@@ -570,8 +568,7 @@ void finish(uint3 id : SV_DispatchThreadID)
                 float3 y = shadow_chroma(float3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b)));
                 c = float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
             }
-            display_out.Store(id.xy, float4(c, 1.0));
-            return;
+            return c;
         }
         c = (1.0 - exp(-1.4 * max(c, 0.0))) / (1.0 - exp(-1.4));
         if (P.wb.w > 0.5)
@@ -590,5 +587,120 @@ void finish(uint3 id : SV_DispatchThreadID)
             c *= yc / y;
         }
     }
-    display_out.Store(id.xy, float4(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b), 1.0));
+    return float3(srgb_encode(c.r), srgb_encode(c.g), srgb_encode(c.b));
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void finish(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= P.dims.xy))
+        return;
+    display_out.Store(id.xy, float4(finish_pixel(id.xy), 1.0));
+}
+
+// ---------------------------------------------------------------------------------
+// camera_optics.jpeg (camera-optics-0015, `--jpeg Q`, opt-in for scoring experiments): a baseline
+// JPEG round trip of the finished frame in place of `finish`. One workgroup per 16 x 16 MCU: the
+// finished pixels (edge pixels replicated, as encoders pad), JFIF YCbCr, 4:2:0 chroma (2 x 2
+// mean), 8 x 8 DCT-II, quantisation with the Annex K tables scaled to quality Q (IJG rule), inverse
+// DCT, chroma upsampled by replication, back to RGB and 8 bits. Not libjpeg's exact rounding or
+// its triangle chroma upsampling; the block grid, coefficient loss and chroma softness are kept.
+
+groupshared float jp_y[16][16];
+groupshared float jp_c[2][8][8];
+groupshared float jp_cos[8][8];   // C[u][x] = a(u) cos((2x + 1) u pi / 16)
+groupshared float jp_q[2][8][8];  // quantiser, [0] luma, [1] chroma, [v][u]
+groupshared float jp_t[6][8][8];  // separable DCT scratch per block: 4 luma, Cb, Cr
+groupshared float jp_f[6][8][8];
+
+// Block b's sample (y, x): b 0..3 the luma quadrants, 4 Cb, 5 Cr (level-shifted by -128).
+float jpeg_sample(uint b, uint y, uint x)
+{
+    if (b < 4u)
+        return jp_y[(b >> 1) * 8u + y][(b & 1u) * 8u + x];
+    return jp_c[b - 4u][y][x];
+}
+
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void jpeg(uint3 g : SV_GroupID, uint3 l : SV_GroupThreadID, uint gi : SV_GroupIndex)
+{
+    uint2 px = g.xy * 16u + l.xy;
+    float3 rgb = 255.0 * finish_pixel(min(px, P.dims.xy - 1u));
+    float yy = 0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b;
+    jp_y[l.y][l.x] = yy - 128.0;
+    // chroma of this pixel, kept in registers until the 2 x 2 means
+    float cb = -0.168736 * rgb.r - 0.331264 * rgb.g + 0.5 * rgb.b;
+    float cr = 0.5 * rgb.r - 0.418688 * rgb.g - 0.081312 * rgb.b;
+    if (gi < 64u)
+    {
+        uint u = gi >> 3, x = gi & 7u;
+        jp_cos[u][x] = (u == 0u ? 0.35355339 : 0.5) * cos(float((2u * x + 1u) * u) * 0.19634954);
+        // quantisers from the CPU (pass.rs jpeg_quantisers: Annex K tables, IJG quality scaling);
+        // static const tables here were copied per thread (1.96 ms for the pass)
+        jp_q[0][u][x] = P.jpeg_q[gi >> 2][gi & 3u];
+        jp_q[1][u][x] = P.jpeg_q[16u + (gi >> 2)][gi & 3u];
+    }
+    GroupMemoryBarrierWithGroupSync();
+    // 4:2:0: the 2 x 2 mean of chroma, the four quadrant values parked in jp_t[0..3] and jp_f[0..3]
+    jp_t[(l.y & 1u) * 2u + (l.x & 1u)][l.y >> 1][l.x >> 1] = cb;
+    jp_f[(l.y & 1u) * 2u + (l.x & 1u)][l.y >> 1][l.x >> 1] = cr;
+    GroupMemoryBarrierWithGroupSync();
+    if (gi < 64u)
+    {
+        uint y = gi >> 3, x = gi & 7u;
+        jp_c[0][y][x] = 0.25 * (jp_t[0][y][x] + jp_t[1][y][x] + jp_t[2][y][x] + jp_t[3][y][x]);
+        jp_c[1][y][x] = 0.25 * (jp_f[0][y][x] + jp_f[1][y][x] + jp_f[2][y][x] + jp_f[3][y][x]);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    // forward DCT, rows: t[b][y][u] = sum_x s[b][y][x] C[u][x]   (384 outputs over 256 threads)
+    for (uint k = gi; k < 384u; k += 256u)
+    {
+        uint b = k >> 6, y = (k >> 3) & 7u, u = k & 7u;
+        float a = 0.0;
+        for (uint x = 0u; x < 8u; x++)
+            a += jpeg_sample(b, y, x) * jp_cos[u][x];
+        jp_t[b][y][u] = a;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    // columns, quantise: f[b][v][u] = round(sum_y t[b][y][u] C[v][y] / Q) Q
+    for (uint k = gi; k < 384u; k += 256u)
+    {
+        uint b = k >> 6, v = (k >> 3) & 7u, u = k & 7u;
+        float a = 0.0;
+        for (uint y = 0u; y < 8u; y++)
+            a += jp_t[b][y][u] * jp_cos[v][y];
+        float q = jp_q[b < 4u ? 0 : 1][v][u];
+        jp_f[b][v][u] = round(a / q) * q;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    // inverse, rows: t[b][v][x] = sum_u f[b][v][u] C[u][x]
+    for (uint k = gi; k < 384u; k += 256u)
+    {
+        uint b = k >> 6, v = (k >> 3) & 7u, x = k & 7u;
+        float a = 0.0;
+        for (uint u = 0u; u < 8u; u++)
+            a += jp_f[b][v][u] * jp_cos[u][x];
+        jp_t[b][v][x] = a;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    // columns: s[b][y][x] = sum_v t[b][v][x] C[v][y], back into the sample arrays
+    for (uint k = gi; k < 384u; k += 256u)
+    {
+        uint b = k >> 6, y = (k >> 3) & 7u, x = k & 7u;
+        float a = 0.0;
+        for (uint v = 0u; v < 8u; v++)
+            a += jp_t[b][v][x] * jp_cos[v][y];
+        jp_f[b][y][x] = a; // jp_f reused as the decoded samples
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(px >= P.dims.xy))
+        return;
+    uint b = (l.y >> 3) * 2u + (l.x >> 3);
+    float Y = jp_f[b][l.y & 7u][l.x & 7u] + 128.0;
+    float Cb = jp_f[4][l.y >> 1][l.x >> 1];
+    float Cr = jp_f[5][l.y >> 1][l.x >> 1];
+    float3 o = float3(Y + 1.402 * Cr, Y - 0.344136 * Cb - 0.714136 * Cr, Y + 1.772 * Cb);
+    display_out.Store(px, float4(saturate(round(o) / 255.0), 1.0));
 }

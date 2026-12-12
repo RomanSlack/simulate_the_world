@@ -16,7 +16,7 @@
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|photo]
-//!     [--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
+//!     [--clean-camera] [--lens-psf SIGMA|off] [--chroma-psf SIGMA|off] [--jpeg Q|off] [--lateral-ca R,B|off] [--glare G|off] [--sharpen A|off]
 //!     [--noise-nr B|off] [--lens-falloff K1|off]  (camera-optics-0015: the camera's photo signature, on by default;
 //!     `--clean-camera` turns it off for camera-neutral photo scoring, ADR 0035. `--look photo`:
 //!     a photographer's grade for shots to post, never scored)
@@ -637,6 +637,9 @@ impl Run {
         };
         if let Some(v) = num("--lens-psf") {
             engine.exposure.photo.lens_sigma_px = v[0];
+        }
+        if let Some(v) = num("--jpeg") {
+            engine.exposure.photo.jpeg_quality = v[0];
         }
         if let Some(v) = num("--chroma-psf") {
             engine.exposure.photo.chroma_sigma_px = v[0];
