@@ -2,10 +2,10 @@
 id: ocean-0005
 layer: ocean
 title: "water.surface pass at M2: the statistical ocean on the geoid inside The Dive"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-lakes
+branch: water-lakes/0003-water-bodies-and-surface-pass
+claimed_at: 2026-12-12
 depends: [ocean-0002, ocean-0003, ocean-0004, render-core-0002]
 metric: pass.water
 ---
