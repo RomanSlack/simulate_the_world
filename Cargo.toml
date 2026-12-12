@@ -12,6 +12,7 @@ members = [
     "layers/ecology",
     "layers/flight-camera",
     "layers/lighting-gi",
+    "layers/materials",
     "layers/ocean",
     "layers/planet-shape",
     "layers/procgen-core",

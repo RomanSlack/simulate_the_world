@@ -145,6 +145,9 @@ impl DiveScene {
             clouds: flags.clouds,
             albedo: true,
             micro: flags.micro,
+            snow: None,
+            materials: None,
+            pvt: Default::default(),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);

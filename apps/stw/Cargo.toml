@@ -38,6 +38,8 @@ stw-clouds = { path = "../../layers/clouds" }
 stw-terrain-micro = { path = "../../layers/terrain-micro" }
 # Measured snow cover for the world date (snow-ice-0001), behind --snow.
 stw-snow-ice = { path = "../../layers/snow-ice" }
+# Surface detail (materials-0002 spike, ADR 0018), behind --materials.
+stw-materials = { path = "../../layers/materials" }
 
 [lints]
 workspace = true

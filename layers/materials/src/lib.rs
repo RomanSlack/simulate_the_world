@@ -1,0 +1,947 @@
+//! `stw-materials`: procedural surface detail (materials-0002 spike of ADR 0018).
+//!
+//! Spec: `layers/materials/README.md`. One material ("talus regolith v0") evaluated two
+//! ways so they can be compared on cost, pops and determinism:
+//!
+//! - [`Mode::Analytic`]: every octave per pixel, band-limited by the footprint (no state).
+//! - [`Mode::Pvt`]: albedo octaves baked into a page cache (ADR 0018's procedural
+//!   virtual texture): 2D pages on a region's tangent plane, one window of pages per
+//!   level around the camera, a feedback buffer read back 1 to 3 frames late, a bake
+//!   budget in pages per frame, coarser levels as fallback. Relief stays analytic.
+//!
+//! The GPU twin is `shaders/materials.slang`; [`Material::eval`] is the CPU twin (same
+//! f32 noise as procgen-core's shader).
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DMat3, DVec3};
+use stw_core_coords::{CameraState, view_proj_rte_f64};
+use stw_planet_shape::{ecef_to_geodetic, geodetic_to_ecef, normal_from_geodetic};
+use stw_procgen_core::LayerSeed;
+use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3, split_metres};
+use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/materials.spv"));
+
+pub const LAYER_ID: u16 = stw_procgen_core::layer_id("materials").unwrap();
+/// Generator version: changing the material function re-rolls its look.
+pub const GENERATOR_VERSION: u32 = 1;
+/// Same world as terrain (`stw_terrain::height::WORLD_SEED`, "STW_NP01").
+pub const WORLD_SEED: u64 = 0x5354_575f_4e50_3031;
+
+pub const DETAIL_PASS: &str = "materials.detail";
+pub const BAKE_PASS: &str = "materials.bake";
+pub const FEEDBACK_PASS: &str = "materials.feedback";
+/// Rgba16Float: rgb albedo ratio (mean 1), a roughness.
+pub const ALBEDO: ResourceId = ResourceId::Shared("materials.albedo");
+/// Rgba16Float: xyz shading normal (ECEF, unit), w 1 where detail was evaluated.
+pub const NORMAL: ResourceId = ResourceId::Shared("materials.normal");
+/// The page cache (PVT mode only).
+pub const ATLAS: ResourceId = ResourceId::Shared("materials.atlas");
+
+/// Finest and coarsest octave (`gnoise3` w: cell 2^w lattice units of 2^-8 m), 7.8 mm to 32 m.
+pub const W_MIN: u32 = 1;
+pub const W_MAX: u32 = 13;
+const MAX_OCT: usize = 16;
+const MAX_LEVELS: usize = 24;
+const STREAM_ALBEDO: u32 = 0;
+const STREAM_RELIEF: u32 = 1;
+/// The shader's warm (iron-oxide) colour direction: zero-mean octaves along it shift hue.
+pub const WARM: [f32; 3] = [0.5, 0.15, -0.45];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Analytic,
+    Pvt,
+}
+
+/// One octave of the material.
+#[derive(Clone, Copy, Debug)]
+pub struct OctDef {
+    pub w: u32,
+    /// Standard deviation this octave adds to the luminance ratio (zero mean).
+    pub albedo_std: f32,
+    /// Standard deviation along `WARM`.
+    pub warm_std: f32,
+    /// RMS tangential slope (rad) this octave's relief adds where fully weighted.
+    pub slope_rms: f32,
+}
+
+/// "Talus regolith v0": every number here is an UNVERIFIED estimate until materials-0006
+/// measures the talus photos (README, Open question 3).
+#[derive(Clone, Debug)]
+pub struct Material {
+    pub octaves: Vec<OctDef>,
+    /// Measured on the CPU noise: std of `gnoise3`'s value and RMS of its per-cell
+    /// tangential gradient magnitude (2 of 3 components).
+    pub noise_std: f32,
+    pub grad_rms_t: f32,
+    /// Relief from octaves whose cell is between 2 and `relief_out.1` footprints, faded
+    /// out from `relief_out.0` (the terrain mesh carries coarser relief).
+    pub relief_out: (f32, f32),
+    pub base_rough: f32,
+    seeds_a: Vec<OctaveSeed3>,
+    seeds_r: Vec<OctaveSeed3>,
+}
+
+impl Material {
+    pub fn talus_regolith() -> Self {
+        let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
+        let octaves: Vec<OctDef> = (W_MIN..=W_MAX)
+            .map(|w| {
+                let cell = (1u64 << w) as f32 / 256.0;
+                // Albedo: patches of rock and soil mixture at 4 to 32 m, block-scale at
+                // 12 cm to 2 m, grains and crumbs below; total std about 0.25.
+                let albedo_std = if w >= 10 {
+                    0.08
+                } else if w >= 5 {
+                    0.07
+                } else {
+                    0.06
+                };
+                let warm_std = if w % 3 == 0 { 0.03 } else { 0.0 };
+                // Relief: self-affine, H 0.8 (Brown and Scholz 1985): slope ~ cell^(H - 1),
+                // 0.15 rad at the 7.8 mm octave.
+                let slope_rms = 0.15 * (cell / 0.0078125).powf(-0.2);
+                OctDef { w, albedo_std, warm_std, slope_rms }
+            })
+            .collect();
+        let (noise_std, grad_rms_t) = noise_stats();
+        Material {
+            seeds_a: octaves.iter().map(|o| octave_seed3(&ls, o.w, STREAM_ALBEDO)).collect(),
+            seeds_r: octaves.iter().map(|o| octave_seed3(&ls, o.w, STREAM_RELIEF)).collect(),
+            octaves,
+            noise_std,
+            grad_rms_t,
+            relief_out: (16.0, 32.0),
+            base_rough: 0.6,
+        }
+    }
+
+    /// GPU octave table (`Oct` in the shader).
+    pub fn gpu_octaves(&self) -> Vec<GpuOct> {
+        self.octaves
+            .iter()
+            .zip(self.seeds_a.iter().zip(&self.seeds_r))
+            .map(|(o, (sa, sr))| GpuOct {
+                amp: [o.albedo_std / self.noise_std, o.warm_std / self.noise_std, o.slope_rms / self.grad_rms_t, o.slope_rms],
+                sa: [sa.s[0], sa.s[1], sa.s[2], o.w],
+                oa: [sa.off.0[0], sa.off.0[1], sa.off.0[2], 0],
+                sr: [sr.s[0], sr.s[1], sr.s[2], 0],
+                orl: [sr.off.0[0], sr.off.0[1], sr.off.0[2], 0],
+            })
+            .collect()
+    }
+
+    /// CPU twin of the shader's `mat_eval` (analytic, relief on) at lattice point `q`
+    /// with footprint `f` (m): (albedo ratio before compensation and clamp, slope per m
+    /// in ECEF axes, sigma^2, roughness).
+    pub fn eval(&self, q: &LatticePoint3, f: f32) -> MatSample {
+        let g = self.gpu_octaves();
+        let mut lum = 0.0f32;
+        let mut warm = 0.0f32;
+        let mut s = [0.0f32; 3];
+        let mut sig2 = 0.0f32;
+        let mut omit2 = 0.0f32;
+        for (k, o) in g.iter().enumerate() {
+            let w = o.sa[3];
+            let cell = (1u32 << w) as f32 * (1.0 / 256.0);
+            let r = cell / f;
+            let wt = smooth01(2.0, 4.0, r);
+            let wr = wt * (1.0 - smooth01(self.relief_out.0, self.relief_out.1, r));
+            omit2 += (1.0 - wt) * (1.0 - wt) * o.amp[3] * o.amp[3];
+            if wt > 0.0 {
+                let v = gnoise3(q, w, &self.seeds_a[k]).v;
+                lum += wt * o.amp[0] * v;
+                warm += wt * o.amp[1] * v;
+            }
+            if wr > 0.0 {
+                let n = gnoise3(q, w, &self.seeds_r[k]);
+                let h = o.amp[2] * cell;
+                for (sc, d) in s.iter_mut().zip(n.d) {
+                    *sc += (wr * h * 256.0) * d;
+                }
+                sig2 += wr * wr * o.amp[3] * o.amp[3];
+            }
+        }
+        MatSample {
+            ratio: std::array::from_fn(|c| 1.0 + lum + WARM[c] * warm),
+            slope: s,
+            sigma2: sig2,
+            rough: (self.base_rough * self.base_rough + omit2).sqrt(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MatSample {
+    pub ratio: [f32; 3],
+    pub slope: [f32; 3],
+    pub sigma2: f32,
+    pub rough: f32,
+}
+
+fn smooth01(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Std of `gnoise3`'s value and RMS per-cell tangential gradient magnitude, on 16,384
+/// fixed points of octave 8 (the noise is scale-invariant in cells).
+pub fn noise_stats() -> (f32, f32) {
+    let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
+    let s = octave_seed3(&ls, 8, 99);
+    let (mut v2, mut g2, mut vm) = (0.0f64, 0.0f64, 0.0f64);
+    let n = 16_384u32;
+    for i in 0..n {
+        let h = stw_procgen_core::pcg4d([i, 0x51ed_270b, 7, 11]);
+        let p = LatticePoint3 { p: [(h[0] >> 8) as i32, (h[1] >> 8) as i32, (h[2] >> 8) as i32], sub: [0.5, 0.25, 0.75] };
+        let x = gnoise3(&p, 8, &s);
+        vm += x.v as f64;
+        v2 += (x.v as f64).powi(2);
+        // per cell: d per finest unit x 2^8
+        g2 += x.d.iter().map(|d| (*d as f64 * 256.0).powi(2)).sum::<f64>();
+    }
+    let n = n as f64;
+    let var = v2 / n - (vm / n).powi(2);
+    (var.sqrt() as f32, (g2 / n * 2.0 / 3.0).sqrt() as f32)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct GpuOct {
+    pub amp: [f32; 4],
+    pub sa: [u32; 4],
+    pub oa: [u32; 4],
+    pub sr: [u32; 4],
+    pub orl: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct MatFrame {
+    pub inv_view_proj: [[f32; 4]; 4],
+    pub cam: [i32; 4],
+    pub cam_sub: [f32; 4],
+    pub lod: [f32; 4],
+    pub relief: [f32; 4],
+    pub dims: [u32; 4],
+    pub east: [f32; 4],
+    pub north: [f32; 4],
+    pub cam_plane: [f32; 4],
+    pub pvt: [i32; 4],
+    pub lvl_page: [[i32; 4]; MAX_LEVELS],
+    pub lvl_frac: [[f32; 4]; MAX_LEVELS],
+}
+
+/// Page-cache configuration.
+#[derive(Clone, Copy, Debug)]
+pub struct PvtConfig {
+    /// Finest texel (m).
+    pub t0: f64,
+    pub levels: usize,
+    /// Texels per page side (each page carries one more texel of border).
+    pub page: u32,
+    /// Pages per window side, per level.
+    pub window: u32,
+    pub atlas_px: u32,
+    /// Pages baked per frame at most.
+    pub budget: usize,
+}
+
+impl Default for PvtConfig {
+    fn default() -> Self {
+        // t0 = 1/512 m: the 7.8 mm octave is fully weighted at 4 texels.
+        PvtConfig { t0: 1.0 / 512.0, levels: 14, page: 64, window: 32, atlas_px: 4096, budget: 64 }
+    }
+}
+
+impl PvtConfig {
+    pub fn per_row(&self) -> u32 {
+        self.atlas_px / (self.page + 1)
+    }
+    pub fn slots(&self) -> u32 {
+        self.per_row() * self.per_row()
+    }
+    pub fn entries(&self) -> usize {
+        self.levels * (self.window * self.window) as usize
+    }
+}
+
+/// The cache region: a planet-fixed tangent plane (0.25 deg cells, as terrain-micro).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub index: [i32; 2],
+    pub anchor: DVec3,
+    /// Columns east, north, up (ECEF).
+    pub basis: DMat3,
+}
+
+impl Region {
+    pub const DEG: f64 = 0.25;
+    pub fn of(p: DVec3) -> Self {
+        let (lat, lon, _) = ecef_to_geodetic(p);
+        let index = [(lat.to_degrees() / Self::DEG).floor() as i32, (lon.to_degrees() / Self::DEG).floor() as i32];
+        let (la, lo) = (((index[0] as f64 + 0.5) * Self::DEG).to_radians(), ((index[1] as f64 + 0.5) * Self::DEG).to_radians());
+        let up = normal_from_geodetic(la, lo);
+        let east = DVec3::new(-lo.sin(), lo.cos(), 0.0);
+        let north = up.cross(east);
+        Region { index, anchor: geodetic_to_ecef(la, lo, 0.0), basis: DMat3::from_cols(east, north, up) }
+    }
+    pub fn local(&self, p: DVec3) -> DVec3 {
+        self.basis.transpose() * (p - self.anchor)
+    }
+}
+
+/// Per-frame statistics of the cache.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PvtStats {
+    pub baked: usize,
+    pub queued: usize,
+    pub resident: usize,
+    pub requested: usize,
+    pub evicted: usize,
+    pub atlas_full: usize,
+}
+
+struct Ring {
+    bufs: Vec<(wgpu::Buffer, Arc<AtomicU8>)>,
+    pending: Cell<Option<usize>>,
+}
+const FREE: u8 = 0;
+const COPIED: u8 = 1;
+const MAPPING: u8 = 2;
+const READY: u8 = 3;
+
+/// CPU side of the cache: residency, window, bake queue.
+struct PvtState {
+    cfg: PvtConfig,
+    region: Option<Region>,
+    /// slot + 1 per entry (0: empty), and which page it holds.
+    table: Vec<u32>,
+    held: Vec<Option<(usize, i64, i64)>>,
+    free: Vec<u32>,
+    origin: Vec<[i64; 2]>,
+    queue: BTreeSet<(std::cmp::Reverse<usize>, u64, i64, i64)>,
+    queued: HashSet<(usize, i64, i64)>,
+    jobs: Vec<[i32; 4]>,
+    stats: PvtStats,
+    seq: u64,
+    /// Frame each entry's page was last wanted (by a pixel or as an ancestor): LRU.
+    last_used: Vec<u64>,
+    frame: u64,
+}
+
+impl PvtState {
+    fn new(cfg: PvtConfig) -> Self {
+        PvtState {
+            cfg,
+            region: None,
+            table: vec![0; cfg.entries()],
+            held: vec![None; cfg.entries()],
+            free: (0..cfg.slots()).rev().collect(),
+            origin: vec![[0, 0]; cfg.levels],
+            queue: BTreeSet::new(),
+            queued: HashSet::new(),
+            jobs: Vec::new(),
+            stats: PvtStats::default(),
+            seq: 0,
+            last_used: vec![0; cfg.entries()],
+            frame: 0,
+        }
+    }
+
+    fn index(&self, l: usize, px: i64, py: i64) -> usize {
+        let w = self.cfg.window as i64;
+        l * (w * w) as usize + (py.rem_euclid(w) * w + px.rem_euclid(w)) as usize
+    }
+
+    fn in_window(&self, l: usize, px: i64, py: i64) -> bool {
+        let o = self.origin[l];
+        let w = self.cfg.window as i64;
+        (0..w).contains(&(px - o[0])) && (0..w).contains(&(py - o[1]))
+    }
+
+    fn resident(&self, l: usize, px: i64, py: i64) -> bool {
+        let i = self.index(l, px, py);
+        self.held[i] == Some((l, px, py))
+    }
+
+    fn clear(&mut self) {
+        self.table.iter_mut().for_each(|e| *e = 0);
+        self.held.iter_mut().for_each(|h| *h = None);
+        self.free = (0..self.cfg.slots()).rev().collect();
+        self.queue.clear();
+        self.queued.clear();
+    }
+
+    /// Moves the windows to the camera; evicts pages that left them.
+    fn set_windows(&mut self, origins: &[[i64; 2]]) {
+        self.origin.copy_from_slice(origins);
+        let mut evicted = 0;
+        for i in 0..self.held.len() {
+            if let Some((l, px, py)) = self.held[i]
+                && !self.in_window(l, px, py)
+            {
+                self.free.push(self.table[i] - 1);
+                self.table[i] = 0;
+                self.held[i] = None;
+                evicted += 1;
+            }
+        }
+        self.stats.evicted = evicted;
+    }
+
+    fn enqueue(&mut self, l: usize, px: i64, py: i64) {
+        // the page and its coarser ancestors (fallback chain)
+        let (mut l, mut px, mut py) = (l, px, py);
+        while l < self.cfg.levels {
+            if self.in_window(l, px, py) && self.resident(l, px, py) {
+                let i = self.index(l, px, py);
+                self.last_used[i] = self.frame;
+            }
+            if self.in_window(l, px, py) && !self.resident(l, px, py) && self.queued.insert((l, px, py)) {
+                self.seq += 1;
+                self.queue.insert((std::cmp::Reverse(l), self.seq, px, py));
+            }
+            l += 1;
+            px = px.div_euclid(2);
+            py = py.div_euclid(2);
+        }
+    }
+
+    /// Takes up to `budget` pages: coarse levels first, then in request order.
+    fn take_jobs(&mut self) {
+        self.jobs.clear();
+        let mut full = 0;
+        // LRU victims: resident pages not wanted for at least 8 frames, oldest first
+        let mut victims: Vec<(u64, usize)> = if self.queue.is_empty() || self.free.len() >= self.cfg.budget {
+            Vec::new()
+        } else {
+            let mut v: Vec<(u64, usize)> =
+                self.held.iter().enumerate().filter(|(i, h)| h.is_some() && self.last_used[*i] + 8 <= self.frame).map(|(i, _)| (self.last_used[i], i)).collect();
+            v.sort_unstable_by(|a, b| b.cmp(a)); // pop() takes the oldest
+            v
+        };
+        while self.jobs.len() < self.cfg.budget {
+            let Some(k) = self.queue.pop_first() else { break };
+            let (l, px, py) = (k.0.0, k.2, k.3);
+            self.queued.remove(&(l, px, py));
+            if !self.in_window(l, px, py) || self.resident(l, px, py) {
+                continue;
+            }
+            let i = self.index(l, px, py);
+            if self.held[i].is_some() {
+                // window slot still held by an old page that is out of window (cannot
+                // happen after set_windows); keep it simple
+                continue;
+            }
+            if self.free.is_empty()
+                && let Some((_, vi)) = victims.pop()
+            {
+                self.free.push(self.table[vi] - 1);
+                self.table[vi] = 0;
+                self.held[vi] = None;
+            }
+            let Some(slot) = self.free.pop() else {
+                full += 1;
+                break;
+            };
+            self.last_used[i] = self.frame;
+            self.table[i] = slot + 1;
+            self.held[i] = Some((l, px, py));
+            self.jobs.push([l as i32, px as i32, py as i32, slot as i32]);
+        }
+        self.stats.baked = self.jobs.len();
+        self.stats.queued = self.queue.len();
+        self.stats.atlas_full = full;
+        self.stats.resident = self.held.iter().filter(|h| h.is_some()).count();
+    }
+}
+
+struct Shared {
+    detail: wgpu::ComputePipeline,
+    bake: wgpu::ComputePipeline,
+    frame: wgpu::Buffer,
+    octs: wgpu::Buffer,
+    page_table: wgpu::Buffer,
+    feedback: wgpu::Buffer,
+    jobs: wgpu::Buffer,
+    n_jobs: Cell<u32>,
+    ring: Ring,
+    stand_in: wgpu::TextureView,
+    atlas_stand_in: wgpu::TextureView,
+    width: u32,
+    height: u32,
+    micro: bool,
+    mode: Mode,
+    cfg: PvtConfig,
+}
+
+/// The layer's passes and CPU state.
+pub struct Materials {
+    shared: Rc<Shared>,
+    pub material: Material,
+    pvt: RefCell<PvtState>,
+    pub mode: Mode,
+    /// Bake nothing (cache frozen): the pop measurement's control.
+    pub freeze: Cell<bool>,
+}
+
+fn buffer(gpu: &GpuContext, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size.max(16), usage, mapped_at_creation: false })
+}
+
+fn tex(gpu: &GpuContext, label: &str, w: u32, h: u32, usage: wgpu::TextureUsages) -> wgpu::Texture {
+    gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+impl Materials {
+    /// Imports `materials.albedo` and `materials.normal` (and the atlas in PVT mode) and
+    /// registers the passes. `micro`: `terrain_micro.surface` and `.material` exist in
+    /// the graph and are read (detail is then evaluated on the grains).
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, micro: bool, mode: Mode, cfg: PvtConfig) -> Self {
+        let material = Material::talus_regolith();
+        let dev = &gpu.device;
+        let module = gpu.shader_module("materials", SPIRV);
+        let pipe = |entry: &str| {
+            dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        use wgpu::BufferUsages as B;
+        use wgpu::TextureUsages as T;
+        let octs_data = material.gpu_octaves();
+        assert!(octs_data.len() <= MAX_OCT && cfg.levels <= MAX_LEVELS);
+        let octs = buffer(gpu, "materials.octaves", (octs_data.len() * 80) as u64, B::STORAGE | B::COPY_DST);
+        gpu.queue.write_buffer(&octs, 0, bytemuck::cast_slice(&octs_data));
+        let n = cfg.entries() as u64 * 4;
+        let ring = Ring {
+            bufs: (0..3).map(|_| (buffer(gpu, "materials.feedback_read", n, B::MAP_READ | B::COPY_DST), Arc::new(AtomicU8::new(FREE)))).collect(),
+            pending: Cell::new(None),
+        };
+        graph.import_texture(ALBEDO, tex(gpu, "materials.albedo", width, height, T::STORAGE_BINDING | T::TEXTURE_BINDING | T::COPY_SRC));
+        graph.import_texture(NORMAL, tex(gpu, "materials.normal", width, height, T::STORAGE_BINDING | T::TEXTURE_BINDING | T::COPY_SRC));
+        if mode == Mode::Pvt {
+            graph.import_texture(ATLAS, tex(gpu, "materials.atlas", cfg.atlas_px, cfg.atlas_px, T::STORAGE_BINDING | T::TEXTURE_BINDING | T::COPY_SRC));
+        }
+        let shared = Rc::new(Shared {
+            detail: pipe("detail_main"),
+            bake: pipe("bake_main"),
+            frame: buffer(gpu, "materials.frame", std::mem::size_of::<MatFrame>() as u64, B::UNIFORM | B::COPY_DST),
+            octs,
+            page_table: buffer(gpu, "materials.page_table", n, B::STORAGE | B::COPY_DST),
+            feedback: buffer(gpu, "materials.feedback", n, B::STORAGE | B::COPY_SRC | B::COPY_DST),
+            jobs: buffer(gpu, "materials.bake_jobs", cfg.budget.max(1) as u64 * 48, B::STORAGE | B::COPY_DST),
+            n_jobs: Cell::new(0),
+            ring,
+            stand_in: tex(gpu, "materials.no_micro", 1, 1, T::TEXTURE_BINDING).create_view(&Default::default()),
+            atlas_stand_in: tex(gpu, "materials.no_atlas", 1, 1, T::TEXTURE_BINDING).create_view(&Default::default()),
+            width,
+            height,
+            micro,
+            mode,
+            cfg,
+        });
+        if mode == Mode::Pvt {
+            graph.add_pass(Box::new(BakePass { shared: shared.clone(), bind: None }));
+        }
+        graph.add_pass(Box::new(DetailPass { shared: shared.clone(), bind: None }));
+        if mode == Mode::Pvt {
+            graph.add_pass(Box::new(FeedbackPass { shared: shared.clone() }));
+        }
+        Materials { shared, material, pvt: RefCell::new(PvtState::new(cfg)), mode, freeze: Cell::new(false) }
+    }
+
+    /// Writes this frame's inputs (and in PVT mode applies feedback and picks the pages
+    /// to bake). `lod_camera`: the camera footprints are computed from (None: `cam`; the
+    /// pop measurement passes the previous frame's camera). Call before `run_frame`.
+    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, lod_camera: Option<DVec3>) -> PvtStats {
+        let vp = view_proj_rte_f64(cam);
+        let (ip, sub) = split_metres(cam.pos.to_array());
+        let lod = lod_camera.unwrap_or(cam.pos) - cam.pos;
+        let pix = 2.0 * (cam.fov_y * 0.5).tan() / cam.viewport.y as f64;
+        let mut f = MatFrame::zeroed();
+        f.inv_view_proj = vp.inverse().as_mat4().to_cols_array_2d();
+        f.cam = [ip[0], ip[1], ip[2], self.material.octaves.len() as i32];
+        f.cam_sub = [sub[0] as f32, sub[1] as f32, sub[2] as f32, pix as f32];
+        f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, self.shared.micro as u32 as f32];
+        // STW_MAT_DEBUG: 1 no relief, 2 no albedo (cost split; spike only)
+        let dbg = std::env::var("STW_MAT_DEBUG").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
+        f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
+        let mut st = PvtStats::default();
+        if self.mode == Mode::Pvt {
+            st = self.pvt_frame(gpu, cam.pos, &mut f);
+        }
+        gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
+        st
+    }
+
+    fn pvt_frame(&self, gpu: &GpuContext, cam: DVec3, f: &mut MatFrame) -> PvtStats {
+        let cfg = self.shared.cfg;
+        let mut p = self.pvt.borrow_mut();
+        let reg = Region::of(cam);
+        if p.region != Some(reg) {
+            p.clear();
+            p.region = Some(reg);
+        }
+        let local = reg.local(cam);
+        let (e, n) = (reg.basis.col(0), reg.basis.col(1));
+        f.east = [e.x as f32, e.y as f32, e.z as f32, cfg.t0 as f32];
+        f.north = [n.x as f32, n.y as f32, n.z as f32, cfg.levels as f32];
+        f.cam_plane = [0.0, 0.0, local.z as f32, 0.0];
+        f.pvt = [cfg.window as i32, cfg.page as i32, cfg.per_row() as i32, 1];
+        let mut origins = vec![[0i64; 2]; cfg.levels];
+        for (l, o) in origins.iter_mut().enumerate() {
+            let t = cfg.t0 * (1u64 << l) as f64;
+            let c = [local.x / t, local.y / t];
+            let ci = [c[0].floor(), c[1].floor()];
+            let half = cfg.window as i64 / 2;
+            *o = [(ci[0] as i64).div_euclid(cfg.page as i64) - half, (ci[1] as i64).div_euclid(cfg.page as i64) - half];
+            f.lvl_page[l] = [ci[0] as i32, ci[1] as i32, o[0] as i32, o[1] as i32];
+            f.lvl_frac[l] = [(c[0] - ci[0]) as f32, (c[1] - ci[1]) as f32, 0.0, 0.0];
+        }
+        p.set_windows(&origins);
+        // feedback that arrived (1 to 3 frames old), mapped onto the current windows
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        let mut requested = 0;
+        let w = cfg.window as i64;
+        for (buf, state) in &self.shared.ring.bufs {
+            if state.load(Ordering::SeqCst) != READY {
+                continue;
+            }
+            let v: Vec<u32> = bytemuck::cast_slice(&buf.slice(..).get_mapped_range().expect("mapped")).to_vec();
+            buf.unmap();
+            state.store(FREE, Ordering::SeqCst);
+            for (i, &x) in v.iter().enumerate() {
+                if x == 0 {
+                    continue;
+                }
+                requested += 1;
+                let l = i / (w * w) as usize;
+                let r = (i % (w * w) as usize) as i64;
+                let (mx, my) = (r % w, r / w);
+                let o = p.origin[l];
+                // the unique page of the window with these residues
+                let px = o[0] + (mx - o[0]).rem_euclid(w);
+                let py = o[1] + (my - o[1]).rem_euclid(w);
+                p.enqueue(l, px, py);
+            }
+        }
+        p.frame += 1;
+        if self.freeze.get() {
+            p.jobs.clear();
+            p.stats.baked = 0;
+        } else {
+            p.take_jobs();
+        }
+        p.stats.requested = requested;
+        gpu.queue.write_buffer(&self.shared.page_table, 0, bytemuck::cast_slice(&p.table));
+        if !p.jobs.is_empty() {
+            // per job: address, page origin on the region plane as a lattice point (f64)
+            let mut v: Vec<[i32; 4]> = Vec::with_capacity(p.jobs.len() * 3);
+            for j in &p.jobs {
+                let t = cfg.t0 * (1u64 << j[0]) as f64;
+                let o = (j[1] as f64 * cfg.page as f64) * t;
+                let o2 = (j[2] as f64 * cfg.page as f64) * t;
+                let x = reg.anchor + reg.basis.col(0) * o + reg.basis.col(1) * o2;
+                let (ip, sub) = split_metres(x.to_array());
+                v.push(*j);
+                v.push([ip[0], ip[1], ip[2], 0]);
+                v.push([(sub[0] as f32).to_bits() as i32, (sub[1] as f32).to_bits() as i32, (sub[2] as f32).to_bits() as i32, 0]);
+            }
+            gpu.queue.write_buffer(&self.shared.jobs, 0, bytemuck::cast_slice(&v));
+        }
+        self.shared.n_jobs.set(p.jobs.len() as u32);
+        p.stats
+    }
+
+    /// Call after `run_frame`: maps the feedback copy recorded this frame.
+    pub fn after_frame(&self) {
+        if let Some(k) = self.shared.ring.pending.take() {
+            let (buf, state) = &self.shared.ring.bufs[k];
+            state.store(MAPPING, Ordering::SeqCst);
+            let st = state.clone();
+            buf.slice(..).map_async(wgpu::MapMode::Read, move |r| st.store(if r.is_ok() { READY } else { FREE }, Ordering::SeqCst));
+        }
+    }
+
+    /// Resident page list (level, page x, page y, slot) for determinism checks.
+    pub fn resident_pages(&self) -> Vec<[i64; 4]> {
+        let p = self.pvt.borrow();
+        let mut v: Vec<[i64; 4]> = p.held.iter().zip(&p.table).filter_map(|(h, &e)| h.map(|(l, x, y)| [l as i64, x, y, e as i64 - 1])).collect();
+        v.sort();
+        v
+    }
+
+    /// FNV-1a hash of each resident page's texels (Rgba16Float bytes, border included),
+    /// keyed by (level, page x, page y): page content must be a pure function of the
+    /// address. Blocking readback of the whole atlas; spike tool only.
+    pub fn page_hashes(&self, gpu: &GpuContext, graph: &FrameGraph) -> Vec<([i64; 3], u64)> {
+        let cfg = self.shared.cfg;
+        let atlas = graph.resources().texture(ATLAS);
+        let (w, h) = (cfg.atlas_px, cfg.atlas_px);
+        let row = w as u64 * 8;
+        let buf = buffer(gpu, "materials.atlas_read", row * h as u64, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            atlas.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        gpu.queue.submit([enc.finish()]);
+        buf.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = buf.slice(..).get_mapped_range().expect("mapped");
+        let side = (cfg.page + 1) as usize;
+        let per = cfg.per_row() as usize;
+        let mut out = Vec::new();
+        for [l, x, y, slot] in self.resident_pages() {
+            let (sx, sy) = ((slot as usize % per) * side, (slot as usize / per) * side);
+            let mut hsh: u64 = 0xcbf2_9ce4_8422_2325;
+            for r in 0..side {
+                let o = (sy + r) * row as usize + sx * 8;
+                for b in &data[o..o + side * 8] {
+                    hsh = (hsh ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+                }
+            }
+            out.push(([l, x, y], hsh));
+        }
+        out
+    }
+
+    pub fn config(&self) -> PvtConfig {
+        self.shared.cfg
+    }
+
+    /// Runs the material function on the GPU at points (offset from the camera lattice
+    /// point `cam` in metres, footprint in metres). Blocking; tests only.
+    pub fn probe(gpu: &GpuContext, material: &Material, cam: &LatticePoint3, pts: &[[f32; 4]]) -> Vec<[[f32; 4]; 2]> {
+        let dev = &gpu.device;
+        let module = gpu.shader_module("materials.probe", SPIRV);
+        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("materials.probe"),
+            layout: None,
+            module: &module,
+            entry_point: Some("probe_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        use wgpu::BufferUsages as B;
+        let mut f = MatFrame::zeroed();
+        f.cam = [cam.p[0], cam.p[1], cam.p[2], material.octaves.len() as i32];
+        f.cam_sub = [cam.sub[0], cam.sub[1], cam.sub[2], 0.0];
+        f.relief = [material.relief_out.0, material.relief_out.1, material.base_rough, 0.0];
+        f.dims = [0, 0, W_MIN, 0];
+        let fb = buffer(gpu, "probe.frame", std::mem::size_of::<MatFrame>() as u64, B::UNIFORM | B::COPY_DST);
+        gpu.queue.write_buffer(&fb, 0, bytemuck::bytes_of(&f));
+        let oc = material.gpu_octaves();
+        let ob = buffer(gpu, "probe.octs", (oc.len() * 80) as u64, B::STORAGE | B::COPY_DST);
+        gpu.queue.write_buffer(&ob, 0, bytemuck::cast_slice(&oc));
+        let pin = buffer(gpu, "probe.in", (pts.len() * 16) as u64, B::STORAGE | B::COPY_DST);
+        gpu.queue.write_buffer(&pin, 0, bytemuck::cast_slice(pts));
+        let size = (pts.len() * 32) as u64;
+        let pout = buffer(gpu, "probe.out", size, B::STORAGE | B::COPY_SRC);
+        let read = buffer(gpu, "probe.read", size, B::MAP_READ | B::COPY_DST);
+        let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("probe"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[bentry(0, &fb), bentry(1, &ob), bentry(12, &pin), bentry(13, &pout)],
+        });
+        let mut enc = dev.create_command_encoder(&Default::default());
+        {
+            let mut p = enc.begin_compute_pass(&Default::default());
+            p.set_pipeline(&pipeline);
+            p.set_bind_group(0, &bg, &[]);
+            p.dispatch_workgroups((pts.len() as u32).div_ceil(64), 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&pout, 0, &read, 0, size);
+        gpu.queue.submit([enc.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        let _ = dev.poll(wgpu::PollType::wait_indefinitely());
+        let v: Vec<[[f32; 4]; 2]> = bytemuck::cast_slice(&read.slice(..).get_mapped_range().expect("mapped")).to_vec();
+        v
+    }
+}
+
+fn bentry(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }
+}
+
+fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }
+}
+
+const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH];
+const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
+const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, ATLAS];
+const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
+
+struct DetailPass {
+    shared: Rc<Shared>,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl Pass for DetailPass {
+    fn desc(&self) -> PassDesc {
+        let reads = match (self.shared.micro, self.shared.mode) {
+            (false, Mode::Analytic) => READS_PLAIN,
+            (true, Mode::Analytic) => READS_MICRO,
+            (false, Mode::Pvt) => READS_PLAIN_PVT,
+            (true, Mode::Pvt) => READS_MICRO_PVT,
+        };
+        PassDesc { name: DETAIL_PASS, kind: PassKind::Compute, reads, writes: &[ALBEDO, NORMAL], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let dv = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let (ms, mm) = if sh.micro {
+                (r.view(ResourceId::Shared("terrain_micro.surface")), r.view(ResourceId::Shared("terrain_micro.material")))
+            } else {
+                (&sh.stand_in, &sh.stand_in)
+            };
+            let atlas = if sh.mode == Mode::Pvt { r.view(ATLAS) } else { &sh.atlas_stand_in };
+            let entries = vec![
+                bentry(0, &sh.frame),
+                bentry(1, &sh.octs),
+                tv(2, &dv),
+                tv(3, ms),
+                tv(4, mm),
+                tv(5, r.view(ALBEDO)),
+                tv(6, r.view(NORMAL)),
+                bentry(7, &sh.page_table),
+                bentry(8, &sh.feedback),
+                tv(9, atlas),
+            ];
+            // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
+            let layout = sh.detail.get_bind_group_layout(0);
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(DETAIL_PASS), layout: &layout, entries: &entries });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut c = ctx.compute();
+        c.set_pipeline(&sh.detail);
+        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
+    }
+}
+
+struct BakePass {
+    shared: Rc<Shared>,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl Pass for BakePass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: BAKE_PASS, kind: PassKind::Compute, reads: &[], writes: &[ATLAS], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(BAKE_PASS),
+                layout: &sh.bake.get_bind_group_layout(0),
+                entries: &[
+                    bentry(0, &sh.frame),
+                    bentry(1, &sh.octs),
+                    wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(r.view(ATLAS)) },
+                    bentry(11, &sh.jobs),
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let n = sh.n_jobs.get();
+        if n == 0 {
+            return;
+        }
+        let tiles = (sh.cfg.page + 1).div_ceil(8);
+        let mut c = ctx.compute();
+        c.set_pipeline(&sh.bake);
+        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.dispatch_workgroups(tiles * tiles, n, 1);
+    }
+}
+
+/// Copies this frame's feedback to a free readback buffer and clears it.
+struct FeedbackPass {
+    shared: Rc<Shared>,
+}
+
+impl Pass for FeedbackPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: FEEDBACK_PASS, kind: PassKind::Copy, reads: &[ALBEDO], writes: &[], max_dispatches: 0 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        let enc = ctx.encoder();
+        if let Some(k) = sh.ring.bufs.iter().position(|(_, s)| s.load(Ordering::SeqCst) == FREE) {
+            let (buf, state) = &sh.ring.bufs[k];
+            enc.copy_buffer_to_buffer(&sh.feedback, 0, buf, 0, sh.feedback.size());
+            state.store(COPIED, Ordering::SeqCst);
+            sh.ring.pending.set(Some(k));
+        }
+        enc.clear_buffer(&sh.feedback, 0, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noise_stats_are_plausible() {
+        let (s, g) = noise_stats();
+        assert!(s > 0.1 && s < 0.6, "{s}");
+        assert!(g > 0.3 && g < 5.0, "{g}");
+    }
+
+    /// README guarantee 1: the albedo ratio's mean over many points is 1 within 1% at
+    /// every footprint octave.
+    #[test]
+    fn albedo_mean_is_one_at_every_footprint() {
+        let m = Material::talus_regolith();
+        for k in 0..12 {
+            let f = 0.002 * 2f32.powi(k);
+            let mut sum = [0.0f64; 3];
+            let n = 4096;
+            for i in 0..n {
+                let h = stw_procgen_core::pcg4d([i, k as u32, 3, 5]);
+                let x = [(h[0] % 4_000_000) as f64 * 0.0137, (h[1] % 4_000_000) as f64 * 0.0137, (h[2] % 4_000_000) as f64 * 0.0137];
+                let q = LatticePoint3::from_metres(x);
+                let s = m.eval(&q, f);
+                for (sc, r) in sum.iter_mut().zip(s.ratio) {
+                    *sc += r as f64;
+                }
+            }
+            for (c, sc) in sum.iter().enumerate() {
+                let mean = sc / n as f64;
+                assert!((mean - 1.0).abs() < 0.01, "footprint {f} channel {c}: mean {mean}");
+            }
+        }
+    }
+}

@@ -26,7 +26,7 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
-    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro)
+    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
 };
 
@@ -37,6 +37,24 @@ struct ResolveParams
 [[vk::binding(8, 0)]] Texture2D<float4> micro_surface;  // terrain_micro.surface: xyz normal (ECEF axes)
 [[vk::binding(9, 0)]] Texture2D<float4> micro_material; // terrain_micro.material: albedo ratio, sun factor (< 0: none)
 [[vk::binding(10, 0)]] Texture2D<float4> snow_surface;  // snow_ice.surface: cover x albedo x terrain weights, cover
+[[vk::binding(11, 0)]] Texture2D<float4> mat_albedo;    // materials.albedo: albedo ratio (mean 1), roughness
+[[vk::binding(12, 0)]] Texture2D<float4> mat_normal;    // materials.normal: shading normal (ECEF), w 1 = detail evaluated
+
+// Hook for every ground shading path (materials-0002): the surface detail at this pixel.
+// `n` (in: the base normal the pixel is shaded with) becomes the detail normal and the
+// returned factor multiplies the albedo. Returns false where materials has no detail.
+bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
+{
+    albedo_ratio = float3(1.0, 1.0, 1.0);
+    if (rp.micro.y < 0.5)
+        return false;
+    float4 mn = mat_normal.Load(int3(px, 0));
+    if (mn.w < 0.5)
+        return false;
+    n = mn.xyz;
+    albedo_ratio = mat_albedo.Load(int3(px, 0)).rgb;
+    return true;
+}
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -63,7 +81,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
         return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
     float4 mm = rp.micro.x > 0.5 ? micro_material.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, -1.0);
-    if (mm.w >= 0.0)
+    float3 mat_n = float3(0.0, 0.0, 0.0);
+    float3 mat_ratio;
+    bool mat_on = materials_detail(px, mat_n, mat_ratio);
+    if (mm.w >= 0.0 || mat_on)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -77,10 +98,19 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // garbage across silhouettes, and dividing by it there drew a bright fringe)
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
         float3 den = max(rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)), 0.25 * flat);
-        float3 nm = normalize(micro_surface.Load(int3(px, 0)).xyz);
+        // ground normal and albedo ratio: terrain-micro's grain where it drew one, then
+        // materials' detail on top (it was evaluated on the same surface)
+        float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : n;
+        float3 ratio = mm.w >= 0.0 ? mm.rgb : float3(1.0, 1.0, 1.0);
+        float sunf = mm.w >= 0.0 ? mm.w : 1.0;
+        if (mat_on)
+        {
+            nm = mat_n;
+            ratio *= mat_ratio;
+        }
         float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * mm.w * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up));
-        f = mm.rgb * num / max(den, 1e-6);
+        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up));
+        f = ratio * num / max(den, 1e-6);
     }
     else if (rp.scale.w > 0.5)
     {

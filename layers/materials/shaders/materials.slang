@@ -1,0 +1,393 @@
+// stw-materials: procedural surface detail (materials-0002 spike, ADR 0018).
+//
+// One material function ("talus regolith v0") evaluated per pixel from procgen-core's
+// planet-fixed 3D gradient noise (ADR 0009), band-limited by the pixel footprint
+// (ADR 0010), with zero-mean octaves so the albedo mean is preserved (rule 4).
+//
+// Entry points:
+//   detail_main  materials.detail: per pixel, analytic or from the page cache (mode)
+//   bake_main    materials.bake:   bakes page-cache pages (PVT mode)
+//   probe_main   tests: the material function at given points (CPU twin parity)
+//
+// No `continue` or `break` in loops (they hung the L40S after naga, journal 2026-12-10).
+
+#include "procgen.slang"
+
+static const uint MAX_OCT = 16;
+static const uint MODE_ANALYTIC = 0u;
+static const uint MODE_PVT = 1u;
+
+struct MatFrame
+{
+    float4x4 inv_view_proj; // camera-relative clip -> position (m, ECEF axes)
+    int4 cam;               // xyz: camera lattice point (units of 2^-8 m), w: octave count
+    float4 cam_sub;         // xyz: camera sub-unit offset [0, 1), w: pixel angle (rad)
+    float4 lod;             // xyz: LOD camera minus camera (m), w: 1 = read terrain_micro
+    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: debug bits (1 no relief, 2 no albedo)
+    uint4 dims;             // x, y: size; z: w of octave 0; w: mode
+    // PVT (mode 1): plane of the cache region and the camera's place on it
+    float4 east;            // xyz: plane east (ECEF), w: finest texel size t0 (m)
+    float4 north;           // xyz: plane north (ECEF), w: levels
+    float4 cam_plane;       // z: camera height above the region plane (m); xyw: unused
+    int4 pvt;               // x: window (pages per side), y: page texels, z: atlas pages per row, w: feedback on
+    int4 lvl_page[24];      // per level: xy camera texel index (integer), zw: window origin page (integer)
+    float4 lvl_frac[24];    // per level: xy camera texel fraction, zw: unused
+};
+
+struct Oct
+{
+    float4 amp;  // x: albedo amplitude, y: warm amplitude, z: relief height per cell size, w: relief slope rms
+    uint4 sa;    // albedo stream seed (xyz), w: octave w
+    uint4 oa;    // albedo stream lattice offset (xyz)
+    uint4 sr;    // relief stream seed (xyz)
+    uint4 orl;   // relief stream lattice offset (xyz)
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<MatFrame> F;
+[[vk::binding(1, 0)]] StructuredBuffer<Oct> octs;
+[[vk::binding(2, 0)]] Texture2D<float> vis_depth;            // reversed Z, 0 = nothing drawn
+[[vk::binding(3, 0)]] Texture2D<float4> micro_surface;       // terrain_micro.surface (stand-in when off)
+[[vk::binding(4, 0)]] Texture2D<float4> micro_material;      // terrain_micro.material
+[[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_albedo; // materials.albedo
+[[vk::binding(6, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_normal; // materials.normal
+// PVT
+[[vk::binding(7, 0)]] StructuredBuffer<uint> page_table;     // per (level, wx, wy): slot + 1, 0 = not resident
+[[vk::binding(8, 0)]] RWStructuredBuffer<uint> feedback;     // same indexing: 1 = wanted this frame
+[[vk::binding(9, 0)]] Texture2D<float4> atlas;               // baked pages (Rgba16Float: lum, warm, slope x, slope y)
+[[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> atlas_w;
+[[vk::binding(11, 0)]] StructuredBuffer<int4> bake_jobs;     // 3 per page: (level, page x, page y, slot), page origin lattice units (xyz), origin sub-unit offset (asint)
+// probes
+[[vk::binding(12, 0)]] StructuredBuffer<float4> probe_in;    // xyz: offset from the camera lattice point (m), w: footprint (m)
+[[vk::binding(13, 0)]] RWStructuredBuffer<float4> probe_out; // 2 per point: (ratio rgb, roughness), (slope xyz per m, sigma^2)
+
+static const float3 WARM = float3(0.5, 0.15, -0.45);
+
+float smooth01(float a, float b, float x)
+{
+    float t = saturate((x - a) / (b - a));
+    return t * t * (3.0 - 2.0 * t);
+}
+
+OctaveSeed3 oseed(uint4 s, uint4 o)
+{
+    OctaveSeed3 r;
+    r.s = s.xyz;
+    r.off = o.xyz;
+    return r;
+}
+
+struct MatSample
+{
+    float3 ratio;  // albedo ratio
+    float3 slope;  // relief gradient (height per metre), ECEF axes
+    float sigma2;  // resolved relief slope variance
+    float rough;   // roughness: base plus the omitted octaves' slope variance
+};
+
+// The material function at lattice point q with footprint f (m). Octaves whose cell is
+// under 2 footprints are dropped (weight smoothstep(2, 4, cell / f)); relief only from
+// octaves under relief.y footprints (the terrain mesh carries the coarser relief).
+// `albedo_from` > 0: only octaves with cell >= albedo_from (m) contribute albedo (the
+// hybrid split); `albedo_to` > 0: only octaves with cell < albedo_to.
+MatSample mat_eval(LatticePoint3 q, float f, float albedo_from, float albedo_to, bool relief_on)
+{
+    MatSample m;
+    float lum = 0.0;
+    float warm = 0.0;
+    float3 s = float3(0.0, 0.0, 0.0);
+    float sig2 = 0.0;
+    float omit2 = 0.0;
+    uint n = uint(F.cam.w);
+    uint w0 = F.dims.z;
+    for (uint k = 0u; k < n; k++)
+    {
+        Oct o = octs[k];
+        uint w = o.sa.w;
+        float cell = float(1u << w) * (1.0 / 256.0);
+        float r = cell / f;
+        float wt = smooth01(2.0, 4.0, r);
+        uint dbg = uint(F.relief.w);
+        float wr = (relief_on && (dbg & 1u) == 0u) ? wt * (1.0 - smooth01(F.relief.x, F.relief.y, r)) : 0.0;
+        bool alb = (dbg & 2u) == 0u && wt > 0.0 && (albedo_from <= 0.0 || cell >= albedo_from) && (albedo_to <= 0.0 || cell < albedo_to);
+        omit2 += (1.0 - wt) * (1.0 - wt) * o.amp.w * o.amp.w;
+        if (alb)
+        {
+            float v = gnoise3(q, w, oseed(o.sa, o.oa)).x;
+            lum += wt * o.amp.x * v;
+            warm += wt * o.amp.y * v;
+        }
+        if (wr > 0.0)
+        {
+            float4 g = gnoise3(q, w, oseed(o.sr, o.orl));
+            float hamp = o.amp.z * cell;   // height amplitude (m)
+            s += (wr * hamp * 256.0) * g.yzw;   // d/d(unit) -> d/d(m)
+            sig2 += wr * wr * o.amp.w * o.amp.w;
+        }
+    }
+    m.ratio = float3(1.0, 1.0, 1.0) * (1.0 + lum) + WARM * warm;
+    m.slope = s;
+    m.sigma2 = sig2;
+    m.rough = sqrt(F.relief.z * F.relief.z + omit2);
+    return m;
+}
+
+float3 rel_pos(uint2 px, float d)
+{
+    float2 ndc = float2((float(px.x) + 0.5) / float(F.dims.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(F.dims.y) * 2.0);
+    float4 wp = mul(F.inv_view_proj, float4(ndc, max(d, 1e-30), 1.0));
+    return wp.xyz / wp.w;
+}
+
+// Neighbour position, or `p` itself where nothing is drawn.
+float3 nb_pos(int2 q, float3 p)
+{
+    int2 c = clamp(q, int2(0, 0), int2(F.dims.xy) - 1);
+    float d = vis_depth.Load(int3(c, 0));
+    return d > 0.0 ? rel_pos(uint2(c), d) : p;
+}
+
+// Base normal from depth: per axis the one-sided difference with the smaller step
+// (silhouettes do not bend it), facing the camera.
+float3 depth_normal(int2 px, float3 p)
+{
+    float3 xr = nb_pos(px + int2(1, 0), p) - p;
+    float3 xl = p - nb_pos(px - int2(1, 0), p);
+    float3 yd = nb_pos(px + int2(0, 1), p) - p;
+    float3 yu = p - nb_pos(px - int2(0, 1), p);
+    float3 dx = (dot(xr, xr) < dot(xl, xl) && dot(xr, xr) > 0.0) || dot(xl, xl) == 0.0 ? xr : xl;
+    float3 dy = (dot(yd, yd) < dot(yu, yu) && dot(yd, yd) > 0.0) || dot(yu, yu) == 0.0 ? yd : yu;
+    float3 n = cross(dx, dy);
+    float l = length(n);
+    n = l > 0.0 ? n / l : -normalize(p);
+    return dot(n, p) > 0.0 ? -n : n;
+}
+
+LatticePoint3 lattice_at(float3 p)
+{
+    float3 u = F.cam_sub.xyz + p * 256.0;
+    float3 fl = floor(u);
+    LatticePoint3 q;
+    q.p = F.cam.xyz + int3(fl);
+    q.sub = u - fl;
+    return q;
+}
+
+// ---------------------------------------------------------------- page cache (PVT)
+// Pages are 2D: the material on the cache region's tangent plane (east, north), level L
+// has texel t0 2^L; each level keeps a window of pages around the camera (toroidal).
+// Texel content: (luminance sum, warm sum, relief slope east, north) of the octaves
+// band-limited to the texel size (footprint = texel).
+
+uint pt_index(int L, int2 page)
+{
+    int win = F.pvt.x;
+    int2 wm = ((page % win) + win) % win;
+    return uint(L * win * win + wm.y * win + wm.x);
+}
+
+bool in_window(int L, int2 page)
+{
+    int2 o = F.lvl_page[L].zw;
+    int2 d = page - o;
+    return all(d >= 0) && all(d < F.pvt.x);
+}
+
+// Texel coordinates (continuous) of plane offset `xy` (m, from the camera) at level L.
+float2 texel_at(int L, float2 xy)
+{
+    float t = F.east.w * float(1u << uint(L));
+    return float2(F.lvl_page[L].xy) + F.lvl_frac[L].xy + xy / t;
+}
+
+// Bilinear sample of level L at texel coordinate tc; false if the page is not resident.
+bool sample_level(int L, float2 tc, out float4 v)
+{
+    v = float4(0.0, 0.0, 0.0, 0.0);
+    int pt = F.pvt.y;
+    float2 c = tc - 0.5;
+    int2 i0 = int2(floor(c));
+    float2 fr = c - float2(i0);
+    int2 page = int2(floor(float2(i0) / float(pt)));
+    // a 2 x 2 footprint never crosses a page: pages carry a 1-texel border on the high side
+    if (!in_window(L, page))
+        return false;
+    uint e = page_table[pt_index(L, page)];
+    if (e == 0u)
+        return false;
+    uint slot = e - 1u;
+    int per = F.pvt.z;
+    int2 origin = int2(int(slot) % per, int(slot) / per) * (pt + 1);
+    int2 t = origin + (i0 - page * pt);
+    float4 a = atlas.Load(int3(t, 0));
+    float4 b = atlas.Load(int3(t + int2(1, 0), 0));
+    float4 cc = atlas.Load(int3(t + int2(0, 1), 0));
+    float4 d = atlas.Load(int3(t + int2(1, 1), 0));
+    v = lerp(lerp(a, b, fr.x), lerp(cc, d, fr.x), fr.y);
+    return true;
+}
+
+void request(int L, float2 tc)
+{
+    int2 page = int2(floor((tc - 0.5) / float(F.pvt.y)));
+    if (in_window(L, page))
+        feedback[pt_index(L, page)] = 1u;
+}
+
+// ---------------------------------------------------------------- materials.detail
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void detail_main(uint3 id : SV_DispatchThreadID)
+{
+    uint2 px = id.xy;
+    if (px.x >= F.dims.x || px.y >= F.dims.y)
+        return;
+    float d = vis_depth.Load(int3(int2(px), 0));
+    if (d <= 0.0)
+    {
+        out_albedo.Store(px, float4(1.0, 1.0, 1.0, 1.0));
+        out_normal.Store(px, float4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    float3 p = rel_pos(px, d);
+    float3 v = normalize(p);
+    float3 n = depth_normal(int2(px), p);
+    if (F.lod.w > 0.5)
+    {
+        float4 mm = micro_material.Load(int3(int2(px), 0));
+        if (mm.w >= 0.0)
+        {
+            float4 ms = micro_surface.Load(int3(int2(px), 0));
+            n = normalize(ms.xyz);
+            p += v * ms.w;
+        }
+    }
+    float3 pl = p - F.lod.xyz;
+    float cosi = abs(dot(n, normalize(pl)));
+    float f = length(pl) * F.cam_sub.w / max(cosi, 0.25);
+
+    MatSample m;
+    if (F.dims.w == MODE_PVT)
+    {
+        // Albedo from the cache (2D, trilinear between the two levels around the footprint);
+        // relief stays analytic (it is band-limited to 2 to 32 footprints anyway).
+        float2 xy = float2(dot(p, F.east.xyz), dot(p, F.north.xyz));
+        float lf = log2(max(f / F.east.w, 1.0));
+        int L0 = int(floor(lf));
+        float t = lf - float(L0);
+        int nl = int(F.north.w);
+        float4 acc = float4(0.0, 0.0, 0.0, 0.0);
+        // finest resident level at or above L0 (fallback to coarser on a miss)
+        float4 a0 = float4(0.0, 0.0, 0.0, 0.0);
+        float4 a1 = float4(0.0, 0.0, 0.0, 0.0);
+        bool h0 = false;
+        bool h1 = false;
+        int La = -1;
+        for (int L = min(L0, nl - 1); L < nl; L++)
+        {
+            if (!h1)
+            {
+                float4 s;
+                bool ok = sample_level(L, texel_at(L, xy), s);
+                if (ok && !h0)
+                {
+                    a0 = s;
+                    h0 = true;
+                    La = L;
+                }
+                else if (ok && h0)
+                {
+                    a1 = s;
+                    h1 = true;
+                }
+            }
+        }
+        // feedback from one pixel in 16 (fixed pattern: pages span hundreds of pixels)
+        if (F.pvt.w != 0 && L0 < nl && L0 >= 0 && (px.x & 3u) == 0u && (px.y & 3u) == 0u)
+        {
+            request(L0, texel_at(L0, xy));
+            if (L0 + 1 < nl)
+                request(L0 + 1, texel_at(L0 + 1, xy));
+        }
+        // trilinear only when the two found levels are L0 and L0 + 1
+        if (h0 && La == L0 && h1)
+            acc = lerp(a0, a1, t);
+        else if (h0)
+            acc = a0;
+        LatticePoint3 q = lattice_at(p);
+        m.ratio = float3(1.0, 1.0, 1.0) * (1.0 + acc.x) + WARM * acc.y;
+        MatSample rr = mat_eval(q, f, 1e30, 0.0, true); // relief only (albedo_from huge)
+        m.slope = rr.slope;
+        m.sigma2 = rr.sigma2;
+        m.rough = rr.rough;
+    }
+    else
+    {
+        LatticePoint3 q = lattice_at(p);
+        m = mat_eval(q, f, 0.0, 0.0, true);
+    }
+    float3 st = m.slope - n * dot(m.slope, n);
+    float3 nn = normalize(n - st);
+    // Lambert darkening of resolved relief (about sigma^2 / 2) compensated in the albedo,
+    // so the footprint mean stays the base (README rule 3).
+    float comp = 1.0 / (1.0 - 0.5 * min(m.sigma2, 0.8));
+    float3 ratio = clamp(m.ratio * comp, 0.25, 2.0);
+    out_albedo.Store(px, float4(ratio, m.rough));
+    out_normal.Store(px, float4(nn, 1.0));
+}
+
+// ---------------------------------------------------------------- materials.bake
+// One workgroup of 8 x 8 threads per 8 x 8 texel tile; bake_jobs[j] = (level, page x,
+// page y, slot); the page's (pt + 1)^2 texels (1-texel border on the high side) are
+// covered by ceil((pt + 1) / 8)^2 tiles: dispatch (tiles, jobs).
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void bake_main(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
+{
+    int4 job = bake_jobs[3u * gid.y];
+    int4 org = bake_jobs[3u * gid.y + 1u];
+    float3 osub = asfloat(bake_jobs[3u * gid.y + 2u].xyz);
+    int pt = F.pvt.y;
+    int tiles = (pt + 1 + 7) / 8;
+    int2 tx = int2(int(gid.x) % tiles, int(gid.x) / tiles) * 8 + int2(lid.xy);
+    if (tx.x > pt || tx.y > pt)
+        return;
+    int L = job.x;
+    float t = F.east.w * float(1u << uint(L));
+    // texel centre from the page's own origin (f64 on the CPU, a pure function of the page
+    // address), so the content never depends on where the camera was when it was baked
+    float2 xy = (float2(tx) + 0.5) * t;
+    float3 u = osub + (F.east.xyz * xy.x + F.north.xyz * xy.y) * 256.0;
+    float3 fl = floor(u);
+    LatticePoint3 q;
+    q.p = org.xyz + int3(fl);
+    q.sub = u - fl;
+    MatSample m = mat_eval(q, t, 0.0, 0.0, false);
+    // ratio = (1 + lum) + WARM * warm: recover (lum, warm) from r and g
+    float warm = (m.ratio.x - m.ratio.y) / (WARM.x - WARM.y);
+    float lum1 = m.ratio.y - 1.0 - WARM.y * warm;
+    int per = F.pvt.z;
+    int slot = job.w;
+    int2 origin = int2(slot % per, slot / per) * (pt + 1);
+    atlas_w.Store(uint2(origin + tx), float4(lum1, warm, 0.0, 0.0));
+}
+
+// ---------------------------------------------------------------- probes (tests)
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void probe_main(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    uint count;
+    uint stride;
+    probe_in.GetDimensions(count, stride);
+    if (i >= count)
+        return;
+    float4 a = probe_in[i];
+    LatticePoint3 q = lattice_at(a.xyz);
+    MatSample m = mat_eval(q, a.w, 0.0, 0.0, true);
+    probe_out[2u * i] = float4(m.ratio, m.rough);
+    probe_out[2u * i + 1u] = float4(m.slope, m.sigma2);
+}

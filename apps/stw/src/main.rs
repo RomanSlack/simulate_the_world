@@ -14,6 +14,7 @@
 //!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013).
+//!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
 //! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
@@ -71,6 +72,14 @@ struct Args {
     /// snow-ice-0001 measured snow for the world date (`--snow`; without `--utc` the world
     /// date becomes `SNOW_SCENE_UTC`, the first clear day after the 2026-12-05/06 storm).
     snow: bool,
+    /// materials-0002 surface detail (analytic or page cache; off by default).
+    materials: Option<stw_materials::Mode>,
+    pvt_budget: usize,
+    /// Pop measurement (headless): at these path frames render the same camera twice
+    /// (second time with the previous frame's camera as the LOD camera and one more
+    /// cache bake) and count pixels whose display luma changed by more than 2 levels.
+    pop_frames: Vec<u64>,
+    pop_out: Option<PathBuf>,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -146,6 +155,14 @@ fn parse_args() -> Args {
         albedo: !has("--no-albedo"),
         micro: has("--micro"),
         snow: has("--snow"),
+        materials: val("--materials").map(|s| match s.as_str() {
+            "analytic" => stw_materials::Mode::Analytic,
+            "pvt" => stw_materials::Mode::Pvt,
+            x => panic!("--materials analytic|pvt, not {x}"),
+        }),
+        pvt_budget: val("--pvt-budget").map_or(stw_materials::PvtConfig::default().budget, |s| s.parse().unwrap()),
+        pop_frames: val("--pop-frames").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
+        pop_out: val("--pop-out").map(PathBuf::from),
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -247,6 +264,8 @@ struct Run {
     sched_wait_ns: Option<u64>,
     frames: u64,
     gpu_name: String,
+    /// Pop measurement: the repeated frame keeps exposure still.
+    dt_zero: bool,
 }
 
 impl Run {
@@ -269,6 +288,8 @@ impl Run {
                 let (y, mo, d, h, mi, _) = args.utc.unwrap_or(SNOW_SCENE_UTC);
                 (y, mo, d, h, mi)
             }),
+            materials: args.materials,
+            pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
@@ -354,6 +375,7 @@ impl Run {
             sched_wait_ns: sched_wait_ns(),
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
+            dt_zero: false,
         }
     }
 
@@ -371,7 +393,9 @@ impl Run {
             return false;
         }
         let tc = Instant::now();
-        let Some((cs, sim_dt)) = self.ctl.next(wall_dt, &self.surface) else { return false };
+        // pop measurement: the repeated frame replays the last camera exactly, no exposure change
+        let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
+        let Some((cs, sim_dt)) = next else { return false };
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
@@ -424,6 +448,8 @@ impl Run {
             "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "ground_albedo": info.ground_albedo, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
             "guard_violations": info.report.guard_violations.len(),
         });
+        let mut rec = rec;
+        rec["pvt"] = serde_json::json!([info.pvt.baked, info.pvt.queued, info.pvt.resident, info.pvt.requested, info.pvt.evicted, info.pvt.atlas_full]);
         let _ = writeln!(out, "{rec}");
         for t in timings {
             let passes: serde_json::Map<String, serde_json::Value> = t.passes.iter().map(|(n, ms)| (n.to_string(), (*ms).into())).collect();
@@ -846,10 +872,46 @@ fn headless(args: Args) {
             eprintln!("stw: shot {} -> {} (height {:.2} m, d {:.3} m, drawn {}, ancestor {}, capped {}, ev100 {:.1})", f, p.display(), i.height_m, run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), i.sel.drawn, i.sel.fallback, i.sel.capped, i.ev100);
         }
     }
+    let mut pop_out = run.args.pop_out.as_ref().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pop out")));
+    let mut pixels_b = vec![0u8; (w * h * 4) as usize];
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
+        let prev_pos = run.last_cs.as_ref().map(|c| c.position);
         if !run.frame(&gpu, (view, w, h)) {
             break;
+        }
+        let pf = run.last_cs.as_ref().map_or(0, |c| c.frame_index);
+        if run.args.pop_frames.contains(&pf) {
+            // A: this frame. B: same camera (path paused, no exposure change), LOD from the
+            // previous frame's camera, one more round of cache bakes.
+            read(&mut pixels);
+            run.engine.materials_lod = prev_pos;
+            run.dt_zero = true;
+            // same frame index: per-frame jitter elsewhere (lighting.sun) must not count
+            run.engine.frame -= 1;
+            let view = target.create_view(&Default::default());
+            run.frame(&gpu, (view, w, h));
+            run.dt_zero = false;
+            std::mem::swap(&mut pixels, &mut pixels_b);
+            read(&mut pixels);
+            std::mem::swap(&mut pixels, &mut pixels_b);
+            let luma = |p: &[u8]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+            let (mut n2, mut maxd, mut sum) = (0u64, 0.0f64, 0.0f64);
+            for (a, b) in pixels.chunks(4).zip(pixels_b.chunks(4)) {
+                let d = (luma(a) - luma(b)).abs();
+                if d > 2.0 {
+                    n2 += 1;
+                }
+                maxd = maxd.max(d);
+                sum += d;
+            }
+            let np = (w * h) as f64;
+            let rec = serde_json::json!({"path_frame": pf, "pop_share": n2 as f64 / np, "pixels_over_2": n2, "max_levels": maxd, "mean_abs_levels": sum / np, "d_m": run.last_cs.as_ref().map_or(0.0, |c| c.d_raw_m), "pvt": [run.last_info.pvt.baked, run.last_info.pvt.queued, run.last_info.pvt.resident]});
+            eprintln!("stw: pop {rec}");
+            if let Some(o) = pop_out.as_mut() {
+                let _ = writeln!(o, "{rec}");
+                let _ = o.flush();
+            }
         }
         if let Some(ff) = ff.as_mut() {
             read(&mut pixels);
@@ -858,6 +920,18 @@ fn headless(args: Args) {
         if run.frames.is_multiple_of(200) {
             eprintln!("stw: frame {} path frame {}", run.frames, run.ctl.path_frame);
         }
+    }
+    if let (Ok(out), Some(m)) = (std::env::var("STW_MAT_HASH"), run.engine.materials.as_ref())
+        && m.mode == stw_materials::Mode::Pvt
+    {
+        // materials-0002 determinism: per-page content hashes keyed by page address
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let hs = m.page_hashes(&gpu, &run.engine.graph);
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&out).expect("hash out"));
+        for (k, hsh) in &hs {
+            let _ = writeln!(f, "{} {} {} {hsh:016x}", k[0], k[1], k[2]);
+        }
+        eprintln!("stw: {} page hashes -> {out}", hs.len());
     }
     run.finish(&gpu);
     if let Some(mut ff) = ff {

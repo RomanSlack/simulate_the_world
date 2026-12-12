@@ -122,6 +122,10 @@ pub struct EngineDesc {
     /// Snow cover (snow-ice-0001, `--snow`): the world date (UTC y, mo, d, h, mi) whose
     /// measured snow field is drawn (ADR 0020, proposed: one world date for every layer).
     pub snow: Option<(i32, u32, u32, u32, u32)>,
+    /// Surface detail (materials-0002 spike): analytic or page cache; off by default.
+    pub materials: Option<stw_materials::Mode>,
+    /// Page-cache configuration (`--materials pvt`).
+    pub pvt: stw_materials::PvtConfig,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -138,6 +142,8 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "clouds" => (1.5, "ARCHITECTURE 6 (0.6 below 1 km proposed)"),
         "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
+        "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
+        "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -302,6 +308,8 @@ pub struct FrameInfo {
     pub horizon: HorizonStats,
     pub pre_exposure: f64,
     pub ev100: f64,
+    /// materials page cache this frame (`--materials pvt`).
+    pub pvt: stw_materials::PvtStats,
 }
 
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
@@ -345,6 +353,10 @@ pub struct Engine {
     micro: Option<TerrainMicro>,
     /// snow-ice-0001 snow cover when `--snow`.
     snow: Option<SnowIce>,
+    /// materials-0002 surface detail when `--materials`.
+    pub materials: Option<stw_materials::Materials>,
+    /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
+    pub materials_lod: Option<DVec3>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -463,7 +475,18 @@ impl Engine {
             }
             None => None,
         };
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some());
+        // Surface detail (materials-0002): after terrain-micro (evaluated on its grains),
+        // before the resolve, which applies it through `materials_detail` in app.slang.
+        let materials = d.materials.map(|mode| {
+            let m = stw_materials::Materials::new(gpu, &mut graph, w, h, d.micro, mode, d.pvt);
+            graph.set_timing_group(stw_materials::DETAIL_PASS, "materials");
+            if mode == stw_materials::Mode::Pvt {
+                graph.set_timing_group(stw_materials::FEEDBACK_PASS, "materials");
+                graph.set_timing_group(stw_materials::BAKE_PASS, "materials.bake");
+            }
+            m
+        });
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -559,6 +582,8 @@ impl Engine {
             cloud_last_pos: None,
             micro,
             snow,
+            materials,
+            materials_lod: None,
             star_profile,
             utc,
             sun_cache: None,
@@ -749,7 +774,7 @@ impl Engine {
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
-            micro: [self.micro.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, 0.0, 0.0],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
@@ -769,6 +794,9 @@ impl Engine {
                     detail: true,
                 },
             );
+        }
+        if let Some(m) = &self.materials {
+            info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
         }
 
         // Atmosphere sky input.
@@ -842,6 +870,9 @@ impl Engine {
         info.report = self.graph.run_frame(gpu)?;
         self.tg.end_frame();
         self.sh9.after_frame();
+        if let Some(m) = &self.materials {
+            m.after_frame();
+        }
         self.optics.after_frame();
         self.frame += 1;
         Ok(info)
