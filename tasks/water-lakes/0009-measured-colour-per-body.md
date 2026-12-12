@@ -2,7 +2,7 @@
 id: water-lakes-0009
 layer: water-lakes
 title: Measured June colour per lake body, scored on the live render
-status: review
+status: done
 owner: claude-agent-lakes
 branch: water-lakes/0003-water-bodies-and-surface-pass
 claimed_at: 2026-12-12

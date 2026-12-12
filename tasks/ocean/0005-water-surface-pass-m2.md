@@ -2,7 +2,7 @@
 id: ocean-0005
 layer: ocean
 title: "water.surface pass at M2 (lakes part): the shared pass in the live Dive, shading lake bodies"
-status: review
+status: done
 owner: claude-agent-lakes
 branch: water-lakes/0003-water-bodies-and-surface-pass
 claimed_at: 2026-12-12
