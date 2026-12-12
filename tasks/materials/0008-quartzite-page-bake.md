@@ -2,11 +2,11 @@
 id: materials-0008
 layer: materials
 title: Bake the quartzite rock material into the ADR 0018 page cache
-status: claimed
+status: blocked
 owner: claude-agent-rock1
 branch: materials/0008-decoupled-octaves
 claimed_at: 2026-12-12
-depends: [geology-0001]
+depends: [geology-0001, materials-0009]
 metric: geology.material GPU ms p99 (Valley View profile and the west-face stand)
 ---
 
@@ -43,3 +43,5 @@ Move `quartzite_eval` (the rock material of ADR 0025 decision 5, run per pixel p
 - Geology owns the material function's call site and contract (ADR 0025 decision 5); materials owns the cache.
 - 2026-12-12 (geology-0003): with the lidar fields (v18, v19), class 1 f rises from 0.42 to 0.60, so there are more rock pixels: `geology.rock_material` at the west-face stand is 0.282 ms (L40S p50, shared lock), against 0.191 with v2. That is about 0.42 ms on the 4070, twice the 0.20 line. vv014 is unchanged (0.127).
 - The rest mosaic of ADR 0025 decision 8 (shrub, grass and soil patches over the rest of rock cells) should be baked on the same path. The in-pass prototype (`STW_REST=1`) costs +0.016 ms and has straight lattice edges near. In the bake it needs several warp octaves (fractal patch edges) and within-patch detail, and must keep its mean of 1 per cell.
+- 2026-12-12 (claude-agent-rock1, lead decision 2): claimed. `--rock` is opt-in, so its material cost (about 0.42 ms on the 4070 at the west stand on the lidar fields) is not a regression of the default Dive in the meantime.
+- 2026-12-12: decoupled octaves (lead-approved alternative to the page cache) tried and reverted (branch materials/0008-decoupled-octaves, 3ca74a3 and its revert). Octaves spanning 8 to 16 or 16 to 32 px went to a half-resolution pass, reconstructed per pixel by a gradient step. Both lost on the L40S: west 0.326 and 0.332 ms against 0.309, vv014 0.182 and 0.166 against 0.145, because the cost sits in octaves spanning 2 to 8 px. Two driver findings: a gather written as an unrolled loop with `continue` hung the GPU, and a for loop over relief octaves in the new pass ran 4 to 5 ms (write both explicitly). Rows in `layers/materials/experiments.jsonl`. Blocked on the spike materials-0009 (map-view bake with history-free residency, and the cheaper-hash alternative).
