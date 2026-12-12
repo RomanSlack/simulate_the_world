@@ -1,3 +1,4 @@
 # 2026-12-12
 
 - `967-terrain-0023-spin-residency.png`: terrain-0023, live engine offscreen replay of `spin.txt` on the L40S (pages v4 warm, `--no-near-shadows`): terrain residency CPU ms and near-eye missing per frame, terrain-0021 (red, evicting 16k to 19k at once) vs terrain-0023 (blue, eviction spread over frames).
+- `1002-trees-conifer-0023-owner-view-cells-before-after.jpg`: **live engine** (L40S, owner view: Valley View standpoint, heading 156, `--grass --clouds --trees --materials analytic`, fixed exposure), right mid-ground at 2x nearest. Top: main with `--forest`, where brown and green blocky 38 m cells of stand cover sit on the city's dark albedo. Middle: trees-conifer-0023. Bottom: `--no-forest`. After the fix, 0.9% of valley-floor pixels differ by more than 5% from no-forest (31.4% before).
