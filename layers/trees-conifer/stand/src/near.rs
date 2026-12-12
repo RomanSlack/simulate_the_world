@@ -28,7 +28,7 @@ use stw_trees_broadleaf::species::LeafShape;
 use stw_trees_broadleaf::{ExtTree, ExtraPlaceFn, ExtraTrees, SpeciesOptics};
 
 use crate::pass::FORM_STRIDE;
-use crate::{
+use crate::{OPEN_MATRIX_RGB, 
     CLIFF_SLOPE_DEG, COVER_TABLE_N, CROWN_CELL_M, Form, GNOISE3_RMS, MAX_CLUMP_COVER, MIXED_CONIFER, PIXEL_CLUMP_MAX_W, SPRUCE_FIR, TOPO_SPACING_M, aspect_insolation, aspect_within, member_threshold, pixel_cover,
 };
 
@@ -242,11 +242,27 @@ pub fn form_height(f: &Form) -> f32 {
 }
 
 /// Stand optics of a conifer species for the broadleaf pass.
+/// Instance needle optics over the stand's (leaf_r, leaf_t), per channel: the near conifers
+/// must show the stand's mean where they hand over (rule 4). Measured, not modelled:
+/// `STW_NEEDLE_SCALE=r,g,b` overrides for calibration renders.
+pub const NEEDLE_CALIB: [f32; 3] = [1.0, 1.0, 1.0];
+
+fn needle_calib() -> [f32; 3] {
+    std::env::var("STW_NEEDLE_SCALE")
+        .ok()
+        .and_then(|v| {
+            let x: Vec<f32> = v.split(',').filter_map(|t| t.parse().ok()).collect();
+            (x.len() == 3).then(|| [x[0], x[1], x[2]])
+        })
+        .unwrap_or(NEEDLE_CALIB)
+}
+
 pub fn optics(sp: &ConiferSpecies) -> SpeciesOptics {
     let f = &sp.form;
+    let k = needle_calib();
     SpeciesOptics {
-        leaf_refl: std::array::from_fn(|c| f.leaf_r[c] * sp.tint[c]),
-        leaf_trans: std::array::from_fn(|c| f.leaf_t[c] * sp.tint[c]),
+        leaf_refl: std::array::from_fn(|c| f.leaf_r[c] * sp.tint[c] * k[c]),
+        leaf_trans: std::array::from_fn(|c| f.leaf_t[c] * sp.tint[c] * k[c]),
         leaf: LeafShape::Needles,
         leaf_len: sp.needle_m / sp.card_m,
         bark: sp.bark,
@@ -513,8 +529,9 @@ pub fn library() -> Vec<Archetype> {
 
 /// Placement radius of the near conifers around trees-broadleaf's anchor (m): the outer
 /// handover distance plus the farthest a camera gets from its anchor cell's centre (level 14,
-/// about 430 m).
-pub const PLACE_RADIUS_M: f64 = 1_450.0;
+/// about 430 m), plus the stand's 50 m table margin and 20 m spare (the stand falls back to
+/// its own statistics where the table does not cover the outer distance).
+pub const PLACE_RADIUS_M: f64 = 1_500.0;
 
 /// Height of the ground (ellipsoidal, m) at (lat, lon) degrees: terrain's CPU `height_at`.
 pub type HeightFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
@@ -661,6 +678,10 @@ impl NearPlacement {
         let var_all: f32 = self.octaves.iter().map(|o| o.1 * o.1).sum();
         let s = self.crown_seed;
         let mut out = Vec::new();
+        // Diagnostics: `STW_NEAR_DUMP=path` writes every candidate that reaches the existence
+        // test (east, north m from the call's centre, which names the file; cover, occ, albedo
+        // index y, pe, tm, kept).
+        let mut dump = std::env::var("STW_NEAR_DUMP").ok().and_then(|p| std::fs::File::create(format!("{p}.{lat_deg:.5}_{lon_deg:.5}_{radius_m:.0}")).ok()).map(std::io::BufWriter::new);
         for c in cells {
             let h = pcg3d([c[0] as u32 ^ s[0], c[1] as u32 ^ s[1], c[2] as u32 ^ s[2]]);
             let h2 = pcg3d([h[0] ^ s[2], h[1] ^ s[0], h[2] ^ s[1]]);
@@ -793,6 +814,12 @@ impl NearPlacement {
             let lam = (-(1.0 - c_in.min(0.999)).ln() / (std::f32::consts::PI * r * r)).min(1.0 / (CROWN_CELL_M * CROWN_CELL_M));
             let pe = lam * CROWN_CELL_M * CROWN_CELL_M;
             let tm = member_threshold(occ, c_in, r);
+            if let Some(d) = dump.as_mut() {
+                use std::io::Write;
+                let a = alb.unwrap_or([0.0; 3]);
+                let yv = 0.5 * (a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1]);
+                let _ = writeln!(d, "{:.2} {:.2} {:.5} {:.5} {:.5} {:.5} {:.5} {}", x, y, cover, occ, yv, pe, tm, (hx < pe && hz < tm) as u8);
+            }
             if hx >= pe || hz >= tm {
                 continue;
             }
@@ -824,13 +851,28 @@ impl NearPlacement {
                 .map(|c| ExtTree { base: c.base, archetype: c.archetype, height_m: c.height_m, yaw: c.yaw, seed: c.seed, fade_u: c.u })
                 .collect()
         });
-        ExtraTrees { archetypes: library(), optics: CONIFERS.iter().map(optics).collect(), place, radius_m, fade_m }
+        ExtraTrees { archetypes: library(), optics: CONIFERS.iter().map(optics).collect(), place, radius_m, fade_m, applied: None }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crown_cell_comes_back_from_the_base() {
+        // handover_applied recovers cells as floor(base / cell); bases are built as here.
+        let cm = CROWN_CELL_M as f64;
+        for k in 0..100_000u32 {
+            let h = pcg3d([k, k ^ 0x9e37_79b9, k.wrapping_mul(7)]);
+            let c = [(h[0] >> 9) as i32 - (1 << 21), (h[1] >> 9) as i32 - (1 << 21), (h[2] >> 9) as i32 - (1 << 21)];
+            let j = [0u32, (1u32 << 24) - 1, h[0] >> 8].map(|v| v as f64 / 16_777_216.0);
+            for (i, ji) in j.iter().enumerate() {
+                let q = (c[i] as f64 + ji) * cm;
+                assert_eq!((q / cm).floor() as i32, c[i]);
+            }
+        }
+    }
 
     #[test]
     fn spray_fit_matches_the_twin() {

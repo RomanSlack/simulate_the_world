@@ -140,6 +140,11 @@ pub struct ExtTree {
 /// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
 pub type ExtraPlaceFn = Arc<dyn Fn(f64, f64, f64) -> Vec<ExtTree> + Send + Sync>;
 
+/// Called on the main thread when a placement starts being drawn: (lat deg, lon deg, radius m
+/// of the extra placement, its trees). The placing layer learns exactly which trees are drawn
+/// from this frame on (ADR 0026: the stand's handover twin).
+pub type ExtAppliedFn = Arc<dyn Fn(f64, f64, f64, &[ExtTree]) + Send + Sync>;
+
 /// Archetypes and placements from another layer, drawn by this pass like its own trees
 /// (ADR 0026). `Archetype::species` indexes `optics`.
 pub struct ExtraTrees {
@@ -150,6 +155,8 @@ pub struct ExtraTrees {
     pub radius_m: f64,
     /// Handover distances (outer, inner) from the camera (m) for [`ExtTree::fade_u`].
     pub fade_m: [f64; 2],
+    /// Told each placement as it is applied.
+    pub applied: Option<ExtAppliedFn>,
 }
 
 /// A placed tree for drawing: ENU base position, scale, yaw (cos, sin), seed, archetype,
@@ -207,6 +214,7 @@ struct State {
     pending: Option<mpsc::Receiver<PlacementResult>>,
     /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
     extra_place: Option<(ExtraPlaceFn, f64)>,
+    extra_applied: Option<ExtAppliedFn>,
     fade_m: [f64; 2],
     ext_base: u32,
     /// Frame the pending placement started at, its anchor cell and whether it is the full
@@ -306,7 +314,9 @@ impl TreesBroadleaf {
         let mut ext_optics = Vec::new();
         let mut extra_place = None;
         let mut fade_m = [0.0; 2];
+        let mut extra_applied = None;
         if let Some(x) = extra {
+            extra_applied = x.applied;
             for mut a in x.archetypes {
                 a.species += SPECIES.len() as u8;
                 lib.push(a);
@@ -379,7 +389,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
         TreesBroadleaf { shared }
@@ -408,6 +418,9 @@ impl TreesBroadleaf {
             Some(rx) => rx.try_recv().ok(),
         };
         if let Some((lat, lon, trees, ext)) = ready {
+            if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
+                f(lat.to_degrees(), lon.to_degrees(), r.min(if st.pending_full { RADIUS_M } else { FIRST_RADIUS_M }), &ext);
+            }
             st.placed_count = trees.len() + ext.len();
             st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
             st.pending = None;
@@ -438,6 +451,9 @@ impl TreesBroadleaf {
             };
             if first {
                 let (la, lo, trees, ext) = run();
+                if let (Some(f), Some((_, r))) = (&st.extra_applied, &st.extra_place) {
+                    f(la.to_degrees(), lo.to_degrees(), r.min(FIRST_RADIUS_M), &ext);
+                }
                 st.placed_count = trees.len() + ext.len();
                 st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
                 st.placed_cell = cell;
