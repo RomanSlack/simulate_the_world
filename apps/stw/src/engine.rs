@@ -135,6 +135,9 @@ pub struct EngineDesc {
     /// Valley-floor grass (grass-0002): `grass.place`, `grass.canopy`, `grass.draw` in the
     /// vegetation.envelope slot; off by default.
     pub grass: bool,
+    /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
+    /// camera-motion reprojected history in the `render.taau` slot.
+    pub taa: bool,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -159,6 +162,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
         "app.present" => (0.05, "UI, from headroom 0.3"),
+        "taa" => (0.3, "ARCHITECTURE 6: render-core TAAU 0.3 of post 0.7 (app.taa stands in)"),
         PLACEHOLDER_GROUP => (0.03, "empty slots: timestamp overhead only"),
         _ => return None,
     })
@@ -402,6 +406,27 @@ pub struct Engine {
     pub budget: Budget,
     pub frame: u64,
     pub stats: Stats,
+    /// `app.taa` parameters (None: no TAA), last frame's unjittered view-projection and
+    /// camera position, and a pending history reset.
+    taa: Option<wgpu::Buffer>,
+    taa_prev: Option<(glam::DMat4, DVec3)>,
+    pub taa_reset: bool,
+}
+
+/// Halton(2, 3) sub-pixel offsets (pixels, -0.5..0.5), 8 per cycle (UE4's TAA sequence
+/// length).
+pub fn taa_jitter(frame: u64) -> (f64, f64) {
+    let halton = |mut i: u64, b: u64| {
+        let (mut f, mut r) = (1.0, 0.0);
+        while i > 0 {
+            f /= b as f64;
+            r += f * (i % b) as f64;
+            i /= b;
+        }
+        r
+    };
+    let i = frame % 8 + 1;
+    (halton(i, 2) - 0.5, halton(i, 3) - 0.5)
 }
 
 pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
@@ -585,7 +610,16 @@ impl Engine {
         if clouds.is_none() {
             add_slot(&mut graph, "clouds.march");
         }
-        add_slot(&mut graph, "render.taau");
+        let taa = if d.taa {
+            let t = glue::Taa::new(gpu, &module, w, h);
+            let params = t.params.clone();
+            graph.add_pass(Box::new(t));
+            graph.set_timing_group("app.taa", "taa");
+            Some(params)
+        } else {
+            add_slot(&mut graph, "render.taau");
+            None
+        };
 
         // Camera optics: meter, observe, blur, finish -> color.display.
         let optics = CameraOptics::new(gpu, &mut graph, w, h);
@@ -653,6 +687,9 @@ impl Engine {
             budget: Budget { page_uploads: Some(d.page_uploads), generations: None },
             frame: 0,
             stats: Stats::default(),
+            taa,
+            taa_prev: None,
+            taa_reset: true,
         })
     }
 
@@ -735,7 +772,15 @@ impl Engine {
     /// `dt_s` is the simulated time since the previous frame (exposure adaptation).
     pub fn render(&mut self, gpu: &GpuContext, cs: &CameraState, dt_s: f64, hud: &TextGrid, target: (wgpu::TextureView, u32, u32)) -> Result<FrameInfo, String> {
         let t0 = Instant::now();
-        let cam = to_core(cs, self.width, self.height);
+        let mut cam = to_core(cs, self.width, self.height);
+        // TAA (ADR 0024): every layer draws with the camera turned by a sub-pixel Halton
+        // offset; `app.taa` resolves it back to the unjittered frame.
+        let vp_unjit = view_proj_rte_f64(&cam);
+        if self.taa.is_some() {
+            let (jx, jy) = taa_jitter(self.frame);
+            let k = 1.0 / cam.px_per_rad();
+            cam.rot = cam.rot * glam::DQuat::from_rotation_y(-jx * k) * glam::DQuat::from_rotation_x(-jy * k);
+        }
         let mut info = FrameInfo::default();
 
         let frame = self.frame;
@@ -941,6 +986,26 @@ impl Engine {
         };
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
+        if let Some(buf) = &self.taa {
+            let (vp_prev, delta, reset) = match self.taa_prev {
+                // teleports (more than 1 km in a frame) drop the history
+                Some((v, p)) if !self.taa_reset && (cam.pos - p).length() < 1_000.0 => (v, cam.pos - p, 0.0),
+                _ => (vp_unjit, DVec3::ZERO, 1.0),
+            };
+            let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
+            let tp = glue::TaaParams {
+                inv_vp: m(vp_unjit.inverse()),
+                vp: m(vp_unjit),
+                vp_jit: m(vp),
+                inv_vp_jit: m(vp.inverse()),
+                vp_prev: m(vp_prev),
+                delta: [delta.x as f32, delta.y as f32, delta.z as f32, 0.0],
+                params: [0.1, reset, self.width as f32, self.height as f32],
+            };
+            gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
+            self.taa_prev = Some((vp_unjit, cam.pos));
+            self.taa_reset = false;
+        }
         gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
         *self.present_target.borrow_mut() = Some(target);
         info.engine_cpu_ms = t0.elapsed().as_secs_f64() * 1e3;
