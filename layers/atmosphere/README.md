@@ -224,3 +224,8 @@ Realism (from M3): `sky.patch_kid_far` on photo-matched views (research 04 secti
   - **Unchanged:** the GPU LUT (`sun_radiance`, sky) stays monochromatic; `sun_irradiance_mono_at` checks it (max rel 0.0029). `STW_SUN_MONO=1` gives the old sun for A/B.
   - **Views:** owner view 0 pixels over 4 DN; vv014 1.4%; orbit_shots_check 6/6. Gallery 1931.
 - 2026-12-12 (lead decision, atmosphere-0016): the `gamut_floor` limit is accepted for now. At 1.3 km and 1 deg or below the true grazing beam is outside Rec.709 (libRadtran b/g -0.03 to -0.09), and the engine's sun stays at r/g 0.83 to 0.90 of libRadtran there, with b/g held at a 2% luminance floor. A wider working space for lighting is not worth an ADR today. The monochromatic GPU LUT (sky, aerial perspective, `sun_radiance` users) is atmosphere-0018.
+- 2026-12-12 (atmosphere-0017 narrow step, claude-agent-terrain5): `sun_by_height` gives the band sun at 16 heights (250 m steps) above the atmosphere's ground under the camera, per frame and cached.
+  - The app resolve multiplies terrain's and rock's direct-sun term by table(pixel height) / table(ground). `STW_SUN_HEIGHT=0` turns it off.
+  - Pixel height is taken relative to the camera's. The atmosphere's sphere uses the nadir's Gaussian radius, which is kilometres off the ellipsoid at 40 N. The first, absolute version put every pixel below ground, so nothing changed.
+  - F3: lit summit pixels r x1.20, g x1.16, b x1.01. Owner view 0 pixels over 4 DN; snow alpenglow 0.8%; vv014 3.4%; orbit_shots_check 6/6.
+  - The generalisation to the stand, grass and trees, and the per-pixel sunset, are ADR 0040 (Proposed).
