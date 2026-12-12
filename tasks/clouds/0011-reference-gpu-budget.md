@@ -2,10 +2,10 @@
 id: clouds-0011
 layer: clouds
 title: Clouds within budget on the RTX 4070 SUPER (turn --clouds on by default)
-status: review
-owner: claude-agent-clouds5
-branch: clouds/0011-reference-gpu-budget
-claimed_at: 2026-12-11
+status: open
+owner:
+branch:
+claimed_at:
 depends: [clouds-0010]
 metric: pass.clouds p99 on the 4070 SUPER, dive-orbit-to-valley-wgs84 (above 1 km <= 1.5 ms, at or below <= 0.6 ms)
 ---
@@ -36,3 +36,7 @@ Session cut short by the lead (owner reset). Committed: regional shell tiers in 
 2. Per-layer regional ranges (separate low / mid / high) so a 20 km high top does not open the whole 3.3 to 20 km band; or clipping from the column at the segment start for near-vertical rays.
 3. The setup floor: classify pixels in a cheap pass and march only pixels with a non-empty interval (indirect dispatch over a compacted list).
 4. 8 near steps (needs temporal_err); clipmap bake budget 2^19 texels per frame (bake p99 0.2 to 0.38 ms).
+
+## Lead (2026-12-11)
+
+Partial work merged (local cloud height range per ray; live-app stills with --clouds checked, no visible change). Budget not met on the 4070 SUPER, so the task is reopened for the next climb; start from the "Next, in order" list above.
