@@ -1968,6 +1968,7 @@ dependencies = [
  "glam",
  "serde_json",
  "stw-core-coords",
+ "stw-materials",
  "stw-render-core",
  "wgpu",
 ]

@@ -13,6 +13,7 @@ bytemuck.workspace = true
 serde_json.workspace = true
 stw-render-core = { path = "../render-core" }
 stw-core-coords = { path = "../core-coords" }
+stw-materials = { path = "../materials" }
 
 [lints]
 workspace = true

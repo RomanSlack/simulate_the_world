@@ -4,11 +4,12 @@
 //!
 //! - [`RockField`]: the rock exposure field built offline by `tools/build_rock.py` from
 //!   measured data (HLS June NDVI, terrain's finest slopes, the USGS geologic map of Utah):
-//!   per cube-sphere cell the rock fraction and lithology, a 16 x 16 rock mask of the cell
-//!   (2.4 m sub-cells: the cliff bands and ribs of the 1.2 m lidar), plus per-lithology rock
-//!   albedo end members.
-//! - [`Geology`]: the `geology.rock` pass, which reads each pixel's rock cover from the mask,
-//!   prefiltered by the pixel footprint (box means of the mask, the cell fraction past one
+//!   per cube-sphere cell the rock fraction and lithology, a 16 x 16 rock margin of the cell
+//!   (2.4 m sub-cells, 4 bits: the cliff bands and ribs of the 1.2 m lidar), plus per-lithology
+//!   rock albedo end members.
+//! - [`Geology`]: the `geology.rock` pass, which reads each pixel's rock cover from the margins,
+//!   prefiltered by the pixel footprint (near: the zero contour of the bilinear margin with
+//!   planet-fixed edge noise; then box means of the margin signs; the cell fraction past one
 //!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 use std::path::{Path, PathBuf};
@@ -21,10 +22,37 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 
 pub const ROCK_PASS: &str = "geology.rock";
+/// The quartzite material on rock pixels (writes `ROCK_ALBEDO`, `ROCK_NORMAL`).
+pub const MATERIAL_PASS: &str = "geology.rock_material";
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
 /// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
+/// u32 words per rock mask: a 4-bit margin per sub-cell of 16 x 16 (32 words), then the
+/// cell's edge offset (f32 degrees added to the margin near, so the contour covers f).
+pub const MASK_WORDS: usize = 33;
+
 pub const ROCK: ResourceId = ResourceId::Shared("geology.rock");
+/// Rgba16Float: the rock's albedo ratio (quartzite material, area mean 1), w 1 where
+/// evaluated (rock cover > 0 on quartzite; elsewhere rgb 1, w 0).
+pub const ROCK_ALBEDO: ResourceId = ResourceId::Shared("geology.rock_albedo");
+/// Rgba16Float: the rock's shading normal (ECEF axes) where `ROCK_ALBEDO`.w is 1.
+pub const ROCK_NORMAL: ResourceId = ResourceId::Shared("geology.rock_normal");
+
+/// Regional attitude of the quartzite beds and joints (Mount Olympus, Wasatch Range):
+/// anchor (geodetic lat, lon in degrees, height in m) and azimuths in degrees from north.
+/// Joint set A strikes along the cliff faces: the lidar's cliff samples (slope > 50 deg,
+/// 1.5 km around the summit, 1.54 M samples of level 23) face north and south-southwest,
+/// axial mean downslope azimuth 17.9 deg (resultant 0.40), so the faces strike 108 deg.
+/// Set B is at right angles. The bed dip (30 deg to the north) is provisional: not yet
+/// measured (lidar ledges or the geologic map's attitudes, geology-0001 log).
+const ATTITUDE_ANCHOR: (f64, f64, f64) = (40.6566, -111.7712, 2800.0);
+const JOINT_A_NORMAL_AZ: f64 = 17.9;
+const BED_DIP: (f64, f64) = (30.0, 17.9); // dip, dip azimuth
+/// Spacings (m) of the beds and joint sets, as quartzite.slang QZ_BED, QZ_JA, QZ_JB; the
+/// camera phases are reduced modulo 64 spacings in f64.
+const SPACING_BED: f64 = 1.5;
+const SPACING_JA: f64 = 2.0;
+const SPACING_JB: f64 = 3.5;
 
 /// Lithology classes (ids are the index; `index.json` "lithology" must match).
 pub const LITHOLOGY: [&str; 9] =
@@ -52,7 +80,9 @@ pub struct RockField {
     pub cells: Vec<u32>,
     /// Per page slot: first word of its masks in `masks` (`u32::MAX` none).
     pub mask_base: Vec<u32>,
-    /// Rock masks, 8 words each: bit y * 16 + x is sub-cell (x, y) of the cell.
+    /// Rock margins, [`MASK_WORDS`] each: the 4-bit code u of sub-cell (x, y) of the cell is
+    /// nibble (y * 16 + x) & 7 of word (y * 16 + x) >> 3; the margin q - t is (u - 7.5) x 2 deg
+    /// and u >= 8 is rock. Word 32 is the edge offset (f32 degrees).
     pub masks: Vec<u32>,
     /// Per lithology: rock albedo end member (linear rgb), w 1 where measured. Slot 0 (lithology
     /// "none", no rock) holds the conifer canopy end member of rest class 1.
@@ -166,23 +196,26 @@ impl RockField {
         let mut masks = Vec::new();
         if let Some(file) = idx["masks"]["file"].as_str() {
             let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
-            if bytes.len() < 16 || &bytes[..8] != b"STWRMK01" {
+            if bytes.len() < 24 || &bytes[..8] != b"STWRMK02" {
                 return Err(format!("{file}: bad header"));
             }
             let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-            let (level, n) = (u(8) as usize, u(12) as usize);
-            let mut off = 16 + 16 * n;
+            let (level, n, words) = (u(8) as usize, u(12) as usize, u(16) as usize);
+            if words != MASK_WORDS {
+                return Err(format!("{file}: {words} words per mask, expected {MASK_WORDS}"));
+            }
+            let mut off = 24 + 16 * n;
             for k in 0..n {
-                let e = 16 + 16 * k;
+                let e = 24 + 16 * k;
                 let (face, pi, pj, count) = (u(e), u(e + 4), u(e + 8), u(e + 12) as usize);
-                if off + count * 32 > bytes.len() {
+                if off + count * MASK_WORDS * 4 > bytes.len() {
                     return Err(format!("{file}: bad size"));
                 }
                 if let Some(&slot) = slot_of.get(&(level, face, pi, pj)) {
                     mask_base[slot as usize] = masks.len() as u32;
-                    masks.extend(bytes[off..off + count * 32].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+                    masks.extend(bytes[off..off + count * MASK_WORDS * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
                 }
-                off += count * 32;
+                off += count * MASK_WORDS * 4;
             }
         }
         Ok(RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, end_members })
@@ -226,16 +259,85 @@ struct RockFrame {
     /// xyz camera ECEF (f32, for the cell lookup), w radians per pixel
     cam_ecef: [f32; 4],
     dims: [u32; 4],
+    /// Camera's finest key (f64, see [`cube_key_f64`]): face, integer i, j, 1 if valid.
+    cam_key: [u32; 4],
+    /// Fractions of the camera's i, j key units.
+    cam_frac: [f32; 4],
+    /// d(i, j) / d(position) at the camera, key units per metre (ECEF axes).
+    jac_i: [f32; 4],
+    jac_j: [f32; 4],
+    /// Camera ECEF in 2^-8 m units (floor) and its fraction: materials' lattice.
+    cam_q: [i32; 4],
+    cam_sub: [f32; 4],
+    /// Bed and joint normals (ECEF), w the camera's phase (m) modulo 64 spacings.
+    n_bed: [f32; 4],
+    n_ja: [f32; 4],
+    n_jb: [f32; 4],
+    /// Vertical at the anchor (streaks).
+    up0: [f32; 4],
+    /// Camera minus anchor (m).
+    anchor_rel: [f32; 4],
+    /// Anchor in 2^-8 m units.
+    anchor_q: [i32; 4],
+    /// x: 1 evaluates the quartzite material.
+    mat_on: [u32; 4],
+    /// Sun direction (ECEF, unit) and terrain's sun and sky weights (luminance in w): the
+    /// stair compensation of the quartzite material.
+    sun: [f32; 4],
+    sun_w: [f32; 4],
+    sky_w: [f32; 4],
+}
+
+/// ECEF of geodetic (lat, lon in degrees, height in m), WGS84.
+fn geodetic_ecef(lat: f64, lon: f64, h: f64) -> glam::DVec3 {
+    let (a, e2) = (6378137.0, 6.69437999014e-3);
+    let (la, lo) = (lat.to_radians(), lon.to_radians());
+    let n = a / (1.0 - e2 * la.sin().powi(2)).sqrt();
+    glam::DVec3::new((n + h) * la.cos() * lo.cos(), (n + h) * la.cos() * lo.sin(), (n * (1.0 - e2) + h) * la.sin())
+}
+
+/// The regional attitude in ECEF: anchor, vertical, bed normal, joint normals A and B.
+fn attitude() -> [glam::DVec3; 5] {
+    let (lat, lon, h) = ATTITUDE_ANCHOR;
+    let (la, lo) = (lat.to_radians(), lon.to_radians());
+    let up = glam::DVec3::new(la.cos() * lo.cos(), la.cos() * lo.sin(), la.sin());
+    let east = glam::DVec3::new(-lo.sin(), lo.cos(), 0.0);
+    let north = up.cross(east);
+    let horiz = |az: f64| east * az.to_radians().sin() + north * az.to_radians().cos();
+    let (dip, dip_az) = BED_DIP;
+    let n_bed = (up * dip.to_radians().cos() + horiz(dip_az) * dip.to_radians().sin()).normalize();
+    [geodetic_ecef(lat, lon, h), up, n_bed, horiz(JOINT_A_NORMAL_AZ), horiz(JOINT_A_NORMAL_AZ + 90.0)]
+}
+
+/// Face and finest-unit (i, j) of the geodetic normal at ECEF `x`, in f64 (rock.slang's
+/// `cube_key`; S2 quadratic projection, planet-shape cube.rs).
+pub fn cube_key_f64(x: glam::DVec3) -> (u32, f64, f64) {
+    let p = glam::DVec3::new(x.x, x.y, x.z * 1.00673950).normalize();
+    let a = p.abs();
+    let axis = if a.x > a.y { if a.x > a.z { 0 } else { 2 } } else if a.y > a.z { 1 } else { 2 };
+    let face = if p[axis] < 0.0 { axis + 3 } else { axis } as u32;
+    let (u, v) = match face {
+        0 => (p.y / p.x, p.z / p.x),
+        1 => (-p.x / p.y, p.z / p.y),
+        2 => (-p.x / p.z, -p.y / p.z),
+        3 => (p.z / p.x, p.y / p.x),
+        4 => (p.z / p.y, -p.x / p.y),
+        _ => (-p.y / p.z, -p.x / p.z),
+    };
+    let st = |u: f64| if u >= 0.0 { 0.5 * (1.0 + 3.0 * u).sqrt() } else { 1.0 - 0.5 * (1.0 - 3.0 * u).sqrt() };
+    (face, st(u) * 4294967296.0, st(v) * 4294967296.0)
 }
 
 struct Shared {
     pipe: wgpu::ComputePipeline,
+    pipe_mat: wgpu::ComputePipeline,
     frame: wgpu::Buffer,
     tables: wgpu::Buffer,
     slots: wgpu::Buffer,
     cells: wgpu::Buffer,
     mask_base: wgpu::Buffer,
     masks: wgpu::Buffer,
+    qz_seeds: wgpu::Buffer,
     width: u32,
     height: u32,
 }
@@ -246,6 +348,8 @@ pub struct Geology {
     pub end_members: [[f32; 4]; 9],
     /// Debug: cover = the cell fraction (no placement).
     pub flat: bool,
+    /// The quartzite material on rock (`geology.rock_albedo`, `geology.rock_normal`).
+    pub material: bool,
 }
 
 fn buffer_init(gpu: &GpuContext, label: &str, data: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -267,6 +371,14 @@ impl Geology {
             compilation_options: Default::default(),
             cache: None,
         });
+        let pipe_mat = gpu.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(MATERIAL_PASS),
+            layout: None,
+            module: &module,
+            entry_point: Some("rock_material_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let (t, s) = field.gpu_tables();
         let nonempty = |v: &[u32]| -> Vec<u32> { if v.is_empty() { vec![u32::MAX; 4] } else { v.to_vec() } };
         let cells = nonempty(&field.cells);
@@ -274,12 +386,14 @@ impl Geology {
         let masks = nonempty(&field.masks);
         let shared = Rc::new(Shared {
             pipe,
+            pipe_mat,
             frame: buffer_init(gpu, "geology.frame", &[0u8; std::mem::size_of::<RockFrame>()], B::UNIFORM),
             tables: buffer_init(gpu, "geology.rock_tables", bytemuck::cast_slice(&t), B::STORAGE),
             slots: buffer_init(gpu, "geology.rock_slots", bytemuck::cast_slice(&s), B::STORAGE),
             cells: buffer_init(gpu, "geology.rock_cells", bytemuck::cast_slice(&cells), B::STORAGE),
             mask_base: buffer_init(gpu, "geology.rock_mask_base", bytemuck::cast_slice(&mask_base), B::STORAGE),
             masks: buffer_init(gpu, "geology.rock_masks", bytemuck::cast_slice(&masks), B::STORAGE),
+            qz_seeds: buffer_init(gpu, "geology.qz_seeds", bytemuck::cast_slice(&stw_materials::quartzite_seeds()), B::STORAGE),
             width,
             height,
         });
@@ -297,18 +411,72 @@ impl Geology {
                 texture_binding_view_dimension: None,
             }),
         );
+        for (id, label) in [(ROCK_ALBEDO, "geology.rock_albedo"), (ROCK_NORMAL, "geology.rock_normal")] {
+            graph.import_texture(
+                id,
+                gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                }),
+            );
+        }
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
-        Geology { shared, end_members: field.end_members, flat: false }
+        graph.add_pass(Box::new(MaterialPass { shared: shared.clone(), bind: None }));
+        Geology { shared, end_members: field.end_members, flat: false, material: true }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
-    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState) {
+    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3]) {
         let vp = view_proj_rte_f64(cam);
         let pix = 2.0 * (cam.fov_y * 0.5).tan() / cam.viewport.y as f64;
         let mut f = RockFrame::zeroed();
         f.inv_view_proj = vp.inverse().as_mat4().to_cols_array_2d();
         f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, pix as f32];
         f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
+        // Near pixels take their key from the camera's f64 key plus the Jacobian times their
+        // camera-relative position: the f32 ECEF sum in the shader quantises to about 0.5 m,
+        // which drew the rock edges as pixel blocks at 100 to 300 m (2026-12-12).
+        let (face, ki, kj) = cube_key_f64(cam.pos);
+        let mut jac = [[0.0f32; 4]; 2];
+        let mut ok = true;
+        for (k, e) in [glam::DVec3::X, glam::DVec3::Y, glam::DVec3::Z].into_iter().enumerate() {
+            let (fa, ia, ja) = cube_key_f64(cam.pos + e);
+            let (fb, ib, jb) = cube_key_f64(cam.pos - e);
+            ok &= fa == face && fb == face;
+            jac[0][k] = (0.5 * (ia - ib)) as f32;
+            jac[1][k] = (0.5 * (ja - jb)) as f32;
+        }
+        f.cam_key = [face, ki.floor() as u32, kj.floor() as u32, ok as u32];
+        f.cam_frac = [ki.fract() as f32, kj.fract() as f32, 0.0, 0.0];
+        f.jac_i = jac[0];
+        f.jac_j = jac[1];
+        // quartzite material: the lattice and the attitude's phases at the camera, in f64
+        let q = cam.pos * 256.0;
+        let qf = q.floor();
+        f.cam_q = [qf.x as i32, qf.y as i32, qf.z as i32, 0];
+        f.cam_sub = [(q.x - qf.x) as f32, (q.y - qf.y) as f32, (q.z - qf.z) as f32, 0.0];
+        let [anchor, up, n_bed, n_ja, n_jb] = attitude();
+        let rel = cam.pos - anchor;
+        let phase = |n: glam::DVec3, sp: f64| -> [f32; 4] { [n.x as f32, n.y as f32, n.z as f32, n.dot(rel).rem_euclid(64.0 * sp) as f32] };
+        f.n_bed = phase(n_bed, SPACING_BED);
+        f.n_ja = phase(n_ja, SPACING_JA);
+        f.n_jb = phase(n_jb, SPACING_JB);
+        f.up0 = [up.x as f32, up.y as f32, up.z as f32, 0.0];
+        f.anchor_rel = [rel.x as f32, rel.y as f32, rel.z as f32, 0.0];
+        let aq = (anchor * 256.0).floor();
+        f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
+        f.mat_on = [self.material as u32, 0, 0, 0];
+        let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        f.sun = [sun[0], sun[1], sun[2], 0.0];
+        f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
+        f.sky_w = [sky_w[0], sky_w[1], sky_w[2], lum(sky_w)];
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
     }
 }
@@ -355,9 +523,72 @@ impl Pass for RockPass {
     }
 }
 
+struct MaterialPass {
+    shared: Rc<Shared>,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl Pass for MaterialPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: MATERIAL_PASS, kind: PassKind::Compute, reads: &[VIS_DEPTH, ROCK], writes: &[ROCK_ALBEDO, ROCK_NORMAL], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let dv = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(MATERIAL_PASS),
+                layout: &sh.pipe_mat.get_bind_group_layout(0),
+                entries: &[
+                    b(0, &sh.frame),
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&dv) },
+                    wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(r.view(ROCK_ALBEDO)) },
+                    wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(r.view(ROCK_NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
+                    b(11, &sh.qz_seeds),
+                ],
+            });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut c = ctx.compute();
+        c.set_pipeline(&sh.pipe_mat);
+        c.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn near_key_linearisation() {
+        // Olympus west face, 1.5 km offsets: the linearised key is within 0.4 m of the exact one
+        let lat: f64 = 40.657f64.to_radians();
+        let lon: f64 = (-111.781f64).to_radians();
+        let (a, e2) = (6378137.0, 6.69437999014e-3);
+        let n = a / (1.0 - e2 * lat.sin().powi(2)).sqrt();
+        let h = 2500.0;
+        let c = glam::DVec3::new((n + h) * lat.cos() * lon.cos(), (n + h) * lat.cos() * lon.sin(), (n * (1.0 - e2) + h) * lat.sin());
+        let (face, i0, j0) = cube_key_f64(c);
+        let d = |e: glam::DVec3| {
+            let (fa, ia, ja) = cube_key_f64(c + e);
+            let (fb, ib, jb) = cube_key_f64(c - e);
+            assert_eq!((fa, fb), (face, face));
+            (0.5 * (ia - ib), 0.5 * (ja - jb))
+        };
+        let (jx, jy, jz) = (d(glam::DVec3::X), d(glam::DVec3::Y), d(glam::DVec3::Z));
+        let per_m = (jx.0 * jx.0 + jy.0 * jy.0 + jz.0 * jz.0).sqrt();
+        for p in [glam::DVec3::new(1500.0, 0.0, 0.0), glam::DVec3::new(0.0, -1000.0, 1000.0), glam::DVec3::new(-800.0, 800.0, -800.0)] {
+            let (_, i, j) = cube_key_f64(c + p);
+            let li = i0 + jx.0 * p.x + jy.0 * p.y + jz.0 * p.z;
+            let lj = j0 + jx.1 * p.x + jy.1 * p.y + jz.1 * p.z;
+            let err_m = (li - i).hypot(lj - j) / per_m;
+            assert!(err_m < 0.4, "linearised key off by {err_m} m at {p}");
+        }
+    }
 
     #[test]
     fn decode_round_trip() {

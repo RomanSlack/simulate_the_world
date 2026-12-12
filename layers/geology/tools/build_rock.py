@@ -73,6 +73,14 @@ UNCONS = 0.2
 # conifer canopy end member (dense steep forest on bedrock) and the cliff share above which a
 # bedrock cell's rest is conifers on rock (rest class 1)
 CONIFER_NDVI, CONIFER_SLOPE, CLASS1_CLIFF = 0.75, 25.0, 0.2
+# share of the shade member that lies on rock in class 1 cells (crown shadows fall on the rock
+# gaps). Calibrated, not measured: 0.75 brings the Olympus west face (1,144 cells) from 0.42
+# (shade split in proportion, a / (a + b)) to 0.51, the photo's hand count of about 0.5
+# (vv014 cliff band: 59% rock on screen in the photo, 49% rendered at f 0.42).
+CLASS1_SHADE_ROCK = 0.75
+# cliff share over which the split ramps in from proportional (lower band) to CLASS1_SHADE_ROCK:
+# west face cells with cliff share > 0.5 keep 0.56, those under 0.35 drop to 0.36 (0.46 before)
+CLASS1_SPLIT_CLIFF = (0.3, 0.5)
 # purest rock cells for the end member
 LUM = np.array([0.2126, 0.7152, 0.0722])
 # Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
@@ -328,8 +336,74 @@ def continuous_masks(face, ci0, cj0, ni, nj, t16, lidar_pages):
         nmap[cj, ci] = n
         if 0 < n < 256:
             out_tj.append(cj); out_ti.append(ci)
-            out_w.append((bits.reshape(8, 32).astype(np.uint64) << np.arange(32, dtype=np.uint64)).sum(-1).astype(np.uint32))
-    return np.array(out_tj, int), np.array(out_ti, int), (np.array(out_w, np.uint32).reshape(-1, 8)), nmap
+            out_w.append(encode_margin((q - tt).reshape(256)))
+    w = np.array(out_w, np.uint32).reshape(-1, 32)
+    d = edge_offsets(w)
+    log(f"edge offsets: p5/p50/p95 {np.percentile(d, [5, 50, 95]).round(2)} deg")
+    w = np.concatenate([w, d.view(np.uint32)[:, None]], 1)
+    return np.array(out_tj, int), np.array(out_ti, int), w, nmap
+
+
+# Rock margins: q - threshold per sub-cell, 4 bits, u = 8 + floor(m / MARGIN_STEP) for m > 0
+# (8..15) and 7 - floor(-m / MARGIN_STEP) otherwise (0..7), so u >= 8 is exactly rock and the
+# decoded margin is (u - 7.5) MARGIN_STEP. Nibble i = y * 16 + x is bits 4 (i & 7) of word i >> 3.
+# Word 32 is the cell's edge offset (f32 degrees, see edge_offsets).
+MARGIN_STEP, MASK_WORDS = 2.0, 33
+
+
+def encode_margin(m):
+    u = np.where(m > 0, np.minimum(8 + np.floor(m / MARGIN_STEP), 15), np.maximum(7 - np.floor(-m / MARGIN_STEP), 0)).astype(np.uint64)
+    return (u.reshape(32, 8) << (4 * np.arange(8, dtype=np.uint64))).sum(-1).astype(np.uint32)
+
+
+def decode_margins(w):
+    """[mask][32 words] -> decoded margins [mask][y][x] (degrees), as rock.slang's margin()."""
+    u = (w[:, :32, None] >> (4 * np.arange(8, dtype=np.uint32))) & 15
+    return (u.reshape(-1, 16, 16).astype(np.float32) - 7.5) * MARGIN_STEP
+
+
+EDGE_NOISE_AMP = 5.0  # rock.slang NOISE_AMP
+
+
+def lattice_noise(x, y, table):
+    """Smoothed value noise on a unit lattice with the statistics of rock.slang's value_noise."""
+    gx, gy = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    tx, ty = x - gx, y - gy
+    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+    def v(i, j):
+        return table[(i * 73856093 ^ j * 19349663) % len(table)]
+    return (v(gx, gy) * (1 - tx) + v(gx + 1, gy) * tx) * (1 - ty) + (v(gx, gy + 1) * (1 - tx) + v(gx + 1, gy + 1) * tx) * ty
+
+
+def edge_offsets(w, chunk=1000, sps=4):
+    """Per mask the offset d (degrees) for which the zero contour of the bilinear margin + d +
+    edge noise (rock.slang's mask_contour) covers n / 256 of the cell in expectation: the
+    contour of an isolated rock sub-cell is a diamond of half its area, and the noise grows
+    sparse peaks, so without d sparse cells lose or gain much of their rock at close range
+    (rule 4). Bisection on sps x sps samples per sub-cell, the noise drawn with the shader's
+    statistics (octaves at 2 and 4 per sub-cell) at a seeded random offset per cell."""
+    rng = np.random.default_rng(18)
+    table = rng.uniform(-1, 1, 1 << 16)
+    s = (np.arange(16 * sps) + 0.5) / sps
+    u = np.clip(s - 0.5, 0, 15)
+    i0 = np.floor(u).astype(int); i1 = np.minimum(i0 + 1, 15); t = (u - i0).astype(np.float32)
+    out = np.zeros(len(w), np.float32)
+    for a in range(0, len(w), chunk):
+        m = decode_margins(w[a:a + chunk])
+        target = (m > 0).mean((1, 2))
+        rows = m[:, i0] * (1 - t)[None, :, None] + m[:, i1] * t[None, :, None]
+        v = rows[:, :, i0] * (1 - t)[None, None, :] + rows[:, :, i1] * t[None, None, :]
+        off = rng.uniform(0, 1e4, (len(m), 2, 1, 1))
+        X, Y = s[None, None, :], s[None, :, None]
+        v = v + EDGE_NOISE_AMP * (0.67 * lattice_noise(X * 2 + off[:, 0], Y * 2 + off[:, 1], table)
+                                  + 0.33 * lattice_noise(X * 4 + off[:, 1], Y * 4 + off[:, 0], table)).astype(np.float32)
+        lo = np.full(len(m), -20.0, np.float32); hi = np.full(len(m), 20.0, np.float32)
+        for _ in range(14):
+            mid = 0.5 * (lo + hi)
+            cov = (v + mid[:, None, None] > 0).mean((1, 2))
+            lo = np.where(cov < target, mid, lo); hi = np.where(cov < target, hi, mid)
+        out[a:a + chunk] = 0.5 * (lo + hi)
+    return out
 
 
 # ---------------------------------------------------------------- geology
@@ -421,17 +495,19 @@ def write_level(level, face, ci, cj, data):
 
 
 def write_masks(level, page_masks):
-    """M18.masks: "STWRMK01", level, page count; per page (face, pi, pj, count); then per page
-    its masks, 8 u32 each (bit y*16+x of the cell's 16 x 16 sub-cells)."""
+    """M18.masks: "STWRMK02", level, page count, words per mask, margin step (f32); per page
+    (face, pi, pj, count); then per page its masks, MASK_WORDS u32 each (32 words of 4-bit
+    margins of sub-cell y*16+x, see encode_margin, then the edge offset as f32)."""
     keys = sorted(page_masks)
     name = f"M{level:02d}.masks"
     with open(OUT / name, "wb") as fh:
-        fh.write(b"STWRMK01" + struct.pack("<II", level, len(keys)))
+        fh.write(b"STWRMK02" + struct.pack("<IIIf", level, len(keys), MASK_WORDS, MARGIN_STEP))
         fh.write(b"".join(struct.pack("<IIII", *k, len(page_masks[k])) for k in keys))
         for k in keys:
             fh.write(np.ascontiguousarray(np.array(page_masks[k], np.uint32)).tobytes())
     n = sum(len(v) for v in page_masks.values())
-    return {"level": level, "file": name, "pages": len(keys), "masks": n, "bytes": 16 + 16 * len(keys) + 32 * n}
+    return {"level": level, "file": name, "pages": len(keys), "masks": n, "words_per_mask": MASK_WORDS, "margin_step_deg": MARGIN_STEP,
+            "bytes": 24 + 16 * len(keys) + 4 * MASK_WORDS * n}
 
 
 def downsample(f, mu, sd, lith):
@@ -543,8 +619,8 @@ def main():
     # Rest class 1, stand on rock (lead 2026-12-12): on the cliff band the non-rock part is
     # conifer crowns over rock, not ground. There June NDVI measures the trees, so the rock
     # fraction comes from spectral mixture analysis with a shade end member (Adams, Smith &
-    # Gillespie 1993): rho = a A_r + b A_c + s 0 in rgb, least squares, and f = a / (a + b),
-    # the rock share of the sunlit part. Two-member red unmixing without shade gave 0.25 on
+    # Gillespie 1993): rho = a A_r + b A_c + s 0 in rgb, least squares, s = 1 - a - b, and
+    # f = (a + CLASS1_SHADE_ROCK s) / (a + b + s): the shade goes mostly to rock. Two-member red unmixing without shade gave 0.25 on
     # the Olympus face, because the overpass sees tree shadows on the rock gaps (s 0.27
     # there); those shadows are lighting, which the renderer makes itself.
     con = (lith >= 2) & (ndvi > CONIFER_NDVI) & (mu > CONIFER_SLOPE) & np.isfinite(alb[..., 0]) & (alb[..., 3] > 0.99)
@@ -559,7 +635,13 @@ def main():
         E = np.stack([np.array(ends[name]["rgb"]), a_c], 1)  # [rgb][rock, conifer]
         rho = np.nan_to_num(alb[m][:, :3])
         ab = np.clip(np.linalg.lstsq(E, rho.T, rcond=None)[0], 0.0, None)
-        f[m] = np.where(ab.sum(0) > 1e-3, np.clip(ab[0] / np.maximum(ab.sum(0), 1e-6), 0.0, 0.97), 0.0)
+        sh = np.clip(1.0 - ab.sum(0), 0.0, 1.0)  # shade member
+        tot = ab.sum(0) + sh
+        # the calibrated split on the cliff band only (lead 2026-12-12: the lower band overshot);
+        # below it the shade splits in proportion (f = a / (a + b))
+        prop = ab[0] / np.maximum(ab.sum(0), 1e-6)
+        w_sh = prop + (CLASS1_SHADE_ROCK - prop) * smoothstep(CLASS1_SPLIT_CLIFF[0], CLASS1_SPLIT_CLIFF[1], st["cliff"][m])
+        f[m] = np.where(ab.sum(0) > 1e-3, np.clip((ab[0] + w_sh * sh) / np.maximum(tot, 1e-6), 0.0, 0.97), 0.0)
     cls1 &= f > 0
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
@@ -613,7 +695,7 @@ def main():
         "conifer_canopy_rgb": [round(float(v), 4) for v in a_c],
         "class1_cells": int(cls1.sum()),
         "end_members": ends,
-        "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS,
+        "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS, "class1_shade_rock_calibrated_not_measured": CLASS1_SHADE_ROCK, "class1_split_cliff_ramp": list(CLASS1_SPLIT_CLIFF),
                    "pure": [PURE_F, PURE_NDVI, PURE_COS],
                    "ndvi_bare": round(float(n_bare), 4), "ndvi_veg": round(float(n_veg), 4)},
         "sources": {"ndvi": str(HLS / "composite.npz"), "heights": str(PAGES), "lithology": "USGS SGMC Utah (UT.zip, 2022-01-12)",

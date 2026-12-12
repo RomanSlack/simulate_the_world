@@ -12,9 +12,9 @@
 // The measured cell albedo is rho = f A_r / k + (1 - f) a_rest: the rock part as the satellites
 // saw it on the slope (k: the interim topographic factor of bare quartzite, ADR 0025 decision 6,
 // removed once terrain-0022 publishes corrected albedo), the rest uncorrected (canopies are not
-// Lambertian; terrain-0022 corrects them per community). Solved for a_rest with f capped so the
-// rest keeps at least 15% of rho in every channel. The cell mean of the result,
-// f A_r + (1 - f) a_rest, is rho with only the rock part corrected (rule 4).
+// Lambertian; terrain-0022 corrects them per community). Solved for a_rest, with the
+// rest held within [0.5, 1.5] x rho per channel (see below). Where the rest does not clamp, the
+// cell mean of the result, f A_r + (1 - f) a_rest, is rho with only the rock part corrected (rule 4).
 //
 // Rest class 1 (stand on rock): the field's f is the rock share of the sunlit part from mixture
 // analysis with a shade member, so the rest is the conifer canopy end member A_c (crowns, their
@@ -57,15 +57,18 @@ RockMix rock_unmix(float4 rk, float3 rho, float4 ends[9])
     float k = ROCK_K_MIN + float((code >> 4u) & 7u) * ((ROCK_K_MAX - ROCK_K_MIN) / 15.0);
     float3 rho_p = max(rho, 1e-4);
     float3 seen = ar.rgb / k; // rock as measured on this slope
-    float3 lo = 0.15 * rho_p;
-    float3 cap = select(seen > lo, 0.85 * rho_p / max(seen - lo, 1e-6), float3(1.0, 1.0, 1.0));
-    float f = min(min(rk.y, 0.97), min(cap.x, min(cap.y, cap.z)));
+    // f is the field's, never capped by the pixel's albedo: terrain's albedo steps on its 30 m
+    // texels, and a per-pixel cap printed those steps into the rock cover (west-face stand,
+    // 2026-12-12). The rest is the residual, held within [0.5, 1.5] x rho per channel so the
+    // 1 / (1 - f) of the residual cannot blow texel differences up into saturated colour; where
+    // it clamps, the pixel mean departs from rho (the field's f disagrees with that texel).
+    float f = min(rk.y, 0.97);
     r.valid = true;
     r.lith = lith;
     r.f = f;
     r.e = saturate(rk.x * f / rk.y);
     r.a_rock = ar.rgb;
-    r.a_rest = max(rho_p - f * seen, 0.0) / (1.0 - f);
+    r.a_rest = clamp((rho_p - f * seen) / (1.0 - f), 0.5 * rho_p, 1.5 * rho_p);
     r.stand_on_rock = (code & 128u) != 0u && ends[0].w > 0.5;
     if (r.stand_on_rock)
     {

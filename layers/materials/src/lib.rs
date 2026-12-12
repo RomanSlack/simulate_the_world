@@ -89,6 +89,33 @@ pub struct Material {
     seeds_r: Vec<OctaveSeed3>,
 }
 
+/// Octave seeds of the quartzite material (shaders/include/quartzite.slang), per slot the hash
+/// seed then the lattice offset as `uint4`s: (w, stream) of slot k as QZ_SLOT_* there.
+pub fn quartzite_seeds() -> [[u32; 4]; 48] {
+    const WARP: u32 = 1;
+    const LICHEN: u32 = 2;
+    const STREAK: u32 = 3;
+    const FADE: u32 = 4;
+    const JMASK: u32 = 5;
+    const RELIEF: u32 = 7;
+    let mut slots = vec![(11, WARP), (10, WARP + 8), (9, JMASK), (9, JMASK + 16)];
+    slots.extend([6, 8, 10].map(|w| (w, LICHEN)));
+    slots.extend([7, 9, 11].map(|w| (w, STREAK)));
+    slots.push((12, FADE));
+    slots.extend((3..=8).map(|w| (w, RELIEF)));
+    slots.extend([(11, JMASK + 32), (11, JMASK + 48)]);
+    slots.push((13, JMASK + 64));
+    assert_eq!(slots.len(), 20);
+    let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
+    let mut out = [[0u32; 4]; 48];
+    for (k, &(w, stream)) in slots.iter().enumerate() {
+        let o = octave_seed3(&ls, w, stream);
+        out[2 * k] = [o.s[0], o.s[1], o.s[2], 0];
+        out[2 * k + 1] = [o.off.0[0], o.off.0[1], o.off.0[2], 0];
+    }
+    out
+}
+
 impl Material {
     pub fn talus_regolith() -> Self {
         let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
@@ -912,6 +939,35 @@ impl Pass for FeedbackPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The quartzite material's masks have the means quartzite.slang divides by: the major
+    /// joints' length mask saturate(0.17 + 2 n) (QZ_MJ_SHARE), and the symmetric masks
+    /// (joint, lichen, varnish: saturate(0.5 + k n)) 0.5.
+    #[test]
+    fn quartzite_mask_means() {
+        let seeds = quartzite_seeds();
+        let s = OctaveSeed3 { s: [seeds[34][0], seeds[34][1], seeds[34][2]], off: stw_procgen_core::noise::OctaveSeed([seeds[35][0], seeds[35][1], seeds[35][2]]) };
+        let (mut mj, mut sym, mut n) = (0.0f64, 0.0f64, 0.0f64);
+        let mut h = 0x1234_5678u32;
+        for _ in 0..200_000 {
+            let mut r = || {
+                h ^= h << 13;
+                h ^= h >> 17;
+                h ^= h << 5;
+                h
+            };
+            // points over 64 km (w 11 cells are 8 m)
+            let p = LatticePoint3 { p: [(r() >> 8) as i32, (r() >> 8) as i32, (r() >> 8) as i32], sub: [0.5; 3] };
+            let v = gnoise3(&p, 11, &s).v as f64;
+            mj += (0.17 + 2.0 * v).clamp(0.0, 1.0);
+            sym += (0.5 + 2.5 * v).clamp(0.0, 1.0);
+            n += 1.0;
+        }
+        let (mj, sym) = (mj / n, sym / n);
+        eprintln!("major joint mask mean {mj:.4}, symmetric {sym:.4}");
+        assert!((mj - 0.321).abs() < 0.005, "QZ_MJ_SHARE is {mj:.4}");
+        assert!((sym - 0.5).abs() < 0.005, "{sym:.4}");
+    }
 
     #[test]
     fn noise_stats_are_plausible() {

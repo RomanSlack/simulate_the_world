@@ -604,6 +604,7 @@ impl Engine {
                 Ok(field) => {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
+                    graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology");
                     Some(g)
                 }
                 Err(e) => {
@@ -1051,7 +1052,8 @@ impl Engine {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
         }
         if let Some(g) = &self.geology {
-            g.set_frame(gpu, &cam);
+            let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
+            g.set_frame(gpu, &cam, [sun.x as f32, sun.y as f32, sun.z as f32], sw, light.sky);
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();
