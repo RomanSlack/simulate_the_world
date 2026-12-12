@@ -390,10 +390,13 @@ def lidar_mosaic(rng, natural=None):
     # held-out checkpoints: posts away from data edges, outside the feather zone
     # (there the surface is deliberately blended towards Copernicus, not lidar)
     ok = ndimage.distance_transform_edt(np.pad(np.isfinite(h83), 1))[1:-1, 1:-1] > FEATHER + 2
-    ok &= ~ndimage.binary_dilation(replaced, iterations=2)
-    del replaced
     cand = np.flatnonzero(ok)
     pick = np.sort(rng.choice(cand, size=int(HOLDOUT * cand.size), replace=False))
+    # drop picks on or next to replaced posts after drawing, so a build with --natural
+    # holds out the same posts as the raw build everywhere else (pages outside the
+    # replaced area stay bit-identical)
+    pick = pick[~ndimage.binary_dilation(replaced, iterations=2).ravel()[pick]]
+    del replaced
     r, c = np.unravel_index(pick, h83.shape)
     nb = np.stack([h83[r + dr, c + dc] for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc])
     held = h83[r, c].copy()

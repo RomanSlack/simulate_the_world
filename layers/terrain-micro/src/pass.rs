@@ -357,7 +357,7 @@ struct MicroPass {
 
 impl Pass for MicroPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH], writes: &[SURFACE, MATERIAL], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH, stw_terrain::gpu::NORMAL], writes: &[SURFACE, MATERIAL], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -368,7 +368,7 @@ impl Pass for MicroPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_NAME),
                 layout: &sh.pipeline.get_bind_group_layout(0),
-                entries: &[entry(0, &sh.uniforms), entry(1, &sh.octs), entry(2, &sh.rc), entry(3, &sh.tbl), tv(4, VIS_DEPTH), tv(5, SURFACE), tv(6, MATERIAL)],
+                entries: &[entry(0, &sh.uniforms), entry(1, &sh.octs), entry(2, &sh.rc), entry(3, &sh.tbl), tv(4, VIS_DEPTH), tv(5, SURFACE), tv(6, MATERIAL), tv(9, stw_terrain::gpu::NORMAL)],
             });
             self.bind = Some((ctx.generation, bg));
         }

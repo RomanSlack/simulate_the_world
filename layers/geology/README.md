@@ -71,3 +71,9 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - The material now has open cracks shaded at the current sun: a slot 3 times deeper than its opening, sunlit only where the sun runs along it, and reached by the sky through its opening. They sit 8 and 7 m apart, 0.6 to 2.4 m wide, on the joint set whose trace runs within about 30 deg of the fall line. It also has joint-block facets (8 x 7 x 6 m, +-0.3 rad, slope variance into sigma2).
   - At 6 km both change the bands by under 0.005, and the rest composite dominates. Cost: geology p50 0.267 ms at vv014 (L40S, shared lock).
   - ADR 0029 (Proposed): `qz_niche`, crack and ledge niches for crowns on rock, agreed in shape with forest1. Gallery 1065.
+- 2026-12-12 (claude-agent-rock1): merged main (terrain-0025, ADR 0028).
+  - The resolve's rock bindings moved from 21..23 to 22..24, because terrain.normal is 21.
+  - `geology.rock_material` now reads terrain.normal and uses it as the base under the quartzite normal, with the depth normal as fallback.
+  - The resolve's rock unmix and rock shading divide by a shade at that same normal, because terrain shaded `surface_ldr` with it.
+  - vv014 `--rock`: rock 24.5% (24.3 before), rock L 67.8 (68.1), p95/p5 26.2 (26.4). The rest of the frame changes with main's own merges.
+  - Owner view, default and full flags: the branch differs from main by less than main differs from itself between two runs. Default: mean 0.004 vs 0.006 DN. Full: 0.133 vs 0.134 against one main run and 0.003 against the other. Max 2 DN default. Byte identity is not possible because main is not run-to-run deterministic (1.7% of pixels default, 35% full, L40S).

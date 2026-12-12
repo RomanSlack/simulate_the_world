@@ -41,6 +41,7 @@
 //! community field through ecology's published Slang module and writes one shared texture,
 //! `trees_conifer.stand`, which the app's material resolve mixes over terrain's shade.
 
+pub mod near;
 pub mod pass;
 
 pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};
@@ -96,7 +97,8 @@ pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
 /// radius `r` (capped at one per cell). The view ellipses (projections of the crowns along the
 /// view, radius `rv` across, `rv / cos` along) cover 1 - gv of the plane; the shadow ellipses
 /// leave kg / gv of the visible ground lit (independent placement: Boolean model). Returns
-/// (pe, rv, rl). The Boolean relation is corrected for the lattice's regularity ([`lattice_m`]).
+/// (pe, rv, rl, tm), tm the membership threshold of clump occupancy `occ` ([`member_threshold`]).
+/// The Boolean relation is corrected for the lattice's regularity ([`lattice_m`]).
 pub fn crown_radii(c_in: f32, r: f32, gv: f32, kg: f32, cos_v: f32, cos_l: f32) -> (f32, f32, f32) {
     let cell2 = CROWN_CELL_M * CROWN_CELL_M;
     let lam = (-(1.0 - c_in.min(0.999)).ln() / (std::f32::consts::PI * r * r)).min(1.0 / cell2);
@@ -109,6 +111,46 @@ pub fn crown_radii(c_in: f32, r: f32, gv: f32, kg: f32, cos_v: f32, cos_l: f32) 
         0.0
     };
     (pe, rv, rl)
+}
+
+/// Share of the plane the drawn crowns cover: view ellipses of radius `rv` (`rv / cos_v` along
+/// the view) at `pe` per cell, members kept with `tm` ([`member_threshold`]); the Boolean
+/// model with the lattice's regularity ([`lattice_m`]). CPU twin of `drawn_share` in
+/// `shaders/stand.slang`.
+pub fn drawn_share(pe: f32, rv: f32, cos_v: f32, tm: f32) -> f32 {
+    let m = pe * tm * std::f32::consts::PI * rv * rv / (cos_v.max(0.05) * CROWN_CELL_M * CROWN_CELL_M);
+    1.0 - (-(m + 0.4 * pe * tm * m * m)).exp()
+}
+
+/// Radiance of a ground pixel between member crowns (trees-conifer-0020). Thinning the crowns
+/// by membership is not linear in their cover (Boolean model; oblique views see more member
+/// crowns than occ x the stand's), so the ground takes up the difference: with drawn shares
+/// `s1` (whole stand) and `s` (members), crown mean `c`, the stand's ground `g` and the open gap,
+/// the pixel's mean luminance equals the clump blend's, occ [s1 c + (1 - s1) g] + (1 - occ) gap.
+/// The ground keeps its own colour (the blend of g and gap) and only its luminance moves, by a
+/// factor in [0.25, 4]: per channel the difference turned sparse ground magenta (vv014 A/B).
+/// CPU twin of the ground in `shaders/stand.slang`.
+pub fn member_ground(occ: f32, s1: f32, s: f32, c: [f32; 3], g: [f32; 3], gap: [f32; 3]) -> [f32; 3] {
+    let y = |v: [f32; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    let wg = occ * (1.0 - s1);
+    let base: [f32; 3] = std::array::from_fn(|k| (wg * g[k] + (1.0 - occ) * gap[k]) / (wg + 1.0 - occ).max(1e-4));
+    let target = (occ * s1 * y(c) + wg * y(g) + (1.0 - occ) * y(gap) - s * y(c)) / (1.0 - s).max(1e-4);
+    let k = (target / y(base).max(1e-6)).clamp(0.25, 4.0);
+    base.map(|v| v * k)
+}
+
+/// Per-crown membership where crowns resolve (trees-conifer-0020): a crown in a clump's soft
+/// edge is drawn whole or not at all, kept when its hash is under this threshold. Thinning the
+/// crowns of density lam (nadir cover `c_in`, radius `r`, at most one per cell) by t leaves the
+/// Boolean cover 1 - exp(-lam t pi r^2); t is chosen so that equals `occ` x `c_in`, the clump
+/// blend's mean (rule 4; plain thinning by occ would overcover the edge: 0.68 for 0.45 at
+/// c_in 0.9, occ 0.5). CPU twin of `member_threshold` in `shaders/stand.slang`.
+pub fn member_threshold(occ: f32, c_in: f32, r: f32) -> f32 {
+    let m = (-(1.0 - c_in.min(0.999)).ln()).min(std::f32::consts::PI * r * r / (CROWN_CELL_M * CROWN_CELL_M));
+    if m < 1e-6 {
+        return occ.clamp(0.0, 1.0);
+    }
+    (-(1.0 - occ.clamp(0.0, 1.0) * c_in.min(0.999)).ln() / m).min(1.0)
 }
 
 /// Boolean-model parameter m (cover 1 - exp(-m)) to draw on the jittered lattice: a jittered

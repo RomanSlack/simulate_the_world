@@ -820,10 +820,12 @@ fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }
 }
 
-const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH];
-const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
-const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, ATLAS];
-const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
+/// terrain.normal (terrain-0025): the normal terrain shaded with, the base under the detail.
+const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL];
+const READS_MICRO: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material")];
+const READS_PLAIN_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, ATLAS];
+const READS_MICRO_PVT: &[ResourceId] = &[VIS_DEPTH, TERRAIN_NORMAL, ResourceId::Shared("terrain_micro.surface"), ResourceId::Shared("terrain_micro.material"), ATLAS];
 
 struct DetailPass {
     shared: Rc<Shared>,
@@ -863,6 +865,7 @@ impl Pass for DetailPass {
                 bentry(7, &sh.page_table),
                 bentry(8, &sh.feedback),
                 tv(9, atlas),
+                tv(14, r.view(TERRAIN_NORMAL)),
             ];
             // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);

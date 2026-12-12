@@ -247,6 +247,8 @@ With `CloudParams::fine_shapes`, the GPU density may differ from the f64 CPU ref
 
 Measured worst case (L40S): 1.26% of the maximum at footprints below 100 m, at 1 or 2 points of 200,000. The cause is f32 placement of the column point: R_COV x 6e-8 is about 0.4 m. The cumulus edge distance s inherits that error, and the 8 m edge ramp turns it into a few percent of density. In the image this is a shift of the cloud surface by at most 0.4 m. At the nearest cloud from the Valley View standpoint (base 4.3 km above the eye), a full-resolution pixel is 2.8 m (fov 40 deg, 1080 rows), so the shift is 0.14 pixel.
 
+Approved bound (lead, 2026-12-12): the fine-shape parity may reach 10% of the maximum with at most 10 of 200,000 points above 1%. Reasoning: the residual comes only from the cumulus edge ramp (8 m), where a surface shift of about 1 m (f32 placement of the column point times a steeper edge field) turns into a few percent of density at a handful of points; at the nearest Valley View cloud a pixel is 2.8 m, so the shift stays sub-pixel. The cumulus cell field that needed it (max 7.6%, 3 points above 1%; gallery 930) was reverted for its look, so the test keeps the tighter bound above until a field that needs the 10% lands.
+
 ## Integration note for `apps/stw` (clouds-0006)
 
 The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does not edit it. What the app needs:
@@ -310,3 +312,9 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
   - Fine/coarse mean extinction is 2.4x apart (Open question 12a).
 
   Gallery 920, 921, 922.
+- 2026-12-12: clouds-0012 after step 4 (claude-agent-clouds6).
+  - **Fixes (merged).** Dark edge speckle (reconstruct, 926); see-through tunnels (inward billow push capped, 927); woven step pattern (skin steps across step boundaries, profile 128 far steps, 928).
+  - **Reverted after the lead's owner-view review (gallery 932/933, rework 934).** The early billow fade (929), the cumulus cell field (930, 126 to 339 clouds in 40 x 40 km) and the brighter "dull" lighting (931, shaded/sky 1.55 to 2.38) improved their metrics but turned the clouds into smooth paper-white blobs and exposed the high layer's lens sheets. Main's look is the bar: cauliflower relief wherever it is over about 2 px and grey flat bases.
+  - **Step-count bias, measured on the TAA-accumulated image** (per-frame jittered step offset already in, warm 96, fixed exposure): at 128 steps the bright parts are 1.5 to 6.5% darker than at 512 and the shaded ones 0 to 3.9% lighter. Not fixed: a thin-piece hit compensation changed it by under 0.5 points, so missed thin pieces are not the cause; 256 steps (1.5 to 2%) is not affordable.
+  - **Lighter bases (935, 936).** The Nubis base in-scatter probability is now 0.5 instead of 0.1 (`CloudSettings::base_vprob`, all profiles; acts only with thick lighting, so the Dive is unchanged). Fixed exposure at Valley View: shaded/sky 1.31 to 1.61, bright/sky 5.62 to 5.53 (photos 2.57 / 6.00); the base stays flat and distinct. Physical model: clouds-0013.
+  - **Tools:** `tools/valley/{sizes.py, dull.py, stepbias.py, fixed_exposure_stills.sh}`, plus `valley_view sizes` and `noisestats`.

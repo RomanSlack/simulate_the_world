@@ -59,6 +59,7 @@ struct Oct
 // probes
 [[vk::binding(12, 0)]] StructuredBuffer<float4> probe_in;    // xyz: offset from the camera lattice point (m), w: footprint (m)
 [[vk::binding(13, 0)]] RWStructuredBuffer<float4> probe_out; // 2 per point: (ratio rgb, roughness), (slope xyz per m, sigma^2)
+[[vk::binding(14, 0)]] Texture2D<float4> terrain_normal;   // terrain.normal: 0.5 + 0.5 x the normal terrain shaded with (ECEF), w 1
 
 static const float3 WARM = float3(0.5, 0.15, -0.45);
 
@@ -252,6 +253,14 @@ void detail_main(uint3 id : SV_DispatchThreadID)
     float3 p = rel_pos(px, d);
     float3 v = normalize(p);
     float3 n = depth_normal(int2(px), p);
+    // terrain-0025: the detail sits on the normal terrain shaded with (the resolve divides
+    // by the shade at it); the depth normal shows terrain's level-32 faces at 2 cm
+    float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    if (tn.w > 0.5)
+    {
+        float3 ns = normalize(tn.xyz * 2.0 - 1.0);
+        n = dot(ns, n) < 0.0 ? -ns : ns;
+    }
     if (F.lod.w > 0.5)
     {
         float4 mm = micro_material.Load(int3(int2(px), 0));

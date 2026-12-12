@@ -77,6 +77,7 @@ static const float NEAR_KEY_M = 1500.0;
 // buffer: as a uniform array, dynamically indexed, the material pass took 14.7 ms at 1920 x 1285
 // on the L40S even with every pixel returning early (2026-12-12; per-thread copy, presumably)
 [[vk::binding(11, 0)]] StructuredBuffer<uint4> qz_seeds;
+[[vk::binding(12, 0)]] Texture2D<float4> terrain_normal; // terrain.normal (ADR 0028): 0.5 + 0.5 x terrain's shading normal (ECEF), w 1
 
 #include "procgen.slang"
 
@@ -473,6 +474,14 @@ void rock_material_main(uint3 id : SV_DispatchThreadID)
     float d = vis_depth.Load(int3(int2(px), 0));
     float3 p = rel_pos(px, d);
     float3 n = depth_normal(int2(px), p);
+    // the base under the quartzite normal is the normal terrain shaded with (ADR 0028), so
+    // the staircase and facets tilt the surface the resolve lights, not the mesh faces
+    float4 tn = terrain_normal.Load(int3(int2(px), 0));
+    if (tn.w > 0.5)
+    {
+        float3 ns = normalize(tn.xyz * 2.0 - 1.0);
+        n = dot(ns, n) < 0.0 ? -ns : ns;
+    }
     float fp = length(p) * F.cam_ecef.w / max(abs(dot(n, normalize(p))), 0.25);
     rock_material(px, p, n, fp);
 }

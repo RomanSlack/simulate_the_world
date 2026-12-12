@@ -5,6 +5,7 @@
 //! no field data, or inside the near fade). The material resolve mixes it over its own result.
 
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Mat4};
@@ -52,6 +53,7 @@ struct StandFrame {
     unmix: [f32; 4],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
+    hand: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -78,9 +80,26 @@ struct Shared {
     pipeline: wgpu::ComputePipeline,
     uniforms: wgpu::Buffer,
     forms: wgpu::Buffer,
+    cells: wgpu::Buffer,
     eco: Vec<wgpu::Buffer>,
     width: u32,
     height: u32,
+}
+
+/// The near placement trees-broadleaf draws from this frame on: (centre lat deg, lon deg,
+/// radius m, crown cells). Written by [`handover_applied`]'s callback, taken by
+/// [`Stand::set_frame`].
+pub type HandoverSlot = Arc<Mutex<Option<(f64, f64, f64, Vec<[i32; 3]>)>>>;
+
+/// trees-broadleaf's applied-placement callback (ADR 0026) feeding `slot`: crown cells from
+/// the stem bases (a base is (cell + jitter) x cell size with jitter in [0, 1), so the floor
+/// of base / cell size is the cell, exactly in f64).
+pub fn handover_applied(slot: HandoverSlot) -> stw_trees_broadleaf::pass::ExtAppliedFn {
+    Arc::new(move |lat, lon, radius, trees: &[stw_trees_broadleaf::pass::ExtTree]| {
+        let cm = CROWN_CELL_M as f64;
+        let cells = trees.iter().map(|t| [(t.base.x / cm).floor() as i32, (t.base.y / cm).floor() as i32, (t.base.z / cm).floor() as i32]).collect();
+        *slot.lock().unwrap() = Some((lat, lon, radius, cells));
+    })
 }
 
 pub struct Stand {
@@ -94,11 +113,18 @@ pub struct Stand {
     /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_TOPO=w` insolation weight; `STW_STAND_CLUMP=0`
     /// turns clumping off (A/B).
     crown_seed: [u32; 3],
-    debug: [f32; 3],
+    debug: [f32; 4],
     /// Insolation weight of the clump threshold ([`TOPO_INSOLATION`], `STW_STAND_TOPO` overrides).
     topo: f32,
     /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
     edge: f32,
+    instances: bool,
+    /// The near conifers' applied placement (trees-conifer-0020): inside the handover's outer
+    /// distance the stand keeps exactly these crowns (rule 3: the existence decision is the
+    /// CPU's, made once from data at the crown, not from per-pixel screen statistics).
+    pub handover: Option<HandoverSlot>,
+    /// Centre (lat, lon radians) and radius (m) of the uploaded crown table.
+    table: Option<(f64, f64, f64)>,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -113,14 +139,75 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
 }
 
 /// float4 rows per community in the forms table.
-pub const FORM_STRIDE: usize = 3 + COVER_TABLE_N / 4;
+pub const FORM_STRIDE: usize = 4 + COVER_TABLE_N / 4;
+
+/// Handover of the stand's crowns to the near conifer instances (ADR 0026 decision 3, m): the
+/// instances draw a crown whose handover hash u is under f(d), f rising from 0 at the outer
+/// distance to 1 at the inner one; the stand draws the rest. `STW_CONIFER_HANDOVER=outer,inner`
+/// overrides (A/B and the mask measurement).
+pub const HANDOVER_M: [f64; 2] = [1_000.0, 800.0];
+
+pub fn handover_m() -> [f64; 2] {
+    std::env::var("STW_CONIFER_HANDOVER")
+        .ok()
+        .and_then(|v| v.split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?])))
+        .unwrap_or(HANDOVER_M)
+}
+
+/// Instance group of a form drawn by near conifer instances ([`crate::near`]): 0 mixed conifer
+/// (Douglas fir, white fir), 1 spruce-fir (subalpine fir, Engelmann spruce).
+pub fn instance_group(f: &crate::Form) -> Option<u32> {
+    if f.name == crate::MIXED_CONIFER.name {
+        Some(0)
+    } else if f.name == crate::SPRUCE_FIR.name {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// Insolation weight and clump edge half-width ([`TOPO_INSOLATION`], [`EDGE_HALF_WIDTH`];
+/// `STW_STAND_TOPO`, `STW_STAND_EDGE` override).
+pub fn topo_edge() -> (f32, f32) {
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
+    (env("STW_STAND_TOPO").unwrap_or(TOPO_INSOLATION), env("STW_STAND_EDGE").unwrap_or(EDGE_HALF_WIDTH))
+}
+
+/// Octave seeds and crown lattice seed of the stand (shared by the pass and the near placement).
+pub fn seeds() -> (Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>, [u32; 3]) {
+    let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
+    let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT), octave_seed3(&ls, w, 0))).collect();
+    (octaves, octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s)
+}
 
 /// Per community id ([`FORM_STRIDE`] rows): (r, b, hc, median woody cover), (crown reflectance
-/// rgb, near flag), (crown transmittance rgb, 1 = per-pixel cover), the [`cover_table`] (16).
+/// rgb, near flag), (crown transmittance rgb, 1 = per-pixel cover), the [`cover_table`] (16),
+/// (1 = near conifer instances, their [`instance_group`], 0, 0) where `instances`.
 /// Communities in the June table get crowns and cover from it ([`community_crowns`],
 /// trees-conifer-0018) and per-pixel unmixing; others keep the ecology cover and leaf optics.
 /// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
-pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Vec<[f32; 4]> {
+/// Community state word of level `level` at (face, i, j) (finest units), blended bilinearly
+/// between the four nearest cell centres. CPU twin of `state_filtered` in
+/// `shaders/stand.slang`.
+pub fn state_filtered(field: &CommunityField, face: u32, i: u32, j: u32, level: u8) -> u32 {
+    let s = 32 - level as u32;
+    let half = 1u32 << (s - 1);
+    let (ii, jj) = (i.max(half) - half, j.max(half) - half);
+    let (kx, ky) = (ii >> s, jj >> s);
+    let (fx, fy) = ((ii >> (s - 8)) & 255, (jj >> (s - 8)) & 255);
+    let c = |x: u32, y: u32| field.stored_state(level, face, x, y);
+    let corners = [c(kx, ky), c(kx + 1, ky), c(kx, ky + 1), c(kx + 1, ky + 1)];
+    let weights = [(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy];
+    stw_ecology::field::interp_state(&corners, &weights)
+}
+
+/// Whether a June-table community unmixes its cover per pixel: wooded by its June median
+/// (cover above zero) or a thicket form.
+pub fn per_pixel_community(june_cover: f32, thicket: bool) -> bool {
+    june_cover > 0.0 || thicket
+}
+
+pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool) -> Vec<[f32; 4]> {
     let comms = stw_ecology::table::communities();
     let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
     let table = stw_ecology::table::cover_table();
@@ -151,7 +238,11 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
                 for (k, row) in t.chunks(4).enumerate() {
                     out[i + 3 + k] = [row[0], row[1], row[2], row[3]];
                 }
-                (rho, cov, 1.0)
+                // Per-pixel unmixing only where the community is wooded by its own June
+                // statistics, or is a thicket: in open communities (steppe, greasewood, valley
+                // riparian; median cover 0) a pixel darker than the matrix is the city's roofs,
+                // asphalt and lawns, not trees (trees-conifer-0023, owner view).
+                (rho, cov, if per_pixel_community(cov, thicket) { 1.0 } else { 0.0 })
             }
             _ => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
         };
@@ -159,6 +250,9 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
         let tau = crown_transmittance(&f);
         out[i + 2] = [tau[0], tau[1], tau[2], per_pixel];
+        if let Some(g) = instance_group(&f).filter(|_| instances && !near_drawn(&c.name)) {
+            out[i + 3 + COVER_TABLE_N / 4] = [1.0, g as f32, 0.0, 0.0];
+        }
     }
     out
 }
@@ -168,7 +262,9 @@ impl Stand {
     /// the forms table, imports `trees_conifer.stand` and adds the pass. `june`: terrain's June
     /// community table (empty: ecology cover), `centre_doy`: the albedo set's centre day.
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Self {
+    /// `instances`: near conifer instances draw the mixed-conifer and spruce-fir crowns inside
+    /// [`HANDOVER_M`] (trees-conifer-0020); the stand keeps their ground there.
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32, instances: bool) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -185,7 +281,7 @@ impl Stand {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn, june, centre_doy)));
+        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn, june, centre_doy, instances)));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
             .iter()
@@ -204,19 +300,17 @@ impl Stand {
             texture_binding_view_dimension: None,
         });
         graph.import_texture(FOREST_SURFACE, out);
-        let shared = Rc::new(Shared { pipeline, uniforms, forms, eco, width, height });
-        graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
-        let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
-        let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT), octave_seed3(&ls, w, 0))).collect();
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
-        let crown_seed = octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s;
-        let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
-        let topo = env("STW_STAND_TOPO").unwrap_or(TOPO_INSOLATION);
-        let edge = env("STW_STAND_EDGE").unwrap_or(EDGE_HALF_WIDTH);
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge }
+        let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
+        let cells = storage(gpu, "trees_conifer.stand.hand_cells", bytemuck::cast_slice(&vec![[0u32, 0, 0, u32::MAX]; if instances { HAND_CELLS } else { 1 }]));
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, width, height });
+        graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
+        let (octaves, crown_seed) = seeds();
+        let (topo, edge) = topo_edge();
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, handover: None, table: None }
     }
 
-    pub fn set_frame(&self, gpu: &GpuContext, f: &StandFrameInput) {
+    pub fn set_frame(&mut self, gpu: &GpuContext, f: &StandFrameInput) {
         let mut u = StandFrame::zeroed();
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
@@ -231,13 +325,27 @@ impl Stand {
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
-        u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
+        // The table decides existence out to the outer handover distance
+        // (`STW_CONIFER_TABLE_M` overrides, for calibration renders with the handover moved).
+        let table_m = std::env::var("STW_CONIFER_TABLE_M").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(handover_m()[0]);
+        u.shape = [self.edge, MAX_CLUMP_COVER, table_m as f32, CROWN_SKY];
         u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
         u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
-        u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
+        u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
+        let h = handover_m();
+        if let Some((lat, lon, radius, cells)) = self.handover.as_ref().and_then(|slot| slot.lock().unwrap().take()) {
+            gpu.queue.write_buffer(&self.shared.cells, 0, bytemuck::cast_slice(&hand_cell_table(&cells)));
+            self.table = Some((lat.to_radians(), lon.to_radians(), radius));
+        }
+        // The table decides only while it holds every crown within the outer distance of the
+        // camera (the first placement covers less): the centre at the camera's height, 50 m
+        // margin.
+        let (_, _, ch) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let covered = self.table.is_some_and(|(la, lo, r)| (f.camera_ecef - stw_planet_shape::geodetic_to_ecef(la, lo, ch)).length() + table_m + 50.0 <= r);
+        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, if covered { (HAND_CELLS - 1) as f32 } else { 0.0 }];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -278,6 +386,7 @@ impl Pass for StandPass {
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(FOREST_SURFACE)),
                     tv(6, r.view(LIGHT_SKY_VIS)),
+                    wgpu::BindGroupEntry { binding: 7, resource: sh.cells.as_entire_binding() },
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
@@ -295,3 +404,27 @@ impl Pass for StandPass {
         c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
     }
 }
+
+/// Slots of the handover crown-cell table (open addressing, power of two; 4 MB). Holds up to
+/// half as many cells (the near placement within 1450 m is about 25k to 60k crowns).
+pub const HAND_CELLS: usize = 1 << 18;
+
+/// Open-addressing table of crown cells: slot from the cells' pcg3d hash, linear probing;
+/// (x, y, z, 1) per cell, w = u32::MAX empty. Twin of `hand_has_cell` in
+/// `shaders/stand.slang`.
+pub fn hand_cell_table(cells: &[[i32; 3]]) -> Vec<[u32; 4]> {
+    let mut t = vec![[0u32, 0, 0, u32::MAX]; HAND_CELLS];
+    if cells.len() > HAND_CELLS / 2 {
+        eprintln!("trees-conifer stand: {} near crowns, table keeps {}", cells.len(), HAND_CELLS / 2);
+    }
+    for c in cells.iter().take(HAND_CELLS / 2) {
+        let h = stw_procgen_core::noise::pcg3d([c[0] as u32, c[1] as u32, c[2] as u32]);
+        let mut k = h[0] as usize & (HAND_CELLS - 1);
+        while t[k][3] != u32::MAX {
+            k = (k + 1) & (HAND_CELLS - 1);
+        }
+        t[k] = [c[0] as u32, c[1] as u32, c[2] as u32, 1];
+    }
+    t
+}
+

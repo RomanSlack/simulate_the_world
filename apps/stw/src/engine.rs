@@ -217,6 +217,11 @@ pub struct Exposure {
     pub response: CameraResponse,
     /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
     pub vignetting: bool,
+    /// Measured lens vignetting, lensfun `pa` k1, k2, k3 (`--lens-vignetting`,
+    /// camera-optics-0013; photo-matched views with a known lens). Replaces cos^4.
+    pub lens_vignetting: Option<[f64; 3]>,
+    /// Deep-shadow chroma reduction of camera JPEGs (camera-optics-0013; `--no-shadow-chroma`).
+    pub shadow_chroma: bool,
     /// Auto white balance to the light on a horizontal grey card at the camera (sun plus
     /// sky; `--wb scene`, atmosphere-0014); off = D65 white (gains 1).
     pub awb: bool,
@@ -240,6 +245,8 @@ impl Exposure {
             tau_s: 0.4,
             response: CameraResponse::StandIn,
             vignetting: true,
+            lens_vignetting: None,
+            shadow_chroma: true,
             awb: false,
             white_balance: [1.0; 3],
             fixed: None,
@@ -255,7 +262,14 @@ impl Exposure {
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
-            Observer::Camera(CameraObserver { response: self.response, vignetting: self.vignetting, white_balance, ..CameraObserver::new(self.settings) });
+            Observer::Camera(CameraObserver {
+                response: self.response,
+                vignetting: self.vignetting,
+                lens_vignetting: self.lens_vignetting,
+                shadow_chroma: self.shadow_chroma,
+                white_balance,
+                ..CameraObserver::new(self.settings)
+            });
     }
 
     pub fn pre_exposure(&self) -> f64 {
@@ -451,25 +465,7 @@ pub struct Engine {
     pub ref_spp: u64,
 }
 
-/// Halton(2, 3) sub-pixel offsets (pixels, -0.5..0.5), 8 per cycle (UE4's TAA sequence
-/// length).
-pub fn taa_jitter(frame: u64) -> (f64, f64) {
-    halton_jitter(frame % 8 + 1)
-}
-
-/// Halton(2, 3) point `i` (from 1) as a sub-pixel offset (pixels, -0.5..0.5).
-pub fn halton_jitter(i: u64) -> (f64, f64) {
-    let halton = |mut i: u64, b: u64| {
-        let (mut f, mut r) = (1.0, 0.0);
-        while i > 0 {
-            f /= b as f64;
-            r += f * (i % b) as f64;
-            i /= b;
-        }
-        r
-    };
-    (halton(i, 2) - 0.5, halton(i, 3) - 0.5)
-}
+pub use stw_render_core::taau::{halton_jitter, taa_jitter};
 
 pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
     CoreCamera {
@@ -524,6 +520,61 @@ impl Engine {
                 graph.set_timing_group(slot(name).name, PLACEHOLDER_GROUP);
             }
         };
+        // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
+        // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
+        let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
+        // A missing field turns the forest off with a warning (the rest of the frame runs).
+        let forest_field = if d.forest {
+            stw_ecology::CommunityField::load(&forest_dir)
+                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
+                .ok()
+        } else {
+            None
+        };
+        let forest_field = forest_field.map(Arc::new);
+        // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
+        let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
+        // Per-community June statistics (terrain-0017's albedo index) set the woody cover
+        // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
+        let idx = terrain.albedo.as_ref().map(|a| &a.index);
+        let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
+        let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
+            .and_then(|i| i["metrics"]["community_june_hls"].as_array())
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|r| {
+                        Some(stw_trees_conifer_stand::JuneCommunity {
+                            id: r["id"].as_u64()? as u16,
+                            ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
+                            median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Near conifers (trees-conifer-0020, ADR 0026): the stand's mixed-conifer and spruce-fir
+        // crowns inside about 1 km, drawn by trees-broadleaf's instancing pass.
+        // The near conifers' applied placement, from trees-broadleaf to the stand (ADR 0026).
+        let hand_slot: stw_trees_conifer_stand::pass::HandoverSlot = Default::default();
+        let near_conifers = match (&forest_field, d.trees) {
+            (Some(field), true) => {
+                let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
+                let (topo, edge) = stw_trees_conifer_stand::pass::topo_edge();
+                let th = terrain.clone();
+                let ta = terrain.clone();
+                Some(Arc::new(stw_trees_conifer_stand::near::NearPlacement {
+                    field: field.clone(),
+                    forms: stw_trees_conifer_stand::pass::forms_table(&near, &june, centre_doy, true),
+                    octaves,
+                    crown_seed,
+                    topo,
+                    edge,
+                    height: Arc::new(move |lat, lon| th.height_at(lat, lon, 22).0),
+                    albedo: Arc::new(move |n| ta.albedo.as_ref().and_then(|a| a.at_normal(n, 32)).map(|x| x.0)),
+                }))
+            }
+            _ => None,
+        };
         // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
         // `trees_broadleaf.surface`, which the resolve turns into radiance.
         let trees = if d.trees {
@@ -531,7 +582,12 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground);
+            let extra = near_conifers.clone().map(|p| {
+                let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
+                x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                x
+            });
+            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             Some(tb)
         } else {
@@ -613,39 +669,11 @@ impl Engine {
             }
             m
         });
-        // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
-        // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
-        let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
-        // A missing field turns the forest off with a warning (the rest of the frame runs).
-        let forest_field = if d.forest {
-            stw_ecology::CommunityField::load(&forest_dir)
-                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
-                .ok()
-        } else {
-            None
-        };
         let forest = if let Some(field) = forest_field {
-            // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
-            let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
-            // Per-community June statistics (terrain-0017's albedo index) set the woody cover
-            // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
-            let idx = terrain.albedo.as_ref().map(|a| &a.index);
-            let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
-            let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
-                .and_then(|i| i["metrics"]["community_june_hls"].as_array())
-                .map(|rows| {
-                    rows.iter()
-                        .filter_map(|r| {
-                            Some(stw_trees_conifer_stand::JuneCommunity {
-                                id: r["id"].as_u64()? as u16,
-                                ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
-                                median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy);
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some());
+            if near_conifers.is_some() {
+                s.handover = Some(hand_slot.clone());
+            }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             Some(s)
         } else {
@@ -714,10 +742,10 @@ impl Engine {
             add_slot(&mut graph, "clouds.march");
         }
         let taa = if d.taa {
-            let t = glue::Taa::new(gpu, &module, w, h);
+            let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
             graph.add_pass(Box::new(t));
-            graph.set_timing_group("app.taa", "taa");
+            graph.set_timing_group(stw_render_core::taau::TAAU_PASS, "taa");
             Some(params)
         } else {
             add_slot(&mut graph, "render.taau");
@@ -1034,7 +1062,7 @@ impl Engine {
                 &TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: cam.fov_y / self.height as f64, sun_dir: sun, sun_w: sw, sky_w: light.sky },
             );
         }
-        if let Some(s) = &self.forest {
+        if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {
@@ -1156,7 +1184,7 @@ impl Engine {
                 _ => (vp_unjit, DVec3::ZERO, 1.0),
             };
             let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
-            let tp = glue::TaaParams {
+            let tp = stw_render_core::taau::TaauParams {
                 inv_vp: m(vp_unjit.inverse()),
                 vp: m(vp_unjit),
                 vp_jit: m(vp),

@@ -77,7 +77,7 @@ pub fn import_resources(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32
     // render-core's `vis::create_resources` makes `vis.depth` without COPY_DST; the bridge
     // copies terrain's depth into it, so the app imports its own (same name and format).
     graph.import_texture(VIS_DEPTH, texture(gpu, "vis.depth", w, h, wgpu::TextureFormat::Depth32Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
-    // COPY_DST: `app.taa` copies its resolved frame back into it.
+    // COPY_DST: `render.taau` copies its resolved frame back into it.
     graph.import_texture(COLOR_HDR, texture(gpu, "color.hdr", w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST));
     // RENDER_ATTACHMENT: grass (grass-0002) draws over it after the bridge.
     graph.import_texture(SURFACE_LDR, texture(gpu, "app.surface_ldr", w, h, stw_terrain::gpu::COLOR_FORMAT, U::TEXTURE_BINDING | U::COPY_DST | U::RENDER_ATTACHMENT));
@@ -216,7 +216,7 @@ impl SurfaceResolve {
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool) -> &'static [ResourceId] {
-    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS];
+    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
@@ -305,9 +305,10 @@ impl Pass for SurfaceResolve {
                         binding: 20,
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
-                    wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(rk) },
-                    wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(ra) },
-                    wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(rn) },
+                    wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },
+                    wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
+                    wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -319,112 +320,6 @@ impl Pass for SurfaceResolve {
     }
 }
 
-// ------------------------------------------------------------------ temporal AA
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct TaaParams {
-    pub inv_vp: [[f32; 4]; 4],
-    pub vp: [[f32; 4]; 4],
-    pub vp_jit: [[f32; 4]; 4],
-    pub inv_vp_jit: [[f32; 4]; 4],
-    pub vp_prev: [[f32; 4]; 4],
-    /// xyz: camera position this frame minus last frame (m), w: current weight at speed.
-    pub delta: [f32; 4],
-    /// x: blend weight of the current frame, y: 1 resets the history, zw: size.
-    pub params: [f32; 4],
-    /// x: clip box half-width (sigma), y: screen speed (px/frame) reaching the w weight.
-    pub tune: [f32; 4],
-}
-
-/// `app.taa` (copy kind: it draws into its own history textures, then copies the result
-/// into `color.hdr`): temporal anti-aliasing with rotation jitter and camera-motion
-/// reprojection, in the `render.taau` slot (ADR 0024; render-core owns the real pass).
-/// See `taa_fs` in app.slang.
-pub struct Taa {
-    pipeline: wgpu::RenderPipeline,
-    pub params: wgpu::Buffer,
-    sampler: wgpu::Sampler,
-    history: [wgpu::Texture; 2],
-    views: [wgpu::TextureView; 2],
-    /// Frame parity: history[cur] is written this frame, history[1 - cur] read.
-    pub cur: Cell<usize>,
-    bind: Option<(u64, [wgpu::BindGroup; 2])>,
-}
-
-impl Taa {
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, w: u32, h: u32) -> Self {
-        use wgpu::TextureUsages as U;
-        let history = [0, 1].map(|i| texture(gpu, &format!("app.taa.history{i}"), w, h, wgpu::TextureFormat::Rgba16Float, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC));
-        let views = [history[0].create_view(&Default::default()), history[1].create_view(&Default::default())];
-        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("app.taa.linear"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        Self {
-            pipeline: fullscreen_pipeline(gpu, m, "app.taa", "taa_fs", wgpu::TextureFormat::Rgba16Float),
-            params: uniform(gpu, "app.taa.params", std::mem::size_of::<TaaParams>() as u64),
-            sampler,
-            history,
-            views,
-            cur: Cell::new(0),
-            bind: None,
-        }
-    }
-}
-
-impl Pass for Taa {
-    fn desc(&self) -> PassDesc {
-        PassDesc { name: "app.taa", kind: PassKind::Copy, reads: &[COLOR_HDR, VIS_DEPTH], writes: &[COLOR_HDR], max_dispatches: 1 }
-    }
-    fn record(&mut self, ctx: &mut PassContext) {
-        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
-            let r = ctx.resources;
-            let dv = depth_view(r.texture(VIS_DEPTH));
-            let bg = |prev: usize| {
-                ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("app.taa"),
-                    layout: &self.pipeline.get_bind_group_layout(0),
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 15, resource: self.params.as_entire_binding() },
-                        wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::TextureView(r.view(COLOR_HDR)) },
-                        wgpu::BindGroupEntry { binding: 17, resource: wgpu::BindingResource::TextureView(&dv) },
-                        wgpu::BindGroupEntry { binding: 18, resource: wgpu::BindingResource::TextureView(&self.views[prev]) },
-                        wgpu::BindGroupEntry { binding: 19, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    ],
-                })
-            };
-            // bind group k reads history[k] (written last frame when cur = 1 - k)
-            self.bind = Some((ctx.generation, [bg(0), bg(1)]));
-        }
-        let cur = self.cur.get();
-        let bg = &self.bind.as_ref().unwrap().1[1 - cur];
-        let dst = ctx.resources.texture(COLOR_HDR);
-        let enc = ctx.encoder();
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("app.taa"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.views[cur],
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, bg, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        enc.copy_texture_to_texture(self.history[cur].as_image_copy(), dst.as_image_copy(), dst.size());
-        self.cur.set(1 - cur);
-    }
-}
 
 // ------------------------------------------------------------------ sky SH9 readback
 
@@ -568,7 +463,7 @@ pub const SLOTS: &[Slot] = &[
         owners: "render-core",
         budget_ms: 0.3,
         source: "render-core README (post 0.7)",
-        status: "render_scale 1.0 at M2",
+        status: "render-core-0012: --taa on fills it (on for the live --stand profile)",
         reads: &[COLOR_HDR],
         writes: &[COLOR_HDR],
     },

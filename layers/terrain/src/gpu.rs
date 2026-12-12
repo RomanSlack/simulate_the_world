@@ -45,6 +45,14 @@ pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
 pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");
 pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
 pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
+/// Shading normal per pixel (terrain-0025), `Rgb10a2Unorm`: xyz = 0.5 + 0.5 x the unit
+/// normal `terrain.color` was lit with (ECEF axes, the interpolated vertex normal; about
+/// 0.1 deg steps), w 1; sky (0, 0, 0, 0): decode `2 xyz - 1` where w > 0.5. Consumers
+/// that recover albedo from `terrain.color`, or tilt detail off the ground, use it instead
+/// of a normal from depth: at level 32 (2.3 mm cells) the mesh faces are about 100 px
+/// across at 2 cm and differ from the shading normal by up to about 0.1 rad.
+pub const NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+pub const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// Albedo atlas (terrain-0011): every albedo page as a 68 x 68 tile, `Rgba8UnormSrgb`.
 pub const ALBEDO: ResourceId = ResourceId::Shared("terrain.albedo");
 pub const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -207,6 +215,10 @@ pub struct TerrainGpu {
     pub skirt_scale: f32,
     /// Write normals instead of shaded colour (metrics only).
     pub show_normals: bool,
+    /// Page reads off the render thread (terrain-0021), GPU-driven path only.
+    pub(crate) loader: Option<crate::loader::PageLoader>,
+    /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
+    pub(crate) prefetch: crate::gpu_select::Prefetch,
 }
 
 fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -272,6 +284,7 @@ impl TerrainGpu {
         let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
         graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
+        graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING));
         // No albedo until `upload_albedo`: one empty tile (alpha 0 = the neutral stand-in).
         graph.import_texture(ALBEDO, albedo_atlas(gpu, 1));
         let counts = Rc::new(Cell::new((0, 0)));
@@ -297,6 +310,8 @@ impl TerrainGpu {
             morph_target_px: 4.0,
             skirt_scale: 1.0,
             show_normals: false,
+            loader: None,
+            prefetch: Default::default(),
         }
     }
 
@@ -324,14 +339,18 @@ impl TerrainGpu {
     }
 
     pub(crate) fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
+        let words = store.get(key)?.words();
+        self.upload_words(gpu, graph, key, &words, pin)
+    }
+
+    /// Puts a page's GPU words (`PageRef::words`) into a page slot.
+    pub(crate) fn upload_words(&mut self, gpu: &GpuContext, graph: &FrameGraph, key: PageKey, words: &[u32], pin: bool) -> Option<u32> {
         let (s, old) = self.pages.take(self.frame)?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
         self.page_events.push((s as u32, key, old));
-        let page = store.get(key)?;
-        let words = page.words();
-        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
+        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(words));
         self.pages.keys[s] = Some(key);
         self.pages.used[s] = self.frame;
         self.pages.pinned[s] = pin;
@@ -758,7 +777,10 @@ impl DrawPass {
                 module: m,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[
+                    Some(wgpu::ColorTargetState { format: COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                    Some(wgpu::ColorTargetState { format: NORMAL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ],
             }),
             multiview_mask: None,
             cache: None,
@@ -768,12 +790,12 @@ impl DrawPass {
             contents: bytemuck::cast_slice(&cluster_indices()),
             usage: wgpu::BufferUsages::INDEX,
         });
-        // One pass per renderer and process: leaking the one-element target list gives the
+        // One pass per renderer and process: leaking the target list gives the
         // `&'static` the frame graph's pass description needs.
-        let color = Box::leak(Box::new([ColorTarget {
-            id: COLOR,
-            clear: Some(wgpu::Color { r: clear[0], g: clear[1], b: clear[2], a: 1.0 }),
-        }]));
+        let color = Box::leak(Box::new([
+            ColorTarget { id: COLOR, clear: Some(wgpu::Color { r: clear[0], g: clear[1], b: clear[2], a: 1.0 }) },
+            ColorTarget { id: NORMAL, clear: Some(wgpu::Color::TRANSPARENT) },
+        ]));
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("terrain.albedo"),
             mag_filter: wgpu::FilterMode::Linear,

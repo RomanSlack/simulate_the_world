@@ -62,11 +62,25 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, a canopy coverage
 #include "rock_unmix.slang"
-[[vk::binding(21, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
-[[vk::binding(22, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
-[[vk::binding(23, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
+[[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
+[[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
+
+// The normal terrain shaded `surface_ldr` with (terrain-0025), facing like `n_face` (the
+// depth-derivative normal, unit); `n_face` where terrain has none. Dividing terrain's
+// shade by a shade at the mesh face normal imprinted its level-32 triangles (2.3 mm,
+// about 100 px at 2 cm) as flat facets.
+float3 shading_normal(int2 px, float3 n_face)
+{
+    float4 t = terrain_normal.Load(int3(px, 0));
+    if (t.w < 0.5)
+        return n_face;
+    float3 ns = normalize(t.xyz * 2.0 - 1.0);
+    return dot(ns, n_face) < 0.0 ? -ns : ns;
+}
 
 // lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
 // assumes a flat horizon, whose cosine-weighted visibility is V0 = (1 + n.up) / 2; the
@@ -134,6 +148,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 nn = normalize(n);
         if (dot(nn, p) > 0.0)
             nn = -nn;
+        nn = shading_normal(px, nn); // the normal terrain shaded c with (ADR 0028)
         float3 up = normalize(p + rp.camera.xyz);
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
         float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
@@ -196,14 +211,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
         if (dot(n, p) > 0.0)
             n = -n;
+        float3 ns = shading_normal(px, n);
         float3 up = normalize(p + rp.camera.xyz);
         // floor: a quarter of flat ground's shading (the depth-derivative normal is
         // garbage across silhouettes, and dividing by it there drew a bright fringe)
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
-        float3 den = max(rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)), 0.25 * flat);
+        float3 den = max(rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)), 0.25 * flat);
         // ground normal and albedo ratio: terrain-micro's grain where it drew one, then
         // materials' detail on top (it was evaluated on the same surface)
-        float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : n;
+        float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : ns;
         float3 ratio = mm.w >= 0.0 ? mm.rgb : float3(1.0, 1.0, 1.0);
         float sunf = mm.w >= 0.0 ? mm.w : 1.0;
         if (mat_on)
@@ -212,7 +228,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio *= mat_ratio;
         }
         float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
@@ -232,6 +248,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
         if (dot(n, p) > 0.0)
             n = -n; // face the camera
+        n = shading_normal(px, n);
         float3 up = normalize(p + rp.camera.xyz);
         float ndl = max(dot(n, rp.sun.xyz), 0.0);
         float3 s = rp.sun_w.rgb * ndl;
@@ -267,6 +284,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             n0 = nl > 0.0 ? n0 / nl : float3(0.0, 0.0, 0.0);
             if (dot(n0, p) > 0.0)
                 n0 = -n0;
+            n0 = shading_normal(px, n0); // the denominator matches terrain's shade (ADR 0028)
             float3 up = normalize(p + rp.camera.xyz);
             float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
@@ -346,155 +364,4 @@ float4 present_fs(VsOut i) : SV_Target0
     if (pp.text.w != 0u)
         c = float3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
     return float4(c, 1.0);
-}
-
-// ---- app.taa: temporal anti-aliasing (stand-in for render-core's render.taau, ADR 0024) ----
-//
-// Every layer renders with the camera rotated by a sub-pixel Halton offset (rotation
-// jitter: a homography, so the jittered image position of any direction is exact whatever
-// its depth). For each output pixel (unjittered frame):
-//   1. its view direction, projected into the jittered frame, gives the current sample
-//      position q; the current colour is a Blackman-Harris weighted 3 x 3 around q;
-//   2. depth at q gives the camera-relative point, moved by the camera translation and
-//      projected with last frame's unjittered view-projection: the history position
-//      (camera motion only; per-object motion such as grass sway is left to the clamp);
-//   3. history (Catmull-Rom) is clipped to the 3 x 3 neighbourhood's colour box in YCoCg
-//      (variance clipping) and blended with the current colour, luminance weighted.
-// Sky pixels (depth 0) reproject as directions (w = 0), so camera rotation keeps them.
-
-struct TaaParams
-{
-    float4x4 inv_vp;      // unjittered camera-relative clip -> position (this frame)
-    float4x4 vp;          // unjittered view-projection (this frame)
-    float4x4 vp_jit;      // jittered view-projection (this frame, what the layers drew with)
-    float4x4 inv_vp_jit;  // its inverse
-    float4x4 vp_prev;     // last frame's unjittered view-projection
-    float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
-    float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
-    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
-};
-
-[[vk::binding(15, 0)]] ConstantBuffer<TaaParams> tp;
-[[vk::binding(16, 0)]] Texture2D<float4> taa_cur;   // color.hdr
-[[vk::binding(17, 0)]] Texture2D<float> taa_depth;  // vis.depth (reversed Z, 0 = sky)
-[[vk::binding(18, 0)]] Texture2D<float4> taa_hist;  // last frame's output
-[[vk::binding(19, 0)]] SamplerState taa_lin;
-
-float3 rgb_to_ycocg(float3 c)
-{
-    return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
-}
-
-float3 ycocg_to_rgb(float3 c)
-{
-    return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
-}
-
-// Catmull-Rom history fetch with 5 bilinear taps (Jimenez 2016, "Filmic SMAA").
-float4 history_catmull_rom(float2 uv, float2 size)
-{
-    float2 pos = uv * size;
-    float2 c = floor(pos - 0.5) + 0.5;
-    float2 f = pos - c;
-    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    float2 w3 = f * f * (-0.5 + 0.5 * f);
-    float2 w12 = w1 + w2;
-    float2 tc12 = (c + w2 / w12) / size;
-    float2 tc0 = (c - 1.0) / size;
-    float2 tc3 = (c + 2.0) / size;
-    float4 r = taa_hist.SampleLevel(taa_lin, float2(tc12.x, tc0.y), 0) * (w12.x * w0.y)
-             + taa_hist.SampleLevel(taa_lin, float2(tc0.x, tc12.y), 0) * (w0.x * w12.y)
-             + taa_hist.SampleLevel(taa_lin, float2(tc12.x, tc12.y), 0) * (w12.x * w12.y)
-             + taa_hist.SampleLevel(taa_lin, float2(tc3.x, tc12.y), 0) * (w3.x * w12.y)
-             + taa_hist.SampleLevel(taa_lin, float2(tc12.x, tc3.y), 0) * (w12.x * w3.y);
-    float wsum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return max(r / wsum, float4(0.0, 0.0, 0.0, 0.0));
-}
-
-[shader("fragment")]
-float4 taa_fs(VsOut i) : SV_Target0
-{
-    float2 size = tp.params.zw;
-    int2 lim = int2(size) - 1;
-    float2 pc = i.pos.xy; // pixel centre, unjittered output frame
-    float2 ndc = float2(pc.x / size.x * 2.0 - 1.0, 1.0 - pc.y / size.y * 2.0);
-    // 1. direction of this pixel, into the jittered frame
-    float4 dn = mul(tp.inv_vp, float4(ndc, 1.0, 1.0));
-    float4 cj = mul(tp.vp_jit, float4(dn.xyz / dn.w, 0.0));
-    float2 qn = cj.xy / cj.w;
-    float2 q = float2((qn.x * 0.5 + 0.5) * size.x, (0.5 - qn.y * 0.5) * size.y);
-    int2 qi = clamp(int2(floor(q)), int2(0, 0), lim);
-    float2 off = q - (float2(qi) + 0.5);
-
-    float3 m1 = float3(0.0, 0.0, 0.0);
-    float3 m2 = float3(0.0, 0.0, 0.0);
-    float4 cur = float4(0.0, 0.0, 0.0, 0.0);
-    float wsum = 0.0;
-    float dmax = 0.0;
-    int2 dpx = qi;
-    for (int y = -1; y <= 1; y++)
-    {
-        for (int x = -1; x <= 1; x++)
-        {
-            int2 p = clamp(qi + int2(x, y), int2(0, 0), lim);
-            float4 c = taa_cur.Load(int3(p, 0));
-            c.rgb = max(c.rgb, float3(0.0, 0.0, 0.0));
-            float3 yc = rgb_to_ycocg(c.rgb / (1.0 + c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722));
-            m1 += yc;
-            m2 += yc * yc;
-            float2 d = float2(x, y) - off;
-            float w = exp(-2.29 * dot(d, d)); // Blackman-Harris fit (Karis 2014)
-            cur += c * w;
-            wsum += w;
-            // nearest depth of the 3 x 3 (reversed Z: largest) for the motion vector,
-            // so thin foreground edges reproject with the foreground
-            float dz = taa_depth.Load(int3(p, 0));
-            if (dz > dmax)
-            {
-                dmax = dz;
-                dpx = p;
-            }
-        }
-    }
-    cur /= wsum;
-    if (tp.params.y > 0.5)
-        return cur;
-
-    // 2. reprojection: the point at dpx (jittered frame), moved into last frame's camera
-    float2 dn2 = float2((float(dpx.x) + 0.5) / size.x * 2.0 - 1.0, 1.0 - (float(dpx.y) + 0.5) / size.y * 2.0);
-    float4 wp = mul(tp.inv_vp_jit, float4(dn2, dmax, 1.0));
-    // shift the depth point back to this pixel's own direction (dpx can be a neighbour)
-    float4 pprev = mul(tp.vp_prev, float4(wp.xyz + tp.delta.xyz * wp.w, wp.w));
-    float4 pcur = mul(tp.vp, wp);
-    if (pprev.w <= 1e-12 || pcur.w <= 1e-12)
-        return cur;
-    // motion of the depth sample between the two unjittered frames, applied to this pixel
-    float2 motion_ndc = pprev.xy / pprev.w - pcur.xy / pcur.w;
-    float2 pndc = ndc + motion_ndc;
-    float2 uv = float2(pndc.x * 0.5 + 0.5, 0.5 - pndc.y * 0.5);
-    if (any(uv < 0.0) || any(uv > 1.0))
-        return cur;
-
-    // 3. clip and blend
-    float4 hist = history_catmull_rom(uv, size);
-    float3 mean = m1 / 9.0;
-    float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, float3(0.0, 0.0, 0.0)));
-    float3 hy = rgb_to_ycocg(hist.rgb / (1.0 + dot(hist.rgb, float3(0.2126, 0.7152, 0.0722))));
-    float3 bmin = mean - tp.tune.x * sigma;
-    float3 bmax = mean + tp.tune.x * sigma;
-    float3 r = hy - mean;
-    float3 ext = max(abs(r) / max(bmax - mean, float3(1e-6, 1e-6, 1e-6)), float3(1.0, 1.0, 1.0));
-    float s = max(ext.x, max(ext.y, ext.z));
-    hy = mean + r / s;
-    float3 hrgb = ycocg_to_rgb(hy);
-    hrgb = hrgb / max(1.0 - dot(hrgb, float3(0.2126, 0.7152, 0.0722)), 1e-4); // undo the luma weight
-    float speed = length(motion_ndc * size * 0.5);
-    float a = lerp(tp.params.x, tp.delta.w, saturate(speed / tp.tune.y));
-    float wc = a / (1.0 + dot(cur.rgb, float3(0.2126, 0.7152, 0.0722)));
-    float wh = (1.0 - a) / (1.0 + dot(hrgb, float3(0.2126, 0.7152, 0.0722)));
-    float3 outc = (cur.rgb * wc + hrgb * wh) / (wc + wh);
-    float outa = lerp(hist.a, cur.a, a);
-    return float4(outc, outa);
 }

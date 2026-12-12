@@ -130,7 +130,7 @@ fn forms_from_community_names() {
     assert_eq!(form_of("Rocky Mountain Gambel Oak-Mixed Montane Shrubland").0, OAK);
     assert!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland").1);
     // Every vegetated community of the table gets a form and a cover in [0, 1].
-    let t = pass::forms_table(&|_| false, &[], 274.0);
+    let t = pass::forms_table(&|_| false, &[], 274.0, false);
     assert!(t.chunks(pass::FORM_STRIDE).all(|f| (0.0..=1.0).contains(&f[0][3])));
     assert!(t.chunks(pass::FORM_STRIDE).filter(|f| f[0][3] > 0.3).count() >= 8);
 }
@@ -138,43 +138,48 @@ fn forms_from_community_names() {
 #[test]
 fn crown_term_covers_what_the_statistics_say() {
     // Monte Carlo of the crown lattice in a plane (no jitter correlation beyond one cell): the
-    // view ellipses of radius rv drawn at density pe per cell cover 1 - gv of the plane.
+    // view ellipses of radius rv drawn at density pe per cell cover 1 - gv of the plane, and
+    // members only (hash under tm, trees-conifer-0020) the share drawn_share predicts.
     let (c, r) = (0.7f32, 2.5f32);
     // View 35 degrees from the slope normal (a valley view of a mountain face); at more oblique
     // views the ellipse cap (one cell along the view) binds and the drawn cover falls short of
     // 1 - gv (60 degrees: 0.90 drawn for 0.995).
     let f = fractions(c, &MIXED_CONIFER, dir(35.0, 0.0), dir(40.0, 200.0), UP, UP);
-    let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, dir(35.0, 0.0).z, dir(40.0, 200.0).z);
     let cell = CROWN_CELL_M;
     let cv = dir(35.0, 0.0).z;
-    let mut state = 0x1234_5678u32;
-    let mut rnd = || {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state as f32 / u32::MAX as f32
-    };
-    let n = 64;
-    let mut centres = vec![];
-    for i in 0..n {
-        for j in 0..n {
-            if rnd() < pe {
-                centres.push(((i as f32 + rnd()) * cell, (j as f32 + rnd()) * cell));
+    for occ in [1.0f32, 0.6, 0.3] {
+        let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, cv, dir(40.0, 200.0).z);
+        let tm = member_threshold(occ, c, r);
+        let mut state = 0x1234_5678u32;
+        let mut rnd = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32
+        };
+        let n = 64;
+        let mut centres = vec![];
+        for i in 0..n {
+            for j in 0..n {
+                let (keep, member) = (rnd() < pe, rnd() < tm);
+                let (x, y) = ((i as f32 + rnd()) * cell, (j as f32 + rnd()) * cell);
+                if keep && member {
+                    centres.push((x, y));
+                }
             }
         }
-    }
-    let (mut hit, mut tot) = (0, 0);
-    for k in 0..20000 {
-        let (x, y) = (cell * (8.0 + (n as f32 - 16.0) * rnd()), cell * (8.0 + (n as f32 - 16.0) * rnd()));
-        let _ = k;
-        tot += 1;
-        if centres.iter().any(|&(cx, cy)| ((x - cx) * cv).powi(2) + (y - cy).powi(2) < rv * rv) {
-            hit += 1;
+        let (mut hit, tot) = (0, 20000);
+        for _ in 0..tot {
+            let (x, y) = (cell * (8.0 + (n as f32 - 16.0) * rnd()), cell * (8.0 + (n as f32 - 16.0) * rnd()));
+            if centres.iter().any(|&(cx, cy)| ((x - cx) * cv).powi(2) + (y - cy).powi(2) < rv * rv) {
+                hit += 1;
+            }
         }
+        let cover = hit as f32 / tot as f32;
+        let want = drawn_share(pe, rv, cv, tm);
+        eprintln!("occ {occ} pe {pe} tm {tm} rv {rv} drawn {cover} want {want}");
+        assert!((cover - want).abs() < 0.04, "occ {occ}: {cover} vs {want}");
     }
-    let cover = hit as f32 / tot as f32;
-    eprintln!("pe {pe} rv {rv} drawn {cover} want {}", 1.0 - f.gv);
-    assert!((cover - (1.0 - f.gv)).abs() < 0.04, "{cover} vs {}", 1.0 - f.gv);
 }
 
 #[test]
@@ -316,6 +321,85 @@ fn community_crowns_and_pixel_cover_invert_the_reference() {
         assert_eq!(pixel_cover(OPEN_MATRIX_RGB.map(|m| 1.2 * m), &t), 0.0);
         if c > 0.05 {
             assert!(pixel_cover(a.map(|x| 0.8 * x), &t) > cp || cp >= MAX_JUNE_COVER - 1e-3);
+        }
+    }
+}
+
+/// trees-conifer-0023: open June communities (steppe, greasewood, valley riparian: median
+/// cover 0) keep their table cover; wooded ones and thickets unmix per pixel.
+#[test]
+fn per_pixel_only_in_wooded_communities() {
+    use stw_trees_conifer_stand::pass::per_pixel_community;
+    assert!(!per_pixel_community(0.0, false));
+    assert!(per_pixel_community(0.9, false));
+    assert!(per_pixel_community(0.0, true));
+}
+
+/// The blended community word equals the stored cell's at its centre, and blends between
+/// neighbours (no hard edges), on the local valley field when present.
+#[test]
+fn filtered_state_matches_cells_at_centres() {
+    use stw_ecology::field::unpack_state;
+    let dir = stw_ecology::CommunityField::default_dir().join("valley");
+    let Ok(f) = stw_ecology::CommunityField::load(&dir) else {
+        eprintln!("skipped: no field at {}", dir.display());
+        return;
+    };
+    let level = 18u8;
+    let s = 32 - level as u32;
+    let (mut checked, mut mixed) = (0, 0);
+    let pages = f.state.get(&level).expect("level 18");
+    // Cells of the first few stored pages, on a stride.
+    let cells: Vec<(u32, u32, u32)> = pages.keys.iter().take(4).flat_map(|&(fc, pi, pj)| (0..64u32).map(move |k| (fc, pi * 64 + (k * 7) % 64, pj * 64 + (k * 13) % 64))).collect();
+    for (fc, ci, cj) in cells {
+        let w = f.stored_state(level, fc, ci, cj);
+        if unpack_state(w).0 == 1023 {
+            continue;
+        }
+        let i = (ci << s) + (1 << (s - 1));
+        let j = (cj << s) + (1 << (s - 1));
+        let c = stw_trees_conifer_stand::pass::state_filtered(&f, fc, i, j, level);
+        assert_eq!(unpack_state(c).0, unpack_state(w).0, "face {fc} cell {ci} {cj}");
+        let e = stw_trees_conifer_stand::pass::state_filtered(&f, fc, i + (1 << (s - 1)), j, level);
+        mixed += (unpack_state(e).2 < 255) as u32;
+        checked += 1;
+    }
+    assert!(checked > 0);
+    eprintln!("checked {checked} cells, {mixed} blended at their edge");
+}
+
+#[test]
+fn member_threshold_keeps_the_clump_mean() {
+    use stw_trees_conifer_stand::member_threshold;
+    for &c in &[0.1f32, 0.4, 0.7, 0.9] {
+        let m = -(1.0 - c).ln();
+        for &occ in &[0.0f32, 0.25, 0.5, 0.75, 1.0] {
+            let t = member_threshold(occ, c, 4.0);
+            let cover = 1.0 - (-m * t).exp();
+            assert!((cover - occ * c).abs() < 1e-4, "c {c} occ {occ}: {cover} vs {}", occ * c);
+        }
+    }
+    assert_eq!(member_threshold(1.0, 0.5, 2.8), 1.0);
+}
+
+
+#[test]
+fn member_crowns_keep_the_blend_mean() {
+    // Drawn shares s1 (whole stand) and s (members), the ground from member_ground: the pixel's
+    // mean luminance equals the clump blend occ [s1 crown + (1 - s1) ground] + (1 - occ) gap.
+    // Where the drawn crowns cover nearly all (s1 0.99: rv 3, cos 0.5) the ground is too small a
+    // share and its factor clamps at 4: the mean falls short there (occ 0.9: 0.033 for 0.042).
+    let y = |v: [f32; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    let (crown, ground, gap) = ([0.02f32, 0.035, 0.015], [0.06f32, 0.07, 0.05], [0.14f32, 0.15, 0.12]);
+    for (pe, rv, cv) in [(0.98f32, 2.5f32, 0.8f32), (0.4, 2.0, 0.8), (0.98, 2.5, 0.6)] {
+        let s1 = drawn_share(pe, rv, cv, 1.0);
+        for occ in [0.0f32, 0.2, 0.5, 0.9, 1.0] {
+            let tm = member_threshold(occ, 0.7, 2.5);
+            let s = drawn_share(pe, rv, cv, tm);
+            let g = member_ground(occ, s1, s, crown, ground, gap);
+            let new = s * y(crown) + (1.0 - s) * y(g);
+            let blend = occ * (s1 * y(crown) + (1.0 - s1) * y(ground)) + (1.0 - occ) * y(gap);
+            assert!((new - blend).abs() < 1e-5, "pe {pe} cv {cv} occ {occ}: {new} vs {blend}");
         }
     }
 }

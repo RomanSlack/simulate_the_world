@@ -134,6 +134,18 @@ uint4 hash4(uint a, uint b, uint c, uint d)
 }
 
 // Explicit weight b(d): 1 inside R0, 0 beyond R1.
+// Canopy reflectance calibration (v13, rule 4): the residual canopy rendered 9 to 11% darker
+// and bluer than the explicit blades at the 60-90 m handoff (south and stand views:
+// blades (112,103,53) and (101,93,53) vs canopy (101,94,55) and (93,85,57)); the visible
+// mix at grazing views has more seed heads and sunlit tops than the area-weighted mean.
+static const float3 CANOPY_CAL = float3(1.10, 1.095, 0.945);
+
+// Shrub cover per grass profile (v13; LANDFIRE BpS shrub cover classes: big sagebrush
+// steppe 10-25 %, saline flats with greasewood and shadscale, wet bottoms little) and the
+// crown reflectance (linear Rec.709, sagebrush canopy spectra shape).
+static const float SHRUB_COVER[4] = { 0.15, 0.03, 0.10, 0.20 };
+static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
+
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
 static const float WMIN_PX = 1.5;
 static const float WMIN_TIP_PX = 0.75;
@@ -724,6 +736,7 @@ float4 canopy_main(FsIn i)
     float3 up = fr.basis_u.xyz;
     float3 gn = up;
     float nw = 0.0;
+    float wet = 0.0;
     {
         float2 f = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
         float2 tq = (f - float2(fr.norm.zw)) / float(1 << fr.norm.y);
@@ -734,6 +747,16 @@ float4 canopy_main(FsIn i)
             float3 nl = normalize(to_ecef(ne) + up * 1e-4);
             nw = saturate(min(min(tq.x, tq.y), min(nsz - tq.x, nsz - tq.y)) / 24.0);
             gn = normalize(lerp(up, nl, nw));
+            // Wetness from the lidar microtopography (v13): concave ground (normals turning
+            // inward, divergence < 0 over +-1 texel, 70 m) collects water: swales and
+            // channels. Lattice axes are not east/north, but divergence is axis-free enough
+            // for a wetness proxy.
+            float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
+            float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
+            float ny1 = norm_tex.SampleLevel(lin, (tq + float2(0.0, 1.0)) / nsz, 0.0).y;
+            float ny0 = norm_tex.SampleLevel(lin, (tq - float2(0.0, 1.0)) / nsz, 0.0).y;
+            float div = 0.5 * ((ex1 - ex0) + (ny1 - ny0));
+            wet = nw * saturate(-div * 15.0);
         }
     }
     float3 vdir = normalize(p);
@@ -753,14 +776,45 @@ float4 canopy_main(FsIn i)
     // integer hashes, float bilinear), prefiltered by footprint so far pixels keep the mean.
     float patch;
     float cure_bias;
+    float shrub_f;
     {
+        // Anisotropic footprint (v13): a pixel at a grazing view covers foot across the view
+        // and foot / sin(elevation) along it. Four taps spread along the view direction over
+        // that length, each with octaves kept down to max(across, along / 4): the far field
+        // keeps its patches as the streaks a camera sees instead of one flat colour, and
+        // nothing finer than the taps resolve survives (no shimmer).
         float2 fl = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
-        float foot_u = max(d / fr.anchor_rel.w * length(fr.l2f.xy), 1e-3); // finest units per px
-        float pd = patch_f(fl, foot_u, 0x7a11u);
+        float ul = length(fr.l2f.xy);                     // finest units per metre
+        float foot_m = d / fr.anchor_rel.w;               // across, metres per px
+        float sin_e = max(abs(dot(v, gn)), 0.02);
+        float along_m = foot_m / sin_e;
+        float2 vd = normalize(rel_l.xy + float2(1e-6, 0.0));
+        float2 vdu = float2(dot(fr.l2f.xy, vd), dot(fr.l2f.zw, vd)); // view direction, units per metre
+        float foot_u = max(max(foot_m, along_m * 0.25) * ul, 1e-3);
+        float pd = 0.0, pc = 0.0, ps = 0.0;
+        for (uint t = 0u; t < 4u; t++)
+        {
+            float2 ft = fl + vdu * (along_m * ((float(t) + 0.5) / 4.0 - 0.5));
+            pd += patch_f(ft, foot_u, 0x7a11u);
+            pc += patch_f(ft, foot_u, 0x3c5eu);
+            ps += patch_f(ft, foot_u, 0x5b77u);
+        }
+        pd *= 0.25;
+        pc *= 0.25;
+        ps *= 0.25;
         patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
         // cured vs green patches: the blades' per-clump bias (placement), linear in the share
-        cure_bias = (patch_f(fl, foot_u, 0x3c5eu) / 255.0 - 0.5) * 1.2;
+        cure_bias = (pc / 255.0 - 0.5) * 1.2;
+        // swales: greener and denser (canopy only; see README)
+        cure_bias -= 0.45 * wet;
+        patch += 0.3 * wet;
+        // shrub cover factor: strongly patchy (lognormal-like, mean about 1)
+        shrub_f = exp(3.0 * (ps / 255.0 - 0.5) * 2.0) * 0.83 * (1.0 - wet);
     }
+    // Mutual shadowing of the visible tops by density (v13): at grazing views the cover
+    // saturates and density patches would vanish; denser stands shade more of what is seen
+    // (mean about 1 over the patch field), so the far field keeps the clump pattern.
+    float shade_sun = exp(-0.35 * patch);
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
@@ -792,7 +846,7 @@ float4 canopy_main(FsIn i)
             bool round = (k & 1u) == 1u && P.t24.y != 0u;
             float tv = dot(tg, v);
             float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-            m += wk * leaf_shade(nn, tg, v, max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.0), P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), round);
+            m += wk * leaf_shade(nn, tg, v, max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.0) * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
             wsum += wk;
         }
         canopy_lit += wq * cq * m / max(wsum, 1e-4);
@@ -837,7 +891,39 @@ float4 canopy_main(FsIn i)
     gn = normalize(gn - (fr.basis_e.xyz * grad.x + fr.basis_n.xyz * grad.y));
     // ground under residual clumps sits in their shade near the bases: Boolean sun gap
     float3 ground_lit = gcol * (fr.sun_w.rgb * max(dot(gn, L), 0.0) + fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)));
-    float3 c = ground_lit * (1.0 - cover) + canopy_lit;
+    // Shrubs (v13, sagebrush and other steppe shrubs; the shrubs layer will draw them as
+    // geometry): a second Boolean layer with its own cover per profile, beyond the blade
+    // range only (residual weight 1 - b), competing with the grass for the view ray by
+    // projected area, and casting shadows on the grass and ground it does not hide.
+    float3 c;
+    {
+        float sc = 0.0;
+        for (uint q2 = 0u; q2 < NUM_PROFILES; q2++)
+            sc += sh[q2] / grass_share * SHRUB_COVER[q2];
+        // ramped in from the blade range over 90 to 360 m: no explicit shrubs exist near the
+        // camera yet, so a step at the blade edge would break rule 4 there
+        float cs = min(sc * shrub_f, 0.6) * smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
+        float rs = 0.4, hs = 0.7;
+        float lam_s = -log(1.0 - cs) / (PI * rs * rs);
+        float mu_s = max(dot(gn, L), 0.05);
+        float As = lam_s * (PI * rs * rs + 2.0 * rs * hs * tan_v);
+        float Ag = -log(max(1.0 - cover, 1e-4));
+        float hit = 1.0 - exp(-(As + Ag));
+        float fs = As / max(As + Ag, 1e-6) * hit;  // view hits a shrub
+        float fg = Ag / max(As + Ag, 1e-6) * hit;  // view hits grass
+        float f0 = 1.0 - hit;                       // view hits the ground
+        // shadow of shrubs on what is seen (0.6: shadows behind shrubs are partly hidden)
+        float S = 0.6 * (1.0 - exp(-lam_s * (PI * rs * rs + 2.0 * rs * hs * sqrt(max(1.0 - mu_s * mu_s, 0.0)) / mu_s)));
+        float3 skyk = fr.sky_w.rgb * 0.8;
+        float3 sunk = fr.sun_w.rgb * mu_s;
+        float ksky = dot(skyk, float3(0.2126, 0.7152, 0.0722)) / max(dot(skyk + sunk, float3(0.2126, 0.7152, 0.0722)), 1e-6);
+        float sh_dark = 1.0 - S * (1.0 - ksky);
+        float3 grass_col = canopy_lit / max(cover, 1e-4);
+        // crown: grey-green (Artemisia tridentata, about 0.07 / 0.11 / 0.10 at 450 / 550 /
+        // 650 nm), half its visible crown sunlit on average, self-shaded sky
+        float3 shrub_col = SHRUB_REFL * (fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0) + fr.sky_w.rgb * 0.55);
+        c = (f0 * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col;
+    }
     // debug views (STW_GRASS_DEBUG=N): 1 profiles, 2 grass share, 3 cover, 4 normal (ENU),
     // 5 interspace ground only, 6 canopy only
     float dm = fr.debug.x;
