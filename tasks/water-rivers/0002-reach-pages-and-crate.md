@@ -2,10 +2,10 @@
 id: water-rivers-0002
 layer: water-rivers
 title: Crate stw-water-rivers, reach table and per-page segment lists for the engine
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-rivers
+branch: water-rivers/0002-crate-segments
+claimed_at: 2026-12-12
 depends: [water-rivers-0001]
 metric: rivers.coverage_consistency
 ---
