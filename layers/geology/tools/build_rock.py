@@ -88,7 +88,11 @@ CLASS1_EDGE_CELLS, CLASS1_EDGE_SIGMA = 3.0, 1.0  # edge pairs: step +0.158 (|df|
 # tree = share of 1 m columns whose highest multi-return point is above 3 m, bare = share at or
 # below 0.5 m (map view, centre +-19 m). Measured = valid (coverage > 0.5) and not flag_epoch_mix
 # (more than 10% of the cell's 5 m blocks with a ground offset over 1 m).
-LIDAR_COVER = STW / "derived/geology/lidar_canopy/v1"  # cells.npz: valid and flag_epoch_mix per cell
+# lidar_canopy v2 (data-pipeline-0012): cells_filled.npz has every front rock cell, one source
+# each (2013 = measured lidar; 1 = forest1's prior, a group mean by rock class, BpS, aspect and
+# slope, held-out cell RMSE about 0.18 for tree). Tree cover comes from both; f (decision 7)
+# only from measured cells, since the prior's bare is off by about 0.1 per tile.
+LIDAR_COVER = STW / "derived/geology/lidar_canopy/v2"
 # purest rock cells for the end member
 LUM = np.array([0.2126, 0.7152, 0.0722])
 # Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
@@ -484,9 +488,19 @@ def albedo_l18(face, ci0, cj0, ni, nj):
 # ---------------------------------------------------------------- pages
 
 def lidar_cover(nj, ni):
-    """Lidar tree and bare shares on the field grid (NaN where not measured)."""
+    """Lidar tree and bare shares on the field grid (NaN where not measured). With v2's
+    cells_filled.npz, tree also on the prior-filled cells (bare stays NaN there)."""
     tree = np.full((nj, ni), np.nan)
     bare = np.full((nj, ni), np.nan)
+    filled = LIDAR_COVER / "cells_filled.npz"
+    if filled.exists():
+        z = np.load(filled)
+        j, i, src = z["j"].astype(int), z["i"].astype(int), z["source"]
+        tree[j, i] = np.clip(z["tree"], 0.0, 1.0)
+        m = src == 2013
+        bare[j[m], i[m]] = np.clip(z["bare"][m], 0.0, 1.0)
+        log(f"lidar cover: {filled}: {len(src)} cells, {int(m.sum())} measured, {int((src == 1).sum())} prior (tree only)")
+        return tree, bare
     path = LIDAR_COVER / "cells.npz"
     if not path.exists():
         log(f"lidar cover: {path} missing, none measured")
