@@ -26,7 +26,8 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
-    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
+    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
+                            // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
 };
@@ -59,6 +60,25 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, a canopy coverage
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
+[[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+
+// lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
+// assumes a flat horizon, whose cosine-weighted visibility is V0 = (1 + n.up) / 2; the
+// occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
+// / pi, with the surrounding albedo taken as this pixel's (`rho`) and the occluders'
+// mean sun cosine from lighting.sun (sky_vis.w).
+float3 sky_term_factor(int2 px, float nu, float3 rho)
+{
+    if (rp.micro.z < 0.5)
+        return float3(1.0, 1.0, 1.0);
+    float4 sv = sky_vis.Load(int3(px, 0));
+    float v = sv.z;
+    float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float3 b = float3(0.0, 0.0, 0.0);
+    if (rp.micro.w > 0.5)
+        b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
+    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+}
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -98,6 +118,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         c = c * (1.0 - sn.a * (1.0 - gb.r)) + sn.rgb * (1.0 - gb.r);
     }
     float3 f = float3(1.0, 1.0, 1.0);
+    if (rp.scale.w > 2.5) // --sky-vis-debug: light.sky_vis visibility as a grey 0.3 albedo
+        return float4(0.3 * sky_vis.Load(int3(px, 0)).z * rp.scale.rgb, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
         return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
     float4 mm = rp.micro.x > 0.5 ? micro_material.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, -1.0);
@@ -129,14 +151,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio *= mat_ratio;
         }
         float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up));
+        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
         if (grass_cov > 0.0)
         {
             // the grass-covered part: light.sun_vis only, at the ground normal
             float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
             float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-            float3 g = select(s + k > 1e-6, (s * v + k) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
+            float3 g = select(s + k > 1e-6, (s * v + k * skf) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
             f = lerp(f, g, grass_cov);
         }
     }
@@ -152,7 +175,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
         float v = saturate(sun_vis.Load(int3(px, 0)));
         float3 den = s + k;
-        f = select(den > 1e-6, (s * v + k) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
     }
     if (gb.r > 0.0)
     {

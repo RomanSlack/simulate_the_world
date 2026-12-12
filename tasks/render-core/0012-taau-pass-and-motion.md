@@ -2,10 +2,10 @@
 id: render-core-0012
 layer: render-core
 title: render.taau in render-core (from apps/stw's app.taa), then vis.motion writers
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-live1
+branch: render-core/0012-taau-pass-and-motion
+claimed_at: 2026-12-11
 depends: [valley-view-0002]
 metric: live_flicker d1 on the ground band (flicker.py, apps/stw/scripts/flicker.txt), GPU ms of render.taau
 ---

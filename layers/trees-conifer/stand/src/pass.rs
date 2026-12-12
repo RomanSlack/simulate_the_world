@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, solar_declination, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, anchored_crowns, cover_from_ndvi, CLOSED_COVER, is_needle, unmix_cover, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -22,6 +22,8 @@ pub const FOREST_SURFACE: ResourceId = ResourceId::Shared("trees_conifer.stand")
 /// The app's terrain shade and lighting-gi's sun visibility (inputs).
 pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+/// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
+pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -47,6 +49,7 @@ struct StandFrame {
     crowns: [f32; 4],
     crown_seed: [u32; 4],
     dbg: [f32; 4],
+    unmix: [f32; 4],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
 }
@@ -65,6 +68,10 @@ pub struct StandFrameInput {
     pub sky_w: [f32; 3],
     /// Apply `light.sun_vis` (the app's `--no-sun-vis` turns it off).
     pub sun_vis: bool,
+    /// Apply `light.sky_vis` to the sky terms, and its terrain bounce (the resolve's
+    /// `sky_vis`, `sky_bounce`; lighting-gi-0010).
+    pub sky_vis: bool,
+    pub sky_bounce: bool,
 }
 
 struct Shared {
@@ -84,10 +91,14 @@ pub struct Stand {
     /// Day of year at the centre of the land albedo set's windows (terrain's albedo index
     /// `centre_doy`): sets the reference sun of the rule-4 solve. Default 274 (the fall set v1).
     pub albedo_centre_doy: f32,
-    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_CLUMP=0`
+    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_TOPO=w` insolation weight; `STW_STAND_CLUMP=0`
     /// turns clumping off (A/B).
     crown_seed: [u32; 3],
     debug: [f32; 3],
+    /// Insolation weight of the clump threshold ([`TOPO_INSOLATION`], `STW_STAND_TOPO` overrides).
+    topo: f32,
+    /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
+    edge: f32,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -101,31 +112,63 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     b
 }
 
-/// Per community id: (r, b, hc, woody cover), (crown reflectance rgb, near flag), (0).
-/// `near_drawn(name)`: another layer draws this community's trees as instances nearby.
-pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
+/// float4 rows per community in the forms table.
+pub const FORM_STRIDE: usize = 3 + COVER_TABLE_N / 4;
+
+/// Per community id ([`FORM_STRIDE`] rows): (r, b, hc, median woody cover), (crown reflectance
+/// rgb, near flag), (crown transmittance rgb, 1 = per-pixel cover), the [`cover_table`] (16).
+/// Communities in the June table get crowns and cover from it ([`community_crowns`],
+/// trees-conifer-0018) and per-pixel unmixing; others keep the ecology cover and leaf optics.
+/// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
+pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Vec<[f32; 4]> {
     let comms = stw_ecology::table::communities();
     let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
     let table = stw_ecology::table::cover_table();
-    let mut out = vec![[0.0f32; 4]; n * 3];
+    let mut out = vec![[0.0f32; 4]; n * FORM_STRIDE];
+    // Crown anchors: closed conifer and closed broadleaf communities of the June table.
+    let anchor = |key: &str| {
+        comms.iter().filter(|c| c.name.contains(key)).find_map(|c| june.iter().find(|j| j.id == c.id)).map(|j| (j.median_rgb, cover_from_ndvi(j.ndvi_p50)))
+    };
+    let anchors = [anchor("Mesic Montane Mixed Conifer"), anchor("Bigtooth Maple")];
     for c in comms {
         if c.nonvegetated {
             continue;
         }
         let (f, thicket) = form_of(&c.name);
-        let cov = table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket));
-        let rho = crown_reflectance(&f);
-        let i = c.id as usize * 3;
+        let i = c.id as usize * FORM_STRIDE;
+        let (rho, cov, per_pixel) = match (june.iter().find(|j| j.id == c.id), anchors[if is_needle(&f) { 0 } else { 1 }]) {
+            (Some(j), Some(class_anchor)) => {
+                // A closed community (NDVI cover 0.85 or more) anchors its own crowns.
+                let own = cover_from_ndvi(j.ndvi_p50);
+                let (a_rgb, a_cov) = if own >= CLOSED_COVER { (j.median_rgb, own) } else { class_anchor };
+                let rho = anchored_crowns(a_rgb, a_cov, &f, centre_doy);
+                let cov = unmix_cover(j.median_rgb, rho, &f, centre_doy);
+                let (gap, clamped) = reference_gap_with(j.median_rgb, rho, cov, &f, TABLE_LAT_DEG.to_radians(), centre_doy);
+                if cov > 0.0 && (clamped || !gap_plausible(gap)) {
+                    eprintln!("trees-conifer stand: WARNING community {} ({}) cover {cov:.2}: gap reflectance {gap:?} outside {GAP_RANGE:?}", c.id, c.name);
+                }
+                let t = cover_table(rho, &f, centre_doy);
+                for (k, row) in t.chunks(4).enumerate() {
+                    out[i + 3 + k] = [row[0], row[1], row[2], row[3]];
+                }
+                (rho, cov, 1.0)
+            }
+            _ => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
+        };
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
+        let tau = crown_transmittance(&f);
+        out[i + 2] = [tau[0], tau[1], tau[2], per_pixel];
     }
     out
 }
 
 impl Stand {
     /// Uploads the community field (state pages only are read; cover comes from the table) and
-    /// the forms table, imports `trees_conifer.stand` and adds the pass.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool) -> Self {
+    /// the forms table, imports `trees_conifer.stand` and adds the pass. `june`: terrain's June
+    /// community table (empty: ecology cover), `centre_doy`: the albedo set's centre day.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -142,7 +185,7 @@ impl Stand {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn)));
+        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn, june, centre_doy)));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
             .iter()
@@ -168,7 +211,9 @@ impl Stand {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let crown_seed = octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s;
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: 274.0, debug }
+        let topo = env("STW_STAND_TOPO").unwrap_or(TOPO_INSOLATION);
+        let edge = env("STW_STAND_EDGE").unwrap_or(EDGE_HALF_WIDTH);
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &StandFrameInput) {
@@ -183,15 +228,16 @@ impl Stand {
         u.cam_frac = [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32];
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];
         u.sun_w = [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX];
-        u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0];
+        u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
-        u.shape = [EDGE_HALF_WIDTH, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
-        u.limits = [GROUND_MIN, GROUND_MAX, 0.0, 0.0];
-        u.topo = [TOPO_INSOLATION, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
+        u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
+        u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
+        u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
+        u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
@@ -209,7 +255,7 @@ struct StandPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -231,6 +277,7 @@ impl Pass for StandPass {
                     tv(3, r.view(LIGHT_SUN_VIS)),
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(FOREST_SURFACE)),
+                    tv(6, r.view(LIGHT_SKY_VIS)),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the
