@@ -100,10 +100,12 @@ pub const SPIRE_PROFILE: f32 = 1.05;
 /// splatted at 1 to 3 km (eval/spire_eval.py, L0) draw width / height 0.24 where their
 /// envelope is 0.33 to 0.40, because the outer branch tips do not fill a pixel.
 pub const SPIRE_NARROW: f32 = 0.7;
-/// Spires reach along the view this many lattice cells at most from the test point (three
-/// blocks of 27 cells, shifted by two cells along the view axis, see `crown_test`); taller
-/// projections are shortened and widened, keeping their area.
-pub const SPIRE_REACH_CELLS: f32 = 2.6;
+/// Half extent of a spire along the view in the terrain plane, in lattice cells, at most: the
+/// view test visits one block of 27 cells per half (`crown_test`), each reaching one cell
+/// around its point. Taller projections are shortened and widened, keeping their area.
+pub const SPIRE_REACH_VIEW: f32 = 1.0;
+/// The same for the shadow test along the sun: one block.
+pub const SPIRE_REACH_SUN: f32 = 1.0;
 
 /// Silhouette of an explicit crown seen along direction `w` (view or sun), in the plane
 /// perpendicular to `w` (CPU twin of `spire_dims` / `spire_hit` in `shaders/stand.slang`).
@@ -132,8 +134,9 @@ pub fn spire_profile(t: f32, s: f32) -> f32 {
 
 /// Dimensions of the silhouette (see [`Spire`]): crown radius `r` and half length `b` of the
 /// stand form, needle share `s`, `wz` = w . up, area-equivalent radius `rho` (rv or rl),
-/// `cos_p` = w . n (the plane's foreshortening along w) and the lattice cell for the reach.
-pub fn spire_dims(r: f32, b: f32, s: f32, wz: f32, rho: f32, cos_p: f32, cell: f32) -> Spire {
+/// `cos_p` = w . n (the plane's foreshortening along w), the lattice cell and the reach in
+/// cells ([`SPIRE_REACH_VIEW`], [`SPIRE_REACH_SUN`]).
+pub fn spire_dims(r: f32, b: f32, s: f32, wz: f32, rho: f32, cos_p: f32, cell: f32, reach_cells: f32) -> Spire {
     let cz = wz.abs().min(1.0);
     let su = (1.0 - cz * cz).max(0.0).sqrt();
     let rr = r * (1.0 + (SPIRE_NARROW - 1.0) * s);
@@ -145,7 +148,7 @@ pub fn spire_dims(r: f32, b: f32, s: f32, wz: f32, rho: f32, cos_p: f32, cell: f
     let k = rho * (std::f32::consts::PI / (side + base)).sqrt();
     let (mut rx, mut h) = (rr * k, hy * k);
     // reach along the view in the plane: (h + rx cz) / cos_p
-    let reach = SPIRE_REACH_CELLS * cell * cos_p.max(0.05);
+    let reach = reach_cells * cell * cos_p.max(0.05);
     if h + rx * cz > reach && h > 1e-4 {
         // shorten, widen across to keep the area (side ~ rx h)
         h *= (reach / (h + rx * cz)).max(0.1);

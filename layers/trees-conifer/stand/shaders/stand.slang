@@ -261,7 +261,8 @@ float lattice_m(float target, float pe)
 // by cz; in the plane across w (ex across, ey the projected up), scaled to area pi rho^2.
 static const float SPIRE_PROFILE = 1.05;
 static const float SPIRE_NARROW = 0.7;
-static const float SPIRE_REACH_CELLS = 2.6;
+static const float SPIRE_REACH_VIEW = 1.0; // half extent along the view in the plane, cells (two blocks)
+static const float SPIRE_REACH_SUN = 1.0; // shadows: one block
 
 struct Spire
 {
@@ -271,7 +272,8 @@ struct Spire
     float s;   // needle share
     float3 ex; // across w, horizontal
     float3 ey; // projected up
-    float blocks; // 1: the 27 cells around the test point; 3: plus two blocks along the view
+    float blocks; // 1: the 27 cells around the test point; 2: two blocks centred on the spire's halves along a
+    float shift;  // in-plane offset (m) of those two block centres along +-a
 };
 
 float spire_profile(float t, float s)
@@ -281,7 +283,7 @@ float spire_profile(float t, float s)
     return lerp(round, pow(1.0 - t, SPIRE_PROFILE), s);
 }
 
-Spire spire_dims(float r, float b, float s, float3 w, float3 up, float rho, float cos_p, float3 a)
+Spire spire_dims(float r, float b, float s, float3 w, float3 up, float rho, float cos_p, float3 a, float reach_cells)
 {
     Spire o;
     float wz = dot(w, up);
@@ -294,7 +296,7 @@ Spire spire_dims(float r, float b, float s, float3 w, float3 up, float rho, floa
     float base = 0.5 * PI * rr * rr * cz;
     float k = rho * sqrt(PI / (side + base));
     float rx = rr * k, h = hy * k;
-    float reach = SPIRE_REACH_CELLS * F.crowns.x * max(cos_p, 0.05);
+    float reach = reach_cells * F.crowns.x * max(cos_p, 0.05);
     if (h + rx * cz > reach && h > 1e-4)
     {
         h *= max(reach / (h + rx * cz), 0.1);
@@ -311,8 +313,11 @@ Spire spire_dims(float r, float b, float s, float3 w, float3 up, float rho, floa
     float le = length(ex);
     o.ex = le > 1e-4 ? ex / le : normalize(cross(a, w) + float3(1e-4, 0.0, 0.0));
     o.ey = cross(w, o.ex);
-    // in-plane extent along the view from the centre: one block reaches one cell
-    o.blocks = (h + rx * cz) / max(cos_p, 0.05) > F.crowns.x ? 3.0 : 1.0;
+    // in-plane half extent along a: one block reaches one cell around its point, so longer
+    // spires take two blocks centred on their halves
+    float ext = (h + rx * cz) / max(cos_p, 0.05);
+    o.blocks = ext > 1.01 * F.crowns.x ? 2.0 : 1.0;
+    o.shift = 0.5 * ext;
     return o;
 }
 
@@ -372,44 +377,25 @@ float drawn_share(float pe, float rv, float cosv, float tm)
 // pt: the test point, camera-relative (m); hand > 0.5 leaves the crowns the near instances draw
 // (handover_u under f(distance), ADR 0026 decision 3) to them.
 // w: the direction the crowns are seen along (view or sun), sp: their silhouette.
-CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand, float3 w, Spire sp)
+// One block of 27 lattice cells around cell c + cb (constant trip count: the compiler unrolls
+// it; a dynamic block loop cost 0.55 ms at vv014). Updates the nearest hit r (depth best).
+void crown_block(inout CrownHit r, inout float best, inout float gbest, int3 c, int3 cb, float3 in_cell, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand, float3 w, Spire sp)
 {
-    CrownHit r;
-    r.hit = 0.0;
-    r.sp = float2(0.0, 0.0);
-    r.o = float3(0.0, 0.0, 0.0);
-    r.tint = 1.0;
-    r.geo = 0.0;
-    r.gcell = int3(0, 0, 0);
-    r.gkeep = 0.0;
-    float gbest = 1.0;
-    int sh = int(F.crowns.y);
     float cell = F.crowns.x;
-    float3 u = sub + t * 256.0;
-    float3 uf = floor(u);
-    int3 PT = P + int3(uf);
-    int3 c = PT >> sh;
-    float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0;
-    float best = -1e30; // depth toward w of the nearest crown hit
-    // Blocks of 27 cells: around the test point, then (spires reaching further along the view
-    // than a cell) two more shifted two cells either way along a, visited only while nothing
-    // is hit (cost: most pixels stay at 27 cells).
-    int3 shift = int3(round(2.0 * a));
     float half_t = 0.5 * cell;
     float box = half_t * (abs(n.x) + abs(n.y) + abs(n.z));
-    int nk = sp.blocks > 1.5 ? 81 : 27;
-    for (int k = 0; k < 81; k++)
+    for (int k = 0; k < 27; k++)
     {
-        if (k >= nk || (k == 27 && r.hit > 0.5))
-            break;
-        int blk = k / 27;
-        int kk = k - 27 * blk;
-        int3 d = int3(kk % 3, (kk / 3) % 3, kk / 9) - int3(1, 1, 1) + (blk == 1 ? shift : (blk == 2 ? -shift : int3(0, 0, 0)));
+        int3 d = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1) + cb;
         // cells whose box lies wholly more than half a cell from the plane hold no crown here
         if (abs(dot((float3(d) + 0.5) * cell - in_cell, n)) <= half_t + box)
         {
         int3 cc = c + d;
         uint3 h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
+        // the jitter hash only where the crown can exist (or a debug view needs the geometry)
+        bool may = (float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm) || hand > 0.5 || uint(F.dbg.x) >= 16u;
+        if (may)
+        {
         uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
         float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
         float3 q = (float3(d) + j) * cell - in_cell;
@@ -450,6 +436,40 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
             r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
         }
         }
+        }
+    }
+}
+
+CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand, float3 w, Spire sp)
+{
+    CrownHit r;
+    r.hit = 0.0;
+    r.sp = float2(0.0, 0.0);
+    r.o = float3(0.0, 0.0, 0.0);
+    r.tint = 1.0;
+    r.geo = 0.0;
+    r.gcell = int3(0, 0, 0);
+    r.gkeep = 0.0;
+    float gbest = 1.0;
+    int sh = int(F.crowns.y);
+    float3 u = sub + t * 256.0;
+    float3 uf = floor(u);
+    int3 PT = P + int3(uf);
+    int3 c = PT >> sh;
+    float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0;
+    float best = -1e30; // depth toward w of the nearest crown hit
+    // Blocks of 27 cells around a point: the test point, or (spires longer than a cell along
+    // the view) two points on the spire's halves, +-shift along a, the second visited only
+    // while nothing is hit (27 or 54 cells; the jitter hash only for cells that may exist).
+    int nb = sp.blocks < 1.5 ? 1 : 2;
+    [loop]
+    for (int bi = 0; bi < 2; bi++)
+    {
+        if (bi >= nb || r.hit > 0.5)
+            break;
+        float sb = nb < 2 ? 0.0 : (bi == 0 ? sp.shift : -sp.shift);
+        int3 cb = ((P + int3(floor(sub + (t + a * sb) * 256.0))) >> sh) - c;
+        crown_block(r, best, gbest, c, cb, in_cell, n, a, cosa, rho, pe, tm, pt, hand, w, sp);
     }
     return r;
 }
@@ -946,7 +966,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         hv.o = float3(0.0, 0.0, 0.0);
                         hv.sp = float2(0.0, 0.0);
                         hv.tint = 1.0;
-                        Spire spv = spire_dims(form.x, form.y, needle, v, up, rv, cva, av);
+                        Spire spv = spire_dims(form.x, form.y, needle, v, up, rv, cva, av, SPIRE_REACH_VIEW);
                         if (!(hand > 0.5 && dist < F.hand.y - 30.0 && uint(F.dbg.x) < 16u))
                             hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, hand, v, spv);
                         float3 lp;
@@ -1000,7 +1020,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
                                 float3 tl = -form.z * (up - l * (un / cl));
-                                Spire spl = spire_dims(form.x, form.y, needle, l, up, rl, cl, al);
+                                Spire spl = spire_dims(form.x, form.y, needle, l, up, rl, cl, al, SPIRE_REACH_SUN);
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0, l, spl);
                                 lit = 1.0 - hl.hit;
                             }

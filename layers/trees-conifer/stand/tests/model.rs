@@ -492,7 +492,7 @@ fn spire_crowns_cover_what_drawn_share_says() {
         let f = fractions(c, &MIXED_CONIFER, v, l, n, UP);
         let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, cv, l.dot(n));
         let tm = member_threshold(occ, c, r);
-        let sp = spire_dims(MIXED_CONIFER.r, MIXED_CONIFER.b, s, v.z, rv, cv, cell);
+        let sp = spire_dims(MIXED_CONIFER.r, MIXED_CONIFER.b, s, v.z, rv, cv, cell, SPIRE_REACH_VIEW);
         let mut state = 0x9e37_79b9u32;
         let mut rnd = || {
             state ^= state << 13;
