@@ -2,7 +2,7 @@
 id: terrain-0020
 layer: terrain
 title: Fast spin in the live path - no near-eye collapse, no fallback tile above the eye
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0020-spin-fallback
 claimed_at: 2026-12-11
