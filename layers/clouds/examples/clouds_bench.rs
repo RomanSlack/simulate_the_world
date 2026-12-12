@@ -705,12 +705,19 @@ fn mode_time(args: &Args) {
     // per graph frame: (path frame, agl, submit time)
     let mut rows: BTreeMap<u64, (usize, f64, f64)> = BTreeMap::new();
     let mut baked: BTreeMap<u64, (u64, u32)> = BTreeMap::new();
+    // camera height and the regional cloud ranges (clouds-0011) per graph frame
+    let mut regions: BTreeMap<u64, serde_json::Value> = BTreeMap::new();
     let mut times: BTreeMap<u64, BTreeMap<&'static str, f64>> = BTreeMap::new();
     for (k, fi) in (from..to).step_by(step).enumerate() {
         let gi = b.frame(gpu, &shots[fi], k == 0 && from > 0).expect("frame");
         rows.insert(gi, (fi, shots[fi].agl, t_start.elapsed().as_secs_f64()));
-        if let Some(c) = &b.clouds.lock().unwrap().clipmap {
-            baked.insert(gi, (c.planner.stats.texels, c.planner.stats.valid_mask));
+        {
+            let st = b.clouds.lock().unwrap();
+            if let Some(c) = &st.clipmap {
+                baked.insert(gi, (c.planner.stats.texels, c.planner.stats.valid_mask));
+            }
+            let h = ecef_to_geodetic(shots[fi].cam.pos).2;
+            regions.insert(gi, serde_json::json!([h, st.region_m, st.d_near_m]));
         }
         for ft in b.graph.drain_timings() {
             times.insert(ft.frame_index, ft.passes.iter().copied().collect());
@@ -759,7 +766,8 @@ fn mode_time(args: &Args) {
         }
         let fd = if fi + 1 < shots.len() { (shots[fi + 1].cam.pos - shots[fi].cam.pos).length() * 100.0 } else { f64::NAN };
         let (bt, vm) = baked.get(gi).copied().unwrap_or((0, 0));
-        frames_json.push(serde_json::json!([fi, agl, clouds, mhz, n, shots[fi].vel.length(), fd, bt, vm]));
+        let reg = regions.get(gi).cloned().unwrap_or_default();
+        frames_json.push(serde_json::json!([fi, agl, clouds, mhz, n, shots[fi].vel.length(), fd, bt, vm, reg]));
     }
     let warm_nf: u64 = (0..warm_end).map(|g| nf[(g % NF_SLOTS) as usize] as u64).sum();
     let bands: serde_json::Map<String, serde_json::Value> = band

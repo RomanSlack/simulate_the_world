@@ -43,8 +43,10 @@ struct LightCol
     float3 sun_e;  // sun irradiance normal to the beam at the fetch point (W m^-2)
     float3 e_up;   // diffuse irradiance from above (sky)
     float3 e_dn;   // diffuse irradiance from below (ground bounce)
-    float ph_liq[3];
-    float ph_ice[3];
+    // Phase of Wrenninge octaves 0..2 (clouds-0011: vectors, not arrays; an array indexed
+    // by the octave loop's runtime bound lives in local memory)
+    float3 ph_liq;
+    float3 ph_ice;
 };
 
 // Ice fraction and normalized height of the dominant layer at height h, from the column alone
@@ -83,9 +85,8 @@ bool col_clear(CloudCol c, float h)
 
 // Extinction at camera offset p and footprint fp: baked where the clipmap holds p. Samples
 // the column says are clear air skip the clipmap (as cheap as the direct density there).
-float sample_sigma(CloudCol c, float3 p, float fp, out float icef, out float hn)
+float sample_sigma(CloudCol c, float3 p, float h, float fp, out float icef, out float hn)
 {
-    float h = cl_height(p);
     icef = 0.0;
     hn = 0.0;
     if (col_clear(c, h)) return 0.0;
@@ -123,6 +124,43 @@ float3 shell_roots(float4 sh, float4 up, float3 dir)
     return float3(min(q, t2) / len, max(q, t2) / len, 1.0);
 }
 
+// Interval (ta, tb) of the unit ray `dir` from the camera (height h) inside the shell between
+// the ellipsoids sb (bottom) and st (top) (see CloudFrame); tb < ta when it misses or the
+// ground comes first. A ray that dips below the bottom and misses the ground re-emerges
+// (Earth curvature): its interval then ends at the top exit (the hull, conservative).
+float2 shell_interval(float4 sb, float4 sbu, float4 st, float4 stu, float h, float3 dir)
+{
+    float3 bot = shell_roots(sb, sbu, dir);
+    float3 top = shell_roots(st, stu, dir);
+    float3 gnd = shell_roots(cf.shell_gnd, cf.shell_gnd_up, dir);
+    bool hits_ground = h > cf.shell_gnd_up.w && gnd.z > 0.5 && gnd.x > 0.0;
+    bool down_bot = bot.z > 0.5 && bot.x > 0.0;
+    float t_down = hits_ground ? bot.x : top.y;
+    float ta = 0.0;
+    float tb = -1.0;
+    if (h > stu.w)
+    {
+        if (top.z > 0.5 && top.y > 0.0)
+        {
+            ta = max(top.x, 0.0);
+            tb = down_bot ? t_down : top.y;
+        }
+    }
+    else if (h >= sbu.w)
+    {
+        tb = down_bot ? t_down : top.y;
+    }
+    else
+    {
+        if (!hits_ground)
+        {
+            ta = max(bot.y, 0.0);
+            tb = top.y;
+        }
+    }
+    return float2(ta, tb);
+}
+
 float hg(float cos_t, float g)
 {
     float g2 = g * g;
@@ -153,13 +191,10 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
     lc.e_up = lerp(e_sky_cam, e_high, cf.light.z);
     lc.e_dn = atmo_frame.albedo.rgb * lc.sun_e * max(mu, 0.0);
     float d_um = lerp(cf.drop.y, cf.drop.x, c.land);
-    float gs = 1.0;
-    for (uint n = 0u; n < 3u; n++)
-    {
-        lc.ph_liq[n] = jd_phase(cos_s, d_um, gs);
-        lc.ph_ice[n] = hg(cos_s, cf.ms.w * gs);
-        gs *= cf.ms.z;
-    }
+    float g1 = cf.ms.z;
+    float g2 = g1 * g1;
+    lc.ph_liq = float3(jd_phase(cos_s, d_um, 1.0), jd_phase(cos_s, d_um, g1), jd_phase(cos_s, d_um, g2));
+    lc.ph_ice = float3(hg(cos_s, cf.ms.w), hg(cos_s, cf.ms.w * g1), hg(cos_s, cf.ms.w * g2));
     return lc;
 }
 
@@ -176,16 +211,11 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, LightCol l
         dist += ds;
         ds *= 2.0;
     }
-    float ms = 0.0;
-    float a = 1.0;
-    float b = 1.0;
-    uint no = min(uint(cf.light.y), 3u);
-    for (uint n = 0u; n < no; n++)
-    {
-        ms += a * lerp(lc.ph_liq[n], lc.ph_ice[n], icef) * exp(-b * tau);
-        a *= cf.ms.x;
-        b *= cf.ms.y;
-    }
+    // Octaves n < cf.light.y (at most 3): sum of a^n phase_n exp(-b^n tau).
+    float no = cf.light.y;
+    float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
+    float3 wb = float3(1.0, cf.ms.y, cf.ms.y * cf.ms.y);
+    float ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau));
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     return lc.sun_e * ms + amb;
 }
@@ -215,6 +245,17 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     CloudCol c = cl_column(dir * ta);
     LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
     float c_at = ta;
+    // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
+    // sample): the normal-section sphere radius depends on the direction only.
+    float3 up = cl_pf3(3u);
+    float de = dot(dir, cl_pf3(6u));
+    float dn_ = dot(dir, cl_pf3(9u));
+    float du = dot(dir, up);
+    float h_a = cl_pf(12u);
+    float mr = cl_pf(13u);
+    float nr = cl_pf(14u);
+    float hz2 = de * de + dn_ * dn_;
+    float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
     for (uint i = 0u; i < n; i++)
     {
         float t0 = tmap(float(i) / float(n), ta, len, k, ek);
@@ -234,7 +275,9 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         }
         float fp = t * pa;
         float icef, hn;
-        float sig = sample_sigma(c, p, fp, icef, hn);
+        float q = t * (2.0 * r0 * du + t);
+        float h = h_a + q / (sqrt(r0 * r0 + q) + r0);
+        float sig = sample_sigma(c, p, h, fp, icef, hn);
         if (sig > 0.0)
         {
             float3 li = cl_light(p, c, fp, icef, hn, lc);
@@ -282,36 +325,41 @@ RaySetup ray_setup(uint2 px)
     }
     r.t_end = cf_depth_distance(cf, r.uv, dmax);
 
-    // Clip to the cloud shell and the ground.
+    // Clip to the cloud shells and the ground: within region.x of the camera to regional tier
+    // 0, within region.y to tier 1, beyond to the global shell (clouds-0011); the hull of the
+    // three parts is marched.
     float h = cf.cam.x;
-    float3 bot = shell_roots(cf.shell_bot, cf.shell_bot_up, dir);
-    float3 top = shell_roots(cf.shell_top, cf.shell_top_up, dir);
-    float z_b = cf.shell_bot_up.w;
-    float z_t = cf.shell_top_up.w;
-    bool down_bot = bot.z > 0.5 && bot.x > 0.0;
-    float ta = 0.0;
+    float2 g = shell_interval(cf.shell_bot, cf.shell_bot_up, cf.shell_top, cf.shell_top_up, h, dir);
+    float2 i0 = float2(0.0, -1.0);
+    float2 i1 = float2(0.0, -1.0);
+    if (cf.region.z > 0.5)
+        i0 = shell_interval(cf.reg[0], cf.reg[1], cf.reg[2], cf.reg[3], h, dir);
+    if (cf.region.w > 0.5)
+        i1 = shell_interval(cf.reg[4], cf.reg[5], cf.reg[6], cf.reg[7], h, dir);
+    i0.y = min(i0.y, cf.region.x);
+    i1 = float2(max(i1.x, cf.region.x), min(i1.y, cf.region.y));
+    g.x = max(g.x, cf.region.y);
+    float ta = 1e30;
     float tb = -1.0;
-    if (h > z_t)
+    if (i0.y > i0.x)
     {
-        if (top.z > 0.5 && top.y > 0.0)
-        {
-            ta = max(top.x, 0.0);
-            tb = down_bot ? bot.x : top.y;
-        }
+        ta = i0.x;
+        tb = i0.y;
     }
-    else if (h >= z_b)
+    if (i1.y > i1.x)
     {
-        tb = down_bot ? bot.x : top.y;
+        ta = min(ta, i1.x);
+        tb = max(tb, i1.y);
     }
-    else
+    if (g.y > g.x)
     {
-        float3 gnd = shell_roots(cf.shell_gnd, cf.shell_gnd_up, dir);
-        bool ground_first = h > cf.shell_gnd_up.w && gnd.z > 0.5 && gnd.x > 0.0;
-        if (!ground_first)
-        {
-            ta = max(bot.y, 0.0);
-            tb = top.y;
-        }
+        ta = min(ta, g.x);
+        tb = max(tb, g.y);
+    }
+    if (tb < ta)
+    {
+        ta = 0.0;
+        tb = -1.0;
     }
     r.ta = ta;
     r.tb = min(tb, r.t_end);
