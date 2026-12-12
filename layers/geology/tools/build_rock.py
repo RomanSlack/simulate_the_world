@@ -49,6 +49,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "terrain/tools"))
 from build_pages import cell_latlon  # noqa: E402
@@ -58,7 +59,7 @@ HLS = STW / "derived/terrain/albedo/hls-june"
 PAGES = Path(os.environ.get("STW_TERRAIN_PAGES", STW / "derived/terrain/v4"))
 ALBEDO = STW / "derived/terrain/albedo/v4-june"  # terrain-0022: topographically corrected
 GEOL = STW / "raw/geology"
-OUT = STW / "derived/geology/rock/v2"
+OUT = Path(os.environ.get("STW_GEOLOGY_ROCK", STW / "derived/geology/rock/v2"))  # same override as RockField::default_dir
 PAGE = 64
 L_FIELD = 18
 L_COARSEST = 12
@@ -81,6 +82,13 @@ CLASS1_SHADE_ROCK = 0.75
 # cliff share over which the split ramps in from proportional (lower band) to CLASS1_SHADE_ROCK:
 # west face cells with cliff share > 0.5 keep 0.56, those under 0.35 drop to 0.36 (0.46 before)
 CLASS1_SPLIT_CLIFF = (0.3, 0.5)
+# class 1 f outside the lidar near its edge: the local lidar bias, faded out over this many cells
+CLASS1_EDGE_CELLS, CLASS1_EDGE_SIGMA = 3.0, 1.0  # edge pairs: step +0.158 (|df| 0.221) -> -0.044 (0.114; 0.106 between measured neighbours)
+# Measured cover from lidar (ADR 0025 decision 7, data-pipeline-0011, forest1): per field cell,
+# tree = share of 1 m columns whose highest multi-return point is above 3 m, bare = share at or
+# below 0.5 m (map view, centre +-19 m). Measured = valid (coverage > 0.5) and not flag_epoch_mix
+# (more than 10% of the cell's 5 m blocks with a ground offset over 1 m).
+LIDAR_COVER = STW / "derived/geology/lidar_canopy/v1"  # cells.npz: valid and flag_epoch_mix per cell
 # purest rock cells for the end member
 LUM = np.array([0.2126, 0.7152, 0.0722])
 # Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
@@ -475,6 +483,60 @@ def albedo_l18(face, ci0, cj0, ni, nj):
 
 # ---------------------------------------------------------------- pages
 
+def lidar_cover(nj, ni):
+    """Lidar tree and bare shares on the field grid (NaN where not measured)."""
+    tree = np.full((nj, ni), np.nan)
+    bare = np.full((nj, ni), np.nan)
+    path = LIDAR_COVER / "cells.npz"
+    if not path.exists():
+        log(f"lidar cover: {path} missing, none measured")
+        return tree, bare
+    z = np.load(path)
+    ok = z["valid"] & ~z["flag_epoch_mix"] & np.isfinite(z["tree"]) & np.isfinite(z["bare"])
+    j, i = z["j"][ok].astype(int), z["i"][ok].astype(int)
+    tree[j, i] = np.clip(z["tree"][ok], 0.0, 1.0)
+    bare[j, i] = np.clip(z["bare"][ok], 0.0, 1.0)
+    log(f"lidar cover: {len(ok)} cells, {int(ok.sum())} measured (not valid {int((~z['valid']).sum())}, epoch mix {int(z['flag_epoch_mix'].sum())})")
+    return tree, bare
+
+
+def cover_code(tree):
+    """u8 per cell: 0 not measured, 1 + round(254 tree) measured."""
+    return np.where(np.isfinite(tree), 1 + np.rint(254.0 * np.nan_to_num(tree)), 0).astype(np.uint8)
+
+
+def cover_down(c8):
+    """Parent cover: the area mean of four measured children, else not measured (the fallback
+    switches on whole parent cells, ADR 0025 decision 7)."""
+    st = np.stack([c8[0::2, 0::2], c8[1::2, 0::2], c8[0::2, 1::2], c8[1::2, 1::2]], -1).astype(np.float64)
+    meas = (st > 0).all(-1)
+    return np.where(meas, 1 + np.rint(254.0 * ((st - 1.0) / 254.0).mean(-1)), 0).astype(np.uint8)
+
+
+def write_cover(pages):
+    """C.cover: "STWRCV01", page count; per page (level, face, pi, pj); then per page 64 x 64
+    u8 cover codes in row order (cover_code). Only pages with a measured cell."""
+    keys = sorted(pages)
+    name = "C.cover"
+    with open(OUT / name, "wb") as fh:
+        fh.write(b"STWRCV01" + struct.pack("<I", len(keys)))
+        fh.write(b"".join(struct.pack("<IIII", *k) for k in keys))
+        for k in keys:
+            fh.write(np.ascontiguousarray(pages[k], np.uint8).tobytes())
+    return {"file": name, "pages": len(keys), "bytes": 12 + 16 * len(keys) + PAGE * PAGE * len(keys),
+            "levels": sorted({k[0] for k in keys})}
+
+
+def cover_pages(level, face, ci, cj, c8, pages):
+    """Adds the pages of c8 ([nj][ni], cell (0, 0) at (ci, cj), page aligned) with a measured cell."""
+    nj, ni = c8.shape
+    for pj in range(nj // PAGE):
+        for pi in range(ni // PAGE):
+            p = c8[pj * PAGE:(pj + 1) * PAGE, pi * PAGE:(pi + 1) * PAGE]
+            if p.any():
+                pages[(level, face, ci // PAGE + pi, cj // PAGE + pj)] = p.copy()
+
+
 def write_level(level, face, ci, cj, data):
     """data: [nj][ni][4] u8 at `level` whose cell (0, 0) is (ci, cj) (page aligned)."""
     nj, ni = data.shape[:2]
@@ -642,6 +704,27 @@ def main():
         prop = ab[0] / np.maximum(ab.sum(0), 1e-6)
         w_sh = prop + (CLASS1_SHADE_ROCK - prop) * smoothstep(CLASS1_SPLIT_CLIFF[0], CLASS1_SPLIT_CLIFF[1], st["cliff"][m])
         f[m] = np.where(ab.sum(0) > 1e-3, np.clip((ab[0] + w_sh * sh) / np.maximum(tot, 1e-6), 0.0, 0.97), 0.0)
+    # ADR 0025 decision 7: where lidar measured the cell, class 1 f is its bare share
+    tree_l, bare_l = lidar_cover(nj, ni)
+    m1 = cls1 & np.isfinite(bare_l)
+    if m1.any():
+        log(f"class 1 cells measured by lidar {int(m1.sum())}: f {f[m1].mean():.3f} (mixture) -> {bare_l[m1].mean():.3f} (lidar bare)")
+    # The lidar edge: just outside it the mixture's f runs 0.06 to 0.15 below the lidar's
+    # bare share just inside, a step along whole cells. Outside, class 1 cells take
+    # the local bias (bare - mixture f, Gaussian mean over measured class 1 cells within about
+    # CLASS1_EDGE_SIGMA cells), faded out linearly over CLASS1_EDGE_CELLS cells from the edge.
+    if m1.any():
+        bias = np.where(m1, bare_l - f, 0.0)
+        num = ndimage.gaussian_filter(bias, CLASS1_EDGE_SIGMA)
+        den = ndimage.gaussian_filter(m1.astype(np.float64), CLASS1_EDGE_SIGMA)
+        local = np.where(den > 1e-3, num / np.maximum(den, 1e-3), 0.0)
+        d_out = ndimage.distance_transform_edt(~np.isfinite(bare_l))
+        w_edge = np.clip(1.0 - (d_out - 0.5) / CLASS1_EDGE_CELLS, 0.0, 1.0)
+        mo = cls1 & ~np.isfinite(bare_l) & (w_edge > 0) & (den > 1e-3)
+        f[mo] = np.clip(f[mo] + w_edge[mo] * local[mo], 0.0, 0.97)
+        log(f"class 1 edge blend: {int(mo.sum())} cells outside the lidar, mean bias added {(w_edge[mo] * local[mo]).mean():.3f}")
+    f[m1] = np.minimum(bare_l[m1], 0.97)
+    cov8 = np.where(lith >= 2, cover_code(tree_l), 0).astype(np.uint8)  # rock-bearing cells only
     cls1 &= f > 0
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
@@ -666,6 +749,9 @@ def main():
         lst.append(mw[k])
     q = np.stack([np.rint(f * 255), midx & 255, midx >> 8, lith.astype(np.float64) + 16 * kq + 128 * cls1], -1).astype(np.uint8)
     levels = [write_level(L_FIELD, face, ci0, cj0, q)]
+    cpages = {}
+    cover_pages(L_FIELD, face, ci0, cj0, cov8, cpages)
+    cl8 = cov8
     mfile = write_masks(L_FIELD, page_masks)
     fl, mul, sdl, ll = f, t_q, sq, lith  # (t, sigma_q pooled only for the diagnostics)
     # coarser levels carry k = 1: their albedo is mostly MODIS at 500 m, no slope resolved
@@ -673,6 +759,7 @@ def main():
     ci, cj = ci0, cj0
     for L in range(L_FIELD - 1, L_COARSEST - 1, -1):
         fl, mul, sdl, ll = downsample(fl, mul, sdl, ll)
+        cl8 = cover_down(cl8)
         ci, cj = ci // 2, cj // 2
         # pad to page alignment
         pi0, pj0 = ci // PAGE * PAGE, cj // PAGE * PAGE
@@ -683,11 +770,17 @@ def main():
             [np.rint(fl * 255), np.full_like(fl, 255), np.full_like(fl, 255),
              ll.astype(np.float64) + 16 * k1], -1).astype(np.uint8)
         levels.append(write_level(L, face, pi0, pj0, qq))
+        cq = np.zeros((nj2, ni2), np.uint8)
+        cq[cj - pj0:cj - pj0 + fl.shape[0], ci - pi0:ci - pi0 + fl.shape[1]] = cl8
+        cover_pages(L, face, pi0, pj0, cq, cpages)
+    cfile = write_cover(cpages) if cpages else None
+    log(f"cover: {cfile}")
     land = lith > 0
     idx = {
         "format": "stw-geology-rock/2",
         "page_cells": PAGE,
         "masks": mfile,
+        "cover": cfile,
         "sample": "cell; u8 x 4: rock fraction x 255, page-local rock mask index (u16 little-endian in bytes 1-2, 0xFFFF none; masks file: 16 x 16 bits per cell, bit y*16+x set where rock, the round(256 f) sub-cells of highest q), lithology id | topographic albedo factor code << 4 (k = k_min + code (k_max - k_min) / 15)",
         "topographic": {"k_min": K_MIN, "k_max": K_MAX, "C": round(C, 4), "fit": [round(float(aa), 4), round(float(bb), 4)],
                         "sun_overpass_el_az_deg": [63.0, 118.0]},
