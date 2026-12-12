@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p stw-lighting-gi --example shadow-ref -- DUMP_STEM [--stride S] [--rows Y0:Y1] [--min-dist M]
-//!     [--ss N] [--suffix S] [--sectors] [--far-level L --far-from M] [--emulate LP]
+//!     [--ss N] [--fp-level K] [--suffix S] [--sectors] [--far-level L --far-from M] [--emulate LP]
 //! ```
 //! `--ss N`: footprint-filtered truth, the mean over N x N receivers in the pixel.
 //! Attribution variants (lighting-gi-0014): `--sectors` (16-sector azimuth interpolation),
@@ -50,10 +50,13 @@ struct Variant {
     far_level: u8,
     far_from: f64,
     sectors: bool,
+    /// data level of the receivers and occluders (23: the finest; `--fp-level K`: the
+    /// pixel's footprint level + K, the geometry a pixel-resolved method can see)
+    level: u8,
 }
 
 fn horizon(t: &Terrain, n_obs: DVec3, h_obs: f64, az: f64, stop: f64, va: Variant) -> f64 {
-    horizon_range(t, n_obs, h_obs, az, stop, va, 1.0, 60_000.0, 23)
+    horizon_range(t, n_obs, h_obs, az, stop, va, 1.0, 60_000.0, va.level)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -87,7 +90,7 @@ fn horizon_range(t: &Terrain, n_obs: DVec3, h_obs: f64, az: f64, stop: f64, va: 
 /// `lp`), from max(cell, footprint) to 4.4 page texels; far horizon from r_h = 4 texels,
 /// bilinear over the 4 nearest texel observers (texel centre at the level-`lp` height).
 fn sun_vis_emulated(t: &Terrain, n: DVec3, az: f64, sun_el: f64, lp: u8, foot: f64) -> f64 {
-    let va = Variant { far_level: 23, far_from: f64::INFINITY, sectors: false };
+    let va = Variant { far_level: 23, far_from: f64::INFINITY, sectors: false, level: 23 };
     let cell = 1.19 * (1u64 << (23 - lp)) as f64;
     let nlev = (cell / foot).log2().floor().clamp(0.0, 4.0) as u8;
     let ln = (lp + nlev).min(23);
@@ -137,8 +140,10 @@ fn main() {
         far_level: val("--far-level").map_or(23, |s| s.parse().unwrap()),
         far_from: val("--far-from").map_or(0.0, |s| s.parse().unwrap()),
         sectors: args.iter().any(|a| a == "--sectors"),
+        level: 23,
     };
     let suffix = val("--suffix").unwrap_or_default();
+    let fp_level: Option<u8> = val("--fp-level").map(|s| s.parse().unwrap());
     let ss: usize = val("--ss").map_or(1, |s| s.parse().unwrap());
     let emulate: Option<u8> = val("--emulate").map(|s| s.parse().unwrap());
     let view: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{stem}.view.json")).unwrap()).unwrap();
@@ -190,6 +195,11 @@ fn main() {
             let fp = dist * px_angle;
             let lf = (23.0 - (fp / 1.19).log2().max(0.0)).round().clamp(10.0, 23.0) as u8;
             let (_, nf) = data_height(&t, n, lf);
+            let mut va = va;
+            if let Some(k) = fp_level {
+                va.level = (lf + k).min(23);
+                va.far_level = va.level;
+            }
             // `--ss N`: mean over N x N receivers inside the pixel's footprint (rays to the
             // plane through p with the footprint-level normal), the footprint-filtered truth
             let v = match emulate {
@@ -203,13 +213,13 @@ fn main() {
                             let q = if den.abs() > 1e-6 { cam + r * (rel.dot(nf) / den) } else { p };
                             let (la, lo, _) = ecef_to_geodetic(q);
                             let nq = normal_from_geodetic(la, lo);
-                            let (hq, _) = data_height(&t, nq, 23);
+                            let (hq, _) = data_height(&t, nq, va.level);
                             acc += sun_vis_variant(&t, nq, hq + 0.3, az, el, va);
                         }
                     }
                     acc / (ss * ss) as f64
                 }
-                None => sun_vis_variant(&t, n, h_d + 0.3, az, el, va),
+                None => sun_vis_variant(&t, n, data_height(&t, n, va.level).0 + 0.3, az, el, va),
             };
             // finer levels: mean n.l over a 4 x 4 grid of the pixel's footprint, rays cast to
             // the plane through p with the footprint-level normal
