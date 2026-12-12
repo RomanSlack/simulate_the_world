@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
+//!     [--sun-vis-debug combined|contact|horizon|near] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
@@ -74,6 +74,10 @@ struct Args {
     shutter_max_s: Option<f64>,
     /// Apply lighting-gi's sun visibility (mountain shadows) to terrain's direct sun.
     sun_vis: bool,
+    near_shadows: bool,
+    sky_vis: bool,
+    sky_bounce: bool,
+    sky_vis_debug: bool,
     /// clouds-0006 volumetric clouds (over budget; off by default).
     clouds: bool,
     clouds_snapshot: Option<String>,
@@ -202,6 +206,12 @@ fn parse_args() -> Args {
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
+        // lighting-gi-0010: on in the Valley View profile (--stand), opt-in for the Dive
+        // until its 10 ms gate is measured with them
+        near_shadows: !has("--no-near-shadows") && (has("--near-shadows") || has("--stand")),
+        sky_vis: !has("--no-sky-vis") && (has("--sky-vis") || has("--stand")),
+        sky_bounce: !has("--no-sky-bounce"),
+        sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
         clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
@@ -227,7 +237,8 @@ fn parse_args() -> Args {
                 "combined" => T::Combined,
                 "contact" => T::Contact,
                 "horizon" => T::Horizon,
-                x => panic!("--sun-vis-debug combined|contact|horizon, not {x}"),
+                "near" => T::Near,
+                x => panic!("--sun-vis-debug combined|contact|horizon|near, not {x}"),
             }
         }),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
@@ -333,6 +344,7 @@ struct Run {
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
     dt_zero: bool,
+    pose_log: Option<std::io::BufWriter<std::fs::File>>,
     /// Mouse look active (button held).
     look: bool,
     /// Mouse captured (left click; Esc frees it). The window grabs and hides the cursor.
@@ -397,7 +409,8 @@ impl Run {
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
             trees: args.trees,
             grass: args.grass,
-            forest: args.forest.unwrap_or(false),
+            forest: args.forest.unwrap_or(args.stand.is_some()),
+            sky_horizon: args.sky_vis,
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
@@ -458,6 +471,10 @@ impl Run {
             engine.exposure.program.shutter_max_s = t;
         }
         engine.sun_vis = args.sun_vis;
+        engine.near_terrain = args.near_shadows;
+        engine.sky_vis = args.sky_vis;
+        engine.sky_bounce = args.sky_bounce;
+        engine.sky_vis_debug = args.sky_vis_debug;
         engine.sun_vis_debug = args.sun_vis_debug;
         engine.rock_debug = args.rock_debug;
         engine.debug_levels = args.debug_levels;
@@ -524,6 +541,7 @@ impl Run {
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
+            pose_log: std::env::var("STW_POSE_LOG").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pose log"))),
             look: false,
             captured: false,
             esc_at: None,
@@ -551,6 +569,15 @@ impl Run {
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
         let Some((cs, sim_dt)) = next else { return false };
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
+        if let Some(log) = self.pose_log.as_mut()
+            && !self.dt_zero
+        {
+            // STW_POSE_LOG (render-core-0012): the drawn camera per frame, for replaying the
+            // controller's exact motion as a path (apps/stw/tools/poses_to_path.py).
+            let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(cs.position);
+            let (hd, pt) = camera::heading_pitch(&cs);
+            let _ = writeln!(log, "{:.10} {:.10} {:.4} {:.6} {:.6} {:.4}", lat.to_degrees(), lon.to_degrees(), h, hd.to_degrees(), pt.to_degrees(), (cs.fov_y_rad as f64).to_degrees());
+        }
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
             Ok(i) => i,
@@ -590,7 +617,7 @@ impl Run {
             _ => f64::NAN,
         };
         self.sched_wait_ns = w;
-        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated];
+        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated, info.horizon.near_wanted, info.horizon.near_resident, info.horizon.near_finest as u32];
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
@@ -598,7 +625,7 @@ impl Run {
             "terrain_cpu_ms": info.terrain_cpu_ms, "terrain_residency_ms": info.terrain.cpu_residency_ms, "terrain_select_cpu_ms": info.terrain.cpu_select_ms,
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
-            "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
+            "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow, "near_missing": info.sel.near_missing, "near_fallback": info.sel.near_fallback,
             "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "wb": info.white_balance, "ground_albedo": info.ground_albedo, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
             "guard_violations": info.report.guard_violations.len(),
         });
@@ -1145,7 +1172,10 @@ fn headless(args: Args) {
         std::process::Command::new("nice")
             .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
             .arg(format!("{w}x{h}"))
-            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", &crf, "-pix_fmt", "yuv420p", "-threads", "4"])
+            .args(["-r", &fps.to_string(), "-i", "-"])
+            // STW_RECORD_DOWNSCALE=W: area-filtered to W wide (supersampled references)
+            .args(std::env::var("STW_RECORD_DOWNSCALE").map_or(vec![], |v| vec!["-vf".to_string(), format!("scale={v}:-2:flags=area")]))
+            .args(["-c:v", "libx264", "-preset", "medium", "-crf", &crf, "-pix_fmt", "yuv420p", "-threads", "4"])
             .arg(out)
             .stdin(std::process::Stdio::piped())
             .spawn()
@@ -1206,6 +1236,8 @@ fn headless(args: Args) {
     }
     let mut pop_out = run.args.pop_out.as_ref().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pop out")));
     let mut pixels_b = vec![0u8; (w * h * 4) as usize];
+    let ref_spp: u64 = std::env::var("STW_REF_SPP").map_or(0, |v| v.parse().expect("STW_REF_SPP samples"));
+    run.engine.ref_spp = ref_spp;
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
         let prev_pos = run.last_cs.as_ref().map(|c| c.position);
@@ -1247,6 +1279,31 @@ fn headless(args: Args) {
         }
         if let Some(ff) = ff.as_mut() {
             read(&mut pixels);
+            if ref_spp > 1 {
+                // STW_REF_SPP=K reference (render-core-0012): the same frame K times with
+                // time frozen and K Halton jitters (TAA off), averaged in linear light.
+                let lin: Vec<f32> = (0..256).map(|c| {
+                    let c = c as f32 / 255.0;
+                    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+                }).collect();
+                let mut acc: Vec<f32> = pixels.iter().map(|&v| lin[v as usize]).collect();
+                run.dt_zero = true;
+                for _ in 1..ref_spp {
+                    let view = target.create_view(&Default::default());
+                    run.frame(&gpu, (view, w, h));
+                    read(&mut pixels_b);
+                    for (a, &b) in acc.iter_mut().zip(&pixels_b) {
+                        *a += lin[b as usize];
+                    }
+                }
+                run.dt_zero = false;
+                for (i, (p, a)) in pixels.iter_mut().zip(&acc).enumerate() {
+                    let v = a / ref_spp as f32;
+                    // alpha (every 4th byte) is linear already
+                    let e = if i % 4 == 3 { v } else if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+                    *p = (e * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                }
+            }
             ff.stdin.as_mut().unwrap().write_all(&pixels).expect("ffmpeg stdin");
         }
         if run.frames.is_multiple_of(200) {

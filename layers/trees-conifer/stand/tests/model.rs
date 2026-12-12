@@ -130,9 +130,9 @@ fn forms_from_community_names() {
     assert_eq!(form_of("Rocky Mountain Gambel Oak-Mixed Montane Shrubland").0, OAK);
     assert!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland").1);
     // Every vegetated community of the table gets a form and a cover in [0, 1].
-    let t = pass::forms_table(&|_| false);
-    assert!(t.chunks(3).all(|f| (0.0..=1.0).contains(&f[0][3])));
-    assert!(t.chunks(3).filter(|f| f[0][3] > 0.3).count() >= 8);
+    let t = pass::forms_table(&|_| false, &[], 274.0);
+    assert!(t.chunks(pass::FORM_STRIDE).all(|f| (0.0..=1.0).contains(&f[0][3])));
+    assert!(t.chunks(pass::FORM_STRIDE).filter(|f| f[0][3] > 0.3).count() >= 8);
 }
 
 #[test]
@@ -215,4 +215,107 @@ fn aspect_term_averages_to_zero_over_aspects() {
     let north = aspect_insolation(dir(30.0, 0.0), south, lat);
     assert!((north + 0.43).abs() < 0.01, "{north}");
     assert_eq!(aspect_insolation(UP, south, lat), 0.0);
+}
+
+#[test]
+fn within_cell_aspect_is_zero_mean_on_a_north_face() {
+    // A 30 degree north face (the cell's plane) carrying ribs: facets tilted +-15 degrees east
+    // and west of it. The whole-face term is strongly negative (denser stands); the within-cell
+    // term averages to zero over the ribs and is zero on the plain face (rule 4: the 30 m June
+    // albedo already shows the face's density).
+    let south = -Vec3::Y;
+    let lat = 40.7f32.to_radians();
+    let n30 = dir(30.0, 0.0);
+    assert!(aspect_insolation(n30, south, lat) < -0.4);
+    assert_eq!(aspect_within(n30, n30, south, lat), 0.0);
+    let ribs: Vec<f32> = [-15.0f32, 15.0].iter().map(|da| aspect_within(dir(30.0, *da), n30, south, lat)).collect();
+    // Second order only: unit rib normals average to (1 - cos 15) shorter than the plane's,
+    // 3% of the whole-face term.
+    let mean = ribs.iter().sum::<f32>() / 2.0;
+    assert!(mean.abs() < 0.02, "{mean}");
+    assert!(ribs[0].abs() < 0.02 && ribs[1].abs() < 0.02, "{ribs:?}");
+}
+
+/// June medians from terrain-0017's table (`$STW_DATA/derived/terrain/albedo/v3-june/index.json`,
+/// `metrics.community_june_hls`): Gambel oak shrubland (2), patchy oak (8), bigtooth maple (3),
+/// mesic mixed conifer (7).
+const JUNE_ROWS: [(&str, f32, [f32; 3]); 4] = [
+    ("Rocky Mountain Gambel Oak-Mixed Montane Shrubland", 0.35, [0.1203, 0.1031, 0.0622]),
+    ("Rocky Mountain Gambel Oak-Mixed Montane Shrubland-Patchy", 0.625, [0.0714, 0.0761, 0.0391]),
+    ("Rocky Mountain Bigtooth Maple Ravine Woodland", 0.783, [0.0390, 0.0600, 0.0260]),
+    ("Southern Rocky Mountain Mesic Montane Mixed Conifer Forest", 0.75, [0.0320, 0.0460, 0.0190]),
+];
+
+/// Crowns as the forms table makes them: anchored on mesic conifer (needles) or maple.
+fn crowns_of(f: &Form) -> [f32; 3] {
+    let (a, ndvi) = if is_needle(f) { (JUNE_ROWS[3].2, JUNE_ROWS[3].1) } else { (JUNE_ROWS[2].2, JUNE_ROWS[2].1) };
+    anchored_crowns(a, cover_from_ndvi(ndvi), f, 173.0)
+}
+
+fn check_gap(name: &str, ndvi: f32, a: [f32; 3]) -> f32 {
+    let (f, _) = form_of(name);
+    let rho = if cover_from_ndvi(ndvi) >= CLOSED_COVER { anchored_crowns(a, cover_from_ndvi(ndvi), &f, 173.0) } else { crowns_of(&f) };
+    let c = unmix_cover(a, rho, &f, 173.0);
+    let (gap, clamped) = reference_gap_with(a, rho, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
+    eprintln!("{name}: ndvi {ndvi} cover {c:.2} (ndvi-linear {:.2}) gap {gap:?}", cover_from_ndvi(ndvi));
+    assert!(c == 0.0 || (!clamped && gap_plausible(gap)), "{name}: cover {c} leaves gap {gap:?} (clamped {clamped}) outside {GAP_RANGE:?}");
+    c
+}
+
+#[test]
+fn solved_gaps_stay_plausible_for_the_june_communities() {
+    let c: Vec<f32> = JUNE_ROWS.iter().map(|(n, v, a)| check_gap(n, *v, *a)).collect();
+    // Oak shrubland is open, patchy oak and maple denser; covers rank as NDVI does.
+    assert!(c[0] < 0.25 && c[1] > c[0] && c[2] > c[1], "{c:?}");
+    // The old cover with leaf-optics crowns made cream gaps on oak (gallery 1025).
+    let (f, _) = form_of(JUNE_ROWS[0].0);
+    let (gap, _) = reference_gap(JUNE_ROWS[0].2, 0.38, &f, TABLE_LAT_DEG.to_radians(), 173.0);
+    assert!(gap[0] > 0.18, "{gap:?}");
+}
+
+#[test]
+fn solved_gaps_stay_plausible_over_the_whole_june_table() {
+    let dir = std::env::var("STW_DATA").unwrap_or_else(|_| "/data/stw".into());
+    let path = format!("{dir}/derived/terrain/albedo/v3-june/index.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        eprintln!("SKIPPED: {path} missing (the fixed rows above still ran)");
+        return;
+    };
+    let idx: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut n = 0;
+    for r in idx["metrics"]["community_june_hls"].as_array().unwrap() {
+        let name = r["name"].as_str().unwrap();
+        if name == "water" {
+            continue;
+        }
+        let a = std::array::from_fn(|c| r["median_rgb"][c].as_f64().unwrap() as f32);
+        check_gap(name, r["ndvi_p10_p50_p90"][1].as_f64().unwrap() as f32, a);
+        n += 1;
+    }
+    assert!(n > 20);
+}
+
+#[test]
+fn community_crowns_and_pixel_cover_invert_the_reference() {
+    let (needle, broad) = (crowns_of(&form_of(JUNE_ROWS[3].0).0), crowns_of(&form_of(JUNE_ROWS[2].0).0));
+    eprintln!("crowns needle {needle:?} g/r {:.2}; broadleaf {broad:?} g/r {:.2}", needle[1] / needle[0], broad[1] / broad[0]);
+    // Closed maple reads lighter and yellower than closed conifer (June g/r 1.54 vs 1.44).
+    let (am, ac) = (reference_albedo(0.9, broad, &form_of(JUNE_ROWS[2].0).0, 173.0), reference_albedo(0.9, needle, &form_of(JUNE_ROWS[3].0).0, 173.0));
+    assert!(am[1] > ac[1] && am[1] / am[0] > ac[1] / ac[0], "{am:?} {ac:?}");
+    for (name, _, a) in JUNE_ROWS {
+        let (f, _) = form_of(name);
+        let rho = crowns_of(&f);
+        let c = unmix_cover(a, rho, &f, 173.0);
+        let t = cover_table(rho, &f, 173.0);
+        // The community median unmixes back to its own cover.
+        let cp = pixel_cover(a, &t);
+        eprintln!("{name}: cover {c:.3} pixel {cp:.3}");
+        // Within 0.06: near closure the gap-ratio and albedo-ratio inversions part slightly.
+        assert!((cp - c).abs() < 0.06 || c < 0.05, "{name}: {cp} vs {c}");
+        // A pixel brighter than the matrix has no stand; a darker one more.
+        assert_eq!(pixel_cover(OPEN_MATRIX_RGB.map(|m| 1.2 * m), &t), 0.0);
+        if c > 0.05 {
+            assert!(pixel_cover(a.map(|x| 0.8 * x), &t) > cp || cp >= MAX_JUNE_COVER - 1e-3);
+        }
+    }
 }

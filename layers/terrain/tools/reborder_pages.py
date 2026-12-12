@@ -23,12 +23,14 @@ This pass rewrites two kinds of border cell:
 A page keeps its offset and scale when the new values fit its quantisation range
 (interior samples untouched); otherwise it is requantised as in build_pages.write_level.
 Levels run coarse to fine, so a level's fallback reads already processed coarser pages.
-Level files with nothing to change are symlinked, not copied.
+Level files with nothing to change, index.json and checkpoints.bin are copied (real files, never
+symlinks: the output must survive deleting SRC_DIR; terrain-0018 lost v4's index that way).
 
 Usage: python3 -I reborder_pages.py SRC_DIR OUT_DIR [--levels 6-23] [--dry-run]
        e.g. $STW_DATA/derived/terrain/v1 -> $STW_DATA/derived/terrain/v2
 """
 import argparse
+import shutil
 import struct
 import sys
 from pathlib import Path
@@ -252,7 +254,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         for f in sorted(src.iterdir()):
             if f.name not in redo and not (out / f.name).exists():
-                (out / f.name).symlink_to(f)
+                shutil.copy2(f, out / f.name)
     store = Store()
     for name in sorted(redo):
         if not (src / name).exists():
@@ -266,7 +268,7 @@ def main():
         if st["pages"]:
             save(out / name, lv, dirs, q)
         elif not (out / name).exists():
-            (out / name).symlink_to(src / name)
+            shutil.copy2(src / name, out / name)
 
 
 if __name__ == "__main__":

@@ -2090,7 +2090,9 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "memmap2",
  "pollster",
+ "rayon",
  "rustc-hash 2.1.4",
  "serde_json",
  "stw-core-coords",
@@ -2151,6 +2153,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "serde_json",
  "stw-ecology",
  "stw-procgen-core",
  "stw-render-core",

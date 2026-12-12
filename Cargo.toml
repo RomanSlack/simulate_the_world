@@ -48,6 +48,7 @@ s2 = "0.2" # dev-only: S2 oracle for procgen-core key topology tests
 winit = "0.30"
 blake3 = "1"
 rayon = "1"
+memmap2 = "0.9" # terrain page files, mapped instead of read whole (terrain-0021)
 zstd = "0.13"
 ruzstd = "0.7" # pure-Rust zstd decoder (clouds weather snapshots)
 

@@ -76,6 +76,10 @@ pub const MAX_CLUMP_COVER: f32 = 0.9;
 /// patches). Single crowns are the explicit crown term's ([`CROWN_CELL_M`]). The first cut ran
 /// 16 to 512 m and read as camouflage blotches against vv014 (experiments.jsonl).
 pub const OCT_W: std::ops::RangeInclusive<u32> = 11..=16;
+/// Highest clump octave where cover is unmixed per pixel (trees-conifer-0018): 32 m, the
+/// albedo's 30 m HLS pixel. Above it the measured cover map is the pattern; the 64 to 256 m
+/// octaves only invented tan and dark blotches over it (gallery 1029).
+pub const PIXEL_CLUMP_MAX_W: u32 = 13;
 /// Amplitude grows as wavelength^OCT_EXPONENT (fBm; first cut, UNVERIFIED: to be fitted to the
 /// stand-size spectrum of the reference photos).
 pub const OCT_EXPONENT: f32 = 0.5;
@@ -118,10 +122,10 @@ pub fn lattice_m(target: f32, pe: f32) -> f32 {
 
 /// Terrain control of the stands (shader step 3b): weight of the slope's relative equinox-noon
 /// insolation ([`aspect_insolation`]) in the clump threshold (noise standard deviations per
-/// unit; a 30 degree north face at 40.7 N, -0.43, moves the threshold by 0.64). Ecology:
+/// unit; a 30 degree north face at 40.7 N, -0.43, moves the threshold by 1.3). Ecology:
 /// Wasatch vegetation zones sit several hundred feet lower on north aspects (ecology README,
-/// research 03). The weight is a first cut, UNVERIFIED: to be fitted to vv014's stand map.
-pub const TOPO_INSOLATION: f32 = 1.5;
+/// research 03). Set to 3 from the owner view and vv014 at the solved pose (gallery 1026, 1029, trees-conifer-0018; was 1.5).
+pub const TOPO_INSOLATION: f32 = 3.0;
 
 /// Aspect part of a slope's equinox-noon irradiance relative to level ground: tan(lat) n.south
 /// (`south`: horizontal unit vector toward the equator side, i.e. geographic south). The
@@ -131,6 +135,12 @@ pub const TOPO_INSOLATION: f32 = 1.5;
 pub fn aspect_insolation(n: Vec3, south: Vec3, lat_rad: f32) -> f32 {
     lat_rad.clamp(-1.4, 1.4).tan() * n.dot(south)
 }
+/// The aspect term within a 30 m cell: normal `n` against the cell's plane `n30`. Used where
+/// the measured June cover sets the stand, whose 30 m albedo already carries the cell's aspect
+/// (rule 4); zero mean over the cell when `n30` is the cell's mean normal.
+pub fn aspect_within(n: Vec3, n30: Vec3, south: Vec3, lat_rad: f32) -> f32 {
+    aspect_insolation(n, south, lat_rad) - aspect_insolation(n30, south, lat_rad)
+}
 /// Ground spacing (m) of the concavity measure (gullies and draws a few crowns wide); 3 m of
 /// depth below the neighbours' mean counts as one noise standard deviation (first cut).
 pub const TOPO_SPACING_M: f32 = 30.0;
@@ -138,8 +148,9 @@ pub const TOPO_SPACING_M: f32 = 30.0;
 /// about 40 degrees; steeper ground is cliff (first cut, UNVERIFIED).
 pub const CLIFF_SLOPE_DEG: [f32; 2] = [42.0, 55.0];
 
-/// Half width of the clump edge in normalized noise units (sharp crown and stand edges).
-pub const EDGE_HALF_WIDTH: f32 = 0.08;
+/// Half width of the clump edge in normalized noise units: 0.4 reads as density following the
+/// terrain, 0.08 (the first cut) as camouflage blotches at 10 km (gallery 1026, 1029).
+pub const EDGE_HALF_WIDTH: f32 = 0.4;
 /// RMS of `gnoise3` values (snow-ice measured it: `layers/snow-ice/tests/cover.rs`).
 pub const GNOISE3_RMS: f32 = 0.3046;
 /// Sky visibility of an isolated crown's visible surface (upper half sees sky, lower half the
@@ -265,6 +276,236 @@ pub fn woody_cover(cover_q16: &[u16; 8], thicket: bool) -> f32 {
     } else {
         tree
     }
+}
+
+/// One community's June reflectance statistics from terrain's albedo set (terrain-0017,
+/// `index.json` `metrics.community_june_hls`: HLS 30 m pixels inside the community's pure cells).
+#[derive(Clone, Copy, Debug)]
+pub struct JuneCommunity {
+    pub id: u16,
+    pub ndvi_p50: f32,
+    pub median_rgb: [f32; 3],
+}
+
+/// NDVI of the open matrix between crowns in June: grass, forbs, sagebrush and soil (the
+/// sagebrush steppe and big sagebrush communities' June p50, 0.27 and 0.26).
+pub const NDVI_OPEN: f32 = 0.25;
+/// NDVI of closed canopy in June (maple, aspen and mesic mixed conifer p50 0.75 to 0.78,
+/// p90 0.80 to 0.85).
+pub const NDVI_CLOSED: f32 = 0.80;
+/// Cover never reaches 1 in a 500 m mean (gaps, rock, trails).
+pub const MAX_JUNE_COVER: f32 = 0.95;
+
+/// Woody cover from a community's median June NDVI: linear mixing of open matrix and closed
+/// canopy (Gutman and Ignatov 1998 fractional vegetation cover, with the end members measured
+/// in this table). Gambel oak shrubland (p50 0.35) gives 0.18, patchy oak (0.63) 0.68, maple
+/// (0.78) 0.95, mesic mixed conifer (0.75) 0.91.
+pub fn cover_from_ndvi(ndvi: f32) -> f32 {
+    ((ndvi - NDVI_OPEN) / (NDVI_CLOSED - NDVI_OPEN)).clamp(0.0, MAX_JUNE_COVER)
+}
+
+/// Plausible reflectance of the ground the rule-4 solve leaves between crowns (rgb): from
+/// shaded litter (low) to 1.6x the open matrix ([`OPEN_MATRIX_RGB`]; high). Above it the gaps
+/// read cream or snow-like (gallery 1025, lead review).
+pub const GAP_RANGE: [[f32; 3]; 2] = [[0.015, 0.015, 0.008], [0.157, 0.142, 0.083]];
+
+/// Ground reflectance (rgb) the rule-4 solve gives a community at the reference geometry
+/// (level ground, nadir view, noon sun at latitude `lat_rad` on day `centre_doy`), for its
+/// albedo `a`, woody cover `c` and form; and whether any channel needed the common factor.
+pub fn reference_gap(a: [f32; 3], c: f32, f: &Form, lat_rad: f32, centre_doy: f32) -> ([f32; 3], bool) {
+    reference_gap_with(a, crown_reflectance(f), c, f, lat_rad, centre_doy)
+}
+
+/// [`reference_gap`] with crowns of reflectance `rho` (a community's fitted crowns).
+pub fn reference_gap_with(a: [f32; 3], rho: [f32; 3], c: f32, f: &Form, lat_rad: f32, centre_doy: f32) -> ([f32; 3], bool) {
+    let z0 = ref_noon_zenith(lat_rad, centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let tau = crown_transmittance(f);
+    let up = Vec3::Z;
+    let mut clamped = false;
+    let rg = std::array::from_fn(|ch| {
+        let (_, rg, cl) = stand_radiance(a[ch], rho[ch], tau[ch], c, clump_occupancy(c), f, up, l0, up, up, ref_light(z0), l0);
+        clamped |= cl;
+        rg
+    });
+    (rg, clamped)
+}
+
+/// Reflectance of the open matrix between crowns on the mountain: June median of the Montane
+/// Sagebrush Steppe-Mountain Big Sagebrush community (terrain-0017 table, id 6: grass, forbs
+/// and big sagebrush). The valley steppe (id 0, 0.138/0.111/0.071) read cream between stands.
+pub const OPEN_MATRIX_RGB: [f32; 3] = [0.098, 0.089, 0.052];
+
+/// Latitude of the June table's area (terrain-0017 AOI, Wasatch front) for the reference sun.
+pub const TABLE_LAT_DEG: f32 = 40.65;
+
+/// Crown body reflectance (rgb) fitted to a community's June albedo `a` at cover `c`: the value
+/// for which the rule-4 solve at the reference leaves the open-matrix colour
+/// ([`OPEN_MATRIX_RGB`]) in the gaps. Leaf optics alone ([`crown_reflectance`]) are a lower
+/// bound (no bark, branches or litter seen through the crown): with them closed maple and
+/// conifer communities (albedo red 0.03 to 0.04 at cover 0.9) needed gaps of 0.4 to 1.4.
+/// Bisection in [0.005, 0.5]; at cover below 0.05 the leaf optics stay (the fit is ill posed).
+pub fn fit_crown_reflectance(a: [f32; 3], c: f32, f: &Form, centre_doy: f32) -> [f32; 3] {
+    let leaf = crown_reflectance(f);
+    if c < 0.05 {
+        return leaf;
+    }
+    let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let tau = crown_transmittance(f);
+    let up = Vec3::Z;
+    std::array::from_fn(|ch| {
+        let gap = |rho: f32| {
+            // Unclamped solve: ground reflectance as a function of the crown reflectance.
+            let phi = clump_occupancy(c);
+            let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
+            let r0 = ref_light(z0);
+            let f0 = fractions(c_in, f, up, l0, up, up);
+            let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a[ch]);
+            let rt0 = terrain_term(r0, l0, up, up);
+            (a[ch] * rt0 - phi * (rho * qc + tau[ch] * qt)) / (phi * qg + (1.0 - phi) * rt0).max(1e-6)
+        };
+        let (mut lo, mut hi) = (0.005f32, 0.5f32);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            if gap(mid) > OPEN_MATRIX_RGB[ch] { lo = mid } else { hi = mid }
+        }
+        0.5 * (lo + hi)
+    })
+}
+
+/// Woody cover unmixed from a community's albedo `a` with the form's crowns of reflectance
+/// `rho`: the cover at which the rule-4 solve at the reference leaves the open-matrix colour
+/// ([`OPEN_MATRIX_RGB`]) in the gaps, red and green averaged (the channels with crown / matrix
+/// contrast). Bisection in [0, [`MAX_JUNE_COVER`]]; 0 where the albedo is at least the matrix.
+pub fn unmix_cover(a: [f32; 3], rho: [f32; 3], f: &Form, centre_doy: f32) -> f32 {
+    let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let tau = crown_transmittance(f);
+    let up = Vec3::Z;
+    let gap = |c: f32| -> f32 {
+        let phi = clump_occupancy(c);
+        let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
+        let r0 = ref_light(z0);
+        let f0 = fractions(c_in, f, up, l0, up, up);
+        let rt0 = terrain_term(r0, l0, up, up);
+        (0..2)
+            .map(|ch| {
+                let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a[ch]);
+                (a[ch] * rt0 - phi * (rho[ch] * qc + tau[ch] * qt)) / (phi * qg + (1.0 - phi) * rt0).max(1e-6) / OPEN_MATRIX_RGB[ch]
+            })
+            .sum::<f32>()
+            * 0.5
+    };
+    if gap(0.0) >= 1.0 {
+        return 0.0;
+    }
+    let (mut lo, mut hi) = (0.0f32, MAX_JUNE_COVER);
+    if gap(hi) < 1.0 {
+        return hi;
+    }
+    for _ in 0..40 {
+        let mid = 0.5 * (lo + hi);
+        if gap(mid) < 1.0 { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Reference albedo (rgb) of a stand of cover `c` with crowns `rho` and the open matrix
+/// ([`OPEN_MATRIX_RGB`]) as ground: the forward model the rule-4 solve inverts (level ground,
+/// nadir, noon sun of `centre_doy` at [`TABLE_LAT_DEG`]). The canopy fill depends on the
+/// albedo itself, so it is iterated to a fixed point.
+pub fn reference_albedo(c: f32, rho: [f32; 3], f: &Form, centre_doy: f32) -> [f32; 3] {
+    let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let tau = crown_transmittance(f);
+    let up = Vec3::Z;
+    let phi = clump_occupancy(c);
+    let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
+    let r0 = ref_light(z0);
+    let f0 = fractions(c_in, f, up, l0, up, up);
+    let rt0 = terrain_term(r0, l0, up, up);
+    std::array::from_fn(|ch| {
+        let m = OPEN_MATRIX_RGB[ch];
+        let mut a = m;
+        for _ in 0..8 {
+            let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a);
+            a = (phi * (m * qg + rho[ch] * qc + tau[ch] * qt) + (1.0 - phi) * m * rt0) / rt0;
+        }
+        a
+    })
+}
+
+/// Entries of the per-community cover table ([`cover_table`]).
+pub const COVER_TABLE_N: usize = 16;
+
+/// Per-pixel unmixing table of a community: the reference albedo, red and green over the
+/// matrix and averaged, at covers k / (N - 1) x [`MAX_JUNE_COVER`]. Made non-increasing (a
+/// pixel's cover is the first entry at or below its own value; brighter than the matrix is 0).
+pub fn cover_table(rho: [f32; 3], f: &Form, centre_doy: f32) -> [f32; COVER_TABLE_N] {
+    let mut t = [0.0; COVER_TABLE_N];
+    let mut last = f32::INFINITY;
+    for (k, v) in t.iter_mut().enumerate() {
+        let c = k as f32 / (COVER_TABLE_N - 1) as f32 * MAX_JUNE_COVER;
+        let a = reference_albedo(c, rho, f, centre_doy);
+        let y = 0.5 * (a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1]);
+        last = last.min(y);
+        *v = last;
+    }
+    t
+}
+
+/// Cover of one pixel from its albedo `a` by the community's [`cover_table`]: 0 where the pixel
+/// is at least as bright as the matrix (the residual stays in the ground: rock or soil),
+/// linear between entries, at most [`MAX_JUNE_COVER`]. GPU twin in shaders/stand.slang.
+pub fn pixel_cover(a: [f32; 3], t: &[f32; COVER_TABLE_N]) -> f32 {
+    let y = 0.5 * (a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1]);
+    if y >= t[0] {
+        return 0.0;
+    }
+    for k in 1..COVER_TABLE_N {
+        if y >= t[k] {
+            let u = (t[k - 1] - y) / (t[k - 1] - t[k]).max(1e-9);
+            return (k as f32 - 1.0 + u) / (COVER_TABLE_N - 1) as f32 * MAX_JUNE_COVER;
+        }
+    }
+    MAX_JUNE_COVER
+}
+
+/// Crown reflectance (rgb) anchored on a closed community's June median colour `anchor` at its
+/// cover `anchor_cover`: per channel, the reflectance for which the forward model
+/// ([`reference_albedo`]) reproduces the anchor. Anchors (trees-conifer-0018): mesic montane
+/// mixed conifer for needle-leaf forms, bigtooth maple ravine woodland for broadleaf ones, both
+/// over 97% of pixels at NDVI 0.5 or more; maple comes out lighter and yellower (June g/r 1.54
+/// vs 1.44). Leaf optics alone gave crowns red 0.02 and too little cover on bright green
+/// broadleaf slopes (vv014 at the solved pose, gallery 1029). Bisection in [0.005, 0.5].
+pub fn anchored_crowns(anchor: [f32; 3], anchor_cover: f32, f: &Form, centre_doy: f32) -> [f32; 3] {
+    let mut rho = crown_reflectance(f);
+    for ch in 0..3 {
+        let (mut lo, mut hi) = (0.005f32, 0.5f32);
+        for _ in 0..40 {
+            let mid = 0.5 * (lo + hi);
+            let mut r = rho;
+            r[ch] = mid;
+            if reference_albedo(anchor_cover, r, f, centre_doy)[ch] < anchor[ch] { lo = mid } else { hi = mid }
+        }
+        rho[ch] = 0.5 * (lo + hi);
+    }
+    rho
+}
+
+/// NDVI cover ([`cover_from_ndvi`]) from which a community counts as closed and anchors its
+/// own crowns ([`anchored_crowns`]).
+pub const CLOSED_COVER: f32 = 0.85;
+
+/// Whether a form is needle-leaf (its crowns anchor on conifer, [`anchored_crowns`]).
+pub fn is_needle(f: &Form) -> bool {
+    f.leaf_r == NEEDLE_R
+}
+
+/// Whether a gap reflectance lies in [`GAP_RANGE`].
+pub fn gap_plausible(rg: [f32; 3]) -> bool {
+    (0..3).all(|c| rg[c] >= GAP_RANGE[0][c] && rg[c] <= GAP_RANGE[1][c])
 }
 
 /// Clump occupancy for a mean cover `c`: sqrt(c), at least c / [`MAX_CLUMP_COVER`]. Sparse
@@ -417,6 +658,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     let den = phi * qg + (1.0 - phi) * rt0;
     let rg_raw = (a * rt0 - phi * rho_c * qc) / den.max(1e-6);
     let rg = rg_raw.clamp(GROUND_MIN, GROUND_MAX);
+    let clamped = rg != rg_raw;
     // Where the ground cannot carry the measured mean within its bounds, a common factor on
     // ground and crowns does (the mean holds, the crown / ground contrast stays the model's).
     let k = a * rt0 / (rg * den + phi * rho_c * qc).max(1e-9);
@@ -431,7 +673,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, tau_c: f32, c: f32, occ: f32, f: &Form
     // directional mean shift the terrain does not have (owner view, 10 km, grazing: the crowns
     // alone made the range 25 to 38% darker). One factor on ground and crowns.
     let kv = view_mean_factor(a * tt0, phi * lin + (1.0 - phi) * lgap);
-    ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, rg != rg_raw)
+    ((occ * lin + (1.0 - occ) * lgap) * kv, rg * kv, clamped)
 }
 
 /// Factor that brings the stand's clump-mean radiance `stand` to the bare terrain's `terrain`,

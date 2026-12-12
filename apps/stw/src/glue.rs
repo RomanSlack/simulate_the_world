@@ -216,7 +216,7 @@ impl SurfaceResolve {
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
 fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool) -> &'static [ResourceId] {
-    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
+    let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
@@ -301,6 +301,10 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(fo) },
+                    wgpu::BindGroupEntry {
+                        binding: 20,
+                        resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
+                    },
                     wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(rk) },
                 ],
             });
@@ -323,10 +327,12 @@ pub struct TaaParams {
     pub vp_jit: [[f32; 4]; 4],
     pub inv_vp_jit: [[f32; 4]; 4],
     pub vp_prev: [[f32; 4]; 4],
-    /// xyz: camera position this frame minus last frame (m).
+    /// xyz: camera position this frame minus last frame (m), w: current weight at speed.
     pub delta: [f32; 4],
     /// x: blend weight of the current frame, y: 1 resets the history, zw: size.
     pub params: [f32; 4],
+    /// x: clip box half-width (sigma), y: screen speed (px/frame) reaching the w weight.
+    pub tune: [f32; 4],
 }
 
 /// `app.taa` (copy kind: it draws into its own history textures, then copies the result

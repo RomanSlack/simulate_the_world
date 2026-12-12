@@ -26,7 +26,8 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
-    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
+    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
+                            // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
     float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
@@ -63,6 +64,25 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 #include "rock_unmix.slang"
 [[vk::binding(21, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
+[[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+
+// lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
+// assumes a flat horizon, whose cosine-weighted visibility is V0 = (1 + n.up) / 2; the
+// occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
+// / pi, with the surrounding albedo taken as this pixel's (`rho`) and the occluders'
+// mean sun cosine from lighting.sun (sky_vis.w).
+float3 sky_term_factor(int2 px, float nu, float3 rho)
+{
+    if (rp.micro.z < 0.5)
+        return float3(1.0, 1.0, 1.0);
+    float4 sv = sky_vis.Load(int3(px, 0));
+    float v = sv.z;
+    float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float3 b = float3(0.0, 0.0, 0.0);
+    if (rp.micro.w > 0.5)
+        b = clamp(rho, 0.02, 0.8) * (rp.sun_w.rgb * sv.w + 0.5 * rp.sky_w.rgb) / max(rp.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
+    return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
+}
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -143,6 +163,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
         c_rock = c_rock * (1.0 - sn.a * (1.0 - gb.r)) + sn.rgb * (1.0 - gb.r);
     }
     float3 f = float3(1.0, 1.0, 1.0);
+    // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
+    // depth-derivative normal (the stand lights its gaps at the latter), so the stand's mean
+    // follows the terrain it replaces.
+    float3 stand_k = float3(1.0, 1.0, 1.0);
+    if (rp.scale.w > 2.5) // --sky-vis-debug: light.sky_vis visibility as a grey 0.3 albedo
+        return float4(0.3 * sky_vis.Load(int3(px, 0)).z * rp.scale.rgb, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
         return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
     float4 mm = rp.micro.x > 0.5 ? micro_material.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, -1.0);
@@ -174,14 +200,17 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio *= mat_ratio;
         }
         float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up));
+        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
+        float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
+        stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
         {
             // the grass-covered part: light.sun_vis only, at the ground normal
             float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
             float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-            float3 g = select(s + k > 1e-6, (s * v + k) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
+            float3 g = select(s + k > 1e-6, (s * v + k * skf) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
             f = lerp(f, g, grass_cov);
         }
     }
@@ -197,7 +226,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
         float v = saturate(sun_vis.Load(int3(px, 0)));
         float3 den = s + k;
-        f = select(den > 1e-6, (s * v + k) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
     }
     if (gb.r > 0.0)
     {
@@ -212,7 +242,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // (mean 1) still carries the sub-stand detail.
         float4 st = stand_surface.Load(int3(px, 0));
         if (st.a > 0.0)
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)), rock_f > 0.0 ? min(st.a / (1.0 - rock_f), 1.0) : st.a); // geology-0001 interim, until the stand reads geology.rock: its cover is a share of the whole cell, moved onto the rest (/(1 - f), mean kept)
+            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, rock_f > 0.0 ? min(st.a / (1.0 - rock_f), 1.0) : st.a); // geology-0001 interim, until the stand reads geology.rock (trees-conifer-0019): its cover is a share of the whole cell, moved onto the rest (/(1 - f), mean kept)
     }
     if (rock_m > 0.0) // geology-0001: the rock part of the pixel
         outc = rock_m * c_rock * f + (1.0 - rock_m) * outc;
@@ -308,8 +338,9 @@ struct TaaParams
     float4x4 vp_jit;      // jittered view-projection (this frame, what the layers drew with)
     float4x4 inv_vp_jit;  // its inverse
     float4x4 vp_prev;     // last frame's unjittered view-projection
-    float4 delta;         // xyz: camera position this frame minus last frame (m)
+    float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
 };
 
 [[vk::binding(15, 0)]] ConstantBuffer<TaaParams> tp;
@@ -420,8 +451,8 @@ float4 taa_fs(VsOut i) : SV_Target0
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, float3(0.0, 0.0, 0.0)));
     float3 hy = rgb_to_ycocg(hist.rgb / (1.0 + dot(hist.rgb, float3(0.2126, 0.7152, 0.0722))));
-    float3 bmin = mean - 1.0 * sigma;
-    float3 bmax = mean + 1.0 * sigma;
+    float3 bmin = mean - tp.tune.x * sigma;
+    float3 bmax = mean + tp.tune.x * sigma;
     float3 r = hy - mean;
     float3 ext = max(abs(r) / max(bmax - mean, float3(1e-6, 1e-6, 1e-6)), float3(1.0, 1.0, 1.0));
     float s = max(ext.x, max(ext.y, ext.z));
@@ -429,7 +460,7 @@ float4 taa_fs(VsOut i) : SV_Target0
     float3 hrgb = ycocg_to_rgb(hy);
     hrgb = hrgb / max(1.0 - dot(hrgb, float3(0.2126, 0.7152, 0.0722)), 1e-4); // undo the luma weight
     float speed = length(motion_ndc * size * 0.5);
-    float a = lerp(tp.params.x, 0.4, saturate(speed / 24.0));
+    float a = lerp(tp.params.x, tp.delta.w, saturate(speed / tp.tune.y));
     float wc = a / (1.0 + dot(cur.rgb, float3(0.2126, 0.7152, 0.0722)));
     float wh = (1.0 - a) / (1.0 + dot(hrgb, float3(0.2126, 0.7152, 0.0722)));
     float3 outc = (cur.rgb * wc + hrgb * wh) / (wc + wh);
