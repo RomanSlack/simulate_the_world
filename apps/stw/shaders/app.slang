@@ -26,7 +26,7 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
-    float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
+    float4 micro;           // x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
@@ -154,6 +154,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // pixel's albedo. The pixel is split, not lerped: c becomes the rest's shade (a_rest) and
     // c_rock the rock's (A_r); the stand covers only the rest, composited at the end as
     // e T_rock + (1 - e) lerp(T_rest, S, w) (ADR 0025 decision 4).
+    float talus = 0.0;
+    float3 ground = c;
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
@@ -173,6 +175,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (mix.valid)
         {
             rock_m = mix.e;
+            // Loose fragments on shallow, rock-rich ground. Across the mixed
+            // cell use the measured ground mean under the grain albedo ratio.
+            if (rp.micro.x > 1.5 && mix.lith == 2u && mix.stand_on_rock)
+            {
+                // Rock chromaticity at measured luminance.
+                float3 y = float3(0.2126, 0.7152, 0.0722);
+                ground = den * mix.a_rock * (dot(rho, y) / max(dot(mix.a_rock, y), 1e-5));
+                talus = smoothstep(0.25, 0.65, mix.f) * smoothstep(0.55, 0.82, dot(nn, up))
+                    * (1.0 - smoothstep(55.0, 150.0, length(p)));
+            }
             // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
             float f = mix.f;
@@ -218,6 +230,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float sa = sn.a * (1.0 - gb.r);
         c *= 1.0 - sa;
         c_rock *= 1.0 - sa;
+        ground *= 1.0 - sa;
         snow_c = sn.rgb * (1.0 - gb.r);
     }
     float3 f = float3(1.0, 1.0, 1.0);
@@ -253,6 +266,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 nm = mm.w >= 0.0 ? normalize(micro_surface.Load(int3(px, 0)).xyz) : ns;
         float3 ratio = mm.w >= 0.0 ? mm.rgb : float3(1.0, 1.0, 1.0);
         float sunf = mm.w >= 0.0 ? mm.w : 1.0;
+        if (mm.w < 0.0)
+            talus = 0.0;
         if (mat_on)
         {
             nm = mat_n;
@@ -262,6 +277,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
+        c = lerp(c, ground, talus);
+        rock_m *= 1.0 - talus;
         f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)) * skf) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);

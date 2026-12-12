@@ -570,6 +570,7 @@ pub struct Engine {
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
+    coarse_talus: bool,
     /// snow-ice-0001 snow cover when `--snow`.
     snow: Option<SnowIce>,
     /// materials-0002 surface detail when `--materials`.
@@ -772,8 +773,23 @@ impl Engine {
         // Ground detail (terrain-micro-0003, layer README integration note): reads
         // `vis.depth`, writes `terrain_micro.surface` and `terrain_micro.material`, which
         // the resolve applies. Talus everywhere until `soil` publishes recipes.
+        let coarse_talus = d.micro && std::env::var_os("STW_COARSE_TALUS").is_some();
         let micro = if d.micro {
-            let m = TerrainMicro::new(gpu, &mut graph, w, h, GroundRecipe::talus_broads_fork(), None);
+            let mut recipe = GroundRecipe::talus_broads_fork();
+            if coarse_talus {
+                recipe.lichen = 0.06;
+                recipe.rock_var = 0.26;
+                for (lith, p) in recipe.lith.iter_mut().zip([0.18, 0.06, 0.06, 0.70]) {
+                    lith.p = p;
+                }
+                // Evaluation only. Hypothesis from Olympus ascent 18, no measured sieve curve.
+                for (o, cover) in recipe.octaves.iter_mut().zip([0.30, 0.44, 0.38, 0.28]) {
+                    o.cover = cover;
+                    o.h_ratio = 0.42;
+                    o.angular = 0.94;
+                }
+            }
+            let m = TerrainMicro::new(gpu, &mut graph, w, h, recipe, None);
             graph.set_timing_group(stw_terrain_micro::PASS_NAME, "terrain_micro");
             Some(m)
         } else {
@@ -1019,6 +1035,7 @@ impl Engine {
             moon_key: false,
             cloud_last_pos: None,
             micro,
+            coarse_talus,
             snow,
             materials,
             geology,
@@ -1296,7 +1313,7 @@ impl Engine {
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
-            micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
+            micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, 0.0, 0.0],
