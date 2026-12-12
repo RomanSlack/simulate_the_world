@@ -22,5 +22,9 @@ stw-render-core = { path = "../render-core" }
 # terrain-crack-bench plays the Dive paths (bench/paths, stw.path/1)
 stw-flight-camera = { path = "../flight-camera" }
 
+[dev-dependencies]
+# terrain-0036 contract test against the river product (ADR 0033 point 1)
+stw-water-rivers = { path = "../water-rivers" }
+
 [lints]
 workspace = true
