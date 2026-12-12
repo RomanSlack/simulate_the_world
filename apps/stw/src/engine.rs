@@ -211,10 +211,28 @@ fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph) -> Option<stw_water_riv
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
-fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+fn lake_month(month: u32) -> Option<u32> {
     let root = stw_water_lakes::default_dir();
     let built: Vec<u32> = (1..=12).filter(|m| root.join(format!("m{m:02}/region.json")).exists()).collect();
-    let Some(&m) = built.iter().min_by_key(|&&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) }) else {
+    built.into_iter().min_by_key(|&m| { let d = (m as i32 - month as i32).rem_euclid(12); d.min(12 - d) })
+}
+
+/// Standing water for vegetation placement (valley-view-0005): a ground point (ECEF) is wet
+/// where the lake contract (`Lakes::water_at`, the same raster and level the water pass draws)
+/// puts water over it in the world month. `None` without a lake raster.
+fn lake_water_fn(month: u32) -> Option<Arc<dyn Fn(DVec3) -> bool + Send + Sync>> {
+    let m = lake_month(month)?;
+    let region = stw_water_lakes::Region::open(&stw_water_lakes::default_dir().join(format!("m{m:02}"))).map_err(|e| eprintln!("stw: lakes for vegetation: {e}")).ok()?;
+    let lakes = stw_water_lakes::Lakes { region };
+    Some(Arc::new(move |p: DVec3| {
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(p);
+        lakes.water_at(lat.to_degrees(), lon.to_degrees(), month, h).is_some()
+    }))
+}
+
+fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<stw_water_lakes::pass::Lakes> {
+    let root = stw_water_lakes::default_dir();
+    let Some(m) = lake_month(month) else {
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
@@ -745,9 +763,19 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+            let water = d.lakes.and_then(lake_water_fn);
             let extra = near_conifers.clone().map(|p| {
                 let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
                 x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                // no trees standing in lakes and tarns (valley-view-0005)
+                if let Some(w) = water.clone() {
+                    let place = x.place.clone();
+                    x.place = Arc::new(move |lat, lon, r| {
+                        let mut v = place(lat, lon, r);
+                        v.retain(|t| !w(t.base));
+                        v
+                    });
+                }
                 x
             });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
@@ -760,7 +788,10 @@ impl Engine {
         // in place of the vegetation.envelope placeholder.
         let grass = if d.grass {
             let field = stw_grass::load_field().map_err(|e| eprintln!("stw: ecology field for grass not loaded ({e}); steppe everywhere")).ok();
-            Some(stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default()))
+            let g = stw_grass::Grass::new(gpu, &mut graph, w, h, terrain.clone(), field, stw_grass::GrassOpts::default());
+            // no grass under lakes and tarns (valley-view-0005)
+            g.set_water(d.lakes.and_then(lake_water_fn));
+            Some(g)
         } else {
             None
         };

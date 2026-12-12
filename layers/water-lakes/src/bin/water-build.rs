@@ -17,9 +17,15 @@
 //!   seed) + 0.15 m; fill limited to the lake box and to 1.5 m below the level, so the
 //!   outlet channel (the Jordan River) is not flooded downstream. Provenance: today's
 //!   level, not the natural one (README Open question 6).
-//! - Tarns within 5 km of Broads Fork Twin Peaks: hydro-flattened lidar surfaces (3 x 3
-//!   height range under 2 cm over at least 1,000 m^2) at 4 m sampling; level = the flat
-//!   surface + 0.05 m. Beds synthesized.
+//! - Tarns over the Wasatch lidar (`TARN_BOX`, valley-view-0005; was a 5 km disc around
+//!   Broads Fork Twin Peaks): hydro-flattened lidar surfaces (3 x 3 height range under 2 cm
+//!   over at least 1,000 m^2) at 4 m sampling, above `TARN_MIN_LEVEL_M`; level = the flat
+//!   surface + 0.05 m. Named from OpenStreetMap (`TARN_NAMES`, within 250 m of the centroid);
+//!   OSM bodies named "... Reservoir" are constructed and left out (un-humaning). Lakes where
+//!   v4 has no lidar (Red Pine, White Pine, Desolation) are not found (see `find_tarns`). Each tarn
+//!   reports the area below its level within one texel of its shore outside its flat surface
+//!   (`spill_m2`: what the per-pixel shoreline test would flood); tarn texels are not dilated.
+//!   The 2-sample edge ring below the level joins the tarn. Beds synthesized.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -51,7 +57,33 @@ const UTAH_SEED: (f64, f64) = (40.22, -111.80);
 const UTAH_BOX: (f64, f64, f64, f64) = (39.98, 40.38, -111.96, -111.62);
 /// Broads Fork Twin Peaks summit (approximate; distances reported from here).
 const TWIN_PEAKS: (f64, f64) = (40.5946, -111.7251);
-const TARN_RADIUS_M: f64 = 5_000.0;
+/// Tarn search box (S, N, W, E), degrees: the Wasatch inside the region box and the lidar
+/// (terrain v4 1 m lidar ends near 111.59 W; east of it the 30 m data is not 2 cm flat).
+const TARN_BOX: (f64, f64, f64, f64) = (40.45, 40.80, -111.85, -111.55);
+/// Lowest tarn level (ellipsoidal m): mountain lakes only, not valley ponds.
+const TARN_MIN_LEVEL_M: f32 = 2_200.0;
+/// OpenStreetMap `natural=water` names in `TARN_BOX` (Overpass, 2026-12-12; ODbL): name,
+/// centroid lat, lon, OSM `water` tag.
+const TARN_NAMES: [(&str, f64, f64, &str); 36] = [
+    ("Alpine Lake", 40.68163, -111.58434, "lake"), ("Beaver Pond", 40.64878, -111.64846, "pond"),
+    ("Bloods Lake", 40.60137, -111.55128, ""), ("Cecret Lake", 40.57080, -111.62211, ""),
+    ("Desolation Lake", 40.65949, -111.60256, ""), ("Dog Lake (Mill D)", 40.66719, -111.63961, ""),
+    ("Dog Lake (Brighton)", 40.58717, -111.58451, "lake"), ("Dry Lake", 40.64161, -111.59216, "pond"),
+    ("Forest Lake", 40.51129, -111.58584, "lake"), ("Lackawaxen Lake", 40.59176, -111.55503, "lake"),
+    ("Lake Blanche", 40.60579, -111.69335, "reservoir"), ("Lake Catherine", 40.58089, -111.59330, "lake"),
+    ("Lake Flora", 40.57230, -111.62955, ""), ("Lake Florence", 40.60524, -111.69652, "reservoir"),
+    ("Lake Hardy", 40.52447, -111.73351, "lake"), ("Lake Lillian", 40.60350, -111.69761, "reservoir"),
+    ("Lake Martha", 40.58543, -111.59190, "lake"), ("Lake Mary", 40.58914, -111.59015, "reservoir"),
+    ("Lake Salamander", 40.70135, -111.60692, "lake"), ("Lake Solitude", 40.60385, -111.59998, "pond"),
+    ("Lawry's Lake", 40.69360, -111.75119, "lake"), ("Pittsburg Lake", 40.55849, -111.61668, ""),
+    ("Red Pine Lake (Mill D)", 40.66776, -111.59597, "lake"), ("Red Pine Lake", 40.54306, -111.69348, "reservoir"),
+    ("Silver Glance Lake", 40.53155, -111.67074, "lake"), ("Silver Lake (Brighton)", 40.60390, -111.58818, "lake"),
+    ("Silver Lake (American Fork)", 40.52172, -111.67265, "lake"), ("Upper Red Pine Lake", 40.53915, -111.68846, ""),
+    ("White Pine Lake", 40.54142, -111.67957, "lake"), ("Willow Lake", 40.63701, -111.59726, ""),
+    ("Twin Lakes Reservoir", 40.59708, -111.59991, "reservoir"), ("Silver Lake Flat Reservoir", 40.50327, -111.65701, "reservoir"),
+    ("Upper Bells Canyon Reservoir", 40.53992, -111.74893, "reservoir"), ("Lower Bells Canyon Reservoir", 40.56492, -111.79566, "reservoir"),
+    ("Tibble Fork Reservoir", 40.48278, -111.64303, "reservoir"), ("Pinebrook Pond", 40.74563, -111.57040, "pond"),
+];
 const TARN_STEP_M: f64 = 4.0;
 const TARN_FLAT_M: f64 = 0.02;
 const TARN_MIN_AREA_M2: f64 = 1_000.0;
@@ -122,43 +154,63 @@ struct Tarn {
     lon: f64,
     area_m2: f64,
     mask: Vec<(f64, f64)>,
+    name: Option<&'static str>,
+    osm_water: &'static str,
+    spill_m2: f64,
+    spill_dilated_m2: f64,
+    /// Area of one detection sample (m^2).
+    cell_m2: f64,
 }
 
-/// Hydro-flattened water surfaces near Twin Peaks.
+/// Hydro-flattened mountain water surfaces over the Wasatch lidar (4 m, `LEVEL_TARN`).
+/// Lakes where v4 has no lidar (x44y449: Red Pine, White Pine; x44y451 and up, east of
+/// 450 km: Desolation, Brighton's Silver Lake) are not found: Copernicus GLO-30 is not
+/// flattened over them (0.6 to 0.8 m median 3 x 3 range at level 19), so they wait for those
+/// lidar tiles in the terrain pages.
 fn find_tarns(t: &Terrain) -> Vec<Tarn> {
-    let (plat, plon) = TWIN_PEAKS;
-    let coslat = plat.to_radians().cos();
-    let dlat = TARN_STEP_M / M_PER_DEG;
-    let dlon = TARN_STEP_M / (M_PER_DEG * coslat);
-    let n = (2.0 * TARN_RADIUS_M / TARN_STEP_M) as usize;
-    let g = Grid { rows: n, cols: n, north: plat + TARN_RADIUS_M / M_PER_DEG, west: plon - TARN_RADIUS_M / (M_PER_DEG * coslat), step: dlat };
-    let h: Vec<f32> = (0..n)
+    let mut out = find_flat(t, LEVEL_TARN, TARN_STEP_M, TARN_FLAT_M, TARN_MIN_AREA_M2, 0.05);
+    out.sort_by(|a, b| b.area_m2.total_cmp(&a.area_m2));
+    out
+}
+
+fn find_flat(t: &Terrain, level_tarn: u8, step_m: f64, flat_m: f64, min_area_m2: f64, margin_m: f64) -> Vec<Tarn> {
+    let (s, nn, w, e) = TARN_BOX;
+    let coslat = (0.5 * (s + nn)).to_radians().cos();
+    let dlat = step_m / M_PER_DEG;
+    let dlon = step_m / (M_PER_DEG * coslat);
+    let rows = ((nn - s) / dlat) as usize;
+    let cols = ((e - w) / dlon) as usize;
+    let g = Grid { rows, cols, north: nn, west: w, step: dlat };
+    let t0 = Instant::now();
+    let h: Vec<f32> = (0..rows)
         .into_par_iter()
         .flat_map_iter(|y| {
-            (0..n).map(move |x| {
+            (0..cols).map(move |x| {
                 let lat = g.north - (y as f64 + 0.5) * dlat;
                 let lon = g.west + (x as f64 + 0.5) * dlon;
-                t.height_at(lat, lon, LEVEL_TARN).0 as f32
+                t.height_at(lat, lon, level_tarn).0 as f32
             })
         })
         .collect();
+    eprintln!("  tarn search (level {level_tarn}): {cols} x {rows} samples at {step_m} m in {:.1} s", t0.elapsed().as_secs_f64());
     let flat = |x: usize, y: usize| {
-        if x == 0 || y == 0 || x + 1 >= n || y + 1 >= n {
+        if x == 0 || y == 0 || x + 1 >= cols || y + 1 >= rows || h[y * cols + x] < TARN_MIN_LEVEL_M {
             return false;
         }
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
         for b in y - 1..=y + 1 {
             for a in x - 1..=x + 1 {
-                lo = lo.min(h[b * n + a]);
-                hi = hi.max(h[b * n + a]);
+                lo = lo.min(h[b * cols + a]);
+                hi = hi.max(h[b * cols + a]);
             }
         }
-        ((hi - lo) as f64) < TARN_FLAT_M
+        ((hi - lo) as f64) < flat_m
     };
-    let mut lab = vec![0u8; n * n];
+    let n = cols; // row stride below
+    let mut lab = vec![0u8; rows * cols];
     let mut out = Vec::new();
-    for y in 0..n {
-        for x in 0..n {
+    for y in 0..rows {
+        for x in 0..cols {
             if lab[y * n + x] != 0 || !flat(x, y) {
                 continue;
             }
@@ -170,25 +222,83 @@ fn find_tarns(t: &Terrain) -> Vec<Tarn> {
             let mut cells = vec![(x, y)];
             while let Some((cx, cy)) = q.pop_front() {
                 for (a, b) in [(cx.wrapping_sub(1), cy), (cx + 1, cy), (cx, cy.wrapping_sub(1)), (cx, cy + 1)] {
-                    if a < n && b < n && lab[b * n + a] == 0 && ok(a, b) {
+                    if a < cols && b < rows && lab[b * n + a] == 0 && ok(a, b) {
                         lab[b * n + a] = 1;
                         q.push_back((a, b));
                         cells.push((a, b));
                     }
                 }
             }
-            let area = cells.len() as f64 * TARN_STEP_M * TARN_STEP_M;
-            if area < TARN_MIN_AREA_M2 {
+            if (cells.len() as f64 * step_m * step_m) < min_area_m2 {
                 continue;
             }
-            let level = median(cells.iter().map(|&(a, b)| h[b * n + a]).collect()) as f64 + 0.05;
+            let level = median(cells.iter().map(|&(a, b)| h[b * n + a]).collect()) as f64 + margin_m;
+            // The edge ring: water samples within 2 samples of the flat surface fail the 3 x 3
+            // test (their window touches the shore) but are below the level; they belong to it.
+            let core = cells.clone();
+            for &(cx, cy) in &core {
+                for b in cy.saturating_sub(2)..(cy + 3).min(rows) {
+                    for a in cx.saturating_sub(2)..(cx + 3).min(cols) {
+                        if lab[b * n + a] == 0 && (h[b * n + a] as f64) < level {
+                            lab[b * n + a] = 1;
+                            cells.push((a, b));
+                        }
+                    }
+                }
+            }
+            let area = cells.len() as f64 * step_m * step_m;
             let ll: Vec<(f64, f64)> = cells.iter().map(|&(a, b)| (g.north - (b as f64 + 0.5) * dlat, g.west + (a as f64 + 0.5) * dlon)).collect();
             let (sl, so) = ll.iter().fold((0.0, 0.0), |(a, b), &(p, q)| (a + p, b + q));
             let k = ll.len() as f64;
-            out.push(Tarn { level, lat: sl / k, lon: so / k, area_m2: area, mask: ll });
+            let (clat, clon) = (sl / k, so / k);
+            let named = TARN_NAMES
+                .iter()
+                .map(|&(nm, la, lo, wt)| (nm, wt, ((la - clat) * M_PER_DEG).hypot((lo - clon) * M_PER_DEG * coslat)))
+                .filter(|&(_, _, d)| d < 250.0)
+                .min_by(|a, b| a.2.total_cmp(&b.2));
+            if let Some((nm, _, _)) = named {
+                if nm.contains("Reservoir") {
+                    eprintln!("  skipped {nm} (constructed): {area:.0} m^2 at {clat:.5} {clon:.5}");
+                    continue;
+                }
+            }
+            // Spill: samples below the level but off the flat surface inside the region texels
+            // that hold the tarn (`spill_m2`) and inside those dilated by one texel (`spill_dilated_m2`):
+            // what the per-pixel shoreline test (bed below level) would flood there.
+            let texel_of = |a: usize, b: usize| {
+                let (la, lo) = (g.north - (b as f64 + 0.5) * dlat, g.west + (a as f64 + 0.5) * dlon);
+                (((lo + 180.0) / STEP).floor() as i64, ((90.0 - la) / STEP).floor() as i64)
+            };
+            let mut t0 = std::collections::HashSet::new();
+            for &(a, b) in &cells {
+                t0.insert(texel_of(a, b));
+            }
+            let t1: std::collections::HashSet<(i64, i64)> = t0.iter().flat_map(|&(u, v)| (-1..=1).flat_map(move |du| (-1..=1).map(move |dv| (u + du, v + dv)))).collect();
+            let r = (2.0 * STEP * M_PER_DEG / step_m).ceil() as usize;
+            let (x0, x1) = cells.iter().fold((usize::MAX, 0), |(a, b), &(cx, _)| (a.min(cx), b.max(cx)));
+            let (y0, y1) = cells.iter().fold((usize::MAX, 0), |(a, b), &(_, cy)| (a.min(cy), b.max(cy)));
+            let (mut spill, mut spill_d) = (0usize, 0usize);
+            for b in y0.saturating_sub(r)..(y1 + r + 1).min(rows) {
+                for a in x0.saturating_sub(r)..(x1 + r + 1).min(cols) {
+                    if lab[b * n + a] != 1 && (h[b * n + a] as f64) < level {
+                        let tx = texel_of(a, b);
+                        spill += t0.contains(&tx) as usize;
+                        spill_d += t1.contains(&tx) as usize;
+                    }
+                }
+            }
+            for &(a, b) in &cells {
+                lab[b * n + a] = 2;
+            }
+            out.push(Tarn {
+                level, lat: clat, lon: clon, area_m2: area, mask: ll,
+                name: named.map(|v| v.0), osm_water: named.map_or("", |v| v.1),
+                spill_m2: spill as f64 * step_m * step_m,
+                spill_dilated_m2: spill_d as f64 * step_m * step_m,
+                cell_m2: step_m * step_m,
+            });
         }
     }
-    out.sort_by(|a, b| b.area_m2.total_cmp(&a.area_m2));
     out
 }
 
@@ -334,19 +444,21 @@ fn main() -> Result<(), String> {
             if let Some((x, y)) = tex.at(lat, lon) {
                 let k = y * tex.cols + x;
                 let area = (tex.step * M_PER_DEG) * (tex.step * M_PER_DEG * lat.to_radians().cos());
-                cov[k] += TARN_STEP_M * TARN_STEP_M / area;
+                cov[k] += tn.cell_m2 / area;
                 owner[k] = id;
             }
         }
         let (d, b) = bearing_km(tn.lat, tn.lon);
-        tarn_rep.push(serde_json::json!({"id": id, "lat": tn.lat, "lon": tn.lon, "area_m2": tn.area_m2, "level_m": tn.level, "dist_km": d, "bearing_deg": b}));
-        eprintln!("  tarn {id}: {:.5} {:.5} area {:.0} m^2 level {:.2} m, {d:.2} km at {b:.0} deg from Twin Peaks", tn.lat, tn.lon, tn.area_m2, tn.level);
+        tarn_rep.push(serde_json::json!({"id": id, "name": tn.name, "lat": tn.lat, "lon": tn.lon, "area_m2": tn.area_m2, "level_m": tn.level, "spill_m2": tn.spill_m2, "spill_dilated_m2": tn.spill_dilated_m2, "dist_km": d, "bearing_deg": b}));
+        eprintln!("  tarn {id} {}: {:.5} {:.5} area {:.0} m^2 level {:.2} m spill {:.0} m^2 ({:.0} dilated), {d:.2} km at {b:.0} deg from Twin Peaks", tn.name.unwrap_or("(unnamed)"), tn.lat, tn.lon, tn.area_m2, tn.level, tn.spill_m2, tn.spill_dilated_m2);
     }
     let coverage: Vec<u8> = cov.iter().map(|&c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
     for y in 0..tex.rows {
         for x in 0..tex.cols {
             let k = y * tex.cols + x;
-            if owner[k] == 0 {
+            // Tarns are not dilated: a texel next to a tarn may hold ground below its level (the
+            // outlet), which the per-pixel shoreline test would flood (`spill_dilated_m2`).
+            if owner[k] == 0 || owner[k] >= 3 {
                 continue;
             }
             for b in y.saturating_sub(1)..=(y + 1).min(tex.rows - 1) {
@@ -462,11 +574,11 @@ fn main() -> Result<(), String> {
     ];
     for (i, tn) in tarns.iter().enumerate() {
         bodies.push(serde_json::json!({
-            "id": 3 + i, "kind": "FreshLake", "name": format!("tarn {} (Twin Peaks cirques)", i + 1),
+            "id": 3 + i, "kind": "FreshLake", "name": tn.name.map_or_else(|| format!("tarn {} (unnamed)", i + 1), |n| n.to_string()),
             "level_m": tn.level, "monthly_anomaly_m": ([0.0f64; 12]),
             "salinity_g_per_l": 0.02, "n_water": 1.333, "iop_set": "alpine_tarn",
             "max_depth_m": 10.0, "bed_slope": 0.15,
-            "provenance": "level: hydro-flattened lidar surface + 0.05 m; bed synthesized min(10 m, 0.15 x shore distance); depth UNVERIFIED"
+            "provenance": format!("level: hydro-flattened lidar surface + 0.05 m; bed synthesized min(10 m, 0.15 x shore distance); depth UNVERIFIED; name: OpenStreetMap (ODbL){}", if tn.osm_water == "reservoir" { "; OSM tags it water=reservoir (a small dam raised a natural tarn; today's extent, not the natural one)" } else { "" })
         }));
     }
     report.insert("gsl_area_km2".into(), gsl_km2.into());

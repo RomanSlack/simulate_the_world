@@ -159,7 +159,7 @@ pub fn default_dir() -> PathBuf {
         return PathBuf::from(d);
     }
     let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-    data.join("derived/water-lakes/v1")
+    data.join("derived/water-lakes/v2")
 }
 
 fn read_bytes(dir: &Path, name: &str, len: usize) -> Result<Vec<u8>, String> {

@@ -43,12 +43,13 @@
     "c_min": {"value": 3.0, "unit": "g/m^3", "source": "UNVERIFIED (calcite fines from a marl lake, little resuspension under macrophytes)"}
   },
   "alpine_tarn": {
-    "description": "Oligotrophic cirque tarns near the landing site (Lake Blanche, Red Pine and White Pine lakes).",
-    "provenance": "UNVERIFIED placeholder set",
+    "description": "Oligotrophic cirque tarns of the Wasatch lidar (Lake Blanche, Cecret, Mary, Martha, Catherine, Solitude and neighbours; water-build TARN_BOX).",
+    "provenance": "Lake Mary (Brighton, 2,898 m) as the measured stand-in for all tarns: Utah DWQ site UTAHDWQ_WQX-5911680 'LAKE MARY AB DAM 01' via the Water Quality Portal (raw copy $STW_DATA/raw/lakes/wqp_tarns/lakemary.csv, fetched 2026-12-12), June to September 1981 to 2024, surface samples (depth under 1 m). One dammed tarn stands for the rest (valley-view-0005); the conversions marked UNVERIFIED are not measured.",
     "salinity_g_per_kg": {"value": 0.0, "source": "snowmelt"},
     "n_water": {"value": 1.333, "source": "fresh water"},
-    "chl": {"value": 0.5, "unit": "mg/m^3", "source": "UNVERIFIED (oligotrophic alpine lakes); plan: Landsat Rrs over Lake Blanche and Red Pine Lake (each about 50 to 100 water pixels) in July to September"},
-    "a_g440": {"value": 0.15, "unit": "1/m", "source": "UNVERIFIED (low-DOC granite and quartzite basins)"},
-    "c_min": {"value": 0.3, "unit": "g/m^3", "source": "UNVERIFIED"}
+    "chl": {"value": 1.3, "unit": "mg/m^3", "source": "Lake Mary chlorophyll a (uncorrected), June to September 1990 to 2004, median of 12 (p25 0.5, p75 3.2); the two pheophytin-corrected values are 2.2 (2010-08-26) and 0.6 (2024-08-07)"},
+    "a_g440": {"value": 0.3, "unit": "1/m", "source": "UNVERIFIED conversion from Lake Mary organic carbon 1.86 mg/L (2024-08-07, two samples) at about 0.16 1/m per mg/L DOC (a typical clear-lake a_CDOM(440)/DOC, not measured here)"},
+    "c_min": {"value": 1.1, "unit": "g/m^3", "source": "UNVERIFIED conversion: Lake Mary turbidity median 1.12 NTU (n=10, p25 0.8, p75 3.1) at about 1 g/m^3 per NTU; total suspended solids median 8 g/m^3 (n=5) includes organic matter and is not used directly"},
+    "check": {"secchi_m": {"value": 2.8, "p25": 1.9, "p75": 5.5, "n": 16, "source": "Lake Mary Secchi depth, June to September 1990 to 2012"}, "photo_colour": "bench/alpine (Cecret Lake, 2023-07-21): water L*a*b* about 41 / -3 / +13 after exposure matching, shallow rocky bed visible; ab037 (2009-07-30) turquoise"}
   }
 }
