@@ -66,6 +66,51 @@ Then a go or no-go for materials-0008.
 - **Hash cost.** `gnoise3` runs `pcg3d` at 8 corners per call. A per-cell hash shared by several octaves, or a cheaper integer hash, could cut the noise cost by a large part. This changes the pattern, which is allowed: discrete choices stay integer-hashed and deterministic. But it is a procgen-core contract change (an ADR), and every material using `gnoise3` would change.
 - **Time one `gnoise3` call per pixel** in isolation on the L40S before choosing.
 
+## Cost model (2026-12-12, before building; lead's request)
+
+Inputs measured on the L40S (p50, shared lock, field v20 or v19):
+
+| Quantity | vv014 | West stand |
+|---|---|---|
+| Quartzite pixels (fixed exposure, terms on vs off) | 472k (19%) | 683k (33%) |
+| `geology.rock_material` | 0.133 ms | 0.283 ms |
+| Pass floor (all terms off: depth, normal, stores) | 0.045 ms | 0.044 ms |
+| Term cost per pixel ((material - floor) / pixels) | 0.19 ns | 0.35 ns |
+
+The west stand is costlier per pixel because near pixels keep more octaves above their 2-footprint cut.
+
+**Working set (texels).** One texel per pixel at the matching level, times:
+- 1.33 for the mip chain (trilinear between two levels);
+- s for the cliff stretch: map-view texels on a face of slope theta cover 1/cos(theta) along the fall line, so 1 on benches and 2 to 3.5 on 60 to 73 deg faces; take s = 2.5 for the faces;
+- p = 1.5 to 2 for page granularity and borders.
+
+That gives W of about 5 to 7 x pixels: vv014 about 2.4 to 3.3 M texels, west stand about 3.4 to 4.8 M. Memory at 16 B per texel (ratio rgb, relief gradient 2, sigma^2, stair share, slot depth, two crack masks at 8 to 16 bit) is 40 to 80 MB.
+
+**Bake cost.** A texel costs about what a pixel's sun-independent terms cost (same function, no depth or normal work, coherent): 0.19 to 0.35 ns. A full fill is 0.5 to 1.7 ms at these stands, a one-time cost amortised over frames.
+
+**Per-frame cost at a static view** = pass floor + sampling + per-pixel sun terms:
+- floor 0.044 ms;
+- sampling: anisotropic, two levels, 4 to 8 taps of one or two textures. Measured analogue: the decoupled-octave gather (6 texel loads plus 4 depth reads per sample, up to 4 samples) added 0.01 to 0.02 ms at 683k pixels, so take 0.02 to 0.04 ms;
+- sun terms (`qz_crack_dark`, `qz_stair_comp` from stored inputs): bounded above by the cracks term's whole cost (0.039 ms west), take 0.02 to 0.04 ms.
+
+Total 0.08 to 0.12 ms L40S at the west stand, so **0.12 to 0.18 ms on the 4070** (x1.5): under the 0.20 line. vv014 comes out about 0.07 to 0.09 L40S, about 0.11 to 0.14 on the 4070, against its 0.10 line: at or slightly over.
+
+**Moving camera.** Rebake per frame = W x (level churn + newly visible share):
+- a Dive descent from 3 km to 300 m over 600 frames shifts the footprint by 3.3 levels, 0.55% of W per frame;
+- lateral motion and smooth turns reveal about 1% per frame;
+- so 1.5% of 4 M texels = 60k texels, about 0.02 ms per frame.
+
+West stand moving: 0.10 to 0.14 ms L40S, 0.15 to 0.21 on the 4070, so **at the line**.
+
+A fast turn (90 deg in under 1 s) reveals the whole set. With a capped bake budget, the uncached pixels fall back to the analytic material, so those frames cost the analytic 0.28 ms (0.42 on the 4070) for that share. The p99 on turn-heavy paths therefore stays near today's.
+
+**Verdict of the model.** A bake can reach the 0.20 line at a static or slowly moving west stand, but only just. It cannot fix worst-case frames without a fallback cheaper than the analytic material. That needs a coarser resident level as fallback, which brings back history dependence; its pops must then be measured against the 1e-4 gate. The largest uncertainties are the cliff stretch s and the sampling cost, which change W and the floor by up to 2x.
+
+Measure these two first (half a day):
+- s from the rock pixels' slopes at both stands;
+- a sampling microbenchmark: one anisotropic two-level fetch per rock pixel from a dummy atlas, in the material pass.
+Build the bake only if floor + sampling + sun terms stays under 0.09 ms L40S at the west stand.
+
 ## Notes
 
 - Lead 2026-12-12: if decoupled octaves left the west stand over the line, write the map-view bake up as a spike. This is that write-up (claude-agent-rock1).
