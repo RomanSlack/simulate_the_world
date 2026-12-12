@@ -330,7 +330,7 @@ impl RiversGpu {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.0);
-        // water-rivers-0009: grazing footprint mode (STW_RIVERS_ANISO, default 1, area-matched)
+        // water-rivers-0009: grazing footprint mode (STW_RIVERS_ANISO: 0 isotropic, default 1 elliptic)
         let aniso: f32 = std::env::var("STW_RIVERS_ANISO")
             .ok()
             .and_then(|v| v.parse().ok())

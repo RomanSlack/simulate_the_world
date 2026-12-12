@@ -178,7 +178,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, h_px - s.surface_h);
     if (s.coverage <= 0.002)
         discard;
-    if (pf.misc.z > 0.5)
+    if (pf.misc.z > 0.5 && pf.misc.z < 1.5)
         return float4(float3(0.0, 1.0, 1.0) * 1e3 * pf.cam.w * s.coverage, s.coverage); // STW_RIVERS_DEBUG=1
 
     // Local frame (geodetic up at the pixel) and the plane axes in it.
@@ -289,6 +289,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // transmission, the water column (green band) and wetting, which darkens a rough
     // mineral surface to about 0.6 of its dry albedo (Twomey, Bohren and Mergenthaler 1986,
     // Applied Optics 25(3), 431-437; Lekner and Dorf 1988).
+    if (pf.misc.z > 1.5) // STW_RIVERS_DEBUG=2: whitewater fraction (red) and its mean (green)
+        return float4(float3(foam, foam_mean, 0.0) * 1e3 * pf.cam.w * s.coverage, s.coverage);
     float bed_t = (1.0 - f) * tr.g * 0.6;
     float3 rad = lerp(water, foam_rad, foam);
     float bed_w = lerp(bed_t, 0.0, foam);
