@@ -2,10 +2,10 @@
 id: terrain-micro-0005
 layer: terrain-micro
 title: Rock surface texture (owner: rocks are flat colours with no texture)
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-terrain5
+branch: terrain-micro/0005-rock-surface-texture
+claimed_at: 2026-12-12
 depends: [terrain-micro-0003]
 metric: rock_texture A/B vs talus reference photos (bench/references, eval only) and per-block luminance variance vs photos
 ---
