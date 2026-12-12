@@ -1,5 +1,5 @@
 //! Placement: the cover-density inversion, and determinism on the Valley View field when
-//! it is present ($STW_DATA/derived/ecology/field/v1/valley; skipped otherwise).
+//! it is present ($STW_DATA/derived/ecology/field/v2/valley; skipped otherwise).
 use stw_trees_broadleaf::place::{WORLD_SEED, density_per_ha, genet_share, in_genet, place};
 
 #[test]
