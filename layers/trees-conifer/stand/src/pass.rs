@@ -94,7 +94,7 @@ pub struct Stand {
     /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_TOPO=w` insolation weight; `STW_STAND_CLUMP=0`
     /// turns clumping off (A/B).
     crown_seed: [u32; 3],
-    debug: [f32; 3],
+    debug: [f32; 4],
     /// Insolation weight of the clump threshold ([`TOPO_INSOLATION`], `STW_STAND_TOPO` overrides).
     topo: f32,
     /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
@@ -235,7 +235,7 @@ impl Stand {
         let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT), octave_seed3(&ls, w, 0))).collect();
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let crown_seed = octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s;
-        let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
+        let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
         let topo = env("STW_STAND_TOPO").unwrap_or(TOPO_INSOLATION);
         let edge = env("STW_STAND_EDGE").unwrap_or(EDGE_HALF_WIDTH);
         Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge }
@@ -261,7 +261,7 @@ impl Stand {
         u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
-        u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
+        u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];

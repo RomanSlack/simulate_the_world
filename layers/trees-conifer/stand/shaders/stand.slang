@@ -42,7 +42,7 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade, 13 white: member ground with luminance factor over w (w < 0: all member ground), 14 white: member crowns), y: 1 = clumping on
     float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
@@ -548,6 +548,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
                     float3 lgap = rg * tgap;
                     float3 L = occ * lin + (1.0 - occ) * lgap;
+                    float gk = -1.0; // debug 13: the member ground's luminance factor before its clamp
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     if (wc > 0.0 && occ > 0.0)
@@ -600,7 +601,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float wg = occ * (1.0 - s1);
                             float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
                             float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
-                            lp = base * clamp(target / max(dot(base, Y), 1e-6), 0.25, 4.0);
+                            gk = target / max(dot(base, Y), 1e-6);
+                            lp = base * clamp(gk, 0.25, 4.0);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
                         L = lerp(L, lp, wc);
@@ -612,6 +614,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
                     else if (mode == 8u) L = alb * tgap;
+                    else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
+                    else if (mode == 14u) L = (crown_px > 0.5 && wc > 0.5) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 6u) L = crown_px > 0.5 ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 7u) L = (crown_px > -0.5 && crown_px < 0.5) ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
