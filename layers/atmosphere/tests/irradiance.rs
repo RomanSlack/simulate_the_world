@@ -192,7 +192,8 @@ impl Rng {
 }
 
 /// `sun_radiance(pos)` at points around the camera (up to 300 km away and 0 to 400 km
-/// high) against the CPU integrator `sun_irradiance_at` (10,000 Simpson steps).
+/// high) against the CPU integrator `sun_irradiance_mono_at` (10,000 Simpson steps; the LUT is
+/// monochromatic, the band-integrated `sun_irradiance_at` is CPU only, atmosphere-0016).
 #[test]
 fn sun_radiance_matches_cpu_integrator() {
     let gpu = ctx();
@@ -214,7 +215,7 @@ fn sun_radiance_matches_cpu_integrator() {
             let rel = (east * az.cos() + north * az.sin()) * dist + up * (h - cam_h);
             q.push(ConsumerQuery::SunRadiance(f3(rel)));
             let centre = up * (p.bottom_radius_m as f64 + cam_h) + rel;
-            cpu.push(stw_atmosphere::model::sun_irradiance_at(centre.to_array(), sun_dir.to_array(), solar, &p));
+            cpu.push(stw_atmosphere::model::sun_irradiance_mono_at(centre.to_array(), sun_dir.to_array(), solar, &p));
         }
         let got = probe_consumer(&gpu, &g, &q);
         for (a, b) in got.iter().zip(&cpu) {
