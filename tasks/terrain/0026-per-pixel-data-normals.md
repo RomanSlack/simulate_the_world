@@ -2,7 +2,7 @@
 id: terrain-0026
 layer: terrain
 title: Per-pixel normals from the finest resident data pages, footprint-prefiltered
-status: claimed
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0026-per-pixel-data-normals
 claimed_at: 2026-12-12
