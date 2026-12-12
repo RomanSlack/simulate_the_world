@@ -62,6 +62,8 @@ pub mod spirv {
     pub const CLIP_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/clip_probe.spv"));
     /// clouds_bench glue (resolve stand-in, non-finite counter); never used by the engine.
     pub const BENCH: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bench.spv"));
+    /// `clouds.shadow` (clouds-0016).
+    pub const SHADOW: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shadow.spv"));
 }
 
 /// March resolution for a render size (half per axis, rounded up).
@@ -71,6 +73,7 @@ pub fn march_size(w: u32, h: u32) -> (u32, u32) {
 
 /// Creates the half-resolution textures and imports them into `graph`.
 pub fn import_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32) {
+    graph.import_texture(crate::shadow::SUN_TRANSMITTANCE, crate::shadow::create_texture(gpu));
     let (mw, mh) = march_size(w, h);
     let tex = |id: ResourceId, format| {
         gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -186,6 +189,8 @@ pub struct CloudFrameInput {
     pub frame_dt_s: f64,
     /// Drop the history this frame (path start, teleport).
     pub reset: bool,
+    /// Unit direction to the sun, ECEF (`clouds.shadow`; zero: no map).
+    pub sun_dir: DVec3,
 }
 
 impl Default for CloudFrameInput {
@@ -201,6 +206,7 @@ impl Default for CloudFrameInput {
             velocity_mps: DVec3::ZERO,
             frame_dt_s: 0.01,
             reset: true,
+            sun_dir: DVec3::ZERO,
         }
     }
 }
@@ -282,6 +288,9 @@ pub struct CloudState {
     /// Regional cloud ranges of the last frame (m above the ellipsoid; None: clear), per
     /// `REGION_M` tier.
     pub region_m: [Option<(f64, f64)>; 2],
+    /// Mapping of the published `clouds.sun_transmittance` (ADR 0037; None until the first
+    /// build completes). Pass it to lighting-gi's `SunFrame::cloud`.
+    pub sun_map: Option<crate::shadow::SunMapping>,
 }
 
 pub type SharedCloudState = Arc<Mutex<CloudState>>;
@@ -363,6 +372,7 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         frames: 0,
         d_near_m: 0.0,
         region_m: [None; 2],
+        sun_map: None,
     }))
 }
 
@@ -717,7 +727,7 @@ impl Pass for CompositePass {
     }
 }
 
-/// Creates the four passes, in registration order. Register them after
+/// Creates the five passes, in registration order. Register them after
 /// `atmosphere.composite` (both load `color.hdr`; ties keep registration order).
 pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pass>> {
     let dev = &gpu.device;
@@ -840,11 +850,12 @@ pub fn cloud_passes(gpu: &GpuContext, state: SharedCloudState) -> Vec<Box<dyn Pa
         cache: None,
     });
     let composite = CompositePass { pipeline, layout: comp_layout, uniform, bind: None };
-    vec![Box::new(BakePass { state }), Box::new(march), Box::new(reconstruct), Box::new(composite)]
+    let shadow = crate::shadow::ShadowPass::new(gpu, state.clone());
+    vec![Box::new(BakePass { state }), Box::new(shadow), Box::new(march), Box::new(reconstruct), Box::new(composite)]
 }
 
 /// Names of the passes in `cloud_passes` order, for `FrameGraph::set_timing_group(name, TIMING_GROUP)`.
-pub const PASSES: [&str; 4] = [BAKE_PASS, MARCH_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
+pub const PASSES: [&str; 5] = [BAKE_PASS, crate::shadow::SHADOW_PASS, MARCH_PASS, RECONSTRUCT_PASS, COMPOSITE_PASS];
 
 #[cfg(test)]
 mod tests {

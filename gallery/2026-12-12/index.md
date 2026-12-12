@@ -118,3 +118,10 @@
 - `1931-atmosphere-0016-band-sun-ab.jpg`: atmosphere-0016, **live engine** (L40S), --warm 400. Left: main (direct sun from monochromatic 630/550/445 nm transmittance). Right: band-integrated sun with refraction. Top: F3 wasatch-alpenglow (sun 1.2 deg): a deeper, redder last light. Bottom: snow alpenglow_plants: 5.7% of pixels change. The owner view is unchanged (0 pixels over 4 DN) and vv014 changes 1.4%.
 - `2020-shrubs-0002-vv014-foothills-photo-before-after.jpg`: shrubs-0002, **live engine** (L40S, `--warm 400`), vv014 lower slopes (crop 300..1500 x 830..1190). Rows: photo (evaluation only); main; `--shrubs` with the stand; `--shrubs --no-forest` (the shrub pass alone: lidar-measured thicket patches along drainages, 2 m spheroid crowns). Lower-slope Delta E 8.00 main, 8.28 with shrubs (rule 4 pins the cell mean; the stand overwrites shrubs outside thicket communities).
 - `2021-shrubs-0002-owner-view-foothills-before-after.jpg`: shrubs-0002, **live engine** (L40S), owner view 2012-06-25 21:00 UTC, foothills crop. Top main, bottom `--shrubs`: the foothills gain dark thicket patches over the smooth green-tan; valley floor unchanged.
+- `1480-clouds-0016-cloud-shadows-owner-ab.jpg`: clouds-0016, **live engine** (L40S), owner view (Valley View, 1.7 m eye, fov 40).
+  - Left column, 21:00 UTC (15:00 MDT), top to bottom: no cloud shadows, with cloud shadows, the cloud term alone. Right column, 02:15 UTC (golden hour), same order.
+  - At 15:00 the camera stands inside a cumulus shadow, so the whole foreground darkens and auto-exposure brightens the sky by 2.5x. Shadowed ground comes out at 3.4% of sunlit radiance; that is the terrain sky term, which is too dark.
+  - `clouds.shadow` costs 0.067 / 0.098 ms p50 / p99.
+- `1481-clouds-0016-golden-hour-shadow-crop.jpg`: clouds-0016, **live engine** (L40S), owner view at 02:15 UTC, the Wasatch face. Top: no cloud shadows. Middle: with cloud shadows. Bottom: mask of the pixels that changed by more than 4/255.
+  - Cumulus shadows lie across the range face.
+  - The 10 to 90% edge width is 31 px median, matching the physical penumbra of about 230 m at 25 km of slant path.
