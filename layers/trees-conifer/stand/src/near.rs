@@ -62,9 +62,10 @@ pub struct ConiferSpecies {
     pub stubs: f32,
     /// Stem diameter at breast height over tree height.
     pub dbh_over_h: f32,
-    /// Spray card edge (m) and spray length over the card edge.
+    /// Spray card edge (m) and needle length (m): Silvics needle lengths, sprays drawn at
+    /// the mid-range.
     pub card_m: f32,
-    pub spray_len: f32,
+    pub needle_m: f32,
     pub bark: [f32; 3],
     pub furrow: f32,
     /// Needle colour relative to the stand's needle optics (white fir is glaucous).
@@ -86,7 +87,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "PSMEG",
         form: MIXED_CONIFER,
         profile: 0.85,
-        whorl_m: 0.65,
+        whorl_m: 0.45,
         per_whorl: (4, 6),
         angle_top: 35.0,
         angle_base: -12.0,
@@ -96,9 +97,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.22, 0.06),
         stubs: 0.35,
         dbh_over_h: 0.022,
-        card_m: 0.42,
-        spray_len: 0.48,
-        bark: [0.17, 0.12, 0.09],
+        card_m: 0.60,
+        needle_m: 0.025,
+        bark: [0.15, 0.11, 0.08],
         furrow: 0.9,
         tint: [1.0, 1.0, 1.0],
     },
@@ -110,7 +111,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "ABCO",
         form: MIXED_CONIFER,
         profile: 1.0,
-        whorl_m: 0.55,
+        whorl_m: 0.40,
         per_whorl: (4, 5),
         angle_top: 30.0,
         angle_base: -2.0,
@@ -120,9 +121,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.15, 0.04),
         stubs: 0.5,
         dbh_over_h: 0.020,
-        card_m: 0.46,
-        spray_len: 0.52,
-        bark: [0.30, 0.29, 0.27],
+        card_m: 0.65,
+        needle_m: 0.055,
+        bark: [0.19, 0.18, 0.17],
         furrow: 0.35,
         tint: [1.06, 1.0, 1.25],
     },
@@ -134,7 +135,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "ABLA",
         form: SPRUCE_FIR,
         profile: 1.35,
-        whorl_m: 0.38,
+        whorl_m: 0.30,
         per_whorl: (4, 6),
         angle_top: 30.0,
         angle_base: -20.0,
@@ -144,9 +145,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.12, 0.05),
         stubs: 0.9,
         dbh_over_h: 0.020,
-        card_m: 0.34,
-        spray_len: 0.45,
-        bark: [0.34, 0.33, 0.31],
+        card_m: 0.50,
+        needle_m: 0.032,
+        bark: [0.21, 0.20, 0.19],
         furrow: 0.15,
         tint: [0.95, 1.0, 1.05],
     },
@@ -158,7 +159,7 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         symbol: "PIEN",
         form: SPRUCE_FIR,
         profile: 1.1,
-        whorl_m: 0.45,
+        whorl_m: 0.35,
         per_whorl: (5, 7),
         angle_top: 25.0,
         angle_base: -25.0,
@@ -168,9 +169,9 @@ pub const CONIFERS: [ConiferSpecies; 4] = [
         missing: (0.15, 0.05),
         stubs: 0.7,
         dbh_over_h: 0.021,
-        card_m: 0.36,
-        spray_len: 0.5,
-        bark: [0.22, 0.15, 0.13],
+        card_m: 0.50,
+        needle_m: 0.022,
+        bark: [0.16, 0.12, 0.10],
         furrow: 0.45,
         tint: [0.97, 1.0, 1.1],
     },
@@ -185,10 +186,55 @@ pub const VARIANTS: u32 = 4;
 /// flat sprays.
 pub const CROWN_SHOOT_INDEX: f32 = 4.0;
 
-/// Mean opaque fraction of a needle-spray card: the broadleaf shader's `leaf_mask` with
-/// shape `Needles` (round window, 2 x 2 grid at spray length 0.45 to 0.52). PLACEHOLDER
-/// until measured with a twin of the mask, as broadleaf did for its shapes.
-pub const SPRAY_COVERAGE: f32 = 0.30;
+fn shader_hash(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7feb_352d);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846c_a68b);
+    x ^= x >> 16;
+    x
+}
+
+fn shader_h01(x: u32) -> f32 {
+    (shader_hash(x) >> 8) as f32 / 16_777_216.0
+}
+
+/// Mean opaque fraction of a needle-spray card with needles `wn` long (over the card edge):
+/// CPU twin of trees-broadleaf's `spray_mask` (the unresolved band at 0.75 of the needle
+/// length, the comb's mean), 64 cards at 128 x 128 samples: 0.165 at 0.03, 0.252 at 0.05,
+/// 0.308 at 0.07, 0.366 at 0.1. The shader's blob uses a quadratic fit (`spray_cover`, within
+/// 0.003 over 0.03 to 0.1; test `spray_fit_matches_the_twin`).
+pub fn spray_coverage(wn: f32) -> f32 {
+    const SIDE: usize = 16;
+    const N: usize = 128;
+    let mut hit = 0usize;
+    for card in 1..=64u32 {
+        let bend = (shader_h01(card) - 0.5) * 0.12;
+        let mut segs = vec![([0.5f32, 0.15f32], [0.5 + bend, 0.95f32])];
+        for k in 0..SIDE {
+            let t = (k as f32 + 0.5) / SIDE as f32;
+            let a = [0.5 + bend * t, 0.15 + t * 0.8 * 0.92];
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let l = (0.36 * (1.0 - t).powf(0.6) + 0.05) * (0.8 + 0.4 * shader_h01(card + 11 + k as u32));
+            let ang = (50.0 + (shader_h01(card + 31 + k as u32) - 0.5) * 20.0f32).to_radians();
+            segs.push((a, [a[0] + side * ang.sin() * l, a[1] + ang.cos() * l]));
+        }
+        for iy in 0..N {
+            for ix in 0..N {
+                let (x, y) = ((ix as f32 + 0.5) / N as f32, (iy as f32 + 0.5) / N as f32);
+                let inside = segs.iter().any(|(a, b)| {
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let (px, py) = (x - a[0], y - a[1]);
+                    let t = ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                    let dist = (px - t * dx).hypot(py - t * dy);
+                    dist < 0.75 * wn * (0.55 + 0.45 * (1.0 - t))
+                });
+                hit += inside as usize;
+            }
+        }
+    }
+    hit as f32 / (64 * N * N) as f32
+}
 
 /// Tree height (m) of a form: crown top above ground.
 pub fn form_height(f: &Form) -> f32 {
@@ -202,7 +248,7 @@ pub fn optics(sp: &ConiferSpecies) -> SpeciesOptics {
         leaf_refl: std::array::from_fn(|c| f.leaf_r[c] * sp.tint[c]),
         leaf_trans: std::array::from_fn(|c| f.leaf_t[c] * sp.tint[c]),
         leaf: LeafShape::Needles,
-        leaf_len: sp.spray_len,
+        leaf_len: sp.needle_m / sp.card_m,
         bark: sp.bark,
         furrow: sp.furrow,
     }
@@ -385,7 +431,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     // Needle sprays along the shoots, to the crown's shoot area.
     let crown_area = std::f32::consts::PI * r_max * r_max;
     let card = sp.card_m;
-    let n_cards = (CROWN_SHOOT_INDEX * crown_area / (SPRAY_COVERAGE * card * card)).round() as usize;
+    let n_cards = (CROWN_SHOOT_INDEX * crown_area / (spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
     let lens: Vec<f32> = shoots.iter().map(|&(bi, t0)| (1.0 - t0) * branches[bi].pts.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f32>()).collect();
     let total: f32 = lens.iter().sum();
     let mut cards: Vec<(Vec3, Vec3, Vec3, u32)> = Vec::with_capacity(n_cards);
@@ -441,7 +487,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     let crown_c = Vec3::new(0.0, 0.0, f.hc) + stem_at(f.hc) - Vec3::Z * f.hc;
     let crown_r = Vec3::new(f.r, f.r, f.b);
     let volume = 4.0 / 3.0 * std::f32::consts::PI * f.r * f.r * f.b;
-    let shoot_area = cards.len() as f32 * SPRAY_COVERAGE * card * card;
+    let shoot_area = cards.len() as f32 * spray_coverage(sp.needle_m / card) * card * card;
     let centre = Vec3::new(0.0, 0.0, 0.5 * h);
     let bound_r = branches.iter().flat_map(|b| b.pts.iter()).chain(cards.iter().map(|c| &c.0)).map(|p| (*p - centre).length()).fold(0.0f32, f32::max) + card;
     Archetype {
@@ -785,6 +831,14 @@ impl NearPlacement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spray_fit_matches_the_twin() {
+        for w in [0.03f32, 0.05, 0.08, 0.1] {
+            let fit = 0.00954 + 6.028 * w - 24.93 * w * w;
+            assert!((spray_coverage(w) - fit).abs() < 0.005, "{w}: {} vs {fit}", spray_coverage(w));
+        }
+    }
 
     #[test]
     fn archetypes_are_deterministic() {
