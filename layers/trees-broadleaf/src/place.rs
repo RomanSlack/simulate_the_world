@@ -18,6 +18,7 @@
 //! at p's boundary on another).
 
 use glam::DVec3;
+use rayon::prelude::*;
 use stw_ecology::{CommunityField, NO_DATA, WATER, communities};
 use stw_planet_shape::cube::{CellKey, cell_metrics, finest_to_normal, normal_to_key};
 use stw_planet_shape::ellipsoid::{normal_from_geodetic, WGS84};
@@ -32,6 +33,19 @@ pub const TREE_LOG2: u32 = 2;
 pub const TREE_STREAM: u32 = 1;
 pub const PLACEMENT_VERSION: u32 = 1;
 pub const WORLD_SEED: u64 = 0;
+
+/// Clonal genets (Gambel oak mottes): the `ecology.clone` class of the ecology README
+/// (level 18, about 35 m cells, one candidate), done here as a PLACEHOLDER until ecology
+/// implements it. A genet exists with probability [`GENET_P`]; its ramets fill a disc of
+/// radius [`GENET_R_M`] around it. Stems of a clonal community stand only inside genets,
+/// at a density raised by 1 / (area share inside genets), so the community's mean cover
+/// is unchanged (rule 4).
+pub const GENET_LEVEL: u8 = 18;
+pub const GENET_STREAM: u32 = TREE_STREAM + 2;
+pub const GENET_P: f64 = 0.6;
+pub const GENET_R_M: (f64, f64) = (6.0, 18.0);
+/// Cover inside a motte is capped here (gaps between ramet clumps).
+pub const GENET_MAX_COVER: f64 = 0.9;
 
 /// One placed tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,6 +64,8 @@ pub struct Tree {
 struct Draw {
     /// Survival threshold (24 bits).
     t24: u32,
+    /// Clonal: stems only inside genets (and `t24` is the inside threshold).
+    clonal: bool,
     /// Cumulative species weights.
     cum: Vec<(u8, u32)>,
 }
@@ -66,6 +82,8 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
             }
             let total: u32 = mix.iter().map(|m| m.1).sum();
             let ea: f64 = mix.iter().map(|&(s, w)| SPECIES[s as usize].mean_crown_area() as f64 * w as f64).sum::<f64>() / total as f64;
+            let clonal = mix.iter().all(|&(s, _)| SPECIES[s as usize].stem_spread > 0.0);
+            let cover = if clonal { (cover / genet_share(cell_area_m2)).min(GENET_MAX_COVER) } else { cover };
             let lambda = -(1.0 - cover).ln() / ea;
             let p = (lambda * cell_area_m2 / (1u32 << TREE_LOG2) as f64).min(1.0);
             let mut acc = 0;
@@ -76,9 +94,49 @@ fn draws(cell_area_m2: f64) -> Vec<Option<Draw>> {
                     (s, acc)
                 })
                 .collect();
-            Some(Draw { t24: (p * (1u64 << 24) as f64).round() as u32, cum })
+            Some(Draw { t24: (p * (1u64 << 24) as f64).round() as u32, clonal, cum })
         })
         .collect()
+}
+
+/// Expected share of the ground inside genets (Poisson discs: 1 - exp(-n E[pi r^2])).
+pub fn genet_share(tree_cell_area_m2: f64) -> f64 {
+    let a18 = tree_cell_area_m2 * 256.0; // 16 x 16 level-22 cells
+    let (r0, r1) = GENET_R_M;
+    let er2 = (r1.powi(3) - r0.powi(3)) / (3.0 * (r1 - r0));
+    1.0 - (-GENET_P * std::f64::consts::PI * er2 / a18).exp()
+}
+
+/// Genets near a finest-lattice point: is (i, j) inside one? Integer test on the lattice
+/// (`unit_m`: one lattice step in metres, fixed per placement run).
+pub fn in_genet(pls: &LayerSeed, face: u8, i: u32, j: u32, unit_m: f64) -> bool {
+    let eco = layer_id("ecology").unwrap();
+    let spec = PlacementSpec { layer: eco, level: GENET_LEVEL, log2_count: 0, stream: GENET_STREAM };
+    let t24 = (GENET_P * (1u64 << 24) as f64) as u32;
+    let shift = 32 - GENET_LEVEL as u32;
+    let (gi, gj) = ((i >> shift) as i64, (j >> shift) as i64);
+    let n = 1i64 << GENET_LEVEL;
+    for dj in -1..=1 {
+        for di in -1..=1 {
+            let (ci, cj) = (gi + di, gj + dj);
+            if ci < 0 || cj < 0 || ci >= n || cj >= n {
+                continue;
+            }
+            let cell = stw_procgen_core::CellKey { face, level: GENET_LEVEL, i: ci as u32, j: cj as u32 };
+            for g in candidates(pls, &spec, cell) {
+                if !survives_q(g.seed[2], t24) {
+                    continue;
+                }
+                let r_m = GENET_R_M.0 + (GENET_R_M.1 - GENET_R_M.0) * stw_procgen_core::rand01(g.seed[3]) as f64;
+                let r = (r_m / unit_m) as i64;
+                let (dx, dy) = (i as i64 - g.i as i64, j as i64 - g.j as i64);
+                if dx * dx + dy * dy <= r * r {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Expected trees per hectare of each broadleaf community (for reports and tests).
@@ -92,11 +150,11 @@ pub fn density_per_ha() -> Vec<(String, f64)> {
 }
 
 /// Ground height query: ellipsoidal height (m) at (lat, lon) degrees.
-pub trait Ground {
+pub trait Ground: Sync {
     fn height(&self, lat_deg: f64, lon_deg: f64) -> f64;
 }
 
-impl<F: Fn(f64, f64) -> f64> Ground for F {
+impl<F: Fn(f64, f64) -> f64 + Sync> Ground for F {
     fn height(&self, lat_deg: f64, lon_deg: f64) -> f64 {
         self(lat_deg, lon_deg)
     }
@@ -114,61 +172,91 @@ pub fn place(field: &CommunityField, lat_deg: f64, lon_deg: f64, radius_m: f64, 
     let pls = LayerSeed::placement(WORLD_SEED, eco, PLACEMENT_VERSION);
     let look_seed = LayerSeed::new(WORLD_SEED, crate::LAYER_ID, crate::GENERATOR_VERSION, 5);
     let face = c21.face as u32;
-    let r21 = (radius_m / (2.0 * dx)).ceil() as i64 + 1;
+    let r21 = (radius_m / (2.0 * dx)).ceil() as i64 + 3;
+    // No community survives above this threshold: reject most candidates before the
+    // community lookup (the result is the same).
+    let t_max = table.iter().flatten().map(|d| d.t24).max().unwrap_or(0);
+    // One finest-lattice step (level 32) in metres here.
+    let unit_m = dx / 1024.0;
     let p0 = WGS84.surface_from_normal(n0);
-    let mut out = Vec::new();
     let n_cells = 1i64 << 21;
-    for dj in -r21..=r21 {
-        for di in -r21..=r21 {
-            let (i, j) = (c21.i as i64 + di, c21.j as i64 + dj);
-            if i < 1 || j < 1 || i >= n_cells - 1 || j >= n_cells - 1 {
-                continue;
-            }
-            // Level 22 blends the 4 nearest leaves: skip leaf cells with no broadleaf
-            // community in their 3 x 3 block.
-            let mut any = false;
-            for (a, b) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
-                let w = field.stored_state(21, face, (i + a) as u32, (j + b) as u32);
-                let st = stw_ecology::CommunityState::from_word(w);
-                any |= st.ids.iter().any(|&id| id != NO_DATA && id != WATER && table.get(id as usize).is_some_and(|d| d.is_some()));
-            }
-            if !any {
-                continue;
-            }
-            for (ci, cj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let cell = stw_procgen_core::CellKey { face: face as u8, level: TREE_LEVEL, i: (i as u32) << 1 | ci, j: (j as u32) << 1 | cj };
-                for c in candidates(&pls, &spec, cell) {
-                    let st = field.community_at(stw_procgen_core::noise::LatticePoint { face: face as u8, i: c.i, j: c.j, sub: [0.0; 2] }, 32);
-                    if !st.has_data() {
-                        continue;
+    let side = (2 * r21 + 1) as usize;
+    let (i0, j0) = (c21.i as i64 - r21, c21.j as i64 - r21);
+    let broadleaf = |w: u32| {
+        let st = stw_ecology::CommunityState::from_word(w);
+        st.ids.iter().any(|&id| id != NO_DATA && id != WATER && table.get(id as usize).is_some_and(|d| d.is_some()))
+    };
+    // Leaf cells holding a broadleaf community, then dilated by one cell: level 22 blends
+    // the 4 nearest leaves.
+    let flags: Vec<bool> = (0..side)
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            let j = j0 + y as i64;
+            (0..side).map(move |x| {
+                let i = i0 + x as i64;
+                i >= 0 && j >= 0 && i < n_cells && j < n_cells && broadleaf(field.stored_state(21, face, i as u32, j as u32))
+            })
+        })
+        .collect();
+    let near = |x: usize, y: usize| {
+        let (x0, x1, y0, y1) = (x.saturating_sub(1), (x + 1).min(side - 1), y.saturating_sub(1), (y + 1).min(side - 1));
+        (y0..=y1).any(|yy| (x0..=x1).any(|xx| flags[yy * side + xx]))
+    };
+    let picked: Vec<(ObjectKey, u32, u32, u8, [u32; 4])> = (1..side - 1)
+        .into_par_iter()
+        .flat_map_iter(|y| {
+            let mut row = Vec::new();
+            for x in 1..side - 1 {
+                if !near(x, y) {
+                    continue;
+                }
+                let (i, j) = ((i0 + x as i64) as u32, (j0 + y as i64) as u32);
+                for (ci, cj) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let cell = stw_procgen_core::CellKey { face: face as u8, level: TREE_LEVEL, i: i << 1 | ci, j: j << 1 | cj };
+                    for c in candidates(&pls, &spec, cell) {
+                        if !survives_q(c.seed[2], t_max) {
+                            continue;
+                        }
+                        let st = field.community_at(stw_procgen_core::noise::LatticePoint { face: face as u8, i: c.i, j: c.j, sub: [0.0; 2] }, 32);
+                        if !st.has_data() {
+                            continue;
+                        }
+                        let extra = pls.seed4(&c.key.words(), TREE_STREAM + 16);
+                        let id = if extra[0] % 255 < st.w0_q8 as u32 { st.ids[0] } else { st.ids[1] };
+                        if id == NO_DATA || id == WATER {
+                            continue;
+                        }
+                        let Some(Some(d)) = table.get(id as usize) else { continue };
+                        if !survives_q(c.seed[2], d.t24) {
+                            continue;
+                        }
+                        if d.clonal && !in_genet(&pls, face as u8, c.i, c.j, unit_m) {
+                            continue;
+                        }
+                        let total = d.cum.last().unwrap().1;
+                        let r = extra[1] % total;
+                        let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
+                        row.push((c.key, c.i, c.j, species, look_seed.seed4(&c.key.words(), 0)));
                     }
-                    let extra = pls.seed4(&c.key.words(), TREE_STREAM + 16);
-                    let id = if extra[0] % 255 < st.w0_q8 as u32 { st.ids[0] } else { st.ids[1] };
-                    if id == NO_DATA || id == WATER {
-                        continue;
-                    }
-                    let Some(Some(d)) = table.get(id as usize) else { continue };
-                    if !survives_q(c.seed[2], d.t24) {
-                        continue;
-                    }
-                    let total = d.cum.last().unwrap().1;
-                    let r = extra[1] % total;
-                    let species = d.cum.iter().find(|&&(_, acc)| r < acc).unwrap().0;
-                    let nrm = finest_to_normal(face as u8, c.i as u64, c.j as u64);
-                    let surf = WGS84.surface_from_normal(nrm);
-                    if (surf - p0).length() > radius_m {
-                        continue;
-                    }
-                    let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
-                    let h = ground.height(lat.to_degrees(), lon.to_degrees());
-                    let look = look_seed.seed4(&c.key.words(), 0);
-                    let sp = &SPECIES[species as usize];
-                    let u = stw_procgen_core::rand01(look[1]);
-                    let height_m = sp.height_m.0 + (sp.height_m.1 - sp.height_m.0) * u;
-                    out.push(Tree { key: c.key, base: surf + nrm * h, species, height_m, look });
                 }
             }
-        }
-    }
-    out
+            row
+        })
+        .collect();
+    picked
+        .into_par_iter()
+        .filter_map(|(key, ci, cj, species, look)| {
+            let nrm = finest_to_normal(face as u8, ci as u64, cj as u64);
+            let surf = WGS84.surface_from_normal(nrm);
+            if (surf - p0).length() > radius_m {
+                return None;
+            }
+            let (lat, lon) = stw_planet_shape::ellipsoid::geodetic_from_normal(nrm);
+            let h = ground.height(lat.to_degrees(), lon.to_degrees());
+            let sp = &SPECIES[species as usize];
+            let u = stw_procgen_core::rand01(look[1]);
+            let height_m = sp.height_m.0 + (sp.height_m.1 - sp.height_m.0) * u;
+            Some(Tree { key, base: surf + nrm * h, species, height_m, look })
+        })
+        .collect()
 }

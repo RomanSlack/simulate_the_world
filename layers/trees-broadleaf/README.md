@@ -13,9 +13,9 @@ Deciduous broadleaf trees as individual plants: Fremont and narrowleaf cottonwoo
 
 | | Fremont cottonwood | Narrowleaf cottonwood | Box elder | Peachleaf willow | Gambel oak (Wasatch) |
 |---|---|---|---|---|---|
-| Height | 12 to 25 m | 10 to 18 m | 8 to 15 m | 6 to 12 m | 3 to 7 m (to 10) |
-| Crown | broad, open, flat topped, width about height | narrow, ascending branches, width about half the height | broad, irregular, rounded | irregular rounded, drooping twigs | dense rounded |
-| Stem | one short massive trunk forking low into 2 to 4 limbs | single, slender | short, often divided near the ground | 1 to 4 leaning stems | crooked, clonal stems |
+| Height | 12 to 25 m | 10 to 18 m | 8 to 15 m | 6 to 12 m | 2 to 5 m in thickets (to 10 in ravines) |
+| Crown | broad, open, flat topped, width about height | narrow, ascending branches, width about half the height | broad, irregular, rounded | irregular rounded, drooping twigs | clonal mottes: dense, foliage from near the ground, open grass between clumps |
+| Stem | one short massive trunk forking low into 2 to 4 limbs | single, slender | short, often divided near the ground | 1 to 4 leaning stems | many crooked ramets from one root system |
 | Leaf | deltoid, coarse teeth, 5 to 7 cm, bright yellow-green, glossy | lanceolate 5 to 10 x 1 to 2.5 cm | pinnate, 3 to 7 ovate leaflets | lanceolate 5 to 12 cm, pale below | deeply lobed 7 to 15 cm, dark glossy |
 | Bark | thick, deep furrows, grey | smooth grey-green, furrowed at the base | light grey-brown, shallow furrows | brown-grey, furrowed | grey, rough, scaly |
 

@@ -44,6 +44,9 @@ pub struct Species {
     pub fork: f32,
     /// Stems from the ground (min, max): multi-stemmed willow and box elder.
     pub stems: (u32, u32),
+    /// Radius over which stems rise, over the crown radius (clonal ramets spread through
+    /// the clump); 0: stems share one root collar.
+    pub stem_spread: f32,
     /// Scaffold limbs at the fork (min, max).
     pub scaffolds: (u32, u32),
     /// Scaffold angle from vertical (deg).
@@ -109,6 +112,7 @@ pub const SPECIES: [Species; 5] = [
         crown_top_exp: 3.0,
         fork: 0.22,
         stems: (1, 1),
+        stem_spread: 0.0,
         scaffolds: (2, 4),
         scaffold_deg: 38.0,
         child_deg: 42.0,
@@ -137,6 +141,7 @@ pub const SPECIES: [Species; 5] = [
         crown_top_exp: 2.0,
         fork: 0.35,
         stems: (1, 1),
+        stem_spread: 0.0,
         scaffolds: (3, 5),
         scaffold_deg: 24.0,
         child_deg: 35.0,
@@ -165,6 +170,7 @@ pub const SPECIES: [Species; 5] = [
         crown_top_exp: 2.2,
         fork: 0.15,
         stems: (1, 3),
+        stem_spread: 0.0,
         scaffolds: (2, 4),
         scaffold_deg: 42.0,
         child_deg: 45.0,
@@ -193,6 +199,7 @@ pub const SPECIES: [Species; 5] = [
         crown_top_exp: 2.0,
         fork: 0.12,
         stems: (2, 4),
+        stem_spread: 0.0,
         scaffolds: (2, 3),
         scaffold_deg: 30.0,
         child_deg: 38.0,
@@ -209,26 +216,31 @@ pub const SPECIES: [Species; 5] = [
         bark: [0.17, 0.14, 0.11],
         furrow: 0.8,
     },
-    // Quercus gambelii on the Wasatch Front: 3 to 7 m clonal stems (to 10 m), crooked
-    // trunks, dense rounded crowns; deeply lobed leaves 7 to 15 cm, dark glossy green;
-    // bark grey, rough and scaly.
+    // Quercus gambelii on the Wasatch Front: clonal thickets (mottes) of many crooked
+    // ramets, 2 to 5 m on foothill sites (to 10 m in ravines), foliage from near the
+    // ground, dense rounded tops; open grass between the mottes. Leaves deeply lobed, 7
+    // to 15 cm, dark glossy green; bark grey, rough and scaly. One archetype is a piece
+    // of a motte (a few metres across); genets in place.rs clump them.
+    // Sources: Harper et al. 1985 (Gambel oak ecology, USDA FS GTR INT-179); Fire
+    // Effects Information System, Quercus gambelii (Simonin 2000).
     Species {
         name: "Gambel oak",
         symbol: "QUGA",
-        height_m: (3.0, 7.0),
-        crown_w_over_h: 0.8,
-        crown_base: 0.25,
-        crown_top_exp: 2.0,
-        fork: 0.3,
-        stems: (1, 2),
-        scaffolds: (2, 4),
-        scaffold_deg: 40.0,
+        height_m: (2.0, 5.0),
+        crown_w_over_h: 1.3,
+        crown_base: 0.1,
+        crown_top_exp: 2.6,
+        fork: 0.35,
+        stems: (5, 12),
+        stem_spread: 0.55,
+        scaffolds: (1, 3),
+        scaffold_deg: 30.0,
         child_deg: 45.0,
         children: 4,
         levels: 2,
         droop: 0.0,
-        dbh_over_h: 0.035,
-        crown_lai: 3.2,
+        dbh_over_h: 0.05,
+        crown_lai: 3.5,
         card_m: 0.45,
         leaf: LeafShape::Lobed,
         leaf_len: 0.24,

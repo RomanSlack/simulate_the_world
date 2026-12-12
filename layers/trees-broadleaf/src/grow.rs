@@ -222,7 +222,8 @@ pub fn grow(species: u8, variant: u32, height_m: f32) -> Archetype {
         let lean = if stems > 1 { rng.range(0.15, 0.4) } else { rng.range(0.0, 0.08) };
         let az = (s as f32 + rng.range(-0.3, 0.3)) * std::f32::consts::TAU / stems as f32;
         let dir = Vec3::new(lean * az.cos(), lean * az.sin(), 1.0).normalize();
-        let start = Vec3::new(0.15 * az.cos(), 0.15 * az.sin(), -0.3) * (stems > 1) as u32 as f32;
+        let rs = if sp.stem_spread > 0.0 { sp.stem_spread * env.rxy * rng.range(0.2, 1.0).sqrt() } else { 0.15 };
+        let start = Vec3::new(rs * az.cos(), rs * az.sin(), -0.3) * (stems > 1) as u32 as f32;
         let len = (fork_h + 0.3) / dir.z;
         let mut b = grow_branch(start, dir, len, r_dbh * 1.25, r_dbh * 0.85, 0, &Species { droop: 0.0, ..*sp }, &mut rng);
         // Butt flare: the first segment widens toward the ground.

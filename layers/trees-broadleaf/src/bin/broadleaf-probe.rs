@@ -33,6 +33,11 @@ fn main() {
     for (d, az, s, h) in near.iter().take(25) {
         println!("{d:7.1} m az {az:5.1}  {:22} {h:5.1} m", SPECIES[*s as usize].name);
     }
+    // Nearest riparian trees (species 0 to 3), for picking a creek standpoint.
+    for (d, az, s, h) in near.iter().filter(|t| t.2 < 4).take(8) {
+        let (e, n) = (d * az.to_radians().sin(), d * az.to_radians().cos());
+        println!("riparian {d:7.1} m az {az:5.1}  at {:.6},{:.6}  {:22} {h:5.1} m", lat + n / 111_000.0, lon + e / (111_000.0 * lat.to_radians().cos()), SPECIES[*s as usize].name);
+    }
     let inview = near.iter().filter(|t| (t.1 - 156.0).abs() < 33.0).count();
     println!("{inview} trees within heading 156 +- 33 deg");
 }
