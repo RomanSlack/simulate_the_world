@@ -23,24 +23,65 @@ def gnoise(x,y,s):
         v.append(np.cos(a)*(fx-ox)+np.sin(a)*(fy-oy))
     va,vb,vc,vd=v
     return va+ux*(vb-va)+uy*(vc-va)+ux*uy*(va-vb-vc+vd)
-def h01(k,seed=53): return (hash3(k,0,seed)&0xffff)/65536
-P=dict(H=0.5, TAIL=0.9, CORE_LO=0.75, CORE_M=0.5, STREAK=(1.2,0.2), SGAIN=1.8, RIFFLE=0.5)
-def field(chain_s, across, L, d_mean, hw, I, p=P, tau=0.0, u_mean=1.4):
-    kc=chain_s/L; k=np.floor(kc); u=kc-k
-    jk=0.2+0.6*h01(k.astype(np.int64)); jp=0.2+0.6*h01(k.astype(np.int64)-1); jn=0.2+0.6*h01(k.astype(np.int64)+1)
-    x=np.where(u>=jk,(u-jk)*L,(u+1-jp)*L); xn=np.where(u>=jk,(u-1-jn)*L,(u-jk)*L)
-    Lr=4.7*p['H']; Lt=6*(d_mean+p['H'])
-    core=np.maximum(np.exp(-2*(x/Lr)**2), np.clip((xn+0.4)/0.4,0,1)**2*(3-2*np.clip((xn+0.4)/0.4,0,1)))
-    tail=np.exp(-x/Lt)
-    m=np.clip(0.5+p['SGAIN']*gnoise((chain_s-u_mean*tau)/p['STREAK'][0], across/p['STREAK'][1], 61),0,1)
-    lat=1-0.5*np.clip((np.abs(across)/hw-0.6)/0.4,0,1)
-    a=np.clip(I*(core*(p['CORE_LO']+p['CORE_M']*m)+p['TAIL']*tail*2*m)*lat,0,1)
-    Pbar=(0.6267*Lr+p['TAIL']*Lt*(1-np.exp(-L/Lt)))/L
-    return a, Pbar, lat
-if __name__=='__main__':
-    for name,L,d,hw,I in [('BCC step-pool eD0.79',8.7,0.53,4.35,0.85),('step-pool low eD0.3',8.7,0.4,4.35,0.5),('pool-riffle valley',6*6,0.6,3,0.5*0.1)]:
-        s=np.random.default_rng(0).uniform(0,3000,400000); n=np.random.default_rng(1).uniform(-hw,hw,400000)
-        a,Pbar,lat=field(s,n,L,d,hw,I)
-        alb=0.05+(0.5-0.05)*a
-        far = 2 * (1 - np.exp(-0.5 * I * Pbar * lat)).mean()
-        print(name, 'far fit', round(float(far), 3), 'full(a>0.7)', round((a > 0.7).mean(), 3), 'ww(a>0.15)', round((a > 0.15).mean(), 3), 'mean a', round(a.mean(), 3), 'albedo', round(alb.mean(), 3))
+def h01(k, seed=53):
+    return (hash3(k, 0, seed) & 0xffff) / 65536
+
+
+TQ = [(0.0, 0.69), (0.02, 0.4315), (0.05, 0.3624), (0.1, 0.2869), (0.2, 0.1881), (0.3, 0.1221), (0.5, 0.0)]
+
+
+def foam_threshold(f):
+    g = np.minimum(f, 1 - f)
+    t = np.interp(g, [q[0] for q in TQ], [q[1] for q in TQ])
+    return np.where(f < 0.5, t, -t)
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+P = dict(H=0.5, TAIL=0.65, CORE_LO=0.75, FAR_C=2.0, CORE_MEAN=0.6267)
+
+
+def field(chain_s, across, L, d_mean, hw, I, p=P):
+    """river_aeration near field (no advection: one streak phase) and the far-field value."""
+    H = p['H']; Lr = 4.7 * H; Lt = 6 * (d_mean + H)
+    lat = 1 - 0.5 * smoothstep(0.6, 1.0, np.abs(across) / hw)
+    step_cyc = chain_s / L
+    g = gnoise(across / 2.0, step_cyc / 0.7, 71)
+    kc = step_cyc + 0.15 * g
+    k = np.floor(kc); u = kc - k; ki = k.astype(np.int64)
+    jk = 0.2 + 0.6 * h01(ki); jp = 0.2 + 0.6 * h01(ki - 1); jn = 0.2 + 0.6 * h01(ki + 1)
+    x = np.where(u >= jk, (u - jk) * L, (u + 1 - jp) * L)
+    xn = np.where(u >= jk, (u - 1 - jn) * L, (u - jk) * L)
+    patch = np.clip(0.5 + 2.0 * gnoise(across / 1.5, kc / 0.7, 73), 0, 1)
+    core = np.maximum(np.exp(-2 * (x / Lr) ** 2), smoothstep(-0.4, 0.0, xn)) * (p['CORE_LO'] + 0.5 * patch)
+    pf = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat, 0, 1)
+    th = foam_threshold(pf)
+    n = gnoise(chain_s / 1.2, across / 0.2, 61)
+    streak = smoothstep(th - 0.08, th + 0.08, n)
+    dense = np.clip(I * core * lat, 0, 1)
+    a = 1 - (1 - dense) * (1 - streak)
+    pbar = (p['CORE_MEAN'] * Lr + p['TAIL'] * Lt * (1 - np.exp(-L / Lt))) / L
+    far = np.clip(p['FAR_C'] * (1 - np.exp(-I * pbar * lat / p['FAR_C'])), 0, 1)
+    return a, far
+
+
+CASES = [('BCC canyon mouth, step-pool, eD 0.79', 8.7, 0.53, 4.35, 0.85),
+         ('step-pool low flow, eD 0.3', 8.7, 0.4, 4.35, 0.5),
+         ('valley pool-riffle', 36, 0.6, 3, 0.05)]
+
+
+def stats(p=P, n=300000):
+    out = []
+    for name, L, d, hw, I in CASES:
+        s = np.random.default_rng(0).uniform(0, 3000, n); a_ = np.random.default_rng(1).uniform(-hw, hw, n)
+        a, far = field(s, a_, L, d, hw, I, p)
+        out.append((name, float((a > 0.7).mean()), float((a > 0.15).mean()), float(a.mean()), float(0.05 + 0.45 * a.mean()), float(far.mean())))
+    return out
+
+
+if __name__ == '__main__':
+    for r in stats():
+        print('%s: white(a>0.7) %.3f  any(a>0.15) %.3f  mean a %.3f  albedo %.3f  far a %.3f' % r)

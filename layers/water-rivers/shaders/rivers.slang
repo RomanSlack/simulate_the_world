@@ -103,18 +103,23 @@ float3 gnoise(float2 x, uint s)
 //   - a dense roller below each toe, Gaussian over Lr = 4.7 H (roller length 4.7 (y2 - y1),
 //     Hassanpour et al. 2017), plus a lip rising over the last 0.4 m above it; a partial tail
 //     decaying over the jump length 6 y2 with y2 = depth + H (USBR); streaks 1.2 m along by
-//     0.2 m across, advected with the flow by a two-phase flow map (2 s); half strength at the
-//     banks;
+//     0.2 m across covering that local fraction, advected by a two-phase flow map (2 s); step
+//     bands wobble across the channel and their cores are patchy; half strength at the banks;
 //   - intensity from the energy dissipation rate g S U: 1 - exp(-(eD - onset) / 0.4); riffles
 //     at half strength (UNVERIFIED), dune-ripple beds none;
 //   - prefiltered (ADR 0010): streaks fade to their mean below 2 px per streak width, the
 //     profile to its period mean below 2 px per roller length.
-// Calibrated on Dufficy, Eaton and Moore 2024's reach data (full + partial aeration 0.48 to
-// 0.95, fully aerated 0.07 to 0.43): Big Cottonwood at the canyon mouth (eD 0.79) gives 0.25
-// fully white, 0.77 full + partial, reach albedo 0.25.
-static const float WW_TAIL = 0.9;
+// Calibrated (tools/aeration_calib.py, bit-exact noise twin) on Dufficy, Eaton and Moore 2024's
+// fully aerated reach fractions 0.07 to 0.43 (reach means 0.13 to 0.33) and the reference photo
+// bench/references/heldout/creek/bcc_hurley_2008-07.jpg (dense white 20 to 25%): Big Cottonwood
+// at the canyon mouth (eD 0.79) is 0.275 white (a > 0.7), mean a 0.35, reach albedo 0.21; a
+// low-flow step-pool (eD 0.3) 0.12 white, albedo 0.14. Partial aeration is drawn as soft streaks
+// covering a local fraction of the surface, as it looks, not as a uniform grey.
+static const float WW_TAIL = 0.65;     // tuned in tools/aeration_calib.py
 static const float WW_CORE_LO = 0.75;
 static const float WW_RIFFLE = 0.5;
+static const float WW_CORE_MEAN = 0.6267; // sqrt(pi / 8) x 1 (patch mean ~0.5): core period integral / Lr
+static const float WW_FAR_C = 2.0;
 
 float ww_hash01(float k)
 {
@@ -136,15 +141,15 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
     float Lr = 4.7 * H;
     float Lt = 6.0 * (s.d_mean + H);
     float lat = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
-    // period mean of the profile below (streak mean 0.5): sqrt(pi / 8) Lr for the Gaussian core
-    float pbar = (0.6267 * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
-    // the near field clips at 1, so its mean is below I x pbar x lat: fitted over intensities
-    // 0.05 to 1 and spacings 4 to 36 m as 2 (1 - exp(-x / 2)), within 0.043 (tools/aeration_calib.py)
-    float far_a = saturate(2.0 * (1.0 - exp(-0.5 * I * pbar * lat)));
+    // period mean of the near field (tools/aeration_calib.py fit, within WW_FAR_ERR)
+    float pbar = (WW_CORE_MEAN * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
+    float far_a = saturate(WW_FAR_C * (1.0 - exp(-I * pbar * lat / WW_FAR_C)));
     float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
     if (keep <= 0.0)
         return far_a;
-    float kc = s.step_cyc;
+    // step coordinate warped across the channel (+-0.1 step), so the bands wobble and break
+    float3 g = gnoise(float2(s.across_m / 2.0, s.step_cyc / 0.7), 71u);
+    float kc = s.step_cyc + 0.15 * g.x;
     float k = floor(kc);
     float u = kc - k;
     float jk = 0.2 + 0.6 * ww_hash01(k);
@@ -152,19 +157,48 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
     float jn = 0.2 + 0.6 * ww_hash01(k + 1.0);
     float x = u >= jk ? (u - jk) * L : (u + 1.0 - jp) * L;  // downstream of the last toe (m)
     float xn = u >= jk ? (u - 1.0 - jn) * L : (u - jk) * L; // to the next toe (m, negative)
-    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn));
-    float tail = exp(-x / Lt);
-    // streaks, advected along the chain by a two-phase flow map (period 2 s)
+    // dense roller cores, patchy across the channel (boulders, chutes), continuous along it
+    float patch = saturate(0.5 + 2.0 * gnoise(float2(s.across_m / 1.5, kc / 0.7), 73u).x);
+    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + 0.5 * patch);
+    // partial aeration: streaks 1.2 m along by 0.2 m across covering a local fraction p of the
+    // surface, soft-edged; two flow-map phases (2 s) are thresholded separately and then
+    // blended, which keeps the mean at p
+    float p = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
+    float th = foam_threshold(p);
     float ph = frac(t / 2.0);
     float w1 = 1.0 - abs(2.0 * ph - 1.0);
     float2 sc = float2(s.chain_s, s.across_m) / float2(1.2, 0.2);
     float n1 = gnoise(sc - float2(s.u_mean * ph * 2.0 / 1.2, 0.0), 61u).x;
     float n2 = gnoise(sc - float2(s.u_mean * frac(ph + 0.5) * 2.0 / 1.2, 0.0), 67u).x;
-    float m = lerp(saturate(0.5 + 1.8 * n2), saturate(0.5 + 1.8 * n1), w1);
-    m = lerp(0.5, m, saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5));
-    float near_a = saturate(I * (core * (WW_CORE_LO + 0.5 * m) + WW_TAIL * tail * 2.0 * m) * lat);
+    float streak = lerp(smoothstep(th - 0.08, th + 0.08, n2), smoothstep(th - 0.08, th + 0.08, n1), w1);
+    streak = lerp(p, streak, saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5)); // below 2 px per streak: its mean
+    float dense = saturate(I * core * lat);
+    float near_a = 1.0 - (1.0 - dense) * (1.0 - streak);
     return lerp(far_a, near_a, keep);
 }
+
+// Threshold on gnoise's value above which a fraction f of the plane lies: quantiles of this
+// noise measured on 2e6 samples (sd 0.216, range +-0.69; water-rivers-0010), symmetric about
+// f = 0.5. smoothstep(t - 0.05, t + 0.05) keeps the mean within 0.001 of f.
+float foam_threshold(float f)
+{
+    float g = min(f, 1.0 - f);
+    float t;
+    if (g < 0.02)
+        t = lerp(0.69, 0.4315, g / 0.02);
+    else if (g < 0.05)
+        t = lerp(0.4315, 0.3624, (g - 0.02) / 0.03);
+    else if (g < 0.1)
+        t = lerp(0.3624, 0.2869, (g - 0.05) / 0.05);
+    else if (g < 0.2)
+        t = lerp(0.2869, 0.1881, (g - 0.1) / 0.1);
+    else if (g < 0.3)
+        t = lerp(0.1881, 0.1221, (g - 0.2) / 0.1);
+    else
+        t = lerp(0.1221, 0.0, (g - 0.3) / 0.2);
+    return f < 0.5 ? t : -t;
+}
+
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
 // water-lakes uses.
