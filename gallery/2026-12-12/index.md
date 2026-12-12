@@ -24,3 +24,4 @@
 - `lakes-0003-dive-2000-ab.jpg`: same, Dive frame 2000: Great Salt Lake (left edge) and Utah Lake (right) with sky reflection and Lee 1999 upwelling from the measured IOP sets.
 - `lakes-0003-dive-2200-tarn-ab.jpg`: same, Dive frame 2200: the debug view marks the Lake Blanche tarn (18,800 m2, lidar-detected) in the Wasatch; at this range it is a few pixels and blends in.
 - `lakes-0003-ensign-bench-ab.jpg`: same, `--stand` at Ensign Peak bench looking WNW, horizon strip: the lake at 25 to 60 km at grazing angle reflects the horizon sky (on), vs the terrain stand-in's flat blue (off).
+- 1250-lead-lakes-orbit1800-before-after.jpg: LIVE ENGINE (L40S), orbit frame 1800, main before (top) vs after water-lakes-0003 (bottom): Great Salt Lake at its natural 4,207 ft extent, Utah Lake now water. Utah Lake colour is too dark (follow-up).
