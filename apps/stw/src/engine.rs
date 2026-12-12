@@ -545,6 +545,8 @@ impl Engine {
             .unwrap_or_default();
         // Near conifers (trees-conifer-0020, ADR 0026): the stand's mixed-conifer and spruce-fir
         // crowns inside about 1 km, drawn by trees-broadleaf's instancing pass.
+        // The near conifers' applied placement, from trees-broadleaf to the stand (ADR 0026).
+        let hand_slot: stw_trees_conifer_stand::pass::HandoverSlot = Default::default();
         let near_conifers = match (&forest_field, d.trees) {
             (Some(field), true) => {
                 let (octaves, crown_seed) = stw_trees_conifer_stand::pass::seeds();
@@ -571,7 +573,11 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
             let t = terrain.clone();
             let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
-            let extra = near_conifers.clone().map(|p| p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m()));
+            let extra = near_conifers.clone().map(|p| {
+                let mut x = p.extra_trees(stw_trees_conifer_stand::near::PLACE_RADIUS_M, stw_trees_conifer_stand::pass::handover_m());
+                x.applied = Some(stw_trees_conifer_stand::pass::handover_applied(hand_slot.clone()));
+                x
+            });
             let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground, extra);
             graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
             Some(tb)
@@ -656,11 +662,8 @@ impl Engine {
         });
         let forest = if let Some(field) = forest_field {
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some());
-            if let Some(p) = near_conifers.clone() {
-                s.debug_crowns = Some(Box::new(move |c| {
-                    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(c);
-                    p.crowns(lat.to_degrees(), lon.to_degrees(), stw_trees_conifer_stand::pass::HANDOVER_M[0] + 100.0).iter().map(|k| k.cell).collect()
-                }));
+            if near_conifers.is_some() {
+                s.handover = Some(hand_slot.clone());
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             Some(s)

@@ -5,6 +5,7 @@
 //! no field data, or inside the near fade). The material resolve mixes it over its own result.
 
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec3, Mat4};
@@ -85,8 +86,21 @@ struct Shared {
     height: u32,
 }
 
-/// Crown cells of the near placement around a camera (ECEF), for debug 16 to 18.
-pub type DebugCrownsFn = Box<dyn Fn(DVec3) -> Vec<[i32; 3]>>;
+/// The near placement trees-broadleaf draws from this frame on: (centre lat deg, lon deg,
+/// radius m, crown cells). Written by [`handover_applied`]'s callback, taken by
+/// [`Stand::set_frame`].
+pub type HandoverSlot = Arc<Mutex<Option<(f64, f64, f64, Vec<[i32; 3]>)>>>;
+
+/// trees-broadleaf's applied-placement callback (ADR 0026) feeding `slot`: crown cells from
+/// the stem bases (a base is (cell + jitter) x cell size with jitter in [0, 1), so the floor
+/// of base / cell size is the cell, exactly in f64).
+pub fn handover_applied(slot: HandoverSlot) -> stw_trees_broadleaf::pass::ExtAppliedFn {
+    Arc::new(move |lat, lon, radius, trees: &[stw_trees_broadleaf::pass::ExtTree]| {
+        let cm = CROWN_CELL_M as f64;
+        let cells = trees.iter().map(|t| [(t.base.x / cm).floor() as i32, (t.base.y / cm).floor() as i32, (t.base.z / cm).floor() as i32]).collect();
+        *slot.lock().unwrap() = Some((lat, lon, radius, cells));
+    })
+}
 
 pub struct Stand {
     shared: Rc<Shared>,
@@ -105,10 +119,12 @@ pub struct Stand {
     /// Clump edge half-width ([`EDGE_HALF_WIDTH`], `STW_STAND_EDGE` overrides).
     edge: f32,
     instances: bool,
-    /// Debug 16 to 18 (mask measurement, trees-conifer-0020): the near placement's crown cells
-    /// around a camera (ECEF), uploaded once to compare existence with the stand's.
-    pub debug_crowns: Option<DebugCrownsFn>,
-    debug_uploaded: bool,
+    /// The near conifers' applied placement (trees-conifer-0020): inside the handover's outer
+    /// distance the stand keeps exactly these crowns (rule 3: the existence decision is the
+    /// CPU's, made once from data at the crown, not from per-pixel screen statistics).
+    pub handover: Option<HandoverSlot>,
+    /// Centre (lat, lon radians) and radius (m) of the uploaded crown table.
+    table: Option<(f64, f64, f64)>,
 }
 
 fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
@@ -286,12 +302,12 @@ impl Stand {
         graph.import_texture(FOREST_SURFACE, out);
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0), env("STW_STAND_DEBUG_THR").unwrap_or(0.0)];
-        let cells = storage(gpu, "trees_conifer.stand.debug_cells", bytemuck::cast_slice(&vec![[0u32, 0, 0, u32::MAX]; if debug[0] >= 16.0 { DEBUG_CELLS } else { 1 }]));
+        let cells = storage(gpu, "trees_conifer.stand.hand_cells", bytemuck::cast_slice(&vec![[0u32, 0, 0, u32::MAX]; if instances { HAND_CELLS } else { 1 }]));
         let shared = Rc::new(Shared { pipeline, uniforms, forms, cells, eco, width, height });
         graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
         let (octaves, crown_seed) = seeds();
         let (topo, edge) = topo_edge();
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, debug_crowns: None, debug_uploaded: false }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge, instances, handover: None, table: None }
     }
 
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &StandFrameInput) {
@@ -309,7 +325,10 @@ impl Stand {
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
-        u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
+        // The table decides existence out to the outer handover distance
+        // (`STW_CONIFER_TABLE_M` overrides, for calibration renders with the handover moved).
+        let table_m = std::env::var("STW_CONIFER_TABLE_M").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(handover_m()[0]);
+        u.shape = [self.edge, MAX_CLUMP_COVER, table_m as f32, CROWN_SKY];
         u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
         u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
@@ -317,20 +336,21 @@ impl Stand {
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], self.debug[3]];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         let h = handover_m();
-        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, (DEBUG_CELLS - 1) as f32];
+        if let Some((lat, lon, radius, cells)) = self.handover.as_ref().and_then(|slot| slot.lock().unwrap().take()) {
+            gpu.queue.write_buffer(&self.shared.cells, 0, bytemuck::cast_slice(&hand_cell_table(&cells)));
+            self.table = Some((lat.to_radians(), lon.to_radians(), radius));
+        }
+        // The table decides only while it holds every crown within the outer distance of the
+        // camera (the first placement covers less): the centre at the camera's height, 50 m
+        // margin.
+        let (_, _, ch) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let covered = self.table.is_some_and(|(la, lo, r)| (f.camera_ecef - stw_planet_shape::geodetic_to_ecef(la, lo, ch)).length() + table_m + 50.0 <= r);
+        u.hand = [h[0] as f32, h[1] as f32, self.instances as u32 as f32, if covered { (HAND_CELLS - 1) as f32 } else { 0.0 }];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
         }
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
-        if self.debug[0] >= 16.0 && !self.debug_uploaded {
-            if let Some(place) = &self.debug_crowns {
-                let cells = place(f.camera_ecef);
-                gpu.queue.write_buffer(&self.shared.cells, 0, bytemuck::cast_slice(&debug_cell_table(&cells)));
-                eprintln!("trees-conifer stand: debug {} compares {} near crowns", self.debug[0], cells.len());
-            }
-            self.debug_uploaded = true;
-        }
     }
 }
 
@@ -385,19 +405,23 @@ impl Pass for StandPass {
     }
 }
 
-/// Slots of the debug crown-cell table (open addressing, power of two).
-pub const DEBUG_CELLS: usize = 1 << 21;
+/// Slots of the handover crown-cell table (open addressing, power of two; 4 MB). Holds up to
+/// half as many cells (the near placement within 1450 m is about 25k to 60k crowns).
+pub const HAND_CELLS: usize = 1 << 18;
 
-/// Open-addressing table of crown cells for debug 16 to 18: slot from the cells' pcg3d hash,
-/// linear probing; (x, y, z, 1) per cell, w = u32::MAX empty. Twin of `debug_has_cell` in
+/// Open-addressing table of crown cells: slot from the cells' pcg3d hash, linear probing;
+/// (x, y, z, 1) per cell, w = u32::MAX empty. Twin of `hand_has_cell` in
 /// `shaders/stand.slang`.
-pub fn debug_cell_table(cells: &[[i32; 3]]) -> Vec<[u32; 4]> {
-    let mut t = vec![[0u32, 0, 0, u32::MAX]; DEBUG_CELLS];
-    for c in cells.iter().take(DEBUG_CELLS / 2) {
+pub fn hand_cell_table(cells: &[[i32; 3]]) -> Vec<[u32; 4]> {
+    let mut t = vec![[0u32, 0, 0, u32::MAX]; HAND_CELLS];
+    if cells.len() > HAND_CELLS / 2 {
+        eprintln!("trees-conifer stand: {} near crowns, table keeps {}", cells.len(), HAND_CELLS / 2);
+    }
+    for c in cells.iter().take(HAND_CELLS / 2) {
         let h = stw_procgen_core::noise::pcg3d([c[0] as u32, c[1] as u32, c[2] as u32]);
-        let mut k = h[0] as usize & (DEBUG_CELLS - 1);
+        let mut k = h[0] as usize & (HAND_CELLS - 1);
         while t[k][3] != u32::MAX {
-            k = (k + 1) & (DEBUG_CELLS - 1);
+            k = (k + 1) & (HAND_CELLS - 1);
         }
         t[k] = [c[0] as u32, c[1] as u32, c[2] as u32, 1];
     }

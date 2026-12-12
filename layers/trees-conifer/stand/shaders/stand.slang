@@ -37,7 +37,7 @@ struct StandFrame
     float4 sky_w;           // rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce
     float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
-    float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: unused, w: crown sky visibility
+    float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: distance (m) within which the near placement's table decides crown existence, w: crown sky visibility
     float4 limits;          // x, y: ground reflectance min, max; z, w: view-mean factor bounds
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
@@ -58,8 +58,8 @@ struct StandFrame
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
 [[vk::binding(7, 0)]] StructuredBuffer<uint4> debug_cells; // debug 16 to 18: the near placement's crown cells (src/pass.rs debug_cell_table)
 
-// CPU twin: `debug_cell_table` in src/pass.rs.
-bool debug_has_cell(int3 c)
+// CPU twin: `hand_cell_table` in src/pass.rs. The near conifers trees-broadleaf draws now.
+bool hand_has_cell(int3 c)
 {
     uint mask = uint(F.hand.w);
     uint k = pcg3d(asuint(c)).x & mask;
@@ -305,6 +305,12 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
         float3 ob = o - a * oa;
         float e = ((oa * cosa) * (oa * cosa) + dot(ob, ob)) / max(rho * rho, 1e-6);
         bool exists = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm;
+        // Inside the handover's outer distance the near placement decides (rule 3: from data
+        // at the crown, once, on the CPU), so the stand keeps exactly the crowns the instances
+        // hand over. F.hand.w: table mask, 0 while it does not cover the outer distance.
+        bool tabled = hand > 0.5 && F.hand.w > 0.5 && length(pt + q) <= F.shape.z;
+        if (tabled)
+            exists = hand_has_cell(cc);
         if (abs(hn) < 0.5 * cell && e < gbest)
         {
             gbest = e;
@@ -312,7 +318,8 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
             r.gcell = cc;
             r.gkeep = exists ? 1.0 : 0.0;
         }
-        if (exists && hand > 0.5)
+        // Debug 16 to 18 measure existence, so without the handover split.
+        if (exists && hand > 0.5 && uint(F.dbg.x) < 16u)
         {
             float tt = saturate((length(pt + q) - F.hand.x) / (F.hand.y - F.hand.x));
             exists = handover_u(h2) >= tt * tt * (3.0 - 2.0 * tt);
@@ -632,11 +639,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         hv.o = float3(0.0, 0.0, 0.0);
                         hv.tint = 1.0;
                         if (!(hand > 0.5 && dist < F.hand.y - 30.0 && uint(F.dbg.x) < 16u))
-                            hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, uint(F.dbg.x) >= 16u ? 0.0 : hand);
+                            hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, hand);
                         float3 lp;
                         crown_px = hv.hit;
                         dgeo = hv.geo;
-                        dcpu = hv.geo > 0.5 && debug_has_cell(hv.gcell) ? 1.0 : 0.0;
+                        dcpu = hv.geo > 0.5 && F.hand.w > 0.5 && hand_has_cell(hv.gcell) ? 1.0 : 0.0;
                         dkeep = hv.gkeep;
                         if (hv.hit > 0.5)
                         {
@@ -671,6 +678,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
                             float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
                             gk = target / max(dot(base, Y), 1e-6);
+                            // Where the near instances draw the crowns (share f of the handover)
+                            // the ground is the plain clump-blend ground: their crowns, not the
+                            // stand's members, make up the pixel mean there.
+                            if (hand > 0.5)
+                            {
+                                float tf = saturate((dist - F.hand.x) / (F.hand.y - F.hand.x));
+                                gk = lerp(gk, 1.0, tf * tf * (3.0 - 2.0 * tf));
+                            }
                             lp = base * clamp(gk, 0.25, 4.0);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
@@ -686,6 +701,19 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 13u) L = (gk >= 0.0 && wc > 0.5 && gk > F.dbg.w) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 14u) L = (crown_px > 0.5 && wc > 0.5) ? float3(1e3, 1e3, 1e3) : float3(0.0, 0.0, 0.0);
                     else if (mode == 19u) L = float3(0.0, 0.0, 0.0); // control for 13, 14, 16 to 18: what stays white is not the stand (sky)
+                    else if (mode >= 20u && mode <= 23u)
+                    {
+                        // Handover-band diagnostics, 6-bit values as bit planes (bits 3 dbg.w to
+                        // 3 dbg.w + 2 in r, g, b): 20 cover, 21 occ, 22 albedo index y over 2
+                        // (pixel_cover's), 23 the band itself (white). CPU side: STW_NEAR_DUMP.
+                        bool band = hand > 0.5 && wc > 0.5 && dist >= F.hand.y && dist <= F.hand.x && rock > 0.5;
+                        float yv = 0.5 * (alb.r * F.unmix.x + alb.g * F.unmix.y);
+                        float q = mode == 20u ? cover : (mode == 21u ? occ : 0.5 * yv);
+                        uint qi = uint(saturate(q) * 63.0 + 0.5);
+                        uint b = uint(F.dbg.w) * 3u;
+                        float3 bits = float3(float((qi >> b) & 1u), float((qi >> (b + 1u)) & 1u), float((qi >> (b + 2u)) & 1u));
+                        L = band ? (mode == 23u ? float3(1e3, 1e3, 1e3) : bits * 1e3) : float3(0.0, 0.0, 0.0);
+                    }
                     else if (mode >= 16u && mode <= 18u)
                     {
                         // Existence of the nearest crown by geometry, in the handover band of the
