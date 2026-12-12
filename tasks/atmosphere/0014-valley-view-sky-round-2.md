@@ -2,7 +2,7 @@
 id: atmosphere-0014
 layer: atmosphere
 title: "Valley View sky round 2: hue, brightness and the measured aerosol phase function"
-status: review
+status: done
 owner: claude-agent-sky8
 branch: atmosphere/0014-valley-view-sky-2
 claimed_at: 2026-12-11
