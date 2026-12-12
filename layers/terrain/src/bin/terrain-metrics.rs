@@ -185,7 +185,14 @@ fn lidar_metric(t: &Terrain, pages: &std::path::Path) -> serde_json::Value {
         let up = normal_from_geodetic(lat.to_radians(), lon.to_radians());
         let slope = n.dot(up).clamp(-1.0, 1.0).acos().to_degrees();
         let d = ht - h;
-        let region = if proj == 2 { "valley_2023_slco" } else { "mountains_2020_ql1" };
+        // project tags of index.json `checkpoints.record` (3 to 5 from pages v4, terrain-0018)
+        let region = match proj {
+            2 => "valley_2023_slco",
+            3 => "2018_central_ql1",
+            4 => "2018_central_ql2",
+            5 => "2023_usfs_r4",
+            _ => "mountains_2020_ql1",
+        };
         let class = if slope < 10.0 { "slope_0_10" } else if slope < 30.0 { "slope_10_30" } else { "slope_30_plus" };
         by.entry("all".into()).or_default().push(d);
         by.entry(region.into()).or_default().push(d);
