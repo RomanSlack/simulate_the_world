@@ -19,6 +19,7 @@ The first engine scorecard (bench-0012, 2026-12-11) found the CPU half of the fr
 - `bench full` (engine, default flags), RTX 4070 SUPER, i7-11700, load average 12 to 40 (owner working, not a clean CPU number: `cpu_loaded`), run-queue wait per frame p50 0 ms, p99 about 1 ms, so the spikes are work, not scheduling.
 - Per band on dive-orbit-to-summit: `terrain_residency` p50 0.002 ms, p99 19 to 26 ms, 22 to 25% of frames over 5 ms. Stress path: same pattern, mean 140 to 240 generated clusters per frame in B3/B4.
 - The 1-in-4 cadence suggests the readback ring (results arrive in batches) rather than generation volume. First suspects: `gs.drain` mapping and copying the readback windows, the eviction loop over the slot window, `make_job`.
+- Valley View `valley-walk` (walking 1.4 m/s at 1.7 m eye height): terrain_residency spikes 55 to 67 ms (739 to 922 clusters generated per batch), CPU p99 51 ms against the profile's 41.7 ms gate.
 - Per-frame breakdown is in every engine run's `out/<run>/frames.jsonl` (`cpu_detail`: path_eval, terrain_prepare, terrain_residency, terrain_select, engine_other, counts).
 
 ## Acceptance

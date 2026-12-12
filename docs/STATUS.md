@@ -29,7 +29,7 @@ What is in it, with cost on the RTX 4070 SUPER (HUD timings, desktop in use; bud
 | Clouds (baked density clipmap) | clouds | about 2.9 ms (1.5 / 0.6) | `--clouds`, off |
 | Ground detail, talus to sand, prefiltered sub-pixel grains, grid traversal | terrain-micro | about 8 ms before traversal; 2.6 ms on L40S after (1.5) | `--micro`, off |
 
-Whole frame on the golden path: p50 1.4 ms, p99 2.4 ms without the flags. The 10 ms p99 gate has not had its exclusive reference run yet.
+Whole frame on the golden path (HUD): p50 1.4 ms, p99 2.4 ms without the flags. First exclusive bench runs on the engine (bench-0012): GPU p99 2.9 ms on the Dive, but the CPU half is 22 ms p99 (terrain residency, terrain-0014), so the 10 ms gate fails on the CPU. Details: bench/README.md "The Dive engine under the bench".
 
 Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-optics, flight-camera are M2. Everything else is M1 or below ([LAYERS.md](../LAYERS.md)).
 
@@ -53,7 +53,7 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 | No flat surfaces (owner rule, AGENTS.md rule 9) | procedural surface detail via a virtual texture cache: lookup + bake within 0.8 ms, pop gate held | ADR 0018 (Proposed), materials-0001, materials-0002 |
 | AI and RTX hardware for more realism from less (owner direction) | first spike: clouds rendered cheap and reconstructed by a small network, measured against the clouds budget | docs/research/08-ai-and-hardware-acceleration-direction.md, tasks/ai/0001 to 0003 |
 | Photoreal colour | camera response matched to real photos, then A/B against reference photos | camera-optics-0003 |
-| The gate | `bench full` on apps/stw with determinism hash, exclusive run on the reference machine | bench / render-core |
+| The gate | First engine scorecards (bench-0012, 4070 SUPER, desktop in use): Dive GPU p99 2.9 ms default, 5.2 with `--clouds`, 11.8 with `--micro` vs 10; **CPU p99 22 to 30 ms vs 10** (terrain residency spikes, terrain-0014). Valley View `valley-walk` GPU p99 3.5 ms (5.0 with clouds) vs 41.7, CPU p99 33 to 51 ms. No run valid yet (`gpu_starved` from the CPU spikes, `cpu_loaded`). CI green: `.github/workflows/ci.yml` | terrain-0014, bench |
 
 ## Lead tooling (outside the repo)
 

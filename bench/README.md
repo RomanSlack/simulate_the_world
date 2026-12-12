@@ -2,7 +2,7 @@
 
 > Location note: per [ARCHITECTURE.md section 10](../docs/ARCHITECTURE.md), the bench is a tool, not a runtime layer, so it lives in `bench/` rather than `layers/bench/`. This README is its layer spec (template: [layers/_TEMPLATE.md](../layers/_TEMPLATE.md)). Bench code, paths, references and budgets are protected (CODEOWNERS, [ADR 0005](../docs/decisions/0005-bench-and-gate.md)).
 
-**Maturity:** M1 (Specced; runner, conditions, golden paths and quick mode implemented on a stand-in scene, bench-0002 to 0004; noise floor, A/B compare and determinism hashes, bench-0005 to 0007)
+**Maturity:** M1 (Specced; runner, conditions, golden paths and quick mode implemented on a stand-in scene, bench-0002 to 0004; noise floor, A/B compare and determinism hashes, bench-0005 to 0007; `quick`/`full` on the live Dive engine and CI, bench-0012)
 **Bands:** all (it measures every band; it renders nothing of its own)
 **Depends on:** `render-core` (headless device, per-pass GPU timestamps, frame timings), `flight-camera` (path format `stw.path/1` and its evaluator), `procgen-core` (determinism hash of node payloads), every layer's published physics tests
 **Depended on by:** every layer (scorecards are how layers reach M3), the merge queue (gate), the owner (gallery contact sheets)
@@ -111,6 +111,69 @@ Every `quick` and `full` run renders the 3 determinism frames of **both** golden
 - **Pinning.** `node_hash_det` was pinned from the reference GPU and reproduced on llvmpipe (`cargo test -p stw-bench --test det`, about 15 s on llvmpipe). A changed generator, path or selection changes it on purpose: rerun `bench det`, check the change is intended, update `paths.toml`. Image hashes: add a `[[pin]]` per (path, GPU, driver) to `image-hashes.toml` from `bench det` output; unpinned GPUs only check render-twice repeatability.
 - `bench det [--software] [--path NAME]` prints the hashes as one JSON line per path without timing anything (wrap reference-GPU runs in `tools/gpu-lock --shared`; for llvmpipe set `VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json` so the NVIDIA driver is not touched).
 - **Unpinned paths next to the golden ones** (not in `paths.toml`, no hashes): `dive-orbit-to-valley-wgs84` (written by `make_paths.py`, render-core-0010) is the golden dive with `planet = "wgs84"` and its target moved onto the real terrain (2,886.32 m ellipsoidal), the Dive app's default; the golden `dive-orbit-to-valley` still names no planet and ends 569 m above the WGS84 terrain. `make_paths.py` regenerates the two golden files byte-identical. `dive-orbit-to-summit` is the lead's hand-made fly-in path. When the bench moves off the stand-in onto real terrain, the WGS84 copy is the candidate to replace the golden dive (with a new `paths_version`).
+
+### The Dive engine under the bench (bench-0012)
+
+`bench quick` and `bench full` now play `apps/stw`'s engine: the same frame graph the window shows (apps/stw is a library, `stw_app`; `bench/src/dive.rs`), rendering offscreen at 1920x1080, uncapped, 6 frames in flight, with the ballast pass, the 100 ms power sampler, warm-up, busy, load and determinism rules above. The app's defaults are used (albedo, placeholders, sun visibility, target 4 px, 256 page uploads per frame) except the HUD, which is off. `--clouds` and `--micro` pass through to the engine. `--standin` keeps the old stand-in runs; `bench compare`, `serve`, `idle-detect` and `det` still use the stand-in (follow-up).
+
+```sh
+CARGO_BUILD_JOBS=4 nice -n 19 cargo build --release -p stw-bench
+tools/gpu-lock nice -n 19 target/release/bench quick                  # stress-glo30 stress x2 after warm + approach, ~35 s
+tools/gpu-lock nice -n 19 target/release/bench full                   # dive-orbit-to-summit, stress-glo30, valley-walk
+tools/gpu-lock nice -n 19 target/release/bench full --clouds          # or --micro
+tools/gpu-lock nice -n 19 target/release/bench full --path valley-walk  # Valley View profile only (gate 41.7 ms)
+target/release/bench bake-walk                                        # regenerate bench/paths/valley-walk.path.toml
+target/release/bench poses                                            # pose hashes, stand-in and engine paths
+```
+
+- **Paths** (`bench/paths/engine.toml`): `dive-orbit-to-summit` (the Dive as the owner flies it, 5,000 scored frames, B0 to B5), `stress-1000mph-100m-glo30` (approach, stress, exit; quick scores the stress segment twice after playing warm and approach unscored, so terrain streams in as in flight), `valley-walk` (ADR 0019 Valley View profile: 100 m walk at 1.4 m/s from 40.701214 N 111.858794 W along heading 156, eye 1.7 m, pitch 2, fov_y 40, pans +-60 deg, 2012-06-25 21:00 UTC; written by `bench bake-walk` from terrain's `height_at` level 32). Each path carries its own gate: 10.0 ms (Dive, ADR 0005) or 41.7 ms (Valley View, ADR 0019); the exit code checks each path against its own gate.
+- **CPU half** of an engine frame: path evaluation with the terrain distance query, `Engine::render`'s work before submit (`engine_cpu_ms`) and render-core's record plus submit. Not counted: the pacing wait and the bookkeeping after submit. Each frame in `frames.jsonl` carries `cpu_detail` (path_eval, terrain_prepare, terrain_residency, terrain_select, engine_other, counts of generated clusters and page uploads) and `sched_wait_ms` (run-queue wait of the main thread from `/proc/thread-self/schedstat`), so a CPU spike can be told apart from a busy machine.
+- **Determinism** per engine path: the pose hash over the determinism frames (CPU, pinned in engine.toml, every machine), and the GPU terrain selection read back after holding each determinism pose for 60 frames, twice (the second pass after visiting the others): the desired-leaf hash must repeat (gated); the drawn-cluster hash is recorded (it depends on residency and did not repeat on valley-walk with `--micro`). No image hash yet: the engine's exposure adapts with history, so a still is only repeatable after it converges (follow-up: hash `vis.depth`).
+- **Budget table**: the scorecard's `perf.groups` lists every timing group with p50/p95/p99 over all frames, the worst band's p99, and its budget line from the app's HUD table (`engine::group_budget`). Per band, `perf.paths.<p>.bands.<B>.passes_ms` has the same.
+- **Desktop**: `conditions.desktop.in_use` now comes from GNOME's idle monitor (open question 12, engine runs only).
+
+#### First engine scorecards (2026-12-11, RTX 4070 SUPER, desktop in use)
+
+Exclusive `tools/gpu-lock` runs, clocks 2,715 to 2,835 MHz at P0 in every run (`clock_ok`), load average 8 to 40 (the owner was working: `cpu_loaded`, so the CPU numbers are not valid for the gate under rule 6), the owner's Blender holding a compute context in some runs (`other_gpu_compute`). **Every run is invalid for the gate as `gpu_starved`** (busy 0.62 to 0.94): the engine's own CPU spikes (below) leave the GPU idle; the clock check passed throughout, so the GPU numbers are at full clock. Run ids in `bench/experiments.jsonl`.
+
+| Run | Path | GPU p50 / p95 / p99 ms | CPU p50 / p95 / p99 ms | Gate |
+|---|---|---|---|---|
+| default | dive-orbit-to-summit (5,000) | 1.73 / 2.61 / 2.88 | 1.36 / 20.97 / 22.79 | GPU pass, CPU fail (10) |
+| default | stress-glo30 (2,300) | 1.65 / 2.24 / 2.58 | 0.93 / 20.36 / 22.04 | GPU pass, CPU fail |
+| `--clouds` | dive | 3.38 / 4.43 / 5.05 | 1.14 / 26.86 / 29.52 | GPU pass, CPU fail |
+| `--clouds` | stress-glo30 | 2.68 / 4.40 / 5.16 | 1.55 / 25.12 / 30.46 | GPU pass, CPU fail |
+| `--micro` | dive | 2.00 / 10.11 / 10.64 | 0.87 / 47.75 / 52.08 | both fail |
+| `--micro` | stress-glo30 | 2.16 / 9.04 / 11.83 | 1.30 / 22.19 / 50.21 | both fail |
+
+Per band (default, dive): GPU p99 B0 2.53, B1 2.76, B2 3.04, B3 2.78, B4 2.94, B5 2.90 ms; CPU p99 20.9 to 29.0 ms in every band. With `--micro` the B4/B5 GPU p50 rises from 2.2 to 9.2 ms. Valley View numbers are in the log entry below.
+
+**Why the CPU half fails:** `TerrainGpu::prepare_gpu`'s residency block costs 16 to 28 ms on about 1 frame in 4 and about 0.002 ms on the others, in every band (even in B5 with about 6 generated clusters per frame); run-queue wait is p50 0, p99 about 1 ms, so it is work, not scheduling. Task [terrain-0014](../tasks/terrain/0014-residency-cpu-spikes.md).
+
+#### Budget table: every slice vs what the engine measures (default flags, `bench full`)
+
+Budgets from each layer README, ARCHITECTURE section 6 and ADR 0017/0018; measured = group p99 over both Dive paths (worst band p99 in brackets), run `2026-12-12T01:09:07Z-...-4183267`. Sums count each line once (sub-lines are inside their parent; see the notes).
+
+| Slice | Owner | Budget ms | Measured p99 ms | Status |
+|---|---|---|---|---|
+| Terrain: generation 0.3 + select 0.2 + raster 0.7 | terrain | 1.2 | 1.93 (B4 2.06) | in, over |
+| Atmosphere + aerial perspective | atmosphere | 0.5 | 0.76 (B1 0.90) | in, over |
+| Celestial (from headroom) | celestial | 0.08 | 0.03 | in |
+| lighting.sun | lighting-gi | 0.8 | 0.41 | in |
+| lighting.horizon (page builds) | lighting-gi (app feed) | 0.1 | 0.85 (B2 1.69) | in, over |
+| lighting.sky, env, reflect, held indirect, margin | lighting-gi | 1.1 | 0.01 (stubs) | missing |
+| Camera optics (exposure, sensor, finish) | camera-optics | 0.4 | 0.40 (B2 0.65) | in, at the line |
+| Material resolve: terrain/soil/rock share (app.surface_resolve stand-in) | materials (ADR 0017) | 0.3 | 0.05 | stand-in |
+| Material resolve: rest of the 1.5 line (materials ADR 0018 proposes 0.8 of it) | materials | 1.2 | 0 | missing |
+| Water surface (`pass.water`, inside material resolve) | ocean, water-lakes | (0.4) | 0 | missing |
+| Vegetation envelope (ADR 0017; 3.0 until the clouds split is accepted) | grass, shrubs, trees, ecology | 3.0 | 0 | missing |
+| Clouds | clouds | 1.5 (0.6 below 1 km, proposed) | 3.40 with `--clouds` (B2 3.74) | off by default, over |
+| Ground detail below data resolution | terrain-micro | 1.5 (no ADR line) | 8.90 with `--micro` (B4 9.61) | off by default, over |
+| TAAU | render-core | 0.3 | 0.01 (placeholder) | missing |
+| Glue: bridge, present, SH9 readback, placeholders | app | 0.13 (from headroom) | 0.09 | in |
+
+- **Sum of budget lines** (ARCHITECTURE section 6, counting terrain-micro's unapproved 1.5 separately): 10.0 ms, 11.5 with terrain-micro.
+- **Sum of measured p99s of what is in the frame today** (default flags): 4.5 ms; the real frame p99 is 2.9 ms because the groups do not peak on the same frame.
+- **The gap, written down:** what is in today costs 2.9 ms p99, and at their worst bands four pieces are over their own lines (terrain +0.9, horizon +1.6, atmosphere +0.4, camera optics +0.25 ms). Still missing: vegetation 3.0, materials 1.2 (+ water 0.4 inside it), lighting 1.1, TAAU 0.3, clouds 1.5 (measured 3.4), ground detail 1.5 (measured 8.9). At their budget lines the missing pieces add 7.1 ms (8.6 with ground detail) to the 2.9 ms measured: 10.0 to 11.5 ms, before the over-budget pieces are fixed. With clouds at today's measured 3.4 ms it is 11.9 ms; with ground detail at its measured 8.9 ms as well, 20.8 ms. The CPU half is the first failure: 22 ms p99 (terrain-0014).
 
 ### Stand-in scene (until the terrain layer and the real Dive exist)
 
@@ -263,6 +326,7 @@ S7's caveats carry over: means hide spread and texture changes; T-junction crack
 
 ## Log
 
+- 2026-12-11: bench-0012 (claude-agent-gate1). `bench quick|full` run `apps/stw`'s engine (apps/stw is now also a library, `stw_app`; `Engine::read_selection` added) on `dive-orbit-to-summit`, `stress-1000mph-100m-glo30` and the Valley View `valley-walk` (ADR 0019, gate 41.7 ms, `bench bake-walk`), with per-path gates, per-frame CPU breakdown and run-queue wait, a per-group budget table, engine determinism (pose hash pinned, held-pose leaf hash repeat). First exclusive scorecards on the RTX 4070 SUPER (desktop in use, load 8 to 40): **GPU half passes 10 ms with default flags** (dive p99 2.88, stress 2.58 ms) **and with `--clouds`** (5.05 / 5.16), **fails with `--micro`** (10.64 / 11.83); **the CPU half fails on every path** (p99 22 to 30 ms default/clouds, 50 to 52 with micro) because terrain's residency block spends 16 to 28 ms on 1 frame in 4 (terrain-0014). Valley View at the lead's standpoint (40.701214 N 111.858794 W, heading 156): GPU p99 3.45 ms, 5.03 with clouds, against 41.7; CPU p99 51.2 ms (fails) and 33.3 with clouds (load-dependent). Every run is invalid as `gpu_starved` (the CPU spikes idle the GPU; clocks were at P0 2,715 to 2,835 MHz throughout); a 5 ms ballast did not fix it (rejected). CI added: `.github/workflows/ci.yml` (pinned Slang download, build, clippy -D warnings, nextest with GPU-only binaries excluded in `.config/nextest.toml`), green on run 48911896573 (368 tests passed). Maturity unchanged (M1): the gate has run, but no run is valid yet.
 - 2026-12-10: spec written (claude-agent-specs-b). Measurement rules from S0/S1/S2, first scorecard fields, quick mode at 60 s. M0 to M1.
 - 2026-12-11: bench-0005 to 0007 (claude-agent-bench2). `bench compare` (interleaved A/B in two `bench serve` processes, paired effect, bootstrap CI, signed-rank, MDE, verdicts), `bench det` (pose, node and image hashes; node hash by stable identity plus CPU reference heights, equal on llvmpipe), `--inject-ms`, `bench/noise.json`, `tools/noise.py`, `make_noise_json.py`, `reanalyse_compare.py`. Noise floor of separate runs: quick p50 1.7%, full p50 12.9% on a contended GPU. Compare: 0 of 20 false `worse` at 2%, injected 0.3 ms 7 of 10 `worse` and 3 refused as invalid (clock drops at the power cap). Clocks cannot be locked without root. Open questions 13, 14 added. Maturity unchanged (M1).
 - 2026-12-10: bench-0002 to 0004 (claude-agent-bench). `bench quick|full|idle-detect|poses` in Rust on render-core and flight-camera: self-taken GPU lock, 100 ms power-state sampler with `clock_ok`, warm-up until 1 s of P0 above 2,500 MHz, a ballast pass instead of R repeats (rule 4), load average, JSONL scorecards fsynced per run. Golden paths `stress-1000mph-100m` (approach, stress, exit) and `dive-orbit-to-valley` with pinned pose hashes, over a stand-in terrain from S1. S7's consistency metrics added as proposed. First numbers: stress GPU p50/p99 1.59/2.07 ms, quick 11 to 12 s, quick p50 noise 2 to 7%. Experiments in `bench/experiments.jsonl`.
