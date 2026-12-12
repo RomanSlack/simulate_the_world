@@ -45,12 +45,14 @@ const W_FINE: u32 = 7;
 const W_COARSE: u32 = 13;
 /// Octave amplitude ~ cell^H.
 const NOISE_H: f32 = 0.3;
-/// Weight of the slope anomaly against the noise (both unit variance).
-pub const SLOPE_WEIGHT: f32 = 2.0;
+/// Weight of the rock score anomaly z = (q - t) / max(sigma_q, 3 deg) in the placement score.
+pub const ROCK_WEIGHT: f32 = 1.0;
+/// Weight of the unit-variance noise residual (ledges, patches) in the placement score.
+pub const NOISE_WEIGHT: f32 = 0.35;
+/// Rock score q = slope + CONV_WEIGHT x convexity (degrees) at CURV_M (tools/build_rock.py).
+pub const CONV_WEIGHT: f32 = 0.5;
+pub const CURV_M: f32 = 2.4;
 const STREAM_PLACE: u32 = 0;
-/// Variance of z = (slope - mu) / max(sigma, 3 deg) over the lidar samples of
-/// 6,090 cells with 0.02 < f < 0.98 (std 0.775; layers/geology/tools/cov_twin.py, 2026-12-11).
-const Z_VAR: f32 = 0.6;
 
 /// One level of the field: dense page grid over one face.
 #[derive(Clone, Debug, Default)]
@@ -68,7 +70,7 @@ pub struct Level {
 pub struct RockField {
     pub dir: PathBuf,
     pub levels: Vec<Option<Level>>,
-    /// 4096 words per page: f | mu << 8 | sigma << 16 | lith << 24.
+    /// 4096 words per page: f | t << 8 | sigma_q << 16 | (lith | k code << 4) << 24.
     pub cells: Vec<u32>,
     /// Per lithology: rock albedo end member (linear rgb), w 1 where measured.
     pub end_members: [[f32; 4]; 9],
@@ -78,16 +80,18 @@ pub struct RockField {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CellValue {
     pub f: f32,
-    pub mu_deg: f32,
-    pub sigma_deg: f32,
+    /// Rock score threshold (deg): share(q > t) over the cell's samples is f.
+    pub t_deg: f32,
+    /// Spread of the rock score q over the cell's samples (deg).
+    pub sigma_q_deg: f32,
     pub lith: u8,
     /// Topographic albedo factor: terrain's albedo here times k is the flat-equivalent albedo.
     pub k_topo: f32,
 }
 
 /// Range of the topographic albedo factor (4-bit code; `index.json` "topographic").
-pub const K_MIN: f32 = 0.8;
-pub const K_MAX: f32 = 2.0;
+pub const K_MIN: f32 = 0.76;
+pub const K_MAX: f32 = 1.96;
 
 /// The factor of a 4-bit code.
 pub fn topo_factor(code: u8) -> f32 {
@@ -97,21 +101,21 @@ pub fn topo_factor(code: u8) -> f32 {
 pub fn decode(w: u32) -> CellValue {
     CellValue {
         f: (w & 255) as f32 / 255.0,
-        mu_deg: ((w >> 8) & 255) as f32 * 90.0 / 255.0,
-        sigma_deg: ((w >> 16) & 255) as f32 * 45.0 / 255.0,
+        t_deg: ((w >> 8) & 255) as f32 * 90.0 / 255.0,
+        sigma_q_deg: ((w >> 16) & 255) as f32 * 45.0 / 255.0,
         lith: ((w >> 24) & 15) as u8,
         k_topo: topo_factor((w >> 28) as u8),
     }
 }
 
 impl RockField {
-    /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v1`.
+    /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v2`.
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_GEOLOGY_ROCK") {
             return d.into();
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        data.join("derived/geology/rock/v1")
+        data.join("derived/geology/rock/v2")
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
@@ -208,14 +212,6 @@ pub fn phi(x: f32) -> f32 {
     if x >= 0.0 { 0.5 + 0.5 * y } else { 0.5 - 0.5 * y }
 }
 
-/// Inverse standard normal CDF (twin of `phi_inv` in rock.slang; Shore 1982).
-pub fn phi_inv(p: f32) -> f32 {
-    let q = p.clamp(1e-4, 1.0 - 1e-4);
-    let a = if q >= 0.5 { q } else { 1.0 - q };
-    let x = 5.5556 * (1.0 - ((1.0 - a) / a).powf(0.1186));
-    if q >= 0.5 { x } else { -x }
-}
-
 /// Standard deviation of one `gnoise3` octave's value (sampled once).
 pub fn noise_std() -> f32 {
     let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
@@ -242,6 +238,7 @@ struct RockFrame {
     cam_ecef: [f32; 4],
     dims: [u32; 4],
     params: [f32; 4],
+    curv: [f32; 4],
     amp: [[f32; 4]; MAX_OCT],
     seed: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
@@ -338,7 +335,8 @@ impl Geology {
         f.cam_sub = [sub[0] as f32, sub[1] as f32, sub[2] as f32, pix as f32];
         f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, 0.0];
         f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
-        f.params = [SLOPE_WEIGHT, 3.0, 0.002, Z_VAR];
+        f.params = [ROCK_WEIGHT, 3.0, 0.02, NOISE_WEIGHT];
+        f.curv = [CONV_WEIGHT, CURV_M, 0.0, 0.0];
         for (k, o) in self.octaves.iter().enumerate() {
             f.amp[k] = o.0;
             f.seed[k] = o.1;
@@ -392,44 +390,18 @@ impl Pass for RockPass {
 mod tests {
     use super::*;
 
-    /// The placement keeps the cell fraction: for a Gaussian score with any resolved part,
-    /// the mean of Phi((s - t) / sqrt(Vo)) over the cell is f (rule 4), with this crate's
-    /// Phi and Phi^-1 approximations, within 0.01.
     #[test]
-    fn placement_mean_is_the_fraction() {
-        for &f in &[0.02f32, 0.1, 0.3, 0.5, 0.7, 0.9, 0.98] {
-            for &vo in &[0.002f32, 0.1, 0.5, 0.9] {
-                let v = 1.0f32;
-                let t = phi_inv(1.0 - f);
-                // s_resolved ~ N(0, v - vo): integrate over it
-                let sr = (v - vo).max(0.0).sqrt();
-                let mut acc = 0.0f64;
-                let mut wsum = 0.0f64;
-                for k in -400..=400 {
-                    let x = k as f32 / 80.0;
-                    let w = (-0.5 * x * x).exp() as f64;
-                    acc += w * phi((sr * x - t) / vo.sqrt()) as f64;
-                    wsum += w;
-                }
-                let m = (acc / wsum) as f32;
-                assert!((m - f).abs() < 0.01, "f {f} vo {vo}: mean {m}");
-            }
-        }
-    }
-
-    #[test]
-    fn phi_and_inverse_agree() {
-        for k in 1..100 {
-            let p = k as f32 / 100.0;
-            assert!((phi(phi_inv(p)) - p).abs() < 0.004, "{p}");
-        }
+    fn phi_is_the_normal_cdf() {
+        assert!((phi(0.0) - 0.5).abs() < 1e-6);
+        assert!((phi(1.0) - 0.841_344_7).abs() < 1e-5);
+        assert!((phi(-1.959_964) - 0.025).abs() < 1e-5);
     }
 
     #[test]
     fn decode_round_trip() {
         let c = decode(255 | (128 << 8) | (64 << 16) | (2 << 24));
         assert_eq!(c.f, 1.0);
-        assert!((c.mu_deg - 45.18).abs() < 0.01);
+        assert!((c.t_deg - 45.18).abs() < 0.01);
         assert_eq!(c.lith, 2);
     }
 

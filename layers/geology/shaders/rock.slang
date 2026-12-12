@@ -1,18 +1,20 @@
 // stw-geology: per-pixel rock cover (geology-0001).
 //
 // The rock exposure field (tools/build_rock.py) holds per cube-sphere cell (level 18, about
-// 38 m, and its area means up to level 12) the rock fraction f, the mean slope mu and spread
-// sigma of the cell's finest terrain samples, and the lithology. This pass places that
-// fraction inside the cell: a pixel is rock where its score
+// 38 m, and its area means up to level 12) the rock fraction f, the threshold t of the rock
+// score with share(q > t) = f over the cell's 1.2 m lidar samples, the score's spread sigma_q,
+// and the lithology. The rock score is structure: q = slope + CONV_W x convexity (degrees,
+// convexity the height over the mean of the four points CURV_M away, as an angle), so cliff
+// bands and ribs are rock and ledges and hollows are trees and soil. This pass places the
+// fraction by the same score at the pixel:
 //
-//   s = W_SLOPE z + n,   z = (slope - mu) / sigma,   n = planet-fixed fbm (ADR 0009), var 1
+//   s = W_ROCK z + W_NOISE n,   z = (q - t) / max(sigma_q, 3),   n = planet-fixed fbm (ADR 0009)
 //
-// exceeds the cell's threshold t = sqrt(V) Phi^-1(1 - f), V = W_SLOPE^2 var(z) + 1, so steep parts of
-// the cell go first and the noise breaks the edges into ledges and patches. Octaves under
-// two pixel footprints are dropped and their variance Vo turns the hard step into
-// Phi((s - t) / sqrt(Vo)) (ADR 0010): the expected cover of the footprint. For Gaussian s the
-// cell mean of that cover is f at every footprint (rule 4: the coarse view keeps the measured
-// fraction); z is not exactly Gaussian, so the mean is checked on renders (README metrics).
+// and the pixel is rock where s > 0; the noise is a small residual that breaks edges into
+// ledges. Octaves under two pixel footprints are dropped and their variance Vo turns the step
+// into Phi(s / sqrt(W_NOISE^2 Vo + floor)) (ADR 0010). Past a few metres of footprint the drawn
+// geometry no longer resolves the lidar's slopes and the cover fades to f (rule 4: the coarse
+// view keeps the measured fraction); the cell mean at fine footprints is checked on renders.
 //
 // Output geology.rock (Rgba8Unorm): x rock cover, y cell fraction f, z (lithology | topographic
 // albedo code << 4) / 255, w 1 where the field has data.
@@ -33,7 +35,8 @@ struct RockFrame
     float4 cam_sub;         // xyz: camera sub-unit offset [0, 1), w: pixel angle (rad)
     float4 cam_ecef;        // xyz: camera ECEF (m, f32: only for the cell lookup)
     uint4 dims;             // x, y: size; z: debug (1 = cover is f, no placement)
-    float4 params;          // x: slope weight, y: min sigma (deg), z: edge variance floor (x V), w: variance of z (sub-cell slopes)
+    float4 params;          // x: score weight, y: min sigma_q (deg), z: edge variance floor, w: noise weight
+    float4 curv;            // x: convexity weight, y: convexity distance (m)
     float4 amp[MAX_OCT];    // x: amplitude (/ the noise std), y: cell (m), z: the octave's share of the noise variance
     uint4 seed[MAX_OCT];    // xyz: octave hash seed, w: octave w
     uint4 off[MAX_OCT];     // xyz: lattice offset
@@ -43,7 +46,7 @@ struct RockFrame
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;           // reversed Z, 0 = nothing drawn
 [[vk::binding(2, 0)]] StructuredBuffer<uint> rock_tables;   // per level 0..32: face, pi0, pj0, npi, npj, slot_base
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rock_slots;    // page slot or NO_SLOT
-[[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | mu << 8 | sigma << 16 | (lith | k code << 4) << 24
+[[vk::binding(4, 0)]] StructuredBuffer<uint> rock_cells;    // 4096 words per page: f | t << 8 | sigma_q << 16 | (lith | k code << 4) << 24
 [[vk::binding(5, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> out_rock;
 
 float3 rel_pos(uint2 px, float d)
@@ -128,7 +131,7 @@ float4 unpack_word(uint w)
 struct Cell
 {
     bool ok;
-    float f, mu, sigma;
+    float f, mu, sigma; // mu: the threshold t, sigma: sigma_q
     uint lith;
 };
 
@@ -184,15 +187,6 @@ float phi(float x)
     return x >= 0.0 ? 0.5 + 0.5 * y : 0.5 - 0.5 * y;
 }
 
-// Inverse standard normal CDF (Shore 1982, |error| about 0.01 in x for p in [1e-3, 1 - 1e-3]).
-float phi_inv(float p)
-{
-    float q = clamp(p, 1e-4, 1.0 - 1e-4);
-    float a = q >= 0.5 ? q : 1.0 - q;
-    float x = 5.5556 * (1.0 - pow((1.0 - a) / a, 0.1186));
-    return q >= 0.5 ? x : -x;
-}
-
 LatticePoint3 lattice_at(float3 p)
 {
     float3 u = F.cam_sub.xyz + p * 256.0;
@@ -242,20 +236,25 @@ void rock_main(uint3 id : SV_DispatchThreadID)
     }
     float f = c.f;
     float m = f;
-    if (F.dims.z == 0u && f > 0.5 / 255.0 && f < 254.5 / 255.0)
+    float fade = 1.0 - smoothstep(2.0, 8.0, fp);
+    if (F.dims.z == 0u && f > 0.5 / 255.0 && f < 254.5 / 255.0 && fade > 0.0)
     {
         float slope = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
-        float z = clamp((slope - c.mu) / max(c.sigma, F.params.y), -4.0, 4.0);
-        // the slope statistics are of the 1.2 m lidar samples: past a few metres of footprint
-        // the drawn geometry is coarser and its slopes no longer compare, so z fades out
-        float ws = F.params.x * (1.0 - smoothstep(2.0, 8.0, fp));
-        LatticePoint3 q = lattice_at(p);
-        float s = ws * z;
+        // convexity: height along n over the mean of the four neighbours CURV_M away on screen
+        int st = clamp(int(round(F.curv.y / max(fp, 1e-3))), 1, 8);
+        float3 a0 = nb_pos(int2(px) + int2(st, 0), p), a1 = nb_pos(int2(px) - int2(st, 0), p);
+        float3 a2 = nb_pos(int2(px) + int2(0, st), p), a3 = nb_pos(int2(px) - int2(0, st), p);
+        float3 mid = 0.25 * (a0 + a1 + a2 + a3);
+        float3 dm = p - mid;
+        float reach = 0.25 * (length(a0 - p) + length(a1 - p) + length(a2 - p) + length(a3 - p));
+        float conv = reach > 0.0 ? degrees(atan(dot(dm, n) / reach)) : 0.0;
+        float q = slope + F.curv.x * clamp(conv, -30.0, 30.0);
+        float s = F.params.x * clamp((q - c.mu) / max(c.sigma, F.params.y), -4.0, 4.0);
+        LatticePoint3 lq = lattice_at(p);
         float vo = 0.0;
         uint no = uint(F.cam.w);
         for (uint k = 0u; k < no; k++)
         {
-            float a = F.amp[k].x;
             float wt = saturate((F.amp[k].y / fp - 2.0) * 0.5); // 0 under 2 footprints, 1 over 4
             wt = wt * wt * (3.0 - 2.0 * wt);
             if (wt > 0.0)
@@ -263,13 +262,12 @@ void rock_main(uint3 id : SV_DispatchThreadID)
                 OctaveSeed3 os;
                 os.s = F.seed[k].xyz;
                 os.off = F.off[k].xyz;
-                s += wt * a * gnoise3(q, F.seed[k].w, os).x;
+                s += F.params.w * wt * F.amp[k].x * gnoise3(lq, F.seed[k].w, os).x;
             }
             vo += (1.0 - wt * wt) * F.amp[k].z;
         }
-        float v = ws * ws * F.params.w + 1.0;
-        float t = sqrt(v) * phi_inv(1.0 - f);
-        m = phi((s - t) / sqrt(vo + F.params.z * v));
+        float mp = phi(s / sqrt(F.params.w * F.params.w * vo + F.params.z));
+        m = lerp(f, mp, fade);
     }
     out_rock.Store(px, float4(m, f, float(c.lith) / 255.0, 1.0));
 }
