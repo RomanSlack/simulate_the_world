@@ -44,7 +44,7 @@ atmosphere-0015 measured what each costs on vv009 (render / photo, mountain regi
 - Several photos with neutral cameras still show bluer, more veiled mountains than the engine at their measured photo-day aerosol: then the engine's aerial perspective or the aerosol profile (mixing height, near-ground share of the column) is wrong, not the photos.
 - The neutral references disagree with each other in one photo by more than about 5% in g/r or b/r.
 
-## Amendment 1: exposure-matched luminance (Proposed, 2026-12-12, forest1 from geology-0008)
+## Amendment 1: exposure-matched luminance (Accepted 2026-12-12 by the lead under owner delegation; drafted by forest1 from geology-0008)
 
 **Context.** geology-0008 decomposed vv009's bright-rock gap (Y p95 ratio 0.69). On the photo's own sky in a 60 px band just above the scored ridge, where the DEM sees no terrain either, the render is 0.73 to 0.75 of the photo. haze1 measured the same 0.73 (atmosphere-0015). Every pixel scales with it: the engine meters its frame (vv009: tan grass), the photo's camera meters its own. About 79% of vv009's ln p95 gap is that exposure; at matched exposure vv009 reads p5 / p50 / p95 0.91 / 1.07 / 0.95. Sunlit-slope shading explains about none of it (`layers/geology/tools/slab_gap.py`, `layers/geology/experiments.jsonl`). Climbing rock albedo against the unmatched ratio would have raised the granite end member about 1.4x for an exposure difference.
 
