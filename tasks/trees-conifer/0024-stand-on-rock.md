@@ -23,3 +23,7 @@ Contract agreed with rock1 (lead, 2026-12-12). On rest class 1 cells, `rock_unmi
 ## Result (vv014, L40S, v4, `--rock`)
 
 Rule 4 holds: whole frame 0.986/0.983/0.996, lower band 0.955/0.946/0.975 of no-forest. The vv014 scores are mixed: crop3 17.6 (before 22.2, photo 25.9), dark 0.240 (0.233, 0.226), shade 24.0% (23.3, 22.6). Gallery 2026-12-12/1003. Next levers: the rest share (geology), and crown size and darkness on rock (smaller spruce-fir crowns, deeper crown self-shadow at 6 km).
+
+## Open before done (lead, 2026-12-12)
+
+Local contrast fell (crop3 22.2 to 17.6; photo 25.9), which is the wrong direction. Find out why before closing. Hypothesis: at 6 km a 4 to 8 m conifer is under a pixel, so crowns spread evenly blur to grey. The photo shows clustered dark groups along ledges. Next try: clump crowns onto the ledge sub-cells of geology's q mask (the low-q, non-rock sub-cells), rather than uniform membership. Status stays review until then; this merges with the rock stack.
