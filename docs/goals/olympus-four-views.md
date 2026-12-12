@@ -60,3 +60,11 @@ nice -n 19 tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
 - Diagnostic frames 4700, 6000 and 6500 with `--rock-debug` show green where coarse rock fraction is high and local exposed rock is low. The summit's v21q L18 cell (face 4, i 7501, j 67814) stores 180/255 rock. Near the south-facing eye almost all of the bottom quarter reads as non-rock. Screen coverage and cell area measure different things.
 - With `--no-rock-material` the large dark lines on the 252 m face disappear. The green summit persists. Keep the current default. The control removes too much rock structure.
 - Next test: compare local rock placement on exposed convex crests versus protected benches at matched slope. Test whether the current slope ranking suppresses rubble on the crest. Preserve measured cell means and check another ridge and the foothills before changing placement. Treat the long dark material bands as a separate experiment.
+
+## West face inspection, 12 December 2026
+
+[AX129_095E, Axiom Images](https://www.axiomimages.com/aerial-stock-footage/locations/mount-olympus/AX129_095E) is an evaluation-only aerial preview. Keep the watermarked preview outside git. No footage in the runtime. The summer replay differs in snow, light, forest, sky and exposure. Use the split comparison for shape.
+
+Run `--path olympus-west`. A two-second lead precedes the 22 s flight. Compare frames 200, 700, 1100, 1500, 2000 and 2400 to source seconds 0, 5, 9, 13, 18 and 22. Approximate pose from the north and south summit pixels and early distant peaks, constant vertical FOV and a constant-acceleration flight. Rounded model errors reach 3 px per summit axis at 854 x 480. This measures the fit to hand-picked landmarks only. Foreground parallax remains approximate.
+
+For the texture diagnostic resize to 854 x 480, take log(8 + Rec.709 luma in byte units), subtract Gaussian blurs at sigma s and 2s for s = 0.65, 1.3, 2.6, 5.2, 10.4, 20.8 px. Compute standard deviations in [215,455) x [128,302). Average the absolute natural log of render/reference standard deviation ratios across all 36 samples. Lower is closer in contrast. Trees or noise can improve this number without improving rock geometry. Inspect the moving comparison as well.

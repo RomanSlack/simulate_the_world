@@ -242,3 +242,5 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
   - vv001 and vv009 scores equal the terrain-0035 July arm.
   - The test covers the 182/183 and 233/234 boundaries.
   - vv009's dark horizontal lines are not in the albedo: v5-june and v5-july are continuous at the spot (L18 cell 4/7871/67467, page edge i 63). Identical reruns put the black wedge slivers at different places or drop them (2 lines, 0 lines, and 1 in the July run), so they are an engine crack that depends on LOD state. Gallery 2010.
+
+- 2026-12-12, terrain-0041. West aerial inspection in `bench/paths/olympus-west.path.toml`. Six-camera log band error for 4, 1.5 and 1 px targets with mean rock exposure and forest off was 0.261, 0.254 and 0.254. Leave defaults alone. Three isolated residual boosts changed measured relief by 0.26 to 0.47 m RMS without recovering the slab faces. Discarded. See `docs/goals/olympus-four-views.md` for the protocol.
