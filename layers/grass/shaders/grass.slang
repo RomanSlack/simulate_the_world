@@ -172,8 +172,12 @@ static const float WMIN_TIP_PX = 0.75;
 // with no canopy beyond (it is buried) the 60 to 90 m hash fade drew a hard line.
 static const float SNOW_R0_M = 5.0;
 static const float SNOW_R1_M = 40.0;
-static const float SNOW_LODGE = 2.0;
-static const float SNOW_CULM_KEEP = 0.3;
+// A clump emerges when its leaf length passes SNOW_EMERGE depths (leaves lean, so they stand
+// about 0.8 of their length). Snow caught in an emerged tuft caps it SNOW_CAP_M above the
+// surface. Both are assumptions to climb against references, not measurements.
+static const float SNOW_EMERGE = 1.4;
+static const float SNOW_CAP_M = 0.06;
+static const float3 SNOW_CAP_ALB = float3(0.86, 0.88, 0.90);
 
 float explicit_weight(float d)
 {
@@ -329,6 +333,10 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint sp = P.ids[slot];
             Species S = species[sp];
             float hs = 0.75 + 0.5 * hashf(a.z); // plant size
+            // Under snow whole clumps emerge or not (ADR 0038): a tuft whose leaves reach past
+            // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
+            // ones are buried whole, so the field is clumps and open snow, not even stubble.
+            alive = alive && !(fr.snow.x > 0.0 && S.shape.x * hs < SNOW_EMERGE * fr.snow.x);
             float reach = (max(S.shape.x, S.shape.y) * hs + S.lean.w);
             float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
             // frustum: sphere of radius `reach` against the clip planes
@@ -566,14 +574,6 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.n = normalize(cross(tg, side));
     o.rel = p;
     o.hab = dot(p - c.pos.xyz, up);
-    // Snow load lodges the cured leaves (flexible, arched) of any leaf shorter than LODGE
-    // depths; the stiffer culms stand (the seed heads above the snow). An assumption to
-    // climb against references, not a measurement.
-    if (fr.snow.x > 0.0 && !culm && len < SNOW_LODGE * fr.snow.x)
-        o.hab = -1.0;
-    // Last summer's culms by February: many broken or lodged; SNOW_CULM_KEEP stand.
-    if (fr.snow.x > 0.0 && culm && hashf(h2.x ^ 0x5bd1e995u) > SNOW_CULM_KEEP)
-        o.hab = -1.0;
     float hfrac = saturate(o.hab / max(S.shape.x * hs, 0.05));
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
@@ -686,8 +686,17 @@ GrassTargets blade_fs(BladeOut i)
         discard;
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
+    float3 refl = i.refl;
+    // Snow cap: the tuft holds snow just above the surface, thinning upward, and on the
+    // upward faces of its leaves.
+    if (fr.snow.x > 0.0)
+    {
+        float cap = 1.0 - smoothstep(0.0, SNOW_CAP_M, i.hab - fr.snow.x);
+        float face = 0.5 * saturate(abs(dot(normalize(i.n), fr.basis_u.xyz)) * 2.0 - 0.6);
+        refl = lerp(refl, SNOW_CAP_ALB, max(cap, face));
+    }
     float3 dp;
-    float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, i.refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
+    float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
     float ls = dot(lit, float3(0.2126, 0.7152, 0.0722));
     float share = ls > 1e-6 ? saturate(dot(dp, float3(0.2126, 0.7152, 0.0722)) / ls) : 0.0;
     // coverage: distance to the strip's geometric edge in pixels (z is +-1 there), box filter
