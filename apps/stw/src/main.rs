@@ -118,6 +118,8 @@ struct Args {
     /// Offscreen live replay (`--headless --input-script`): present cadence emulated at this
     /// rate (Hz), with one frame in flight as the window's Fifo latency 1.
     pace_hz: f64,
+    /// Temporal anti-aliasing (`--taa on|off`; default on in the live Valley View profile).
+    taa: Option<bool>,
 }
 
 impl Args {
@@ -236,6 +238,11 @@ fn parse_args() -> Args {
         input_script: val("--input-script").map(PathBuf::from),
         record_width: val("--record-width").map_or(960, |s| s.parse().unwrap()),
         pace_hz: val("--pace").map_or(60.0, |s| s.parse().unwrap()),
+        taa: val("--taa").map(|s| match s.as_str() {
+            "on" => true,
+            "off" => false,
+            x => panic!("--taa on|off, not {x}"),
+        }),
     }
 }
 
@@ -369,6 +376,9 @@ impl Run {
             trees: args.trees,
             grass: args.grass,
             forest: args.forest,
+            // ADR 0024: on in the live Valley View profile; headless stills keep their
+            // single-sample frames unless asked.
+            taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(t) = &engine.trees {

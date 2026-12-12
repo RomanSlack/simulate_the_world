@@ -1,0 +1,10 @@
+# flicker (valley-view-0002): stand still looking at the grass (0 to 4 s), turn slowly
+# (4 to 7 s), walk forward (7 to 10 s). For temporal-stability measurements.
+0.0  button right down
+0.0  look 0 -4
+1.0  look 0 0
+4.0  look 30 0
+7.0  look 0 0
+7.0  key W down
+10.0 key W up
+10.5 quit

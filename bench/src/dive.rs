@@ -153,6 +153,8 @@ impl DiveScene {
             pvt: Default::default(),
             trees: flags.trees,
             grass: flags.grass,
+            taa: false,
+            forest: false,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);

@@ -79,7 +79,7 @@ impl Recorder {
         let mut ff = std::process::Command::new("nice")
             .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", pix, "-s"])
             .arg(format!("{w}x{h}"))
-            .args(["-r", &fps.to_string(), "-i", "-", "-vf", &format!("scale={out_w}:-2:flags=area"), "-c:v", "libx264", "-preset", "veryfast", "-crf", "26"])
+            .args(["-r", &fps.to_string(), "-i", "-", "-vf", &format!("scale={out_w}:-2:flags=area"), "-c:v", "libx264", "-preset", "veryfast", "-crf", &std::env::var("STW_RECORD_CRF").unwrap_or_else(|_| "26".into())])
             .args(["-pix_fmt", "yuv420p", "-threads", "4", "-movflags", "+faststart"])
             .arg(&out)
             .stdin(std::process::Stdio::piped())
