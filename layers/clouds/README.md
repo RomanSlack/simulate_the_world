@@ -357,3 +357,15 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
   - **Breakdown at the owner view** (before this step): 0.67 ms with every primary density forced to 0 (ray setup and empty steps). The rest is work behind cloud hits, and sun lighting is about 1.6 ms of it: 2.32 ms with `cl_light` constant. With `thick=0` (no surface bisection and skin) it is 2.03 ms.
   - **Not the cost:** halving the billow octaves saves nothing.
   - **Slower, reverted:** force-unrolling the billow loop, and a single `march_seg` call site (the SPIR-V shrinks from 1.55 to 0.65 MB, but the kernel is slower).
+- **2026-12-12 clouds-0011, step 3 (claude-agent-clouds15): lane-coherent march loop.**
+  - **Change.** The surface bisection (6 probes), skin sub-steps (up to 8) and step remainder (clouds-0012) used to be nested loops inside one step, run by the few lanes that hit a cloud surface while the rest of the warp waited. They now run as further iterations of the step loop: a 4-state machine with at most one density sample and one lit sample per iteration, through single call sites. Per lane the samples, their order and the arithmetic are unchanged.
+  - **Result** (L40S, clouds p50):
+
+    | View | Before | After |
+    |---|---|---|
+    | Owner view | 3.35 ms | 2.41 ms |
+    | vv014 | 2.48 ms | 2.14 ms |
+
+    The owner view is bit-identical. vv014 is within its run-to-run noise.
+  - **Cost.** The empty-step overhead rose from 0.67 to 0.74 ms at the owner view. On the Dive (frames 2240 to 2960, mostly clear) clouds p50 went from 0.22 to 0.31 ms and p99 from 1.15 to 1.13 ms.
+  - **Rejected.** 2 sun samples in the skin saves only 0.04 ms and visibly flattens the undersides (gallery 1260).
