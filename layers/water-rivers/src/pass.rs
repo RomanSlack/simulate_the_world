@@ -325,6 +325,11 @@ impl RiversGpu {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.0);
+        // water-rivers-0009: grazing footprint mode (STW_RIVERS_ANISO, default 1, area-matched)
+        let aniso: f32 = std::env::var("STW_RIVERS_ANISO")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0);
         let c = f.camera_ecef;
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);
@@ -342,7 +347,7 @@ impl RiversGpu {
                 f.px_angle as f32,
                 f.time_s.rem_euclid(2048.0) as f32,
                 debug,
-                0.0,
+                aniso,
             ],
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
