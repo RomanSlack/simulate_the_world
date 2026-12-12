@@ -1,0 +1,19 @@
+[package]
+name = "stw-snow-ice"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Snow and ice: measured snow cover for the world date, refined below data resolution"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+serde_json.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-core-coords = { path = "../core-coords" }
+stw-procgen-core = { path = "../procgen-core" }
+
+[lints]
+workspace = true

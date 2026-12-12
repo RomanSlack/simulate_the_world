@@ -2022,6 +2022,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "stw-snow-ice"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde_json",
+ "stw-core-coords",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
+]
+
+[[package]]
 name = "stw-terrain"
 version = "0.1.0"
 dependencies = [

@@ -16,6 +16,7 @@ members = [
     "layers/planet-shape",
     "layers/procgen-core",
     "layers/render-core",
+    "layers/snow-ice",
     "layers/terrain",
     "layers/terrain-micro",
     "layers/trees-conifer",
