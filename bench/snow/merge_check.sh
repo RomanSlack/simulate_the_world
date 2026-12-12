@@ -16,11 +16,11 @@ for f in $F; do mkdir -p $O/branchsrc/$(dirname $f); cp $f $O/branchsrc/$f; cp o
 cargo build --release -p stw-app 2>&1 | grep -E "^error" -A8; cp $BR $O/stw_main
 for f in $F; do cp $O/branchsrc/$f $f; touch $f; done
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
-OWN="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --trees --grass --forest --rock --materials analytic --stand 40.701214,-111.858794,156,2 --warm 90 --shots 0"
+OWN="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --trees --grass --forest --rock --materials analytic --stand 40.701214,-111.858794,156,2 --warm 400 --shots 0"
 VV=$(python3 - <<'PY'
 import json
 v = json.load(open("bench/mountains/views.json"))["vv014"]; p = v["pose"]; W, H = v["size"]
-print(f'--headless --no-hud --materials analytic --trees --forest --rock --warm 64 --shots 0 --stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f} --eye {p["hag"]:.2f} --fov {p["fov_v_deg"]:.4f} --size {W}x{H} --utc {v["utc"]}' + (f' --aod {v["aod550"]}' if "aod550" in v else ''))
+print(f'--headless --no-hud --materials analytic --trees --forest --rock --warm 400 --shots 0 --stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f} --eye {p["hag"]:.2f} --fov {p["fov_v_deg"]:.4f} --size {W}x{H} --utc {v["utc"]}' + (f' --aod {v["aod550"]}' if "aod550" in v else ''))
 PY
 )
 for view in ${VIEWS:-owner vv014}; do

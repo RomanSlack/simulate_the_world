@@ -101,6 +101,24 @@ pub struct TreeFrameInput {
     /// Terrain's direct and sky weights (the resolve's `sun_w`, `sky_w`).
     pub sun_w: [f32; 3],
     pub sky_w: [f32; 3],
+    /// Deciduous species bare (the world date in [`leaf_off`]'s window; ADR 0039): their leaf
+    /// draws are skipped, the extra (evergreen) archetypes keep theirs.
+    pub leaf_off: bool,
+    /// Share of the branches' upward faces under fresh snow (0..1; `snow_ice.ground`'s
+    /// interception share at the camera, ADR 0038).
+    pub snow_load: f32,
+}
+
+/// Deciduous leaf-off window, day of year: bare from LEAF_FALL_DOY to LEAF_OUT_DOY. Wasatch
+/// front, rounded: cottonwood leaf-out mid to late April and Gambel oak early to mid May,
+/// leaf fall October to early November (USDA FEIS species reviews). One window for all
+/// species and trees for now (no per-tree spread, no autumn colour).
+pub const LEAF_FALL_DOY: u32 = 305;
+pub const LEAF_OUT_DOY: u32 = 110;
+
+/// True when deciduous trees are bare on day of year `doy` (1 to 366).
+pub fn leaf_off(doy: u32) -> bool {
+    doy >= LEAF_FALL_DOY || doy < LEAF_OUT_DOY
 }
 
 /// Ground height for placement: ellipsoidal height (m) at (lat, lon) degrees.
@@ -516,7 +534,9 @@ impl TreesBroadleaf {
             all.extend_from_slice(list);
             let r = st.ranges[arch][lod];
             st.draws.push(Draw { bark: true, range: r[0], instances: inst.clone() });
-            st.draws.push(Draw { bark: false, range: r[1], instances: inst });
+            if !(f.leaf_off && (arch as u32) < st.ext_base) {
+                st.draws.push(Draw { bark: false, range: r[1], instances: inst });
+            }
         }
         // Bark first (opaque, early depth), then the alpha-tested leaves.
         st.draws.sort_by_key(|d| !d.bark);
@@ -538,7 +558,7 @@ impl TreesBroadleaf {
             // reflection, 32 sky).
             // z: spray cost experiments (`STW_SPRAY_COST` bits: 1 plain 0.5 alpha test, 2 no
             // mask (mean coverage), 4 discard every spray fragment at once).
-            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
+            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }
