@@ -28,7 +28,7 @@ Two ways to train, which can be combined:
 1. **Distillation:** train on our own full-quality procedural output. It is rule-safe, and the win is speed.
 2. **Photo fine-tuning:** train on matched photos. The win is realism, and it needs the ADR.
 
-Gate before any of it: `ai-0002`. wgpu does not expose tensor cores, and an MLP per pixel in plain compute shaders may cost more than the stack it replaces. First candidate once that is solved: distill the geology rock material (one stack, a known cost, a 0.20 ms line it exceeds near the camera).
+Gate before any of it: `ai-0002`. Checked 2026-12-12: wgpu 31 has `EXPERIMENTAL_COOPERATIVE_MATRIX`, but only 8x8 f32 tiles; NVIDIA's Vulkan exposes f16 at larger sizes, so on the 4070 SUPER it likely reports unsupported, and f32 would waste the tensor cores anyway. Paths: (1) Slang-generated SPIR-V using VK_NV_cooperative_vector, passed through wgpu with the extension enabled at device creation; (2) wait for wgpu; (3) measure first whether a tiny MLP (2 to 3 layers, 16 to 32 wide) in plain compute already beats a procedural stack like the rock material. Order: 3, then 1. First candidate once that is solved: distill the geology rock material (one stack, a known cost, a 0.20 ms line it exceeds near the camera).
 
 ## Why it is a strong bet
 
