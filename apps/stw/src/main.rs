@@ -325,6 +325,11 @@ impl Run {
             trees: args.trees,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
+        if let Some(t) = &engine.trees {
+            // Windowed: never wait for a background placement (headless keeps the
+            // deterministic fixed-frame apply).
+            t.set_deterministic(args.headless);
+        }
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
         }
