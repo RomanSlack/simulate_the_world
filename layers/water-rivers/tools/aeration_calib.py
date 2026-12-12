@@ -36,7 +36,7 @@ def smoothstep(a, b, x):
 
 EDGE = 0.08; P_CAP = (15 / 16) ** 2  # shader WW_EDGE, WW_P_CAP, WW_TH_BODY, WW_TH_LACE0, WW_TH_LACE1
 TH_BODY = np.array([0.8312, 0.5038, 0.4017, 0.3295, 0.2702, 0.2177, 0.1692, 0.1231, 0.0781, 0.0331, -0.0129, -0.0613, -0.1138, -0.1736, -0.2465, -0.3507])
-TH_LACE1 = np.array([0.4356, 0.1963, 0.1252, 0.0732, 0.0296, -0.0095, -0.0464, -0.0821, -0.1176, -0.1538, -0.1916, -0.2321, -0.2770, -0.3292, -0.3945, -0.4908])
+TH_LACE1 = np.array([0.3117, 0.1472, 0.0888, 0.0442, 0.0066, -0.0279, -0.0608, -0.0931, -0.1254, -0.1585, -0.1935, -0.2312, -0.2733, -0.3225, -0.3848, -0.4765])
 TH_LACE0 = np.array([0.0, -0.0142, -0.0292, -0.0451, -0.0622, -0.0803, -0.0998, -0.1205, -0.1427, -0.1666, -0.1930, -0.2231, -0.2587, -0.3023, -0.3591, -0.4416])
 
 
@@ -67,8 +67,9 @@ def field(chain_s, across, L, d_mean, hw, I, p=P):
     n = (gnoise(chain_s / 3.6, across / 0.6, 61) + gnoise(chain_s / 1.2, across / 0.2, 63) + gnoise(chain_s / 0.4, across / 0.07, 65)) / np.sqrt(3)
     pc = np.minimum(pf, P_CAP)
     n_C = gnoise(chain_s / 3.6, across / 0.6, 61); n_c = gnoise(chain_s / 1.2, across / 0.2, 63)
-    v_lace = -np.abs(n_C) + 0.6 * (n_c + gnoise(chain_s / 0.4, across / 0.07, 65)) / np.sqrt(2)
-    a_lace = 1 - np.exp(-np.maximum(v_lace - soft_th(pc, TH_LACE1), 0) / EDGE)
+    p_mod = np.clip(pf * (1 + 2.5 * n_C), 0, P_CAP)
+    v_lace = -np.abs(n_c) + 0.5 * gnoise(chain_s / 0.4, across / 0.07, 65)
+    a_lace = 1 - np.exp(-np.maximum(v_lace - soft_th(p_mod, TH_LACE1), 0) / EDGE)
     a_body = 1 - np.exp(-np.maximum(n - soft_th(pc, TH_BODY), 0) / EDGE)
     a = a_lace + (a_body - a_lace) * smoothstep(0.15, 0.5, pf)
     a = a + (1 - a) * np.clip((pf - P_CAP) / (1 - P_CAP), 0, 1)
