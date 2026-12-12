@@ -1,0 +1,185 @@
+// snow-ice: snow cover on the terrain drawn this frame (snow-ice-0001).
+//
+// Per pixel of vis.depth:
+//   1. position (camera-relative, from depth), geodetic lat/lon, and a shading normal from
+//      depth differences over SPAN px (terrain triangles are about 4 px, so the 1 px
+//      derivative normal is faceted);
+//   2. the measured field: region texture (1/120 deg, SNODAS-driven, src/field.rs) inside
+//      its box, blended over EDGE_DEG into the global IMS texture outside, both sampled at
+//      the mip that matches the pixel footprint (mips are area means: rule 4);
+//   3. sub-data cover: covered where the cell's ground fraction F exceeds a threshold
+//      t = Phi(z), z = planet-fixed fbm3 (ADR 0009) normalized to unit variance over the
+//      octaves the footprint resolves, plus a shedding term on steep ground. Octaves fade
+//      out from 4 to 2 footprints per wavelength (ADR 0010); the result is blended toward F
+//      by the share of noise variance still resolved, so the footprint mean is F at every
+//      distance when t is uniform (tests/cover.rs measures it);
+//   4. snow albedo by age (src/albedo.rs) and terrain's Lambert lighting weights:
+//      out.rgb = s albedo (S max(n.l, 0) + K (0.6 + 0.4 n.up)), out.a = s, in terrain shade
+//      units; the app's resolve mixes it over terrain's shade and applies light.sun_vis.
+
+#include "procgen.slang"
+
+static const uint MAX_OCT = 12u;
+static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
+static const float RAD = 0.0174532925;
+static const float EARLY_SIGMA = 3.5;
+
+struct SnowFrame
+{
+    float4x4 inv_view_proj; // camera-relative clip -> position
+    float4 camera;          // xyz: camera ECEF (f32, lat/lon only); w: radians per pixel
+    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part
+    float4 cam_frac;        // xyz: fractional units of the camera; w: detail on (1)
+    float4 sun;             // xyz: unit direction to the sun
+    float4 sun_w;           // rgb: terrain's direct weight S
+    float4 sky_w;           // rgb: terrain's sky weight K
+    float4 region;          // north edge lat, west edge lon (deg), cells per deg, edge blend (deg)
+    float4 region_size;     // width, height (cells), south edge lat, east edge lon
+    float4 global_;         // north edge lat, west edge lon, cells per deg, south edge lat
+    float4 alb_fresh;       // rgb: fresh snow albedo; w: age scale tau (days)
+    float4 alb_aged;        // rgb: albedo at F_age = 1; w: noise normalisation 1 / RMS
+    float4 shape;           // x: threshold half width, y: shedding strength, z: cos slope start, w: cos slope full
+    float4 misc;            // x: SPAN px, y: region cell (m), z: global cell (m), w: number of octaves
+    uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
+    uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
+[[vk::binding(1, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
+[[vk::binding(2, 0)]] Texture2D<float4> region_tex;  // R f_ground, G 1 - k canopy, B sqrt(d / 4 m) (unused here), A age (quarter days / 255)
+[[vk::binding(3, 0)]] Texture2D<float> global_tex;   // IMS snow share
+[[vk::binding(4, 0)]] SamplerState lin;
+[[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_snow;
+
+float3 rel_at(int2 px, uint2 size)
+{
+    float d = vis_depth.Load(int3(clamp(px, int2(0, 0), int2(size) - 1), 0));
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(F.inv_view_proj, float4(ndc, max(d, 1e-30), 1.0));
+    return wp.xyz / wp.w;
+}
+
+// One-sided difference toward the neighbour nearer in distance (no smearing across
+// silhouettes).
+float3 diff_axis(float3 p, float3 a, float3 b)
+{
+    float3 da = a - p, db = p - b;
+    return (dot(da, da) < dot(db, db)) ? da : db;
+}
+
+// Logistic approximation of the normal CDF (max error 0.0095).
+float phi(float z) { return 0.5 + 0.5 * tanh(0.851 * z); }
+
+[numthreads(8, 8, 1)]
+void snow_main(uint3 id : SV_DispatchThreadID)
+{
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    if (any(id.xy >= size))
+        return;
+    int2 px = int2(id.xy);
+    float depth = vis_depth.Load(int3(px, 0));
+    if (depth <= 0.0)
+    {
+        out_snow.Store(id.xy, float4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    float3 p = rel_at(px, size);
+    int k = int(F.misc.x);
+    float3 dx = diff_axis(p, rel_at(px + int2(k, 0), size), rel_at(px - int2(k, 0), size));
+    float3 dy = diff_axis(p, rel_at(px + int2(0, k), size), rel_at(px - int2(0, k), size));
+    float3 n = cross(dx, dy);
+    float nl = length(n);
+    n = nl > 0.0 ? n / nl : float3(0.0, 0.0, 0.0);
+    if (dot(n, p) > 0.0)
+        n = -n;
+
+    // Geodetic latitude of the point (exact on the ellipsoid; arc-seconds off at km heights).
+    float3 a = F.camera.xyz + p;
+    float lon = atan2(a.y, a.x);
+    float lat = atan2(a.z, (1.0 - E2) * length(a.xy));
+    float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    float latd = lat / RAD, lond = lon / RAD;
+    float dist = length(p);
+    float foot = max(dist * F.camera.w, 1e-3);
+
+    // Measured field at the footprint's mip.
+    float g = 0.0;
+    if (latd > F.global_.w)
+    {
+        float2 uv = float2((lond - F.global_.y) * F.global_.z / 7200.0, (F.global_.x - latd) * F.global_.z / 1800.0);
+        g = global_tex.SampleLevel(lin, uv, max(log2(foot / F.misc.z), 0.0));
+    }
+    float f_ground = g;
+    float vis = 1.0;
+    float age = 12.0; // outside the region: no age data, a week and a half
+    float edge = min(min(latd - F.region_size.z, F.region.x - latd), min(lond - F.region.y, F.region_size.w - lond));
+    if (edge > 0.0)
+    {
+        float2 uv = float2((lond - F.region.y) * F.region.z / F.region_size.x, (F.region.x - latd) * F.region.z / F.region_size.y);
+        float4 r = region_tex.SampleLevel(lin, uv, max(log2(foot / F.misc.y), 0.0));
+        float wb = saturate(edge / F.region.w);
+        f_ground = lerp(g, r.x, wb);
+        vis = lerp(1.0, r.y, wb);
+        age = r.w < 0.999 ? r.w * 255.0 * 0.25 : 12.0;
+    }
+
+    // Sub-data cover (planet-fixed noise, band-limited by the footprint).
+    float s = f_ground;
+    if (F.cam_frac.w > 0.5 && f_ground > 0.0 && f_ground < 1.0)
+    {
+        float3 u = p * 256.0 + F.cam_frac.xyz;
+        float3 ui = floor(u);
+        LatticePoint3 lp;
+        lp.p = F.cam_units.xyz + int3(ui);
+        lp.sub = u - ui;
+        // Octaves are ordered coarse to fine (src/lib.rs). The threshold in z for this F is
+        // zf = phi^-1(F) - shed; once the octaves left cannot move z across it by more than
+        // EARLY_SIGMA of their spread, the pixel is decided and the rest is skipped (tail
+        // probability 5e-4 per pixel; the CPU twin evaluates every octave).
+        uint no = uint(F.misc.w);
+        float var_all = 0.0, var_kept = 0.0;
+        for (uint o = 0u; o < no; o++)
+        {
+            float amp = asfloat(F.off[o].w);
+            float m = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
+            var_all += amp * amp;
+            var_kept += amp * amp * m * m;
+        }
+        float keep = sqrt(var_kept / max(var_all, 1e-12));
+        if (keep > 1e-3)
+        {
+            float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
+            float fc = clamp(f_ground, 0.001, 0.999);
+            float zf = atanh(2.0 * fc - 1.0) / 0.851 - F.shape.y * steep; // in normalized units
+            float scale = F.alb_aged.w / sqrt(var_kept);                  // raw z -> normalized
+            // No `continue` or `break` in loops: they hung the L40S (docs/STATUS.md).
+            float z = 0.0, var_left = var_kept;
+            bool open = true;
+            for (uint o = 0u; o < no; o++)
+            {
+                float amp = asfloat(F.off[o].w);
+                uint w = F.oct[o].w;
+                float m = saturate((exp2(float(w) - 8.0) / foot - 2.0) * 0.5);
+                if (open && m > 0.0)
+                {
+                    OctaveSeed3 os;
+                    os.s = F.oct[o].xyz;
+                    os.off = F.off[o].xyz;
+                    z += amp * m * gnoise3(lp, w, os).x;
+                    var_left -= amp * amp * m * m;
+                    open = abs(z * scale - zf) <= EARLY_SIGMA * sqrt(max(var_left, 0.0) / var_kept) + 0.2;
+                }
+            }
+            float t = phi(z * scale + F.shape.y * steep);
+            float fine = smoothstep(t - F.shape.x, t + F.shape.x, f_ground);
+            s = lerp(f_ground, fine, keep);
+        }
+    }
+    s *= vis;
+
+    float fa = age / (age + F.alb_fresh.w);
+    float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
+    float3 L = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
+    out_snow.Store(id.xy, float4(s * alb * L, s));
+}

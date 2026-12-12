@@ -1834,6 +1834,7 @@ dependencies = [
  "stw-lighting-gi",
  "stw-planet-shape",
  "stw-render-core",
+ "stw-snow-ice",
  "stw-terrain",
  "stw-terrain-micro",
  "wgpu",
@@ -2019,6 +2020,19 @@ dependencies = [
  "stw-core-coords",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "stw-snow-ice"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde_json",
+ "stw-core-coords",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
 ]
 
 [[package]]

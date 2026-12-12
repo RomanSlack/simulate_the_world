@@ -27,6 +27,7 @@ struct ResolveParams
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro)
+    float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
@@ -35,6 +36,7 @@ struct ResolveParams
 [[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
 [[vk::binding(8, 0)]] Texture2D<float4> micro_surface;  // terrain_micro.surface: xyz normal (ECEF axes)
 [[vk::binding(9, 0)]] Texture2D<float4> micro_material; // terrain_micro.material: albedo ratio, sun factor (< 0: none)
+[[vk::binding(10, 0)]] Texture2D<float4> snow_surface;  // snow_ice.surface: cover x albedo x terrain weights, cover
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -51,6 +53,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
+    if (rp.snow.x > 0.5)
+    {
+        // snow-ice-0001: cover over terrain's shade, same units; light.sun_vis below applies to both.
+        float4 sn = snow_surface.Load(int3(px, 0));
+        c = c * (1.0 - sn.a) + sn.rgb;
+    }
     float3 f = float3(1.0, 1.0, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
         return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);

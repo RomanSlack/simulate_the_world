@@ -44,7 +44,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [x] | `terrain-micro` | Rocks, pebbles, talus, erosion detail below data resolution | B3-B5 | yes | M1 |
 | [ ] | `geology` | Rock types, strata, outcrops, color and texture of stone | B1-B5 | | M0 |
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
-| [ ] | `snow-ice` | Snowpack, snow line, seasonal cover | B0-B5 | | M0 |
+| [x] | `snow-ice` | Snowpack, snow line, seasonal cover | B0-B5 | | M1 |
 | [x] | `water-lakes` | Great Salt Lake, ponds, marsh: shoreline, color, waves | B0-B4 | yes | M1 |
 | [ ] | `water-rivers` | Jordan River, canyon streams, flow | B1-B4 | | M0 |
 | [x] | `ocean` | Global oceans as seen from orbit and coast | B0-B3 | yes | M1 |

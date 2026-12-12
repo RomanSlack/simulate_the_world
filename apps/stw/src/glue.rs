@@ -133,6 +133,8 @@ pub struct ResolveParams {
     pub camera: [f32; 4],
     /// x: 1 applies `terrain_micro.surface` and `terrain_micro.material` (`--micro`).
     pub micro: [f32; 4],
+    /// x: 1 mixes `snow_ice.surface` over terrain's shade (`--snow`, snow-ice-0001).
+    pub snow: [f32; 4],
 }
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
@@ -154,24 +156,31 @@ pub struct SurfaceResolve {
     bind: Option<(u64, wgpu::BindGroup)>,
     /// None: the micro textures come from the graph.
     stand_in: Option<wgpu::TextureView>,
+    micro: bool,
+    /// `--snow`: `snow_ice.surface` comes from the graph (else the 1 x 1 stand-in).
+    snow: bool,
 }
 
 impl SurfaceResolve {
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool) -> Self {
-        let stand_in = (!micro).then(|| {
-            texture(gpu, "app.surface_resolve.no_micro", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool) -> Self {
+        let stand_in = (!micro || !snow).then(|| {
+            texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         Self {
             pipeline: fullscreen_pipeline(gpu, m, "app.surface_resolve", "resolve_fs", wgpu::TextureFormat::Rgba16Float),
             params: uniform(gpu, "app.surface_resolve.params", std::mem::size_of::<ResolveParams>() as u64),
             bind: None,
             stand_in,
+            snow,
+            micro,
         }
     }
 }
 
 const RESOLVE_READS: &[ResourceId] = &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
 const RESOLVE_READS_MICRO: &[ResourceId] = &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL];
+const RESOLVE_READS_SNOW: &[ResourceId] = &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_snow_ice::SURFACE];
+const RESOLVE_READS_BOTH: &[ResourceId] = &[SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL, stw_snow_ice::SURFACE];
 
 const RESOLVE_TARGET: &[ColorTarget] = &[ColorTarget { id: COLOR_HDR, clear: Some(wgpu::Color::BLACK) }];
 
@@ -180,7 +189,12 @@ impl Pass for SurfaceResolve {
         PassDesc {
             name: "app.surface_resolve",
             kind: PassKind::Raster(RasterTargets { color: RESOLVE_TARGET, depth: None }),
-            reads: if self.stand_in.is_some() { RESOLVE_READS } else { RESOLVE_READS_MICRO },
+            reads: match (self.micro, self.snow) {
+                (false, false) => RESOLVE_READS,
+                (true, false) => RESOLVE_READS_MICRO,
+                (false, true) => RESOLVE_READS_SNOW,
+                (true, true) => RESOLVE_READS_BOTH,
+            },
             writes: &[],
             max_dispatches: 1,
         }
@@ -189,9 +203,13 @@ impl Pass for SurfaceResolve {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let dv = depth_view(r.texture(VIS_DEPTH));
-            let (ms, mm) = match &self.stand_in {
-                Some(v) => (v, v),
-                None => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
+            let (ms, mm) = match (self.micro, &self.stand_in) {
+                (false, Some(v)) => (v, v),
+                _ => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
+            };
+            let sn = match (self.snow, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_snow_ice::SURFACE),
             };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
@@ -203,6 +221,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                     wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(ms) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(mm) },
+                    wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(sn) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

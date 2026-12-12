@@ -1,0 +1,133 @@
+//! snow-ice: measured snow cover for the world date, refined below data resolution
+//! (layers/snow-ice/README.md; snow-ice-0001; world date: ADR 0020, proposed).
+//!
+//! - [`SnowField`]: the field built by `pipeline/snow/build.py` for one instant
+//!   (`$STW_DATA/derived/snow-ice/field/v1/<YYYYMMDDTHHMM>/`): region texture (SNODAS-driven,
+//!   1/120 deg) and global texture (IMS 4 km, Northern Hemisphere).
+//! - [`SnowIce`]: the `snow_ice.cover` compute pass (reads `vis.depth`, writes
+//!   `snow_ice.surface`: rgb = cover x albedo x terrain's Lambert weights, a = cover).
+//! - CPU twins of the sub-data cover ([`cover_fine`], [`Octaves`]) and the albedo
+//!   ([`albedo`]) for tests.
+
+pub mod field;
+pub mod pass;
+
+pub use field::{FieldSample, SnowField, field_dir};
+pub use pass::{PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
+
+use stw_procgen_core::LayerSeed;
+use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3};
+
+/// ADR 0015 layer id.
+pub const LAYER_ID: u16 = 13;
+/// Generator version of the sub-data cover noise (bump when its look changes).
+pub const GENERATOR_VERSION: u32 = 1;
+/// Natural Present world seed (same constant as `stw-clouds`).
+pub const NP_WORLD_SEED: u64 = 0x4e50_3139_3931_2030;
+
+/// Fresh snow albedo, linear, at 630 / 550 / 445 nm (ADR 0016 channels). Pure snow is above
+/// 0.98 from 400 to 600 nm and about 0.97 at 650 nm (Wiscombe and Warren 1980, grain radius
+/// 50 to 100 um); a few tens of ppb of soot take 0.01 to 0.03 off in the blue first (Warren
+/// and Wiscombe 1980). Mid-latitude new snow, visible broadband: 0.90 to 0.95 (Warren 1982).
+pub const ALBEDO_FRESH: [f32; 3] = [0.94, 0.955, 0.96];
+/// Albedo as the ageing factor F_age reaches 1: BATS takes the visible albedo down by 20%
+/// (Dickinson et al. 1993, alpha_vis = alpha_0 (1 - 0.2 F_age)); impurities darken the blue
+/// most, grain growth the red (near-infrared side) a little.
+pub const ALBEDO_AGED: [f32; 3] = [0.76, 0.765, 0.75];
+/// F_age = age / (age + TAU_DAYS): half of the ageing in 5 days (BATS non-dimensional age at
+/// cold temperatures grows about 0.1 to 0.3 per day; tau 5 days is the middle; unfitted).
+pub const AGE_TAU_DAYS: f32 = 5.0;
+
+/// Snow albedo for an age in days (CPU twin of the shader).
+pub fn albedo(age_days: f32) -> [f32; 3] {
+    let f = age_days.max(0.0) / (age_days.max(0.0) + AGE_TAU_DAYS);
+    std::array::from_fn(|c| ALBEDO_FRESH[c] + (ALBEDO_AGED[c] - ALBEDO_FRESH[c]) * f)
+}
+
+/// Half width of the cover threshold transition (in units of the cell's ground fraction).
+pub const THRESHOLD_HALF_WIDTH: f32 = 0.04;
+/// Shedding: z gains `SHED` on slopes steeper than `SLOPE_FULL_DEG`, from 0 at
+/// `SLOPE_START_DEG`. Slopes above about 50 to 60 degrees release new snow as sluffs and
+/// rarely carry a continuous cover (McClung and Schaerer 2006, The Avalanche Handbook:
+/// most slab avalanches start on 30 to 45 degrees, steeper slopes sluff continuously).
+pub const SHED: f32 = 2.5;
+pub const SLOPE_START_DEG: f32 = 40.0;
+pub const SLOPE_FULL_DEG: f32 = 60.0;
+/// Depth-difference span for the shading normal (px).
+pub const NORMAL_SPAN_PX: f32 = 2.0;
+/// RMS of `gnoise3` values (measured by `tests/cover.rs::gnoise3_rms`).
+pub const GNOISE3_RMS: f32 = 0.3046;
+
+/// Sub-data noise octaves: wavelengths 2^(w - 8) m, w = 6 (0.25 m, rocks and tussocks through
+/// thin cover) to 17 (512 m, drifts and scoured ridges). Amplitude grows as lambda^0.35: snow
+/// depth is fractal with dimension 2.3 to 2.5 below a break at 15 to 40 m (Deems et al. 2006,
+/// lidar, Colorado), i.e. weaker growth above it; one exponent is a first cut, unfitted.
+pub const OCT_W: std::ops::RangeInclusive<u32> = 6..=17;
+pub const OCT_EXPONENT: f32 = 0.35;
+
+/// Octave seeds and amplitudes of the sub-data cover noise.
+#[derive(Clone, Debug)]
+pub struct Octaves {
+    pub w: Vec<u32>,
+    pub amp: Vec<f32>,
+    pub seed: Vec<OctaveSeed3>,
+}
+
+impl Octaves {
+    pub fn new() -> Self {
+        let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
+        // Coarse to fine: the shader stops once the coarse octaves have decided a pixel.
+        let w: Vec<u32> = OCT_W.rev().collect();
+        let amp = w.iter().map(|&w| 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT)).collect();
+        let seed = w.iter().map(|&w| octave_seed3(&ls, w, 0)).collect();
+        Octaves { w, amp, seed }
+    }
+
+    /// Normalized noise z (unit variance over the kept octaves) and the share of the
+    /// standard deviation the footprint keeps (CPU twin of the shader loop).
+    pub fn z(&self, p: &LatticePoint3, foot_m: f32) -> (f32, f32) {
+        let (mut z, mut kept, mut all) = (0.0f32, 0.0f32, 0.0f32);
+        for i in 0..self.w.len() {
+            let lambda = 2f32.powf(self.w[i] as f32 - 8.0);
+            let m = ((lambda / foot_m - 2.0) * 0.5).clamp(0.0, 1.0);
+            all += self.amp[i] * self.amp[i];
+            if m > 0.0 {
+                z += self.amp[i] * m * gnoise3(p, self.w[i], &self.seed[i]).v;
+                kept += (self.amp[i] * m).powi(2);
+            }
+        }
+        if kept <= 0.0 {
+            return (0.0, 0.0);
+        }
+        (z / GNOISE3_RMS / kept.sqrt(), (kept / all).sqrt())
+    }
+}
+
+impl Default for Octaves {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Logistic approximation of the normal CDF (shader `phi`).
+pub fn phi(z: f32) -> f32 {
+    0.5 + 0.5 * (0.851 * z).tanh()
+}
+
+/// Cover of one point from the cell's ground fraction `f`, the normalized noise `zn`, the
+/// kept share `keep` and the cosine of the slope (CPU twin of the shader).
+pub fn cover_fine(f: f32, zn: f32, keep: f32, cos_slope: f32) -> f32 {
+    if f <= 0.0 || f >= 1.0 || keep <= 1e-3 {
+        return f.clamp(0.0, 1.0);
+    }
+    let (c0, c1) = (SLOPE_START_DEG.to_radians().cos(), SLOPE_FULL_DEG.to_radians().cos());
+    let steep = ((c0 - cos_slope) / (c0 - c1)).clamp(0.0, 1.0);
+    let t = phi(zn + SHED * steep);
+    let fine = smoothstep(t - THRESHOLD_HALF_WIDTH, t + THRESHOLD_HALF_WIDTH, f);
+    f + (fine - f) * keep
+}
