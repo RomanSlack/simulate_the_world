@@ -44,7 +44,9 @@ struct Frame
     int4 eco_far;         // far ecology window: same layout
     uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
     float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: unused
-    float4 debug;         // x: 1 shows profiles as flat colours
+    float4 debug;
+    int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
+    float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2         // x: 1 shows profiles as flat colours
 };
 
 struct Species
@@ -77,6 +79,7 @@ struct Clump
 [[vk::binding(1, 0)]] Texture2D<float> heights;   // h_ell - h_ref, grid texels
 [[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // profile shares (rgba = profiles 0..3), RGBA8Unorm
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
+[[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
 [[vk::binding(4, 0)]] SamplerState lin;
 [[vk::binding(5, 0)]] RWStructuredBuffer<Clump> clumps;   // BUCKETS x capacity
 [[vk::binding(6, 0)]] RWStructuredBuffer<uint> args;      // BUCKETS x (vertex count, instances, 0, 0)
@@ -562,9 +565,14 @@ float4 canopy_fs(FsIn i) : SV_Target
     // ecology shares: near window if inside, else far window (bilinear, continuous)
     float4 sh = float4(0.0, 0.0, 0.0, 0.0);
     {
-        // local metres -> finest units, approximate by the anchor's cell edge
-        float upm = 64.0 / fr.lod.z; // finest units per metre
-        float2 f = loc.xy * upm;
+        // local metres -> finest units (the lattice axes are not east and north)
+        float2 f = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+        // community boundaries follow 17 m texels: warp the lookup by planet-fixed noise
+        // (about one texel) so edges are organic, not tile-shaped
+        float2 wq = loc.xy * (1.0 / 23.0);
+        float2 warp = float2(vnoise(wq + float2(3.1, 7.7)), vnoise(wq + float2(11.3, 1.9))) * 14.0
+                    + float2(vnoise(wq * 3.1 + float2(5.5, 2.2)), vnoise(wq * 3.1 + float2(9.9, 4.4))) * 5.0;
+        f += float2(dot(fr.l2f.xy, warp), dot(fr.l2f.zw, warp));
         float2 tn = (f - float2(fr.eco.zw)) / float(1 << fr.eco.y);
         float2 tf = (f - float2(fr.eco_far.zw)) / float(1 << fr.eco_far.y);
         float nsz = float(fr.eco.x);
@@ -580,13 +588,24 @@ float4 canopy_fs(FsIn i) : SV_Target
     if (grass_share < 1.0 / 255.0)
         return float4(0.0, 0.0, 0.0, 0.0);
 
-    // Ground normal: local up. Depth-derivative normals (v2-v6) show the terrain mesh's
-    // facets, which terrain's own smooth-normal shading hides: a coarse-LOD triangle lit as
-    // one bright wedge in the 100 m view. The valley floor is nearly level; on slopes the
-    // canopy fades out with distance (below) so terrain keeps its shading. Proper fix: grass
-    // hands reflectance to the shared material resolve (ADR 0018) instead of shading itself.
+    // Ground normal: terrain's own smooth normals (height_at_key at level 20, 35 m texels,
+    // an 18 km window), bilinear. Depth-derivative normals (v2-v6) showed the terrain mesh's
+    // facets. Outside the window: local up, and the canopy fades out (below).
     float3 up = fr.basis_u.xyz;
     float3 gn = up;
+    float nw = 0.0;
+    {
+        float2 f = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+        float2 tq = (f - float2(fr.norm.zw)) / float(1 << fr.norm.y);
+        float nsz = float(fr.norm.x);
+        if (all(tq > 1.0) && all(tq < nsz - 1.0))
+        {
+            float3 ne = norm_tex.SampleLevel(lin, tq / nsz, 0.0).xyz;
+            float3 nl = normalize(to_ecef(ne) + up * 1e-4);
+            nw = saturate(min(min(tq.x, tq.y), min(nsz - tq.x, nsz - tq.y)) / 24.0);
+            gn = normalize(lerp(up, nl, nw));
+        }
+    }
     float3 vdir = normalize(p);
     float3 v = -vdir;
     float mu_v = max(dot(v, gn), 0.02);    // cos view zenith over the local ground
@@ -600,6 +619,20 @@ float4 canopy_fs(FsIn i) : SV_Target
     float hv = lerp(0.45, 0.75, saturate(tan_v / 4.0));
     float3 ea = fr.basis_e.xyz, no = fr.basis_n.xyz;
 
+    // Clump-scale patchiness of the residual canopy (0.5 to 25 m), prefiltered by footprint:
+    // octaves under 2 px fade to their mean, so far pixels keep the near mean density.
+    float patch = 0.0;
+    {
+        float foot0 = d / fr.anchor_rel.w;
+        float pa = 0.5, pf = 1.0 / 25.0;
+        for (uint o = 0u; o < 6u; o++)
+        {
+            float keep = saturate((1.0 / pf / foot0 - 2.0) / 2.0);
+            patch += pa * keep * vnoise(loc.xy * pf + float2(float(o) * 5.3, 1.7));
+            pf *= 2.2;
+            pa *= 0.75;
+        }
+    }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
@@ -610,7 +643,7 @@ float4 canopy_fs(FsIn i) : SV_Target
         // Boolean model: residual clumps (1 - b) of density lambda, projected area of a
         // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
         // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
-        float lam = P.ground.w * (1.0 - b);
+        float lam = P.ground.w * (1.0 - b) * max(1.0 + 0.8 * patch, 0.1);
         float r = P.geom.x, hh = P.geom.y;
         float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
         float cq = 1.0 - exp(-lam * A);
@@ -620,7 +653,7 @@ float4 canopy_fs(FsIn i) : SV_Target
         {
             float phi = (float(k) + 0.5) * (2.0 * PI / 8.0);
             float3 dir = ea * cos(phi) + no * sin(phi);
-            float3 tg = up * cos(lean) + dir * sin(lean);
+            float3 tg = gn * cos(lean) + dir * sin(lean);
             float3 side = normalize(cross(up, dir));
             float3 nn = normalize(cross(tg, side));
             m += leaf_shade(nn, tg, v, P.canopy.rgb, P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), (k & 1u) == 1u && P.t24.y != 0u);
@@ -662,7 +695,7 @@ float4 canopy_fs(FsIn i) : SV_Target
         scale *= 2.1;
         amp *= 0.8;
     }
-    float3 straw = float3(0.25, 0.215, 0.16);
+    float3 straw = float3(0.30, 0.235, 0.09); // litter: cured grass, a little darker
     float3 gcol = lerp(ground, straw, saturate(litter) * 0.7) * (1.0 + 0.22 * nv) * (1.0 - 0.5 * saturate(crust));
     gn = normalize(gn - (fr.basis_e.xyz * grad.x + fr.basis_n.xyz * grad.y));
     // ground under residual clumps sits in their shade near the bases: Boolean sun gap
@@ -670,8 +703,8 @@ float4 canopy_fs(FsIn i) : SV_Target
     float3 c = ground_lit * (1.0 - cover) + canopy_lit;
     if (fr.debug.x > 0.5)
         c = (sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
-    // Fade out by distance (1.2 to 2 km): beyond, terrain's own shading and colour remain
-    // (v1-v6 flattened the Wasatch shading, which ecology also maps as grass/shrub steppe).
-    float fade = 1.0 - smoothstep(1200.0, 2000.0, d);
+    // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
+    // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
+    float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
     return float4(c, grass_share * fade);
 }

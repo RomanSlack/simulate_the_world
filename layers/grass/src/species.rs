@@ -59,20 +59,21 @@ pub struct Species {
 }
 
 const GREEN: [f32; 3] = [0.060, 0.105, 0.050];
-const GLAUCOUS: [f32; 3] = [0.10, 0.13, 0.095];
-// Dry grass, visible bands (ASTER/ECOSTRESS spectral library dry grass: about 0.42 red,
-// 0.35 green, 0.21 blue). v1-v5 used 0.33, 0.27, 0.17, which measured too dark and too blue
-// against the wide-native-field photos (ground-band r chroma 0.362 vs 0.412).
-const STRAW: [f32; 3] = [0.42, 0.35, 0.21];
+const GLAUCOUS: [f32; 3] = [0.075, 0.115, 0.055];
+// Cured grass, linear sRGB albedo. Dry grass spectra (USGS splib07, ECOSTRESS) rise steeply
+// from blue to red with low blue (about 0.1 at 450 nm); 0.36, 0.28, 0.10 is a hand
+// band-average of those published curves, NOT yet integrated from the library files (open
+// task). v6-v7 used 0.42, 0.35, 0.21 (b* 19): half the chroma of the reference fields.
+const STRAW: [f32; 3] = [0.36, 0.28, 0.10];
 
 pub const SPECIES: &[Species] = &[
-    Species { code: "PSSP6", name: "bluebunch wheatgrass", green: GLAUCOUS, green_t: 0.09, cured: STRAW, cured_share: 0.70, head: [0.381, 0.325, 0.196], leaf_m: 0.40, culm_m: 0.75, width_m: 0.003, base_r_m: 0.07, lean: [0.25, 0.70], droop: 0.9, crown_r_m: 0.24, leaves: 110, culms: 14, involute: false },
-    Species { code: "POSE", name: "Sandberg bluegrass", green: GREEN, green_t: 0.08, cured: [0.457, 0.388, 0.241], cured_share: 0.85, head: [0.432, 0.362, 0.218], leaf_m: 0.10, culm_m: 0.32, width_m: 0.0012, base_r_m: 0.025, lean: [0.30, 0.90], droop: 0.8, crown_r_m: 0.06, leaves: 30, culms: 8, involute: true },
-    Species { code: "ACHY", name: "Indian ricegrass", green: GREEN, green_t: 0.08, cured: [0.432, 0.362, 0.218], cured_share: 0.75, head: [0.483, 0.413, 0.276], leaf_m: 0.28, culm_m: 0.45, width_m: 0.0015, base_r_m: 0.05, lean: [0.15, 0.50], droop: 0.6, crown_r_m: 0.15, leaves: 60, culms: 20, involute: true },
-    Species { code: "HECO26", name: "needle-and-thread", green: [0.065, 0.105, 0.055], green_t: 0.08, cured: STRAW, cured_share: 0.80, head: [0.444, 0.375, 0.230], leaf_m: 0.25, culm_m: 0.55, width_m: 0.0015, base_r_m: 0.04, lean: [0.20, 0.60], droop: 0.9, crown_r_m: 0.12, leaves: 40, culms: 12, involute: true },
-    Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.381, 0.325, 0.196], cured_share: 0.20, head: [0.356, 0.312, 0.184], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false },
-    Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.381, 0.338, 0.207], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false },
-    Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.406, 0.350, 0.218], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true },
+    Species { code: "PSSP6", name: "bluebunch wheatgrass", green: GLAUCOUS, green_t: 0.09, cured: STRAW, cured_share: 0.70, head: [0.327, 0.260, 0.093], leaf_m: 0.40, culm_m: 0.75, width_m: 0.003, base_r_m: 0.07, lean: [0.25, 0.70], droop: 0.9, crown_r_m: 0.24, leaves: 110, culms: 14, involute: false },
+    Species { code: "POSE", name: "Sandberg bluegrass", green: GREEN, green_t: 0.08, cured: [0.392, 0.310, 0.115], cured_share: 0.85, head: [0.370, 0.290, 0.104], leaf_m: 0.10, culm_m: 0.32, width_m: 0.0012, base_r_m: 0.025, lean: [0.30, 0.90], droop: 0.8, crown_r_m: 0.06, leaves: 30, culms: 8, involute: true },
+    Species { code: "ACHY", name: "Indian ricegrass", green: GREEN, green_t: 0.08, cured: [0.370, 0.290, 0.104], cured_share: 0.75, head: [0.414, 0.330, 0.131], leaf_m: 0.28, culm_m: 0.45, width_m: 0.0015, base_r_m: 0.05, lean: [0.15, 0.50], droop: 0.6, crown_r_m: 0.15, leaves: 60, culms: 20, involute: true },
+    Species { code: "HECO26", name: "needle-and-thread", green: [0.065, 0.105, 0.055], green_t: 0.08, cured: STRAW, cured_share: 0.80, head: [0.381, 0.300, 0.110], leaf_m: 0.25, culm_m: 0.55, width_m: 0.0015, base_r_m: 0.04, lean: [0.20, 0.60], droop: 0.9, crown_r_m: 0.12, leaves: 40, culms: 12, involute: true },
+    Species { code: "LECI4", name: "basin wildrye", green: [0.080, 0.120, 0.085], green_t: 0.10, cured: [0.327, 0.260, 0.093], cured_share: 0.20, head: [0.305, 0.250, 0.088], leaf_m: 0.75, culm_m: 1.60, width_m: 0.009, base_r_m: 0.18, lean: [0.15, 0.45], droop: 0.7, crown_r_m: 0.45, leaves: 66, culms: 30, involute: false },
+    Species { code: "DISP", name: "saltgrass", green: GREEN, green_t: 0.09, cured: STRAW, cured_share: 0.15, head: [0.327, 0.270, 0.099], leaf_m: 0.14, culm_m: 0.20, width_m: 0.0025, base_r_m: 0.12, lean: [0.10, 0.60], droop: 0.3, crown_r_m: 0.15, leaves: 70, culms: 4, involute: false },
+    Species { code: "SPAI", name: "alkali sacaton", green: GREEN, green_t: 0.08, cured: STRAW, cured_share: 0.40, head: [0.348, 0.280, 0.104], leaf_m: 0.35, culm_m: 0.75, width_m: 0.003, base_r_m: 0.08, lean: [0.20, 0.60], droop: 0.7, crown_r_m: 0.20, leaves: 60, culms: 16, involute: true },
 ];
 
 #[derive(Clone, Copy, Debug)]
@@ -89,10 +90,10 @@ pub struct Profile {
 pub const NUM_PROFILES: usize = 4;
 
 pub const PROFILES: [Profile; NUM_PROFILES] = [
-    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 16.0, ground: [0.17, 0.145, 0.115] },
-    Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.12, 0.10, 0.08] },
-    Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.22, 0.20, 0.17] },
-    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.13, 0.11, 0.085] },
+    Profile { name: "drained flats: bunchgrass steppe", slots: [("PSSP6", 0.40), ("POSE", 0.35), ("ACHY", 0.15), ("HECO26", 0.10)], density: 16.0, ground: [0.22, 0.17, 0.10] },
+    Profile { name: "moist bottoms: basin wildrye", slots: [("LECI4", 0.45), ("DISP", 0.25), ("SPAI", 0.20), ("POSE", 0.10)], density: 6.0, ground: [0.14, 0.11, 0.065] },
+    Profile { name: "saline flats: saltgrass", slots: [("DISP", 0.50), ("SPAI", 0.30), ("LECI4", 0.10), ("POSE", 0.10)], density: 8.0, ground: [0.25, 0.22, 0.15] },
+    Profile { name: "oak and shrub understory", slots: [("PSSP6", 0.40), ("POSE", 0.30), ("HECO26", 0.15), ("ACHY", 0.15)], density: 12.0, ground: [0.17, 0.13, 0.08] },
 ];
 
 /// Profile shares (0..255) of an ecology community, by its BpS name. Communities the layer

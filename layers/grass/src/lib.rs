@@ -69,6 +69,14 @@ const ANCHOR_SNAP: u64 = 4096;
 const ECO: u32 = 256;
 const ECO_NEAR_SHIFT: u32 = 13; // level 19 texels (about 17 m)
 const ECO_FAR_SHIFT: u32 = 18; // level 14 texels (about 560 m)
+/// Terrain-normal window: NORM^2 texels of level 18 (about 35 m), about 18 km across,
+/// rebuilt when the camera's texel moves by NORM_SNAP texels.
+const NORM: u32 = 512;
+const NORM_SHIFT: u32 = 14;
+const NORM_SNAP: i64 = 64;
+/// Terrain vertex level the normals are taken at (about 10 m cells: smooth like terrain's
+/// own shading at a few km).
+const NORM_LEVEL: u8 = 20;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -93,6 +101,10 @@ struct FrameGpu {
     cell0: [u32; 4],
     wind: [f32; 4],
     debug: [f32; 4],
+    /// Terrain-normal window: (texels, shift, first dI, first dJ) relative to the anchor.
+    norm: [i32; 4],
+    /// Anchor-local east/north metres -> finest-unit offsets (dI, dJ): row-major 2x2.
+    l2f: [f32; 4],
 }
 
 /// Per-frame inputs from the app.
@@ -139,6 +151,9 @@ struct Shared {
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
+    norm: wgpu::Texture,
+    /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
+    norm_at: Option<(u8, i64, i64)>,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
     profiles: wgpu::Buffer,
@@ -228,6 +243,8 @@ impl Grass {
             heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
             eco_near: tex(gpu, "grass.eco_near", ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
+            norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
+            norm_at: None,
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -274,6 +291,14 @@ impl Grass {
             s.stats.rebuilt = true;
             s.stats.rebuilds += 1;
             s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
+        }
+        // terrain-normal window around the camera (snapped; rebuilt rarely)
+        let nci = (k.i as i64 >> NORM_SHIFT).div_euclid(NORM_SNAP) * NORM_SNAP - (NORM / 2) as i64;
+        let ncj = (k.j as i64 >> NORM_SHIFT).div_euclid(NORM_SNAP) * NORM_SNAP - (NORM / 2) as i64;
+        if s.norm_at != Some((k.face, nci, ncj)) {
+            let t0 = std::time::Instant::now();
+            s.rebuild_norm(gpu, k.face, nci, ncj);
+            s.stats.rebuild_ms += t0.elapsed().as_secs_f64() * 1e3;
         }
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
@@ -324,6 +349,16 @@ impl Grass {
             // wind layer exists), gust amplitude 0.12 rad.
             wind: [0.6, -0.8, 0.12, 0.0],
             debug: [s.opts.debug_profiles as u32 as f32, 0.0, 0.0, 0.0],
+            norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
+            l2f: {
+                // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
+                let st = 1i64 << 16;
+                let bt = basis.transpose();
+                let di = bt * stw_planet_shape::offset::rel_offset_f64_ecef(&a.off, st, 0, DVec2::ZERO, 0.0) / st as f64;
+                let dj = bt * stw_planet_shape::offset::rel_offset_f64_ecef(&a.off, 0, st, DVec2::ZERO, 0.0) / st as f64;
+                let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
+                [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
+            },
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }
@@ -382,6 +417,33 @@ impl Shared {
     }
 }
 
+impl Shared {
+    /// Terrain's own normals (height_at_key at NORM_LEVEL) in the anchor-free local ENU of
+    /// the window centre, at texel centres.
+    fn rebuild_norm(&mut self, gpu: &GpuContext, face: u8, ci: i64, cj: i64) {
+        let t = &self.terrain;
+        let half = 1i64 << (NORM_SHIFT - 1);
+        let ctr = |x: i64| (((x + (NORM / 2) as i64) << NORM_SHIFT) + half) as u64;
+        let (_, nc) = t.height_at_key(face, ctr(ci), ctr(cj), DVec2::ZERO, NORM_LEVEL);
+        let up = nc.normalize();
+        let east = DVec3::Z.cross(up).normalize();
+        let north = up.cross(east);
+        let px: Vec<[i8; 4]> = (0..NORM * NORM)
+            .into_par_iter()
+            .map(|n| {
+                let (x, y) = ((n % NORM) as i64, (n / NORM) as i64);
+                let i = (((ci + x) << NORM_SHIFT) + half) as u64;
+                let j = (((cj + y) << NORM_SHIFT) + half) as u64;
+                let (_, nn) = t.height_at_key(face, i, j, DVec2::ZERO, NORM_LEVEL);
+                let q = |v: f64| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
+                [q(nn.dot(east)), q(nn.dot(north)), q(nn.dot(up)), 0]
+            })
+            .collect();
+        write_tex(gpu, &self.norm, NORM, 4, bytemuck::cast_slice(&px));
+        self.norm_at = Some((face, ci, cj));
+    }
+}
+
 fn write_tex(gpu: &GpuContext, t: &wgpu::Texture, n: u32, bpp: u32, data: &[u8]) {
     gpu.queue.write_texture(
         t.as_image_copy(),
@@ -425,7 +487,7 @@ impl PlacePass {
 }
 
 /// Bind group entries by binding number, for whatever an entry point's layout declares.
-fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 4], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
+fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 5], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
     let r = ctx.resources;
     let mut out = Vec::new();
     for &b in wanted {
@@ -440,6 +502,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             7 => s.species.as_entire_binding(),
             8 => s.profiles.as_entire_binding(),
             10 => wgpu::BindingResource::TextureView(&views[3]),
+            11 => wgpu::BindingResource::TextureView(&views[4]),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -447,9 +510,9 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
     out
 }
 
-fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 4] {
+fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 5] {
     let depth = ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth]
+    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default())]
 }
 
 impl Pass for PlacePass {
@@ -547,7 +610,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11]),
             });
             self.bind = Some((ctx.generation, bg));
         }
