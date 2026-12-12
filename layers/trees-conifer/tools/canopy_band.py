@@ -10,7 +10,7 @@ photo's exif gives a radiance about 4x below the engine's, so absolute levels ar
 
 Regions are vv014_score's (lighting-gi-0010), with its "forest" renamed green: it is green
 chroma, not trees (the engine's bare grass scores 41%). Tree cover is counted by hand on
-gridded 3x crops (gallery 1014).
+gridded 3x crops (gallery 1007).
 """
 import argparse
 import os
