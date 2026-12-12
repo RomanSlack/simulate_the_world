@@ -198,7 +198,7 @@ pub fn seeds() -> (Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>, [u32;
 
 /// Per community id ([`FORM_STRIDE`] rows): (r, b, hc, median woody cover), (crown reflectance
 /// rgb, near flag), (crown transmittance rgb, 1 = per-pixel cover), the [`cover_table`] (16),
-/// (1 = near conifer instances, their [`instance_group`], 0, 0) where `instances`.
+/// (1 = near conifer instances, their [`instance_group`], deciduous share, needle share).
 /// Communities in the June table get crowns and cover from it ([`community_crowns`],
 /// trees-conifer-0018) and per-pixel unmixing; others keep the ecology cover and leaf optics.
 /// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
@@ -273,6 +273,9 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         }
         // z: deciduous share (leaf-off in winter, the frame's refl.y)
         out[i + 3 + COVER_TABLE_N / 4][2] = crate::deciduous_share(&c.name);
+        // w: needle share of the crowns (trees-conifer-0034): spires for conifers, rounded
+        // crowns for broadleaf, between for the seral aspen-conifer mix
+        out[i + 3 + COVER_TABLE_N / 4][3] = crate::needle_share(&f);
     }
     out
 }

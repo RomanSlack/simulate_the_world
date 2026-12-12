@@ -91,6 +91,92 @@ pub const CROWN_CELL_M: f32 = 4.0;
 /// a crown under a pixel cannot be drawn without aliasing, ADR 0010).
 pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
 
+/// Spire crowns (trees-conifer-0032): exponent p of a conifer crown's profile
+/// r(t) = R (1 - t)^p over the crown length, the mean of the near archetypes' species
+/// (`near::CONIFERS`: 0.85, 1.0, 1.35, 1.1), so a distant crown has the envelope of the
+/// instance that replaces it.
+pub const SPIRE_PROFILE: f32 = 1.05;
+/// Side-view width of a conifer's needle mass over its top-view radius: the near archetypes
+/// splatted at 1 to 3 km (eval/spire_eval.py, L0) draw width / height 0.24 where their
+/// envelope is 0.33 to 0.40, because the outer branch tips do not fill a pixel.
+pub const SPIRE_NARROW: f32 = 0.7;
+/// Spires reach along the view this many lattice cells at most from the test point (three
+/// blocks of 27 cells, shifted by two cells along the view axis, see `crown_test`); taller
+/// projections are shortened and widened, keeping their area.
+pub const SPIRE_REACH_CELLS: f32 = 2.6;
+
+/// Silhouette of an explicit crown seen along direction `w` (view or sun), in the plane
+/// perpendicular to `w` (CPU twin of `spire_dims` / `spire_hit` in `shaders/stand.slang`).
+/// The crown is a solid of revolution about the local up: a spire r(t) = R (1 - t)^p for
+/// needle share `s` = 1, a spheroid for `s` = 0, blended between; its projection is the side
+/// profile over the crown length plus the base disc foreshortened by `cz` = |w . up|. Scaled
+/// uniformly so its area is pi rho^2: the crown term's Boolean cover is unchanged (rule 4).
+#[derive(Clone, Copy, Debug)]
+pub struct Spire {
+    /// Base radius (across) and half height (along the projected up), metres.
+    pub r: f32,
+    pub hy: f32,
+    /// |w . up|: the base disc's foreshortening.
+    pub cz: f32,
+    /// Needle share (1 spire, 0 spheroid).
+    pub s: f32,
+}
+
+/// Profile radius at relative height t (0 base, 1 top) over the base radius.
+pub fn spire_profile(t: f32, s: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let round = (4.0 * t * (1.0 - t)).sqrt();
+    let spire = (1.0 - t).powf(SPIRE_PROFILE);
+    round + (spire - round) * s
+}
+
+/// Dimensions of the silhouette (see [`Spire`]): crown radius `r` and half length `b` of the
+/// stand form, needle share `s`, `wz` = w . up, area-equivalent radius `rho` (rv or rl),
+/// `cos_p` = w . n (the plane's foreshortening along w) and the lattice cell for the reach.
+pub fn spire_dims(r: f32, b: f32, s: f32, wz: f32, rho: f32, cos_p: f32, cell: f32) -> Spire {
+    let cz = wz.abs().min(1.0);
+    let su = (1.0 - cz * cz).max(0.0).sqrt();
+    let rr = r * (1.0 + (SPIRE_NARROW - 1.0) * s);
+    let hy = (b * su).max(1e-3);
+    // area at unit scale: side profile (spire 2 / (p + 1), spheroid pi / 2 of 2 R 2 hy... ) plus
+    // the half base disc below the profile
+    let side = 4.0 * rr * hy * (std::f32::consts::FRAC_PI_4 + (1.0 / (SPIRE_PROFILE + 1.0) - std::f32::consts::FRAC_PI_4) * s);
+    let base = 0.5 * std::f32::consts::PI * rr * rr * cz;
+    let k = rho * (std::f32::consts::PI / (side + base)).sqrt();
+    let (mut rx, mut h) = (rr * k, hy * k);
+    // reach along the view in the plane: (h + rx cz) / cos_p
+    let reach = SPIRE_REACH_CELLS * cell * cos_p.max(0.05);
+    if h + rx * cz > reach && h > 1e-4 {
+        // shorten, widen across to keep the area (side ~ rx h)
+        h *= (reach / (h + rx * cz)).max(0.1);
+        // widen: solve rx for the area with the new h
+        let a = 0.5 * std::f32::consts::PI * cz;
+        let bq = 4.0 * h * (std::f32::consts::FRAC_PI_4 + (1.0 / (SPIRE_PROFILE + 1.0) - std::f32::consts::FRAC_PI_4) * s);
+        let target = std::f32::consts::PI * rho * rho;
+        rx = if a > 1e-6 { (-bq + (bq * bq + 4.0 * a * target).sqrt()) / (2.0 * a) } else { target / bq.max(1e-6) };
+    }
+    Spire { r: rx, hy: h, cz, s }
+}
+
+/// Whether the point (x across, y along the projected up, from the crown centre) lies in the
+/// silhouette; returns (x / profile radius, t) when it does.
+pub fn spire_hit(sp: &Spire, x: f32, y: f32) -> Option<(f32, f32)> {
+    let t = (y + sp.hy) / (2.0 * sp.hy);
+    if (0.0..=1.0).contains(&t) {
+        let w = sp.r * spire_profile(t, sp.s);
+        if x.abs() < w {
+            return Some((x / w.max(1e-6), t));
+        }
+    }
+    let yb = (y + sp.hy) / (sp.r * sp.cz).max(1e-6);
+    if y < -sp.hy + 1e-6 || t < 0.5 {
+        if x * x / (sp.r * sp.r) + yb * yb < 1.0 {
+            return Some(((x / sp.r).clamp(-1.0, 1.0), t.max(0.0)));
+        }
+    }
+    None
+}
+
 /// Radii of the explicit crown term (CPU twin of the shader's crown block): the stand's
 /// fractions drawn as crowns. Crowns are kept with probability `pe` per lattice cell, the areal
 /// density `lam` per m2 matching the Boolean model of the nadir cover `c_in` with crowns of
@@ -592,6 +678,18 @@ pub fn anchored_crowns(anchor: [f32; 3], anchor_cover: f32, f: &Form, centre_doy
 pub const CLOSED_COVER: f32 = 0.85;
 
 /// Whether a form is needle-leaf (its crowns anchor on conifer, [`anchored_crowns`]).
+/// Needle share of a form's crowns (trees-conifer-0034): 1 conifer spires, 0 rounded broadleaf
+/// crowns, 0.5 the aspen-conifer seral mix.
+pub fn needle_share(f: &Form) -> f32 {
+    if is_needle(f) {
+        1.0
+    } else if f.name == ASPEN_CONIFER.name {
+        0.5
+    } else {
+        0.0
+    }
+}
+
 pub fn is_needle(f: &Form) -> bool {
     f.leaf_r == NEEDLE_R
 }

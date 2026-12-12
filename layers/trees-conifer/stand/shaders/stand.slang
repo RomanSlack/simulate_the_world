@@ -255,11 +255,89 @@ float lattice_m(float target, float pe)
     return a < 1e-4 ? target : (-1.0 + sqrt(1.0 + 4.0 * a * target)) / (2.0 * a);
 }
 
+// Spire crowns (trees-conifer-0034; CPU twins `Spire`, `spire_dims`, `spire_hit` in src/lib.rs):
+// the crown seen along w (view or sun) as a solid of revolution about the local up, a spire
+// R (1 - t)^p for needle share s = 1, a spheroid for s = 0, plus its base disc foreshortened
+// by cz; in the plane across w (ex across, ey the projected up), scaled to area pi rho^2.
+static const float SPIRE_PROFILE = 1.05;
+static const float SPIRE_NARROW = 0.7;
+static const float SPIRE_REACH_CELLS = 2.6;
+
+struct Spire
+{
+    float r;   // base radius across (m)
+    float hy;  // half height along ey (m)
+    float cz;  // |w . up|
+    float s;   // needle share
+    float3 ex; // across w, horizontal
+    float3 ey; // projected up
+    float blocks; // 1: the 27 cells around the test point; 3: plus two blocks along the view
+};
+
+float spire_profile(float t, float s)
+{
+    t = saturate(t);
+    float round = sqrt(4.0 * t * (1.0 - t));
+    return lerp(round, pow(1.0 - t, SPIRE_PROFILE), s);
+}
+
+Spire spire_dims(float r, float b, float s, float3 w, float3 up, float rho, float cos_p, float3 a)
+{
+    Spire o;
+    float wz = dot(w, up);
+    float cz = min(abs(wz), 1.0);
+    float su = sqrt(max(1.0 - cz * cz, 0.0));
+    float rr = r * lerp(1.0, SPIRE_NARROW, s);
+    float hy = max(b * su, 1e-3);
+    float fs = lerp(PI / 4.0, 1.0 / (SPIRE_PROFILE + 1.0), s);
+    float side = 4.0 * rr * hy * fs;
+    float base = 0.5 * PI * rr * rr * cz;
+    float k = rho * sqrt(PI / (side + base));
+    float rx = rr * k, h = hy * k;
+    float reach = SPIRE_REACH_CELLS * F.crowns.x * max(cos_p, 0.05);
+    if (h + rx * cz > reach && h > 1e-4)
+    {
+        h *= max(reach / (h + rx * cz), 0.1);
+        float qa = 0.5 * PI * cz;
+        float qb = 4.0 * h * fs;
+        float target = PI * rho * rho;
+        rx = qa > 1e-6 ? (-qb + sqrt(qb * qb + 4.0 * qa * target)) / (2.0 * qa) : target / max(qb, 1e-6);
+    }
+    o.r = rx;
+    o.hy = h;
+    o.cz = cz;
+    o.s = s;
+    float3 ex = cross(up, w);
+    float le = length(ex);
+    o.ex = le > 1e-4 ? ex / le : normalize(cross(a, w) + float3(1e-4, 0.0, 0.0));
+    o.ey = cross(w, o.ex);
+    // in-plane extent along the view from the centre: one block reaches one cell
+    o.blocks = (h + rx * cz) / max(cos_p, 0.05) > F.crowns.x ? 3.0 : 1.0;
+    return o;
+}
+
+// Returns (x / profile radius, t, 1) on a hit, z = 0 off the silhouette.
+float3 spire_hit(Spire sp, float x, float y)
+{
+    float t = (y + sp.hy) / (2.0 * sp.hy);
+    if (t >= 0.0 && t <= 1.0)
+    {
+        float wd = sp.r * spire_profile(t, sp.s);
+        if (abs(x) < wd)
+            return float3(x / max(wd, 1e-6), t, 1.0);
+    }
+    float yb = (y + sp.hy) / max(sp.r * sp.cz, 1e-6);
+    if (t < 0.5 && x * x / (sp.r * sp.r) + yb * yb < 1.0)
+        return float3(clamp(x / sp.r, -1.0, 1.0), max(t, 0.0), 1.0);
+    return float3(0.0, 0.0, 0.0);
+}
+
 struct CrownHit
 {
     float hit;
     float3 o;
     float tint;
+    float2 sp; // trees-conifer-0034: (x / profile radius, t) of the spire point hit
     // Debug 16 to 18: the nearest crown by geometry alone (existence ignored), its cell, and
     // whether the stand keeps it.
     float geo;
@@ -293,10 +371,12 @@ float drawn_share(float pe, float rv, float cosv, float tm)
 
 // pt: the test point, camera-relative (m); hand > 0.5 leaves the crowns the near instances draw
 // (handover_u under f(distance), ADR 0026 decision 3) to them.
-CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand)
+// w: the direction the crowns are seen along (view or sun), sp: their silhouette.
+CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand, float3 w, Spire sp)
 {
     CrownHit r;
     r.hit = 0.0;
+    r.sp = float2(0.0, 0.0);
     r.o = float3(0.0, 0.0, 0.0);
     r.tint = 1.0;
     r.geo = 0.0;
@@ -310,10 +390,24 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
     int3 PT = P + int3(uf);
     int3 c = PT >> sh;
     float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0;
-    float best = 1.0;
-    for (int k = 0; k < 27; k++)
+    float best = -1e30; // depth toward w of the nearest crown hit
+    // Blocks of 27 cells: around the test point, then (spires reaching further along the view
+    // than a cell) two more shifted two cells either way along a, visited only while nothing
+    // is hit (cost: most pixels stay at 27 cells).
+    int3 shift = int3(round(2.0 * a));
+    float half_t = 0.5 * cell;
+    float box = half_t * (abs(n.x) + abs(n.y) + abs(n.z));
+    int nk = sp.blocks > 1.5 ? 81 : 27;
+    for (int k = 0; k < 81; k++)
     {
-        int3 d = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
+        if (k >= nk || (k == 27 && r.hit > 0.5))
+            break;
+        int blk = k / 27;
+        int kk = k - 27 * blk;
+        int3 d = int3(kk % 3, (kk / 3) % 3, kk / 9) - int3(1, 1, 1) + (blk == 1 ? shift : (blk == 2 ? -shift : int3(0, 0, 0)));
+        // cells whose box lies wholly more than half a cell from the plane hold no crown here
+        if (abs(dot((float3(d) + 0.5) * cell - in_cell, n)) <= half_t + box)
+        {
         int3 cc = c + d;
         uint3 h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
         uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
@@ -344,13 +438,17 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
             float tt = saturate((length(pt + q) - F.hand.x) / (F.hand.y - F.hand.x));
             exists = handover_u(h2) >= tt * tt * (3.0 - 2.0 * tt);
         }
-        bool keep = exists && e < best;
-        if (keep)
+        float3 dw = o - w * dot(o, w);
+        float3 shp = exists ? spire_hit(sp, dot(dw, sp.ex), dot(dw, sp.ey)) : float3(0.0, 0.0, 0.0);
+        float depth = dot(q, w);
+        if (shp.z > 0.5 && depth > best)
         {
-            best = e;
+            best = depth;
             r.hit = 1.0;
             r.o = o;
+            r.sp = shp.xy;
             r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
+        }
         }
     }
     return r;
@@ -553,6 +651,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
+                    // needle share of the crowns (trees-conifer-0034): 1 spires, 0 rounded
+                    float nd0 = forms[id0 * FORM_STRIDE + 7u].w;
+                    float needle = lerp(nd0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].w : nd0, t1);
                     // Communities the near conifer instances draw keep their ground at every
                     // distance (ADR 0026 decision 4); their crowns hand over below.
                     float i0 = forms[id0 * FORM_STRIDE + 7u].x;
@@ -843,9 +944,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         hv.gkeep = 0.0;
                         hv.gcell = int3(0, 0, 0);
                         hv.o = float3(0.0, 0.0, 0.0);
+                        hv.sp = float2(0.0, 0.0);
                         hv.tint = 1.0;
+                        Spire spv = spire_dims(form.x, form.y, needle, v, up, rv, cva, av);
                         if (!(hand > 0.5 && dist < F.hand.y - 30.0 && uint(F.dbg.x) < 16u))
-                            hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, hand);
+                            hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm, p + tvv, hand, v, spv);
                         float3 lp;
                         crown_px = hv.hit;
                         dgeo = hv.geo;
@@ -853,10 +956,39 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         dkeep = hv.gkeep;
                         if (hv.hit > 0.5)
                         {
-                            float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
-                            float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
+                            // trees-conifer-0034: the spire's surface normal at the point hit,
+                            // radial about the crown axis (x across the view, the rest toward
+                            // the camera) tilted up by the profile's slope: a hard terminator
+                            // down the crown, lit flank and shaded flank.
+                            float3 vh = v - up * dot(v, up);
+                            float lvh = length(vh);
+                            vh = lvh > 1e-4 ? vh / lvh : -spv.ey;
+                            float xn = clamp(hv.sp.x, -1.0, 1.0);
+                            float ht = 2.0 * spv.hy / max(sqrt(max(1.0 - spv.cz * spv.cz, 0.0)), 0.05); // crown length (m)
+                            float tilt = spv.r * (spire_profile(hv.sp.y - 0.03, spv.s) - spire_profile(hv.sp.y + 0.03, spv.s)) / (0.06 * ht);
+                            float3 ns = normalize(xn * spv.ex + sqrt(max(1.0 - xn * xn, 0.0)) * vh + up * tilt);
+                            // Mean of the cone's Lambert terms over its visible half (8 azimuths,
+                            // weighted by their projected width), so the crowns keep the sphere
+                            // means the statistics use: (2/3) phase direct, the same behind.
+                            float tilt_m = spv.r * (spire_profile(0.47, spv.s) - spire_profile(0.53, spv.s)) / (0.06 * ht);
+                            float md = 0.0, mt = 0.0;
+                            for (int iq = 0; iq < 8; iq++)
+                            {
+                                float xq = -0.875 + 0.25 * float(iq); // x / radius, uniform in projected width
+                                float3 nq = normalize(xq * spv.ex + sqrt(max(1.0 - xq * xq, 0.0)) * vh + up * tilt_m);
+                                md += max(dot(nq, l), 0.0);
+                                mt += max(-dot(nq, l), 0.0);
+                            }
+                            md *= 0.125;
+                            mt *= 0.125;
+                            float xi = acos(clamp(dot(v, l), -1.0, 1.0));
+                            float xt = PI - xi;
+                            float sd = (2.0 / 3.0) * (sin(xi) + (PI - xi) * cos(xi)) / PI;
+                            float st = (2.0 / 3.0) * (sin(xt) + (PI - xt) * cos(xt)) / PI;
+                            float kd = md > 1e-3 ? clamp(sd / md, 0.5, 2.0) : 1.0;
+                            float kt = mt > 1e-3 ? clamp(st / mt, 0.5, 2.0) : 1.0;
                             dbg_cls = dot(ns, l) > 0.0 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
-                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * kd * max(dot(ns, l), 0.0) + tau_c * kt * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
                             lp_rock = lp;
                             a_exp = 1.0;
                         }
@@ -868,7 +1000,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
                                 float3 tl = -form.z * (up - l * (un / cl));
-                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0);
+                                Spire spl = spire_dims(form.x, form.y, needle, l, up, rl, cl, al);
+                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0, l, spl);
                                 lit = 1.0 - hl.hit;
                             }
                             // The stand's ground keeps the shadows of the whole statistical canopy.

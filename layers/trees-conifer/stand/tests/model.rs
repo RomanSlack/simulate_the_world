@@ -472,3 +472,55 @@ fn surface_cover_keeps_crowns_per_horizontal_area() {
     // 60 degrees: c 0.38 per map area is 0.21 per surface area
     assert!((surface_cover(0.38, 0.5) - 0.2126).abs() < 1e-3);
 }
+
+#[test]
+fn spire_crowns_cover_what_drawn_share_says() {
+    // trees-conifer-0034: spire silhouettes scaled to the view ellipse's area keep the crown
+    // term's cover (drawn_share, lattice-corrected Boolean model), for conifer spires, rounded
+    // and mixed crowns, at the view of crown_term_covers_what_the_statistics_say and a steeper
+    // face; and the sun's shadow spires likewise. Mapping: the projected up runs along the view
+    // axis in the plane (a fall-line view), x across.
+    let (c, r) = (0.7f32, 2.5f32);
+    let cell = CROWN_CELL_M;
+    for (vz, s, occ) in [(35.0f32, 1.0f32, 1.0f32), (35.0, 1.0, 0.5), (35.0, 0.0, 1.0), (35.0, 0.5, 1.0), (60.0, 1.0, 1.0), (20.0, 1.0, 0.6)] {
+        let v = dir(vz, 0.0);
+        let l = dir(40.0, 200.0);
+        // slope normal: tilted toward the camera so the view sits vz from it and the up is
+        // in the plane of view and normal
+        let n = dir(30.0, 0.0);
+        let cv = v.dot(n);
+        let f = fractions(c, &MIXED_CONIFER, v, l, n, UP);
+        let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, cv, l.dot(n));
+        let tm = member_threshold(occ, c, r);
+        let sp = spire_dims(MIXED_CONIFER.r, MIXED_CONIFER.b, s, v.z, rv, cv, cell);
+        let mut state = 0x9e37_79b9u32;
+        let mut rnd = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32
+        };
+        let n_c = 64;
+        let mut centres = vec![];
+        for i in 0..n_c {
+            for j in 0..n_c {
+                let (keep, member) = (rnd() < pe, rnd() < tm);
+                let (x, y) = ((i as f32 + rnd()) * cell, (j as f32 + rnd()) * cell);
+                if keep && member {
+                    centres.push((x, y));
+                }
+            }
+        }
+        let (mut hit, tot) = (0, 20000);
+        for _ in 0..tot {
+            let (x, y) = (cell * (8.0 + (n_c as f32 - 16.0) * rnd()), cell * (8.0 + (n_c as f32 - 16.0) * rnd()));
+            if centres.iter().any(|&(cx, cy)| spire_hit(&sp, y - cy, (x - cx) * cv).is_some()) {
+                hit += 1;
+            }
+        }
+        let cover = hit as f32 / tot as f32;
+        let want = drawn_share(pe, rv, cv, tm);
+        eprintln!("view {vz} s {s} occ {occ}: spire r {:.2} hy {:.2} rv {rv:.2} drawn {cover:.3} want {want:.3}", sp.r, sp.hy);
+        assert!((cover - want).abs() < 0.04, "view {vz} s {s}: {cover} vs {want}");
+    }
+}
