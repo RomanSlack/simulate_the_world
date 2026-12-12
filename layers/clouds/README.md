@@ -312,3 +312,9 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
   - Fine/coarse mean extinction is 2.4x apart (Open question 12a).
 
   Gallery 920, 921, 922.
+- 2026-12-12: clouds-0012 after step 4 (claude-agent-clouds6).
+  - **Fixes.** Dark edge speckle (reconstruct, 926); see-through tunnels (inward billow push capped, 927); woven step pattern (skin steps across step boundaries, profile 128 far steps, 928); less speckle (billows faded one octave earlier, skin samples jittered, 929).
+  - **Cumulus size distribution (930).** A cell field from the 4/2/1 km coverage octaves gives 339 clouds in 40 x 40 km instead of 126. The size slope above 1 km is -2.38 (was -1.36); below 1 km it is -1.33 (Neggers 2003: -1.7).
+  - **Brighter clouds for the owner's "dull" feedback (931).** In linear light at fixed exposure the clouds now match 52 photos: bright/sky 5.80 vs 6.00, shaded/sky 2.38 vs 2.57.
+  - **Step-count bias.** Silhouettes at 128 steps are 2 to 10% darker than at 512, which is not fixed. Meeting 2% needs 256 steps (+4.7 ms on the L40S). Grazing probes from the shape's distance estimate fix the bias but cost 20 ms, because the estimate is below the step length almost everywhere in the cell field.
+  - **Tools:** `tools/valley/{sizes.py, dull.py, stepbias.py, fixed_exposure_stills.sh}`, plus `valley_view sizes`.
