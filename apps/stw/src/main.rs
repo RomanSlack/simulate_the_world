@@ -12,11 +12,11 @@
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
-//!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting] [--wb d65|scene]
+//!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
-//! (`--wb scene`, atmosphere-0014).
+//! (`--wb scene`, atmosphere-0014). `--exif` alone also turns auto white balance on.
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
@@ -362,6 +362,9 @@ impl Run {
         if let Some(a) = std::env::args().skip_while(|a| a != "--exif").nth(1) {
             let v: Vec<f64> = a.split(',').map(|x| x.parse().expect("--exif N,T,ISO")).collect();
             engine.exposure.fixed = Some(stw_camera_optics::exposure::CameraSettings { f_number: v[0], shutter_s: v[1], iso: v[2] });
+            // A photo-matched view: the photo's camera white-balanced to the scene light
+            // (camera-optics-0003), also without --stand. `--wb d65` below still overrides.
+            engine.exposure.awb = true;
         }
         match std::env::args().skip_while(|a| a != "--wb").nth(1).as_deref() {
             None => {}
@@ -373,7 +376,9 @@ impl Run {
             None => {}
             Some("standin") => engine.exposure.response = stw_camera_optics::CameraResponse::StandIn,
             Some("dorf") => engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian,
-            Some(x) => panic!("--response standin|dorf, not {x}"),
+            Some("phone") => engine.exposure.response = stw_camera_optics::CameraResponse::PhoneHdrPlus,
+            Some("camera") => engine.exposure.response = stw_camera_optics::CameraResponse::CameraMedian,
+            Some(x) => panic!("--response standin|dorf|phone|camera, not {x}"),
         }
         if std::env::args().any(|a| a == "--no-vignetting") {
             engine.exposure.vignetting = false;
