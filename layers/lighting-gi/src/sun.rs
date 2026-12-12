@@ -156,6 +156,11 @@ pub struct SunParams {
     pub near_footprint: f32,
     pub near_range_texels: f32,
     pub near_start_cells: f32,
+    /// Write `light.sky_vis` from the same horizons in this pass (lighting-gi-0010: the
+    /// far-field part of `lighting.sky`; the layer then skips the `lighting.sky` stub).
+    pub sky_from_horizon: bool,
+    /// Near-terrain steps per sky azimuth (8 azimuths); 0: far pages only.
+    pub sky_near_steps: u32,
 }
 
 impl Default for SunParams {
@@ -180,6 +185,8 @@ impl Default for SunParams {
             near_footprint: 1.0,
             near_range_texels: 4.4,
             near_start_cells: 1.0,
+            sky_from_horizon: true,
+            sky_near_steps: 8,
         }
     }
 }
@@ -703,6 +710,7 @@ pub struct SunUniform {
     layer_state: [u32; 4],
     march: [u32; 4],
     march2: [f32; 4],
+    sky: [u32; 4],
 }
 
 /// `n` taps over the unit disc in point-symmetric pairs (t, -t) of a Vogel spiral of n/2
@@ -775,6 +783,8 @@ pub struct HeightPool {
 const SUN_TARGETS: &[ColorTarget] = &[
     ColorTarget { id: LIGHT_SUN_VIS, clear: Some(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 0.0 }) },
     ColorTarget { id: LIGHT_RESOLVED_SCALE, clear: Some(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) },
+    // the far-field part of `lighting.sky` (lighting-gi-0010); open sky where not written
+    ColorTarget { id: LIGHT_SKY_VIS, clear: Some(wgpu::Color { r: 0.5, g: 0.5, b: 1.0, a: 0.0 }) },
 ];
 
 const READS_WITH_CASCADES: &[ResourceId] = &[
@@ -1100,7 +1110,11 @@ impl SunPass {
                 module: &m,
                 entry_point: Some("fs_sun"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::TextureFormat::R16Float.into()), Some(wgpu::TextureFormat::R16Float.into())],
+                targets: &[
+                    Some(wgpu::TextureFormat::R16Float.into()),
+                    Some(wgpu::TextureFormat::R16Float.into()),
+                    Some(wgpu::TextureFormat::Rgba8Unorm.into()),
+                ],
             }),
             multiview_mask: None,
             cache: None,
@@ -1411,6 +1425,7 @@ impl SunShared {
                 (self.height_pool.is_some() && p.near_steps > 0) as u32,
             ],
             march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, 0.0],
+            sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         self.plan.clone()

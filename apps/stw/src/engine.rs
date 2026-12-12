@@ -141,6 +141,8 @@ pub struct EngineDesc {
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
+    /// `light.sky_vis` from the horizons in `lighting.sun` (lighting-gi-0010; `--no-sky-vis`).
+    pub sky_horizon: bool,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -380,6 +382,11 @@ pub struct Engine {
     /// generator's own and marches those).
     pub near_terrain: bool,
     near_pool_set: bool,
+    /// Apply `light.sky_vis` to terrain's sky term (lighting-gi-0010; `--no-sky-vis`), with
+    /// terrain bounce for the occluded part (`--no-sky-bounce`), and its debug view.
+    pub sky_vis: bool,
+    pub sky_bounce: bool,
+    pub sky_vis_debug: bool,
     /// Show one `lighting.sun` term as grey instead of the shaded terrain
     /// (`--sun-vis-debug combined|contact|horizon`).
     pub sun_vis_debug: Option<SunDebugTerm>,
@@ -543,7 +550,11 @@ impl Engine {
                 world_seed: 0,
                 horizon_pages: 1,
                 sky_sh9: lighting_gi::constant_sky_sh9([0.0; 3]),
-                sun: Some(SunDesc { cascades: None, ..Default::default() }),
+                sun: Some(SunDesc {
+                    cascades: None,
+                    params: lighting_gi::sun::SunParams { sky_from_horizon: d.sky_horizon, ..Default::default() },
+                    ..Default::default()
+                }),
             },
         );
         let horizon = HorizonFeed::new(gpu);
@@ -693,8 +704,11 @@ impl Engine {
             lighting,
             horizon,
             sun_vis: true,
-            near_terrain: true,
+            near_terrain: false,
             near_pool_set: false,
+            sky_vis: false,
+            sky_bounce: true,
+            sky_vis_debug: false,
             sun_vis_debug: None,
             clouds,
             cloud_time_s: 0.0,
@@ -922,13 +936,13 @@ impl Engine {
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
         let rp = glue::ResolveParams {
-            scale: [k[0], k[1], k[2], if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
+            scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             sun: v4(sun),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
-            micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, 0.0, 0.0],
+            micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, 0.0],
         };

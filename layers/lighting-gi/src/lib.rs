@@ -301,6 +301,11 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
             sun_state = Some(state);
             continue;
         }
+        // lighting-gi-0010: `lighting.sun` writes `light.sky_vis` (far-field sky from the
+        // horizons); the stub would overwrite it.
+        if pass.0.name == "lighting.sky" && desc.sun.is_some_and(|s| s.params.sky_from_horizon) {
+            continue;
+        }
         graph.add_pass(Box::new(pass));
     }
     let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
