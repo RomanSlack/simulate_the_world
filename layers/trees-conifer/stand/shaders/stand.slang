@@ -1,0 +1,402 @@
+// trees-conifer-0015: the stand shader (src/lib.rs for the method and sources).
+//
+// Per pixel of vis.depth:
+//   1. position, a shading normal over SPAN px, the geodetic vertical and the cube-face cell of
+//      the point (ecology's lattice), the pixel footprint;
+//   2. the community state at the level that matches the footprint (ecology.slang), and per
+//      community the woody form and cover (forms buffer, built on the CPU from ecology's table);
+//   3. clump membership: planet-fixed fbm3 (ADR 0009) thresholded at the occupancy phi, the
+//      unresolved octaves blending it toward phi (ADR 0010, the snow-ice method);
+//   4. Li-Strahler fractions in the scaled and rotated frame (Bruneton and Neyret 2012, eq. 2 to
+//      6), at the current view and sun and at the measured albedo's reference geometry;
+//   5. the ground reflectance solved from terrain's albedo (app.surface_ldr over terrain's own
+//      Lambert weights) so the reference geometry returns the measured albedo (rule 4);
+//   6. out.rgb = stand radiance in terrain shade units, light.sun_vis applied to the direct
+//      parts; out.a = weight of the stand (0: the resolve keeps its own shading).
+//
+// No `continue` or `break` in loops (they hung the L40S after naga, docs/STATUS.md).
+
+#include "procgen.slang"
+#define ECO_SET 1
+#include "ecology.slang"
+
+static const uint MAX_OCT = 8u;
+static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
+static const float A_WGS = 6378137.0;
+static const float PI = 3.14159265;
+
+struct StandFrame
+{
+    float4x4 inv_view_proj; // camera-relative clip -> position
+    float4 camera;          // xyz: camera ECEF (f32), w: radians per pixel
+    int4 cam_units;         // camera ECEF in 2^-8 m units, integer part
+    float4 cam_frac;        // xyz: fractional units of the camera; w: number of octaves
+    float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
+    float4 sun_w;           // rgb: terrain's direct weight S; w: SPAN px
+    float4 sky_w;           // rgb: terrain's sky weight K
+    float4 refl;            // x: cos, y: sin of the reference sun zenith, z: diffuse share, w: 1 / RMS of gnoise3
+    float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
+    float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: unused, w: crown sky visibility
+    float4 limits;          // x, y: ground reflectance min, max
+    float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
+    uint4 crown_seed;       // xyz: crown lattice seed
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used), y: 1 = clumping on
+    uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
+    uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
+[[vk::binding(1, 0)]] Texture2D<float> vis_depth;      // reversed Z, 0 = nothing drawn
+[[vk::binding(2, 0)]] Texture2D<float4> surface_ldr;   // terrain's shade (app.surface_ldr, linear)
+[[vk::binding(3, 0)]] Texture2D<float> sun_vis;        // light.sun_vis
+[[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // 3 per community id: (r, b, hc, woody cover), (crown rgb, near flag), (unused)
+[[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_stand;
+
+float3 rel_at(int2 px, uint2 size)
+{
+    float d = vis_depth.Load(int3(clamp(px, int2(0, 0), int2(size) - 1), 0));
+    float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
+    float4 wp = mul(F.inv_view_proj, float4(ndc, max(d, 1e-30), 1.0));
+    return wp.xyz / wp.w;
+}
+
+float3 diff_axis(float3 p, float3 a, float3 b)
+{
+    float3 da = a - p, db = p - b;
+    return (dot(da, da) < dot(db, db)) ? da : db;
+}
+
+// Logistic approximation of the normal CDF (snow-ice) and its inverse.
+float phi_cdf(float z) { return 0.5 + 0.5 * tanh(0.851 * z); }
+float phi_inv(float p) { return atanh(clamp(2.0 * p - 1.0, -0.9999, 0.9999)) / 0.851; }
+
+// S2 quadratic uv -> st (planet-shape cube.rs `quadratic_uv_to_st`).
+float uv_to_st(float u)
+{
+    return u >= 0.0 ? 0.5 * sqrt(1.0 + 3.0 * u) : 1.0 - 0.5 * sqrt(1.0 - 3.0 * u);
+}
+
+// Face and finest-unit (i, j) of a unit geodetic normal (planet-shape cube.rs `face_of`,
+// `face_xyz_to_uv`). f32: about 256 finest units (0.6 m) of error, far under the field's cells.
+uint3 cube_key(float3 p)
+{
+    float3 a = abs(p);
+    uint axis = a.x > a.y ? (a.x > a.z ? 0u : 2u) : (a.y > a.z ? 1u : 2u);
+    uint face = p[axis] < 0.0 ? axis + 3u : axis;
+    float2 uv;
+    if (face == 0u) uv = float2(p.y / p.x, p.z / p.x);
+    else if (face == 1u) uv = float2(-p.x / p.y, p.z / p.y);
+    else if (face == 2u) uv = float2(-p.x / p.z, -p.y / p.z);
+    else if (face == 3u) uv = float2(p.z / p.x, p.y / p.x);
+    else if (face == 4u) uv = float2(p.z / p.y, -p.x / p.y);
+    else uv = float2(-p.y / p.z, -p.x / p.z);
+    float2 st = float2(uv_to_st(uv.x), uv_to_st(uv.y));
+    uint2 ij = uint2(min(st * 4294967296.0, float2(4294967040.0, 4294967040.0)));
+    return uint3(face, ij);
+}
+
+struct Fr
+{
+    float gv;     // visible ground
+    float kg;     // visible and sunlit ground
+    float kc_dir; // crowns, direct (per unit normal irradiance)
+    float kc_sky; // crowns, sky
+    float dg;     // sky visibility of visible ground
+    float mutual; // share of a visible crown point lit through the other crowns
+};
+
+float ex1(float x) { return x < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x; }
+
+// CPU twin: `mutual_lit` in src/lib.rs.
+float mutual_lit(float la, float sv, float sl, float o)
+{
+    float joint = la * max(sv + sl - o, sv);
+    return min(ex1(joint) / ex1(la * sv), 1.0);
+}
+
+// CPU twin: `fractions` in src/lib.rs.
+Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float3 up)
+{
+    Fr o;
+    float s = form.x / form.y;
+    float3 v2 = normalize(v + up * (dot(v, up) * (s - 1.0)));
+    float3 l2 = normalize(l + up * (dot(l, up) * (s - 1.0)));
+    float3 n2 = normalize(n + up * (dot(n, up) * (1.0 / s - 1.0)));
+    float ndz = max(dot(n, up), 0.2);
+    float la = -log(1.0 - min(cover, 0.999)) * max(dot(n2, up), 0.05) / ndz;
+    float cv = max(dot(v2, n2), 0.05);
+    float cl = dot(l2, n2);
+    o.gv = exp(-la / cv);
+    float kg = 0.0;
+    float sec_l = 20.0;
+    float ov = 0.0;
+    if (cl > 0.0)
+    {
+        cl = max(cl, 0.05);
+        float sv = 1.0 / cv, sl = 1.0 / cl;
+        float tv = sqrt(max(sv * sv - 1.0, 0.0)), tl = sqrt(max(sl * sl - 1.0, 0.0));
+        float sin_prod = sqrt(max((1.0 - cv * cv) * (1.0 - cl * cl), 1e-12));
+        float cphi = clamp((dot(v2, l2) - cv * cl) / sin_prod, -1.0, 1.0);
+        float sphi = sqrt(max(1.0 - cphi * cphi, 0.0));
+        float d2 = max(tv * tv + tl * tl - 2.0 * tv * tl * cphi, 0.0);
+        float h_r = form.z / form.y * max(dot(n2, up), 0.05);
+        float tts = tv * tl * sphi;
+        float ct = clamp(h_r * sqrt(d2 + tts * tts) / (sv + sl), -1.0, 1.0);
+        float t = acos(ct);
+        ov = (t - sin(t) * ct) * (sv + sl) / PI;
+        kg = exp(-la * (sv + sl - ov));
+        sec_l = sl;
+    }
+    float xi = acos(clamp(dot(v, l), -1.0, 1.0));
+    float phase = (sin(xi) + (PI - xi) * cos(xi)) / PI;
+    float mutual = mutual_lit(la, 1.0 / cv, sec_l, ov);
+    o.mutual = mutual;
+    o.kc_dir = (1.0 - o.gv) * mutual * (2.0 / 3.0) * phase;
+    o.kc_sky = (1.0 - o.gv) * F.shape.w * exp(-0.5 * la);
+    o.dg = exp(-1.6 * la);
+    o.kg = min(kg, o.gv);
+    return o;
+}
+
+// Explicit crowns (CPU twin: `crown_radii` in src/lib.rs for the radii). Crowns are points of a
+// jittered 3D lattice (cell F.crowns.x m, planet-fixed integer units like the clump noise); the
+// local terrain plane (p, n) keeps those within half a cell of it, so the plane sees one crown
+// per cell area at most, each kept with probability pe. A crown covers a pixel when the test
+// point T = p + t (t in the plane) lies in the crown's ellipse: radius rho across, rho / cosa
+// along the in-plane axis a. Returns 1 on a hit and the offset of T from the nearest centre.
+struct CrownHit
+{
+    float hit;
+    float3 o;
+    float tint;
+};
+
+CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe)
+{
+    CrownHit r;
+    r.hit = 0.0;
+    r.o = float3(0.0, 0.0, 0.0);
+    r.tint = 1.0;
+    int sh = int(F.crowns.y);
+    float cell = F.crowns.x;
+    float3 u = sub + t * 256.0;
+    float3 uf = floor(u);
+    int3 PT = P + int3(uf);
+    int3 c = PT >> sh;
+    float3 in_cell = (float3(PT - (c << sh)) + (u - uf)) / 256.0;
+    float best = 1.0;
+    for (int k = 0; k < 27; k++)
+    {
+        int3 d = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
+        int3 cc = c + d;
+        uint3 h = pcg3d(asuint(cc) ^ F.crown_seed.xyz);
+        uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
+        float3 j = float3(h2 >> 8u) * (1.0 / 16777216.0);
+        float3 q = (float3(d) + j) * cell - in_cell;
+        float hn = dot(q, n);
+        float3 o = -(q - n * hn);
+        float oa = dot(o, a);
+        float3 ob = o - a * oa;
+        float e = ((oa * cosa) * (oa * cosa) + dot(ob, ob)) / max(rho * rho, 1e-6);
+        bool keep = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && e < best;
+        if (keep)
+        {
+            best = e;
+            r.hit = 1.0;
+            r.o = o;
+            r.tint = 0.85 + 0.3 * float(h.y >> 8u) * (1.0 / 16777216.0);
+        }
+    }
+    return r;
+}
+
+[numthreads(8, 8, 1)]
+void stand_main(uint3 id : SV_DispatchThreadID)
+{
+    uint2 size;
+    vis_depth.GetDimensions(size.x, size.y);
+    if (any(id.xy >= size))
+        return;
+    int2 px = int2(id.xy);
+    float depth = vis_depth.Load(int3(px, 0));
+    float4 outv = float4(0.0, 0.0, 0.0, 0.0);
+    if (depth > 0.0)
+    {
+        float3 p = rel_at(px, size);
+        float dist = length(p);
+        float near_w = smoothstep(F.ramp.x, F.ramp.y, dist);
+        if (near_w > 0.0)
+        {
+            int k = int(F.sun_w.w);
+            float3 dx = diff_axis(p, rel_at(px + int2(k, 0), size), rel_at(px - int2(k, 0), size));
+            float3 dy = diff_axis(p, rel_at(px + int2(0, k), size), rel_at(px - int2(0, k), size));
+            float3 n = cross(dx, dy);
+            float nl = length(n);
+            n = nl > 0.0 ? n / nl : -p / dist;
+            if (dot(n, p) > 0.0)
+                n = -n;
+            // Geodetic vertical with one height correction (exact to centimetres at 3 km).
+            float3 a = F.camera.xyz + p;
+            float rxy = length(a.xy);
+            float lon = atan2(a.y, a.x);
+            float lat = atan2(a.z, (1.0 - E2) * rxy);
+            float sl = sin(lat);
+            float nn = A_WGS / sqrt(1.0 - E2 * sl * sl);
+            float hh = rxy / cos(lat) - nn;
+            lat = atan2(a.z, rxy * (1.0 - E2 * nn / (nn + hh)));
+            float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+            float foot = max(dist * F.camera.w, 1e-3);
+
+            // Community at the footprint's level: 4.2 m leaves at 21; the crop stops at 20.
+            uint3 key = cube_key(up);
+            int lev = clamp(21 - int(ceil(log2(max(foot / 4.2, 1.0)))), 12, 20);
+            uint wd = eco_state_word(key.x, key.y, key.z, uint(lev));
+            uint id0 = wd & 1023u, id1 = (wd >> 10u) & 1023u;
+            float w0 = float((wd >> 20u) & 255u) / 255.0;
+            if (id0 < ECO_W_WATER)
+            {
+                float4 f0 = forms[id0 * 3u];
+                float4 f1 = id1 < ECO_W_WATER ? forms[id1 * 3u] : float4(f0.xyz, 0.0);
+                float4 c0 = forms[id0 * 3u + 1u];
+                float4 c1 = id1 < ECO_W_WATER ? forms[id1 * 3u + 1u] : float4(c0.rgb, c0.w);
+                float m0 = w0 * f0.w, m1 = (1.0 - w0) * f1.w;
+                float cover = m0 + m1;
+                if (cover > 1e-3)
+                {
+                    // Cover-weighted form and crown colour of the two communities.
+                    float t1 = m1 / cover;
+                    float4 form = float4(lerp(f0.xyz, f1.xyz, t1), 0.0);
+                    float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
+                    float near_flag = lerp(c0.w, c1.w, t1);
+                    float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
+
+                    // Clumps (step 3).
+                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    float occ = occ_mean;
+                    if (F.dbg.y > 0.5 && occ_mean < 0.999)
+                    {
+                        float3 u = p * 256.0 + F.cam_frac.xyz;
+                        float3 ui = floor(u);
+                        LatticePoint3 lp;
+                        lp.p = F.cam_units.xyz + int3(ui);
+                        lp.sub = u - ui;
+                        uint no = uint(F.cam_frac.w);
+                        float var_all = 0.0, var_kept = 0.0, z = 0.0;
+                        for (uint o = 0u; o < no; o++)
+                        {
+                            float amp = asfloat(F.off[o].w);
+                            float mk = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
+                            var_all += amp * amp;
+                            var_kept += amp * amp * mk * mk;
+                            if (mk > 0.0)
+                            {
+                                OctaveSeed3 os;
+                                os.s = F.oct[o].xyz;
+                                os.off = F.off[o].xyz;
+                                z += amp * mk * gnoise3(lp, F.oct[o].w, os).x;
+                            }
+                        }
+                        float keep = sqrt(var_kept / max(var_all, 1e-12));
+                        if (keep > 1e-3)
+                        {
+                            float zn = z * F.refl.w / sqrt(var_kept);
+                            float zt = phi_inv(1.0 - occ_mean);
+                            float fine = smoothstep(zt - F.shape.x, zt + F.shape.x, zn);
+                            occ = lerp(occ_mean, fine, keep);
+                        }
+                    }
+                    float c_in = min(cover / occ_mean, F.shape.y);
+
+                    // Fractions now and at the reference geometry (step 4).
+                    float3 v = -p / dist;
+                    float3 l = F.sun.xyz;
+                    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
+                    float3 l0 = F.refl.x * up - F.refl.y * north;
+                    Fr fr = stand_fractions(c_in, form, v, l, n, up);
+                    // Reference: level ground (terrain's albedo is a community mean without a
+                    // slope term), horizontal irradiance 1, diffuse share d.
+                    Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
+                    float d = F.refl.z;
+                    float s0 = (1.0 - d) / F.refl.x;
+                    float sky_n = 0.6 + 0.4 * dot(n, up);
+                    float rt0 = s0 * F.refl.x + d;
+                    float qg = f0r.kg * s0 * F.refl.x + f0r.gv * f0r.dg * d;
+                    float qc = f0r.kc_dir * s0 + f0r.kc_sky * d;
+
+                    // Terrain albedo from its shade over its Lambert weights at this normal.
+                    float ndl = max(dot(n, l), 0.0);
+                    float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
+                    float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
+                    float3 c = surface_ldr.Load(int3(px, 0)).rgb;
+                    float3 alb = c / max(den, float3(1e-6, 1e-6, 1e-6));
+                    float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+
+                    // Ground reflectance solved per channel (step 5), then the radiance (step 6).
+                    // Solved over the area-mean occupancy (the albedo is a 500 m mean); the
+                    // radiance below uses the local membership occ.
+                    float mden = max(occ_mean * qg + (1.0 - occ_mean) * rt0, 1e-6);
+                    float3 rg_raw = (alb * rt0 - occ_mean * rho_c * qc) / mden;
+                    float3 rg = clamp(rg_raw, float3(F.limits.x, F.limits.x, F.limits.x), float3(F.limits.y, F.limits.y, F.limits.y));
+                    // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
+                    float3 kfix = alb * rt0 / max(rg * mden + occ_mean * rho_c * qc, float3(1e-9, 1e-9, 1e-9));
+                    rg *= kfix;
+                    rho_c *= kfix;
+                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * F.sky_w.rgb * sky_n;
+                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * F.sky_w.rgb;
+                    float3 lin = rg * tg + rho_c * tc;
+
+                    // Explicit crowns where they resolve (crown radius over the footprint), the
+                    // statistics above everywhere else: the same fractions drawn as crowns, so the
+                    // expected value stays the statistical one (src/lib.rs `crown_radii`).
+                    float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
+                    if (wc > 0.0 && occ > 0.0)
+                    {
+                        float cv = dot(v, n), cl = dot(l, n);
+                        float un = dot(up, n);
+                        float lam = min(-log(1.0 - min(c_in, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
+                        float pe = lam * F.crowns.x * F.crowns.x;
+                        float3 av = normalize(v - n * cv + up * 1e-4);
+                        float cva = max(cv, 0.05);
+                        float rv = min(sqrt(-log(max(fr.gv, 1e-4)) * cva / (PI * lam)), F.crowns.x * cva);
+                        float3 tvv = -form.z * (up - v * (un / cva));
+                        float3 uu = p * 256.0 + F.cam_frac.xyz;
+                        float3 ufl = floor(uu);
+                        int3 P = F.cam_units.xyz + int3(ufl);
+                        float3 sub = uu - ufl;
+                        CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe);
+                        float3 lp;
+                        if (hv.hit > 0.5)
+                        {
+                            float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
+                            float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
+                            lp = rho_c * hv.tint * (F.sun_w.rgb * vis * max(dot(ns, l), 0.0) * fr.mutual + F.sky_w.rgb * fr.kc_sky / max(1.0 - fr.gv, 1e-4));
+                        }
+                        else
+                        {
+                            float lit = 0.0;
+                            if (cl > 0.05 && fr.kg > 1e-4)
+                            {
+                                float rl = min(sqrt(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)) * cl / (PI * lam)), F.crowns.x * cl);
+                                float3 al = normalize(l - n * cl + up * 1e-4);
+                                float3 tl = -form.z * (up - l * (un / cl));
+                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe);
+                                lit = 1.0 - hl.hit;
+                            }
+                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * F.sky_w.rgb * sky_n);
+                        }
+                        lin = lerp(lin, lp, wc);
+                    }
+                    float3 lgap = rg * (F.sun_w.rgb * ndl * vis + F.sky_w.rgb * sky_n);
+                    float3 L = occ * lin + (1.0 - occ) * lgap;
+                    uint mode = uint(F.dbg.x);
+                    if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
+                    else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
+                    else if (mode == 3u) L = rg * up_flat;
+                    else if (mode == 4u) L = float3(any(abs(kfix - 1.0) > 0.01) ? 1.0 : 0.0, 0.0, 0.0) * up_flat;
+                    outv = float4(L, w);
+                }
+            }
+        }
+    }
+    out_stand.Store(id.xy, outv);
+}

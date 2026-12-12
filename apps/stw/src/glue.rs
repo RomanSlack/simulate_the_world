@@ -174,12 +174,14 @@ pub struct SurfaceResolve {
     trees: bool,
     /// `--grass`: `grass.surface` comes from the graph (else the stand-in).
     grass: bool,
+    /// `--forest`: `trees_conifer.stand` comes from the graph (else the stand-in).
+    forest: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees || !grass).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees || !grass || !forest).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -193,15 +195,16 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees, grass),
+            reads: resolve_reads(micro, snow, materials, trees, grass, forest),
             trees,
             grass,
+            forest,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -217,6 +220,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if grass {
         v.push(stw_grass::GRASS_SURFACE);
+    }
+    if forest {
+        v.push(stw_trees_conifer_stand::FOREST_SURFACE);
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -257,6 +263,10 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => v,
                 _ => r.view(stw_grass::GRASS_SURFACE),
             };
+            let fo = match (self.forest, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_trees_conifer_stand::FOREST_SURFACE),
+            };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -272,6 +282,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(mn) },
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
+                    wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(fo) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

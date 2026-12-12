@@ -9,7 +9,7 @@
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
-//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass]
+//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting] [--wb d65|scene]
@@ -91,6 +91,8 @@ struct Args {
     trees: bool,
     /// Valley-floor grass (grass-0002; off by default until it is in a profile budget).
     grass: bool,
+    /// trees-conifer-0015 mountain forests as the stand shader (`--forest`).
+    forest: bool,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -184,6 +186,7 @@ fn parse_args() -> Args {
         pop_out: val("--pop-out").map(PathBuf::from),
         trees: has("--trees"),
         grass: has("--grass"),
+        forest: has("--forest"),
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -341,6 +344,7 @@ impl Run {
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
             trees: args.trees,
             grass: args.grass,
+            forest: args.forest,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(t) = &engine.trees {

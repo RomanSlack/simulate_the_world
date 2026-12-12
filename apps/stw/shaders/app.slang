@@ -28,7 +28,7 @@ struct ResolveParams
     float4 camera;          // xyz: camera ECEF (f32)
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
-    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass)
+    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
@@ -58,6 +58,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 }
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: blade shade, 1 + direct share; canopy: a = coverage < 1
+[[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -161,7 +162,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 den = s + k;
         f = select(den > 1e-6, (s * v + k) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
     }
-    return float4(c * f * rp.scale.rgb, 1.0);
+    float3 outc = c * f;
+    if (rp.trees.z > 0.5)
+    {
+        // trees-conifer-0015: the stand over terrain's shading; materials' albedo ratio
+        // (mean 1) still carries the sub-stand detail.
+        float4 st = stand_surface.Load(int3(px, 0));
+        if (st.a > 0.0)
+            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)), st.a);
+    }
+    return float4(outc * rp.scale.rgb, 1.0);
 }
 
 // ---- app.present: color.display scaled to the target, plus the overlay text ----

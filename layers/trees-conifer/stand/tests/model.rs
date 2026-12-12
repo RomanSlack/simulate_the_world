@@ -1,0 +1,168 @@
+//! The stand model's physics checks (CPU twin of shaders/stand.slang).
+use glam::Vec3;
+use stw_trees_conifer_stand::*;
+
+fn dir(zenith_deg: f32, azimuth_deg: f32) -> Vec3 {
+    let (z, a) = (zenith_deg.to_radians(), azimuth_deg.to_radians());
+    Vec3::new(z.sin() * a.sin(), z.sin() * a.cos(), z.cos())
+}
+
+const UP: Vec3 = Vec3::Z;
+
+#[test]
+fn no_cover_is_bare_ground() {
+    let f = fractions(0.0, &SPRUCE_FIR, dir(60.0, 0.0), dir(30.0, 200.0), UP, UP);
+    assert_eq!((f.gv, f.kg, f.kc_dir, f.kc_sky, f.dg), (1.0, 1.0, 0.0, 0.0, 1.0));
+}
+
+#[test]
+fn nadir_gap_is_one_minus_cover() {
+    // Boolean model: from straight above, the visible ground is 1 - cover.
+    for c in [0.1f32, 0.4, 0.8] {
+        let f = fractions(c, &MIXED_CONIFER, UP, dir(30.0, 180.0), UP, UP);
+        assert!((f.gv - (1.0 - c)).abs() < 1e-4, "{c}: {}", f.gv);
+    }
+}
+
+#[test]
+fn ground_hides_toward_the_horizon_and_hotspot_shows_all_of_it_lit() {
+    let c = 0.5;
+    let sun = dir(40.0, 180.0);
+    let mut last = 1.0;
+    for z in [0.0f32, 30.0, 60.0, 80.0] {
+        let f = fractions(c, &SPRUCE_FIR, dir(z, 0.0), sun, UP, UP);
+        assert!(f.gv <= last + 1e-6, "gv rises at {z}");
+        assert!(f.kg <= f.gv + 1e-6);
+        last = f.gv;
+    }
+    // Sun behind the camera: every visible ground point is sunlit (shadow hiding).
+    let f = fractions(c, &SPRUCE_FIR, sun, sun, UP, UP);
+    assert!((f.kg - f.gv).abs() < 1e-3, "{} {}", f.kg, f.gv);
+    // Sun in front: shadows are seen.
+    let g = fractions(c, &SPRUCE_FIR, dir(40.0, 0.0), sun, UP, UP);
+    assert!(g.kg < 0.6 * g.gv, "{} {}", g.kg, g.gv);
+    // Crowns too: lit crown term is largest at the hotspot.
+    assert!(f.kc_dir > g.kc_dir);
+}
+
+#[test]
+fn reference_geometry_returns_the_measured_albedo() {
+    // Rule 4: at the albedo's own geometry (nadir view, reference sun, reference light) the
+    // stand returns the measured albedo for every cover and clump state mean (the
+    // reference is level ground: terrain's albedo has no slope term).
+    let r0 = ref_light();
+    let z0 = REF_SUN_ZENITH_DEG;
+    // Covers and green albedos of the AOI's communities (terrain-0011 community fits:
+    // sagebrush steppe 0.103, oak 0.119, aspen 0.064, mixed conifer 0.023).
+    for (c, a) in [(0.05f32, 0.103f32), (0.38, 0.119), (0.62, 0.064), (0.39, 0.023), (0.85, 0.05)] {
+        let l0 = dir(z0, 180.0);
+        let occ = clump_occupancy(c);
+        let rho = crown_reflectance(&SPRUCE_FIR)[1];
+        let (l, rg, clamped) = stand_radiance(a, rho, c, occ, &SPRUCE_FIR, UP, l0, UP, UP, r0, l0);
+        let want = a * terrain_term(r0, l0, UP, UP);
+        eprintln!("c {c} a {a}: l {l} want {want} ground {rg} clamped {clamped}");
+        assert!((l - want).abs() <= 1e-5 * want, "c {c}: {l} vs {want}");
+    }
+}
+
+#[test]
+fn clumps_and_gaps_average_to_the_albedo() {
+    // The clump pattern redistributes light, not adds it: membership 1 (clump) and 0 (gap)
+    // weighted by the area-mean occupancy give back the albedo at the reference geometry.
+    let r0 = ref_light();
+    let l0 = dir(REF_SUN_ZENITH_DEG, 180.0);
+    for (c, a) in [(0.38f32, 0.119f32), (0.62, 0.064), (0.39, 0.023)] {
+        let phi = clump_occupancy(c);
+        let rho = crown_reflectance(&MIXED_CONIFER)[1];
+        let run = |occ| stand_radiance(a, rho, c, occ, &MIXED_CONIFER, UP, l0, UP, UP, r0, l0).0;
+        let (clump, gap) = (run(1.0), run(0.0));
+        let mean = phi * clump + (1.0 - phi) * gap;
+        let want = a * terrain_term(r0, l0, UP, UP);
+        eprintln!("c {c} a {a}: clump {clump} gap {gap} mean {mean} want {want}");
+        assert!((mean - want).abs() <= 1e-4 * want, "c {c}: {mean} vs {want}");
+        assert!(clump < gap);
+    }
+}
+
+#[test]
+fn stands_are_brighter_with_the_sun_behind_the_viewer() {
+    // Hotspot (shadow hiding) vs forward scatter at the same phase-free geometry: the camera
+    // 70 degrees from the zenith, sun 40 degrees from the zenith, behind or in front.
+    let lt = Light { s: 1.0, k: 0.2, vis: 1.0 };
+    let (c, a) = (0.6, 0.08);
+    let rho = crown_reflectance(&MIXED_CONIFER)[1];
+    let l0 = dir(REF_SUN_ZENITH_DEG, 180.0);
+    let v = dir(70.0, 0.0);
+    let run = |occ, az| stand_radiance(a, rho, c, occ, &MIXED_CONIFER, v, dir(40.0, az), UP, UP, lt, l0).0;
+    // Inside a clump (membership 1) the hotspot is strong; the area mean is diluted by the open
+    // gaps between clumps, which the model shades as level Lambert ground.
+    let (back, front) = (run(1.0, 0.0), run(1.0, 180.0));
+    let (back_m, front_m) = (run(clump_occupancy(c), 0.0), run(clump_occupancy(c), 180.0));
+    eprintln!("clump back {back} front {front}; mean back {back_m} front {front_m}");
+    assert!(back > 1.5 * front, "{back} vs {front}");
+    assert!(back_m > front_m);
+    // On flat ground at the reference geometry the ground between dark crowns is brighter
+    // than the stand mean.
+    let (_, rg_flat, _) = stand_radiance(a, rho, c, clump_occupancy(c), &MIXED_CONIFER, UP, l0, UP, UP, ref_light(), l0);
+    assert!(rg_flat > a, "{rg_flat}");
+}
+
+#[test]
+fn crown_body_reflectance_is_dark_and_green() {
+    let r = crown_reflectance(&SPRUCE_FIR);
+    assert!(r[1] > r[0] && r[0] > r[2]);
+    assert!(r[1] < 0.06, "{r:?}");
+    let b = crown_reflectance(&ASPEN);
+    assert!(b[1] > r[1]);
+}
+
+#[test]
+fn forms_from_community_names() {
+    assert_eq!(form_of("Rocky Mountain Subalpine Dry-Mesic Spruce-Fir Forest and Woodland").0, SPRUCE_FIR);
+    assert_eq!(form_of("Inter-Mountain Basins Aspen-Mixed Conifer Forest and Woodland").0, ASPEN_CONIFER);
+    assert_eq!(form_of("Rocky Mountain Gambel Oak-Mixed Montane Shrubland").0, OAK);
+    assert!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland").1);
+    // Every vegetated community of the table gets a form and a cover in [0, 1].
+    let t = pass::forms_table(&|_| false);
+    assert!(t.chunks(3).all(|f| (0.0..=1.0).contains(&f[0][3])));
+    assert!(t.chunks(3).filter(|f| f[0][3] > 0.3).count() >= 8);
+}
+
+#[test]
+fn crown_term_covers_what_the_statistics_say() {
+    // Monte Carlo of the crown lattice in a plane (no jitter correlation beyond one cell): the
+    // view ellipses of radius rv drawn at density pe per cell cover 1 - gv of the plane.
+    let (c, r) = (0.7f32, 2.5f32);
+    let f = fractions(c, &MIXED_CONIFER, dir(60.0, 0.0), dir(40.0, 200.0), UP, UP);
+    let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, dir(60.0, 0.0).z, dir(40.0, 200.0).z);
+    let cell = CROWN_CELL_M;
+    let cv = dir(60.0, 0.0).z;
+    let mut state = 0x1234_5678u32;
+    let mut rnd = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state as f32 / u32::MAX as f32
+    };
+    let n = 64;
+    let mut centres = vec![];
+    for i in 0..n {
+        for j in 0..n {
+            if rnd() < pe {
+                centres.push(((i as f32 + rnd()) * cell, (j as f32 + rnd()) * cell));
+            }
+        }
+    }
+    let (mut hit, mut tot) = (0, 0);
+    for k in 0..20000 {
+        let (x, y) = (cell * (8.0 + (n as f32 - 16.0) * rnd()), cell * (8.0 + (n as f32 - 16.0) * rnd()));
+        let _ = k;
+        tot += 1;
+        if centres.iter().any(|&(cx, cy)| ((x - cx) * cv).powi(2) + (y - cy).powi(2) < rv * rv) {
+            hit += 1;
+        }
+    }
+    let cover = hit as f32 / tot as f32;
+    eprintln!("pe {pe} rv {rv} drawn {cover} want {}", 1.0 - f.gv);
+    assert!((cover - (1.0 - f.gv)).abs() < 0.06, "{cover} vs {}", 1.0 - f.gv);
+}

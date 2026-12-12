@@ -42,6 +42,7 @@ stw-snow-ice = { path = "../../layers/snow-ice" }
 stw-materials = { path = "../../layers/materials" }
 # Broadleaf trees placed by ecology (trees-broadleaf-0001), behind --trees.
 stw-trees-broadleaf = { path = "../../layers/trees-broadleaf" }
+stw-trees-conifer-stand = { path = "../../layers/trees-conifer/stand" }
 stw-ecology = { path = "../../layers/ecology" }
 # Valley-floor grass (grass-0002), behind --grass.
 stw-grass = { path = "../../layers/grass" }

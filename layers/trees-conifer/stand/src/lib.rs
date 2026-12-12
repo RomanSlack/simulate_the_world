@@ -1,0 +1,351 @@
+//! trees-conifer-0015: the **stand shader**. Woody stands (conifer, aspen, maple, oak, mountain
+//! mahogany, riparian) seen from about 1 to 30 km, where a crown is under a few pixels, drawn
+//! as a view- and light-dependent shading of the terrain pixel instead of as trees.
+//!
+//! Method (Bruneton and Neyret 2012, "Real-time realistic rendering and lighting of forests",
+//! Computer Graphics Forum 31(2), section 6, the "shader-map"; after Strahler and Jupp 1990 and
+//! Li and Strahler 1992): a pixel holds four parts, sunlit ground, shadowed ground, sunlit
+//! crowns and shadowed crowns. With crowns as spheroids on a Boolean (Poisson) point process,
+//! a vertical scaling makes them spheres and a rotation makes the slope horizontal; the
+//! fractions then follow in closed form:
+//!
+//! - visible ground `Gv = exp(-lambda A sec(theta_v))`,
+//! - visible and sunlit ground `kg = exp(-lambda A (sec(theta_v) + sec(theta_l) - O))`, `O` the
+//!   overlap of the sun and view shadows of one crown (the LiSparse form, Wanner, Li and Strahler
+//!   1995; Lucht et al. 2000), which gives the canopy hotspot,
+//! - sunlit crowns: the visible crown area times the Lambert-sphere phase term and the chance
+//!   that a visible crown point is not shaded by other crowns (conditional on being seen, so
+//!   the hotspot holds for crowns too).
+//!
+//! Bruneton and Neyret replace the closed forms with tables measured on their tree models; this
+//! first version keeps the closed forms (rule 9 of ADR 0010: the tables, when they come, are
+//! renders of this layer's trees, trees-conifer-0008).
+//!
+//! Colour (rule 4, mean preservation): the crown body reflectance is derived from leaf optics
+//! (semi-infinite canopy of single-scattering albedo omega: R = (1 - g) / (1 + g), g =
+//! sqrt(1 - omega)); the ground reflectance under and between crowns is **solved** from the
+//! terrain's measured albedo so that the stand at the albedo's own geometry (nadir view, sun at
+//! the composite's noon zenith, diffuse share [`REF_DIFFUSE`], level ground) returns exactly that
+//! albedo. Away
+//! from that geometry the stand is darker or brighter as the physics says (shadows seen from the
+//! side, hotspot with the sun behind the camera, crowns lit on north slopes).
+//!
+//! Clumping: crowns are clumped into stands and gaps by planet-fixed noise (ADR 0009) thresholded
+//! at the clump occupancy `phi`; the cover inside clumps is `c / phi`, so the mean cover is the
+//! ecology field's. The threshold is prefiltered by footprint exactly as snow-ice does it (ADR
+//! 0010): unresolved octaves blend the clump membership toward its mean `phi`, and the pixel
+//! radiance is the occupancy-weighted mixture of the in-clump stand and the gap.
+//!
+//! Layer boundary: this is ADR 0010 Amendment 1 point 3's stand material with its per-stand
+//! texture, owned for now by trees-conifer (owner open in the ADR). It reads ecology's
+//! community field through ecology's published Slang module and writes one shared texture,
+//! `trees_conifer.stand`, which the app's material resolve mixes over terrain's shade.
+
+pub mod pass;
+
+pub use pass::{FOREST_SURFACE, PASS_NAME, Stand, StandFrameInput};
+
+use glam::Vec3;
+
+/// ADR 0015 layer id of trees-conifer.
+pub const LAYER_ID: u16 = 27;
+/// Generator version of the clump noise (bump when its look changes).
+pub const GENERATOR_VERSION: u32 = 1;
+/// Natural Present world seed (same constant as `stw-clouds` and `stw-snow-ice`).
+pub const NP_WORLD_SEED: u64 = 0x4e50_3139_3931_2030;
+
+/// Diffuse share of the horizontal irradiance assumed for the measured albedo's geometry
+/// (clear sky, sun 20 to 45 degrees from zenith: 0.1 to 0.2 in the visible; computed range,
+/// UNVERIFIED for the composite's days).
+pub const REF_DIFFUSE: f32 = 0.15;
+/// Sun zenith of the measured albedo's geometry, degrees. MODIS NBAR is reported at the local
+/// solar noon zenith of the composite (Schaaf et al. 2002). terrain-0011's albedo is a fall
+/// composite (September to November, noon zenith 36 to 63 degrees at 40.7 N); terrain-0016 moves
+/// it to June (17 degrees). 45 is the fall middle; set to 17 when terrain-0016 lands.
+pub const REF_SUN_ZENITH_DEG: f32 = 45.0;
+/// Highest cover inside a clump (a closed canopy still has gaps between crowns).
+pub const MAX_CLUMP_COVER: f32 = 0.9;
+/// Clump noise octaves: wavelength 2^(w - 8) m, 8 m (groups of crowns) to 256 m (stand
+/// patches). Single crowns are the explicit crown term's ([`CROWN_CELL_M`]). The first cut ran
+/// 16 to 512 m and read as camouflage blotches against vv014 (experiments.jsonl).
+pub const OCT_W: std::ops::RangeInclusive<u32> = 11..=16;
+/// Amplitude grows as wavelength^OCT_EXPONENT (fBm; first cut, UNVERIFIED: to be fitted to the
+/// stand-size spectrum of the reference photos).
+pub const OCT_EXPONENT: f32 = 0.5;
+/// Crown lattice cell (m, a power of two): crowns are jittered points of a planet-fixed 3D
+/// lattice, at most one per cell area on the terrain plane; crowns of 1.8 to 4 m radius.
+pub const CROWN_CELL_M: f32 = 4.0;
+/// Crown radius in pixels over which the explicit crown term fades in (below: statistics only;
+/// a crown under a pixel cannot be drawn without aliasing, ADR 0010).
+pub const CROWN_RESOLVE_PX: [f32; 2] = [0.7, 2.0];
+
+/// Radii of the explicit crown term (CPU twin of the shader's crown block): the stand's
+/// fractions drawn as crowns. Crowns are kept with probability `pe` per lattice cell, the areal
+/// density `lam` per m2 matching the Boolean model of the nadir cover `c_in` with crowns of
+/// radius `r` (capped at one per cell). The view ellipses (projections of the crowns along the
+/// view, radius `rv` across, `rv / cos` along) cover 1 - gv of the plane; the shadow ellipses
+/// leave kg / gv of the visible ground lit (independent placement: Boolean model). Returns
+/// (pe, rv, rl).
+pub fn crown_radii(c_in: f32, r: f32, gv: f32, kg: f32, cos_v: f32, cos_l: f32) -> (f32, f32, f32) {
+    let cell2 = CROWN_CELL_M * CROWN_CELL_M;
+    let lam = (-(1.0 - c_in.min(0.999)).ln() / (std::f32::consts::PI * r * r)).min(1.0 / cell2);
+    let cv = cos_v.max(0.05);
+    let rv = (-(gv.max(1e-4)).ln() * cv / (std::f32::consts::PI * lam)).sqrt().min(CROWN_CELL_M * cv);
+    let rl = if cos_l > 0.05 && kg > 1e-4 {
+        (-((kg / gv.max(1e-4)).clamp(1e-4, 1.0)).ln() * cos_l / (std::f32::consts::PI * lam)).sqrt().min(CROWN_CELL_M * cos_l)
+    } else {
+        0.0
+    };
+    (lam * cell2, rv, rl)
+}
+
+/// Half width of the clump edge in normalized noise units (sharp crown and stand edges).
+pub const EDGE_HALF_WIDTH: f32 = 0.08;
+/// RMS of `gnoise3` values (snow-ice measured it: `layers/snow-ice/tests/cover.rs`).
+pub const GNOISE3_RMS: f32 = 0.3046;
+/// Sky visibility of an isolated crown's visible surface (upper half sees sky, lower half the
+/// ground; computed for a sphere above a plane, rounded).
+pub const CROWN_SKY: f32 = 0.55;
+
+/// Woody growth forms drawn by the stand shader. Sizes are stand-grown means; sources in
+/// `FORMS` comments; all UNVERIFIED as Wasatch stand means unless cited.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Form {
+    pub name: &'static str,
+    /// Crown radius (m).
+    pub r: f32,
+    /// Crown half length (m), vertical semi-axis of the spheroid.
+    pub b: f32,
+    /// Crown centre height above ground (m).
+    pub hc: f32,
+    /// Leaf (needle) reflectance and transmittance at 630 / 550 / 445 nm.
+    pub leaf_r: [f32; 3],
+    pub leaf_t: [f32; 3],
+}
+
+// Needles: reflectance 0.06 / 0.10 / 0.05, transmittance 0.03 / 0.06 / 0.02 (typical spruce and
+// fir needle spectra are a little darker and less transmissive than broadleaves in the
+// visible; UNVERIFIED values, to be replaced by needle optics when materials publishes them).
+const NEEDLE_R: [f32; 3] = [0.06, 0.10, 0.05];
+const NEEDLE_T: [f32; 3] = [0.03, 0.06, 0.02];
+// Broadleaves: trees-broadleaf README (LOPEX93, PROSPECT-5 at chlorophyll 35 to 50 ug cm^-2).
+const LEAF_R: [f32; 3] = [0.05, 0.12, 0.04];
+const LEAF_T: [f32; 3] = [0.04, 0.10, 0.02];
+
+/// Spruce-fir: AF and ES, 14 to 30 m, crown 50 to 70% of height, crown diameter 4 m stand-grown
+/// (trees-conifer README, Silvics, Bechtold 2004).
+pub const SPRUCE_FIR: Form = Form { name: "spruce-fir", r: 2.0, b: 6.0, hc: 10.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+/// Douglas fir and white fir: 20 to 37 m, crown width / height 0.29 to 0.31 at DBH 30 cm (Bechtold 2004 with FVS).
+pub const MIXED_CONIFER: Form = Form { name: "mixed conifer", r: 2.8, b: 7.0, hc: 13.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+/// Limber, ponderosa, lodgepole pine.
+pub const PINE: Form = Form { name: "pine", r: 2.5, b: 4.0, hc: 11.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+/// Aspen with conifers (seral mix): between the two.
+pub const ASPEN_CONIFER: Form = Form { name: "aspen-conifer", r: 2.3, b: 5.0, hc: 10.0, leaf_r: [0.05, 0.10, 0.04], leaf_t: [0.03, 0.075, 0.015] };
+/// Quaking aspen: 12 to 15 m, narrow rounded crowns.
+pub const ASPEN: Form = Form { name: "aspen", r: 2.2, b: 4.0, hc: 9.0, leaf_r: LEAF_R, leaf_t: LEAF_T };
+/// Bigtooth maple ravine woodland: 5 to 10 m, clonal.
+pub const MAPLE: Form = Form { name: "maple", r: 2.5, b: 2.5, hc: 4.5, leaf_r: LEAF_R, leaf_t: LEAF_T };
+/// Gambel oak mottes, 2 to 5 m (trees-broadleaf README).
+pub const OAK: Form = Form { name: "oak", r: 2.0, b: 1.8, hc: 2.2, leaf_r: LEAF_R, leaf_t: LEAF_T };
+/// Curl-leaf mountain mahogany: 3 to 6 m, evergreen, small dark leaves.
+pub const MAHOGANY: Form = Form { name: "mahogany", r: 1.8, b: 1.5, hc: 2.5, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+/// Pinyon and juniper: 4 to 8 m, dense round crowns.
+pub const PINYON_JUNIPER: Form = Form { name: "pinyon-juniper", r: 2.0, b: 2.0, hc: 3.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+/// Riparian cottonwood and box elder galleries (trees-broadleaf README).
+pub const RIPARIAN: Form = Form { name: "riparian", r: 4.0, b: 5.0, hc: 10.0, leaf_r: LEAF_R, leaf_t: LEAF_T };
+/// Scattered trees in steppe, meadow and alpine communities (small Douglas fir, juniper).
+pub const SCATTERED: Form = Form { name: "scattered", r: 2.0, b: 3.0, hc: 5.0, leaf_r: NEEDLE_R, leaf_t: NEEDLE_T };
+
+/// Growth form of a community, from its LANDFIRE BpS name, and whether its shrub strata are
+/// woody thickets tall enough to shade (oak, maple, mahogany) and count as crowns.
+pub fn form_of(name: &str) -> (Form, bool) {
+    let has = |s: &str| name.contains(s);
+    if has("Riparian") {
+        (RIPARIAN, false)
+    } else if has("Aspen-Mixed Conifer") {
+        (ASPEN_CONIFER, false)
+    } else if has("Aspen") {
+        (ASPEN, false)
+    } else if has("Spruce-Fir") || has("Subalpine Limber") || has("Bristlecone") {
+        (SPRUCE_FIR, false)
+    } else if has("Mixed Conifer") || has("Douglas") {
+        (MIXED_CONIFER, false)
+    } else if has("Pine") {
+        (PINE, false)
+    } else if has("Gambel Oak") {
+        (OAK, true)
+    } else if has("Maple") {
+        (MAPLE, true)
+    } else if has("Mahogany") {
+        (MAHOGANY, true)
+    } else if has("Pinyon") || has("Juniper") {
+        (PINYON_JUNIPER, false)
+    } else {
+        (SCATTERED, false)
+    }
+}
+
+/// Body reflectance of a deep foliage volume of single-scattering albedo omega = rho + tau
+/// (isotropic scatterers, two-stream: R = (1 - g) / (1 + g), g = sqrt(1 - omega)).
+pub fn crown_reflectance(f: &Form) -> [f32; 3] {
+    std::array::from_fn(|c| {
+        let g = (1.0 - (f.leaf_r[c] + f.leaf_t[c])).max(0.0).sqrt();
+        (1.0 - g) / (1.0 + g)
+    })
+}
+
+/// Woody cover (fraction of ground, top view) of a community from its stratum cover (Q16):
+/// trees, plus tall shrub and shrub where those are thickets (independent overlay).
+pub fn woody_cover(cover_q16: &[u16; 8], thicket: bool) -> f32 {
+    let q = |s: usize| cover_q16[s] as f32 / 65536.0;
+    let tree = q(0);
+    if thicket {
+        let shrub = 1.0 - (1.0 - q(1)) * (1.0 - q(2));
+        1.0 - (1.0 - tree) * (1.0 - shrub)
+    } else {
+        tree
+    }
+}
+
+/// Clump occupancy for a mean cover `c`: sqrt(c), at least c / [`MAX_CLUMP_COVER`]. Sparse
+/// woodland is more clumped than closed forest (first cut, UNVERIFIED: the dark-stand fraction
+/// of the photos measures it).
+pub fn clump_occupancy(c: f32) -> f32 {
+    c.sqrt().max(c / MAX_CLUMP_COVER).min(1.0)
+}
+
+/// The four-part fractions of one stand (no clumping) for unit vectors `v` (surface to
+/// camera), `l` (to the sun), `n` (ground normal) and `up` (local vertical). CPU twin of
+/// `stand_fractions` in `shaders/stand.slang`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fractions {
+    /// Visible ground.
+    pub gv: f32,
+    /// Visible and sunlit ground.
+    pub kg: f32,
+    /// Direct-sun term of the crowns per unit normal irradiance: visible crown area x the
+    /// Lambert sphere's mean cos over it (2/3 Phi(xi)) x the chance it is not shaded by others.
+    pub kc_dir: f32,
+    /// Sky term of the crowns: visible crown area x crown sky visibility.
+    pub kc_sky: f32,
+    /// Sky visibility of the visible ground (ambient occlusion by crowns).
+    pub dg: f32,
+}
+
+pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> Fractions {
+    if cover <= 0.0 {
+        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0 };
+    }
+    // Scale the vertical by s = r / b: spheroids become spheres of radius r. Directions
+    // transform with S, normals with S^-1.
+    let s = f.r / f.b;
+    let sc = |d: Vec3, k: f32| (d + up * (d.dot(up) * (k - 1.0))).normalize();
+    let v2 = sc(v, s);
+    let l2 = sc(l, s);
+    let n2 = sc(n, 1.0 / s);
+    let ndz = n.dot(up).max(0.2);
+    let la = -(1.0 - cover.min(0.999)).ln() * n2.dot(up).max(0.05) / ndz; // lambda' A
+    let cv = v2.dot(n2).max(0.05);
+    let cl = l2.dot(n2);
+    let gv = (-la / cv).exp();
+    let (kg, sec_l, o) = if cl > 0.0 {
+        let cl = cl.max(0.05);
+        let (sv, sl) = (1.0 / cv, 1.0 / cl);
+        let (tv, tl) = ((sv * sv - 1.0).max(0.0).sqrt(), (sl * sl - 1.0).max(0.0).sqrt());
+        let sin_prod = ((1.0 - cv * cv) * (1.0 - cl * cl)).max(1e-12).sqrt();
+        let cphi = ((v2.dot(l2) - cv * cl) / sin_prod).clamp(-1.0, 1.0);
+        let sphi = (1.0 - cphi * cphi).max(0.0).sqrt();
+        let d2 = (tv * tv + tl * tl - 2.0 * tv * tl * cphi).max(0.0);
+        let h_r = f.hc / f.b * n2.dot(up).max(0.05);
+        let ct = (h_r * (d2 + (tv * tl * sphi).powi(2)).sqrt() / (sv + sl)).clamp(-1.0, 1.0);
+        let t = ct.acos();
+        let o = (t - t.sin() * ct) * (sv + sl) / std::f32::consts::PI;
+        ((-la * (sv + sl - o)).exp(), sl, o)
+    } else {
+        (0.0, 20.0, 0.0)
+    };
+    let xi = v.dot(l).clamp(-1.0, 1.0).acos();
+    let phase = (xi.sin() + (std::f32::consts::PI - xi) * xi.cos()) / std::f32::consts::PI;
+    let mutual = mutual_lit(la, 1.0 / cv, sec_l, o);
+    let kc_dir = (1.0 - gv) * mutual * (2.0 / 3.0) * phase;
+    let kc_sky = (1.0 - gv) * CROWN_SKY * (-0.5 * la).exp();
+    let dg = (-1.6 * la).exp();
+    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg }
+}
+
+/// Chance that a visible crown point is sunlit through the other crowns: crown surface at
+/// relative depth t below the canopy top (0 to 1) is seen with probability exp(-lambda A sv t)
+/// and lit with exp(-lambda A (sv + sl - O) t) jointly (the same overlap O as the ground, so the
+/// crowns show the hotspot); the mean over the visible depth profile is the ratio of the two
+/// integrals (the layered-canopy argument of Kuusk 1985 and Li and Strahler 1992).
+pub fn mutual_lit(la: f32, sv: f32, sl: f32, o: f32) -> f32 {
+    let e = |x: f32| if x < 1e-4 { 1.0 - 0.5 * x } else { (1.0 - (-x).exp()) / x };
+    let joint = la * (sv + sl - o).max(sv);
+    (e(joint) / e(la * sv)).min(1.0)
+}
+
+/// Lighting of one channel in terrain's units: direct weight `s` (per unit normal irradiance),
+/// sky weight `k`, sun visibility `vis`.
+#[derive(Clone, Copy, Debug)]
+pub struct Light {
+    pub s: f32,
+    pub k: f32,
+    pub vis: f32,
+}
+
+/// Terrain's own shading of unit albedo (the resolve's `den` with sun visibility).
+pub fn terrain_term(lt: Light, l: Vec3, n: Vec3, up: Vec3) -> f32 {
+    lt.s * l.dot(n).max(0.0) * lt.vis + lt.k * (0.6 + 0.4 * n.dot(up))
+}
+
+/// Stand radiance terms per unit ground and per unit crown reflectance.
+pub fn stand_terms(fr: &Fractions, lt: Light, l: Vec3, n: Vec3, up: Vec3) -> (f32, f32) {
+    let sky = lt.k * (0.6 + 0.4 * n.dot(up));
+    let g = fr.kg * lt.s * l.dot(n).max(0.0) * lt.vis + fr.gv * fr.dg * sky;
+    let c = fr.kc_dir * lt.s * lt.vis + fr.kc_sky * lt.k;
+    (g, c)
+}
+
+/// Reference lighting of the measured albedo: horizontal irradiance 1, diffuse share
+/// [`REF_DIFFUSE`], sun at zenith `REF_SUN_ZENITH_DEG` (normal irradiance (1 - d) / cos).
+pub fn ref_light() -> Light {
+    let mu0 = REF_SUN_ZENITH_DEG.to_radians().cos();
+    Light { s: (1.0 - REF_DIFFUSE) / mu0, k: REF_DIFFUSE, vis: 1.0 }
+}
+
+/// One channel of the clumped stand: radiance for terrain albedo `a`, crown reflectance `rho_c`,
+/// mean woody cover `c`, clump membership `occ` (its mean is [`clump_occupancy`]), the
+/// current light and the reference light (directions `l0`, nadir view `up`). Returns
+/// (radiance, ground reflectance used, ground clamped: a common factor then carries the mean).
+#[allow(clippy::too_many_arguments)]
+pub fn stand_radiance(a: f32, rho_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3, lt: Light, l0: Vec3) -> (f32, f32, bool) {
+    let phi = clump_occupancy(c);
+    let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
+    let r0 = ref_light();
+    // The reference is level ground: terrain's albedo is a community mean fitted to 500 m
+    // MODIS pixels without a slope term (terrain-0011), not a per-slope reflectance.
+    let f0 = fractions(c_in, f, up, l0, up, up);
+    let (qg, qc) = stand_terms(&f0, r0, l0, up, up);
+    let rt0 = terrain_term(r0, l0, up, up);
+    // Measured albedo = stand at the reference geometry, averaged over the clump pattern: the
+    // solve uses the area-mean occupancy phi (the albedo is a 500 m mean), the radiance below
+    // the local membership `occ`, so clumps read dark and gaps bright around the same mean.
+    let den = phi * qg + (1.0 - phi) * rt0;
+    let rg_raw = (a * rt0 - phi * rho_c * qc) / den.max(1e-6);
+    let rg = rg_raw.clamp(GROUND_MIN, GROUND_MAX);
+    // Where the ground cannot carry the measured mean within its bounds, a common factor on
+    // ground and crowns does (the mean holds, the crown / ground contrast stays the model's).
+    let k = a * rt0 / (rg * den + phi * rho_c * qc).max(1e-9);
+    let (rg, rho) = (rg * k, rho_c * k);
+    let fr = fractions(c_in, f, v, l, n, up);
+    let (tg, tc) = stand_terms(&fr, lt, l, n, up);
+    let lin = rg * tg + rho * tc;
+    let lgap = rg * terrain_term(lt, l, n, up);
+    (occ * lin + (1.0 - occ) * lgap, rg, rg != rg_raw)
+}
+
+/// Bounds of the solved ground reflectance under and between crowns (dark wet soil to bright
+/// limestone and dry grass). Bounded per channel, so where the albedo is brighter than dark
+/// crowns plus bright ground can make, the common factor takes over (debug mode 4 shows where).
+pub const GROUND_MIN: f32 = 0.01;
+pub const GROUND_MAX: f32 = 0.6;

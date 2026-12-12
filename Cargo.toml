@@ -23,6 +23,7 @@ members = [
     "layers/terrain-micro",
     "layers/trees-broadleaf",
     "layers/trees-conifer",
+    "layers/trees-conifer/stand",
     "layers/world-state",
     "apps/stw",
     "bench",

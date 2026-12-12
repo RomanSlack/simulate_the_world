@@ -1,0 +1,246 @@
+//! `trees_conifer.stand`: one compute pass after the terrain bridge and `lighting.sun` (reads
+//! `vis.depth`, `app.surface_ldr`, `light.sun_vis` and ecology's community field) that writes
+//! `trees_conifer.stand` (Rgba16Float, render size): rgb = stand radiance in terrain shade units
+//! with `light.sun_vis` applied, a = the stand's weight (0 where there is no woody cover, water,
+//! no field data, or inside the near fade). The material resolve mixes it over its own result.
+
+use std::rc::Rc;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DVec3, Mat4};
+use stw_ecology::{CommunityField, gpu::GpuField};
+use stw_procgen_core::LayerSeed;
+use stw_procgen_core::noise3::octave_seed3;
+use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
+
+use crate::{CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, REF_SUN_ZENITH_DEG, crown_reflectance, form_of, woody_cover};
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
+pub const PASS_NAME: &str = "trees_conifer.stand";
+/// Published output (README "Outputs").
+pub const FOREST_SURFACE: ResourceId = ResourceId::Shared("trees_conifer.stand");
+/// The app's terrain shade and lighting-gi's sun visibility (inputs).
+pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
+pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+pub const MAX_OCT: usize = 8;
+/// Depth-difference span for the shading normal (px), as snow-ice.
+pub const NORMAL_SPAN_PX: f32 = 2.0;
+/// Fade-in distance of the stand for every community (m): no per-tree conifer level exists
+/// yet inside it; ADR 0010 Amendment 1 puts the tree-by-tree handoff at about 1 km.
+pub const NEAR_FADE_M: [f32; 2] = [600.0, 1000.0];
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct StandFrame {
+    inv_view_proj: [[f32; 4]; 4],
+    camera: [f32; 4],
+    cam_units: [i32; 4],
+    cam_frac: [f32; 4],
+    sun: [f32; 4],
+    sun_w: [f32; 4],
+    sky_w: [f32; 4],
+    refl: [f32; 4],
+    ramp: [f32; 4],
+    shape: [f32; 4],
+    limits: [f32; 4],
+    crowns: [f32; 4],
+    crown_seed: [u32; 4],
+    dbg: [f32; 4],
+    oct: [[u32; 4]; MAX_OCT],
+    off: [[u32; 4]; MAX_OCT],
+}
+
+/// Per-frame inputs (the app's existing per-frame state).
+#[derive(Clone, Copy, Debug)]
+pub struct StandFrameInput {
+    pub camera_ecef: DVec3,
+    /// Camera-relative clip to position (the resolve's matrix).
+    pub inv_view_proj: Mat4,
+    /// Vertical field of view / image height (radians per pixel).
+    pub px_angle: f64,
+    pub sun_dir: DVec3,
+    /// Terrain's direct and sky weights (the resolve's `sun_w`, `sky_w`).
+    pub sun_w: [f32; 3],
+    pub sky_w: [f32; 3],
+    /// Apply `light.sun_vis` (the app's `--no-sun-vis` turns it off).
+    pub sun_vis: bool,
+}
+
+struct Shared {
+    pipeline: wgpu::ComputePipeline,
+    uniforms: wgpu::Buffer,
+    forms: wgpu::Buffer,
+    eco: Vec<wgpu::Buffer>,
+    width: u32,
+    height: u32,
+}
+
+pub struct Stand {
+    shared: Rc<Shared>,
+    octaves: Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>,
+    /// Fade range (m) for communities that another layer draws as trees nearer than that.
+    pub near_drawn_fade: [f32; 2],
+    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used; `STW_STAND_CLUMP=0`
+    /// turns clumping off (A/B).
+    crown_seed: [u32; 3],
+    debug: [f32; 3],
+}
+
+fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
+    let b = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: (data.len() as u64).max(16).next_multiple_of(4),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue.write_buffer(&b, 0, data);
+    b
+}
+
+/// Per community id: (r, b, hc, woody cover), (crown reflectance rgb, near flag), (0).
+/// `near_drawn(name)`: another layer draws this community's trees as instances nearby.
+pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
+    let comms = stw_ecology::table::communities();
+    let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
+    let table = stw_ecology::table::cover_table();
+    let mut out = vec![[0.0f32; 4]; n * 3];
+    for c in comms {
+        if c.nonvegetated {
+            continue;
+        }
+        let (f, thicket) = form_of(&c.name);
+        let cov = table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket));
+        let rho = crown_reflectance(&f);
+        let i = c.id as usize * 3;
+        out[i] = [f.r, f.b, f.hc, cov];
+        out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
+    }
+    out
+}
+
+impl Stand {
+    /// Uploads the community field (state pages only are read; cover comes from the table) and
+    /// the forms table, imports `trees_conifer.stand` and adds the pass.
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool) -> Self {
+        let dev = &gpu.device;
+        let module = gpu.shader_module("trees_conifer_stand", SPIRV);
+        let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(PASS_NAME),
+            layout: None,
+            module: &module,
+            entry_point: Some("stand_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("trees_conifer.stand.frame"),
+            size: std::mem::size_of::<StandFrame>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn)));
+        let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
+        let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
+            .iter()
+            .enumerate()
+            .map(|(i, v)| storage(gpu, &format!("trees_conifer.stand.eco{i}"), bytemuck::cast_slice(v)))
+            .collect();
+        let out = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(FOREST_SURFACE.name()),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        graph.import_texture(FOREST_SURFACE, out);
+        let shared = Rc::new(Shared { pipeline, uniforms, forms, eco, width, height });
+        graph.add_pass(Box::new(StandPass { shared: shared.clone(), bind: None }));
+        let ls = LayerSeed::new(NP_WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
+        let octaves = OCT_W.map(|w| (w, 2f32.powf((w as f32 - 8.0) * OCT_EXPONENT), octave_seed3(&ls, w, 0))).collect();
+        let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
+        let crown_seed = octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s;
+        let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], debug }
+    }
+
+    pub fn set_frame(&self, gpu: &GpuContext, f: &StandFrameInput) {
+        let mut u = StandFrame::zeroed();
+        u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
+        let c = f.camera_ecef;
+        u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
+        let units = c * 256.0;
+        let fl = units.floor();
+        u.cam_units = [fl.x as i32, fl.y as i32, fl.z as i32, 0];
+        let fr = units - fl;
+        u.cam_frac = [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32];
+        u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];
+        u.sun_w = [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX];
+        u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0];
+        let z0 = REF_SUN_ZENITH_DEG.to_radians();
+        u.refl = [z0.cos(), z0.sin(), REF_DIFFUSE, 1.0 / GNOISE3_RMS];
+        u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
+        u.shape = [EDGE_HALF_WIDTH, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
+        u.limits = [GROUND_MIN, GROUND_MAX, 0.0, 0.0];
+        u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
+        u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
+        u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
+        for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
+            u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
+            u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];
+        }
+        gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+    }
+}
+
+fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }
+}
+
+struct StandPass {
+    shared: Rc<Shared>,
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+}
+
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS];
+
+impl Pass for StandPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: READS, writes: &[FOREST_SURFACE], max_dispatches: 1 }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let r = ctx.resources;
+            let depth = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let bg0 = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(PASS_NAME),
+                layout: &sh.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: sh.uniforms.as_entire_binding() },
+                    tv(1, &depth),
+                    tv(2, r.view(SURFACE_LDR)),
+                    tv(3, r.view(LIGHT_SUN_VIS)),
+                    wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
+                    tv(5, r.view(FOREST_SURFACE)),
+                ],
+            });
+            // Bindings ecology.slang declares but this kernel never reads are stripped from the
+            // derived layout, so only the ones present are bound.
+            let layout1 = sh.pipeline.get_bind_group_layout(1);
+            let entries: Vec<_> = [0u32, 1, 2].iter().map(|&b| wgpu::BindGroupEntry { binding: b, resource: sh.eco[b as usize].as_entire_binding() }).collect();
+            let bg1 = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("trees_conifer.stand.eco"), layout: &layout1, entries: &entries });
+            self.bind = Some((ctx.generation, bg0, bg1));
+        }
+        let mut c = ctx.compute();
+        c.set_pipeline(&sh.pipeline);
+        let b = self.bind.as_ref().unwrap();
+        c.set_bind_group(0, &b.1, &[]);
+        c.set_bind_group(1, &b.2, &[]);
+        c.dispatch_workgroups(sh.width.div_ceil(8), sh.height.div_ceil(8), 1);
+    }
+}
