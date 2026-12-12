@@ -54,6 +54,14 @@ static const float LAMBDA_CAP = 256.0;
 static const float GNOISE_RMS = 0.305;
 static const float SLOPE_REF = 0.7;
 static const float NOISE_GRAD_MAX = 3.5; // select::NOISE_GRAD_MAX
+// terrain-0020: nodes whose bounding sphere comes within RING_M of the camera are kept
+// (requested, split, stamped) also outside the frustum, never drawn there: a turn finds
+// the ground around the eye resident instead of falling back to a coarse tile.
+// instance slot bit: drawn in place of missing children, or made from a coarser data page
+// than exists for the node (not resident yet, or the cluster is older than the page) (at startup the first pages are kilometres coarse: their
+// surface near the eye mixes in the Wasatch). The vertex shader keeps such a tile below
+// the eye (terrain.slang FALLBACK_BIT).
+static const uint FALLBACK_BIT = 0x80000000u;
 
 // counters[] layout (u32). 0 .. 31: list sizes per level.
 static const uint C_REQ = 32u;        // cluster requests
@@ -68,6 +76,9 @@ static const uint C_FRUSTUM = 40u;
 static const uint C_HORIZON = 41u;
 static const uint C_MISSING = 43u;    // visible nodes without a resident cluster
 static const uint C_CAPPED = 44u;     // nodes that would split but sit at this frame's dispatch cap
+static const uint C_NEAR_MISSING = 45u;  // terrain-0020: visible missing nodes within NEAR_M of the eye
+static const uint C_NEAR_FALLBACK = 46u; // terrain-0020: stand-in tiles (fallback or coarser data) within NEAR_M of the eye
+static const float NEAR_M = 50.0;
 
 struct SelParams
 {
@@ -81,6 +92,7 @@ struct SelParams
     uint4 l6b;            // faces 4, 5; z: configured max level (q.x is this frame's cap); w unused
     uint4 caps;           // (instance cap, request cap, page request cap, leaf cap)
     uint4 ls;             // terrain LayerSeed state (refinement noise, terrain-0019)
+    float4 ring;          // (RING_M, 0, 0, 0): terrain-0020 ring radius around the eye, metres
 };
 
 struct LevelU
@@ -289,6 +301,8 @@ struct ChildEval
     bool capped; // would split but sits at the cap
     bool preq;   // a finer page exists but is not resident
     uint4 preq_rec;
+    bool ring;   // outside the frustum but within RING_M of the camera (terrain-0020)
+    float near_d; // distance from the camera to the bounding sphere (terrain-0020 counters)
 };
 
 // terrain-0019: interval (lo, hi) of the refinement term f(x) sum_w amp_w n_w(x) over a node
@@ -419,6 +433,8 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     r.capped = false;
     r.preq = false;
     r.preq_rec = uint4(0u, 0u, 0u, 0u);
+    r.ring = false;
+    r.near_d = 1e30;
     uint s = 32u - C;
     // terrain-0010: every node of every face is placed from its face's camera anchor
     // (`lattice_diff`), also beyond 2^31 finest units; faces core-coords-0004 marks not
@@ -532,6 +548,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         }
     float3 c = csum / 18.0;
     float edge = max(length(pts[4] - pts[0]), length(pts[12] - pts[0]));
+    r.cell_m = edge / 8.0;
     float rad = 0.0;
     for (uint k = 0u; k < 18u; k++)
         rad = max(rad, length(pts[k] - c));
@@ -541,10 +558,14 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     {
         float4 pl = sp.planes[k];
         if (dot(pl.xyz, c) + pl.w < -rad)
-        {
-            r.stat = 2u;
-            return r;
-        }
+            r.ring = true;
+    }
+    r.near_d = length(c) - rad;
+    if (r.ring && r.near_d > sp.ring.x)
+    {
+        r.ring = false;
+        r.stat = 2u;
+        return r;
     }
     // horizon: |c_ecef|^2 - R^2 from the camera's (dh^2 + 2 e.c + |c|^2), no absolute f32 radius
     float dist = length(c);
@@ -576,7 +597,6 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     float qh = length(-c - qv * up);
     float2 cyl = max(float2(qh - hh - sag, abs(qv) - hv - sag), float2(0.0, 0.0));
     float dd = max(max(dist - rad, length(cyl)), 1e-3);
-    r.cell_m = edge / 8.0;
     bool want = r.cell_m / dd * sp.p.x > sp.p.y;
     r.split = C < sp.q.x && want;
     r.capped = want && C >= sp.q.x && C < sp.l6b.z;
@@ -585,18 +605,28 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     return r;
 }
 
-void emit_draw(uint face, uint level, uint i, uint j, uint slot)
+void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
 {
     uint s = 32u - level;
     uint half = 1u << (s - 1u);
     float href = asfloat(slot_meta[slot].x);
     float3 v = place(face, (i << s) + half, (j << s) + half, href - sp.p.z);
     float3 e = sp.basis[0].xyz * v.x + sp.basis[1].xyz * v.y + sp.basis[2].xyz * v.z;
+    // terrain-0020: a stand-in tile reaching within NEAR_M of the eye is flagged; the
+    // vertex shader keeps it below the eye
+    bool near = false;
+    if (fallback)
+    {
+        float3 corner = place(face, i << s, j << s, href - sp.p.z);
+        near = length(v) - length(corner - v) < NEAR_M;
+    }
     uint k;
     InterlockedAdd(draw_args[1], 1u, k);
     if (k < sp.caps.x)
-        instances[k] = float4(e, asfloat(slot));
+        instances[k] = float4(e, asfloat(slot | (near ? FALLBACK_BIT : 0u)));
     InterlockedAdd(counters[C_DRAWN], 1u);
+    if (near)
+        InterlockedAdd(counters[C_NEAR_FALLBACK], 1u);
 }
 
 void request(uint face, uint level, uint i, uint j, uint P, uint stale, float cell_m)
@@ -647,6 +677,19 @@ void apply_eval(ChildEval ev)
 bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, bool all_ok)
 {
     bool stale = false;
+    if (ev.ring)
+    {
+        // kept around the eye, not drawn (terrain-0020): stamp or request, no leaf
+        if (cslot != INVALID)
+        {
+            slot_used[cslot] = sp.q.y;
+            if (slot_meta[cslot].y < ev.P)
+                request(face, C, i, j, ev.P, 1u, ev.cell_m);
+        }
+        else
+            request(face, C, i, j, ev.P, 0u, ev.cell_m);
+        return ev.split;
+    }
     if (cslot != INVALID)
     {
         slot_used[cslot] = sp.q.y;
@@ -657,6 +700,7 @@ bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, b
     else
     {
         InterlockedAdd(counters[C_MISSING], 1u);
+        if (ev.near_d < NEAR_M) InterlockedAdd(counters[C_NEAR_MISSING], 1u);
         request(face, C, i, j, ev.P, 0u, ev.cell_m);
     }
     if (ev.split)
@@ -667,10 +711,27 @@ bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, b
     else InterlockedOr(counters[C_OVERFLOW], 8u);
     if (all_ok)
     {
-        emit_draw(face, C, i, j, cslot);
+        emit_draw(face, C, i, j, cslot, stale || ev.preq); // coarser data than exists: kept below the eye too
         if (stale) InterlockedAdd(counters[C_STALE], 1u);
     }
     return false;
+}
+
+// terrain-0020: a child outside the frustum of a node that splits is kept resident (stamped,
+// or requested), not drawn and not expanded. A parent is replaced by all four children or
+// none, so in a turn a child entering the view without a cluster made the parent stand in
+// for all four subtrees: one missing coarse child hid tens of thousands of resident
+// clusters (drawn 40k to 2k in a 240 deg/s spin) until it was generated.
+void keep_sibling(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev)
+{
+    if (cslot != INVALID)
+    {
+        slot_used[cslot] = sp.q.y;
+        if (slot_meta[cslot].y < ev.P)
+            request(face, C, i, j, ev.P, 1u, ev.cell_m);
+    }
+    else
+        request(face, C, i, j, ev.P, 0u, ev.cell_m);
 }
 
 // Lists alternate between two halves of `lists` by dispatch: dispatch d (level
@@ -741,7 +802,7 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         if (depth == 3u && gslot != INVALID) hslot = child[gslot * 4u + q2];
         ev = eval_child(face, lev, ni_, nj_, parent_ps);
         uint myslot = (depth == 1u) ? cslot : ((depth == 2u) ? gslot : hslot);
-        bool miss = ev.visible && myslot == INVALID;
+        bool miss = ev.visible && !ev.ring && myslot == INVALID;
         bool splits = ev.visible && ev.split;
         if (depth == 1u)
         {
@@ -765,11 +826,13 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         apply_eval(ev);
         if (c == 0u && drawable && !ok1)
         {
-            emit_draw(face, L, rec.y, rec.z, pslot);
+            emit_draw(face, L, rec.y, rec.z, pslot, true);
             InterlockedAdd(counters[C_FALLBACK], 1u);
         }
         if (ev.visible && visible_node(face, C, ci, cj, cslot, ev, ok1))
             InterlockedAdd(counters[C], 1u); // statistics only (expanded in this dispatch)
+        else if (ev.stat == 2u)
+            keep_sibling(face, C, ci, cj, cslot, ev);
         return;
     }
     if (g_split1[g * 4u + c] == 0u)
@@ -780,11 +843,13 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         apply_eval(ev);
         if (q == 0u && ok1 && !ok2)
         {
-            emit_draw(face, C, ci, cj, cslot);
+            emit_draw(face, C, ci, cj, cslot, true);
             InterlockedAdd(counters[C_FALLBACK], 1u);
         }
         if (ev.visible && visible_node(face, C + 1u, gi, gj, gslot, ev, ok2))
             InterlockedAdd(counters[C + 1u], 1u); // statistics only
+        else if (ev.stat == 2u)
+            keep_sibling(face, C + 1u, gi, gj, gslot, ev);
         return;
     }
     if (g_split2[g * 16u + c * 4u + q] == 0u)
@@ -793,10 +858,12 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
     apply_eval(ev);
     if (q2 == 0u && ok2 && !ok3)
     {
-        emit_draw(face, C + 1u, gi, gj, gslot);
+        emit_draw(face, C + 1u, gi, gj, gslot, true);
         InterlockedAdd(counters[C_FALLBACK], 1u);
     }
     uint H = L + 3u;
+    if (ev.stat == 2u)
+        keep_sibling(face, H, hi, hj, hslot, ev);
     if (ev.visible && visible_node(face, H, hi, hj, hslot, ev, ok3))
     {
         uint k;
