@@ -44,3 +44,12 @@ So this is a close-range (B3/B4) defect.
 - Rule 4: rock mean albedo within 2%.
 - ADR 0010 shimmer check on a slow pan.
 - Owner view and vv014 within run noise.
+
+## Lead decision (2026-12-12)
+
+- Dark risers are physically plausible. The perfect regularity is the defect.
+- Vary the bed spacing from a sourced quartzite bed-thickness distribution, and break the risers along strike.
+- Stop the light compensation brightening the treads.
+- Low priority (close range only). terrain5 takes it after geology-0010.
+
+geology-0013 is to be done with forest1 after geology-0010; proposal sent.
