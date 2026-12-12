@@ -2,10 +2,10 @@
 id: terrain-0013
 layer: terrain
 title: Un-human the valley floor lidar around the Valley View standpoint
-status: open
-owner: 
-branch: 
-claimed_at: 
+status: claimed
+owner: claude-agent-terrain5
+branch: terrain/0013-unhuman-valley-floor
+claimed_at: 2026-12-11
 depends: []
 metric: fraction of the 2 km disc around the standpoint with graded surfaces left (target 0); height error vs pre-development surface
 ---
