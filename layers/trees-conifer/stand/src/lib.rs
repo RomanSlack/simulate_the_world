@@ -336,12 +336,25 @@ pub fn reference_gap_with(a: [f32; 3], rho: [f32; 3], c: f32, f: &Form, lat_rad:
 /// and big sagebrush). The valley steppe (id 0, 0.138/0.111/0.071) read cream between stands.
 pub const OPEN_MATRIX_RGB: [f32; 3] = [0.098, 0.089, 0.052];
 
+/// Reflectance between conifer crowns: the forest understory, darker than the open steppe
+/// matrix. June median of the Rocky Mountain Subalpine-Montane Mesic Meadow community
+/// (terrain-0017 table, id 28: the herbaceous openings inside montane forest). With the steppe
+/// as their gap, closed conifer pixels unmixed to too little cover and showed a quarter of
+/// vv014's lower slopes as shadowed gaps (trees-conifer-0019).
+pub const UNDERSTORY_RGB: [f32; 3] = [0.0797, 0.0746, 0.0441];
+
+/// Gap reflectance the cover unmixing assumes for a form: the understory under needle
+/// crowns, the open matrix elsewhere.
+pub fn gap_rgb(f: &Form) -> [f32; 3] {
+    if is_needle(f) { UNDERSTORY_RGB } else { OPEN_MATRIX_RGB }
+}
+
 /// Latitude of the June table's area (terrain-0017 AOI, Wasatch front) for the reference sun.
 pub const TABLE_LAT_DEG: f32 = 40.65;
 
 /// Crown body reflectance (rgb) fitted to a community's June albedo `a` at cover `c`: the value
-/// for which the rule-4 solve at the reference leaves the open-matrix colour
-/// ([`OPEN_MATRIX_RGB`]) in the gaps. Leaf optics alone ([`crown_reflectance`]) are a lower
+/// for which the rule-4 solve at the reference leaves the gap colour ([`gap_rgb`]) in the
+/// gaps. Leaf optics alone ([`crown_reflectance`]) are a lower
 /// bound (no bark, branches or litter seen through the crown): with them closed maple and
 /// conifer communities (albedo red 0.03 to 0.04 at cover 0.9) needed gaps of 0.4 to 1.4.
 /// Bisection in [0.005, 0.5]; at cover below 0.05 the leaf optics stay (the fit is ill posed).
@@ -368,15 +381,15 @@ pub fn fit_crown_reflectance(a: [f32; 3], c: f32, f: &Form, centre_doy: f32) -> 
         let (mut lo, mut hi) = (0.005f32, 0.5f32);
         for _ in 0..40 {
             let mid = 0.5 * (lo + hi);
-            if gap(mid) > OPEN_MATRIX_RGB[ch] { lo = mid } else { hi = mid }
+            if gap(mid) > gap_rgb(f)[ch] { lo = mid } else { hi = mid }
         }
         0.5 * (lo + hi)
     })
 }
 
 /// Woody cover unmixed from a community's albedo `a` with the form's crowns of reflectance
-/// `rho`: the cover at which the rule-4 solve at the reference leaves the open-matrix colour
-/// ([`OPEN_MATRIX_RGB`]) in the gaps, red and green averaged (the channels with crown / matrix
+/// `rho`: the cover at which the rule-4 solve at the reference leaves the gap colour
+/// ([`gap_rgb`]) in the gaps, red and green averaged (the channels with crown / matrix
 /// contrast). Bisection in [0, [`MAX_JUNE_COVER`]]; 0 where the albedo is at least the matrix.
 pub fn unmix_cover(a: [f32; 3], rho: [f32; 3], f: &Form, centre_doy: f32) -> f32 {
     let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
@@ -392,7 +405,7 @@ pub fn unmix_cover(a: [f32; 3], rho: [f32; 3], f: &Form, centre_doy: f32) -> f32
         (0..2)
             .map(|ch| {
                 let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a[ch]);
-                (a[ch] * rt0 - phi * (rho[ch] * qc + tau[ch] * qt)) / (phi * qg + (1.0 - phi) * rt0).max(1e-6) / OPEN_MATRIX_RGB[ch]
+                (a[ch] * rt0 - phi * (rho[ch] * qc + tau[ch] * qt)) / (phi * qg + (1.0 - phi) * rt0).max(1e-6) / gap_rgb(f)[ch]
             })
             .sum::<f32>()
             * 0.5
@@ -426,7 +439,7 @@ pub fn reference_albedo(c: f32, rho: [f32; 3], f: &Form, centre_doy: f32) -> [f3
     let f0 = fractions(c_in, f, up, l0, up, up);
     let rt0 = terrain_term(r0, l0, up, up);
     std::array::from_fn(|ch| {
-        let m = OPEN_MATRIX_RGB[ch];
+        let m = gap_rgb(f)[ch];
         let mut a = m;
         for _ in 0..8 {
             let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a);
