@@ -2,24 +2,24 @@
 format = "stw.path/1"
 name = "valley-view-stills"
 planet = "wgs84"
-description = "clouds-0012 stills at the Valley View standpoint 40.7036 N 111.891 W, eye 1.7 m above the terrain (1279.51 m ellipsoidal), fov 40 deg; one segment per view, view k held from t = k to k + 0.9 s (path frame 100 k + 50). Sun at 2012-06-25T21:00Z: az 234.13, el 64.42 deg."
+description = "clouds-0012 stills at the Valley View standpoint 40.701214 N 111.858794 W, eye 1.7 m above the terrain (1313.01 m ellipsoidal), fov 40 deg; one segment per view, view k held from t = k to k + 1 s (path frame 100 k + 50). Sun at 2012-06-25T21:00Z: az 234.19, el 64.40 deg."
 
 [[segment]]
 kind = "fly"
-name = "south"
+name = "main"
 velocity_break = true
 key = [
-  { t = 0.00, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 180.000, pitch_deg = -1.000, roll_deg = 0.0, fov_y_deg = 40 },
-  { t = 0.90, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 180.000, pitch_deg = -1.000, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 0.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 1.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 156.000, pitch_deg = 2.000, roll_deg = 0.0, fov_y_deg = 40 },
 ]
 
 [[segment]]
 kind = "fly"
-name = "south-up30"
+name = "main-up30"
 velocity_break = true
 key = [
-  { t = 1.00, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 180.000, pitch_deg = 30.000, roll_deg = 0.0, fov_y_deg = 40 },
-  { t = 1.90, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 180.000, pitch_deg = 30.000, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 1.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 156.000, pitch_deg = 30.000, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 2.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 156.000, pitch_deg = 30.000, roll_deg = 0.0, fov_y_deg = 40 },
 ]
 
 [[segment]]
@@ -27,15 +27,15 @@ kind = "fly"
 name = "sunward"
 velocity_break = true
 key = [
-  { t = 2.00, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 234.130, pitch_deg = 42.416, roll_deg = 0.0, fov_y_deg = 40 },
-  { t = 2.90, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 234.130, pitch_deg = 42.416, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 2.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 234.185, pitch_deg = 42.398, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 3.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 234.185, pitch_deg = 42.398, roll_deg = 0.0, fov_y_deg = 40 },
 ]
 
 [[segment]]
 kind = "fly"
-name = "east-wasatch"
+name = "twin-peaks"
 velocity_break = true
 key = [
-  { t = 3.00, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 120.000, pitch_deg = 8.000, roll_deg = 0.0, fov_y_deg = 40 },
-  { t = 3.90, position = [40.7036000, -111.8910000, 1279.510], heading_deg = 120.000, pitch_deg = 8.000, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 3.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 136.000, pitch_deg = 8.000, roll_deg = 0.0, fov_y_deg = 40 },
+  { t = 4.00, position = [40.7012140, -111.8587940, 1313.010], heading_deg = 136.000, pitch_deg = 8.000, roll_deg = 0.0, fov_y_deg = 40 },
 ]
