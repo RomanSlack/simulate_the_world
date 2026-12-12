@@ -138,9 +138,6 @@ struct Edit
 [[vk::binding(20, 0)]] StructuredBuffer<uint> root_slots; // 384 level-3 cluster slots, face-major, j-major
 [[vk::binding(21, 0)]] StructuredBuffer<uint> bounds_list; // page slots whose tables to build
 [[vk::binding(22, 0)]] RWStructuredBuffer<uint> preq_seen; // frame stamp per hashed wanted page (PREQ_SEEN entries)
-// terrain-0026: per instance, 2 entries: (page slot at V + 1, at V + 2, cluster corner cells, 0),
-// (their scales as f32 bits, 0, 0)
-[[vk::binding(23, 0)]] RWStructuredBuffer<uint4> inst_fine;
 
 // ---------------------------------------------------------------- pages
 
@@ -305,7 +302,10 @@ struct ChildEval
     bool preq;   // a finer page exists but is not resident
     bool fpreq;  // terrain-0026: a shading page (level V + 1 or V + 2) exists but is not resident
     uint4 preq_rec;
-    uint fs1, fs2; // terrain-0026: shading pages at levels V + 1 and V + 2 (INVALID: none)
+    uint fs1, fs2; // terrain-0026: resident shading pages at levels V + 1, V + 2 (INVALID: none)
+    uint nb_res;   // terrain-0026: shading levels resident (consecutive from V + 1)
+    uint nb_want;  //   and known to exist
+    bool fine_ok;  //   its cells may be over FINE_SEL_PX on screen (a normal tile helps)
     bool ring;   // outside the frustum but within RING_M of the camera (terrain-0020)
     float near_d; // distance from the camera to the bounding sphere (terrain-0020 counters)
 };
@@ -441,6 +441,9 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     r.preq_rec = uint4(0u, 0u, 0u, 0u);
     r.fs1 = INVALID;
     r.fs2 = INVALID;
+    r.nb_res = 0u;
+    r.nb_want = 0u;
+    r.fine_ok = false;
     r.ring = false;
     r.near_d = 1e30;
     uint s = 32u - C;
@@ -455,8 +458,8 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     uint V = C + 3u;
 
     // data page: walk down from the parent's page while a finer page exists. terrain-0026:
-    // the walk goes on to level V + 2 for the per-pixel shading normal (each cluster lies in
-    // one page per level up to V + 3); the cluster's own data page stays the one at <= V.
+    // the walk goes on to level V + 2 for the cluster's normal tile (a cluster lies in one
+    // page per level up to V + 3); the cluster's own data page stays the one at <= V.
     uint ps = parent_ps;
     PageInfo pg = page_info[ps];
     uint P = pg.u.x;
@@ -471,11 +474,12 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         uint bit = (cpi & 1u) | ((cpj & 1u) << 1u);
         if (((fpg.m.x >> bit) & 1u) == 0u)
             break;
+        if (fP >= V) r.nb_want += 1u;
         uint s2 = page_probe(fP + 1u, face, cpi, cpj);
         if (s2 == INVALID)
         {
-            // a missing data page asks for its chain to V as before (first); a missing
-            // shading page for the chain to V + 2
+            // a missing data page asks for its chain to V (first); a missing shading page
+            // for the chain to V + 2, only while the cluster's tile lacks it (visible_node)
             if (fP < V) r.preq = true; else r.fpreq = true;
             r.preq_rec = uint4(face | ((fP < V ? V : T) << 8u) | (fP << 16u), ic, jc, 0u);
             break;
@@ -484,8 +488,8 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
         fpg = page_info[fps];
         fP += 1u;
         if (fP <= V) { ps = fps; pg = fpg; P = fP; }
-        else if (fP == V + 1u) r.fs1 = fps;
-        else r.fs2 = fps;
+        else if (fP == V + 1u) { r.fs1 = fps; r.nb_res = 1u; }
+        else { r.fs2 = fps; r.nb_res = 2u; }
     }
     r.ps = ps;
     r.P = P;
@@ -617,6 +621,13 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     float2 cyl = max(float2(qh - hh - sag, abs(qv) - hv - sag), float2(0.0, 0.0));
     float dd = max(max(dist - rad, length(cyl)), 1e-3);
     bool want = r.cell_m / dd * sp.p.x > sp.p.y;
+    // terrain-0026: the draw blends in the normal tile where a cell spans over a pixel in
+    // both screen directions; the compressed one is the cell times the cosine of the
+    // incidence, bounded above by the radial one plus the node's steepest slope (its
+    // height range over its width)
+    float s_up = (hmax - hmin) / max(float(2u * half) * pg.f.z, 1e-3);
+    float c_inc = min(1.0, abs(dot(c, up)) / dist + s_up * rsqrt(1.0 + s_up * s_up));
+    r.fine_ok = r.cell_m / dd * sp.p.x * c_inc > FINE_SEL_PX;
     r.split = C < sp.q.x && want;
     r.capped = want && C >= sp.q.x && C < sp.l6b.z;
     r.stat = 0u;
@@ -624,22 +635,7 @@ ChildEval eval_child(uint face, uint C, uint ci, uint cj, uint parent_ps)
     return r;
 }
 
-// terrain-0026: a shading page's corner cell for the cluster at finest units (I0, J0) (8 + 8
-// bits) and its scale (f32 bits), and its stamp (resident while drawn). A loop over both
-// pages with `continue` hung the NVIDIA 595 driver.
-uint2 fine_corner(uint fs, uint I0, uint J0)
-{
-    if (fs == INVALID)
-        return uint2(0u, 0u);
-    page_used[fs] = sp.q.y;
-    PageInfo pf = page_info[fs];
-    uint shf = 32u - pf.u.x;
-    uint ox = (I0 >> shf) - (pf.u.z * 64u - 2u);
-    uint oy = (J0 >> shf) - (pf.u.w * 64u - 2u);
-    return uint2((ox & 255u) | ((oy & 255u) << 8u), asuint(pf.f.y));
-}
-
-void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback, uint fs1, uint fs2)
+void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback)
 {
     uint s = 32u - level;
     uint half = 1u << (s - 1u);
@@ -657,31 +653,43 @@ void emit_draw(uint face, uint level, uint i, uint j, uint slot, bool fallback, 
     uint k;
     InterlockedAdd(draw_args[1], 1u, k);
     if (k < sp.caps.x)
-    {
         instances[k] = float4(e, asfloat(slot | (near ? FALLBACK_BIT : 0u)));
-        // terrain-0026: the shading pages, the cluster corner's page-sample cell at each
-        // level and the pages' scales
-        uint2 c1 = fine_corner(fs1, i << s, j << s);
-        uint2 c2 = fine_corner(fs2, i << s, j << s);
-        uint offs = c1.x | (c2.x << 16u);
-        float2 sc = float2(asfloat(c1.y), asfloat(c2.y));
-        inst_fine[2u * k] = uint4(fs1, fs2, offs, 0u);
-        inst_fine[2u * k + 1u] = uint4(asuint(sc.x), asuint(sc.y), 0u, 0u);
-    }
     InterlockedAdd(counters[C_DRAWN], 1u);
     if (near)
         InterlockedAdd(counters[C_NEAR_FALLBACK], 1u);
 }
 
-void request(uint face, uint level, uint i, uint j, uint P, uint stale, float cell_m)
+// `nb`: shading levels the cluster's normal tile should have (terrain-0026; bits 25, 26).
+void request(uint face, uint level, uint i, uint j, uint P, uint stale, float cell_m, uint nb = 0u)
 {
     uint k;
     InterlockedAdd(counters[C_REQ], 1u, k);
     if (k < sp.caps.y)
-        requests[k] = uint4(face << 8u | level | (P << 16u) | (stale << 24u), i, j, asuint(cell_m));
+        requests[k] = uint4(face << 8u | level | (P << 16u) | (stale << 24u) | (nb << 25u), i, j, asuint(cell_m));
     else
         InterlockedOr(counters[C_OVERFLOW], 2u);
 }
+
+void page_request(uint4 rec)
+{
+    uint V = (rec.x >> 8u) & 255u;
+    uint lw = clamp(V, 7u, MAX_PAGE_LEVEL);
+    uint shw = 38u - lw;
+    uint h = page_hash(page_hash(rec.x & 255u | (lw << 8u), rec.y >> shw) ^ sp.q.y, rec.z >> shw) & (PREQ_SEEN - 1u);
+    uint old;
+    InterlockedExchange(preq_seen[h], sp.q.y, old);
+    if (old != sp.q.y)
+    {
+        uint k;
+        InterlockedAdd(counters[C_PAGE_REQ], 1u, k);
+        if (k < sp.caps.z) page_requests[k] = rec;
+        else InterlockedOr(counters[C_OVERFLOW], 4u);
+    }
+}
+
+// terrain-0026: screen size of a cell (px, compressed direction) above which a drawn cluster
+// gets a normal tile (the draw's FINE_PX, 1 px: level V + 1 then has half-pixel cells)
+static const float FINE_SEL_PX = 1.0;
 
 // Statistics, page request and page stamp of a node that exists.
 void apply_eval(ChildEval ev)
@@ -693,24 +701,8 @@ void apply_eval(ChildEval ev)
     // each readback round trip uploaded only a few dozen pages. Keyed by the deepest page
     // the node wants (its chain is what the CPU uploads); the frame salts the hash, so a
     // collision only delays a request by a frame.
-    bool fresh = false;
-    if (ev.preq || ev.fpreq)
-    {
-        uint V = (ev.preq_rec.x >> 8u) & 255u;
-        uint lw = clamp(V, 7u, MAX_PAGE_LEVEL);
-        uint shw = 38u - lw;
-        uint h = page_hash(page_hash(ev.preq_rec.x & 255u | (lw << 8u), ev.preq_rec.y >> shw) ^ sp.q.y, ev.preq_rec.z >> shw) & (PREQ_SEEN - 1u);
-        uint old;
-        InterlockedExchange(preq_seen[h], sp.q.y, old);
-        fresh = old != sp.q.y;
-    }
-    if (fresh)
-    {
-        uint k;
-        InterlockedAdd(counters[C_PAGE_REQ], 1u, k);
-        if (k < sp.caps.z) page_requests[k] = ev.preq_rec;
-        else InterlockedOr(counters[C_OVERFLOW], 4u);
-    }
+    if (ev.preq)
+        page_request(ev.preq_rec);
     if (ev.stat == 2u) InterlockedAdd(counters[C_FRUSTUM], 1u);
     if (ev.stat == 3u) InterlockedAdd(counters[C_HORIZON], 1u);
     if (ev.capped) InterlockedAdd(counters[C_CAPPED], 1u);
@@ -727,35 +719,50 @@ bool visible_node(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev, b
         if (cslot != INVALID)
         {
             slot_used[cslot] = sp.q.y;
-            if (slot_meta[cslot].y < ev.P)
+            if ((slot_meta[cslot].y & 255u) < ev.P)
                 request(face, C, i, j, ev.P, 1u, ev.cell_m);
         }
         else
             request(face, C, i, j, ev.P, 0u, ev.cell_m);
         return ev.split;
     }
+    // terrain-0026: a leaf (drawn) asks for a normal tile with the shading levels resident
+    uint nbl = (ev.split || !ev.fine_ok) ? 0u : ev.nb_res;
     if (cslot != INVALID)
     {
         slot_used[cslot] = sp.q.y;
-        stale = slot_meta[cslot].y < ev.P;
+        stale = (slot_meta[cslot].y & 255u) < ev.P;
         if (stale)
-            request(face, C, i, j, ev.P, 1u, ev.cell_m);
+            request(face, C, i, j, ev.P, 1u, ev.cell_m, nbl);
     }
     else
     {
         InterlockedAdd(counters[C_MISSING], 1u);
         if (ev.near_d < NEAR_M) InterlockedAdd(counters[C_NEAR_MISSING], 1u);
-        request(face, C, i, j, ev.P, 0u, ev.cell_m);
+        request(face, C, i, j, ev.P, 0u, ev.cell_m, nbl);
     }
     if (ev.split)
         return true;
+    // terrain-0026: a drawn cluster's normal tile wants the shading levels that exist: keep
+    // their pages resident (and fetch the missing one) until the tile has them, then
+    // regenerate the cluster in place to bake them
+    uint baked = cslot != INVALID ? (slot_meta[cslot].y >> 8u) & 3u : 0u;
+    if (ev.fine_ok && baked < ev.nb_want)
+    {
+        if (ev.fs1 != INVALID) page_used[ev.fs1] = sp.q.y;
+        if (ev.fs2 != INVALID) page_used[ev.fs2] = sp.q.y;
+        if (ev.fpreq)
+            page_request(ev.preq_rec);
+        if (cslot != INVALID && !stale && baked < ev.nb_res)
+            request(face, C, i, j, ev.P, 1u, ev.cell_m, ev.nb_res);
+    }
     uint k;
     InterlockedAdd(counters[C_LEAF], 1u, k);
     if (k < sp.caps.w) leaves[k] = uint4(face << 8u | C | (ev.P << 16u), i, j, 0u);
     else InterlockedOr(counters[C_OVERFLOW], 8u);
     if (all_ok)
     {
-        emit_draw(face, C, i, j, cslot, stale || ev.preq, ev.fs1, ev.fs2); // coarser data than exists: kept below the eye too
+        emit_draw(face, C, i, j, cslot, stale || ev.preq); // coarser data than exists: kept below the eye too
         if (stale) InterlockedAdd(counters[C_STALE], 1u);
     }
     return false;
@@ -771,7 +778,7 @@ void keep_sibling(uint face, uint C, uint i, uint j, uint cslot, ChildEval ev)
     if (cslot != INVALID)
     {
         slot_used[cslot] = sp.q.y;
-        if (slot_meta[cslot].y < ev.P)
+        if ((slot_meta[cslot].y & 255u) < ev.P)
             request(face, C, i, j, ev.P, 1u, ev.cell_m);
     }
     else
@@ -870,7 +877,7 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         apply_eval(ev);
         if (c == 0u && drawable && !ok1)
         {
-            emit_draw(face, L, rec.y, rec.z, pslot, true, INVALID, INVALID);
+            emit_draw(face, L, rec.y, rec.z, pslot, true);
             InterlockedAdd(counters[C_FALLBACK], 1u);
         }
         if (ev.visible && visible_node(face, C, ci, cj, cslot, ev, ok1))
@@ -887,7 +894,7 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
         apply_eval(ev);
         if (q == 0u && ok1 && !ok2)
         {
-            emit_draw(face, C, ci, cj, cslot, true, INVALID, INVALID);
+            emit_draw(face, C, ci, cj, cslot, true);
             InterlockedAdd(counters[C_FALLBACK], 1u);
         }
         if (ev.visible && visible_node(face, C + 1u, gi, gj, gslot, ev, ok2))
@@ -902,7 +909,7 @@ void cs_expand(uint3 grp : SV_GroupID, uint li : SV_GroupIndex)
     apply_eval(ev);
     if (q2 == 0u && ok2 && !ok3)
     {
-        emit_draw(face, C + 1u, gi, gj, gslot, true, INVALID, INVALID);
+        emit_draw(face, C + 1u, gi, gj, gslot, true);
         InterlockedAdd(counters[C_FALLBACK], 1u);
     }
     uint H = L + 3u;

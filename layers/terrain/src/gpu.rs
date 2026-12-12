@@ -42,13 +42,16 @@ pub const SLOTS: ResourceId = ResourceId::Shared("terrain.slots");
 pub const SLOT_META: ResourceId = ResourceId::Shared("terrain.slot_meta");
 pub const DRAW_ARGS: ResourceId = ResourceId::Shared("terrain.draw_args");
 pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
-/// terrain-0026: per instance two `[u32; 4]`: (page slot at level V + 1, at V + 2 (u32::MAX:
-/// none), cluster corner page cells, 0) and (their scales as f32 bits, 0, 0), written by
-/// selection; the draw shades with per-pixel normals from those pages.
 /// terrain-0026: shading cell target, pixels (`STW_TERRAIN_FINE_PX` overrides).
 pub const FINE_PX: f32 = 1.0;
-
-pub const INST_FINE: ResourceId = ResourceId::Shared("terrain.inst_fine");
+/// terrain-0026: per-cluster normal tiles (Rgba8Unorm, `NTILE_COLS` x `NTILE_COLS` tiles of
+/// `NTILE_SIDE`^2 texels), baked by the generation pass from the level V + 1 and V + 2
+/// pages: (rg: level V + 1, ba: level V + 2) normal components along the cluster's tangents.
+pub const NTILES: ResourceId = ResourceId::Shared("terrain.ntiles");
+pub const NTILE_SIDE: u32 = 33;
+/// 16,384 tiles: a 4,224 px square, 71 MB.
+pub const NTILE_COLS: u32 = 128;
+pub const NO_TILE: u32 = u32::MAX;
 pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");
 pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
 pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
@@ -89,6 +92,12 @@ pub struct GenJob {
     /// Albedo (terrain-0011) at the cluster's level and one level up, for the morph: per
     /// level (atlas texel x, y of vertex (0, 0), texels per vertex step, 1 = present).
     pub alb: [[f32; 4]; 2],
+    /// terrain-0026: the level V + 1 and V + 2 pages for the normal tile: (sample column,
+    /// row of the cluster's corner, page slot, 0); `info[2]` is the tile (`NO_TILE`: none),
+    /// `info[3]` the number of levels present (0 to 2).
+    pub fine: [[i32; 4]; 2],
+    /// Their scales, 0, 0.
+    pub fine_q: [f32; 4],
 }
 
 #[repr(C)]
@@ -99,6 +108,8 @@ pub struct SlotInfo {
     pub lat: [u32; 4],
     /// `GenJob::alb`.
     pub alb: [[f32; 4]; 2],
+    /// terrain-0026: the shading frame's tangents with the tile and the levels baked.
+    pub nt: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -265,10 +276,22 @@ impl TerrainGpu {
         graph.import_buffer(SLOT_META, storage(gpu, "terrain.slot_meta", vertex_slots as u64 * 8, wgpu::BufferUsages::empty()));
         graph.import_buffer(DRAW_ARGS, storage(gpu, "terrain.draw_args", 32, wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC));
         graph.import_buffer(INSTANCES, storage(gpu, "terrain.instances", vertex_slots as u64 * 16, wgpu::BufferUsages::COPY_SRC));
-        // CPU selection never sets shading pages: all none
-        let fine = storage(gpu, "terrain.inst_fine", vertex_slots as u64 * 32, wgpu::BufferUsages::empty());
-        gpu.queue.write_buffer(&fine, 0, bytemuck::cast_slice(&vec![u32::MAX; vertex_slots as usize * 8]));
-        graph.import_buffer(INST_FINE, fine);
+        // terrain-0026: normal tiles (only GPU-driven selection assigns them)
+        let nside = if gpu_driven { NTILE_COLS * NTILE_SIDE } else { NTILE_SIDE };
+        graph.import_texture(
+            NTILES,
+            d.create_texture(&wgpu::TextureDescriptor {
+                label: Some("terrain.ntiles"),
+                size: wgpu::Extent3d { width: nside, height: nside, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        );
         let uniform = |label: &str, size: usize| {
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -604,7 +627,10 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
         cpage_base: [0, 0, 0, -1],
         cpage_q: [0.0; 4],
         alb: [[0.0; 4]; 2],
+        fine: [[0; 4]; 2],
+        fine_q: [0.0; 4],
     };
+    job.info[2] = NO_TILE;
     // Albedo: the level whose cells are a quarter of the vertex spacing (1 px at the 4 px
     // target) and the one above it, each from the deepest page that has it.
     if let Some(a) = &t.albedo {
@@ -627,6 +653,23 @@ pub fn make_job(t: &Terrain, s: &Selected, pk: PageKey, pslot: u32, out_slot: u3
         job.cpage_q = [(cp.dir.offset as f64 - s.h_ref) as f32, cp.dir.scale, 0.0, 0.0];
     }
     job
+}
+
+/// terrain-0026: points a job's normal tile at its resident shading pages (`fine`: levels
+/// V + 1, V + 2, the first `nb` present). `info[3]` is the levels found (the slot meta
+/// selection compares), baked only if `tile` is a tile.
+pub(crate) fn set_fine(t: &Terrain, job: &mut GenJob, key: CellKey, fine: &[Option<(PageKey, u32)>; 2], tile: u32, nb: u8) {
+    let (_, i0, j0, _) = key.footprint();
+    for (k, f) in fine.iter().take(nb as usize).enumerate() {
+        let (pk, ps) = f.expect("resident shading page");
+        let sh = 32 - pk.level as u32;
+        let x = (i0 >> sh) as i64 - (pk.pi as i64 * 64 - 2);
+        let y = (j0 >> sh) as i64 - (pk.pj as i64 * 64 - 2);
+        job.fine[k] = [x as i32, y as i32, ps as i32, 0];
+        job.fine_q[k] = t.store.get(pk).unwrap().dir.scale;
+    }
+    job.info[2] = tile;
+    job.info[3] = nb as u32;
 }
 
 /// The albedo atlas: `cols` x `cols` tiles of 68 x 68 texels.
@@ -701,7 +744,7 @@ impl GeneratePass {
 
 impl Pass for GeneratePass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: "terrain.generate", kind: PassKind::Compute, reads: &[JOBS, PAGES, GEN_PARAMS], writes: &[VERTICES, SLOTS, SLOT_META], max_dispatches: 1 }
+        PassDesc { name: "terrain.generate", kind: PassKind::Compute, reads: &[JOBS, PAGES, GEN_PARAMS], writes: &[VERTICES, SLOTS, SLOT_META, NTILES], max_dispatches: 1 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let n = self.counts.get().0;
@@ -720,6 +763,7 @@ impl Pass for GeneratePass {
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(GEN_PARAMS) },
                     wgpu::BindGroupEntry { binding: 4, resource: r.binding(SLOTS) },
                     wgpu::BindGroupEntry { binding: 5, resource: r.binding(SLOT_META) },
+                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(NTILES)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
@@ -827,7 +871,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, INST_FINE, PAGES, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, INST_FINE, PAGES] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -849,8 +893,7 @@ impl Pass for DrawPass {
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(VERTICES) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
-                    wgpu::BindGroupEntry { binding: 6, resource: r.binding(INST_FINE) },
-                    wgpu::BindGroupEntry { binding: 7, resource: r.binding(PAGES) },
+                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(NTILES)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

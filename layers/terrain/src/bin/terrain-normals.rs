@@ -83,13 +83,19 @@ fn main() {
     let bud = Budget::default();
     let mut frames = 0;
     let mut quiet = 0;
+    let mut tiles = 0;
+    let mut drawn = 0;
+    let mut short = 0;
     for _ in 0..200 {
         let gf = tg.prepare_gpu(&gpu, &graph, &t, &cam, &look, bud, &params);
+        tiles = gf.tiles_used;
+        short += gf.tiles_short;
         graph.run_frame(&gpu).expect("frame");
         tg.end_frame();
         frames += 1;
         // settled once the newest counters show no requests and no fallback for 8 frames
         if let Some(c) = gf.counters.iter().max_by_key(|c| c.frame) {
+            drawn = c.drawn;
             let busy = c.requests + c.page_requests + c.fallback + c.stale > 0;
             quiet = if busy { 0 } else { quiet + 1 };
         }
@@ -119,5 +125,5 @@ fn main() {
         "enu": [east.to_array(), north.to_array(), up.to_array()], "settle_frames": frames,
         "fine": !std::env::var("STW_TERRAIN_FINE_NORMALS").is_ok_and(|v| v == "0")});
     std::fs::write(out.with_extension("json"), serde_json::to_string(&meta).unwrap()).unwrap();
-    eprintln!("terrain-normals: {} x {} after {frames} frames -> {}", w, h, out.display());
+    eprintln!("terrain-normals: {} x {} after {frames} frames, {tiles} normal tiles ({short} short), {drawn} drawn -> {}", w, h, out.display());
 }

@@ -51,7 +51,7 @@ use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::CellKey;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
-use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INST_FINE, INSTANCES, JOBS, Look, PAGES, SLOT_META, TerrainGpu, make_job};
+use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, NO_TILE, NTILE_COLS, PAGES, SLOT_META, TerrainGpu, make_job, set_fine};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader};
 use crate::pages::{PageKey, PageStore};
@@ -136,6 +136,8 @@ fn ring_m() -> f32 {
     *R.get_or_init(|| std::env::var("STW_TERRAIN_RING_M").ok().and_then(|v| v.parse().ok()).unwrap_or(RING_M))
 }
 const MAX_PAGE_LEVEL: u8 = 26;
+/// terrain-0026: normal tiles checked per steal attempt.
+const TILE_SCAN: usize = 256;
 /// terrain-0021: pages warmed around the eye and the predicted eye, in pages of each
 /// level. A level-P page is needed out to about 500 level-P cells (4 px at 1080p) from
 /// the eye, about 8 pages, in every direction: a turn needs the whole disc, not a cone.
@@ -404,6 +406,10 @@ pub struct GpuFrame {
     pub generated: u32,
     pub page_uploads: u32,
     pub evicted: u32,
+    /// terrain-0026: normal tiles in use (of `NTILE_COLS`^2), and drawn clusters that
+    /// asked for one this frame and got none (pool full of clusters still in view).
+    pub tiles_used: u32,
+    pub tiles_short: u32,
     pub edits: u32,
     pub resident: u32,
     /// No readback this frame: the ring entry was still in flight (terrain-0014).
@@ -475,6 +481,18 @@ pub struct GpuSelect {
     resident: FxHashMap<CellKey, u32>,
     slot_key: Vec<Option<CellKey>>,
     slot_page: Vec<u8>,
+    /// terrain-0026: each slot's normal tile (`NO_TILE`: none) and the shading levels its
+    /// generation found resident (baked if it has a tile).
+    slot_tile: Vec<u32>,
+    slot_nb: Vec<u8>,
+    tile_free: Vec<u32>,
+    /// terrain-0026: each tile's slot, the steal hand, and slots whose tile was taken
+    /// this frame (their GPU records are cleared before the frame runs).
+    tile_owner: Vec<u32>,
+    tile_hand: usize,
+    tile_stolen: Vec<u32>,
+    /// `STW_TERRAIN_FINE_NORMALS=0`: no tiles (vertex normals; A/B).
+    tiles_off: bool,
     alloc_frame: Vec<u64>,
     /// Newest read-back frame each slot was used in (terrain-0019).
     last_used: Vec<u64>,
@@ -588,6 +606,13 @@ impl GpuSelect {
             resident: FxHashMap::with_capacity_and_hasher(vertex_slots as usize, Default::default()),
             slot_key: vec![None; vertex_slots as usize],
             slot_page: vec![0; vertex_slots as usize],
+            slot_tile: vec![NO_TILE; vertex_slots as usize],
+            slot_nb: vec![0; vertex_slots as usize],
+            tile_free: (0..NTILE_COLS * NTILE_COLS).rev().collect(),
+            tile_owner: vec![INVALID; (NTILE_COLS * NTILE_COLS) as usize],
+            tile_hand: 0,
+            tile_stolen: Vec::new(),
+            tiles_off: std::env::var("STW_TERRAIN_FINE_NORMALS").is_ok_and(|v| v == "0"),
             alloc_frame: vec![0; vertex_slots as usize],
             last_used: vec![0; vertex_slots as usize],
             rb_frame: 0,
@@ -638,9 +663,47 @@ impl GpuSelect {
         Some(slot)
     }
 
+    /// terrain-0026: a free normal tile for `slot`, else one taken from a cluster not
+    /// visited in the newest read-back frame (off screen), else none.
+    fn take_tile(&mut self, slot: u32) -> Option<u32> {
+        if self.tiles_off {
+            return None;
+        }
+        let tile = match self.tile_free.pop() {
+            Some(t) => t,
+            None => {
+                let n = self.tile_owner.len();
+                let mut found = None;
+                for _ in 0..TILE_SCAN {
+                    let t = self.tile_hand;
+                    self.tile_hand = (self.tile_hand + 1) % n;
+                    let o = self.tile_owner[t] as usize;
+                    if self.last_used[o].max(self.alloc_frame[o]) < self.rb_frame {
+                        found = Some(t as u32);
+                        break;
+                    }
+                }
+                let t = found?;
+                let o = self.tile_owner[t as usize];
+                self.slot_tile[o as usize] = NO_TILE;
+                self.slot_nb[o as usize] = 0;
+                self.tile_stolen.push(o);
+                t
+            }
+        };
+        self.tile_owner[tile as usize] = slot;
+        Some(tile)
+    }
+
     fn evict(&mut self, slot: u32) {
         let Some(k) = self.slot_key[slot as usize].take() else { return };
         self.resident.remove(&k);
+        let tile = std::mem::replace(&mut self.slot_tile[slot as usize], NO_TILE);
+        if tile != NO_TILE {
+            self.tile_free.push(tile);
+            self.tile_owner[tile as usize] = INVALID;
+        }
+        self.slot_nb[slot as usize] = 0;
         if k.level > ROOT_LEVEL
             && let Some(&ps) = self.resident.get(&k.parent())
         {
@@ -852,6 +915,7 @@ impl TerrainGpu {
             }
         }
         out.evicted = evicted;
+        out.tiles_used = NTILE_COLS * NTILE_COLS - self.gsel.as_ref().unwrap().tile_free.len() as u32;
         out.res_parts[6] = scan_ms;
 
         lap.mark(&mut out, 3);
@@ -909,10 +973,11 @@ impl TerrainGpu {
             }
             let key = CellKey::new(((r[0] >> 8) & 255) as u8, (r[0] & 255) as u8, r[1], r[2]);
             let p_req = ((r[0] >> 16) & 255) as u8;
+            let nb_req = ((r[0] >> 25) & 3) as u8;
             let cell_m = f32::from_bits(r[3]) as f64;
             let gs = self.gsel.as_mut().unwrap();
             let slot = match gs.resident.get(&key) {
-                Some(&s) if gs.slot_page[s as usize] >= p_req => continue,
+                Some(&s) if gs.slot_page[s as usize] >= p_req && gs.slot_nb[s as usize] >= nb_req => continue,
                 Some(&s) => s,
                 None => match gs.alloc(key, frame) {
                     Some(s) => {
@@ -927,14 +992,57 @@ impl TerrainGpu {
             let want = PageStore::key_at(p_req, face, ic, jc);
             let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
             let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
+            // terrain-0026: the resident shading pages (levels V + 1, V + 2) for the normal tile
+            let mut fine = [None; 2];
+            let mut nb = 0u8;
+            for (k, f) in fine.iter_mut().enumerate() {
+                let level = key.level + 4 + k as u8;
+                if level > MAX_PAGE_LEVEL {
+                    break;
+                }
+                let fk = PageStore::key_at(level, face, ic, jc);
+                let Some(&fs) = self.page_map.get(&fk) else { break };
+                self.pages.used[fs as usize] = self.frame;
+                *f = Some((fk, fs));
+                nb += 1;
+            }
             let gs = self.gsel.as_mut().unwrap();
             gs.slot_page[slot as usize] = pk.level;
-            pending.push((key, want, cell_m, pk, pslot, slot, coarse));
+            // a tile for drawn clusters only (selection asks with nb_req > 0) or one that has
+            // one; without a tile to be had the levels are recorded anyway (vertex normals
+            // then) so selection does not ask again
+            let mut tile = gs.slot_tile[slot as usize];
+            if nb > 0 && tile == NO_TILE && nb_req > 0 {
+                tile = gs.take_tile(slot).unwrap_or(NO_TILE);
+                out.tiles_short += (tile == NO_TILE) as u32;
+            } else if nb == 0 && tile != NO_TILE {
+                gs.tile_free.push(tile);
+                gs.tile_owner[tile as usize] = INVALID;
+                tile = NO_TILE;
+            }
+            gs.slot_tile[slot as usize] = tile;
+            if tile == NO_TILE && nb_req == 0 {
+                nb = 0;
+            }
+            gs.slot_nb[slot as usize] = nb;
+            pending.push((key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb));
             if self.jobs.len() + pending.len() >= cap {
                 break;
             }
         }
         self.gsel.as_mut().unwrap().last_alloc = allocs;
+        // terrain-0026: clusters whose tile was taken shade with vertex normals (levels
+        // baked 0) and ask again if drawn
+        let stolen = std::mem::take(&mut self.gsel.as_mut().unwrap().tile_stolen);
+        if !stolen.is_empty() {
+            let r = graph.resources();
+            let gs = self.gsel.as_ref().unwrap();
+            let nt_w = (std::mem::offset_of!(crate::gpu::SlotInfo, nt) + 16 + 12) as u64;
+            for o in stolen {
+                gpu.queue.write_buffer(r.buffer(SLOT_META), o as u64 * 8 + 4, bytemuck::bytes_of(&(gs.slot_page[o as usize] as u32)));
+                gpu.queue.write_buffer(r.buffer(crate::gpu::SLOTS), o as u64 * std::mem::size_of::<crate::gpu::SlotInfo>() as u64 + nt_w, bytemuck::bytes_of(&0f32));
+            }
+        }
         lap.mark(&mut out, 4);
         // terrain-0020: job setup (anchor, geoid, albedo tiles) is pure per job and about
         // 1 to 5 us each; a fast turn asks for thousands per frame, so build them in parallel
@@ -943,9 +1051,11 @@ impl TerrainGpu {
             use rayon::prelude::*;
             let built: Vec<_> = pending
                 .par_iter()
-                .map(|&(key, want, cell_m, pk, pslot, slot, coarse)| {
+                .map(|&(key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb)| {
                     let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
-                    make_job(t, &s, pk, pslot, slot, coarse)
+                    let mut job = make_job(t, &s, pk, pslot, slot, coarse);
+                    set_fine(t, &mut job, key, &fine, tile, nb);
+                    job
                 })
                 .collect();
             self.jobs.extend(built);
@@ -1260,7 +1370,6 @@ impl SelectPass {
                 (18, B::W),
                 (20, B::R),
                 (22, B::W),
-                (23, B::W),
             ],
         );
         SelectPass {
@@ -1280,7 +1389,7 @@ impl Pass for SelectPass {
             name: "terrain.select",
             kind: PassKind::Compute,
             reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
-            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF, INST_FINE],
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
             max_dispatches: 32,
         }
     }
@@ -1327,7 +1436,6 @@ impl Pass for SelectPass {
                             e(18, PAGE_USED),
                             e(20, ROOT_SLOTS),
                             e(22, PREQ_SEEN_BUF),
-                            e(23, INST_FINE),
                         ],
                     })
                 })
