@@ -197,7 +197,9 @@ def main():
         if band.sum() > 500:
             lum = np.array([0.2126, 0.7152, 0.0722])
             expo = float(np.median(srgb_to_lin(rd[band]) @ lum) / np.median(srgb_to_lin(ph[band]) @ lum))
-    # render sky inside the region (pose or silhouette error): bright smooth blue
+    # Diagnostic only, never scored: render pixels inside the region that a colour rule (bright smooth
+    # blue) calls sky, meant to flag pose or silhouette errors. It reads bright blue-grey slopes as sky
+    # too, so it moves with albedo. The scored region M comes from the photo and the DEM, never the render.
     rsky = (rd[..., 2] > rd[..., 0] + 40) & (boxmean(rd.mean(2), 2) > 120) & M
     res = {"view": a.view, "render": a.render, "region_px": int(M.sum()), "wire_px": int(wires.sum()),
            "render_sky_in_region": float(rsky.sum() / max(M.sum(), 1)), "photo": sp, "render": sr,
@@ -211,7 +213,7 @@ def main():
         return x
     res = r3(res)
     keys = ["Y_p5", "Y_p50", "Y_p95", "Y_p95_over_p5", "Y_cv", "C_mean", "a_mean", "b_mean", "relief_4_16px", "relief_16_64px"]
-    print(f"{a.view}: region {res['region_px']} px (wires {res['wire_px']}), render sky in region {res['render_sky_in_region']:.3f}")
+    print(f"{a.view}: region {res['region_px']} px (wires {res['wire_px']}), render sky-coloured px in region {res['render_sky_in_region']:.3f} (colour diagnostic, not scored)")
     if cast:
         print(f"  photo cast (neutral boxes): g/r {cast['g_over_r']:.2f}, b/r {cast['b_over_r']:.2f}; spread "
               f"{100 * cast['spread_g_over_r']:.0f}% / {100 * cast['spread_b_over_r']:.0f}%; photo white-balanced on them")

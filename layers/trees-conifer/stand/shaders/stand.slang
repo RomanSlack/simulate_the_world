@@ -856,7 +856,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
                                 float3 tl = -form.z * (up - l * (un / cl));
-                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0);
+                                // class 1: only member crowns cast (no ground gk takes up the rest there)
+                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, on_rock ? tm : 1.0, p + tl, 0.0);
                                 lit = 1.0 - hl.hit;
                             }
                             // The stand's ground keeps the shadows of the whole statistical canopy.
@@ -884,9 +885,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 gk = lerp(gk, 1.0, tf * tf * (3.0 - 2.0 * tf));
                             }
                             lp = base * clamp(gk, 0.25, 4.0);
-                            // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
-                            a_exp = 1.0 - (lit * ds + fr.dg * (1.0 - ds));
-                            lp_rock = fill_g;
+                            // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill;
+                            // the crowns occlude the sky inside the clumps only (occ, trees-conifer-0033)
+                            float dg_o = 1.0 - occ * (1.0 - fr.dg);
+                            a_exp = 1.0 - (lit * ds + dg_o * (1.0 - ds));
+                            lp_rock = fill_g * occ;
                             dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
@@ -938,9 +941,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // statistics: visible crowns (1 - gv) at their radiance, visible shadowed
                         // ground (gv - kg) losing the direct share ds; the explicit pixel: a crown
                         // (alpha 1) or rock, shadowed (alpha ds, black) or lit (alpha 0).
-                        float3 sa_stat = lin_stat - rg * tg;
-                        float a_stat = 1.0 - (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds));
-                        sa_stat += fr.gv * fill_g;
+                        // In the clumps (share occ) only; outside them the pixel is the bare rock
+                        // (trees-conifer-0033: clumps on class 1).
+                        float3 sa_stat = occ * (lin_stat - rg * tg + fr.gv * fill_g);
+                        float a_stat = occ * (1.0 - (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds)));
                         float wce = (wc > 0.0 && occ > 0.0) ? wc : 0.0;
                         float a = lerp(a_stat, a_exp, wce);
                         float3 sa = lerp(sa_stat, lp_rock, wce);
