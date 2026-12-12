@@ -225,3 +225,14 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
   - **Checks:** missing counts are unchanged; Dive stills are identical.
   - **Remaining:** full-cap turn frames spend about 4.5 ms across all parts. Reaching the 1.5 ms gate needs residency off the render thread; see the task.
 - 2026-12-12: `tools/resect_photo.py` fixes (claude-agent-forest1, from valley-view-0004). (1) The DEM window is read boundless (NaN outside): a box past the DEM's top or left edge used to shift the window and put heights off by hundreds of m (vv009: target 3036 m read as 3364). (2) `--free-focal` residuals are now px at the EXIF focal, and the focal is bounded to 0.8-1.25x: before, shrinking the focal shrank every residual (focal to 0 gave 0 px RMS). Check: vv014 with free focal now gives 1.57 px RMS (0.93 median), focal 0.977x EXIF, heading 145.87, pitch 14.75, roll 1.35 (terrain-0018 fixed focal: 1.85 px, 145.63, 14.64, 1.30).
+- 2026-12-12: `terrain-0035` (claude-agent-rock1): July albedo set v5-july. It follows the v5-june recipe (HLS with the topographic C-correction and the lidar un-mix) on 4 to 20 Jul, MODIS windows centred on days 190 and 196.
+  - Built on the desktop CPU. HLS 2020 to 2023: 101 training granules and 33 from 2023.
+  - The first fetch lost 45 of 134 granules to HTTP errors after about 900 s with 12 workers. A resumed fetch with STW_FETCH_WORKERS=4 completed.
+  - HLS against MODIS gain: 0.965 / 0.972 / 0.884 (June 0.952 / 0.964 / 0.867).
+  - Topographic held-out |corr| (red, weighted): 0.100 to 0.027 (June 0.087 to 0.025).
+  - Level-14 held-out 2023 RMSE: 0.0165 / 0.0136 / 0.0103 (June 0.0201 / 0.0171 / 0.0149). Forcing last fix p99 0.022.
+  - A/B in the live engine (L40S, --warm 400, `STW_ALBEDO_DIR`), exposure-matched render/photo on score.py's region:
+    - vv001 (5 Jul): Y p5/p50/p95 1.07/1.14/1.03 to 1.05/1.14/1.02. a* is now close to the photo (-1.44 to -0.90 against -0.97). Y_cv 0.72 to 0.74, relief 0.57/0.76 to 0.58/0.80.
+    - vv009 (6 Jul, colour down-weighted): p5 0.88 to 0.85. Contrast p95/p5 1.07 to 1.12 and relief 1.10/0.98 to 1.15/1.05 overshoot more.
+  - Net: a small improvement on vv001, a small regression in vv009 contrast. Both photo days are nearer the July centre (day 193) than June's (173).
+  - The set stays off SEASONS until v5-june is the default. Data: /data/stw and pod /workspace/stw `derived/terrain/albedo/v5-july`.
