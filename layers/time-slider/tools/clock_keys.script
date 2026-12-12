@@ -1,0 +1,26 @@
+# time-slider-0002: drive the clock keys through the live path (stw --headless --input-script)
+1.0  key 4 down      # sunset
+1.1  key 4 up
+3.0  key 5 down      # civil dusk
+3.1  key 5 up
+5.0  key 7 down      # astronomical night
+5.1  key 7 up
+6.0  key shift down
+6.1  key period down # +1 month: June -> July (lakes m07), season data reload
+6.2  key period up
+6.3  key shift up
+6.5  key shift down
+6.6  key period down # +1 month: August
+6.7  key period up
+6.8  key period down # +1 month: September (fall albedo)
+6.9  key period up
+7.0  key shift up
+11.0 key 2 down      # noon
+11.1 key 2 up
+13.0 key r down      # clock 1x
+13.1 key r up
+13.2 key r down      # clock 60x
+13.3 key r up
+13.4 key r down      # clock 600x
+13.5 key r up
+16.0 quit

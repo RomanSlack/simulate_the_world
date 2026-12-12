@@ -36,7 +36,8 @@ use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
-use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, Observer, ViewParams};
+use stw_camera_optics::eye::EyeState;
+use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
 use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
@@ -263,7 +264,27 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
 /// aperture-priority handheld program, smoothed in log space.
+/// Who looks at the scene (time-slider-0003, lead decision 2026-12-12): `Auto` is the camera
+/// while it can expose the scene and a dark-adapting human eye once the camera runs out of
+/// exposure (night); `Camera` keeps the camera (with `--shutter-max S` a tripod long
+/// exposure); `Eye` is the eye always.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObserverMode {
+    Auto,
+    Camera,
+    Eye,
+}
+
 pub struct Exposure {
+    pub observer_mode: ObserverMode,
+    /// The eye's adaptation state (camera-optics `EyeState`), stepped every frame so a
+    /// switch to the eye finds it adapted.
+    pub eye: EyeState,
+    /// Set the eye to the steady state of the next metered scene (startup and clock jumps:
+    /// the observer has been standing there, not walking in from daylight).
+    pub eye_reset: bool,
+    /// True while the eye is the observer.
+    pub eye_active: bool,
     pub program: ExposureProgram,
     pub metered: f64,
     log_l: f64,
@@ -296,6 +317,12 @@ impl Exposure {
         let program = ExposureProgram::handheld();
         let settings = program.settings_for(start_luminance);
         Self {
+            // Auto becomes the default once the eye's twilight and night look are tuned and
+            // the night has a light floor (time-slider-0003, celestial-0006); `--observer auto`.
+            observer_mode: ObserverMode::Camera,
+            eye: EyeState::steady(start_luminance),
+            eye_reset: true,
+            eye_active: false,
             program,
             metered: start_luminance,
             log_l: start_luminance.ln(),
@@ -320,6 +347,27 @@ impl Exposure {
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
+        if self.eye_reset && hist.is_some() {
+            self.eye = EyeState::steady(self.metered);
+            self.eye_reset = false;
+        } else {
+            self.eye.step(self.metered, dt_s.max(0.0));
+        }
+        // Auto: the eye takes over below the luminance where the program runs out of
+        // shutter and ISO (0.47 cd/m^2 handheld; lower with a tripod `--shutter-max`), back
+        // to the camera above twice that.
+        let p = &self.program;
+        let floor = p.f_number * p.f_number * stw_camera_optics::exposure::METER_K / (p.shutter_max_s * p.iso_max);
+        let l = self.log_l.exp();
+        self.eye_active = match self.observer_mode {
+            ObserverMode::Eye => true,
+            ObserverMode::Camera => false,
+            ObserverMode::Auto => self.fixed.is_none() && if self.eye_active { l < 2.0 * floor } else { l < floor },
+        };
+        if self.eye_active {
+            self.observer = Observer::Eye(EyeObserver::new(self.eye));
+            return;
+        }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
             Observer::Camera(CameraObserver {
@@ -478,6 +526,8 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     cloud_time_s: f64,
+    /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
+    pub clock_rate: f64,
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
@@ -898,6 +948,7 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             cloud_time_s: 0.0,
+            clock_rate: 0.0,
             cloud_last_pos: None,
             micro,
             snow,
@@ -946,13 +997,6 @@ impl Engine {
         self.utc = utc;
         self.sun_cache = None;
         Ok(())
-    }
-
-    /// Shifts the time of day by `minutes` (wraps within the day).
-    pub fn shift_minutes(&mut self, minutes: i64) {
-        let (y, mo, d, h, mi, s) = self.utc;
-        let total = (h as i64 * 60 + mi as i64 + minutes).rem_euclid(24 * 60);
-        let _ = self.set_utc((y, mo, d, (total / 60) as u32, (total % 60) as u32, s));
     }
 
     /// Sun irradiance normal to the beam at the ground under the camera (atmosphere CPU
@@ -1069,8 +1113,13 @@ impl Engine {
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
+        // A neutral night floor (starlight and airglow, about 0.002 lx: commonly quoted,
+        // UNVERIFIED; not yet rendered as light) keeps the gains from following the last
+        // traces of twilight to red x2.4 and blue x0.25 at night, which tinted the stars and
+        // Milky Way orange-red (time-slider-0003). Negligible above about 0.2 lx.
+        const NIGHT_FLOOR: f64 = 0.002 / 683.0;
         let mu = sun.dot(up).max(0.0) * fade;
-        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
+        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c] + NIGHT_FLOOR);
         if g.iter().all(|&x| x > 0.0) {
             self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
         }
@@ -1297,7 +1346,9 @@ impl Engine {
         // Clouds (clouds-0006, `--clouds`): history reset on the first frame and on jumps
         // (more than 50 km in one frame: path wrap, fly toggle at a different place).
         if let Some(c) = &self.clouds {
-            self.cloud_time_s += dt_s;
+            // ADR 0039: with the world clock running faster than real time the clouds drift
+            // at the clock's rate; paused or real time they keep drifting in real time.
+            self.cloud_time_s += dt_s * self.clock_rate.max(1.0);
             let reset = self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
             self.cloud_last_pos = Some(cam.pos);
             let mut st = c.lock().unwrap();
