@@ -1,6 +1,6 @@
 # ADR 0040: Season data swapped in place, not by rebuilding the engine
 
-**Status:** Proposed
+**Status:** Accepted (lead, under owner delegation, 2026-12-12: direction accepted; the per-layer steps are deferred tasks terrain-0037, water-lakes-0012, snow-ice-0003, trees-conifer-0035; month jumps and snow steps at about 2.2 s are acceptable meanwhile)
 **Date:** 2026-12-12
 **Affects:** terrain (land albedo), water-lakes (lake month), snow-ice (snow field), trees-conifer stand (leaf-off date), clouds (already has `CloudState::set_field`), apps/stw
 
