@@ -1,10 +1,10 @@
 ---
-id: trees-conifer-0032
+id: trees-conifer-0034
 layer: trees-conifer
 title: Distant conifers read as spires, not spheres (explicit crown appearance)
 status: claimed
 owner: claude-agent-spire1
-branch: trees-conifer/0032-spire-crowns
+branch: trees-conifer/0034-spire-crowns
 claimed_at: 2026-12-12
 depends: [trees-conifer-0015]
 metric: valley/vv014_crown_aspect (new), stand ms
@@ -32,3 +32,5 @@ area must keep drawn_share valid (rule 4), or be agreed first.
   pointedness, sunlit/shade split, crown-gap contrast, cast-shadow length.
 - The kept candidate live in apps/stw: vv014, owner view, a golden-hour scene, before / after.
 - Rule 4 test holds; no pan shimmer beyond the current tflick; stand ms within its budget (L40S).
+
+Renumbered from 0032 (collision with forest1's class1-anchor) on 2026-12-12.
