@@ -283,112 +283,191 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float t_prev = ta;
     // End of the stretch already integrated by fine steps behind a cloud surface (clouds-0012).
     float t_done = ta;
-    for (uint i = 0u; i < n; i++)
+    // clouds-0011: one loop iteration = at most one density sample and one lit sample, so
+    // lanes in a warp stay in step. A step that enters a dense cloud runs its surface
+    // bisection (6 probes), skin sub-steps (up to 8) and remainder as further iterations
+    // (states below) instead of nested loops the other lanes wait for. Per lane the samples,
+    // their order and the arithmetic are those of the nested form (clouds-0012).
+    //   0 step i   1 bisection probe   2 skin sub-step   3 remainder of the step
+    uint state = 0u;
+    uint i = 0u;
+    uint b = 0u;
+    uint kk = 0u;
+    float lo = 0.0, hi = 0.0, tt = 0.0, ls = 0.0, l2 = 0.0;
+    float t = ta, t1 = ta, dt = 0.0, fp = 0.0, sig = 0.0, icef = 0.0, hn = 0.0, sig_next = 0.0;
+    float3 p = float3(0.0, 0.0, 0.0);
+    uint guard = 0u;
+    while (i < n && guard < 16u * n + 16u)
     {
-        float t0 = max(tmap(float(i) / float(n), ta, len, k, ek), t_done);
-        float t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
-        // (No `continue`: it hangs the L40S through Slang -> SPIR-V -> naga.)
-        if (t1 > t0)
+        guard++;
+        // 1. where this iteration samples
+        bool do_sample = false;
+        float ts = 0.0;
+        if (state == 0u)
         {
-        float t = lerp(t0, t1, j);
-        float dt = t1 - t0;
-        float3 p = dir * t;
-        s.steps += 1.0;
-        // Column refetch: every cf.light.w metres, at least every step, and (clouds-0010) at
-        // least a fraction cf.light2.w of the distance (the 28 km columns only feed lighting
-        // and the direct fallback there).
-        if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
-        {
-            c = cl_column(p);
-            lc = light_col(p, c, cos_s, e_sky_cam);
-            c_at = t;
-        }
-        float fp = t * pa;
-        float icef, hn;
-        float q = t * (2.0 * r0 * du + t);
-        float h = h_a + q / (sqrt(r0 * r0 + q) + r0);
-        float sig = sample_sigma(c, p, h, fp, icef, hn);
-        float sig_next = sig;
-        if (sig > 0.0)
-        {
-            // clouds-0012: entering a dense cloud within a long step, the visible part is the
-            // first 1 / sigma behind the surface, not the jittered sample deep inside: bisect
-            // for the surface between the previous sample and this one.
-            bool refined = false;
-            if (cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 0.25)
+            float t0 = max(tmap(float(i) / float(n), ta, len, k, ek), t_done);
+            t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
+            if (t1 > t0)
             {
-                float lo = t_prev;
-                float hi = t;
-                for (uint b = 0u; b < 6u; b++)
+                t = lerp(t0, t1, j);
+                dt = t1 - t0;
+                p = dir * t;
+                s.steps += 1.0;
+                // Column refetch: every cf.light.w metres, at least every step, and
+                // (clouds-0010) at least a fraction cf.light2.w of the distance (the 28 km
+                // columns only feed lighting and the direct fallback there).
+                if (abs(t - c_at) > max(max(cf.light.w, dt), cf.light2.w * t))
                 {
-                    float tm = 0.5 * (lo + hi);
-                    float qm = tm * (2.0 * r0 * du + tm);
-                    float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
-                    float im, nm;
-                    if (sample_sigma(c, dir * tm, hm, fp, im, nm) > 0.0) hi = tm; else lo = tm;
+                    c = cl_column(p);
+                    lc = light_col(p, c, cos_s, e_sky_cam);
+                    c_at = t;
                 }
-                // Resolve the skin behind the surface with short steps (the idea of Schneider
-                // 2023, Nubis Cubed: fine steps inside the cloud shell, long ones outside):
-                // max(6 m, 2 footprints) growing 1.6x, at most 8 (about 70 first steps deep),
-                // across step boundaries until the ray is opaque. Their samples sit at the
-                // sub-step midpoints, so the visible skin no longer depends on the step
-                // jitter (which wove the IGN pattern into the cloud faces at 64 steps).
-                refined = true;
-                float tt = lo;
-                float ls = max(6.0, 2.0 * fp);
-                for (uint kk = 0u; kk < 8u; kk++)
+                fp = t * pa;
+                do_sample = true;
+                ts = t;
+            }
+        }
+        else if (state == 1u)
+        {
+            do_sample = true;
+            ts = 0.5 * (lo + hi);
+        }
+        else if (state == 2u)
+        {
+            l2 = min(ls, tb - tt);
+            do_sample = true;
+            ts = tt + 0.5 * l2;
+        }
+        // 2. the sample
+        float sg = 0.0, im = 0.0, nm = 0.0;
+        if (do_sample)
+        {
+            float qs = ts * (2.0 * r0 * du + ts);
+            float hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
+            sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
+        }
+        // 3. what it means, and the lit sample if any
+        bool do_light = false;
+        float3 lp = p;
+        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0;
+        bool step_done = false;
+        if (state == 0u)
+        {
+            if (!do_sample)
+            {
+                // empty step (t1 <= t0): nothing integrated, prev_sig and t_prev unchanged
+                i++;
+                if (s.T < 0.01) break;
+            }
+            else
+            {
+                sig = sg;
+                icef = im;
+                hn = nm;
+                sig_next = sig;
+                if (sig > 0.0 && cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 0.25)
                 {
-                    if (tt < tb && s.T >= 0.01)
+                    // Entering a dense cloud within a long step, the visible part is the
+                    // first 1 / sigma behind the surface, not the jittered sample deep
+                    // inside: bisect for the surface between the previous sample and this one.
+                    state = 1u;
+                    b = 0u;
+                    lo = t_prev;
+                    hi = t;
+                }
+                else
+                {
+                    if (sig > 0.0)
                     {
-                        float l2 = min(ls, tb - tt);
-                        float tm = tt + 0.5 * l2;
-                        float qm = tm * (2.0 * r0 * du + tm);
-                        float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
-                        float im, nm;
-                        float sm = sample_sigma(c, dir * tm, hm, fp, im, nm);
-                        if (sm > 0.0)
-                        {
-                            float3 lm = cl_light(dir * tm, c, fp, im, nm, sm, lc);
-                            float trm = exp(-sm * l2);
-                            float wm = s.T * (1.0 - trm);
-                            s.L += lm * wm;
-                            s.dsum += tm * wm;
-                            s.wsum += wm;
-                            s.T *= trm;
-                        }
-                        sig_next = sm;
-                        tt += l2;
-                        ls *= 1.6;
+                        do_light = true;
+                        lsig = sig;
+                        lic = icef;
+                        lhn = hn;
+                        llen = dt;
+                        ldep = t;
                     }
-                }
-                t_done = tt;
-                if (tt < t1 && s.T >= 0.01)
-                {
-                    float3 li = cl_light(p, c, fp, icef, hn, sig, lc);
-                    float tr = exp(-sig * (t1 - tt));
-                    float w = s.T * (1.0 - tr);
-                    s.L += li * w;
-                    s.dsum += t * w;
-                    s.wsum += w;
-                    s.T *= tr;
-                    sig_next = sig;
+                    step_done = true;
                 }
             }
-            if (!refined)
+        }
+        else if (state == 1u)
+        {
+            if (sg > 0.0) hi = ts; else lo = ts;
+            b++;
+        }
+        else if (state == 2u)
+        {
+            if (sg > 0.0)
             {
-                float3 li = cl_light(p, c, fp, icef, hn, sig, lc);
-                float tr = exp(-sig * dt);
-                float w = s.T * (1.0 - tr);
-                s.L += li * w;
-                s.dsum += t * w;
-                s.wsum += w;
-                s.T *= tr;
+                do_light = true;
+                lp = dir * ts;
+                lsig = sg;
+                lic = im;
+                lhn = nm;
+                llen = l2;
+                ldep = ts;
             }
+            sig_next = sg;
+            tt += l2;
+            ls *= 1.6;
+            kk++;
         }
-        prev_sig = sig_next;
-        t_prev = max(t, t_done);
+        else
+        {
+            // Remainder of the step behind the skin.
+            do_light = true;
+            lsig = sig;
+            lic = icef;
+            lhn = hn;
+            llen = t1 - tt;
+            ldep = t;
+            sig_next = sig;
+            step_done = true;
         }
-        if (s.T < 0.01) break;
+        if (do_light)
+        {
+            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc);
+            float tr = exp(-lsig * llen);
+            float w = s.T * (1.0 - tr);
+            s.L += li * w;
+            s.dsum += ldep * w;
+            s.wsum += w;
+            s.T *= tr;
+        }
+        // 4. transitions after the accumulation (the skin checks the updated transmittance)
+        bool skin_end = false;
+        if (state == 1u && b >= 6u)
+        {
+            // Resolve the skin behind the surface with short steps (the idea of Schneider
+            // 2023, Nubis Cubed: fine steps inside the cloud shell, long ones outside):
+            // max(6 m, 2 footprints) growing 1.6x, at most 8 (about 70 first steps deep),
+            // across step boundaries until the ray is opaque. Their samples sit at the
+            // sub-step midpoints, so the visible skin no longer depends on the step jitter
+            // (which wove the IGN pattern into the cloud faces at 64 steps).
+            state = 2u;
+            tt = lo;
+            ls = max(6.0, 2.0 * fp);
+            kk = 0u;
+            skin_end = !(tt < tb && s.T >= 0.01);
+        }
+        else if (state == 2u)
+        {
+            skin_end = kk >= 8u || !(tt < tb && s.T >= 0.01);
+        }
+        if (skin_end)
+        {
+            t_done = tt;
+            if (tt < t1 && s.T >= 0.01) state = 3u;
+            else step_done = true;
+        }
+        if (step_done)
+        {
+            prev_sig = sig_next;
+            t_prev = max(t, t_done);
+            state = 0u;
+            i++;
+            if (s.T < 0.01) break;
+        }
     }
     return s;
 }
