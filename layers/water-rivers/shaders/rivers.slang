@@ -94,26 +94,76 @@ float3 gnoise(float2 x, uint s)
     return float3(val, grad);
 }
 
-// Threshold on gnoise's value above which a fraction f of the plane lies: quantiles of this
-// noise measured on 2e6 samples (sd 0.216, range +-0.69; water-rivers-0010), symmetric about
-// f = 0.5. smoothstep(t - 0.05, t + 0.05) keeps the mean within 0.001 of f.
-float foam_threshold(float f)
+// Whitewater aeration a in [0, 1] (water-rivers-0010): the lerp weight from water toward dense
+// whitewater, so partial aeration lets the water and bed show through. Sources and calibration
+// in docs/research/creek-surface-optics.md section 5:
+//   - sources at steps (step-pool, cascade: spacing L = H / (1.6 S) within 1 to 2 widths) or
+//     riffles (other beds, 6 widths), placed along the baked step coordinate with a hashed
+//     jitter of the toe (spacing between regular and random, Erikson and Turowski 2026);
+//   - a dense roller below each toe, Gaussian over Lr = 4.7 H (roller length 4.7 (y2 - y1),
+//     Hassanpour et al. 2017), plus a lip rising over the last 0.4 m above it; a partial tail
+//     decaying over the jump length 6 y2 with y2 = depth + H (USBR); streaks 1.2 m along by
+//     0.2 m across, advected with the flow by a two-phase flow map (2 s); half strength at the
+//     banks;
+//   - intensity from the energy dissipation rate g S U: 1 - exp(-(eD - onset) / 0.4); riffles
+//     at half strength (UNVERIFIED), dune-ripple beds none;
+//   - prefiltered (ADR 0010): streaks fade to their mean below 2 px per streak width, the
+//     profile to its period mean below 2 px per roller length.
+// Calibrated on Dufficy, Eaton and Moore 2024's reach data (full + partial aeration 0.48 to
+// 0.95, fully aerated 0.07 to 0.43): Big Cottonwood at the canyon mouth (eD 0.79) gives 0.25
+// fully white, 0.77 full + partial, reach albedo 0.25.
+static const float WW_TAIL = 0.9;
+static const float WW_CORE_LO = 0.75;
+static const float WW_RIFFLE = 0.5;
+
+float ww_hash01(float k)
 {
-    float g = min(f, 1.0 - f);
-    float t;
-    if (g < 0.02)
-        t = lerp(0.69, 0.4315, g / 0.02);
-    else if (g < 0.05)
-        t = lerp(0.4315, 0.3624, (g - 0.02) / 0.03);
-    else if (g < 0.1)
-        t = lerp(0.3624, 0.2869, (g - 0.05) / 0.05);
-    else if (g < 0.2)
-        t = lerp(0.2869, 0.1881, (g - 0.1) / 0.1);
-    else if (g < 0.3)
-        t = lerp(0.1881, 0.1221, (g - 0.2) / 0.1);
-    else
-        t = lerp(0.1221, 0.0, (g - 0.3) / 0.2);
-    return f < 0.5 ? t : -t;
+    return float(hash3(int2(int(k), 0), 53u) & 0xffffu) / 65536.0;
+}
+
+float river_aeration(RiverSample s, float speed, float t, float foot, float onset)
+{
+    if (s.bed == 5u)
+        return 0.0;
+    float e_diss = G * s.slope * speed;
+    float I = 1.0 - exp(-max(e_diss - onset, 0.0) / 0.4);
+    if (s.bed != 1u && s.bed != 2u)
+        I *= WW_RIFFLE;
+    if (I < 1e-4)
+        return 0.0;
+    float L = s.step_len;
+    float H = RIVER_STEP_H;
+    float Lr = 4.7 * H;
+    float Lt = 6.0 * (s.d_mean + H);
+    float lat = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
+    // period mean of the profile below (streak mean 0.5): sqrt(pi / 8) Lr for the Gaussian core
+    float pbar = (0.6267 * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
+    // the near field clips at 1, so its mean is below I x pbar x lat: fitted over intensities
+    // 0.05 to 1 and spacings 4 to 36 m as 2 (1 - exp(-x / 2)), within 0.043 (tools/aeration_calib.py)
+    float far_a = saturate(2.0 * (1.0 - exp(-0.5 * I * pbar * lat)));
+    float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
+    if (keep <= 0.0)
+        return far_a;
+    float kc = s.step_cyc;
+    float k = floor(kc);
+    float u = kc - k;
+    float jk = 0.2 + 0.6 * ww_hash01(k);
+    float jp = 0.2 + 0.6 * ww_hash01(k - 1.0);
+    float jn = 0.2 + 0.6 * ww_hash01(k + 1.0);
+    float x = u >= jk ? (u - jk) * L : (u + 1.0 - jp) * L;  // downstream of the last toe (m)
+    float xn = u >= jk ? (u - 1.0 - jn) * L : (u - jk) * L; // to the next toe (m, negative)
+    float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn));
+    float tail = exp(-x / Lt);
+    // streaks, advected along the chain by a two-phase flow map (period 2 s)
+    float ph = frac(t / 2.0);
+    float w1 = 1.0 - abs(2.0 * ph - 1.0);
+    float2 sc = float2(s.chain_s, s.across_m) / float2(1.2, 0.2);
+    float n1 = gnoise(sc - float2(s.u_mean * ph * 2.0 / 1.2, 0.0), 61u).x;
+    float n2 = gnoise(sc - float2(s.u_mean * frac(ph + 0.5) * 2.0 / 1.2, 0.0), 67u).x;
+    float m = lerp(saturate(0.5 + 1.8 * n2), saturate(0.5 + 1.8 * n1), w1);
+    m = lerp(0.5, m, saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5));
+    float near_a = saturate(I * (core * (WW_CORE_LO + 0.5 * m) + WW_TAIL * tail * 2.0 * m) * lat);
+    return lerp(far_a, near_a, keep);
 }
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
@@ -202,20 +252,20 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 slope = 0.0; // resolved slopes in plane axes
     float resolved = 0.0;
     // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al.
-    // 2021, Eq. 6) with the segment's section means, so l0 is constant within a segment: a
-    // wavelength that varies per pixel scales the km-sized plane coordinate differently at
-    // neighbouring pixels and turns the phase into per-pixel noise (seen in 0010; 0004 had
-    // it with 2 pi v^2 / g of the local speed). None below 0.23 m/s (gravity-capillary
-    // minimum phase speed). They carry the stationary-wave slope variance of river_at.
-    float fr_m = s.u_mean / sqrt(G * max(s.d_mean, 0.05));
-    float lam = TAU * s.u_mean * s.u_mean / G / (1.0 + fr_m * fr_m / 3.0);
+    // 2021, Eq. 6) with the segment's section means. Never scale the km-sized plane coordinate
+    // by a length that varies in space: neighbouring pixels land thousands of periods apart
+    // (per-pixel speckle, found in 0010). None below 0.23 m/s (gravity-capillary minimum phase
+    // speed). They carry the stationary-wave slope variance of river_at.
+    // The phase is the baked wave-cycle coordinate (water-rivers-0010, format /2): it integrates
+    // ds / l0 along the chain, so it runs on across segment joints and reaches.
+    float lam = s.wave_len;
+    float2 sn = float2(s.chain_s, s.across_m); // along-channel coordinates (m)
     if (speed > 0.23)
     {
         float keep = saturate((lam / max(foot, 1e-3) - 2.0) * 0.5);
         float amp = sqrt(2.0 * max(s.s_up - RIVER_SHORT_WAVE_MSS, 0.0)); // cos amplitude of the rms slope
-        float a = dot(q, fdir);
-        float3 mod = gnoise(q / max(4.0 * lam, 0.5), 7u); // crest bending and patchiness, bed-fixed
-        float ph = TAU * a / lam + 2.0 * mod.x;
+        float3 mod = gnoise(sn / 4.0, 7u); // crest bending and patchiness, bed-fixed
+        float ph = TAU * s.wave_cyc + 2.0 * mod.x;
         float env = saturate(0.6 + mod.x);
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
@@ -264,38 +314,22 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 e_d = e_sun * cl + e_sky;
     float3 up_deep = pf.rrs.rgb * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr
 
-    // Whitewater: mean coverage from the energy dissipation rate eD = g S U (W/kg), onset
-    // pf.k.w = 0.02 (bubble-mediated gas exchange, Ulseth et al. 2019, UNVERIFIED value), fit
-    // f = 1 - exp(-(eD - 0.02) / 0.4) to step-pool and cascade reaches (Dufficy, Eaton and Moore
-    // 2024: 0.53 to 0.70 at eD 0.42, 0.83 to 0.96 at 0.65). Plane-bed reaches (S < 0.02,
-    // Montgomery and Buffington 1997) reach only 0.05 to 0.25 (UNVERIFIED): scaled to 0.15.
-    // Patches of a fixed 0.5 m cell (about half the standing wavelength at Big Cottonwood's
-    // canyon mouth, l0 1.1 m; a cell that follows the flow would need a continuous along-channel
-    // coordinate, see lam above), advected; the threshold puts the pattern's mean at f
-    // (foam_threshold), and far away the mean is drawn directly. Riffle bands across the
-    // flow need that coordinate too (not yet).
-    float e_diss = G * s.slope * speed;
-    float bedform = lerp(0.15, 1.0, smoothstep(0.02, 0.04, s.slope));
-    float foam_mean = (1.0 - exp(-max(e_diss - pf.k.w, 0.0) / 0.4)) * bedform;
-    const float cell = 0.5;
-    float3 fn = gnoise((q - vel * frac(t / 8.0) * 8.0) / cell, 41u);
-    float th = foam_threshold(foam_mean);
-    float foam = foam_mean > 1e-4 ? smoothstep(th - 0.05, th + 0.05, fn.x) : 0.0;
-    float keep_foam = saturate((cell / max(foot, 1e-3) - 2.0) * 0.5);
-    foam = lerp(foam_mean, foam, keep_foam);
-    // Albedo of fully aerated water 0.38 (0.36 to 0.4; Richards and Moore 2011 via Dufficy 2024).
-    float3 foam_rad = 0.38 / 3.14159265 * e_d;
+    // Whitewater as a prefiltered aeration field (water-rivers-0010; see river_aeration).
+    float aer = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w);
+    // Dense whitewater albedo 0.5 (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
+    // little lower, UNVERIFIED); partial aeration is a lerp toward it, so water and bed show through.
+    float3 foam_rad = float3(0.47, 0.5, 0.5) / 3.14159265 * e_d;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
     // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface
     // transmission, the water column (green band) and wetting, which darkens a rough
     // mineral surface to about 0.6 of its dry albedo (Twomey, Bohren and Mergenthaler 1986,
     // Applied Optics 25(3), 431-437; Lekner and Dorf 1988).
-    if (pf.misc.z > 1.5) // STW_RIVERS_DEBUG=2: whitewater fraction (red) and its mean (green)
-        return float4(float3(foam, foam_mean, 0.0) * 1e3 * pf.cam.w * s.coverage, s.coverage);
+    if (pf.misc.z > 1.5) // STW_RIVERS_DEBUG=2: aeration darkens what is below (black = 1)
+        return float4(0.0, 0.0, 0.0, aer * s.coverage);
     float bed_t = (1.0 - f) * tr.g * 0.6;
-    float3 rad = lerp(water, foam_rad, foam);
-    float bed_w = lerp(bed_t, 0.0, foam);
+    float3 rad = lerp(water, foam_rad, aer);
+    float bed_w = lerp(bed_t, 0.0, aer);
     float a = s.coverage * (1.0 - bed_w);
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);
