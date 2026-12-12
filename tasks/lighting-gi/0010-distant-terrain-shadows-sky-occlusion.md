@@ -2,7 +2,7 @@
 id: lighting-gi-0010
 layer: lighting-gi
 title: Cast shadows and horizon sky occlusion on terrain at 5 to 25 km (Valley View profile, vv014)
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: lighting-gi/0010-near-horizon-bake
 claimed_at: 2026-12-12
