@@ -2,7 +2,7 @@
 id: materials-0001
 layer: materials
 title: Write the layer spec (reach M1)
-status: deferred
+status: open
 owner:
 branch:
 claimed_at:

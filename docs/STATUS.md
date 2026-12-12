@@ -50,6 +50,7 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 | Horizon pages within budget | lighting.horizon p99 ~1 ms vs 0.1 on main; branch `lighting-gi/0009-horizon-sweep` reaches 0.088 ms on the L40S and removes stair-steps but shows a shadow seam while pages fill (not merged) | lighting-gi-0009 (open) |
 | Atmosphere within budget | atmosphere group 0.7 ms median above 100 km vs 0.5 on the 4070 | (new) |
 | First vegetation in the Dive | trees at 30 m to 1 km: S12c stand table is about 10x over its 1.5 ms slice | S12d / trees-conifer |
+| No flat surfaces (owner rule, AGENTS.md rule 9) | procedural surface detail via a virtual texture cache: lookup + bake within 0.8 ms, pop gate held | ADR 0018 (Proposed), materials-0001, materials-0002 |
 | Photoreal colour | camera response matched to real photos, then A/B against reference photos | camera-optics-0003 |
 | The gate | `bench full` on apps/stw with determinism hash, exclusive run on the reference machine | bench / render-core |
 
