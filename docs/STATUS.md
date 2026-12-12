@@ -44,13 +44,21 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 
 | Target | Metric, today vs goal | Task |
 |---|---|---|
-| Clouds on by default | clouds p99 on the 4070 SUPER: ~2.9 ms vs 1.5 above 1 km, ~2.8 vs 0.6 below | clouds-0011 |
+| Clouds on by default | clouds p99 on the 4070 SUPER: 3.4 ms vs 1.5 above 1 km, 2.1 vs 0.6 below (best variant 1.9 / 1.1, quality unmeasured) | clouds-0011 (open, next steps listed) |
 | Ground detail on by default | terrain_micro p99 below 10 m on the 4070: 8 to 12 ms vs 1.5; grazing bias +7 to +18 luma levels vs 2 | terrain-micro-0004 |
-| Horizon pages within budget | lighting.horizon p99 ~1 ms vs 0.1; stair-stepped shadow edges near ground | lighting-gi-0009 |
+| Horizon pages within budget | lighting.horizon p99 ~1 ms vs 0.1 on main; branch `lighting-gi/0009-horizon-sweep` reaches 0.088 ms on the L40S and removes stair-steps but shows a shadow seam while pages fill (not merged) | lighting-gi-0009 (open) |
 | Atmosphere within budget | atmosphere group 0.7 ms median above 100 km vs 0.5 on the 4070 | (new) |
 | First vegetation in the Dive | trees at 30 m to 1 km: S12c stand table is about 10x over its 1.5 ms slice | S12d / trees-conifer |
 | Photoreal colour | camera response matched to real photos, then A/B against reference photos | camera-optics-0003 |
 | The gate | `bench full` on apps/stw with determinism hash, exclusive run on the reference machine | bench / render-core |
+
+## Lead tooling (outside the repo)
+
+- `/data/stw/lead-merge.sh <branch>`: merge with union for journal/gallery index, theirs for task files, workspace members fixed; then check conflict markers yourself.
+- `/data/stw/pod-clean.sh agent-<id>`: drop a finished agent's pod build and worktree dirs.
+- `/data/stw/lead-merge-queue.md`: notes for the merging lead.
+- `tools/remote <cmd>`: run on the L40S pod (`/data/stw/runpod/ssh_config`, host `stw-pod`); the owner pays per hour, stop it when idle.
+- `tools/dashboard.py` (systemd user service `stw-dashboard`, port 8787): tasks, layers, gallery, pod status for the owner.
 
 ## How we work now (learned today)
 
