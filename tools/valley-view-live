@@ -3,7 +3,7 @@
 # Run it yourself when you want to test: tools/valley-view-live [extra stw flags]
 # Extra flags pass straight to stw, for example the cinematic look at golden hour:
 #   tools/valley-view-live --look cinematic --utc 2012-06-26T02:30
-# (--look off|agx|cinematic, camera-optics-0014; your --utc replaces the 15:00 default.)
+# (--look off|agx|cinematic, camera-optics-0014; any flag you give replaces its default.)
 # Controls: WASD walk, Shift run, hold a mouse button + drag to look, V walk/fly, Q/E down/up
 # in flight, Esc quits (until the new controller lands). The log goes to $STW_DATA/live/last.log.
 set -euo pipefail
@@ -14,9 +14,13 @@ if [ ! -x target/release/stw ]; then
     echo "building stw (release)..."
     CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
 fi
-# stw takes the first occurrence of a flag, so the default time is added only if none given.
-utc=(--utc 2012-06-25T21:00)
-for a in "$@"; do [ "$a" = --utc ] && utc=(); done
-exec target/release/stw --clouds --trees --grass --materials analytic \
-    --stand 40.701214,-111.858794,156,2 "${utc[@]}" "$@" \
+# stw rejects a repeated flag, so each default is added only if you did not give it.
+given=" $* "
+defaults=()
+add() { case "$given" in *" $1 "*) ;; *) defaults+=("$@") ;; esac; }
+add --clouds; add --trees; add --grass
+add --materials analytic
+add --stand 40.701214,-111.858794,156,2
+add --utc 2012-06-25T21:00
+exec target/release/stw "${defaults[@]}" "$@" \
     2>&1 | tee "$log_dir/last.log"
