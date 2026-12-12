@@ -247,6 +247,13 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
 
 // CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
 // `id`'s table (rows 3..6): 0 where at least as bright as the open matrix.
+// CPU twin: `aspect_within` in src/lib.rs. The aspect term of normal n minus that of the
+// 30 m cell's plane n30.
+float aspect_within(float3 n, float3 n30, float3 south, float lat)
+{
+    return tan(clamp(lat, -1.4, 1.4)) * dot(n - n30, south);
+}
+
 float pixel_cover(uint id, float3 alb)
 {
     float y = 0.5 * (alb.r * F.unmix.x + alb.g * F.unmix.y);
@@ -367,6 +374,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 ring = float3(0.0, 0.0, 0.0), ctr = float3(0.0, 0.0, 0.0);
                         float r2 = 0.0;
                         bool ok = true;
+                        float3 qa[4];
                         for (int k = 0; k < 8; k++)
                         {
                             float ang = float(k) * 0.7853982;
@@ -378,6 +386,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             r2 += dot(q - p, q - p);
                             if (k % 2 == 0)
                             {
+                                qa[k / 2] = q;
                                 int2 oc = int2(round(float(sc) * float2(cos(ang), sin(ang))));
                                 ctr += rel_at(px + oc, size);
                             }
@@ -388,6 +397,19 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // Height of the ring's mean over the centre along n, scaled to 30 m.
                         float h = dot(n, ring - ctr) * (F.topo.y * F.topo.y) / max(r2, 1.0);
                         conc = ok ? clamp(h / 3.0, -2.0, 2.0) : 0.0;
+                        // Where the measured June cover sets the stand, the 30 m albedo already
+                        // shows the denser north faces: keep only the aspect within the cell (the
+                        // pixel's normal against the plane through the 30 m taps), zero mean over
+                        // it (rule 4, trees-conifer-0018).
+                        if (per_pixel)
+                        {
+                            float3 n30 = cross(qa[2] - qa[0], qa[3] - qa[1]);
+                            float l30 = length(n30);
+                            n30 = l30 > 0.0 ? n30 / l30 : n;
+                            if (dot(n30, n) < 0.0)
+                                n30 = -n30;
+                            ins = ok && l30 > 0.0 ? aspect_within(n, n30, south, lat) : 0.0;
+                        }
                     }
                     float tshift = -F.topo.x * ins + conc;
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
