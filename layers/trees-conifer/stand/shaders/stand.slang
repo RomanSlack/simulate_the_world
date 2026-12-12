@@ -223,7 +223,24 @@ struct CrownHit
     float tint;
 };
 
-CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe)
+// Per-crown membership (CPU twin: `member_threshold` in src/lib.rs): a crown in a clump's soft
+// edge is drawn whole or not at all; the thinned crowns keep the blend's mean cover occ x c_in.
+float member_threshold(float occ, float c_in, float r)
+{
+    float m = min(-log(1.0 - min(c_in, 0.999)), PI * r * r / (F.crowns.x * F.crowns.x));
+    if (m < 1e-6)
+        return saturate(occ);
+    return min(-log(1.0 - saturate(occ) * min(c_in, 0.999)) / m, 1.0);
+}
+
+// CPU twin: `drawn_share` in src/lib.rs. Plane share of the drawn crowns, members kept with tm.
+float drawn_share(float pe, float rv, float cosv, float tm)
+{
+    float m = pe * tm * PI * rv * rv / (max(cosv, 0.05) * F.crowns.x * F.crowns.x);
+    return 1.0 - exp(-(m + 0.4 * pe * tm * m * m));
+}
+
+CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm)
 {
     CrownHit r;
     r.hit = 0.0;
@@ -250,7 +267,7 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
         float oa = dot(o, a);
         float3 ob = o - a * oa;
         float e = ((oa * cosa) * (oa * cosa) + dot(ob, ob)) / max(rho * rho, 1e-6);
-        bool keep = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && e < best;
+        bool keep = abs(hn) < 0.5 * cell && float(h.x >> 8u) * (1.0 / 16777216.0) < pe && float(h.z >> 8u) * (1.0 / 16777216.0) < tm && e < best;
         if (keep)
         {
             best = e;
@@ -529,6 +546,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Explicit crowns where they resolve (crown radius over the footprint), the
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
+                    float3 lgap = rg * tgap;
+                    float3 L = occ * lin + (1.0 - occ) * lgap;
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     if (wc > 0.0 && occ > 0.0)
@@ -537,6 +556,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float un = dot(up, n);
                         float lam = min(-log(1.0 - min(c_in, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
+                        float tm = member_threshold(occ, c_in, form.x);
                         float3 av = normalize(v - n * cv + up * 1e-4);
                         float cva = max(cv, 0.05);
                         float rv = min(sqrt(lattice_m(-log(max(fr.gv, 1e-4)), pe) * cva / (PI * lam)), F.crowns.x * cva);
@@ -545,7 +565,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 ufl = floor(uu);
                         int3 P = F.cam_units.xyz + int3(ufl);
                         float3 sub = uu - ufl;
-                        CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe);
+                        CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe, tm);
                         float3 lp;
                         crown_px = hv.hit;
                         if (hv.hit > 0.5)
@@ -562,15 +582,29 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
                                 float3 tl = -form.z * (up - l * (un / cl));
-                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe);
+                                CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0);
                                 lit = 1.0 - hl.hit;
                             }
-                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                            // The stand's ground keeps the shadows of the whole statistical canopy.
+                            float3 lg = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                            // Thinning is not linear in the drawn cover (Boolean model): the ground
+                            // takes up the difference so the pixel mean stays the clump blend's
+                            // occ [s1 crown + (1 - s1) ground] + (1 - occ) gap (CPU twins:
+                            // drawn_share, member_ground).
+                            float s1 = drawn_share(pe, rv, cva, 1.0);
+                            float sm = drawn_share(pe, rv, cva, tm);
+                            float3 cs = max(lin - rg * tg, float3(0.0, 0.0, 0.0)) / max(1.0 - fr.gv, 1e-4);
+                            // Luminance only: the ground keeps its colour (per channel, sparse ground
+                            // turned magenta).
+                            float3 Y = float3(0.2126, 0.7152, 0.0722);
+                            float wg = occ * (1.0 - s1);
+                            float3 base = (wg * lg + (1.0 - occ) * lgap) / max(wg + 1.0 - occ, 1e-4);
+                            float target = (occ * s1 * dot(cs, Y) + wg * dot(lg, Y) + (1.0 - occ) * dot(lgap, Y) - sm * dot(cs, Y)) / max(1.0 - sm, 1e-4);
+                            lp = base * clamp(target / max(dot(base, Y), 1e-6), 0.25, 4.0);
                         }
-                        lin = lerp(lin, lp, wc);
+                        // Membership is per crown here: the pixel is a crown or the ground.
+                        L = lerp(L, lp, wc);
                     }
-                    float3 lgap = rg * tgap;
-                    float3 L = occ * lin + (1.0 - occ) * lgap;
                     // Cliffs carry no stand: bare terrain there, as without the forest (the
                     // solved gap ground is the stand's matrix, not rock).
                     L = lerp(alb * tgap, L, rock);

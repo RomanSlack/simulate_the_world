@@ -138,43 +138,48 @@ fn forms_from_community_names() {
 #[test]
 fn crown_term_covers_what_the_statistics_say() {
     // Monte Carlo of the crown lattice in a plane (no jitter correlation beyond one cell): the
-    // view ellipses of radius rv drawn at density pe per cell cover 1 - gv of the plane.
+    // view ellipses of radius rv drawn at density pe per cell cover 1 - gv of the plane, and
+    // members only (hash under tm, trees-conifer-0020) the share drawn_share predicts.
     let (c, r) = (0.7f32, 2.5f32);
     // View 35 degrees from the slope normal (a valley view of a mountain face); at more oblique
     // views the ellipse cap (one cell along the view) binds and the drawn cover falls short of
     // 1 - gv (60 degrees: 0.90 drawn for 0.995).
     let f = fractions(c, &MIXED_CONIFER, dir(35.0, 0.0), dir(40.0, 200.0), UP, UP);
-    let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, dir(35.0, 0.0).z, dir(40.0, 200.0).z);
     let cell = CROWN_CELL_M;
     let cv = dir(35.0, 0.0).z;
-    let mut state = 0x1234_5678u32;
-    let mut rnd = || {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state as f32 / u32::MAX as f32
-    };
-    let n = 64;
-    let mut centres = vec![];
-    for i in 0..n {
-        for j in 0..n {
-            if rnd() < pe {
-                centres.push(((i as f32 + rnd()) * cell, (j as f32 + rnd()) * cell));
+    for occ in [1.0f32, 0.6, 0.3] {
+        let (pe, rv, _) = crown_radii(c, r, f.gv, f.kg, cv, dir(40.0, 200.0).z);
+        let tm = member_threshold(occ, c, r);
+        let mut state = 0x1234_5678u32;
+        let mut rnd = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as f32 / u32::MAX as f32
+        };
+        let n = 64;
+        let mut centres = vec![];
+        for i in 0..n {
+            for j in 0..n {
+                let (keep, member) = (rnd() < pe, rnd() < tm);
+                let (x, y) = ((i as f32 + rnd()) * cell, (j as f32 + rnd()) * cell);
+                if keep && member {
+                    centres.push((x, y));
+                }
             }
         }
-    }
-    let (mut hit, mut tot) = (0, 0);
-    for k in 0..20000 {
-        let (x, y) = (cell * (8.0 + (n as f32 - 16.0) * rnd()), cell * (8.0 + (n as f32 - 16.0) * rnd()));
-        let _ = k;
-        tot += 1;
-        if centres.iter().any(|&(cx, cy)| ((x - cx) * cv).powi(2) + (y - cy).powi(2) < rv * rv) {
-            hit += 1;
+        let (mut hit, tot) = (0, 20000);
+        for _ in 0..tot {
+            let (x, y) = (cell * (8.0 + (n as f32 - 16.0) * rnd()), cell * (8.0 + (n as f32 - 16.0) * rnd()));
+            if centres.iter().any(|&(cx, cy)| ((x - cx) * cv).powi(2) + (y - cy).powi(2) < rv * rv) {
+                hit += 1;
+            }
         }
+        let cover = hit as f32 / tot as f32;
+        let want = drawn_share(pe, rv, cv, tm);
+        eprintln!("occ {occ} pe {pe} tm {tm} rv {rv} drawn {cover} want {want}");
+        assert!((cover - want).abs() < 0.04, "occ {occ}: {cover} vs {want}");
     }
-    let cover = hit as f32 / tot as f32;
-    eprintln!("pe {pe} rv {rv} drawn {cover} want {}", 1.0 - f.gv);
-    assert!((cover - (1.0 - f.gv)).abs() < 0.04, "{cover} vs {}", 1.0 - f.gv);
 }
 
 #[test]
@@ -361,4 +366,40 @@ fn filtered_state_matches_cells_at_centres() {
     }
     assert!(checked > 0);
     eprintln!("checked {checked} cells, {mixed} blended at their edge");
+}
+
+#[test]
+fn member_threshold_keeps_the_clump_mean() {
+    use stw_trees_conifer_stand::member_threshold;
+    for &c in &[0.1f32, 0.4, 0.7, 0.9] {
+        let m = -(1.0 - c).ln();
+        for &occ in &[0.0f32, 0.25, 0.5, 0.75, 1.0] {
+            let t = member_threshold(occ, c, 4.0);
+            let cover = 1.0 - (-m * t).exp();
+            assert!((cover - occ * c).abs() < 1e-4, "c {c} occ {occ}: {cover} vs {}", occ * c);
+        }
+    }
+    assert_eq!(member_threshold(1.0, 0.5, 2.8), 1.0);
+}
+
+
+#[test]
+fn member_crowns_keep_the_blend_mean() {
+    // Drawn shares s1 (whole stand) and s (members), the ground from member_ground: the pixel's
+    // mean luminance equals the clump blend occ [s1 crown + (1 - s1) ground] + (1 - occ) gap.
+    // Where the drawn crowns cover nearly all (s1 0.99: rv 3, cos 0.5) the ground is too small a
+    // share and its factor clamps at 4: the mean falls short there (occ 0.9: 0.033 for 0.042).
+    let y = |v: [f32; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    let (crown, ground, gap) = ([0.02f32, 0.035, 0.015], [0.06f32, 0.07, 0.05], [0.14f32, 0.15, 0.12]);
+    for (pe, rv, cv) in [(0.98f32, 2.5f32, 0.8f32), (0.4, 2.0, 0.8), (0.98, 2.5, 0.6)] {
+        let s1 = drawn_share(pe, rv, cv, 1.0);
+        for occ in [0.0f32, 0.2, 0.5, 0.9, 1.0] {
+            let tm = member_threshold(occ, 0.7, 2.5);
+            let s = drawn_share(pe, rv, cv, tm);
+            let g = member_ground(occ, s1, s, crown, ground, gap);
+            let new = s * y(crown) + (1.0 - s) * y(g);
+            let blend = occ * (s1 * y(crown) + (1.0 - s1) * y(ground)) + (1.0 - occ) * y(gap);
+            assert!((new - blend).abs() < 1e-5, "pe {pe} cv {cv} occ {occ}: {new} vs {blend}");
+        }
+    }
 }
