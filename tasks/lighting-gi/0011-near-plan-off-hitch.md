@@ -2,7 +2,7 @@
 id: lighting-gi-0011
 layer: lighting-gi
 title: Near-terrain page planning without render-thread hitches
-status: review
+status: done
 owner: claude-agent-rock1
 branch: lighting-gi/0011-near-plan-async
 claimed_at: 2026-12-12
