@@ -147,7 +147,9 @@ static const float SHRUB_COVER[4] = { 0.15, 0.03, 0.10, 0.20 };
 static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
-static const float WMIN_PX = 1.5;
+// v14: 0.75 (was 1.5): thinner survivors flicker less against the 16-spp truth (TAA tflick
+// 8.62 at 1.5, 8.14 at 1.0, 7.84 at 0.75) and do not read as fat leaves at 10 to 40 m.
+static const float WMIN_PX = 0.75;
 static const float WMIN_TIP_PX = 0.75;
 
 float explicit_weight(float d)
@@ -323,7 +325,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 float capf = float(BUCKET_BLADES[bucket]);
                 if (fr.debug.y > 0.5)
                 {
-                    // v11 counts unless STW_GRASS_AA=1 (floored at the cap; sub-pixel blades)
+                    // v11 counts with STW_GRASS_AA=0 (floored at the cap; sub-pixel blades)
                     float keep = saturate(max(S.shape.z * ppm / 1.5, capf / float(nl + nc)));
                     fl = ceil(float(nl) * keep);
                     fcn = nc == 0u ? 0.0 : ceil(float(nc) * keep);
@@ -524,7 +526,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
     // pixel wider on each side so the fragment shader can fade both edges by distance.
     float fp = length(pc) / fr.anchor_rel.w; // metres per pixel here
-    bool legacy = fr.debug.y > 0.5; // v11 unless STW_GRASS_AA=1 (no floor, no margin, opaque)
+    bool legacy = fr.debug.y > 0.5; // v11 with STW_GRASS_AA=0 (no floor, no margin, opaque)
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : width / wg;
     float sgn = float(cs.x) * 2.0 - 1.0;
@@ -634,6 +636,27 @@ struct GrassTargets
 {
     float4 ldr : SV_Target0;
     float4 surf : SV_Target1;
+}
+
+// Footprint prefilter, nearest bucket: drawn twice. The core pass keeps only fully covered
+// fragments and writes depth (blades in order); the edge pass then blends the partial ones
+// without writing depth, so a faint edge never hides the blades behind it.
+[shader("fragment")]
+GrassTargets blade_fs_core(BladeOut i)
+{
+    GrassTargets o = blade_fs(i);
+    if (o.ldr.a < 254.5 / 255.0)
+        discard;
+    return o;
+}
+
+[shader("fragment")]
+GrassTargets blade_fs_edge(BladeOut i)
+{
+    GrassTargets o = blade_fs(i);
+    if (o.ldr.a >= 254.5 / 255.0)
+        discard;
+    return o;
 }
 
 [shader("fragment")]

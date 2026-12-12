@@ -165,8 +165,8 @@ struct Shared {
     norm_at: Option<(u8, i64, i64)>,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
-    /// Measurement knobs: blades draw as in v11 unless STW_GRASS_AA=1 (footprint prefilter
-    /// and analytic coverage, v12 work in progress: not yet the default); STW_GRASS_PPR_SCALE scales the pixels per radian grass
+    /// Measurement knobs: STW_GRASS_AA=0 draws blades as in v11 (no footprint prefilter, no
+    /// analytic coverage; the prefilter is the default since v14); STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
     ppr_scale: f32,
@@ -331,7 +331,7 @@ impl Grass {
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
-            legacy_aa: !std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "1"),
+            legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
@@ -778,15 +778,30 @@ impl Pass for CanopyPass {
 struct DrawPass {
     shared: Rc<RefCell<Shared>>,
     pipelines: Vec<wgpu::RenderPipeline>,
+    /// indirect-args bucket of each pipeline
+    buckets: Vec<u64>,
     bind: Option<(u64, Vec<wgpu::BindGroup>)>,
 }
 
 impl DrawPass {
     fn new(gpu: &GpuContext, g: &Grass) -> Self {
         let m = &g.module;
-        let pipelines = ["vs_b0", "vs_b1", "vs_b2", "vs_b3"]
+        // Footprint prefilter: coverage-blended fragments must not write depth, or a faint
+        // edge or thin-line fragment hides every blade behind it (that lost coverage was the
+        // prefilter's pale, sparse field). Bucket 0 (under 6 m, where order shows) is drawn
+        // twice: opaque core fragments with depth writes, then partial ones without. Buckets
+        // 1 to 3 test depth without writing it; their coverage 1 - prod(1 - a) does not
+        // depend on order, only the colour mix of overlapping partial fragments does.
+        // Legacy (v11, STW_GRASS_AA=0): opaque blades with depth writes, one draw each.
+        let legacy = g.shared.borrow().legacy_aa;
+        let draws: Vec<(&str, &str, bool)> = if legacy {
+            vec![("vs_b0", "blade_fs", true), ("vs_b1", "blade_fs", true), ("vs_b2", "blade_fs", true), ("vs_b3", "blade_fs", true)]
+        } else {
+            vec![("vs_b0", "blade_fs_core", true), ("vs_b0", "blade_fs_edge", false), ("vs_b1", "blade_fs", false), ("vs_b2", "blade_fs", false), ("vs_b3", "blade_fs", false)]
+        };
+        let pipelines = draws
             .iter()
-            .map(|vs| {
+            .map(|&(vs, fs, zw)| {
                 gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(PASS_DRAW),
                     layout: None,
@@ -794,7 +809,7 @@ impl DrawPass {
                     primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: wgpu::TextureFormat::Depth32Float,
-                        depth_write_enabled: Some(true),
+                        depth_write_enabled: Some(zw),
                         depth_compare: Some(wgpu::CompareFunction::Greater),
                         stencil: Default::default(),
                         bias: Default::default(),
@@ -802,7 +817,7 @@ impl DrawPass {
                     multisample: Default::default(),
                     fragment: Some(wgpu::FragmentState {
                         module: m,
-                        entry_point: Some("blade_fs"),
+                        entry_point: Some(fs),
                         compilation_options: Default::default(),
                         // coverage-blended (analytic edge and thin-line coverage); grass.surface
                         // keeps the canopy's coverage in alpha
@@ -816,7 +831,8 @@ impl DrawPass {
                 })
             })
             .collect();
-        Self { shared: g.shared.clone(), pipelines, bind: None }
+        let buckets = draws.iter().map(|d| d.0.as_bytes()[4] - b'0').map(u64::from).collect();
+        Self { shared: g.shared.clone(), pipelines, buckets, bind: None }
     }
 }
 
@@ -827,7 +843,7 @@ impl Pass for DrawPass {
             kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
             reads: &[CLUMPS, ARGS],
             writes: &[],
-            max_dispatches: 4,
+            max_dispatches: 5,
         }
     }
     fn record(&mut self, ctx: &mut PassContext) {
@@ -849,7 +865,7 @@ impl Pass for DrawPass {
         for (b, p) in self.pipelines.iter().enumerate() {
             e.set_pipeline(p);
             e.set_bind_group(0, &self.bind.as_ref().unwrap().1[b], &[]);
-            e.draw_indirect(&args, b as u64 * 16);
+            e.draw_indirect(&args, self.buckets[b] * 16);
         }
     }
 }
