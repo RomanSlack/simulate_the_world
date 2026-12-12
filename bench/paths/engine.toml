@@ -27,7 +27,8 @@ hold_frames = 60
 pose_hash_det = "f79cb816192c6ad7"
 
 # The Valley View profile (docs/goals/valley-view.md, ADR 0019): standing in the Salt
-# Lake Valley looking south, then a 100 m walk with slow pans. Gate 41.7 ms p99 (24 FPS),
+# Lake Valley (40.701214 N 111.858794 W, heading 156, pitch 2, fov_y 40, eye 1.7 m), then
+# a 100 m walk along heading 156 with +-60 deg pans. Gate 41.7 ms p99 (24 FPS),
 # target 33.3. Path written by `bench bake-walk`. Not in the default quick run (it has no
 # quick segment): `bench quick --path valley-walk` measures the walk once.
 [[path]]
@@ -36,7 +37,7 @@ file = "valley-walk.path.toml"
 warm_segment = "warm"
 determinism_frames = [300, 3800, 7400]
 hold_frames = 60
-pose_hash_det = "e550d3ad8e59c11b"
+pose_hash_det = ""
 gate_ms = 41.7
 profile = "valley-view"
 utc = "2012-06-25T21:00"
