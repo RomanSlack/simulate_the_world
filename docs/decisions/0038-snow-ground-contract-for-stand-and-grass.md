@@ -62,7 +62,7 @@ Neither layer can see snow today. `snow_ice.surface` holds lit radiance and cove
    
    It also adds a small cover gain on the tail, where the snow is deeper and fresher.
 
-   The wind direction is the storm's measured mean wind: ASOS KSLC during the snowfall, stored in the snow field's meta.json by pipeline/snow. It is not the grass layer's prevailing wind. k_tail starts at 10, from the snow-fence literature (Tabler 1991, drifts of 10 to 15 obstacle heights for porous fences). This is labelled an assumption for tufts, to be climbed against references.
+   The wind direction is the storm's measured mean wind: ASOS KSLC during the snowfall, stored in the snow field's meta.json by pipeline/snow. It is not the grass layer's prevailing wind. k_tail starts at 10. Snow-fence equilibrium drifts run tens of fence heights downwind (Tabler 1991, SHRP-H-320, Snow Fence Guide), but a porous tuft after one storm is far from equilibrium. The number is labelled an assumption, to be climbed against references.
 3. **Rule 4.** Outside the grid there are no tails. Their mean shading effect is small at the 1 km field scale. The grid fades out with the explicit grass (5 to 40 m), so nothing steps.
 4. **Cost.** A 200 x 200 texture (320 KB), written on re-place. In the snow pass, 9 texel loads per pixel inside the grid only, about 0.05 ms at 1080p (estimate, to be measured).
 
