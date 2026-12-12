@@ -28,7 +28,22 @@ pub const LEVELS: u8 = 6;
 const FINEST: u8 = 18;
 const COARSEST: u8 = 9;
 /// Generated horizon pages kept (128 KB each).
-const OUT_PAGES: u32 = 96;
+const OUT_PAGES: u32 = 128;
+/// View-targeted pages (lighting-gi-0010): where the plan rays hit visible ground, horizon
+/// pages up to TARGET_LEVELS finer than the clipmap level there, the finest whose texel is
+/// at least TARGET_TEXEL_PX pixel footprints (texels near the prefilter scale of the sun and
+/// sky terms), at most TARGET_FINEST and TARGET_PAGES pages, nearest first. Their content
+/// is a function of the page address alone; only which pages exist follows the view.
+const TARGET_LEVELS: u8 = 3;
+const TARGET_FINEST: u8 = 21;
+const TARGET_TEXEL_PX: f64 = 8.0;
+const TARGET_PAGES: usize = 40;
+/// Frames over which a page fades in after it is generated and out after it is last
+/// wanted (against the next coarser page): level changes are not pops. `STW_HZ_FADE`
+/// overrides it (A/B; 1 is a hard switch).
+fn fade_frames() -> u64 {
+    std::env::var("STW_HZ_FADE").ok().and_then(|v| v.parse().ok()).unwrap_or(30).max(1)
+}
 /// Data pages resident for the generator (9.2 KB each); the pool is cleared when full.
 const DATA_SLOTS: u32 = 6_144;
 /// Data pages uploaded per frame at most (96 cost 2.0 to 2.4 ms of CPU at startup on the
@@ -66,6 +81,8 @@ pub struct HorizonStats {
     pub finest: u8,
     pub descs: u32,
     pub wanted: u32,
+    /// View-targeted pages wanted (lighting-gi-0010).
+    pub targets: u32,
     pub uploads: u32,
     pub generated: u32,
     /// Near-terrain march: data pages wanted, of them resident, finest level wanted.
@@ -88,8 +105,13 @@ pub struct NearView {
 pub struct HorizonFeed {
     pub hz: HorizonGpu,
     kp: KernelParams,
-    /// Generated pages: output slot and the frame they were last wanted.
-    pages: HashMap<PageId, (u32, u64)>,
+    /// Generated pages: output slot, the frame they were last wanted, the frame generated,
+    /// and whether they were generated as view targets (near march from the coarser page).
+    pages: HashMap<PageId, (u32, u64, u64, bool)>,
+    /// View-targeted pages (lighting-gi-0010) from the last complete plan, nearest first,
+    /// and the plan in progress.
+    targets: Vec<PageId>,
+    target_hits: Vec<(f64, PageId)>,
     /// The job recorded by `HorizonPass` this frame.
     job: Option<HzJob>,
     frame: u64,
@@ -115,6 +137,8 @@ impl HorizonFeed {
             near: Vec::new(),
             near_next: 0,
             near_hits: Vec::new(),
+            targets: Vec::new(),
+            target_hits: Vec::new(),
         }))
     }
 
@@ -141,14 +165,19 @@ impl HorizonFeed {
                 }
             }
         }
-        let mut st = HorizonStats { finest, wanted: wanted.len() as u32, ..Default::default() };
+        let clip = wanted.len();
+        let extra: Vec<PageId> = self.targets.iter().copied().filter(|t| !wanted.contains(t)).collect();
+        wanted.extend(extra);
+        let mut st = HorizonStats { finest, wanted: wanted.len() as u32, targets: (wanted.len() - clip) as u32, ..Default::default() };
         for id in &wanted {
             if let Some(p) = self.pages.get_mut(id) {
                 p.1 = frame;
             }
         }
-        // One missing page, coarsest first: upload its data, then generate it.
-        if let Some(&id) = wanted.iter().rev().find(|id| !self.pages.contains_key(id)) {
+        // One missing page, the clipmap coarsest first, then the targets nearest first:
+        // upload its data, then generate it.
+        let next = wanted[..clip].iter().rev().chain(wanted[clip..].iter()).find(|id| !self.pages.contains_key(id)).copied();
+        if let Some(id) = next {
             let f = page_frame(&src, id);
             let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
             let need = needed_pages(id, f.cell_m, &self.kp, &exists);
@@ -165,7 +194,7 @@ impl HorizonFeed {
                 && let Some(slot) = self.free_slot(frame)
             {
                 self.job = Some(job(&f, slot));
-                self.pages.insert(id, (slot, frame));
+                self.pages.insert(id, (slot, frame, frame, !wanted[..clip].contains(&id)));
                 st.generated = 1;
             }
         }
@@ -175,15 +204,26 @@ impl HorizonFeed {
         if let Some(v) = view {
             let total = NEAR_GRID.0 * NEAR_GRID.1;
             let end = (self.near_next + NEAR_RAYS_PER_FRAME).min(total);
+            // `STW_HZ_TARGETS=0`: clipmap only (as before lighting-gi-0010's targets);
+            // `STW_HZ_TARGETS=N`: targets from frame N on (A/B and pop measurements)
+            let after: u64 = std::env::var("STW_HZ_TARGETS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+            let targets_on = after != 0 && frame >= after;
             for r in self.near_next..end {
-                near_ray(&src, store, camera, v, &wanted, r, &mut self.near_hits);
+                let tg = targets_on.then_some(&mut self.target_hits);
+                near_ray(&src, store, camera, v, &wanted[..clip], r, &mut self.near_hits, tg);
             }
             self.near_next = end;
             if end == total {
-                let mut hits = std::mem::take(&mut self.near_hits);
-                hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let mut seen = std::collections::HashSet::new();
-                self.near = hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect();
+                let dedup = |mut hits: Vec<(f64, PageId)>| -> Vec<PageId> {
+                    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let mut seen = std::collections::HashSet::new();
+                    hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect()
+                };
+                self.near = dedup(std::mem::take(&mut self.near_hits));
+                let mut t = dedup(std::mem::take(&mut self.target_hits));
+                // `STW_HZ_TARGETS=0`: clipmap only (A/B)
+                t.truncate(TARGET_PAGES);
+                self.targets = t;
                 self.near_next = 0;
             }
             let missing: Vec<PageId> = self.near.iter().copied().filter(|p| !self.hz.has(*p)).collect();
@@ -199,7 +239,22 @@ impl HorizonFeed {
             st.near_resident = self.near.iter().filter(|p| self.hz.has(**p)).count() as u32;
             st.near_finest = self.near.iter().map(|p| p.level).max().unwrap_or(0);
         }
-        let descs: Vec<HorizonPageDesc> = wanted.iter().filter_map(|id| self.pages.get(id).map(|&(slot, _)| desc(&src, *id, slot))).collect();
+        // Descriptors finest first: the pages wanted now and those still fading out, each
+        // with its fade against the next coarser page.
+        let fade_n = fade_frames();
+        let mut live: Vec<(PageId, u32, f32, bool)> = self
+            .pages
+            .iter()
+            .filter(|(_, v)| v.1 + fade_n >= frame)
+            .map(|(id, &(slot, last, born, target))| {
+                let fin = (frame - born) as f32 / fade_n as f32;
+                let fout = 1.0 - (frame - last) as f32 / fade_n as f32;
+                (*id, slot, fin.min(fout).clamp(0.0, 1.0), target)
+            })
+            .collect();
+        live.sort_by_key(|(id, _, _, _)| (std::cmp::Reverse(id.level), id.face, id.pi, id.pj));
+        let descs: Vec<HorizonPageDesc> =
+            live.iter().map(|&(id, slot, fade, target)| HorizonPageDesc { fade, near_from_coarser: target, ..desc(&src, id, slot) }).collect();
         st.descs = descs.len() as u32;
         self.stats = st;
         descs
@@ -211,8 +266,8 @@ impl HorizonFeed {
             let used: std::collections::HashSet<u32> = self.pages.values().map(|v| v.0).collect();
             return (0..OUT_PAGES).find(|s| !used.contains(s));
         }
-        let (&old, &(slot, last)) = self.pages.iter().min_by_key(|(_, v)| v.1)?;
-        if last == frame {
+        let (&old, &(slot, last, _, _)) = self.pages.iter().min_by_key(|(_, v)| v.1)?;
+        if last + fade_frames() >= frame {
             return None;
         }
         self.pages.remove(&old);
@@ -225,7 +280,8 @@ impl HorizonFeed {
 /// pixel footprints (at most NEAR_MAX_LEVELS below the clipmap page level there), and the
 /// pages under the march from the hit toward the sun out to the page's r_h. This casts grid
 /// ray `r` (row-major over NEAR_GRID) and appends its (distance, page) hits.
-fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted: &[PageId], r: u32, hits: &mut Vec<(f64, PageId)>) {
+#[allow(clippy::too_many_arguments)]
+fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted: &[PageId], r: u32, hits: &mut Vec<(f64, PageId)>, targets: Option<&mut Vec<(f64, PageId)>>) {
     let unproject = |x: f64, y: f64, z: f64| {
         let p = v.inv_view_proj * DVec4::new(x, y, z, 1.0);
         p.truncate() / p.w
@@ -248,8 +304,19 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
     else {
         return;
     };
-    let cell_h = face_m / (1u64 << lh) as f64;
     let foot = (t * v.px_angle).max(1e-3);
+    // view-targeted horizon page (lighting-gi-0010)
+    let lt = ((face_m / (TARGET_TEXEL_PX * foot)).log2().floor().max(0.0) as u8).min(lh + TARGET_LEVELS).min(TARGET_FINEST);
+    // Target pages take their near march from the clipmap page under them (the shader), so
+    // the near data plan is the clipmap level's alone.
+    if let Some(targets) = targets
+        && lt > lh
+        && let Some(k) = store.deepest(key.face, i, j, lt)
+        && k.level > lh
+    {
+        targets.push((t, PageId { level: k.level, face: k.face, pi: k.pi, pj: k.pj }));
+    }
+    let cell_h = face_m / (1u64 << lh) as f64;
     let nlev = ((cell_h / (NEAR_FOOTPRINT * foot)).log2().floor().max(0.0) as u8).min(NEAR_MAX_LEVELS);
     let Some(k) = store.deepest(key.face, i, j, lh + nlev) else { return };
     if k.level < lh {
@@ -351,6 +418,8 @@ fn desc(src: &Pages, id: PageId, slot: u32) -> HorizonPageDesc {
         slot,
         curvature: 1.0 / origin.length(),
         page: Some(id),
+        fade: 1.0,
+        near_from_coarser: false,
     }
 }
 

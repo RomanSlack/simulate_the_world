@@ -35,14 +35,17 @@ struct CascadeEval
     float4 phase;  // xy: physical = window + phase (then wrap), z: N, w: fade fraction
 };
 
+// Horizon descriptors read per pixel (sun.rs SunDesc::max_horizon_descs at most).
+static const uint MAX_HORIZON_DESCS = 128u;
+
 struct HorizonDesc
 {
     float4 origin;  // xyz: corner of texel (0, 0) relative to the camera, w: 1 / texel
     float4 axis_u;  // xyz: unit, w: texel m
     float4 axis_v;  // xyz: unit, w: texels per side
     float4 up;      // xyz: geodetic up at the origin, w: 1 / Earth radius
-    float4 north;   // xyz: geodetic north at the origin
-    uint4 slot;     // x: page slot in light.horizon_pages, y: level | face << 8, z, w: page pi, pj
+    float4 north;   // xyz: geodetic north at the origin, w: fade against the next coarser page (lighting-gi-0010)
+    uint4 slot;     // x: page slot in light.horizon_pages, y: level | face << 8 | near-from-coarser << 16, z, w: page pi, pj
 };
 
 struct SunUniform
@@ -399,7 +402,7 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint)
     NearSetup ns;
     ns.ok = false;
     ns.lev = 0u;
-    ns.face = d.slot.y >> 8u;
+    ns.face = (d.slot.y >> 8u) & 0xffu;
     ns.ci0 = int2(0, 0);
     ns.f0 = float2(0.0, 0.0);
     ns.slot = HP_EMPTY;
@@ -539,16 +542,21 @@ float3 sky_sector(float h, float2 cs, float3 n, float3 up, float3 north, float3 
     return float3(max(ik, 0.0), dv, dv * max(dot(up - dk, l) * 0.70710678, 0.0));
 }
 
-// The horizon page containing p (finest first); false where none does.
-bool find_page(float3 p, out HorizonDesc dsel, out float2 tcsel)
+// The horizon pages containing p (descriptors finest first): the first, and while it is
+// fading (north.w < 1) or takes its near march from the coarser page (slot.y bit 16) the
+// next one too (lighting-gi-0010). Returns how many (0 to 2).
+uint find_pages(float3 p, out HorizonDesc d0, out float2 tc0, out HorizonDesc d1, out float2 tc1)
 {
     // Written without `continue`: the continue-and-return form of this loop hung the
     // GPU on the L40S pod (Slang -> SPIR-V -> naga, lighting-gi-0004 log).
-    uint nd = min(su.counts.w, 64u);
-    bool found = false;
-    dsel = horizon_descs[0];
-    tcsel = float2(0.0, 0.0);
-    for (uint i = 0u; i < nd && !found; i++)
+    uint nd = min(su.counts.w, MAX_HORIZON_DESCS);
+    uint found = 0u;
+    uint want = 1u;
+    d0 = horizon_descs[0];
+    d1 = d0;
+    tc0 = float2(0.0, 0.0);
+    tc1 = tc0;
+    for (uint i = 0u; i < nd && found < want; i++)
     {
         HorizonDesc d = horizon_descs[i];
         float3 r = p - d.origin.xyz;
@@ -556,9 +564,18 @@ bool find_page(float3 p, out HorizonDesc dsel, out float2 tcsel)
         float2 tc = float2(dot(r, d.axis_u.xyz), dot(r, d.axis_v.xyz)) * d.origin.w;
         if (all(tc >= 0.0) && all(tc < side))
         {
-            found = true;
-            dsel = d;
-            tcsel = tc;
+            if (found == 0u)
+            {
+                d0 = d;
+                tc0 = tc;
+                want = (d.north.w < 1.0 || ((d.slot.y >> 16u) & 1u) != 0u) ? 2u : 1u;
+            }
+            else
+            {
+                d1 = d;
+                tc1 = tc;
+            }
+            found += 1u;
         }
     }
     return found;
@@ -619,29 +636,26 @@ struct HorizonOut
 // 0..3 the four sectors lane + 4 i of a 2 x 2 quad split (far page and near march in each,
 // the caller sums the quad), 4 all 16 sectors (far pages; near march in the 8 even ones,
 // odd ones the mean of their neighbours), 5 none.
-HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, bool do_sun, uint sky_lane)
+// `dn`: the page whose near-march setup to use; `dc`, `wf`: far horizons are
+// lerp(far(dc), far(d), wf) (lighting-gi-0010 fades; wf = 1 reads d alone).
+HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, HorizonDesc dc, float2 tcc, float wf, float3 p, float3 n_up, float footprint, float jitter, bool do_sun, uint sky_lane)
 {
     HorizonOut o;
     o.vis = -1.0;
     o.vnear = 1.0;
     o.texel_m = 0.0;
     o.sky = float3(0.0, 0.0, 0.0);
-    o.ok = false;
-    HorizonDesc d;
-    float2 tc;
-    if (!find_page(p, d, tc))
-        return o;
     o.ok = true;
     float3 l = su.sun.xyz;
     float3 r = p - d.origin.xyz;
-    o.texel_m = d.axis_u.w;
+    o.texel_m = lerp(dc.axis_u.w, d.axis_u.w, wf);
     float3 up = normalize(d.up.xyz + r * d.up.w);
     float3 north = normalize(d.north.xyz - up * dot(d.north.xyz, up));
     float3 east = cross(north, up);
     NearSetup ns;
     ns.ok = false;
     if (su.march.w != 0u)
-        ns = near_setup(d, tc, footprint);
+        ns = near_setup(dn, tcn, footprint);
     bool near_on = su.march.w != 0u && ns.ok;
     if (do_sun)
     {
@@ -650,18 +664,24 @@ HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, b
         float sx = (az < 0.0 ? az + 2.0 * PI : az) / (2.0 * PI) * 16.0;
         uint k = min(uint(sx), 15u);
         float h = far_sector(d, tc, k, sx - float(k));
+        // fading: the coarser page's far horizon, blended as visibility (linear in wf, so a
+        // shadow edge fades instead of sweeping across the ground at grazing sun)
+        float hc = wf < 1.0 ? far_sector(dc, tcc, k, sx - float(k)) : h;
         if (near_on)
         {
             float3 lh = l - up * dot(l, up);
             float lhl = length(lh);
             if (lhl > 1e-4)
             {
-                float hn = near_march(ns, d, lh / lhl, su.march.y, jitter, -0.5 * PI, el - 2.0 * su.sun.w);
+                float hn = near_march(ns, dn, lh / lhl, su.march.y, jitter, -0.5 * PI, el - 2.0 * su.sun.w);
                 o.vnear = disc_fraction((el - hn) / su.sun.w);
                 h = max(h, hn);
+                hc = max(hc, hn);
             }
         }
         o.vis = disc_fraction((el - h) / su.sun.w);
+        if (wf < 1.0)
+            o.vis = lerp(disc_fraction((el - hc) / su.sun.w), o.vis, wf);
     }
     if (su.sky.x == 0u || sky_lane > 4u)
         return o;
@@ -672,19 +692,28 @@ HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, b
         {
             uint k = sky_lane + 4u * i;
             float h = far_sector(d, tc, k, 0.0);
+            if (wf < 1.0)
+                h = lerp(far_sector(dc, tcc, k, 0.0), h, wf);
             if (sky_near)
-                h = max(h, near_march(ns, d, north * SECTOR_CS[k].x + east * SECTOR_CS[k].y, su.sky.y, jitter, -0.5 * PI, 0.0));
+                h = max(h, near_march(ns, dn, north * SECTOR_CS[k].x + east * SECTOR_CS[k].y, su.sky.y, jitter, -0.5 * PI, 0.0));
             o.sky += sky_sector(h, SECTOR_CS[k], n_up, up, north, east, l);
         }
         return o;
     }
     float hs[16];
     far_all(d, tc, hs);
+    if (wf < 1.0)
+    {
+        float hc[16];
+        far_all(dc, tcc, hc);
+        [unroll] for (uint k = 0u; k < 16u; k++)
+            hs[k] = lerp(hc[k], hs[k], wf);
+    }
     if (sky_near)
     {
         float hn8[8];
         [unroll] for (uint j = 0u; j < 8u; j++)
-            hn8[j] = near_march(ns, d, north * SECTOR_CS[2u * j].x + east * SECTOR_CS[2u * j].y, su.sky.y, jitter, -0.5 * PI, 0.0);
+            hn8[j] = near_march(ns, dn, north * SECTOR_CS[2u * j].x + east * SECTOR_CS[2u * j].y, su.sky.y, jitter, -0.5 * PI, 0.0);
         [unroll] for (uint j = 0u; j < 8u; j++)
         {
             hs[2u * j] = max(hs[2u * j], hn8[j]);
@@ -694,6 +723,38 @@ HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, b
     [unroll] for (uint k = 0u; k < 16u; k++)
         o.sky += sky_sector(hs[k], SECTOR_CS[k], n_up, up, north, east, l);
     return o;
+}
+
+// lighting-gi-0010: the horizon terms on the finest page covering p. While that page fades
+// in or out (north.w = w < 1), its far horizons are blended with the next coarser page's
+// by w. View-targeted pages (slot.y bit 16) take the near march from the coarser page
+// under them, always: its range covers theirs (occluders seen by both count once under
+// the max), and the near term then does not change when a target page comes or goes
+// (switching it at the end of a fade was the remaining pop). The march runs once per
+// pixel: a per-pixel blend of two full evaluations, or a dither between them, ran both
+// paths in a warp (up to +0.44 ms during fades); a per-frame alternation flickered. A
+// fading page with no coarser page under it counts fully (never unoccluded in its place).
+HorizonOut horizon_terms(float3 p, float3 n_up, float footprint, float jitter, bool do_sun, uint sky_lane)
+{
+    HorizonDesc d0, d1;
+    float2 tc0, tc1;
+    uint nf = find_pages(p, d0, tc0, d1, tc1);
+    if (nf == 0u)
+    {
+        HorizonOut o;
+        o.vis = -1.0;
+        o.vnear = 1.0;
+        o.texel_m = 0.0;
+        o.sky = float3(0.0, 0.0, 0.0);
+        o.ok = false;
+        return o;
+    }
+    if (nf == 2u)
+    {
+        bool nc = ((d0.slot.y >> 16u) & 1u) != 0u;
+        return horizon_eval(d0, tc0, nc ? d1 : d0, nc ? tc1 : tc0, d1, tc1, saturate(d0.north.w), p, n_up, footprint, jitter, do_sun, sky_lane);
+    }
+    return horizon_eval(d0, tc0, d0, tc0, d0, tc0, 1.0, p, n_up, footprint, jitter, do_sun, sky_lane);
 }
 
 // ---- normals ---------------------------------------------------------------------------

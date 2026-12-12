@@ -205,7 +205,7 @@ pub struct SunDesc {
 
 impl Default for SunDesc {
     fn default() -> Self {
-        Self { cascades: Some(CascadeDesc::default()), max_horizon_descs: 64, params: SunParams::default() }
+        Self { cascades: Some(CascadeDesc::default()), max_horizon_descs: 128, params: SunParams::default() }
     }
 }
 
@@ -233,6 +233,13 @@ pub struct HorizonPageDesc {
     /// The data page this horizon page belongs to (level, face, pi, pj), for the
     /// near-terrain march; `None` turns the march off on this page.
     pub page: Option<crate::horizon::PageId>,
+    /// lighting-gi-0010: weight of this page against the next coarser page that covers a
+    /// point (1: this page alone). A page fades in over frames after it arrives and out
+    /// before it leaves, so a level change is not a pop. Descriptors are finest first.
+    pub fade: f32,
+    /// Take the near-terrain march from the next coarser page under this one (view-targeted
+    /// pages, lighting-gi-0010), so the near term does not change when this page comes or goes.
+    pub near_from_coarser: bool,
 }
 
 /// Placement of the cloud transmittance input map: a square of half-width `half_m`
@@ -1363,8 +1370,10 @@ impl SunShared {
                 axis_u: v4(h.axis_u, h.texel_m as f32),
                 axis_v: v4(h.axis_v, h.side as f32),
                 up: v4(h.up, h.curvature as f32),
-                north: v4(h.north, 0.0),
-                slot: h.page.map_or([h.slot, 0, 0, 0], |g| [h.slot, g.level as u32 | (g.face as u32) << 8, g.pi, g.pj]),
+                north: v4(h.north, h.fade),
+                slot: h.page.map_or([h.slot, (h.near_from_coarser as u32) << 16, 0, 0], |g| {
+                    [h.slot, g.level as u32 | (g.face as u32) << 8 | (h.near_from_coarser as u32) << 16, g.pi, g.pj]
+                }),
             })
             .collect();
         if !descs.is_empty() {
