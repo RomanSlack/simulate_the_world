@@ -2,7 +2,7 @@
 id: bench-0012
 layer: bench
 title: Run the gate on apps/stw for real, and add minimal CI
-status: review
+status: done
 owner: claude-agent-gate1
 branch: bench/0012-gate-on-dive-app
 claimed_at: 2026-12-11
