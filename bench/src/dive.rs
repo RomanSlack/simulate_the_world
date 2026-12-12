@@ -156,6 +156,7 @@ impl DiveScene {
             taa: false,
             rock: false,
             forest: false,
+            sky_horizon: false,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);

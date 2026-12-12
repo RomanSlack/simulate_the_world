@@ -24,6 +24,7 @@ static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
+static const uint FORM_STRIDE = 7u; // float4 rows per community (src/pass.rs FORM_STRIDE)
 
 struct StandFrame
 {
@@ -33,7 +34,7 @@ struct StandFrame
     float4 cam_frac;        // xyz: fractional units of the camera; w: number of octaves
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
     float4 sun_w;           // rgb: terrain's direct weight S; w: SPAN px
-    float4 sky_w;           // rgb: terrain's sky weight K
+    float4 sky_w;           // rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce
     float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
     float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: unused, w: crown sky visibility
@@ -42,6 +43,7 @@ struct StandFrame
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
     float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade), y: 1 = clumping on
+    float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
 };
@@ -50,8 +52,25 @@ struct StandFrame
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;      // reversed Z, 0 = nothing drawn
 [[vk::binding(2, 0)]] Texture2D<float4> surface_ldr;   // terrain's shade (app.surface_ldr, linear)
 [[vk::binding(3, 0)]] Texture2D<float> sun_vis;        // light.sun_vis
-[[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // 3 per community id: (r, b, hc, woody cover), (crown rgb, near flag), (unused)
+[[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // FORM_STRIDE per community id (src/pass.rs forms_table)
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_stand;
+[[vk::binding(6, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+
+// Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
+// apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
+// V0 - V sees terrain of albedo rho lit by its sun and half the sky. F.sky_w.w: 0 off, 1 on,
+// 2 on with that bounce.
+float3 sky_factor(int2 px, float nu, float3 rho)
+{
+    if (F.sky_w.w < 0.5)
+        return float3(1.0, 1.0, 1.0);
+    float4 sv = sky_vis.Load(int3(px, 0));
+    float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float3 b = float3(0.0, 0.0, 0.0);
+    if (F.sky_w.w > 1.5)
+        b = clamp(rho, 0.02, 0.8) * (F.sun_w.rgb * sv.w + 0.5 * F.sky_w.rgb) / max(F.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
+    return clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
+}
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -226,6 +245,31 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
     return r;
 }
 
+// CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
+// `id`'s table (rows 3..6): 0 where at least as bright as the open matrix.
+// CPU twin: `aspect_within` in src/lib.rs. The aspect term of normal n minus that of the
+// 30 m cell's plane n30.
+float aspect_within(float3 n, float3 n30, float3 south, float lat)
+{
+    return tan(clamp(lat, -1.4, 1.4)) * dot(n - n30, south);
+}
+
+float pixel_cover(uint id, float3 alb)
+{
+    float y = 0.5 * (alb.r * F.unmix.x + alb.g * F.unmix.y);
+    float prev = forms[id * FORM_STRIDE + 3u].x;
+    if (y >= prev)
+        return 0.0;
+    for (uint k = 1u; k < 16u; k++)
+    {
+        float tk = forms[id * FORM_STRIDE + 3u + k / 4u][k % 4u];
+        if (y >= tk)
+            return (float(k) - 1.0 + (prev - y) / max(prev - tk, 1e-9)) / 15.0 * F.unmix.z;
+        prev = tk;
+    }
+    return F.unmix.z;
+}
+
 [numthreads(8, 8, 1)]
 void stand_main(uint3 id : SV_DispatchThreadID)
 {
@@ -269,13 +313,28 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             uint wd = eco_state_word(key.x, key.y, key.z, uint(lev));
             uint id0 = wd & 1023u, id1 = (wd >> 10u) & 1023u;
             float w0 = float((wd >> 20u) & 255u) / 255.0;
+            // Terrain albedo from its shade over its Lambert weights at this normal.
+            float3 l = F.sun.xyz;
+            float sky_n = 0.6 + 0.4 * dot(n, up);
+            float ndl = max(dot(n, l), 0.0);
+            float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
+            float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
+            float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
+            // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
+            // weights, as the resolve divides terrain's shade by them).
+            float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
             if (id0 < ECO_W_WATER)
             {
-                float4 f0 = forms[id0 * 3u];
-                float4 f1 = id1 < ECO_W_WATER ? forms[id1 * 3u] : float4(f0.xyz, 0.0);
-                float4 c0 = forms[id0 * 3u + 1u];
-                float4 c1 = id1 < ECO_W_WATER ? forms[id1 * 3u + 1u] : float4(c0.rgb, c0.w);
-                float m0 = w0 * f0.w, m1 = (1.0 - w0) * f1.w;
+                float4 f0 = forms[id0 * FORM_STRIDE];
+                float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
+                float4 c0 = forms[id0 * FORM_STRIDE + 1u];
+                float4 c1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 1u] : float4(c0.rgb, c0.w);
+                // Per-pixel cover (trees-conifer-0018): unmixed from this pixel's albedo with
+                // the gap fixed at the open matrix, where the June table has the community.
+                float cv0 = forms[id0 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id0, alb) : f0.w;
+                float cv1 = id1 < ECO_W_WATER ? (forms[id1 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
+                bool per_pixel = forms[id0 * FORM_STRIDE + 2u].w > 0.5;
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
@@ -283,8 +342,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float t1 = m1 / cover;
                     float4 form = float4(lerp(f0.xyz, f1.xyz, t1), 0.0);
                     float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
-                    float3 tau0 = forms[id0 * 3u + 2u].rgb;
-                    float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * 3u + 2u].rgb : tau0, t1);
+                    float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
+                    float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
@@ -315,6 +374,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 ring = float3(0.0, 0.0, 0.0), ctr = float3(0.0, 0.0, 0.0);
                         float r2 = 0.0;
                         bool ok = true;
+                        float3 qa[4];
                         for (int k = 0; k < 8; k++)
                         {
                             float ang = float(k) * 0.7853982;
@@ -326,6 +386,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             r2 += dot(q - p, q - p);
                             if (k % 2 == 0)
                             {
+                                qa[k / 2] = q;
                                 int2 oc = int2(round(float(sc) * float2(cos(ang), sin(ang))));
                                 ctr += rel_at(px + oc, size);
                             }
@@ -336,6 +397,19 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // Height of the ring's mean over the centre along n, scaled to 30 m.
                         float h = dot(n, ring - ctr) * (F.topo.y * F.topo.y) / max(r2, 1.0);
                         conc = ok ? clamp(h / 3.0, -2.0, 2.0) : 0.0;
+                        // Where the measured June cover sets the stand, the 30 m albedo already
+                        // shows the denser north faces: keep only the aspect within the cell (the
+                        // pixel's normal against the plane through the 30 m taps), zero mean over
+                        // it (rule 4, trees-conifer-0018).
+                        if (per_pixel)
+                        {
+                            float3 n30 = cross(qa[2] - qa[0], qa[3] - qa[1]);
+                            float l30 = length(n30);
+                            n30 = l30 > 0.0 ? n30 / l30 : n;
+                            if (dot(n30, n) < 0.0)
+                                n30 = -n30;
+                            ins = ok && l30 > 0.0 ? aspect_within(n, n30, south, lat) : 0.0;
+                        }
                     }
                     float tshift = -F.topo.x * ins + conc;
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
@@ -356,6 +430,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float amp = asfloat(F.off[o].w);
                             float mk = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
+                            // Per-pixel cover already carries the measured pattern above 30 m.
+                            if (per_pixel && F.oct[o].w > uint(F.unmix.w))
+                                mk = 0.0;
                             var_all += amp * amp;
                             var_kept += amp * amp * mk * mk;
                             if (mk > 0.0)
@@ -381,14 +458,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             occ = lerp(occ, fine, keep);
                         }
                     }
-                    occ *= rock;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
-                    if (uint(F.dbg.x) == 10u) occ = occ_mean * rock; // debug: cliffs only
+                    if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
 
                     // Fractions now and at the reference geometry (step 4).
                     float3 v = -p / dist;
-                    float3 l = F.sun.xyz;
                     float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
                     // Reference sun: noon of the albedo composite at this latitude.
                     float z0 = abs(lat - F.refl.x);
@@ -400,15 +475,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
                     float d = F.refl.z;
                     float s0 = (1.0 - d) / mu0;
-                    float sky_n = 0.6 + 0.4 * dot(n, up);
                     float rt0 = s0 * mu0 + d;
 
-                    // Terrain albedo from its shade over its Lambert weights at this normal.
-                    float ndl = max(dot(n, l), 0.0);
-                    float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
-                    float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
-                    float3 c = surface_ldr.Load(int3(px, 0)).rgb;
-                    float3 alb = c / max(den, float3(1e-6, 1e-6, 1e-6));
                     float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
 
                     // Canopy fill (CPU twin: canopy_fill): one bounce off the surrounding stand,
@@ -416,7 +484,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 qg = f0r.kg * s0 * mu0 + f0r.gv * f0r.dg * d + f0r.gv * (1.0 - f0r.dg) * alb;
                     float3 qc = f0r.kc_dir * s0 + f0r.kc_sky * d + f0r.kc_fill * alb;
                     float3 qct = rho_c * qc + tau_c * (f0r.kc_tr * s0); // crowns at the reference, transmission included
-                    float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + F.sky_w.rgb);
+                    float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
 
                     // Ground reflectance solved per channel (step 5), then the radiance (step 6).
                     // Solved over the area-mean occupancy (the albedo is a 500 m mean); the
@@ -429,12 +497,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rg *= kfix;
                     rho_c *= kfix;
                     tau_c *= kfix;
-                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * F.sky_w.rgb * sky_n + fr.gv * (1.0 - fr.dg) * fill;
-                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * F.sky_w.rgb + fr.kc_fill * fill;
+                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
                     float3 lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
                     // Rule 4 at this geometry too (CPU twin: view_mean_factor): the clump-mean
                     // radiance equals the bare terrain's, one factor on ground and crowns.
-                    float3 tgap = F.sun_w.rgb * ndl * vis + F.sky_w.rgb * sky_n;
+                    float3 tgap = F.sun_w.rgb * ndl * vis + sky_k * sky_n;
                     float3 kv = clamp(alb * tgap / max(occ_mean * lin + (1.0 - occ_mean) * rg * tgap, float3(1e-9, 1e-9, 1e-9)), float3(F.limits.z, F.limits.z, F.limits.z), float3(F.limits.w, F.limits.w, F.limits.w));
                     rg *= kv;
                     rho_c *= kv;
@@ -467,7 +535,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
-                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (F.sky_w.rgb * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
                         }
                         else
                         {
@@ -480,12 +548,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe);
                                 lit = 1.0 - hl.hit;
                             }
-                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * F.sky_w.rgb * sky_n + (1.0 - fr.dg) * fill);
+                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
                         }
                         lin = lerp(lin, lp, wc);
                     }
                     float3 lgap = rg * tgap;
                     float3 L = occ * lin + (1.0 - occ) * lgap;
+                    // Cliffs carry no stand: bare terrain there, as without the forest (the
+                    // solved gap ground is the stand's matrix, not rock).
+                    L = lerp(alb * tgap, L, rock);
                     uint mode = uint(F.dbg.x);
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;

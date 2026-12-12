@@ -301,6 +301,11 @@ pub fn add_lighting(graph: &mut FrameGraph, gpu: &GpuContext, desc: &LightingDes
             sun_state = Some(state);
             continue;
         }
+        // lighting-gi-0010: `lighting.sun` writes `light.sky_vis` (far-field sky from the
+        // horizons); the stub would overwrite it.
+        if pass.0.name == "lighting.sky" && desc.sun.is_some_and(|s| s.params.sky_from_horizon) {
+            continue;
+        }
         graph.add_pass(Box::new(pass));
     }
     let sampler = d.create_sampler(&wgpu::SamplerDescriptor {
@@ -333,6 +338,14 @@ impl Lighting {
     /// (call once per frame, before `run_frame`). Panics if the real sun pass is off.
     pub fn write_sun(&self, gpu: &GpuContext, f: &sun::SunFrame) -> sun::CascadePlan {
         self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut().write_frame(gpu, f)
+    }
+
+    /// Gives `lighting.sun` a data page pool for the near-terrain march (lighting-gi-0010);
+    /// the march runs while one is set and `SunParams::near_steps` > 0.
+    pub fn set_height_pool(&self, pool: sun::HeightPool) {
+        let mut s = self.sun.as_ref().expect("LightingDesc::sun is None").borrow_mut();
+        s.height_pool = Some(pool);
+        s.pool_gen += 1;
     }
 
     /// Forgets the cached cascades (camera cut; the next Live frame redraws in full).
