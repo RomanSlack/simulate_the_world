@@ -20,15 +20,16 @@ pub const PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/river_p
 pub const PASS_NAME: &str = "water.rivers";
 pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
-/// Body row of rivers in the shared body table (`WaterBody.kind` 5); lakes use 0..=5.
-pub const RIVER_BODY_ROW: u32 = 16;
+/// Body row of rivers in the shared body table (`WaterBody.kind` 5): the last row
+/// (water-lakes MAX_BODIES - 1), so lake, pond and marsh ids grow from the bottom.
+pub const RIVER_BODY_ROW: u32 = 31;
 /// Snowmelt creek optics: water-lakes' `alpine_tarn` IOP set (Rec.709 bands under the sun),
 /// a stand-in for the canyon creeks until measured (UNVERIFIED; water-rivers-0006, clarity).
 pub const CREEK_RRS: [f32; 3] = [0.000_593, 0.002_597, 0.002_609];
 pub const CREEK_K: [f32; 3] = [0.394_01, 0.110_26, 0.132_43];
 pub const N_WATER: f32 = 1.333;
 /// Foam onset: local dissipation scale v^3 / d (m^2/s^3). First cut, UNMEASURED.
-pub const FOAM_ONSET: f32 = 3.0;
+pub const FOAM_ONSET: f32 = 6.0;
 
 /// `RiverFrame` in shaders/river_surface.slang.
 #[repr(C)]
@@ -178,6 +179,8 @@ struct PassFrameGpu {
     misc: [f32; 4],
     rrs: [f32; 4],
     k: [f32; 4],
+    up_c: [f32; 4],
+    cam_h: [f32; 4],
 }
 
 /// Per-frame inputs.
@@ -321,6 +324,9 @@ impl RiversGpu {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.0);
         let c = f.camera_ecef;
+        let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
+        let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+        let rn = 6_378_137.0 / (1.0 - 0.006_694_379_990_14 * lat.sin().powi(2)).sqrt();
         let u = PassFrameGpu {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             cam: [c.x as f32, c.y as f32, c.z as f32, f.pre_exposure as f32],
@@ -338,6 +344,8 @@ impl RiversGpu {
             ],
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
+            up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
+            cam_h: [hc as f32, 0.0, 0.0, 0.0],
         };
         gpu.queue
             .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));

@@ -1844,6 +1844,7 @@ dependencies = [
  "stw-trees-broadleaf",
  "stw-trees-conifer-stand",
  "stw-water-lakes",
+ "stw-water-rivers",
  "wgpu",
  "winit",
 ]
