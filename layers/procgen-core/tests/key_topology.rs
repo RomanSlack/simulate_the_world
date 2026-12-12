@@ -3,11 +3,11 @@
 //! for levels 31 and 32. Metric: `procgen-core/key_topology_s2_mismatch`.
 
 use s2::cellid::CellID;
-use stw_procgen_core::key::{fold_rot, neighbor_table, FACE_UNITS, ORPHAN_CORNERS};
-use stw_procgen_core::{canonicalize, CellKey, Dir};
+use stw_procgen_core::key::{FACE_UNITS, ORPHAN_CORNERS, fold_rot, neighbor_table};
+use stw_procgen_core::{CellKey, Dir, canonicalize};
 
 mod common;
-use common::{random_key, table_neighbor, Rng};
+use common::{Rng, random_key, table_neighbor};
 
 fn oracle(k: &CellKey) -> CellID {
     let sh = 30 - k.level as u32;
