@@ -10,6 +10,26 @@ The owner wants to explore this direction. Status: **exploration**, not accepted
 
 The owner also expects a large optimization win: a learned pass could replace much of today's expensive hand-built shading.
 
+## The model as the shader (owner clarification, 2026-12-12)
+
+> "Instead of passing the calculations or the state into the shader we pass it into the ML model to output pixels."
+
+Two forms, with different costs and limits:
+
+| Form | Input | Learns | Cannot see | Cost |
+|---|---|---|---|---|
+| Per-pixel neural shader (neural materials, Zeltner et al. 2024) | that pixel's state: position, normal, view and sun direction, cover ids, measured albedo, plus shadow, sky visibility and haze computed as usual | the local appearance function (today's hand-written noise and BRDF stacks) | anything non-local; shadows, occlusion and haze must still be computed and passed in | close to a texture fetch, with tensor cores |
+| Whole-frame image model (Richter et al. 2021) | the screen G-buffer | local look plus screen-space context | off-screen occluders and history; tends to flicker | tens of ms at 1080p today |
+
+The optimization the owner expects lives mainly in the first form. Much of our frame is spent evaluating hand-written procedural stacks per pixel (rock material: 5 noise terms, 0.13 to 0.29 ms on the L40S; grass, bark and soil similar). A tiny network can approximate such a stack for less. Light transport (visibility, shadows, the atmosphere integral, the cloud march) is still computed and fed in as inputs. Clouds, the largest cost, are the reconstruction case (`ai-0001`).
+
+Two ways to train, which can be combined:
+
+1. **Distillation:** train on our own full-quality procedural output. It is rule-safe, and the win is speed.
+2. **Photo fine-tuning:** train on matched photos. The win is realism, and it needs the ADR.
+
+Gate before any of it: `ai-0002`. wgpu does not expose tensor cores, and an MLP per pixel in plain compute shaders may cost more than the stack it replaces. First candidate once that is solved: distill the geology rock material (one stack, a known cost, a 0.20 ms line it exceeds near the camera).
+
 ## Why it is a strong bet
 
 - **Persistence comes from the state, not the network.** Video world models drift because the network is also the memory. In this engine the world is a pure function of (address, seed, measured data) (hard rule 3). Nothing needs to be remembered, so returning to a place shows the same place. A learned renderer here only answers "what does this look like", never "what was here".
