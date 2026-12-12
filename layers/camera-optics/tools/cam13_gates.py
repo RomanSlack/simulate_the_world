@@ -45,6 +45,7 @@ for f in sorted((o / "orbit").glob("shot-*.ppm")):
     space = (a.max(-1) < 3 / 255)
     d = np.abs(a - b) * 255
     res[f.name] = {"mean_abs_code": float(d.mean()), "max_code": float(d.max()), "space_px": float(space.mean()),
-                   "space_max_code_diff": float(d[space].max()) if space.any() else 0.0, "C": {k: (round(x[0], 2), round(y[0], 2)) for (k, x), y in zip(chroma_bands(a).items(), chroma_bands(b).values())}}
+                   "space_max_code_diff": float(d[space].max()) if space.any() else 0.0,
+                   "space_changed_frac": float((d[space].max(-1) > 0.5).mean()) if space.any() else 0.0, "C": {k: (round(x[0], 2), round(y[0], 2)) for (k, x), y in zip(chroma_bands(a).items(), chroma_bands(b).values())}}
     print(f.name, {k: (round(v, 3) if isinstance(v, float) else v) for k, v in res[f.name].items()})
 (o / "gates.json").write_text(json.dumps(res, indent=1))

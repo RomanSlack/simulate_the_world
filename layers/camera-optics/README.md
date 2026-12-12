@@ -266,4 +266,5 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
   - **Deep-shadow chroma reduction, on for every camera response** (`SHADOW_CHROMA` in `pass.rs`, `shadow_chroma` in `optics.slang`, `--no-shadow-chroma`): factors 0.72 / 0.92 / 0.94 / 1 at display L* 5 / 11.5 / 20 / 40, the population's JPEG/DoRF chroma divided by its midtone value. Midtone chroma is unchanged (0.997 to 1.000) and AWB is identical.
   - **Measured lens vignetting** (`CameraObserver::lens_vignetting`, `--lens-vignetting K1,K2,K3`, lensfun `pa` model with r = 1 at the half-diagonal): replaces cos^4; off by default; used for vv014 with the 18-55 VR at 55 mm f/5.6.
   - **vv014 at AOD 0.02:** darkest shade b* -16.8 becomes -14.3 (chroma), then -7.8 (with the lens); photo -2.5. Dark/sky ratio 0.137 becomes 0.122 (photo 0.087).
-  - **Dive:** orbit check passes. Space grain loses chroma (12% of space pixels change by 1 code).
+  - **Dive:** orbit check passes. The first version changed space grain by 1 code in 12% of space pixels; the factor is now held at 1 below display L* 2 (no population data there), and space is bit-identical on every Dive frame.
+  - The 3 GPU tests in `tests/gpu.rs` fail on the pod on main too (no software Vulkan adapter): pod environment, not this change.

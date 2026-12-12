@@ -79,6 +79,8 @@ float srgb_decode(float v)
 // knots (display L*, factor) (5, 0.72), (11.5, 0.92), (20, 0.94), (40, 1).
 float shadow_chroma_factor(float l)
 {
+    if (l < 2.0)
+        return 1.0; // below the population data (pass.rs SHADOW_CHROMA_MIN_L): untouched
     if (l <= 5.0)
         return 0.72;
     if (l <= 11.5)

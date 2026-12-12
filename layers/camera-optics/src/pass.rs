@@ -106,10 +106,17 @@ pub const CAMERA_SATURATION: f32 = 0.984;
 /// Must match `optics.slang`.
 pub const SHADOW_CHROMA: [[f32; 2]; 4] = [[5.0, 0.72], [11.5, 0.92], [20.0, 0.94], [40.0, 1.0]];
 
-/// [`SHADOW_CHROMA`] at display L*: constant below the first knot and above the last,
-/// piecewise linear between.
+/// Below this display L* the factor is 1: the population has no pixels there to measure
+/// (and space, where the darkest pixels are sensor grain, stays unchanged).
+pub const SHADOW_CHROMA_MIN_L: f32 = 2.0;
+
+/// [`SHADOW_CHROMA`] at display L*: 1 below [`SHADOW_CHROMA_MIN_L`], the first knot's
+/// value from there to the first knot, piecewise linear between knots, the last value above.
 pub fn shadow_chroma_factor(l: f32) -> f32 {
     let k = SHADOW_CHROMA;
+    if l < SHADOW_CHROMA_MIN_L {
+        return 1.0;
+    }
     if l <= k[0][0] {
         return k[0][1];
     }
@@ -508,13 +515,15 @@ mod tests {
 
     #[test]
     fn shadow_chroma_leaves_midtones_and_rises_monotonically() {
+        assert_eq!(shadow_chroma_factor(0.0), 1.0);
+        assert_eq!(shadow_chroma_factor(1.99), 1.0);
         assert_eq!(shadow_chroma_factor(2.0), 0.72);
         assert!((shadow_chroma_factor(11.5) - 0.92).abs() < 1e-6);
         for l in [40.0, 55.0, 70.0, 100.0] {
             assert_eq!(shadow_chroma_factor(l), 1.0);
         }
         let mut prev = 0.0;
-        for i in 0..=1000 {
+        for i in 20..=1000 {
             let f = shadow_chroma_factor(i as f32 * 0.1);
             assert!(f >= prev);
             prev = f;
