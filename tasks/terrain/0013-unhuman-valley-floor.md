@@ -2,7 +2,7 @@
 id: terrain-0013
 layer: terrain
 title: Un-human the valley floor lidar around the Valley View standpoint
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0013-unhuman-valley-floor
 claimed_at: 2026-12-11
