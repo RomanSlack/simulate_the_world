@@ -1,0 +1,264 @@
+// trees_broadleaf.draw (layers/trees-broadleaf/src/pass.rs): instanced archetype meshes,
+// bark (opaque) and leaf cards (procedural leaves, alpha tested), into vis.depth and
+// trees_broadleaf.surface: rgb = shade in terrain's shade units (albedo x (S direct + K
+// sky)), a = 1 + the direct share of the shade (the resolve applies light.sun_vis to it).
+// No `continue` or `break` in loops (they hung the L40S, docs/STATUS.md).
+
+struct Frame
+{
+    float4x4 view_proj; // camera-relative ECEF -> clip (rotation + reversed-Z projection)
+    float4 enu_e;       // anchor ENU axes in ECEF
+    float4 enu_n;
+    float4 enu_u;
+    float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
+    float4 sun_w;       // rgb: terrain's direct weight S
+    float4 sky_w;       // rgb: terrain's sky weight K
+    float4 misc;        // x: 1 = debug flat colour
+};
+
+struct Arch
+{
+    float4 crown_c; // xyz: crown ellipsoid centre (archetype m); w: extinction per m
+    float4 crown_r; // xyz: radii; w: species index
+};
+
+struct Spec
+{
+    float4 refl;  // rgb leaf reflectance; w: leaf shape
+    float4 trans; // rgb leaf transmittance; w: leaf length over card edge
+    float4 bark;  // rgb bark albedo; w: furrow depth
+};
+
+[[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
+[[vk::binding(1, 0)]] StructuredBuffer<Arch> archs;
+[[vk::binding(2, 0)]] StructuredBuffer<Spec> specs;
+
+struct VIn
+{
+    [[vk::location(0)]] float3 pos;
+    [[vk::location(1)]] float3 nrm;
+    [[vk::location(2)]] float2 uv;
+    [[vk::location(3)]] uint meta;
+    [[vk::location(4)]] float4 ipos; // xyz: base relative to the camera (ENU m); w: scale
+    [[vk::location(5)]] float2 irot; // cos, sin of the yaw
+    [[vk::location(6)]] uint iseed;
+    [[vk::location(7)]] uint iarch;
+};
+
+struct VOut
+{
+    float4 pos : SV_Position;
+    float3 lp : LP;   // archetype-local position
+    float3 n : NRM;   // ENU normal
+    float2 uv : UV;
+    float3 wp : WP;   // camera-relative ENU position
+    nointerpolation uint meta : META;
+    nointerpolation uint seed : SEED;
+    nointerpolation uint arch : ARCH;
+    nointerpolation float2 rot : ROT;
+};
+
+float3 yaw(float3 v, float2 r)
+{
+    return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z);
+}
+
+[shader("vertex")]
+VOut tree_vs(VIn i)
+{
+    VOut o;
+    float3 w = yaw(i.pos * i.ipos.w, i.irot) + i.ipos.xyz;
+    float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    o.pos = mul(fr.view_proj, float4(e, 1.0));
+    o.lp = i.pos;
+    o.n = yaw(i.nrm, i.irot);
+    o.uv = i.uv;
+    o.wp = w;
+    o.meta = i.meta;
+    o.seed = i.iseed;
+    o.arch = i.iarch;
+    o.rot = i.irot;
+    return o;
+}
+
+uint hash(uint x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float h01(uint x)
+{
+    return float(hash(x) >> 8) * (1.0 / 16777216.0);
+}
+
+// Length of the ray p + t d (t >= 0) inside the crown ellipsoid (archetype units).
+float crown_path(Arch a, float3 p, float3 d)
+{
+    float3 q = (p - a.crown_c.xyz) / a.crown_r.xyz;
+    float3 e = d / a.crown_r.xyz;
+    float A = dot(e, e);
+    float B = 2.0 * dot(q, e);
+    float C = dot(q, q) - 1.0;
+    float disc = B * B - 4.0 * A * C;
+    if (disc <= 0.0)
+        return 0.0;
+    float s = sqrt(disc);
+    float t1 = (-B - s) / (2.0 * A);
+    float t2 = (-B + s) / (2.0 * A);
+    return max(max(t2, 0.0) - max(t1, 0.0), 0.0);
+}
+
+// Half width of a leaf blade (in leaf lengths) at x in [0, 1] from base to tip.
+float blade(uint shape, float x)
+{
+    float s = sin(3.14159265 * saturate(x));
+    if (shape == 0u) // deltoid
+        return 0.48 * pow(saturate(1.0 - x), 0.85) * sqrt(saturate(x * 5.0));
+    if (shape == 1u) // lance
+        return 0.13 * pow(s, 0.7);
+    if (shape == 2u) // ovate leaflet
+        return 0.26 * pow(s, 0.6) * (1.1 - 0.3 * x);
+    // lobed (oak): rounded lobes along the margin
+    return 0.32 * pow(s, 0.6) * (0.62 + 0.38 * cos(x * 5.0 * 6.2831853));
+}
+
+// Leaf coverage of a card at uv: leaves on a jittered grid, each a blade around a
+// random axis. Returns (alpha, leaf id, along the blade, across the blade).
+float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
+{
+    // Grid so that one leaf per cell covers about half the card.
+    float lg = shape == 1u ? 1.9 : 1.35;
+    float g = clamp(round(lg / len), 2.0, 24.0);
+    float2 cell = floor(uv * g);
+    float best = 0.0;
+    float id = 0.0;
+    float bx = 0.0;
+    float by = 0.0;
+    for (int dy = -1; dy <= 1; dy++)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            float2 c = cell + float2(float(dx), float(dy));
+            if (all(c >= 0.0) && all(c < g))
+            {
+                uint hc = hash(card ^ hash(uint(c.x) + 97u * uint(c.y) + 7u));
+                float2 ctr = (c + 0.5 + (float2(h01(hc), h01(hc + 1u)) - 0.5) * 0.6) / g;
+                float ang = (h01(hc + 2u) - 0.5) * 2.4;
+                float2 ax = float2(sin(ang), cos(ang));
+                float L = len * (0.8 + 0.4 * h01(hc + 3u));
+                float2 q = uv - ctr;
+                float x = dot(q, ax) / L + 0.5;
+                float y = (q.x * ax.y - q.y * ax.x) / L;
+                float w = blade(shape, x);
+                float inside = (x >= 0.0 && x <= 1.0) ? 1.0 : 0.0;
+                // signed distance across the blade, in uv units
+                float sd = (abs(y) - w) * L;
+                float a = inside * saturate(0.5 - sd / max(fw, 1e-4));
+                if (a > best)
+                {
+                    best = a;
+                    id = float(hc & 0xffffu);
+                    bx = x;
+                    by = y / max(w, 1e-3);
+                }
+            }
+        }
+    }
+    return float4(best, id, bx, by);
+}
+
+struct FsOut
+{
+    float4 shade : SV_Target0;
+};
+
+FsOut pack(float3 direct, float3 sky)
+{
+    FsOut o;
+    float3 t = direct + sky;
+    float ld = dot(direct, float3(0.25, 0.6, 0.15));
+    float lt = max(dot(t, float3(0.25, 0.6, 0.15)), 1e-8);
+    o.shade = float4(t, 1.0 + saturate(ld / lt));
+    return o;
+}
+
+[shader("fragment")]
+FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
+{
+    Arch a = archs[i.arch];
+    Spec s = specs[uint(a.crown_r.w)];
+    uint shape = uint(s.refl.w);
+    float fw = max(length(fwidth(i.uv)), 1e-5);
+    float4 m = leaf_mask(i.uv, i.meta, shape, s.trans.w, fw);
+    // Prefilter (ADR 0010): once a leaf is under about a pixel the card's coverage
+    // becomes a soft round clump of the same mean, instead of aliasing leaf by leaf.
+    float fade = smoothstep(0.35, 1.2, fw / s.trans.w);
+    float blob = saturate(0.5 - (length(i.uv - 0.5) - 0.40) / max(fw, 0.02));
+    float alpha = lerp(m.x, blob, fade);
+    if (alpha < 0.5)
+        discard;
+
+    uint leaf = hash(uint(m.y) ^ i.meta);
+    float3 nc = normalize(front ? i.n : -i.n);       // card side facing the viewer
+    float3 jit = float3(h01(leaf), h01(leaf + 5u), h01(leaf + 9u)) - 0.5;
+    float3 nl = normalize(nc + jit * 0.9 * (1.0 - fade));
+    // Crown normal (ellipsoid gradient), so the crown shades as a volume.
+    float3 g = (i.lp - a.crown_c.xyz) / (a.crown_r.xyz * a.crown_r.xyz);
+    float3 ncr = yaw(normalize(g), i.rot);
+    float3 n = normalize(lerp(nl, ncr, 0.5));
+    // Sun and up in archetype space for the crown path.
+    float2 inv = float2(i.rot.x, -i.rot.y);
+    float3 sl = yaw(fr.sun.xyz, inv);
+    float k = a.crown_c.w;
+    float tsun = exp(-k * crown_path(a, i.lp, sl));
+    float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
+    float ao = 0.25 + 0.75 * tup;
+
+    // Colour: per tree, per card and per leaf variation; a lighter midrib.
+    float vt = 0.85 + 0.3 * h01(i.seed);
+    float vl = 0.8 + 0.4 * h01(leaf + 13u);
+    float yel = (h01(leaf + 21u) - 0.5) * 0.25;
+    float3 refl = s.refl.rgb * vt * vl * float3(1.0 + yel, 1.0 + 0.3 * yel, 1.0 - yel);
+    float rib = (1.0 - fade) * (1.0 - smoothstep(0.03, 0.09, abs(m.w))) * step(0.08, m.z);
+    refl *= 1.0 + 0.25 * rib;
+    float3 trans = s.trans.rgb * vt * vl;
+    float3 l = fr.sun.xyz;
+    float3 direct = fr.sun_w.rgb * tsun * (refl * max(dot(n, l), 0.0) + trans * max(-dot(nc, l), 0.0));
+    float3 sky = fr.sky_w.rgb * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) * ao;
+    return pack(direct, sky);
+}
+
+[shader("fragment")]
+FsOut bark_fs(VOut i)
+{
+    Arch a = archs[i.arch];
+    Spec s = specs[uint(a.crown_r.w)];
+    float r = max(float(i.meta) * 0.001, 0.002);
+    // Furrows: plates between vertical fissures about 6 cm apart, wandering along the stem.
+    float nr = max(round(6.2831853 * r / 0.06), 3.0);
+    float u = i.uv.x * nr + 0.25 * sin(i.uv.y * 2.1 + i.uv.x * 7.0) + 0.12 * sin(i.uv.y * 5.3);
+    float f = frac(u);
+    float plate = smoothstep(0.0, 0.3, f) * smoothstep(1.0, 0.7, f);
+    float fw = length(fwidth(float2(u, i.uv.y)));
+    float fade = saturate(fw * 2.0 - 0.5);
+    float depth = s.bark.w;
+    float mult = lerp(lerp(1.0 - 0.55 * depth, 1.0 + 0.1 * depth, plate), 1.0 - 0.17 * depth, fade);
+    float3 alb = s.bark.rgb * mult * (0.9 + 0.2 * h01(i.seed + 3u));
+    // Micro-relief: plates tilt the normal across the fissure.
+    float3 n = normalize(i.n);
+    float3 t = normalize(cross(float3(0.0, 0.0, 1.0), n) + 1e-4);
+    n = normalize(n + t * (1.0 - fade) * depth * 0.6 * cos(f * 6.2831853));
+    float2 inv = float2(i.rot.x, -i.rot.y);
+    float3 sl = yaw(fr.sun.xyz, inv);
+    float k = a.crown_c.w;
+    float tsun = exp(-k * crown_path(a, i.lp, sl));
+    float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
+    float3 direct = fr.sun_w.rgb * alb * max(dot(n, fr.sun.xyz), 0.0) * tsun;
+    float3 sky = fr.sky_w.rgb * alb * (0.6 + 0.4 * n.z) * (0.3 + 0.7 * tup);
+    return pack(direct, sky);
+}

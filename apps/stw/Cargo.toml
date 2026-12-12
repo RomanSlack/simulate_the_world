@@ -40,6 +40,9 @@ stw-terrain-micro = { path = "../../layers/terrain-micro" }
 stw-snow-ice = { path = "../../layers/snow-ice" }
 # Surface detail (materials-0002 spike, ADR 0018), behind --materials.
 stw-materials = { path = "../../layers/materials" }
+# Broadleaf trees placed by ecology (trees-broadleaf-0001), behind --trees.
+stw-trees-broadleaf = { path = "../../layers/trees-broadleaf" }
+stw-ecology = { path = "../../layers/ecology" }
 
 [lints]
 workspace = true

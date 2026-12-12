@@ -136,6 +136,8 @@ pub struct ResolveParams {
     pub micro: [f32; 4],
     /// x: 1 mixes `snow_ice.surface` over terrain's shade (`--snow`, snow-ice-0001).
     pub snow: [f32; 4],
+    /// x: 1 shades `trees_broadleaf.surface` where a tree was drawn (`--trees`).
+    pub trees: [f32; 4],
 }
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
@@ -162,12 +164,14 @@ pub struct SurfaceResolve {
     snow: bool,
     /// None: the materials textures come from the graph (`--materials`).
     mat_stand_in: Option<wgpu::TextureView>,
+    /// `--trees`: `trees_broadleaf.surface` comes from the graph (else the stand-in).
+    trees: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool) -> Self {
-        let stand_in = (!micro || !snow).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -181,13 +185,14 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials),
+            reads: resolve_reads(micro, snow, materials, trees),
+            trees,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
-fn resolve_reads(micro: bool, snow: bool, materials: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -197,6 +202,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool) -> &'static [Resource
     }
     if materials {
         v.extend([stw_materials::ALBEDO, stw_materials::NORMAL]);
+    }
+    if trees {
+        v.push(stw_trees_broadleaf::SURFACE);
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -229,6 +237,10 @@ impl Pass for SurfaceResolve {
                 Some(v) => (v, v),
                 None => (r.view(stw_materials::ALBEDO), r.view(stw_materials::NORMAL)),
             };
+            let tr = match (self.trees, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_trees_broadleaf::SURFACE),
+            };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -242,6 +254,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(sn) },
                     wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(ma) },
                     wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(mn) },
+                    wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

@@ -20,6 +20,7 @@ members = [
     "layers/snow-ice",
     "layers/terrain",
     "layers/terrain-micro",
+    "layers/trees-broadleaf",
     "layers/trees-conifer",
     "layers/world-state",
     "apps/stw",

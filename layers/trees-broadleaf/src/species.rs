@@ -1,0 +1,262 @@
+//! Species of the broadleaf layer: form and optics, with sources.
+//!
+//! Heights, crown proportions and leaf shapes are from the USDA Silvics of North America
+//! (Burns and Honkala 1990, vol. 2: Hardwoods) and the USDA PLANTS fact sheets for each
+//! species; Wasatch Front values are the lower half of the published ranges (semi-arid,
+//! valley floor). Leaf optics are estimates from leaf spectra of temperate broadleaves
+//! (LOPEX93, Hosgood et al. 1994; PROSPECT-5 runs at Cab 35 to 50 ug cm^-2): at the
+//! render channels 630 / 550 / 445 nm (ADR 0016) a summer leaf reflects about
+//! 0.05 / 0.12 / 0.04 and transmits about 0.04 / 0.10 / 0.02. Species differences
+//! (yellow-green cottonwood, glaucous willow, dark glossy oak) are judged from field
+//! guide descriptions and are PLACEHOLDERS until measured spectra or reference photos fit
+//! them (trees-broadleaf README, Metrics).
+
+/// Leaf blade shape drawn on the leaf cards (shader `leaf_mask`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum LeafShape {
+    /// Broad triangular (deltoid) blade: Fremont cottonwood.
+    Deltoid = 0,
+    /// Narrow lance blade: narrowleaf cottonwood, willow.
+    Lance = 1,
+    /// Ovate leaflets of a pinnate leaf: box elder.
+    Leaflet = 2,
+    /// Deeply lobed blade: Gambel oak.
+    Lobed = 3,
+}
+
+/// One species' growth form and optics.
+#[derive(Clone, Copy, Debug)]
+pub struct Species {
+    pub name: &'static str,
+    /// USDA PLANTS symbol.
+    pub symbol: &'static str,
+    /// Mature height range on the valley floor (m).
+    pub height_m: (f32, f32),
+    /// Crown width over tree height.
+    pub crown_w_over_h: f32,
+    /// Height of the crown base (lowest live foliage) over tree height.
+    pub crown_base: f32,
+    /// Exponent of the crown envelope's vertical profile: 2 is an ellipsoid, higher is
+    /// flatter topped and fuller sided.
+    pub crown_top_exp: f32,
+    /// Height of the first fork over tree height.
+    pub fork: f32,
+    /// Stems from the ground (min, max): multi-stemmed willow and box elder.
+    pub stems: (u32, u32),
+    /// Scaffold limbs at the fork (min, max).
+    pub scaffolds: (u32, u32),
+    /// Scaffold angle from vertical (deg).
+    pub scaffold_deg: f32,
+    /// Child branch angle from its parent (deg).
+    pub child_deg: f32,
+    /// Children per branch at each level.
+    pub children: u32,
+    /// Branching levels below the scaffolds.
+    pub levels: u32,
+    /// Bend of branch tips per metre (positive droops, negative turns up).
+    pub droop: f32,
+    /// Trunk diameter at breast height over tree height.
+    pub dbh_over_h: f32,
+    /// Leaf area index of the crown (leaf area over crown projected area).
+    pub crown_lai: f32,
+    /// Leaf card edge (m) at the reference height.
+    pub card_m: f32,
+    pub leaf: LeafShape,
+    /// Leaf length over the card edge.
+    pub leaf_len: f32,
+    /// Leaf reflectance and transmittance, render channels (630, 550, 445 nm), linear.
+    pub leaf_refl: [f32; 3],
+    pub leaf_trans: [f32; 3],
+    /// Bark albedo, linear.
+    pub bark: [f32; 3],
+    /// Depth of the bark furrows (0 smooth, 1 deeply furrowed).
+    pub furrow: f32,
+}
+
+impl Species {
+    /// Crown radius (m) of a tree `h` metres tall.
+    pub fn crown_radius(&self, h: f32) -> f32 {
+        0.5 * self.crown_w_over_h * h
+    }
+
+    /// Mean crown projected area (m^2) over the height range (uniform heights).
+    pub fn mean_crown_area(&self) -> f32 {
+        let (a, b) = self.height_m;
+        // E[(k h)^2] for h uniform on [a, b].
+        let k = 0.5 * self.crown_w_over_h;
+        std::f32::consts::PI * k * k * (a * a + a * b + b * b) / 3.0
+    }
+}
+
+/// Species ids (index into [`SPECIES`]).
+pub const FREMONT_COTTONWOOD: u8 = 0;
+pub const NARROWLEAF_COTTONWOOD: u8 = 1;
+pub const BOX_ELDER: u8 = 2;
+pub const PEACHLEAF_WILLOW: u8 = 3;
+pub const GAMBEL_OAK: u8 = 4;
+
+pub const SPECIES: [Species; 5] = [
+    // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft), broad open flat-topped crown,
+    // a short massive trunk forking low into a few spreading limbs; deltoid coarse-toothed
+    // leaves 5 to 7 cm, bright yellow-green, glossy; bark thick, deeply furrowed, grey.
+    Species {
+        name: "Fremont cottonwood",
+        symbol: "POFR2",
+        height_m: (12.0, 22.0),
+        crown_w_over_h: 0.95,
+        crown_base: 0.25,
+        crown_top_exp: 3.0,
+        fork: 0.22,
+        stems: (1, 1),
+        scaffolds: (2, 4),
+        scaffold_deg: 38.0,
+        child_deg: 42.0,
+        children: 4,
+        levels: 3,
+        droop: 0.025,
+        dbh_over_h: 0.055,
+        crown_lai: 2.6,
+        card_m: 0.75,
+        leaf: LeafShape::Deltoid,
+        leaf_len: 0.16,
+        leaf_refl: [0.075, 0.150, 0.040],
+        leaf_trans: [0.050, 0.120, 0.020],
+        bark: [0.21, 0.19, 0.16],
+        furrow: 1.0,
+    },
+    // Populus angustifolia: 10 to 18 m, narrow crown of slender ascending branches;
+    // lanceolate leaves 5 to 10 cm x 1 to 2.5 cm, yellow-green; bark smooth grey-green,
+    // furrowed at the base only.
+    Species {
+        name: "narrowleaf cottonwood",
+        symbol: "POAN3",
+        height_m: (10.0, 17.0),
+        crown_w_over_h: 0.55,
+        crown_base: 0.3,
+        crown_top_exp: 2.0,
+        fork: 0.35,
+        stems: (1, 1),
+        scaffolds: (3, 5),
+        scaffold_deg: 24.0,
+        child_deg: 35.0,
+        children: 4,
+        levels: 3,
+        droop: -0.01,
+        dbh_over_h: 0.035,
+        crown_lai: 2.4,
+        card_m: 0.6,
+        leaf: LeafShape::Lance,
+        leaf_len: 0.17,
+        leaf_refl: [0.060, 0.125, 0.035],
+        leaf_trans: [0.045, 0.110, 0.020],
+        bark: [0.26, 0.26, 0.22],
+        furrow: 0.35,
+    },
+    // Acer negundo: 8 to 15 m, short trunk often divided near the ground, broad irregular
+    // rounded crown; pinnate leaves of 3 to 7 ovate leaflets, light green; bark light
+    // grey-brown, shallow furrows.
+    Species {
+        name: "box elder",
+        symbol: "ACNE2",
+        height_m: (7.0, 13.0),
+        crown_w_over_h: 0.9,
+        crown_base: 0.2,
+        crown_top_exp: 2.2,
+        fork: 0.15,
+        stems: (1, 3),
+        scaffolds: (2, 4),
+        scaffold_deg: 42.0,
+        child_deg: 45.0,
+        children: 4,
+        levels: 3,
+        droop: 0.03,
+        dbh_over_h: 0.04,
+        crown_lai: 3.0,
+        card_m: 0.55,
+        leaf: LeafShape::Leaflet,
+        leaf_len: 0.15,
+        leaf_refl: [0.075, 0.145, 0.045],
+        leaf_trans: [0.055, 0.130, 0.025],
+        bark: [0.22, 0.20, 0.16],
+        furrow: 0.5,
+    },
+    // Salix amygdaloides: 6 to 12 m, one to several leaning trunks, irregular rounded
+    // crown with drooping twigs; lanceolate leaves 5 to 12 cm, yellow-green above, pale
+    // glaucous below; bark brown-grey, furrowed.
+    Species {
+        name: "peachleaf willow",
+        symbol: "SAAM2",
+        height_m: (6.0, 11.0),
+        crown_w_over_h: 0.85,
+        crown_base: 0.2,
+        crown_top_exp: 2.0,
+        fork: 0.12,
+        stems: (2, 4),
+        scaffolds: (2, 3),
+        scaffold_deg: 30.0,
+        child_deg: 38.0,
+        children: 4,
+        levels: 3,
+        droop: 0.06,
+        dbh_over_h: 0.035,
+        crown_lai: 2.6,
+        card_m: 0.55,
+        leaf: LeafShape::Lance,
+        leaf_len: 0.2,
+        leaf_refl: [0.080, 0.125, 0.060],
+        leaf_trans: [0.050, 0.100, 0.030],
+        bark: [0.17, 0.14, 0.11],
+        furrow: 0.8,
+    },
+    // Quercus gambelii on the Wasatch Front: 3 to 7 m clonal stems (to 10 m), crooked
+    // trunks, dense rounded crowns; deeply lobed leaves 7 to 15 cm, dark glossy green;
+    // bark grey, rough and scaly.
+    Species {
+        name: "Gambel oak",
+        symbol: "QUGA",
+        height_m: (3.0, 7.0),
+        crown_w_over_h: 0.8,
+        crown_base: 0.25,
+        crown_top_exp: 2.0,
+        fork: 0.3,
+        stems: (1, 2),
+        scaffolds: (2, 4),
+        scaffold_deg: 40.0,
+        child_deg: 45.0,
+        children: 4,
+        levels: 2,
+        droop: 0.0,
+        dbh_over_h: 0.035,
+        crown_lai: 3.2,
+        card_m: 0.45,
+        leaf: LeafShape::Lobed,
+        leaf_len: 0.24,
+        leaf_refl: [0.045, 0.095, 0.030],
+        leaf_trans: [0.030, 0.080, 0.015],
+        bark: [0.20, 0.19, 0.17],
+        furrow: 0.6,
+    },
+];
+
+/// Broadleaf species weights (per mille) of the ecology communities this layer draws trees
+/// in, by community name. ecology's composition table lists only genera for riparian
+/// trees (POPUL, SALIX, ALNUS, ACER), so the riparian split is a PLACEHOLDER from the
+/// Utah riparian community types (Padgett, Youngblood and Winward 1989, Riparian
+/// community type classification of Utah and southeastern Idaho, USDA FS R4-Ecol-89-01:
+/// Fremont and narrowleaf cottonwood types on low valley streams with box elder and
+/// willow), until ecology publishes species weights (ecology-0006).
+pub fn community_species(name: &str) -> Option<&'static [(u8, u32)]> {
+    const RIPARIAN: &[(u8, u32)] = &[(FREMONT_COTTONWOOD, 350), (NARROWLEAF_COTTONWOOD, 200), (BOX_ELDER, 250), (PEACHLEAF_WILLOW, 200)];
+    // FIA plots in the Gambel oak BpS: Quercus gambelii is 100% of tree density and basal
+    // area (layers/ecology/data/composition.csv, fia_trees).
+    const OAK: &[(u8, u32)] = &[(GAMBEL_OAK, 1000)];
+    // Subalpine riparian (above about 2,500 m) is willow, alder and spruce: not drawn here.
+    if name.contains("Riparian") && !name.contains("Subalpine") {
+        Some(RIPARIAN)
+    } else if name.contains("Gambel Oak") {
+        Some(OAK)
+    } else {
+        None
+    }
+}

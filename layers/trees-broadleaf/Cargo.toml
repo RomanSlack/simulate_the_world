@@ -1,0 +1,22 @@
+[package]
+name = "stw-trees-broadleaf"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Broadleaf trees: riparian cottonwoods, box elder, willow and Gambel oak, placed by ecology, grown procedurally, drawn live"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-procgen-core = { path = "../procgen-core" }
+stw-planet-shape = { path = "../planet-shape" }
+stw-ecology = { path = "../ecology" }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+pollster.workspace = true

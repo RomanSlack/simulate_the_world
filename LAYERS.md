@@ -69,7 +69,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 | [ ] | `grass` | Bunchgrasses, alpine grass, sedges, individual blades | B2-B6 | yes | M0 |
 | [ ] | `shrubs` | Sagebrush, rabbitbrush, Gambel oak thickets | B2-B5 | yes | M0 |
 | [x] | `trees-conifer` | Subalpine fir, Engelmann spruce, Douglas fir, limber pine, white fir; juniper later | B1-B6 | yes | M1 |
-| [ ] | `trees-broadleaf` | Aspen, cottonwood, bigtooth maple, box elder | B1-B5 | | M0 |
+| [x] | `trees-broadleaf` | Fremont and narrowleaf cottonwood, box elder, peachleaf willow, Gambel oak (aspen, bigtooth maple later) | B3-B5 | yes | M1 |
 | [ ] | `flowers` | Wildflowers and forbs, petals to pollen | B3-B6 | yes | M0 |
 | [ ] | `ground-litter` | Fallen leaves, needles, twigs, dead grass | B3-B5 | | M0 |
 | [ ] | `moss-lichen` | Lichen on rock, moss, biological soil crust | B4-B6 | | M0 |
