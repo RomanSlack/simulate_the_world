@@ -54,6 +54,8 @@ struct LakeGpu {
     rrs: [f32; 4],
     k: [f32; 4],
     bed: [f32; 4],
+    /// (east, north m/s: the 10 m wind vector, toward), surfactant 0..1, slope variance factor
+    wind: [f32; 4],
 }
 
 /// Per-frame inputs.
@@ -72,8 +74,8 @@ pub struct LakeFrameInput {
     pub month: u32,
     /// Seconds of world time (waves and gusts move with it; reduced mod 2,048 s here).
     pub time_s: f64,
-    /// 10 m wind (east, north), m/s.
-    pub wind10: [f32; 2],
+    /// World UTC hour of day (fractional): picks the hour in the wind climatology.
+    pub utc_hour: f64,
 }
 
 struct Shared {
@@ -99,6 +101,9 @@ pub struct Lakes {
     shared: Rc<Shared>,
     pub region: Region,
     cov_mips: u32,
+    fetch_med: Vec<[f32; crate::FETCH_DIRS]>,
+    /// (month, tenth of an hour) the body table was last written for.
+    rows_key: std::cell::Cell<(u32, i64)>,
 }
 
 /// Dominant-body mip chain: each parent texel takes the most frequent non-zero id of its
@@ -211,7 +216,56 @@ fn bottom_albedo(set: &str) -> [f32; 3] {
     }
 }
 
-fn body_rows(bodies: &[LakeBody], month: u32) -> Result<Vec<LakeGpu>, String> {
+/// Median fetch (m) per body and fetch direction (wind blowing toward azimuth 22.5 deg x d),
+/// over the body's half-resolution fetch texels: the fetch the body's slope variance uses.
+fn fetch_medians(r: &Region) -> Vec<[f32; crate::FETCH_DIRS]> {
+    let mut per: Vec<Vec<[u16; crate::FETCH_DIRS]>> = vec![Vec::new(); MAX_BODIES];
+    for y in 0..r.fetch_rows {
+        for x in 0..r.fetch_cols {
+            let id = r.body[(2 * y).min(r.rows - 1) * r.cols + (2 * x).min(r.cols - 1)] as usize;
+            if id == 0 || id >= MAX_BODIES {
+                continue;
+            }
+            let base = (y * r.fetch_cols + x) * crate::FETCH_DIRS;
+            let mut f = [0u16; crate::FETCH_DIRS];
+            f.copy_from_slice(&r.fetch[base..base + crate::FETCH_DIRS]);
+            per[id].push(f);
+        }
+    }
+    per.into_iter()
+        .map(|mut v| {
+            let mut out = [0.0f32; crate::FETCH_DIRS];
+            if v.is_empty() {
+                return out;
+            }
+            for (d, o) in out.iter_mut().enumerate() {
+                let mid = v.len() / 2;
+                v.select_nth_unstable_by_key(mid, |f| f[d]);
+                *o = v[mid][d] as f32 * crate::FETCH_UNIT_M as f32;
+            }
+            out
+        })
+        .collect()
+}
+
+/// Wind per body for the world hour: the climatology (or STW_LAKES_WIND="E,N", m/s, for
+/// scoring), its fetch along the wind, and the fetch-limited slope variance factor.
+fn body_wind(b: &LakeBody, utc_hour: f64, fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
+    let envf = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+    let ov: Vec<f64> = std::env::var("STW_LAKES_WIND").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
+    let (e, n) = if ov.len() == 2 {
+        (ov[0], ov[1])
+    } else {
+        let (sp, to) = crate::wind::june_wind(crate::wind::lake_key(b), utc_hour);
+        (sp * to.sin(), sp * to.cos())
+    };
+    let sp = e.hypot(n);
+    let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
+    let factor = crate::wind::fetch_factor(sp, fetch[d].max(1.0) as f64) * envf("STW_LAKES_MSS_SCALE").unwrap_or(1.0);
+    [e as f32, n as f32, envf("STW_LAKES_SURFACTANT").unwrap_or(0.0) as f32, factor as f32]
+}
+
+fn body_rows(bodies: &[LakeBody], month: u32, utc_hour: f64, fetch: &[[f32; crate::FETCH_DIRS]]) -> Result<Vec<LakeGpu>, String> {
     let mut rows = vec![LakeGpu::zeroed(); MAX_BODIES];
     for b in bodies {
         let (rrs, k) = crate::band_optics(&b.iop_set)?;
@@ -223,6 +277,7 @@ fn body_rows(bodies: &[LakeBody], month: u32) -> Result<Vec<LakeGpu>, String> {
             rrs: [rrs[0], rrs[1], rrs[2], b.n_water],
             k: [k[0], k[1], k[2], b.max_depth_m],
             bed: [b.bed_slope, alb[0], alb[1], alb[2]],
+            wind: body_wind(b, utc_hour, &fetch[b.id as usize]),
         };
     }
     Ok(rows)
@@ -304,7 +359,12 @@ impl Lakes {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&body_rows(&region.bodies, region.month)?));
+        let fetch_med = fetch_medians(&region);
+        for b in &region.bodies {
+            let w = body_wind(b, 18.0, &fetch_med[b.id as usize]);
+            eprintln!("stw: lake {} wind at 18 UTC {:.1} m/s ({}), slope variance factor {:.3}", b.name, w[0].hypot(w[1]), crate::wind::lake_key(b), w[3]);
+        }
+        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&body_rows(&region.bodies, region.month, 18.0, &fetch_med)?));
         let (w, h) = (region.cols, region.rows);
         let body_tex = upload(gpu, "water_lakes.body", wgpu::TextureFormat::R8Uint, 1, &body_mips(w, h, &region.body));
         let rg: Vec<u8> = region
@@ -338,7 +398,7 @@ impl Lakes {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips })
+        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)) })
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
@@ -370,11 +430,7 @@ impl Lakes {
             u.grid = [g.north as f32, g.west as f32, (1.0 / g.step_deg) as f32, g.cols as f32];
             u.grid_size = [g.rows as f32, 0.0, 0.0, 0.0];
         }
-        // STW_LAKES_WIND="E,N" (m/s) overrides the caller's wind: for colour scoring
-        // (tools/colour_render.py) until real wind arrives (water-lakes-0005).
-        let w: Vec<f32> = std::env::var("STW_LAKES_WIND").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
-        let wind = if w.len() == 2 { [w[0], w[1]] } else { f.wind10 };
-        u.wind = [wind[0], wind[1], 0.0, GUST_AMPLITUDE];
+        u.wind = [0.0, 0.0, 0.0, GUST_AMPLITUDE]; // per-body wind lives in the body table
         // Debug views: STW_LAKES_DEBUG=1 water fraction in magenta; =2 the water painted as a
         // Lambertian surface of reflectance pi x STW_LAKES_REF="R,G,B[,scale]" (Rrs, 1/sr)
         // under the same irradiance, for scoring the render against satellite colour
@@ -389,11 +445,14 @@ impl Lakes {
         let s = f.sun_dir;
         u.sun = [s.x as f32, s.y as f32, s.z as f32, f.sun_vis as u32 as f32];
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
-        if f.month != r.month {
-            // Level anomaly for the world month (the coverage raster stays the build's).
-            if let Ok(rows) = body_rows(&r.bodies, f.month) {
+        // Body table: level anomaly for the world month (the coverage raster stays the
+        // build's) and wind for the world hour, rewritten every 6 minutes of world time.
+        let key = (f.month, (f.utc_hour.rem_euclid(24.0) * 10.0).floor() as i64);
+        if key != self.rows_key.get() {
+            if let Ok(rows) = body_rows(&r.bodies, f.month, f.utc_hour, &self.fetch_med) {
                 gpu.queue.write_buffer(&self.shared.bodies, 0, bytemuck::cast_slice(&rows));
             }
+            self.rows_key.set(key);
         }
     }
 }

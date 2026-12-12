@@ -30,7 +30,7 @@ struct LakeFrame
     float4 region_size;     // (cols, rows, coverage mips, shore unit m)
     float4 grid;            // level grid: (north deg, west deg, cells per deg, cols)
     float4 grid_size;       // (rows, debug 2 reference Rrs R, G, B)
-    float4 wind;            // (east m/s, north m/s, surfactant, gust amplitude)
+    float4 wind;            // (0, 0, 0, gust amplitude): the wind is per body (LakeGpu.wind)
     float4 fine;            // (footprint m where the per-pixel test is full, where coverage is full, debug view 0/1/2, 0)
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
 };
@@ -41,6 +41,7 @@ struct LakeGpu
     float4 rrs;    // rgb: deep band Rrs (1/sr); w: n_water
     float4 k;      // rgb: band a + bb (1/m); w: max synthesized depth (m)
     float4 bed;    // x: synthesized bed slope; yzw: bottom albedo
+    float4 wind;   // xy: 10 m wind (east, north, m/s, toward); z: surfactant; w: fetch-limited slope variance factor
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<LakeFrame> lf;
@@ -167,11 +168,14 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 v = float3(dot(vw, east), dot(vw, north), max(dot(vw, n), 1e-4));
     float3 l = float3(dot(lw, east), dot(lw, north), dot(lw, n));
 
-    // Slope variance: Cox-Munk for the frame wind, zero-mean gust patches advected by the
-    // wind, each octave faded out below 2 px per wavelength.
-    float3 s2 = slope_variance_total(lf.wind.xy, lf.wind.z);
+    // Slope variance: Cox-Munk for the body's wind (June climatology at the world hour) times
+    // the fetch-limited factor, zero-mean gust patches advected by the wind, each octave
+    // faded out below 2 px per wavelength.
+    float4 bw = b.wind;
+    float3 s2 = slope_variance_total(bw.xy, bw.z);
+    s2.xy *= bw.w;
     float3 q = lf.anchor_rel.xyz + rel;
-    float2 xy = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz)) - lf.wind.xy * lf.anchor_rel.w;
+    float2 xy = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz)) - bw.xy * lf.anchor_rel.w;
     float g = 0.0;
     float lam = 240.0;
     [ForceUnroll]

@@ -152,11 +152,6 @@ pub struct EngineDesc {
     pub lakes: Option<u32>,
 }
 
-/// 10 m wind over the lakes (east, north; m/s) until the ERA5 ocean snapshot or `wind`
-/// supplies it: 4 m/s from the north-west, a summer-afternoon lake breeze (placeholder,
-/// water-lakes README Decision 3).
-pub const LAKE_WIND10: [f32; 2] = [2.83, -2.83];
-
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
 /// (the per-pixel level still takes the world month's anomaly). `None` with a notice when
 /// nothing is built (`water-build`).
@@ -1179,7 +1174,7 @@ impl Engine {
                     pre_exposure: pre,
                     month: self.utc.1,
                     time_s: self.water_time_s,
-                    wind10: LAKE_WIND10,
+                    utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
                 },
             );
         }

@@ -298,10 +298,9 @@ impl Lakes {
     }
 }
 
-/// Band optics of an IOP set: deep-water band Rrs (1/sr, Rec.709 channels under the TSIS
-/// sun, signed) and attenuation-matched band k = a + bb (1/m), integrated exactly as
-/// `stw_ocean::bio::band_upwelling` does for the ocean, from the spectra in
-/// `iop_spectra.json` (`tools/iop_spectra.py`). Outside 400 to 720 nm the end values hold.
+/// Band optics of an IOP set as engine R, G, B: deep-water Rrs (1/sr) and k = a + bb (1/m)
+/// averaged over Landsat OLI bands B4, B3, B2 (water-lakes-0009; ADR 0034 discusses the
+/// convention), precomputed in `iop_spectra.json` by `tools/iop_spectra.py`.
 pub fn band_optics(set: &str) -> Result<([f32; 3], [f32; 3]), String> {
     let j: serde_json::Value = serde_json::from_str(include_str!("../iop_spectra.json")).map_err(|e| e.to_string())?;
     let s = &j["sets"][set];
@@ -311,4 +310,67 @@ pub fn band_optics(set: &str) -> Result<([f32; 3], [f32; 3]), String> {
     let (rrs, k) = (vec("rrs_rgb_oli")?, vec("k_rgb_oli")?);
     let three = |v: Vec<f64>| -> Result<[f32; 3], String> { Ok(<[f64; 3]>::try_from(v).map_err(|_| format!("iop set {set}: not 3 channels"))?.map(|x| x as f32)) };
     Ok((three(rrs)?, three(k)?))
+}
+
+/// Wind over the lakes (water-lakes-0005): June hourly climatology per lake from
+/// `wind_june.json` (`tools/wind_clim.py`: ERA5 lake cell for the Great Salt Lake, the KPVU
+/// station for Utah Lake, an ERA5 mountain cell for the tarns), and the fetch-limited
+/// slope variance factor from the Elfouhaily et al. 1997 spectrum.
+pub mod wind {
+    use crate::LakeBody;
+
+    /// Climatology key of a body (tarns by their IOP set; anything else not listed falls
+    /// back to the valley-floor station, UNVERIFIED for it).
+    pub fn lake_key(b: &LakeBody) -> &'static str {
+        match (b.name.as_str(), b.iop_set.as_str()) {
+            ("Great Salt Lake", _) => "gsl",
+            (_, "alpine_tarn") => "tarns",
+            _ => "utah",
+        }
+    }
+
+    /// June median 10 m wind (speed m/s, azimuth it blows TOWARD in radians clockwise from
+    /// north) for lake `key` at `utc_hour` (0..24, fractional), linear between the hours.
+    /// The table is June only: other months use it too (UNVERIFIED for them).
+    pub fn june_wind(key: &str, utc_hour: f64) -> (f64, f64) {
+        thread_local! {
+            static TABLE: serde_json::Value = serde_json::from_str(include_str!("../wind_june.json")).expect("wind_june.json");
+        }
+        TABLE.with(|t| {
+            let hours = t["lakes"][key]["hours"].as_array().expect("wind_june.json lake");
+            let local = (utc_hour - 6.0).rem_euclid(24.0); // the table is in MDT (UTC-6)
+            let (h0, f) = (local.floor() as usize % 24, local.fract());
+            let get = |h: usize| {
+                let r = &hours[h % 24];
+                let sp = r["use_ms"].as_f64().unwrap_or(0.0);
+                let to = (r["use_from_deg"].as_f64().unwrap_or(0.0) + 180.0).to_radians();
+                (sp * to.sin(), sp * to.cos())
+            };
+            let (a, b) = (get(h0), get(h0 + 1));
+            let (e, n) = (a.0 * (1.0 - f) + b.0 * f, a.1 * (1.0 - f) + b.1 * f);
+            // Speed interpolates linearly; the direction is the vector's.
+            let sp = (get(h0).0.hypot(get(h0).1)) * (1.0 - f) + get(h0 + 1).0.hypot(get(h0 + 1).1) * f;
+            (sp, e.atan2(n))
+        })
+    }
+
+    /// Inverse wave age from fetch (Kahma and Calkoen 1992 as used by Elfouhaily et al. 1997,
+    /// eq. 37): Omega = 0.84 tanh((g X / U^2 / 2.2e4)^0.4)^-0.75.
+    pub fn inverse_wave_age(u10: f64, fetch_m: f64) -> f64 {
+        let xt = 9.81 * fetch_m.max(1.0) / (u10 * u10).max(1e-6);
+        0.84 * (xt / 2.2e4).powf(0.4).tanh().powf(-0.75)
+    }
+
+    /// Fetch-limited slope variance factor: the Elfouhaily spectrum's total mean square slope
+    /// at the fetch's wave age over the fully developed one (0.84). Cox-Munk's total times this
+    /// factor is the lake's slope variance (0.64 at 2.6 m/s and 1 km, 0.84 at 10 km).
+    pub fn fetch_factor(u10: f64, fetch_m: f64) -> f64 {
+        use stw_ocean::spectrum::{mss_band, K_MAX, K_MIN};
+        if u10 < 0.2 {
+            return 1.0;
+        }
+        let (a, b) = mss_band(u10, 0.84, K_MIN, K_MAX);
+        let (c, d) = mss_band(u10, inverse_wave_age(u10, fetch_m), K_MIN, K_MAX);
+        ((c + d) / (a + b)).clamp(0.0, 1.0)
+    }
 }

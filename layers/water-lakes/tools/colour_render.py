@@ -36,6 +36,19 @@ REFS = {
     "gsl_june": ("gsl", [0.01039, 0.02498, 0.01411]),
 }
 SCALES = (0.8, 1.0, 1.25)
+# Extra model arms, "name=E,N[,surfactant[,mss_scale]];..." (wind in m/s as the vector it
+# blows toward), e.g. the June overpass-hour climatology of wind_june.json (water-lakes-0005).
+EXTRA_ARMS = dict(a.split("=") for a in os.environ.get("ARMS", "").split(";") if "=" in a)
+
+
+def arm_env(spec):
+    v = spec.split(",")
+    env = {"STW_LAKES_WIND": f"{v[0]},{v[1]}"}
+    if len(v) > 2:
+        env["STW_LAKES_SURFACTANT"] = v[2]
+    if len(v) > 3:
+        env["STW_LAKES_MSS_SCALE"] = v[3]
+    return env
 STW = os.path.join(os.environ.get("CARGO_TARGET_DIR", "target"), "release", "stw")
 
 
@@ -55,6 +68,8 @@ def render(out):
     for v in VIEWS:
         run(out, f"{v}_model", v, {})
         run(out, f"{v}_model_calm", v, {"STW_LAKES_WIND": "0.7,-0.7"})
+        for arm, w in EXTRA_ARMS.items():
+            run(out, f"{v}_{arm}", v, arm_env(w))
     for r, (v, rgb) in REFS.items():
         for s in SCALES:
             run(out, f"{r}_x{s}", v, {"STW_LAKES_DEBUG": "2", "STW_LAKES_REF": ",".join(map(str, rgb + [s]))})
@@ -69,7 +84,7 @@ def mean_code(out, name):
 
 def score(out):
     res = {}
-    for (r, (v, rgb)), arm in [(x, a) for x in REFS.items() for a in ("model", "model_calm")]:
+    for (r, (v, rgb)), arm in [(x, a) for x in REFS.items() for a in ("model", "model_calm", *EXTRA_ARMS)]:
         m = mean_code(out, f"{v}_{arm}")
         refs = np.array([mean_code(out, f"{r}_x{s}") for s in SCALES])
         ratio = []

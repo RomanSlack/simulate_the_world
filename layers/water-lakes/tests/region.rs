@@ -129,3 +129,18 @@ fn lake_colours_match_measured_june() {
         }
     }
 }
+
+/// water-lakes-0005: the June climatology and the fetch-limited factor.
+#[test]
+fn wind_climatology_and_fetch_factor() {
+    use stw_water_lakes::wind::{fetch_factor, june_wind};
+    // GSL at the Landsat overpass (18 UTC, 12 MDT): ERA5 median 2.6 m/s.
+    let (sp, _) = june_wind("gsl", 18.0);
+    assert!((sp - 2.6).abs() < 0.1, "gsl 18 UTC {sp}");
+    // Utah Lake (KPVU), 00 MDT: 2.6 m/s; interpolation stays between neighbouring hours.
+    let (a, b, m) = (june_wind("utah", 6.0).0, june_wind("utah", 7.0).0, june_wind("utah", 6.5).0);
+    assert!(m >= a.min(b) - 1e-9 && m <= a.max(b) + 1e-9, "{a} {m} {b}");
+    // Elfouhaily fetch factor: lower at short fetch, 1 when fully developed.
+    let (f1, f10, f100) = (fetch_factor(2.6, 1e3), fetch_factor(2.6, 1e4), fetch_factor(2.6, 1e5));
+    assert!((f1 - 0.642).abs() < 0.01 && (f10 - 0.841).abs() < 0.01 && f100 > 0.97, "{f1} {f10} {f100}");
+}
