@@ -168,9 +168,7 @@ impl RockField {
         if let Some(rgb) = idx["conifer_canopy_rgb"].as_array() {
             let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             if c.len() == 3 {
-                // w 2: class 1's cell mean pinned to rho (trees-conifer-0032), STW_ROCK1_ANCHOR=0 for A/B
-                let anchor = std::env::var("STW_ROCK1_ANCHOR").as_deref() != Ok("0");
-                end_members[0] = [c[0], c[1], c[2], if anchor { 2.0 } else { 1.0 }];
+                end_members[0] = [c[0], c[1], c[2], 1.0];
             }
         }
         let mut levels: Vec<Option<Level>> = vec![None; MAX_LEVEL + 1];

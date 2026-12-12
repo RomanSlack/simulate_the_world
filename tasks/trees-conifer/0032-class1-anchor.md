@@ -2,7 +2,7 @@
 id: trees-conifer-0032
 layer: trees-conifer
 title: Anchor class-1 (stand on rock) cell mean to the measured albedo
-status: review
+status: claimed
 owner: claude-agent-forest1
 branch: trees-conifer/0032-class1-anchor
 claimed_at: 2026-12-12
@@ -29,4 +29,13 @@ end members then set only the rock/canopy split.
 
 - Rock and hand-off class p50 on vv001 and vv009 within 0.95-1.05 of the photo (class_gaps.py).
 - Forest class unchanged within 0.01.
-- `STW_ROCK1_ANCHOR=0` restores the old output for A/B.
+- Unconditional (review: terrain5, rock1); the A/B switch was used for the scores above and removed.
+- Merge gate (lead): ships together with the rock-within-rock contrast fix; vv001 and vv009 Y_p95_over_p5 and rock tex no worse than main.
+
+## Known gap
+
+vv014 rock class 0.77x the photo after the anchor (0.68x with rock off): view-specific, not tuned (docs/goals/olympus-vv014.md).
+
+## Close-range check
+
+vv014 face crop (3 km, a 30 m texel is about 75 px): the anchor/base ratio follows the bilinear albedo with no texel steps. The hard-edged class-0 cells inside class-1 areas, dark against the inflated class 1 before, now mostly blend in.
