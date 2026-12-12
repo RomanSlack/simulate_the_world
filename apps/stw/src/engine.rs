@@ -478,6 +478,8 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     cloud_time_s: f64,
+    /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
+    pub clock_rate: f64,
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
@@ -891,6 +893,7 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             cloud_time_s: 0.0,
+            clock_rate: 0.0,
             cloud_last_pos: None,
             micro,
             snow,
@@ -938,13 +941,6 @@ impl Engine {
         self.utc = utc;
         self.sun_cache = None;
         Ok(())
-    }
-
-    /// Shifts the time of day by `minutes` (wraps within the day).
-    pub fn shift_minutes(&mut self, minutes: i64) {
-        let (y, mo, d, h, mi, s) = self.utc;
-        let total = (h as i64 * 60 + mi as i64 + minutes).rem_euclid(24 * 60);
-        let _ = self.set_utc((y, mo, d, (total / 60) as u32, (total % 60) as u32, s));
     }
 
     /// Sun irradiance normal to the beam at the ground under the camera (atmosphere CPU
@@ -1274,7 +1270,9 @@ impl Engine {
         // Clouds (clouds-0006, `--clouds`): history reset on the first frame and on jumps
         // (more than 50 km in one frame: path wrap, fly toggle at a different place).
         if let Some(c) = &self.clouds {
-            self.cloud_time_s += dt_s;
+            // ADR 0039: with the world clock running faster than real time the clouds drift
+            // at the clock's rate; paused or real time they keep drifting in real time.
+            self.cloud_time_s += dt_s * self.clock_rate.max(1.0);
             let reset = self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
             self.cloud_last_pos = Some(cam.pos);
             let mut st = c.lock().unwrap();

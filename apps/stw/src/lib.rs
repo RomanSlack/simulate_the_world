@@ -3,6 +3,7 @@
 //! front end over these modules.
 
 pub mod camera;
+pub mod clock;
 pub mod engine;
 pub mod glue;
 pub mod horizon;

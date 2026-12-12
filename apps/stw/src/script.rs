@@ -7,7 +7,8 @@
 //!
 //! ```text
 //! 0.5  button right down     # mouse buttons: left | right, down | up
-//! 1.0  key W down            # keys: W A S D Q E C F V Space Shift Ctrl Tab Esc Up Down Left Right
+//! 1.0  key W down            # keys: W A S D Q E C F V Space Shift Ctrl Tab Esc Up Down Left Right,
+//!                            #   clock keys T G R H Period Comma 1 to 7
 //! 3.0  look 90 0             # mouse motion: yaw and pitch rate in deg/s (right, up), held
 //! 4.0  look 0 0
 //! 9.0  quit
@@ -55,6 +56,20 @@ fn key(name: &str) -> Option<KeyCode> {
         "down" => KeyCode::ArrowDown,
         "left" => KeyCode::ArrowLeft,
         "right" => KeyCode::ArrowRight,
+        // clock keys (ADR 0039)
+        "t" => KeyCode::KeyT,
+        "g" => KeyCode::KeyG,
+        "r" => KeyCode::KeyR,
+        "h" => KeyCode::KeyH,
+        "period" => KeyCode::Period,
+        "comma" => KeyCode::Comma,
+        "1" => KeyCode::Digit1,
+        "2" => KeyCode::Digit2,
+        "3" => KeyCode::Digit3,
+        "4" => KeyCode::Digit4,
+        "5" => KeyCode::Digit5,
+        "6" => KeyCode::Digit6,
+        "7" => KeyCode::Digit7,
         _ => return None,
     })
 }

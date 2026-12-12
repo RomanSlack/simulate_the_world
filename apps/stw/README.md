@@ -24,7 +24,10 @@ Options:
 | `--frames A:B`, `--step N` | path frame range and frames advanced per rendered frame |
 | `--once` | stop at the end of the path instead of looping (timing runs) |
 | `--size WxH`, `--window WxH` | render size (default 1920x1080) and window size; present scales |
-| `--utc YYYY-MM-DDTHH:MM` | time for the Sun (default 2026-10-01T22:30, sun about 28 deg up) |
+| `--utc YYYY-MM-DDTHH:MM` | world instant, UTC: Sun, Moon, stars and the season's data follow it (ADR 0039) (default 2026-10-01T22:30, sun about 28 deg up) |
+| `--date YYYY-MM-DD --at MOMENT` | world instant by date and a moment solved at the standpoint (or the Dive target): `sunrise`, `noon` (default), `golden` (sun 6 deg, evening), `sunset`, `civil` (-6), `nautical` (-12), `night` (-18), `midnight`, or `HH:MM` local solar time |
+| `--clock-rate R` | world seconds per real second (default 0: paused; R key cycles 0, 1, 60, 600) |
+| `--scene NAME` | a named scene from `apps/stw/scenes.toml` (instant, optional standpoint and flags; flags on the command line win) |
 | `--stats FILE.jsonl` | one record per frame and per GPU timing, flushed as they arrive; `FILE.summary.json` at the end |
 | `--per-pass` | time every pass instead of pass groups (profiling mode, costs about 2 us per pass) |
 | `--target-px` | terrain selection target (projected cell size in px, default 4) |
@@ -259,3 +262,7 @@ Same machine, exclusive lock, load average 27 to 37 (desktop busy), 56% of sampl
 ## Code
 
 `src/main.rs` CLI, window loop, headless and recording, stats. `src/engine.rs` the frame graph and per-frame feeds. `src/glue.rs` app passes (bridge, resolve, SH9 readback, present) and placeholder slots. `src/camera.rs` playback and flight. `src/surface.rs` the terrain distance query. `src/overlay.rs` text grid and font. `shaders/app.slang` resolve and present.
+
+## Time and season keys (ADR 0039, time-slider-0002)
+
+T / G: plus or minus 30 min (Shift: 5 min), carrying across midnight. `.` / `,`: plus or minus 1 day (Shift: 1 month). R: clock speed (paused, 1x, 60x, 600x). 1 to 7: sunrise, noon, golden hour, sunset, end of civil, nautical and astronomical twilight on the current date at the camera. The HUD shows Mountain and UTC time, sun and Moon elevation, the Moon's lit fraction, and the season data in use (albedo window, lake month, snow, cloud snapshot). A date step that changes that data rebuilds the engine for the new date (about 5 s on the L40S, synchronous for now).

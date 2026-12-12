@@ -1,0 +1,30 @@
+# Named world scenes (ADR 0039): `stw --scene NAME`. One table per scene.
+#   utc   = world instant, UTC (every dated input follows it: sun, Moon, stars, season, snow,
+#           lake month, cloud snapshot)
+#   stand = optional standpoint LAT,LON,HEADING[,PITCH] (as --stand)
+#   flags = optional extra stw flags
+# Command-line flags given explicitly win over the scene's.
+
+[dive]
+utc = "2026-10-01T22:30"
+note = "default Dive date"
+
+[valley-view]
+utc = "2012-06-25T21:00"
+stand = "40.701214,-111.858794,156,2"
+note = "owner pose, clear summer afternoon (docs/goals/valley-view.md)"
+
+[valley-sunset]
+utc = "2012-06-26T03:00"
+stand = "40.701214,-111.858794,300,3"
+note = "owner pose facing the sunset"
+
+[fresh-snow]
+utc = "2026-12-07T20:30"
+flags = ["--snow"]
+note = "first clear day after the 2026-12-05/06 storm (snow-ice-0001, ADR 0020)"
+
+[moonlit-night]
+utc = "2026-10-02T08:00"
+stand = "40.701214,-111.858794,83,30"
+note = "Moon 38 deg up in the east, 64% lit"

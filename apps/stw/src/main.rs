@@ -7,6 +7,8 @@
 //!     [--size WxH] [--window WxH] [--headless] [--record OUT.mp4] [--record-fps F]
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
+//!     [--date YYYY-MM-DD [--at sunrise|noon|golden|sunset|civil|nautical|night|midnight|HH:MM]]
+//!     [--clock-rate R] [--scene NAME (apps/stw/scenes.toml)]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon|near] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
@@ -41,7 +43,7 @@
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
-use stw_app::{camera, engine, glue, horizon, overlay, record, script, surface};
+use stw_app::{camera, clock, engine, glue, horizon, overlay, record, script, surface};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -78,6 +80,12 @@ struct Args {
     placeholders: bool,
     per_pass: bool,
     utc: Option<(i32, u32, u32, u32, u32, f64)>,
+    /// ADR 0039: `--date YYYY-MM-DD` with `--at MOMENT` (sunrise, noon, golden, sunset, civil,
+    /// nautical, night, midnight or HH:MM local solar time; default noon) instead of `--utc`.
+    date: Option<(i32, u32, u32)>,
+    at: Option<String>,
+    /// World seconds per real second (`--clock-rate`; default 0, R cycles it live).
+    clock_rate: f64,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
@@ -214,6 +222,12 @@ fn parse_args() -> Args {
         placeholders: !has("--no-placeholders"),
         per_pass: has("--per-pass"),
         utc: val("--utc").map(|s| parse_utc(&s)),
+        date: val("--date").map(|s| {
+            let v: Vec<u32> = s.split('-').map(|x| x.parse().expect("--date YYYY-MM-DD")).collect();
+            (v[0] as i32, v[1], v[2])
+        }),
+        at: val("--at"),
+        clock_rate: val("--clock-rate").map_or(0.0, |s| s.parse().expect("--clock-rate R")),
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
@@ -340,6 +354,13 @@ fn stand_path(st: (f64, f64, f64, f64), eye: f64, fov_deg: f64, surface: &Terrai
 struct Run {
     args: Args,
     engine: Engine,
+    /// ADR 0039: the world clock, and the season key of the loaded data (albedo window,
+    /// lake month, snow date, cloud snapshot); a date step that changes the key rebuilds the
+    /// engine for the new date once the keys have been quiet for `SEASON_SETTLE_S`.
+    clock: clock::WorldClock,
+    season: String,
+    season_pending: Option<Instant>,
+    target_format: wgpu::TextureFormat,
     ctl: Controller,
     surface: TerrainSurface,
     hud: TextGrid,
@@ -378,13 +399,80 @@ struct Run {
     t_last: f64,
 }
 
+/// One-line key help for the clock (ADR 0039), printed at startup and in the HUD.
+const KEY_HELP: &str = "TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  H HUD";
+
+/// Quiet time after the last date key before the season's data is reloaded (s).
+const SEASON_SETTLE_S: f64 = 0.8;
+/// Where `--at` moments are solved without `--stand`: the Dive's target (Twin Peaks).
+const DIVE_TARGET: (f64, f64) = (40.5958, -111.7311);
+
+/// ECEF point and up of a latitude and longitude (degrees) on the ellipsoid surface.
+fn place(lat: f64, lon: f64) -> (glam::DVec3, glam::DVec3) {
+    let p = stw_planet_shape::ellipsoid::WGS84.geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0);
+    (p, stw_planet_shape::ellipsoid::normal_from_geodetic(lat.to_radians(), lon.to_radians()))
+}
+
+fn args_place(args: &Args) -> (f64, f64) {
+    args.stand.map_or(DIVE_TARGET, |s| (s.0, s.1))
+}
+
+/// The world instant at startup (ADR 0039): `--utc`, else `--date` with `--at` (default
+/// noon), else the fresh-snow date with `--snow` alone (ADR 0020 scene), else the Dive's
+/// default 2026-10-01T22:30.
+fn world_start(args: &Args) -> clock::Utc {
+    if let Some(u) = args.utc {
+        return u;
+    }
+    if let Some((y, mo, d)) = args.date {
+        let (lat, lon) = args_place(args);
+        let (p, up) = place(lat, lon);
+        let at = args.at.clone().unwrap_or_else(|| "noon".into());
+        // a midday instant of that local day, then the moment on it
+        let t0 = clock::to_seconds((y, mo, d, 12, 0, 0.0)) - lon / 15.0 * 3600.0;
+        let t = clock::moment(&at, t0, lon, p, up).unwrap_or_else(|| panic!("--at {at}: no such moment on {y}-{mo:02}-{d:02} here"));
+        return clock::from_seconds(t.round());
+    }
+    if args.snow {
+        eprintln!("stw: --snow without a date: the fresh-snow scene's date (same as --scene fresh-snow)");
+        return SNOW_SCENE_UTC;
+    }
+    (2026, 10, 1, 22, 30, 0.0)
+}
+
+/// The Valley View boundary-layer cumulus snapshot of the world hour, if built (clouds-0012).
+fn clouds_snapshot_for(args: &Args, world: clock::Utc) -> Option<String> {
+    if let Some(s) = &args.clouds_snapshot {
+        return Some(s.clone());
+    }
+    let valley = args.stand.is_some() || std::env::args().skip_while(|a| a != "--clouds-profile").nth(1).is_some_and(|p| p == "valley-view");
+    let (y, mo, d, h, _, _) = world;
+    let id = format!("era5-{y:04}-{mo:02}-{d:02}T{h:02}-blcu");
+    let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+    (valley && data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists()).then_some(id)
+}
+
+/// Which built data a world instant selects (ADR 0039 decision 2): the albedo composite,
+/// the lake month, the snow field's half day and the cloud snapshot. Equal keys mean the
+/// loaded data is already right; time of day alone never changes it (except the hourly
+/// cloud snapshots where they are built).
+fn season_key(args: &Args, w: clock::Utc) -> String {
+    let doy = day_of_year(w.0, w.1, w.2);
+    let albedo = stw_terrain::albedo::AlbedoStore::dir_for_day(doy).map_or("default".into(), |(_, n, _)| n.to_string());
+    let lakes = if std::env::args().any(|a| a == "--no-lakes") { 0 } else { w.1 };
+    let snow = if args.snow { format!("{}-{:02}-{:02}/{}", w.0, w.1, w.2, w.3 / 12) } else { "off".into() };
+    let clouds = if args.clouds { clouds_snapshot_for(args, w).unwrap_or_else(|| "default".into()) } else { "off".into() };
+    format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
+}
+
 impl Run {
-    fn new(gpu: &GpuContext, args: Args, target_format: wgpu::TextureFormat) -> Run {
+    /// Builds the engine for world instant `world` (startup, and again when the date moves
+    /// into another season's data, ADR 0039 decision 3).
+    fn build_engine(gpu: &GpuContext, args: &Args, world: clock::Utc, target_format: wgpu::TextureFormat) -> (Engine, Arc<Terrain>) {
         let t0 = Instant::now();
         // Land albedo set by the world date (terrain-0016, ADR 0020 decisions 3 and 5): the
-        // seasonal composite nearest the day of year; no date keeps the default (fall) set.
-        let world = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC));
-        let doy = world.map(|(y, mo, d, ..)| day_of_year(y, mo, d));
+        // seasonal composite nearest the day of year.
+        let doy = Some(day_of_year(world.0, world.1, world.2));
         let terrain = Arc::new(Terrain::open_for_day(doy).expect("terrain pages ($STW_DATA/derived/terrain/v1, layers/terrain/tools/build_pages.py)"));
         eprintln!("stw: terrain pages {} levels, {:.0} MB, {:.1} s", terrain.store.levels.len(), terrain.store.bytes() as f64 / 1e6, t0.elapsed().as_secs_f64());
         if let Some(a) = &terrain.albedo {
@@ -400,16 +488,10 @@ impl Run {
         // boundary-layer cumulus snapshot of the world hour (pipeline/clouds/bl_cumulus.py)
         // when it exists under $STW_DATA, unless --clouds-snapshot names one.
         let valley_clouds = args.stand.is_some() || std::env::args().skip_while(|a| a != "--clouds-profile").nth(1).is_some_and(|p| p == "valley-view");
-        let clouds_snapshot = args.clouds_snapshot.clone().or_else(|| {
-            let (y, mo, d, h, _, _) = args.utc?;
-            let id = format!("era5-{y:04}-{mo:02}-{d:02}T{h:02}-blcu");
-            let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-            let found = data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists();
-            if valley_clouds && args.clouds && !found {
-                eprintln!("stw: no {id} under $STW_DATA (pipeline/clouds/bl_cumulus.py); default clouds snapshot");
-            }
-            (valley_clouds && found).then_some(id)
-        });
+        let clouds_snapshot = clouds_snapshot_for(args, world);
+        if valley_clouds && args.clouds && clouds_snapshot.is_none() {
+            eprintln!("stw: no era5-{:04}-{:02}-{:02}T{:02}-blcu under $STW_DATA (pipeline/clouds/bl_cumulus.py); default clouds snapshot", world.0, world.1, world.2, world.3);
+        }
         let desc = EngineDesc {
             width: args.size.0,
             height: args.size.1,
@@ -423,7 +505,7 @@ impl Run {
             albedo: args.albedo,
             micro: args.micro,
             snow: args.snow.then(|| {
-                let (y, mo, d, h, mi, _) = args.utc.unwrap_or(SNOW_SCENE_UTC);
+                let (y, mo, d, h, mi, _) = world;
                 (y, mo, d, h, mi)
             }),
             materials: args.materials,
@@ -438,7 +520,7 @@ impl Run {
             rock: args.rock.unwrap_or(args.stand.is_some()),
             // water-lakes-0003: on unless --no-lakes; the world month picks the raster
             // (default world date 2026-10-01, engine.rs).
-            lakes: (!std::env::args().any(|a| a == "--no-lakes")).then(|| world.map_or(10, |(_, mo, ..)| mo)),
+            lakes: (!std::env::args().any(|a| a == "--no-lakes")).then_some(world.1),
             // water-rivers-0004: off unless --rivers until it is measured on the Dive.
             rivers: std::env::args().any(|a| a == "--rivers"),
         };
@@ -451,9 +533,7 @@ impl Run {
         if let Some(g) = &engine.grass {
             g.set_deterministic(!args.live()); // same rule as trees
         }
-        if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
-            engine.set_utc(u).expect("utc");
-        }
+        engine.set_utc(world).expect("utc");
         if args.stand.is_some() {
             // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
             // response, lens shading corrected like a phone JPEG. Flags below override.
@@ -537,6 +617,14 @@ impl Run {
         if args.stand.is_some() || clouds_profile.is_some_and(|p| p == "valley-view") {
             engine.clouds_valley_view_profile();
         }
+        (engine, terrain)
+    }
+
+    fn new(gpu: &GpuContext, args: Args, target_format: wgpu::TextureFormat) -> Run {
+        let world = world_start(&args);
+        let clock = clock::WorldClock::new(world, args.clock_rate);
+        let season = season_key(&args, world);
+        let (engine, terrain) = Run::build_engine(gpu, &args, world, target_format);
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {
             Some(st) => stand_path(st, args.eye_m, args.fov_deg.unwrap_or(40.0), &surface),
@@ -571,6 +659,10 @@ impl Run {
         Run {
             args,
             engine,
+            clock,
+            season,
+            season_pending: None,
+            target_format,
             ctl,
             surface,
             hud: TextGrid::default(),
@@ -601,6 +693,82 @@ impl Run {
         }
     }
 
+    /// ADR 0039: runs the world clock, hands its instant to the engine, and rebuilds the
+    /// engine for the new date when the season key changed and the keys have settled.
+    fn tick_clock(&mut self, gpu: &GpuContext, wall_dt: f64) {
+        if self.clock.rate != 0.0 {
+            self.clock.advance(wall_dt);
+        }
+        let u = self.clock.utc();
+        if (u.0, u.1, u.2, u.3, u.4) != (self.engine.utc.0, self.engine.utc.1, self.engine.utc.2, self.engine.utc.3, self.engine.utc.4) {
+            if let Err(e) = self.engine.set_utc(u) {
+                eprintln!("stw: clock {u:?}: {e}");
+            }
+            if season_key(&self.args, u) != self.season && self.season_pending.is_none() {
+                self.season_pending = Some(Instant::now());
+            }
+        }
+        // clouds drift with the world clock when it runs faster than real time
+        self.engine.clock_rate = self.clock.rate;
+        if let Some(t) = self.season_pending
+            && t.elapsed().as_secs_f64() > SEASON_SETTLE_S
+        {
+            self.season_pending = None;
+            let key = season_key(&self.args, u);
+            if key != self.season {
+                let t0 = Instant::now();
+                eprintln!("stw: season data {} -> {} for {}-{:02}-{:02}", self.season, key, u.0, u.1, u.2);
+                let overlay = self.engine.overlay_on.get();
+                // the old engine is dropped after the new one exists: peak memory is two engines
+                let (engine, terrain) = Run::build_engine(gpu, &self.args, u, self.target_format);
+                self.engine = engine;
+                self.engine.overlay_on.set(overlay);
+                self.surface = TerrainSurface(terrain);
+                self.season = key;
+                eprintln!("stw: season data reloaded in {:.1} s", t0.elapsed().as_secs_f64());
+            }
+        }
+    }
+
+    /// Clock keys (ADR 0039). `shift`: Shift held.
+    fn clock_key(&mut self, code: KeyCode, shift: bool) {
+        const H: f64 = 3600.0;
+        let c = &mut self.clock;
+        match code {
+            KeyCode::KeyT => c.t += if shift { 300.0 } else { 0.5 * H },
+            KeyCode::KeyG => c.t -= if shift { 300.0 } else { 0.5 * H },
+            KeyCode::Period if shift => c.t = clock::to_seconds(clock::add_months(c.utc(), 1)),
+            KeyCode::Comma if shift => c.t = clock::to_seconds(clock::add_months(c.utc(), -1)),
+            KeyCode::Period => c.t += 24.0 * H,
+            KeyCode::Comma => c.t -= 24.0 * H,
+            KeyCode::KeyR => c.next_rate(),
+            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::Digit5 | KeyCode::Digit6 | KeyCode::Digit7 => {
+                let i = match code {
+                    KeyCode::Digit1 => 0,
+                    KeyCode::Digit2 => 1,
+                    KeyCode::Digit3 => 2,
+                    KeyCode::Digit4 => 3,
+                    KeyCode::Digit5 => 4,
+                    KeyCode::Digit6 => 5,
+                    _ => 6,
+                };
+                let (lat, lon) = match &self.last_cs {
+                    Some(cs) => {
+                        let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(cs.position);
+                        (la.to_degrees(), lo.to_degrees())
+                    }
+                    None => args_place(&self.args),
+                };
+                let (p, up) = place(lat, lon);
+                match clock::moment(clock::MOMENTS[i], c.t, lon, p, up) {
+                    Some(t) => c.t = t.round(),
+                    None => eprintln!("stw: no {} today here", clock::MOMENTS[i]),
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// One frame into `target`. Returns false when the run is over.
     fn frame(&mut self, gpu: &GpuContext, target: (wgpu::TextureView, u32, u32)) -> bool {
         let now = Instant::now();
@@ -627,6 +795,9 @@ impl Run {
             let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(cs.position);
             let (hd, pt) = camera::heading_pitch(&cs);
             let _ = writeln!(log, "{:.10} {:.10} {:.4} {:.6} {:.6} {:.4}", lat.to_degrees(), lon.to_degrees(), h, hd.to_degrees(), pt.to_degrees(), (cs.fov_y_rad as f64).to_degrees());
+        }
+        if !self.dt_zero {
+            self.tick_clock(gpu, wall_dt);
         }
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
@@ -769,13 +940,25 @@ impl Run {
                 i.ev100
             ),
         );
+        let (lt, zone) = clock::mountain_time(self.clock.t);
+        let (moon_el, moon_lit) = clock::sky(self.clock.t).map_or((0.0, 0.0), |k| {
+            let p = cs.position;
+            let up = p.normalize();
+            (k.moon_dir_from(p).dot(up).clamp(-1.0, 1.0).asin().to_degrees(), k.moon_phase(p).1)
+        });
+        let rate = match self.clock.rate {
+            0.0 => "PAUSED".to_string(),
+            r => format!("X{r:.0}"),
+        };
         h.line(
             Tone::White,
             &format!(
-                "UTC {y}-{mo:02}-{d:02} {hh:02}:{mi:02}  SUN EL {:.1} AZ {:.1}  GROUND LIGHT (G): SUN {:.1} SKY {:.2} W/M2 (ATMOSPHERE, SH9)",
-                i.sun_el_deg, i.sun_az_deg, i.e_sun_g, i.e_sky_g
+                "{:04}-{:02}-{:02} {:02}:{:02} {zone} ({y}-{mo:02}-{d:02} {hh:02}:{mi:02} UTC)  CLOCK {rate}  SUN EL {:.1} AZ {:.1}  MOON EL {:.1} {:.0}% LIT  GROUND LIGHT: SUN {:.1} SKY {:.2} W/M2",
+                lt.0, lt.1, lt.2, lt.3, lt.4, i.sun_el_deg, i.sun_az_deg, moon_el, moon_lit * 100.0, i.e_sun_g, i.e_sky_g
             ),
         );
+        h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
+        h.line(Tone::Grey, KEY_HELP);
         let yn = |b: bool| if b { "YES" } else { "NO" };
         h.line(
             Tone::White,
@@ -973,8 +1156,10 @@ impl Run {
             KeyCode::KeyB => self.ctl.fly_auto = !self.ctl.fly_auto,
             KeyCode::KeyH => self.engine.overlay_on.set(!self.engine.overlay_on.get()),
             KeyCode::Space | KeyCode::KeyP => self.ctl.paused = !self.ctl.paused,
-            KeyCode::KeyT => self.engine.shift_minutes(30),
-            KeyCode::KeyG => self.engine.shift_minutes(-30),
+            KeyCode::KeyT | KeyCode::KeyG | KeyCode::Period | KeyCode::Comma | KeyCode::KeyR | KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::Digit5 | KeyCode::Digit6 | KeyCode::Digit7 => {
+                let shift = self.ctl.held.run;
+                self.clock_key(code, shift)
+            }
             KeyCode::KeyL => self.engine.debug_levels = !self.engine.debug_levels,
             KeyCode::Equal => self.ctl.scroll += 1,
             KeyCode::Minus => self.ctl.scroll -= 1,
@@ -1077,6 +1262,7 @@ impl ApplicationHandler for App {
             record::Recorder::new(p, surface.config.format, args.record_fps, args.record_width)
         });
         let run = Run::new(&gpu, args, surface.config.format);
+        eprintln!("stw: keys: {}", KEY_HELP.to_lowercase());
         el.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
         self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false });
@@ -1387,7 +1573,33 @@ fn headless(args: Args) {
     }
 }
 
+/// `--scene NAME` (ADR 0039): re-runs stw with the scene's flags from `apps/stw/scenes.toml`
+/// appended. stw takes the first occurrence of a flag, so flags given on the command line win.
+fn apply_scene() {
+    let a: Vec<String> = std::env::args().collect();
+    let Some(i) = a.iter().position(|x| x == "--scene") else { return };
+    let name = a.get(i + 1).expect("--scene NAME");
+    let scenes = clock::load_scenes().unwrap_or_else(|e| panic!("{e}"));
+    let Some(sc) = scenes.iter().find(|s| &s.name == name) else {
+        let names: Vec<&str> = scenes.iter().map(|s| s.name.as_str()).collect();
+        panic!("--scene {name}: not in {} (have: {})", clock::scenes_file().display(), names.join(", "));
+    };
+    let mut rest: Vec<String> = a[1..].iter().enumerate().filter(|&(k, _)| k + 1 != i && k + 1 != i + 1).map(|(_, x)| x.clone()).collect();
+    if !rest.iter().any(|x| x == "--utc" || x == "--date") {
+        rest.extend(["--utc".to_string(), sc.utc.clone()]);
+    }
+    if let Some(st) = &sc.stand {
+        rest.extend(["--stand".to_string(), st.clone()]);
+    }
+    rest.extend(sc.flags.iter().cloned());
+    eprintln!("stw: scene {} ({}): {}", sc.name, sc.note, rest.join(" "));
+    use std::os::unix::process::CommandExt;
+    let err = std::process::Command::new(std::env::current_exe().expect("exe")).args(&rest).exec();
+    panic!("re-run for --scene: {err}");
+}
+
 fn main() {
+    apply_scene();
     let args = parse_args();
     if args.headless && args.input_script.is_some() {
         headless_live(args);

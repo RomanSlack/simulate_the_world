@@ -6,17 +6,22 @@
 # (--look off|agx|cinematic, camera-optics-0014; your --utc replaces the 15:00 default.)
 # Controls: WASD walk, Shift run, hold a mouse button + drag to look, V walk/fly, Q/E down/up
 # in flight, Esc quits (until the new controller lands). The log goes to $STW_DATA/live/last.log.
+# Time and season (ADR 0039): T/G +-30 min (Shift 5 min), . and , +-1 day (Shift: month),
+# R clock speed (paused, 1x, 60x, 600x), 1 sunrise 2 noon 3 golden 4 sunset 5 civil 6 nautical
+# 7 night. Start elsewhere in time with --utc, --date 2012-06-25 --at sunset, or --scene NAME
+# (apps/stw/scenes.toml).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 log_dir="${STW_DATA:-/data/stw}/live"
 mkdir -p "$log_dir"
-if [ ! -x target/release/stw ]; then
-    echo "building stw (release)..."
-    CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
-fi
+# Always build: cargo returns in about a second when nothing changed, and a stale binary
+# would miss new keys and fixes.
+echo "building stw (release, if changed)..."
+CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
 # stw takes the first occurrence of a flag, so the default time is added only if none given.
 utc=(--utc 2012-06-25T21:00)
-for a in "$@"; do [ "$a" = --utc ] && utc=(); done
+for a in "$@"; do case "$a" in --utc|--date|--scene) utc=() ;; esac; done
+echo "keys: T/G +-30 min (Shift 5)  . , +-1 day (Shift month)  R clock speed  1-7 sunrise noon golden sunset civil nautical night  H HUD" 
 exec target/release/stw --clouds --trees --grass --materials analytic \
     --stand 40.701214,-111.858794,156,2 "${utc[@]}" "$@" \
     2>&1 | tee "$log_dir/last.log"
