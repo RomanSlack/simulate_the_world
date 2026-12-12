@@ -8,7 +8,7 @@ use glam::DVec3;
 use stw_render_core::GpuContext;
 
 use crate::density::CloudParams;
-use crate::gpu::{PARAM_WORDS, param_words, table_floats};
+use crate::gpu::{PARAM_VEC4, param_words, table_floats};
 use crate::noise::{CloudNoise, VOL_N};
 use crate::snapshot::{N_LAYERS, NLAT, NLON, Snapshot};
 
@@ -161,7 +161,13 @@ impl CloudField {
         };
         let tables = storage("clouds.tables", (tables_data.len() * 4) as u64);
         gpu.queue.write_buffer(&tables, 0, bytemuck::cast_slice(&tables_data));
-        let params = storage("clouds.params", (PARAM_WORDS * 4) as u64);
+        // clouds-0011: a uniform buffer (cloud_field.slang reads it as ConstantBuffer).
+        let params = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("clouds.params"),
+            size: (PARAM_VEC4 * 16) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let sampler = |label: &str, v: wgpu::AddressMode| {
             dev.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some(label),
@@ -179,7 +185,7 @@ impl CloudField {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let vram_bytes = (n as u64).pow(3) * 4 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_WORDS * 4) as u64;
+        let vram_bytes = (n as u64).pow(3) * 4 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
         CloudField {
             noise: noise_tex,
             noise_view,
@@ -216,8 +222,14 @@ impl CloudField {
             count: None,
         };
         let sampler = |binding| wgpu::BindGroupLayoutEntry { binding, visibility, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None };
+        let uniform = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
         vec![
-            storage(0),
+            uniform(0),
             tex(1, wgpu::TextureViewDimension::D3),
             storage(2),
             tex(3, wgpu::TextureViewDimension::D2Array),

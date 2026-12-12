@@ -13,8 +13,22 @@
 #define CLOUDS_SET 0
 #endif
 
+#ifdef CL_PARAMS_UNIFORM
+// clouds-0011: the texture backend reads the parameters from a uniform buffer. Every sample
+// reads 15 words per noise octave at addresses that are the same for the whole dispatch;
+// from a storage buffer each one was a per-thread memory load. CL_PARAM_VEC4 = PARAM_WORDS
+// rounded up to whole uint4 (gpu.rs PARAM_VEC4, checked by a test).
+static const uint CL_PARAM_VEC4 = 177u;
+struct ClParamBlock
+{
+    uint4 v[CL_PARAM_VEC4];
+};
+[[vk::binding(0, CLOUDS_SET)]] ConstantBuffer<ClParamBlock> cl_params;
+uint cl_word(uint i) { return cl_params.v[i >> 2u][i & 3u]; }
+#else
 [[vk::binding(0, CLOUDS_SET)]] StructuredBuffer<uint> cl_params;
 uint cl_word(uint i) { return cl_params[i]; }
+#endif
 [[vk::binding(2, CLOUDS_SET)]] StructuredBuffer<float> cl_tables;
 
 static const uint CL_VOL_N = 128u;
