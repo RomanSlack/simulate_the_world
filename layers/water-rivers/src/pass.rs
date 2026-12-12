@@ -29,7 +29,7 @@ pub const CREEK_RRS: [f32; 3] = [0.000_593, 0.002_597, 0.002_609];
 pub const CREEK_K: [f32; 3] = [0.394_01, 0.110_26, 0.132_43];
 pub const N_WATER: f32 = 1.333;
 /// Foam onset: local dissipation scale v^3 / d (m^2/s^3). First cut, UNMEASURED.
-pub const FOAM_ONSET: f32 = 6.0;
+pub const FOAM_ONSET: f32 = 3.0;
 
 /// `RiverFrame` in shaders/river_surface.slang.
 #[repr(C)]

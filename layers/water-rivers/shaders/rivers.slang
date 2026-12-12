@@ -143,7 +143,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float up_off = dot(rel, pf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off - hor2 / (2.0 * pf.up_c.w);
-    float tol = 0.3 + 0.5 * foot;
+    float tol = 0.3 + 1.0 * foot;
     s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, h_px - s.surface_h);
     if (s.coverage <= 0.002)
         discard;

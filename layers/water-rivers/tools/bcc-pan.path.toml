@@ -1,0 +1,25 @@
+# water-rivers-0004 shimmer check (ADR 0010 rule 10): 3 s still 60 m above Big Cottonwood
+# Creek below the canyon mouth (the channel surface here is 1,631.7 m ellipsoidal), then a
+# 2 s pan from heading 30 to 60 deg (15 deg/s) at pitch -40. Heights WGS84 ellipsoidal.
+format = "stw.path/1"
+name = "bcc-pan"
+planet = "wgs84"
+description = "water-rivers-0004: 3 s still, then a 2 s 30 deg pan, 60 m above Big Cottonwood Creek at 40.62275 N 111.754933 W"
+
+[[segment]]
+kind = "fly"
+name = "warm"
+key = [
+  { t = 0.00, position = [40.622750, -111.754933, 1692.0], heading_deg = 30.0, pitch_deg = -40.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 3.00, position = [40.622750, -111.754933, 1692.0], heading_deg = 30.0, pitch_deg = -40.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]
+
+[[segment]]
+kind = "fly"
+name = "pan"
+velocity_break = true
+key = [
+  { t = 3.00, position = [40.622750, -111.754933, 1692.0], heading_deg = 30.0, pitch_deg = -40.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 4.00, position = [40.622750, -111.754933, 1692.0], heading_deg = 45.0, pitch_deg = -40.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 5.00, position = [40.622750, -111.754933, 1692.0], heading_deg = 60.0, pitch_deg = -40.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]
