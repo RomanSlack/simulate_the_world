@@ -59,7 +59,7 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 - `/data/stw/lead-merge.sh <branch>`: merge with union for journal/gallery index, theirs for task files, workspace members fixed; then check conflict markers yourself.
 - `/data/stw/pod-clean.sh agent-<id>`: drop a finished agent's pod build and worktree dirs.
 - `/data/stw/lead-merge-queue.md`: notes for the merging lead.
-- `tools/remote <cmd>`: run on the L40S pod (`/data/stw/runpod/ssh_config`, host `stw-pod`); the owner pays per hour, stop it when idle.
+- `tools/remote <cmd>`: run on the L40S pod (`/data/stw/runpod/ssh_config`, host `stw-pod`); the owner pays per hour, stop it when idle. Stopped 2026-12-11 evening (pod 9ipq8d8qwtt62c, /workspace kept); after a start run `/workspace/bootstrap.sh`.
 - `tools/dashboard.py` (systemd user service `stw-dashboard`, port 8787): tasks, layers, gallery, pod status for the owner.
 
 ## How we work now (learned today)
