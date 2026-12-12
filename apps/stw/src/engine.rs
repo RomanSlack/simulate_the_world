@@ -870,6 +870,7 @@ impl Engine {
         }
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
+        }
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s });
