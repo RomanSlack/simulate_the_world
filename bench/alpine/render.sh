@@ -1,0 +1,28 @@
+#!/bin/bash
+# Live-engine render of a bench/alpine view at its solved pose and time (runs on the pod via
+# tools/remote; see run.sh). Usage: bench/alpine/render.sh VIEW OUT_DIR [extra stw flags...]
+# Same defaults as bench/mountains/render.sh, with --warm 400 (horizon pages need about 400 frames
+# to finish their cast shadows, lighting-gi-0014).
+set -euo pipefail
+V=$1; OUT=$(realpath -m $2); shift 2
+cargo build --release -p stw-app 2>&1 | grep -E "^(error|warning)" -A8 || true
+BIN=$CARGO_TARGET_DIR/release/stw
+ARGS=$(python3 - "$V" <<'PY'
+import json, sys
+v = json.load(open("bench/alpine/views.json"))[sys.argv[1]]
+p = v["pose"]
+W, H = v["size"]
+print(f'--stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f}\n--eye {p["hag"]:.2f}\n'
+      f'--fov {p["fov_v_deg"]:.4f}\n--size {W}x{H}\n--utc {v["utc"]}'
+      + (f'\n--aod {v["aod550"]}' if "aod550" in v else ''))
+PY
+)
+given=" $* "
+D=()
+add() { case "$given" in *" $1 "*) ;; *) D+=("$@") ;; esac; }
+add --materials analytic; add --trees; add --forest; add --rock; add --warm 400
+while read -r f val; do add "$f" "$val"; done <<< "$ARGS"
+export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
+mkdir -p "$OUT"
+tools/gpu-lock --shared timeout -k 10 600 "$BIN" --headless --no-hud --shots 0 --shots-dir "$OUT" "${D[@]}" "$@" > "$OUT/log.txt" 2>&1 || { echo "render failed"; tail -5 "$OUT/log.txt"; exit 1; }
+echo "$V rendered: $(printf '%s ' "${D[@]}") $*"
