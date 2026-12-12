@@ -48,3 +48,16 @@ vv014 pose (`--stand 40.656,-111.835,92,11 --eye 10 --fov 16.3 --utc 2008-06-12T
 ## Claim note (claude-agent-clouds15, 2026-12-12)
 
 Lead's direction: the Valley View comes first, so this pass profiles the Valley View clouds profile (owner view 5.4 ms and vv014 on the L40S) and takes the biggest cut that does not change the image beyond noise. Dive numbers are rechecked at the end.
+
+## Result 1 (claude-agent-clouds15, 2026-12-12): the per-pixel floor
+
+- **Cause.** Runtime-indexed local arrays in inlined cloud shader code. The march SPIR-V had 180 function-scope arrays, and naga zero-initialises every local at kernel entry. That was a 3.4 ms per-pixel floor at 1080p on the L40S.
+- **Fix.** Removed; the image is unchanged. Details in the README log and `experiments.jsonl`.
+- **Results, L40S clouds p50:**
+  - Owner view: 5.38 to 3.93 ms.
+  - vv014: 4.13 to 2.46 ms.
+  - Dive frames 2240 to 2960: 3.75 to 0.22 ms p50, and 4.22 to 1.15 ms p99.
+- **Next:**
+  1. The remaining step cost, about 0.024 ms per far step at the owner view. The surface skin (8 sub-steps, each with a 4-sample sun march) cost 1.2 ms before this fix; re-measure it.
+  2. Check that naga introduces no other locals. This needs a naga SPIR-V dump; `naga-cli` is not installed.
+  3. Time on the 4070 SUPER when the local GPU is back.

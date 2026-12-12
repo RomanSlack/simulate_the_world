@@ -22,4 +22,5 @@ for p in sys.argv[2:]:
     a = load(p)
     d = np.abs(a - ref).mean(axis=2)
     m = cloud(a) | cloud(ref)
-    print(f"{p}: cloud px {m.mean():.3f}, cloud mean {d[m].mean():.2f} p99 {np.percentile(d[m], 99):.1f}; frame mean {d.mean():.2f}")
+    cm = f"cloud mean {d[m].mean():.2f} p99 {np.percentile(d[m], 99):.1f}" if m.any() else "no cloud px"
+    print(f"{p}: cloud px {m.mean():.3f}, {cm}; frame mean {d.mean():.2f} p99 {np.percentile(d, 99):.1f}")

@@ -326,3 +326,20 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
     - deeper bays at the outline: 1.095;
     - vertically stretched billows: 1.112, with vertical curtains from the side.
   - Likely cause: seen from above, the outline is the union of the horizontal sections at all heights, and the 3D billows fill each other's bays. Rounded lobes with deep cusps (cellular or Worley erosion, as in vitrine) would keep the bays. That needs a new noise channel and more fetches: clouds-0019.
+- **2026-12-12 clouds-0011 (claude-agent-clouds15): a 3.4 ms per-pixel floor removed.**
+  - **The floor.** At the owner view, `clouds.march` was 5.31 of the 5.4 ms. It cost 3.4 ms even with 8 far steps, 3.7 ms with the march body removed (return after `ray_setup`), and 3.8 ms looking at the ground with no ray reaching a cloud. It scaled with the pixel count (1.47 ms at 960x540, 13.2 ms at 4K).
+  - **Cause.** The Slang SPIR-V of `march` held 180 function-scope arrays: 40 `ClLayer[3]` copies of the column, 30 copies of the billow wavelength table, 60 `float[4]`, and others. They came from runtime-indexed locals (`c.L[l]`, `CL_CU_BILLOW_LAMBDA[j]`, the coverage weights `w[s]`) in code inlined at every call site, and naga zero-initialises every local at kernel entry.
+  - **Fix.** Wavelengths are computed as `8000 / 2^k`, `800 / 2^j` and `1600 / 2^j` (exact in f32). Layers are read through `cl_col_layer` with constant indices. Only the small loops are unrolled. The march now has 0 function-scope arrays and 86k SPIR-V lines (was 81k). Unrolling everything (305k lines) took the driver over 280 s to compile, so that was rejected.
+  - **Result** (L40S, exclusive lock, 2,520 MHz):
+
+    | View | Before | After |
+    |---|---|---|
+    | Owner view, clouds p50 | 5.38 ms | 3.93 ms |
+    | vv014, clouds p50 | 4.13 ms | 2.46 ms |
+    | Floor with 8 far steps | 3.42 ms | 1.01 ms |
+    | Dive frames 2240 to 2960, p50 | 3.75 ms | 0.22 ms |
+    | Dive frames 2240 to 2960, p99 | 4.22 ms | 1.15 ms |
+
+    The Dive "before" is the pod's main binary.
+  - **Image.** The owner view is bit-identical. vv014 differs from main by 0.64/255 on cloud pixels, against 0.55 between two runs of the branch. Dive stills differ by a frame mean of 0.01 to 0.02.
+  - **Still open.** The 4070 SUPER is not measured (local GPU down). Lesson for every Slang layer: no runtime-indexed local arrays in hot shaders. Check with `slangc -target spirv-asm | grep "OpVariable.*Function"`.
