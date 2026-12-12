@@ -279,10 +279,15 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
     float prev_sig = 0.0;
     float t_prev = ta;
+    // End of the stretch already integrated by fine steps behind a cloud surface (clouds-0012).
+    float t_done = ta;
     for (uint i = 0u; i < n; i++)
     {
-        float t0 = tmap(float(i) / float(n), ta, len, k, ek);
+        float t0 = max(tmap(float(i) / float(n), ta, len, k, ek), t_done);
         float t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
+        // (No `continue`: it hangs the L40S through Slang -> SPIR-V -> naga.)
+        if (t1 > t0)
+        {
         float t = lerp(t0, t1, j);
         float dt = t1 - t0;
         float3 p = dir * t;
@@ -301,17 +306,18 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float q = t * (2.0 * r0 * du + t);
         float h = h_a + q / (sqrt(r0 * r0 + q) + r0);
         float sig = sample_sigma(c, p, h, fp, icef, hn);
+        float sig_next = sig;
         if (sig > 0.0)
         {
             // clouds-0012: entering a dense cloud within a long step, the visible part is the
             // first 1 / sigma behind the surface, not the jittered sample deep inside: bisect
-            // for the surface between the previous sample and this one, light it there.
+            // for the surface between the previous sample and this one.
             bool refined = false;
-            if (cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 2.0)
+            if (cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 0.25)
             {
                 float lo = t_prev;
                 float hi = t;
-                for (uint b = 0u; b < 4u; b++)
+                for (uint b = 0u; b < 6u; b++)
                 {
                     float tm = 0.5 * (lo + hi);
                     float qm = tm * (2.0 * r0 * du + tm);
@@ -321,17 +327,18 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 }
                 // Resolve the skin behind the surface with short steps (the idea of Schneider
                 // 2023, Nubis Cubed: fine steps inside the cloud shell, long ones outside):
-                // 6 m (or 2 footprints) doubling, at most 6, so thin sunlit edges get their
-                // true opacity (a thin silver rim, crisp billows) instead of one long opaque
-                // step. Whatever of [t0, t1] is left is integrated with the step's sample.
+                // max(6 m, 2 footprints) growing 1.6x, at most 8 (about 70 first steps deep),
+                // across step boundaries until the ray is opaque. Their samples sit at the
+                // sub-step midpoints, so the visible skin no longer depends on the step
+                // jitter (which wove the IGN pattern into the cloud faces at 64 steps).
                 refined = true;
                 float tt = lo;
                 float ls = max(6.0, 2.0 * fp);
-                for (uint kk = 0u; kk < 6u; kk++)
+                for (uint kk = 0u; kk < 8u; kk++)
                 {
-                    if (tt < t1 && s.T >= 0.01)
+                    if (tt < tb && s.T >= 0.01)
                     {
-                        float l2 = min(ls, t1 - tt);
+                        float l2 = min(ls, tb - tt);
                         float tm = tt + 0.5 * l2;
                         float qm = tm * (2.0 * r0 * du + tm);
                         float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
@@ -347,10 +354,12 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                             s.wsum += wm;
                             s.T *= trm;
                         }
+                        sig_next = sm;
                         tt += l2;
-                        ls *= 2.0;
+                        ls *= 1.6;
                     }
                 }
+                t_done = tt;
                 if (tt < t1 && s.T >= 0.01)
                 {
                     float3 li = cl_light(p, c, fp, icef, hn, sig, lc);
@@ -360,6 +369,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                     s.dsum += t * w;
                     s.wsum += w;
                     s.T *= tr;
+                    sig_next = sig;
                 }
             }
             if (!refined)
@@ -372,10 +382,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 s.wsum += w;
                 s.T *= tr;
             }
-            if (s.T < 0.01) break;
         }
-        prev_sig = sig;
-        t_prev = t;
+        prev_sig = sig_next;
+        t_prev = max(t, t_done);
+        }
+        if (s.T < 0.01) break;
     }
     return s;
 }

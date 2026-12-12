@@ -282,9 +282,11 @@ impl CloudSettings {
     /// 160 look the same as 64), 4 sun samples, and the direct density (the baked clipmap
     /// softens the billows and left dotted patches that varied from run to run in stills).
     /// RTX 4070 SUPER at the standpoint: clouds group p99 6.7 ms (default 3.2), L40S 2.75 ms
-    /// (1.30).
+    /// (1.30). Raised to 128 far steps after the fine skin steps (clouds-0012): at 64 the
+    /// step jitter left a woven pattern on the shaded faces (single-frame high-pass rms 5.7 of
+    /// 255, 1.7 at 128, 1.1 at 256); L40S clouds p99 4.42 to 6.06 ms.
     pub fn valley_view() -> Self {
-        let mut s = Self { far_steps: 64, sun_samples: 4, thick_light: true, ..Self::default() };
+        let mut s = Self { far_steps: 128, sun_samples: 4, thick_light: true, ..Self::default() };
         s.clip.enabled = false;
         s
     }

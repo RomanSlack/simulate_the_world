@@ -234,7 +234,9 @@ float cl_billow(uint l, float3 d, float fp)
 // density.rs cumulus_sigma.
 float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp, float sig1)
 {
-    float s = e / CL_CU_GRAD + billow_m * (0.35 + 0.65 * cl_smoothstep(0.0, 400.0, hz));
+    // Inward billow pushes reach at most half the coverage depth plus 60 m (no tunnels).
+    float s0 = e / CL_CU_GRAD;
+    float s = s0 + max(billow_m, -(0.5 * max(s0, 0.0) + 60.0)) * (0.35 + 0.65 * cl_smoothstep(0.0, 400.0, hz));
     if (s <= 0.0) return 0.0;
     // sqrt softened at the edge (slope at most 0.5 sqrt(S0 / 25 m) = 4): f32 rounding of s near 0
     // must not flip the 8 m edge ramp (CPU parity).
