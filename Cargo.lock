@@ -2187,8 +2187,12 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "pollster",
  "serde_json",
+ "stw-atmosphere",
  "stw-planet-shape",
+ "stw-render-core",
+ "wgpu",
 ]
 
 [[package]]

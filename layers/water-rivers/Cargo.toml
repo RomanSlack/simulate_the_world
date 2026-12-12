@@ -7,10 +7,14 @@ publish.workspace = true
 description = "Flowing water: reach table, channel segments, channel_at, distance_to_water, mouths, and the river_at Slang module for water.surface"
 
 [dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
 glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
 serde_json.workspace = true
+pollster.workspace = true
 stw-planet-shape = { path = "../planet-shape" }
+stw-render-core = { path = "../render-core" }
+stw-atmosphere = { path = "../atmosphere" }
 
 [lints]
 workspace = true

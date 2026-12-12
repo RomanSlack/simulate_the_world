@@ -159,6 +159,7 @@ impl DiveScene {
             sky_horizon: false,
             // water-lakes-0003: on, month of the bench's world date (default October).
             lakes: Some(utc.and_then(|u| u.get(5..7)).and_then(|m| m.parse().ok()).unwrap_or(10)),
+            rivers: false,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);
