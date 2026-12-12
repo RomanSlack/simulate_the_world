@@ -2,7 +2,7 @@
 id: geology-0004
 layer: geology
 title: Field v20 from lidar_canopy v2 with the prior-filled cells (tree cover on every front rock cell)
-status: review
+status: done
 owner: claude-agent-rock1
 branch: geology/0004-lidar-v2-prior
 claimed_at: 2026-12-12
