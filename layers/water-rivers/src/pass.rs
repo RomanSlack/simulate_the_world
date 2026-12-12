@@ -5,6 +5,7 @@
 //! what `water.surface` will bind when the river branch moves into it (ADR 0033 review notes).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3};
@@ -215,7 +216,8 @@ pub struct RiversPass {
 /// The handle the app keeps.
 pub struct RiversGpu {
     shared: Rc<Shared>,
-    pub rivers: Rivers,
+    /// Shared with consumers of the CPU contract (grass-0003: wetted-channel mask).
+    pub rivers: Arc<Rivers>,
 }
 
 impl RiversGpu {
@@ -315,7 +317,7 @@ impl RiversGpu {
             reads: Box::leak(reads.into_boxed_slice()),
             bind: None,
         }));
-        Ok(RiversGpu { shared, rivers })
+        Ok(RiversGpu { shared, rivers: Arc::new(rivers) })
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &RiverFrameInput) {

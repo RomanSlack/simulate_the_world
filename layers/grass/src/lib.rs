@@ -21,7 +21,10 @@
 //! apply it to blade pixels and must scale it down by the canopy coverage.
 //!
 //! CPU per frame: the uniform, plus on anchor moves (every ~9 m) a 256 x 256 height grid
-//! from terrain's `height_at_key` and two ecology windows from `community_at`.
+//! from terrain's `height_at_key` and two ecology windows from `community_at`, and, with a
+//! river product ([`Grass::set_rivers`], grass-0003), a wetted-channel mask on the height
+//! grid from `water-rivers`' `distance_to_water_m` (ADR 0033 point 2): no clump roots in
+//! the channel.
 
 pub mod species;
 
@@ -39,6 +42,7 @@ use stw_procgen_core::noise::LatticePoint;
 use stw_procgen_core::seed::LayerSeed;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 use stw_terrain::Terrain;
+use stw_water_rivers::Rivers;
 
 pub use species::{NUM_PROFILES, PROFILES, SPECIES};
 
@@ -160,6 +164,9 @@ struct Shared {
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
+    /// Wetted-channel mask on the height grid (R8Unorm, 1 = water); zero without rivers.
+    wet: wgpu::Texture,
+    rivers: Option<Arc<Rivers>>,
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
@@ -228,6 +235,7 @@ struct AnchorData {
     h_ref: f64,
     heights: Vec<f32>,
     eco: [Vec<[u8; 4]>; 2],
+    wet: Vec<u8>,
 }
 
 /// What the CPU did this frame.
@@ -328,6 +336,8 @@ impl Grass {
             heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
             eco_near: tex(gpu, "grass.eco_near", ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
+            wet: tex(gpu, "grass.wet", GRID, wgpu::TextureFormat::R8Unorm),
+            rivers: None,
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
@@ -371,6 +381,12 @@ impl Grass {
         self.shared.borrow_mut().deterministic = on;
     }
 
+    /// Rivers (grass-0003, ADR 0033 point 2, behind the app's `--rivers`): clumps whose root
+    /// is in a wetted channel are not placed. Takes effect at the next anchor build.
+    pub fn set_rivers(&self, rivers: Option<Arc<Rivers>>) {
+        self.shared.borrow_mut().rivers = rivers;
+    }
+
     pub fn stats(&self) -> GrassStats {
         self.shared.borrow().stats
     }
@@ -395,7 +411,7 @@ impl Grass {
         let want_norm = (k.face, nci, ncj);
         if s.anchor.is_none() {
             // first frame: synchronous
-            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, want);
+            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, want);
             s.apply_anchor(gpu, d);
             let px = build_norm(&s.terrain, want_norm);
             s.apply_norm(gpu, want_norm, &px);
@@ -415,9 +431,9 @@ impl Grass {
         let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
-            let (t, fd, cp) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone());
+            let (t, fd, cp, rv) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone(), s.rivers.clone());
             s.worker.send(Box::new(move || {
-                let _ = tx.send(build_anchor(&t, &fd, &cp, want));
+                let _ = tx.send(build_anchor(&t, &fd, &cp, &rv, want));
             }));
             s.pending_anchor = Some((want, frame, rx));
         }
@@ -509,7 +525,7 @@ fn ready<T>(det: bool, frame: u64, started: u64, rx: &mpsc::Receiver<T>) -> Opti
 }
 
 /// The height grid and the two ecology windows of an anchor (pure; runs on a worker).
-fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], (face, i0, j0): (u8, u64, u64)) -> AnchorData {
+fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], rivers: &Option<Arc<Rivers>>, (face, i0, j0): (u8, u64, u64)) -> AnchorData {
     // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
@@ -545,7 +561,32 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             })
             .collect()
     });
-    AnchorData { face, i0, j0, h_ref, heights, eco }
+    let wet = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0);
+    AnchorData { face, i0, j0, h_ref, heights, eco, wet }
+}
+
+/// Wetted-channel mask on the height grid: 255 where `distance_to_water_m` < 0 at the
+/// texel centre (the ground point), else 0. All zero without rivers or with no channel
+/// within reach of the window (one query first).
+fn build_wet(rivers: Option<&Rivers>, heights: &[f32], (face, i0, j0): (u8, u64, u64), h_ref: f64, grid0: i64) -> Vec<u8> {
+    let n = (GRID * GRID) as usize;
+    let Some(r) = rivers else { return vec![0; n] };
+    let off = OffsetAnchor::enu(face, i0, j0, h_ref);
+    let origin = off.origin();
+    let at = |x: i64, y: i64, h: f64| origin + stw_planet_shape::offset::rel_offset_f64_ecef(&off, grid0 + x * GRID_UNITS as i64, grid0 + y * GRID_UNITS as i64, DVec2::ZERO, h);
+    // the window is about 141 m across: nothing to do if no water is within its half diagonal
+    let half = (GRID / 2) as i64;
+    let reach = at(0, 0, 0.0).distance(at(half, half, 0.0));
+    if r.distance_to_water_m(at(half, half, 0.0), reach + 1.0) > reach as f32 {
+        return vec![0; n];
+    }
+    (0..n)
+        .into_par_iter()
+        .map(|k| {
+            let (x, y) = ((k as u32 % GRID) as i64, (k as u32 / GRID) as i64);
+            if r.distance_to_water_m(at(x, y, heights[k] as f64), 1.0) < 0.0 { 255 } else { 0 }
+        })
+        .collect()
 }
 
 /// Terrain's own normals (height_at_key at NORM_LEVEL) in the local ENU of the window
@@ -575,6 +616,7 @@ impl Shared {
         write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&d.heights));
         write_tex(gpu, &self.eco_near, ECO, 4, bytemuck::cast_slice(&d.eco[0]));
         write_tex(gpu, &self.eco_far, ECO, 4, bytemuck::cast_slice(&d.eco[1]));
+        write_tex(gpu, &self.wet, GRID, 1, &d.wet);
         let (face, i0, j0) = (d.face, d.i0, d.j0);
         let off = OffsetAnchor::enu(face, i0, j0, d.h_ref);
         let cell_area = {
@@ -636,7 +678,7 @@ impl PlacePass {
 }
 
 /// Bind group entries by binding number, for whatever an entry point's layout declares.
-fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 5], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
+fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureView; 6], wanted: &[u32]) -> Vec<wgpu::BindGroupEntry<'a>> {
     let r = ctx.resources;
     let mut out = Vec::new();
     for &b in wanted {
@@ -652,6 +694,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             8 => s.profiles.as_entire_binding(),
             10 => wgpu::BindingResource::TextureView(&views[3]),
             11 => wgpu::BindingResource::TextureView(&views[4]),
+            12 => wgpu::BindingResource::TextureView(&views[5]),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -659,9 +702,9 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
     out
 }
 
-fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 5] {
+fn views(s: &Shared, ctx: &PassContext) -> [wgpu::TextureView; 6] {
     let depth = ctx.resources.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default())]
+    [s.heights.create_view(&Default::default()), s.eco_near.create_view(&Default::default()), s.eco_far.create_view(&Default::default()), depth, s.norm.create_view(&Default::default()), s.wet.create_view(&Default::default())]
 }
 
 impl Pass for PlacePass {
@@ -678,7 +721,7 @@ impl Pass for PlacePass {
             let mk = |p: &wgpu::ComputePipeline, wanted: &[u32]| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("grass.place"), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, wanted) })
             };
-            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8]), mk(&self.clamp, &[6])];
+            let b = [mk(&self.reset, &[6]), mk(&self.place, &[0, 1, 2, 5, 6, 7, 8, 12]), mk(&self.clamp, &[6])];
             self.bind = Some((ctx.generation, b));
         }
         let half = {

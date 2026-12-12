@@ -775,6 +775,11 @@ impl Engine {
         }
         // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
         let rivers = if d.rivers { open_rivers(gpu, &mut graph) } else { None };
+        // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
+        // wetted channel, only with --rivers
+        if let (Some(g), Some(r)) = (&grass, &rivers) {
+            g.set_rivers(Some(r.rivers.clone()));
+        }
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
         let params = AtmosphereParams::natural_present_slc();
