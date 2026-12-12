@@ -141,6 +141,15 @@ pub struct CloudSettings {
     /// until the physical base-light model (clouds-0013).
     pub base_vprob: f32,
     pub diff_k: f32,
+    /// clouds-0021: footprint (m) from which a coarse cloud sample is composited as its cloudy
+    /// fraction (independent columns: p x cloud + (1 - p) x what is behind) instead of a
+    /// diluted medium of p x the in-cloud extinction; faded in from a quarter of it. 0 = off.
+    /// The near field (footprints under a quarter of it) is unchanged.
+    pub ica_fp_m: f32,
+    /// clouds-0021: the slab multiple scattering (march.slang `slab_source`) at every footprint,
+    /// not only on coarse samples. Only without `thick_light` (the Valley View profile keeps its
+    /// photo-calibrated diffusion term).
+    pub slab_near: bool,
 }
 
 impl Default for CloudSettings {
@@ -162,6 +171,8 @@ impl Default for CloudSettings {
             thick_light: false,
             base_vprob: 0.5,
             diff_k: 0.1125,
+            ica_fp_m: 1000.0,
+            slab_near: true,
         }
     }
 }
@@ -238,6 +249,8 @@ pub struct CloudFrameGpu {
     /// clouds-0012: x = 1 for thick-cloud lighting (`CloudSettings::thick_light`), z =
     /// `base_vprob`, w = `diff_k`; y unused.
     pub thick: [f32; 4],
+    /// clouds-0021: x = `ica_fp_m`, y = 1 for `slab_near`; zw unused.
+    pub orbit: [f32; 4],
 }
 
 /// Regional shell radii (clouds-0011): within `REGION_M[k]` of the camera a ray is clipped to
@@ -320,7 +333,7 @@ impl CloudSettings {
     }
 
     /// Applies `key=value` overrides separated by commas (keys: far, near, sun, alpha,
-    /// interleave, clip (0/1), clip_q, clip_fine, sun_fp, thick, vbase, diffk). Used for `STW_CLOUDS_SETTINGS`, the
+    /// interleave, clip (0/1), clip_q, clip_fine, sun_fp, thick, vbase, diffk, ica, slab_near). Used for `STW_CLOUDS_SETTINGS`, the
     /// research knob of clouds-0012 (profile experiments without app changes).
     pub fn apply_overrides(&mut self, spec: &str) {
         for kv in spec.split(',').filter(|x| !x.trim().is_empty()) {
@@ -339,6 +352,8 @@ impl CloudSettings {
                 "thick" => self.thick_light = f != 0.0,
                 "vbase" => self.base_vprob = f as f32,
                 "diffk" => self.diff_k = f as f32,
+                "ica" => self.ica_fp_m = f as f32,
+                "slab_near" => self.slab_near = f != 0.0,
                 x => panic!("STW_CLOUDS_SETTINGS: unknown key {x:?}"),
             }
         }
@@ -480,6 +495,7 @@ impl CloudState {
             reg_shells,
             region,
             thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
+            orbit: [st.ica_fp_m, if st.slab_near { 1.0 } else { 0.0 }, 0.0, 0.0],
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
         self.frames += 1;
@@ -896,7 +912,7 @@ mod tests {
 
     #[test]
     fn uniform_layout_is_std140_sized() {
-        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 24 * 16);
+        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 25 * 16);
     }
 
     #[test]

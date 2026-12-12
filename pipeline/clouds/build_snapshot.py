@@ -56,7 +56,7 @@ CC_MIN = 0.01
 G0 = 9.80665
 R_IFS = 6_371_229.0
 SIGMA_BOUNDS = (0.8, 0.45)
-ATTRIBUTION = ("Contains modified Copernicus Climate Change Service information 2012 "
+ATTRIBUTION = ("Contains modified Copernicus Climate Change Service information {year} "
                "(ERA5, Hersbach et al. 2020, doi:10.24381/cds.bd0915c6 and 10.24381/cds.adbb2d47; "
                "CC BY 4.0), read from Google ARCO-ERA5. Neither the European Commission nor ECMWF "
                "is responsible for any use that may be made of the Copernicus information or data "
@@ -232,7 +232,7 @@ def build_hour(raw_dir, t, n_geoid):
 def pack(out, land, valid: datetime, snap_id: str) -> tuple[bytes, int]:
     payload = b"".join(out[L][name].tobytes() for L in range(3) for name, _ in FIELDS) + land.tobytes()
     comp = zstandard.ZstdCompressor(level=12).compress(payload)
-    attr = ATTRIBUTION.encode()
+    attr = ATTRIBUTION.format(year=valid.year).encode()  # the data year (was fixed at 2012)
     sid = snap_id.encode().ljust(32, b"\0")
     hdr = struct.pack(HDR_FMT, MAGIC, VERSION, 0, arco.NLON, arco.NLAT, 3,
                       SOURCE_ERA5, CODEC_ZSTD, 0, int(valid.timestamp()), sid, BASE_OFFSET_M,
