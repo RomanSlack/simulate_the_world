@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Open the live Valley View window (owner's standpoint, 2012-06-25 15:00 MDT, full profile).
+# Run it yourself when you want to test: tools/valley-view-live [extra stw flags]
+# Controls: WASD walk, Shift run, hold a mouse button + drag to look, V walk/fly, Q/E down/up
+# in flight, Esc quits (until the new controller lands). The log goes to $STW_DATA/live/last.log.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+log_dir="${STW_DATA:-/data/stw}/live"
+mkdir -p "$log_dir"
+if [ ! -x target/release/stw ]; then
+    echo "building stw (release)..."
+    CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
+fi
+exec target/release/stw --clouds --trees --grass --materials analytic \
+    --stand 40.701214,-111.858794,156,2 --utc 2012-06-25T21:00 "$@" \
+    2>&1 | tee "$log_dir/last.log"
