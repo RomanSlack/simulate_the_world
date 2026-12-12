@@ -51,7 +51,7 @@ use stw_planet_shape::offset::OffsetAnchor;
 use stw_procgen_core::CellKey;
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId};
 
-use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, PAGES, SLOT_META, TerrainGpu, make_job};
+use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INST_FINE, INSTANCES, JOBS, Look, PAGES, SLOT_META, TerrainGpu, make_job};
 use crate::height::{Terrain, page_finest_m};
 use crate::loader::{LoaderStats, PageLoader};
 use crate::pages::{PageKey, PageStore};
@@ -1260,6 +1260,7 @@ impl SelectPass {
                 (18, B::W),
                 (20, B::R),
                 (22, B::W),
+                (23, B::W),
             ],
         );
         SelectPass {
@@ -1279,7 +1280,7 @@ impl Pass for SelectPass {
             name: "terrain.select",
             kind: PassKind::Compute,
             reads: &[SEL_PARAMS, LEVELS, PAGES, PAGE_BOUNDS, SLOT_META, EDITS, ROOT_SLOTS],
-            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF],
+            writes: &[PAGE_TABLE, PAGE_INFO, CHILD, LISTS, COUNTERS, ARGS_A, ARGS_B, INSTANCES, DRAW_ARGS, REQUESTS, PAGE_REQUESTS, LEAVES, SLOT_USED, PAGE_USED, PREQ_SEEN_BUF, INST_FINE],
             max_dispatches: 32,
         }
     }
@@ -1326,6 +1327,7 @@ impl Pass for SelectPass {
                             e(18, PAGE_USED),
                             e(20, ROOT_SLOTS),
                             e(22, PREQ_SEEN_BUF),
+                            e(23, INST_FINE),
                         ],
                     })
                 })

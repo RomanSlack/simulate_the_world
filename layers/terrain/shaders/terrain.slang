@@ -328,7 +328,7 @@ struct DrawUniforms
     float4 sun;         // (direction to the sun, ECEF; intensity)
     float4 sky;         // (rgb of sky light and haze, ambient strength)
     float4 haze;        // (sigma0 per metre at sea level, scale height m, camera height m, 0)
-    float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 0; 0)
+    float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
     float4 up;          // terrain-0020: selection camera up (ECEF radial)
@@ -342,6 +342,13 @@ static const uint FALLBACK_BIT = 0x80000000u;
 [[vk::binding(3, 0)]] StructuredBuffer<uint> rverts;
 [[vk::binding(4, 0)]] Texture2D<float4> albedo_atlas; // Rgba8UnormSrgb: rgb linear albedo, a land coverage
 [[vk::binding(5, 0)]] SamplerState albedo_sampler;
+// terrain-0026: per instance (shading page slots at V + 1 and V + 2, corner cells, 0), (scales)
+[[vk::binding(6, 0)]] StructuredBuffer<uint4> inst_fine;
+[[vk::binding(7, 0)]] StructuredBuffer<uint> dpages; // the page pool (binding 1 of cs_generate)
+static const uint NO_PAGE = 0xffffffffu;
+// Shading cell target (du.tint.w): a level is used once its cells are at least this many
+// pixels wide (footprint prefilter, ADR 0010; the pyramid levels are area means, so
+// blending them by footprint keeps the mean, rule 4).
 
 struct VsOut
 {
@@ -355,6 +362,10 @@ struct VsOut
     float4 auv : AUV;   // albedo atlas texel coordinates at level V + 2 (xy) and V + 1 (zw)
     float morph : MORPH; // CDLOD morph factor: blends the two albedo levels like the geometry
     nointerpolation float2 ahave : AHAVE; // which albedo levels are present
+    float2 lc : LCOORD;   // terrain-0026: position in the cluster, level-V cells (0..8)
+    float3 ea : TANA;     // terrain-0026: surface tangents per level-V cell along i, j (ECEF m)
+    float3 eb : TANB;
+    nointerpolation uint iid : IID;
 };
 
 float3 to_ecef(uint face, float3 l)
@@ -482,6 +493,19 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.pos = mul(du.view_proj, float4(vo.rel + du.eye.xyz, 1.0));
     vo.n = to_ecef(face, n);
     vo.up = to_ecef(face, normalize(float3(1.0, si.anchor.xy0.z, si.anchor.xy0.w)));
+    // terrain-0026: tangents as cs_generate forms them (rel_offset differences over a cell)
+    {
+        float3 la, ha, lm, hm;
+        int hs = step / 2;
+        rel_offset_lin(si.anchor, di + hs, dj, la, ha);
+        rel_offset_lin(si.anchor, di - hs, dj, lm, hm);
+        vo.ea = to_ecef(face, la - lm);
+        rel_offset_lin(si.anchor, di, dj + hs, la, ha);
+        rel_offset_lin(si.anchor, di, dj - hs, lm, hm);
+        vo.eb = to_ecef(face, la - lm);
+    }
+    vo.lc = float2(ab);
+    vo.iid = iid;
     vo.h_abs = si.misc.y + h;
     vo.h_ortho = vo.h_abs - si.misc.z;
     vo.level = si.lat.z;
@@ -496,18 +520,77 @@ struct FsOut
     float4 normal : SV_Target1;
 };
 
+// terrain-0026: normal of the level-(V + k) data surface at the pixel, from the page in pool
+// slot `ps` (analytic Catmull-Rom gradient, as cs_generate's data part), corner cell `off`.
+float3 page_normal(uint ps, uint2 off, float scale, uint k, float2 lc, float3 ea, float3 eb)
+{
+    float2 x = float2(off) + lc * float(1u << k) - 0.5;
+    float2 xf = floor(x);
+    int2 x0 = int2(xf);
+    float4 wx, dwx, wy, dwy;
+    cr_weights(x.x - xf.x, wx, dwx);
+    cr_weights(x.y - xf.y, wy, dwy);
+    float gx = 0.0, gy = 0.0;
+    for (int j = 0; j < 4; j++)
+    {
+        float r = 0.0, dr = 0.0;
+        for (int ii = 0; ii < 4; ii++)
+        {
+            uint idx = uint(clamp(x0.y - 1 + j, 0, 67)) * SIDE + uint(clamp(x0.x - 1 + ii, 0, 67));
+            uint w = dpages[ps * PAGE_WORDS + (idx >> 1u)];
+            float q = float(((idx & 1u) != 0u) ? (w >> 16u) : (w & 0xffffu));
+            r += wx[ii] * q;
+            dr += dwx[ii] * q;
+        }
+        gx += wy[j] * dr;
+        gy += dwy[j] * r;
+    }
+    float c = 1.0 / float(1u << k);   // level-(V + k) cell in level-V cells
+    float3 a = ea * c, b = eb * c;
+    float3 up = normalize(cross(a, b));
+    return normalize(cross(a + gx * scale * up, b + gy * scale * up));
+}
+
+// terrain-0026: the shading normal. Per pixel from the finest data pages under the cluster
+// (levels V + 1, V + 2 while they exist and are resident), blended with the vertex normal
+// (level V) by footprint: level V + k counts once its cells are FINE_PX pixels wide.
+float3 shading_normal(VsOut i)
+{
+    float3 nv = normalize(i.n);
+    // footprint (m): the larger of the pixel's two ground steps (stretched by incidence)
+    float fp = max(length(ddx(i.rel)), length(ddy(i.rel)));
+    float cv = max(length(i.ea), length(i.eb));
+    float k = clamp(log2(cv / max(du.tint.w * fp, 1e-9)), 0.0, 2.0);
+    if (du.tint.z > 0.5 || k <= 0.0)
+        return nv;
+    uint4 r0 = inst_fine[2u * i.iid];
+    if (r0.x == NO_PAGE)
+        return nv;
+    uint4 r1 = inst_fine[2u * i.iid + 1u];
+    float3 n1 = page_normal(r0.x, uint2(r0.z & 255u, (r0.z >> 8u) & 255u), asfloat(r1.x), 1u, i.lc, i.ea, i.eb);
+    if (dot(n1, nv) < 0.0) n1 = -n1;
+    float3 n = normalize(lerp(nv, n1, saturate(k)));
+    if (k > 1.0 && r0.y != NO_PAGE)
+    {
+        float3 n2 = page_normal(r0.y, uint2((r0.z >> 16u) & 255u, r0.z >> 24u), asfloat(r1.y), 2u, i.lc, i.ea, i.eb);
+        if (dot(n2, nv) < 0.0) n2 = -n2;
+        n = normalize(lerp(n1, n2, k - 1.0));
+    }
+    return n;
+}
+
 [shader("fragment")]
 FsOut fs_main(VsOut i)
 {
     FsOut o;
-    o.color = fs_color(i);
-    o.normal = float4(normalize(i.n) * 0.5 + 0.5, 1.0);
+    float3 n = shading_normal(i);
+    o.color = fs_color(i, n);
+    o.normal = float4(n * 0.5 + 0.5, 1.0);
     return o;
 }
 
-float4 fs_color(VsOut i)
+float4 fs_color(VsOut i, float3 n)
 {
-    float3 n = normalize(i.n);
     if (du.tint.x > 1.5)
         return float4(n * 0.5 + 0.5, 1.0); // metrics: normals (sRGB target: decode on read)
     float3 up = normalize(i.up);

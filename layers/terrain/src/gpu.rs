@@ -42,6 +42,13 @@ pub const SLOTS: ResourceId = ResourceId::Shared("terrain.slots");
 pub const SLOT_META: ResourceId = ResourceId::Shared("terrain.slot_meta");
 pub const DRAW_ARGS: ResourceId = ResourceId::Shared("terrain.draw_args");
 pub const INSTANCES: ResourceId = ResourceId::Shared("terrain.instances");
+/// terrain-0026: per instance two `[u32; 4]`: (page slot at level V + 1, at V + 2 (u32::MAX:
+/// none), cluster corner page cells, 0) and (their scales as f32 bits, 0, 0), written by
+/// selection; the draw shades with per-pixel normals from those pages.
+/// terrain-0026: shading cell target, pixels (`STW_TERRAIN_FINE_PX` overrides).
+pub const FINE_PX: f32 = 1.0;
+
+pub const INST_FINE: ResourceId = ResourceId::Shared("terrain.inst_fine");
 pub const DRAW_UNIFORMS: ResourceId = ResourceId::Shared("terrain.draw_uniforms");
 pub const COLOR: ResourceId = ResourceId::Shared("terrain.color");
 pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
@@ -258,6 +265,10 @@ impl TerrainGpu {
         graph.import_buffer(SLOT_META, storage(gpu, "terrain.slot_meta", vertex_slots as u64 * 8, wgpu::BufferUsages::empty()));
         graph.import_buffer(DRAW_ARGS, storage(gpu, "terrain.draw_args", 32, wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_SRC));
         graph.import_buffer(INSTANCES, storage(gpu, "terrain.instances", vertex_slots as u64 * 16, wgpu::BufferUsages::COPY_SRC));
+        // CPU selection never sets shading pages: all none
+        let fine = storage(gpu, "terrain.inst_fine", vertex_slots as u64 * 32, wgpu::BufferUsages::empty());
+        gpu.queue.write_buffer(&fine, 0, bytemuck::cast_slice(&vec![u32::MAX; vertex_slots as usize * 8]));
+        graph.import_buffer(INST_FINE, fine);
         let uniform = |label: &str, size: usize| {
             d.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -488,6 +499,11 @@ impl TerrainGpu {
             du.tint[0] = 2.0;
         }
         du.tint[1] = self.skirt_scale;
+        // terrain-0026: `STW_TERRAIN_FINE_NORMALS=0` shades with the vertex normals (A/B)
+        if std::env::var("STW_TERRAIN_FINE_NORMALS").is_ok_and(|v| v == "0") {
+            du.tint[2] = 1.0;
+        }
+        du.tint[3] = std::env::var("STW_TERRAIN_FINE_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(FINE_PX);
         du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
         let e = cam_sel.pos - cam_proj.pos;
         du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
@@ -811,7 +827,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, INST_FINE, PAGES, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, INST_FINE, PAGES] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -833,6 +849,8 @@ impl Pass for DrawPass {
                     wgpu::BindGroupEntry { binding: 3, resource: r.binding(VERTICES) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                    wgpu::BindGroupEntry { binding: 6, resource: r.binding(INST_FINE) },
+                    wgpu::BindGroupEntry { binding: 7, resource: r.binding(PAGES) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
