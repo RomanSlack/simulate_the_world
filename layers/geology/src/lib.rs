@@ -136,13 +136,14 @@ pub fn decode(w: u32) -> CellValue {
 }
 
 impl RockField {
-    /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v2`.
+    /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v20` (geology-0004: lidar cover
+    /// with the prior fill, decision 7 class 1 f).
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_GEOLOGY_ROCK") {
             return d.into();
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        data.join("derived/geology/rock/v2")
+        data.join("derived/geology/rock/v20")
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
