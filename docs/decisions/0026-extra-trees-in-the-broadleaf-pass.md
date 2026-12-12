@@ -22,8 +22,10 @@ Rule 3 makes one more demand. Each near conifer must sit on a stand crown the st
        pub optics: Vec<SpeciesOptics>,         // leaf refl/trans, leaf shape, leaf length, bark, furrow
        pub place: Arc<dyn Fn(f64, f64, f64) -> Vec<ExtTree> + Send + Sync>, // (lat deg, lon deg, radius m)
        pub radius_m: f64,
+       pub fade_m: [f64; 2],                   // handover (outer, inner) from the camera
    }
-   pub struct ExtTree { pub base: DVec3 /* ECEF */, pub archetype: u32, pub height_m: f32, pub yaw: f32, pub seed: u32 }
+   pub struct ExtTree { pub base: DVec3 /* ECEF */, pub archetype: u32, pub height_m: f32, pub yaw: f32, pub seed: u32,
+                        pub fade_u: f32 /* drawn while under f(distance); negative: always */ }
    ```
 
    Broadleaf appends the archetypes to its library and the optics to its species table, and calls `place` on its own placement thread with its own anchor (radius `min(radius_m, current radius)`). From there the extra trees are drawn exactly like its own trees: same culling, LOD, pipelines, depth and surface. **Its outputs and their meaning do not change**, so the resolve and every reader of `trees_broadleaf.surface` are untouched. `None` gives today's behaviour, bit for bit.
