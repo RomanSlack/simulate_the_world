@@ -73,6 +73,9 @@ pub struct Controller {
 pub const WALK_M_S: f64 = 1.4;
 pub const RUN_M_S: f64 = 4.0;
 
+/// Mouse look sensitivity: degrees of turn per raw mouse count.
+pub const MOUSE_DEG_PER_COUNT: f64 = 0.12;
+
 /// Standing eye height above the ground (m).
 pub const EYE_M: f64 = 1.7;
 
@@ -232,8 +235,8 @@ impl Controller {
             Mode::Fly => {
                 let cam = self.fly.as_mut().expect("fly camera");
                 let (dx, dy) = std::mem::take(&mut self.mouse);
-                cam.heading += (dx * 0.12).to_radians();
-                cam.pitch = (cam.pitch - (dy * 0.12).to_radians()).clamp(-89.9f64.to_radians(), 89.9f64.to_radians());
+                cam.heading += (dx * MOUSE_DEG_PER_COUNT).to_radians();
+                cam.pitch = (cam.pitch - (dy * MOUSE_DEG_PER_COUNT).to_radians()).clamp(-89.9f64.to_radians(), 89.9f64.to_radians());
                 let s = std::mem::take(&mut self.scroll);
                 if s != 0 {
                     cam.speed.scroll(s);
