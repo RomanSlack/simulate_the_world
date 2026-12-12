@@ -381,6 +381,7 @@ impl Stand {
         }
         // y: 1 = class 1 drawn the old way (split composite, clumps), `STW_ROCK1_SPLIT=1` for A/B
         u.rock[1] = std::env::var("STW_ROCK1_SPLIT").is_ok_and(|v| v == "1") as u32 as f32;
+        u.rock[2] = (!std::env::var("STW_ROCK_PATCHES").is_ok_and(|v| v == "0")) as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];

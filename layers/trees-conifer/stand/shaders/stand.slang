@@ -49,7 +49,7 @@ struct StandFrame
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
-    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1)
+    float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 class 1 rest patches (trees-conifer-0027; STW_ROCK_PATCHES=0 off)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -283,6 +283,38 @@ float drawn_share(float pe, float rv, float cosv, float tm)
     return 1.0 - exp(-(m + 0.4 * pe * tm * m * m));
 }
 
+// Class 1 rest patches (trees-conifer-0027, ADR 0031 point 5): the non-tree rest of a measured
+// cell (1 - f - tree, shrub and grass) as discrete dark patches on the rock, planet-fixed discs
+// of a jittered 3D lattice (4 m cells, like the crowns: the plane keeps centres within half a
+// cell, so one candidate per 16 m2 of surface whatever its slope), each kept with probability
+// q, radius rp x 0.7 to 1.3. Returns the pixel's patch coverage, its edge no sharper than the
+// footprint `foot` (m).
+float patch_cover(int3 P, float3 sub, float3 n, float q, float rp, float foot)
+{
+    int sh = 10;
+    float cell = 4.0;
+    float3 sf = floor(sub);
+    int3 PT = P + int3(sf);
+    int3 c = PT >> sh;
+    float3 in_cell = (float3(PT - (c << sh)) + (sub - sf)) / 256.0;
+    float hw = max(0.5 * foot, 0.05);
+    float best = 0.0;
+    for (int k = 0; k < 27; k++)
+    {
+        int3 d = int3(k % 3, (k / 3) % 3, k / 9) - int3(1, 1, 1);
+        uint3 h = pcg3d(asuint(c + d) ^ F.crown_seed.yzx ^ uint3(0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u));
+        float3 j = float3(h >> 8u) * (1.0 / 16777216.0);
+        float3 qv = (float3(d) + j) * cell - in_cell;
+        float hn = dot(qv, n);
+        uint3 h2 = pcg3d(h ^ F.crown_seed.zxy);
+        bool exists = abs(hn) < 0.5 * cell && float(h2.x >> 8u) * (1.0 / 16777216.0) < q;
+        float r = rp * (0.7 + 0.6 * float(h2.y >> 8u) * (1.0 / 16777216.0));
+        float cov = 1.0 - smoothstep(r - hw, r + hw, length(qv - n * hn));
+        best = exists ? max(best, cov) : best;
+    }
+    return best;
+}
+
 // pt: the test point, camera-relative (m); hand > 0.5 leaves the crowns the near instances draw
 // (handover_u under f(distance), ADR 0026 decision 3) to them.
 CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa, float rho, float pe, float tm, float3 pt, float hand)
@@ -465,6 +497,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 gap_rock = float3(0.0, 0.0, 0.0);
             bool rock_cover_measured = false; // class 1: lidar tree cover (ADR 0025 decision 7)
             float rock_cover = 0.0;
+            float rock_pr = 0.0; // class 1, measured: the rest patches' share of the non-crown ground
+            float3 rock_rest = float3(0.0, 0.0, 0.0); // their albedo (the cell's rest member)
             if (F.rock.x > 0.5)
             {
                 RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
@@ -483,6 +517,15 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // did that, gallery 1102).
                     if (on_rock && F.rock.y < 0.5)
                         alb = rm.f * rm.gap + (1.0 - rm.f) * rm.a_rest;
+                    // trees-conifer-0027: where lidar measured the tree cover, the crowns carry
+                    // only it and the non-tree rest 1 - f - tree lies on the ground as patches
+                    // (the crowns alone clamped their colour on 21% of class 1 at vv014).
+                    if (on_rock && F.rock.y < 0.5 && F.rock.z > 0.5 && rm.cover_measured)
+                    {
+                        float rr = max(1.0 - rm.f - min(rm.cover, F.unmix.z), 0.0);
+                        rock_pr = rr / max(rm.f + rr, 1e-4);
+                        rock_rest = rm.a_rest;
+                    }
                 }
             }
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
@@ -694,7 +737,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     {
                         // The ground is the rock; the crowns' colour carries the rest of the
                         // canopy member per channel (the cover matched its luminance).
-                        rg = gap_rock;
+                        rg = lerp(gap_rock, rock_rest, rock_pr); // rock with its rest patches
                         float3 kc = clamp((alb * rt0 - rg * mden) / max(occ_mean * qct, float3(1e-9, 1e-9, 1e-9)), float3(0.5, 0.5, 0.5), float3(2.0, 2.0, 2.0));
                         rho_c *= kc;
                         tau_c *= kc;
@@ -737,7 +780,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 Yw = float3(0.2126, 0.7152, 0.0722);
                         ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
                     }
-                    float3 fill_g = rg * (1.0 - fr.dg) * fill; // the ground's canopy fill radiance
+                    // Class 1 with rest patches: rg is the rock-and-patch mean; its rock part and
+                    // patch part keep the factors (kfix, kv) applied to it.
+                    float3 rscale = rg / max(lerp(gap_rock, rock_rest, rock_pr), float3(1e-6, 1e-6, 1e-6));
+                    float3 rg_rock = rock_pr > 0.0 ? gap_rock * rscale : rg;
+                    float3 rg_patch = rock_rest * rscale;
+                    float3 fill_g = rg_rock * (1.0 - fr.dg) * fill; // the rock's canopy fill radiance
                     float3 dbg_cls = float3(0.0, 0.0, 0.0); // debug 11: crown lit / crown self-shadowed / gap lit / gap shadowed
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
@@ -826,6 +874,20 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             // class 1: the rock keeps lit x ds + dg (1 - ds) of its radiance, plus the fill
                             a_exp = 1.0 - (lit * ds + fr.dg * (1.0 - ds));
                             lp_rock = fill_g;
+                            if (rock_pr > 0.0)
+                            {
+                                // Rest patches: Boolean cover rock_pr from the lattice (lattice_m
+                                // corrects the jittered lattice's extra cover), radius 1.5 m up to
+                                // what one candidate per cell can carry.
+                                float mt = -log(1.0 - min(rock_pr, 0.95));
+                                float rp = max(2.5, sqrt(mt * 16.0 / (PI * 0.9)));
+                                float q0 = mt * 16.0 / (PI * rp * rp * 1.03);
+                                float qp = min(lattice_m(mt, q0) * 16.0 / (PI * rp * rp * 1.03), 1.0);
+                                float pm = patch_cover(P, sub, n, qp, rp, foot);
+                                float3 lpatch = rg_patch * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                                a_exp = lerp(a_exp, 1.0, pm);
+                                lp_rock = lerp(lp_rock, lpatch, pm);
+                            }
                             dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         // Membership is per crown here: the pixel is a crown or the ground.
@@ -877,9 +939,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         // statistics: visible crowns (1 - gv) at their radiance, visible shadowed
                         // ground (gv - kg) losing the direct share ds; the explicit pixel: a crown
                         // (alpha 1) or rock, shadowed (alpha ds, black) or lit (alpha 0).
-                        float3 sa_stat = lin_stat - rg * tg;
-                        float a_stat = 1.0 - (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds));
-                        sa_stat += fr.gv * fill_g;
+                        // The rock's share (1 - rock_pr) of the ground goes to the resolve's rock
+                        // material; the rest patches stay in the stand's radiance.
+                        float3 sa_stat = lin_stat - (1.0 - rock_pr) * rg_rock * tg;
+                        float a_stat = 1.0 - (1.0 - rock_pr) * (fr.kg * ds + fr.gv * fr.dg * (1.0 - ds));
+                        sa_stat += (1.0 - rock_pr) * fr.gv * fill_g;
                         float wce = (wc > 0.0 && occ > 0.0) ? wc : 0.0;
                         float a = lerp(a_stat, a_exp, wce);
                         float3 sa = lerp(sa_stat, lp_rock, wce);
