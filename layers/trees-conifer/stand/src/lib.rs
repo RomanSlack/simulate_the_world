@@ -58,11 +58,18 @@ pub const NP_WORLD_SEED: u64 = 0x4e50_3139_3931_2030;
 /// (clear sky, sun 20 to 45 degrees from zenith: 0.1 to 0.2 in the visible; computed range,
 /// UNVERIFIED for the composite's days).
 pub const REF_DIFFUSE: f32 = 0.15;
-/// Sun zenith of the measured albedo's geometry, degrees. MODIS NBAR is reported at the local
-/// solar noon zenith of the composite (Schaaf et al. 2002). terrain-0011's albedo is a fall
-/// composite (September to November, noon zenith 36 to 63 degrees at 40.7 N); terrain-0016 moves
-/// it to June (17 degrees). 45 is the fall middle; set to 17 when terrain-0016 lands.
-pub const REF_SUN_ZENITH_DEG: f32 = 45.0;
+/// Sun zenith of the measured albedo's geometry. MODIS NBAR is reported at the local solar
+/// noon zenith of the composite (Schaaf et al. 2002), so the reference is noon of the albedo
+/// set's window centre (terrain's `centre_doy`: 274 for the fall set v1, 173 for v2-june) at the
+/// point's latitude: |latitude - declination|. Not the render date: the albedo was measured then.
+pub fn ref_noon_zenith(lat_rad: f32, centre_doy: f32) -> f32 {
+    (lat_rad - solar_declination(centre_doy)).abs()
+}
+
+/// Solar declination (rad) on day of year `doy` (Cooper 1969; within about 1 degree).
+pub fn solar_declination(doy: f32) -> f32 {
+    23.44f32.to_radians() * (std::f32::consts::TAU * (284.0 + doy) / 365.0).sin()
+}
 /// Highest cover inside a clump (a closed canopy still has gaps between crowns).
 pub const MAX_CLUMP_COVER: f32 = 0.9;
 /// Clump noise octaves: wavelength 2^(w - 8) m, 8 m (groups of crowns) to 256 m (stand
@@ -108,6 +115,19 @@ pub fn lattice_m(target: f32, pe: f32) -> f32 {
     let a = 0.4 * pe;
     if a < 1e-4 { target } else { (-1.0 + (1.0 + 4.0 * a * target).sqrt()) / (2.0 * a) }
 }
+
+/// Terrain control of the stands (shader step 3b): weight of the slope's relative equinox-noon
+/// insolation in the clump threshold (noise standard deviations per unit of relative
+/// insolation; a 30 degree north face at 40.7 N, -0.56, moves the threshold by 0.84). Ecology:
+/// Wasatch vegetation zones sit several hundred feet lower on north aspects (ecology README,
+/// research 03). The weight is a first cut, UNVERIFIED: to be fitted to vv014's stand map.
+pub const TOPO_INSOLATION: f32 = 1.5;
+/// Ground spacing (m) of the concavity measure (gullies and draws a few crowns wide); 3 m of
+/// depth below the neighbours' mean counts as one noise standard deviation (first cut).
+pub const TOPO_SPACING_M: f32 = 30.0;
+/// Slopes (degrees) over which stands fade out: Wasatch conifers stand on talus and ledges to
+/// about 40 degrees; steeper ground is cliff (first cut, UNVERIFIED).
+pub const CLIFF_SLOPE_DEG: [f32; 2] = [42.0, 55.0];
 
 /// Half width of the clump edge in normalized noise units (sharp crown and stand edges).
 pub const EDGE_HALF_WIDTH: f32 = 0.08;
@@ -317,21 +337,21 @@ pub fn stand_terms(fr: &Fractions, lt: Light, l: Vec3, n: Vec3, up: Vec3) -> (f3
 }
 
 /// Reference lighting of the measured albedo: horizontal irradiance 1, diffuse share
-/// [`REF_DIFFUSE`], sun at zenith `REF_SUN_ZENITH_DEG` (normal irradiance (1 - d) / cos).
-pub fn ref_light() -> Light {
-    let mu0 = REF_SUN_ZENITH_DEG.to_radians().cos();
+/// [`REF_DIFFUSE`], sun at zenith `z0` ([`ref_noon_zenith`]; normal irradiance (1 - d) / cos).
+pub fn ref_light(z0: f32) -> Light {
+    let mu0 = z0.cos();
     Light { s: (1.0 - REF_DIFFUSE) / mu0, k: REF_DIFFUSE, vis: 1.0 }
 }
 
 /// One channel of the clumped stand: radiance for terrain albedo `a`, crown reflectance `rho_c`,
 /// mean woody cover `c`, clump membership `occ` (its mean is [`clump_occupancy`]), the
-/// current light and the reference light (directions `l0`, nadir view `up`). Returns
+/// current light and the reference sun direction `l0` (nadir view `up`). Returns
 /// (radiance, ground reflectance used, ground clamped: a common factor then carries the mean).
 #[allow(clippy::too_many_arguments)]
 pub fn stand_radiance(a: f32, rho_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3, lt: Light, l0: Vec3) -> (f32, f32, bool) {
     let phi = clump_occupancy(c);
     let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
-    let r0 = ref_light();
+    let r0 = ref_light(l0.dot(up).clamp(-1.0, 1.0).acos());
     // The reference is level ground: terrain's albedo is a community mean fitted to 500 m
     // MODIS pixels without a slope term (terrain-0011), not a per-slope reflectance.
     let f0 = fractions(c_in, f, up, l0, up, up);

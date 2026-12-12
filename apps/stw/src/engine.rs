@@ -554,7 +554,10 @@ impl Engine {
             let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--forest: ecology field {}: {e}", dir.display()))?;
             // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
             let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
-            let s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near);
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near);
+            if let Some(c) = terrain.albedo.as_ref().and_then(|a| a.index["centre_doy"].as_f64()) {
+                s.albedo_centre_doy = c as f32;
+            }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             Some(s)
         } else {

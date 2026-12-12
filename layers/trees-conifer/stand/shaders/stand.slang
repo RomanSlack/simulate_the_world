@@ -34,13 +34,14 @@ struct StandFrame
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
     float4 sun_w;           // rgb: terrain's direct weight S; w: SPAN px
     float4 sky_w;           // rgb: terrain's sky weight K
-    float4 refl;            // x: cos, y: sin of the reference sun zenith, z: diffuse share, w: 1 / RMS of gnoise3
+    float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
     float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: unused, w: crown sky visibility
     float4 limits;          // x, y: ground reflectance min, max
+    float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff), y: 1 = clumping on
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
 };
@@ -68,6 +69,9 @@ float3 diff_axis(float3 p, float3 a, float3 b)
 
 // Logistic approximation of the normal CDF (snow-ice) and its inverse.
 float phi_cdf(float z) { return 0.5 + 0.5 * tanh(0.851 * z); }
+// Inverse of phi_inv: the share of normalized noise values below z.
+float noise_cdf(float z) { return 0.5 * (tanh(0.851 * z) + 1.0); }
+
 float phi_inv(float p) { return atanh(clamp(2.0 * p - 1.0, -0.9999, 0.9999)) / 0.851; }
 
 // S2 quadratic uv -> st (planet-shape cube.rs `quadratic_uv_to_st`).
@@ -279,7 +283,37 @@ void stand_main(uint3 id : SV_DispatchThreadID)
 
                     // Clumps (step 3).
                     float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
-                    float occ = occ_mean;
+
+                    // Terrain moves the clumps (step 3b): stands favour slopes facing away from
+                    // the sun and concave ground (gullies, draws), thin on sunny faces and
+                    // ridges, and stop on cliffs. T shifts the clump threshold in units of the
+                    // noise's standard deviation, so fbm stays the residual.
+                    //  - insolation: equinox-noon irradiance of the slope over level ground,
+                    //    minus 1 (30 degree north face -0.56, south +0.30 at 40.7 N);
+                    //  - concavity: depth of the ground below the 30 m neighbours along n,
+                    //    from vis.depth at 30 m ground spacing (3 m counts as 1);
+                    //  - cliffs: slopes past F.topo.z..w degrees carry no stand.
+                    float3 south = -normalize(float3(0.0, 0.0, 1.0) - up * up.z);
+                    float3 s_eq = cos(lat) * up + sin(lat) * south;
+                    float ins = dot(n, s_eq) / max(dot(up, s_eq), 0.1) - 1.0;
+                    float conc = 0.0;
+                    {
+                        int sp = int(clamp(F.topo.y / foot, 2.0, 64.0));
+                        float3 pa = rel_at(px + int2(sp, 0), size), pb = rel_at(px - int2(sp, 0), size);
+                        float3 pc = rel_at(px + int2(0, sp), size), pd = rel_at(px - int2(0, sp), size);
+                        float da = length(pa), db = length(pb), dc = length(pc), dd = length(pd);
+                        bool ok = min(min(da, db), min(dc, dd)) > 0.7 * dist && max(max(da, db), max(dc, dd)) < 1.43 * dist;
+                        float3 mid = 0.25 * (pa + pb + pc + pd);
+                        float r2 = 0.25 * (dot(pa - p, pa - p) + dot(pb - p, pb - p) + dot(pc - p, pc - p) + dot(pd - p, pd - p));
+                        // Height of the neighbours' mean over p along n, scaled to 30 m spacing.
+                        float h = dot(n, mid - p) * (F.topo.y * F.topo.y) / max(r2, 1.0);
+                        conc = ok ? clamp(h / 3.0, -2.0, 2.0) : 0.0;
+                    }
+                    float tshift = -F.topo.x * ins + conc;
+                    float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
+                    float rock = 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
+                    float zt0 = phi_inv(1.0 - occ_mean);
+                    float occ = occ_mean < 0.999 ? noise_cdf(tshift - zt0) : occ_mean;
                     if (F.dbg.y > 0.5 && occ_mean < 0.999)
                     {
                         float3 u = p * 256.0 + F.cam_frac.xyz;
@@ -311,30 +345,34 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float norm = F.refl.w / sqrt(var_kept);
                             float zn = z * norm;
-                            float zt = phi_inv(1.0 - occ_mean);
+                            float zt = zt0 - tshift;
                             // Edge no sharper than the pixel: the normalized noise changes by
                             // |grad| x footprint across one pixel (gradient per 2^-8 m unit).
                             float hw = max(F.shape.x, 0.5 * length(gz) * norm * 256.0 * foot);
                             float fine = smoothstep(zt - hw, zt + hw, zn);
-                            occ = lerp(occ_mean, fine, keep);
+                            occ = lerp(occ, fine, keep);
                         }
                     }
+                    occ *= rock;
                     float c_in = min(cover / occ_mean, F.shape.y);
 
                     // Fractions now and at the reference geometry (step 4).
                     float3 v = -p / dist;
                     float3 l = F.sun.xyz;
                     float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
-                    float3 l0 = F.refl.x * up - F.refl.y * north;
+                    // Reference sun: noon of the albedo composite at this latitude.
+                    float z0 = abs(lat - F.refl.x);
+                    float mu0 = cos(z0);
+                    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
                     Fr fr = stand_fractions(c_in, form, v, l, n, up);
                     // Reference: level ground (terrain's albedo is a community mean without a
                     // slope term), horizontal irradiance 1, diffuse share d.
                     Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
                     float d = F.refl.z;
-                    float s0 = (1.0 - d) / F.refl.x;
+                    float s0 = (1.0 - d) / mu0;
                     float sky_n = 0.6 + 0.4 * dot(n, up);
-                    float rt0 = s0 * F.refl.x + d;
-                    float qg = f0r.kg * s0 * F.refl.x + f0r.gv * f0r.dg * d;
+                    float rt0 = s0 * mu0 + d;
+                    float qg = f0r.kg * s0 * mu0 + f0r.gv * f0r.dg * d;
                     float qc = f0r.kc_dir * s0 + f0r.kc_sky * d;
 
                     // Terrain albedo from its shade over its Lambert weights at this normal.
@@ -405,6 +443,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     uint mode = uint(F.dbg.x);
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
+                    else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
                     else if (mode == 3u) L = rg * up_flat;
                     else if (mode == 4u) L = float3(any(abs(kfix - 1.0) > 0.01) ? 1.0 : 0.0, 0.0, 0.0) * up_flat;
                     outv = float4(L, w);

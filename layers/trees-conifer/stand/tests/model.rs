@@ -9,6 +9,11 @@ fn dir(zenith_deg: f32, azimuth_deg: f32) -> Vec3 {
 
 const UP: Vec3 = Vec3::Z;
 
+/// Reference sun zenith of the June set (window centre day 173) at the Valley View (40.7 N).
+fn z0_deg() -> f32 {
+    ref_noon_zenith(40.7f32.to_radians(), 173.0).to_degrees()
+}
+
 #[test]
 fn no_cover_is_bare_ground() {
     let f = fractions(0.0, &SPRUCE_FIR, dir(60.0, 0.0), dir(30.0, 200.0), UP, UP);
@@ -50,8 +55,8 @@ fn reference_geometry_returns_the_measured_albedo() {
     // Rule 4: at the albedo's own geometry (nadir view, reference sun, reference light) the
     // stand returns the measured albedo for every cover and clump state mean (the
     // reference is level ground: terrain's albedo has no slope term).
-    let r0 = ref_light();
-    let z0 = REF_SUN_ZENITH_DEG;
+    let r0 = ref_light(z0_deg().to_radians());
+    let z0 = z0_deg();
     // Covers and green albedos of the AOI's communities (terrain-0011 community fits:
     // sagebrush steppe 0.103, oak 0.119, aspen 0.064, mixed conifer 0.023).
     for (c, a) in [(0.05f32, 0.103f32), (0.38, 0.119), (0.62, 0.064), (0.39, 0.023), (0.85, 0.05)] {
@@ -69,8 +74,8 @@ fn reference_geometry_returns_the_measured_albedo() {
 fn clumps_and_gaps_average_to_the_albedo() {
     // The clump pattern redistributes light, not adds it: membership 1 (clump) and 0 (gap)
     // weighted by the area-mean occupancy give back the albedo at the reference geometry.
-    let r0 = ref_light();
-    let l0 = dir(REF_SUN_ZENITH_DEG, 180.0);
+    let r0 = ref_light(z0_deg().to_radians());
+    let l0 = dir(z0_deg(), 180.0);
     for (c, a) in [(0.38f32, 0.119f32), (0.62, 0.064), (0.39, 0.023)] {
         let phi = clump_occupancy(c);
         let rho = crown_reflectance(&MIXED_CONIFER)[1];
@@ -91,7 +96,7 @@ fn stands_are_brighter_with_the_sun_behind_the_viewer() {
     let lt = Light { s: 1.0, k: 0.2, vis: 1.0 };
     let (c, a) = (0.6, 0.08);
     let rho = crown_reflectance(&MIXED_CONIFER)[1];
-    let l0 = dir(REF_SUN_ZENITH_DEG, 180.0);
+    let l0 = dir(z0_deg(), 180.0);
     let v = dir(70.0, 0.0);
     let run = |occ, az| stand_radiance(a, rho, c, occ, &MIXED_CONIFER, v, dir(40.0, az), UP, UP, lt, l0).0;
     // Inside a clump (membership 1) the hotspot is strong; the area mean is diluted by the open
@@ -103,7 +108,7 @@ fn stands_are_brighter_with_the_sun_behind_the_viewer() {
     assert!(back_m > front_m);
     // On flat ground at the reference geometry the ground between dark crowns is brighter
     // than the stand mean.
-    let (_, rg_flat, _) = stand_radiance(a, rho, c, clump_occupancy(c), &MIXED_CONIFER, UP, l0, UP, UP, ref_light(), l0);
+    let (_, rg_flat, _) = stand_radiance(a, rho, c, clump_occupancy(c), &MIXED_CONIFER, UP, l0, UP, UP, ref_light(z0_deg().to_radians()), l0);
     assert!(rg_flat > a, "{rg_flat}");
 }
 
@@ -168,4 +173,13 @@ fn crown_term_covers_what_the_statistics_say() {
     let cover = hit as f32 / tot as f32;
     eprintln!("pe {pe} rv {rv} drawn {cover} want {}", 1.0 - f.gv);
     assert!((cover - (1.0 - f.gv)).abs() < 0.04, "{cover} vs {}", 1.0 - f.gv);
+}
+
+#[test]
+fn reference_zenith_follows_the_albedo_set() {
+    // Noon zenith at 40.7 N: June set (day 173) about 17.3 degrees, fall set (day 274) about 44.
+    let lat = 40.7f32.to_radians();
+    let (june, fall) = (ref_noon_zenith(lat, 173.0).to_degrees(), ref_noon_zenith(lat, 274.0).to_degrees());
+    assert!((june - 17.3).abs() < 1.0, "{june}");
+    assert!((fall - 44.5).abs() < 1.5, "{fall}");
 }

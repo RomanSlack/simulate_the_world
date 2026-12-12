@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, REF_SUN_ZENITH_DEG, crown_reflectance, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -43,6 +43,7 @@ struct StandFrame {
     ramp: [f32; 4],
     shape: [f32; 4],
     limits: [f32; 4],
+    topo: [f32; 4],
     crowns: [f32; 4],
     crown_seed: [u32; 4],
     dbg: [f32; 4],
@@ -80,7 +81,10 @@ pub struct Stand {
     octaves: Vec<(u32, f32, stw_procgen_core::noise3::OctaveSeed3)>,
     /// Fade range (m) for communities that another layer draws as trees nearer than that.
     pub near_drawn_fade: [f32; 2],
-    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used; `STW_STAND_CLUMP=0`
+    /// Day of year at the centre of the land albedo set's windows (terrain's albedo index
+    /// `centre_doy`): sets the reference sun of the rule-4 solve. Default 274 (the fall set v1).
+    pub albedo_centre_doy: f32,
+    /// `STW_STAND_DEBUG`: 1 cover, 2 clump membership, 3 ground reflectance, 4 common factor used, 5 topography terms; `STW_STAND_CLUMP=0`
     /// turns clumping off (A/B).
     crown_seed: [u32; 3],
     debug: [f32; 3],
@@ -164,7 +168,7 @@ impl Stand {
         let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
         let crown_seed = octave_seed3(&ls, CROWN_CELL_M.log2() as u32 + 8, 1).s;
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], debug }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: 274.0, debug }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &StandFrameInput) {
@@ -180,11 +184,11 @@ impl Stand {
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];
         u.sun_w = [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX];
         u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0];
-        let z0 = REF_SUN_ZENITH_DEG.to_radians();
-        u.refl = [z0.cos(), z0.sin(), REF_DIFFUSE, 1.0 / GNOISE3_RMS];
+        u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
         u.shape = [EDGE_HALF_WIDTH, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
         u.limits = [GROUND_MIN, GROUND_MAX, 0.0, 0.0];
+        u.topo = [TOPO_INSOLATION, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
