@@ -163,3 +163,8 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - [2165-olympus-flat-test-ridge250.jpg](olympus/2165-olympus-flat-test-ridge250.jpg) Quartzite material disabled for diagnosis. ridge250.
 - [2166-olympus-flat-test-summit-south.jpg](olympus/2166-olympus-flat-test-summit-south.jpg) Quartzite material disabled for diagnosis. summit-south.
 - [2167-olympus-flat-test-summit-west.jpg](olympus/2167-olympus-flat-test-summit-west.jpg) Quartzite material disabled for diagnosis. summit-west.
+- [olympus-relief-canyon.jpg](olympus/olympus-relief-canyon.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-relief-shot-04700.jpg](olympus/olympus-relief-shot-04700.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-relief-shot-06000.jpg](olympus/olympus-relief-shot-06000.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-relief-shot-06500.jpg](olympus/olympus-relief-shot-06500.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
+- [olympus-03-review.mp4](olympus/olympus-03-review.mp4) Live engine L40S, 720p, 25 fps capture. Revised rock shading. First 1.2 s of stationary streaming warm-up omitted. Same terrain and distant forest profile as 2161.
