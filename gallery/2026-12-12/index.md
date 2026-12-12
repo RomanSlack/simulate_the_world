@@ -168,3 +168,4 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - [olympus-relief-shot-06000.jpg](olympus/olympus-relief-shot-06000.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
 - [olympus-relief-shot-06500.jpg](olympus/olympus-relief-shot-06500.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
 - [olympus-03-review.mp4](olympus/olympus-03-review.mp4) Live engine L40S, 720p, 25 fps capture. Revised rock shading. First 1.2 s of stationary streaming warm-up omitted. Same terrain and distant forest profile as 2161.
+- [olympus-canopy-final.jpg](olympus/olympus-canopy-final.jpg) Live 250 m tests, control and selected canopy correction above, two other candidates below.
