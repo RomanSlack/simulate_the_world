@@ -27,6 +27,8 @@ Not responsible for: falling snow in the air (`weather`, later), the snow-free l
 - 2012-06-25 (Valley View date): 3 of about 6,000 1 km cells of the Dive area with snow (high cirques near Twin Peaks, up to 44 cm). 2012 was a record low snow year in Utah.
 - 1 km cells are rarely all-or-nothing in thin snow: on 2026-12-07 MODIS saw 48% cover where SNODAS had 3 to 10 cm, 82% at 10 to 30 cm, 88% above 30 cm (urban surfaces under today's city melt first: in the un-humaned valley, more snow would stay).
 
+**Fresh snow scene used for snow-ice-0002:** 2013-02-01, after the 2013-01-27 to 31 storm. SNODAS at 06 UTC: 28 cm at the owner pose (40.701, -111.859), 38 cm at the SLC airport (NOAA GHCN-Daily USW00024127: 25 cm), 70 cm on Mount Olympus, 140 cm at Lone Peak, 89 cm on the Oquirrh crest. Depth grows with elevation in the data itself. MODIS Terra was 59% clear over the AOI that day (8% on 01-31). KSLC ASOS: broken deck at 5,500 ft at sunrise on 02-01, FEW at 6,000 ft at 00:53 UTC 02-02 (the sunset was clear enough). The first clear sunrise was 02-02 (FEW at 7,000 ft, -10 C, 26 cm). Field `20130201T1500`: cover MAE vs held-out MODIS 0.040 in the AOI.
+
 **Spatial structure below 1 km.** Snow depth is fractal with dimension 2.3 to 2.5 below a break at 15 to 40 m, smoother above (Deems et al. 2006, airborne lidar, Colorado). Slopes above about 50 to 60 deg shed new snow as sluffs; slab avalanches start mostly on 30 to 45 deg (McClung and Schaerer 2006). Wind scours ridges and loads lee slopes (snow is 2 to 5 times deeper in lee pockets); conifers intercept up to 30 to 60% of a storm's snowfall on branches (Hedstrom and Pomeroy 1998), which falls or sublimates within days: the forest is whiter right after a storm.
 
 ## Representation per scale band
@@ -38,7 +40,7 @@ Not responsible for: falling snow in the air (`weather`, later), the snow-free l
 | B2 (10 to 1 km) | 1 km cells: ground fraction F from SNODAS depth and density through a fitted depletion curve; canopy hiding (1 - k canopy) | data plus 3 fitted parameters | Below a 4 km footprint the sub-data noise fades in octave by octave |
 | B3 (1 km to 100 m) | Covered where F exceeds a planet-fixed threshold t = Phi(z), z = fbm3 normalized to the resolved octaves; shedding on steep slopes | procedural, seeded (layer 13) | Mean over a footprint stays F (tested, max error 0.016) |
 | B4 (100 to 1 m) | Same, octaves down to 0.25 m: patches, rocks and tussocks through thin cover | procedural | Surface detail of the snow itself (grains, sastrugi, sparkle) from `materials` (not built) |
-| B5 (under 1 m) | Not built: snow surface micro-relief, crystals, sparkle; snow on branches and rocks | `materials`, `trees-conifer`, `terrain-micro` | n/a |
+| B5 (under 1 m) | Snow surface micro-relief from 0.25 m (snow-ice-0002, shading normal only); not built: crystals, sparkle, sastrugi shapes; snow on branches and rocks | `materials`, `trees-conifer`, `terrain-micro` | n/a |
 
 ## Inputs
 
@@ -95,6 +97,8 @@ Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materi
 | `snow-ice/cover_vs_ims1km` (held-out product) | f_ground vs IMS 1 km binary on the fit day | binary agreement >= 0.9 | 0.812 (Dive area 0.768) |
 | `snow-ice/footprint_mean_err` (rule 4) | `tests/cover.rs`, 60,000 points over 20 km, footprints 0.02 m to 1 km, F 0.1 to 0.9, flat ground | <= 0.02 | **0.016** (steep ground unmeasured) |
 | `perf/snow_ice_ms_p99` | `stw --headless --snow --step 3`, golden path, 1920x1080, RTX 4070 SUPER exclusive | <= 0.15 ms | 0.51 ground, 0.87 at 3.2 to 10 km, 0.62 at 10 to 100 km, 0.23 above 100 km |
+| `bench/snow` range band (snow-ice-0002) | `bench/snow/score.py`, owner view range band vs 10 CC/PD photos (`bench/references/snow-manifest.json`): exposure-free ratios | inside the photos' spread: shade_blue 1.3 to 2.1, sun_shade 1.9 to 2.7, snow_texture 0.07 to 0.28, dark_share 0.0 to 0.34 (forested) | alpenglow 2013-02-02T00:30Z, `--no-forest`, EV 12: shade_blue 2.05, sun_shade 1.83, snow_texture 0.14, dark_share 0.007; with `--forest` dark_share 0.25 from snow-free stand (ADR 0038) |
+| `bench/snow` valley snow L* (as displayed) | owner view rows 620 to 1080 | photo snow field 84 | 31 (auto meter, sunrise), 66 at EV 12 |
 | `snow-ice/box_edge_err` (B1 handoff) | IMS 4 km vs f_vis in the 12 cells inside the box edge | MAE <= 0.1 | 0.217 (bias -0.15) |
 
 ## Reference material for evaluation
@@ -113,5 +117,13 @@ Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materi
 6. Snow albedo is a flat colour per pixel (rule 9 placeholder) until `materials` provides the snow function; task to open in `materials` with the four needs above.
 
 ## Log
+
+- 2026-12-12: `snow-ice-0002` (claude-agent-snow2), first fresh-snow scene for the owner:
+  - Real date 2013-02-01 (SNODAS 28 cm at the pose). Fields built for 2013-01-31T15:00 and 2013-02-01T15:00.
+  - The resolve keeps the snow part apart from materials' soil detail and the rock material.
+  - Snow micro-relief, shading normal only, 0.25 to 16 m, prefiltered.
+  - Shedding at any cover: F (1 - 0.8 steep); before, cliffs in fully covered cells stayed white. New test `steep_ground_mean_is_the_shed_expectation`.
+  - `bench/snow` scorecard and 10 reference photos. ADR 0038 proposed (snow for the stand and grass).
+  - Gallery 1450 to 1457.
 
 - 2026-12-11: `snow-ice-0001` (claude-agent-snow1). M0 to M1. World date ADR 0020 (Proposed). `pipeline/snow` (SNODAS, MODIS, IMS fetchers, field builder with fit and scores). Crate `stw-snow-ice`: field, `snow_ice.cover` pass, CPU twins, tests (footprint mean 0.016, gnoise3 RMS 0.3046). `apps/stw --snow`. Fields for 2026-12-07T20:30 (fresh-snow scene) and 2012-06-25T21:00 (Valley View). Cover MAE 0.180 vs MODIS held out; 4070 SUPER 0.23 / 0.51 ms p50 / p99 at the ground (over the proposed 0.15). Gallery 910 to 913.
