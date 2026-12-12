@@ -41,7 +41,7 @@ struct StandFrame
     float4 topo;            // x: insolation weight, y: concavity spacing (m), z, w: cliff slope fade (degrees)
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
-    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff), y: 1 = clumping on
+    float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only), y: 1 = clumping on
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
 };
@@ -425,6 +425,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Explicit crowns where they resolve (crown radius over the footprint), the
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
+                    float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     if (wc > 0.0 && occ > 0.0)
                     {
@@ -442,6 +443,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float3 sub = uu - ufl;
                         CrownHit hv = crown_test(P, sub, tvv, n, av, cva, rv, pe);
                         float3 lp;
+                        crown_px = hv.hit;
                         if (hv.hit > 0.5)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
@@ -468,6 +470,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     uint mode = uint(F.dbg.x);
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;
+                    else if (mode == 6u) L = crown_px > 0.5 ? L : float3(0.0, 0.0, 0.0);
+                    else if (mode == 7u) L = (crown_px > -0.5 && crown_px < 0.5) ? L : float3(0.0, 0.0, 0.0);
                     else if (mode == 5u) L = float3(saturate(0.5 + 0.5 * conc), saturate(0.5 - 0.5 * F.topo.x * ins), rock) * up_flat;
                     else if (mode == 3u) L = rg * up_flat;
                     else if (mode == 4u) L = float3(any(abs(kfix - 1.0) > 0.01) ? 1.0 : 0.0, 0.0, 0.0) * up_flat;

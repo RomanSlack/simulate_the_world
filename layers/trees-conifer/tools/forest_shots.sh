@@ -19,4 +19,4 @@ shot() { # name stand utc size fov extra
     --stats "$OUT/$1/stats.jsonl" $6 $EXTRA > "$OUT/$1/log.txt" 2>&1 || echo "$1 failed"
 }
 shot owner 40.701214,-111.858794,156,2 2012-06-25T21:00 1920x1080 40 --clouds
-shot vv014 40.6646,-111.8356,100,9.9 2008-06-12T00:53 1920x1285 16.2 ""
+shot vv014 40.6646,-111.8356,100,9.9 2008-06-12T00:52 1920x1285 16.2 ""

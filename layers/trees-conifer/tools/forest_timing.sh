@@ -10,7 +10,7 @@ BIN=$CARGO_TARGET_DIR/release/stw
 mkdir -p "$OUT"
 run() { # name extra
   mkdir -p "$OUT/$1"
-  tools/gpu-lock bash -c "nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.max.gr,pstate,utilization.gpu --format=csv,noheader -lms 100 > '$OUT/$1/clocks.csv' & S=\$!; timeout 300 '$BIN' --headless --no-hud --materials analytic --trees --stand 40.6646,-111.8356,100,9.9 --utc 2008-06-12T00:53 --size 1920x1285 --fov 16.2 --shots 0 --warm 600 --shots-dir '$OUT/$1' --stats '$OUT/$1/stats.jsonl' $2 > '$OUT/$1/log.txt' 2>&1; kill \$S" || echo "$1 failed"
+  tools/gpu-lock bash -c "nvidia-smi --query-gpu=timestamp,clocks.gr,clocks.max.gr,pstate,utilization.gpu --format=csv,noheader -lms 100 > '$OUT/$1/clocks.csv' & S=\$!; timeout 300 '$BIN' --headless --no-hud --materials analytic --trees --stand 40.6646,-111.8356,100,9.9 --utc 2008-06-12T00:52 --size 1920x1285 --fov 16.2 --shots 0 --warm 600 --shots-dir '$OUT/$1' --stats '$OUT/$1/stats.jsonl' $2 > '$OUT/$1/log.txt' 2>&1; kill \$S" || echo "$1 failed"
 }
 run forest --forest
 run base ""
