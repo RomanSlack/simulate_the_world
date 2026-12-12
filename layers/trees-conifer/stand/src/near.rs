@@ -495,7 +495,9 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
             x -= l;
         }
         let (bi, t0) = shoots[pick];
-        let (p, d) = point_at(&branches[bi], t0 + (1.0 - t0) * rng.f());
+        // Toward the shoot's tip (density rising linearly along it): foliage lives in the
+        // crown's outer shell, the inner shaded part is shed.
+        let (p, d) = point_at(&branches[bi], t0 + (1.0 - t0) * rng.f().sqrt());
         // Sprays lie roughly flat (shade shoots spread to catch light), tilted with the
         // shoot and hanging with it on pendent species.
         let mut n = (Vec3::Z + rng.unit() * 0.45 - d * d.z).normalize();
