@@ -4,6 +4,7 @@
 //! atmosphere's consumer set (sun and sky radiance).
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3};
@@ -104,6 +105,8 @@ struct Shared {
     sampler: wgpu::Sampler,
     waves: Rc<WaveGpu>,
     repeat: wgpu::Sampler,
+    fetch_tex: wgpu::Texture,
+    fetch_view: wgpu::TextureView,
 }
 
 pub struct LakesPass {
@@ -120,6 +123,8 @@ type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 3]);
 /// A field built on a worker thread: the active field plus its GPU mode table and the
 /// build time (ms).
 type BuiltField = (ActiveField, Vec<[u32; 4]>, f64);
+/// Body-table key of a fetch map being built and the channel its mip chain arrives on.
+type FetchPending = ((u32, i64), std::sync::mpsc::Receiver<Vec<(usize, usize, Vec<u8>)>>);
 /// Key of a field being built and the channel its result arrives on.
 type PendingField = ((u32, u32, i64), std::sync::mpsc::Receiver<BuiltField>);
 
@@ -141,6 +146,10 @@ pub struct Lakes {
     pending: std::cell::RefCell<Option<PendingField>>,
     /// Frames seen (for the `STW_LAKES_WAVES_REBUILD=N` test hook).
     frames: std::cell::Cell<u64>,
+    /// Body id per half-resolution fetch texel (shared with the fetch-map worker).
+    body_half: Arc<Vec<u8>>,
+    /// Per-pixel fetch map being built on a worker thread for a body-table key.
+    fetch_pending: std::cell::RefCell<Option<FetchPending>>,
 }
 
 /// Dominant-body mip chain: each parent texel takes the most frequent non-zero id of its
@@ -232,15 +241,24 @@ fn upload(gpu: &GpuContext, label: &str, format: wgpu::TextureFormat, bpp: usize
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
+    write_levels_bpp(gpu, &t, bpp, levels);
+    t.create_view(&Default::default())
+}
+
+/// Writes a mip chain of a 1-byte-per-texel texture.
+fn write_levels(gpu: &GpuContext, t: &wgpu::Texture, levels: &[(usize, usize, Vec<u8>)]) {
+    write_levels_bpp(gpu, t, 1, levels);
+}
+
+fn write_levels_bpp(gpu: &GpuContext, t: &wgpu::Texture, bpp: usize, levels: &[(usize, usize, Vec<u8>)]) {
     for (mip, (w, h, data)) in levels.iter().enumerate() {
         gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo { texture: &t, mip_level: mip as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: t, mip_level: mip as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             data,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((w * bpp) as u32), rows_per_image: Some(*h as u32) },
             wgpu::Extent3d { width: *w as u32, height: *h as u32, depth_or_array_layers: 1 },
         );
     }
-    t.create_view(&Default::default())
 }
 
 /// Bottom albedo per IOP set (lakebed_class pages do not exist yet): oolitic sand for
@@ -283,6 +301,61 @@ fn fetch_medians(r: &Region) -> Vec<[f32; crate::FETCH_DIRS]> {
             out
         })
         .collect()
+}
+
+/// Per-pixel fetch (water-lakes-0005 step C): at each half-resolution fetch texel, the
+/// fetch-limited slope variance factor for that texel's fetch along its body's wind, over
+/// the body's own factor (the median fetch's, `body_wind`), as R8Unorm x 2 with area-mean
+/// mips. 1 off water. `winds[id]` = (wind blowing toward, rad clockwise from north; speed;
+/// the body's factor). The fetch is linear between the two nearest of the 16 directions
+/// (as `Lakes::fetch_m`); the factor comes from a 64-step log table per body (4 m to 400 km).
+fn fetch_ratio_map(fetch: &[u16], body_half: &[u8], cols: usize, rows: usize, winds: &[Option<(f64, f64, f64)>]) -> Vec<(usize, usize, Vec<u8>)> {
+    const STEPS: usize = 64;
+    let (x0, x1) = (4.0f64.ln(), 4.0e5f64.ln());
+    let tables: Vec<Option<(f64, f64, Vec<f64>)>> = winds
+        .iter()
+        .map(|w| {
+            w.map(|(dir, sp, med)| {
+                let t = (0..=STEPS).map(|i| crate::wind::fetch_factor(sp, (x0 + (x1 - x0) * i as f64 / STEPS as f64).exp()) / med.max(1e-6)).collect();
+                (dir, sp, t)
+            })
+        })
+        .collect();
+    let mut out = vec![128u8; cols * rows];
+    for (i, o) in out.iter_mut().enumerate() {
+        let Some(Some((dir, _, tab))) = tables.get(body_half[i] as usize) else { continue };
+        let d = dir.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64;
+        let (i0, t) = (d.floor() as usize % crate::FETCH_DIRS, d.fract());
+        let base = i * crate::FETCH_DIRS;
+        let f = (fetch[base + i0] as f64 * (1.0 - t) + fetch[base + (i0 + 1) % crate::FETCH_DIRS] as f64 * t) * crate::FETCH_UNIT_M;
+        if f <= 0.0 {
+            continue;
+        }
+        let u = ((f.max(4.0).ln() - x0) / (x1 - x0) * STEPS as f64).clamp(0.0, STEPS as f64);
+        let k = (u as usize).min(STEPS - 1);
+        let r = tab[k] + (tab[k + 1] - tab[k]) * (u - k as f64);
+        *o = (r * 127.5).round().clamp(0.0, 255.0) as u8;
+    }
+    mean_mips(cols, rows, 1, &out)
+}
+
+/// Inputs of `fetch_ratio_map` for the body table's winds at a world hour.
+/// `STW_LAKES_FETCH_PX=0` turns the map off (ratio 1: the body's median fetch everywhere).
+fn fetch_winds(bodies: &[LakeBody], utc_hour: f64, fetch_med: &[[f32; crate::FETCH_DIRS]]) -> Vec<Option<(f64, f64, f64)>> {
+    let mut w = vec![None; MAX_BODIES];
+    if std::env::var("STW_LAKES_FETCH_PX").is_ok_and(|v| v == "0") {
+        return w;
+    }
+    for b in bodies {
+        let bw = body_wind(b, utc_hour, &fetch_med[b.id as usize]);
+        let (e, n) = (bw[0] as f64, bw[1] as f64);
+        let sp = e.hypot(n);
+        let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
+        if let Some(slot) = w.get_mut(b.id as usize) {
+            *slot = Some((e.atan2(n), sp, crate::wind::fetch_factor(sp, fetch_med[b.id as usize][d].max(1.0) as f64)));
+        }
+    }
+    w
 }
 
 /// Wind per body for the world hour: the climatology (or STW_LAKES_WIND="E,N", m/s, for
@@ -361,6 +434,7 @@ impl Lakes {
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+                tex(10, T::Float { filterable: true }),
             ],
         });
         let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
@@ -449,11 +523,29 @@ impl Lakes {
         let waves = Rc::new(WaveGpu::new(gpu));
         graph.add_pass(Box::new(WavesPass { gpu: waves.clone() }));
         let body_pts = body_points(&region);
-        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat });
+        // Per-pixel fetch map: body id per half-resolution texel, the map for the hour-18
+        // winds now (load time), rebuilt on a worker thread when the body table's wind changes.
+        let (fc, fr) = (region.fetch_cols, region.fetch_rows);
+        let body_half: Arc<Vec<u8>> = Arc::new((0..fc * fr).map(|i| region.body[(2 * (i / fc)).min(region.rows - 1) * region.cols + (2 * (i % fc)).min(region.cols - 1)]).collect());
+        let fetch_levels = fetch_ratio_map(&region.fetch, &body_half, fc, fr, &fetch_winds(&region.bodies, 18.0, &fetch_med));
+        let fetch_tex = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water_lakes.fetch_ratio"),
+            size: wgpu::Extent3d { width: fc as u32, height: fr as u32, depth_or_array_layers: 1 },
+            mip_level_count: fetch_levels.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        write_levels(gpu, &fetch_tex, &fetch_levels);
+        let fetch_view = fetch_tex.create_view(&Default::default());
+        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0) })
+        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None) })
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
@@ -489,7 +581,8 @@ impl Lakes {
         // Debug views: STW_LAKES_DEBUG=1 water fraction in magenta; =2 the water painted as a
         // Lambertian surface of reflectance pi x STW_LAKES_REF="R,G,B[,scale]" (Rrs, 1/sr)
         // under the same irradiance, for scoring the render against satellite colour
-        // (tools/colour_render.py).
+        // (tools/colour_render.py); =3, 4, 5 the glint, sky reflection or upwelling term
+        // alone (lod-pair diagnosis).
         let debug: f32 = std::env::var("STW_LAKES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let refv: Vec<f32> = std::env::var("STW_LAKES_REF").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
         let scale = refv.get(3).copied().unwrap_or(1.0);
@@ -509,6 +602,22 @@ impl Lakes {
                 gpu.queue.write_buffer(&self.shared.bodies, 0, bytemuck::cast_slice(&rows));
             }
             self.rows_key.set(key);
+            // The per-pixel fetch map for the new winds, off the render thread (about 1.8 M
+            // texels); the previous map stays until it arrives.
+            let winds = fetch_winds(&r.bodies, f.utc_hour, &self.fetch_med);
+            let (fetch, body_half, fc, fr) = (r.fetch.clone(), self.body_half.clone(), r.fetch_cols, r.fetch_rows);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(fetch_ratio_map(&fetch, &body_half, fc, fr, &winds));
+            });
+            *self.fetch_pending.borrow_mut() = Some((key, rx));
+        }
+        let mut fp = self.fetch_pending.borrow_mut();
+        if let Some((_, rx)) = fp.as_ref()
+            && let Ok(levels) = rx.try_recv()
+        {
+            write_levels(gpu, &self.shared.fetch_tex, &levels);
+            *fp = None;
         }
     }
 }
@@ -565,7 +674,7 @@ impl Lakes {
                 let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
                 sp_fit.set_budget([tot[0] as f64 * wind[3] as f64, tot[1] as f64 * wind[3] as f64]);
                 let field = WaveField::new(sp_fit);
-                let var = [field.slope_var(0), field.slope_var(1), field.slope_var(2)];
+                let var = [field.sampled_slope_var(0), field.sampled_slope_var(1), field.sampled_slope_var(2)];
                 let modes = field.gpu_modes();
                 let ms = t0.elapsed().as_secs_f64() * 1e3;
                 eprintln!(
@@ -655,6 +764,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 7, resource: sh.bodies.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 8, resource: tv(&sh.waves.slopes) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.repeat) },
+                    wgpu::BindGroupEntry { binding: 10, resource: tv(&sh.fetch_view) },
                 ],
             });
             let atmo = stw_atmosphere::sky_pass::consumer_bind_group(ctx.gpu, res, &sh.atmo_layout);
@@ -666,5 +776,38 @@ impl Pass for LakesPass {
         r.set_bind_group(0, own, &[]);
         r.set_bind_group(1, atmo, &[]);
         r.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The per-pixel fetch map over the June region (skipped without `$STW_DATA`): per body
+    /// the median ratio is about 1 (the body factor is the median fetch's) and the spread is
+    /// printed. Run with `--nocapture` for the table.
+    #[test]
+    fn fetch_ratio_median_is_one() {
+        let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+        let Ok(r) = Region::open(&data.join("derived/water-lakes/v1/m06")) else { return };
+        let med = fetch_medians(&r);
+        let (fc, fr) = (r.fetch_cols, r.fetch_rows);
+        let body_half: Vec<u8> = (0..fc * fr).map(|i| r.body[(2 * (i / fc)).min(r.rows - 1) * r.cols + (2 * (i % fc)).min(r.cols - 1)]).collect();
+        for hour in [12.0, 18.0, 23.0] {
+            let map = fetch_ratio_map(&r.fetch, &body_half, fc, fr, &fetch_winds(&r.bodies, hour, &med));
+            if let Some(dir) = std::env::var_os("STW_DUMP_FETCH") {
+                std::fs::write(std::path::Path::new(&dir).join(format!("fetch_ratio_{hour}_{fc}x{fr}.u8")), &map[0].2).unwrap();
+            }
+            for b in &r.bodies {
+                let mut v: Vec<f64> = (0..fc * fr).filter(|&i| body_half[i] == b.id && map[0].2[i] != 128).map(|i| map[0].2[i] as f64 / 127.5).collect();
+                if v.len() < 100 {
+                    continue;
+                }
+                v.sort_by(f64::total_cmp);
+                let q = |p: f64| v[((v.len() - 1) as f64 * p) as usize];
+                println!("{hour:>4} {:<24} n {:>7}  p5 {:.3}  p50 {:.3}  p95 {:.3}", b.name, v.len(), q(0.05), q(0.5), q(0.95));
+                assert!((q(0.5) - 1.0).abs() < 0.08, "{}: median ratio {}", b.name, q(0.5));
+            }
+        }
     }
 }

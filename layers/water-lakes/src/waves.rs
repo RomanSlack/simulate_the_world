@@ -512,6 +512,34 @@ impl WaveField {
         v
     }
 
+    /// Slope variance (along, across the wind) of the cascade as `lakes.slang` sees it:
+    /// bilinear texture lookups at arbitrary points keep, per mode and axis, the fraction
+    /// 1 - (1 - cos(k dx)) / 3 of its variance (the mean over the sub-texel offset), so a mode
+    /// at 4 texels per wavelength keeps 2/3 per axis. The shader subtracts this from the slope
+    /// budget, so the statistical residual makes up what interpolation smooths away
+    /// (water-lakes-0005 step C: off-specular glint was 15 to 22% dark without it).
+    pub fn sampled_slope_var(&self, c: usize) -> [f64; 2] {
+        let cas = &self.cascades[c];
+        let dk = 2.0 * std::f64::consts::PI / cas.l;
+        let (cw, sw) = (self.spectrum.input.wind_dir.cos(), self.spectrum.input.wind_dir.sin());
+        let keep = |i: usize| 1.0 - (1.0 - (2.0 * std::f64::consts::PI * i as f64 / N as f64).cos()) / 3.0;
+        let mut v = [0.0; 2];
+        for (idx, h) in cas.h0.iter().enumerate() {
+            let a2 = h.re * h.re + h.im * h.im;
+            if a2 == 0.0 {
+                continue;
+            }
+            let (ix, iy) = ((idx % N) as i32, (idx / N) as i32);
+            let kx = (if ix >= N as i32 / 2 { ix - N as i32 } else { ix }) as f64 * dk;
+            let ky = (if iy >= N as i32 / 2 { iy - N as i32 } else { iy }) as f64 * dk;
+            let (ku, kc) = (kx * cw + ky * sw, -kx * sw + ky * cw);
+            let r = keep(idx % N) * keep(idx / N);
+            v[0] += 0.5 * a2 * ku * ku * r;
+            v[1] += 0.5 * a2 * kc * kc * r;
+        }
+        v
+    }
+
     /// GPU mode table (`shaders/waves.slang` `Mode`): per cascade 256^2 x (h0 re, h0 im as
     /// f32 bits, n, 0), row-major (my, mx).
     pub fn gpu_modes(&self) -> Vec<[u32; 4]> {
@@ -682,6 +710,32 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.cycles(1), WaveTime::from_ticks(t).cycles(1));
         assert!((WaveTime { secs: 1024, frac: 0.0 }.cycles(3) - 0.5).abs() < 1e-15);
+    }
+
+    #[test]
+    fn sampled_slope_var_matches_bilinear() {
+        let f = WaveField::new(Spectrum::fit(deep(5.0, 1e3)));
+        let t = WaveTime::from_ticks(836_000_000_123_456);
+        for c in 0..3 {
+            let g = f.grid(c, t);
+            let (mut sum, mut n) = (0.0, 0usize);
+            let mut h = 0x9e37_79b9_7f4a_7c15u64;
+            let mut rnd = || {
+                h ^= h << 13;
+                h ^= h >> 7;
+                h ^= h << 17;
+                (h >> 11) as f64 / (1u64 << 53) as f64
+            };
+            for _ in 0..200_000 {
+                let (x, y) = (rnd() * g.l, rnd() * g.l);
+                let (a, b) = (sample(&g.sx, g.l, x, y), sample(&g.sy, g.l, x, y));
+                sum += a * a + b * b;
+                n += 1;
+            }
+            let (s, full) = (f.sampled_slope_var(c), f.slope_var(c));
+            let (want, got) = (s[0] + s[1], sum / n as f64);
+            assert!((got / want - 1.0).abs() < 0.03, "cascade {c}: sampled {got} vs predicted {want} (unfiltered {})", full[0] + full[1]);
+        }
     }
 
     #[test]

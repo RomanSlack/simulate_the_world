@@ -6,19 +6,23 @@
 # 17 km wave range, such as the 30 km camera of the README's definition, draws). Same
 # camera keeps the atmosphere between camera and water identical, so the comparison is of
 # the surface alone; a 30 km camera would add 29 km of aerial perspective to one arm.
+# Two camera sets (step C): `far` (1,000 m up, where the cascades are mostly faded by
+# footprint, so it mostly tests the fade) and `eye` (standing in the bay, 1.8 m above the
+# water: resolved waves out to grazing view, the hard case). Each still is rendered at two
+# exposures 5 EV apart and merged, so sun glint is not clipped.
 
 name = "lakes/lod-pair-gsl"
 engine = "apps/stw --headless, layers/water-lakes/tools/lod_pair.py render"
-place = "open Gilbert Bay, 41.03 N 112.50 W (the colour_err GSL point), camera 1,000 m above the bed (flattened DEM water lowered 1.2 m)"
-camera = "pitch -35 deg, fov_y 60 deg, 1920x1080 (quick 960x540); heading toward the sun and 90 deg to its right"
+place = "far: open Gilbert Bay, 41.03 N 112.50 W (the colour_err GSL point), camera 1,000 m above the bed (flattened DEM water lowered 1.2 m); eye: 40.95 N 112.35 W, 1.8 m above the water"
+camera = "far: pitch -35 deg, fov_y 60 deg; eye: pitch -5 deg, fov_y 40 deg; 1920x1080 (quick 960x540); heading toward the sun and 90 deg to its right"
 sun = "21 June: 17:35 UTC (elevation 60 deg, azimuth 117) and 14:53 UTC (elevation 30 deg, azimuth 84)"
 wind = "STW_LAKES_WIND from the NW at 5 and 10 m/s (blowing toward the SE)"
-exposure = "--exif 8,0.0025,100 --wb d65 (fixed; StandIn response inverted to linear signal)"
-frames = "3 stills 60 frames apart per arm, averaged"
-blocks = "200 m x 200 m water cells (ray-plane intersection, flat water 1,000 m below), ground range 0.5 to 6 km, cells with >= 64 px"
+exposure = "--exif 8,0.0025,100 and 8,0.000078125,100 --wb d65 (fixed; StandIn response inverted to linear signal; the short exposure where the long one reaches 240)"
+frames = "far 3, eye 6 stills 60 frames apart per arm, averaged"
+blocks = "far: 200 m x 200 m water cells (ray-plane intersection), ground range 0.5 to 6 km; eye: full-width log2 range bands from 40 m to 5.1 km (nearer cells are smaller than the 10 m/s peak wave, about 20 m; their delta is reported as a diagnostic); cells with >= 64 px"
 
 [metric]
 name = "lakes.lod_radiance_delta"
-definition = "per cell |mean linear signal (waves on) / (waves off) - 1|; mean and p95 over all cells of all 8 cases"
+definition = "per cell |mean linear signal (waves on) / (waves off) - 1|; mean and p95 over all cells of all 8 cases, per set; both sets must pass"
 threshold = { mean = 0.03, p95 = 0.08 }
-run = "tools/remote python3 layers/water-lakes/tools/lod_pair.py render out/lod-pair && python3 layers/water-lakes/tools/lod_pair.py score out/lod-pair"
+run = "python3 layers/water-lakes/tools/lod_pair.py render out/lod-pair SET [--quick] && python3 layers/water-lakes/tools/lod_pair.py score out/lod-pair SET (SET = far, eye; on the GPU machine, e.g. layers/water-lakes/tools/step_c_checks.sh)"
