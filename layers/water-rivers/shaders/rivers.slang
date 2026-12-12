@@ -112,10 +112,10 @@ float3 gnoise(float2 x, uint s)
 // Calibrated (tools/aeration_calib.py, bit-exact noise twin) on Dufficy, Eaton and Moore 2024's
 // fully aerated reach fractions 0.07 to 0.43 (reach means 0.13 to 0.33) and the reference photo
 // bench/references/heldout/creek/bcc_hurley_2008-07.jpg (dense white 20 to 25%): Big Cottonwood
-// at the canyon mouth (eD 0.79) is 0.275 white (a > 0.7), mean a 0.35, reach albedo 0.21; a
-// low-flow step-pool (eD 0.3) 0.12 white, albedo 0.14. Partial aeration is drawn as soft streaks
-// covering a local fraction of the surface, as it looks, not as a uniform grey.
-static const float WW_TAIL = 0.65;     // tuned in tools/aeration_calib.py
+// at the canyon mouth (eD 0.79) is 0.28 white (a > 0.7), mean a 0.30, reach albedo 0.18; a
+// low-flow step-pool (eD 0.3) 0.16 white. Foam is drawn bimodal (foam or clear water, soft
+// edges) with a local fraction, as it looks, never as a uniform grey; the far field is the mean.
+static const float WW_TAIL = 0.5;      // tuned in tools/aeration_calib.py
 static const float WW_CORE_LO = 0.75;
 static const float WW_RIFFLE = 0.5;
 static const float WW_CORE_MEAN = 0.6267; // sqrt(pi / 8) x 1 (patch mean ~0.5): core period integral / Lr
@@ -157,23 +157,36 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
     float jn = 0.2 + 0.6 * ww_hash01(k + 1.0);
     float x = u >= jk ? (u - jk) * L : (u + 1.0 - jp) * L;  // downstream of the last toe (m)
     float xn = u >= jk ? (u - 1.0 - jn) * L : (u - jk) * L; // to the next toe (m, negative)
-    // dense roller cores, patchy across the channel (boulders, chutes), continuous along it
+    // local foam fraction: dense roller cores (patchy across the channel: boulders, chutes;
+    // continuous along it) and the partial tail decaying over the jump length
     float patch = saturate(0.5 + 2.0 * gnoise(float2(s.across_m / 1.5, kc / 0.7), 73u).x);
     float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + 0.5 * patch);
-    // partial aeration: streaks 1.2 m along by 0.2 m across covering a local fraction p of the
-    // surface, soft-edged; two flow-map phases (2 s) are thresholded separately and then
-    // blended, which keeps the mean at p
-    float p = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
-    float th = foam_threshold(p);
-    float ph = frac(t / 2.0);
-    float w1 = 1.0 - abs(2.0 * ph - 1.0);
-    float2 sc = float2(s.chain_s, s.across_m) / float2(1.2, 0.2);
-    float n1 = gnoise(sc - float2(s.u_mean * ph * 2.0 / 1.2, 0.0), 61u).x;
-    float n2 = gnoise(sc - float2(s.u_mean * frac(ph + 0.5) * 2.0 / 1.2, 0.0), 67u).x;
-    float streak = lerp(smoothstep(th - 0.08, th + 0.08, n2), smoothstep(th - 0.08, th + 0.08, n1), w1);
-    streak = lerp(p, streak, saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5)); // below 2 px per streak: its mean
-    float dense = saturate(I * core * lat);
-    float near_a = 1.0 - (1.0 - dense) * (1.0 - streak);
+    float p_core = saturate(I * core * lat);
+    float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
+    float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
+    // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn
+    // bimodal: two streak octaves (1.2 x 0.2 m and 0.4 x 0.07 m, along x across), each faded
+    // below 2 px, normalised by their combined amplitude and thresholded softly at the quantile
+    // that covers p (foam_threshold). Two flow-map phases (2 s) are thresholded separately and
+    // blended, which keeps the mean at p; at large footprints the result is p itself.
+    float k_c = saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5);
+    float k_f = saturate((0.07 / max(foot, 1e-3) - 2.0) * 0.5);
+    float streak = p;
+    if (k_c > 0.0)
+    {
+        float th = foam_threshold(p);
+        float ph = frac(t / 2.0);
+        float w1 = 1.0 - abs(2.0 * ph - 1.0);
+        float2 sc = float2(s.chain_s, s.across_m);
+        float o1 = s.u_mean * ph * 2.0;
+        float o2 = s.u_mean * frac(ph + 0.5) * 2.0;
+        float norm = rsqrt(1.0 + k_f * k_f);
+        float n1 = (gnoise((sc - float2(o1, 0.0)) / float2(1.2, 0.2), 61u).x + k_f * gnoise((sc - float2(o1, 0.0)) / float2(0.4, 0.07), 63u).x) * norm;
+        float n2 = (gnoise((sc - float2(o2, 0.0)) / float2(1.2, 0.2), 67u).x + k_f * gnoise((sc - float2(o2, 0.0)) / float2(0.4, 0.07), 69u).x) * norm;
+        float b = lerp(smoothstep(th - 0.06, th + 0.06, n2), smoothstep(th - 0.06, th + 0.06, n1), w1);
+        streak = lerp(p, b, k_c);
+    }
+    float near_a = streak;
     return lerp(far_a, near_a, keep);
 }
 
@@ -359,7 +372,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // transmission, the water column (green band) and wetting, which darkens a rough
     // mineral surface to about 0.6 of its dry albedo (Twomey, Bohren and Mergenthaler 1986,
     // Applied Optics 25(3), 431-437; Lekner and Dorf 1988).
-    if (pf.misc.z > 1.5) // STW_RIVERS_DEBUG=2: aeration darkens what is below (black = 1)
+    if (pf.misc.z > 1.5 && pf.misc.z < 2.5) // STW_RIVERS_DEBUG=2: aeration darkens what is below (black = 1)
         return float4(0.0, 0.0, 0.0, aer * s.coverage);
     float bed_t = (1.0 - f) * tr.g * 0.6;
     float3 rad = lerp(water, foam_rad, aer);

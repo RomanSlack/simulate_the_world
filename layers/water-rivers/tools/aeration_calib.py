@@ -41,7 +41,7 @@ def smoothstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-P = dict(H=0.5, TAIL=0.65, CORE_LO=0.75, FAR_C=2.0, CORE_MEAN=0.6267)
+P = dict(H=0.5, TAIL=0.5, CORE_LO=0.75, FAR_C=2.0, CORE_MEAN=0.6267)
 
 
 def field(chain_s, across, L, d_mean, hw, I, p=P):
@@ -57,12 +57,14 @@ def field(chain_s, across, L, d_mean, hw, I, p=P):
     xn = np.where(u >= jk, (u - 1 - jn) * L, (u - jk) * L)
     patch = np.clip(0.5 + 2.0 * gnoise(across / 1.5, kc / 0.7, 73), 0, 1)
     core = np.maximum(np.exp(-2 * (x / Lr) ** 2), smoothstep(-0.4, 0.0, xn)) * (p['CORE_LO'] + 0.5 * patch)
-    pf = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat, 0, 1)
+    p_core = np.clip(I * core * lat, 0, 1)
+    p_tail = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat, 0, 1)
+    pf = 1 - (1 - p_core) * (1 - p_tail)
     th = foam_threshold(pf)
-    n = gnoise(chain_s / 1.2, across / 0.2, 61)
-    streak = smoothstep(th - 0.08, th + 0.08, n)
-    dense = np.clip(I * core * lat, 0, 1)
-    a = 1 - (1 - dense) * (1 - streak)
+    kf = p.get('KF', 1.0)
+    n = (gnoise(chain_s / 1.2, across / 0.2, 61) + kf * gnoise(chain_s / 0.4, across / 0.07, 63)) / np.sqrt(1 + kf * kf)
+    a = smoothstep(th - 0.06, th + 0.06, n)
+    field.p_mean = float(pf.mean())
     pbar = (p['CORE_MEAN'] * Lr + p['TAIL'] * Lt * (1 - np.exp(-L / Lt))) / L
     far = np.clip(p['FAR_C'] * (1 - np.exp(-I * pbar * lat / p['FAR_C'])), 0, 1)
     return a, far
@@ -78,10 +80,10 @@ def stats(p=P, n=300000):
     for name, L, d, hw, I in CASES:
         s = np.random.default_rng(0).uniform(0, 3000, n); a_ = np.random.default_rng(1).uniform(-hw, hw, n)
         a, far = field(s, a_, L, d, hw, I, p)
-        out.append((name, float((a > 0.7).mean()), float((a > 0.15).mean()), float(a.mean()), float(0.05 + 0.45 * a.mean()), float(far.mean())))
+        out.append((name, float((a > 0.7).mean()), field.p_mean, float(a.mean()), float(0.05 + 0.45 * a.mean()), float(far.mean())))
     return out
 
 
 if __name__ == '__main__':
     for r in stats():
-        print('%s: white(a>0.7) %.3f  any(a>0.15) %.3f  mean a %.3f  albedo %.3f  far a %.3f' % r)
+        print('%s: white(a>0.7) %.3f  mean p %.3f  mean a %.3f  albedo %.3f  far a %.3f' % r)
