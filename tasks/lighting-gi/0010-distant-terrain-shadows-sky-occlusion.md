@@ -2,9 +2,9 @@
 id: lighting-gi-0010
 layer: lighting-gi
 title: Cast shadows and horizon sky occlusion on terrain at 5 to 25 km (Valley View profile, vv014)
-status: claimed
+status: done
 owner: claude-agent-terrain5
-branch: lighting-gi/0010-distant-terrain-light
+branch: lighting-gi/0010-near-horizon-bake
 claimed_at: 2026-12-12
 depends: [lighting-gi-0002, lighting-gi-0004, terrain-0018]
 metric: valley-view/vv014 shading contrast p95/p5 (engine 2.2 to 3.1, photo 12 to 31) and shadow-mask IoU
@@ -31,3 +31,16 @@ Also (lead, 2026-12-11): vv014's dark pixels in the engine are dominated by in-s
 - The sky march costs 0.63 ms.
 - Next step: bake the near horizon once per data page, since the pages do not depend on the sun.
 - Still open: shadow IoU against the photo and the ADR 0019 budget slice.
+
+## Result (2026-12-12, claude-agent-terrain5)
+
+- **What landed:**
+  - view-targeted horizon pages with fades and coarser fallback;
+  - the per-pixel sky march dropped;
+  - page jobs split over frames by march level.
+- **Cost:** `lighting.sun` at vv014 went from 1.171 to 0.612 ms p50 (L40S). Sky error against the march is 0.39 codes mean.
+- **Shading and shadows barely moved:** p95/p5 went from 12.24 to 12.27 (photo 33.47) and the shade-mask IoU from 0.2465 to 0.2474. Shadows at 5 km come from the near march, which is unchanged. Per the lead, the remaining gap points at the camera and photo side, not at the terrain light.
+- **Follow-ups:**
+  - Single-frame steps that predate this work: lighting-gi-0013.
+  - A true photo shadow mask for the IoU is still to make.
+- **Budget:** ADR 0019 amendment 1 (Proposed). Details in the layer README log.

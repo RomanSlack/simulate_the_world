@@ -633,7 +633,14 @@ impl Engine {
                 sky_sh9: lighting_gi::constant_sky_sh9([0.0; 3]),
                 sun: Some(SunDesc {
                     cascades: None,
-                    params: lighting_gi::sun::SunParams { sky_from_horizon: d.sky_horizon, ..Default::default() },
+                    // lighting-gi-0010: no per-pixel near march for sky light; view-targeted
+                    // horizon pages carry it (vv014: 0.39 vs 0.75 codes mean sky error against
+                    // the 8-step march, lighting.sun 0.61 vs 1.17 ms). `STW_SKY_NEAR_STEPS=8` for A/B.
+                    params: lighting_gi::sun::SunParams {
+                        sky_from_horizon: d.sky_horizon,
+                        sky_near_steps: std::env::var("STW_SKY_NEAR_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 }),
             },

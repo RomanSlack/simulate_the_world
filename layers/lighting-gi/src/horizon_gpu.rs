@@ -42,6 +42,7 @@ struct HzParams {
     counts: [u32; 4],
     kp: [f32; 4],
     kp2: [f32; 4],
+    slice: [u32; 4],
 }
 
 /// The job record of page frame `f`, writing output page slot `out_slot`.
@@ -238,11 +239,12 @@ impl HorizonGpu {
         Ok(n)
     }
 
-    fn params(&self, gpu: &GpuContext, jobs: u32, items: u32, mode: u32, kp: &KernelParams) {
+    fn params(&self, gpu: &GpuContext, jobs: u32, items: u32, mode: u32, levels: [u32; 2], kp: &KernelParams) {
         let p = HzParams {
             counts: [jobs, items, self.table_len - 1, mode],
             kp: [kp.band as f32, kp.fine_step as f32, kp.step_cells as f32, R_H_CELLS as f32],
             kp2: [kp.gc_from_m as f32, MAX_DIST_M as f32, (REFRACTION_K / (2.0 * R0)) as f32, (kp.fine_step * kp.fine_step / R_H_CELLS as f64) as f32],
+            slice: [levels[0], levels[1], 0, 0],
         };
         gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&p));
     }
@@ -263,7 +265,29 @@ impl HorizonGpu {
     pub fn dispatch_pages(&self, gpu: &GpuContext, enc: &mut wgpu::CommandEncoder, jobs: &[HzJob], kp: &KernelParams, ts: Option<wgpu::ComputePassTimestampWrites>) {
         assert!(jobs.len() as u32 <= self.max_jobs);
         gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
-        self.params(gpu, jobs.len() as u32, 0, 0, kp);
+        self.dispatch_page_levels(gpu, enc, jobs, 0, 0, kp, ts);
+    }
+
+    /// Records march levels `n0 .. n1` (`n1` 0: to the end) of every page in `jobs`, on top
+    /// of the horizons earlier levels stored (`n0` > 0): a page job split over frames
+    /// (lighting-gi-0010). The result after the last level equals a whole-page dispatch
+    /// (max of quantized horizons). Splitting by texel rows did not help: one dispatch is
+    /// latency-bound (each thread marches serially), so a quarter of the rows cost three
+    /// quarters of the time.
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch_page_levels(
+        &self,
+        gpu: &GpuContext,
+        enc: &mut wgpu::CommandEncoder,
+        jobs: &[HzJob],
+        n0: u32,
+        n1: u32,
+        kp: &KernelParams,
+        ts: Option<wgpu::ComputePassTimestampWrites>,
+    ) {
+        assert!(jobs.len() as u32 <= self.max_jobs);
+        gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
+        self.params(gpu, jobs.len() as u32, 0, 0, [n0, n1], kp);
         let bg = self.bind(gpu);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("lighting.horizon"), timestamp_writes: ts });
         pass.set_pipeline(&self.pipeline);
@@ -279,7 +303,7 @@ impl HorizonGpu {
         assert!(jobs.len() as u32 <= self.max_jobs && items.len() as u32 <= self.max_items);
         gpu.queue.write_buffer(&self.jobs, 0, bytemuck::cast_slice(jobs));
         gpu.queue.write_buffer(&self.items, 0, bytemuck::cast_slice(items));
-        self.params(gpu, jobs.len() as u32, items.len() as u32, 1, kp);
+        self.params(gpu, jobs.len() as u32, items.len() as u32, 1, [0, 0], kp);
         let bg = self.bind(gpu);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("lighting.horizon items"), timestamp_writes: None });
         pass.set_pipeline(&self.pipeline);

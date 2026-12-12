@@ -572,6 +572,8 @@ fn ridge_horizon_page(x0: f64, z0: f64, texel: f64) -> (HorizonPageDesc, Vec<u32
         slot: 0,
         curvature: 0.0,
         page: None,
+        fade: 1.0,
+        near_from_coarser: false,
     };
     (d, words)
 }
@@ -950,6 +952,8 @@ fn images_cmd(gpu: &GpuContext, _args: &[String]) {
         slot: 0,
         curvature: 0.0,
         page: None,
+        fade: 1.0,
+        near_from_coarser: false,
     };
     for ty in 0..64usize {
         for tx in 0..64usize {
