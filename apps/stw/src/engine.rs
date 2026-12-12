@@ -580,6 +580,9 @@ pub struct Engine {
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).
     pub ref_spp: u64,
+    /// Last frame's camera (ECEF), relative-to-eye view-projection and key-light direction,
+    /// for `STW_DUMP_LIGHT` buffer dumps (lighting-gi-0014).
+    pub last_view: (DVec3, glam::DMat4, DVec3),
 }
 
 pub use stw_render_core::taau::{halton_jitter, taa_jitter};
@@ -755,6 +758,10 @@ impl Engine {
                     params: lighting_gi::sun::SunParams {
                         sky_from_horizon: d.sky_horizon,
                         sky_near_steps: std::env::var("STW_SKY_NEAR_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+                        near_steps: crate::horizon::hzk(3, 24.0) as u32,
+                        near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
+                        near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
+                        near_footprint: crate::horizon::hzk(9, 1.0) as f32,
                         ..Default::default()
                     },
                     ..Default::default()
@@ -812,7 +819,7 @@ impl Engine {
             None
         };
         let forest = if let Some(field) = forest_field {
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members));
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
                 s.handover = Some(hand_slot.clone());
             }
@@ -972,6 +979,7 @@ impl Engine {
             taa_prev: None,
             taa_reset: true,
             ref_spp: 0,
+            last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
                 let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
                 [v[0], v[1], v[2], v[3]]
@@ -1157,6 +1165,7 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
+        self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
             gpu,
             &SunFrame {
@@ -1199,7 +1208,19 @@ impl Engine {
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
-                &TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: cam.fov_y / self.height as f64, sun_dir: sun, sun_w: sw, sky_w: light.sky },
+                &TreeFrameInput {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    snow_load: self.snow.as_ref().map_or(0.0, |s| {
+                        let q = s.field.sample(lat.to_degrees(), lon.to_degrees());
+                        if q.depth_m > 0.0 { q.age_days.map_or(0.0, |a| (1.0 - a / stw_snow_ice::INTERCEPT_DAYS).clamp(0.0, 1.0)) } else { 0.0 }
+                    }),
+                },
             );
         }
         if let Some(s) = &mut self.forest {
@@ -1215,6 +1236,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
         }
@@ -1246,7 +1268,8 @@ impl Engine {
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
-            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s });
+            let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
+            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
 
@@ -1464,6 +1487,13 @@ fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
     let (y, mo, d, h, mi, s) = utc;
     let t = Tt::from_utc(y, mo, d, h, mi, s);
     SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).map_err(|e| e.to_string())
+}
+
+/// Day of year (1 to 366) of a proleptic Gregorian date.
+fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
+    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    CUM[(m.clamp(1, 12) - 1) as usize] + d + (leap && m > 2) as u32
 }
 
 #[cfg(test)]

@@ -1,0 +1,197 @@
+{
+ "schema": "stw.refmanifest/1",
+ "purpose": "evaluation-only references for bench/snow (snow-ice-0002); never read by the engine; images live in bench/references/heldout/snow/ (gitignored)",
+ "created": "2026-12-12",
+ "images": [
+  {
+   "file": "wasatch_valley_2006-03-15.jpg",
+   "class": "fresh-snow-wasatch",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Wasatch_Range_Salt_Lake_County_UT_United_States_2006.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/96/Wasatch_Range_Salt_Lake_County_UT_United_States_2006.JPG/1920px-Wasatch_Range_Salt_Lake_County_UT_United_States_2006.JPG",
+   "author": "Apollomelos~commonswiki (assumed by Commons; transferred from en.wikipedia)",
+   "licence": "Public domain (PD-self)",
+   "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+   "original_size": [
+    2048,
+    1536
+   ],
+   "capture_utc_or_local": "2006-03-15 17:02:27 (EXIF, camera local time, presumably MST)",
+   "camera": "Canon PowerShot SD110 (Digital IXUS IIs), 10.8 mm (wide end)",
+   "location_guess": "Salt Lake Valley floor (parking lot, exact spot unknown, probably mid-valley around 40.65 N 111.90 W) looking E to SE at the central Wasatch front: Mount Olympus to Twin Peaks / Lone Peak massif",
+   "sun": "low-to-mid sun west (about 20 deg elevation), faces lit",
+   "days_since_snowfall": null,
+   "notes": "Closest match to the Millcreek valley-floor view. Snow down to the benches, sunlit snow on west faces vs shaded gullies, rock ribs showing on steep faces, conifers on the lower slopes. Foreground is a parking lot and a car: mask the lower third when scoring. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "wasatch_valley_2006-01-20.jpg",
+   "class": "fresh-snow-valley",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Wasatch_Mountains,_Utah,_United_States,_Jan,_20,_2006.JPG",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Wasatch_Mountains%2C_Utah%2C_United_States%2C_Jan%2C_20%2C_2006.JPG/1920px-Wasatch_Mountains%2C_Utah%2C_United_States%2C_Jan%2C_20%2C_2006.JPG",
+   "author": "Not stated on the page (en.wikipedia self-upload by the same Canon SD110 owner as the 2006-03-15 file)",
+   "licence": "Public domain (PD-self)",
+   "licence_url": "https://creativecommons.org/publicdomain/mark/1.0/",
+   "original_size": [
+    2048,
+    1536
+   ],
+   "capture_utc_or_local": "2006-01-20 14:12:34 (EXIF, camera local time, presumably MST)",
+   "camera": "Canon PowerShot SD110 (Digital IXUS IIs), 5.4 mm (wide end)",
+   "location_guess": "Salt Lake Valley floor, exact spot unknown, looking E/SE at the Wasatch front (category: Wasatch Range, Snow in Utah)",
+   "sun": "winter afternoon sun south-southwest (about 25 deg), high-ish for low-sun purposes",
+   "days_since_snowfall": null,
+   "notes": "Fresh snow on the valley floor with sunlit lawns and long shadows of posts and trees (shaded snow on the valley floor), snowy Wasatch on the horizon. Buildings and a walkway in the foreground; small mountain band. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "emigration_canyon_2022-03-06.jpg",
+   "class": "fresh-snow-foothills",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Wasatch_Range_from_Emigration_Canyon.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/Wasatch_Range_from_Emigration_Canyon.jpg/1920px-Wasatch_Range_from_Emigration_Canyon.jpg",
+   "author": "Kepler Sticka-Jones",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    4000,
+    3000
+   ],
+   "capture_utc_or_local": "2022-03-06 13:41:15 (EXIF, camera local time, MST)",
+   "camera": "OnePlus 9 5G phone, 6.06 mm",
+   "location_guess": "Emigration Canyon, 40.7837 N 111.7310 W (GPS), looking north toward the foothills above the Salt Lake Valley",
+   "sun": "overcast",
+   "days_since_snowfall": "description says 'after a snow storm' (same day or next likely, not stated)",
+   "notes": "Fresh snow on foothill slopes and scrub oak (Gambel oak) with snow on branches; overcast diffuse reference for snow albedo without direct sun. Phone processing, low saturation look; not low sun. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "big_cottonwood_2023-03-11.jpg",
+   "class": "fresh-snow-wasatch-canyon",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Big_Cottonwood_Canyon_winter.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Big_Cottonwood_Canyon_winter.jpg/1920px-Big_Cottonwood_Canyon_winter.jpg",
+   "author": "GyozaDumpling",
+   "licence": "CC BY-SA 4.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/4.0",
+   "original_size": [
+    8064,
+    6048
+   ],
+   "capture_utc_or_local": "2023-03-11 18:19:58 (EXIF, camera local time, MST; DST began the next day)",
+   "camera": "Apple iPhone 14 Pro Max, 6.86 mm (main camera)",
+   "location_guess": "Big Cottonwood Canyon near the S-curves / Storm Mountain, 40.6252 N 111.7427 W (GPS), facing southwest (per description)",
+   "sun": "low sun west, close to sunset; canyon floor in shade, upper ridges sunlit",
+   "days_since_snowfall": "description: canyon covered in a few feet of snow; days since last fall not stated",
+   "notes": "Best single frame for sunlit vs shaded snow in the same view, blue shade, snow-laden conifers (Douglas fir / spruce) and dark rock showing on steep faces. Inside the canyon, not a valley view. iPhone Smart HDR processing likely compresses the sunlit/shade ratio; downloaded file is 1.14 MB. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "timp_sunset_2008-01-19.jpg",
+   "class": "alpenglow-wasatch",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Mount_Timpanogos_at_sunset.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/Mount_Timpanogos_at_sunset.jpg/1920px-Mount_Timpanogos_at_sunset.jpg",
+   "author": "Eric Ward from Provo, UT, USA (Flickr)",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    3008,
+    2000
+   ],
+   "capture_utc_or_local": "2008-01-19 18:09:27 (EXIF; sunset in Provo that day is about 17:25 MST, so the camera clock is probably about an hour off)",
+   "camera": "Nikon D100, 70 mm",
+   "location_guess": "Author's balcony in Provo (about 40.25 N 111.66 W) looking N/NE at Mount Timpanogos",
+   "sun": "alpenglow at sunset, sun just below or at the horizon to the west",
+   "days_since_snowfall": null,
+   "notes": "Fully snow-covered Timpanogos with saturated orange/red alpenglow on the upper sunlit faces and blue twilight shade on the lower slopes; the strongest warm-light vs blue-shade contrast in the set. Utah Valley, not Salt Lake Valley. Colours may be boosted. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "timp_alpenglow_2008-02-08.jpg",
+   "class": "alpenglow-wasatch",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Mount_Timpanogos_-_02_08_08.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/dd/Mount_Timpanogos_-_02_08_08.jpg/1920px-Mount_Timpanogos_-_02_08_08.jpg",
+   "author": "Eric Ward from Provo, UT, USA (Flickr)",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    4288,
+    2848
+   ],
+   "capture_utc_or_local": "2008-02-08 17:55:22 (EXIF, presumably MST; sunset about 17:50 MST, consistent)",
+   "camera": "Nikon D300, 50 mm",
+   "location_guess": "Author's balcony in Provo (about 40.25 N 111.66 W) looking N/NE at Mount Timpanogos; city lights in foreground",
+   "sun": "sunset, last light on the summit, rest in shade",
+   "days_since_snowfall": null,
+   "notes": "Snow-covered Timpanogos with pink light only on the summit ridge and cool shaded snow below, lenticular cloud. Good for shaded-snow colour at dusk; city lights in the dark foreground (mask). Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "provo_squaw_peak_2009-01-03.jpg",
+   "class": "fresh-snow-valley",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Provo_East_Mountains_Panoramic_View_-_2_-_Squaw_Peak_-_panoramio.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Provo_East_Mountains_Panoramic_View_-_2_-_Squaw_Peak_-_panoramio.jpg/1920px-Provo_East_Mountains_Panoramic_View_-_2_-_Squaw_Peak_-_panoramio.jpg",
+   "author": "planetary_nebula (Panoramio)",
+   "licence": "CC BY 3.0",
+   "licence_url": "https://creativecommons.org/licenses/by/3.0",
+   "original_size": [
+    3264,
+    2448
+   ],
+   "capture_utc_or_local": "2009-01-03 12:30:21 (EXIF, presumably MST)",
+   "camera": "Canon PowerShot A590 IS, 5.8 mm",
+   "location_guess": "Open field in Provo, 40.2499 N 111.6776 W (GPS), looking E/NE at the Provo front (Squaw Peak / Y Mountain / Cascade)",
+   "sun": "winter midday sun south (about 27 deg)",
+   "days_since_snowfall": null,
+   "notes": "Untracked fresh snow on the valley floor in full sun next to snow-plastered front with sunlit and shaded faces; closest Utah Valley analogue of a Millcreek bench view. Not low sun. Intermountain substitute (Utah Valley). Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "oquirrh_from_pleasant_grove_2005-12-29.jpg",
+   "class": "fresh-snow-oquirrh",
+   "source_page": "https://commons.wikimedia.org/wiki/File:The_Oquirrh_Mountains_(79047224).jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/The_Oquirrh_Mountains_%2879047224%29.jpg/1920px-The_Oquirrh_Mountains_%2879047224%29.jpg",
+   "author": "Don LaVange from Pleasant Grove, UT, USA (Flickr)",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    3008,
+    2000
+   ],
+   "capture_utc_or_local": "2005-12-29 13:17:28 (EXIF, presumably MST)",
+   "camera": "Nikon D70, 105 mm",
+   "location_guess": "Pleasant Grove bench (about 40.37 N 111.74 W) looking W/NW across American Fork, Lehi and Cedar Hills to the snow-covered southern Oquirrh Mountains (identification per title)",
+   "sun": "winter early afternoon sun south-southwest (about 24 deg), faces mostly lit",
+   "days_since_snowfall": null,
+   "notes": "Only usable snowy Oquirrh view found: range fully snow-covered above a snow-free valley, telephoto so atmospheric haze and aerial perspective on snow are measurable. Not Salt Lake Valley side; title identification not independently verified. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "olympus_summit_view_2016-02-27.jpg",
+   "class": "snow-rock-conifer-wasatch",
+   "source_page": "https://commons.wikimedia.org/wiki/File:2016.02.27_12.48.39_DSC02884_-_Flickr_-_andrey_zharkikh.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/01/2016.02.27_12.48.39_DSC02884_-_Flickr_-_andrey_zharkikh.jpg/1920px-2016.02.27_12.48.39_DSC02884_-_Flickr_-_andrey_zharkikh.jpg",
+   "author": "Andrey Zharkikh from Salt Lake City, USA (Flickr)",
+   "licence": "CC BY 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by/2.0",
+   "original_size": [
+    4896,
+    3672
+   ],
+   "capture_utc_or_local": "2016-02-27 13:52:39 (EXIF; Flickr title says 12.48, so camera clock offset about 1 h)",
+   "camera": "Sony DSC-WX220, 4.45 mm",
+   "location_guess": "Near the summit of Mount Olympus, 40.6568 N 111.7709 W (GPS), looking W/NW over the Salt Lake Valley and Millcreek toward the Oquirrhs",
+   "sun": "early afternoon sun south-southwest (about 35 deg)",
+   "days_since_snowfall": null,
+   "notes": "Directly above the target Millcreek area: sunlit snow cornice vs dark quartzite rock with thin snow on ledges, conifers on the ridge, and the hazy valley floor below. Reverse of the target view direction, high sun. Snow likely not fresh (wind-packed). Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  },
+  {
+   "file": "wasatch_alpenglow_antelope_2023-03-18.jpg",
+   "class": "alpenglow-wasatch",
+   "source_page": "https://commons.wikimedia.org/wiki/File:Salt_Lake_and_Mountains,_Utah.jpg",
+   "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/81/Salt_Lake_and_Mountains%2C_Utah.jpg/1920px-Salt_Lake_and_Mountains%2C_Utah.jpg",
+   "author": "Eric Kilby (Flickr)",
+   "licence": "CC BY-SA 2.0",
+   "licence_url": "https://creativecommons.org/licenses/by-sa/2.0",
+   "original_size": [
+    8256,
+    5504
+   ],
+   "capture_utc_or_local": "2023-03-18 21:28:57 (EXIF; sunset that day is about 19:40 MDT, so the camera clock is probably on Eastern time, i.e. about 19:28 MDT)",
+   "camera": "Nikon Z 9, 56 mm",
+   "location_guess": "Antelope Island causeway area, 41.0760 N 112.2200 W (GPS), looking E across Farmington Bay at the snow-covered Wasatch front above Farmington / Bountiful",
+   "sun": "low sun west at sunset, pink alpenglow on the range",
+   "days_since_snowfall": null,
+   "notes": "Whole Wasatch front under full snow cover in soft pink sunset light, seen from the west across the lake, about 25 to 30 km away: good for distant snow colour and aerial perspective at low sun. North of Salt Lake City. Downloaded as the Commons 1920 px thumbnail (1600 px is no longer a served step)."
+  }
+ ]
+}

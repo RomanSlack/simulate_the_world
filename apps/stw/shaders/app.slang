@@ -183,12 +183,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 return float4(float3(rock_m, f, 0.2 * float(lith == 2u)) * 0.3 * rp.scale.rgb, 1.0);
         }
     }
+    // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
+    // own micro-relief (shaded in snow_ice.cover), so materials' soil albedo ratio and normal
+    // and the rock material never apply to it; only light.sun_vis and sky_vis do (f_snow).
+    float3 snow_c = float3(0.0, 0.0, 0.0);
+    float3 f_snow = float3(1.0, 1.0, 1.0);
     if (rp.snow.x > 0.5)
     {
-        // snow-ice-0001: cover over terrain's shade, same units; light.sun_vis below applies to both.
         float4 sn = snow_surface.Load(int3(px, 0));
-        c = c * (1.0 - sn.a * (1.0 - gb.r)) + sn.rgb * (1.0 - gb.r);
-        c_rock = c_rock * (1.0 - sn.a * (1.0 - gb.r)) + sn.rgb * (1.0 - gb.r);
+        float sa = sn.a * (1.0 - gb.r);
+        c *= 1.0 - sa;
+        c_rock *= 1.0 - sa;
+        snow_c = sn.rgb * (1.0 - gb.r);
     }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
@@ -232,6 +238,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)) * skf) / max(den, 1e-6);
         float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
@@ -258,6 +265,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 den = s + k;
         float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+        f_snow = f;
     }
     if (gb.r > 0.0)
     {
@@ -265,7 +273,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float share = saturate(gb.g / gb.r);
         f = lerp(f, float3(1.0, 1.0, 1.0) * (1.0 - share * (1.0 - vb)), saturate(gb.r));
     }
-    float3 outc = c * f;
+    float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
+    float3 outc = c * f + snow_out;
     if (rp.trees.z > 0.5)
     {
         // trees-conifer-0015: the stand over terrain's shading; materials' albedo ratio
@@ -302,10 +311,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // filling the pixel (the stand solved them for the whole pixel's albedo):
             // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
+            outc = lerp(c_rock * f_rock + snow_out, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
         }
         else
-            outc = rock_m * c_rock * f_rock + (1.0 - rock_m) * outc;
+            outc = rock_m * (c_rock * f_rock + snow_out) + (1.0 - rock_m) * outc;
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }

@@ -2,10 +2,10 @@
 id: shrubs-0002
 layer: shrubs
 title: Crate stw-shrubs and the L2 clump pass at vv014
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-shrubs1
+branch: shrubs/0002-crate-and-clump-pass
+claimed_at: 2026-12-12
 depends: [shrubs-0001, materials-0008]
 metric: shrubs/vv014_lower_de, shrubs/vv014_lower_tan_share
 ---

@@ -118,6 +118,7 @@ struct FrameGpu {
     norm: [i32; 4],
     /// Anchor-local east/north metres -> finest-unit offsets (dI, dJ): row-major 2x2.
     l2f: [f32; 4],
+    snow: [f32; 4],
 }
 
 /// Per-frame inputs from the app.
@@ -131,6 +132,9 @@ pub struct GrassFrame<'a> {
     pub sky_w: [f32; 3],
     /// Seconds (wind); any continuous clock.
     pub time_s: f64,
+    /// Snow depth at the camera (m; 0 without snow). Blade parts below it are not drawn
+    /// (ADR 0038; the field is 1 km, the grass domain 50 m).
+    pub snow_depth_m: f32,
 }
 
 /// Tunables that are not data (README "LOD").
@@ -509,6 +513,7 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
+            snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&s.frame_buf, 0, bytemuck::bytes_of(&fg));
     }

@@ -40,6 +40,9 @@
 //! `--input-script` replays keys and mouse (src/script.rs) in the window, or with
 //! `--headless` offscreen through the same live paths (valley-view-0002).
 //! ```
+//!
+//! Each flag may appear once: a repeated flag (for example a second `--utc` appended by a
+//! script) is an error, exit code 2, never a silent first-wins.
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
@@ -198,8 +201,20 @@ fn parse_utc(s: &str) -> (i32, u32, u32, u32, u32, f64) {
     )
 }
 
+/// The first `--flag` given more than once. Every flag is read once, at its first
+/// occurrence, so a repeat (a script appending `--utc` after one it already passed) would be
+/// ignored silently; `parse_args` rejects it instead.
+fn repeated_flag(a: &[String]) -> Option<&str> {
+    let flags: Vec<&str> = a.iter().skip(1).map(String::as_str).filter(|x| x.starts_with("--")).collect();
+    flags.iter().enumerate().find(|(i, f)| flags[..*i].contains(f)).map(|(_, f)| *f)
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
+    if let Some(f) = repeated_flag(&a) {
+        eprintln!("stw: {f} is given more than once; each flag may appear only once (remove the duplicate)");
+        std::process::exit(2);
+    }
     let val = |name: &str| a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned();
     let has = |name: &str| a.iter().any(|x| x == name);
     let headless = has("--headless");
@@ -1463,6 +1478,39 @@ fn headless_live(args: Args) {
 
 /// Renders the path offscreen (no window); with `--record`, pipes frames to ffmpeg.
 /// Recording reads every frame back and blocks on it, so its timings are not valid.
+/// `STW_DUMP_LIGHT` (lighting-gi-0014): raw bytes of a graph texture (tightly packed rows).
+fn dump_texture(gpu: &stw_render_core::GpuContext, tex: &wgpu::Texture, px_bytes: u32, aspect: wgpu::TextureAspect) -> Vec<u8> {
+    let (w, h) = (tex.width(), tex.height());
+    let row = (w * px_bytes).div_ceil(256) * 256;
+    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("app.dump"),
+        size: row as u64 * h as u64,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect },
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
+        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+    );
+    gpu.queue.submit([enc.finish()]);
+    buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    let data = buf.slice(..).get_mapped_range().expect("mapped");
+    let mut out = Vec::with_capacity((w * h * px_bytes) as usize);
+    for y in 0..h as usize {
+        out.extend_from_slice(&data[y * row as usize..y * row as usize + (w * px_bytes) as usize]);
+    }
+    out
+}
+
+fn half_to_f32(h: u16) -> f32 {
+    let (s, e, m) = ((h >> 15) as u32, ((h >> 10) & 0x1f) as u32, (h & 0x3ff) as u32);
+    let v = if e == 0 { m as f32 * 2f32.powi(-24) } else if e == 31 { f32::INFINITY } else { (1.0 + m as f32 / 1024.0) * 2f32.powi(e as i32 - 15) };
+    if s == 1 { -v } else { v }
+}
+
 fn headless(args: Args) {
     let gpu = GpuContext::headless().expect("gpu");
     eprintln!("stw: headless on {} ({:?})", gpu.adapter_info.name, gpu.adapter_info.backend);
@@ -1521,9 +1569,38 @@ fn headless(args: Args) {
         for f in run.args.shots.clone() {
             run.ctl.path_frame = f;
             run.ctl.paused = true;
-            for _ in 0..run.args.warm {
+            // STW_DUMP_LIGHT=K (lighting-gi-0014): light.sun_vis averaged over the last K
+            // warm frames (the per-frame jitter TAA would average), plus the last frame's
+            // vis.depth, light.sky_vis, color.hdr and camera, next to the shot.
+            let dump_k: u32 = std::env::var("STW_DUMP_LIGHT").map_or(0, |v| v.parse().expect("STW_DUMP_LIGHT frames"));
+            let mut sun_acc = vec![0f32; (w * h) as usize];
+            for wi in 0..run.args.warm {
                 let view = target.create_view(&Default::default());
                 run.frame(&gpu, (view, w, h));
+                if dump_k > 0 && wi + dump_k >= run.args.warm {
+                    let res = run.engine.graph.resources();
+                    let raw = dump_texture(&gpu, res.texture(stw_lighting_gi::resources::LIGHT_SUN_VIS), 2, wgpu::TextureAspect::All);
+                    for (a, c) in sun_acc.iter_mut().zip(raw.chunks(2)) {
+                        *a += half_to_f32(u16::from_le_bytes([c[0], c[1]])) / dump_k as f32;
+                    }
+                }
+            }
+            if dump_k > 0 {
+                let stem = run.args.shots_dir.join(format!("shot-{f:05}"));
+                let res = run.engine.graph.resources();
+                let sv: Vec<u8> = sun_acc.iter().flat_map(|v| v.to_le_bytes()).collect();
+                std::fs::write(stem.with_extension("sunvis.f32"), sv).unwrap();
+                std::fs::write(stem.with_extension("depth.f32"), dump_texture(&gpu, res.texture(stw_render_core::vis::VIS_DEPTH), 4, wgpu::TextureAspect::DepthOnly)).unwrap();
+                std::fs::write(stem.with_extension("skyvis.u8x4"), dump_texture(&gpu, res.texture(stw_lighting_gi::resources::LIGHT_SKY_VIS), 4, wgpu::TextureAspect::All)).unwrap();
+                std::fs::write(stem.with_extension("hdr.f16x4"), dump_texture(&gpu, res.texture(stw_render_core::ResourceId::Shared("color.hdr")), 8, wgpu::TextureAspect::All)).unwrap();
+                // shading normals (lighting-gi-0014 relief at range): terrain's and the rock's
+                for (id, ext, px) in [("terrain.normal", "tnormal.rgb10a2", 4), ("geology.rock_normal", "rnormal.f16x4", 8), ("geology.rock", "rock.u8x4", 4)] {
+                    let rid = stw_render_core::ResourceId::Shared(id);
+                    std::fs::write(stem.with_extension(ext), dump_texture(&gpu, res.texture(rid), px, wgpu::TextureAspect::All)).unwrap();
+                }
+                let (cam, vp, sun) = run.engine.last_view;
+                let j = serde_json::json!({"w": w, "h": h, "camera_ecef": cam.to_array(), "view_proj_rte_cols": vp.to_cols_array(), "sun_dir": sun.to_array(), "frames_averaged": dump_k});
+                std::fs::write(stem.with_extension("view.json"), j.to_string()).unwrap();
             }
             read(&mut pixels);
             let p = run.args.shots_dir.join(format!("shot-{f:05}.ppm"));
@@ -1674,4 +1751,22 @@ fn main() {
     let event_loop = EventLoop::new().expect("event loop");
     let mut app = App { args: Some(args), state: None };
     event_loop.run_app(&mut app).expect("run");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repeated_flag;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn repeated_flags_are_found() {
+        assert_eq!(repeated_flag(&v(&["stw", "--utc", "2008-06-12T00:52", "--aod", "0.07"])), None);
+        assert_eq!(repeated_flag(&v(&["stw", "--utc", "a", "--rock", "--utc", "b"])), Some("--utc"));
+        assert_eq!(repeated_flag(&v(&["stw", "--no-rock", "--no-rock"])), Some("--no-rock"));
+        // negative numeric values are values, not flags
+        assert_eq!(repeated_flag(&v(&["stw", "--lens-vignetting", "-0.8,0.6,-0.2", "--eye", "-1"])), None);
+    }
 }
