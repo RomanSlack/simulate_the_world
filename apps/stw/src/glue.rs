@@ -157,9 +157,10 @@ pub struct ResolveParams {
 /// times the ground's albedo ratio, shaded with the ground's normal, and the direct sun
 /// is times the ground's sun factor. Without it, 1 x 1 stand-ins are bound instead.
 ///
-/// With `--grass` it reads `grass.surface` (see `stw_grass`): blade pixels are shaded from
-/// grass's own shade like trees (no ground detail, no depth-derivative normal), and canopy
-/// pixels apply the ground detail only to the uncovered fraction.
+/// With `--grass` it reads `grass.surface` (see `stw_grass`): the blade-covered fraction of a
+/// pixel keeps grass's own shade with light.sun_vis on its direct share (no ground detail, no
+/// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
+/// uncovered.
 pub struct SurfaceResolve {
     pipeline: wgpu::RenderPipeline,
     pub params: wgpu::Buffer,
