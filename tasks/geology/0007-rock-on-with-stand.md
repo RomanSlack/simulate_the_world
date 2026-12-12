@@ -2,7 +2,7 @@
 id: geology-0007
 layer: geology
 title: Rock exposure on by default with --stand (Valley View profile)
-status: review
+status: done
 owner: claude-agent-rock1
 branch: geology/0007-rock-on-with-stand
 claimed_at: 2026-12-12
