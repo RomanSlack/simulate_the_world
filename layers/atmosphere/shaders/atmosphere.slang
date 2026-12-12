@@ -29,6 +29,10 @@ struct AtmosphereGpu
     // Vertical column (km x relative density) from the ground to node k, per component as
     // in `profile` (column_nodes in src/params.rs).
     float4 column[PROFILE_NODES];
+    // xyz: band factors on Rayleigh / aerosol scattering for scattered light only
+    // (AtmosphereParams::scattering_band, atmosphere-0014); extinction unchanged.
+    float4 band_ray;
+    float4 band_mie;
 };
 
 struct Medium
@@ -70,9 +74,9 @@ Medium sample_medium(AtmosphereGpu a, float h)
 {
     float3 d = medium_densities(a, h);
     Medium m;
-    m.sca_ray = a.rayleigh.xyz * d.x;
-    m.sca_mie = a.mie_sca.xyz * d.y;
-    m.extinction = m.sca_ray + a.mie_ext.xyz * d.y + a.ozone.xyz * d.z;
+    m.sca_ray = a.rayleigh.xyz * d.x * a.band_ray.xyz;
+    m.sca_mie = a.mie_sca.xyz * d.y * a.band_mie.xyz;
+    m.extinction = a.rayleigh.xyz * d.x + a.mie_ext.xyz * d.y + a.ozone.xyz * d.z;
     return m;
 }
 

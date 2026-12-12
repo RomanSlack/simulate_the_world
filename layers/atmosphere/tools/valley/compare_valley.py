@@ -9,6 +9,8 @@ Metrics (definitions in tasks/atmosphere/0013-valley-view-sky-sun-haze.md):
   the sun excluded, they belong to the disc and aureole metric). Both converted to CIELAB with
   one white: D65 chromaticity at Yn = the reference's global horizontal illuminance / pi
   (a white Lambertian card in the reference light). Absolute brightness errors therefore count.
+- hue_diff_mean: mean CIELAB hue angle difference, engine minus reference, over grid points
+  with reference chroma >= 5 (positive = more violet for a blue sky; atmosphere-0014).
 - sky_lum_rmse: relative RMSE of luminance on the same grid.
 - e_dir_err, e_dif_err: direct and diffuse horizontal illuminance, relative.
 - targets: apparent contrast against the sky just above the ridge of an albedo-0.08 face lit by
@@ -71,7 +73,10 @@ def main():
     keep = np.degrees(np.arccos(np.clip(cosang, -1, 1))) > 3.0
     eg_ref = np.array(r["edir_rgb"]) + np.array(r["edn_rgb"])
     yn = float(eg_ref @ YW) / math.pi
-    de = de2000(lab(er, yn), lab(ee, yn))[keep]
+    lr, le = lab(er, yn), lab(ee, yn)
+    de = de2000(lr, le)[keep]
+    dh = (np.degrees(np.arctan2(le[..., 2], le[..., 1]) - np.arctan2(lr[..., 2], lr[..., 1])) + 180) % 360 - 180
+    cm = keep & (np.hypot(lr[..., 1], lr[..., 2]) >= 5)
     yr, ye = (er @ YW)[keep], (ee @ YW)[keep]
     ed_e, ef_e = np.array(eng["edir_rgb"]) @ YW, np.array(eng["edn_rgb"]) @ YW
     ed_r, ef_r = np.array(r["edir_rgb"]) @ YW, np.array(r["edn_rgb"]) @ YW
@@ -85,7 +90,7 @@ def main():
                    "T_green": round(float(tr[1]), 4), "haze_fraction": round(float((lin @ YW) / (L @ YW)), 4)})
     out = {"engine": sys.argv[1], "ref_case": case, "engine_aod": eng["aod550"], "n": int(keep.sum()),
            "sky_de2000_p95": round(float(np.percentile(de, 95)), 3), "sky_de2000_median": round(float(np.median(de)), 3),
-           "sky_de2000_max": round(float(de.max()), 3), "sky_lum_rmse": round(float(np.sqrt(np.mean(((ye - yr) / yr) ** 2))), 4),
+           "sky_de2000_max": round(float(de.max()), 3), "hue_diff_mean": round(float(dh[cm].mean()), 2), "sky_lum_rmse": round(float(np.sqrt(np.mean(((ye - yr) / yr) ** 2))), 4),
            "e_dir_lx": [round(683 * ed_e), round(683 * ed_r)], "e_dif_lx": [round(683 * ef_e), round(683 * ef_r)],
            "e_dir_err": round(float(ed_e / ed_r - 1), 4), "e_dif_err": round(float(ef_e / ef_r - 1), 4),
            "diffuse_fraction": [round(float(ef_e / eg_e), 4), round(float(ef_r / (ed_r + ef_r)), 4)], "targets": tg}

@@ -16,6 +16,14 @@
       "do": "Phone photos at full resolution (RAW if your phone can), with location on and the original files (EXIF has time and place). Useful shots: a wide view of the Wasatch front showing the snow line; a mid-distance slope with trees holding snow; sunlit snow next to snow in shadow (the blue); close-up of the surface with sparkle; rocks or sagebrush poking through thin snow. 5 or more, the sooner after the storm the better.",
       "drop": "wasatch-snow-photos",
       "need_files": 5
+    },
+    {
+      "id": "valley-view-phone-photos",
+      "title": "3 to 5 phone photos from the Valley View standpoint on a clear day (any season)",
+      "why": "atmosphere-0014 found the sky colour now matches a photo when the engine renders the photo's own place, time, heading and exposure, but camera JPEGs are 1.2 to 1.3x brighter and 27% more saturated than the engine's measured camera curve. Public photos with known place and clean air are almost nonexistent (Commons: 1 of 1,300 geotagged valley files usable). Your phone at the standpoint gives the exact camera the goal is judged against.",
+      "do": "On a clear, haze-free day, stand at 40.701214 N 111.858794 W, phone main camera (1x), no zoom, no HDR or filters if you can switch them off; take 3 to 5 shots: heading 156 (towards Lone Peak) at the horizon, one tilted up to include more sky, one towards the sun side (about 230 to 250). Keep the original files (EXIF has time, exposure and GPS). If your phone can save RAW/DNG too, include those.",
+      "drop": "valley-view-phone-photos",
+      "need_files": 3
     }
   ]
 }

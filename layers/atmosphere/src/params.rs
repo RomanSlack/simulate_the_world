@@ -18,6 +18,23 @@ pub const NATURAL_PRESENT_AOD550: f32 = 0.082;
 /// Column AOD at 550 nm of [`AtmosphereParams::natural_present_slc_clean_summer`].
 pub const CLEAN_SUMMER_AOD550: f32 = 0.050;
 
+/// Per-channel factors on the scattering coefficients, [Rayleigh, aerosol], that turn the
+/// three monochromatic channels into band averages for scattered light (atmosphere-0014,
+/// ADR 0022 Proposed). The channels' wavelengths (630/550/445 nm) match the CIE-weighted
+/// direct-beam transmittance; light that reaches the eye by scattering is weighted by the
+/// scattering coefficient as well, and the Rec.709 red colour-matching function is negative
+/// from 465 to 550 nm, so for Rayleigh scattering the red channel's band average is 0.88 of
+/// its 630 nm value. Extinction keeps the transmittance wavelengths. Derived from CIE 1931,
+/// the Kurucz solar spectrum, Bodhaine et al. (1999) and the preset aerosol's Angstrom
+/// exponent (1.25) by `tools/reference/scattering_band.py`; nothing fitted to a sky.
+/// Against libRadtran it removes the 5 to 11 deg violet hue offset of the sky (sun -4 to
+/// 64 deg).
+pub const SCATTERING_BAND_KURUCZ_REC709: [[f32; 3]; 2] = [[0.8837, 1.0222, 1.0146], [0.9749, 1.0126, 1.0082]];
+
+/// No band factors: scattering at the channel wavelengths (the papers, presets before
+/// version 5).
+pub const SCATTERING_BAND_NONE: [[f32; 3]; 2] = [[1.0; 3]; 2];
+
 /// Half angle of the aerosol forward peak that the delta-M truncation treats as unscattered
 /// for multiply scattered light (atmosphere-0009): within 10 deg the sky radiance a ray
 /// scatters into itself is close to its own radiance, so that scattering changes nothing.
@@ -114,6 +131,10 @@ pub struct AtmosphereParams {
     /// Layered density profile (atmosphere-0006); `None` = the analytic profiles above
     /// (exponential Rayleigh and aerosol, ozone tent).
     pub density_profile: Option<&'static DensityProfile>,
+    /// Factors on the Rayleigh and aerosol scattering coefficients for scattered light only
+    /// (extinction unchanged): [`SCATTERING_BAND_KURUCZ_REC709`] or [`SCATTERING_BAND_NONE`]
+    /// (atmosphere-0014).
+    pub scattering_band: [[f32; 3]; 2],
 }
 
 impl AtmosphereParams {
@@ -137,6 +158,7 @@ impl AtmosphereParams {
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: None,
+            scattering_band: SCATTERING_BAND_NONE,
         }
     }
 
@@ -168,6 +190,7 @@ impl AtmosphereParams {
             ozone_peak_m: 25_000.0,
             ozone_half_width_m: 15_000.0,
             density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
+            scattering_band: SCATTERING_BAND_NONE,
         }
     }
 
@@ -177,9 +200,14 @@ impl AtmosphereParams {
     /// means, June and July 2015 to 2025, 597 days: lower quartile 0.049 (median 0.068;
     /// Angstrom 440-870 median 1.22, inside OPAC continental clean's 1.1 to 1.4). The
     /// lower quartile excludes the smoke and dust episodes of today's summers; it is a
-    /// measured clean-continental state, not a pre-industrial model value.
+    /// measured clean-continental state, not a pre-industrial model value. Version 5
+    /// (atmosphere-0014): band-averaged scattering, [`SCATTERING_BAND_KURUCZ_REC709`].
     pub fn natural_present_slc_clean_summer() -> Self {
-        Self { version: 4, ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550) }
+        Self {
+            version: 5,
+            scattering_band: SCATTERING_BAND_KURUCZ_REC709,
+            ..Self::natural_present_slc().with_aod550(CLEAN_SUMMER_AOD550)
+        }
     }
 
     /// The same aerosol type with its column optical depth at 550 nm scaled to `aod550`
@@ -321,6 +349,8 @@ impl AtmosphereParams {
             self.mie_scattering,
             self.mie_extinction,
             self.ozone_absorption,
+            self.scattering_band[0],
+            self.scattering_band[1],
         ] {
             v.extend_from_slice(&a);
         }
@@ -345,6 +375,10 @@ pub struct AtmosphereGpu {
     /// Vertical column from the ground to node k ([`column_nodes`]), for the aerial
     /// transmittance march.
     pub column: [[f32; 4]; PROFILE_NODES],
+    /// xyz: band factors on Rayleigh and aerosol scattering
+    /// ([`AtmosphereParams::scattering_band`]); w unused.
+    pub band_ray: [f32; 4],
+    pub band_mie: [f32; 4],
 }
 
 impl AtmosphereGpu {
@@ -368,6 +402,8 @@ impl AtmosphereGpu {
             steps: [transmittance_steps, multiscatter_steps, 0, 0],
             profile: p.density_nodes(),
             column: column_nodes(&p.density_nodes()),
+            band_ray: { let b = p.scattering_band[0]; [b[0], b[1], b[2], 0.0] },
+            band_mie: { let b = p.scattering_band[1]; [b[0], b[1], b[2], 0.0] },
         }
     }
 }

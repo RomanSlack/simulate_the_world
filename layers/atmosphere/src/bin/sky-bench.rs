@@ -63,7 +63,7 @@ fn main() {
             args.iter().position(|a| a == "--render").map(|i| PathBuf::from(&args[i + 1])),
         ),
         Some("spectral") => spectral(Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
-        Some("cpu-dome") => cpu_dome(Path::new(args.get(2).expect("cpu-dome <dir>"))),
+        Some("cpu-dome") => cpu_dome(Path::new(args.get(2).expect("cpu-dome <dir> [--band]"))),
         _ => eprintln!("usage: sky-bench dome <dir> [--quick] | render <dir> [--quick] | timing [frames] | spectral <params> <phase> <out>"),
     }
 }
@@ -666,7 +666,12 @@ fn cpu_dome(dir: &Path) {
     let sun_rgb = f64s(&refm["meta"]["solar_toa_rgb_w_m2"]);
     let vza = f64s(&refm["meta"]["vza_deg"]);
     let raz = f64s(&refm["meta"]["raz_deg"]);
-    let p = AtmosphereParams::natural_present_slc();
+    // `--band`: band-averaged scattering (atmosphere-0014) on the same atmosphere.
+    let band = std::env::args().any(|a| a == "--band");
+    let p = AtmosphereParams {
+        scattering_band: if band { stw_atmosphere::params::SCATTERING_BAND_KURUCZ_REC709 } else { stw_atmosphere::params::SCATTERING_BAND_NONE },
+        ..AtmosphereParams::natural_present_slc()
+    };
     let m = Model::new(&p);
     let t = build_transmittance_lut(&p, 512, 128, 500);
     let [mw, mh] = MULTISCATTER_SIZE;

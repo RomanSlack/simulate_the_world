@@ -197,6 +197,14 @@ pub struct Exposure {
     pub response: CameraResponse,
     /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
     pub vignetting: bool,
+    /// Auto white balance to the light on a horizontal grey card at the camera (sun plus
+    /// sky; `--wb scene`, atmosphere-0014); off = D65 white (gains 1).
+    pub awb: bool,
+    /// Current white-balance gains (green 1), set by the engine from last frame's light.
+    pub white_balance: [f64; 3],
+    /// Fixed camera settings instead of auto exposure (`--exif N,T,ISO`: a reference
+    /// photo's exposure, atmosphere-0014).
+    pub fixed: Option<CameraSettings>,
 }
 
 impl Exposure {
@@ -212,6 +220,9 @@ impl Exposure {
             tau_s: 0.4,
             response: CameraResponse::StandIn,
             vignetting: true,
+            awb: false,
+            white_balance: [1.0; 3],
+            fixed: None,
         }
     }
 
@@ -221,8 +232,10 @@ impl Exposure {
         }
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
-        self.settings = self.program.settings_for(self.log_l.exp());
-        self.observer = Observer::Camera(CameraObserver { response: self.response, vignetting: self.vignetting, ..CameraObserver::new(self.settings) });
+        self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
+        let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
+        self.observer =
+            Observer::Camera(CameraObserver { response: self.response, vignetting: self.vignetting, white_balance, ..CameraObserver::new(self.settings) });
     }
 
     pub fn pre_exposure(&self) -> f64 {
@@ -303,6 +316,8 @@ pub struct FrameInfo {
     /// ground under the camera (W m^-2, green channel).
     pub e_sun_g: f64,
     pub e_sky_g: f64,
+    /// Auto white-balance gains from this frame's light (used when `Exposure::awb`).
+    pub white_balance: [f64; 3],
     /// Ground albedo given to the atmosphere this frame (ADR 0016; terrain-0011 regional mean).
     pub ground_albedo: [f32; 3],
     /// What `celestial.sky` drew in its last recorded frame (one frame behind).
@@ -393,10 +408,11 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
 }
 
 impl Engine {
-    /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). The LUTs
-    /// rebuild on the next frame.
+    /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). Keeps the
+    /// current scattering band factors (atmosphere-0014). The LUTs rebuild on the next frame.
     pub fn set_aod550(&mut self, aod550: f32) {
-        self.params = AtmosphereParams::natural_present_slc().with_aod550(aod550);
+        let scattering_band = self.params.scattering_band;
+        self.params = AtmosphereParams { scattering_band, ..AtmosphereParams::natural_present_slc().with_aod550(aod550) };
     }
 
     /// The clean-summer Natural Present aerosol (AOD 0.050; ADR 0021 Proposed), the
@@ -740,6 +756,14 @@ impl Engine {
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
+        // Auto white balance (next frame's camera): gains that make the global horizontal
+        // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
+        let mu = sun.dot(up).max(0.0) * fade;
+        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
+        if g.iter().all(|&x| x > 0.0) {
+            self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
+        }
+        info.white_balance = self.exposure.white_balance;
         let look = Look {
             sun,
             sun_intensity: light.sun_intensity,
