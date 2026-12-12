@@ -489,7 +489,14 @@ impl CloudNoise {
     /// (splits wide coverage blobs into separate towers), and at 8x their frequency the 800
     /// and 400 m ones the 100 / 50 m octaves.
     pub fn billow(&self, l: usize, x: [f64; 3], footprint_m: f64) -> f64 {
+        self.billow_split(l, x, footprint_m).0
+    }
+
+    /// `billow` and its part from octaves of 200 m and longer (clouds-0015: the turrets of
+    /// the cumulus top follow the coarse part, the fine octaves only roughen them).
+    pub fn billow_split(&self, l: usize, x: [f64; 3], footprint_m: f64) -> (f64, f64) {
         let mut d = 0.0;
+        let mut coarse = 0.0;
         for (j, &lam) in CU_BILLOW_LAMBDA_M.iter().enumerate() {
             let w = octave_weight(lam, footprint_m);
             if w <= 0.0 {
@@ -497,9 +504,13 @@ impl CloudNoise {
             }
             let o = self.billow_octave(l, j);
             let n = self.sample(o.channel, o.apply(x));
-            d += w * cu_billow_amp_m(lam) * (0.8 - n.abs() / 0.3);
+            let v = w * cu_billow_amp_m(lam) * (0.8 - n.abs() / 0.3);
+            d += v;
+            if lam >= 200.0 {
+                coarse += v;
+            }
         }
-        d
+        (d, coarse)
     }
 
     /// Billow octave j of layer l: an erosion transform with its frequency scaled (a separate

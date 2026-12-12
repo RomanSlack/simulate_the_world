@@ -43,6 +43,12 @@ static const float CL_EROSION_LAMBDA[3] = { 800.0, 400.0, 200.0 };
 static const float CL_CU_GRAD = 3.4e-4;
 static const float CL_CU_S0 = 1600.0;
 static const float CL_CU_ASPECT = 1.0;
+// clouds-0015 (density.rs CU_TOP_*): soft per-cloud cap plus vertical billows on the top.
+static const float CL_CU_TOP_MIN = 0.6;
+static const float CL_CU_TOP_MAX = 0.85;
+static const float CL_CU_TOP_GROW = 2000.0;
+static const float CL_CU_TOP_BILLOW = 0.6;
+static const float CL_CU_TOP_FINE = 0.3;
 static const float CL_CU_BASE_ROUND = 120.0;
 static const float CL_CU_LWC1 = 0.6e-3;
 static const float CL_CU_BILLOW_AMP = 0.2;
@@ -216,8 +222,9 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
 }
 
 // Billow displacement in metres (noise.rs billow).
-float cl_billow(uint l, float3 d, float fp)
+float cl_billow(uint l, float3 d, float fp, out float coarse)
 {
+    coarse = 0.0;
     // Billow octaves follow the 12 cover and 9 erosion octaves (gpu.rs param_words).
     uint base = CL_OCT + 21u * CL_OCT_WORDS + l * 8u * CL_OCT_WORDS;
     float acc = 0.0;
@@ -226,13 +233,15 @@ float cl_billow(uint l, float3 d, float fp)
         float lam = CL_CU_BILLOW_LAMBDA[j];
         float w = cl_weight(lam, fp);
         float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
-        acc += w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
+        float v = w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
+        acc += v;
+        if (lam >= 200.0) coarse += v;
     }
     return acc;
 }
 
 // density.rs cumulus_sigma.
-float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp, float sig1)
+float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, float thick, float fp, float sig1)
 {
     // Inward billow pushes reach at most half the coverage depth plus 60 m (no tunnels).
     float s0 = e / CL_CU_GRAD;
@@ -240,7 +249,14 @@ float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp,
     if (s <= 0.0) return 0.0;
     // sqrt softened at the edge (slope at most 0.5 sqrt(S0 / 25 m) = 4): f32 rounding of s near 0
     // must not flip the 8 m edge ramp (CPU parity).
-    float top = min(CL_CU_ASPECT * (sqrt((s + 25.0) * CL_CU_S0) - sqrt(25.0 * CL_CU_S0)), thick);
+    float dome = CL_CU_ASPECT * (sqrt((s + 25.0) * CL_CU_S0) - sqrt(25.0 * CL_CU_S0));
+    float cap = thick * (CL_CU_TOP_MIN + (CL_CU_TOP_MAX - CL_CU_TOP_MIN) * cl_smoothstep(0.0, CL_CU_TOP_GROW, s0));
+    // power-4 smooth min, scaled by cap so dome^4 stays inside f32 range
+    float dq = dome / cap;
+    float top0 = dome / sqrt(sqrt(dq * dq * dq * dq + 1.0));
+    float wv = cl_smoothstep(0.3, 0.9, hz / max(top0, 1.0));
+    float bv = billow_coarse + CL_CU_TOP_FINE * (billow_m - billow_coarse);
+    float top = min(top0 + CL_CU_TOP_BILLOW * wv * max(bv, -0.4 * top0), thick);
     // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
     float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + 0.06 * max(billow_m, 0.0);
     float m = min(top - hz, hz - base);
@@ -287,9 +303,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         // a gate the billows can cross cuts clouds along a coverage contour.
         if (ex > -0.25)
         {
-            float b = cl_billow(l, o - L.d, fp);
+            float bc;
+            float b = cl_billow(l, o - L.d, fp, bc);
             cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
-                         : cl_cumulus_sigma(ex, b, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+                         : cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
         }
     }
     float vs = strat * (1.0 - wcu);

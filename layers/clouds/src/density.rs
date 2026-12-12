@@ -62,6 +62,18 @@ pub const CU_GRAD: f64 = 3.4e-4;
 /// (vertical sides at the edge, rounded top; 1 km tall at s = 625 m).
 pub const CU_S0_M: f64 = 1600.0;
 pub const CU_ASPECT: f64 = 1.0;
+/// clouds-0015: the dome no longer stops flat at the layer top (big clouds were mesas from
+/// above). It saturates smoothly (power-4 smooth min) toward a per-cloud cap that grows from
+/// CU_TOP_MIN to CU_TOP_MAX of the layer depth as the distance from the edge s0 grows over
+/// CU_TOP_GROW_M (bigger clouds are deeper), and the billow displacement also moves the top
+/// surface vertically (CU_TOP_BILLOW of it, faded in over the upper part of the dome), so
+/// tops are turrets. Headroom above the cap keeps most turrets below the layer top.
+pub const CU_TOP_MIN: f64 = 0.6;
+pub const CU_TOP_MAX: f64 = 0.85;
+pub const CU_TOP_GROW_M: f64 = 2000.0;
+pub const CU_TOP_BILLOW: f64 = 0.6;
+/// Share of the fine billow octaves (below 200 m) in the vertical top push.
+pub const CU_TOP_FINE: f64 = 0.3;
 /// Base edges curl up by half the shortfall of s below this distance.
 pub const CU_BASE_ROUND_M: f64 = 120.0;
 /// Liquid water content 1 km above the base: adiabatic gradient about 1.2 g/m^3/km near
@@ -146,7 +158,7 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
 /// `e` and billow displacement `billow_m`, layer thickness `thick`, footprint `fp`, droplet
 /// radius `r_liq` (m). Distance from the edge s = e / CU_GRAD + billows (weaker near the base,
 /// so bases stay flat); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
-pub fn cumulus_sigma(e: f64, billow_m: f64, hz: f64, thick: f64, fp: f64, r_liq: f64) -> f64 {
+pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick: f64, fp: f64, r_liq: f64) -> f64 {
     // Inward billow pushes reach at most half the coverage depth plus 60 m (clouds-0012): the
     // ridged octaves can sum to -1 to -2 km where several troughs coincide, which bored
     // see-through tunnels into thick towers; now only the outer shell is carved.
@@ -156,7 +168,12 @@ pub fn cumulus_sigma(e: f64, billow_m: f64, hz: f64, thick: f64, fp: f64, r_liq:
         return 0.0;
     }
     // sqrt softened at the edge (slope at most 4; see clouds_common.slang).
-    let top = (CU_ASPECT * (((s + 25.0) * CU_S0_M).sqrt() - (25.0 * CU_S0_M).sqrt())).min(thick);
+    let dome = CU_ASPECT * (((s + 25.0) * CU_S0_M).sqrt() - (25.0 * CU_S0_M).sqrt());
+    let cap = thick * (CU_TOP_MIN + (CU_TOP_MAX - CU_TOP_MIN) * smoothstep(0.0, CU_TOP_GROW_M, s0));
+    let top0 = dome * cap / (dome.powi(4) + cap.powi(4)).sqrt().sqrt();
+    let wv = smoothstep(0.3, 0.9, hz / top0.max(1.0));
+    let bv = billow_coarse_m + CU_TOP_FINE * (billow_m - billow_coarse_m);
+    let top = (top0 + CU_TOP_BILLOW * wv * bv.max(-0.4 * top0)).min(thick);
     // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
     let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 0.06 * billow_m.max(0.0);
     let m = (top - hz).min(hz - base);
@@ -278,11 +295,11 @@ pub fn density_at(
             let ex = noise.coverage_excess(l, x_cov.to_array(), c.cover, c.noise_offset);
             // Below the largest billow push (652 m = 0.222 in e; clouds_common.slang).
             if ex > -0.25 {
-                let b = noise.billow(l, (pos - d).to_array(), footprint_m);
+                let (b, bc) = noise.billow_split(l, (pos - d).to_array(), footprint_m);
                 cu = if l == 2 {
                     sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)
                 } else {
-                    cumulus_sigma(ex, b, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq)
+                    cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq)
                 };
             }
         }

@@ -2,7 +2,7 @@
 id: clouds-0015
 layer: clouds
 title: Cumulus seen from above at golden hour, compared with vitrine and real photos
-status: claimed
+status: review
 owner: claude-agent-clouds15
 branch: clouds/0015-cumulus-from-above
 claimed_at: 2026-12-12
@@ -34,3 +34,22 @@ The owner finds felixpy/vitrine's clouds (MIT, Three.js WebGPU) much more realis
 
 - Matches the real photos better on at least 2 of the 3 scores, with no regression on the valley-view-from-the-ground views.
 - Live-engine A/B in the gallery.
+
+## Result (claude-agent-clouds15, 2026-12-12)
+
+- **References:** 12 CC Wikimedia Commons photos of cumulus from above, 6 with low sun, stored in `$STW_DATA/refs/clouds/above/` (manifest.jsonl lists authors and licences). Scoring uses the 7 photos whose cloud mask is valid (cloud fraction 0.1 to 0.6).
+- **Diagnosis (gallery 1192):** the gap is shape, not lighting. The dome was capped at the layer depth, so large cumulus were flat grey mesas when seen from above. Vitrine's tops are a 3D noise isosurface under a per-column top height, so they are lumpy everywhere.
+- **Fix:** a soft per-cloud cap plus a vertical billow push on the top (details in the layer README log). It adds no fetches.
+- **Scores** (medians of 4 views, main -> branch, against the photos):
+
+  | Score | Main | Branch | Photos |
+  |---|---|---|---|
+  | Crevice contrast | 0.366 | 0.410 | 0.422 |
+  | Lit top / background | 8.44 | 7.98 | 4.99 |
+  | Edge D | 1.157 | 1.148 | 1.275 |
+
+  The branch is closer to the photos on 2 of 3 scores. The lit-top score is confounded by ground albedo. Edge D is not improved and is the next climb.
+- **Cost:** about +0.07 ms clouds p50 on the L40S.
+- **Owner view:** A/B crop in gallery 1194, judged as "not worse, ideally less slab-like" (lead's gate). Live-engine A/B from above in 1193.
+- **Not done:** silhouette erosion; the judge-set metric (`from_above_judge_score`) not computed; the 4070 SUPER not timed (local GPU down); Dive stills and orbit_shots_check not rerun.
+- **Filed:** clouds-0016 (cloud shadows on the ground), clouds-0017 (vertical streak ghosts above the far horizon). The white-balance finding goes to camera-optics-0014.
