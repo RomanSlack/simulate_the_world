@@ -34,7 +34,20 @@ These are canopy-level values (Sentinel-2 B4 / B3 / B2, NIR B8). They include th
 - Alder-leaf mountain mahogany, *Cercocarpus montanus*, branch level, Range Creek UT, 10 June 2007 (Dennison, EcoSIS doi:10.21232/C2HM1W, ODC-BY; band means computed by us): 0.030 to 0.037 / 0.043 to 0.051 / 0.026 to 0.031, NIR 0.20 to 0.24.
 - Skunkbush sumac canopy, same dataset, July 2009: 0.036 to 0.048 / 0.046 to 0.068 / 0.028 to 0.036.
 
-**Missing: canopy reflectance for Gambel oak, bigtooth maple and curl-leaf mahogany.** We found no published canopy or leaf spectra for these species in splib07b, EcoSIS, NEON field spectra (DP1.30012.001 has no Utah sites) or USFS reports. The source is NEON's airborne imaging spectrometer over Red Butte Canyon (REDB, 40.784 N, -111.798 W): DP1.30006.001 flightline reflectance (426 bands, 1 m, CC0; flights 2022-05, 2023-04 and 2026-07), with the RGB camera (DP3.30010.001) and canopy height (DP3.30015.001) to select pure oak and maple crowns. Extraction is data-pipeline-0013. Until then, oak and maple use the oak bush canopy values and mahogany the *C. montanus* ones, labelled as stand-ins. The two sources agree to about 0.005.
+**Measured: NEON REDB canopy reflectance (data-pipeline-0013, 2026-12-12).** No published canopy or leaf spectra exist for these species (splib07b, EcoSIS, NEON field spectra and USFS reports searched), so we measured them from NEON's airborne imaging spectrometer:
+- Source: DP3.30006.002 bidirectional reflectance mosaic, REDB flight 2026-07 (leaf-on), 1 m, CC0, provisional; canopy height DP3.30015.001 from the same flight. Solar zenith 41 to 44 deg, azimuth 99 to 102 deg (morning).
+- Pixels: 8 tiles of 1 km within 6 km of REDB (E/N UTM 12N: 432000/4513000, 432000/4514000, 432000/4517000, 431000/4519000, 433000/4516000, 434000/4516000, 434000/4517000, 435000/4517000). Community from LANDFIRE LF2016 BpS, CHM in the community's height band, NDVI >= 0.6. "Sunlit" is the brighter half by NIR.
+- Band means (Sentinel-2 B4 / B3 / B2, NIR B8), pixel-weighted over the tiles:
+
+| Community (BpS) | CHM band | Pixels | All canopy pixels | Sunlit half |
+|---|---|---|---|---|
+| Gambel oak (11070-11072) | 1.5 to 6 m | 131,756 | 0.030 / 0.054 / 0.026, NIR 0.361 | 0.034 / 0.064 / 0.029, NIR 0.431 |
+| Bigtooth maple (10120) | 3 to 15 m | 2,571,543 | 0.022 / 0.052 / 0.023, NIR 0.360 | 0.027 / 0.067 / 0.028, NIR 0.452 |
+| Curl-leaf mahogany (10620) | 1.5 to 8 m | 329,596 | 0.029 / 0.054 / 0.026, NIR 0.354 | 0.031 / 0.063 / 0.028, NIR 0.412 |
+| Oak and maple thicket (all four codes) | 1.5 to 6 m | 1,766,408 | 0.025 / 0.050 / 0.024, NIR 0.344 | 0.030 / 0.061 / 0.028, NIR 0.424 |
+
+- Against the stand-ins: the oak thicket is redder-darker than splib's oak bush (B4 0.025 against 0.034 to 0.046), with the same green and blue; mahogany is close to Range Creek's *C. montanus* in the visible and much brighter in NIR (0.35 against 0.20 to 0.24, canopy against branch level). Per-tile spread of the means: B4 0.018 to 0.043, so tile-to-tile variation is larger than the species differences.
+- Caveats: communities are potential vegetation, not species-verified crowns (BpS maps much of the canyon's oak as maple ravine woodland, which is why the thicket class exists); the geometry is one morning flight, so use these at their phase angle or through the L2 BRF model. Shrubs-0005 uses the thicket row for oak and maple and the mahogany row for mahogany, replacing the stand-ins.
 
 ### What the valley view shows
 
@@ -56,7 +69,7 @@ The level is chosen by the **clump's size in pixels**, not by distance. At vv014
 - **Placement statistics per 38 m cell (interim, before ecology runs in the engine):** lidar_canopy v2 (data-pipeline-0012, forest1). Per cell it gives the shares of 1 m columns by highest multi-return height: 0.5-1, 1-2, 2-3, 3-6 and over 6 m. The first three sum to `shrub` and the last two to `tree`. In oak and maple communities the 3-6 m class is shrub canopy, not conifer (ADR 0031, proposed). Where lidar is missing, ecology's community cover.
 - **Community:** ecology's community mixture (`stw-ecology`, ecology-0005) for the species split and the 3-6 m rule.
 - **`geology.rock` and `C.cover`:** shrubs grow on the rest only. The share of the ground that is shrub is the same number for geology's rest mosaic (ADR 0025 decision 8) and for this layer's clumps (rule 4). Where this layer draws clumps, the mosaic's shrub patches hand over to them.
-- **Spectra:** data-pipeline-0013 (NEON REDB canopy reflectance per species), stand-ins until then.
+- **Spectra:** data-pipeline-0013, measured (NEON REDB canopy reflectance per community, table above).
 
 ## Outputs (contract)
 
@@ -100,3 +113,4 @@ vv014 and the valley-view set (`$STW_DATA/refs/valley-view/photos/`); NEON REDB 
 ## Log
 
 - 2026-12-12 (shrubs-0001, claude-agent-rock1): spec written from geology's vv014 rest measurement, the canopy-spectra search and S14/S14b. The lead approved the direction: an analytic clump pass with a pixel-size trigger, a prefiltered thicket below 2 px, and one share with geology's mosaic. Code waits on materials-0008.
+- 2026-12-12 (data-pipeline-0013, claude-agent-rock1): NEON REDB canopy reflectance measured per community (8 tiles, 4.8 M canopy pixels); stand-ins replaced in the spectra section.

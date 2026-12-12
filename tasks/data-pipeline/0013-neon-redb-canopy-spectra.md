@@ -2,9 +2,9 @@
 id: data-pipeline-0013
 layer: data-pipeline
 title: Canopy reflectance of Gambel oak, bigtooth maple and mountain mahogany from NEON AOP over Red Butte Canyon
-status: claimed
+status: review
 owner: claude-agent-rock1
-branch: shrubs/0001-layer-spec
+branch: data-pipeline/0013-neon-redb-canopy-spectra
 claimed_at: 2026-12-12
 depends: []
 metric: shrubs/canopy_brf_err (the measured target it provides)
@@ -33,3 +33,12 @@ The foothill shrubs' canopy reflectance is unpublished for Gambel oak, bigtooth 
 
 - Per-community band means with pixel counts, tile list and flight geometry, recorded in `layers/shrubs/README.md` with the source and licence.
 - Caveat stated: community from potential vegetation, not species-verified crowns. A species-verified follow-up would use NEON's woody vegetation structure plots if REDB has any, or hand-picked crowns on the RGB mosaic.
+
+## Result (2026-12-12)
+
+Ran on the pod: 8 tiles, 5.0 GB downloaded and deleted, per-tile results in `$STW_DATA/studies/neon_redb/canopy.jsonl` (pod). Band means per community are in `layers/shrubs/README.md` (Spectra). Summary, all canopy pixels, B4 / B3 / B2, NIR:
+- Gambel oak 0.030 / 0.054 / 0.026, 0.361 (131,756 px);
+- bigtooth maple 0.022 / 0.052 / 0.023, 0.360 (2.57 M px);
+- curl-leaf mahogany 0.029 / 0.054 / 0.026, 0.354 (329,596 px);
+- oak and maple thicket 0.025 / 0.050 / 0.024, 0.344 (1.77 M px).
+Not done: species-verified crowns (follow-up as stated above).
