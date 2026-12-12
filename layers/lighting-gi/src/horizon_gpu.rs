@@ -163,7 +163,7 @@ impl HorizonGpu {
             pipeline,
             layout,
             pages: storage(gpu, "lighting.horizon.pages", page_slots as u64 * PAGE_WORDS as u64 * 4, wgpu::BufferUsages::empty()),
-            dir: storage(gpu, "lighting.horizon.dir", page_slots as u64 * 8, wgpu::BufferUsages::empty()),
+            dir: storage(gpu, "lighting.horizon.dir", page_slots as u64 * 16, wgpu::BufferUsages::empty()),
             table: storage(gpu, "lighting.horizon.table", table_len as u64 * 16, wgpu::BufferUsages::empty()),
             jobs: storage(gpu, "lighting.horizon.jobs", max_jobs as u64 * std::mem::size_of::<HzJob>() as u64, wgpu::BufferUsages::empty()),
             items: storage(gpu, "lighting.horizon.items", max_items as u64 * 8, wgpu::BufferUsages::empty()),
@@ -196,6 +196,12 @@ impl HorizonGpu {
         self.slots.clear();
     }
 
+    /// The data page pool as `lighting.sun`'s near-terrain march reads it: (pages, dir,
+    /// hash table) and the table's index mask.
+    pub fn pool(&self) -> (&wgpu::Buffer, &wgpu::Buffer, &wgpu::Buffer, u32) {
+        (&self.pages, &self.dir, &self.table, self.table_len - 1)
+    }
+
     /// Uploads the pages of `ids` that are not resident yet, then rewrites the hash
     /// table. Errors when the pool is full.
     pub fn upload(&mut self, gpu: &GpuContext, src: &impl HeightPages, ids: &[PageId]) -> Result<usize, String> {
@@ -211,7 +217,10 @@ impl HorizonGpu {
             let p = src.page(id).ok_or_else(|| format!("{id:?} missing"))?;
             let words: Vec<u32> = p.q.chunks(2).map(|c| c[0] as u32 | ((c[1] as u32) << 16)).collect();
             gpu.queue.write_buffer(&self.pages, slot as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
-            gpu.queue.write_buffer(&self.dir, slot as u64 * 8, bytemuck::cast_slice(&[p.offset, p.scale]));
+            // (offset, scale, max over every sample incl. the border, 0): the bilinear
+            // surface inside the page never exceeds it (lighting.sun's near-terrain skip).
+            let qmax = p.q.iter().copied().max().unwrap_or(0) as f32;
+            gpu.queue.write_buffer(&self.dir, slot as u64 * 16, bytemuck::cast_slice(&[p.offset, p.scale, p.offset + p.scale * qmax, 0.0]));
             self.slots.insert(id, slot);
             n += 1;
         }

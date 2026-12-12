@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use glam::{DMat2, DVec2, DVec3};
+use glam::{DMat2, DMat4, DVec2, DVec3, DVec4};
 use stw_lighting_gi::horizon::{HeightPages, KernelParams, PAGE_CELLS, PageData, PageFrame, PageId, surface_height};
 use stw_lighting_gi::horizon_gpu::{HorizonGpu, HzJob, job, needed_pages};
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
@@ -33,6 +33,17 @@ const OUT_PAGES: u32 = 96;
 const DATA_SLOTS: u32 = 6_144;
 /// Data pages uploaded per frame at most.
 const MAX_UPLOADS: usize = 96;
+/// Near-terrain march (lighting-gi-0010): screen grid of CPU rays that find the visible
+/// ground, how often it is recast (frames), and the march's parameters as `lighting.sun`
+/// uses them (`SunParams` defaults: 4 levels below the page level, cell >= 1 footprint,
+/// range 4.4 page texels).
+const NEAR_GRID: (u32, u32) = (32, 20);
+const NEAR_RECAST_FRAMES: u64 = 15;
+const NEAR_MAX_LEVELS: u8 = 4;
+const NEAR_FOOTPRINT: f64 = 1.0;
+const NEAR_RANGE_TEXELS: f64 = 4.4;
+/// Level of the heights the CPU rays are cast against (150 m cells).
+const NEAR_RAY_LEVEL: u8 = 16;
 
 /// terrain's pyramid as lighting's [`HeightPages`].
 struct Pages<'a>(&'a PageStore);
@@ -51,6 +62,21 @@ pub struct HorizonStats {
     pub wanted: u32,
     pub uploads: u32,
     pub generated: u32,
+    /// Near-terrain march: data pages wanted, of them resident, finest level wanted.
+    pub near_wanted: u32,
+    pub near_resident: u32,
+    pub near_finest: u8,
+}
+
+/// The view the near-terrain pages are planned for.
+#[derive(Clone, Copy, Debug)]
+pub struct NearView {
+    /// Camera-relative clip -> position (reversed Z).
+    pub inv_view_proj: DMat4,
+    /// Radians per pixel.
+    pub px_angle: f64,
+    /// Unit direction to the sun (ECEF).
+    pub sun: DVec3,
 }
 
 pub struct HorizonFeed {
@@ -62,6 +88,9 @@ pub struct HorizonFeed {
     job: Option<HzJob>,
     frame: u64,
     pub stats: HorizonStats,
+    /// Data pages the near-terrain march wants (nearest first) and when they were planned.
+    near: Vec<PageId>,
+    near_frame: u64,
 }
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
@@ -75,12 +104,14 @@ impl HorizonFeed {
             job: None,
             frame: 0,
             stats: HorizonStats::default(),
+            near: Vec::new(),
+            near_frame: 0,
         }))
     }
 
     /// Plans this frame: uploads data pages, queues at most one page job for
     /// `HorizonPass`, and returns the descriptors of the generated pages, finest first.
-    pub fn update(&mut self, gpu: &stw_render_core::GpuContext, store: &PageStore, camera: DVec3, agl: f64) -> Vec<HorizonPageDesc> {
+    pub fn update(&mut self, gpu: &stw_render_core::GpuContext, store: &PageStore, camera: DVec3, agl: f64, view: Option<&NearView>) -> Vec<HorizonPageDesc> {
         self.frame += 1;
         let frame = self.frame;
         let src = Pages(store);
@@ -129,6 +160,26 @@ impl HorizonFeed {
                 st.generated = 1;
             }
         }
+        // Near-terrain data pages (lighting-gi-0010): replanned every NEAR_RECAST_FRAMES,
+        // uploaded with what is left of this frame's budget.
+        if let Some(v) = view {
+            if self.near.is_empty() || frame >= self.near_frame + NEAR_RECAST_FRAMES {
+                self.near = plan_near(&src, store, camera, v, &wanted);
+                self.near_frame = frame;
+            }
+            let missing: Vec<PageId> = self.near.iter().copied().filter(|p| !self.hz.has(*p)).collect();
+            let budget = MAX_UPLOADS.saturating_sub(st.uploads as usize);
+            if self.hz.resident() + missing.len().min(budget) > self.hz.page_slots as usize {
+                self.hz.clear_pages();
+            }
+            let batch = &missing[..missing.len().min(budget)];
+            if !batch.is_empty() {
+                st.uploads += self.hz.upload(gpu, &src, batch).unwrap_or(0) as u32;
+            }
+            st.near_wanted = self.near.len() as u32;
+            st.near_resident = self.near.iter().filter(|p| self.hz.has(**p)).count() as u32;
+            st.near_finest = self.near.iter().map(|p| p.level).max().unwrap_or(0);
+        }
         let descs: Vec<HorizonPageDesc> = wanted.iter().filter_map(|id| self.pages.get(id).map(|&(slot, _)| desc(&src, *id, slot))).collect();
         st.descs = descs.len() as u32;
         self.stats = st;
@@ -148,6 +199,89 @@ impl HorizonFeed {
         self.pages.remove(&old);
         Some(slot)
     }
+}
+
+/// Data pages for the near-terrain march: CPU rays on a screen grid find the visible
+/// ground; at each hit, the finest data level whose cell is at least NEAR_FOOTPRINT
+/// pixel footprints (at most NEAR_MAX_LEVELS below the clipmap page level there), and the
+/// pages under the march from the hit toward the sun out to the page's r_h. Nearest first.
+fn plan_near(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted: &[PageId]) -> Vec<PageId> {
+    let unproject = |x: f64, y: f64, z: f64| {
+        let p = v.inv_view_proj * DVec4::new(x, y, z, 1.0);
+        p.truncate() / p.w
+    };
+    let face_m = std::f64::consts::FRAC_PI_2 * WGS84.a;
+    let mut hits: Vec<(f64, PageId)> = Vec::new();
+    let (gw, gh) = NEAR_GRID;
+    for gy in 0..gh {
+        for gx in 0..gw {
+            let x = (gx as f64 + 0.5) / gw as f64 * 2.0 - 1.0;
+            let y = (gy as f64 + 0.5) / gh as f64 * 2.0 - 1.0;
+            let (a, b) = (unproject(x, y, 1.0), unproject(x, y, 1e-7));
+            let dir = (b - a).normalize();
+            let Some(t) = cast(src, camera + a, dir) else { continue };
+            let hit = camera + a + dir * t;
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(hit);
+            let n = stw_planet_shape::normal_from_geodetic(lat, lon);
+            let (key, _) = normal_to_key(n, 32);
+            let (i, j) = (key.i as u64, key.j as u64);
+            // clipmap page level covering the hit (finest first, as the shader picks)
+            let Some(lh) = wanted.iter().find(|p| p.face == key.face && (i >> (38 - p.level)) as u32 == p.pi && (j >> (38 - p.level)) as u32 == p.pj).map(|p| p.level)
+            else {
+                continue;
+            };
+            let cell_h = face_m / (1u64 << lh) as f64;
+            let foot = (t * v.px_angle).max(1e-3);
+            let nlev = ((cell_h / (NEAR_FOOTPRINT * foot)).log2().floor().max(0.0) as u8).min(NEAR_MAX_LEVELS);
+            let Some(k) = store.deepest(key.face, i, j, lh + nlev) else { continue };
+            if k.level < lh {
+                continue;
+            }
+            // march footprint toward the sun: page keys every half page out to r_h
+            let enu = enu_basis(n);
+            let up = enu.z_axis;
+            let sh = (v.sun - up * v.sun.dot(up)).normalize_or_zero();
+            let page_m = face_m / (1u64 << (k.level - 6)) as f64;
+            let range = NEAR_RANGE_TEXELS * cell_h;
+            let steps = (range / (0.5 * page_m)).ceil() as u32 + 1;
+            for s in 0..=steps {
+                let q = hit + sh * (range * s as f64 / steps as f64);
+                let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(q);
+                let (kq, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
+                let pk = PageStore::key_at(k.level, kq.face, kq.i as u64, kq.j as u64);
+                if store.get(pk).is_some() {
+                    hits.push((t, PageId { level: pk.level, face: pk.face, pi: pk.pi, pj: pk.pj }));
+                }
+            }
+        }
+    }
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut seen = std::collections::HashSet::new();
+    hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect()
+}
+
+/// Distance along a ray to the level-NEAR_RAY_LEVEL data surface (none within 80 km).
+fn cast(src: &Pages, o: DVec3, dir: DVec3) -> Option<f64> {
+    let above = |t: f64| {
+        let p = o + dir * t;
+        let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(p);
+        let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(lat, lon), 32);
+        let s = (1u64 << (32 - NEAR_RAY_LEVEL)) as f64;
+        h - surface_height(src, k.face, NEAR_RAY_LEVEL, k.i as f64 / s, k.j as f64 / s)
+    };
+    let (mut t0, mut t) = (0.0, 5.0);
+    while t < 80_000.0 {
+        if above(t) < 0.0 {
+            for _ in 0..12 {
+                let m = 0.5 * (t0 + t);
+                if above(m) < 0.0 { t = m } else { t0 = m }
+            }
+            return Some(t);
+        }
+        t0 = t;
+        t += (0.03 * t).max(20.0);
+    }
+    None
 }
 
 /// Finest clipmap level: a page (64 cells) spans about twice the camera height above
@@ -203,6 +337,7 @@ fn desc(src: &Pages, id: PageId, slot: u32) -> HorizonPageDesc {
         side: PAGE_CELLS,
         slot,
         curvature: 1.0 / origin.length(),
+        page: Some(id),
     }
 }
 

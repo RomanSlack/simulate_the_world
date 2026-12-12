@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
+//!     [--sun-vis-debug combined|contact|horizon|near] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
@@ -74,6 +74,10 @@ struct Args {
     shutter_max_s: Option<f64>,
     /// Apply lighting-gi's sun visibility (mountain shadows) to terrain's direct sun.
     sun_vis: bool,
+    near_shadows: bool,
+    sky_vis: bool,
+    sky_bounce: bool,
+    sky_vis_debug: bool,
     /// clouds-0006 volumetric clouds (over budget; off by default).
     clouds: bool,
     clouds_snapshot: Option<String>,
@@ -198,6 +202,12 @@ fn parse_args() -> Args {
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
+        // lighting-gi-0010: on in the Valley View profile (--stand), opt-in for the Dive
+        // until its 10 ms gate is measured with them
+        near_shadows: !has("--no-near-shadows") && (has("--near-shadows") || has("--stand")),
+        sky_vis: !has("--no-sky-vis") && (has("--sky-vis") || has("--stand")),
+        sky_bounce: !has("--no-sky-bounce"),
+        sky_vis_debug: has("--sky-vis-debug"),
         clouds: has("--clouds"),
         clouds_snapshot: val("--clouds-snapshot"),
         albedo: !has("--no-albedo"),
@@ -221,7 +231,8 @@ fn parse_args() -> Args {
                 "combined" => T::Combined,
                 "contact" => T::Contact,
                 "horizon" => T::Horizon,
-                x => panic!("--sun-vis-debug combined|contact|horizon, not {x}"),
+                "near" => T::Near,
+                x => panic!("--sun-vis-debug combined|contact|horizon|near, not {x}"),
             }
         }),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),
@@ -392,6 +403,7 @@ impl Run {
             trees: args.trees,
             grass: args.grass,
             forest: args.forest.unwrap_or(false),
+            sky_horizon: args.sky_vis,
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
@@ -451,6 +463,10 @@ impl Run {
             engine.exposure.program.shutter_max_s = t;
         }
         engine.sun_vis = args.sun_vis;
+        engine.near_terrain = args.near_shadows;
+        engine.sky_vis = args.sky_vis;
+        engine.sky_bounce = args.sky_bounce;
+        engine.sky_vis_debug = args.sky_vis_debug;
         engine.sun_vis_debug = args.sun_vis_debug;
         engine.debug_levels = args.debug_levels;
         engine.overlay_on.set(args.hud);
@@ -582,7 +598,7 @@ impl Run {
             _ => f64::NAN,
         };
         self.sched_wait_ns = w;
-        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated];
+        let hz = [info.horizon.finest as u32, info.horizon.wanted, info.horizon.descs, info.horizon.uploads, info.horizon.generated, info.horizon.near_wanted, info.horizon.near_resident, info.horizon.near_finest as u32];
         let rec = serde_json::json!({
             "moved_m": moved_m, "speed_m_s": cs.speed(), "camera_ms": self.camera_ms, "acquire_ms": self.acquire_ms, "present_ms": self.present_ms, "frame_cpu_ms": frame_cpu_ms, "sched_wait_ms": sched_wait_ms,
             "type": "frame", "graph_frame": info.report.frame_index, "path": path_id, "path_frame": cs.frame_index, "segment": seg,
