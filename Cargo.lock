@@ -1841,6 +1841,7 @@ dependencies = [
  "stw-terrain",
  "stw-terrain-micro",
  "stw-trees-broadleaf",
+ "stw-trees-conifer-stand",
  "wgpu",
  "winit",
 ]
@@ -2128,6 +2129,18 @@ dependencies = [
  "stw-planet-shape",
  "stw-procgen-core",
  "stw-world-state",
+]
+
+[[package]]
+name = "stw-trees-conifer-stand"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "stw-ecology",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
 ]
 
 [[package]]

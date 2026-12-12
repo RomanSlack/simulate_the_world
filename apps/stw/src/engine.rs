@@ -135,6 +135,9 @@ pub struct EngineDesc {
     /// Valley-floor grass (grass-0002): `grass.place`, `grass.canopy`, `grass.draw` in the
     /// vegetation.envelope slot; off by default.
     pub grass: bool,
+    /// Mountain forests as the stand shader (trees-conifer-0015, `--forest`): ecology's
+    /// community field (`$STW_FOREST_FIELD`, default the `wasatch` crop of ecology's field).
+    pub forest: bool,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -153,6 +156,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
+        "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
@@ -388,6 +392,8 @@ pub struct Engine {
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
     grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
+    /// trees-conifer-0015 stand shader when `--forest`.
+    pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -541,7 +547,23 @@ impl Engine {
             }
             m
         });
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some());
+        // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
+        // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
+        let forest = if d.forest {
+            let dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
+            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--forest: ecology field {}: {e}", dir.display()))?;
+            // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
+            let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near);
+            if let Some(c) = terrain.albedo.as_ref().and_then(|a| a.index["centre_doy"].as_f64()) {
+                s.albedo_centre_doy = c as f32;
+            }
+            graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
+            Some(s)
+        } else {
+            None
+        };
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -642,6 +664,7 @@ impl Engine {
             trees,
             grass,
             grass_time_s: 0.0,
+            forest,
             star_profile,
             utc,
             sun_cache: None,
@@ -842,7 +865,7 @@ impl Engine {
             camera: v4(cam.pos),
             micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, 0.0, 0.0],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
-            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, 0.0, 0.0],
+            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, 0.0],
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
@@ -852,6 +875,20 @@ impl Engine {
             t.set_frame(
                 gpu,
                 &TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: cam.fov_y / self.height as f64, sun_dir: sun, sun_w: sw, sky_w: light.sky },
+            );
+        }
+        if let Some(s) = &self.forest {
+            s.set_frame(
+                gpu,
+                &stw_trees_conifer_stand::StandFrameInput {
+                    camera_ecef: cam.pos,
+                    inv_view_proj: vp.inverse().as_mat4(),
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    sun_vis: self.sun_vis,
+                },
             );
         }
         if let Some(s) = &self.snow {

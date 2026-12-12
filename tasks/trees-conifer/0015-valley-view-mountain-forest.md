@@ -2,7 +2,7 @@
 id: trees-conifer-0015
 layer: trees-conifer
 title: "Mountain forests seen from the valley: visible stands of conifer, aspen, maple and oak on the Wasatch at 3 to 20 km"
-status: claimed
+status: review
 owner: claude-agent-forest1
 branch: trees-conifer/0015-valley-view-mountain-forest
 claimed_at: 2026-12-11
