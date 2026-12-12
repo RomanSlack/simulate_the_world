@@ -268,6 +268,17 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float sunf = mm.w >= 0.0 ? mm.w : 1.0;
         if (mm.w < 0.0)
             talus = 0.0;
+        // The quartzite resolve shades a separate normal. Carry the resolved
+        // fragment tilt and direct-light visibility across that split too.
+        // The micro normal already includes the terrain slope, so transfer
+        // only its tangent departure. At the footprint cutoff nm tends to ns.
+        if (rp.micro.x > 1.5 && mm.w >= 0.0 && rock_nm.w > 0.5)
+        {
+            float3 nr = rock_nm.xyz;
+            float3 tilt = nm - ns * dot(nm, ns);
+            rock_nm.xyz = normalize(nr + 0.75 * (tilt - nr * dot(tilt, nr)));
+            c_rock *= ratio;
+        }
         if (mat_on)
         {
             nm = mat_n;
@@ -352,6 +363,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
             float3 skf = sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
+            if (rp.micro.x > 1.5 && mm.w >= 0.0)
+                v *= mm.w;
             f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nr, up)) * skf) / max(den, 1e-6);
         }
         if (on_rock1)

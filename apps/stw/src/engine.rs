@@ -788,6 +788,14 @@ impl Engine {
                     o.h_ratio = 0.42;
                     o.angular = 0.94;
                 }
+                // Sparse partially buried slabs. Keep the smaller fragment octaves.
+                let mut slab = recipe.octaves[0];
+                slab.d = 2.0;
+                slab.cover = 0.18;
+                slab.h_ratio = 0.26;
+                slab.bury = [0.20, 0.55];
+                slab.elong = [0.42, 0.86];
+                recipe.octaves.insert(0, slab);
             }
             let m = TerrainMicro::new(gpu, &mut graph, w, h, recipe, None);
             graph.set_timing_group(stw_terrain_micro::PASS_NAME, "terrain_micro");
