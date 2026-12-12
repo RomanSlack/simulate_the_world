@@ -118,6 +118,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
         c = c * (1.0 - sn.a * (1.0 - gb.r)) + sn.rgb * (1.0 - gb.r);
     }
     float3 f = float3(1.0, 1.0, 1.0);
+    // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the
+    // depth-derivative normal (the stand lights its gaps at the latter), so the stand's mean
+    // follows the terrain it replaces.
+    float3 stand_k = float3(1.0, 1.0, 1.0);
     if (rp.scale.w > 2.5) // --sky-vis-debug: light.sky_vis visibility as a grey 0.3 albedo
         return float4(0.3 * sky_vis.Load(int3(px, 0)).z * rp.scale.rgb, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
@@ -154,6 +158,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
+        float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
+        stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
         {
             // the grass-covered part: light.sun_vis only, at the ground normal
@@ -191,7 +197,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // (mean 1) still carries the sub-stand detail.
         float4 st = stand_surface.Load(int3(px, 0));
         if (st.a > 0.0)
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)), st.a);
+            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a);
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }
