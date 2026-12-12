@@ -22,3 +22,8 @@ Implement ADR 0041 (Accepted): (A) a zero-mean organisation field at 64/32/16 km
 - Scorecard cell-size and spectrum slopes and block r at 1,000 and 300 km move toward MODIS; cross-scale terms do not get worse.
 - `clouds.cover_vs_source` gates still pass; CPU/GPU parity within the contract; owner view re-checked (clouds move by design: report, do not hide).
 - Clouds budget unchanged within noise.
+
+## Progress (2026-12-12)
+- Step 1 done: GPU prototype measured (README log, experiments.jsonl). Stochastic organisation alone does not move placement or cell counts toward MODIS; kept off.
+- Next: orographic term (C) from ETOPO 2022, then calibration (CPU mirror, sampled cover_lod0 solve, STWCAL2) for whatever combination the scorecard keeps.
+
