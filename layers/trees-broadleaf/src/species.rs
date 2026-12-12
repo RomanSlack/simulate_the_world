@@ -23,6 +23,9 @@ pub enum LeafShape {
     Leaflet = 2,
     /// Deeply lobed blade: Gambel oak.
     Lobed = 3,
+    /// Flat needle spray (a shoot with needles on both sides): conifer archetypes added
+    /// through `ExtraTrees` (ADR 0026).
+    Needles = 4,
 }
 
 /// One species' growth form and optics.

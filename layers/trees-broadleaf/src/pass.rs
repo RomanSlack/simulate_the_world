@@ -24,7 +24,7 @@ use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, Pa
 
 use crate::grow::{Archetype, LODS, VARIANTS, Vertex, library};
 use crate::place::{Tree, place};
-use crate::species::SPECIES;
+use crate::species::{LeafShape, SPECIES};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/broadleaf.spv"));
 pub const PASS_NAME: &str = "trees_broadleaf.draw";
@@ -106,6 +106,46 @@ pub struct TreeFrameInput {
 /// Ground height for placement: ellipsoidal height (m) at (lat, lon) degrees.
 pub type GroundFn = Arc<dyn Fn(f64, f64) -> f64 + Send + Sync>;
 
+/// Leaf and bark optics of an extra species (the fields of [`crate::species::Species`]
+/// the shader reads).
+#[derive(Clone, Copy, Debug)]
+pub struct SpeciesOptics {
+    pub leaf_refl: [f32; 3],
+    pub leaf_trans: [f32; 3],
+    pub leaf: LeafShape,
+    /// Leaf (or spray) length over the card edge.
+    pub leaf_len: f32,
+    pub bark: [f32; 3],
+    pub furrow: f32,
+}
+
+/// A tree placed by another layer (ADR 0026).
+#[derive(Clone, Copy, Debug)]
+pub struct ExtTree {
+    /// Base of the stem, ECEF (m).
+    pub base: DVec3,
+    /// Index into [`ExtraTrees::archetypes`].
+    pub archetype: u32,
+    pub height_m: f32,
+    /// Yaw (radians, from east toward north).
+    pub yaw: f32,
+    /// Appearance seed (per-tree colour variation).
+    pub seed: u32,
+}
+
+/// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
+pub type ExtraPlaceFn = Arc<dyn Fn(f64, f64, f64) -> Vec<ExtTree> + Send + Sync>;
+
+/// Archetypes and placements from another layer, drawn by this pass like its own trees
+/// (ADR 0026). `Archetype::species` indexes `optics`.
+pub struct ExtraTrees {
+    pub archetypes: Vec<Archetype>,
+    pub optics: Vec<SpeciesOptics>,
+    pub place: ExtraPlaceFn,
+    /// Extra trees are placed within this radius of the anchor (at most the pass's own).
+    pub radius_m: f64,
+}
+
 /// A placed tree for drawing: ENU base position, scale, yaw (cos, sin), seed, archetype.
 type PlacedTree = ([f64; 3], f32, [f32; 2], u32, u32);
 
@@ -117,22 +157,26 @@ struct Placed {
     trees: Vec<PlacedTree>,
 }
 
-/// `lat`, `lon`: the anchor (radians, on the ellipsoid).
-fn to_placed(lat: f64, lon: f64, trees: &[Tree], lib: &[Archetype]) -> Placed {
+/// `lat`, `lon`: the anchor (radians, on the ellipsoid). Extra trees' archetypes start at
+/// `ext_base` in `lib`.
+fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32, lib: &[Archetype]) -> Placed {
     let anchor = stw_planet_shape::geodetic_to_ecef(lat, lon, 0.0);
     let enu = stw_planet_shape::ellipsoid::enu_basis(stw_planet_shape::ellipsoid::normal_from_geodetic(lat, lon));
     let et = enu.transpose();
-    let trees = trees
-        .iter()
-        .map(|t| {
-            let p = et * (t.base - anchor);
-            let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
-            let scale = t.height_m / lib[arch as usize].height_m;
-            let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
-            (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch)
-        })
-        .collect();
-    Placed { anchor, enu, trees }
+    let own = trees.iter().map(|t| {
+        let p = et * (t.base - anchor);
+        let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
+        let scale = t.height_m / lib[arch as usize].height_m;
+        let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
+        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch)
+    });
+    let extra = ext.iter().map(|t| {
+        let p = et * (t.base - anchor);
+        let arch = ext_base + t.archetype;
+        let scale = t.height_m / lib[arch as usize].height_m;
+        (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch)
+    });
+    Placed { anchor, enu, trees: own.chain(extra).collect() }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -153,7 +197,10 @@ struct State {
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
     placed: Option<Placed>,
-    pending: Option<mpsc::Receiver<(f64, f64, Vec<Tree>)>>,
+    pending: Option<mpsc::Receiver<PlacementResult>>,
+    /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
+    extra_place: Option<(ExtraPlaceFn, f64)>,
+    ext_base: u32,
     /// Frame the pending placement started at, its anchor cell and whether it is the full
     /// radius.
     pending_frame: u64,
@@ -190,6 +237,9 @@ struct Shared {
 pub struct TreesBroadleaf {
     shared: Rc<Shared>,
 }
+
+/// Anchor (radians), own trees, extra trees.
+type PlacementResult = (f64, f64, Vec<Tree>, Vec<ExtTree>);
 
 /// What the last frame drew (for the HUD and the stats file).
 #[derive(Clone, Copy, Debug, Default)]
@@ -236,14 +286,25 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
 impl TreesBroadleaf {
     /// Grows the archetype library, uploads it, imports `trees_broadleaf.surface` and adds
     /// the pass. `field`: ecology's community field covering the view; `ground`: terrain
-    /// height for tree bases.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: Arc<CommunityField>, ground: GroundFn) -> Self {
+    /// height for tree bases; `extra`: another layer's archetypes and placement (ADR 0026).
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: Arc<CommunityField>, ground: GroundFn, extra: Option<ExtraTrees>) -> Self {
         use wgpu::util::DeviceExt;
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_broadleaf", SPIRV);
         let bark_pipe = pipeline(gpu, &module, "bark_fs", Some(wgpu::Face::Back));
         let leaf_pipe = pipeline(gpu, &module, "leaf_fs", None);
-        let lib = library();
+        let mut lib = library();
+        let ext_base = lib.len() as u32;
+        let mut ext_optics = Vec::new();
+        let mut extra_place = None;
+        if let Some(x) = extra {
+            for mut a in x.archetypes {
+                a.species += SPECIES.len() as u8;
+                lib.push(a);
+            }
+            ext_optics = x.optics;
+            extra_place = Some((x.place, x.radius_m));
+        }
         let mut verts: Vec<Vertex> = Vec::new();
         let mut idx: Vec<u32> = Vec::new();
         let mut ranges = Vec::new();
@@ -264,6 +325,8 @@ impl TreesBroadleaf {
             .collect();
         let specs: Vec<SpecU> = SPECIES
             .iter()
+            .map(|s| SpeciesOptics { leaf_refl: s.leaf_refl, leaf_trans: s.leaf_trans, leaf: s.leaf, leaf_len: s.leaf_len, bark: s.bark, furrow: s.furrow })
+            .chain(ext_optics)
             .map(|s| SpecU {
                 refl: [s.leaf_refl[0], s.leaf_refl[1], s.leaf_refl[2], s.leaf as u32 as f32],
                 trans: [s.leaf_trans[0], s.leaf_trans[1], s.leaf_trans[2], s.leaf_len],
@@ -306,7 +369,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
         TreesBroadleaf { shared }
@@ -334,9 +397,9 @@ impl TreesBroadleaf {
             Some(rx) if st.deterministic => (st.frame >= st.pending_frame + APPLY_AFTER_FRAMES).then(|| rx.recv().expect("placement thread")),
             Some(rx) => rx.try_recv().ok(),
         };
-        if let Some((lat, lon, trees)) = ready {
-            st.placed_count = trees.len();
-            st.placed = Some(to_placed(lat, lon, &trees, &st.lib));
+        if let Some((lat, lon, trees, ext)) = ready {
+            st.placed_count = trees.len() + ext.len();
+            st.placed = Some(to_placed(lat, lon, &trees, &ext, st.ext_base, &st.lib));
             st.pending = None;
             st.placed_cell = st.pending_cell;
             st.full = st.pending_full;
@@ -354,17 +417,19 @@ impl TreesBroadleaf {
             let ground = st.ground.clone();
             let first = st.placed.is_none();
             let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
+            let extra = st.extra_place.clone();
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
                 let trees = place(&field, lat, lon, radius, &g);
-                eprintln!("trees-broadleaf: placed {} trees within {radius} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
-                (lat.to_radians(), lon.to_radians(), trees)
+                let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
+                eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
+                (lat.to_radians(), lon.to_radians(), trees, ext)
             };
             if first {
-                let (la, lo, trees) = run();
-                st.placed_count = trees.len();
-                st.placed = Some(to_placed(la, lo, &trees, &st.lib));
+                let (la, lo, trees, ext) = run();
+                st.placed_count = trees.len() + ext.len();
+                st.placed = Some(to_placed(la, lo, &trees, &ext, st.ext_base, &st.lib));
                 st.placed_cell = cell;
                 st.full = false;
             } else {

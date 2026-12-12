@@ -2143,6 +2143,7 @@ dependencies = [
  "stw-ecology",
  "stw-procgen-core",
  "stw-render-core",
+ "stw-trees-broadleaf",
  "wgpu",
 ]
 

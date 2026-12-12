@@ -131,6 +131,8 @@ float blade(uint shape, float x)
         return 0.13 * pow(s, 0.7);
     if (shape == 2u) // ovate leaflet
         return 0.26 * pow(s, 0.6) * (1.1 - 0.3 * x);
+    if (shape == 4u) // needle spray (conifers, ADR 0026): outline of a flat shoot, widest
+        return 0.30 * pow(s, 0.5) * (1.0 - 0.45 * x); // near its base, tapering to the bud
     // lobed (oak): rounded lobes along the margin
     return 0.32 * pow(s, 0.6) * (0.62 + 0.38 * cos(x * 5.0 * 6.2831853));
 }
@@ -140,7 +142,7 @@ float blade(uint shape, float x)
 float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
 {
     // Grid so that one leaf per cell covers about half the card.
-    float lg = shape == 1u ? 1.9 : 1.35;
+    float lg = shape == 1u ? 1.9 : (shape == 4u ? 1.1 : 1.35);
     float g = clamp(round(lg / len), 2.0, 24.0);
     float2 cell = floor(uv * g);
     float best = 0.0;
@@ -167,6 +169,17 @@ float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
                 float inside = (x >= 0.0 && x <= 1.0) ? 1.0 : 0.0;
                 // signed distance across the blade, in uv units
                 float sd = (abs(y) - w) * L;
+                if (shape == 4u)
+                {
+                    // Needles stand out of the outer 45% of the outline as a comb, 22 per
+                    // side. Once they are under about a pixel the comb becomes the solid
+                    // outline at 0.72 w, the same area (0.55 solid + 0.45 x 0.36 duty; ADR 0010).
+                    float ph = x * 22.0 + 0.5 * h01(hc + 4u) + (y > 0.0 ? 0.5 : 0.0);
+                    float comb = abs(frac(ph) - 0.5) * L / 22.0; // uv distance to a needle
+                    float res = saturate(1.6 - fw * 22.0 / L);
+                    float needle = abs(y) > 0.55 * w ? max(sd, comb - 0.18 * L / 22.0) : sd;
+                    sd = lerp((abs(y) - 0.72 * w) * L, needle, res);
+                }
                 float a = inside * saturate(0.5 - sd / max(fw, 1e-4));
                 if (a > best)
                 {

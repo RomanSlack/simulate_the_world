@@ -14,6 +14,6 @@ fn pass_builds_on_the_device() {
     };
     let mut graph = FrameGraph::new(&gpu, 8);
     let field = Arc::new(stw_ecology::CommunityField::default());
-    let _t = stw_trees_broadleaf::TreesBroadleaf::new(&gpu, &mut graph, 64, 64, field, Arc::new(|_, _| 0.0));
+    let _t = stw_trees_broadleaf::TreesBroadleaf::new(&gpu, &mut graph, 64, 64, field, Arc::new(|_, _| 0.0), None);
     let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
 }

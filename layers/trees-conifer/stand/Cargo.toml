@@ -13,6 +13,7 @@ bytemuck.workspace = true
 stw-render-core = { path = "../../render-core" }
 stw-procgen-core = { path = "../../procgen-core" }
 stw-ecology = { path = "../../ecology" }
+stw-trees-broadleaf = { path = "../../trees-broadleaf" }
 
 [lints]
 workspace = true
