@@ -2,7 +2,7 @@
 id: materials-0002
 layer: materials
 title: Spike - procedural virtual texture cache for surface detail (ADR 0018)
-status: claimed
+status: review
 owner: claude-agent-materials1
 branch: materials/0002-pvt-spike
 claimed_at: 2026-12-11

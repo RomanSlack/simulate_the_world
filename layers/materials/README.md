@@ -81,12 +81,12 @@ Guarantees:
 
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
-| `materials/detail_ms_p99`: GPU time of the detail pass (plus cache bake if any), RTX 4070 SUPER, 1920x1080 | `dive-orbit-to-summit` frames 3400-5300 (D 56 m to 5 cm) and `stress-1000mph-100m` | 0.3 ms (0.8 if ADR 0017 is amended) | not measured (materials-0002) |
-| `materials/pop_luma` (ADR 0010, Amendment 1): share of pixels whose luma changes over 2 8-bit levels because of LOD or cache state alone | same paths, every 20th frame; for a cache, the same camera rendered before and after one frame of page arrivals | 1e-4 at p99 | not measured |
+| `materials/detail_ms_p99`: GPU time of the detail pass (plus cache bake if any), RTX 4070 SUPER, 1920x1080 | `dive-orbit-to-summit` frames 3400-5300 (D 56 m to 5 cm) and `stress-1000mph-100m` | 0.3 ms (0.8 if ADR 0017 is amended) | analytic 1.83 ms p99 (1.32 p50); page cache albedo-only 0.47 lookup + 0.09 bake, with analytic relief 0.85 + 0.09 (materials-0002, exclusive lock, desktop in use) |
+| `materials/pop_luma` (ADR 0010, Amendment 1): share of pixels whose luma changes over 2 8-bit levels because of LOD or cache state alone | same paths, every 20th frame; for a cache, the same camera rendered before and after one frame of page arrivals | 1e-4 at p99 | analytic 1.5e-5 (max 1.45e-4, 1 frame of 95); page cache 7.0e-3 (fails); control without materials 1e-6 |
 | `materials/mean_err`: 16x16 block mean display luma, detail on vs off (S7 method), physics of rule 3 | `dive-orbit-to-summit` frames 3400, 3800, 4230, 4500, 4700, 4900, 5100 | under 0.5 levels mean, 2 levels worst block | not measured |
 | `materials/flat_share`: share of ground pixels whose 8 x 8 neighbourhood display luma has standard deviation under 1 level (the rule 9 detector) | same frames, ground pixels only | under 1% (photos of talus: to measure) | baseline to measure (expected near 100% at frames 4230 to 5100 without `--micro`) |
 | `materials/white_furnace`: reflected energy of each BRDF under uniform unit illumination, albedo 1 | analytic sphere test, 64 x 64 directions | 1.00 within 1%, never above | not measured (materials-0003) |
-| `materials/cpu_gpu_parity` and determinism hash of the outputs at fixed frames | 20,000 probe points; frames 3400 and 4700 rendered twice | rule 5 tolerances; hash identical run to run | not measured |
+| `materials/cpu_gpu_parity` and determinism hash of the outputs at fixed frames | 20,000 probe points; frames 3400 and 4700 rendered twice | rule 5 tolerances; hash identical run to run | CPU vs GPU 3.6e-7 (ratio), 1.3e-7 (slope) on 20,000 points; page hashes 3,897 of 3,897 identical across two runs (same GPU) |
 | `materials/luma_cv`: per-block coefficient of variation of luma at 1 m and 0.3 m, against the held-out talus photos | `bench/references/ground-manifest.json` views | within the photos' interquartile range | not measured (materials-0006) |
 
 ## Reference material for evaluation
@@ -95,12 +95,41 @@ S10's licenced talus, oak litter and gravel-fan photos (`bench/references/ground
 
 ## Open questions
 
-1. **Cache or no cache (ADR 0018).** A page cache trades per-pixel noise for a 2D parameterization (stretching on block sides and cliffs unless triplanar), a feedback loop and history-dependent frames while pages fill. Per-pixel band-limited evaluation has none of those but costs octaves x pixels. materials-0002 measures both.
+1. **Cache or no cache (ADR 0018).** Measured in materials-0002 (see Spike result). The feedback cache fails the pop gate. Analytic evaluation passes it but costs 1.83 ms. Open: does a no-feedback clipmap for the coarse octaves plus analytic fine octaves fit 0.3 ms (0.8 with an ADR 0017 amendment) with pop under 1e-4?
 2. **Material ids.** Until `vis.material_id`, `geology` and `soil` exist, one "talus regolith" material covers all ground. terrain-micro knows each grain's lithology; exporting it is the cheapest first id (materials-0005).
 3. **How much albedo contrast inside a block?** Needs the talus photos measured (luma CV at 1 m and 0.3 m, materials-0006) before the lithology functions are tuned; until then amplitudes are UNVERIFIED estimates and labelled so.
 4. **Finest octave.** `gnoise3`'s finest cell is 2 lattice units (7.8 mm). Detail below that (mineral grains at 0.1 to 5 mm) needs a finer lattice unit or a second noise with a local origin; only visible below about 2 m camera distance.
 5. **Specular and wet rock.** The app shades Lambert only; roughness is published but unused until materials-0003 and a specular term in the resolve.
 
+## Spike result (materials-0002, 2026-12-11)
+
+`stw-materials` runs in `apps/stw` behind `--materials analytic|pvt` (off by default). It writes `materials.albedo` and `materials.normal`, and the resolve applies them through one hook in `app.slang`, `materials_detail(px, n, ratio)`, which ground and grass shading can both call. Timings are RTX 4070 SUPER, 1920x1080, `dive-orbit-to-summit` frames 3400 to 5300, exclusive `gpu-lock`, desktop in use, clocks logged at 2475 to 2850 MHz. Pop is measured as frame B against frame A: same camera, same frame index, LOD camera of the frame before, and one frame of cache bakes. The method's own control reads 1e-6.
+
+| Variant | detail p99 | bake p99 | pop p99 | Deterministic |
+|---|---|---|---|---|
+| Analytic per pixel (13 albedo octaves, relief to 16 cells per footprint) | 1.83 ms | none | 1.5e-5 (passes) | by construction |
+| Analytic, cost split | albedo about 0.9, relief about 0.1, fixed (depth normal, 2 writes) about 0.2 at p50 | | | |
+| Page cache (ADR 0018): 14 levels, 64 px pages, 4096 atlas, LRU, 64 bakes per frame, relief analytic | 0.85 ms | 0.09 ms | 7.0e-3 (fails 70x) | pages yes after fix; frames no (history) |
+| Page cache, albedo only | 0.47 ms | 0.09 ms | as above | as above |
+| Page cache, 16 bakes per frame | 0.47 ms | 0.05 ms | 6.6e-3 | as above |
+| Stress `stress-1000mph-100m-glo30`: analytic / cache | 1.11 / 0.52 ms | 0.07 ms | 4.3e-6 / 4.9e-4 | |
+
+Findings:
+- The cache's pops come from pages arriving and from levels switching while a fallback is shown. They depend on what was baked earlier, which breaks ADR 0010 rule 7 (LOD must be history-free).
+- A bake budget of 16 instead of 64 halves the bake cost, but the backlog frames rise from 27 to 212 of 2000.
+- The first bake was not address-pure: it placed texels relative to the camera, so only 2,263 of 3,852 pages matched between runs. Baking from the page's own f64 origin fixed it.
+- The cache's plane parameterization smears on steep block faces (gallery 921, frame 4700, page-cache column).
+
+Recommendation on ADR 0018: **change it.** Neither variant passes as it stands.
+- The feedback-driven page cache fails the pop gate.
+- The analytic path is 6x over 0.3 ms.
+- Proposed design, still to prove:
+  - **coarse albedo octaves** come from a camera-centred clipmap (toroidal, filled ahead of use, so it has no misses and no feedback);
+  - **fine albedo octaves and the relief** stay analytic, the octaves only within about 3 levels of the footprint;
+  - **block sides** are triplanar or evaluated analytically.
+
 ## Log
+
+- 2026-12-11: materials-0002 spike (claude-agent-materials1): crate `stw-materials`, `--materials analytic|pvt` in `apps/stw`, pop, hash and parity tooling. Results and the ADR 0018 recommendation are under "Spike result". Experiments in `experiments.jsonl`.
 
 - 2026-12-11: spec written (materials-0001, claude-agent-materials1). Follow-up tasks materials-0003 to 0007.
