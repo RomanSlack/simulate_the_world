@@ -2,7 +2,7 @@
 id: water-rivers-0009
 layer: water-rivers
 title: Continuous far creeks (grazing footprint, level-dependent height tolerance)
-status: review
+status: done
 owner: claude-agent-rivers
 branch: water-rivers/0009-far-creeks
 claimed_at: 2026-12-12
