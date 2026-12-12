@@ -44,7 +44,7 @@ struct MicroFrame {
     float4 lod;      // xyz: camera the octave weights are computed from, minus the camera (ENU, m)
     float4 sun;      // xyz: direction to the sun (ENU)
     uint4 iflags;    // n octaves, region seed, n lithologies, max march steps
-    float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), 0, 0, 0
+    float4 misc;     // log2 GEOM_PX (size in px at which a group starts to become geometry), trace (1: grid traversal, 0: fixed-step march), 0, 0
     int4 cam[16];    // per octave: camera lattice cell xy, offset in the cell xy (f32 bits)
 };
 
@@ -175,6 +175,160 @@ Grain octave_eval(uint o, float2 x, float thr) {
                 }
             }
         }
+    }
+    return best;
+}
+
+// grain_shape with its gradient in local coordinates q: (shape, d/dq.x, d/dq.y), shape
+// < -1 outside the outline (terrain-micro-0004). The shape is concave inside its outline
+// (s^pe with pe < 1 of a concave s, minimum of planes, convex combinations), which the
+// Newton root search in `trace` relies on.
+float3 grain_shape_g(Oct od, uint gh, uint h2, float2 q) {
+    uint h3 = lowbias32(gh ^ 0x68E31DA4u);
+    uint kind = uint(od.b.z);
+    float e = lerp(od.c.x, od.c.y, b8(h2, 2u));
+    float2 v = float2(q.x, q.y / e);
+    float s = 1.0 - dot(v, v);
+    if (s <= 0.0) return float3(-2.0, 0.0, 0.0);
+    float dome = pow(s, od.b.y);
+    float2 gd = (-2.0 * od.b.y * dome / max(s, 1e-6)) * v;
+    float ang = od.b.x;
+    if (ang > 0.0) {
+        uint h4 = lowbias32(gh ^ 0x2C1B3C6Du);
+        float2 tilt = float2(b8(h3, 0u) - 0.5, b8(h3, 1u) - 0.5);
+        float hp = 0.92 + 0.3 * (tilt.x * v.x + tilt.y * v.y);
+        float2 gp = 0.3 * tilt;
+        uint nf = kind == KIND_ROCK ? 5u : 2u;
+        for (uint k = 0; k < nf; k++) {
+            float g = 0.9 + 1.6 * b8(h4, k & 3u);
+            float t = 0.85 + 0.3 * b8(h3, (k + 2u) & 3u);
+            float pk = t + g * 0.25 - g * dot(v, FACET_DIRS[k]);
+            if (pk < hp) { hp = pk; gp = -g * FACET_DIRS[k]; }
+        }
+        float d125 = dome * 1.25;
+        float mm = d125 < hp ? d125 : hp;
+        float2 gm = d125 < hp ? 1.25 * gd : gp;
+        dome = lerp(dome, mm, ang);
+        gd = lerp(gd, gm, ang);
+    }
+    if (kind == KIND_CRUMB) {
+        float2 tl = float2(b8(h3, 0u) - 0.5, b8(h3, 1u) - 0.5);
+        float c = 0.85 + 0.15 * (v.x * tl.x + v.y * tl.y) * 4.0;
+        gd = gd * c + dome * 0.6 * tl;
+        dome *= c;
+    }
+    return float3(dome, gd.x, gd.y / e);
+}
+
+struct THit {
+    float t;
+    Grain g;
+    bool found;
+};
+
+// First hit of the ray x(t) = org + dir t (camera-relative, m), height hs(t) = A + B t
+// (grain units) with octave o's grains, t in [tlo, thi] (terrain-micro-0004). Walks the
+// dual cells (squares around lattice corners: a point there sees exactly the 2 x 2 cells
+// octave_eval looks at) in ray order; each cell's grains are tested once, when the cell
+// first joins a visited dual cell, on their whole outline chord; inside the chord the
+// first root of hs - h is found by Newton from the left, which never overshoots on a
+// concave grain and stops at once when the ray passes over it. Stops when the next dual
+// cell starts beyond the best hit. tol: height tolerance per metre of t.
+THit trace(uint o, float2 org, float2 dir, float A, float B, float tlo, float thi, float tol) {
+    Oct od = octs[o];
+    THit best;
+    best.t = thi; best.found = false;
+    best.g.h = 0.0; best.g.id = 0u; best.g.lq = float2(0.0); best.g.hz = 0.0; best.g.ctr = float2(0.0); best.g.rot = float2(1.0, 0.0); best.g.found = false;
+    int4 cc4 = F.cam[o];
+    float2 frac = float2(asfloat(cc4.z), asfloat(cc4.w));
+    float cell = od.a.y;
+    float2 q0 = (frac + org + dir * tlo) / cell;
+    float2 dq = dir / cell;
+    int2 k = int2(floor(q0 + 0.5));
+    int2 sg = int2(dq.x >= 0.0 ? 1 : -1, dq.y >= 0.0 ? 1 : -1);
+    float2 inv = float2(1.0 / max(abs(dq.x), 1e-20), 1.0 / max(abs(dq.y), 1e-20));
+    float2 tmax = tlo + (float2(k) + 0.5 * float2(sg) - q0) * float2(sg) * inv;
+    uint slots = uint(od.b.w);
+    uint seed_o = F.iflags.y ^ (o * 0x51ED27u);
+    float shmax = uint(od.b.z) == KIND_CRUMB ? 1.6 : 1.3;
+    int axis = -1;
+    float tc = tlo;
+    for (int it = 0; it < 48 && tc < best.t; it++) {
+        int nnew = axis < 0 ? 4 : 2;
+        for (int c = 0; c < nnew; c++) {
+            int2 cc;
+            if (axis < 0) cc = k - 1 + int2(c & 1, c >> 1);
+            else if (axis == 0) cc = int2(sg.x > 0 ? k.x : k.x - 1, k.y - 1 + c);
+            else cc = int2(k.x - 1 + c, sg.y > 0 ? k.y : k.y - 1);
+            int2 ca = cc4.xy + cc;
+            for (uint s = 0; s < slots; s++) {
+                uint gh = hash4(seed_o, ca.x, ca.y, s);
+                n_march++;
+                if (u01(gh) < od.a.z) {
+                    uint h1 = lowbias32(gh ^ 0x9E3779B9u);
+                    uint h2 = lowbias32(gh ^ 0x85EBCA6Bu);
+                    float d = od.a.x * exp2(-b8(h2, 0u));
+                    float hz = od.a.w * d;
+                    float bury = lerp(od.c.z, od.c.w, b8(h2, 1u));
+                    float hmx = hz * (shmax - bury);
+                    float a = 0.5 * d;
+                    float2 jit = float2(float(h1 & 65535u), float(h1 >> 16u)) * (1.0 / 65536.0);
+                    float2 ctr = (float2(cc) + jit) * cell - frac;
+                    float2 rv = float2(b8(h2, 3u) - 0.5 + 1e-3, b8(gh, 1u) - 0.5);
+                    float2 cs = rv / length(rv);
+                    float e = lerp(od.c.x, od.c.y, b8(h2, 2u));
+                    float2 r0 = org - ctr;
+                    float2 u0 = float2(cs.x * r0.x + cs.y * r0.y, -cs.y * r0.x + cs.x * r0.y) / a;
+                    float2 ud = float2(cs.x * dir.x + cs.y * dir.y, -cs.y * dir.x + cs.x * dir.y) / a;
+                    float2 v0 = float2(u0.x, u0.y / e);
+                    float2 vd = float2(ud.x, ud.y / e);
+                    // outline chord: |v0 + vd t| < 1
+                    float qa = dot(vd, vd);
+                    float qb = dot(v0, vd);
+                    float qc = dot(v0, v0) - 1.0;
+                    float ts = tlo;
+                    float te = best.t;
+                    if (qa > 1e-12) {
+                        float disc = qb * qb - qa * qc;
+                        if (disc > 0.0) {
+                            float sq = sqrt(disc);
+                            ts = max(ts, (-qb - sq) / qa);
+                            te = min(te, (-qb + sq) / qa);
+                        } else {
+                            te = ts - 1.0;
+                        }
+                    } else if (qc >= 0.0) {
+                        te = ts - 1.0;
+                    }
+                    // the ray is above the grain's bound outside this range
+                    float ttop = (hmx - A) / B;
+                    if (B < 0.0) ts = max(ts, ttop); else te = min(te, ttop);
+                    float t = ts;
+                    bool go = ts < te;
+                    for (int nt = 0; nt < 8 && go; nt++) {
+                        float3 sh = grain_shape_g(od, gh, h2, u0 + ud * t);
+                        n_bisect++;
+                        float f = A + B * t - hz * (max(sh.x, -1.0) - bury);
+                        float fp = B - hz * dot(sh.yz, ud);
+                        if (f <= tol * max(t, 1e-4)) {
+                            go = false;
+                            if (t < best.t) {
+                                best.t = t; best.found = true;
+                                best.g.h = A + B * t; best.g.id = gh; best.g.lq = u0 + ud * t; best.g.hz = hz; best.g.ctr = ctr; best.g.rot = cs; best.g.found = true;
+                            }
+                        } else if (fp >= 0.0) {
+                            go = false;   // convex: the ray only rises above the grain from here
+                        } else {
+                            t -= f / fp;
+                            go = t < te;
+                        }
+                    }
+                }
+            }
+        }
+        bool sx = tmax.x < tmax.y;
+        tc = sx ? tmax.x : tmax.y;
+        if (sx) { k.x += sg.x; tmax.x += inv.x; axis = 0; } else { k.y += sg.y; tmax.y += inv.y; axis = 1; }
     }
     return best;
 }
@@ -414,11 +568,18 @@ void micro_main(uint3 gid: SV_DispatchThreadID) {
         float w = r.steep;
         Oct od = octs[o];
         float te = r.t0 + (w * od.x.x - r.m) / r.a;
+        bool use_trace = F.misc.y > 0.5;
+        if (use_trace && te < hit.t) {
+            // grid traversal with per-grain Newton intersection (terrain-micro-0004);
+            // height tolerance 0.05 px of footprint
+            THit th = trace(o, float2(0.0), r.dir.xy, (r.m - r.a * r.t0) / w, r.a / w, max(te, 0.0), hit.t, 0.05 * r.pixang / w);
+            if (th.found) { hit.t = th.t; hit.top = int(o); hit.g = th.g; }
+        }
         // Lateral step: at most 0.25 d, and at most k sqrt(d foot(t)) so a ray that grazes a
         // block misses at most about one pixel of it (a step of 0.25 d drew sawtooth
         // silhouettes on blocks within a metre of the camera). Steps never exceed `maxs`:
         // when they would, they widen so the march still reaches the end of the shell.
-        bool live = te < hit.t;
+        bool live = !use_trace && te < hit.t;
         float tend = hit.t;
         float tp = te;
         bool done = false;
