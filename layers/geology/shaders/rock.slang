@@ -120,6 +120,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.sun = F.sun.xyz;
     i.sun_l = F.sun_w.w;
     i.sky_l = F.sky_w.w;
+    i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
     QzOut o = quartzite_eval(i);
     float3 nb = o.n_macro;                   // bed steps and joint blocks
     float3 g = o.grad - dot(o.grad, nb) * nb; // micro-relief gradient in that surface

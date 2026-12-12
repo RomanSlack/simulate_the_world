@@ -23,13 +23,16 @@ Two parts, staged.
 
 1. **Normals now (geology-0001, inside geology and materials).** `quartzite_eval` returns `n_macro`, the staircase normal. Treads lie on the bedding plane; risers are joint faces: near vertical, turned up to plus or minus 25 deg per joint block, and leaning back up to 2 x 0.05 rad for beds and 2 x 0.1 rad for packages. The riser share of the drawn plane is sin^2(slope), so the area-weighted normal is the drawn surface's normal. There are two nested scales, the 12 m packages and the 1.5 m beds inside them, each faded by footprint (ADR 0010) and antialiased over the footprint at the step edges. The phases come from the same planet-fixed bed and joint planes as the albedo. Confined to rock cover on quartzite; no contract change.
 
-2. **Geometry later (needs this ADR accepted).** terrain adds one published hook to `cs_generate`: `h += geology_relief(point, level, morph)`, owned and implemented by geology (Slang, included by terrain like `rock_unmix`):
-   - the height of the same staircase: a zero-mean sawtooth per step (riser and tread from the drawn slope, as in part 1), so every cell's mean height is unchanged (rule 4);
-   - only octaves whose step is at least two vertex spacings at the cluster's level, with the last octave following terrain's morph factor, so there is no popping;
-   - weighted by the rock cover's cell fraction f, bilinear between cells, so it is confined to rock and fades to zero at the rock edge;
-   - geology's rock field tables are bound to `terrain.generate` (read only, about 35 MB on the Olympus box);
-   - the normals in part 1 then use the displaced mesh as their base and drop the octaves the mesh carries.
-   A height field cannot hold vertical risers or overhangs. At 4 px per cell the riser becomes the steepest slope one cell can draw. True overhangs stay with terrain open question 5.
+2. **Geometry below the data level (shape agreed with terrain on 2026-12-12).** terrain calls one geology function in `cs_generate`, owned and implemented by geology:
+   `float3 geology_relief(LatticePoint p, uint V, uint P, float finest_m, out float3 last)`
+   - returns (h, dI, dJ) summed over the octaves w = 33 - V .. 32 - P, i.e. only **below the data level** (V > P). Analytic derivatives are per lattice unit; terrain scales them by `step`. `last` is the finest octave (w = 33 - V) alone, so that terrain's parent surface hc drops it like its own refinement octaves. Octaves are chosen by level only, never by footprint, so it is deterministic and pop-free under terrain's per-vertex morph;
+   - on rock it **replaces** terrain's slope-scaled refinement octaves, it does not add to them: `h += (1 - f) * terrain_octaves + f * geology_octaves`, with f the rock fraction (one bilinear fetch per vertex). The per-octave RMS stays on research 05's steep-terrain curve (A0 0.047 m at 1.41 m, beta 1.07): the shape becomes a staircase, the energy per octave does not, so terrain/spectrum_slope_err holds;
+   - each octave is a zero-mean staircase from the bed and joint planes (phases from integer hashes, rule 3). Every riser is smoothed over at least one vertex spacing of its octave: C0 height with continuous analytic derivatives, no aliasing;
+   - a CPU twin in f64 Rust (a small no-GPU crate, so stw-terrain can call it from `height_at` and the bench's node_hash without depending on render-core);
+   - terrain owns the call, the morph, the per-job "page has rock" flag (non-rock clusters pay nothing) and the bounds: page_bounds and h_min/h_max include f x the maximum amplitude over the octaves;
+   - the 12 m packages and anything else above the 1.2 m posting are **not** in this hook: the lidar measured that band, and invented height there would fail terrain/lidar_rmse_m. Whether the lidar holds the ledges is checked with a hillshade of the 1 m west-face data; a data-level correction, if one is ever needed, is a separate ADR.
+   A height field cannot hold vertical risers or overhangs. True overhangs stay with terrain open question 5.
+   Budget: at most +0.02 ms p99 on terrain.generate on dive-orbit-to-grass's 447 m/s segment and +0.05 ms on dive-orbit-to-summit (A/B interleaved). Gates: terrain/lidar_rmse_m, spectrum_slope_err, normal_err_deg <= 0.5 (CPU twin vs GPU), README guarantee 4 (node vs children: mean height within 1% of the cell, mean normal within 1 deg; a new test), pop_px_p99, dive/terrain_px_error_p95, crack_px_max 0, determinism, frame budget A/B. node_hash expectations change and are updated only with the lead's sign-off.
 
 ## Alternatives considered
 
@@ -43,8 +46,8 @@ Two parts, staged.
 ## Consequences
 
 - Part 1 costs a few ALU ops per rock pixel in `geology.rock_material`, already inside the geology timing group.
-- Part 2 adds the rock field reads to `terrain.generate` (per vertex on rock clusters only) and couples terrain to geology through one function. terrain's budget table needs the cost measured.
-- light.sun_vis then sees the ledges, so cast shadows under ledges come for free where it traces the mesh.
+- Part 2 adds one rock-fraction fetch and at most 9 octaves of ALU per vertex to `terrain.generate` on rock clusters only, and couples terrain to geology through one function and its CPU twin. terrain's budget table needs the cost measured.
+- terrain.normal (ADR 0028) carries the relief's analytic derivatives, so the resolve, terrain-micro and materials see them. light.sun_vis then sees the ledges, so cast shadows under ledges come for free where it traces the mesh.
 
 ## How we would know we were wrong
 

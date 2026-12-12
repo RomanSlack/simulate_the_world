@@ -104,7 +104,8 @@ pub fn quartzite_seeds() -> [[u32; 4]; 48] {
     slots.push((12, FADE));
     slots.extend((3..=8).map(|w| (w, RELIEF)));
     slots.extend([(11, JMASK + 32), (11, JMASK + 48)]);
-    assert_eq!(slots.len(), 19);
+    slots.push((13, JMASK + 64));
+    assert_eq!(slots.len(), 20);
     let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
     let mut out = [[0u32; 4]; 48];
     for (k, &(w, stream)) in slots.iter().enumerate() {
