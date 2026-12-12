@@ -80,3 +80,10 @@
 - `1471-lighting-gi-0014-owner-0145utc-shadows-main-vs-new.jpg`: as 1470 at 19:45 MDT. Reference 3.43%, main 1.38%, branch 1.73%.
 - `1472-lighting-gi-0014-owner-2100utc-shadows-main-vs-new.jpg`: as 1470 top row at 15:00 MDT. The reference has almost no cast shadow on the range at this hour (0.31% of sun-facing pixels); main and branch look the same.
 - `1473-lighting-gi-0014-owner-0230utc-warm90-vs-converged.jpg`: **live engine** (L40S), main, 20:30 MDT: a `--warm 90` still (left, as every earlier owner-view still) shows 19% of the reference's cast shadow because the horizon pages are not finished until about frame 234; right, converged.
+- `1480-clouds-0016-cloud-shadows-owner-ab.jpg`: clouds-0016, **live engine** (L40S), owner view (Valley View, 1.7 m eye, fov 40).
+  - Left column, 21:00 UTC (15:00 MDT), top to bottom: no cloud shadows, with cloud shadows, the cloud term alone. Right column, 02:15 UTC (golden hour), same order.
+  - At 15:00 the camera stands inside a cumulus shadow, so the whole foreground darkens and auto-exposure brightens the sky by 2.5x. Shadowed ground comes out at 3.4% of sunlit radiance; that is the terrain sky term, which is too dark.
+  - `clouds.shadow` costs 0.067 / 0.098 ms p50 / p99.
+- `1481-clouds-0016-golden-hour-shadow-crop.jpg`: clouds-0016, **live engine** (L40S), owner view at 02:15 UTC, the Wasatch face. Top: no cloud shadows. Middle: with cloud shadows. Bottom: mask of the pixels that changed by more than 4/255.
+  - Cumulus shadows lie across the range face.
+  - The 10 to 90% edge width is 31 px median, matching the physical penumbra of about 230 m at 25 km of slant path.

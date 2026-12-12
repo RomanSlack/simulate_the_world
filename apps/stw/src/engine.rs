@@ -43,7 +43,7 @@ use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
-use stw_lighting_gi::sun::{SunDebugTerm, SunDesc, SunFrame, key_body};
+use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, key_body};
 use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
@@ -1127,7 +1127,8 @@ impl Engine {
                 height_above_ground: cs.d_raw_m.max(0.0),
                 caster_count: 0,
                 horizon_pages: &descs,
-                cloud: None,
+                // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
+                cloud: self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|c| c.lock().unwrap().sun_map).map(|m| CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
@@ -1299,6 +1300,7 @@ impl Engine {
                 velocity_mps: cs.velocity,
                 frame_dt_s: dt_s,
                 reset,
+                sun_dir: kb.key.dir,
             };
             // time-slider-0001: per-frame clipmap state (last plan) for the cloud hand-off audit
             if let (Some(_), Some(cm)) = (std::env::var_os("STW_CLOUD_STATS"), &st.clipmap) {

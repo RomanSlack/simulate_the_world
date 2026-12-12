@@ -238,7 +238,7 @@ Code: `src/sun.rs` (key body, cascade planner, passes), `shaders/sun_cascade.sla
 
 **Horizon term.** Reads `light.horizon_pages` through `HorizonPageDesc` descriptors (origin, axes, up, north, texel size, slot; finest first). This stands in for terrain-0009's page table: when terrain publishes one, the descriptor loop becomes a table lookup. Bilinear over texels, linear in azimuth, then the exact limb-darkened disc fraction above the horizon (the same table as `horizon::disc_visible_fraction`).
 
-**Cloud term.** Input `lighting.cloud_transmittance_input` (R16Float, sun-space map with a `CloudMapping`), 1 when unset, multiplies. Replaced by `clouds::cloud_sun_transmittance` when clouds-0006 publishes it.
+**Cloud term.** Input `clouds.sun_transmittance` (ADR 0037: R16Float, sun-space map placed by `SunFrame::cloud`), a 1 x 1 map of 1 when clouds are off, multiplies. Published by `clouds.shadow` since clouds-0016.
 
 **Resolved scale.** max(pixel footprint, 2 cascade texels) inside a cascade, 4 horizon texels where only a horizon page covers the point, 65,504 m (f16 max) where nothing covers it.
 
