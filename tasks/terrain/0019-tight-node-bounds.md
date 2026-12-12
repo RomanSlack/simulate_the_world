@@ -2,7 +2,7 @@
 id: terrain-0019
 layer: terrain
 title: Tight node bounds, eviction guarantee and generation budget (owner's live LOD flicker and holes at the Valley View)
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0019-tight-node-bounds
 claimed_at: 2026-12-11

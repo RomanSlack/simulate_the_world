@@ -2,7 +2,7 @@
 id: valley-view-0002
 layer: valley-view
 title: "Live walk feels like a good game: smooth first-person movement, no visual breakage while moving"
-status: review
+status: done
 owner: claude-agent-live1
 branch: valley-view/0002-live-walk-experience
 claimed_at: 2026-12-11
