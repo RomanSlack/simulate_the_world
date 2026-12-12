@@ -24,13 +24,18 @@ pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 /// Body row of rivers in the shared body table (`WaterBody.kind` 5): the last row
 /// (water-lakes MAX_BODIES - 1), so lake, pond and marsh ids grow from the bottom.
 pub const RIVER_BODY_ROW: u32 = 31;
-/// Snowmelt creek optics: water-lakes' `alpine_tarn` IOP set (Rec.709 bands under the sun),
-/// a stand-in for the canyon creeks until measured (UNVERIFIED; water-rivers-0006, clarity).
-pub const CREEK_RRS: [f32; 3] = [0.000_593, 0.002_597, 0.002_609];
-pub const CREEK_K: [f32; 3] = [0.394_01, 0.110_26, 0.132_43];
+/// Late-June Big Cottonwood Creek optics (water-rivers-0010, docs/research/creek-surface-optics.md):
+/// turbidity median 3.3 NTU (Water Quality Portal, Utah DWQ canyon sites, May and June, n 89)
+/// gives Kd 0.68 / 0.43 / 0.84 per m and below-surface rrs 0.012 / 0.023 / 0.009 per sr at
+/// 650 / 550 / 450 nm (CDOM, particle scattering and bb / b UNVERIFIED). As engine R, G, B in
+/// water-lakes' convention: above-surface Rrs = 0.52 rrs / (1 - 1.7 rrs) (Lee et al. 2002) and
+/// k = a + bb = Kd x mu0 (0.87, Kirk 1984).
+pub const CREEK_RRS: [f32; 3] = [0.006_37, 0.012_45, 0.004_75];
+pub const CREEK_K: [f32; 3] = [0.592, 0.374, 0.731];
 pub const N_WATER: f32 = 1.333;
-/// Foam onset: local dissipation scale v^3 / d (m^2/s^3). First cut, UNMEASURED.
-pub const FOAM_ONSET: f32 = 3.0;
+/// Whitewater onset: energy dissipation rate g S U (W/kg) where gas exchange turns
+/// bubble-mediated (Ulseth et al. 2019; value UNVERIFIED against the full text).
+pub const FOAM_ONSET: f32 = 0.02;
 
 /// `RiverFrame` in shaders/river_surface.slang.
 #[repr(C)]

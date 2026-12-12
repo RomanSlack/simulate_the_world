@@ -24,6 +24,9 @@ struct RiverSegment
     float4 c; // velocity (m/s, section mean) froude reach (uint bits) slope
 };
 
+// Slope variance per axis of the short waves and boils (see river_at; UNVERIFIED).
+static const float RIVER_SHORT_WAVE_MSS = 0.001;
+
 struct RiverSample
 {
     float coverage;   // water fraction of the footprint (0..1)
@@ -32,6 +35,7 @@ struct RiverSample
     float2 velocity;  // surface velocity (plane east, north; m/s)
     float s_up;       // slope variance along the flow
     float s_cross;    // slope variance across the flow
+    float slope;      // water surface slope of the segment (m/m)
     float azimuth;    // flow direction (rad from east, counter-clockwise)
     uint body_row;    // row in the shared body table (WaterBody.kind 5)
     uint reach;
@@ -189,8 +193,14 @@ float river_coverage(float3 pos_rel_camera, float footprint_m)
 }
 
 // Coverage plus the channel state of the segment the pixel is deepest in (capsule distance,
-// as Rivers::channel_at inside the banks; outside them the nearest segment, depth 0). Slope variance: placeholder, unmeasured (water-rivers-0004 fits it):
-// total 0.004 + 0.03 Fr^2, 60 % along the flow.
+// as Rivers::channel_at inside the banks; outside them the nearest segment, depth 0).
+// Slope variance (water-rivers-0010, docs/research/creek-surface-optics.md): stationary waves
+// at l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al. 2021) with rms elevation sigma, so rms
+// slope along the flow = (sigma / D)(1 + F^2 / 3) / F^2. sigma / D = 0.025 F is a line through
+// the flume ranges (0.004 to 0.01 near F 0.3 to 0.5, Horoshenkov et al. 2013; up to 0.02 at
+// F 0.68, Dolcetti et al. 2016): UNVERIFIED for cobble beds. F clamped to the flume range
+// 0.3 to 1. Across the flow 0.75 of that (0.5 to 1, estimate), plus 0.001 per axis for
+// short waves and boils the flume probes do not resolve (UNVERIFIED).
 RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
 {
     RiverSample o = (RiverSample)0;
@@ -225,10 +235,11 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
             o.depth_m = ld;
             // lateral profile u ~ d^(2/3), normalised to hold the section discharge (lib.rs PROFILE_NORM)
             o.velocity = t * (s.c.x * pow(ld / max(depth, 1e-3), 2.0 / 3.0) / 1.117606);
-            float fr = s.c.y;
-            float sv = 0.004 + 0.03 * fr * fr;
-            o.s_up = 0.6 * sv;
-            o.s_cross = 0.4 * sv;
+            float fr = clamp(s.c.y, 0.3, 1.0);
+            float rms = 0.025 * (1.0 + fr * fr / 3.0) / fr;
+            o.s_up = rms * rms + RIVER_SHORT_WAVE_MSS;
+            o.s_cross = 0.75 * rms * rms + RIVER_SHORT_WAVE_MSS;
+            o.slope = s.c.w;
             o.azimuth = atan2(t.y, t.x);
             o.reach = asuint(s.c.z);
         }
