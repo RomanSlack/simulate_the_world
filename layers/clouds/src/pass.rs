@@ -378,6 +378,11 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         params.ms_octaves = [v[0], v[1], v[2]];
         eprintln!("clouds: ms_octaves {:?}", params.ms_octaves);
     }
+    if let Ok(v) = std::env::var("STW_CLOUDS_ORG") {
+        // clouds-0021 prototype knob (ADR 0041 A): organisation strength, GPU only
+        params.org_strength = v.trim().parse().expect("STW_CLOUDS_ORG strength");
+        eprintln!("clouds: org_strength {}", params.org_strength);
+    }
     let mut settings = CloudSettings::default();
     if let Ok(spec) = std::env::var("STW_CLOUDS_SETTINGS") {
         settings.apply_overrides(&spec);

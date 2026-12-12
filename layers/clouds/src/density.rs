@@ -109,6 +109,10 @@ pub struct CloudParams {
     /// question 12a; fine/coarse ratio 2.4 in `band_limiting_preserves_mean_extinction`), so
     /// only the Valley View profile, which never sees the coarse representation, enables them.
     pub fine_shapes: bool,
+    /// clouds-0021 (ADR 0041 A, prototype, GPU only until the CPU reference and calibration
+    /// follow): logit shift of the snapshot cover per unit of the 64/32/16 km organisation field.
+    /// 0 = off (the default; the CPU density ignores it).
+    pub org_strength: f32,
 }
 
 impl Default for CloudParams {
@@ -123,6 +127,7 @@ impl Default for CloudParams {
             ms_octave_count: 3,
             noise_periods_m: [128_000.0, 16_000.0, 12_800.0, 3_200.0],
             fine_shapes: false,
+            org_strength: 0.0,
         }
     }
 }

@@ -32,6 +32,11 @@ pub const EROSION_AMP: [f64; 3] = [0.4, 0.25, 0.15];
 /// clouds-0012 cumulus billows: wavelengths (m) and amplitude per metre of wavelength.
 pub const CU_BILLOW_LAMBDA_M: [f64; 8] = [1600.0, 800.0, 400.0, 200.0, 100.0, 50.0, 25.0, 12.5];
 pub const CU_BILLOW_AMP: f64 = 0.2;
+/// clouds-0021 (ADR 0041 A, prototype): cloud organisation between the 0.25 deg grid and the 8 km
+/// coverage octave, a zero-mean field that shifts the snapshot cover in logit space (GPU only,
+/// `CloudParams::org_strength`, off by default). Same amplitude ratio as the coverage octaves.
+pub const ORG_LAMBDA_M: [f64; 3] = [64_000.0, 32_000.0, 16_000.0];
+pub const ORG_AMP: [f64; 3] = [1.0, 0.6, 0.36];
 /// Billow amplitude of octave lambda: CU_BILLOW_AMP lambda (1600 m / lambda)^0.3, so small
 /// octaves are relatively stronger than self-similar (cauliflower detail down to ~10 m;
 /// clouds-0012 step 2).
@@ -515,6 +520,14 @@ impl CloudNoise {
 
     /// Billow octave j of layer l: an erosion transform with its frequency scaled (a separate
     /// octave with its own anchor phase on the GPU, `gpu::param_words`).
+    /// clouds-0021: organisation octave k (`ORG_LAMBDA_M`) of layer l, in coverage space: the
+    /// coverage octave k of the next layer at 1/8 of its frequency (8, 4, 2 km -> 64, 32, 16 km),
+    /// so another layer's pattern at another scale (no new seed; as `billow_octave`).
+    pub fn org_octave(&self, l: usize, k: usize) -> OctaveXf {
+        let o = &self.cover[(l + 1) % 3][k];
+        OctaveXf { inv_period_m: o.inv_period_m / 8.0, lambda_m: ORG_LAMBDA_M[k], amp: ORG_AMP[k], ..*o }
+    }
+
     pub fn billow_octave(&self, l: usize, j: usize) -> OctaveXf {
         let (o, k) = match j {
             0 => (&self.erosion[l][2], 0.125),

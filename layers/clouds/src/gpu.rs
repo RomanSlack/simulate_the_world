@@ -30,7 +30,10 @@ pub const N_COVER_OCTAVES: usize = 12;
 pub const N_EROSION_OCTAVES: usize = 9;
 /// clouds-0012 billow octaves, 8 per layer (`CloudNoise::billow_octave`).
 pub const N_BILLOW_OCTAVES: usize = 24;
-pub const PARAM_WORDS: usize = PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES) * OCTAVE_WORDS;
+/// clouds-0021 organisation octaves, 3 per layer (`CloudNoise::org_octave`), appended last.
+pub const N_ORG_OCTAVES: usize = 9;
+pub const PARAM_WORDS: usize =
+    PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES + N_ORG_OCTAVES) * OCTAVE_WORDS;
 /// Whole uint4 of the uniform parameter block of the texture backend (`CL_PARAM_VEC4` in
 /// clouds_common.slang, clouds-0011).
 pub const PARAM_VEC4: usize = PARAM_WORDS.div_ceil(4);
@@ -100,6 +103,7 @@ pub fn param_words(
         params[23 + c] = f(noise.channel_mean[c]);
     }
     params[27] = f(if p.fine_shapes { 1.0 } else { 0.0 });
+    params[28] = f(p.org_strength as f64);
     let x_cov_a = anchor / anchor.length() * R_COV;
     let mut at = PARAM_OCTAVES;
     for l in 0..N_LAYERS {
@@ -117,6 +121,12 @@ pub fn param_words(
     for l in 0..N_LAYERS {
         for j in 0..crate::noise::CU_BILLOW_LAMBDA_M.len() {
             params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(&noise.billow_octave(l, j), anchor));
+            at += OCTAVE_WORDS;
+        }
+    }
+    for l in 0..N_LAYERS {
+        for k in 0..crate::noise::ORG_LAMBDA_M.len() {
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(&noise.org_octave(l, k), x_cov_a));
             at += OCTAVE_WORDS;
         }
     }
