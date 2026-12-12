@@ -217,6 +217,15 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, LightCol l
     float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
     float3 wb = float3(1.0, cf.ms.y, cf.ms.y * cf.ms.y);
     float ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau));
+    // clouds-0012 (cf.thick.x): diffusion term for optically thick cloud, replacing octaves
+    // 1 and 2 (which lose the light diffused through the body beyond tau ~ 10). Two-stream
+    // estimate of the mean intensity inside a conservative cloud: near the lit surface
+    // J ~ (F_up + F_down) / 2 pi ~ 1.6 E / 2 pi ~ 0.25 E (reflectance 0.8 below a normally lit
+    // surface; Bohren 1987), decaying with the sun-path optical depth like the diffuse flux,
+    // 1 / (1 + 3/4 (1 - g) tau) with g = 0.85.
+    if (cf.thick.x > 0.5)
+        ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
+           + 0.25 / (1.0 + 0.1125 * tau);
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     return lc.sun_e * ms + amb;
 }
@@ -257,6 +266,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float nr = cl_pf(14u);
     float hz2 = de * de + dn_ * dn_;
     float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
+    float prev_sig = 0.0;
+    float t_prev = ta;
     for (uint i = 0u; i < n; i++)
     {
         float t0 = tmap(float(i) / float(n), ta, len, k, ek);
@@ -281,7 +292,25 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float sig = sample_sigma(c, p, h, fp, icef, hn);
         if (sig > 0.0)
         {
-            float3 li = cl_light(p, c, fp, icef, hn, lc);
+            // clouds-0012: entering a dense cloud within a long step, the visible part is the
+            // first 1 / sigma behind the surface, not the jittered sample deep inside: bisect
+            // for the surface between the previous sample and this one, light it there.
+            float3 pl = p;
+            if (cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 2.0)
+            {
+                float lo = t_prev;
+                float hi = t;
+                for (uint b = 0u; b < 4u; b++)
+                {
+                    float tm = 0.5 * (lo + hi);
+                    float qm = tm * (2.0 * r0 * du + tm);
+                    float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
+                    float im, nm;
+                    if (sample_sigma(c, dir * tm, hm, fp, im, nm) > 0.0) hi = tm; else lo = tm;
+                }
+                pl = dir * min(hi + 1.0 / sig, t);
+            }
+            float3 li = cl_light(pl, c, fp, icef, hn, lc);
             float tr = exp(-sig * dt);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -290,6 +319,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             s.T *= tr;
             if (s.T < 0.01) break;
         }
+        prev_sig = sig;
+        t_prev = t;
     }
     return s;
 }

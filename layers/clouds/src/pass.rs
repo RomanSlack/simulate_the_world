@@ -128,6 +128,9 @@ pub struct CloudSettings {
     pub clip: ClipSettings,
     /// Column refetch distance as a fraction of the ray distance (on top of `refetch_m`).
     pub refetch_frac: f32,
+    /// clouds-0012: diffusion term for optically thick cloud and the surface search on
+    /// entering it (march.slang). Off by default (Dive look unchanged) until measured there.
+    pub thick_light: bool,
 }
 
 impl Default for CloudSettings {
@@ -146,6 +149,7 @@ impl Default for CloudSettings {
             mode: MarchMode::Temporal,
             clip: ClipSettings::default(),
             refetch_frac: 0.0,
+            thick_light: false,
         }
     }
 }
@@ -216,6 +220,8 @@ pub struct CloudFrameGpu {
     /// global shell; `region`: x, y = tier radii (m), z, w = 1 where the tier has cloud.
     pub reg_shells: [[f32; 4]; 8],
     pub region: [f32; 4],
+    /// clouds-0012: x = 1 for thick-cloud lighting (`CloudSettings::thick_light`); yzw unused.
+    pub thick: [f32; 4],
 }
 
 /// Regional shell radii (clouds-0011): within `REGION_M[k]` of the camera a ray is clipped to
@@ -278,7 +284,7 @@ impl CloudSettings {
     /// RTX 4070 SUPER at the standpoint: clouds group p99 6.7 ms (default 3.2), L40S 2.75 ms
     /// (1.30).
     pub fn valley_view() -> Self {
-        let mut s = Self { far_steps: 64, sun_samples: 4, ..Self::default() };
+        let mut s = Self { far_steps: 64, sun_samples: 4, thick_light: true, ..Self::default() };
         s.clip.enabled = false;
         s
     }
@@ -300,6 +306,7 @@ impl CloudSettings {
                 "clip" => self.clip.enabled = f != 0.0,
                 "clip_q" => self.clip.max_coarsening = f as f32,
                 "clip_fine" => self.clip.fine_level = f as u32,
+                "thick" => self.thick_light = f != 0.0,
                 x => panic!("STW_CLOUDS_SETTINGS: unknown key {x:?}"),
             }
         }
@@ -417,6 +424,7 @@ impl CloudState {
             size: [mw, mh, f.width, f.height],
             reg_shells,
             region,
+            thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
         self.frames += 1;
@@ -830,7 +838,7 @@ mod tests {
 
     #[test]
     fn uniform_layout_is_std140_sized() {
-        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 23 * 16);
+        assert_eq!(std::mem::size_of::<CloudFrameGpu>(), 2 * 64 + 24 * 16);
     }
 
     #[test]
