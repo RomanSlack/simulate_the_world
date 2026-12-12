@@ -370,8 +370,22 @@ impl Lakes {
             u.grid = [g.north as f32, g.west as f32, (1.0 / g.step_deg) as f32, g.cols as f32];
             u.grid_size = [g.rows as f32, 0.0, 0.0, 0.0];
         }
-        u.wind = [f.wind10[0], f.wind10[1], 0.0, GUST_AMPLITUDE];
-        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], std::env::var("STW_LAKES_DEBUG").is_ok_and(|v| v == "1") as u32 as f32, 0.0];
+        // STW_LAKES_WIND="E,N" (m/s) overrides the caller's wind: for colour scoring
+        // (tools/colour_render.py) until real wind arrives (water-lakes-0005).
+        let w: Vec<f32> = std::env::var("STW_LAKES_WIND").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
+        let wind = if w.len() == 2 { [w[0], w[1]] } else { f.wind10 };
+        u.wind = [wind[0], wind[1], 0.0, GUST_AMPLITUDE];
+        // Debug views: STW_LAKES_DEBUG=1 water fraction in magenta; =2 the water painted as a
+        // Lambertian surface of reflectance pi x STW_LAKES_REF="R,G,B[,scale]" (Rrs, 1/sr)
+        // under the same irradiance, for scoring the render against satellite colour
+        // (tools/colour_render.py).
+        let debug: f32 = std::env::var("STW_LAKES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let refv: Vec<f32> = std::env::var("STW_LAKES_REF").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
+        let scale = refv.get(3).copied().unwrap_or(1.0);
+        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], debug, 0.0];
+        if refv.len() >= 3 {
+            u.grid_size[1..4].copy_from_slice(&[refv[0] * scale, refv[1] * scale, refv[2] * scale]);
+        }
         let s = f.sun_dir;
         u.sun = [s.x as f32, s.y as f32, s.z as f32, f.sun_vis as u32 as f32];
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));

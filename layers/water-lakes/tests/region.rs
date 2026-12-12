@@ -104,13 +104,28 @@ fn level_through_the_datum_chain() {
 
 #[test]
 fn lake_band_optics_are_physical() {
-    for set in ["gsl_open", "utah_lake_clear_natural", "alpine_tarn"] {
+    for set in ["gsl_open", "utah_lake_turbid_today", "utah_lake_clear_natural", "alpine_tarn"] {
         let (rrs, k) = band_optics(set).unwrap();
         eprintln!("{set}: Rrs {rrs:?} k {k:?}");
-        assert!(rrs[1] > 0.0 && rrs[1] < 0.05, "{set} green Rrs {rrs:?}");
+        assert!(rrs[1] > 0.0 && rrs[1] < 0.08, "{set} green Rrs {rrs:?}");
         assert!(k.iter().all(|&x| x > 0.0 && x < 20.0), "{set} k {k:?}");
-        // Red band k is at least pure water's over the band's least attenuated part
-        // (attenuation-matched over 10 m: about 0.2 /m for the clearest tarn water).
-        assert!(k[0] > 0.15, "{set} k {k:?}");
+        // Red (OLI B4, 636 to 673 nm) attenuates at least as pure water does there
+        // (Pope and Fry 1997: a_w 0.33 to 0.44 /m).
+        assert!(k[0] > 0.3, "{set} k {k:?}");
+    }
+}
+
+/// water-lakes-0009: each lake's engine colour (R, G, B = OLI B4, B3, B2 Rrs) against its
+/// measured June reference, within 25% per channel (`lakes.colour_err` target). Utah Lake:
+/// HLS June 2023 held out (9 scenes). Great Salt Lake: Landsat June at natural salinity,
+/// 2015 and 2021 (clear state; the 2022 bloom June is not met, see README).
+#[test]
+fn lake_colours_match_measured_june() {
+    for (set, reference) in [("utah_lake_turbid_today", [0.03546, 0.05418, 0.0346]), ("gsl_open", [0.00394, 0.0185, 0.01314])] {
+        let (rrs, _) = band_optics(set).unwrap();
+        for c in 0..3 {
+            let e = (rrs[c] as f64 - reference[c]).abs() / reference[c];
+            assert!(e <= 0.25, "{set} channel {c}: {} vs {} ({:.0}%)", rrs[c], reference[c], e * 100.0);
+        }
     }
 }

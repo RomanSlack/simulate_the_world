@@ -455,9 +455,9 @@ fn main() -> Result<(), String> {
         serde_json::json!({
             "id": 2, "kind": "FreshLake", "name": "Utah Lake",
             "level_m": utah_level, "monthly_anomaly_m": ([0.0f64; 12]),
-            "salinity_g_per_l": 1.0, "n_water": 1.333, "iop_set": "utah_lake_clear_natural",
+            "salinity_g_per_l": 1.0, "n_water": 1.333, "iop_set": "utah_lake_turbid_today",
             "max_depth_m": 4.0, "bed_slope": 1.0e-3,
-            "provenance": "level: flattened DEM water surface + 0.15 m (today's level, not the natural one: README Open question 6); salinity about 1 g/L UNVERIFIED; bed synthesized min(4 m, 1e-3 x shore distance)"
+            "provenance": "level: flattened DEM water surface + 0.15 m (today's level, not the natural one: README Open question 6); salinity about 1 g/L UNVERIFIED; bed synthesized min(4 m, 1e-3 x shore distance); colour: utah_lake_turbid_today fitted to HLS June (water-lakes-0009), today's turbid lake, not the reconstructed clear state (lead decision 2026-12-12)"
         }),
     ];
     for (i, tn) in tarns.iter().enumerate() {

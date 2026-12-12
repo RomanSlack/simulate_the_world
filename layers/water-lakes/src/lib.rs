@@ -304,23 +304,11 @@ impl Lakes {
 /// `iop_spectra.json` (`tools/iop_spectra.py`). Outside 400 to 720 nm the end values hold.
 pub fn band_optics(set: &str) -> Result<([f32; 3], [f32; 3]), String> {
     let j: serde_json::Value = serde_json::from_str(include_str!("../iop_spectra.json")).map_err(|e| e.to_string())?;
-    let wl: Vec<f64> = j["wavelength_nm"].as_array().ok_or("no wavelengths")?.iter().filter_map(|x| x.as_f64()).collect();
     let s = &j["sets"][set];
     let vec = |k: &str| -> Result<Vec<f64>, String> { Ok(s[k].as_array().ok_or(format!("iop set {set}: no {k}"))?.iter().filter_map(|x| x.as_f64()).collect()) };
-    let (rrs, k) = (vec("rrs")?, vec("k")?);
-    let interp = |v: &[f64], x: f64| -> f64 {
-        if x <= wl[0] {
-            return v[0];
-        }
-        if x >= wl[wl.len() - 1] {
-            return v[v.len() - 1];
-        }
-        let i = wl.partition_point(|&w| w <= x) - 1;
-        let t = (x - wl[i]) / (wl[i + 1] - wl[i]);
-        v[i] * (1.0 - t) + v[i + 1] * t
-    };
-    let e = stw_ocean::bio::solar;
-    let r = stw_ocean::bio::band_effective(|x| interp(&rrs, x), e);
-    let kk = stw_ocean::bio::band_attenuation(|x| interp(&k, x), e, stw_ocean::bio::LUT_K_PATH_M);
-    Ok((r.map(|x| x as f32), kk.map(|x| x as f32)))
+    // water-lakes-0009: OLI-band values as R, G, B (B4, B3, B2), the convention of terrain's
+    // measured albedo (ADR 0016), precomputed by tools/iop_spectra.py.
+    let (rrs, k) = (vec("rrs_rgb_oli")?, vec("k_rgb_oli")?);
+    let three = |v: Vec<f64>| -> Result<[f32; 3], String> { Ok(<[f64; 3]>::try_from(v).map_err(|_| format!("iop set {set}: not 3 channels"))?.map(|x| x as f32)) };
+    Ok((three(rrs)?, three(k)?))
 }

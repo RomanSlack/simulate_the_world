@@ -29,9 +29,9 @@ struct LakeFrame
     float4 region;          // (north deg, west deg, texels per deg, texel N-S size m)
     float4 region_size;     // (cols, rows, coverage mips, shore unit m)
     float4 grid;            // level grid: (north deg, west deg, cells per deg, cols)
-    float4 grid_size;       // (rows, 0, 0, 0)
+    float4 grid_size;       // (rows, debug 2 reference Rrs R, G, B)
     float4 wind;            // (east m/s, north m/s, surfactant, gust amplitude)
-    float4 fine;            // (footprint m where the per-pixel test is full, where coverage is full, 1 = debug, 0)
+    float4 fine;            // (footprint m where the per-pixel test is full, where coverage is full, debug view 0/1/2, 0)
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
 };
 
@@ -206,7 +206,9 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 rrs = water_upwelling_rrs(us, max(depth, 0.01), b.bed.yzw, max(cs_w, 0.05), max(cv_w, 0.05));
     float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
     float3 rad = glint * e_sun + f * l_sky + (1.0 - f) * rrs * e_d;
+    if (lf.fine.z > 1.5)
+        return float4(lf.grid_size.yzw * e_d * lf.anchor_e.w, a); // STW_LAKES_DEBUG=2: measured reflectance, Lambertian
     if (lf.fine.z > 0.5)
-        return float4(float3(1.0, 0.0, 1.0) * 1e3 * lf.anchor_e.w, a); // STW_LAKES_DEBUG: water fraction in magenta
+        return float4(float3(1.0, 0.0, 1.0) * 1e3 * lf.anchor_e.w, a); // STW_LAKES_DEBUG=1: water fraction in magenta
     return float4(rad * lf.anchor_e.w, a);
 }
