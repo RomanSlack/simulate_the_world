@@ -53,4 +53,5 @@
   - Terrain refinement does not change channel heights measurably: the share of channel points with terrain more than 0.05 m above the water is 29.5% at the data level and 29.5% at data + 6.
   - The excess comes from the lidar data (21% of lidar-snapped centreline points, p95 0.41 m) and from coarse levels filling the trough (level 18 median +2.1 m).
   - Proposed amendment: point 1 becomes "terrain unchanged; `water-rivers` draws over terrain within a tolerance that follows terrain's level, and plants are kept out of the channel by placement (point 2)". The refinement clamp is dropped, which also removes the generation-budget risk listed under "How we would know we were wrong".
+- **2026-12-12, lead decision on point 1:** accepted as revised above. Terrain is unchanged. `water-rivers` draws within a tolerance that depends on terrain's level. Plants are kept out of the channel by placement (point 2, grass-0003). Carving is rejected unless rock showing through the water appears at B4.
 
