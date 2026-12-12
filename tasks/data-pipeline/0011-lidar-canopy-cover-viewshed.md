@@ -2,10 +2,10 @@
 id: data-pipeline-0011
 layer: data-pipeline
 title: Per-cell lidar canopy product (tree cover, shrub, bare share) over the Valley View viewshed from 3DEP point clouds
-status: open
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-forest1
+branch: trees-conifer/0024-stand-on-rock
+claimed_at: 2026-12-12
 depends: [geology-0001, trees-conifer-0024]
 metric: class 1 bare share and tree cover per geology level-18 cell vs lidar (residual); vv014 face crown fraction vs photo
 ---
@@ -39,3 +39,12 @@ A single calibration from window 1 (f + 0.167, cover x 1.385) misses window 2 by
 - Product over the viewshed's class 1 cells (and optionally every stand cell), written under `$STW_DATA` with an index (cell -> tree, shrub, bare, point count, epoch flag), never in git.
 - The two windows above reproduced.
 - Budget: pod time is limited; estimate cost from the window timings (window 1: 0.36 km2, 7.1 M points) before running.
+
+## Result (2026-12-12, forest1, lead's go: Olympus massif, rock-bearing cells, cap 2 pod hours)
+
+- Run: `/workspace/lidar_canopy.py` on the pod; box lat 40.615 to 40.685, lon -111.815 to -111.735; 49 tiles of 1 km (UTM 12N), 21,467 EPT nodes, 32 fetch threads, about 1 min per tile, 33 min total. Saved per tile (resumable).
+- Output: `$STW_DATA/derived/geology/lidar_canopy/v1/` on the pod: `cells.npz` (columns in `index.json`: j, i, lat, lon, class1, f_sma, cliff, tree, shrub, bare, tree_unfiltered, coverage, ground_dev_max_m, ground_dev_gt1m_share, dtm_epoch, tile_offset_m; plus valid, flag_epoch_mix), `index.json`, `tiles/`.
+- 20,540 rock-bearing cells, 12,680 valid (coverage > 0.5; the rest lie outside the 2013 point cloud). DTM epoch: 2013 for 5,028 cells, 2023 for 7,652. flag_epoch_mix: 650 cells (5%).
+- Class 1 (4,980 cells): f_sma 0.417, bare 0.601, tree 0.258, shrub 0.141 (per-cell rms of bare - f 0.275). Other rock cells (7,700): tree 0.294, shrub 0.155, bare 0.551 (their f_sma 0.06 is a rock share from NDVI and cliff, not comparable with bare, which counts grass and soil).
+- Windows reproduced: west 325 cells f 0.499 bare 0.667 tree 0.234 shrub 0.099; east 54 cells bare 0.628 tree 0.265 shrub 0.108 (within 0.004 of the window runs).
+- Handed to rock1 (ADR 0025 decision 7, drafted at e7a10d3 on geology/0001-rock-exposure): C18.cover, class 1 f = bare where measured.
