@@ -2,7 +2,7 @@
 id: terrain-0016
 layer: terrain
 title: "Seasonal land albedo: a June composite so the Valley View mountains are green, not fall tan"
-status: review
+status: done
 owner: claude-agent-colour2
 branch: terrain/0016-summer-albedo
 claimed_at: 2026-12-11

@@ -2,7 +2,7 @@
 id: ecology-0009
 layer: ecology
 title: "Distrust LANDFIRE BpS under the city where it falls outside its natural envelope (Gambel oak on the valley floor)"
-status: review
+status: done
 owner: claude-agent-ecology4
 branch: ecology/0009-bps-under-city
 claimed_at: 2026-12-11
