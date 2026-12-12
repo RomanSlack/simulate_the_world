@@ -26,9 +26,11 @@ static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
 static const uint FORM_STRIDE = 8u; // float4 rows per community (src/pass.rs FORM_STRIDE)
-// Leaf-off canopy (ADR 0038 point 4): stems and twigs cover about 0.1 to 0.2 where the June
-// canopy is closed (forest1, 2026-12-12; an estimate, not measured), at a grey-brown bark
-// reflectance (also an estimate; aspen bark is paler).
+// Leaf-off canopy (ADR 0038 point 4): stems and twigs keep LEAF_OFF_COVER of the June cover
+// (UNVERIFIED: forest1's estimate; published leafless-aspen woody gap fractions of 0.6 to 0.8
+// imply 0.2 to 0.4). Test: the 2013 to 2014 Wasatch lidar was flown leaf-off (WSI project
+// plan), so its CHM cover over aspen and maple against the June cover gives the ratio. Bark
+// reflectance grey-brown, also an estimate (aspen bark is paler).
 static const float LEAF_OFF_COVER = 0.2;
 static const float3 LEAF_OFF_BARK = float3(0.15, 0.13, 0.11);
 
@@ -532,15 +534,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                 }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
-                // Leaf-off (ADR 0038 point 4): a deciduous canopy keeps LEAF_OFF_COVER of its
-                // June cover as stems and branches, bark-coloured and opaque.
+                // deciduous shares (leaf-off below, after the June solve)
                 float dec0 = forms[id0 * FORM_STRIDE + 7u].z;
                 float dec1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 7u].z : dec0;
-                if (F.refl.y > 0.5)
-                {
-                    m0 *= 1.0 - dec0 * (1.0 - LEAF_OFF_COVER);
-                    m1 *= 1.0 - dec1 * (1.0 - LEAF_OFF_COVER);
-                }
                 bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
                 // shrub thicket share of the pixel's stand (no explicit crowns there)
                 float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
@@ -554,12 +550,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
                     float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
                     float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
-                    if (F.refl.y > 0.5)
-                    {
-                        float dec = lerp(dec0, dec1, t1);
-                        rho_c = lerp(rho_c, LEAF_OFF_BARK, dec);
-                        tau_c *= 1.0 - dec;
-                    }
                     float near_flag = lerp(c0.w, c1.w, t1);
                     // Communities the near conifer instances draw keep their ground at every
                     // distance (ADR 0026 decision 4); their crowns hand over below.
@@ -751,6 +741,23 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     tau_c *= kv;
                     lin *= kv;
 
+                    // Leaf-off (ADR 0038 point 4): solved and pinned above on the June canopy (the
+                    // albedo is June's); the deciduous share then keeps LEAF_OFF_COVER of its
+                    // cover as bare stems at bark reflectance (not scaled by the June pins),
+                    // opaque. The solved ground stays.
+                    float dec = lerp(dec0, dec1, t1);
+                    if (F.refl.y > 0.5 && dec > 0.0)
+                    {
+                        c_in *= 1.0 - dec * (1.0 - LEAF_OFF_COVER);
+                        c_s = surface_cover(c_in, dot(n, up));
+                        fr = stand_fractions(c_s, form, v, l, n, up);
+                        rho_c = lerp(rho_c, LEAF_OFF_BARK, dec);
+                        tau_c *= 1.0 - dec;
+                        tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                        tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
+                        lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
+                    }
+
                     // Snow (ADR 0038): solved and pinned snow-free above (the June albedo); the
                     // snow then covers every ground term by its cover r before canopy hiding (the
                     // crowns here do the hiding) and loads the crowns' upward share, about half
@@ -761,6 +768,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float4 sg = snow_ground.Load(int3(px, 0));
                         float r_s = saturate(sg.r);
                         float k_load = 0.5 * saturate(sg.a);
+                        // Class 1 (crowns over rock, drawn through the resolve's rock composite): the
+                        // resolve already puts snow_ice.surface on the rock, so the stand's ground
+                        // keeps the rock (only the crowns take the load); else snow twice.
+                        bool cls1 = on_rock && uint(F.dbg.x) == 0u && w * rock > 0.999 && F.rock.y < 0.5;
+                        if (cls1)
+                            r_s = 0.0;
                         if (r_s > 0.0 || k_load > 0.0)
                         {
                             float3 a_s = float3(sg.g, sg.g, sg.g);
