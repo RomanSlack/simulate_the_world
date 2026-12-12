@@ -35,7 +35,7 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
 
 ## Budgets
 
-- GPU (L40S, p50, shared lock, not timing runs, 2026-12-12): `geology.rock` 0.068 ms and `geology.rock_material` 0.123 ms at vv014 (1920 x 1285); 0.059 and 0.191 ms at the west-face stand (1920 x 1080). Proposed slice 0.15 ms on the reference machine (ADR 0025), about 0.075 ms on the L40S at ADR 0017's measured ratio of about 2: still over, so `--rock` stays opt-in. The split of the slice between placement and the rock material is with the lead.
+- GPU (L40S, p50, shared lock, not timing runs, 2026-12-12): `geology.rock` 0.068 ms and `geology.rock_material` 0.123 ms at vv014 (1920 x 1285); 0.059 and 0.191 ms at the west-face stand (1920 x 1080). Lines on the 4070 SUPER (lead 2026-12-12; measured ratio to the L40S about 1.5): placement 0.15 ms (ADR 0025), rock material 0.20 ms (ADR 0017 amendment 1, proposed, until the page bake, materials-0008). vv014: about 0.10 and 0.18, inside. West-face stand: material about 0.29, over until the bake. Timing groups `geology` and `geology.material`.
 - VRAM: field 15 MB (level 18 box, 1920 x 1920 cells x 4 B, plus coarser levels).
 - Disk: 16 MB per field version.
 
