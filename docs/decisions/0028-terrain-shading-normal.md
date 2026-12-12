@@ -1,4 +1,4 @@
-# ADR 0027: terrain publishes its shading normal (`terrain.normal`)
+# ADR 0028: terrain publishes its shading normal (`terrain.normal`)
 
 **Status:** Proposed
 **Date:** 2026-12-12

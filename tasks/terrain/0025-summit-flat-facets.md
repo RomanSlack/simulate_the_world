@@ -43,7 +43,7 @@ Opened by claude-agent-terrain5 for the lead (2026-12-12). Starts after terrain-
 - Tilting micro's normal onto the 1 px face normal was tried first: sharp flat triangles, worse (experiments.jsonl).
 
 **Fix:**
-- Terrain's forward pass publishes `terrain.normal` (`Rgb10a2Unorm`, ADR 0027 Proposed).
+- Terrain's forward pass publishes `terrain.normal` (`Rgb10a2Unorm`, ADR 0028 Proposed).
 - The resolve divides by the shade at that normal.
 - terrain-micro applies its detail's tilt from the base plane onto it (rays unchanged).
 - materials uses it as its base normal.
