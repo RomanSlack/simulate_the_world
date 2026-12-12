@@ -307,6 +307,20 @@ impl Run {
                 doy.map_or("default".to_string(), |d| d.to_string())
             );
         }
+        // clouds-0012: the Valley View profile (--stand or --clouds-profile valley-view) uses the
+        // boundary-layer cumulus snapshot of the world hour (pipeline/clouds/bl_cumulus.py)
+        // when it exists under $STW_DATA, unless --clouds-snapshot names one.
+        let valley_clouds = args.stand.is_some() || std::env::args().skip_while(|a| a != "--clouds-profile").nth(1).is_some_and(|p| p == "valley-view");
+        let clouds_snapshot = args.clouds_snapshot.clone().or_else(|| {
+            let (y, mo, d, h, _, _) = args.utc?;
+            let id = format!("era5-{y:04}-{mo:02}-{d:02}T{h:02}-blcu");
+            let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+            let found = data.join(format!("derived/clouds/snapshots/{id}.stwc")).exists();
+            if valley_clouds && args.clouds && !found {
+                eprintln!("stw: no {id} under $STW_DATA (pipeline/clouds/bl_cumulus.py); default clouds snapshot");
+            }
+            (valley_clouds && found).then_some(id)
+        });
         let desc = EngineDesc {
             width: args.size.0,
             height: args.size.1,
@@ -316,7 +330,7 @@ impl Run {
             timing: if args.per_pass { TimingMode::PerPass } else { TimingMode::Groups },
             page_uploads: args.page_uploads,
             clouds: args.clouds,
-            clouds_snapshot: args.clouds_snapshot.clone(),
+            clouds_snapshot,
             albedo: args.albedo,
             micro: args.micro,
             snow: args.snow.then(|| {

@@ -306,7 +306,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             // clouds-0012: entering a dense cloud within a long step, the visible part is the
             // first 1 / sigma behind the surface, not the jittered sample deep inside: bisect
             // for the surface between the previous sample and this one, light it there.
-            float3 pl = p;
+            bool refined = false;
             if (cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 2.0)
             {
                 float lo = t_prev;
@@ -319,15 +319,59 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                     float im, nm;
                     if (sample_sigma(c, dir * tm, hm, fp, im, nm) > 0.0) hi = tm; else lo = tm;
                 }
-                pl = dir * min(hi + 1.0 / sig, t);
+                // Resolve the skin behind the surface with short steps (the idea of Schneider
+                // 2023, Nubis Cubed: fine steps inside the cloud shell, long ones outside):
+                // 6 m (or 2 footprints) doubling, at most 6, so thin sunlit edges get their
+                // true opacity (a thin silver rim, crisp billows) instead of one long opaque
+                // step. Whatever of [t0, t1] is left is integrated with the step's sample.
+                refined = true;
+                float tt = lo;
+                float ls = max(6.0, 2.0 * fp);
+                for (uint kk = 0u; kk < 6u; kk++)
+                {
+                    if (tt < t1 && s.T >= 0.01)
+                    {
+                        float l2 = min(ls, t1 - tt);
+                        float tm = tt + 0.5 * l2;
+                        float qm = tm * (2.0 * r0 * du + tm);
+                        float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
+                        float im, nm;
+                        float sm = sample_sigma(c, dir * tm, hm, fp, im, nm);
+                        if (sm > 0.0)
+                        {
+                            float3 lm = cl_light(dir * tm, c, fp, im, nm, sm, lc);
+                            float trm = exp(-sm * l2);
+                            float wm = s.T * (1.0 - trm);
+                            s.L += lm * wm;
+                            s.dsum += tm * wm;
+                            s.wsum += wm;
+                            s.T *= trm;
+                        }
+                        tt += l2;
+                        ls *= 2.0;
+                    }
+                }
+                if (tt < t1 && s.T >= 0.01)
+                {
+                    float3 li = cl_light(p, c, fp, icef, hn, sig, lc);
+                    float tr = exp(-sig * (t1 - tt));
+                    float w = s.T * (1.0 - tr);
+                    s.L += li * w;
+                    s.dsum += t * w;
+                    s.wsum += w;
+                    s.T *= tr;
+                }
             }
-            float3 li = cl_light(pl, c, fp, icef, hn, sig, lc);
-            float tr = exp(-sig * dt);
-            float w = s.T * (1.0 - tr);
-            s.L += li * w;
-            s.dsum += t * w;
-            s.wsum += w;
-            s.T *= tr;
+            if (!refined)
+            {
+                float3 li = cl_light(p, c, fp, icef, hn, sig, lc);
+                float tr = exp(-sig * dt);
+                float w = s.T * (1.0 - tr);
+                s.L += li * w;
+                s.dsum += t * w;
+                s.wsum += w;
+                s.T *= tr;
+            }
             if (s.T < 0.01) break;
         }
         prev_sig = sig;
