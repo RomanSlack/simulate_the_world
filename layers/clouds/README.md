@@ -241,6 +241,12 @@ These sources were read on 2026-12-11; slide-only decks are marked. Defects: (a)
 
 No source treats (b) physically: at albedo about 1 the cloud takes the illuminant colour, so (b) was the camera white balance (atmosphere-0014). For (e), no published method exists. The proposal is to calibrate mean transmittance, not mean extinction, per cover and footprint, offline.
 
+## CPU/GPU tolerance of the fine shapes (clouds-0012; lead decision 2026-12-11)
+
+With `CloudParams::fine_shapes`, the GPU density may differ from the f64 CPU reference by up to 3% of the maximum extinction (`tests/gpu_density.rs`). The default path stays at 1%. This is a continuous value (rule 3). Discrete decisions are unchanged and bit-identical, because which snapshot cells hold cloud comes from the snapshot and the integer-hashed noise tables.
+
+Measured worst case (L40S): 1.26% of the maximum at footprints below 100 m, at 1 or 2 points of 200,000. The cause is f32 placement of the column point: R_COV x 6e-8 is about 0.4 m. The cumulus edge distance s inherits that error, and the 8 m edge ramp turns it into a few percent of density. In the image this is a shift of the cloud surface by at most 0.4 m. At the nearest cloud from the Valley View standpoint (base 4.3 km above the eye), a full-resolution pixel is 2.8 m (fov 40 deg, 1080 rows), so the shift is 0.14 pixel.
+
 ## Integration note for `apps/stw` (clouds-0006)
 
 The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does not edit it. What the app needs:
