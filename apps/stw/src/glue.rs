@@ -180,6 +180,7 @@ pub struct SurfaceResolve {
 }
 
 impl SurfaceResolve {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
