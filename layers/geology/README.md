@@ -77,3 +77,10 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - The resolve's rock unmix and rock shading divide by a shade at that same normal, because terrain shaded `surface_ldr` with it.
   - vv014 `--rock`: rock 24.5% (24.3 before), rock L 67.8 (68.1), p95/p5 26.2 (26.4). The rest of the frame changes with main's own merges.
   - Owner view, default and full flags: the branch differs from main by less than main differs from itself between two runs. Default: mean 0.004 vs 0.006 DN. Full: 0.133 vs 0.134 against one main run and 0.003 against the other. Max 2 DN default. Byte identity is not possible because main is not run-to-run deterministic (1.7% of pixels default, 35% full, L40S).
+- 2026-12-12 (claude-agent-rock1): `qz_niche` (ADR 0029) for crowns on rock (the lead after 1102: crowns on the face read as an even scatter).
+  - The Slang include is `shaders/rock_niche_frame.slang` plus `rock_niche.slang`. The f64 twin is `src/niche.rs` (`niche_frame`, `qz_niche`, `niche_mean`).
+  - niche = b + (1 - b) x the share of the nearest open crack inside a 3.5 m root zone. These are the material's cracks: `qz_crack_terms` is now one function shared by the material and the niche.
+  - The mean is the per-orientation expectation. The per-set hit means are measured: 0.994 and 1.010 x root / spacing. The floor of 0.4 keeps niche / mean at most 2.5.
+  - `niche_mean_holds` (200,000 points per face, A and B faces): mean ratio 1.0000. `niche_gpu_matches_twin` (4,096 points, L40S): max |niche difference| 0.0003.
+  - Found while writing the twin: hashed crack, bed, package and block indices came from phases reduced at the camera, so a point's pattern jumped when the camera crossed a 96 to 224 m reduction boundary. Every hashed index is now taken modulo its cells per period (`qz_wrap`).
+  - vv014 `--rock` is unchanged: rock 24.5%, L 67.7, p95/p5 26.0 (26.2). geology p50 0.273 ms (L40S, shared lock, not a timing run).
