@@ -66,8 +66,14 @@ const TERRAIN_SUN_TINT: [f64; 3] = [1.0, 0.96, 0.90];
 /// measured albedo (snow and salt flats reach 0.6 to 0.9; the neutral stand-in was 0.30).
 const TERRAIN_ALBEDO_MAX: f64 = 1.0;
 /// Below this sun elevation the direct sun fades out (the sun's disc is not modelled;
-/// sky light from `atmosphere.sky_sh9` carries on through twilight).
-const SUN_FADE_DEG: (f64, f64) = (-6.0, 2.0);
+/// sky light from `atmosphere.sky_sh9` carries on through twilight). Geometric elevation at
+/// the camera's nadir, one value for the frame: on the valley floor the upper limb sets at
+/// about -0.83 deg (0.57 deg refraction plus the 0.27 deg radius), on peaks 2 km higher at
+/// about -2.3 deg, so the fade ends at -2 deg to keep the last alpenglow (time-slider-0001,
+/// gallery 1437; it was -6 to 2 deg, which left shadow-casting sun on the valley floor
+/// through civil twilight, 20 to 50x the measured twilight illuminance). A per-pixel fade by
+/// the shaded point's height is the real fix.
+const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
 ///
@@ -1284,6 +1290,11 @@ impl Engine {
                 frame_dt_s: dt_s,
                 reset,
             };
+            // time-slider-0001: per-frame clipmap state (last plan) for the cloud hand-off audit
+            if let (Some(_), Some(cm)) = (std::env::var_os("STW_CLOUD_STATS"), &st.clipmap) {
+                let s = cm.planner.stats;
+                eprintln!("stw: cloudstats {} {} {} {} {}", cs.frame_index, s.valid_mask, s.enabled_mask, s.reanchored as u8, s.texels);
+            }
         }
 
         // Observer.

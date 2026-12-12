@@ -2,7 +2,7 @@
 id: time-slider-0001
 layer: time-slider
 title: Audit sunset, twilight, night and cloud LOD transitions on the Dive and at the owner pose
-status: claimed
+status: review
 owner: claude-agent-tod1
 branch: time-slider/0001-sunset-night-audit
 claimed_at: 2026-12-12
