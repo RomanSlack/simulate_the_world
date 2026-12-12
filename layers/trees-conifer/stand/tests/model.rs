@@ -217,6 +217,25 @@ fn aspect_term_averages_to_zero_over_aspects() {
     assert_eq!(aspect_insolation(UP, south, lat), 0.0);
 }
 
+#[test]
+fn within_cell_aspect_is_zero_mean_on_a_north_face() {
+    // A 30 degree north face (the cell's plane) carrying ribs: facets tilted +-15 degrees east
+    // and west of it. The whole-face term is strongly negative (denser stands); the within-cell
+    // term averages to zero over the ribs and is zero on the plain face (rule 4: the 30 m June
+    // albedo already shows the face's density).
+    let south = -Vec3::Y;
+    let lat = 40.7f32.to_radians();
+    let n30 = dir(30.0, 0.0);
+    assert!(aspect_insolation(n30, south, lat) < -0.4);
+    assert_eq!(aspect_within(n30, n30, south, lat), 0.0);
+    let ribs: Vec<f32> = [-15.0f32, 15.0].iter().map(|da| aspect_within(dir(30.0, *da), n30, south, lat)).collect();
+    // Second order only: unit rib normals average to (1 - cos 15) shorter than the plane's,
+    // 3% of the whole-face term.
+    let mean = ribs.iter().sum::<f32>() / 2.0;
+    assert!(mean.abs() < 0.02, "{mean}");
+    assert!(ribs[0].abs() < 0.02 && ribs[1].abs() < 0.02, "{ribs:?}");
+}
+
 /// June medians from terrain-0017's table (`$STW_DATA/derived/terrain/albedo/v3-june/index.json`,
 /// `metrics.community_june_hls`): Gambel oak shrubland (2), patchy oak (8), bigtooth maple (3),
 /// mesic mixed conifer (7).

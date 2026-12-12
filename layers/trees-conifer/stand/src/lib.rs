@@ -135,6 +135,12 @@ pub const TOPO_INSOLATION: f32 = 3.0;
 pub fn aspect_insolation(n: Vec3, south: Vec3, lat_rad: f32) -> f32 {
     lat_rad.clamp(-1.4, 1.4).tan() * n.dot(south)
 }
+/// The aspect term within a 30 m cell: normal `n` against the cell's plane `n30`. Used where
+/// the measured June cover sets the stand, whose 30 m albedo already carries the cell's aspect
+/// (rule 4); zero mean over the cell when `n30` is the cell's mean normal.
+pub fn aspect_within(n: Vec3, n30: Vec3, south: Vec3, lat_rad: f32) -> f32 {
+    aspect_insolation(n, south, lat_rad) - aspect_insolation(n30, south, lat_rad)
+}
 /// Ground spacing (m) of the concavity measure (gullies and draws a few crowns wide); 3 m of
 /// depth below the neighbours' mean counts as one noise standard deviation (first cut).
 pub const TOPO_SPACING_M: f32 = 30.0;
