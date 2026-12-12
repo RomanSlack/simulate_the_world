@@ -36,14 +36,15 @@ use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
-use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, Observer, ViewParams};
+use stw_camera_optics::eye::EyeState;
+use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, EyeObserver, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
-use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
+use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData, moon_irradiance_interim};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
 use stw_core_coords::{CameraState as CoreCamera, view_proj_rte_f64};
 use stw_flight_camera::CameraState;
 use stw_lighting_gi::resources::LIGHT_HORIZON_PAGES;
-use stw_lighting_gi::sun::{SunDebugTerm, SunDesc, SunFrame, key_body};
+use stw_lighting_gi::sun::{CloudMapping, SunDebugTerm, SunDesc, SunFrame, key_body};
 use stw_lighting_gi::{self as lighting_gi, LightingDesc, LightingMode};
 use stw_planet_shape::{ecef_to_geodetic, normal_from_geodetic};
 use stw_render_core::{FrameGraph, FrameReport, FrameTimings, GpuContext, TimingMode, vis};
@@ -74,6 +75,29 @@ const TERRAIN_ALBEDO_MAX: f64 = 1.0;
 /// through civil twilight, 20 to 50x the measured twilight illuminance). A per-pixel fade by
 /// the shaded point's height is the real fix.
 const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
+
+/// Neutral night floor, W m^-2 per channel (green as lux / 683): starlight and airglow on a
+/// moonless clear night, 0.002 lx (Schlyter, "Radiometry and photometry in astronomy",
+/// as tabulated in Wikipedia "Lux"). Added to the sky light on the ground and to the white
+/// balance's reference light; the sky dome itself does not draw it yet.
+const NIGHT_FLOOR: f64 = 0.002 / 683.0;
+
+/// Horizontal illuminance (lx) of the twilight sky by sun elevation (deg): this engine's own
+/// measurements at the owner pose (time-slider-0001, after the fade fix; -9.5 deg from the
+/// night audit), log-linear between them and extrapolated beyond. Only used to decide when
+/// the Moon outshines the twilight (`Engine::moonlight`).
+const TWILIGHT_LX: [(f64, f64); 5] = [(-9.5, 0.045), (-5.1, 14.0), (-3.6, 70.0), (-2.0, 271.0), (-0.4, 1300.0)];
+
+fn twilight_lx(el_deg: f64) -> f64 {
+    let t = &TWILIGHT_LX;
+    let k = (1..t.len()).find(|&k| el_deg < t[k].0).unwrap_or(t.len() - 1);
+    let (a, b) = (t[k - 1], t[k]);
+    let f = (el_deg - a.0) / (b.0 - a.0);
+    10f64.powf(a.1.log10() + f * (b.1.log10() - a.1.log10()))
+}
+
+/// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
+type SunCache = (DVec3, DVec3, [f64; 3], f64, [f32; 3], [[f32; 4]; glue::SUN_H_N]);
 
 /// How terrain's 8-bit forward shade is set up and turned back into radiance.
 ///
@@ -124,6 +148,9 @@ pub struct EngineDesc {
     pub clouds: bool,
     /// Weather snapshot id for `clouds` (default era5-2012-06-25T18; clouds-0012).
     pub clouds_snapshot: Option<String>,
+    /// That snapshot already read and calibrated on a worker thread (`load_cloud_snapshot`,
+    /// time-slider-0004): the engine only uploads it.
+    pub clouds_preloaded: Option<Arc<stw_clouds::Snapshot>>,
     /// Terrain's measured land albedo (terrain-0011); off keeps the neutral grey stand-in.
     pub albedo: bool,
     /// Ground detail (terrain-micro-0003): talus grains on the terrain, off by default.
@@ -144,6 +171,9 @@ pub struct EngineDesc {
     /// Mountain forests as the stand shader (trees-conifer-0015, `--forest`): ecology's
     /// community field (`$STW_FOREST_FIELD`, default the `wasatch` crop of ecology's field).
     pub forest: bool,
+    /// Shrub thickets and sagebrush (shrubs-0002, `--shrubs`): `shrubs.surface` from the lidar
+    /// cover grid (`$STW_SHRUBS_COVER`) and ecology's field (as `--forest`'s).
+    pub shrubs: bool,
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
@@ -223,6 +253,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
         "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
+        "shrubs" => (3.13, "shrubs README: ADR 0017 shrubs T 0.75 ms at B2 x 4.17 (Valley View profile, ADR 0019)"),
         "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
         "grass" => (2.75, "ADR 0017: grass cap when it fills the view (x 4.17 in the Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
@@ -263,7 +294,27 @@ pub fn meter(hist: &[u32]) -> Option<f64> {
 /// Auto exposure through camera-optics' camera observer: the GPU meter histogram
 /// (absolute luminance) arrives a few frames late; `meter` reads it and drives an
 /// aperture-priority handheld program, smoothed in log space.
+/// Who looks at the scene (time-slider-0003, lead decision 2026-12-12): `Auto` is the camera
+/// while it can expose the scene and a dark-adapting human eye once the camera runs out of
+/// exposure (night); `Camera` keeps the camera (with `--shutter-max S` a tripod long
+/// exposure); `Eye` is the eye always.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObserverMode {
+    Auto,
+    Camera,
+    Eye,
+}
+
 pub struct Exposure {
+    pub observer_mode: ObserverMode,
+    /// The eye's adaptation state (camera-optics `EyeState`), stepped every frame so a
+    /// switch to the eye finds it adapted.
+    pub eye: EyeState,
+    /// Set the eye to the steady state of the next metered scene (startup and clock jumps:
+    /// the observer has been standing there, not walking in from daylight).
+    pub eye_reset: bool,
+    /// True while the eye is the observer.
+    pub eye_active: bool,
     pub program: ExposureProgram,
     pub metered: f64,
     log_l: f64,
@@ -296,6 +347,12 @@ impl Exposure {
         let program = ExposureProgram::handheld();
         let settings = program.settings_for(start_luminance);
         Self {
+            // Auto becomes the default once the eye's twilight and night look are tuned and
+            // the night has a light floor (time-slider-0003, celestial-0006); `--observer auto`.
+            observer_mode: ObserverMode::Camera,
+            eye: EyeState::steady(start_luminance),
+            eye_reset: true,
+            eye_active: false,
             program,
             metered: start_luminance,
             log_l: start_luminance.ln(),
@@ -320,6 +377,27 @@ impl Exposure {
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
+        if self.eye_reset && hist.is_some() {
+            self.eye = EyeState::steady(self.metered);
+            self.eye_reset = false;
+        } else {
+            self.eye.step(self.metered, dt_s.max(0.0));
+        }
+        // Auto: the eye takes over below the luminance where the program runs out of
+        // shutter and ISO (0.47 cd/m^2 handheld; lower with a tripod `--shutter-max`), back
+        // to the camera above twice that.
+        let p = &self.program;
+        let floor = p.f_number * p.f_number * stw_camera_optics::exposure::METER_K / (p.shutter_max_s * p.iso_max);
+        let l = self.log_l.exp();
+        self.eye_active = match self.observer_mode {
+            ObserverMode::Eye => true,
+            ObserverMode::Camera => false,
+            ObserverMode::Auto => self.fixed.is_none() && if self.eye_active { l < 2.0 * floor } else { l < floor },
+        };
+        if self.eye_active {
+            self.observer = Observer::Eye(EyeObserver::new(self.eye));
+            return;
+        }
         let white_balance = if self.awb { self.white_balance } else { [1.0; 3] };
         self.observer =
             Observer::Camera(CameraObserver {
@@ -396,6 +474,8 @@ impl Stats {
 #[derive(Clone, Debug, Default)]
 pub struct FrameInfo {
     pub report: FrameReport,
+    /// The Moon is the light this frame (time-slider-0005).
+    pub moon_key: bool,
     /// What `prepare_gpu` did on the CPU this frame.
     pub terrain: GpuFrame,
     /// Latest GPU selection counters (they arrive 1 to 3 frames late).
@@ -478,6 +558,15 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     cloud_time_s: f64,
+    /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
+    pub clock_rate: f64,
+    /// The Moon as the light (time-slider-0005): when its light on the ground beats the
+    /// twilight sky, the atmosphere, sky light, clouds, water and direct light all take the
+    /// Moon's direction and irradiance instead of the Sun's (celestial's interim Moon
+    /// photometry, Allen 2000 phase law). `--no-moonlight` keeps the Sun.
+    pub moonlight: bool,
+    /// True while the Moon is the light (decided every 30 frames, with 2x hysteresis).
+    pub moon_key: bool,
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
@@ -505,10 +594,14 @@ pub struct Engine {
     rivers_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
+    /// shrubs-0002 shrub pass when `--shrubs`.
+    pub shrubs: Option<stw_shrubs::Shrubs>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
-    sun_cache: Option<(DVec3, DVec3, [f64; 3], f64)>,
+    sun_cache: Option<SunCache>,
+    /// atmosphere-0017: terrain and rock lit by the sun at their own height (STW_SUN_HEIGHT=0: off)
+    sun_height: bool,
     /// Regional ground albedo for the atmosphere (ADR 0016): (nadir normal, radius m, rgb).
     albedo_cache: Option<(DVec3, f64, [f32; 3])>,
     albedo_on: bool,
@@ -733,7 +826,7 @@ impl Engine {
             Some(utc) => {
                 let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
                 eprintln!("stw: snow field {} ({off:+} min from the world date)", field.key);
-                let s = SnowIce::new(gpu, &mut graph, w, h, field);
+                let s = SnowIce::new(gpu, &mut graph, w, h, field, grass.is_some());
                 graph.set_timing_group(stw_snow_ice::PASS_NAME, "snow_ice");
                 Some(s)
             }
@@ -768,17 +861,38 @@ impl Engine {
         } else {
             None
         };
+        // Shrubs (shrubs-0002): after geology, before the stand; the resolve mixes
+        // `shrubs.surface` over the rest before the stand's.
+        let shrubs = if d.shrubs {
+            let field = forest_field.clone().map(Ok).unwrap_or_else(|| stw_ecology::CommunityField::load(&forest_dir).map(Arc::new));
+            match (field, stw_shrubs::ShrubCover::open(&stw_shrubs::ShrubCover::default_dir())) {
+                (Ok(field), Ok(cover)) => {
+                    let s = stw_shrubs::Shrubs::new(gpu, &mut graph, w, h, &field, &cover, geology.as_ref().map(|g| g.end_members));
+                    graph.set_timing_group(stw_shrubs::PASS_NAME, "shrubs");
+                    Some(s)
+                }
+                (f, c) => {
+                    eprintln!("stw: WARNING --shrubs disabled: field {:?}, cover {:?}", f.err(), c.err());
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let forest = if let Some(field) = forest_field {
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members));
+            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy, near_conifers.is_some(), geology.as_ref().map(|g| g.end_members), snow.is_some());
             if near_conifers.is_some() {
                 s.handover = Some(hand_slot.clone());
             }
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
+            if shrubs.is_some() {
+                s.leave_to(gpu, &stw_shrubs::draws_canopy);
+            }
             Some(s)
         } else {
             None
         };
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
@@ -831,7 +945,7 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref())?) } else { None };
+        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref(), d.clouds_preloaded.as_deref())?) } else { None };
         if clouds.is_none() {
             add_slot(&mut graph, "clouds.march");
         }
@@ -898,6 +1012,9 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             cloud_time_s: 0.0,
+            clock_rate: 0.0,
+            moonlight: true,
+            moon_key: false,
             cloud_last_pos: None,
             micro,
             snow,
@@ -913,9 +1030,11 @@ impl Engine {
             rivers,
             rivers_time_s: 0.0,
             forest,
+            shrubs,
             star_profile,
             utc,
             sun_cache: None,
+            sun_height: std::env::var("STW_SUN_HEIGHT").as_deref() != Ok("0"),
             albedo_cache: None,
             albedo_on: d.albedo,
             sh9,
@@ -948,21 +1067,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Shifts the time of day by `minutes` (wraps within the day).
-    pub fn shift_minutes(&mut self, minutes: i64) {
-        let (y, mo, d, h, mi, s) = self.utc;
-        let total = (h as i64 * 60 + mi as i64 + minutes).rem_euclid(24 * 60);
-        let _ = self.set_utc((y, mo, d, (total / 60) as u32, (total % 60) as u32, s));
-    }
-
     /// Sun irradiance normal to the beam at the ground under the camera (atmosphere CPU
     /// transmittance times celestial's top-of-atmosphere irradiance) with the sun lifted
     /// to at least `SUN_FADE_DEG.1`, and the fade (0..1) that takes it out below the
     /// horizon. Cached.
-    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3) -> ([f64; 3], f64) {
-        if let Some((u, s, e, f)) = self.sun_cache
+    fn ground_irradiance(&mut self, up: DVec3, sun: DVec3, toa: [f32; 3]) -> ([f64; 3], f64) {
+        if let Some((u, s, e, f, t, _)) = self.sun_cache
             && (u - up).length() < 1e-3
             && (s - sun).length() < 1e-4
+            && t == toa
         {
             return (e, f);
         }
@@ -975,11 +1088,18 @@ impl Engine {
             sun
         };
         let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), self.celestial.sun_irradiance_toa, &self.frame_params);
+        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
+        // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
+        // summits see 1.7 km less air at last light); STW_SUN_HEIGHT=0 keeps the ground's
+        let tab = stw_atmosphere::sun_by_height(up.to_array(), s.to_array(), toa, &self.frame_params, glue::SUN_H_STEP_M, glue::SUN_H_N);
+        let sun_h: [[f32; 4]; glue::SUN_H_N] = std::array::from_fn(|i| {
+            let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
+            [k[0], k[1], k[2], 0.0]
+        });
         let e = e.map(|x| x as f64);
-        self.sun_cache = Some((up, sun, e, fade));
+        self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
         (e, fade)
     }
 
@@ -1035,6 +1155,26 @@ impl Engine {
         let (az, el) = stw_celestial::az_el(lat, lon, cam.pos, self.celestial.sun.pos_ecef);
         info.sun_az_deg = az.to_degrees();
         info.sun_el_deg = el.to_degrees();
+        // The light: the Sun, or the Moon once its light on the ground beats the twilight
+        // sky (both horizontal, lx). From here on `sun` is the light's direction.
+        let moon = self.celestial.moon_dir_from(cam.pos);
+        if !self.moonlight || moon.dot(up) <= 0.0 || el.to_degrees() > -0.5 {
+            self.moon_key = false;
+        } else if frame.is_multiple_of(30) || !self.moon_key {
+            let e = moon_irradiance_interim(&self.celestial, cam.pos);
+            let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
+            let t = stw_atmosphere::sun_irradiance_at(pos.to_array(), moon.to_array(), e.map(|x| x as f32), &self.frame_params);
+            // direct on a level card plus about 15% sky (UNVERIFIED ratio)
+            let moon_lx = 683.0 * t[1] as f64 * moon.dot(up) * 1.15;
+            let tw = twilight_lx(el.to_degrees());
+            self.moon_key = if self.moon_key { moon_lx > 0.5 * tw } else { moon_lx > 2.0 * tw };
+        }
+        let (sun, light_toa) = if self.moon_key {
+            (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
+        } else {
+            (sun, self.celestial.sun_irradiance_toa)
+        };
+        info.moon_key = self.moon_key;
         info.height_m = h;
         info.ground_m = h - cs.d_raw_m;
         let tq = Instant::now();
@@ -1062,13 +1202,20 @@ impl Engine {
             info.lut_recomputes = l.recomputes;
         }
         info.cpu_parts[0] = tq.elapsed().as_secs_f64() * 1e3;
-        let (e_ref, fade) = self.ground_irradiance(up, sun);
-        let e_sky = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
+        let (e_ref, fade) = self.ground_irradiance(up, sun, light_toa);
+        let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
+        // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
+        // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
+        let sky_ratio = self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()).and_then(|c| c.lock().unwrap().sky_ratio).unwrap_or([1.0; 3]);
+        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + NIGHT_FLOOR);
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
+        // `e_sky` carries the neutral night floor, which keeps the gains from following the
+        // last traces of twilight to red x2.4 and blue x0.25 at night (the orange-red Milky
+        // Way, time-slider-0003).
         let mu = sun.dot(up).max(0.0) * fade;
         let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
         if g.iter().all(|&x| x > 0.0) {
@@ -1127,7 +1274,8 @@ impl Engine {
                 height_above_ground: cs.d_raw_m.max(0.0),
                 caster_count: 0,
                 horizon_pages: &descs,
-                cloud: None,
+                // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
+                cloud: self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|c| c.lock().unwrap().sun_map).map(|m| CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
@@ -1147,9 +1295,11 @@ impl Engine {
             camera: v4(cam.pos),
             micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
-            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, 0.0],
+            trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, 0.0, 0.0],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
+            sun_h_info: [glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f32],
+            sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
@@ -1159,7 +1309,19 @@ impl Engine {
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
-                &TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: cam.fov_y / self.height as f64, sun_dir: sun, sun_w: sw, sky_w: light.sky },
+                &TreeFrameInput {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
+                    snow_load: self.snow.as_ref().map_or(0.0, |s| {
+                        let q = s.field.sample(lat.to_degrees(), lon.to_degrees());
+                        if q.depth_m > 0.0 { q.age_days.map_or(0.0, |a| (1.0 - a / stw_snow_ice::INTERCEPT_DAYS).clamp(0.0, 1.0)) } else { 0.0 }
+                    }),
+                },
             );
         }
         if let Some(s) = &mut self.forest {
@@ -1175,24 +1337,27 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
+                    leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
         }
-        info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
-        if let Some(s) = &self.snow {
+        if let Some(s) = &mut self.shrubs {
             s.set_frame(
                 gpu,
-                &SnowFrameInput {
+                &stw_shrubs::ShrubFrameInput {
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
                     sun_dir: sun,
                     sun_w: sw,
                     sky_w: light.sky,
-                    detail: true,
+                    sun_vis: self.sun_vis,
+                    sky_vis: self.sky_vis,
+                    sky_bounce: self.sky_bounce,
                 },
             );
         }
+        info.cpu_parts[2] = tt.elapsed().as_secs_f64() * 1e3;
         let tm = Instant::now();
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
@@ -1209,6 +1374,22 @@ impl Engine {
             let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
+        }
+        // After grass: the snow pass reads this frame's grass.emergent placement.
+        if let Some(s) = &self.snow {
+            s.set_frame(
+                gpu,
+                &SnowFrameInput {
+                    camera_ecef: cam.pos,
+                    inv_view_proj: vp.inverse().as_mat4(),
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_w: sw,
+                    sky_w: light.sky,
+                    detail: true,
+                    emergent: self.grass.as_ref().and_then(|g| g.emergent_frame()).map(|e| stw_snow_ice::Emergent { key: e.key, anchor_rel: e.anchor_rel, basis_e: e.basis_e, basis_n: e.basis_n }),
+                },
+            );
         }
 
         if let Some(l) = &self.lakes {
@@ -1255,7 +1436,7 @@ impl Engine {
             st.frame.up = ns.up;
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
-            st.frame.solar_irradiance = self.celestial.sun_irradiance_toa.map(|x| x as f64);
+            st.frame.solar_irradiance = light_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
                 st.frame.ground_albedo = a;
@@ -1284,7 +1465,9 @@ impl Engine {
         // Clouds (clouds-0006, `--clouds`): history reset on the first frame and on jumps
         // (more than 50 km in one frame: path wrap, fly toggle at a different place).
         if let Some(c) = &self.clouds {
-            self.cloud_time_s += dt_s;
+            // ADR 0039: with the world clock running faster than real time the clouds drift
+            // at the clock's rate; paused or real time they keep drifting in real time.
+            self.cloud_time_s += dt_s * self.clock_rate.max(1.0);
             let reset = self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
             self.cloud_last_pos = Some(cam.pos);
             let mut st = c.lock().unwrap();
@@ -1299,6 +1482,7 @@ impl Engine {
                 velocity_mps: cs.velocity,
                 frame_dt_s: dt_s,
                 reset,
+                sun_dir: kb.key.dir,
             };
             // time-slider-0001: per-frame clipmap state (last plan) for the cloud hand-off audit
             if let (Some(_), Some(cm)) = (std::env::var_os("STW_CLOUD_STATS"), &st.clipmap) {
@@ -1387,26 +1571,49 @@ impl Engine {
 /// clouds-0006 integration note: the ERA5 snapshot, the noise, the cached calibration
 /// (`$STW_DATA/derived/clouds/calibration`; solving it takes minutes of CPU, so a missing
 /// cache is an error here instead), the field, and the three passes after the atmosphere.
-fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>) -> Result<SharedCloudState, String> {
-    use stw_clouds::{CloudNoise, CloudParams, NP_WORLD_SEED, Snapshot, calibrate, field::CloudField, layer_seed};
+/// The clouds' procedural noise volume: date-independent, so built once per process and
+/// shared by every engine (time-slider-0004).
+pub fn cloud_noise() -> Arc<stw_clouds::CloudNoise> {
+    static NOISE: std::sync::OnceLock<Arc<stw_clouds::CloudNoise>> = std::sync::OnceLock::new();
+    NOISE.get_or_init(|| Arc::new(stw_clouds::CloudNoise::new(&stw_clouds::layer_seed(stw_clouds::NP_WORLD_SEED)))).clone()
+}
+
+/// CPU half of a cloud snapshot load (read, decode, calibrate from the cache): plain data,
+/// safe on a worker thread while the old engine keeps rendering (time-slider-0004).
+/// `None` is the default snapshot.
+pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapshot, String> {
+    use stw_clouds::{Snapshot, calibrate};
     let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
     let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or("era5-2012-06-25T18")));
-    let t0 = Instant::now();
     let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
-    let noise = CloudNoise::new(&layer_seed(NP_WORLD_SEED));
     let cal = data.join("derived/clouds/calibration");
     let has_cache = std::fs::read_dir(&cal).is_ok_and(|mut d| d.next().is_some());
     if !has_cache {
         return Err(format!("clouds: no calibration cache in {} (run `clouds_bench calibrate` first)", cal.display()));
     }
-    let cached = calibrate::calibrate_cached(&mut snap, &noise, &cal, 4, 4).map_err(|e| format!("clouds calibration: {e}"))?;
+    let cached = calibrate::calibrate_cached(&mut snap, &cloud_noise(), &cal, 4, 4).map_err(|e| format!("clouds calibration: {e}"))?;
     if !cached {
         eprintln!("stw: clouds calibration was solved (cache did not match)");
     }
-    let field = CloudField::new(gpu, &snap, &noise);
-    eprintln!("stw: clouds {} loaded in {:.1} s", snap.id, t0.elapsed().as_secs_f64());
+    Ok(snap)
+}
+
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>, preloaded: Option<&stw_clouds::Snapshot>) -> Result<SharedCloudState, String> {
+    use stw_clouds::{CloudParams, field::CloudField};
+    let t0 = Instant::now();
+    let loaded;
+    let snap = match preloaded {
+        Some(s) => s,
+        None => {
+            loaded = load_cloud_snapshot(snapshot)?;
+            &loaded
+        }
+    };
+    let noise = cloud_noise();
+    let field = CloudField::new(gpu, snap, &noise);
+    eprintln!("stw: clouds {} loaded in {:.1} s{}", snap.id, t0.elapsed().as_secs_f64(), if preloaded.is_some() { " (read on a worker)" } else { "" });
     clouds_pass::import_clouds(graph, gpu, w, h);
-    let state = clouds_pass::shared_state(field, Arc::new(noise), CloudParams::default());
+    let state = clouds_pass::shared_state(field, noise, CloudParams::default());
     {
         let mut st = state.lock().unwrap();
         st.frame.width = w;
@@ -1423,6 +1630,13 @@ fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {
     let (y, mo, d, h, mi, s) = utc;
     let t = Tt::from_utc(y, mo, d, h, mi, s);
     SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).map_err(|e| e.to_string())
+}
+
+/// Day of year (1 to 366) of a proleptic Gregorian date.
+fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
+    const CUM: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    CUM[(m.clamp(1, 12) - 1) as usize] + d + (leap && m > 2) as u32
 }
 
 #[cfg(test)]

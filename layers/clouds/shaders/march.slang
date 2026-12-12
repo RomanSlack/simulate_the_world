@@ -27,6 +27,8 @@
 [[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> m_near;
 [[vk::binding(10, 0)]] [[vk::image_format("rgba32f")]] WTexture2D<float4> m_aux;
 [[vk::binding(23, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> m_fdepth;
+// clouds.sky: per direction, the sky as it is (clouds included) and the clear sky
+[[vk::binding(28, 0)]] RWStructuredBuffer<float4> sky_out;
 
 struct Seg
 {
@@ -47,6 +49,7 @@ struct LightCol
     // by the octave loop's runtime bound lives in local memory)
     float3 ph_liq;
     float3 ph_ice;
+    float mu0;     // clouds-0021: cosine of the sun zenith angle at the fetch point
 };
 
 // Ice fraction and normalized height of the dominant layer at height h, from the column alone
@@ -193,6 +196,7 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
     float3 e_high = lc.sun_e * (0.1 * clamp(mu + 0.1, 0.0, 1.0)) * float3(0.8, 0.95, 1.25);
     lc.e_up = lerp(e_sky_cam, e_high, cf.light.z);
     lc.e_dn = atmo_frame.albedo.rgb * lc.sun_e * max(mu, 0.0);
+    lc.mu0 = mu;
     float d_um = lerp(cf.drop.y, cf.drop.x, c.land);
     float g1 = cf.ms.z;
     float g2 = g1 * g1;
@@ -201,7 +205,24 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
     return lc;
 }
 
-float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc)
+// clouds-0021: multiply scattered radiance per unit sun irradiance (1/sr) of a conservative
+// plane-parallel cloud of optical depth tc lit at mu0, seen from above (face 1: the delta-
+// Eddington reflectance R = ((1 - g) tc + (2/3 - mu0)(1 - exp(-tc / mu0))) / (4/3 + (1 - g) tc),
+// g = 0.85) or from below (face 0: the diffuse transmittance 1 - R - exp(-tc / mu0)), as a
+// Lambertian face (x mu0 / pi), spread over the cloud's own view opacity so that a march through
+// the slab returns it. Coarse cloud samples are such slabs (independent columns): the octaves
+// keep only a few percent of this at backscatter (phase about 0.004 /sr at 150 deg for g 0.85).
+float slab_source(float tc, float mu0, float face)
+{
+    float m = max(mu0, 0.02);
+    float e = exp(-tc / m);
+    float r = saturate((0.15 * tc + (0.6666667 - m) * (1.0 - e)) / (1.3333333 + 0.15 * tc));
+    float td = max(1.0 - r - e, 0.0);
+    return lerp(td, r, face) * max(mu0, 0.0) / CL_PI / max(1.0 - exp(-tc), 0.1);
+}
+
+float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
+                float slab_w, float slab_tc, float face)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u);
@@ -214,6 +235,9 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
         dist += ds;
         ds *= 2.0;
     }
+    // clouds-0021: a coarse sample composited as its cloudy fraction p is lit through the cloud's
+    // own optical depth toward the sun, the diluted one divided by p (tsc = 1 / p; 1 elsewhere).
+    tau *= tsc;
     // Octaves n < cf.light.y (at most 3): sum of a^n phase_n exp(-b^n tau).
     float no = cf.light.y;
     float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
@@ -239,8 +263,56 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
            + 0.25 / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob;
     }
+    if (slab_w > 0.0)
+    {
+        // clouds-0021: coarse samples: single scattering plus the slab's multiple scattering.
+        float ms_slab = dot(float3(1.0, 0.0, 0.0) * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau))
+                      + slab_source(slab_tc, lc.mu0, face);
+        ms = lerp(ms, ms_slab, slab_w);
+    }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     return lc.sun_e * ms + amb;
+}
+
+// clouds-0021: extinction at full cover of the layers spanning h (the in-cloud extinction of
+// the coverage part: cl_layer_sigma is sigma_l x coverage x erosion there).
+// tc: the column optical depth at full cover of those layers (the cloud's own thickness).
+float col_full_sigma(CloudCol c, float h, out float tc)
+{
+    float sf = 0.0;
+    tc = 0.0;
+    [ForceUnroll]
+    for (uint l = 0u; l < 3u; l++)
+    {
+        ClLayer L = c.L[l];
+        if (L.sigma_l > 0.0 && h > L.z0 && h < L.z1)
+        {
+            sf += L.sigma_l;
+            tc += L.tau;
+        }
+    }
+    return sf;
+}
+
+// clouds-0021: weight of the independent-column compositing at footprint fp: 0 below a quarter
+// of cf.orbit.x (the near field composites exactly as before), 1 from cf.orbit.x on.
+float ica_weight(float fp)
+{
+    float f1 = cf.orbit.x;
+    return f1 > 0.0 ? cl_smoothstep(0.25 * f1, f1, fp) : 0.0;
+}
+
+// clouds-0021: a closed run of cloudy samples enters the segment as its cloudy fraction rp
+// (independent columns, maximum overlap inside the run, random overlap between runs).
+void ica_close(inout Seg s, inout bool run, float3 rL, float rT, float rp, float rd, float rw)
+{
+    if (!run) return;
+    float a = s.T * rp;
+    s.L += rL * a;
+    s.dsum += rd * a;
+    s.wsum += rw * a;
+    s.T *= 1.0 - rp * (1.0 - rT);
+    run = false;
 }
 
 float tmap(float x, float ta, float len, float k, float ek)
@@ -289,6 +361,11 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     // (states below) instead of nested loops the other lanes wait for. Per lane the samples,
     // their order and the arithmetic are those of the nested form (clouds-0012).
     //   0 step i   1 bisection probe   2 skin sub-step   3 remainder of the step
+    // clouds-0021: open run of coarse cloudy samples (in-cloud radiance rL, transmittance rT,
+    // cloudy fraction rp, depth sums rd and rw, start distance r_t0); h_sig: height of `sig`.
+    bool run = false;
+    float3 rL = float3(0.0, 0.0, 0.0);
+    float rT = 1.0, rp = 0.0, rd = 0.0, rw = 0.0, r_t0 = 0.0, h_sig = 0.0;
     uint state = 0u;
     uint i = 0u;
     uint b = 0u;
@@ -339,17 +416,17 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             ts = tt + 0.5 * l2;
         }
         // 2. the sample
-        float sg = 0.0, im = 0.0, nm = 0.0;
+        float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
         if (do_sample)
         {
             float qs = ts * (2.0 * r0 * du + ts);
-            float hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
+            hs = h_a + qs / (sqrt(r0 * r0 + qs) + r0);
             sg = sample_sigma(c, dir * ts, hs, fp, im, nm);
         }
         // 3. what it means, and the lit sample if any
         bool do_light = false;
         float3 lp = p;
-        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0;
+        float lsig = 0.0, lic = 0.0, lhn = 0.0, llen = 0.0, ldep = 0.0, lh = 0.0;
         bool step_done = false;
         if (state == 0u)
         {
@@ -364,6 +441,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 sig = sg;
                 icef = im;
                 hn = nm;
+                h_sig = hs;
                 sig_next = sig;
                 if (sig > 0.0 && cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 0.25)
                 {
@@ -385,6 +463,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                         lhn = hn;
                         llen = dt;
                         ldep = t;
+                        lh = hs;
                     }
                     step_done = true;
                 }
@@ -406,6 +485,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 lhn = nm;
                 llen = l2;
                 ldep = ts;
+                lh = hs;
             }
             sig_next = sg;
             tt += l2;
@@ -421,18 +501,64 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             lhn = hn;
             llen = t1 - tt;
             ldep = t;
+            lh = h_sig;
             sig_next = sig;
             step_done = true;
         }
-        if (do_light)
+        float wi = do_light ? ica_weight(fp) : 0.0;
+        // clouds-0021: slab multiple scattering at every footprint (Dive profile), or only on
+        // coarse samples (with the thick-cloud term of the Valley View profile).
+        float ws = cf.orbit.y > 0.5 && cf.thick.x < 0.5 ? 1.0 : wi;
+        float face = 0.5 - 0.5 * dot(dir, normalize(cl_pf3(0u) + lp));
+        if (do_light && wi <= 0.0)
         {
-            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc);
+            float tcn = 0.0;
+            if (ws > 0.0) col_full_sigma(c, lh, tcn);
+            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
             s.dsum += ldep * w;
             s.wsum += w;
             s.T *= tr;
+        }
+        else if (do_light)
+        {
+            // clouds-0021: coarse sample = cloudy fraction p of in-cloud extinction sigma / p
+            // (the field keeps its mean extinction; this keeps its mean reflectance and the
+            // ground seen through the gaps, as satellite pixels do). p from the column.
+            float tc;
+            float sf = col_full_sigma(c, lh, tc);
+            float pp = sf > 0.0 ? clamp(lsig / sf, 0.02, 1.0) : 1.0;
+            float pe = lerp(1.0, pp, wi);
+            float si = lsig / pe;
+            if (!run)
+            {
+                run = true;
+                rL = float3(0.0, 0.0, 0.0);
+                rT = 1.0;
+                rp = 0.0;
+                rd = 0.0;
+                rw = 0.0;
+                r_t0 = ldep;
+            }
+            // face: the top when the ray goes down at the sample, the base when it goes up
+            float3 li = cl_light(lp, c, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
+            float tr = exp(-si * llen);
+            float w = rT * (1.0 - tr);
+            rL += li * w;
+            rd += ldep * w;
+            rw += w;
+            rT *= tr;
+            rp = max(rp, pe);
+            // A run spans at most one coverage correlation length (8 km, or 4 footprints):
+            // beyond it, columns are independent (random overlap).
+            if (ldep - r_t0 > max(8000.0, 4.0 * fp)) ica_close(s, run, rL, rT, rp, rd, rw);
+        }
+        else if (step_done && run)
+        {
+            // a clear sample ends the run
+            ica_close(s, run, rL, rT, rp, rd, rw);
         }
         // 4. transitions after the accumulation (the skin checks the updated transmittance)
         bool skin_end = false;
@@ -467,8 +593,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             state = 0u;
             i++;
             if (s.T < 0.01) break;
+            if (run && s.T * (1.0 - rp * (1.0 - rT)) < 0.01) break;
         }
     }
+    ica_close(s, run, rL, rT, rp, rd, rw);
     return s;
 }
 
@@ -486,24 +614,10 @@ struct RaySetup
     float3 e_sky_cam;
 };
 
-RaySetup ray_setup(uint2 px)
+// Cloud interval (ta, tb) of the unit ray `dir` from the camera, clipped to the shells and
+// the ground (tb < ta: none).
+float2 cloud_interval(float3 dir)
 {
-    RaySetup r;
-    uint2 msz = cf.size.xy;
-    r.uv = (float2(px) + 0.5) / float2(msz);
-    float3 dir = cf_ray_dir(cf, r.uv);
-    r.dir = dir;
-    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
-    uint2 fs = cf.size.zw;
-    uint2 p0 = px * 2u;
-    float dmax = 0.0;
-    for (uint k = 0u; k < 4u; k++)
-    {
-        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
-        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
-    }
-    r.t_end = cf_depth_distance(cf, r.uv, dmax);
-
     // Clip to the cloud shells and the ground: within region.x of the camera to regional tier
     // 0, within region.y to tier 1, beyond to the global shell (clouds-0011); the hull of the
     // three parts is marched.
@@ -540,6 +654,30 @@ RaySetup ray_setup(uint2 px)
         ta = 0.0;
         tb = -1.0;
     }
+    return float2(ta, tb);
+}
+
+RaySetup ray_setup(uint2 px)
+{
+    RaySetup r;
+    uint2 msz = cf.size.xy;
+    r.uv = (float2(px) + 0.5) / float2(msz);
+    float3 dir = cf_ray_dir(cf, r.uv);
+    r.dir = dir;
+    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
+    uint2 fs = cf.size.zw;
+    uint2 p0 = px * 2u;
+    float dmax = 0.0;
+    for (uint k = 0u; k < 4u; k++)
+    {
+        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
+        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
+    }
+    r.t_end = cf_depth_distance(cf, r.uv, dmax);
+
+    float2 iv = cloud_interval(dir);
+    float ta = iv.x;
+    float tb = iv.y;
     r.ta = ta;
     r.tb = min(tb, r.t_end);
     // Interleaved gradient noise, golden-ratio step per frame (deterministic).
@@ -619,4 +757,41 @@ void march_far_main(uint3 id: SV_DispatchThreadID)
     }
     m_far.Store(px, float4(fr.L * pe, fr.T));
     m_fdepth.Store(px, seg_depth(fr));
+}
+
+// clouds.sky (clouds-0016): the sky as it actually is, clouds included, over the camera's
+// hemisphere. SKY_RINGS x SKY_RINGS cosine-weighted directions (stratum centres, azimuth
+// rotated by the golden ratio per update), each ray's cloud interval split into SKY_PARTS
+// equal pieces marched by separate threads (one long march per thread was latency-bound,
+// 0.83 ms). Measured, not kept: a footprint as wide as each direction's cone (0.16 rad)
+// smears the cumulus into a bright haze (ratio 4.6 instead of 1.42); capping the sun samples
+// at 1 or 2 per lit sample brightens it 2.1x and 1.3x. Per direction: SKY_PARTS x
+// (radiance, transmittance) of its pieces, then the clear sky; the CPU composites the pieces
+// front to back and adds the clear sky through them (sky.rs). Air between the camera and the
+// cloud is not separated from the sky behind it.
+static const uint SKY_RINGS = 16u;
+static const uint SKY_PARTS = 8u;
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void sky_main(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x / SKY_PARTS;
+    uint part = id.x % SKY_PARTS;
+    if (i >= SKY_RINGS * SKY_RINGS) return;
+    float u = (float(i / SKY_RINGS) + 0.5) / float(SKY_RINGS);
+    float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + frac(0.61803399 * cf.cam.w));
+    float st = sqrt(u);
+    float ct = sqrt(1.0 - u);
+    float3 dir = normalize(atmo_frame.up.xyz * ct + (atmo_frame.east.xyz * cos(phi) + atmo_frame.north.xyz * sin(phi)) * st);
+    float2 iv = cloud_interval(dir);
+    float len = max(iv.y - iv.x, 0.0) / float(SKY_PARTS);
+    float ta = iv.x + len * float(part);
+    float cos_s = dot(dir, atmo_frame.sun.xyz);
+    float3 e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
+    float j = frac(0.7548777 * float(id.x) + 0.61803399 * cf.cam.w);
+    Seg s = march_seg(dir, ta, len > 0.0 ? ta + len : ta - 1.0, max(ceil((cf.ctl.z + cf.ctl.w) / float(SKY_PARTS)), 4.0), j, cos_s, e_sky_cam);
+    uint base = i * (SKY_PARTS + 1u);
+    sky_out[base + part] = float4(s.L, s.T);
+    if (part == 0u)
+        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), 0.0);
 }

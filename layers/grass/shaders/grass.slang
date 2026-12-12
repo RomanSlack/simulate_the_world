@@ -47,7 +47,7 @@ struct Frame
     float4 debug;
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
-    float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried         // x: 1 shows profiles as flat colours
+    float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
 };
 
 struct Species
@@ -90,6 +90,13 @@ struct Clump
 [[vk::binding(8, 0)]] StructuredBuffer<Profile> profiles;
 [[vk::binding(9, 0)]] StructuredBuffer<Clump> clumps_ro;
 [[vk::binding(10, 0)]] Texture2D<float> depth_tex;
+// grass.emergent (ADR 0038 amendment 1): EMERGENT_N^2 cells of EMERGENT_CELL_M in anchor-local
+// (east, north) metres, centred on the anchor; per cell the tallest emergent tuft packed as
+// (height above the snow, 2 mm) << 22 | (crown radius, 1 cm) << 16 | (offset x, 1/256 cell) << 8
+// | offset y. Zero: none. Written under snow only (src/lib.rs EMERGENT_N, EMERGENT_CELL_M).
+[[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
+static const uint EMERGENT_N = 384u;
+static const float EMERGENT_CELL_M = 0.25;
 
 static const uint CAPACITY = 262144u;
 // Blades and segments per bucket (bucket 0 nearest).
@@ -167,9 +174,24 @@ static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
 static const float WMIN_PX = 1.5;
 static const float WMIN_TIP_PX = 0.75;
 
+// Under snow (ADR 0038) the explicit stems fade out from SNOW_R0_M to SNOW_R1_M: the far
+// field is snow-ice's MODIS-fitted cover, whose mean already holds what pokes through, and
+// with no canopy beyond (it is buried) the 60 to 90 m hash fade drew a hard line.
+static const float SNOW_R0_M = 5.0;
+static const float SNOW_R1_M = 40.0;
+// A clump emerges when its leaf length passes SNOW_EMERGE depths (leaves lean, so they stand
+// about 0.8 of their length). Snow caught in an emerged tuft caps it SNOW_CAP_M above the
+// surface. Both are assumptions to climb against references, not measurements.
+static const float SNOW_EMERGE = 1.4;
+static const float SNOW_CAP_M = 0.06;
+static const float3 SNOW_CAP_ALB = float3(0.86, 0.88, 0.90);
+
 float explicit_weight(float d)
 {
-    return 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
+    float b = 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
+    if (fr.snow.x > 0.0)
+        b *= 1.0 - smoothstep(SNOW_R0_M, SNOW_R1_M, d);
+    return b;
 }
 
 // ------------------------------------------------------------------ patch field
@@ -311,6 +333,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             // explicit fade by an appearance hash (ADR 0010 rule 6): kept iff rank < b(d)
             uint4 a = hash4(s.x, s.y, s.z ^ 0x9e3779b9u, s.w);
             float b = explicit_weight(d);
+            bool rooted = alive; // before the explicit fade: grass.emergent holds every tuft
             alive = hashf(a.x) < b;
             // species from the profile's cumulative integer weights
             uint sp_pick = a.y & 0xffffu;
@@ -318,6 +341,28 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint sp = P.ids[slot];
             Species S = species[sp];
             float hs = 0.75 + 0.5 * hashf(a.z); // plant size
+            // Under snow whole clumps emerge or not (ADR 0038): a tuft whose leaves reach past
+            // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
+            // ones are buried whole, so the field is clumps and open snow, not even stubble.
+            alive = alive && !(fr.snow.x > 0.0 && S.shape.x * hs < SNOW_EMERGE * fr.snow.x);
+            // The tallest emergent tuft per grid cell, for snow-ice's mounds and drift tails
+            // (atomic max of a packed key: deterministic whatever the thread order).
+            // The grid holds every emergent tuft near the anchor whatever the camera distance, so
+            // it depends on the anchor only (snow-ice bakes its drift map once per anchor) and
+            // snow-ice fades the drifts with the same distance weight as the drawn tufts.
+            if (rooted && fr.snow.x > 0.0 && S.shape.x * hs >= SNOW_EMERGE * fr.snow.x)
+            {
+                float h_e = S.shape.x * hs * 0.8 - fr.snow.x; // leaves stand about 0.8 of their length
+                float2 g = loc.xy / EMERGENT_CELL_M + float(EMERGENT_N / 2u);
+                if (h_e > 0.01 && all(g >= 0.0) && all(g < float(EMERGENT_N)))
+                {
+                    uint2 gc = uint2(g);
+                    float2 o = g - float2(gc);
+                    uint key = (min(uint(h_e / 0.002), 1023u) << 22u) | (min(uint(S.lean.w * hs / 0.01), 63u) << 16u) | (min(uint(o.x * 256.0), 255u) << 8u) | min(uint(o.y * 256.0), 255u);
+                    uint old;
+                    InterlockedMax(emergent[gc.y * EMERGENT_N + gc.x], key, old);
+                }
+            }
             float reach = (max(S.shape.x, S.shape.y) * hs + S.lean.w);
             float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
             // frustum: sphere of radius `reach` against the clip planes
@@ -384,6 +429,15 @@ void reset_cs(uint3 tid : SV_DispatchThreadID)
         args[b * 4u + 2u] = 0u;
         args[b * 4u + 3u] = 0u; // first instance (the vertex shader adds the bucket base)
     }
+}
+
+// Clears grass.emergent before placement (under snow only).
+[shader("compute")]
+[numthreads(256, 1, 1)]
+void emergent_clear_cs(uint3 tid : SV_DispatchThreadID)
+{
+    if (tid.x < EMERGENT_N * EMERGENT_N)
+        emergent[tid.x] = 0u;
 }
 
 // Clamp instance counts to the capacity (after placement).
@@ -667,8 +721,17 @@ GrassTargets blade_fs(BladeOut i)
         discard;
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
+    float3 refl = i.refl;
+    // Snow cap: the tuft holds snow just above the surface, thinning upward, and on the
+    // upward faces of its leaves.
+    if (fr.snow.x > 0.0)
+    {
+        float cap = 1.0 - smoothstep(0.0, SNOW_CAP_M, i.hab - fr.snow.x);
+        float face = 0.5 * saturate(abs(dot(normalize(i.n), fr.basis_u.xyz)) * 2.0 - 0.6);
+        refl = lerp(refl, SNOW_CAP_ALB, max(cap, face));
+    }
     float3 dp;
-    float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, i.refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
+    float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
     float ls = dot(lit, float3(0.2126, 0.7152, 0.0722));
     float share = ls > 1e-6 ? saturate(dot(dp, float3(0.2126, 0.7152, 0.0722)) / ls) : 0.0;
     // coverage: distance to the strip's geometric edge in pixels (z is +-1 there), box filter

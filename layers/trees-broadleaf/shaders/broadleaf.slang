@@ -13,7 +13,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K
-    float4 misc;        // x: 1 = debug flat colour; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
+    float4 misc;        // x: 1 = debug flat colour; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
 };
 
 struct Arch
@@ -432,6 +432,10 @@ FsOut bark_fs(VOut i)
     float3 alb = s.bark.rgb * mult * (0.9 + 0.2 * h01(i.seed + 3u));
     // Micro-relief: plates tilt the normal across the fissure.
     float3 n = normalize(i.n);
+    // Fresh snow on the upward faces of branches (the snow pass's fresh-snow albedo 0.9 in
+    // the green; the instance frame's z is up). Flat tops hold it, steep stems shed it.
+    if (fr.misc.w > 0.0)
+        alb = lerp(alb, float3(0.88, 0.9, 0.92), fr.misc.w * smoothstep(0.35, 0.8, i.n.z));
     float3 t = normalize(cross(float3(0.0, 0.0, 1.0), n) + 1e-4);
     n = normalize(n + t * (1.0 - fade) * depth * 0.6 * cos(f * 6.2831853));
     float2 inv = float2(i.rot.x, -i.rot.y);

@@ -255,6 +255,21 @@ pub const SCATTERED: Form = Form { name: "scattered", r: 2.0, b: 3.0, hc: 5.0, l
 
 /// Growth form of a community, from its LANDFIRE BpS name, and whether its shrub strata are
 /// woody thickets tall enough to shade (oak, maple, mahogany) and count as crowns.
+/// Share of a community's canopy that is deciduous (leaf-off in winter; ADR 0038 point 4):
+/// riparian (cottonwood, box elder, willow), aspen, Gambel oak and bigtooth maple 1, aspen with
+/// mixed conifer one half; conifers, pinyon-juniper, mountain mahogany (evergreen) and the
+/// scattered shrubland 0.
+pub fn deciduous_share(name: &str) -> f32 {
+    let has = |s: &str| name.contains(s);
+    if has("Aspen-Mixed Conifer") {
+        0.5
+    } else if has("Riparian") || has("Aspen") || has("Gambel Oak") || has("Maple") {
+        1.0
+    } else {
+        0.0
+    }
+}
+
 pub fn form_of(name: &str) -> (Form, bool) {
     let has = |s: &str| name.contains(s);
     if has("Riparian") {

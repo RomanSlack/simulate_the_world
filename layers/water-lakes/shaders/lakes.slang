@@ -116,9 +116,8 @@ float value_noise(float2 x, uint oct)
 
 // Visible-area weight of a facet with normal nf seen from v (both in one frame, z up):
 // projected area over flat projected area, max(v.nf, 0) / (nf.z v.z), with a floor of a
-// quarter of the flat value so faces turned away read dim instead of black (one normal per
-// pixel cannot show the crest in front that really hides them). Means are taken with the
-// same weight in both paths, so the floor does not break their agreement.
+// quarter of the flat value so faces turned away read dim instead of black. Means are taken
+// with the same weight in both paths, so the floor does not break their agreement.
 float vis_weight(float3 v, float3 nf)
 {
     return max(dot(v, nf), 0.25 * v.z) / (nf.z * v.z);
@@ -152,24 +151,30 @@ float norm_cdf(float x)
     return 0.5 + 0.5 * (x < 0.0 ? -e : e);
 }
 
-// Mean of vis_weight over Gaussian slopes s, closed form: along the view azimuth the weight
-// is max(1 - a z, 1/4) with z ~ N(0, 1) and a = sigma |v_h| / v.z, whose mean is
-// 1/4 + 3/4 Phi(3/(4a)) + a phi(3/(4a)). The 3 x 3 Gauss-Hermite estimate it replaces was up to
-// 26% low at grazing view (tools/vis_quadrature.py), which brightened distant explicit waves.
+// Mean of max(c0 - a z, 1/4) over z ~ N(0, 1), closed form: with z* = (c0 - 1/4) / a it is
+// 1/4 + (c0 - 1/4) Phi(z*) + a phi(z*). Along the view azimuth the weight is max(1 - k u, 1/4)
+// (k = |v_h| / v.z, u the slope along it), so slopes u_e + sigma z give c0 = 1 - k u_e and
+// a = k sigma. The 3 x 3 Gauss-Hermite estimate this replaced (step C) was up to 26% low at
+// grazing view (tools/vis_quadrature.py), which brightened distant explicit waves.
+float vis_mean_c(float c0, float a, out float zs)
+{
+    zs = (c0 - 0.25) / max(a, 1e-6);
+    return 0.25 + (c0 - 0.25) * norm_cdf(zs) + a * 0.39894228 * exp(-0.5 * min(zs * zs, 80.0));
+}
+
+// Mean of the visible-area weight over zero-mean Gaussian slopes s (c0 = 1).
 float vis_mean(float3 v, float3 s)
 {
     float2 dv, dp;
     float su, beta, sc;
     view_slopes(v, s, dv, dp, su, beta, sc);
-    float a = su * length(v.xy) / v.z;
-    if (a < 1e-4)
-        return 1.0;
-    float c = 0.75 / a;
-    return 0.25 + 0.75 * norm_cdf(c) + a * 0.39894228 * exp(-0.5 * c * c);
+    float zs;
+    return vis_mean_c(1.0, su * length(v.xy) / v.z, zs);
 }
 
-// Visible-area Gauss rule (tools/vis_quadrature.py): 33 steps of t = log2(1 + a) from 0 to
-// 14, each two float4 (4 nodes z, then 4 weights summing to 1). In a buffer, not a static
+// Visible-area ramp rule (tools/vis_quadrature.py): the 4-node Gauss rule for
+// max(z* - z, 0) phi(z), 33 steps of z* from -6 to 10, each two float4 (4 nodes z, then 4
+// weights summing to 1). In a buffer, not a static
 // const array: indexed dynamically, the array was copied into every invocation and made
 // the lakes pass 100x slower (21.7 ms full screen on the L40S, step C review).
 [[vk::binding(12, 0)]] StructuredBuffer<float4> vis_rule;
@@ -314,44 +319,50 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 vt = float3(dot(v, t1), dot(v, t2), max(dot(v, nt), 1e-4));
     float glint = (lt.z > 0.0 && l.z > 0.0) ? water_brdf_glint(n_w, s2, lt, vt) * lt.z : 0.0;
     // Sky reflection over the unresolved slopes: quadrature of facet Fresnel x sky radiance
-    // in the facet's mirror direction, each facet weighted by its visible projected area
-    // (as the explicit normal is below), so the statistical
-    // and the explicit paths average the same integrand (ocean Decision 4). Replaces the
-    // single mirror direction with Bruneton's mean-Fresnel fit (water-lakes-0005 step B).
+    // in the facet's mirror direction, each facet weighted by its visible projected area, with
+    // the residual slopes added to the explicit slope in the local frame (water-lakes-0005
+    // step D). Along the view azimuth the weight is max(c0 - a z, 1/4) = 1/4 + a max(z* - z, 0)
+    // (vis_mean_c): the floor by 3-node Gauss-Hermite, the ramp by the 4-node rule for z*
+    // (vis_rule); 2 points across. The statistical path is slope = 0. Step C nested the
+    // residual rule in the frame tilted to the explicit normal and weighted the pixel by
+    // visible area of the explicit normal; that left the 5 to 80 m sky reflection 5 to 13% dark at eye height
+    // (GPU per-term dump). This composition is within 1% of Monte Carlo with explicit waves and
+    // 5% without (tools/vis_quadrature.py).
     float f = 0.0;
     float3 l_sky = float3(0.0, 0.0, 0.0);
+    float e_r;
     {
-        // Nodes: a 4-point Gauss rule along the view azimuth for the visible-area weight
-        // itself (vis_rule, by a = sigma |v_h| / v.z), 2 points across it. 3 x 3 Gauss-Hermite
-        // nodes weighted by visible area missed the weight's tail at grazing view (statistical
-        // average up to 33% off at 0.1 to 1 deg elevation; now within 4%, tools/vis_quadrature.py).
         float2 dv, dp;
         float su, beta, sc;
-        view_slopes(vt, s2, dv, dp, su, beta, sc);
-        float tq = saturate(log2(1.0 + su * length(vt.xy) / vt.z) / 14.0) * 32.0;
+        view_slopes(v, s2, dv, dp, su, beta, sc);
+        float kv = length(v.xy) / v.z;
+        float zs;
+        e_r = vis_mean_c(1.0 - kv * dot(slope, dv), kv * su, zs);
+        float tq = (clamp(zs, -6.0, 10.0) + 6.0) * 2.0;
         int iq = min(int(tq), 31);
         float4 zn = lerp(vis_rule[2 * iq], vis_rule[2 * iq + 2], tq - float(iq));
-        float4 wn = lerp(vis_rule[2 * iq + 1], vis_rule[2 * iq + 3], tq - float(iq));
+        float4 wn = lerp(vis_rule[2 * iq + 1], vis_rule[2 * iq + 3], tq - float(iq)) * (e_r - 0.25);
+        float zl[7] = { zn.x, zn.y, zn.z, zn.w, -1.7320508, 0.0, 1.7320508 };
+        float wl[7] = { wn.x, wn.y, wn.z, wn.w, 0.25 / 6.0, 0.25 * 2.0 / 3.0, 0.25 / 6.0 };
         [ForceUnroll]
-        for (int j = 0; j < 4; j++)
+        for (int j = 0; j < 7; j++)
         {
             [ForceUnroll]
             for (int ic = -1; ic <= 1; ic += 2)
             {
-                float u = zn[j] * su;
-                float2 sl = u * dv + (beta * u + float(ic) * sc) * dp;
+                float u = zl[j] * su;
+                float2 sl = slope + u * dv + (beta * u + float(ic) * sc) * dp;
                 float3 nf = normalize(float3(-sl, 1.0));
-                float3 rq = reflect(-vt, nf);
-                float3 rl = rq.x * t1 + rq.y * t2 + rq.z * nt; // tilted frame -> local
+                float3 rl = reflect(-v, nf);
                 rl.z = max(rl.z, 0.02);
                 float3 rwq = normalize(rl.x * east + rl.y * north + rl.z * n);
-                float fq = water_fresnel(dot(vt, nf), n_w) * wn[j] * 0.5;
+                float fq = water_fresnel(max(dot(v, nf), 0.0), n_w) * wl[j] * 0.5;
                 f += fq;
                 l_sky += fq * sky_radiance(rwq);
             }
         }
-        f = min(f, 1.0);
         l_sky = f > 0.0 ? l_sky / f : l_sky;
+        f = min(f / max(e_r, 1e-6), 1.0);
     }
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
@@ -365,18 +376,22 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
     // STW_LAKES_DEBUG=3 / 4 / 5: glint only / sky reflection only / upwelling only.
     float3 wt = lf.fine.z > 4.5 ? float3(0, 0, 1) : (lf.fine.z > 3.5 ? float3(0, 1, 0) : (lf.fine.z > 2.5 ? float3(1, 0, 0) : float3(1, 1, 1)));
-    float3 rad = wt.x * glint * e_sun + wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d;
     // One explicit normal per pixel samples facets by area, but the eye sees them by
-    // projected area: weight by vis_weight over its mean for the resolved slopes, the same
-    // weighting the statistical path uses, so the block-mean radiance does not change where
-    // waves fade from geometry into the BRDF (ocean Decision 4, lakes.lod_radiance_delta).
-    float vr = res.x + res.y > 0.0 ? vis_weight(v, nt) / vis_mean(v, float3(max(res, float2(1e-6, 1e-6)), s2.z)) : 1.0;
-    rad *= vr;
+    // projected area: weight the pixel by its visible area over the residual (e_r) over the
+    // mean over all slopes, resolved and residual (equal to e_r without explicit waves), so
+    // the block-mean radiance does not change where waves fade from geometry into the BRDF
+    // (ocean Decision 4, lakes.lod_radiance_delta).
+    // The glint BRDF is evaluated in the frame of the explicit normal, so its pixel keeps the
+    // step C weight: that normal's visible area over its mean for the resolved slopes.
+    bool xw = res.x + res.y > 0.0;
+    float vr = xw ? e_r / vis_mean(v, float3(res + s2.xy, s2.z)) : 1.0;
+    float vg = xw ? vis_weight(v, nt) / vis_mean(v, float3(max(res, float2(1e-6, 1e-6)), s2.z)) : 1.0;
+    float3 rad = wt.x * glint * e_sun * vg + (wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d) * vr;
     if (lf.wave_var1.z > 0.5)
     {
         // Per-term dump (linear radiance, before exposure), read back by Lakes::set_frame.
         uint ti = (uint(px.y) * uint(lf.wave_var1.z) + uint(px.x)) * 2u;
-        float3 gl3 = glint * e_sun * vr, sk3 = f * l_sky * vr, up3 = (1.0 - f) * rrs * e_d * vr;
+        float3 gl3 = glint * e_sun * vg, sk3 = f * l_sky * vr, up3 = (1.0 - f) * rrs * e_d * vr;
         terms[ti] = float4((gl3.r + gl3.g + gl3.b) / 3.0, (sk3.r + sk3.g + sk3.b) / 3.0, (up3.r + up3.g + up3.b) / 3.0, lf.wave_var1.w);
         terms[ti + 1u] = float4(a, vr, res.x + res.y, v.z);
     }

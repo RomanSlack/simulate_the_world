@@ -19,6 +19,10 @@
 //! clouds_bench parity --baked [--n N] [--h M] [--lat D --lon D]
 //!     clouds-0010: the density the march sees (baked clipmap, else direct) vs the CPU density
 //!     at the same footprint, at points along view rays from a camera M m above Twin Peaks
+//! clouds_bench shadow [--utc-hour H] [--n N]
+//!     clouds-0016 (ADR 0037): `clouds.sun_transmittance` at the owner view vs the CPU density
+//!     marched along the sun from N random ground points within 40 km, looked up through the
+//!     published mapping the way lighting-gi's `sun_vis.slang` does (bilinear, clamped).
 //! ```
 //! Common: `--snapshot FILE` (default era5-2012-06-25T18), `--pre X` (pre_exposure, default 1).
 
@@ -489,7 +493,7 @@ impl Bench {
         }
         {
             let mut st = self.clouds.lock().unwrap();
-            st.frame = CloudFrameInput { camera_ecef: cam.pos, view_proj: vp, fov_y_rad: cam.fov_y, width: W, height: H, pre_exposure: self.pre, seconds_since_snapshot: shot.t_s, velocity_mps: shot.vel, frame_dt_s: 0.01, reset };
+            st.frame = CloudFrameInput { camera_ecef: cam.pos, view_proj: vp, fov_y_rad: cam.fov_y, width: W, height: H, pre_exposure: self.pre, seconds_since_snapshot: shot.t_s, velocity_mps: shot.vel, frame_dt_s: 0.01, reset, sun_dir: sun };
         }
         let rep = self.graph.run_frame(gpu)?;
         self.tg.end_frame();
@@ -1232,6 +1236,164 @@ fn mode_parity_baked(args: &Args) {
     }
 }
 
+/// clouds-0016: the published sun-transmittance map against a CPU march from ground points.
+fn mode_shadow(args: &Args) {
+    use stw_clouds::shadow::{SIZE, SUN_TRANSMITTANCE};
+    let mut su = setup(args, TimingMode::Groups, 0);
+    let hour: f64 = args.num("--utc-hour", 21.0);
+    let n: usize = args.num("--n", 400);
+    let (y, mo, d, _, _, _) = SNAPSHOT_UTC;
+    let (hh, rem) = ((hour.floor() as u32), hour.fract() * 60.0);
+    let t = if hh < 24 { Tt::from_utc(y, mo, d, hh, rem.floor() as u32, rem.fract() * 60.0) } else { Tt::from_utc(y, mo, d + 1, hh - 24, rem.floor() as u32, rem.fract() * 60.0) };
+    su.bench.celestial = SkyState::compute(t, EarthOrientation::assume_ut1_eq_utc(t)).unwrap();
+    // The owner view (docs/goals/valley-view.md): Valley View, 1.7 m eye, heading 156 deg.
+    let terrain = su.bench.terrain.clone();
+    let (lat0, lon0) = (40.701214f64.to_radians(), (-111.858794f64).to_radians());
+    let g = ground_height(&terrain, geodetic_to_ecef(lat0, lon0, 0.0));
+    let pos = geodetic_to_ecef(lat0, lon0, g + 1.7);
+    let (e, nn, up) = enu(pos);
+    let hd = 156f64.to_radians();
+    let shots = static_shots(look_cam(pos, (nn * hd.cos() + e * hd.sin()).normalize(), 40.0, 1.7), 1.7, stw_clouds::shadow::LOW_SUN_FACTOR as usize * stw_clouds::shadow::ShadowSettings::default().slices as usize + 2);
+    for (k, sh) in shots.iter().enumerate() {
+        su.bench.frame(&su.gpu, sh, k == 0).expect("frame");
+        su.bench.graph.finish(&su.gpu);
+    }
+    for e in su.gpu.take_errors() {
+        eprintln!("wgpu error: {e}");
+    }
+    let sun = su.bench.celestial.sun_dir_from(pos);
+    let map = su.bench.clouds.lock().unwrap().sun_map.expect("no published map");
+    let (_, _, bytes) = su.bench.read_texture(&su.gpu, SUN_TRANSMITTANCE, 2);
+    let row = (SIZE * 2).div_ceil(256) * 256;
+    let texel = |i: i64, j: i64| -> f64 {
+        let (i, j) = (i.clamp(0, SIZE as i64 - 1) as u32, j.clamp(0, SIZE as i64 - 1) as u32);
+        let o = (j * row + 2 * i) as usize;
+        lut_pass::f16_to_f32(u16::from_le_bytes([bytes[o], bytes[o + 1]])) as f64
+    };
+    {
+        let all: Vec<f64> = (0..SIZE as i64 * SIZE as i64).map(|k| texel(k % SIZE as i64, k / SIZE as i64)).collect();
+        let mean = all.iter().sum::<f64>() / all.len() as f64;
+        let lo = all.iter().cloned().fold(f64::INFINITY, f64::min);
+        eprintln!("map: mean {mean:.4} min {lo:.4} max {:.4}; sun {sun:?}; centre - camera {:?}", all.iter().cloned().fold(0.0, f64::max), map.centre - pos);
+        let pgm: Vec<u8> = all.iter().map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8).collect();
+        let mut out = format!("P5 {SIZE} {SIZE} 255\n").into_bytes();
+        out.extend(pgm);
+        std::fs::write(out_dir("shadow").join(format!("map-{hour}.pgm")), out).unwrap();
+    }
+    // sun_vis.slang: uv = 0.5 + dot(p - centre, axis) / (2 half), bilinear, clamp to edge.
+    let lookup = |p: DVec3| -> f64 {
+        let u = 0.5 + (p - map.centre).dot(map.axis_u) / (2.0 * map.half_m);
+        let v = 0.5 + (p - map.centre).dot(map.axis_v) / (2.0 * map.half_m);
+        let (x, y) = (u * SIZE as f64 - 0.5, v * SIZE as f64 - 0.5);
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let (i, j) = (x0 as i64, y0 as i64);
+        (texel(i, j) * (1.0 - fx) + texel(i + 1, j) * fx) * (1.0 - fy) + (texel(i, j + 1) * (1.0 - fx) + texel(i + 1, j + 1) * fx) * fy
+    };
+    let (z0, z1) = su.bench.clouds.lock().unwrap().field.shell_m;
+    let params = su.bench.clouds.lock().unwrap().params.clone();
+    let fp = 2.0 * stw_clouds::shadow::HALF_M / SIZE as f64 * stw_clouds::shadow::ShadowSettings::default().fp_texels;
+    let elev = sun.dot(up).asin();
+    // CPU: from the ground point along the sun, 20 m steps over the shell.
+    let cpu_t = |p: DVec3| -> f64 {
+        let mut tau = 0.0f64;
+        let mut t = 0.0;
+        let dt = 20.0;
+        loop {
+            let q = p + sun * (t + 0.5 * dt);
+            let (_, _, h) = ecef_to_geodetic(q);
+            if h > z1 {
+                break;
+            }
+            if h >= z0 {
+                tau += cloud_density(q, 0.0, fp, &params, &su.snapshot, &su.noise).sigma_t_per_m as f64 * dt;
+            }
+            t += dt;
+        }
+        (-tau).exp()
+    };
+    let mut rng = 0x9e37_79b9_7f4a_7c15u64;
+    let mut rnd = || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut err = Vec::new();
+    let mut agree = 0;
+    let mut shadowed = 0;
+    let mut rows = Vec::new();
+    for _ in 0..n {
+        let (dx, dy) = ((rnd() * 2.0 - 1.0) * 40_000.0, (rnd() * 2.0 - 1.0) * 40_000.0);
+        let q = pos + e * dx + nn * dy;
+        let (la, lo, _) = ecef_to_geodetic(q);
+        let p = geodetic_to_ecef(la, lo, ground_height(&terrain, q));
+        let (c, gv) = (cpu_t(p), lookup(p));
+        err.push((gv - c).abs());
+        agree += usize::from((c < 0.5) == (gv < 0.5));
+        shadowed += usize::from(c < 0.5);
+        rows.push(serde_json::json!({"dx": dx, "dy": dy, "cpu": c, "gpu": gv}));
+    }
+    // Texel centres (the README tolerance): the CPU march along texel (i, j)'s own line, from
+    // the point where it meets the height of the ground at the camera.
+    let mut err_c = Vec::new();
+    let mut err_full = Vec::new();
+    for _ in 0..n {
+        let span = (40_000.0 / map.half_m * SIZE as f64 / 2.0) as i64;
+        let (i, j) = (SIZE as i64 / 2 + ((rnd() * 2.0 - 1.0) * span as f64) as i64, SIZE as i64 / 2 + ((rnd() * 2.0 - 1.0) * span as f64) as i64);
+        let tx = 2.0 * map.half_m / SIZE as f64;
+        let x = (i as f64 + 0.5) * tx - map.half_m;
+        let y = (j as f64 + 0.5) * tx - map.half_m;
+        // On the line, near the camera: the camera's offset from the centre minus its
+        // components along the axes, then the texel's offsets.
+        let off = pos - map.centre;
+        let mut p = pos - map.axis_u * off.dot(map.axis_u) - map.axis_v * off.dot(map.axis_v) + map.axis_u * x + map.axis_v * y;
+        for _ in 0..4 {
+            let (_, _, h) = ecef_to_geodetic(p);
+            p += sun * ((g - h) / elev.sin());
+        }
+        let c = cpu_t(p);
+        err_c.push((texel(i, j) - c).abs());
+        if (texel(i, j) - c).abs() > 0.3 {
+            // heights (m) where the CPU finds cloud on this line, and the tau there
+            let mut hs = Vec::new();
+            let mut t = 0.0;
+            loop {
+                let q = p + sun * t;
+                let (_, _, h) = ecef_to_geodetic(q);
+                if h > z1 {
+                    break;
+                }
+                let sg = cloud_density(q, 0.0, fp, &params, &su.snapshot, &su.noise).sigma_t_per_m;
+                if sg > 0.0 {
+                    hs.push((h.round(), (t / 1000.0 * 10.0).round() / 10.0, sg));
+                }
+                t += 100.0;
+            }
+            let summary: Vec<_> = hs.iter().step_by((hs.len() / 12).max(1)).collect();
+            eprintln!("texel ({i},{j}) gpu {:.3} cpu {:.3}: cloud at (h m, path km, sigma) {:?}", texel(i, j), c, summary);
+        }
+        // The whole line from the shell bottom (what the map integrates; differs from the
+        // receiver's own transmittance where cloud lies below the receiver's height).
+        let low = p - sun * ((g - z0) / elev.sin());
+        err_full.push((texel(i, j) - cpu_t(low)).abs());
+    }
+    let over_c = err_c.iter().filter(|x| **x > 0.02).count();
+    let over = err.iter().filter(|x| **x > 0.02).count();
+    let rep = serde_json::json!({
+        "utc_hour": hour, "sun_elev_deg": elev.to_degrees(), "points": n, "cpu_shadowed": shadowed,
+        "abs_err": stats(&err), "frac_over_0.02": over as f64 / n as f64,
+        "texel_centre_abs_err": stats(&err_c), "texel_centre_frac_over_0.02": over_c as f64 / n as f64,
+        "texel_centre_whole_line_abs_err": stats(&err_full), "texel_centre_whole_line_frac_over_0.02": err_full.iter().filter(|x| **x > 0.02).count() as f64 / n as f64, "binary_agree": agree as f64 / n as f64,
+        "shell_m": [z0, z1], "points_detail": rows,
+    });
+    let dir = out_dir("shadow");
+    std::fs::write(dir.join(format!("shadow-{hour}.json")), serde_json::to_string_pretty(&rep).unwrap()).unwrap();
+    let mut r = rep.clone();
+    r.as_object_mut().unwrap().remove("points_detail");
+    println!("{}", serde_json::to_string_pretty(&r).unwrap());
+}
+
 fn main() {
     let args = Args(std::env::args().collect());
     match args.0.get(1).map(String::as_str) {
@@ -1243,6 +1405,7 @@ fn main() {
         Some("temporal") => mode_temporal(&args),
         Some("parity") if args.flag("--baked") => mode_parity_baked(&args),
         Some("parity") => mode_parity(&args),
+        Some("shadow") => mode_shadow(&args),
         _ => {
             eprintln!("usage: clouds_bench calibrate|time|shots|temporal|parity [options] (see the file header)");
             std::process::exit(2);

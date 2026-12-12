@@ -146,6 +146,7 @@ impl DiveScene {
             page_uploads: 256,
             clouds: flags.clouds,
             clouds_snapshot: None,
+            clouds_preloaded: None,
             albedo: true,
             micro: flags.micro,
             snow: None,
@@ -156,6 +157,7 @@ impl DiveScene {
             taa: false,
             rock: false,
             forest: false,
+            shrubs: false,
             sky_horizon: false,
             // water-lakes-0003: on, month of the bench's world date (default October).
             lakes: Some(utc.and_then(|u| u.get(5..7)).and_then(|m| m.parse().ok()).unwrap_or(10)),

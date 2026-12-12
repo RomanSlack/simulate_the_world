@@ -1,0 +1,52 @@
+# Named world scenes (ADR 0039): `stw --scene NAME`. One table per scene.
+#   utc   = world instant, UTC (every dated input follows it: sun, Moon, stars, season, snow,
+#           lake month, cloud snapshot)
+#   stand = optional standpoint LAT,LON,HEADING[,PITCH] (as --stand)
+#   flags = optional extra stw flags
+# Command-line flags given explicitly win over the scene's. In the window, F1 to F8 jump to
+# the scenes in file order (instant, standpoint, --eye and --fov; other flags need --scene).
+# Hero scenes first (lead request 2026-12-12): poses and times from the sun's geometry
+# (NOAA solar position; sunset at the owner pose checks to 1 min of the published 21:03 MDT).
+
+[blanche-golden]
+utc = "2026-10-01T00:40"
+stand = "40.6560,-111.7710,148,-6"
+flags = ["--eye", "500", "--fov", "40"]
+note = "golden hour, 500 m above Mount Olympus looking SE: Lake Blanche (az 120, 5.8 km) below left, Broads Fork Twin Peaks (az 143) centre, Lone Peak (az 175) right; sun 5 deg at az 261 behind-right, raking light on the west faces; fall albedo"
+
+[gsl-sunset]
+utc = "2012-06-26T02:53"
+stand = "40.6575,-112.2017,300,-3"
+flags = ["--eye", "200", "--fov", "40"]
+note = "sunset over the Great Salt Lake, 200 m above Farnsworth Peak (Oquirrh crest; the summit grass blocks a standing eye): sun 1 deg up at az 300 straight down the view, glitter path over the south arm, Stansbury Island"
+
+[wasatch-alpenglow]
+utc = "2012-06-26T02:50"
+stand = "40.5800,-111.8600,100,9"
+flags = ["--fov", "45"]
+note = "last light from Sandy: sun 1.2 deg at az 300, the valley floor already in the Oquirrh shadow (sun_vis), the west faces from Twin Peaks to Lone Peak still lit. True after-sunset alpenglow waits on per-pixel sunset (lighting-gi-0015)"
+
+[valley-view]
+utc = "2012-06-25T21:00"
+stand = "40.701214,-111.858794,156,2"
+note = "owner pose, clear summer afternoon (docs/goals/valley-view.md)"
+
+[valley-sunset]
+utc = "2012-06-26T03:00"
+stand = "40.701214,-111.858794,300,3"
+note = "owner pose facing the sunset"
+
+[fresh-snow]
+utc = "2026-12-07T20:30"
+stand = "40.701214,-111.858794,156,2"
+flags = ["--snow"]
+note = "first clear day after the 2026-12-05/06 storm (snow-ice-0001, ADR 0020)"
+
+[moonlit-night]
+utc = "2026-10-02T08:00"
+stand = "40.701214,-111.858794,83,30"
+note = "Moon 38 deg up in the east, 64% lit"
+
+[dive]
+utc = "2026-10-01T22:30"
+note = "default Dive date"

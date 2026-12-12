@@ -44,6 +44,13 @@ struct SnowFrame
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 relief;          // x: relief amplitude a at 1 m (m), y: exponent H, z: coarsest octave w used, w: interception days
     int4 relief_off;        // xyz: lattice offset of the relief noise (2^-8 m units)
+    float4 egrid;           // grass.emergent: x 1 on, y cell (m), z cells per side, w tail length over height (TAIL_K)
+    float4 e_anchor;        // xyz: grass's anchor minus camera (ECEF, m); w: tail cap (m)
+    float4 e_basis_e;       // xyz: anchor east (ECEF); w: tail peak depth over height
+    float4 e_basis_n;       // xyz: anchor north (ECEF); w: mound depth over height
+    float4 wind;            // xy: storm drift wind 1, downwind (east, north); z: its share; w: wind 2's share
+    float4 wind2;           // xy: storm drift wind 2, downwind (east, north); z, w: drift fade distances (m)
+    float4 drift;           // drift map: x cells per side, y cell (m), z number of grid offsets
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -55,6 +62,70 @@ struct SnowFrame
 // snow_ice.ground (ADR 0038): r ground cover before canopy hiding, g snow albedo (green),
 // b depth / 4 m, a fresh-interception share for crowns. Albedo inputs, no lighting.
 [[vk::binding(6, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_ground;
+// grass.emergent (ADR 0038 amendment 1; layers/grass/src/lib.rs EMERGENT): the tallest
+// emergent tuft per cell, packed (height 2 mm) << 22 | (radius 1 cm) << 16 | (x 1/256) << 8 | y.
+[[vk::binding(7, 0)]] StructuredBuffer<uint> emergent;
+
+[[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> drift_out; // r: height (rgba16f: filterable, write-only storage is core)
+[[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
+[[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
+
+// Snow surface height (m) at anchor-local x from the emergent tufts that can reach it: per
+// tuft a mound round its base and, per storm wind, a tail downwind that rises to its peak at a
+// third of its length and tapers (the fence-drift profile shape), widening downwind. Summed
+// (drifts merge) and soft-capped.
+float drift_height(float2 x)
+{
+    float cell = F.egrid.y;
+    float N = F.egrid.z;
+    int2 c0 = int2(floor(x / cell + 0.5 * N));
+    float sum = 0.0;
+    uint n = uint(F.drift.z);
+    for (uint i = 0u; i < n; i++)
+    {
+        int2 c = c0 + drift_offs[i];
+        if (all(c >= 0) && all(c < int(N)))
+        {
+            uint key = emergent[uint(c.y) * uint(N) + uint(c.x)];
+            if (key != 0u)
+            {
+                float h_e = float(key >> 22u) * 0.002;
+                float rb = float((key >> 16u) & 63u) * 0.01;
+                float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * cell;
+                float2 d = x - tc;
+                float sm = 0.5 * rb + 0.05;
+                sum += F.e_basis_n.w * h_e * exp(-dot(d, d) / (2.0 * sm * sm));
+                float L = min(F.egrid.w * h_e, F.e_anchor.w);
+                for (uint m = 0u; m < 2u; m++)
+                {
+                    float share = m == 0u ? F.wind.z : F.wind.w;
+                    float2 w = m == 0u ? F.wind.xy : F.wind2.xy;
+                    float along = dot(d, w), across = dot(d, float2(-w.y, w.x));
+                    if (share > 0.0 && along > 0.0 && along < L)
+                    {
+                        float t = along / L;
+                        float sw = 0.5 * rb + 0.05 * along;
+                        sum += F.e_basis_e.w * h_e * share * 6.75 * t * (1.0 - t) * (1.0 - t) * exp(-across * across / (2.0 * sw * sw));
+                    }
+                }
+            }
+        }
+    }
+    return 0.3 * (1.0 - exp(-sum / 0.3));
+}
+
+// Bakes the drift height map once per grass anchor (src/pass.rs): DRIFT_N^2 cells of
+// DRIFT_CELL_M centred on the anchor.
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void drift_bake_cs(uint3 id : SV_DispatchThreadID)
+{
+    uint dn = uint(F.drift.x);
+    if (any(id.xy >= uint2(dn, dn)))
+        return;
+    float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
+    drift_out.Store(id.xy, float4(drift_height(x), 0.0, 0.0, 0.0));
+}
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -167,6 +238,25 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         }
         grad -= dot(grad, up) * up;
         n_snow = normalize(n - grad);
+    }
+    // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
+    // height map, central differences one cell apart, faded with distance like the drawn tufts.
+    if (F.egrid.x > 0.5 && f_ground > 0.0)
+    {
+        float3 q = p - F.e_anchor.xyz;
+        float2 x = float2(dot(q, F.e_basis_e.xyz), dot(q, F.e_basis_n.xyz));
+        float dn = F.drift.x, dc = F.drift.y;
+        float2 uv = x / (dn * dc) + 0.5;
+        float fade = 1.0 - smoothstep(F.wind2.z, F.wind2.w, dist);
+        if (all(uv > 2.0 / dn) && all(uv < 1.0 - 2.0 / dn) && fade > 0.0)
+        {
+            float2 du = float2(1.0 / dn, 0.0);
+            float ge = (drift_map.SampleLevel(lin, uv + du.xy, 0.0).r - drift_map.SampleLevel(lin, uv - du.xy, 0.0).r) / (2.0 * dc);
+            float gn = (drift_map.SampleLevel(lin, uv + du.yx, 0.0).r - drift_map.SampleLevel(lin, uv - du.yx, 0.0).r) / (2.0 * dc);
+            float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
+            g3 -= dot(g3, up) * up;
+            n_snow = normalize(n_snow - g3);
+        }
     }
 
     // Sub-data cover (planet-fixed noise, band-limited by the footprint).

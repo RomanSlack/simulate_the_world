@@ -146,7 +146,20 @@ pub struct ResolveParams {
     pub rock: [f32; 4],
     /// Per lithology id: the rock albedo end member (linear rgb), w 1 where measured.
     pub rock_rgb: [[f32; 4]; 9],
+    /// atmosphere-0017: x step (m) of `sun_h`, y the camera's height above the atmosphere's
+    /// ground (m), z 1 scales terrain's and rock's direct sun by `sun_h` at the pixel's height,
+    /// w the camera's geocentric distance (m, f32). The pixel's height is y plus its distance
+    /// from the centre minus w: relative, because the atmosphere's sphere (the nadir's Gaussian
+    /// radius) is not the ellipsoid, km apart at 40 N.
+    pub sun_h_info: [f32; 4],
+    /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
+    /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
+    pub sun_h: [[f32; 4]; SUN_H_N],
 }
+
+/// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
+pub const SUN_H_N: usize = 16;
+pub const SUN_H_STEP_M: f64 = 250.0;
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
 /// Turns terrain's 8-bit Lambert shade (sun plus sky light, set up per frame by
@@ -185,13 +198,15 @@ pub struct SurfaceResolve {
     forest: bool,
     /// `--rock`: `geology.rock` comes from the graph (else the stand-in: no rock).
     rock: bool,
+    /// `--shrubs`: `shrubs.surface` comes from the graph (else the stand-in).
+    shrubs: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -205,23 +220,25 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock),
+            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock, shrubs),
             trees,
             grass,
             forest,
             rock,
+            shrubs,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool) -> &'static [ResourceId] {
+#[allow(clippy::too_many_arguments)]
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS, stw_lighting_gi::resources::LIGHT_SKY_VIS, stw_terrain::gpu::NORMAL];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
     if snow {
-        v.push(stw_snow_ice::SURFACE);
+        v.extend([stw_snow_ice::SURFACE, stw_snow_ice::GROUND]);
     }
     if materials {
         v.extend([stw_materials::ALBEDO, stw_materials::NORMAL]);
@@ -234,6 +251,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if forest {
         v.push(stw_trees_conifer_stand::FOREST_SURFACE);
+    }
+    if shrubs {
+        v.push(stw_shrubs::SHRUBS_SURFACE);
     }
     if rock {
         v.extend([stw_geology::ROCK, stw_geology::ROCK_ALBEDO, stw_geology::ROCK_NORMAL]);
@@ -261,9 +281,9 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => (v, v),
                 _ => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
             };
-            let sn = match (self.snow, &self.stand_in) {
-                (false, Some(v)) => v,
-                _ => r.view(stw_snow_ice::SURFACE),
+            let (sn, sg) = match (self.snow, &self.stand_in) {
+                (false, Some(v)) => (v, v),
+                _ => (r.view(stw_snow_ice::SURFACE), r.view(stw_snow_ice::GROUND)),
             };
             let (ma, mn) = match &self.mat_stand_in {
                 Some(v) => (v, v),
@@ -280,6 +300,10 @@ impl Pass for SurfaceResolve {
             let fo = match (self.forest, &self.stand_in) {
                 (false, Some(v)) => v,
                 _ => r.view(stw_trees_conifer_stand::FOREST_SURFACE),
+            };
+            let sh = match (self.shrubs, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_shrubs::SHRUBS_SURFACE),
             };
             let (rk, ra, rn) = match (self.rock, &self.stand_in) {
                 (false, Some(v)) => (v, v, v),
@@ -306,9 +330,11 @@ impl Pass for SurfaceResolve {
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
                     wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(sg) },
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
+                    wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

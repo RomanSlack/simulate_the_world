@@ -559,9 +559,13 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     }
 }
 
-/// All conifer archetypes, species-major: index = species * VARIANTS + variant.
+/// All conifer archetypes, species-major: index = species * VARIANTS + variant. Grown once
+/// per process (about 2.5 s; pure functions of species and variant) and cloned after that,
+/// so an app that rebuilds its engine for a new date does not grow them again
+/// (time-slider-0004).
 pub fn library() -> Vec<Archetype> {
-    (0..CONIFERS.len() as u8).flat_map(|s| (0..VARIANTS).map(move |v| grow_conifer(s, v))).collect()
+    static LIBRARY: std::sync::OnceLock<Vec<Archetype>> = std::sync::OnceLock::new();
+    LIBRARY.get_or_init(|| (0..CONIFERS.len() as u8).flat_map(|s| (0..VARIANTS).map(move |v| grow_conifer(s, v))).collect()).clone()
 }
 
 /// Placement radius of the near conifers around trees-broadleaf's anchor (m): the outer

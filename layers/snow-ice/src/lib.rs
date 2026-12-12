@@ -13,7 +13,7 @@ pub mod field;
 pub mod pass;
 
 pub use field::{FieldSample, SnowField, field_dir};
-pub use pass::{GROUND, PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
+pub use pass::{Emergent, GROUND, PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
 
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3};
@@ -72,6 +72,30 @@ pub const RELIEF_W_MAX: u32 = 12;
 /// Offset of the relief lattice from the cover noise's (2^-8 m units), so they are independent.
 /// About 400 km: ECEF in these units stays under 1.75e9, inside i32.
 pub const RELIEF_LATTICE_OFFSET: [i32; 4] = [100_003_007, 73_000_133, -91_000_211, 0];
+
+/// Drift tails behind emergent grass tufts (ADR 0038 amendment 1), as multiples of the tuft's
+/// height above the snow H. Range from the snow-fence literature: equilibrium lee drifts of
+/// about 30 H for 50% porous fences 0.8 to 3.8 m tall (Tabler, J. Glaciol., Wyoming fences)
+/// and the 35 H design rule (Tabler 2003, Controlling Blowing and Drifting Snow). A 20 cm
+/// tuft can reach equilibrium in one storm: storage capacity Qc / H^2.2 = 3 + 4P + 44P^2 -
+/// 60P^3 t/m (Tabler; 8.5 at porosity P 0.5, about 5.4 at a tuft's P 0.75) gives about 0.16
+/// t/m, a small share of a storm's drift transport. But a tuft is a narrow 3-D porous body:
+/// flow diverts round it, which fences do not allow, and no measured tuft drift was found. So
+/// the length is taken from the low part of the 0 to 35 H range: 12 H, capped at TAIL_MAX_M.
+/// An assumption to climb against references.
+pub const TAIL_K: f32 = 12.0;
+pub const TAIL_MAX_M: f32 = 3.0;
+/// Peak tail depth over H: equilibrium fence drifts reach about 1.2 H (Tabler, Wyoming data);
+/// a porous tuft's narrow tail is taken at a third of that (assumption).
+pub const TAIL_DEPTH: f32 = 0.4;
+/// Mound around the tuft's base, over H (assumption).
+pub const MOUND_DEPTH: f32 = 0.3;
+/// The drift height map baked once per grass anchor: DRIFT_N^2 cells of DRIFT_CELL_M (about
+/// 41 m each side of the anchor), Rgba16Float (height in r).
+pub const DRIFT_N: u32 = 1024;
+pub const DRIFT_CELL_M: f32 = 0.08;
+/// Drift shading fades with distance like the drawn tufts (grass.slang SNOW_R0_M, SNOW_R1_M).
+pub const DRIFT_FADE_M: [f32; 2] = [5.0, 40.0];
 /// Crowns hold intercepted snow for this many days after the last snowfall of at least
 /// `pipeline/snow` FRESH_MM (3 mm SWE), unloading linearly (ADR 0038; Hedstrom and Pomeroy
 /// 1998 measured unloading over days; 2 days is a first cut).

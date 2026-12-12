@@ -172,9 +172,60 @@ pub fn transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams) -> [f32
 }
 
 /// Direct sun irradiance (on a surface facing the sun) reaching `pos`: top-of-atmosphere solar
-/// irradiance per channel (from `celestial`) times the transmittance towards the sun,
-/// zero when the ground blocks the sun.
+/// irradiance per channel (from `celestial`) times the band-integrated transmittance towards
+/// the sun ([`sun_band_transmittance`]), zero when the ground blocks the sun.
 pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams) -> [f32; 3] {
+    let m = Model::new(p);
+    let (r, mu) = r_mu(pos, sun_dir);
+    if r <= m.top && m.distance_to_ground(r, mu).is_some() {
+        return [0.0; 3];
+    }
+    // STW_SUN_MONO=1: the monochromatic transmittance (A/B for atmosphere-0016)
+    if std::env::var_os("STW_SUN_MONO").is_some() {
+        let t = transmittance(pos, sun_dir, p);
+        return [t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]];
+    }
+    let t = sun_band_transmittance(pos, sun_dir, p);
+    gamut_floor([t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]])
+}
+
+/// Direct sun irradiance (as [`sun_irradiance_at`]) at `n` heights `step_m` apart above the
+/// atmosphere's ground along the local vertical `up` (unit), the first 1 m above it
+/// (atmosphere-0017): a per-frame table for lighting surfaces by their own altitude instead
+/// of the valley floor's.
+pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
+    let r0 = p.bottom_radius_m as f64 + 1.0;
+    (0..n)
+        .map(|i| {
+            let r = r0 + step_m * i as f64;
+            sun_irradiance_at([up[0] * r, up[1] * r, up[2] * r], sun_dir, solar_toa, p)
+        })
+        .collect()
+}
+
+/// Smallest channel of the sun as a share of its luminance (see [`gamut_floor`]).
+pub const SUN_GAMUT_FLOOR: f32 = 0.02;
+
+/// A grazing beam lies outside the Rec.709 gamut (libRadtran's own b/g reaches -0.13 at
+/// 0.5 deg). The renderer's light cannot be negative or near zero in a channel: lighting
+/// normalises the sky by the sun per channel (apps/stw `Lighting::new`), and a 0 blue sun made
+/// the F3 frame black with a white sky. Desaturate towards the luminance Y (Rec.709) until the
+/// smallest channel is `SUN_GAMUT_FLOOR` Y: hue and luminance kept, chroma reduced (r/g 3.54
+/// -> 3.40 at 1 deg, 1.3 km). A no-op for in-gamut light with every channel above the floor.
+pub fn gamut_floor(e: [f32; 3]) -> [f32; 3] {
+    let y = 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
+    let lo = e[0].min(e[1]).min(e[2]);
+    let f = SUN_GAMUT_FLOOR * y;
+    if y <= 0.0 || lo >= f {
+        return e.map(|x| x.max(0.0));
+    }
+    let s = (y - f) / (y - lo);
+    e.map(|x| y + s * (x - y))
+}
+
+/// [`sun_irradiance_at`] with the monochromatic 630/550/445 nm transmittance (the GPU LUT's
+/// quantity, `sun_radiance` in shaders/atmosphere.slang): for checking the GPU path.
+pub fn sun_irradiance_mono_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams) -> [f32; 3] {
     let t = transmittance(pos, sun_dir, p);
     let m = Model::new(p);
     let (r, mu) = r_mu(pos, sun_dir);
@@ -182,6 +233,77 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
         return [0.0; 3];
     }
     [t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]]
+}
+
+/// Astronomical refraction (deg) of a body at geometric elevation `el_deg`, Saemundsson (1986)
+/// inverted to geometric elevation (Meeus 16.4 with the apparent-from-true form), scaled by the
+/// pressure at height `h_m` above sea level (exp(-h / 8.4 km)) at 10 C. Zero below -1 deg.
+pub fn refraction_deg(el_deg: f64, h_m: f64) -> f64 {
+    if el_deg < -1.0 {
+        return 0.0;
+    }
+    let r_arcmin = 1.02 / (el_deg + 10.3 / (el_deg + 5.11)).to_radians().tan();
+    r_arcmin / 60.0 * (-h_m / 8400.0).exp()
+}
+
+/// Band-integrated transmittance from `pos` towards `dir` (atmosphere-0016). The engine's
+/// monochromatic 630/550/445 nm transmittance makes a grazing sun 13 to 30% too yellow against
+/// libRadtran (bench/snow/alpenglow), because the spectrum within each Rec.709 band changes
+/// steeply. Here the path's Rayleigh, aerosol and absorber columns are taken once, spread over
+/// 380 to 780 nm with their spectral shapes (Rayleigh: Bodhaine 1999; aerosol: the parameters'
+/// Angstrom exponent between 445 and 630 nm; absorbers: Bogumil 2003 O3 and NO2, split so the
+/// parameters' absorption matches at 550 and 445 nm), and each channel's transmittance is the
+/// Kurucz-solar x CIE-to-Rec.709 weighted mean of exp(-tau). The path follows the refracted
+/// (apparent) elevation as a straight ray ([`refraction_deg`]); the lighting direction itself
+/// stays celestial's geometric one.
+pub fn sun_band_transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams) -> [f32; 3] {
+    use crate::sun_band_table::{BAND_NM, BAND_NO2, BAND_OZ, BAND_RAY, BAND_W};
+    let m = Model::new(p);
+    let (r0, mu0) = r_mu(pos, dir);
+    if r0 > m.top {
+        return transmittance(pos, dir, p); // from space: the monochromatic path (not the low-sun case)
+    }
+    let el = mu0.clamp(-1.0, 1.0).asin();
+    let h_sea = r0 - m.bottom + p.ground_altitude_m as f64;
+    let mu = (el + refraction_deg(el.to_degrees(), h_sea).to_radians()).sin();
+    let d = m.distance_to_ground(r0, mu).unwrap_or_else(|| m.distance_to_top(r0, mu));
+    // columns (density integrals, m) of Rayleigh, aerosol and absorber along the path
+    let n = 4000usize;
+    let dt = d / n as f64;
+    let mut col = [0.0f64; 3];
+    for i in 0..=n {
+        let t = dt * i as f64;
+        let ri = (r0 * r0 + t * t + 2.0 * r0 * mu * t).sqrt();
+        let w = if i == 0 || i == n { 1.0 } else if i % 2 == 1 { 4.0 } else { 2.0 };
+        let dn = m.densities(ri - m.bottom);
+        for c in 0..3 {
+            col[c] += w * dn[c];
+        }
+    }
+    let col = col.map(|x| x * dt / 3.0);
+    let alpha = (m.mie_ext[2] / m.mie_ext[0].max(1e-30)).max(1e-9).ln() / (630.0f64 / 445.0).ln();
+    // absorber split: a_oz BAND_OZ + a_no2 BAND_NO2 = oz_abs at 550 (index 1) and 445 (index 2)
+    let k445 = BAND_NM.iter().position(|&w| w == 445.0).unwrap_or(13);
+    let (o445, n445) = (BAND_OZ[k445], BAND_NO2[k445]);
+    let det = n445 - o445; // [1 1; o445 n445] [a_oz a_no2]^T = [abs550 abs445]
+    let (a550, a445) = (m.oz_abs[1], m.oz_abs[2]);
+    let (a_oz, a_no2) = if det.abs() > 1e-9 { ((a550 * n445 - a445) / det, (a445 - a550 * o445) / det) } else { (a550, 0.0) };
+    let (a_oz, a_no2) = (a_oz.max(0.0), a_no2.max(0.0));
+    let mut out = [0.0f32; 3];
+    for c in 0..3 {
+        let (mut num, mut den) = (0.0f64, 0.0f64);
+        for k in 0..BAND_NM.len() {
+            let l = BAND_NM[k];
+            let tau = m.ray_sca[1] * BAND_RAY[k] * col[0]
+                + m.mie_ext[1] * (550.0 / l).powf(alpha) * col[1]
+                + (a_oz * BAND_OZ[k] + a_no2 * BAND_NO2[k]) * col[2];
+            num += BAND_W[c][k] * (-tau).exp();
+            den += BAND_W[c][k];
+        }
+        // may be negative at grazing sun (out of gamut): sun_irradiance_at maps it (gamut_floor)
+        out[c] = (num / den) as f32;
+    }
+    out
 }
 
 fn r_mu(pos: [f64; 3], dir: [f64; 3]) -> (f64, f64) {

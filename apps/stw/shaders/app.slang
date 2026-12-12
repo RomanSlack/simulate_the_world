@@ -29,10 +29,24 @@ struct ResolveParams
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
-    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
+    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
     float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
+    float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
+    float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
 };
+
+// atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
+// (the valley floor's): summits see less air at low sun, so a whiter, stronger beam.
+float3 sun_height_k(float3 p)
+{
+    if (rp.sun_h_info.z < 0.5)
+        return float3(1.0, 1.0, 1.0);
+    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
+    float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
+    uint i = min(uint(x), 14u);
+    return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
+}
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
@@ -65,8 +79,10 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(22, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(23, 0)]] Texture2D<float4> rock_albedo;   // geology.rock_albedo: the rock's albedo ratio (quartzite, mean 1), w 1 = evaluated
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
+[[vk::binding(26, 0)]] Texture2D<float4> shrubs_surface; // shrubs.surface: shrub and gap radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
 // The normal terrain shaded `surface_ldr` with (terrain-0025), facing like `n_face` (the
@@ -191,6 +207,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.x > 0.5)
     {
         float4 sn = snow_surface.Load(int3(px, 0));
+        // Class 1 (crowns over rock, ADR 0025 amendment): the stand's crowns hide the snow
+        // themselves, so the rock takes the cover before canopy hiding (ADR 0038 point 3);
+        // snow_ice.surface's cover is after it and would hide twice.
+        if (on_rock1 && sn.a > 1e-4)
+        {
+            float s0 = saturate(snow_ground.Load(int3(px, 0)).r);
+            sn = float4(sn.rgb * (s0 / sn.a), s0);
+        }
         float sa = sn.a * (1.0 - gb.r);
         c *= 1.0 - sa;
         c_rock *= 1.0 - sa;
@@ -234,7 +258,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             nm = mat_n;
             ratio *= mat_ratio;
         }
-        float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+        float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
         float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
@@ -261,7 +285,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float ndl = max(dot(n, rp.sun.xyz), 0.0);
         float3 s = rp.sun_w.rgb * ndl;
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-        float v = saturate(sun_vis.Load(int3(px, 0)));
+        float3 v = saturate(sun_vis.Load(int3(px, 0))) * sun_height_k(p);
         float3 den = s + k;
         float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
@@ -275,6 +299,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out;
+    if (rp.trees.w > 0.5)
+    {
+        // shrubs-0002: shrubs and the ground between them over the rest, before the stand
+        // (the rock part below stays rock; snow on shrubs is ADR 0038's, later).
+        float4 sb = shrubs_surface.Load(int3(px, 0));
+        if (sb.a > 0.0 && !on_rock1)
+            outc = lerp(outc, sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out, sb.a);
+    }
     if (rp.trees.z > 0.5)
     {
         // trees-conifer-0015: the stand over terrain's shading; materials' albedo ratio
@@ -300,7 +332,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 up = normalize(p + rp.camera.xyz);
             float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
-            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+            float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
             float3 skf = sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
             f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nr, up)) * skf) / max(den, 1e-6);

@@ -6,21 +6,22 @@
 #   2. owner view (2012-06-25T21:00, grass, trees, forest, rock) and vv014 (its photo pose):
 #      main twice (run-to-run noise) and the branch, byte and pixel compared;
 #   3. orbit_shots_check.py on the branch binary.
-#   tools/remote bench/snow/merge_check.sh
+#   tools/remote bench/snow/merge_check.sh   (rebase on origin/main first: main's files must build
+#   against this tree; a failed build stops the check instead of comparing branch to branch)
 set -u
 O=out/snow/mc; mkdir -p $O/branchsrc
-F="apps/stw/shaders/app.slang apps/stw/src/engine.rs layers/grass/shaders/grass.slang layers/grass/src/lib.rs layers/snow-ice/shaders/snow.slang layers/snow-ice/src/lib.rs layers/snow-ice/src/pass.rs layers/snow-ice/tests/cover.rs"
+F=${FILES:-"apps/stw/shaders/app.slang apps/stw/src/engine.rs layers/grass/shaders/grass.slang layers/grass/src/lib.rs layers/snow-ice/shaders/snow.slang layers/snow-ice/src/lib.rs layers/snow-ice/src/pass.rs layers/snow-ice/tests/cover.rs"}
 BR=$CARGO_TARGET_DIR/release/stw
-touch $F; cargo build --release -p stw-app 2>&1 | grep -E "^error" -A8; cp $BR $O/stw_branch
+touch $F; cargo build --release -p stw-app > $O/build_branch.log 2>&1 || { grep -E "^error" -A8 $O/build_branch.log; exit 1; }; cp $BR $O/stw_branch
 for f in $F; do mkdir -p $O/branchsrc/$(dirname $f); cp $f $O/branchsrc/$f; cp out/snow/mainsrc/$f $f; touch $f; done
-cargo build --release -p stw-app 2>&1 | grep -E "^error" -A8; cp $BR $O/stw_main
+cargo build --release -p stw-app > $O/build_main.log 2>&1 || { grep -E "^error" -A8 $O/build_main.log; for f in $F; do cp $O/branchsrc/$f $f; touch $f; done; exit 1; }; cp $BR $O/stw_main
 for f in $F; do cp $O/branchsrc/$f $f; touch $f; done
 export STW_TERRAIN_PAGES=${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}
-OWN="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --trees --grass --forest --rock --materials analytic --stand 40.701214,-111.858794,156,2 --warm 90 --shots 0"
+OWN="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --trees --grass --forest --rock --materials analytic --stand 40.701214,-111.858794,156,2 --warm 400 --shots 0"
 VV=$(python3 - <<'PY'
 import json
 v = json.load(open("bench/mountains/views.json"))["vv014"]; p = v["pose"]; W, H = v["size"]
-print(f'--headless --no-hud --materials analytic --trees --forest --rock --warm 64 --shots 0 --stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f} --eye {p["hag"]:.2f} --fov {p["fov_v_deg"]:.4f} --size {W}x{H} --utc {v["utc"]}' + (f' --aod {v["aod550"]}' if "aod550" in v else ''))
+print(f'--headless --no-hud --materials analytic --trees --forest --rock --warm 400 --shots 0 --stand {p["lat"]:.6f},{p["lon"]:.6f},{p["heading_true"]:.3f},{p["pitch"]:.3f} --eye {p["hag"]:.2f} --fov {p["fov_v_deg"]:.4f} --size {W}x{H} --utc {v["utc"]}' + (f' --aod {v["aod550"]}' if "aod550" in v else ''))
 PY
 )
 for view in ${VIEWS:-owner vv014}; do

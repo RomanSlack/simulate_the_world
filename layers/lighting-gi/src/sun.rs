@@ -41,10 +41,10 @@ use crate::resources::*;
 /// Private: the cascade depth array (3 layers: two fronts and one spare for time-sliced
 /// redraws). Shared so the graph orders `lighting.sun` after `lighting.sun_cascades`.
 pub const SUN_CASCADES: ResourceId = ResourceId::Shared("lighting.sun_cascades");
-/// Input, provisional: a sun-space cloud transmittance map (`R16Float`, linear
-/// filterable; make one with [`cloud_map`]) until `clouds` publishes `cloud_sun_transmittance` (clouds-0006).
-/// `add_lighting` imports a 1 x 1 map of 1.0; [`crate::Lighting::set_cloud_map`] replaces it.
-pub const CLOUD_TRANSMITTANCE_INPUT: ResourceId = ResourceId::Shared("lighting.cloud_transmittance_input");
+/// Input: the sun-space cloud transmittance map `clouds.sun_transmittance` (ADR 0037;
+/// `R16Float`, linear filterable), placed by `SunFrame::cloud`. `add_lighting` imports a 1 x 1
+/// map of 1.0 under this id; `clouds` (or [`crate::Lighting::set_cloud_map`], tests) replaces it.
+pub const CLOUD_TRANSMITTANCE_INPUT: ResourceId = ResourceId::Shared("clouds.sun_transmittance");
 
 /// Layers of [`SUN_CASCADES`].
 pub const CASCADE_LAYERS: u32 = 3;
