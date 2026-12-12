@@ -21,3 +21,7 @@ Build `library@1` offline (species x site x competition x age x 32 variants, edg
 - Projected crown area of fitted archetypes within 5% of the instance target for >= 99% of 10^5 instances.
 - Report `repetition_index` on a 1,000-tree synthetic stand render.
 - No em-dashes.
+
+## Split (2026-12-11)
+
+A minimal procedural archetype per species (no grown library) moves to trees-conifer-0020 for the near conifers. This task keeps library@1 and the base generator.
