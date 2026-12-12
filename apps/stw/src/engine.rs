@@ -150,6 +150,26 @@ pub struct EngineDesc {
     /// Lake and the Twin Peaks tarns from `$STW_DATA/derived/water-lakes/v1` (`--no-lakes`).
     /// The value is the world month (the coverage raster built nearest to it is loaded).
     pub lakes: Option<u32>,
+    /// Rivers (water-rivers-0004, `--rivers`): the baked creeks and the Jordan from
+    /// `$STW_DATA/derived/water-rivers/bake/v1`, drawn by `water.rivers` after the lakes.
+    pub rivers: bool,
+}
+
+/// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
+/// notice when the product is missing (`tools/bake_segments.py`).
+fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph) -> Option<stw_water_rivers::pass::RiversGpu> {
+    let dir = stw_water_rivers::default_dir();
+    match stw_water_rivers::Rivers::open(&dir).and_then(|r| stw_water_rivers::pass::RiversGpu::new(gpu, graph, r)) {
+        Ok(r) => {
+            graph.set_timing_group(stw_water_rivers::pass::PASS_NAME, "water");
+            eprintln!("stw: rivers from {} ({} segments)", dir.display(), r.rivers.segments.len());
+            Some(r)
+        }
+        Err(e) => {
+            eprintln!("stw: WARNING rivers disabled: {e}");
+            None
+        }
+    }
 }
 
 /// Lake raster for the world month: `m{MM}` if built, else the nearest built month
@@ -472,6 +492,9 @@ pub struct Engine {
     /// water-lakes-0003 lakes in `water.surface` (default on when the raster exists).
     lakes: Option<stw_water_lakes::pass::Lakes>,
     water_time_s: f64,
+    /// water-rivers-0004 rivers when `--rivers`, and their flow clock (s).
+    rivers: Option<stw_water_rivers::pass::RiversGpu>,
+    rivers_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
@@ -750,6 +773,8 @@ impl Engine {
         if lakes.is_none() {
             add_slot(&mut graph, "water.surface");
         }
+        // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
+        let rivers = if d.rivers { open_rivers(gpu, &mut graph) } else { None };
 
         // Atmosphere: LUTs (rebuilt only when params change), sky-view LUT, sky pixels.
         let params = AtmosphereParams::natural_present_slc();
@@ -865,6 +890,8 @@ impl Engine {
             grass_time_s: 0.0,
             lakes,
             water_time_s: 0.0,
+            rivers,
+            rivers_time_s: 0.0,
             forest,
             star_profile,
             utc,
@@ -1175,6 +1202,22 @@ impl Engine {
                     month: self.utc.1,
                     time_s: self.water_time_s,
                     utc_hour: self.utc.3 as f64 + self.utc.4 as f64 / 60.0 + self.utc.5 / 3600.0,
+                },
+            );
+        }
+
+        if let Some(r) = &self.rivers {
+            self.rivers_time_s += dt_s;
+            r.set_frame(
+                gpu,
+                &stw_water_rivers::pass::RiverFrameInput {
+                    camera_ecef: cam.pos,
+                    view_proj: vp,
+                    px_angle: cam.fov_y / self.height as f64,
+                    sun_dir: sun,
+                    sun_vis: self.sun_vis,
+                    pre_exposure: pre,
+                    time_s: self.rivers_time_s,
                 },
             );
         }

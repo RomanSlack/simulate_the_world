@@ -1,0 +1,525 @@
+//! `water.rivers` (water-rivers-0004): river pixels over `color.hdr`, one full-screen raster
+//! draw right after water-lakes' `water.surface` and before `atmosphere.composite`
+//! (shaders/rivers.slang). Reads `vis.depth`, `light.sun_vis` and the atmosphere consumer set.
+//! Temporary own pass: the same `river_at` module and set-2 buffers ([`RiverBuffers`]) are
+//! what `water.surface` will bind when the river branch moves into it (ADR 0033 review notes).
+
+use std::rc::Rc;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DMat4, DVec3};
+use stw_render_core::{
+    ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets,
+    ResourceId, vis::VIS_DEPTH,
+};
+
+use crate::Rivers;
+
+pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rivers.spv"));
+pub const PROBE_SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/river_probe.spv"));
+pub const PASS_NAME: &str = "water.rivers";
+pub const COLOR_HDR: ResourceId = ResourceId::Shared("color.hdr");
+pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+/// Body row of rivers in the shared body table (`WaterBody.kind` 5): the last row
+/// (water-lakes MAX_BODIES - 1), so lake, pond and marsh ids grow from the bottom.
+pub const RIVER_BODY_ROW: u32 = 31;
+/// Snowmelt creek optics: water-lakes' `alpine_tarn` IOP set (Rec.709 bands under the sun),
+/// a stand-in for the canyon creeks until measured (UNVERIFIED; water-rivers-0006, clarity).
+pub const CREEK_RRS: [f32; 3] = [0.000_593, 0.002_597, 0.002_609];
+pub const CREEK_K: [f32; 3] = [0.394_01, 0.110_26, 0.132_43];
+pub const N_WATER: f32 = 1.333;
+/// Foam onset: local dissipation scale v^3 / d (m^2/s^3). First cut, UNMEASURED.
+pub const FOAM_ONSET: f32 = 3.0;
+
+/// `RiverFrame` in shaders/river_surface.slang.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct RiverFrameGpu {
+    pub cam_minus_anchor: [f32; 4],
+    pub east: [f32; 4],
+    pub north: [f32; 4],
+    pub grid: [f32; 4],
+    pub misc: [f32; 4],
+}
+
+impl RiverFrameGpu {
+    pub fn new(rivers: &Rivers, camera_ecef: DVec3, time_s: f64) -> Self {
+        let (anchor, east, north) = rivers.plane_frame();
+        let d = camera_ecef - anchor;
+        RiverFrameGpu {
+            cam_minus_anchor: [
+                d.x as f32,
+                d.y as f32,
+                d.z as f32,
+                time_s.rem_euclid(2048.0) as f32,
+            ],
+            east: [
+                east.x as f32,
+                east.y as f32,
+                east.z as f32,
+                rivers.cell_m as f32,
+            ],
+            north: [
+                north.x as f32,
+                north.y as f32,
+                north.z as f32,
+                rivers.pad_m as f32,
+            ],
+            grid: [
+                rivers.e0 as f32,
+                rivers.n0 as f32,
+                rivers.cols as f32,
+                rivers.rows as f32,
+            ],
+            misc: [RIVER_BODY_ROW as f32, 0.0, 0.0, 0.0],
+        }
+    }
+}
+
+/// The set-2 resources of `river_surface.slang`: frame uniform, segments, cell grid.
+pub struct RiverBuffers {
+    pub frame: wgpu::Buffer,
+    pub layout: wgpu::BindGroupLayout,
+    pub bind: wgpu::BindGroup,
+}
+
+impl RiverBuffers {
+    pub fn new(gpu: &GpuContext, rivers: &Rivers, visibility: wgpu::ShaderStages) -> Self {
+        use wgpu::util::DeviceExt;
+        let dev = &gpu.device;
+        let storage = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water_rivers.set2"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                storage(1),
+                storage(2),
+                storage(3),
+            ],
+        });
+        let frame = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water_rivers.frame"),
+            size: std::mem::size_of::<RiverFrameGpu>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mk = |label, data: &[u8]| {
+            dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents: data,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
+        };
+        let segments = mk(
+            "water_rivers.segments",
+            bytemuck::cast_slice(&rivers.segments),
+        );
+        let start = mk(
+            "water_rivers.cell_start",
+            bytemuck::cast_slice(&rivers.cell_start),
+        );
+        let items = mk(
+            "water_rivers.cell_items",
+            bytemuck::cast_slice(&rivers.cell_items),
+        );
+        let bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water_rivers.set2"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: frame.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: segments.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: start.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: items.as_entire_binding(),
+                },
+            ],
+        });
+        RiverBuffers {
+            frame,
+            layout,
+            bind,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct PassFrameGpu {
+    inv_view_proj: [[f32; 4]; 4],
+    cam: [f32; 4],
+    sun: [f32; 4],
+    misc: [f32; 4],
+    rrs: [f32; 4],
+    k: [f32; 4],
+    up_c: [f32; 4],
+    cam_h: [f32; 4],
+}
+
+/// Per-frame inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct RiverFrameInput {
+    pub camera_ecef: DVec3,
+    /// Camera-relative view-projection.
+    pub view_proj: DMat4,
+    /// Vertical field of view / image height (radians per pixel).
+    pub px_angle: f64,
+    pub sun_dir: DVec3,
+    pub sun_vis: bool,
+    pub pre_exposure: f64,
+    /// Seconds of world time (reduced mod 2,048 s).
+    pub time_s: f64,
+}
+
+struct Shared {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    atmo_layout: wgpu::BindGroupLayout,
+    uniforms: wgpu::Buffer,
+    river: RiverBuffers,
+}
+
+pub struct RiversPass {
+    shared: Rc<Shared>,
+    reads: &'static [ResourceId],
+    bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
+}
+
+/// The handle the app keeps.
+pub struct RiversGpu {
+    shared: Rc<Shared>,
+    pub rivers: Rivers,
+}
+
+impl RiversGpu {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, rivers: Rivers) -> Result<Self, String> {
+        let dev = &gpu.device;
+        let vis = wgpu::ShaderStages::FRAGMENT;
+        let tex = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: vis,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let layout = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(PASS_NAME),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                tex(1), // vis.depth (depth-only view read as float)
+                tex(2), // light.sun_vis
+            ],
+        });
+        let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
+        let river = RiverBuffers::new(gpu, &rivers, vis);
+        let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(PASS_NAME),
+            bind_group_layouts: &[Some(&layout), Some(&atmo_layout), Some(&river.layout)],
+            ..Default::default()
+        });
+        let module = gpu.shader_module(PASS_NAME, SPIRV);
+        let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(PASS_NAME),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_rivers"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    // Premultiplied: water radiance added, the surface below (the bed)
+                    // attenuated by 1 - a; alpha (rod channel, ADR 0013) kept.
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water_rivers.pass_frame"),
+            size: std::mem::size_of::<PassFrameGpu>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shared = Rc::new(Shared {
+            pipeline,
+            layout,
+            atmo_layout,
+            uniforms,
+            river,
+        });
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
+        graph.add_pass(Box::new(RiversPass {
+            shared: shared.clone(),
+            reads: Box::leak(reads.into_boxed_slice()),
+            bind: None,
+        }));
+        Ok(RiversGpu { shared, rivers })
+    }
+
+    pub fn set_frame(&self, gpu: &GpuContext, f: &RiverFrameInput) {
+        let debug: f32 = std::env::var("STW_RIVERS_DEBUG")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let c = f.camera_ecef;
+        let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
+        let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+        let rn = 6_378_137.0 / (1.0 - 0.006_694_379_990_14 * lat.sin().powi(2)).sqrt();
+        let u = PassFrameGpu {
+            inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
+            cam: [c.x as f32, c.y as f32, c.z as f32, f.pre_exposure as f32],
+            sun: [
+                f.sun_dir.x as f32,
+                f.sun_dir.y as f32,
+                f.sun_dir.z as f32,
+                f.sun_vis as u32 as f32,
+            ],
+            misc: [
+                f.px_angle as f32,
+                f.time_s.rem_euclid(2048.0) as f32,
+                debug,
+                0.0,
+            ],
+            rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
+            k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
+            up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
+            cam_h: [hc as f32, 0.0, 0.0, 0.0],
+        };
+        gpu.queue
+            .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+        let rf = RiverFrameGpu::new(&self.rivers, c, f.time_s);
+        gpu.queue
+            .write_buffer(&self.shared.river.frame, 0, bytemuck::bytes_of(&rf));
+    }
+}
+
+impl Pass for RiversPass {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: PASS_NAME,
+            kind: PassKind::Raster(RasterTargets {
+                color: &[ColorTarget {
+                    id: COLOR_HDR,
+                    clear: None,
+                }],
+                depth: None,
+            }),
+            reads: self.reads,
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+
+    fn record(&mut self, ctx: &mut PassContext) {
+        let sh = &self.shared;
+        let res = ctx.resources;
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let tv = wgpu::BindingResource::TextureView;
+            let depth = res
+                .texture(VIS_DEPTH)
+                .create_view(&wgpu::TextureViewDescriptor {
+                    aspect: wgpu::TextureAspect::DepthOnly,
+                    ..Default::default()
+                });
+            let own = ctx
+                .gpu
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(PASS_NAME),
+                    layout: &sh.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: sh.uniforms.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: tv(&depth),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: tv(res.view(LIGHT_SUN_VIS)),
+                        },
+                    ],
+                });
+            let atmo = stw_atmosphere::sky_pass::consumer_bind_group(ctx.gpu, res, &sh.atmo_layout);
+            self.bind = Some((ctx.generation, own, atmo));
+        }
+        let (_, own, atmo) = self.bind.as_ref().unwrap();
+        let mut r = ctx.raster();
+        r.set_pipeline(&sh.pipeline);
+        r.set_bind_group(0, own, &[]);
+        r.set_bind_group(1, atmo, &[]);
+        r.set_bind_group(2, &sh.river.bind, &[]);
+        r.draw(0..3, 0..1);
+    }
+}
+
+/// GPU evaluation of `river_at(...).coverage`, `river_coverage`, `depth_m` and `surface_h`
+/// at camera-relative points (xyz, footprint), for the CPU vs GPU check (`rivers-probe`).
+pub fn probe(
+    gpu: &GpuContext,
+    rivers: &Rivers,
+    camera_ecef: DVec3,
+    points: &[[f32; 4]],
+) -> Vec<[f32; 4]> {
+    use wgpu::util::DeviceExt;
+    let dev = &gpu.device;
+    let river = RiverBuffers::new(gpu, rivers, wgpu::ShaderStages::COMPUTE);
+    gpu.queue.write_buffer(
+        &river.frame,
+        0,
+        bytemuck::bytes_of(&RiverFrameGpu::new(rivers, camera_ecef, 0.0)),
+    );
+    let entry = |binding, read_only| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let layout0 = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("river_probe"),
+        entries: &[entry(0, true), entry(1, false)],
+    });
+    let empty = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("river_probe.empty"),
+        entries: &[],
+    });
+    let pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("river_probe"),
+        bind_group_layouts: &[Some(&layout0), Some(&empty), Some(&river.layout)],
+        ..Default::default()
+    });
+    let module = gpu.shader_module("river_probe", PROBE_SPIRV);
+    let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("river_probe"),
+        layout: Some(&pl),
+        module: &module,
+        entry_point: Some("probe"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let size = std::mem::size_of_val(points) as u64;
+    let pts = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("probe.points"),
+        contents: bytemuck::cast_slice(points),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let out = dev.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("probe.out"),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let read = dev.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("probe.read"),
+        size,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let b0 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("river_probe"),
+        layout: &layout0,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: pts.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: out.as_entire_binding(),
+            },
+        ],
+    });
+    let b1 = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("river_probe.empty"),
+        layout: &empty,
+        entries: &[],
+    });
+    let mut enc = dev.create_command_encoder(&Default::default());
+    {
+        let mut cp = enc.begin_compute_pass(&Default::default());
+        cp.set_pipeline(&pipeline);
+        cp.set_bind_group(0, &b0, &[]);
+        cp.set_bind_group(1, &b1, &[]);
+        cp.set_bind_group(2, &river.bind, &[]);
+        cp.dispatch_workgroups((points.len() as u32).div_ceil(64), 1, 1);
+    }
+    enc.copy_buffer_to_buffer(&out, 0, &read, 0, size);
+    gpu.queue.submit([enc.finish()]);
+    let slice = read.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |_| {});
+    dev.poll(wgpu::PollType::Wait {
+        submission_index: None,
+        timeout: None,
+    })
+    .expect("poll");
+    let v: Vec<[f32; 4]> = bytemuck::cast_slice(&slice.get_mapped_range().expect("map")).to_vec();
+    v
+}
