@@ -45,7 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from albedo_fetch import latlon_to_face_cell  # noqa: E402
 
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
-# terrain-0034: STW_HLS_SEASON=july fetches 4 to 20 July into hls-july (vv001 and vv009 are 5 and 6 July)
+# terrain-0035: STW_HLS_SEASON=july fetches 4 to 20 July into hls-july (vv001 and vv009 are 5 and 6 July)
 HLS_SEASON = os.environ.get("STW_HLS_SEASON", "june")
 OUT = STW / "derived/terrain/albedo" / f"hls-{HLS_SEASON}"
 FIELD = STW / "derived/ecology/field/v2/S18.pages"

@@ -4,7 +4,7 @@ layer: terrain
 title: July albedo set (v5-july, HLS 4 to 20 Jul with the lidar un-mix) for photo-day matching of vv001 and vv009
 status: claimed
 owner: claude-agent-rock1
-branch: terrain/0033-albedo-lidar-unmix
+branch: terrain/0035-albedo-july
 claimed_at: 2026-12-12
 depends: [terrain-0033]
 metric: vv001 and vv009 lower-slope colour against the photos (forest1's score); level-14 means re-forced

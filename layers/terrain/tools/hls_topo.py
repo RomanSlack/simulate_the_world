@@ -50,7 +50,7 @@ import build_albedo as BA  # noqa: E402
 from build_pages import cell_latlon  # noqa: E402
 
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
-HLS = STW / "derived/terrain/albedo" / f"hls-{os.environ.get('STW_HLS_SEASON', 'june')}"  # terrain-0034: july too
+HLS = STW / "derived/terrain/albedo" / f"hls-{os.environ.get('STW_HLS_SEASON', 'june')}"  # terrain-0035: july too
 HEIGHTS = STW / "derived/terrain/v4/L18.pages"
 FIELD = STW / "derived/ecology/field/v2/S18.pages"
 MARGIN = 192  # cells (6.3 km) of terrain outside the AOI that can cast shadows into it

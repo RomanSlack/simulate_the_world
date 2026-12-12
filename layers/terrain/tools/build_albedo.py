@@ -59,7 +59,7 @@ FALL_SRC = STW / "derived/terrain/albedo/src"
 SEASONS = {  # name: (source dir, default output, days of year of the window centres)
     "fall": ("src", "v1", (266, 282)),
     "june": ("src-june", "v2-june", (169, 177)),
-    "july": ("src-july", "v5-july", (190, 196)),  # terrain-0034; global levels from src-june's global (copied)
+    "july": ("src-july", "v5-july", (190, 196)),  # terrain-0035; global levels from src-june's global (copied)
 }
 ROOT = Path(__file__).resolve().parents[3]
 PAGE, BORDER = 64, 2
