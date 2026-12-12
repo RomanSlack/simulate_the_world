@@ -1,0 +1,3 @@
+# Gallery 2026-12-12
+
+- `1004-trees-conifer-member-crowns-vv014-ab.jpg`: **live engine** (L40S, v4 pages, `--forest`, no `--rock`, solved vv014 pose, fixed exposure), lower west face crop at 2x. Left: before. Right: trees-conifer-0020's per-crown membership. Before, crowns at clump edges were drawn partly transparent (a per-pixel occupancy blend); now each crown is drawn whole or not at all, thinned so the expected cover is unchanged, and the ground between crowns absorbs the Boolean nonlinearity in luminance. Frame mean 108.63 vs 108.35 (8-bit), RGB within 0.4; 32 px block means differ by p50 0.25, p95 3.3 levels. The owner view does not change (32 px p95 0.01).
