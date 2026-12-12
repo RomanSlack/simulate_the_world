@@ -36,7 +36,7 @@ use stw_atmosphere::lut_pass::{self, LutPass, SharedLutState};
 use stw_atmosphere::nadir::nadir_sphere;
 use stw_atmosphere::sky_pass::{self, SharedSkyState};
 use stw_camera_optics::exposure::{CameraSettings, ExposureProgram, hist_bin, metered_luminance};
-use stw_camera_optics::{CameraObserver, CameraOptics, Observer, ViewParams};
+use stw_camera_optics::{CameraObserver, CameraOptics, CameraResponse, Observer, ViewParams};
 use stw_clouds::pass::{self as clouds_pass, CloudFrameInput, SharedCloudState};
 use stw_celestial::sky_pass::{self as celestial_pass, AtmosphereLink, CelestialFrame, Drawn, SharedCelestialState, SkyData};
 use stw_celestial::{EarthOrientation, SkyState, Tt};
@@ -182,6 +182,10 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
+    /// Camera response curve (`--response`; atmosphere-0013).
+    pub response: CameraResponse,
+    /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
+    pub vignetting: bool,
 }
 
 impl Exposure {
@@ -195,6 +199,8 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
+            response: CameraResponse::StandIn,
+            vignetting: true,
         }
     }
 
@@ -205,7 +211,7 @@ impl Exposure {
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
         self.settings = self.program.settings_for(self.log_l.exp());
-        self.observer = Observer::Camera(CameraObserver::new(self.settings));
+        self.observer = Observer::Camera(CameraObserver { response: self.response, vignetting: self.vignetting, ..CameraObserver::new(self.settings) });
     }
 
     pub fn pre_exposure(&self) -> f64 {
@@ -368,6 +374,12 @@ pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
 }
 
 impl Engine {
+    /// Aerosol optical depth at 550 nm for the sky (`--aod`; atmosphere-0013). The LUTs
+    /// rebuild on the next frame.
+    pub fn set_aod550(&mut self, aod550: f32) {
+        self.params = AtmosphereParams::natural_present_slc().with_aod550(aod550);
+    }
+
     pub fn new(gpu: &GpuContext, d: &EngineDesc, terrain: Arc<Terrain>) -> Result<Self, String> {
         let (w, h) = (d.width, d.height);
         let mut graph = FrameGraph::new(gpu, 64);

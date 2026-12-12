@@ -11,6 +11,10 @@ pub const WAVELENGTHS_NM: [f64; 3] = [630.0, 550.0, 445.0];
 /// multiple-scattering LUT carries an albedo-proportional layer instead (ADR 0016).
 pub const DEFAULT_GROUND_ALBEDO: [f32; 3] = [0.3; 3];
 
+/// Column aerosol optical depth at 550 nm of [`AtmosphereParams::natural_present_slc`]
+/// (OPAC continental clean, atmosphere-0002).
+pub const NATURAL_PRESENT_AOD550: f32 = 0.082;
+
 /// Half angle of the aerosol forward peak that the delta-M truncation treats as unscattered
 /// for multiply scattered light (atmosphere-0009): within 10 deg the sky radiance a ray
 /// scatters into itself is close to its own radiance, so that scattering changes nothing.
@@ -162,6 +166,15 @@ impl AtmosphereParams {
             ozone_half_width_m: 15_000.0,
             density_profile: Some(&crate::profile_table::AFGLMS_OPAC_CONTINENTAL_CLEAN),
         }
+    }
+
+    /// The same aerosol type with its column optical depth at 550 nm scaled to `aod550`
+    /// (from [`NATURAL_PRESENT_AOD550`]); profile shape, phase function and single-scattering
+    /// albedo unchanged, as libRadtran's reference scales the OPAC mass profile
+    /// (atmosphere-0013). Only for presets whose aerosol is the Natural Present's.
+    pub fn with_aod550(self, aod550: f32) -> Self {
+        let k = aod550 / NATURAL_PRESENT_AOD550;
+        Self { mie_scattering: self.mie_scattering.map(|x| x * k), mie_extinction: self.mie_extinction.map(|x| x * k), ..self }
     }
 
     /// The analytic predecessor of [`Self::natural_present_slc`] (version 2: exponential

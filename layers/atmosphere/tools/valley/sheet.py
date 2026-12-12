@@ -9,7 +9,7 @@ Each row: the five standpoint views (shot-00100..01300.png) of one run, 480 px w
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-VIEWS = [(100, "S 180"), (400, "SE 150 Lone Peak"), (700, "SW 235 Oquirrhs"), (1000, "sun 234 / +48"), (1300, "E 118 Olympus")]
+VIEWS = [(100, "owner 156"), (400, "Twin Peaks 136"), (700, "S 187 Point of Mtn"), (1000, "Oquirrhs 248"), (1300, "sun 234 / +48")]
 W, H = 480, 270
 
 

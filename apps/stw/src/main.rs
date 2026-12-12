@@ -11,6 +11,7 @@
 //!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
+//!     [--aod A] [--response standin|dorf] [--no-vignetting]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
 //! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
@@ -270,6 +271,15 @@ impl Run {
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
+        }
+        match std::env::args().skip_while(|a| a != "--response").nth(1).as_deref() {
+            None | Some("standin") => {}
+            Some("dorf") => engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian,
+            Some(x) => panic!("--response standin|dorf, not {x}"),
+        }
+        engine.exposure.vignetting = !std::env::args().any(|a| a == "--no-vignetting");
+        if let Some(a) = std::env::args().skip_while(|a| a != "--aod").nth(1) {
+            engine.set_aod550(a.parse().expect("--aod <aerosol optical depth at 550 nm>"));
         }
         if let Some(t) = args.shutter_max_s {
             // A tripod: camera-optics' handheld program with a longer shutter limit.
