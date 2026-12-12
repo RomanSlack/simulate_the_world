@@ -274,3 +274,14 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
 - 2026-12-11 trees-conifer-0018 (forest1), aspect within the cell: where per-pixel June cover sets the stand, the 30 m albedo already shows the denser north faces, so the aspect term keeps only the pixel normal against the plane of the 30 m taps (`aspect_within`). Forest pixels vs no-forest: vv014 0.95/0.93/0.96, owner view 0.94/0.97/0.98 (gallery 1016).
 - 2026-12-11 trees-conifer-0019 (forest1): the stand reads `geology.rock` (ADR 0025): its albedo is `rock_unmix`'s a_rest, its slope fade applies only outside the field, and the resolve composites e rock + (1 - e) lerp(rest, stand, w). vv014 (vv014_score): rock 26.6%, forest 25.2%, shade 29.9% vs the photo's 23.9 / 42.4 / 22.6; forest-pixel mean 0.92 of no-forest with rock (gallery 1015). Open: forest fraction (the stand's canopy scores dark).
 - 2026-12-11 trees-conifer-0019 (forest1), canopy: shrub thickets (oak, maple, mahogany) and closed stands (cover inside the clump 0.8 to 0.9) draw no explicit crowns; the statistics carry them, mean kept. The excess shade was visible gaps, 97% in cast shadow at vv014's 21 degree sun. Lower-band shade pixels 39% -> 29% (photo 28%). Debug 11: crown and gap shadow classes. The engine's bluer greens are the camera's white balance, not the stand (gallery 1007 to 1009).
+- 2026-12-12 trees-conifer-0024 (forest1), stand on rock (ADR 0025 rest class 1, rock1's a9a5db1). On class 1 cells the stand draws crowns over rock ground:
+  - cover is solved by bisection (`rock_stand_cover`, CPU twin and test) so that crowns plus rock gaps average to geology's conifer canopy member on the table luminance;
+  - the ground is the rock, and the crowns' colour carries the per-channel remainder;
+  - membership is uniform (the lidar mask already places rock and trees);
+  - explicit crowns stay on at closed cover.
+
+  Rule 4 holds at vv014 (whole frame 0.986, lower band 0.955 of no-forest). The look changes little: local contrast 22.2 to 17.6 (photo 25.9); dark fraction and shade 0.240 and 24.0% (photo 0.226 and 22.6%). The rest share and the crown size dominate the gap to the photo. Dead ends:
+  - clump and terrain membership on rock: high-contrast rock gaps amplify the redistribution, and shaded gullies came out 11% darker than no-forest;
+  - closed-stand crown suppression on rock: a flat green rest.
+
+  Gallery 2026-12-12/1003.

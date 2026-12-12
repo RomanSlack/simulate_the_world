@@ -248,6 +248,41 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
     return r;
 }
 
+// Stand on rock (ADR 0025 rest class 1, trees-conifer-0024): the cover at which community
+// `id`'s crowns over rock ground `a_r` average to the canopy end member `a_c` at the
+// reference geometry (the luminance the cover table uses), by bisection on the same clumped
+// four-part model as the ground solve below. CPU twin: `rock_stand_cover` in src/lib.rs.
+float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
+{
+    float4 f = forms[id * FORM_STRIDE];
+    float3 rho = forms[id * FORM_STRIDE + 1u].rgb;
+    float3 tau = forms[id * FORM_STRIDE + 2u].rgb;
+    float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
+    float z0 = abs(lat - F.refl.x);
+    float mu0 = cos(z0);
+    float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
+    float d = F.refl.z;
+    float s0 = (1.0 - d) / mu0;
+    float rt0 = s0 * mu0 + d;
+    float target = a_c.r * F.unmix.x + a_c.g * F.unmix.y;
+    float lo = 0.0, hi = F.unmix.z;
+    for (int it = 0; it < 10; it++)
+    {
+        float c = 0.5 * (lo + hi);
+        float occ = min(max(sqrt(c), c / F.shape.y), 1.0);
+        Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
+        float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
+        float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
+        float3 qct = rho * qc + tau * (fr.kc_tr * s0);
+        float3 A = (a_r * (occ * qg + (1.0 - occ) * rt0) + occ * qct) / rt0;
+        if (A.r * F.unmix.x + A.g * F.unmix.y > target)
+            lo = c;
+        else
+            hi = c;
+    }
+    return 0.5 * (lo + hi);
+}
+
 // CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
 // `id`'s table (rows 3..6): 0 where at least as bright as the open matrix.
 // CPU twin: `aspect_within` in src/lib.rs. The aspect term of normal n minus that of the
@@ -326,6 +361,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             // Rock (ADR 0025): the stand covers the non-rock part of the pixel, whose albedo is
             // the cell's without its rock fraction; the resolve composites rock and the rest.
             bool rock_field = false;
+            bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
+            float3 gap_rock = float3(0.0, 0.0, 0.0);
             if (F.shape.z > 0.5)
             {
                 RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
@@ -333,6 +370,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 {
                     alb = rm.a_rest;
                     rock_field = true;
+                    on_rock = rm.stand_on_rock;
+                    gap_rock = rm.gap;
                 }
             }
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
@@ -348,11 +387,17 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 // the gap fixed at the open matrix, where the June table has the community.
                 float cv0 = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id0, alb) : f0.w;
                 float cv1 = id1 < ECO_W_WATER ? (fmod(forms[id1 * FORM_STRIDE + 2u].w, 2.0) > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                // On rock: the cover whose crowns and rock gaps average to the canopy member.
+                if (on_rock)
+                {
+                    cv0 = rock_stand_cover(id0, alb, gap_rock, up, lat);
+                    cv1 = id1 < ECO_W_WATER ? rock_stand_cover(id1, alb, gap_rock, up, lat) : 0.0;
+                }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
                 bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
                 // shrub thicket share of the pixel's stand (no explicit crowns there)
-                float thicket0 = forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
-                float thicket1 = id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
+                float thicket0 = !on_rock && forms[id0 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
+                float thicket1 = !on_rock && id1 < ECO_W_WATER && forms[id1 * FORM_STRIDE + 2u].w > 1.5 ? 1.0 : 0.0;
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
@@ -477,6 +522,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             occ = lerp(occ, fine, keep);
                         }
                     }
+                    // On rock the lidar mask already places rock and trees; the crowns spread
+                    // evenly over the rest as specks (no clumps or terrain shift on top).
+                    if (on_rock) occ = occ_mean;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
@@ -511,6 +559,16 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 mden = max(occ_mean * qg + (1.0 - occ_mean) * rt0, float3(1e-6, 1e-6, 1e-6));
                     float3 rg_raw = (alb * rt0 - occ_mean * qct) / mden;
                     float3 rg = clamp(rg_raw, float3(F.limits.x, F.limits.x, F.limits.x), float3(F.limits.y, F.limits.y, F.limits.y));
+                    if (on_rock)
+                    {
+                        // The ground is the rock; the crowns' colour carries the rest of the
+                        // canopy member per channel (the cover matched its luminance).
+                        rg = gap_rock;
+                        float3 kc = clamp((alb * rt0 - rg * mden) / max(occ_mean * qct, float3(1e-9, 1e-9, 1e-9)), float3(0.5, 0.5, 0.5), float3(2.0, 2.0, 2.0));
+                        rho_c *= kc;
+                        tau_c *= kc;
+                        qct *= kc;
+                    }
                     // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
                     float3 kfix = alb * rt0 / max(rg * mden + occ_mean * qct, float3(1e-9, 1e-9, 1e-9));
                     rg *= kfix;
@@ -539,7 +597,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // Closed stands (cover inside the clump 0.85 and up; trees-conifer-0019): the
                     // gaps a closed canopy shows are lower crowns, not shadowed ground holes, so
                     // the statistics carry it (mean kept; the clumps keep the texture).
-                    wc *= 1.0 - smoothstep(0.80, 0.90, c_in); // around CLOSED_COVER (src/lib.rs)
+                    wc *= on_rock ? 1.0 : 1.0 - smoothstep(0.80, 0.90, c_in); // around CLOSED_COVER (src/lib.rs); on rock the gaps are rock and show
                     if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);

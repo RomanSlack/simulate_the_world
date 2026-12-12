@@ -319,3 +319,28 @@ fn community_crowns_and_pixel_cover_invert_the_reference() {
         }
     }
 }
+
+/// trees-conifer-0024: on rest class 1 cells the stand's crowns over rock ground average to
+/// geology's conifer canopy member (0.043/0.065/0.026, rock1 a9a5db1) on the table luminance,
+/// and darker canopy needs more cover.
+#[test]
+fn stand_on_rock_reproduces_the_canopy_member() {
+    let f = MIXED_CONIFER;
+    let rho = crown_reflectance(&f);
+    let tau = crown_transmittance(&f);
+    let a_c = [0.043, 0.065, 0.026];
+    let a_r = [0.24, 0.23, 0.21];
+    let lat = 40.65f32.to_radians();
+    let c = rock_stand_cover(rho, tau, &f, a_c, a_r, lat, 173.0);
+    let z0 = ref_noon_zenith(lat, 173.0);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let r0 = ref_light(z0);
+    let rt0 = terrain_term(r0, l0, UP, UP);
+    let a = rock_stand_albedo(c, rho, tau, &f, a_c, a_r, r0, l0, rt0);
+    let y = |a: [f32; 3]| a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1];
+    eprintln!("cover {c:.3} albedo {a:?} vs {a_c:?}");
+    assert!(c > 0.0 && c < MAX_JUNE_COVER);
+    assert!((y(a) / y(a_c) - 1.0).abs() < 0.02, "{a:?} vs {a_c:?}");
+    let darker = rock_stand_cover(rho, tau, &f, [0.035, 0.055, 0.022], a_r, lat, 173.0);
+    assert!(darker > c);
+}
