@@ -219,7 +219,8 @@ pub fn grow(species: u8, variant: u32, height_m: f32) -> Archetype {
     let fork_h = sp.fork * h * rng.range(0.8, 1.2);
     let mut tops = Vec::new();
     for s in 0..stems {
-        let lean = if stems > 1 { rng.range(0.15, 0.4) } else { rng.range(0.0, 0.08) };
+        // Single trunks lean (light, wind, bank undercut): riparian cottonwoods visibly so.
+        let lean = if stems > 1 { rng.range(0.15, 0.4) } else { rng.range(0.03, 0.2) };
         let az = (s as f32 + rng.range(-0.3, 0.3)) * std::f32::consts::TAU / stems as f32;
         let dir = Vec3::new(lean * az.cos(), lean * az.sin(), 1.0).normalize();
         let rs = if sp.stem_spread > 0.0 { sp.stem_spread * env.rxy * rng.range(0.2, 1.0).sqrt() } else { 0.15 };
@@ -294,8 +295,10 @@ pub fn grow(species: u8, variant: u32, height_m: f32) -> Archetype {
     let shoots: Vec<(usize, f32, f32)> = branches
         .iter()
         .enumerate()
-        .filter(|(_, b)| b.level + 1 >= deepest && b.level > 0)
-        .map(|(i, b)| (i, if b.level == deepest { 0.0 } else { 0.5 }, length(b)))
+        // Clonal thickets (stem_spread > 0) carry leaves down every branch and stem to
+        // near the ground; trees only on their outer shoots.
+        .filter(|(_, b)| if sp.stem_spread > 0.0 { true } else { b.level + 1 >= deepest && b.level > 0 })
+        .map(|(i, b)| (i, if b.level == deepest { 0.0 } else if b.level == 0 { 0.1 } else { 0.5 }, length(b)))
         .collect();
     let total: f32 = shoots.iter().map(|s| s.2 * (1.0 - s.1)).sum();
     let mut cards: Vec<(Vec3, Vec3, Vec3, u32)> = Vec::with_capacity(n_cards);

@@ -2094,6 +2094,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "pollster",
+ "rayon",
  "stw-ecology",
  "stw-planet-shape",
  "stw-procgen-core",

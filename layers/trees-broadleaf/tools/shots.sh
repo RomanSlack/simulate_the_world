@@ -16,4 +16,4 @@ shot() { # name lat,lon,heading,eye
 shot h156 40.701214,-111.858794,156,2
 shot h300 40.701214,-111.858794,300,2
 shot creek 40.6972,-111.8597,190,2
-shot creeknear 40.6963,-111.8605,200,2
+shot creeknear 40.6961,-111.8612,195,2

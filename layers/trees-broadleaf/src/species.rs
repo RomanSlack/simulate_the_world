@@ -100,21 +100,22 @@ pub const PEACHLEAF_WILLOW: u8 = 3;
 pub const GAMBEL_OAK: u8 = 4;
 
 pub const SPECIES: [Species; 5] = [
-    // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft), broad open flat-topped crown,
+    // Populus fremontii: 12 to 25 m (Silvics: 40 to 80 ft; mature trees on Wasatch creeks
+    // 15 to 25 m), broad open flat-topped crown,
     // a short massive trunk forking low into a few spreading limbs; deltoid coarse-toothed
     // leaves 5 to 7 cm, bright yellow-green, glossy; bark thick, deeply furrowed, grey.
     Species {
         name: "Fremont cottonwood",
         symbol: "POFR2",
-        height_m: (12.0, 22.0),
+        height_m: (15.0, 25.0),
         crown_w_over_h: 0.95,
-        crown_base: 0.25,
+        crown_base: 0.2,
         crown_top_exp: 3.0,
-        fork: 0.22,
+        fork: 0.15,
         stems: (1, 1),
         stem_spread: 0.0,
         scaffolds: (2, 4),
-        scaffold_deg: 38.0,
+        scaffold_deg: 48.0,
         child_deg: 42.0,
         children: 4,
         levels: 3,
@@ -228,7 +229,7 @@ pub const SPECIES: [Species; 5] = [
         symbol: "QUGA",
         height_m: (2.0, 5.0),
         crown_w_over_h: 1.3,
-        crown_base: 0.1,
+        crown_base: 0.03,
         crown_top_exp: 2.6,
         fork: 0.35,
         stems: (5, 12),
