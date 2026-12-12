@@ -30,12 +30,11 @@ Rule 3 makes one more demand. Each near conifer must sit on a stand crown the st
 
 2. **Needle sprays without a cross-layer shader include.** `LeafShape` gains `Needles = 4`, and `broadleaf.slang` gains its mask: a flat spray with a midrib and needles on both sides, from the same jittered-grid code as the other leaf shapes. Like the other shapes, it is procedural code with its parameters in the species data (leaf length over card edge). The mask lives in trees-broadleaf's own shader. When ADR 0018 (`materials`) provides shared surface detail, the leaf shapes can move there together.
 
-3. **Exact crown existence (rule 3).** Stand and CPU decide whether a lattice crown exists with integers only:
-   - cover is quantised to 1/256, `q = floor(256 cover)`;
-   - clump membership is an integer hash test on the 4 m cell (no continuous noise in the decision);
-   - the keep test is `(hash >> 24) < q_eff`, where `q_eff` is an integer function of `q` and the membership bits.
-
-   Continuous values (crown offset within the cell, tint, height jitter) stay float, within the stated tolerance. A test reads a 1 km patch of stand decisions back from the GPU and requires exact equality with the CPU twin.
+3. **Crown existence and handover (rule 3).**
+   - **Near instances are CPU-only integer decisions.** They use the stand's crown lattice: the same 4 m planet-fixed cells, the same `pcg3d` hash and seed, and the same jitter. A cell's crown exists when `(hash >> 24) < q_eff`. Here `q = floor(256 cover)` is computed with integers from terrain's 30 m sRGB8 albedo store and the community's cover table, and `q_eff` is an integer function of `q` and integer clump membership. Existence is bit-identical on every machine, and a test pins it with a golden hash.
+   - **Complementary split for the handover.** Each cell also gets `u`, a second integer hash. The stand draws a cell's crown only when `u >= f(d)`; the instance pass draws it only when `u < f(d)`. `f` rises from 0 at the outer fade radius to 1 at the inner one (1,000 to 800 m). No cell is drawn twice, and crowns hand over in place.
+   - **Threshold crowns.** The stand's own keep probability comes from per-pixel cover (rendered albedo), which the CPU cannot reproduce. So in the fade band a crown right at the threshold can exist on one side and not the other. That fraction is measured; above 5% it is reported to the lead before going further. Inside the inner radius only instances draw.
+   - **Stand existence beyond 1 km.** It remains a discrete decision from continuous per-pixel values. That pre-existing rule-3 gap is trees-conifer-0022, which depends on a terrain albedo-texel contract.
 
 4. **Rule 4 inside 1 km.** Where the extra trees draw (inside `radius_m`, faded over its outer 20%), the stand stops drawing the crowns that the instances replace. It keeps drawing gap ground, shadows of the drawn crowns, and the crowns of trees too small for an instance. The instance archetypes are fitted to the stand's crown spheroid (radius r, half-length b, centre height hc per form), with seeded height variety of mean square 1, so the mean projected crown area matches the stand's.
 
@@ -49,13 +48,14 @@ Rule 3 makes one more demand. Each near conifer must sit on a stand crown the st
 | A second instancing pass in trees-conifer | Duplicates the pass and shader, and adds a second surface output for the resolve. Two codepaths to keep in step on shading and LOD. |
 | Factor the instancing into a shared `vegetation` crate now | The right end state once a third client exists (shrubs, ADR 0018 materials). Today it is a larger refactor of a layer with no active owner. |
 | Conifer shader include from trees-conifer into broadleaf.slang | Cross-layer shader include (rejected by the lead). |
-| Continuous `pe` with a tolerance on existence | Violates rule 3: tree existence must be bit-identical on CPU and GPU. |
+| Bit-identical stand and instance existence (GPU reads terrain's albedo texel per crown cell, integer unmix and clump noise on both sides) | Needs terrain's atlas and page table in the stand (a terrain contract change) and changes the stand's look beyond 1 km. Parked as trees-conifer-0022. |
+| Independent stand and instance populations in the fade band | Keeps the mean statistically, but crowns pop instead of handing over in place. |
 
 ## Consequences
 
 - Near conifers cost broadleaf's pass time and its 2.0 ms trees budget (Valley View profile). The conifer library adds about 16 archetypes. A full stand inside 1 km is denser than riparian strips, so `MAX_INSTANCES` and LOD distances may need retuning. That is measured in trees-conifer-0020.
 - trees-conifer depends on the trees-broadleaf crate (archetype and vertex types).
-- The stand's keep test changes from continuous to quantised. Its mean is unchanged to within 1/256 of cover, so vv014 must not move (gate).
+- Beyond 1 km the stand is unchanged, so vv014 must not move (gate). Inside it the stand skips crowns with `u < f(d)`.
 - `trees_broadleaf.surface` now carries conifers as well. A rename to an instanced-plant surface can come with ADR 0018.
 
 ## How we would know we were wrong
