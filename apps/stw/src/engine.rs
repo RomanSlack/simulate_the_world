@@ -141,6 +141,9 @@ pub struct EngineDesc {
     /// Temporal anti-aliasing (`app.taa`, ADR 0024): rotation jitter for every layer and a
     /// camera-motion reprojected history in the `render.taau` slot.
     pub taa: bool,
+    /// Rock exposure (geology-0001, `--rock`): `geology.rock` from the measured rock field,
+    /// terrain's albedo unmixed into rock and the rest in the resolve.
+    pub rock: bool,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -157,6 +160,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "clouds" => (1.5, "ARCHITECTURE 6 (0.6 below 1 km proposed)"),
         "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
+        "geology" => (0.15, "geology-0001 proposal: rock placement 0.15"),
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
         "trees_conifer_stand" => (1.0, "trees-conifer README (proposed: Valley View profile, ADR 0019)"),
@@ -394,6 +398,11 @@ pub struct Engine {
     snow: Option<SnowIce>,
     /// materials-0002 surface detail when `--materials`.
     pub materials: Option<stw_materials::Materials>,
+    /// geology-0001 rock placement when `--rock`.
+    pub geology: Option<stw_geology::Geology>,
+    /// Debug: 1 the resolve shows the rock cover (`--rock-debug`), 2 dithered cover and
+    /// fraction for counting (`--rock-coverage`).
+    pub rock_debug: u32,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
@@ -600,7 +609,24 @@ impl Engine {
         } else {
             None
         };
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some());
+        // Rock exposure (geology-0001): reads only the depth, written before the resolve.
+        let geology = if d.rock {
+            let dir = stw_geology::RockField::default_dir();
+            match stw_geology::RockField::open(&dir) {
+                Ok(field) => {
+                    let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
+                    graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
+                    Some(g)
+                }
+                Err(e) => {
+                    eprintln!("stw: WARNING --rock disabled: rock field {}: {e} (layers/geology/tools/build_rock.py)", dir.display());
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -706,6 +732,8 @@ impl Engine {
             micro,
             snow,
             materials,
+            geology,
+            rock_debug: 0,
             materials_lod: None,
             trees,
             grass,
@@ -927,6 +955,8 @@ impl Engine {
             micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, 0.0, 0.0],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, 0.0],
+            rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, 0.0, 0.0],
+            rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
@@ -971,6 +1001,9 @@ impl Engine {
         let tm = Instant::now();
         if let Some(m) = &self.materials {
             info.pvt = m.set_frame(gpu, &cam, self.materials_lod.take());
+        }
+        if let Some(g) = &self.geology {
+            g.set_frame(gpu, &cam);
         }
         info.cpu_parts[4] = tm.elapsed().as_secs_f64() * 1e3;
         let tg = Instant::now();

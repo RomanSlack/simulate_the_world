@@ -154,6 +154,7 @@ impl DiveScene {
             trees: flags.trees,
             grass: flags.grass,
             taa: false,
+            rock: false,
             forest: false,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;

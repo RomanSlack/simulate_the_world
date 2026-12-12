@@ -1,0 +1,58 @@
+# Layer: Geology (`geology`)
+
+**Maturity:** M1 (Specced), first slice (rock exposure) running behind `--rock`
+**Bands:** B1-B5 (rock exposure: B2-B4 now; the close end through materials and terrain-micro)
+**Depends on:** `terrain` (height pages, albedo pages), `procgen-core` (planet-fixed noise), data: HLS June NDVI, USGS geologic map of Utah
+**Depended on by:** app resolve (rock albedo), `trees-conifer` (stands avoid rock), `materials` (rock material), later `soil`, `terrain-micro`
+
+## Purpose
+
+What the ground is made of where it is not covered: rock types, outcrops, their colour and structure. First slice (geology-0001): **where bare rock is exposed**, as one planet-fixed field every layer reads, so the face of Mount Olympus is pale quartzite from 25 km down to a stand on the face. Not this layer: the rock material's appearance function (`materials`, ADR 0018), grain-scale geometry (`terrain-micro`), soil (`soil`).
+
+## What reality looks like
+
+- Mount Olympus (Wasatch front, 2,751 m): the west face is Tintic Quartzite and the Precambrian Big Cottonwood/Mutual quartzites and shales (USGS SGMC Utah: units `CA1;5` Tintic Quartzite, arenite; `pCAs;5`), steep (lidar 1.2 m slopes: face cells mean 40 to 52 deg), pale grey-tan weathered quartzite on ribs and slabs, conifers and maple in the gullies and on benches (photo vv014).
+- June NDVI (HLS v2.0, 30 m) on the face: 0.45 to 0.55 (bare fraction 0.4 to 0.5 against end members 0.04 bare, 0.85 dense canopy); the lower slopes 0.65 to 0.77.
+- Rock albedo (linear, 630/550/445 nm) from unmixing terrain's 30 m June albedo against the rock fraction over the unit's cells: quartzite-sandstone 0.21/0.17/0.11 before topographic correction (index.json `end_members`; the fit with the topographic factor is in the same file).
+- Measured bias: terrain's albedo pages are not topographically corrected; quartzite cells with f > 0.5 read red 0.11 at cos i 0.3 to 0.5 and 0.18 at cos i > 0.85 (HLS overpass about 10:45 local, sun 63 deg at azimuth 118 deg). The west face reads about 1.5x too dark.
+
+## Representation per scale band
+
+| Band | Representation | Source | Handoff |
+|---|---|---|---|
+| far (5 to 25 km) | the cell fraction f (level 18, 38 m; area means to level 12), footprint mean of the placement = f | data | cell fraction stays the mean of every finer view (rule 4) |
+| mid (100 m to 2 km) | rock placed inside each cell: steep lidar slopes first (z score against the cell's 1.2 m slope stats) plus planet-fixed fbm (0.5 to 32 m), footprint-prefiltered | data + procedural | per-pixel cover e, mean f |
+| close (1 cm to 10 m) | rock material (bedding, joints, lichen) in `materials`, relief in `terrain-micro` | procedural (next steps) | e selects the material |
+
+## Inputs
+
+- `vis.depth` (render-core).
+- Rock field pages `$STW_DATA/derived/geology/rock/v1` (`$STW_GEOLOGY_ROCK` overrides), built by `tools/build_rock.py` on the pod from HLS June composite (terrain-0017), terrain height pages (v4 lidar via `$STW_TERRAIN_PAGES`), the USGS SGMC Utah shapefile (`raw/geology/UT.zip`) and terrain's June albedo level 18.
+
+## Outputs (contract)
+
+ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (footprint mean), y cell fraction f, z (lithology id | topographic albedo code << 4) / 255, w 1 where the field has data. `Geology::end_members`: per-lithology rock albedo (linear rgb). The unmixing rule and the stand weight are in the ADR.
+
+## Budgets
+
+- GPU: `geology.rock` 0.19 ms p50 at 1920 x 1285 on the L40S (shared lock, not a timing run). Proposed slice 0.15 ms (ADR 0025).
+- VRAM: field 15 MB (level 18 box, 1920 x 1920 cells x 4 B, plus coarser levels).
+- Disk: 16 MB per field version.
+
+## Metrics
+
+| Metric | View | Target | Current |
+|---|---|---|---|
+| Rock-region CIELAB vs photo (rock 69.6/+0.6/+9.5 in the PNG scorer) | vv014 solved pose, v4 | dE < 5 in radiance at fixed exposure | see Log |
+| rock / forest fraction vs photo (23.9% / 42.4%) | vv014 | within 25% | see Log |
+| placement mean vs f, area weighted | `tools/cov_twin.py` on lidar slopes | within 0.02 | see Log |
+
+## Open questions
+
+1. Terrain should topographically correct its albedo pages (the factor k lives here until it does).
+2. Rock end members from fresh-rock spectra (USGS splib quartzite) vs unmixing: unmixing keeps rule 4 against measured data; spectra would give lichen-free rock.
+3. Snow (the couloir in vv014) is snow-ice's.
+
+## Log
+
+- 2026-12-11 (geology-0001, claude-agent-rock1): layer started. `tools/build_rock.py` (field from HLS NDVI, 1.2 m lidar slopes, SGMC Utah lithology, unmixed end members, topographic factor), `geology.rock` pass, resolve unmixing and stand interim behind `--rock`, ADR 0025 proposed. Numbers in `experiments.jsonl` and the journal.

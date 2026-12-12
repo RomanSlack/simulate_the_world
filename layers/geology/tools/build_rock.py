@@ -1,0 +1,426 @@
+"""geology-0001: the rock exposure field on terrain's cube-sphere page grid (runs on the pod).
+
+Per level-18 cell (about 38 m) of the HLS June grid (terrain-0017, face 4, 1920 x 1920 cells):
+
+  f      fraction of the cell that is bare rock (0 to 1)
+  mu     mean slope (degrees) of the cell's finest terrain samples
+  sigma  spread (standard deviation, degrees) of those slopes
+  lith   lithology class of the cell centre (LITH below)
+
+f = bare x rock_given_bare:
+  bare             1 - fractional vegetation cover from June NDVI, FVC = (NDVI - NDVI_bare) /
+                   (NDVI_veg - NDVI_bare) clamped to [0, 1] (Gutman and Ignatov 1998), the end
+                   members the 1st and 99th NDVI percentiles of the land cells in the box
+  rock_given_bare  for bedrock units, the share of the cell's samples steeper than STEEP
+                   degrees plus half the share between GENTLE and STEEP (bare ground on gentle
+                   slopes is soil or dry grass, on steep slopes bedrock); unconsolidated units
+                   (alluvium, lake deposits, colluvium) carry UNCONS of that.
+
+Sources:
+  NDVI   HLS v2.0 June median composite, $STW_DATA/derived/terrain/albedo/hls-june/composite.npz
+         (terrain-0017, hls_fetch.py; NIR S30 B8A / L30 B05)
+  slope  terrain height pages ($STW_TERRAIN_PAGES or derived/terrain/v4): level 23 (1.2 m, the
+         lidar of terrain-0018; the scale terrain draws within a few km) where present, else
+         21, 19, 18
+  lith   USGS State Geologic Map Compilation, Utah (Horton et al. 2017, from Hintze et al. 2000,
+         1:500,000), https://mrdata.usgs.gov/geology/state/shp/UT.zip into raw/geology/
+  albedo terrain's June albedo level 18 (derived/terrain/albedo/v3-june) for the per-lithology
+         rock end member: the median albedo of cells with f >= 0.6
+
+Output $STW_DATA/derived/geology/rock/v1/:
+  R18.pages ... R12.pages  "STWRPG01", level, count, 64; directory of (face, pi, pj) u32; then per
+                           page 64 x 64 x 4 u8 (f x 255, mu x 255/90, sigma x 255/45, lith), rows j.
+                           Coarser levels: area means of f, mu, sigma (pooled), lith the mode.
+  index.json               levels, classes, end members, sources, metrics
+  preview_l18.png          f over the box (diagnostic)
+
+Usage (pod): /workspace/venv-pipe/bin/python -I build_rock.py [--box lat0,lat1,lon0,lon1]
+"""
+import argparse
+import csv
+import json
+import os
+import struct
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "terrain/tools"))
+from build_pages import cell_latlon  # noqa: E402
+
+STW = Path(os.environ.get("STW_DATA", "/data/stw"))
+HLS = STW / "derived/terrain/albedo/hls-june"
+PAGES = Path(os.environ.get("STW_TERRAIN_PAGES", STW / "derived/terrain/v4"))
+ALBEDO = STW / "derived/terrain/albedo/v3-june"
+GEOL = STW / "raw/geology"
+OUT = STW / "derived/geology/rock/v1"
+PAGE = 64
+L_FIELD = 18
+L_COARSEST = 12
+STEEP, GENTLE = 38.0, 25.0
+K_MIN, K_MAX = 0.8, 2.0  # topographic correction factor range (4 bits)
+UNCONS = 0.2
+
+# lithology classes (u8 ids); names are the contract (layers/geology/README.md)
+LITH = ["none", "unconsolidated", "quartzite-sandstone", "carbonate", "shale-mudstone",
+        "granitic", "volcanic", "metamorphic", "other"]
+ROCKTYPE = {
+    "quartzite": 2, "orthoquartzite": 2, "arenite": 2, "sandstone": 2, "conglomerate": 2,
+    "medium-grained mixed clastic": 2, "coarse-grained mixed clastic": 2,
+    "limestone": 3, "dolostone (dolomite)": 3, "carbonate": 3,
+    "shale": 4, "mudstone": 4, "siltstone": 4, "fine-grained mixed clastic": 4,
+    "granodiorite": 5, "quartz monzonite": 5, "granitoid": 5, "diorite": 5,
+    "rhyolite": 6, "basalt": 6, "andesite": 6, "ash-flow tuff": 6, "dacite": 6,
+    "volcanic rock (aphanitic)": 6,
+    "metamorphic rock": 7, "schist": 7, "metasedimentary rock": 7,
+    "alluvium": 1, "clay or mud": 1, "landslide": 1, "playa": 1, "glacial drift": 1,
+    "eolian": 1, "mud flat": 1, "biogenic sediment": 1, "evaporite": 8, "water": 0,
+}
+
+
+# fallback on SGMC's GENERALIZE field (units missing from UT_units.csv)
+GENERAL = {"Sedimentary, clastic": 2, "Sedimentary, carbonate": 3, "Igneous, intrusive": 5,
+           "Igneous, volcanic": 6, "Metamorphic, undifferentiated": 7, "Metamorphic, sedimentary clastic": 7}
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ---------------------------------------------------------------- terrain height pages
+
+class HeightLevel:
+    """One level of a terrain page set: directory in memory, pages read on demand."""
+
+    def __init__(self, level):
+        self.path = PAGES / f"L{level:02d}.pages"
+        self.dir = {}
+        if not self.path.exists():
+            return
+        with open(self.path, "rb") as fh:
+            magic = fh.read(8)
+            assert magic == b"STWTPG01", magic
+            lvl, n, side = struct.unpack("<III", fh.read(12))
+            self.side = side
+            d = np.frombuffer(fh.read(28 * n), dtype=np.dtype([("f", "<u4"), ("pi", "<u4"), ("pj", "<u4"),
+                                                                 ("lo", "<f4"), ("sc", "<f4"), ("mn", "<f4"), ("mx", "<f4")]))
+            self.base = 20 + 28 * n
+        for k, r in enumerate(d):
+            self.dir[(int(r["f"]), int(r["pi"]), int(r["pj"]))] = (k, float(r["lo"]), float(r["sc"]))
+        self.mm = np.memmap(self.path, dtype="<u2", mode="r", offset=self.base, shape=(n, side, side))
+
+    def page(self, key):
+        e = self.dir.get(key)
+        if e is None:
+            return None
+        k, lo, sc = e
+        return lo + sc * self.mm[k].astype(np.float64)
+
+
+def cell_metres(level, face, i, j):
+    """Metric spacing (east-west, north-south) between cell centres around (i, j)."""
+    a = 6371008.8
+    la0, lo0 = cell_latlon(face, level, i, j)
+    la1, lo1 = cell_latlon(face, level, i + 1, j)
+    la2, lo2 = cell_latlon(face, level, i, j + 1)
+    def dist(la, lo, lb, lob):
+        x = np.radians(lob - lo) * np.cos(np.radians(0.5 * (la + lb)))
+        y = np.radians(lb - la)
+        return a * np.hypot(x, y)
+    return float(dist(la0, lo0, la1, lo1)), float(dist(la0, lo0, la2, lo2))
+
+
+def slope_stats(face, ci0, cj0, ni, nj):
+    """Per level-18 cell of the box: mean and std of slope (deg), steep and mid shares, and
+    the level the samples came from."""
+    mu = np.full((nj, ni), np.nan)
+    sd = np.zeros((nj, ni))
+    steep = np.zeros((nj, ni))
+    mid = np.zeros((nj, ni))
+    gxm = np.zeros((nj, ni))
+    gym = np.zeros((nj, ni))
+    src = np.zeros((nj, ni), np.uint8)
+    for L in (23, 21, 19, 18):
+        lev = HeightLevel(L)
+        if not lev.dir:
+            continue
+        r = 1 << (L - L_FIELD)  # samples per field cell along an axis
+        cells = PAGE // r      # field cells per height page along an axis
+        pi0, pj0 = (ci0 * r) // PAGE, (cj0 * r) // PAGE
+        pi1, pj1 = ((ci0 + ni) * r - 1) // PAGE, ((cj0 + nj) * r - 1) // PAGE
+        done = 0
+        for pj in range(pj0, pj1 + 1):
+            for pi in range(pi0, pi1 + 1):
+                h = lev.page((face, pi, pj))
+                if h is None:
+                    continue
+                # field cells this page covers (box-relative)
+                fi0, fj0 = pi * cells - ci0, pj * cells - cj0
+                sl = (slice(max(fj0, 0), min(fj0 + cells, nj)), slice(max(fi0, 0), min(fi0 + cells, ni)))
+                if sl[0].start >= sl[0].stop or sl[1].start >= sl[1].stop:
+                    continue
+                if not np.isnan(mu[sl]).any():
+                    continue
+                dx, dy = cell_metres(L, face, pi * PAGE + 32, pj * PAGE + 32)
+                b = (h.shape[0] - PAGE) // 2
+                gx = (h[b:b + PAGE, b + 1:b + PAGE + 1] - h[b:b + PAGE, b - 1:b + PAGE - 1]) / (2 * dx)
+                gy = (h[b + 1:b + PAGE + 1, b:b + PAGE] - h[b - 1:b + PAGE - 1, b:b + PAGE]) / (2 * dy)
+                s = np.degrees(np.arctan(np.hypot(gx, gy)))  # [j][i]
+                blk = s.reshape(cells, r, cells, r).transpose(0, 2, 1, 3).reshape(cells, cells, r * r)
+                # rows of blk: field cells (j, i) of this page, in page order
+                jj = np.arange(cells) + fj0
+                ii = np.arange(cells) + fi0
+                mj = (jj >= 0) & (jj < nj)
+                mi = (ii >= 0) & (ii < ni)
+                b2 = blk[mj][:, mi]
+                tj, ti = np.meshgrid(jj[mj], ii[mi], indexing="ij")
+                empty = np.isnan(mu[tj, ti])
+                mu[tj[empty], ti[empty]] = b2.mean(-1)[empty]
+                sd[tj[empty], ti[empty]] = b2.std(-1)[empty]
+                steep[tj[empty], ti[empty]] = (b2 >= STEEP).mean(-1)[empty]
+                mid[tj[empty], ti[empty]] = ((b2 >= GENTLE) & (b2 < STEEP)).mean(-1)[empty]
+                for g, acc in ((gx, gxm), (gy, gym)):
+                    gb = g.reshape(cells, r, cells, r).transpose(0, 2, 1, 3).reshape(cells, cells, r * r)[mj][:, mi]
+                    acc[tj[empty], ti[empty]] = gb.mean(-1)[empty]
+                src[tj[empty], ti[empty]] = L
+                done += 1
+        log(f"slope: level {L}: {done} pages, cells still empty {int(np.isnan(mu).sum())}")
+    mu = np.nan_to_num(mu)
+    return mu, sd, steep, mid, src, gxm, gym
+
+
+# ---------------------------------------------------------------- geology
+
+def lith_grid(lat, lon):
+    """Lithology class at each (lat, lon) from the SGMC Utah polygons (rasterised at 1 arc s)."""
+    import shapefile
+    from rasterio import features
+    from rasterio.transform import from_origin
+    units = {}
+    for r in csv.DictReader(open(GEOL / "UT_units.csv")):
+        units[r["unit_link"].strip()] = (r["rocktype1"].strip(), r["rocktype2"].strip())
+    step = 1.0 / 3600.0
+    w, e, s, n = lon.min() - 0.01, lon.max() + 0.01, lat.min() - 0.01, lat.max() + 0.01
+    W, H = int(np.ceil((e - w) / step)), int(np.ceil((n - s) / step))
+    tr = from_origin(w, n, step, step)
+    shp = shapefile.Reader(str(GEOL / "UT_geol_poly"))
+    shapes = []
+    unknown = {}
+    for sr in shp.iterShapeRecords():
+        b = sr.shape.bbox
+        if b[2] < w or b[0] > e or b[3] < s or b[1] > n:
+            continue
+        rec = sr.record.as_dict()
+        gen = rec["GENERALIZE"]
+        rt1, rt2 = units.get(rec["UNIT_LINK"].strip(), ("", ""))
+        if gen.startswith("Unconsolidated"):
+            c = 1
+        elif gen.startswith("Water"):
+            c = 0
+        else:
+            c = ROCKTYPE.get(rt1, ROCKTYPE.get(rt2, GENERAL.get(gen, 8)))
+            if c == 8:
+                unknown[rt1] = unknown.get(rt1, 0) + 1
+        shapes.append((sr.shape.__geo_interface__, c))
+    if unknown:
+        log("lith: rock types mapped to other:", unknown)
+    ras = features.rasterize(shapes, out_shape=(H, W), transform=tr, fill=0, dtype="uint8")
+    r = np.clip(((n - lat) / step).astype(np.int64), 0, H - 1)
+    c = np.clip(((lon - w) / step).astype(np.int64), 0, W - 1)
+    return ras[r, c]
+
+
+# ---------------------------------------------------------------- albedo (end members)
+
+def albedo_l18(face, ci0, cj0, ni, nj):
+    """Terrain's June albedo (linear rgb) and land alpha at the box's level-18 cells."""
+    path = ALBEDO / "A18.pages"
+    out = np.full((nj, ni, 4), np.nan)
+    with open(path, "rb") as fh:
+        assert fh.read(8) == b"STWAPG01"
+        lvl, n, side = struct.unpack("<III", fh.read(12))
+        keys = np.frombuffer(fh.read(12 * n), "<u4").reshape(n, 3)
+        base = 20 + 12 * n
+    mm = np.memmap(path, dtype="<u2", mode="r", offset=base, shape=(n, side, side, 4))
+    b = (side - PAGE) // 2
+    for k, (f, pi, pj) in enumerate(keys):
+        if f != face:
+            continue
+        fi0, fj0 = int(pi) * PAGE - ci0, int(pj) * PAGE - cj0
+        if fi0 + PAGE <= 0 or fj0 + PAGE <= 0 or fi0 >= ni or fj0 >= nj:
+            continue
+        v = mm[k, b:b + PAGE, b:b + PAGE].astype(np.float64) / 65535.0
+        sj = slice(max(fj0, 0), min(fj0 + PAGE, nj))
+        si = slice(max(fi0, 0), min(fi0 + PAGE, ni))
+        out[sj, si] = v[sj.start - fj0:sj.stop - fj0, si.start - fi0:si.stop - fi0]
+    return out
+
+
+# ---------------------------------------------------------------- pages
+
+def write_level(level, face, ci, cj, data):
+    """data: [nj][ni][4] u8 at `level` whose cell (0, 0) is (ci, cj) (page aligned)."""
+    nj, ni = data.shape[:2]
+    keys, payload = [], bytearray()
+    for pj in range(nj // PAGE):
+        for pi in range(ni // PAGE):
+            p = data[pj * PAGE:(pj + 1) * PAGE, pi * PAGE:(pi + 1) * PAGE]
+            if not p[..., 0].any() and not p[..., 3].any():
+                continue
+            keys.append((face, ci // PAGE + pi, cj // PAGE + pj))
+            payload += np.ascontiguousarray(p).tobytes()
+    name = f"R{level:02d}.pages"
+    with open(OUT / name, "wb") as fh:
+        fh.write(b"STWRPG01" + struct.pack("<III", level, len(keys), PAGE))
+        fh.write(b"".join(struct.pack("<III", *k) for k in keys))
+        fh.write(payload)
+    return {"level": level, "file": name, "pages": len(keys), "bytes": 20 + 12 * len(keys) + len(payload)}
+
+
+def downsample(f, mu, sd, lith):
+    """Area means over 2 x 2 (cells of one level are equal-area enough within a page box: the
+    quadratic projection's sibling area ratio is within 0.1% here); sigma pooled; lith mode."""
+    def m(a):
+        return 0.25 * (a[0::2, 0::2] + a[1::2, 0::2] + a[0::2, 1::2] + a[1::2, 1::2])
+    mu2 = m(mu)
+    var = m(sd * sd + mu * mu) - mu2 * mu2
+    st = np.stack([lith[0::2, 0::2], lith[1::2, 0::2], lith[0::2, 1::2], lith[1::2, 1::2]], -1)
+    # mode, ties to the lower id: count per class
+    cnt = np.stack([(st == c).sum(-1) for c in range(len(LITH))], -1)
+    return m(f), mu2, np.sqrt(np.maximum(var, 0.0)), cnt.argmax(-1).astype(np.uint8)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--preview", default="")
+    a = ap.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    g = json.loads((HLS / "grid.json").read_text())
+    face, ci0, cj0, ni, nj = g["face"], g["ci0"], g["cj0"], g["ni"], g["nj"]
+    assert g["level"] == L_FIELD and ci0 % PAGE == 0 and cj0 % PAGE == 0 and ni % PAGE == 0 and nj % PAGE == 0
+    jj, ii = np.meshgrid(np.arange(nj) + cj0, np.arange(ni) + ci0, indexing="ij")
+    lat, lon = cell_latlon(face, L_FIELD, ii, jj)
+
+    log("NDVI")
+    z = np.load(HLS / "composite.npz")
+    bgrn = z["train_bgrn"].astype(np.float64)  # [4][j][i]? check orientation below
+    nobs = z["train_nobs"]
+    red, nir = bgrn[2], bgrn[3]
+    ok = (nobs > 0) & (red + nir > 0)
+    ndvi = np.where(ok, (nir - red) / np.maximum(nir + red, 1.0), np.nan)
+    land_ndvi = ndvi[np.isfinite(ndvi) & (ndvi > 0.0)]  # water and playa below 0
+    n_bare, n_veg = np.percentile(land_ndvi, 1), np.percentile(land_ndvi, 99)
+    fvc = np.clip((ndvi - n_bare) / (n_veg - n_bare), 0.0, 1.0)
+    bare = np.where(ok, 1.0 - fvc, 0.0)
+    log(f"NDVI end members bare {n_bare:.3f} veg {n_veg:.3f}")
+
+    log("slope")
+    mu, sd, steep, mid, src, gxm, gym = slope_stats(face, ci0, cj0, ni, nj)
+    log("lithology")
+    lith = lith_grid(lat, lon)
+    bedrock = (lith >= 2)
+    rgb = steep + 0.5 * mid
+    f = bare * np.where(bedrock, rgb, UNCONS * rgb)
+    f = np.where(lith == 0, 0.0, np.clip(f, 0.0, 1.0))
+
+    alb = albedo_l18(face, ci0, cj0, ni, nj)
+    # Topographic correction. The albedo pages are surface reflectance as the satellites saw
+    # it (about 10:45 local solar time, day 173: sun elevation 63 deg, azimuth 118 deg at
+    # 40.6 N), not corrected for the slope's illumination, so faces turned from the morning
+    # sun read dark: quartzite cells with f > 0.5 rise from red 0.11 at cos i 0.3 to 0.5 to
+    # 0.18 at cos i > 0.85. C-correction (Teillet et al. 1982): k = (cos i_flat + C) /
+    # (cos i + C), C = a / b of the fit albedo = a + b cos i over bedrock cells with f > 0.3.
+    la, lo = cell_latlon(face, L_FIELD, ci0 + ni // 2, cj0 + nj // 2)
+    la1, lo1 = cell_latlon(face, L_FIELD, ci0 + ni // 2 + 1, cj0 + nj // 2)
+    la2, lo2 = cell_latlon(face, L_FIELD, ci0 + ni // 2, cj0 + nj // 2 + 1)
+    ei = np.array([(lo1 - lo) * np.cos(np.radians(la)), la1 - la]); ei /= np.linalg.norm(ei)
+    ej = np.array([(lo2 - lo) * np.cos(np.radians(la)), la2 - la]); ej /= np.linalg.norm(ej)
+    ge = gxm * ei[0] + gym * ej[0]  # dh/d(east), dh/d(north)
+    gn = gxm * ei[1] + gym * ej[1]
+    nrm = np.stack([-ge, -gn, np.ones_like(ge)], -1)
+    nrm /= np.linalg.norm(nrm, axis=-1, keepdims=True)
+    el, az = np.radians(63.0), np.radians(118.0)
+    sun = np.array([np.cos(el) * np.sin(az), np.cos(el) * np.cos(az), np.sin(el)])
+    cos_i = nrm @ sun
+    log(f"grid axes in (east, north): i {ei.round(3)}, j {ej.round(3)}")
+    fit = (lith >= 2) & (f > 0.3) & np.isfinite(alb[..., 0]) & (alb[..., 3] > 0.99)
+    bb, aa = np.polyfit(cos_i[fit], alb[..., 0][fit], 1)
+    C = float(aa / bb)
+    k_topo = np.clip((np.sin(el) + C) / (np.maximum(cos_i, 0.05) + C), K_MIN, K_MAX)
+    kq = np.rint((k_topo - K_MIN) / (K_MAX - K_MIN) * 15)
+    k_topo = K_MIN + kq * (K_MAX - K_MIN) / 15  # as stored
+    log(f"topographic C {C:.3f} (red = {aa:.3f} + {bb:.3f} cos i); k p5/p50/p95 {np.percentile(k_topo[lith >= 2], [5, 50, 95]).round(2)}")
+    alb_raw = alb
+    alb = alb * np.concatenate([np.repeat(k_topo[..., None], 3, -1), np.ones_like(k_topo[..., None])], -1)
+
+    log("end members")
+    ends = {}
+    for c, name in enumerate(LITH):
+        # linear mixing on bedrock cells: albedo = A_v + f (A_r - A_v), least squares over the
+        # unit's land cells, read at f = 1 (rock) and f = 0 (the rest)
+        m = (lith == c) & np.isfinite(alb[..., 0]) & (alb[..., 3] > 0.99) & (c >= 2)
+        if m.sum() < 200 or f[m].max() < 0.5:
+            continue
+        x = f[m]
+        X = np.stack([np.ones_like(x), x], -1)
+        rgb_r, rgb_v = [], []
+        for k in range(3):
+            coef, *_ = np.linalg.lstsq(X, alb[..., k][m], rcond=None)
+            rgb_v.append(round(float(coef[0]), 4))
+            rgb_r.append(round(float(coef[0] + coef[1]), 4))
+        hi = m & (f >= 0.5)
+        ends[name] = {"rgb": rgb_r, "rest_rgb": rgb_v, "cells": int(m.sum()), "cells_f_over_half": int(hi.sum()),
+                      "median_rgb_f_over_half": [round(float(np.median(alb[..., k][hi])), 4) for k in range(3)] if hi.any() else None}
+    log("end members", ends)
+
+    # pack level 18
+    q = np.stack([np.rint(f * 255), np.rint(np.clip(mu, 0, 90) * 255 / 90), np.rint(np.clip(sd, 0, 45) * 255 / 45),
+                  lith.astype(np.float64) + 16 * kq], -1).astype(np.uint8)
+    levels = [write_level(L_FIELD, face, ci0, cj0, q)]
+    fl, mul, sdl, ll = f, mu, sd, lith
+    # coarser levels carry k = 1: their albedo is mostly MODIS at 500 m, no slope resolved
+    k1 = np.rint((1.0 - K_MIN) / (K_MAX - K_MIN) * 15)
+    ci, cj = ci0, cj0
+    for L in range(L_FIELD - 1, L_COARSEST - 1, -1):
+        fl, mul, sdl, ll = downsample(fl, mul, sdl, ll)
+        ci, cj = ci // 2, cj // 2
+        # pad to page alignment
+        pi0, pj0 = ci // PAGE * PAGE, cj // PAGE * PAGE
+        ni2 = -(-(ci - pi0 + fl.shape[1]) // PAGE) * PAGE
+        nj2 = -(-(cj - pj0 + fl.shape[0]) // PAGE) * PAGE
+        qq = np.zeros((nj2, ni2, 4), np.uint8)
+        qq[cj - pj0:cj - pj0 + fl.shape[0], ci - pi0:ci - pi0 + fl.shape[1]] = np.stack(
+            [np.rint(fl * 255), np.rint(np.clip(mul, 0, 90) * 255 / 90), np.rint(np.clip(sdl, 0, 45) * 255 / 45),
+             ll.astype(np.float64) + 16 * k1], -1).astype(np.uint8)
+        levels.append(write_level(L, face, pi0, pj0, qq))
+    land = lith > 0
+    idx = {
+        "format": "stw-geology-rock/1",
+        "page_cells": PAGE,
+        "sample": "cell; u8 x 4: rock fraction x 255, mean slope x 255/90 (deg), slope std x 255/45 (deg), lithology id | topographic albedo factor code << 4 (k = k_min + code (k_max - k_min) / 15)",
+        "topographic": {"k_min": K_MIN, "k_max": K_MAX, "C": round(C, 4), "fit": [round(float(aa), 4), round(float(bb), 4)],
+                        "sun_overpass_el_az_deg": [63.0, 118.0]},
+        "lithology": LITH,
+        "end_members": ends,
+        "params": {"steep_deg": STEEP, "gentle_deg": GENTLE, "unconsolidated_factor": UNCONS,
+                   "ndvi_bare": round(float(n_bare), 4), "ndvi_veg": round(float(n_veg), 4)},
+        "sources": {"ndvi": str(HLS / "composite.npz"), "heights": str(PAGES), "lithology": "USGS SGMC Utah (UT.zip, 2022-01-12)",
+                    "albedo": str(ALBEDO)},
+        "levels": sorted(levels, key=lambda l: l["level"]),
+        "metrics": {"cells": int(land.sum()), "mean_f": round(float(f[land].mean()), 4),
+                    "slope_source_cells": {str(L): int((src == L).sum()) for L in (18, 19, 21, 23)},
+                    "lith_cells": {LITH[c]: int((lith == c).sum()) for c in range(len(LITH))}},
+    }
+    (OUT / "index.json").write_text(json.dumps(idx, indent=1))
+    np.savez_compressed(OUT / "diag.npz", cos_i=cos_i.astype(np.float32), k=k_topo.astype(np.float32), alb=np.nan_to_num(alb_raw).astype(np.float32), f=f.astype(np.float32), bare=bare.astype(np.float32), mu=mu.astype(np.float32),
+                        sd=sd.astype(np.float32), steep=steep.astype(np.float32), lith=lith, ndvi=np.nan_to_num(ndvi).astype(np.float32),
+                        lat=lat.astype(np.float32), lon=lon.astype(np.float32))
+    from PIL import Image
+    Image.fromarray(np.rint(f * 255).astype(np.uint8)).save(OUT / "preview_l18.png")
+    log("done", json.dumps(idx["metrics"]))
+
+
+if __name__ == "__main__":
+    main()

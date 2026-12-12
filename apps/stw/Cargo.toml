@@ -40,6 +40,8 @@ stw-terrain-micro = { path = "../../layers/terrain-micro" }
 stw-snow-ice = { path = "../../layers/snow-ice" }
 # Surface detail (materials-0002 spike, ADR 0018), behind --materials.
 stw-materials = { path = "../../layers/materials" }
+# Rock exposure (geology-0001), behind --rock.
+stw-geology = { path = "../../layers/geology" }
 # Broadleaf trees placed by ecology (trees-broadleaf-0001), behind --trees.
 stw-trees-broadleaf = { path = "../../layers/trees-broadleaf" }
 stw-trees-conifer-stand = { path = "../../layers/trees-conifer/stand" }

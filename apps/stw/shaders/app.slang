@@ -29,6 +29,8 @@ struct ResolveParams
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest)
+    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
+    float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
@@ -58,6 +60,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 }
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 [[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, a canopy coverage
+[[vk::binding(21, 0)]] Texture2D<float4> geology_rock;  // geology.rock: cover, cell fraction, lithology / 255, valid
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 
 [shader("fragment")]
@@ -91,6 +94,52 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
     float grass_cov = gb.a;
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
+    // geology-0001: terrain's 38 m albedo is a mix of bare rock (the cell's fraction f, at
+    // the lithology's measured end member A_r) and the rest; geology.rock says which pixels
+    // of the cell are rock (cover m, cell mean f). Rock pixels get A_r, the others
+    // (rho - f A_r) / (1 - f), so the cell mean stays rho (rule 4), with rho terrain's albedo
+    // times the field's topographic correction.
+    float rock_m = 0.0;
+    float rock_f = 0.0;
+    if (rp.rock.x > 0.5)
+    {
+        float4 rk = geology_rock.Load(int3(px, 0));
+        uint code = uint(rk.z * 255.0 + 0.5);
+        uint lith = min(code & 15u, 8u);
+        float k_topo = 0.8 + float(code >> 4u) * (1.2 / 15.0); // flat-equivalent albedo factor
+        float4 ar = rp.rock_rgb[lith];
+        if (rk.w > 0.5 && ar.w > 0.5 && rk.y > 0.0)
+        {
+            float3 nn = normalize(n);
+            if (dot(nn, p) > 0.0)
+                nn = -nn;
+            float3 up = normalize(p + rp.camera.xyz);
+            float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
+            float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
+            float3 rho0 = max(c / max(den, 1e-6), 1e-4);
+            // terrain's albedo is reflectance as the satellites saw the slope (not topographically
+            // corrected): the cell's flat-equivalent albedo is k times it (geology-0001)
+            float3 rho = rho0 * k_topo;
+            // the rest keeps at least 15% of the cell albedo in every channel
+            float3 lo = 0.15 * rho;
+            float3 cap = select(ar.rgb > lo, (rho - lo) / max(ar.rgb - lo, 1e-6), float3(1.0, 1.0, 1.0));
+            float f = min(min(rk.y, 0.97), min(cap.x, min(cap.y, cap.z)));
+            rock_m = rk.x * f / rk.y;
+            rock_f = f;
+            float3 rest = (rho - f * ar.rgb) / (1.0 - f);
+            c *= clamp((rock_m * ar.rgb + (1.0 - rock_m) * rest) / rho0, 0.0, 4.0);
+            if (rp.rock.y > 1.5) // --rock-debug coverage: dithered cover (r) and fraction (g), counted offline
+            {
+                uint hsh = (uint(px.x) * 73856093u) ^ (uint(px.y) * 19349663u);
+                hsh = hsh * 747796405u + 2891336453u;
+                float u1 = float((hsh >> 8u) & 65535u) / 65536.0;
+                float u2 = float(hsh >> 24u) / 256.0 + 0.5 / 256.0;
+                return float4(float3(rock_m > u1 ? 1.0 : 0.0, f > u2 ? 1.0 : 0.0, 1.0) * 0.3 * rp.scale.rgb, 1.0);
+            }
+            if (rp.rock.y > 0.5)
+                return float4(float3(rock_m, f, 0.2 * float(lith == 2u)) * 0.3 * rp.scale.rgb, 1.0);
+        }
+    }
     if (rp.snow.x > 0.5)
     {
         // snow-ice-0001: cover over terrain's shade, same units; light.sun_vis below applies to both.
@@ -167,7 +216,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // (mean 1) still carries the sub-stand detail.
         float4 st = stand_surface.Load(int3(px, 0));
         if (st.a > 0.0)
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)), st.a);
+            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)), min(st.a / (1.0 - rock_f), 1.0) * (1.0 - rock_m)); // geology-0001 interim, until the stand reads geology.rock: no stand on rock pixels, the cell's stand cover moved onto the rest (mean kept)
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }

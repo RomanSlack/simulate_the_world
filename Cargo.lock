@@ -1832,6 +1832,7 @@ dependencies = [
  "stw-core-coords",
  "stw-ecology",
  "stw-flight-camera",
+ "stw-geology",
  "stw-grass",
  "stw-lighting-gi",
  "stw-materials",
@@ -1957,6 +1958,19 @@ dependencies = [
  "serde_json",
  "stw-planet-shape",
  "toml",
+]
+
+[[package]]
+name = "stw-geology"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "serde_json",
+ "stw-core-coords",
+ "stw-procgen-core",
+ "stw-render-core",
+ "wgpu",
 ]
 
 [[package]]

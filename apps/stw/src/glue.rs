@@ -141,6 +141,11 @@ pub struct ResolveParams {
     /// x: 1 shades `trees_broadleaf.surface` where a tree was drawn (`--trees`);
     /// y: 1 reads `grass.surface` (`--grass`).
     pub trees: [f32; 4],
+    /// x: 1 unmixes terrain's albedo into rock and the rest with `geology.rock` (`--rock`,
+    /// geology-0001); y: 1 shows the rock cover (debug).
+    pub rock: [f32; 4],
+    /// Per lithology id: the rock albedo end member (linear rgb), w 1 where measured.
+    pub rock_rgb: [[f32; 4]; 9],
 }
 
 /// `app.surface_resolve` (raster into `color.hdr`): the material-resolve placeholder.
@@ -178,13 +183,15 @@ pub struct SurfaceResolve {
     grass: bool,
     /// `--forest`: `trees_conifer.stand` comes from the graph (else the stand-in).
     forest: bool,
+    /// `--rock`: `geology.rock` comes from the graph (else the stand-in: no rock).
+    rock: bool,
     reads: &'static [ResourceId],
 }
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool) -> Self {
-        let stand_in = (!micro || !snow || !trees || !grass || !forest).then(|| {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool) -> Self {
+        let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         let mat_stand_in = (!materials).then(|| {
@@ -198,16 +205,17 @@ impl SurfaceResolve {
             snow,
             micro,
             mat_stand_in,
-            reads: resolve_reads(micro, snow, materials, trees, grass, forest),
+            reads: resolve_reads(micro, snow, materials, trees, grass, forest, rock),
             trees,
             grass,
             forest,
+            rock,
         }
     }
 }
 
 /// The resolve's graph reads for a flag set (built once per engine; `PassDesc` wants 'static).
-fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool) -> &'static [ResourceId] {
+fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool) -> &'static [ResourceId] {
     let mut v = vec![SURFACE_LDR, VIS_DEPTH, LIGHT_SUN_VIS];
     if micro {
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
@@ -226,6 +234,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if forest {
         v.push(stw_trees_conifer_stand::FOREST_SURFACE);
+    }
+    if rock {
+        v.push(stw_geology::ROCK);
     }
     Box::leak(v.into_boxed_slice())
 }
@@ -270,6 +281,10 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => v,
                 _ => r.view(stw_trees_conifer_stand::FOREST_SURFACE),
             };
+            let rk = match (self.rock, &self.stand_in) {
+                (false, Some(v)) => v,
+                _ => r.view(stw_geology::ROCK),
+            };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("app.surface_resolve"),
                 layout: &self.pipeline.get_bind_group_layout(0),
@@ -286,6 +301,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(fo) },
+                    wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(rk) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

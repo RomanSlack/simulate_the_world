@@ -11,6 +11,7 @@ members = [
     "layers/core-coords",
     "layers/ecology",
     "layers/flight-camera",
+    "layers/geology",
     "layers/grass",
     "layers/lighting-gi",
     "layers/materials",

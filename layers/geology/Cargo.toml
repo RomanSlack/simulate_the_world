@@ -1,0 +1,19 @@
+[package]
+name = "stw-geology"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Rock exposure field from measured data (NDVI, slope, geologic map) and the per-pixel rock cover it places (geology-0001)"
+
+[dependencies]
+wgpu = { workspace = true, features = ["spirv"] }
+glam = { workspace = true, features = ["bytemuck"] }
+bytemuck.workspace = true
+serde_json.workspace = true
+stw-render-core = { path = "../render-core" }
+stw-core-coords = { path = "../core-coords" }
+stw-procgen-core = { path = "../procgen-core" }
+
+[lints]
+workspace = true

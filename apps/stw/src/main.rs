@@ -101,6 +101,10 @@ struct Args {
     /// trees-conifer-0015 mountain forests as the stand shader: `--forest` / `--no-forest`;
     /// default on with `--stand` (Valley View profile), off otherwise.
     forest: Option<bool>,
+    /// geology-0001 rock exposure: `--rock` / `--no-rock` (default on with `--stand`);
+    /// `--rock-debug` shows the cover.
+    rock: Option<bool>,
+    rock_debug: u32,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -214,6 +218,8 @@ fn parse_args() -> Args {
         pop_out: val("--pop-out").map(PathBuf::from),
         trees: has("--trees"),
         grass: has("--grass"),
+        rock: if has("--no-rock") { Some(false) } else if has("--rock") || has("--rock-debug") || has("--rock-coverage") { Some(true) } else { None },
+        rock_debug: if has("--rock-coverage") { 2 } else { has("--rock-debug") as u32 },
         forest: if has("--no-forest") { Some(false) } else if has("--forest") { Some(true) } else { None },
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
@@ -395,6 +401,7 @@ impl Run {
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
+            rock: args.rock.unwrap_or(false),
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(t) = &engine.trees {
@@ -452,6 +459,7 @@ impl Run {
         }
         engine.sun_vis = args.sun_vis;
         engine.sun_vis_debug = args.sun_vis_debug;
+        engine.rock_debug = args.rock_debug;
         engine.debug_levels = args.debug_levels;
         engine.overlay_on.set(args.hud);
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
