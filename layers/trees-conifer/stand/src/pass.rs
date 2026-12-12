@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, community_crowns, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, reference_gap, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, community_crowns, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, PIXEL_CLUMP_MAX_W, reference_gap_with, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -128,7 +128,7 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], ce
         let (rho, cov, per_pixel) = match june.iter().find(|j| j.id == c.id) {
             Some(j) => {
                 let (rho, cov) = community_crowns(j.median_rgb, &f, centre_doy);
-                let (gap, clamped) = reference_gap(j.median_rgb, cov, &f, TABLE_LAT_DEG.to_radians(), centre_doy);
+                let (gap, clamped) = reference_gap_with(j.median_rgb, rho, cov, &f, TABLE_LAT_DEG.to_radians(), centre_doy);
                 if cov > 0.0 && (clamped || !gap_plausible(gap)) {
                     eprintln!("trees-conifer stand: WARNING community {} ({}) cover {cov:.2}: gap reflectance {gap:?} outside {GAP_RANGE:?}", c.id, c.name);
                 }
@@ -222,7 +222,7 @@ impl Stand {
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
-        u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, 0.0];
+        u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];

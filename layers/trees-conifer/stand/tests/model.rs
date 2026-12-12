@@ -229,8 +229,8 @@ const JUNE_ROWS: [(&str, f32, [f32; 3]); 4] = [
 
 fn check_gap(name: &str, ndvi: f32, a: [f32; 3]) -> f32 {
     let (f, _) = form_of(name);
-    let c = unmix_cover(a, crown_reflectance(&f), &f, 173.0);
-    let (gap, clamped) = reference_gap(a, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
+    let (rho, c) = community_crowns(a, &f, 173.0);
+    let (gap, clamped) = reference_gap_with(a, rho, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
     eprintln!("{name}: ndvi {ndvi} cover {c:.2} (ndvi-linear {:.2}) gap {gap:?}", cover_from_ndvi(ndvi));
     assert!(c == 0.0 || (!clamped && gap_plausible(gap)), "{name}: cover {c} leaves gap {gap:?} (clamped {clamped}) outside {GAP_RANGE:?}");
     c

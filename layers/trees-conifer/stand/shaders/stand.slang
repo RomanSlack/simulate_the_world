@@ -43,7 +43,7 @@ struct StandFrame
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
     float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade), y: 1 = clumping on
-    float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover (per-pixel cover, trees-conifer-0018)
+    float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover; w: highest clump octave with per-pixel cover (trees-conifer-0018)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
 };
@@ -307,6 +307,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 float cv0 = forms[id0 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id0, alb) : f0.w;
                 float cv1 = id1 < ECO_W_WATER ? (forms[id1 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
+                bool per_pixel = forms[id0 * FORM_STRIDE + 2u].w > 0.5;
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
@@ -387,6 +388,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float amp = asfloat(F.off[o].w);
                             float mk = saturate((exp2(float(F.oct[o].w) - 8.0) / foot - 2.0) * 0.5);
+                            // Per-pixel cover already carries the measured pattern above 30 m.
+                            if (per_pixel && F.oct[o].w > uint(F.unmix.w))
+                                mk = 0.0;
                             var_all += amp * amp;
                             var_kept += amp * amp * mk * mk;
                             if (mk > 0.0)

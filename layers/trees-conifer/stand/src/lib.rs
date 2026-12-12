@@ -76,6 +76,10 @@ pub const MAX_CLUMP_COVER: f32 = 0.9;
 /// patches). Single crowns are the explicit crown term's ([`CROWN_CELL_M`]). The first cut ran
 /// 16 to 512 m and read as camouflage blotches against vv014 (experiments.jsonl).
 pub const OCT_W: std::ops::RangeInclusive<u32> = 11..=16;
+/// Highest clump octave where cover is unmixed per pixel (trees-conifer-0018): 32 m, the
+/// albedo's 30 m HLS pixel. Above it the measured cover map is the pattern; the 64 to 256 m
+/// octaves only invented tan and dark blotches over it (gallery 1029).
+pub const PIXEL_CLUMP_MAX_W: u32 = 13;
 /// Amplitude grows as wavelength^OCT_EXPONENT (fBm; first cut, UNVERIFIED: to be fitted to the
 /// stand-size spectrum of the reference photos).
 pub const OCT_EXPONENT: f32 = 0.5;
@@ -302,9 +306,14 @@ pub const GAP_RANGE: [[f32; 3]; 2] = [[0.015, 0.015, 0.008], [0.157, 0.142, 0.08
 /// (level ground, nadir view, noon sun at latitude `lat_rad` on day `centre_doy`), for its
 /// albedo `a`, woody cover `c` and form; and whether any channel needed the common factor.
 pub fn reference_gap(a: [f32; 3], c: f32, f: &Form, lat_rad: f32, centre_doy: f32) -> ([f32; 3], bool) {
+    reference_gap_with(a, crown_reflectance(f), c, f, lat_rad, centre_doy)
+}
+
+/// [`reference_gap`] with crowns of reflectance `rho` (a community's fitted crowns).
+pub fn reference_gap_with(a: [f32; 3], rho: [f32; 3], c: f32, f: &Form, lat_rad: f32, centre_doy: f32) -> ([f32; 3], bool) {
     let z0 = ref_noon_zenith(lat_rad, centre_doy);
     let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
-    let (rho, tau) = (crown_reflectance(f), crown_transmittance(f));
+    let tau = crown_transmittance(f);
     let up = Vec3::Z;
     let mut clamped = false;
     let rg = std::array::from_fn(|ch| {
@@ -473,7 +482,7 @@ pub fn community_crowns(a: [f32; 3], f: &Form, centre_doy: f32) -> ([f32; 3], f3
         let sc = 0.5 + 2.5 * i as f32 / 50.0;
         let rho = leaf.map(|x| x * sc);
         let c = unmix_cover(a, rho, f, centre_doy);
-        if c < 0.05 {
+        if c < 0.05 || !gap_plausible(gap_unclamped(a, rho, c, f, centre_doy).0) {
             continue;
         }
         let e = err(rho, c);
