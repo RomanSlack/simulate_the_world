@@ -9,7 +9,7 @@
 #   tools/remote bench/snow/merge_check.sh
 set -u
 O=out/snow/mc; mkdir -p $O/branchsrc
-F="apps/stw/shaders/app.slang apps/stw/src/engine.rs layers/grass/shaders/grass.slang layers/grass/src/lib.rs layers/snow-ice/shaders/snow.slang layers/snow-ice/src/lib.rs layers/snow-ice/src/pass.rs layers/snow-ice/tests/cover.rs"
+F=${FILES:-"apps/stw/shaders/app.slang apps/stw/src/engine.rs layers/grass/shaders/grass.slang layers/grass/src/lib.rs layers/snow-ice/shaders/snow.slang layers/snow-ice/src/lib.rs layers/snow-ice/src/pass.rs layers/snow-ice/tests/cover.rs"}
 BR=$CARGO_TARGET_DIR/release/stw
 touch $F; cargo build --release -p stw-app 2>&1 | grep -E "^error" -A8; cp $BR $O/stw_branch
 for f in $F; do mkdir -p $O/branchsrc/$(dirname $f); cp $f $O/branchsrc/$f; cp out/snow/mainsrc/$f $f; touch $f; done

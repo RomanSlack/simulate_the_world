@@ -167,9 +167,18 @@ static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
 static const float WMIN_PX = 1.5;
 static const float WMIN_TIP_PX = 0.75;
 
+// Under snow (ADR 0038) the explicit stems fade out from SNOW_R0_M to the far edge: the far
+// field is snow-ice's MODIS-fitted cover, whose mean already holds what pokes through, and
+// with no canopy beyond (it is buried) the 60 to 90 m hash fade drew a hard line.
+static const float SNOW_R0_M = 8.0;
+static const float SNOW_LODGE = 2.0;
+
 float explicit_weight(float d)
 {
-    return 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
+    float b = 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
+    if (fr.snow.x > 0.0)
+        b *= 1.0 - smoothstep(SNOW_R0_M, fr.lod.y, d);
+    return b;
 }
 
 // ------------------------------------------------------------------ patch field
@@ -555,6 +564,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.n = normalize(cross(tg, side));
     o.rel = p;
     o.hab = dot(p - c.pos.xyz, up);
+    // Snow load lodges the cured leaves (flexible, arched) of any leaf shorter than LODGE
+    // depths; the stiffer culms stand (the seed heads above the snow). An assumption to
+    // climb against references, not a measurement.
+    if (fr.snow.x > 0.0 && !culm && len < SNOW_LODGE * fr.snow.x)
+        o.hab = -1.0;
     float hfrac = saturate(o.hab / max(S.shape.x * hs, 0.05));
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
