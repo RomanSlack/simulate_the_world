@@ -13,7 +13,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K
-    float4 misc;        // x: 1 = debug flat colour
+    float4 misc;        // x: 1 = debug flat colour; y: needle-spray terms off (pass.rs STW_SPRAY_OFF)
 };
 
 struct Arch
@@ -248,6 +248,30 @@ float4 spray_mask(float2 uv, uint card, float wn, float fw)
     return float4(best, id, bx, by);
 }
 
+// Hashed alpha threshold (Wyman and McGuire 2017, "Hashed Alpha Testing", with their
+// interpolation between grid scales and the CDF correction so thresholds stay uniform).
+float hash3f(float3 p, uint seed)
+{
+    int3 q = int3(floor(p));
+    uint h = hash(uint(q.x) * 73856093u ^ hash(uint(q.y) * 19349663u ^ hash(uint(q.z) * 83492791u ^ seed)));
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+
+float hashed_threshold(float3 lp, uint seed)
+{
+    float md = max(length(ddx(lp)), length(ddy(lp)));
+    float ps = 1.0 / max(md, 1e-6);
+    float lp2 = log2(ps);
+    float2 sc = float2(exp2(floor(lp2)), exp2(ceil(lp2)));
+    float2 h2 = float2(hash3f(sc.x * lp, seed), hash3f(sc.y * lp, seed));
+    float lf = frac(lp2);
+    float x = (1.0 - lf) * h2.x + lf * h2.y;
+    float a = min(lf, 1.0 - lf);
+    float3 cases = float3(x * x / (2.0 * a * (1.0 - a)), (x - 0.5 * a) / (1.0 - a), 1.0 - (1.0 - x) * (1.0 - x) / (2.0 * a * (1.0 - a)));
+    float t = x < 1.0 - a ? (x < a ? cases.x : cases.y) : cases.z;
+    return clamp(t, 1e-6, 1.0);
+}
+
 // Mean coverage of the spray card for needle length wn (fit to the CPU twin
 // `spray_coverage`, within 0.01 over wn 0.03 to 0.1).
 float spray_cover(float wn)
@@ -288,7 +312,18 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float br = spray ? sqrt(spray_cover(s.trans.w) / 3.14159265) : 0.314;
     float blob = saturate(0.5 - (length(i.uv - (spray ? float2(0.5, 0.55) : float2(0.5, 0.5))) - br) / max(fw, 0.02));
     float alpha = lerp(m.x, blob, fade);
-    if (alpha < 0.5)
+    if (spray)
+    {
+        // Needle sprays: the mask fades to the card's mean coverage (rule 4 at every distance)
+        // and is tested against a hashed threshold (Wyman and McGuire 2017): a hash of the
+        // archetype-local position on a pixel-sized grid (planet-fixed, so stable), blended
+        // between the two power-of-two grids around the pixel scale; TAA's sub-pixel jitter
+        // moves the samples across the grid, so the dither integrates into partial coverage.
+        alpha = lerp(m.x, spray_cover(s.trans.w), fade);
+        if (alpha < hashed_threshold(i.lp, i.seed))
+            discard;
+    }
+    else if (alpha < 0.5)
         discard;
 
     uint leaf = hash(uint(m.y) ^ i.meta);
@@ -329,16 +364,31 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float nv = max(dot(nl, v), 1e-3);
     float3 hv = normalize(l + v);
     float nh = max(dot(nl, hv), 0.0);
-    float a2 = 0.25 * 0.25;
+    // Needle sprays: needles are cylinders, so their facet normals spread round each needle
+    // axis (a rough lobe, alpha 0.6 here), and a glint leaves the shoot only past the other
+    // needles (1 - p, p the shoot's recollision probability 0.47, near.rs SHOOT_RECOLLISION).
+    float alpha_s = spray ? 0.6 : 0.25;
+    float a2 = alpha_s * alpha_s;
     float dd = nh * nh * (a2 - 1.0) + 1.0;
     float D = a2 / (3.14159265 * dd * dd);
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(hv, v), 0.0), 5.0);
-    float kg = 0.125; // Smith-Schlick k = alpha / 2
+    float kg = 0.5 * alpha_s; // Smith-Schlick k = alpha / 2
     float G = (nl_s / (nl_s * (1.0 - kg) + kg)) * (nv / (nv * (1.0 - kg) + kg));
-    float spec = 3.14159265 * D * F * G / (4.0 * nv + 1e-4) * (1.0 - 0.6 * fade);
-    float3 direct = fr.sun_w.rgb * tsun * (refl * max(dot(n, l), 0.0) + trans * max(-dot(nc, l), 0.0) + spec);
+    float spec = 3.14159265 * D * F * G / (4.0 * nv + 1e-4) * (1.0 - 0.6 * fade) * (spray ? 1.0 - 0.47 : 1.0);
     float fsky = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
-    float3 sky = (fr.sky_w.rgb * ((refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + 0.6 * fsky) + ground_bounce(n) * (refl + 0.5 * trans)) * ao;
+    float t_spec = 1.0, t_sheen = 1.0, t_tr = 1.0, t_ref = 1.0, t_sky = 1.0;
+    if (spray)
+    {
+        uint off = uint(fr.misc.y);
+        t_spec = (off & 1u) != 0u ? 0.0 : 1.0;
+        t_sheen = (off & 2u) != 0u ? 0.0 : 1.0;
+        t_tr = (off & 4u) != 0u ? 0.0 : 1.0;
+        tsun = (off & 8u) != 0u ? tmean : tsun;
+        t_ref = (off & 16u) != 0u ? 0.0 : 1.0;
+        t_sky = (off & 32u) != 0u ? 0.0 : 1.0;
+    }
+    float3 direct = fr.sun_w.rgb * tsun * (t_ref * refl * max(dot(n, l), 0.0) + t_tr * trans * max(-dot(nc, l), 0.0) + t_spec * spec);
+    float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * ground_bounce(n) * (refl + 0.5 * trans)) * ao;
     return pack(direct, sky);
 }
 

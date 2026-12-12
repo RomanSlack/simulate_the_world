@@ -243,9 +243,12 @@ pub fn form_height(f: &Form) -> f32 {
 
 /// Stand optics of a conifer species for the broadleaf pass.
 /// Instance needle optics over the stand's (leaf_r, leaf_t), per channel: the near conifers
-/// must show the stand's mean where they hand over (rule 4). Measured, not modelled:
-/// `STW_NEEDLE_SCALE=r,g,b` overrides for calibration renders.
-pub const NEEDLE_CALIB: [f32; 3] = [1.0, 1.0, 1.0];
+/// must show the stand's mean where they hand over (rule 4). Measured, not modelled: band
+/// radiance of instances over the stand with the same crowns, front-lit (heading 180) and
+/// backlit (270) together (log-mean ratio near 1 in green and blue; red barely responds, as
+/// red radiance there is mostly ground and bark). Shoot needles then come out at green 0.070,
+/// red 0.045. `STW_NEEDLE_SCALE=r,g,b` overrides for calibration renders.
+pub const NEEDLE_CALIB: [f32; 3] = [1.3, 0.72, 0.85];
 
 fn needle_calib() -> [f32; 3] {
     std::env::var("STW_NEEDLE_SCALE")
@@ -257,12 +260,25 @@ fn needle_calib() -> [f32; 3] {
         .unwrap_or(NEEDLE_CALIB)
 }
 
+/// Photon recollision probability within a conifer shoot: about 0.47 for Scots pine shoots
+/// (Smolander and Stenberg 2003, Remote Sens. Environ. 88:363-373). A spray card is a shoot's
+/// silhouette, so light it scatters has met the needles inside it: by the spectral invariant
+/// the shoot's scattering is the needle's times (1 - p) / (1 - p w), w = needle r + t
+/// (green 0.23 -> 0.13; red 0.07 -> 0.04).
+pub const SHOOT_RECOLLISION: f32 = 0.47;
+
+/// Shoot scattering over needle scattering for needle albedo `w` (spectral invariant).
+pub fn shoot_factor(w: f32) -> f32 {
+    (1.0 - SHOOT_RECOLLISION) / (1.0 - SHOOT_RECOLLISION * w)
+}
+
 pub fn optics(sp: &ConiferSpecies) -> SpeciesOptics {
     let f = &sp.form;
     let k = needle_calib();
+    let fs: [f32; 3] = std::array::from_fn(|c| shoot_factor((f.leaf_r[c] + f.leaf_t[c]) * sp.tint[c]));
     SpeciesOptics {
-        leaf_refl: std::array::from_fn(|c| f.leaf_r[c] * sp.tint[c] * k[c]),
-        leaf_trans: std::array::from_fn(|c| f.leaf_t[c] * sp.tint[c] * k[c]),
+        leaf_refl: std::array::from_fn(|c| f.leaf_r[c] * sp.tint[c] * fs[c] * k[c]),
+        leaf_trans: std::array::from_fn(|c| f.leaf_t[c] * sp.tint[c] * fs[c] * k[c]),
         leaf: LeafShape::Needles,
         leaf_len: sp.needle_m / sp.card_m,
         bark: sp.bark,
@@ -444,10 +460,11 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     branches.push(bend(stem_at(h - 0.6), Vec3::Z, 0.6, 0.015, 0.004, 0.0, 0.0, &mut rng));
     shoots.push((branches.len() - 1, 0.0));
 
-    // Needle sprays along the shoots, to the crown's shoot area.
+    // Needle sprays along the shoots, to the crown's shoot area. Each spray is a crossed pair
+    // of cards sharing the shoot axis (so no spray vanishes edge-on), half as many pairs.
     let crown_area = std::f32::consts::PI * r_max * r_max;
     let card = sp.card_m;
-    let n_cards = (CROWN_SHOOT_INDEX * crown_area / (spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
+    let n_cards = (CROWN_SHOOT_INDEX * crown_area / (2.0 * spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
     let lens: Vec<f32> = shoots.iter().map(|&(bi, t0)| (1.0 - t0) * branches[bi].pts.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f32>()).collect();
     let total: f32 = lens.iter().sum();
     let mut cards: Vec<(Vec3, Vec3, Vec3, u32)> = Vec::with_capacity(n_cards);
@@ -492,9 +509,11 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
             if hash % CARD_KEEP[l] != 0 {
                 continue;
             }
-            let nrm = u.cross(v).to_array();
-            let vx = |a: f32, b: f32| Vertex { pos: (c + u * (a * s) + v * (b * s)).to_array(), nrm, uv: [0.5 + 0.5 * a, 0.5 + 0.5 * b], meta: hash };
-            append(m, &[vx(-1.0, -1.0), vx(1.0, -1.0), vx(1.0, 1.0), vx(-1.0, 1.0)], &[0, 1, 2, 0, 2, 3]);
+            for (side, meta) in [(u, hash), (u.cross(v), hash.rotate_left(16))] {
+                let nrm = side.cross(v).to_array();
+                let vx = |a: f32, b: f32| Vertex { pos: (c + side * (a * s) + v * (b * s)).to_array(), nrm, uv: [0.5 + 0.5 * a, 0.5 + 0.5 * b], meta };
+                append(m, &[vx(-1.0, -1.0), vx(1.0, -1.0), vx(1.0, 1.0), vx(-1.0, 1.0)], &[0, 1, 2, 0, 2, 3]);
+            }
         }
     }
 
@@ -503,7 +522,7 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     let crown_c = Vec3::new(0.0, 0.0, f.hc) + stem_at(f.hc) - Vec3::Z * f.hc;
     let crown_r = Vec3::new(f.r, f.r, f.b);
     let volume = 4.0 / 3.0 * std::f32::consts::PI * f.r * f.r * f.b;
-    let shoot_area = cards.len() as f32 * spray_coverage(sp.needle_m / card) * card * card;
+    let shoot_area = 2.0 * cards.len() as f32 * spray_coverage(sp.needle_m / card) * card * card;
     let centre = Vec3::new(0.0, 0.0, 0.5 * h);
     let bound_r = branches.iter().flat_map(|b| b.pts.iter()).chain(cards.iter().map(|c| &c.0)).map(|p| (*p - centre).length()).fold(0.0f32, f32::max) + card;
     Archetype {

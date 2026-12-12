@@ -1,0 +1,4 @@
+# trees-conifer-0020: 4 s walk into a mixed-conifer stand at eye height (flicker check)
+0.0  key W down
+4.0  key W up
+4.6  quit

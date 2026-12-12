@@ -1,0 +1,6 @@
+# trees-conifer-0020: 4 s walk into a mixed-conifer stand at eye height (flicker and popping
+# checks). Use with --stand 40.6608,-111.7828,90,0 --eye 1.7 --fov 60 --frame-locked and
+# STW_POSE_LOG, then apps/stw/tools/poses_to_path.py and flicker_vs_ref.py (tflick).
+0.0  key W down
+4.0  key W up
+4.6  quit
