@@ -423,9 +423,8 @@ pub struct Engine {
     taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
-    /// full weight; anti-flicker current weight range (0: off). `STW_TAA=a,a_fast,gamma,
-    /// speed[,af_min,af_max]` overrides (research knob).
-    taa_tune: [f32; 6],
+    /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
+    taa_tune: [f32; 4],
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).
     pub ref_spp: u64,
@@ -737,9 +736,9 @@ impl Engine {
             taa_prev: None,
             taa_reset: true,
             ref_spp: 0,
-            taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0, 0.0, 0.0], |s| {
-                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed[,af_min,af_max]")).collect();
-                [v[0], v[1], v[2], v[3], v.get(4).copied().unwrap_or(0.0), v.get(5).copied().unwrap_or(0.0)]
+            taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
+                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
+                [v[0], v[1], v[2], v[3]]
             }),
         })
     }
@@ -1079,7 +1078,7 @@ impl Engine {
                 vp_prev: m(vp_prev),
                 delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
                 params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
-                tune: [self.taa_tune[2], self.taa_tune[3], self.taa_tune[4], self.taa_tune[5]],
+                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));
