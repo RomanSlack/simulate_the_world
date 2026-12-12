@@ -45,6 +45,7 @@ Options:
 | `--pvt-budget N` | page bakes per frame for `--materials pvt` (default 64) |
 | `--pop-frames A,B,.. --pop-out FILE` | headless pop measurement (ADR 0010): at each listed path frame, render the same camera and frame index twice, the second time with the previous frame's LOD camera and one more frame of page bakes, and write the share of pixels whose display luma changed by more than 2 levels to FILE (JSONL). `STW_MAT_HASH=FILE` writes per-page content hashes at exit (`--materials pvt`) |
 | `--sun-vis-debug combined\|contact\|horizon` | show one `lighting.sun` term as grey (0.3 albedo) instead of the shaded terrain |
+| `--no-moonlight` | keep the Sun as the light at night (A/B). By default the Moon becomes the light (atmosphere, sky light, clouds, water, direct light and shadows) once its light on the ground beats the twilight sky (time-slider-0005) |
 | `--observer camera\|auto\|eye` | who looks (time-slider-0003, work in progress): `camera` (default), `auto` (the camera while its exposure program can expose the scene, a dark-adapting human eye, camera-optics `EyeObserver`, below that: about 0.47 cd/m2 handheld; the eye starts adapted after a clock jump), `eye` always |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
