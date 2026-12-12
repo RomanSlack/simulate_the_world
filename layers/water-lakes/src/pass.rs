@@ -225,6 +225,9 @@ pub struct Lakes {
     body_half: Arc<Vec<u8>>,
     /// Per-pixel fetch map being built on a worker thread for a body-table key.
     fetch_pending: std::cell::RefCell<Option<FetchPending>>,
+    /// Headless: wait for the wave-field and fetch-map workers on the frame that starts them,
+    /// so a run is a pure function of its path (rule 3). Live: never wait.
+    deterministic: std::cell::Cell<bool>,
     /// Per-term radiance dump (debug, `STW_LAKES_TERMS`).
     terms_dump: std::cell::RefCell<Option<TermsDump>>,
 }
@@ -769,7 +772,7 @@ impl Lakes {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
+        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), deterministic: std::cell::Cell::new(false), terms_dump: std::cell::RefCell::new(terms_cfg) })
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
@@ -806,7 +809,8 @@ impl Lakes {
         // Lambertian surface of reflectance pi x STW_LAKES_REF="R,G,B[,scale]" (Rrs, 1/sr)
         // under the same irradiance, for scoring the render against satellite colour
         // (tools/colour_render.py); =3, 4, 5 the glint, sky reflection or upwelling term
-        // alone (lod-pair diagnosis).
+        // alone (lod-pair diagnosis); =6 bed height minus level (red above, blue below, green
+        // where coverage rules; water-lakes-0011).
         let debug: f32 = std::env::var("STW_LAKES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let refv: Vec<f32> = std::env::var("STW_LAKES_REF").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
         let scale = refv.get(3).copied().unwrap_or(1.0);
@@ -842,7 +846,7 @@ impl Lakes {
         }
         let mut fp = self.fetch_pending.borrow_mut();
         if let Some((_, rx)) = fp.as_ref()
-            && let Ok(levels) = rx.try_recv()
+            && let Some(levels) = if self.deterministic.get() { rx.recv().ok() } else { rx.try_recv().ok() }
         {
             write_levels(gpu, &self.shared.fetch_tex, &levels);
             *fp = None;
@@ -851,6 +855,13 @@ impl Lakes {
 }
 
 impl Lakes {
+    /// Headless runs (`true`): the wave field and the fetch map land on the frame that asked
+    /// for them instead of whenever their worker finishes (run-to-run differences of 0.08% in
+    /// the lod-pair mean came from that timing). Live (`false`, the default): never wait.
+    pub fn set_deterministic(&self, on: bool) {
+        self.deterministic.set(on);
+    }
+
     /// Explicit waves: picks the nearest body within `WAVES_RANGE_M` (none when
     /// `STW_LAKES_WAVES=0` or the wind is under 1 m/s), rebuilds its field when the body or
     /// the body table's wind changes, and writes the wave uniforms. The wave time is the
@@ -919,7 +930,7 @@ impl Lakes {
             *pending = Some((key, rx));
         }
         if let Some((_, rx)) = pending.as_ref()
-            && let Ok((af, modes, _)) = rx.try_recv()
+            && let Some((af, modes, _)) = if self.deterministic.get() { rx.recv().ok() } else { rx.try_recv().ok() }
         {
             wg.upload_modes(gpu, &modes);
             *cache = Some(af);

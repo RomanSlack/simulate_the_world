@@ -580,7 +580,7 @@ pub struct Engine {
     pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
     /// water-lakes-0003 lakes in `water.surface` (default on when the raster exists).
-    lakes: Option<stw_water_lakes::pass::Lakes>,
+    pub lakes: Option<stw_water_lakes::pass::Lakes>,
     /// water-rivers-0004 rivers when `--rivers`, and their flow clock (s).
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
     rivers_time_s: f64,

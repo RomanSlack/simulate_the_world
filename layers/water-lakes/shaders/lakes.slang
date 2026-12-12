@@ -238,6 +238,10 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float wet_px = smoothstep(-0.02 - 0.002 * foot, 0.02 + 0.002 * foot, level - bed_h);
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
     float a = lerp(wet_px, cs.x, t_fine);
+    // STW_LAKES_DEBUG=6 (water-lakes-0011): bed above the level in red, below in blue (full at
+    // 0.3 m), green where the coverage pyramid has taken over from the per-pixel test.
+    if (lf.fine.z > 5.5 && lf.fine.z < 6.5)
+        return float4(float3(saturate((bed_h - level) / 0.3), t_fine, saturate((level - bed_h) / 0.3)) * 1e3 * lf.anchor_e.w, 1.0);
     if (a <= 0.002)
         discard;
 
