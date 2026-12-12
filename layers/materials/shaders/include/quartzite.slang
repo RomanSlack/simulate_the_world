@@ -42,11 +42,13 @@ static const float QZ_MJB = 14.0;         // and along B (4 x QZ_JB): both divid
 static const float QZ_MJOINT_W = 0.6;     // their dark width (m)
 static const float QZ_MJOINT_D = 0.7;     // their darkening
 static const float QZ_MJ_SHARE = 0.321;   // mean of their length mask (stw_materials test quartzite_mask_means)
-static const float QZ_CRA = 16.0;         // open cracks and chutes: mean spacing along A (m, 8 x QZ_JA)
-static const float QZ_CRB = 14.0;         // and along B (4 x QZ_JB)
-static const float QZ_CR_W0 = 1.0;        // their width, 1 to 3 m per crack (m)
-static const float QZ_CR_W1 = 2.0;
-static const float QZ_CR_D = 0.85;        // their darkening (shadowed fractures)
+static const float QZ_CRA = 8.0;          // open cracks and chutes: mean spacing along A (m, 4 x QZ_JA)
+static const float QZ_CRB = 7.0;          // and along B (2 x QZ_JB)
+static const float QZ_CR_W0 = 0.6;        // their opening, 0.6 to 2.4 m per crack (m)
+static const float QZ_CR_W1 = 1.8;
+static const float QZ_CR_DEPTH = 3.0;     // their depth over their opening
+static const float QZ_BLK = 7.0;          // joint blocks between the cracks (m, nominal size)
+static const float QZ_BLK_TILT = 0.3;     // their facet tilt, uniform +- (rad)
 static const float QZ_STREAK_D = 0.75;    // varnish strength
 static const float3 QZ_VARNISH = float3(0.70, 0.62, 0.52); // varnish over bare rock
 // bare quartz and lichen over their 50/50 mean (splib07: Goethite0.02+Quartz_GDS240 and
@@ -75,6 +77,16 @@ static const uint QZ_SLOT_MJMASK = 17u;   // + 0, 1: (11, JMASK + 32), (11, JMAS
 static const uint QZ_SLOT_CRMASK = 19u;  // (13, JMASK + 64)
 static const uint QZ_SEEDS = 20u;
 
+// A/B term switches (QzIn.off): a set bit replaces the term by its mean
+static const uint QZ_OFF_LICHEN = 1u;
+static const uint QZ_OFF_VARNISH = 2u;
+static const uint QZ_OFF_PKG = 4u;        // package tone and steps
+static const uint QZ_OFF_BEDS = 8u;       // bed tone, steps and partings
+static const uint QZ_OFF_CRACKS = 16u;
+static const uint QZ_OFF_JOINTS = 32u;    // joints and major joints
+static const uint QZ_OFF_GRAIN = 64u;     // grain tone and micro-relief
+static const uint QZ_OFF_BLOCKS = 128u;   // joint-block facets
+
 struct QzIn
 {
     LatticePoint3 q;    // the point, planet-fixed (units of 2^-8 m)
@@ -93,6 +105,7 @@ struct QzIn
     float sun_l;        // luminance of the sun and sky weights (the stairs' light compensation)
     float sky_l;
     float pkg_on;       // 1 near, 0 far: the 12 m package term's weight (provisional, see quartzite_eval)
+    uint off;           // A/B switches, 0 in normal use: each set bit replaces a term by its mean (QZ_OFF_*)
 };
 
 struct QzOut
@@ -217,6 +230,25 @@ float qz_cracks(float u, float sp, uint salt, float fp)
     return cov;
 }
 
+// Light inside an open crack (a slot QZ_CR_DEPTH times deeper than wide, walls on the joint
+// plane nj) over the light of the surface around it, at the current sun: the sunlit share of
+// the opening is 1 - depth x tan(sun angle across the slot), and the sky reaches the inside
+// through its opening only. Returns the crack's darkening, 1 - that ratio.
+float qz_crack_dark(float3 nj, QzIn i)
+{
+    float3 n = i.n_geo;
+    float3 a = nj - dot(nj, n) * n;
+    float la = length(a);
+    a = la > 1e-4 ? a / la : a;
+    float sn = max(dot(i.sun, n), 0.0);
+    float sa = abs(dot(i.sun, a));
+    float lit = sn > 1e-3 ? saturate(1.0 - QZ_CR_DEPTH * sa / sn) : 0.0;
+    float sky = 1.0 / (1.0 + 2.0 * QZ_CR_DEPTH);
+    float l0 = qz_light(n, i);
+    float l1 = i.sun_l * sn * lit + i.sky_l * (0.6 + 0.4 * dot(n, i.up)) * sky;
+    return l0 > 1e-6 ? saturate(1.0 - l1 / l0) : 0.0;
+}
+
 // Weight of a joint set's cracks: 1 where its trace on the surface (normal n) runs near the
 // fall line, 0 where it runs across the face.
 float qz_cr_steep(float3 nj, float3 n, float3 up)
@@ -226,7 +258,7 @@ float qz_cr_steep(float3 nj, float3 n, float3 up)
     float slope = length(cross(n, up));                 // sin of the surface slope
     // |t . up| is sin(slope) x cos(angle to the fall line)
     float c = l > 1e-4 ? abs(dot(t, up)) / (l * max(slope, 1e-3)) : 0.0;
-    return qz_smooth(0.7, 0.9, c) * qz_smooth(0.5, 0.8, slope);
+    return qz_smooth(0.8, 0.93, c) * qz_smooth(0.5, 0.8, slope);
 }
 
 QzOut quartzite_eval(QzIn i)
@@ -242,14 +274,14 @@ QzOut quartzite_eval(QzIn i)
     float u = s / QZ_BED;
     float k = floor(u);
     float fu = u - k;
-    float wb = qz_w(QZ_BED, fp);
+    float wb = (i.off & QZ_OFF_BEDS) != 0u ? 0.0 : qz_w(QZ_BED, fp);
     float tone = (float(qz_hash(int(k), 0x5157u) >> 8u) / 8388607.5 - 1.0) * QZ_BED_TONE;
     float kp = floor(s / QZ_PKG);
     float tp = (float(qz_hash(int(kp), 0x9a3du) >> 8u) / 8388607.5 - 1.0) * QZ_PKG_TONE;
     // The packages' angle on a face comes from the bed dip, which is still a guess (30 deg),
     // and from 2 km on they drew diagonal stripes across whole faces where the photo shows
     // joints and chutes. The caller fades them out with distance until the dip is measured.
-    float wpk = qz_w(QZ_PKG, fp) * i.pkg_on;
+    float wpk = (i.off & QZ_OFF_PKG) != 0u ? 0.0 : qz_w(QZ_PKG, fp) * i.pkg_on;
     float lum = (1.0 + wb * tone) * (1.0 + wpk * tp);
     // steps: 12 m packages (risers leaning back about 12 deg, blocks between the major
     // joints), the 1.5 m beds within them (blocks between the joints), each faded by footprint
@@ -260,11 +292,32 @@ QzOut quartzite_eval(QzIn i)
     float3 n_st = qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05);
     o.n_macro = normalize(lerp(n_pkg, n_st, wb));
     o.stair_comp = lerp(1.0, qz_stair_comp(i.n_geo, i.n_bed, 0.1, i), wpk) * lerp(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i), wb);
+    // joint blocks: the face broken into blocks between the open cracks (8 m along A, 7 m along
+    // B, 6 m along the bed normal), each a facet tilted up to QZ_BLK_TILT by its hash. This
+    // does not depend on the provisional dip's look the way the packages did, and it carries
+    // the 2 to 15 m shading the far faces lacked. The tilts are zero-mean; their slope
+    // variance joins sigma2, whose shading compensation keeps the mean light.
+    float sig2_blk = 0.0;
+    float wbk = (i.off & QZ_OFF_BLOCKS) != 0u ? 0.0 : qz_w(QZ_BLK, fp);
+    if (wbk > 0.0)
+    {
+        uint hb = qz_hash(int(floor(i.ja / QZ_CRA)) * 7919 + int(floor(i.jb / QZ_CRB)) * 104729 + int(floor(i.bed / 6.0)), 0x3b5du);
+        float t1 = (float(hb & 0xffffu) / 32767.5 - 1.0) * QZ_BLK_TILT;
+        float t2 = (float(hb >> 16u) / 32767.5 - 1.0) * QZ_BLK_TILT;
+        float3 nm = o.n_macro;
+        float3 bu = cross(nm, i.up);
+        float lu = length(bu);
+        bu = lu > 1e-4 ? bu / lu : float3(1.0, 0.0, 0.0);
+        float3 bv = cross(nm, bu);
+        o.n_macro = normalize(nm + wbk * (t1 * bu + t2 * bv));
+        sig2 += wbk * wbk * 2.0 * QZ_BLK_TILT * QZ_BLK_TILT / 3.0;
+        sig2_blk = sig2;
+    }
     // parting lines at the bed boundaries
     float dpart = min(fu, 1.0 - fu) * QZ_BED;
     float cpart = qz_line(dpart, QZ_PART_W, QZ_BED, fp);
-    float r_part = 1.0 - QZ_PART_D * cpart;
-    float e_part = 1.0 - QZ_PART_D * QZ_PART_W / QZ_BED;
+    float r_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * cpart;
+    float e_part = (i.off & QZ_OFF_BEDS) != 0u ? 1.0 : 1.0 - QZ_PART_D * QZ_PART_W / QZ_BED;
 
     // ---- joints: two sets, wiggly, present along half their length (mask mean 0.5)
     float jw = qz_noise(i.q, 10u, QZ_SLOT_WIGGLE).x;            // 4 m cells, wiggle
@@ -297,9 +350,9 @@ QzOut quartzite_eval(QzIn i)
 
     // ---- open cracks and chutes: the far structure (vv014 at 6 km shows near-vertical dark
     // lines 1 to 3 m wide, tens of metres apart, broken along their length). Both joint sets
-    // carry them, each only where its trace on the drawn surface runs within about 40 deg of
+    // carry them, each only where its trace on the drawn surface runs within about 30 deg of
     // the fall line (a set whose trace runs across the face would draw bedding-like stripes).
-    // One crack per cell of the phase (16 m along A, 14 m along B), placed and sized by integer
+    // One crack per cell of the phase (8 m along A, 7 m along B), placed and sized by integer
     // hashes, wiggled by the 8 m warp, present along half its length (32 m mask cells, mean
     // 0.5; B takes the mask's complement). The phases repeat every 128 and 224 m (reduced in
     // f64 for f32 precision), so the hashes also take the planet-fixed 128 m block.
@@ -311,9 +364,12 @@ QzOut quartzite_eval(QzIn i)
     float sb = qz_cr_steep(i.n_jb, i.n_geo, i.up);
     float ca = sa > 0.0 ? qz_cracks(i.ja / QZ_CRA + 0.08 * warp, QZ_CRA, sblk ^ 0x4c3bu, fp) : 0.0;
     float cb = sb > 0.0 ? qz_cracks(i.jb / QZ_CRB + 0.08 * warp, QZ_CRB, sblk ^ 0x7a91u, fp) : 0.0;
-    float r_cr = (1.0 - QZ_CR_D * sa * mc * ca) * (1.0 - QZ_CR_D * sb * (1.0 - mc) * cb);
+    // darkness from the slot's shading at the current sun (shadowed openings read near black)
+    float da_c = qz_crack_dark(i.n_ja, i);
+    float db_c = qz_crack_dark(i.n_jb, i);
+    float r_cr = (1.0 - da_c * sa * mc * ca) * (1.0 - db_c * sb * (1.0 - mc) * cb);
     float wm_c = QZ_CR_W0 + 0.5 * QZ_CR_W1;
-    float e_cr = (1.0 - QZ_CR_D * 0.5 * sa * wm_c / QZ_CRA) * (1.0 - QZ_CR_D * 0.5 * sb * wm_c / QZ_CRB);
+    float e_cr = (1.0 - da_c * 0.5 * sa * wm_c / QZ_CRA) * (1.0 - db_c * 0.5 * sb * wm_c / QZ_CRB);
 
     // ---- lichen: half the surface, patches 0.25 to 4 m (octaves w 6, 8, 10)
     // (explicit octaves: as loops over w = 6 + 2k these two terms took 17 ms on the L40S)
@@ -364,6 +420,11 @@ QzOut quartzite_eval(QzIn i)
     }
     lum += g;
 
+    if ((i.off & QZ_OFF_LICHEN) != 0u) r_lichen = float3(1.0, 1.0, 1.0);
+    if ((i.off & QZ_OFF_VARNISH) != 0u) r_var = e_var;
+    if ((i.off & QZ_OFF_CRACKS) != 0u) r_cr = e_cr;
+    if ((i.off & QZ_OFF_JOINTS) != 0u) { r_ja = e_ja; r_jb = e_jb; r_mj = e_mj; }
+    if ((i.off & QZ_OFF_GRAIN) != 0u) { lum -= g; grad = float3(0.0, 0.0, 0.0); sig2 = sig2_blk; }
     float3 ratio = lum * r_part * r_ja * r_jb * r_mj * r_cr * r_lichen * r_var / (e_part * e_ja * e_jb * e_mj * e_cr * e_var);
     o.ratio = ratio;
     o.grad = grad;

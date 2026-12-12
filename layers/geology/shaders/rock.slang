@@ -51,7 +51,7 @@ struct RockFrame
     float4 up0;             // vertical at the anchor (streaks run along it)
     float4 anchor_rel;      // camera - anchor (m, ECEF axes)
     int4 anchor_q;          // anchor in 2^-8 m units
-    uint4 mat_on;           // x: 1 evaluates the quartzite material
+    uint4 mat_on;           // x: 1 evaluates the quartzite material; y: A/B term switches (QZ_OFF_*)
     float4 sun;             // sun direction (ECEF)
     float4 sun_w;           // terrain's sun weight, w luminance
     float4 sky_w;           // terrain's sky weight, w luminance
@@ -120,6 +120,7 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.sun = F.sun.xyz;
     i.sun_l = F.sun_w.w;
     i.sky_l = F.sky_w.w;
+    i.off = F.mat_on.y;
     i.pkg_on = 1.0 - smoothstep(1500.0, 2500.0, length(p)); // until the bed dip is measured
     QzOut o = quartzite_eval(i);
     float3 nb = o.n_macro;                   // bed steps and joint blocks

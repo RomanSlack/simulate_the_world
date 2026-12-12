@@ -472,7 +472,9 @@ impl Geology {
         f.anchor_rel = [rel.x as f32, rel.y as f32, rel.z as f32, 0.0];
         let aq = (anchor * 256.0).floor();
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
-        f.mat_on = [self.material as u32, 0, 0, 0];
+        // STW_QZ_OFF: A/B term switches for the quartzite material (QZ_OFF_* bits), 0 normally
+        let off = std::env::var("STW_QZ_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        f.mat_on = [self.material as u32, off, 0, 0];
         let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
         f.sun = [sun[0], sun[1], sun[2], 0.0];
         f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
