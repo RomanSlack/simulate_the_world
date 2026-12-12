@@ -2,10 +2,10 @@
 id: water-lakes-0005
 layer: water-lakes
 title: "Fetch-limited wave cascades and wind coupling in the shared water_surface module"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-lakes
+branch: water-lakes/0005-waves-wind
+claimed_at: 2026-12-12
 depends: [ocean-0002, water-lakes-0003]
 metric: lakes.wave_stats_err
 ---
