@@ -189,6 +189,20 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
     gamut_floor([t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]])
 }
 
+/// Direct sun irradiance (as [`sun_irradiance_at`]) at `n` heights `step_m` apart above the
+/// atmosphere's ground along the local vertical `up` (unit), the first 1 m above it
+/// (atmosphere-0017): a per-frame table for lighting surfaces by their own altitude instead
+/// of the valley floor's.
+pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
+    let r0 = p.bottom_radius_m as f64 + 1.0;
+    (0..n)
+        .map(|i| {
+            let r = r0 + step_m * i as f64;
+            sun_irradiance_at([up[0] * r, up[1] * r, up[2] * r], sun_dir, solar_toa, p)
+        })
+        .collect()
+}
+
 /// Smallest channel of the sun as a share of its luminance (see [`gamut_floor`]).
 pub const SUN_GAMUT_FLOOR: f32 = 0.02;
 
