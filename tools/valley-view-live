@@ -14,28 +14,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 log_dir="${STW_DATA:-/data/stw}/live"
 mkdir -p "$log_dir"
-if [ ! -x target/release/stw ]; then
-    echo "building stw (release)..."
-    CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
-fi
-# stw rejects a repeated flag, so each default is added only if you did not give it.
-given=" $* "
-defaults=()
-add() { case "$given" in *" $1 "*) ;; *) defaults+=("$@") ;; esac; }
-add --clouds; add --trees; add --grass
-add --materials analytic
-add --stand 40.701214,-111.858794,156,2
-add --utc 2012-06-25T21:00
-exec target/release/stw "${defaults[@]}" "$@" \
 # Always build: cargo returns in about a second when nothing changed, and a stale binary
 # would miss new keys and fixes.
 echo "building stw (release, if changed)..."
 CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
-# stw takes the first occurrence of a flag, so the default time is added only if none given.
-utc=(--utc 2012-06-25T21:00)
-stand=(--stand 40.701214,-111.858794,156,2)
-for a in "$@"; do case "$a" in --utc|--date) utc=() ;; --scene) utc=(); stand=() ;; --stand) stand=() ;; esac; done
-echo "keys: T/G +-30 min (Shift 5)  . , +-1 day (Shift month)  R clock speed  1-7 sunrise noon golden sunset civil nautical night  F1-F8 scenes  H HUD" 
-exec target/release/stw --clouds --trees --grass --materials analytic \
-    "${stand[@]}" "${utc[@]}" "$@" \
+# stw rejects a repeated flag, so each default is added only if you did not give it.
+# --date or --scene replaces the default time; --scene also replaces the default pose.
+given=" $* "
+defaults=()
+add() { case "$given" in *" $1 "*) ;; *) defaults+=("$@") ;; esac; }
+has() { case "$given" in *" $1 "*) return 0 ;; esac; return 1; }
+add --clouds; add --trees; add --grass
+add --materials analytic
+has --scene || add --stand 40.701214,-111.858794,156,2
+has --scene || has --date || add --utc 2012-06-25T21:00
+echo "keys: T/G +-30 min (Shift 5)  . , +-1 day (Shift month)  R clock speed  1-7 sunrise noon golden sunset civil nautical night  F1-F8 scenes  H HUD"
+exec target/release/stw "${defaults[@]}" "$@" \
     2>&1 | tee "$log_dir/last.log"
