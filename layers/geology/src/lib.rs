@@ -136,14 +136,14 @@ pub fn decode(w: u32) -> CellValue {
 }
 
 impl RockField {
-    /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v20` (geology-0004: lidar cover
-    /// with the prior fill, decision 7 class 1 f).
+    /// `$STW_GEOLOGY_ROCK`, else `$STW_DATA/derived/geology/rock/v21q` (geology-0006: v20 plus
+    /// exact per-cell mask counts, masks over the Valley View box, 1 m cliff share off lidar pages).
     pub fn default_dir() -> PathBuf {
         if let Some(d) = std::env::var_os("STW_GEOLOGY_ROCK") {
             return d.into();
         }
         let data = std::env::var_os("STW_DATA").map(PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-        data.join("derived/geology/rock/v20")
+        data.join("derived/geology/rock/v21q")
     }
 
     pub fn open(dir: &Path) -> Result<Self, String> {
@@ -492,7 +492,7 @@ impl Geology {
         }
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(MaterialPass { shared: shared.clone(), bind: None }));
-        Geology { shared, end_members: field.end_members, flat: false, material: true }
+        Geology { shared, end_members: field.end_members, flat: std::env::var_os("STW_ROCK_FLAT").is_some(), material: true }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
