@@ -1,0 +1,64 @@
+# Status (2026-12-11)
+
+A one-page snapshot for whoever picks this up next, human or agent. Details live in the layer READMEs, task files and `journal/2026-12-11.md`.
+
+## The live engine
+
+`apps/stw` is the Dive: one window, one frame graph, real data, from 10,000 km to the ground.
+
+```sh
+CARGO_BUILD_JOBS=4 nice -n 19 cargo build --release -p stw-app
+target/release/stw                        # plays the golden dive on loop; Tab to fly
+target/release/stw --utc 2026-10-02T00:30 # low sun: mountain shadows, then night (G) for stars
+target/release/stw --clouds               # clouds (over budget, off by default)
+target/release/stw --micro --path dive-orbit-to-summit   # ground detail (over budget, off by default)
+```
+
+Keys: Tab fly/playback, WASD move, E/Q up/down, mouse drag look, wheel speed, T/G sun time, L terrain levels, H HUD, Space pause, Esc quit. Window runs at vsync with an interpolated camera.
+
+What is in it, with cost on the RTX 4070 SUPER (HUD timings, desktop in use; budget in brackets):
+
+| Piece | Layer | GPU p99 | Status |
+|---|---|---|---|
+| Real terrain (GLO-30, 1 m lidar), GPU selection, crack-free morph, whole globe | terrain | 0.5 to 0.7 ms (1.2) | in, within budget |
+| Measured land colour (MODIS NBAR + NLCD + ecology), regional albedo to the sky | terrain | +0.07 ms | in |
+| Sky, black space, limb, aerial perspective, sun and sky light | atmosphere | about 0.7 to 1.0 ms (0.5) | in, over budget above 100 km |
+| Sun and Moon discs, stars, Milky Way (stars in the research profile only) | celestial | 0.03 ms (0.08) | in |
+| Exposure (space-aware meter), camera response | camera-optics | 0.3 ms (0.4) | in |
+| Mountain shadows (horizon pages + contact) | lighting-gi | sun 0.3 to 0.4 (0.8); horizon page builds up to 1 to 3 ms (0.1) | in, horizon over budget |
+| Clouds (baked density clipmap) | clouds | about 2.9 ms (1.5 / 0.6) | `--clouds`, off |
+| Ground detail, talus to sand, prefiltered sub-pixel grains | terrain-micro | about 8 ms (1.5) | `--micro`, off |
+
+Whole frame on the golden path: p50 1.4 ms, p99 2.4 ms without the flags. The 10 ms p99 gate has not had its exclusive reference run yet.
+
+Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-optics, flight-camera are M2. Everything else is M1 or below ([LAYERS.md](../LAYERS.md)).
+
+## Known bugs and open problems
+
+- Colours look washed out near the ground: no vegetation, no water surface, a generic camera response with no toe (camera-optics-0003 matches a real camera; needs reference RAW photos).
+- Blue water-shaded quadrilateral on land seen from about 1,700 km (terrain-0012, predates today's fixes).
+- `stw-atmosphere` `tests/aerial.rs` crashes (SIGSEGV) in about 1 of 3 runs with parallel test threads; passes serially (atmosphere-0012).
+- Nothing below the ground detail exists in the engine yet: no grass, shrubs, trees, water surface. The trees-conifer, S12c stand table and S10/S8 spikes are standalone.
+
+## Hill-climb candidates (one metric each)
+
+| Target | Metric, today vs goal | Task |
+|---|---|---|
+| Clouds on by default | clouds p99 on the 4070 SUPER: ~2.9 ms vs 1.5 above 1 km, ~2.8 vs 0.6 below | clouds-0011 |
+| Ground detail on by default | terrain_micro p99 below 10 m on the 4070: 8 to 12 ms vs 1.5; grazing bias +7 to +18 luma levels vs 2 | terrain-micro-0004 |
+| Horizon pages within budget | lighting.horizon p99 ~1 ms vs 0.1; stair-stepped shadow edges near ground | lighting-gi-0009 |
+| Atmosphere within budget | atmosphere group 0.7 ms median above 100 km vs 0.5 on the 4070 | (new) |
+| First vegetation in the Dive | trees at 30 m to 1 km: S12c stand table is about 10x over its 1.5 ms slice | S12d / trees-conifer |
+| Photoreal colour | camera response matched to real photos, then A/B against reference photos | camera-optics-0003 |
+| The gate | `bench full` on apps/stw with determinism hash, exclusive run on the reference machine | bench / render-core |
+
+## How we work now (learned today)
+
+- **Showcase footage comes from the live engine only.** Offline renders are labelled evaluation references (AGENTS.md, Gallery).
+- **Before any merge that can change the Dive, render live-app stills along the whole golden path and look at them, and run `layers/atmosphere/tools/orbit_shots_check.py --stw target/release/stw DIR`.** Layer tests passed for atmosphere-0006 and the app still went white.
+- One agent owns `apps/stw` edits at a time, or each agent keeps its app diff minimal and rebases.
+- Slang loops with `continue` (and possibly `break`) hang the L40S; avoid them.
+- After copying a cargo target dir, touch changed `.slang` files: cargo silently skipped shader recompiles twice.
+- Pod disk (100 GB) fills from per-agent target dirs: run `/data/stw/pod-clean.sh agent-<id>` after each merge.
+- The owner's windowed `stw` is exempt from the renice in `/data/stw/throttle.sh`; headless runs are not.
+- Timing: exclusive `tools/gpu-lock` with nvidia-smi clock logging; label L40S vs 4070 SUPER; say whether the desktop was in use.

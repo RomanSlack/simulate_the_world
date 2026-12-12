@@ -16,9 +16,9 @@ Goal: every agent that arrives knows the mission, the architecture, the rules, a
 - [x] Reference hardware profiled ([HARDWARE.md](HARDWARE.md))
 - [x] Research: stack, multiscale rendering, Earth data, evaluation ([research/](research/))
 - [x] Architecture draft ([ARCHITECTURE.md](ARCHITECTURE.md))
-- [ ] ADRs 0001 to 0005 accepted by the owner
+- [ ] ADRs 0001 to 0005 accepted by the owner (0001, 0004 accepted; 0002, 0003, 0005 still Proposed; 12 of 17 ADRs accepted)
 - [ ] Open questions in ARCHITECTURE.md section 11 answered (or defaults accepted)
-- [ ] Every Dive layer specced to **M1** (task files ready in `tasks/`)
+- [x] Every Phase 1 layer specced to **M1** (task files ready in `tasks/`)
 - [ ] Code license chosen
 
 **Exit:** ADRs accepted, Dive layers at M1.
@@ -38,6 +38,8 @@ Goal: fly from orbit to the Salt Lake Valley floor over real terrain under a rea
 - `bench`: headless runner, `dive-orbit-to-grass` path (ending at ground level for now), perf scorecard, JSONL output
 
 **Exit:** `bench full` reports p99 at or under 10.0 ms on the orbit-to-valley path, with a determinism hash, on the reference machine.
+
+**Status 2026-12-11:** the skeleton exists and is flyable: `apps/stw` (window or headless) flies `dive-orbit-to-valley-wgs84` from 10,000 km to the ground over real terrain (GLO-30, 1 m lidar), measured land albedo (MODIS), the atmosphere (black space, limb, aerial perspective), sun, Moon disc and stars, and mountain shadows, at frame p50 1.4 ms / p99 2.4 ms on the RTX 4070 SUPER (desktop in use, not yet the exclusive gate run). Clouds (`--clouds`) and ground detail (`--micro`) are wired but over budget. Missing for the exit: `bench full` on this app with the determinism hash and the exclusive reference run. See [STATUS.md](STATUS.md).
 
 ## Phase 2: The Dive v0 (crude, complete, all the way down)
 

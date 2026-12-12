@@ -21,12 +21,14 @@ Scale bands (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)): **B0** orbital (
 
 Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **Dive** = required for the North Star.
 
+Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-coords, planet-shape, terrain (with measured land albedo), celestial, camera-optics and flight-camera within their slices on the RTX 4070 SUPER (HUD timings with the desktop in use; the exclusive reference gate run is still to do), so those are M2. atmosphere (0.70 ms median above 100 km vs 0.5), lighting-gi (horizon page builds up to 1 ms vs 0.1), clouds (`--clouds`, about 3 ms vs 1.5) and terrain-micro (`--micro`, 8 ms vs 1.5) run in the app but over budget, so they stay M1.
+
 ## Foundation
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [x] | `core-coords` | Coordinates, precision, floating origin, time | all | yes | M1 |
-| [x] | `render-core` | GPU device, frame graph, visibility, culling, upscaling | all | yes | M1 |
+| [x] | `core-coords` | Coordinates, precision, floating origin, time | all | yes | M2 |
+| [x] | `render-core` | GPU device, frame graph, visibility, culling, upscaling | all | yes | M2 |
 | [ ] | `streaming` | Tile/chunk lifecycle, caches, async generation, VRAM budget | all | yes | M0 |
 | [x] | `data-pipeline` | Ingest real Earth data into engine tiles (spec in [pipeline/README.md](pipeline/README.md), not `layers/`) | B0-B3 | yes | M1 |
 | [x] | `bench` | Headless runner, camera paths, scorecards, gate (spec in [bench/README.md](bench/README.md), not `layers/`) | all | yes | M1 |
@@ -37,8 +39,8 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [x] | `planet-shape` | Ellipsoid, geoid, cube-sphere tiling | B0-B1 | yes | M1 |
-| [x] | `terrain` | Elevation surface from DEM/lidar plus procedural refinement | B0-B4 | yes | M1 |
+| [x] | `planet-shape` | Ellipsoid, geoid, cube-sphere tiling | B0-B1 | yes | M2 |
+| [x] | `terrain` | Elevation surface from DEM/lidar plus procedural refinement | B0-B4 | yes | M2 |
 | [x] | `terrain-micro` | Rocks, pebbles, talus, erosion detail below data resolution | B3-B5 | yes | M1 |
 | [ ] | `geology` | Rock types, strata, outcrops, color and texture of stone | B1-B5 | | M0 |
 | [ ] | `soil` | Soil types, color, moisture, crusts, grains | B2-B6 | yes | M0 |
@@ -52,12 +54,12 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
 | [x] | `atmosphere` | Physically based scattering, aerial perspective, haze | all | yes | M1 |
-| [x] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M1 |
+| [x] | `celestial` | Sun, moon, stars, ephemeris | all | yes | M2 |
 | [x] | `clouds` | Volumetric clouds from orbit to inside them | B0-B3 (seen as sky from all) | yes | M1 |
 | [ ] | `weather` | Wind fields, precipitation, fog, seasons | B0-B3 | | M0 |
 | [x] | `lighting-gi` | Shadows, global illumination, sky light | all | yes | M1 |
 | [ ] | `materials` | BRDF/BSDF library: rock, soil, leaf, bark, water, fur | B3-B6 | yes | M0 |
-| [x] | `camera-optics` | Observers (camera, eye, microscope): exposure, adaptation, glare, lens, depth of field, display mapping | all | yes | M1 |
+| [x] | `camera-optics` | Observers (camera, eye, microscope): exposure, adaptation, glare, lens, depth of field, display mapping | all | yes | M2 |
 
 ## Plants
 
@@ -114,7 +116,7 @@ Legend: `[ ]` not started, `[~]` in progress, `[x]` reached the stated level. **
 
 | | id | Layer | Bands | Dive | Level |
 |---|---|---|---|---|---|
-| [x] | `flight-camera` | Speed-adaptive flight from orbit to millimeters | all | yes | M1 |
+| [x] | `flight-camera` | Speed-adaptive flight from orbit to millimeters | all | yes | M2 |
 | [ ] | `xr` | VR via OpenXR | all | | M0 |
 | [ ] | `hardware-tiers` | Quality scaling for weaker and stronger hardware | all | | M0 |
 | [ ] | `time-slider` | Time of day, seasons, and later deep time (Lake Bonneville) | all | | M0 |

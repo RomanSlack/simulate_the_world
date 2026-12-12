@@ -2,6 +2,14 @@
   "_comment": "Things only the owner can do. tools/needs-you.py renders this to $STW_DATA/inbox/index.html every minute. Agents and the lead add or close items here.",
   "items": [
     {
+      "id": "runpod-topup",
+      "title": "Top up the Runpod balance (cloud GPU pod)",
+      "why": "The L40S pod (about $1.09/h) runs builds, tests and benches for every agent. Balance was $10.58 at 17:05 on 2026-12-11, roughly 9 hours; at $0 the pod stops and running agent work fails.",
+      "do": "Add credit at runpod.io (Billing). Or tell the lead to stop the pod when idle.",
+      "drop": "runpod-topup",
+      "need_files": 0
+    },
+    {
       "id": "fir-photos-lower",
       "title": "(Optional) Fir photos showing the LOWER crown against sky",
       "why": "Thanks for the last batch: 2 of 4 were usable, but only their upper crowns are clean (forest or grass sits behind the lower branches). The lower crown is exactly where the model and photos disagree, so it is still judged on only 3 photos. Optional now: an agent is searching public-domain government photo archives and published crown measurements instead. Your own photos would still be the best data.",
