@@ -27,6 +27,6 @@ Owner request 2026-12-12: the clouds seen from orbit look wrong (time-slider-000
 - File boundary (lead, 2026-12-12): clouds-0016 owns src/shadow.rs, shaders/shadow.slang, tools/above/shadow_*.sh and small edits in pass.rs, lib.rs, build.rs, clouds_bench.rs. Signatures of cl_column, cl_col_layer, cl_layer_sigma, cl_height, cl_dcov and the layer layout change only after agreement through the lead.
 
 ## Progress (2026-12-12)
-- Done: research note; scorecard (`layers/clouds/tools/orbit/`); Dive-date snapshots `era5-2026-10-01T22/T23`; step 1 (independent-column compositing plus slab multiple scattering, march.slang): see layers/clouds/README.md log and experiments.jsonl. ADR 0040 Proposed.
-- Open: ADR 0040 decision and build (coarse octaves, orographic conditioning); the sunset deck vs GOES 01:00; soft edges at 60 and 10 km; a Rayleigh-fair scorecard channel.
+- Done: research note; scorecard (`layers/clouds/tools/orbit/`); Dive-date snapshots `era5-2026-10-01T22/T23`; step 1 (independent-column compositing plus slab multiple scattering, march.slang): see layers/clouds/README.md log and experiments.jsonl. ADR 0041 Accepted.
+- Open: ADR 0041 decision and build (coarse octaves, orographic conditioning); the sunset deck vs GOES 01:00; soft edges at 60 and 10 km; a Rayleigh-fair scorecard channel.
 

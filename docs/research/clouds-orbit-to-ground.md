@@ -97,7 +97,7 @@ Measured on the scorecard (Dive target 40.65 N 111.80 W, 2012-06-25 18:00 UTC, M
 - Mixing alone (independent columns) moved cloud fraction toward MODIS, but the clouds stayed grey. The second cause was lighting: from above, the octave lighting gives about 0.004 /sr at 150 deg scattering, while a tau-10 cloud reflects about R mu0 / pi, about 0.15 /sr. With the delta-Eddington slab source, the clouds are white from 3,000 km to 10 km.
 - Contrast at 300 km went from 1.51 to 2.14 (MODIS 2.91) and the veil fraction from 0.69 to 0.40 (0.25). Block correlation with MODIS (where the clouds are) went from -0.40 / -0.16 / 0.08 to 0.59 / 0.34 / 0.45 at 3,000 / 1,000 / 300 km.
 - The owner view is at noise level. The cost is within noise (Dive clouds p99 1.192 to 1.196 ms, L40S).
-- Not solved, as section 3 predicted: organisation between the grid and 8 km (ADR 0040), and soft blob edges at 60 and 10 km.
+- Not solved, as section 3 predicted: organisation between the grid and 8 km (ADR 0041), and soft blob edges at 60 and 10 km.
 
 ## Sources
 

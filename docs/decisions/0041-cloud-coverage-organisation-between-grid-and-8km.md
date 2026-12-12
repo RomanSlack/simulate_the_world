@@ -1,6 +1,6 @@
-# ADR 0040: Cloud organisation between the ERA5 grid and 8 km (coarse coverage octaves, optional observed conditioning)
+# ADR 0041: Cloud organisation between the ERA5 grid and 8 km (coarse coverage octaves, optional observed conditioning)
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-12, lead under owner delegation; order: A, then C (orographic) as the primary path, B optional)
 **Date:** 2026-12-12
 **Affects:** `clouds` (the shared density field: `cl_coverage`, calibration, the snapshot's GPU columns, the parameter block), the clouds-0016 shadow pass and the dynamics work (they read the field through `cl_layer_sigma`, so they follow without code changes, but their data layout moves), `data-pipeline` (only for option B: satellite cloud masks), `bench` (held-out references)
 
