@@ -5,10 +5,14 @@
 #  2. grass.place timing at the Big Cottonwood bank with --rivers, main vs branch,
 #     interleaved 3 times, each under an exclusive lock with the SM clock sampled.
 #   tools/remote layers/grass/tools/g3_check.sh MAIN_BIN
+# Both binaries must be built with their sources touched first when worktrees share one
+# target dir: path crates get the same artifact names in every worktree, and cargo's mtime
+# check then keeps the other worktree's artifacts (seen 2026-12-12). No --clouds: cloud
+# frames differ run to run by up to 3 codes.
 set -u
 MAIN=${1:?main stw binary}; BR=$CARGO_TARGET_DIR/release/stw
 O=out/g3; mkdir -p $O
-OWN="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --clouds --trees --grass --materials analytic --stand 40.701214,-111.858794,156,2 --warm 90 --shots 0"
+OWN="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --trees --grass --materials analytic --stand 40.701214,-111.858794,156,2 --warm 90 --shots 0"
 for run in main_a main_b branch; do
   B=$BR; case $run in main_*) B=$MAIN ;; esac
   tools/gpu-lock --shared timeout 280 $B $OWN --shots-dir $O/owner_$run > $O/owner_$run.log 2>&1 || tail -3 $O/owner_$run.log
@@ -31,7 +35,7 @@ BANK="--headless --no-hud --size 1920x1080 --utc 2012-06-25T21:00 --trees --gras
 for r in 1 2 3; do
   for arm in main branch; do
     B=$BR; [ $arm = main ] && B=$MAIN
-    tools/gpu-lock timeout 280 bash -c "nvidia-smi --query-gpu=timestamp,clocks.sm --format=csv,noheader,nounits -lms 100 > $O/clk-$arm-$r.csv & P=\$!; $B $BANK --shots-dir $O/t_$arm_$r --stats $O/t-$arm-$r.jsonl > $O/t-$arm-$r.log 2>&1; kill \$P"
+    tools/gpu-lock timeout 280 bash -c "nvidia-smi --query-gpu=timestamp,clocks.sm --format=csv,noheader,nounits -lms 100 > $O/clk-$arm-$r.csv & P=\$!; $B $BANK --shots-dir $O/t_${arm}_$r --stats $O/t-$arm-$r.jsonl > $O/t-$arm-$r.log 2>&1; kill \$P"
   done
 done
 python3 - $O <<'PY'
