@@ -338,6 +338,7 @@ struct Run {
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
     dt_zero: bool,
+    pose_log: Option<std::io::BufWriter<std::fs::File>>,
     /// Mouse look active (button held).
     look: bool,
     /// Mouse captured (left click; Esc frees it). The window grabs and hides the cursor.
@@ -532,6 +533,7 @@ impl Run {
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
+            pose_log: std::env::var("STW_POSE_LOG").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pose log"))),
             look: false,
             captured: false,
             esc_at: None,
@@ -559,6 +561,15 @@ impl Run {
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
         let Some((cs, sim_dt)) = next else { return false };
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
+        if let Some(log) = self.pose_log.as_mut()
+            && !self.dt_zero
+        {
+            // STW_POSE_LOG (render-core-0012): the drawn camera per frame, for replaying the
+            // controller's exact motion as a path (apps/stw/tools/poses_to_path.py).
+            let (lat, lon, h) = stw_planet_shape::ecef_to_geodetic(cs.position);
+            let (hd, pt) = camera::heading_pitch(&cs);
+            let _ = writeln!(log, "{:.10} {:.10} {:.4} {:.6} {:.6} {:.4}", lat.to_degrees(), lon.to_degrees(), h, hd.to_degrees(), pt.to_degrees(), (cs.fov_y_rad as f64).to_degrees());
+        }
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
             Ok(i) => i,
@@ -1153,7 +1164,10 @@ fn headless(args: Args) {
         std::process::Command::new("nice")
             .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
             .arg(format!("{w}x{h}"))
-            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", &crf, "-pix_fmt", "yuv420p", "-threads", "4"])
+            .args(["-r", &fps.to_string(), "-i", "-"])
+            // STW_RECORD_DOWNSCALE=W: area-filtered to W wide (supersampled references)
+            .args(std::env::var("STW_RECORD_DOWNSCALE").map_or(vec![], |v| vec!["-vf".to_string(), format!("scale={v}:-2:flags=area")]))
+            .args(["-c:v", "libx264", "-preset", "medium", "-crf", &crf, "-pix_fmt", "yuv420p", "-threads", "4"])
             .arg(out)
             .stdin(std::process::Stdio::piped())
             .spawn()
@@ -1214,6 +1228,8 @@ fn headless(args: Args) {
     }
     let mut pop_out = run.args.pop_out.as_ref().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("pop out")));
     let mut pixels_b = vec![0u8; (w * h * 4) as usize];
+    let ref_spp: u64 = std::env::var("STW_REF_SPP").map_or(0, |v| v.parse().expect("STW_REF_SPP samples"));
+    run.engine.ref_spp = ref_spp;
     while run.args.shots.is_empty() {
         let view = target.create_view(&Default::default());
         let prev_pos = run.last_cs.as_ref().map(|c| c.position);
@@ -1255,6 +1271,31 @@ fn headless(args: Args) {
         }
         if let Some(ff) = ff.as_mut() {
             read(&mut pixels);
+            if ref_spp > 1 {
+                // STW_REF_SPP=K reference (render-core-0012): the same frame K times with
+                // time frozen and K Halton jitters (TAA off), averaged in linear light.
+                let lin: Vec<f32> = (0..256).map(|c| {
+                    let c = c as f32 / 255.0;
+                    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+                }).collect();
+                let mut acc: Vec<f32> = pixels.iter().map(|&v| lin[v as usize]).collect();
+                run.dt_zero = true;
+                for _ in 1..ref_spp {
+                    let view = target.create_view(&Default::default());
+                    run.frame(&gpu, (view, w, h));
+                    read(&mut pixels_b);
+                    for (a, &b) in acc.iter_mut().zip(&pixels_b) {
+                        *a += lin[b as usize];
+                    }
+                }
+                run.dt_zero = false;
+                for (i, (p, a)) in pixels.iter_mut().zip(&acc).enumerate() {
+                    let v = a / ref_spp as f32;
+                    // alpha (every 4th byte) is linear already
+                    let e = if i % 4 == 3 { v } else if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+                    *p = (e * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                }
+            }
             ff.stdin.as_mut().unwrap().write_all(&pixels).expect("ffmpeg stdin");
         }
         if run.frames.is_multiple_of(200) {

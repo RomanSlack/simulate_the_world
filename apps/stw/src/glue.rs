@@ -311,10 +311,12 @@ pub struct TaaParams {
     pub vp_jit: [[f32; 4]; 4],
     pub inv_vp_jit: [[f32; 4]; 4],
     pub vp_prev: [[f32; 4]; 4],
-    /// xyz: camera position this frame minus last frame (m).
+    /// xyz: camera position this frame minus last frame (m), w: current weight at speed.
     pub delta: [f32; 4],
     /// x: blend weight of the current frame, y: 1 resets the history, zw: size.
     pub params: [f32; 4],
+    /// x: clip box half-width (sigma), y: screen speed (px/frame) reaching the w weight.
+    pub tune: [f32; 4],
 }
 
 /// `app.taa` (copy kind: it draws into its own history textures, then copies the result

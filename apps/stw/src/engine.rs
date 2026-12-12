@@ -434,11 +434,22 @@ pub struct Engine {
     taa: Option<wgpu::Buffer>,
     taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
+    /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
+    /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
+    taa_tune: [f32; 4],
+    /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
+    /// TAA pass (0: off).
+    pub ref_spp: u64,
 }
 
 /// Halton(2, 3) sub-pixel offsets (pixels, -0.5..0.5), 8 per cycle (UE4's TAA sequence
 /// length).
 pub fn taa_jitter(frame: u64) -> (f64, f64) {
+    halton_jitter(frame % 8 + 1)
+}
+
+/// Halton(2, 3) point `i` (from 1) as a sub-pixel offset (pixels, -0.5..0.5).
+pub fn halton_jitter(i: u64) -> (f64, f64) {
     let halton = |mut i: u64, b: u64| {
         let (mut f, mut r) = (1.0, 0.0);
         while i > 0 {
@@ -448,7 +459,6 @@ pub fn taa_jitter(frame: u64) -> (f64, f64) {
         }
         r
     };
-    let i = frame % 8 + 1;
     (halton(i, 2) - 0.5, halton(i, 3) - 0.5)
 }
 
@@ -762,6 +772,11 @@ impl Engine {
             taa,
             taa_prev: None,
             taa_reset: true,
+            ref_spp: 0,
+            taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
+                let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
+                [v[0], v[1], v[2], v[3]]
+            }),
         })
     }
 
@@ -848,8 +863,8 @@ impl Engine {
         // TAA (ADR 0024): every layer draws with the camera turned by a sub-pixel Halton
         // offset; `app.taa` resolves it back to the unjittered frame.
         let vp_unjit = view_proj_rte_f64(&cam);
-        if self.taa.is_some() {
-            let (jx, jy) = taa_jitter(self.frame);
+        if self.taa.is_some() || self.ref_spp > 0 {
+            let (jx, jy) = if self.ref_spp > 0 { halton_jitter(self.frame % self.ref_spp + 1) } else { taa_jitter(self.frame) };
             let k = 1.0 / cam.px_per_rad();
             cam.rot = cam.rot * glam::DQuat::from_rotation_y(-jx * k) * glam::DQuat::from_rotation_x(-jy * k);
         }
@@ -1112,8 +1127,9 @@ impl Engine {
                 vp_jit: m(vp),
                 inv_vp_jit: m(vp.inverse()),
                 vp_prev: m(vp_prev),
-                delta: [delta.x as f32, delta.y as f32, delta.z as f32, 0.0],
-                params: [0.1, reset, self.width as f32, self.height as f32],
+                delta: [delta.x as f32, delta.y as f32, delta.z as f32, self.taa_tune[1]],
+                params: [self.taa_tune[0], reset, self.width as f32, self.height as f32],
+                tune: [self.taa_tune[2], self.taa_tune[3], 0.0, 0.0],
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));

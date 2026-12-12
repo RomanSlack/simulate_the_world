@@ -291,8 +291,9 @@ struct TaaParams
     float4x4 vp_jit;      // jittered view-projection (this frame, what the layers drew with)
     float4x4 inv_vp_jit;  // its inverse
     float4x4 vp_prev;     // last frame's unjittered view-projection
-    float4 delta;         // xyz: camera position this frame minus last frame (m)
+    float4 delta;         // xyz: camera position this frame minus last frame (m), w: weight at speed
     float4 params;        // x: blend weight of the current frame, y: 1 resets the history, zw: size
+    float4 tune;          // x: clip box half-width in sigma, y: speed (px/frame) of full weight
 };
 
 [[vk::binding(15, 0)]] ConstantBuffer<TaaParams> tp;
@@ -403,8 +404,8 @@ float4 taa_fs(VsOut i) : SV_Target0
     float3 mean = m1 / 9.0;
     float3 sigma = sqrt(max(m2 / 9.0 - mean * mean, float3(0.0, 0.0, 0.0)));
     float3 hy = rgb_to_ycocg(hist.rgb / (1.0 + dot(hist.rgb, float3(0.2126, 0.7152, 0.0722))));
-    float3 bmin = mean - 1.0 * sigma;
-    float3 bmax = mean + 1.0 * sigma;
+    float3 bmin = mean - tp.tune.x * sigma;
+    float3 bmax = mean + tp.tune.x * sigma;
     float3 r = hy - mean;
     float3 ext = max(abs(r) / max(bmax - mean, float3(1e-6, 1e-6, 1e-6)), float3(1.0, 1.0, 1.0));
     float s = max(ext.x, max(ext.y, ext.z));
@@ -412,7 +413,7 @@ float4 taa_fs(VsOut i) : SV_Target0
     float3 hrgb = ycocg_to_rgb(hy);
     hrgb = hrgb / max(1.0 - dot(hrgb, float3(0.2126, 0.7152, 0.0722)), 1e-4); // undo the luma weight
     float speed = length(motion_ndc * size * 0.5);
-    float a = lerp(tp.params.x, 0.4, saturate(speed / 24.0));
+    float a = lerp(tp.params.x, tp.delta.w, saturate(speed / tp.tune.y));
     float wc = a / (1.0 + dot(cur.rgb, float3(0.2126, 0.7152, 0.0722)));
     float wh = (1.0 - a) / (1.0 + dot(hrgb, float3(0.2126, 0.7152, 0.0722)));
     float3 outc = (cur.rgb * wc + hrgb * wh) / (wc + wh);

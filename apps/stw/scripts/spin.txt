@@ -1,0 +1,8 @@
+# spin (valley-view-0002): two fast turns from a standstill (terrain residency, sky and
+# cloud transients). Times in seconds.
+0.0 button right down
+4.0 look 240 0
+5.5 look 0 0
+7.0 look -240 0
+8.5 look 0 0
+10.0 quit
