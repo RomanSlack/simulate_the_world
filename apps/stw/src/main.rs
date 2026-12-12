@@ -25,6 +25,8 @@
 //! look for shots to post (camera-optics-0014): AgX tone mapping of the unclipped signal,
 //! `cinematic` adds a restrained grade; both add a +-1 LSB TPDF dither. Replaces the
 //! response curve; never used in photo scoring. Default `off`: the photo-matched camera.
+//! `--look-wb A`: fraction of the white-balance gains the look applies (log space; 0 = a
+//! camera on the daylight preset, keeps golden-hour warmth; 1 = full white balance).
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
@@ -495,6 +497,12 @@ impl Run {
             Some("agx") => engine.exposure.look = Some(stw_camera_optics::Look::AGX),
             Some("cinematic") => engine.exposure.look = Some(stw_camera_optics::Look::CINEMATIC),
             Some(x) => panic!("--look off|agx|cinematic, not {x}"),
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--look-wb").nth(1) {
+            // Fraction of the white-balance gains the look applies (0 = daylight preset).
+            if let Some(l) = engine.exposure.look.as_mut() {
+                l.wb_adaptation = a.parse().expect("--look-wb <0..1>");
+            }
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--aod").nth(1) {
             engine.set_aod550(a.parse().expect("--aod <aerosol optical depth at 550 nm>"));

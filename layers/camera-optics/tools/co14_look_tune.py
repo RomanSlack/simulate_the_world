@@ -6,7 +6,13 @@ render to recover the sensor signal (exact below sensor saturation; clipped pixe
 saturation), applies AgX with CDL grades as optics.slang `agx_look`, and prints frame
 statistics: L* mean, p5, p95, L* std (contrast), mean C*, share of pixels at display white.
 
-    python3 co14_look_tune.py OFF.png OUT_SHEET.jpg [power,sat[,exposure_stops] ...]
+    python3 co14_look_tune.py OFF.png OUT_SHEET.jpg [power,sat[,exposure_stops[,hl_start,hl_end,hl_strength]] ...]
+
+Highlight shoulder (camera-optics-0014 follow-up, optics.slang `highlight_shoulder`): display
+luminance pulled towards white by smoothstep(hl_start, hl_end, stops of scene luminance over
+grey after the look's exposure) times hl_strength, hue kept, chroma reduced only where a
+channel would pass 1. Cloud metric (env CLOUD_ROWS, fraction of rows from the top): p95 L*
+of pixels in that band whose look-off C* is under 25 (clouds, not blue sky).
 """
 import sys
 
@@ -48,6 +54,37 @@ def agx(rgb, power, sat):
     return np.clip(x @ T709.T, 0, 1)
 
 
+REC709_Y = np.array([0.2126729, 0.7151522, 0.0721750])
+
+
+def highlight_shoulder(y, scene, start, end, strength):
+    if strength <= 0:
+        return y
+    stops = np.log2(np.maximum(scene @ REC709_Y, 1e-10) / 0.18)
+    t = np.clip((stops - start) / (end - start), 0, 1)
+    h = strength * t * t * (3 - 2 * t)
+    Y = np.maximum(y @ REC709_Y, 1e-10)
+    Yt = Y + (1 - Y) * h
+    out = y * (Yt / Y)[..., None]
+    m = out.max(-1)
+    k = np.where(m > 1, (1 - Yt) / np.maximum(m - Yt, 1e-10), 1.0)
+    return np.clip(Yt[..., None] + (out - Yt[..., None]) * k[..., None], 0, 1)
+
+
+def lab(lin):
+    xyz = lin @ np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]).T / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(xyz > 0.008856, np.cbrt(np.maximum(xyz, 0)), 7.787 * xyz + 16 / 116)
+    return 116 * f[..., 1] - 16, np.hypot(500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2]))
+
+
+CLOUD_MASK = None
+
+
+def cloud_p95(lin):
+    L, _ = lab(lin)
+    return np.percentile(L[CLOUD_MASK], 95) if CLOUD_MASK is not None and CLOUD_MASK.any() else float('nan')
+
+
 def stats(lin):
     xyz = lin @ np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]).T
     w = np.array([0.95047, 1.0, 1.08883])
@@ -55,22 +92,30 @@ def stats(lin):
     L = 116 * f[..., 1] - 16
     C = np.hypot(500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2]))
     white = (lin.min(-1) > 0.98).mean()
-    return f"L* {L.mean():5.1f}  p5 {np.percentile(L, 5):5.1f}  p95 {np.percentile(L, 95):5.1f}  std {L.std():5.1f}  C* {C.mean():5.1f}  white {100 * white:4.1f}%"
+    return (f"L* {L.mean():5.1f}  p5 {np.percentile(L, 5):5.1f}  p95 {np.percentile(L, 95):5.1f}  std {L.std():5.1f}  C* {C.mean():5.1f}"
+            f"  white {100 * white:4.1f}%  cloud p95 {cloud_p95(lin):5.1f}")
 
 
 def main():
     src, sheet = sys.argv[1], sys.argv[2]
     # power,saturation[,exposure stops]
-    grades = [(tuple(map(float, g.split(','))) + (0.0,))[:3] for g in sys.argv[3:]] or [(1, 1, 0), (1.12, 1.13, 0), (1.35, 1.4, 0)]
+    grades = [(tuple(map(float, g.split(","))) + (0.0, 0.0, 1.0, 0.0))[:3] + (tuple(map(float, g.split(",")))[3:] + (0.0, 1.0, 0.0))[:3] for g in sys.argv[3:]] or [(1, 1, 0, 0, 1, 0)]
     v = np.asarray(Image.open(src).convert('RGB'), dtype=np.float64) / 255
     off = srgb_dec(v)
+    global CLOUD_MASK
+    import os
+    L, C = lab(off)
+    CLOUD_MASK = np.zeros(L.shape, bool)
+    CLOUD_MASK[: int(float(os.environ.get('CLOUD_ROWS', '0.25')) * L.shape[0])] = True
+    CLOUD_MASK &= C < 25
     xn = v * K / np.maximum(1 + K - v, 1e-6)
     signal = np.power(xn, 1 / N) / 1.4677
-    print(f"{'off (DoRF)':>14}  {stats(off)}")
+    print(f"{'off (DoRF)':>24}  {stats(off)}")
     tiles = [v]
-    for p, s, e in grades:
-        lin = agx(signal * M * 2**e, p, s)
-        print(f"{f'agx {p},{s},{e}':>14}  {stats(lin)}")
+    for p, s, e, hs, he, hk in grades:
+        scene = signal * M * 2**e
+        lin = highlight_shoulder(agx(scene, p, s), scene, hs, he, hk)
+        print(f"{f'agx {p},{s},{e},{hs},{he},{hk}':>24}  {stats(lin)}")
         tiles.append(srgb_enc(lin))
     h, w = v.shape[:2]
     out = np.concatenate([np.asarray(Image.fromarray((t * 255 + 0.5).astype(np.uint8)).resize((w // 3, h // 3))) for t in tiles], axis=0)

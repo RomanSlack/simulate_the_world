@@ -1,7 +1,8 @@
 #!/bin/bash
 # camera-optics-0014 cinematic look A/B on the pod (live engine, apps/stw headless):
 #   tools/remote layers/camera-optics/tools/co14_shots.sh OUT BIN [NAME ...]
-# NAME is one of the views below (default: all). Each run is its own short gpu-lock hold.
+# NAME is VIEW_LOOK[_wbA] (default: all below); _wbA adds --look-wb A (camera-optics-0014-2).
+# Each run is its own short gpu-lock hold.
 # Writes OUT/NAME.png and OUT/NAME.ppm.md5 (the raw frame's hash, for byte-identity checks).
 set -euo pipefail
 OUT=${1:?out dir}; BIN=${2:?stw binary}; shift 2
@@ -23,8 +24,9 @@ for v in ${@:-owner1500_off owner1500_agx owner1500_cine owner2030_off owner2030
     owner1500_*) t=2012-06-25T21:00 ;;
     owner2030_*) t=2012-06-26T02:30 ;;
   esac
-  look=${v##*_}; [ "$look" = cine ] && look=cinematic
+  IFS=_ read -r _ look wb <<< "$v"; [ "$look" = cine ] && look=cinematic
   [ "$look" = off ] && la=() || la=(--look "$look")
+  [ -n "$wb" ] && la+=(--look-wb "${wb#wb}")
   case $v in
     owner*) run "$v" "${OWNER[@]}" --utc "$t" "${la[@]}" ;;
     vv014*) run "$v" "${VV014[@]}" "${la[@]}" ;;

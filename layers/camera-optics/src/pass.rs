@@ -75,16 +75,27 @@ pub struct Look {
     pub grade_saturation: f32,
     /// TPDF dither of +-1 LSB of 8 bits before quantisation.
     pub dither: bool,
+    /// Highlight shoulder after AgX: `[start, end, strength]`, start and end in stops of scene
+    /// luminance over grey after `exposure_stops`. Display luminance moves towards white by
+    /// `strength * smoothstep(start, end, stops)`, hue kept, chroma cut only where a channel
+    /// would pass 1. Strength 0 = off. Brings AgX's grey cumulus back towards white.
+    pub highlight: [f32; 3],
+    /// Fraction of the white-balance gains applied, in log space (gain^a): 1 = the camera's
+    /// full white balance, 0 = fixed daylight (D65 gains 1), as a camera on the daylight
+    /// preset, which keeps golden-hour warmth. Scene AWB neutralises it (clouds-0015:
+    /// bright-cloud R/B 1.39 at D65 against 1.18 with AWB at 20:15 MDT).
+    pub wb_adaptation: f32,
 }
 
 impl Look {
     /// AgX base: the tone curve alone, no grade.
-    pub const AGX: Look = Look { exposure_stops: 0.0, grade_power: 1.0, grade_saturation: 1.0, dither: true };
-    /// AgX graded back to the photo-matched camera's chroma and brightness (owner view at
-    /// 15:00 MDT, `tools/co14_look_tune.py`: frame C* 23.8 vs 23.0, L* 46.6 vs 51.6, L* std
-    /// 15.5 vs 18.6) while keeping AgX's highlight shoulder (p95 L* 68 vs 80: clouds shaded,
-    /// not clipped). Stronger than Blender's "Punchy" in power, same family.
-    pub const CINEMATIC: Look = Look { exposure_stops: 1.0, grade_power: 1.5, grade_saturation: 1.5, dither: true };
+    pub const AGX: Look = Look { exposure_stops: 0.0, grade_power: 1.0, grade_saturation: 1.0, dither: true, highlight: [0.0, 1.0, 0.0], wb_adaptation: 1.0 };
+    /// AgX graded back to the photo-matched camera's chroma (+1 stop, power 1.5, saturation
+    /// 1.5) with a highlight shoulder from 1.5 to 4 stops over grey that brings cumulus back
+    /// near white (camera-optics-0014-2, `tools/co14_look_tune.py`; cloud p95 L* within 2 of
+    /// the look-off camera on the owner view at 15:00 and 20:30 and on vv014, shadows untouched).
+    pub const CINEMATIC: Look =
+        Look { exposure_stops: 1.0, grade_power: 1.5, grade_saturation: 1.5, dither: true, highlight: [1.5, 4.0, 1.0], wb_adaptation: 1.0 };
 }
 
 /// AgX middle grey and log2 range (three.js `AgXToneMapping`: 2^-10 to 2^6.5 times 0.18).
@@ -119,7 +130,20 @@ pub fn agx_display(rgb: [f32; 3], look: &Look) -> [f32; 3] {
     let luma = 0.2126 * x[0] + 0.7152 * x[1] + 0.0722 * x[2];
     let x = x.map(|v| luma + look.grade_saturation * (v.max(0.0).powf(look.grade_power) - luma));
     let x = mul_cols(OUTSET, x).map(|v| v.max(0.0).powf(2.2));
-    mul_cols(TO_709, x).map(|v| v.clamp(0.0, 1.0))
+    let y = mul_cols(TO_709, x).map(|v| v.clamp(0.0, 1.0));
+    let [start, end, strength] = look.highlight;
+    if strength <= 0.0 {
+        return y;
+    }
+    let lum = |c: [f32; 3]| 0.212_672_9 * c[0] + 0.715_152_2 * c[1] + 0.072_175 * c[2];
+    let stops = (lum(rgb) * look.exposure_stops.exp2()).max(1e-10).log2() - 0.18f32.log2();
+    let t = ((stops - start) / (end - start)).clamp(0.0, 1.0);
+    let yl = lum(y).max(1e-10);
+    let yt = yl + (1.0 - yl) * strength * t * t * (3.0 - 2.0 * t);
+    let c = y.map(|v| v * yt / yl);
+    let m = c[0].max(c[1]).max(c[2]);
+    let k = if m > 1.0 { (1.0 - yt) / (m - yt).max(1e-10) } else { 1.0 };
+    c.map(|v| (yt + (v - yt) * k).clamp(0.0, 1.0))
 }
 
 /// Camera response curve (sensor signal as a fraction of saturation to the encoded value).
@@ -285,6 +309,7 @@ struct OpticsParams {
     glare_rgb: [[f32; 4]; 2],
     lens: [f32; 4],
     look: [f32; 4],
+    look_hl: [f32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -331,13 +356,18 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
                 CameraResponse::CameraMedian => 3.0,
             };
             p.sensor = [fwc as f32, c.read_noise_e as f32, if c.vignetting { 1.0 } else { 0.0 }, resp];
-            p.wb = v4(c.white_balance, if c.shadow_chroma { 1.0 } else { 0.0 });
+            let wb = match c.look {
+                Some(l) => c.white_balance.map(|g| g.powf(l.wb_adaptation as f64)),
+                None => c.white_balance,
+            };
+            p.wb = v4(wb, if c.shadow_chroma { 1.0 } else { 0.0 });
             if let Some(k) = c.lens_vignetting {
                 p.lens = v4(k, 1.0);
             }
             if let Some(l) = c.look {
                 p.misc[3] = 1;
                 p.look = [l.grade_power, l.grade_saturation, if l.dither { 1.0 } else { 0.0 }, l.exposure_stops];
+                p.look_hl = [l.highlight[0], l.highlight[1], l.highlight[2], 0.0];
             }
         }
         Observer::Eye(e) => {
@@ -602,9 +632,18 @@ mod tests {
             }
             let grey = agx_display([0.18; 3], &look)[1];
             assert!((0.12..0.25).contains(&grey), "grey {grey}");
-            assert!(agx_display([0.18 / 0.104; 3], &look)[1] < 0.75);
             assert!(agx_display([0.18 * 90.5; 3], &look)[1] > 0.99);
         }
+        // AgX alone keeps sensor saturation (0.18 / 0.104) below white; the cinematic shoulder
+        // takes 4 stops over grey (after its +1 stop) to white and leaves grey untouched.
+        assert!(agx_display([0.18 / 0.104; 3], &Look::AGX)[1] < 0.75);
+        assert!(agx_display([0.18 * 8.0; 3], &Look::CINEMATIC)[1] > 0.999);
+        let no_shoulder = Look { highlight: [0.0, 1.0, 0.0], ..Look::CINEMATIC };
+        assert_eq!(agx_display([0.18; 3], &Look::CINEMATIC), agx_display([0.18; 3], &no_shoulder));
+        // Hue kept: a saturated bright colour keeps its channel order and moves towards white.
+        let c = agx_display([0.18 * 6.0, 0.18 * 4.0, 0.18 * 2.0], &Look::CINEMATIC);
+        let c0 = agx_display([0.18 * 6.0, 0.18 * 4.0, 0.18 * 2.0], &no_shoulder);
+        assert!(c[0] >= c[1] && c[1] >= c[2] && c[2] > c0[2], "{c:?} {c0:?}");
         // The grade deepens midtones and shadows, by under a stop at grey.
         let (base, cine) = (agx_display([0.18; 3], &Look::AGX)[1], agx_display([0.18; 3], &Look::CINEMATIC)[1]);
         assert!(cine < base && cine > 0.5 * base, "{base} {cine}");

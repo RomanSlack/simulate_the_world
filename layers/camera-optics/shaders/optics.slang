@@ -19,6 +19,7 @@ struct OpticsParams
     float4 glare_rgb[2]; // xyz luminance-normalised colour of the source
     float4 lens;     // camera: xyz lensfun pa vignetting k1 k2 k3 (r = 1 at the half-diagonal), w on (1/0)
     float4 look;     // camera look (misc.w = 1): x grade power, y grade saturation, z display dither on (1/0), w exposure offset, stops
+    float4 look_hl;  // camera look highlight shoulder: x start, y end (stops over grey after the look's exposure), z strength (0 = off), w unused
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -167,6 +168,26 @@ float3 agx_look(float3 x)
     return saturate(x);
 }
 
+// Highlight shoulder after AgX (camera-optics-0014 follow-up; pass.rs `agx_display`): AgX's
+// white is 6.5 stops over grey, so bright cumulus lands grey. Display luminance is pulled
+// towards white by a smoothstep in scene stops over grey (start to end) times the strength;
+// the colour is scaled with its luminance (hue kept) and its chroma reduced only where a
+// channel would pass 1. Below the start the AgX result is untouched, so shadows do not lift.
+float3 highlight_shoulder(float3 y, float3 scene)
+{
+    if (P.look_hl.z <= 0.0)
+        return y;
+    float stops = log2(max(dot(scene, REC709_Y), 1e-10) / 0.18);
+    float h = P.look_hl.z * smoothstep(P.look_hl.x, P.look_hl.y, stops);
+    float yl = max(dot(y, REC709_Y), 1e-10);
+    float yt = yl + (1.0 - yl) * h;
+    float3 c = y * (yt / yl);
+    float m = max(c.r, max(c.g, c.b));
+    if (m > 1.0)
+        c = yt + (c - yt) * ((1.0 - yt) / max(m - yt, 1e-10));
+    return saturate(c);
+}
+
 // ---------------------------------------------------------------------------------
 // camera_optics.meter: log-luminance histogram of the frame (integer atomics, so the
 // result is independent of thread order).
@@ -309,7 +330,8 @@ void finish(uint3 id : SV_DispatchThreadID)
             // Cinematic look: replaces the response curve and the shadow chroma; no sensor
             // clip, so AgX's shoulder rolls highlights off up to 6.5 stops over grey. The
             // metered level (10.4% of saturation) is AgX's middle grey 0.18.
-            float3 y = agx_look(max(e / fwc, 0.0) * (0.18 / ISO_METER_FRACTION));
+            float3 scene = max(e / fwc, 0.0) * (0.18 / ISO_METER_FRACTION);
+            float3 y = highlight_shoulder(agx_look(scene), scene * exp2(P.look.w));
             float3 s = float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
             if (P.look.z > 0.5)
             {

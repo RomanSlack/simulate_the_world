@@ -37,3 +37,9 @@ The owner wants a cinematic mode (2026-12-12, docs/goals/wasatch-hero-shot.md). 
 - The dither is on in the look only. Adding it to the default would break byte identity, and sensor noise already dithers the default.
 - Circular polariser: **not done.** It needs atmosphere to publish polarised radiance (rule 6), proposed as ADR 0032. Its acceptance criterion stays open: a follow-up task once the ADR is accepted.
 
+## Follow-up 0014-2 (2026-12-12, branch camera-optics/0014-cinematic-look-2)
+
+- Grey cumulus fixed by a highlight shoulder after AgX: cloud p95 L* within 2.5 of look-off on the owner view at 15:00 and 20:30 and on vv014, shadows unchanged, 20:30 richness kept. Gallery 1210 to 1213.
+- `--look-wb A` (partial white-balance adaptation in the look); default stays full scene WB (numbers in the layer log).
+- Open: does real camera AWB neutralise golden hour? Needs golden-hour reference photos with EXIF white balance.
+

@@ -125,7 +125,8 @@ pub enum Observer { Camera(CameraObserver), Eye(EyeObserver) }     // microscope
 pub struct CameraObserver { settings: CameraSettings /* N, t, ISO */, white_balance: [f64; 3],
     full_well_iso100: f64, read_noise_e: f64, vignetting: bool, lens_sigma_px: f64, seed: u32,
     response: CameraResponse, look: Option<Look> /* None = photo-matched camera */ }
-pub struct Look { grade_power: f32, grade_saturation: f32, dither: bool }   // Look::AGX, Look::CINEMATIC
+pub struct Look { exposure_stops: f32, grade_power: f32, grade_saturation: f32, dither: bool,
+    highlight: [f32; 3] /* start, end stops, strength */, wb_adaptation: f32 }   // Look::AGX, Look::CINEMATIC
 pub fn agx_display(rgb, &Look) -> [f32; 3];                  // CPU mirror of the shader's AgX
 pub struct EyeObserver { state: EyeState, display: Display, age: f64, pigmentation: f64,
     scotopic_tint_xy: [f64; 2], glare: Vec<GlareSource> }
@@ -215,7 +216,7 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
 | `optics.glare_veil_err` (physics): veiling luminance around a point source vs CIE 146 at 1, 3, 10, 30 deg | `bench/scenes/camera-optics/glare-point` | <= 10% | analytic sources: exact by construction; image convolution not built |
 | `optics.motion_blur_len_err`: rendered blur length vs analytic (angular rate x shutter) | `stress-1000mph-100m`, camera at 1/1000 and 1/60 s | <= 0.5 px | not measured (task 0006) |
 | `optics.microscope_cutoff_err`: MTF cutoff of the rendered PSF vs 2 NA / lambda | `bench/scenes/camera-optics/microscope-target` | <= 5% | not measured (task 0007) |
-| `optics.look_cost_ms`: extra GPU time of `--look cinematic` in `camera_optics.finish`, 1080p | Dive frames 3400-3800, `tools/co14_time.sh` | < 0.1 ms on the 4070 SUPER | **+0.005 ms** p50 and p99 on the L40S (0.0218 to 0.0268 ms); 4070 SUPER not measured |
+| `optics.look_cost_ms`: extra GPU time of `--look cinematic` in `camera_optics.finish`, 1080p | Dive frames 3400-3800, `tools/co14_time.sh` | < 0.1 ms on the 4070 SUPER | **+0.007 ms** p50 on the L40S with the highlight shoulder (0.0218 to 0.0290 ms; +0.005 before it); 4070 SUPER not measured |
 | `pass.camera_optics` GPU ms p99 (sum of passes) | `dive-orbit-to-grass`, `stress-1000mph-100m` | <= 0.4 ms | paths not built. Demo frame, 1080p: camera **0.12 / 0.31 ms** p50 / p99; eye with Sun glare **0.11 / 0.29**; eye at night with 15-px acuity blur **0.19 / 0.35** (see Log for conditions) |
 
 ## Reference material for evaluation
@@ -279,4 +280,8 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
   - **Grade, tuned offline** (`tools/co14_look_tune.py` inverts DoRF on a look-off frame; matches the live render to 0.1 L*): AgX alone drops frame chroma from 23.0 to 13.6 and L* std from 18.6 to 12.8. `CINEMATIC` = +1 stop, power 1.5, saturation 1.5: owner view at 15:00 C* 24.0 vs 22.9 and clouds shaded (p95 L* 68 vs 80); at 20:30 C* 27.0 vs 25.4. On vv014 it is flatter (L* std 13.1 vs 16.9) with grey clouds (p95 72 vs 85). A shorter white range (+4 to +5 stops) lifted the shadows on every view and was not adopted. Gallery 1200 to 1202.
   - **Cost:** +0.005 ms in `camera_optics.finish` at 1080p on the L40S.
   - **Circular polariser not built:** it needs the polarised part of each pixel's radiance (sky and in-scatter in front of terrain), which only atmosphere knows. Proposed as [ADR 0032](../../docs/decisions/0032-sky-polarisation-output-for-circular-polariser.md).
+- 2026-12-12: camera-optics-0014-2 (agent-camera-optics-0014), cinematic clouds and white balance.
+  - **Highlight shoulder** (`Look::highlight`, `optics.slang highlight_shoulder`): after AgX, display luminance moves towards white by smoothstep(1.5, 4 stops over grey, after the look's +1 stop). The hue is kept, and chroma is cut only where a channel would pass 1. Gate (cloud p95 L* within 3 of look-off; clouds = top 28% of rows, 25% on vv014, with look-off C* < 25) passes live: 96.6 vs 94.1 (15:00), 98.1 vs 96.6 (20:30), 88.5 vs 86.6 (vv014). Shadows unchanged (p5 13.1 / 3.3 / 30.2). 20:30 C* 26.9 (first version 27.0). Blender's Punchy grade failed the gate (cloud 82 / 84 / 77). Cost: clipped cloud tops lose some warmth (20:30 bright-cloud R/B 1.86 to 1.55).
+  - **White balance in the look** (`Look::wb_adaptation`, `--look-wb A`, gains^A): a daylight preset (0) is only slightly warmer at 20:30 after the shoulder (R/B 1.62 vs 1.55, C* 27.6 vs 26.9), and puts a cream cast on midday cumulus (1.14 vs 1.00). The default stays 1. The scored default's AWB cannot be checked against our photos: none has the sun below 21 deg, and vv013/vv014 carry no EXIF white-balance tag. Needs golden-hour photos (hero set).
+  - Cost: `camera_optics.finish` +0.007 ms p50 at 1080p on the L40S (0.0218 to 0.0290 ms). Look off is still byte-identical to main (observer hashes 8/8, llvmpipe). Gallery 1210 to 1213. `tools/valley-view-live` now lets a passed `--utc` replace its 15:00 default (stw takes the first occurrence of a flag); `--look` was already passed through.
 
