@@ -37,7 +37,7 @@ kL = key(L['j'], L['i']); valid = L['valid'] & (L['source'] == 2013)
 idx = {k: n for n, k in enumerate(kL)}
 n_of = np.array([idx.get(k, -1) for k in key(J, I)])
 meas = np.zeros(len(J), bool); meas[n_of >= 0] = valid[n_of[n_of >= 0]]
-VARS = ['tree', 'shrub', 'bare', 'h_3_6', 'h_gt6']
+VARS = ['tree', 'shrub', 'bare', 'h_2_3', 'h_3_6', 'h_gt6']  # h_2_3 added: cover >= 2 m for terrain-0033
 Y = np.full((len(J), len(VARS)), np.nan)
 for v, name in enumerate(VARS): Y[meas, v] = L[name][n_of[meas]]
 g3 = np.stack([c1, bps, aq, sc], 1); g2 = np.stack([c1, bps], 1); g1 = c1[:, None]

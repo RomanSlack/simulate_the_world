@@ -75,7 +75,12 @@ impl AlbedoStore {
     /// The set for world day of year `doy` (1..=366): the one whose window centre is nearest
     /// among the sets present on disk (ties go to the earlier entry). Returns (directory, name,
     /// days from the window centre); `None` if no set exists.
+    /// `STW_ALBEDO_DIR` (an albedo set directory, e.g. terrain-0033's v5-june) overrides the
+    /// choice for A/B runs.
     pub fn dir_for_day(doy: u32) -> Option<(PathBuf, &'static str, u32)> {
+        if let Some(p) = std::env::var_os("STW_ALBEDO_DIR").map(PathBuf::from).filter(|p| p.join("index.json").exists()) {
+            return Some((p, "STW_ALBEDO_DIR", 0));
+        }
         SEASONS
             .iter()
             .filter(|(name, _)| Self::data_root().join(name).join("index.json").exists())

@@ -253,8 +253,13 @@ def neon_cells(sig=15):
         nb.append(np.bincount(inv, weights=(num / np.maximum(den, 1e-9) * w).ravel(), minlength=K) / np.maximum(wc, 1e-9))
     hb = hz["train_bgrn"].reshape(4, -1)[:, keys].astype(np.float64) / 1e4
     ok = (wc >= 0.95 * npx) & farc & (hb[0] > 0)
+    raw = np.stack([np.bincount(inv, weights=(mos[b] * w).ravel(), minlength=K) / np.maximum(wc, 1e-9) for b in BANDS], -1)
+    cbar = {}
+    for r in (150, 300, 600):
+        num, den = gaussian_filter(mos["cover"] * w, r / STEP), gaussian_filter(w.copy(), r / STEP)
+        cbar[r] = np.bincount(inv, weights=(num / np.maximum(den, 1e-9) * w).ravel(), minlength=K) / np.maximum(wc, 1e-9)
     return {"keys": keys, "ok": ok, "cover": cover, "tile": tile, "neon": np.stack(nb, -1), "hz": hz,
-            "ntiles": len(tl)}
+            "ntiles": len(tl), "neon_raw": raw, "cbar": cbar}
 
 
 def hls_grid(hz):
@@ -354,5 +359,33 @@ def invert():
         print(f"  {name} level-14 block mean ratio est/HLS: median {np.median(rel, 0).round(3)}, p5 {np.percentile(rel, 5, 0).round(3)}, p95 {np.percentile(rel, 95, 0).round(3)} (re-forced to MODIS by the build's ratio field)")
 
 
+def unmix():
+    """terrain-0033 candidate: add the contrast HLS misses, zero-mean in a neighbourhood,
+    est = HLS + k (c - cbar_r), c = cell cover (CHM >= 2 m), cbar_r its Gaussian mean at radius r.
+    k per band fitted on half the NEON tiles, scored on the other half against unblurred NEON
+    cell means (the albedo a cell should have) and the sigma-15 blurred ones."""
+    d = neon_cells(15)
+    hz, keys, ok = d["hz"], d["keys"], d["ok"]
+    hls = hls_grid(hz).reshape(-1, 3)[keys]
+    ok = ok & np.isfinite(hls[:, 0])
+    cover, tile, raw, blur = d["cover"], d["tile"], d["neon_raw"], d["neon"]
+    halves = [(tile % 2 == 0), (tile % 2 == 1)]
+
+    def contrast(x, sel):
+        o, t = sel & (cover < 0.2), sel & (cover > 0.5)
+        return x[o].mean(0) - x[t].mean(0)
+
+    for r, cb in d["cbar"].items():
+        dc = cover - cb
+        kall = np.array([np.polyfit(dc[ok], (raw - hls)[ok, c], 1)[0] for c in range(3)])
+        print(f"r {r} m, all NEON cells: k {kall.round(4)} (terrain-0033 K_UNMIX when r = 300)")
+        for fit_h, test_h, label in ((0, 1, "fit A, test B"), (1, 0, "fit B, test A")):
+            fs, ts = ok & halves[fit_h], ok & halves[test_h]
+            k = np.array([np.polyfit(dc[fs], (raw - hls)[fs, c], 1)[0] for c in range(3)])
+            est = hls + dc[:, None] * k
+            print(f"r {r} m, {label}: k {k.round(4)}  contrast/raw NEON {(contrast(est, ts) / contrast(raw, ts)).round(2)} (HLS {(contrast(hls, ts) / contrast(raw, ts)).round(2)})"
+                  f"  /blurred {(contrast(est, ts) / contrast(blur, ts)).round(2)}  rmse vs raw {np.sqrt(((est - raw)[ts] ** 2).mean(0)).round(4)} (HLS {np.sqrt(((hls - raw)[ts] ** 2).mean(0)).round(4)})")
+
+
 if __name__ == "__main__":
-    {"extract": extract, "analyse": analyse, "phenology": phenology, "invert": invert}[sys.argv[1]]()
+    {"extract": extract, "analyse": analyse, "phenology": phenology, "invert": invert, "unmix": unmix}[sys.argv[1]]()

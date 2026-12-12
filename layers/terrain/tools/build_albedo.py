@@ -68,6 +68,13 @@ FACE = 4
 REGION_BOX = (-114.0, 38.0, -109.5, 42.0)  # lon0, lat0, lon1, lat1 (north of 42 N at 114 W is face 2)
 FIELD = STW / "derived/ecology/field/v1/S18.pages"  # main() --field picks the version
 HLS = None  # terrain-0017: path of hls_fetch.py's composite.npz (June 30 m), or None
+# terrain-0033: lidar cover un-mix (data-pipeline-0015 cells_filled.npz on the community-field grid), or None.
+# HLS keeps only about 60% of the open-to-thicket contrast NEON REDB measures (pipeline/studies/neon_psf_check.py);
+# the missing part is added as K_UNMIX x (c - cbar), c = canopy cover >= 2 m, cbar its Gaussian mean at UNMIX_R_M,
+# zero-mean locally, so the level-14 forcing below keeps every MODIS mean (rule 4).
+UNMIX = None
+K_UNMIX = np.array([-0.0173, -0.0085, -0.0082])  # per band (r, g, b), fitted on 5,303 NEON REDB cells, r = 300 m
+UNMIX_R_M = 300.0
 NLCD = STW / "derived/ecology/aoi/nlcd.tif"
 COMMUNITIES = ROOT / "layers/ecology/data/community_ids.csv"
 HUMAN = (21, 22, 23, 24, 81, 82)
@@ -452,6 +459,8 @@ def build_aoi(store, reg, metrics, figs):
     model = np.where(has[..., None], w0[..., None] * A[np.maximum(c0, 0)] + (1 - w0[..., None]) * A[np.maximum(c1, 0)], np.nan)
     if measured is not None:  # natural ground with a clear June HLS value: the measurement itself
         model = np.where(measured[1][..., None], measured[0], model)
+        if UNMIX is not None:
+            model = unmix(model, measured[1], ni, nj, metrics)
     i14, j14 = ci0 // 16, cj0 // 16
     n14i, n14j = ni // 16, nj // 16
     I14, J14 = np.meshgrid(i14 + np.arange(n14i), j14 + np.arange(n14j))
@@ -493,6 +502,27 @@ def build_aoi(store, reg, metrics, figs):
                       "community_share": float(has.mean()), "human_l14_cells_blended": int((wh[..., 0] > 0).sum())}
     figs["aoi"] = (a18, model, np.where(m14ok[..., None], m14rgb, 0), human)
     return (i14, j14, n14i, n14j), h14
+
+
+def unmix(model, meas, ni, nj, metrics):
+    """terrain-0033: model + K_UNMIX x (c - cbar) on measured natural cells with lidar cover."""
+    from scipy.ndimage import gaussian_filter
+    z = np.load(UNMIX)
+    c = np.full((nj, ni), np.nan)
+    c[z["j"], z["i"]] = z["h_2_3"] + z["h_3_6"] + z["h_gt6"]
+    have = np.isfinite(c) & meas
+    sig = UNMIX_R_M / 33.0
+    num = gaussian_filter(np.where(have, c, 0.0), sig)
+    den = gaussian_filter(have.astype(np.float64), sig)
+    dc = np.where(have, c - num / np.maximum(den, 1e-6), 0.0)
+    out = np.clip(model + dc[..., None] * K_UNMIX, ALB_MIN, ALB_MAX)
+    src = z["source"]
+    metrics["unmix"] = {"cover": str(UNMIX), "k_rgb": K_UNMIX.tolist(), "radius_m": UNMIX_R_M, "cells": int(have.sum()),
+                        "cells_by_source": {int(v): int((src == v).sum()) for v in np.unique(src)},
+                        "dc_p5_p95": np.percentile(dc[have], [5, 95]).round(3).tolist() if have.any() else None,
+                        "mean_change_rgb": (out[have] - model[have]).mean(axis=0).round(5).tolist() if have.any() else None}
+    print("unmix:", json.dumps(metrics["unmix"]), flush=True)
+    return out
 
 
 def hls_model(metrics, names, K, WATER, c0, c1, w0, has, human, px, npx, cnt, full, y, r0, c0p, nc, box):
@@ -740,8 +770,10 @@ def main():
     ap.add_argument("--field", default="v1", help="ecology community field version (v1 built terrain-0011/0016)")
     ap.add_argument("--hls", action="store_true", help="terrain-0017: June HLS 30 m in the AOI (hls_fetch.py)")
     ap.add_argument("--topo", action="store_true", help="terrain-0022: the topographically corrected HLS composite (hls_topo.py)")
+    ap.add_argument("--unmix", default=None, help="terrain-0033: lidar cover cells_filled.npz (data-pipeline-0015) for the open/thicket un-mix")
     a = ap.parse_args()
-    global SRC, FIELD, HLS
+    global SRC, FIELD, HLS, UNMIX
+    UNMIX = Path(a.unmix) if a.unmix else None
     FIELD = STW / f"derived/ecology/field/{a.field}/S18.pages"
     if a.hls:
         HLS = STW / "derived/terrain/albedo/hls-june" / ("composite_topo.npz" if a.topo else "composite.npz")
@@ -811,7 +843,8 @@ def main():
         "sample": "cell centre; u16 r, g, b, alpha (x 65535); rgb linear albedo at 630/550/445 nm (MODIS bands 1, 4, 3), not premultiplied; alpha = land coverage",
         "source": "MODIS MCD43A4 v6.1 NBAR (Planetary Computer modis-43A4-061), ecology-0005 community field, NLCD 2021"
                   + (", HLS v2.0 S30/L30 June 30 m (hls2-s30, hls2-l30)" if HLS else "")
-                  + (", topographic C-correction per community (hls_topo.py, lidar v4)" if a.hls and a.topo else ""), "field": a.field,
+                  + (", topographic C-correction per community (hls_topo.py, lidar v4)" if a.hls and a.topo else "")
+                  + (", lidar cover un-mix (terrain-0033, data-pipeline-0015)" if UNMIX else ""), "field": a.field,
         "levels": files, "region_box": REGION_BOX, "metrics": metrics,
         "build_seconds": round(time.time() - t0, 1),
     }
