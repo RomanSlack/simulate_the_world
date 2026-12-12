@@ -29,7 +29,7 @@ NEON REDB's own FlexBRDF fit cannot stand in for the shape. It was fitted within
    - Shaded reflectance: R(view) = A + V (K_vol(view) - K_vol,ref) + G (K_geo(view) - K_geo,ref).
    - This is linear in (A, V, G), so a coarser cell's area mean of its children's (A, V, G) is exactly the mean of their reflectances at any geometry. Rule 4 holds at every view, not only at the reference.
    - At the reference geometry R = A, so every existing metric and the level-14 MODIS forcing are unchanged.
-2. **Data.** MCD43A1 v6.1 for tile h09v04 (and h09v05 for the south of the AOI), median of 2019 to 2023 over the season window of the albedo set (June: days 161 to 185; July: 182 to 204, terrain-0034).
+2. **Data.** MCD43A1 v6.1 for tile h09v04 (and h09v05 for the south of the AOI), median of 2019 to 2023 over the season window of the albedo set (June: days 161 to 185; July: 182 to 204, terrain-0035).
    - Use only BRDF_Albedo_Band_Mandatory_Quality = 0 (full inversion).
    - The 500 m shape is carried to the 33 m cells unchanged in a first step. Step 2 (below) may modulate it by lidar cover.
 3. **Fallback when MCD43 is missing or poor.** Magnitude inversions (quality 1), fill, or fewer than 3 full-inversion dates in the window take, in order:
