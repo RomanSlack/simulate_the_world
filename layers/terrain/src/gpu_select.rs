@@ -1247,7 +1247,7 @@ impl TerrainGpu {
             l6b: [l6[4], l6[5], params.max_level as u32, 0],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
             ls: t.ls.state,
-            ring: [ring_m(), 0.0, 0.0, 0.0],
+            ring: { let (k, g) = crate::select::incidence(); [ring_m(), k as f32, g as f32, 0.0] },
         };
         let r = graph.resources();
         let q = &gpu.queue;
