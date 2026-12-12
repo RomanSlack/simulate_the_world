@@ -28,9 +28,10 @@ pub const LEVELS: u8 = 6;
 /// Finest and coarsest clipmap levels (lighting-gi-0002 measured L9 to L23).
 const FINEST: u8 = 18;
 /// March levels of a horizon page generated per frame (lighting-gi-0010; a page has
-/// level - 5 of them, about 4 frames at L19). `STW_HZ_LEVELS` overrides it (A/B; 64 is a
+/// level - 5 of them, about 5 frames at L19; 3 since lighting-gi-0014 made target pages
+/// finer, which kept the per-frame job cost at main's). `STW_HZ_LEVELS` overrides it (A/B; 64 is a
 /// whole page per frame).
-const LEVELS_PER_FRAME_DEFAULT: u32 = 4;
+const LEVELS_PER_FRAME_DEFAULT: u32 = 3;
 const COARSEST: u8 = 9;
 /// Generated horizon pages kept (128 KB each).
 const OUT_PAGES: u32 = 128;
@@ -39,10 +40,19 @@ const OUT_PAGES: u32 = 128;
 /// at least TARGET_TEXEL_PX pixel footprints (texels near the prefilter scale of the sun and
 /// sky terms), at most TARGET_FINEST and TARGET_PAGES pages, nearest first. Their content
 /// is a function of the page address alone; only which pages exist follows the view.
-const TARGET_LEVELS: u8 = 3;
+const TARGET_LEVELS: u8 = 4;
 const TARGET_FINEST: u8 = 21;
-const TARGET_TEXEL_PX: f64 = 8.0;
-const TARGET_PAGES: usize = 40;
+const TARGET_TEXEL_PX: f64 = 2.0;
+const TARGET_PAGES: usize = 48;
+/// `STW_HZK=a,b,..` (lighting-gi-0014 research knobs; empty or unset entries keep the
+/// default): 0 TARGET_TEXEL_PX, 1 TARGET_LEVELS, 2 TARGET_PAGES, 3 near steps,
+/// 4 NEAR_RANGE_TEXELS, 5 NEAR_MAX_LEVELS, 6 and 7 NEAR_GRID, 8 NEAR_RAYS_PER_FRAME, 9 NEAR_FOOTPRINT.
+pub fn hzk(i: usize, default: f64) -> f64 {
+    std::env::var("STW_HZK").ok().and_then(|v| v.split(',').nth(i).and_then(|x| x.parse().ok())).unwrap_or(default)
+}
+fn near_grid() -> (u32, u32) {
+    (hzk(6, NEAR_GRID.0 as f64) as u32, hzk(7, NEAR_GRID.1 as f64) as u32)
+}
 /// Frames over which a page fades in after it is generated and out after it is last
 /// wanted (against the next coarser page): level changes are not pops. `STW_HZ_FADE`
 /// overrides it (A/B; 1 is a hard switch).
@@ -248,8 +258,8 @@ impl HorizonFeed {
         // (deterministic in frames, so headless runs repeat), the plan swapped in when its
         // grid is done; uploaded with what is left of this frame's budget.
         if let Some(v) = view {
-            let total = NEAR_GRID.0 * NEAR_GRID.1;
-            let end = (self.near_next + NEAR_RAYS_PER_FRAME).min(total);
+            let total = near_grid().0 * near_grid().1;
+            let end = (self.near_next + hzk(8, NEAR_RAYS_PER_FRAME as f64) as u32).min(total);
             // `STW_HZ_TARGETS=0`: clipmap only (as before lighting-gi-0010's targets);
             // `STW_HZ_TARGETS=N`: targets from frame N on (A/B and pop measurements)
             let after: u64 = std::env::var("STW_HZ_TARGETS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
@@ -268,7 +278,7 @@ impl HorizonFeed {
                 self.near = dedup(std::mem::take(&mut self.near_hits));
                 let mut t = dedup(std::mem::take(&mut self.target_hits));
                 // `STW_HZ_TARGETS=0`: clipmap only (A/B)
-                t.truncate(TARGET_PAGES);
+                t.truncate(hzk(2, TARGET_PAGES as f64) as usize);
                 self.targets = t;
                 self.near_next = 0;
             }
@@ -335,7 +345,7 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
         p.truncate() / p.w
     };
     let face_m = std::f64::consts::FRAC_PI_2 * WGS84.a;
-    let (gw, gh) = NEAR_GRID;
+    let (gw, gh) = near_grid();
     let (gx, gy) = (r % gw, r / gw);
     let x = (gx as f64 + 0.5) / gw as f64 * 2.0 - 1.0;
     let y = (gy as f64 + 0.5) / gh as f64 * 2.0 - 1.0;
@@ -354,7 +364,7 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
     };
     let foot = (t * v.px_angle).max(1e-3);
     // view-targeted horizon page (lighting-gi-0010)
-    let lt = ((face_m / (TARGET_TEXEL_PX * foot)).log2().floor().max(0.0) as u8).min(lh + TARGET_LEVELS).min(TARGET_FINEST);
+    let lt = ((face_m / (hzk(0, TARGET_TEXEL_PX) * foot)).log2().floor().max(0.0) as u8).min(lh + hzk(1, TARGET_LEVELS as f64) as u8).min(TARGET_FINEST);
     // Target pages take their near march from the clipmap page under them (the shader), so
     // the near data plan is the clipmap level's alone.
     if let Some(targets) = targets
@@ -365,7 +375,7 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
         targets.push((t, PageId { level: k.level, face: k.face, pi: k.pi, pj: k.pj }));
     }
     let cell_h = face_m / (1u64 << lh) as f64;
-    let nlev = ((cell_h / (NEAR_FOOTPRINT * foot)).log2().floor().max(0.0) as u8).min(NEAR_MAX_LEVELS);
+    let nlev = ((cell_h / (hzk(9, NEAR_FOOTPRINT) * foot)).log2().floor().max(0.0) as u8).min(hzk(5, NEAR_MAX_LEVELS as f64) as u8);
     let Some(k) = store.deepest(key.face, i, j, lh + nlev) else { return };
     if k.level < lh {
         return;
@@ -375,7 +385,7 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
     let up = enu.z_axis;
     let sh = (v.sun - up * v.sun.dot(up)).normalize_or_zero();
     let page_m = face_m / (1u64 << (k.level - 6)) as f64;
-    let range = NEAR_RANGE_TEXELS * cell_h;
+    let range = hzk(4, NEAR_RANGE_TEXELS) * cell_h;
     let steps = (range / (0.5 * page_m)).ceil() as u32 + 1;
     for s in 0..=steps {
         let q = hit + sh * (range * s as f64 / steps as f64);
