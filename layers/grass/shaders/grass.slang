@@ -138,6 +138,56 @@ float explicit_weight(float d)
     return 1.0 - smoothstep(fr.lod.x, fr.lod.y, d);
 }
 
+// ------------------------------------------------------------------ patch field
+// Planet-fixed patchiness at 17.6 m and 4.4 m (finest-unit shifts 13 and 11): integer value
+// noise (corner bytes from integer hashes, bilinear with 8-bit fractions), so placement
+// decisions are bit-identical everywhere (AGENTS rule 3). Mean 127.5.
+uint inoise8(uint2 u, uint shift, uint salt)
+{
+    uint2 c = u >> shift;
+    uint2 fr8 = (u >> (shift - 8u)) & 0xffu;
+    uint a = hash4(c.x, c.y, salt, 0x51edu).x & 0xffu;
+    uint b = hash4(c.x + 1u, c.y, salt, 0x51edu).x & 0xffu;
+    uint d = hash4(c.x, c.y + 1u, salt, 0x51edu).x & 0xffu;
+    uint e = hash4(c.x + 1u, c.y + 1u, salt, 0x51edu).x & 0xffu;
+    uint top = a * (256u - fr8.x) + b * fr8.x;
+    uint bot = d * (256u - fr8.x) + e * fr8.x;
+    return (top * (256u - fr8.y) + bot * fr8.y) >> 16u;
+}
+uint patch8(uint2 u, uint salt)
+{
+    return (2u * inoise8(u, 13u, salt) + inoise8(u, 11u, salt + 1u)) / 3u;
+}
+// Density factor in 1/256 (mean 256): 0.35 to 1.65 of the profile density, so low patches
+// open bare-soil gaps and high ones close the canopy.
+uint patch_density256(uint p8) { return 90u + (p8 * 333u) / 255u; }
+
+// The same field in float for the canopy (continuous; within tolerance of the integer one),
+// each octave faded to its mean where its cell is under 2 px (ADR 0010).
+float fnoise(int2 ci, float2 fr2, uint shift, uint salt)
+{
+    // ci: absolute finest units (wrapping u32 as int), fr2: sub-unit fraction
+    uint2 u = uint2(ci);
+    uint2 c = u >> shift;
+    float2 t = (float2(u & ((1u << shift) - 1u)) + fr2) / float(1u << shift);
+    float a = float(hash4(c.x, c.y, salt, 0x51edu).x & 0xffu);
+    float b = float(hash4(c.x + 1u, c.y, salt, 0x51edu).x & 0xffu);
+    float d = float(hash4(c.x, c.y + 1u, salt, 0x51edu).x & 0xffu);
+    float e = float(hash4(c.x + 1u, c.y + 1u, salt, 0x51edu).x & 0xffu);
+    return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y);
+}
+float patch_f(float2 f, float foot_units, uint salt)
+{
+    int2 fi = int2(floor(f));
+    float2 fr2 = f - float2(fi);
+    int2 absu = int2(fr.cell0.yz) * 64 + fi;
+    float k13 = saturate((8192.0 / foot_units - 2.0) / 2.0);
+    float k11 = saturate((2048.0 / foot_units - 2.0) / 2.0);
+    float n13 = lerp(127.5, fnoise(absu, fr2, 13u, salt), k13);
+    float n11 = lerp(127.5, fnoise(absu, fr2, 11u, salt + 1u), k11);
+    return (2.0 * n13 + n11) / 3.0;
+}
+
 // ------------------------------------------------------------------ grass.place
 
 [shader("compute")]
@@ -207,7 +257,10 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         // not grass here: no early `continue` (loops with continue hang the L40S, docs/STATUS.md)
         bool alive = prof != 99u;
         Profile P = profiles[min(prof, NUM_PROFILES - 1u)];
-        alive = alive && ((s.w >> 8u) < P.t24.x);
+        uint2 absu = uint2(int2(fr.cell0.yz) * 64 + int2(dI, dJ));
+        uint pd = patch8(absu, 0x7a11u);
+        uint pc = patch8(absu, 0x3c5eu); // cured vs green patches
+        alive = alive && ((s.w >> 8u) < min((P.t24.x >> 8u) * patch_density256(pd), 0xffffffu));
         if (alive)
         {
             float h_rel = grid_height(float(dI), float(dJ));
@@ -260,7 +313,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     Clump o;
                     // camera-relative root: anchor_rel + basis * loc
                     o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), widen);
-                    o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u), a.z, a.w, asuint(hs));
+                    o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u) | (pc << 24u), a.z, a.w, asuint(hs));
                     clumps[bucket * CAPACITY + slot_i] = o;
                 }
             }
@@ -377,7 +430,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         len = S.shape.x * hs * (0.5 + 0.7 * r4);
         w = S.shape.z * (0.75 + 0.5 * r6);
         lean0 = lerp(S.lean.x, S.lean.y, r5);
-        bool cured = r7 < S.cured.w;
+        float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 0.6; // cured vs green patches
+        bool cured = r7 < saturate(S.cured.w + cure_bias);
         refl = cured ? S.cured.rgb : S.green.rgb;
         refl *= 0.8 + 0.4 * r8;
         trans = cured ? 0.35 : S.green.w;
@@ -619,19 +673,14 @@ float4 canopy_fs(FsIn i) : SV_Target
     float hv = lerp(0.45, 0.75, saturate(tan_v / 4.0));
     float3 ea = fr.basis_e.xyz, no = fr.basis_n.xyz;
 
-    // Clump-scale patchiness of the residual canopy (0.5 to 25 m), prefiltered by footprint:
-    // octaves under 2 px fade to their mean, so far pixels keep the near mean density.
-    float patch = 0.0;
+    // Clump-scale patchiness of the residual canopy: the placement's own patch field (same
+    // integer hashes, float bilinear), prefiltered by footprint so far pixels keep the mean.
+    float patch;
     {
-        float foot0 = d / fr.anchor_rel.w;
-        float pa = 0.5, pf = 1.0 / 25.0;
-        for (uint o = 0u; o < 6u; o++)
-        {
-            float keep = saturate((1.0 / pf / foot0 - 2.0) / 2.0);
-            patch += pa * keep * vnoise(loc.xy * pf + float2(float(o) * 5.3, 1.7));
-            pf *= 2.2;
-            pa *= 0.75;
-        }
+        float2 fl = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+        float foot_u = max(d / fr.anchor_rel.w * length(fr.l2f.xy), 1e-3); // finest units per px
+        float pd = patch_f(fl, foot_u, 0x7a11u);
+        patch = (90.0 + pd * 333.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
     }
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
@@ -643,22 +692,31 @@ float4 canopy_fs(FsIn i) : SV_Target
         // Boolean model: residual clumps (1 - b) of density lambda, projected area of a
         // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
         // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
-        float lam = P.ground.w * (1.0 - b) * max(1.0 + 0.8 * patch, 0.1);
+        float lam = P.ground.w * (1.0 - b) * (1.0 + patch);
         float r = P.geom.x, hh = P.geom.y;
         float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
         float cq = 1.0 - exp(-lam * A);
         float3 m = float3(0.0, 0.0, 0.0);
         float lean = P.geom.w;
-        for (uint k = 0u; k < 8u; k++)
+        // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
+        // the cylinder's silhouette width for round ones), so a leaf turning edge-on fades
+        // out continuously. v1-v9 flipped flat leaves to face the eye at equal weight: with
+        // 8 azimuths the front/back switch drew straight seams on the ground (100 m view).
+        float wsum = 0.0;
+        for (uint k = 0u; k < 16u; k++)
         {
-            float phi = (float(k) + 0.5) * (2.0 * PI / 8.0);
+            float phi = (float(k) + 0.5) * (2.0 * PI / 16.0);
             float3 dir = ea * cos(phi) + no * sin(phi);
             float3 tg = gn * cos(lean) + dir * sin(lean);
             float3 side = normalize(cross(up, dir));
             float3 nn = normalize(cross(tg, side));
-            m += leaf_shade(nn, tg, v, P.canopy.rgb, P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), (k & 1u) == 1u && P.t24.y != 0u);
+            bool round = (k & 1u) == 1u && P.t24.y != 0u;
+            float tv = dot(tg, v);
+            float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
+            m += wk * leaf_shade(nn, tg, v, P.canopy.rgb, P.geom.z, tuft_vis_sun(hv), tuft_vis_sky(hv), round);
+            wsum += wk;
         }
-        canopy_lit += wq * cq * m / 8.0;
+        canopy_lit += wq * cq * m / max(wsum, 1e-4);
         cover += wq * cq;
         ground += wq * P.ground.rgb;
     }
@@ -701,6 +759,17 @@ float4 canopy_fs(FsIn i) : SV_Target
     // ground under residual clumps sits in their shade near the bases: Boolean sun gap
     float3 ground_lit = gcol * (fr.sun_w.rgb * max(dot(gn, L), 0.0) + fr.sky_w.rgb * (0.6 + 0.4 * dot(gn, up)));
     float3 c = ground_lit * (1.0 - cover) + canopy_lit;
+    // debug views (STW_GRASS_DEBUG=N): 1 profiles, 2 grass share, 3 cover, 4 normal (ENU),
+    // 5 interspace ground only, 6 canopy only
+    float dm = fr.debug.x;
+    if (dm > 1.5)
+    {
+        float3 o = dm < 2.5 ? float3(grass_share, grass_share, grass_share)
+                 : dm < 3.5 ? float3(cover, cover, cover)
+                 : dm < 4.5 ? to_local(gn) * 0.5 + 0.5
+                 : dm < 5.5 ? ground_lit : canopy_lit;
+        return float4(o, 1.0);
+    }
     if (fr.debug.x > 0.5)
         c = (sh.x * float3(0.6, 0.6, 0.2) + sh.y * float3(0.1, 0.6, 0.2) + sh.z * float3(0.7, 0.7, 0.7) + sh.w * float3(0.6, 0.3, 0.1)) / grass_share;
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own

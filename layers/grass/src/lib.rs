@@ -154,6 +154,8 @@ struct Shared {
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
+    /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
+    debug_mode: f32,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
     profiles: wgpu::Buffer,
@@ -245,6 +247,7 @@ impl Grass {
             eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
+            debug_mode: 0.0,
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -257,8 +260,9 @@ impl Grass {
             comm_profile,
             stats: GrassStats::default(),
         }));
-        if std::env::var_os("STW_GRASS_DEBUG").is_some() {
+        if let Some(v) = std::env::var_os("STW_GRASS_DEBUG") {
             shared.borrow_mut().opts.debug_profiles = true;
+            shared.borrow_mut().debug_mode = v.to_str().and_then(|s| s.parse().ok()).unwrap_or(1.0);
         }
         let g = Self { shared, module };
         graph.add_pass(Box::new(PlacePass::new(gpu, &g)));
@@ -348,7 +352,7 @@ impl Grass {
             // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
             // wind layer exists), gust amplitude 0.12 rad.
             wind: [0.6, -0.8, 0.12, 0.0],
-            debug: [s.opts.debug_profiles as u32 as f32, 0.0, 0.0, 0.0],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, 0.0, 0.0, 0.0],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
