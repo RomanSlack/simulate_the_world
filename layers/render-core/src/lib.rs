@@ -8,6 +8,7 @@
 //!   reference rasterizer the bench checks it against.
 //! - [`cull`]: GPU frustum and two-pass Hi-Z occlusion culling in front of the
 //!   visibility buffer.
+//! - [`taau`]: `render.taau`, temporal anti-aliasing with camera-motion reprojection.
 //!
 //! Spec and contract: `layers/render-core/README.md`.
 
@@ -18,6 +19,7 @@ mod timer;
 pub mod cull;
 pub mod ladder;
 pub mod scene;
+pub mod taau;
 pub mod testing;
 pub mod vis;
 
@@ -43,4 +45,6 @@ pub mod spirv {
     pub const LADDER_FAULT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ladder_fault.spv"));
     /// `cull_main` / `hzb_build` / `cull_post`: GPU culling (render-core-0005).
     pub const CULL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cull.spv"));
+    /// `fs_vs` / `taa_fs`: `render.taau` (render-core-0012).
+    pub const TAAU: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/taau.spv"));
 }

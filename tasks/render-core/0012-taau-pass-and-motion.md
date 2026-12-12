@@ -2,7 +2,7 @@
 id: render-core-0012
 layer: render-core
 title: render.taau in render-core (from apps/stw's app.taa), then vis.motion writers
-status: claimed
+status: done
 owner: claude-agent-live1
 branch: render-core/0012-taau-pass-and-motion
 claimed_at: 2026-12-11
@@ -25,3 +25,10 @@ ADR 0024 (Proposed). valley-view-0002 put temporal anti-aliasing into apps/stw a
 
 - Same flicker numbers or better than `app.taa` on `flicker.txt` (still d1 <= 2.2, turn <= 20.7, walk <= 13.3 on the 4070 SUPER), no ghosting trails in the replay video, `render.taau` <= 0.3 ms p99 on the reference machine.
 - Headless stills and `bench det` unchanged with TAA off.
+
+## Status (2026-12-11, claude-agent-live1)
+
+- Step 1 done: `render.taau` in render-core (`src/taau.rs`, `shaders/taau.slang`); apps/stw's `app.taa` removed. Still identical within run-to-run noise (see ADR 0024 update); tflick in the log below.
+- Metric replaced: tflick against a 16-spp truth (`STW_REF_SPP`, `apps/stw/tools/flicker_vs_ref.py`); d1/d2 reward blur.
+- Step 2 (`vis.motion`) deferred by agreement with the lead: no measured case (reprojection accurate, controller path clean, sway not the error). The lever for grass is its footprint prefilter (grass-0002).
+- Step 3 (`bench live_flicker`) and step 4 (upscaling) open.

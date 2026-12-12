@@ -31,14 +31,20 @@ const COARSEST: u8 = 9;
 const OUT_PAGES: u32 = 96;
 /// Data pages resident for the generator (9.2 KB each); the pool is cleared when full.
 const DATA_SLOTS: u32 = 6_144;
-/// Data pages uploaded per frame at most.
-const MAX_UPLOADS: usize = 96;
+/// Data pages uploaded per frame at most (96 cost 2.0 to 2.4 ms of CPU at startup on the
+/// L40S and 59 about 1.6 ms, lighting-gi-0011; 48 keeps a frame well under 2 ms).
+const MAX_UPLOADS: usize = 48;
 /// Near-terrain march (lighting-gi-0010): screen grid of CPU rays that find the visible
-/// ground, how often it is recast (frames), and the march's parameters as `lighting.sun`
+/// ground, cast NEAR_RAYS_PER_FRAME per frame (lighting-gi-0011: the whole 32 x 20 grid in
+/// one frame took 45 ms on the L40S and hitched turns, and a ray to the 80 km limit about
+/// 0.4 ms; now a 24 x 15 grid to NEAR_RAY_MAX_M, a full plan in 360 / 4 = 90 frames,
+/// replacing the previous one when complete), and the march's parameters as `lighting.sun`
 /// uses them (`SunParams` defaults: 4 levels below the page level, cell >= 1 footprint,
 /// range 4.4 page texels).
-const NEAR_GRID: (u32, u32) = (32, 20);
-const NEAR_RECAST_FRAMES: u64 = 15;
+const NEAR_GRID: (u32, u32) = (24, 15);
+const NEAR_RAYS_PER_FRAME: u32 = 4;
+/// Plan rays stop here: farther ground is covered by the horizon pages' own levels.
+const NEAR_RAY_MAX_M: f64 = 40_000.0;
 const NEAR_MAX_LEVELS: u8 = 4;
 const NEAR_FOOTPRINT: f64 = 1.0;
 const NEAR_RANGE_TEXELS: f64 = 4.4;
@@ -88,9 +94,11 @@ pub struct HorizonFeed {
     job: Option<HzJob>,
     frame: u64,
     pub stats: HorizonStats,
-    /// Data pages the near-terrain march wants (nearest first) and when they were planned.
+    /// Data pages the near-terrain march wants (nearest first), from the last complete plan.
     near: Vec<PageId>,
-    near_frame: u64,
+    /// The plan in progress: next grid ray and the hits so far (distance, page).
+    near_next: u32,
+    near_hits: Vec<(f64, PageId)>,
 }
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
@@ -105,7 +113,8 @@ impl HorizonFeed {
             frame: 0,
             stats: HorizonStats::default(),
             near: Vec::new(),
-            near_frame: 0,
+            near_next: 0,
+            near_hits: Vec::new(),
         }))
     }
 
@@ -160,12 +169,22 @@ impl HorizonFeed {
                 st.generated = 1;
             }
         }
-        // Near-terrain data pages (lighting-gi-0010): replanned every NEAR_RECAST_FRAMES,
-        // uploaded with what is left of this frame's budget.
+        // Near-terrain data pages (lighting-gi-0010): a fixed number of plan rays per frame
+        // (deterministic in frames, so headless runs repeat), the plan swapped in when its
+        // grid is done; uploaded with what is left of this frame's budget.
         if let Some(v) = view {
-            if self.near.is_empty() || frame >= self.near_frame + NEAR_RECAST_FRAMES {
-                self.near = plan_near(&src, store, camera, v, &wanted);
-                self.near_frame = frame;
+            let total = NEAR_GRID.0 * NEAR_GRID.1;
+            let end = (self.near_next + NEAR_RAYS_PER_FRAME).min(total);
+            for r in self.near_next..end {
+                near_ray(&src, store, camera, v, &wanted, r, &mut self.near_hits);
+            }
+            self.near_next = end;
+            if end == total {
+                let mut hits = std::mem::take(&mut self.near_hits);
+                hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut seen = std::collections::HashSet::new();
+                self.near = hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect();
+                self.near_next = 0;
             }
             let missing: Vec<PageId> = self.near.iter().copied().filter(|p| !self.hz.has(*p)).collect();
             let budget = MAX_UPLOADS.saturating_sub(st.uploads as usize);
@@ -204,63 +223,57 @@ impl HorizonFeed {
 /// Data pages for the near-terrain march: CPU rays on a screen grid find the visible
 /// ground; at each hit, the finest data level whose cell is at least NEAR_FOOTPRINT
 /// pixel footprints (at most NEAR_MAX_LEVELS below the clipmap page level there), and the
-/// pages under the march from the hit toward the sun out to the page's r_h. Nearest first.
-fn plan_near(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted: &[PageId]) -> Vec<PageId> {
+/// pages under the march from the hit toward the sun out to the page's r_h. This casts grid
+/// ray `r` (row-major over NEAR_GRID) and appends its (distance, page) hits.
+fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted: &[PageId], r: u32, hits: &mut Vec<(f64, PageId)>) {
     let unproject = |x: f64, y: f64, z: f64| {
         let p = v.inv_view_proj * DVec4::new(x, y, z, 1.0);
         p.truncate() / p.w
     };
     let face_m = std::f64::consts::FRAC_PI_2 * WGS84.a;
-    let mut hits: Vec<(f64, PageId)> = Vec::new();
     let (gw, gh) = NEAR_GRID;
-    for gy in 0..gh {
-        for gx in 0..gw {
-            let x = (gx as f64 + 0.5) / gw as f64 * 2.0 - 1.0;
-            let y = (gy as f64 + 0.5) / gh as f64 * 2.0 - 1.0;
-            let (a, b) = (unproject(x, y, 1.0), unproject(x, y, 1e-7));
-            let dir = (b - a).normalize();
-            let Some(t) = cast(src, camera + a, dir) else { continue };
-            let hit = camera + a + dir * t;
-            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(hit);
-            let n = stw_planet_shape::normal_from_geodetic(lat, lon);
-            let (key, _) = normal_to_key(n, 32);
-            let (i, j) = (key.i as u64, key.j as u64);
-            // clipmap page level covering the hit (finest first, as the shader picks)
-            let Some(lh) = wanted.iter().find(|p| p.face == key.face && (i >> (38 - p.level)) as u32 == p.pi && (j >> (38 - p.level)) as u32 == p.pj).map(|p| p.level)
-            else {
-                continue;
-            };
-            let cell_h = face_m / (1u64 << lh) as f64;
-            let foot = (t * v.px_angle).max(1e-3);
-            let nlev = ((cell_h / (NEAR_FOOTPRINT * foot)).log2().floor().max(0.0) as u8).min(NEAR_MAX_LEVELS);
-            let Some(k) = store.deepest(key.face, i, j, lh + nlev) else { continue };
-            if k.level < lh {
-                continue;
-            }
-            // march footprint toward the sun: page keys every half page out to r_h
-            let enu = enu_basis(n);
-            let up = enu.z_axis;
-            let sh = (v.sun - up * v.sun.dot(up)).normalize_or_zero();
-            let page_m = face_m / (1u64 << (k.level - 6)) as f64;
-            let range = NEAR_RANGE_TEXELS * cell_h;
-            let steps = (range / (0.5 * page_m)).ceil() as u32 + 1;
-            for s in 0..=steps {
-                let q = hit + sh * (range * s as f64 / steps as f64);
-                let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(q);
-                let (kq, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
-                let pk = PageStore::key_at(k.level, kq.face, kq.i as u64, kq.j as u64);
-                if store.get(pk).is_some() {
-                    hits.push((t, PageId { level: pk.level, face: pk.face, pi: pk.pi, pj: pk.pj }));
-                }
-            }
+    let (gx, gy) = (r % gw, r / gw);
+    let x = (gx as f64 + 0.5) / gw as f64 * 2.0 - 1.0;
+    let y = (gy as f64 + 0.5) / gh as f64 * 2.0 - 1.0;
+    let (a, b) = (unproject(x, y, 1.0), unproject(x, y, 1e-7));
+    let dir = (b - a).normalize();
+    let Some(t) = cast(src, camera + a, dir) else { return };
+    let hit = camera + a + dir * t;
+    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(hit);
+    let n = stw_planet_shape::normal_from_geodetic(lat, lon);
+    let (key, _) = normal_to_key(n, 32);
+    let (i, j) = (key.i as u64, key.j as u64);
+    // clipmap page level covering the hit (finest first, as the shader picks)
+    let Some(lh) = wanted.iter().find(|p| p.face == key.face && (i >> (38 - p.level)) as u32 == p.pi && (j >> (38 - p.level)) as u32 == p.pj).map(|p| p.level)
+    else {
+        return;
+    };
+    let cell_h = face_m / (1u64 << lh) as f64;
+    let foot = (t * v.px_angle).max(1e-3);
+    let nlev = ((cell_h / (NEAR_FOOTPRINT * foot)).log2().floor().max(0.0) as u8).min(NEAR_MAX_LEVELS);
+    let Some(k) = store.deepest(key.face, i, j, lh + nlev) else { return };
+    if k.level < lh {
+        return;
+    }
+    // march footprint toward the sun: page keys every half page out to r_h
+    let enu = enu_basis(n);
+    let up = enu.z_axis;
+    let sh = (v.sun - up * v.sun.dot(up)).normalize_or_zero();
+    let page_m = face_m / (1u64 << (k.level - 6)) as f64;
+    let range = NEAR_RANGE_TEXELS * cell_h;
+    let steps = (range / (0.5 * page_m)).ceil() as u32 + 1;
+    for s in 0..=steps {
+        let q = hit + sh * (range * s as f64 / steps as f64);
+        let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(q);
+        let (kq, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
+        let pk = PageStore::key_at(k.level, kq.face, kq.i as u64, kq.j as u64);
+        if store.get(pk).is_some() {
+            hits.push((t, PageId { level: pk.level, face: pk.face, pi: pk.pi, pj: pk.pj }));
         }
     }
-    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut seen = std::collections::HashSet::new();
-    hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect()
 }
 
-/// Distance along a ray to the level-NEAR_RAY_LEVEL data surface (none within 80 km).
+/// Distance along a ray to the level-NEAR_RAY_LEVEL data surface (none within NEAR_RAY_MAX_M).
 fn cast(src: &Pages, o: DVec3, dir: DVec3) -> Option<f64> {
     let above = |t: f64| {
         let p = o + dir * t;
@@ -270,7 +283,7 @@ fn cast(src: &Pages, o: DVec3, dir: DVec3) -> Option<f64> {
         h - surface_height(src, k.face, NEAR_RAY_LEVEL, k.i as f64 / s, k.j as f64 / s)
     };
     let (mut t0, mut t) = (0.0, 5.0);
-    while t < 80_000.0 {
+    while t < NEAR_RAY_MAX_M {
         if above(t) < 0.0 {
             for _ in 0..12 {
                 let m = 0.5 * (t0 + t);
@@ -279,7 +292,7 @@ fn cast(src: &Pages, o: DVec3, dir: DVec3) -> Option<f64> {
             return Some(t);
         }
         t0 = t;
-        t += (0.03 * t).max(20.0);
+        t += (0.05 * t).max(20.0);
     }
     None
 }

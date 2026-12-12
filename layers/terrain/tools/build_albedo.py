@@ -739,11 +739,12 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--field", default="v1", help="ecology community field version (v1 built terrain-0011/0016)")
     ap.add_argument("--hls", action="store_true", help="terrain-0017: June HLS 30 m in the AOI (hls_fetch.py)")
+    ap.add_argument("--topo", action="store_true", help="terrain-0022: the topographically corrected HLS composite (hls_topo.py)")
     a = ap.parse_args()
     global SRC, FIELD, HLS
     FIELD = STW / f"derived/ecology/field/{a.field}/S18.pages"
     if a.hls:
-        HLS = STW / "derived/terrain/albedo/hls-june/composite.npz"
+        HLS = STW / "derived/terrain/albedo/hls-june" / ("composite_topo.npz" if a.topo else "composite.npz")
     sub, vname, doys = SEASONS[a.season]
     SRC = STW / "derived/terrain/albedo" / sub
     out = Path(a.out or STW / "derived/terrain/albedo" / vname)
@@ -809,10 +810,14 @@ def main():
         "season": a.season, "window_doy": [doys[0] - 8, doys[-1] + 8], "centre_doy": sum(doys) / len(doys),
         "sample": "cell centre; u16 r, g, b, alpha (x 65535); rgb linear albedo at 630/550/445 nm (MODIS bands 1, 4, 3), not premultiplied; alpha = land coverage",
         "source": "MODIS MCD43A4 v6.1 NBAR (Planetary Computer modis-43A4-061), ecology-0005 community field, NLCD 2021"
-                  + (", HLS v2.0 S30/L30 June 30 m (hls2-s30, hls2-l30)" if HLS else ""), "field": a.field,
+                  + (", HLS v2.0 S30/L30 June 30 m (hls2-s30, hls2-l30)" if HLS else "")
+                  + (", topographic C-correction per community (hls_topo.py, lidar v4)" if a.hls and a.topo else ""), "field": a.field,
         "levels": files, "region_box": REGION_BOX, "metrics": metrics,
         "build_seconds": round(time.time() - t0, 1),
     }
+    if HLS is not None and HLS.name == "composite_topo.npz":
+        t = json.loads((HLS.parent / "topo.json").read_text())
+        index["metrics"]["topographic_correction"] = {k: t.get(k, t.get(k + "_2023")) for k in ("method", "C", "heldout_abs_corr_red_weighted", "heldout_2023", "olympus_barren_red")}
     (out / "index.json").write_text(json.dumps(index, indent=1))
     print(f"done in {time.time() - t0:.0f} s -> {out}", flush=True)
 
