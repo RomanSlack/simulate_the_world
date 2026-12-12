@@ -20,8 +20,13 @@
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
-//! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
-//! Shift runs, mouse look, V toggles walk and flight); headless it renders that still view.
+//! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking: WASD jog
+//! 3.5 m/s, Shift sprint 6.5, Ctrl walk 1.4, Space jump, click to capture the mouse (Esc
+//! frees it, Esc twice quits), F flies (wheel sets the speed, Shift x5, Space/E up, C/Q
+//! down, B speed grows with height). Headless it renders that still view.
+//!     [--input-script FILE] [--pace HZ] [--record-width PX] [--taa on|off] [--sens DEG]
+//! `--input-script` replays keys and mouse (src/script.rs) in the window, or with
+//! `--headless` offscreen through the same live paths (valley-view-0002).
 //! ```
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
@@ -40,7 +45,7 @@ use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 use camera::{Controller, Mode};
 use engine::{Engine, EngineDesc, FrameInfo, group_budget};
@@ -120,6 +125,8 @@ struct Args {
     pace_hz: f64,
     /// Temporal anti-aliasing (`--taa on|off`; default on in the live Valley View profile).
     taa: Option<bool>,
+    /// Mouse look, degrees per raw mouse count (`--sens`).
+    sens: f64,
 }
 
 impl Args {
@@ -238,6 +245,7 @@ fn parse_args() -> Args {
         input_script: val("--input-script").map(PathBuf::from),
         record_width: val("--record-width").map_or(960, |s| s.parse().unwrap()),
         pace_hz: val("--pace").map_or(60.0, |s| s.parse().unwrap()),
+        sens: val("--sens").map_or(camera::MOUSE_DEG_PER_COUNT, |s| s.parse().expect("--sens degrees per count")),
         taa: val("--taa").map(|s| match s.as_str() {
             "on" => true,
             "off" => false,
@@ -317,6 +325,10 @@ struct Run {
     dt_zero: bool,
     /// Mouse look active (button held).
     look: bool,
+    /// Mouse captured (left click; Esc frees it). The window grabs and hides the cursor.
+    captured: bool,
+    /// Last Esc that did not quit (a second one within 2 s quits).
+    esc_at: Option<Instant>,
     /// `--input-script`: replayed instead of the keyboard and mouse, from the first frame.
     script: Option<script::Script>,
     t0: Option<Instant>,
@@ -451,6 +463,7 @@ impl Run {
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
         ctl.realtime = args.live() && !args.frame_locked;
+        ctl.sens = args.sens;
         if args.fly || (args.stand.is_some() && args.live()) {
             ctl.next(0.0, &surface);
             ctl.toggle_mode();
@@ -496,6 +509,8 @@ impl Run {
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
             look: false,
+            captured: false,
+            esc_at: None,
             script,
             t0: None,
             t_last: 0.0,
@@ -588,7 +603,7 @@ impl Run {
         let s = &self.engine.stats;
         let i = &self.last_info;
         let fps = 1e3 / s.frame_ms.mean();
-        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE (RENDER-CORE-0010)   TAB FLY/PLAYBACK  H HUD  SPACE PAUSE  T/G TIME  L LEVELS  ESC QUIT");
+        h.line(Tone::Cyan, "SIMULATE THE WORLD - DIVE (RENDER-CORE-0010)   TAB FLY/PLAYBACK  H HUD  P PAUSE  T/G TIME  L LEVELS  ESC ESC QUIT");
         h.line(
             Tone::White,
             &format!(
@@ -620,8 +635,22 @@ impl Run {
                 )
             }
             Mode::Fly => {
-                let k = self.ctl.fly.as_ref().map_or(0.0, |f| f.speed.k());
-                format!("FLY  WASD MOVE  E/Q UP/DOWN  RIGHT-DRAG LOOK  WHEEL SPEED  K {k:.3}/S")
+                let esc = if self.esc_at.is_some_and(|t| t.elapsed().as_secs_f64() < 2.0) { "   ESC AGAIN TO QUIT" } else { "" };
+                let look = if self.captured { "MOUSE LOOK (ESC FREES)" } else { "CLICK TO LOOK" };
+                match self.ctl.walk {
+                    Some(_) => format!(
+                        "WALK {:.1} M/S  WASD  SHIFT SPRINT {:.1}  CTRL WALK {:.1}  SPACE JUMP  F FLY  {look}{esc}",
+                        self.ctl.body.vel.length(),
+                        camera::SPRINT_M_S,
+                        camera::WALK_M_S
+                    ),
+                    None => format!(
+                        "FLY {} (SET {}{})  WASD  SPACE/E UP  C/Q DOWN  WHEEL SPEED  SHIFT X5  CTRL X0.2  B HEIGHT-SPEED  F WALK  {look}{esc}",
+                        fmt_speed(self.ctl.body.vel.length()),
+                        fmt_speed(self.ctl.fly_speed),
+                        if self.ctl.fly_auto { ", AUTO" } else { "" }
+                    ),
+                }
             }
         };
         h.line(Tone::White, &mode);
@@ -757,8 +786,13 @@ impl Run {
         }
     }
 
-    fn mouse_button(&mut self, _right: bool, down: bool) {
-        self.look = down;
+    /// Left click captures the mouse (look without holding a button, as in games); the
+    /// right button looks while held.
+    fn mouse_button(&mut self, right: bool, down: bool) {
+        if !right && down {
+            self.captured = true;
+        }
+        self.look = self.captured || (right && down);
     }
 
     fn mouse_motion(&mut self, dx: f64, dy: f64) {
@@ -777,7 +811,7 @@ impl Run {
         self.t_last = t;
         let Some(sc) = self.script.as_mut() else { return true };
         let due = sc.due(t);
-        let (dx, dy) = sc.mouse(dt, camera::MOUSE_DEG_PER_COUNT);
+        let (dx, dy) = sc.mouse(dt, self.ctl.sens);
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
@@ -797,6 +831,7 @@ impl Run {
     }
 
     fn key(&mut self, code: KeyCode, down: bool) -> bool {
+        let fly = self.ctl.mode == Mode::Fly;
         let h = &mut self.ctl.held;
         match code {
             KeyCode::KeyW => h.forward = down,
@@ -804,23 +839,38 @@ impl Run {
             KeyCode::KeyA => h.left = down,
             KeyCode::KeyD => h.right = down,
             KeyCode::KeyE => h.up = down,
-            KeyCode::KeyQ => h.down = down,
+            KeyCode::KeyQ | KeyCode::KeyC => h.down = down,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => h.run = down,
+            KeyCode::ControlLeft | KeyCode::ControlRight => h.slow = down,
+            KeyCode::Space if fly => h.jump = down,
             KeyCode::ArrowLeft => h.turn_left = down,
             KeyCode::ArrowRight => h.turn_right = down,
             KeyCode::ArrowUp => h.turn_up = down,
             KeyCode::ArrowDown => h.turn_down = down,
             _ if !down => {}
-            KeyCode::Escape => return false,
-            KeyCode::Tab => self.ctl.toggle_mode(),
-            KeyCode::KeyV => {
+            // Esc frees a captured mouse; quitting takes a second Esc within 2 s (players
+            // press Esc to get the mouse back, valley-view-0002).
+            KeyCode::Escape => {
+                if self.captured {
+                    self.captured = false;
+                    self.look = false;
+                } else if self.esc_at.is_some_and(|t| t.elapsed().as_secs_f64() < 2.0) {
+                    return false;
+                } else {
+                    self.esc_at = Some(Instant::now());
+                }
+            }
+            // A standpoint has no path to play back (Tab used to freeze the view there).
+            KeyCode::Tab if self.args.stand.is_none() => self.ctl.toggle_mode(),
+            KeyCode::KeyV | KeyCode::KeyF => {
                 self.ctl.walk = match self.ctl.walk {
                     Some(_) => None,
                     None => Some(self.args.eye_m),
                 }
             }
+            KeyCode::KeyB => self.ctl.fly_auto = !self.ctl.fly_auto,
             KeyCode::KeyH => self.engine.overlay_on.set(!self.engine.overlay_on.get()),
-            KeyCode::Space => self.ctl.paused = !self.ctl.paused,
+            KeyCode::Space | KeyCode::KeyP => self.ctl.paused = !self.ctl.paused,
             KeyCode::KeyT => self.engine.shift_minutes(30),
             KeyCode::KeyG => self.engine.shift_minutes(-30),
             KeyCode::KeyL => self.engine.debug_levels = !self.engine.debug_levels,
@@ -851,9 +901,26 @@ struct Windowed {
     run: Run,
     /// `--record` in the window: the presented images as a screen recording.
     rec: Option<record::Recorder>,
+    /// Cursor grabbed and hidden (follows `run.captured`).
+    grabbed: bool,
 }
 
 impl Windowed {
+    /// Grabs and hides the cursor while the mouse is captured (X11 offers Confined, Wayland
+    /// Locked); raw device motion keeps arriving either way.
+    fn sync_cursor(&mut self) {
+        if self.run.captured == self.grabbed {
+            return;
+        }
+        self.grabbed = self.run.captured;
+        if self.grabbed {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::Confined).or_else(|_| self.window.set_cursor_grab(CursorGrabMode::Locked));
+        } else {
+            let _ = self.window.set_cursor_grab(CursorGrabMode::None);
+        }
+        self.window.set_cursor_visible(!self.grabbed);
+    }
+
     fn finish(&mut self) {
         self.run.finish(&self.gpu);
         if let Some(r) = self.rec.as_mut() {
@@ -910,7 +977,7 @@ impl ApplicationHandler for App {
         let run = Run::new(&gpu, args, surface.config.format);
         el.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
-        self.state = Some(Windowed { window, gpu, surface, run, rec });
+        self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false });
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
@@ -943,9 +1010,17 @@ impl ApplicationHandler for App {
                     s.finish();
                     el.exit();
                 }
+                s.sync_cursor();
             }
             WindowEvent::MouseInput { state, button: b @ (MouseButton::Right | MouseButton::Left), .. } if !scripted => {
                 s.run.mouse_button(b == MouseButton::Right, state == ElementState::Pressed);
+                s.sync_cursor();
+            }
+            WindowEvent::Focused(false) if !scripted => {
+                s.run.captured = false;
+                s.run.look = false;
+                s.run.ctl.held = camera::Held::default();
+                s.sync_cursor();
             }
             WindowEvent::MouseWheel { delta, .. } if !scripted => {
                 let steps = match delta {
