@@ -608,10 +608,25 @@ impl Engine {
         let forest = if let Some(field) = forest_field {
             // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
             let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
-            let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near);
-            if let Some(c) = terrain.albedo.as_ref().and_then(|a| a.index["centre_doy"].as_f64()) {
-                s.albedo_centre_doy = c as f32;
-            }
+            // Per-community June statistics (terrain-0017's albedo index) set the woody cover
+            // (trees-conifer-0018); absent (fall set, no table) the ecology cover table does.
+            let idx = terrain.albedo.as_ref().map(|a| &a.index);
+            let centre_doy = idx.and_then(|i| i["centre_doy"].as_f64()).unwrap_or(274.0) as f32;
+            let june: Vec<stw_trees_conifer_stand::JuneCommunity> = idx
+                .and_then(|i| i["metrics"]["community_june_hls"].as_array())
+                .map(|rows| {
+                    rows.iter()
+                        .filter_map(|r| {
+                            Some(stw_trees_conifer_stand::JuneCommunity {
+                                id: r["id"].as_u64()? as u16,
+                                ndvi_p50: r["ndvi_p10_p50_p90"][1].as_f64()? as f32,
+                                median_rgb: [r["median_rgb"][0].as_f64()? as f32, r["median_rgb"][1].as_f64()? as f32, r["median_rgb"][2].as_f64()? as f32],
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near, &june, centre_doy);
             graph.set_timing_group(stw_trees_conifer_stand::PASS_NAME, "trees_conifer_stand");
             Some(s)
         } else {

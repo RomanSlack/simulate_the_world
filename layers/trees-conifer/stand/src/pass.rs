@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, solar_declination, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, unmix_cover, reference_gap, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -106,9 +106,10 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
 }
 
 /// Per community id: (r, b, hc, woody cover), (crown reflectance rgb, near flag),
-/// (crown transmittance rgb, 0).
-/// `near_drawn(name)`: another layer draws this community's trees as instances nearby.
-pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
+/// (crown transmittance rgb, 0). Woody cover is unmixed from the June table where it has the
+/// community ([`unmix_cover`], trees-conifer-0018), the ecology cover table otherwise.
+/// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
+pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Vec<[f32; 4]> {
     let comms = stw_ecology::table::communities();
     let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
     let table = stw_ecology::table::cover_table();
@@ -118,8 +119,18 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
             continue;
         }
         let (f, thicket) = form_of(&c.name);
-        let cov = table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket));
         let rho = crown_reflectance(&f);
+        let cov = match june.iter().find(|j| j.id == c.id) {
+            Some(j) => {
+                let cov = unmix_cover(j.median_rgb, rho, &f, centre_doy);
+                let (gap, clamped) = reference_gap(j.median_rgb, cov, &f, TABLE_LAT_DEG.to_radians(), centre_doy);
+                if cov > 0.0 && (clamped || !gap_plausible(gap)) {
+                    eprintln!("trees-conifer stand: WARNING community {} ({}) cover {cov:.2}: gap reflectance {gap:?} outside {GAP_RANGE:?}", c.id, c.name);
+                }
+                cov
+            }
+            None => table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)),
+        };
         let i = c.id as usize * 3;
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
@@ -131,8 +142,10 @@ pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool) -> Vec<[f32; 4]> {
 
 impl Stand {
     /// Uploads the community field (state pages only are read; cover comes from the table) and
-    /// the forms table, imports `trees_conifer.stand` and adds the pass.
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool) -> Self {
+    /// the forms table, imports `trees_conifer.stand` and adds the pass. `june`: terrain's June
+    /// community table (empty: ecology cover), `centre_doy`: the albedo set's centre day.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, width: u32, height: u32, field: &CommunityField, near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Self {
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_conifer_stand", SPIRV);
         let pipeline = dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -149,7 +162,7 @@ impl Stand {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn)));
+        let forms = storage(gpu, "trees_conifer.stand.forms", bytemuck::cast_slice(&forms_table(near_drawn, june, centre_doy)));
         let g = GpuField::build(&CommunityField { state: field.state.clone(), cover: Default::default(), cover_table: field.cover_table.clone() });
         let eco = [&g.tables, &g.slots, &g.state, &g.cover, &g.cover_table]
             .iter()
@@ -177,7 +190,7 @@ impl Stand {
         let debug = [env("STW_STAND_DEBUG").unwrap_or(0.0), env("STW_STAND_CLUMP").unwrap_or(1.0), env("STW_STAND_CROWNS").unwrap_or(1.0)];
         let topo = env("STW_STAND_TOPO").unwrap_or(TOPO_INSOLATION);
         let edge = env("STW_STAND_EDGE").unwrap_or(EDGE_HALF_WIDTH);
-        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: 274.0, debug, topo, edge }
+        Stand { shared, octaves, crown_seed, near_drawn_fade: [2_800.0, 3_000.0], albedo_centre_doy: centre_doy, debug, topo, edge }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &StandFrameInput) {

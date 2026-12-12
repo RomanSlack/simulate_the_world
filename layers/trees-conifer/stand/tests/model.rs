@@ -130,7 +130,7 @@ fn forms_from_community_names() {
     assert_eq!(form_of("Rocky Mountain Gambel Oak-Mixed Montane Shrubland").0, OAK);
     assert!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland").1);
     // Every vegetated community of the table gets a form and a cover in [0, 1].
-    let t = pass::forms_table(&|_| false);
+    let t = pass::forms_table(&|_| false, &[], 274.0);
     assert!(t.chunks(3).all(|f| (0.0..=1.0).contains(&f[0][3])));
     assert!(t.chunks(3).filter(|f| f[0][3] > 0.3).count() >= 8);
 }
@@ -215,4 +215,56 @@ fn aspect_term_averages_to_zero_over_aspects() {
     let north = aspect_insolation(dir(30.0, 0.0), south, lat);
     assert!((north + 0.43).abs() < 0.01, "{north}");
     assert_eq!(aspect_insolation(UP, south, lat), 0.0);
+}
+
+/// June medians from terrain-0017's table (`$STW_DATA/derived/terrain/albedo/v3-june/index.json`,
+/// `metrics.community_june_hls`): Gambel oak shrubland (2), patchy oak (8), bigtooth maple (3),
+/// mesic mixed conifer (7).
+const JUNE_ROWS: [(&str, f32, [f32; 3]); 4] = [
+    ("Rocky Mountain Gambel Oak-Mixed Montane Shrubland", 0.35, [0.1203, 0.1031, 0.0622]),
+    ("Rocky Mountain Gambel Oak-Mixed Montane Shrubland-Patchy", 0.625, [0.0714, 0.0761, 0.0391]),
+    ("Rocky Mountain Bigtooth Maple Ravine Woodland", 0.783, [0.0390, 0.0600, 0.0260]),
+    ("Southern Rocky Mountain Mesic Montane Mixed Conifer Forest", 0.75, [0.0320, 0.0460, 0.0190]),
+];
+
+fn check_gap(name: &str, ndvi: f32, a: [f32; 3]) -> f32 {
+    let (f, _) = form_of(name);
+    let c = unmix_cover(a, crown_reflectance(&f), &f, 173.0);
+    let (gap, clamped) = reference_gap(a, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
+    eprintln!("{name}: ndvi {ndvi} cover {c:.2} (ndvi-linear {:.2}) gap {gap:?}", cover_from_ndvi(ndvi));
+    assert!(c == 0.0 || (!clamped && gap_plausible(gap)), "{name}: cover {c} leaves gap {gap:?} (clamped {clamped}) outside {GAP_RANGE:?}");
+    c
+}
+
+#[test]
+fn solved_gaps_stay_plausible_for_the_june_communities() {
+    let c: Vec<f32> = JUNE_ROWS.iter().map(|(n, v, a)| check_gap(n, *v, *a)).collect();
+    // Oak shrubland is open, patchy oak and maple denser; covers rank as NDVI does.
+    assert!(c[0] < 0.25 && c[1] > c[0] && c[2] > c[1], "{c:?}");
+    // The old cover with leaf-optics crowns made cream gaps on oak (gallery 1025).
+    let (f, _) = form_of(JUNE_ROWS[0].0);
+    let (gap, _) = reference_gap(JUNE_ROWS[0].2, 0.38, &f, TABLE_LAT_DEG.to_radians(), 173.0);
+    assert!(gap[0] > 0.18, "{gap:?}");
+}
+
+#[test]
+fn solved_gaps_stay_plausible_over_the_whole_june_table() {
+    let dir = std::env::var("STW_DATA").unwrap_or_else(|_| "/data/stw".into());
+    let path = format!("{dir}/derived/terrain/albedo/v3-june/index.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        eprintln!("SKIPPED: {path} missing (the fixed rows above still ran)");
+        return;
+    };
+    let idx: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut n = 0;
+    for r in idx["metrics"]["community_june_hls"].as_array().unwrap() {
+        let name = r["name"].as_str().unwrap();
+        if name == "water" {
+            continue;
+        }
+        let a = std::array::from_fn(|c| r["median_rgb"][c].as_f64().unwrap() as f32);
+        check_gap(name, r["ndvi_p10_p50_p90"][1].as_f64().unwrap() as f32, a);
+        n += 1;
+    }
+    assert!(n > 20);
 }
