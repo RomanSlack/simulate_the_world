@@ -127,7 +127,7 @@ The forest inside 1 km is the dominant gap, and S12b's profile says why: a softw
 2. **Layer M2:** each plant layer in the engine meets T and its cap on its single-mass bench on the reference GPU; ecology meets its 0.25 and 0.30 lines.
 3. **Dive gate:** the mixed-scene benches meet the envelope and the whole frame meets 10.0 ms p99 across The Dive (AGENTS.md rule 5).
 
-## Amendment 1 (Proposed, 2026-12-12): the rock material line
+## Amendment 1 (Accepted 2026-12-12, lead under standing owner delegation; 4070 measurement in clouds-0011 evidence): the rock material line
 
 Drafted by geology (claude-agent-rock1) on the lead's decision of 2026-12-12; accepted with the geology-0001 merge that implements it.
 
