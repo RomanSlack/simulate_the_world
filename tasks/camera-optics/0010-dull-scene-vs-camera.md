@@ -46,7 +46,7 @@ Method:
 | vv002 | 15.3 / 2.0 | 6.3 / 1.6 | 11.6 / 39.9 | 2.30 / 0.50 | 0.04 / 0.00 |
 | owner vs vv007 | 19.2 / 4.1 | 7.1 / 2.9 | 13.3 / 31.5 | 3.41 / 1.57 | 0.05 / 0.00 |
 
-The low contrast is already in scene radiance, so it is a scene gap and not a tone curve. Local contrast is 3 to 5x lower than the photos at every scale from 2 to 64 px. The valley views have no dark pixels at all, so the lifted black level is real, not flare: the ground is one uniform tan sheet without the city (roads, buildings, lawns, street trees, cars, cast shadows). Ground chroma is also wrong in kind, not too low:
+The low contrast is already in scene radiance, so it is a scene gap and not a tone curve. Local contrast is 3 to 5x lower than the photos at every scale from 2 to 64 px. The valley views have no dark pixels at all, so the lifted black level is real, not flare: the ground is one uniform tan sheet without the city (roads, buildings, lawns, street trees, cars, cast shadows). Caveat (lead): the valley-floor photos show today's city, but our world is Natural Present with no city, so their floor C* and contrast numbers are only partly valid as targets. The no-shade, uniform-yellow-sheet finding holds for natural grassland too (sagebrush, shrubs, tree shadows, moist green swales, grey sage); the lead routes it to grass and ecology. Ground chroma is also wrong in kind, not too low:
 - engine bare ground: C* 17 to 21, b* +16 to +20 (yellow);
 - photo bare ground: C* 3 to 11 (concrete, gravel);
 - photo vegetation: C* 19 to 26, against the engine's 12 to 18.
@@ -57,7 +57,7 @@ The low contrast is already in scene radiance, so it is a scene gap and not a to
 - **Shade:** photo b* +3 (green forest shade), engine b* -14 (blue). The shaded forest is lit mostly by sky, with too little green interreflection or canopy transmission.
 - **Exposure:** at the photo's EXIF, every region of the photo implies 4 to 5x less radiance than the engine. The factor is the same for sky, vegetation and rock, so it is not a polariser signature (a polariser darkens sky relative to ground; here the photo's veg/sky ratio is 0.54 vs the engine's 0.72). This EXIF is not usable as an absolute anchor.
 
-### Sky saturation (atmosphere or camera, not settled)
+### Sky saturation, first pass (superseded by "Sky: settled" below)
 
 | View | Sky b*, display (photo / engine) | Sky B/G, scene-linear (photo / engine) |
 |---|---|---|
@@ -85,3 +85,31 @@ A camera-side contrast or saturation boost would hide the scene gaps and stop ma
 2. **Rock exposure on Olympus (geology-0001):** rock L* 33 vs 63; it also moves the meter.
 3. **Forest shade colour (lighting-gi, trees-conifer):** b* -14 vs +3.
 4. **Sky B/G (atmosphere):** 1.46 to 1.89 vs 2.09 to 2.36, while the engine matches libRadtran at AOD 0.05. Check the day's AOD first.
+
+### Sky: settled, it is the cameras (follow-up, 2026-12-11)
+
+Tool: `tools/sky_color_lrt.py`. It runs libRadtran DISORT (16 streams, pseudospherical; setup from layers/atmosphere/tools/reference, ground albedo 0.15) at each view's place, time and view azimuth, in two variants: Rayleigh only, and OPAC continental clean at the day's AOD550. The day's AOD is from AERONET NEON_ONAQ daily L2 (`$STW_DATA/refs/valley-view/aeronet_NEON_ONAQ_daily_l2.csv`): 2016-06-20 0.039 (61 obs) and 2015-07-05 0.045 (30 obs). 2008 has no site, so vv014 uses the ONAQ June-July median for 2015 to 2025, 0.068 (p25 0.049, p75 0.098).
+
+The quantity compared is the sky's linear Rec.709 B/G relative to the light on a sunlit grey card, which both the engine's AWB and a camera's AWB neutralise. It is sampled by elevation in the middle 40% of the frame. Engine renders are at the same AOD (`--aod 0.039`). Results in `$STW_DATA/derived/camera-optics/sky_color_lrt/report.json`.
+
+| View, elevation | Rayleigh only | libRadtran, day AOD | Engine, same AOD | Photo (DoRF-linear) | Photo (sRGB-linear) |
+|---|---|---|---|---|---|
+| vv003 (H300) 10 deg | 2.01 | 1.82 | 1.73 | 2.01 | 2.15 |
+| vv003 15 deg | 2.18 | 1.98 | 1.87 | 2.23 | 2.56 |
+| vv010 (H300) 10 deg | 1.95 | 1.57 | 1.52 | 2.08 | 1.94 |
+| vv010 20 deg | 2.20 | 1.68 | 1.65 | 2.17 | 2.18 |
+| vv002 (H2) 15 deg | 2.13 | 2.00 | 1.95 (AOD 0.05) | 1.70 | 1.82 |
+| vv014 (D80) 20 deg | 2.23 | 2.04 | 2.11 (AOD 0.05) | 2.38 | 2.47 |
+
+- **Our sky against physics:** at the same AOD the engine is 2 to 6% below libRadtran in B/G at 10 to 25 deg, and R/G is 2 to 5% high. Near the horizon on the sunward side the gap is larger (vv010 at 6 deg: 1.23 vs 1.40, 12%). Some of this may be the engine's own grey-card light rather than the sky radiance: the AWB divides by the engine irradiance, not libRadtran's. That is small next to the photo gap.
+- **The photos against physics:**
+  - The two H300 photos (vv003, vv010) match a Rayleigh-only sky (no aerosol at all) within 4%, on a day when AERONET measured AOD 0.039 at ONAQ. ONAQ is a desert site, and the Salt Lake Valley is normally hazier than it, not cleaner.
+  - The D80 photo (vv014) is bluer than Rayleigh-only (2.38 vs 2.23), and its R/G of 0.34 is below Rayleigh's 0.47. No unpolarised clear sky can do that.
+  - The H2 photo (vv002) is 15% less blue than physics.
+  - The photo-vs-physics differences scatter by camera: -15% to +30% against the day's AOD.
+- **Verdict:** the 15 to 50% bluer sky comes from those cameras' colour rendering (and possibly a polariser on the D80 shot), not from our atmosphere. As measured in 0010, the camera population median does not boost blue (0.88x DoRF), so the engine should not copy these particular cameras.
+- **Hand-off to atmosphere (minor, not a fix request):** engine sky B/G is 2 to 6% below libRadtran at matched AOD, and 12% below at 6 deg elevation toward the sun (vv010). Worth a look at the aerosol forward peak and at whether the AWB grey-card light matches libRadtran's global irradiance. There is no evidence for lowering the AOD.
+- **Caveats:**
+  - The photos' white balance is assumed to neutralise the sunlit grey card. Their concrete and rock read near neutral (b* +2 to +4).
+  - A fixed daylight preset instead would change B/G by about 5 to 10%, not 30%.
+  - Photo poses other than vv014 are estimates, good to about 2 deg in elevation.
