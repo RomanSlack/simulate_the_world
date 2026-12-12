@@ -99,14 +99,14 @@ fn parse_args() -> Opts {
         fresh: !a.iter().any(|x| x == "--no-fresh"),
         path: val("--path"),
         standin: a.iter().any(|x| x == "--standin"),
-        flags: dive::Flags { clouds: a.iter().any(|x| x == "--clouds"), micro: a.iter().any(|x| x == "--micro"), trees: a.iter().any(|x| x == "--trees") },
+        flags: dive::Flags { clouds: a.iter().any(|x| x == "--clouds"), micro: a.iter().any(|x| x == "--micro"), trees: a.iter().any(|x| x == "--trees"), grass: a.iter().any(|x| x == "--grass") },
         // Positional arguments after the mode (compare's A and B), skipping option values.
         pos: {
             let mut v = Vec::new();
             let mut i = 2;
             while i < a.len() {
                 if a[i].starts_with("--") {
-                    i += if matches!(a[i].as_str(), "--no-lock" | "--software" | "--no-fresh" | "--standin" | "--clouds" | "--micro" | "--trees") { 1 } else { 2 };
+                    i += if matches!(a[i].as_str(), "--no-lock" | "--software" | "--no-fresh" | "--standin" | "--clouds" | "--micro" | "--trees" | "--grass") { 1 } else { 2 };
                 } else {
                     v.push(a[i].clone());
                     i += 1;
@@ -1551,7 +1551,7 @@ fn main() {
         "compare" => cmd_compare(&o),
         _ => {
             eprintln!(
-                "usage: bench quick|full [--layer <id>] [--clouds] [--micro] [--trees] [--standin] [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
+                "usage: bench quick|full [--layer <id>] [--clouds] [--micro] [--trees] [--grass] [--standin] [--no-lock] [--task ID] | bench idle-detect [--runs N] | bench poses | bench det [--software] [--path P] | bench compare A B [--pairs N] [--frames F] [--threshold-pct T]"
             );
             2
         }

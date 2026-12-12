@@ -112,11 +112,12 @@ pub struct Flags {
     pub clouds: bool,
     pub micro: bool,
     pub trees: bool,
+    pub grass: bool,
 }
 
 impl Flags {
     pub fn json(&self) -> Value {
-        json!({"clouds": self.clouds, "micro": self.micro, "trees": self.trees, "albedo": true, "placeholders": true, "hud": false,
+        json!({"clouds": self.clouds, "micro": self.micro, "trees": self.trees, "grass": self.grass, "albedo": true, "placeholders": true, "hud": false,
                "target_px": 4.0, "page_uploads": 256, "sun_vis": true, "timing": "groups"})
     }
 }
@@ -151,6 +152,7 @@ impl DiveScene {
             materials: None,
             pvt: Default::default(),
             trees: flags.trees,
+            grass: flags.grass,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone())?;
         engine.overlay_on.set(false);
