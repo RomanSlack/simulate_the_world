@@ -38,6 +38,14 @@ pub struct CameraObserver {
     pub read_noise_e: f64,
     /// Natural (cos^4) vignetting on or off.
     pub vignetting: bool,
+    /// Measured lens vignetting (camera-optics-0013): lensfun's `pa` model, relative
+    /// illumination `1 + k1 r^2 + k2 r^4 + k3 r^6` with r = 1 at the image half-diagonal
+    /// (Hugin normalisation of the lensfun database). Replaces cos^4 when set (the
+    /// measurement includes it). `None`: cos^4 per [`Self::vignetting`].
+    pub lens_vignetting: Option<[f64; 3]>,
+    /// Deep-shadow chroma reduction of real camera JPEGs (camera-optics-0013, on by default):
+    /// [`shadow_chroma_factor`] of display L*.
+    pub shadow_chroma: bool,
     /// Lens blur sigma in output pixels (0 = perfect lens).
     pub lens_sigma_px: f64,
     /// Noise seed; noise is a pure function of (pixel, frame index, seed).
@@ -89,9 +97,33 @@ pub const CAMERA_CURVE: [f32; 15] =
 /// [`CameraResponse::CameraMedian`] saturation.
 pub const CAMERA_SATURATION: f32 = 0.984;
 
+/// Deep-shadow chroma of camera JPEGs relative to their midtones (camera-optics-0013): knots
+/// (display L*, factor). Measured on 93 daylight raw.pixls.us scenes (`tools/dark_chroma.py`):
+/// median JPEG C* over the DoRF rendering of the same raw is 0.61 at L* 2-8, 0.78 at 8-15,
+/// 0.80 at 15-25 and 25-40, 0.85 at 40-70 (chroma noise reduction in the shadows). Divided by
+/// the midtone 0.85 so midtones are untouched: 0.72, 0.92, 0.94, then 1 from L* 40 (the
+/// 25-40 band's 0.94 is merged into the ramp). Phones go further (0.52 / 1.00), not used.
+/// Must match `optics.slang`.
+pub const SHADOW_CHROMA: [[f32; 2]; 4] = [[5.0, 0.72], [11.5, 0.92], [20.0, 0.94], [40.0, 1.0]];
+
+/// [`SHADOW_CHROMA`] at display L*: constant below the first knot and above the last,
+/// piecewise linear between.
+pub fn shadow_chroma_factor(l: f32) -> f32 {
+    let k = SHADOW_CHROMA;
+    if l <= k[0][0] {
+        return k[0][1];
+    }
+    for w in k.windows(2) {
+        if l <= w[1][0] {
+            return w[0][1] + (w[1][1] - w[0][1]) * (l - w[0][0]) / (w[1][0] - w[0][0]);
+        }
+    }
+    k[k.len() - 1][1]
+}
+
 impl CameraObserver {
     pub fn new(settings: CameraSettings) -> Self {
-        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_sigma_px: 0.0, seed: 1, response: CameraResponse::StandIn }
+        Self { settings, white_balance: [1.0; 3], full_well_iso100: 30_000.0, read_noise_e: 3.0, vignetting: true, lens_vignetting: None, shadow_chroma: true, lens_sigma_px: 0.0, seed: 1, response: CameraResponse::StandIn }
     }
 }
 
@@ -176,6 +208,7 @@ struct OpticsParams {
     cam_up: [f32; 4],
     glare_dir: [[f32; 4]; 2],
     glare_rgb: [[f32; 4]; 2],
+    lens: [f32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -222,7 +255,10 @@ fn params(obs: &Observer, view: &ViewParams, pre_exposure: f64, w: u32, h: u32, 
                 CameraResponse::CameraMedian => 3.0,
             };
             p.sensor = [fwc as f32, c.read_noise_e as f32, if c.vignetting { 1.0 } else { 0.0 }, resp];
-            p.wb = v4(c.white_balance, 0.0);
+            p.wb = v4(c.white_balance, if c.shadow_chroma { 1.0 } else { 0.0 });
+            if let Some(k) = c.lens_vignetting {
+                p.lens = v4(k, 1.0);
+            }
         }
         Observer::Eye(e) => {
             let la = e.state.adapt_luminance();
@@ -469,6 +505,21 @@ impl Pass for OpticsPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shadow_chroma_leaves_midtones_and_rises_monotonically() {
+        assert_eq!(shadow_chroma_factor(2.0), 0.72);
+        assert!((shadow_chroma_factor(11.5) - 0.92).abs() < 1e-6);
+        for l in [40.0, 55.0, 70.0, 100.0] {
+            assert_eq!(shadow_chroma_factor(l), 1.0);
+        }
+        let mut prev = 0.0;
+        for i in 0..=1000 {
+            let f = shadow_chroma_factor(i as f32 * 0.1);
+            assert!(f >= prev);
+            prev = f;
+        }
+    }
 
     #[test]
     fn measured_curves_are_monotonic_and_below_white() {

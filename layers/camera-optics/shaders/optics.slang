@@ -11,12 +11,13 @@ struct OpticsParams
     float4 scot;     // xyz scotopic cd/m^2 per unit Rec.709 radiance, w eye: rod scale m_r / display peak
     float4 sensor;   // x full-well electrons at this ISO, y read noise e-, z vignetting on (1/0), w eye age
     float4 view;     // x tan(half fov y), y aspect (w/h), z eye pigmentation p, w S:P ratio of glare light
-    float4 wb;       // xyz white-balance gains (camera) / scotopic tint (eye, luminance 1), w unused
+    float4 wb;       // xyz white-balance gains (camera) / scotopic tint (eye, luminance 1), w camera: deep-shadow chroma on (1/0)
     float4 cam_fwd;  // xyz camera basis in any frame shared with glare_dir
     float4 cam_right;
     float4 cam_up;
     float4 glare_dir[2]; // xyz unit direction to source, w illuminance at the eye (lux)
     float4 glare_rgb[2]; // xyz luminance-normalised colour of the source
+    float4 lens;     // camera: xyz lensfun pa vignetting k1 k2 k3 (r = 1 at the half-diagonal), w on (1/0)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -67,6 +68,34 @@ float srgb_encode(float x)
 {
     x = saturate(x);
     return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055;
+}
+
+float srgb_decode(float v)
+{
+    return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+}
+
+// Deep-shadow chroma of camera JPEGs relative to midtones (pass.rs SHADOW_CHROMA, measured):
+// knots (display L*, factor) (5, 0.72), (11.5, 0.92), (20, 0.94), (40, 1).
+float shadow_chroma_factor(float l)
+{
+    if (l <= 5.0)
+        return 0.72;
+    if (l <= 11.5)
+        return lerp(0.72, 0.92, (l - 5.0) / 6.5);
+    if (l <= 20.0)
+        return lerp(0.92, 0.94, (l - 11.5) / 8.5);
+    if (l <= 40.0)
+        return lerp(0.94, 1.0, (l - 20.0) / 20.0);
+    return 1.0;
+}
+
+// Scales chroma of a linear display colour around its luminance by the factor at its L*.
+float3 shadow_chroma(float3 y)
+{
+    float yl = dot(y, REC709_Y);
+    float l = yl > 0.008856 ? 116.0 * pow(yl, 1.0 / 3.0) - 16.0 : 903.3 * yl;
+    return max(yl + shadow_chroma_factor(l) * (y - yl), 0.0);
 }
 
 // Measured renderings (pass.rs PHONE_CURVE, CAMERA_CURVE and their saturations): linear
@@ -143,7 +172,15 @@ void observe(uint3 id : SV_DispatchThreadID)
     {
         // Camera: exposure = 683 / L_sat, so a neutral at L_sat reaches 1.0.
         c = rad * P.scale.y * P.wb.xyz;
-        if (P.sensor.z > 0.5)
+        if (P.lens.w > 0.5)
+        {
+            // Measured lens (pass.rs CameraObserver::lens_vignetting), cos^4 included.
+            float2 h = 0.5 * float2(P.dims.xy);
+            float2 d = (float2(id.xy) + 0.5 - h);
+            float r2 = dot(d, d) / dot(h, h);
+            c *= max(1.0 + r2 * (P.lens.x + r2 * (P.lens.y + r2 * P.lens.z)), 0.0);
+        }
+        else if (P.sensor.z > 0.5)
         {
             float cos_t = dot(view_dir(id.xy), P.cam_fwd.xyz);
             c *= cos_t * cos_t * cos_t * cos_t; // natural vignetting (cos^4 law)
@@ -234,6 +271,8 @@ void finish(uint3 id : SV_DispatchThreadID)
             float3 y = float3(measured_curve(phone, x.r), measured_curve(phone, x.g), measured_curve(phone, x.b));
             float yl = dot(y, REC709_Y);
             y = max(yl + (phone ? PHONE_SATURATION : CAMERA_SATURATION) * (y - yl), 0.0);
+            if (P.wb.w > 0.5)
+                y = shadow_chroma(y);
             display_out.Store(id.xy, float4(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b), 1.0));
             return;
         }
@@ -251,10 +290,17 @@ void finish(uint3 id : SV_DispatchThreadID)
             // 12232 standard output (18% grey at 118 of 255): x = 1.4677 c.
             float3 xn = pow(min(max(c, 0.0) * 1.4677, 1.0), float3(n, n, n));
             c = xn / (xn + kn) * (1.0 + kn);
+            if (P.wb.w > 0.5)
+            {
+                float3 y = shadow_chroma(float3(srgb_decode(c.r), srgb_decode(c.g), srgb_decode(c.b)));
+                c = float3(srgb_encode(y.r), srgb_encode(y.g), srgb_encode(y.b));
+            }
             display_out.Store(id.xy, float4(c, 1.0));
             return;
         }
         c = (1.0 - exp(-1.4 * max(c, 0.0))) / (1.0 - exp(-1.4));
+        if (P.wb.w > 0.5)
+            c = shadow_chroma(c);
     }
     else
     {
