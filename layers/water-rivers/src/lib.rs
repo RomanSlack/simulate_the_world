@@ -13,6 +13,8 @@
 //! [`Rivers::coverage`], [`Rivers::mouths`]. The same segment and cell buffers bind on the GPU
 //! as set 2 of `water.surface` (ADR 0033 review notes); [`SegmentGpu`] is the buffer layout.
 
+pub mod pass;
+
 use std::path::{Path, PathBuf};
 
 use bytemuck::{Pod, Zeroable};
