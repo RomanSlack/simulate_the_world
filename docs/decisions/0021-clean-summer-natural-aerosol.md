@@ -18,7 +18,7 @@ The engine's Natural Present aerosol (atmosphere-0002) is OPAC "continental clea
 
 The upper half of ONAQ's summer distribution is wildfire smoke and dust episodes (for example 0.24 to 0.28 on 2017-08-04 to 06). The lower quartile is the measured state of the Great Basin's air on clean summer days, with the same Angstrom exponent as OPAC continental clean, so the aerosol type (and its phase function, size distribution and single-scattering albedo) can stay and only its amount changes.
 
-What it changes at the Valley View (2012-06-25 21:00 UTC, sun 64.4 deg; libRadtran DISORT, `tools/valley/valley_ref.py`): visible diffuse fraction 0.123 to 0.096; aerial transmittance at 550 nm to Lone Peak (21 km) 0.43 to see the experiments log for the engine's values after the change.
+What it changes at the Valley View (2012-06-25 21:00 UTC, sun 64.4 deg; libRadtran DISORT, `tools/valley/valley_ref.py`): visible diffuse fraction 0.123 to 0.096; engine transmittance at 550 nm to Lone Peak (21 km) 0.43 to 0.55.
 
 ## Decision
 

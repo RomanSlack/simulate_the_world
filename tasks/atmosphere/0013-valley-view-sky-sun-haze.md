@@ -55,6 +55,6 @@ Owner standpoint (main 900ad34), `apps/stw --stand 40.701214,-111.858794,156,2 -
 | display sky dE2000 vs clean-day photos (mean of 2 boxes) | 14.2 | 10.6 |
 | ridge contrast (display, linearised) vs photos -0.267 | -0.194 | -0.349 |
 
-Photo screening: kept only photos whose date had AERONET NEON_ONAQ AOD550 <= 0.05 (vv000 to vv003, 2015-07-05 0.045 and 2016-06-20 0.039); vv004 (0.10), vv005 and vv006 (0.24, smoke) excluded; vv009 (0.075) excluded. Caveat: ONAQ is 75 km away in the open desert, the valley photos still contain urban boundary-layer haze, which is why the after-render is now crisper than they are.
+Photo screening: kept only photos whose date had AERONET NEON_ONAQ AOD550 <= 0.05 (vv000 to vv003 and vv010: 2015-07-05 0.045, 2016-06-20 0.039); vv004 (0.10), vv005 and vv006 (0.24, smoke) excluded; vv009 (0.075) excluded. Caveat: ONAQ is 75 km away in the open desert, the valley photos still contain urban boundary-layer haze, which is why the after-render is now crisper than they are.
 
 Not done / next: sky hue (3x3 colour matrix, needs ADR and a twilight-safe spectral fit); render about 7 L* darker than the photos (camera rendering beyond the tone curve, camera-optics-0003); measured ONAQ phase function; RTX 4070 SUPER timing (no new per-pixel work besides one pow per channel in the camera; L40S camera_optics p50 0.095 to 0.098 ms); photos at heading 156 on clean days (only 2 usable, one photographer).
