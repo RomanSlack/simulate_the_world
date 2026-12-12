@@ -533,7 +533,10 @@ impl TreesBroadleaf {
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
-            misc: [0.0; 4],
+            // y: needle-spray shading terms switched off (diagnostics, `STW_SPRAY_OFF` bits: 1
+            // specular, 2 sky sheen, 4 transmission, 8 sunflecks to the mean, 16 direct
+            // reflection, 32 sky).
+            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }
