@@ -138,3 +138,7 @@
   - bottom right: |difference| x 8.
 
   The tails are 12 tuft heights long, capped at 3 m, 0.4 H deep. They follow the storm's two transport-weighted winds from KSLC: downwind 348 deg (0.46) and 110 deg (0.40). They come from a height map baked once per grass anchor and fade from 5 to 40 m like the drawn tufts. A first try that took the highest tuft per pixel from a narrow search window drew faceted creases; the baked, summed map is smooth.
+- `2022-shrubs-look-vv001-foothills-100pct.jpg`: shrubs look fixes, **live engine** (L40S, `--warm 400`), vv001 foothills at 100%: photo (evaluation only), main, `--shrubs`. The thicket pattern (dark patches over tan) now resembles the photo's; the photo's patches break into 1 to 4 px dots (single crowns) that ours lack. Texture peak photo 2-4 px, main 32-64 px, shrubs 8-16 px.
+- `2023-shrubs-look-vv009-foothills-100pct.jpg`: same, vv009 foothills at 100%. Texture peak photo 1-2 px, main 16-32, shrubs 4-8; shrubs' texture energy is 2x the (hazier) photo's.
+- `2024-shrubs-look-owner-foothills-100pct.jpg`: same, owner view foothills at 100%, main vs `--shrubs`. Patch edges soft at range, patches follow drainages more; thicket pixels L* 36.9, b* -8.5 (gallery 2021: 35.7, -12.7).
+- `2025-shrubs-look-vv014-lower-slopes-100pct.jpg`: same, vv014 lower slopes at 100%: photo, main, `--shrubs` (lidar heights incl. over 6 m, per-crown heights). Lower Delta E main 7.58, shrubs 7.92.
