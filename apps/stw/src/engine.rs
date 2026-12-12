@@ -1578,6 +1578,20 @@ pub fn cloud_noise() -> Arc<stw_clouds::CloudNoise> {
     NOISE.get_or_init(|| Arc::new(stw_clouds::CloudNoise::new(&stw_clouds::layer_seed(stw_clouds::NP_WORLD_SEED)))).clone()
 }
 
+/// GPU half of a clouds-only season change (time-slider-0004): upload the worker's snapshot
+/// and swap it into the live clouds (`CloudState::set_field`, clouds-0016: bind groups
+/// rebuilt, history, clipmap planner, shadow map and sky ratio reset). False when the
+/// clouds are off.
+impl Engine {
+    pub fn swap_clouds(&mut self, gpu: &GpuContext, snap: &stw_clouds::Snapshot) -> bool {
+        let Some(c) = &self.clouds else { return false };
+        let field = stw_clouds::field::CloudField::new(gpu, snap, &cloud_noise());
+        c.lock().unwrap().set_field(field);
+        self.cloud_time_s = 0.0;
+        true
+    }
+}
+
 /// CPU half of a cloud snapshot load (read, decode, calibrate from the cache): plain data,
 /// safe on a worker thread while the old engine keeps rendering (time-slider-0004).
 /// `None` is the default snapshot.

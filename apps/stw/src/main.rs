@@ -808,6 +808,20 @@ impl Run {
             if key == season_key(&self.args, self.clock.utc()) {
                 let t0 = Instant::now();
                 let overlay = self.engine.overlay_on.get();
+                // Only the cloud snapshot changed: swap it into the live clouds, no rebuild.
+                let rest = |k: &str| k.rsplit_once("  clouds ").map_or(k.to_string(), |(a, _)| a.to_string());
+                if rest(&key) == rest(&self.season)
+                    && let Some(snap) = &pre.clouds
+                    && self.engine.swap_clouds(gpu, snap)
+                {
+                    self.season = key;
+                    eprintln!(
+                        "stw: season data (clouds only) swapped: loaded on a worker in {:.1} s, main thread {:.3} s",
+                        (t0 - started).as_secs_f64(),
+                        t0.elapsed().as_secs_f64()
+                    );
+                    return;
+                }
                 // the old engine is dropped after the new one exists: peak memory is two engines
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
