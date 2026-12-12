@@ -492,7 +492,7 @@ impl Geology {
         }
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
         graph.add_pass(Box::new(MaterialPass { shared: shared.clone(), bind: None }));
-        Geology { shared, end_members: field.end_members, flat: false, material: true }
+        Geology { shared, end_members: field.end_members, flat: std::env::var_os("STW_ROCK_FLAT").is_some(), material: true }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
