@@ -2,10 +2,10 @@
 id: shrubs-0001
 layer: shrubs
 title: Write the layer spec (reach M1)
-status: deferred
-owner:
-branch:
-claimed_at:
+status: review
+owner: claude-agent-rock1
+branch: shrubs/0001-layer-spec
+claimed_at: 2026-12-12
 depends: []
 metric: maturity/shrubs (M0 to M1)
 ---
@@ -31,3 +31,7 @@ Create `layers/shrubs/README.md` from [layers/_TEMPLATE.md](../../layers/_TEMPLA
 - 3 to 8 follow-up task files created in `tasks/shrubs/` that would take the layer to M2, each small and tied to a metric.
 - LAYERS.md row updated to M1.
 - No em-dashes.
+
+## Notes
+
+- 2026-12-12: reopened and assigned by the lead (vv014 lower slopes are the largest visual gap). Spec in `layers/shrubs/README.md`; follow-ups shrubs-0002 to 0007; data-pipeline-0013 (NEON REDB spectra); ADR 0031 (3 to 6 m canopy in oak and maple communities, proposed). Code waits on materials-0008.
