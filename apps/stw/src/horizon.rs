@@ -22,7 +22,8 @@ use stw_planet_shape::{WGS84, enu_basis, finest_to_normal, normal_to_key};
 use stw_render_core::{Pass, PassContext, PassDesc, PassKind};
 use stw_terrain::{PageKey, PageStore};
 
-/// Levels of the clipmap (the descriptor list holds `LEVELS x 9` <= 64 pages).
+/// Levels of the clipmap (the descriptor list holds `LEVELS x 9` clipmap pages plus up to
+/// `TARGET_PAGES` targets and the pages still fading out, <= 128).
 pub const LEVELS: u8 = 6;
 /// Finest and coarsest clipmap levels (lighting-gi-0002 measured L9 to L23).
 const FINEST: u8 = 18;
