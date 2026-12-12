@@ -43,3 +43,13 @@ atmosphere-0015 measured what each costs on vv009 (render / photo, mountain regi
 
 - Several photos with neutral cameras still show bluer, more veiled mountains than the engine at their measured photo-day aerosol: then the engine's aerial perspective or the aerosol profile (mixing height, near-ground share of the column) is wrong, not the photos.
 - The neutral references disagree with each other in one photo by more than about 5% in g/r or b/r.
+
+## Amendment 1: exposure-matched luminance (Proposed, 2026-12-12, forest1 from geology-0008)
+
+**Context.** geology-0008 decomposed vv009's bright-rock gap (Y p95 ratio 0.69). On the photo's own sky in a 60 px band just above the scored ridge, where the DEM sees no terrain either, the render is 0.73 to 0.75 of the photo. haze1 measured the same 0.73 (atmosphere-0015). Every pixel scales with it: the engine meters its frame (vv009: tan grass), the photo's camera meters its own. About 79% of vv009's ln p95 gap is that exposure; at matched exposure vv009 reads p5 / p50 / p95 0.91 / 1.07 / 0.95. Sunlit-slope shading explains about none of it (`layers/geology/tools/slab_gap.py`, `layers/geology/experiments.jsonl`). Climbing rock albedo against the unmatched ratio would have raised the granite end member about 1.4x for an exposure difference.
+
+**Decision.** The scorecard reports `exposure_sky_ratio` (render / photo median luminance in that sky band) and its headline Y p5 / p50 / p95 ratios are divided by it. The as-rendered ratios are always printed beside them. Contrast scores (p95/p5, std/mean) do not depend on it. A photo's exposure is treated like its white balance (decision 2): a property of the photo's camera, not a target for the engine's scene.
+
+**Guard (what this assumes).** Matching on the sky band assumes the engine's sky radiance near the horizon is right. atmosphere-0015 supports this: mountain-to-sky ratios match within 3% in green on vv009 and within 5% (R, G) and 9% (B) on vv001. Where the engine's sky is wrong, exposure matching would move the error onto the mountains. So the as-rendered ratio stays in every report, and a band ratio far from 1 is flagged in the review. The band has to hold at least 500 photo sky pixels (wires and clouds out); otherwise the ratio is not computed and the headline stays as rendered.
+
+**How we would know it is wrong.** The band ratio disagrees with an independent exposure reference by more than about 5%: the neutral boxes' absolute luminance against the engine's at the same objects, once render-core-0014 or a photo-matched near field makes that possible. Or the mountain-to-sky ratios drift apart while the matched ratios look fine.
