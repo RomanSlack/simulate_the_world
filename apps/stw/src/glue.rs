@@ -221,7 +221,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
         v.extend([stw_terrain_micro::SURFACE, stw_terrain_micro::MATERIAL]);
     }
     if snow {
-        v.push(stw_snow_ice::SURFACE);
+        v.extend([stw_snow_ice::SURFACE, stw_snow_ice::GROUND]);
     }
     if materials {
         v.extend([stw_materials::ALBEDO, stw_materials::NORMAL]);
@@ -261,9 +261,9 @@ impl Pass for SurfaceResolve {
                 (false, Some(v)) => (v, v),
                 _ => (r.view(stw_terrain_micro::SURFACE), r.view(stw_terrain_micro::MATERIAL)),
             };
-            let sn = match (self.snow, &self.stand_in) {
-                (false, Some(v)) => v,
-                _ => r.view(stw_snow_ice::SURFACE),
+            let (sn, sg) = match (self.snow, &self.stand_in) {
+                (false, Some(v)) => (v, v),
+                _ => (r.view(stw_snow_ice::SURFACE), r.view(stw_snow_ice::GROUND)),
             };
             let (ma, mn) = match &self.mat_stand_in {
                 Some(v) => (v, v),
@@ -306,6 +306,7 @@ impl Pass for SurfaceResolve {
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
                     wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::NORMAL)) },
+                    wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(sg) },
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },

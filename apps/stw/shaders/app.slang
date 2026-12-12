@@ -67,6 +67,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(24, 0)]] Texture2D<float4> rock_normal;   // geology.rock_normal: the rock's shading normal (ECEF)
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 [[vk::binding(20, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+[[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
 // The normal terrain shaded `surface_ldr` with (terrain-0025), facing like `n_face` (the
@@ -191,6 +192,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.snow.x > 0.5)
     {
         float4 sn = snow_surface.Load(int3(px, 0));
+        // Class 1 (crowns over rock, ADR 0025 amendment): the stand's crowns hide the snow
+        // themselves, so the rock takes the cover before canopy hiding (ADR 0038 point 3);
+        // snow_ice.surface's cover is after it and would hide twice.
+        if (on_rock1 && sn.a > 1e-4)
+        {
+            float s0 = saturate(snow_ground.Load(int3(px, 0)).r);
+            sn = float4(sn.rgb * (s0 / sn.a), s0);
+        }
         float sa = sn.a * (1.0 - gb.r);
         c *= 1.0 - sa;
         c_rock *= 1.0 - sa;
