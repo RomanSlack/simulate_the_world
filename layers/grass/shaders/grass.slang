@@ -382,8 +382,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 uint bucket = dist < 6.0 ? 0u : (dist < 20.0 ? 1u : (dist < 60.0 ? 2u : 3u));
                 uint nl = S.count.x;
                 uint nc = S.count.y;
-                float fl = float(nl) * saturate(S.shape.z * ppm / WMIN_PX);
-                float fcn = float(nc) * saturate(max(S.shape.z * 0.45, 0.0012) * ppm / WMIN_PX);
+                float wmin = fr.debug.z > 0.0 ? fr.debug.z : WMIN_PX; // STW_GRASS_WMIN_PX (grass-0006 trial)
+                float fl = float(nl) * saturate(S.shape.z * ppm / wmin);
+                float fcn = float(nc) * saturate(max(S.shape.z * 0.45, 0.0012) * ppm / wmin);
                 float capf = float(BUCKET_BLADES[bucket]);
                 if (fr.debug.y > 0.5)
                 {

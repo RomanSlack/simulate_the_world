@@ -138,3 +138,4 @@
   - bottom right: |difference| x 8.
 
   The tails are 12 tuft heights long, capped at 3 m, 0.4 H deep. They follow the storm's two transport-weighted winds from KSLC: downwind 348 deg (0.46) and 110 deg (0.40). They come from a height map baked once per grass anchor and fade from 5 to 40 m like the drawn tufts. A first try that took the highest tuft per pixel from a narrow search window drew faceted creases; the baked, summed map is smooth.
+- `2200-grass-v11-v12-wmin075-owner.jpg`: grass-0005 follow-up, **live engine** (L40S, --warm 400, TAA on), owner view near grass (crop x 560 to 1360, rows 700 to 1080). Top: v11 (default). Middle: v12 (`STW_GRASS_AA=1`, WMIN_PX 1.5). Bottom: v12 with `STW_GRASS_WMIN_PX=0.75`. Both v12 arms lose the distinct tufts over bare ground and read 9 to 13% brighter; 0.75 gives finer strands than 1.5.

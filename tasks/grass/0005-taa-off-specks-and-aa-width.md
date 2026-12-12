@@ -57,3 +57,22 @@ Measured on the L40S at the dots pose (bench/snow/grass_dots.sh view), `--taa of
 - Decision: v12 should not become the default as is. The next experiment is WMIN_PX 1.5 to 0.75 (equal to the tip floor). Analytic coverage (`aa` = width / geometric width) already keeps sub-pixel blades continuous, so more and thinner elements should hold the v12 flicker gain with a finer look. Measure with layers/grass/tools/flicker.sh and grass.place/draw cost before deciding.
 
 No code changes, so no owner-view before/after was needed (the summer default is untouched).
+
+## Follow-up: WMIN_PX 0.75 trial (2026-12-12, rock1; lead request)
+
+Trial knob: `STW_GRASS_WMIN_PX` (overrides the v12 count floor; branch grass/0006-wmin-trial). L40S runs: layers/grass/tools/flicker.sh (valley-walk, 1080p) and the owner view with --per-pass (--warm 400, TAA on, exclusive lock, 2 interleaved runs; SM clock at or above 90% of peak in 67 to 82% of samples).
+
+| | v11 (default) | v12 WMIN 1.5 | v12 WMIN 0.75 |
+|---|---|---|---|
+| d2 walk, TAA on | 7.81 | 7.96 | **6.12** |
+| d2 standing (wind), TAA on | 1.73 | 1.39 | 1.41 |
+| d2 walk, TAA off | 25.9 | 17.3 | 15.3 |
+| grass.draw p50 ms (owner) | 0.554 | 0.490 | 0.509 |
+| grass.place / canopy p50 ms | 0.196 / 0.470 | 0.194 / 0.468 | 0.196 / 0.470 |
+| owner ground band mean Y vs v11 | 1 | 1.093 | 1.127 |
+
+Leaf base widths with WMIN 0.75 (computed from the shader logic): species widths are kept down to 0.75 px, so the factor against the species drops to x1.0 to 2.1 at 5 m (PSSP6 0.89 px, true to width; POSE 0.75 px against 0.36) and x1.7 to 4.2 at 10 m. From 20 m the bucket cap (16) still sets the width (PSSP6 1.62 px, x7.3).
+
+Verdict:
+- WMIN 0.75 gives the lowest walking flicker with TAA on, 22% under v11. Standing flicker matches v12, and it is 8% cheaper than v11 to draw.
+- Not proposed as the default yet. Both v12 arms change the near field's look (gallery 2026-12-12/2200): tufts over bare ground become an even lawn of leaning strands, 97.9% of owner-view pixels move by more than 4 DN, and the ground band is 12.7% brighter. That needs the owner's eye, and probably a look at why tuft structure is lost under alpha-blended coverage, before it becomes the default.

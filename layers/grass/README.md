@@ -91,3 +91,6 @@ Every attempt is in `experiments.jsonl`.
   - (a) The near-black specks with TAA off are lighting-gi's one-ray contact shadow (light.sun_vis 0 on 91% of them; documented as noisy per frame, for TAA to accumulate). They are not grass coverage and not NaN. --no-sun-vis cuts them from 2,793 to 582 px.
   - (b) STW_GRASS_AA=1's wide blades are the v12 count prefilter's 1.5 px floor (area-preserving thinning), not a doubled floor. Leaves narrower than 1.5 px draw at 1.5 px: 1.7x to 17x their species width at 5 to 20 m.
   - Next: WMIN_PX 0.75 trial with flicker.sh before v12 can be the default. Details in the task.
+- 2026-12-12: WMIN_PX 0.75 trial (claude-agent-rock1, grass-0005 follow-up; knob `STW_GRASS_WMIN_PX`).
+  - Walking flicker with TAA on: d2 6.12 against v11 7.81 and v12 7.96. Standing: 1.41 against 1.73 and 1.39. Draw: 0.509 against 0.554 and 0.490 ms.
+  - Both v12 arms turn the near tufts into an even field of strands, 9 to 13% brighter (gallery 2200), so the default stays v11 pending the owner.

@@ -540,7 +540,13 @@ impl Grass {
             // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
             // wind layer exists), gust amplitude 0.12 rad.
             wind: [0.6, -0.8, 0.12, 0.0],
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, 0.0, 0.0],
+            debug: [
+                if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 },
+                s.legacy_aa as u32 as f32,
+                // grass-0006: `STW_GRASS_WMIN_PX` overrides the v12 count floor WMIN_PX (1.5)
+                std::env::var("STW_GRASS_WMIN_PX").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0),
+                0.0,
+            ],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
