@@ -60,3 +60,16 @@ In the photos that fine structure is bright bare rock on the ribs against dark v
 Of the terms not on the lead's list, sub-30 m albedo correlated with the 1 m lidar (convex ribs bright with rock, concave gullies darker with vegetation and soil, keeping the 30 m mean, rule 4) is the candidate. It needs the matched-pose renders and the geology and ecology owners: rock is geology's, cover is ecology's and forest1's.
 
 Gallery: 1112.
+
+## With geology rock on (`--rock`, about to be the Valley View default), 2026-12-12
+
+| Run | twin 1-2 / 2-4 / 4-8 / 8-16 px | lone 1-2 / 2-4 / 4-8 / 8-16 px |
+|---|---|---|
+| base | 0.045 / 0.046 / 0.057 / 0.068 | 0.029 / 0.029 / 0.034 / 0.038 |
+| `--rock` | 0.061 / 0.055 / 0.063 / 0.072 | 0.030 / 0.029 / 0.034 / 0.037 |
+
+**Twin (10 to 15 km):** the 1-2 px gap to vv001 (0.064) goes from 0.019 to 0.003, so rock closes 84% of it, and the band is now above vv009 (0.050). The coarse bands rise too (8-16 px: 0.072 against the photos' 0.049 to 0.052), and the rock reads as blotches about a cell wide, not following the ribs.
+
+**Lone (about 20 km):** almost unchanged. The 1-2 px gap goes from 0.035 to 0.034, so rock closes 3% of it.
+
+The sub-cell work (geology-0006) is about rib alignment near and the missing fine contrast far.
