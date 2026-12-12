@@ -101,7 +101,8 @@ HUMAN_LINE_R, HUMAN_LINE_FEATHER = 100.0, 20.0  # m: no landform keep near railw
 NLCD = STW / "raw/ecology/nlcd/nlcd2021_aoi.tif"
 NATURAL_LC = (41, 42, 43, 52, 71, 90, 95)  # NLCD 2021 forest, shrub, grassland, wetlands
 NAT_FEATHER = 16.0  # m
-STRAIGHT_ELONG, STRAIGHT_STD_M = 15.0, 58.0  # major / minor axis, major-axis std (m; 200 m long)
+STRAIGHT_STD_M, STRAIGHT_BEND_M = 35.0, 3.0  # longer than about 120 m (major-axis std) and
+# bending less than this (RMS parabola minus line): ruler-straight, a cut or embankment
 DISC = (1750.0, 2000.0)  # m: replace only within DISC[0] of --stand, blend to measured at DISC[1]
 ELEV_IN, ELEV_OUT = 1600.0, 1650.0  # m NAVD88: valley floor and the developed benches
 # research 05, RMS per octave [lam/2, lam] for lam = 2 .. 256 m, valley floor (Utah Lake
@@ -111,7 +112,9 @@ ELEV_IN, ELEV_OUT = 1600.0, 1650.0  # m NAVD88: valley floor and the developed b
 # on 8 m blocks, against 22% for the graded city).
 OCTAVES = [(2, 0.010), (4, 0.011), (8, 0.013), (16, 0.019), (32, 0.031), (64, 0.052), (128, 0.070), (256, 0.100)]
 OCTAVES_FAN = [(2, 0.013), (4, 0.020), (8, 0.046), (16, 0.093), (32, 0.18), (64, 0.32), (128, 0.45), (256, 0.93)]
-FAN_SLOPE = (1.0, 3.0)  # deg: valley-floor row at or below, fan row at or above
+FAN_SLOPE = (0.5, 2.0)  # deg: valley-floor row (research 05's samples are Utah Lake margin
+# flats, lake plain) at or below, fan row (its class starts at 2 deg) at or above; the
+# disc is the distal Mill Creek and Parleys fan at about 1 deg
 
 
 # ---------------------------------------------------------------- deterministic noise
@@ -269,9 +272,18 @@ def natural_shape(yy, xx, cell):
     compact) and not long and ruler-straight (STRAIGHT_*: a cut or embankment OSM does not
     map, such as the abandoned rail cut 150 m south-east of the standpoint; natural risers,
     scarps and ravines of that length bend with the contours). Cells of `cell` m."""
-    ev = np.linalg.eigvalsh(np.cov(np.stack([yy, xx]).astype(float)) + 1e-6 * np.eye(2))
+    P = np.stack([yy, xx]).astype(float)
+    ev, vec = np.linalg.eigh(np.cov(P) + 1e-6 * np.eye(2))
     el = np.sqrt(ev[1] / ev[0])
-    return el > RAVINE_ELONG and not (el > STRAIGHT_ELONG and np.sqrt(ev[1]) * cell > STRAIGHT_STD_M)
+    if el <= RAVINE_ELONG:
+        return False
+    if np.sqrt(ev[1]) * cell <= STRAIGHT_STD_M:
+        return True
+    # bend: how far a parabola through the band departs from a straight line (m)
+    Q = vec.T @ (P - P.mean(1, keepdims=True))
+    t, v = Q[1], Q[0]
+    quad = np.polyval(np.polyfit(t, v, 2), t) - np.polyval(np.polyfit(t, v, 1), t)
+    return float(np.sqrt(np.mean(quad * quad))) * cell > STRAIGHT_BEND_M
 
 
 def ravines(L, T, e0, n0):
@@ -476,8 +488,7 @@ def main():
         g8 = np.clip((SLOPE_OUT - sl8) / (SLOPE_OUT - SLOPE_IN), 0.0, 1.0) * np.clip((ELEV_OUT - Tr) / (ELEV_OUT - ELEV_IN), 0.0, 1.0)
         gentle = ndimage.zoom(g8, (ny / g8.shape[0], nx / g8.shape[1]), order=1, grid_mode=True, mode="nearest")[:ny, :nx]
         natw, _ = natural_cover(we0, wn0, ny, nx)
-        # NLCD "natural" along railways, motorways and canals is their vegetated banks
-        w = (g * gentle * (1.0 - natw * not_line)).astype(np.float32)
+        w = (g * gentle * (1.0 - natw)).astype(np.float32)
         del not_line
         if disc_r is not None:
             dd = np.hypot(we0 + np.arange(nx)[None, :] + 0.5 - se, wn0 - np.arange(ny)[:, None] - 0.5 - sn)
