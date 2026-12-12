@@ -46,7 +46,8 @@ struct Frame
     float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: unused
     float4 debug;
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
-    float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2         // x: 1 shows profiles as flat colours
+    float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
+    float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried         // x: 1 shows profiles as flat colours
 };
 
 struct Species
@@ -406,6 +407,7 @@ struct BladeOut
     float4 misc : MISC; // x: height along the plant 0..1, y: transmittance scale, z: side (-1..1), w: 1 = round (cylinder shading)
     float3 t : TANGENT;
     float aa : AA; // footprint prefilter: true width / geometric width (<= 1, tips and floors)
+    float hab : HAB; // height above the clump's base (m), for burial in snow
 };
 
 // Quadratic Bezier.
@@ -446,6 +448,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.misc = float4(0.0, 0.0, 0.0, 0.0);
     o.t = float3(0.0, 0.0, 1.0);
     o.aa = 0.0;
+    o.hab = 0.0;
     if (blade >= nl + nc)
         return o;
     bool culm = blade >= nl;
@@ -551,7 +554,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.n = normalize(cross(tg, side));
     o.rel = p;
-    float hfrac = saturate(dot(p - c.pos.xyz, up) / max(S.shape.x * hs, 0.05));
+    o.hab = dot(p - c.pos.xyz, up);
+    float hfrac = saturate(o.hab / max(S.shape.x * hs, 0.05));
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
     if (culm && t > 0.82)
@@ -657,6 +661,10 @@ struct GrassTargets
 [shader("fragment")]
 GrassTargets blade_fs(BladeOut i)
 {
+    // ADR 0038: under snow only what stands above its surface shows (culms and seed heads
+    // of the taller bunchgrasses through 30 cm; the leaves of short ones are buried).
+    if (i.hab < fr.snow.x)
+        discard;
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
     float3 dp;

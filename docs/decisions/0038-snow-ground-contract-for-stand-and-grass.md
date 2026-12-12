@@ -1,6 +1,6 @@
 # ADR 0038: Snow on the ground for the conifer stand and grass (`snow_ice.ground`)
 
-**Status:** Proposed (number provisional; renumber at merge if taken)
+**Status:** Accepted (2026-12-12, lead under owner delegation; review points from forest1, trees-conifer, folded in)
 **Date:** 2026-12-12
 **Affects:** `snow-ice` (new output), `trees-conifer` stand (new input), `grass` (new input), `apps/stw` resolve
 
@@ -19,9 +19,12 @@ Neither layer can see snow today. `snow_ice.surface` holds lit radiance and cove
    - g: snow albedo, green channel (the age curve; r and b follow from `stw_snow_ice::albedo`)
    - b: depth, metres / 4, from the SNODAS field (later with the procedural redistribution)
    - a: fresh-interception share for crowns, 0 to 1. It is 1 when there was at least 3 mm SWE of snowfall within 2 days in cold snow (SNODAS snowpack temperature under 271 K), and it decays over 2 days (interception unloading).
-2. The **stand** reads it. Its ground reflectance between and under crowns becomes `lerp(rho_ground, a_snow, r)`. Its crown reflectance becomes `lerp(rho_crown, a_snow, k_load a)`, with `k_load` from the stand's own crown model (the share of crown area that faces up). The rule-4 pin stays on the snow-free terrain albedo for the snow-free part only. The stand owns this maths; snow-ice only supplies the fields.
-3. **Grass** reads depth: its blade coverage scales by the unburied share of blade height, `saturate(1 - depth / h)` with h from its species table.
-4. The resolve stops adding snow under the stand weight (the stand carries it) and keeps the snow part apart from materials' soil detail (snow-ice-0002, already on the branch).
+2. The **stand** reads it (forest1 owns the maths). It solves and pins the ground snow-free, as today, to the June albedo, never to a MODIS winter albedo: that already contains the snow and would count it twice. Then it applies `lerp(rho_g, a_snow, r)` to every ground term (lit gap, shaded gap, fill), so the pin cannot scale the snow away. Rock gaps in stand-on-rock cells take the same lerp.
+   - **Crown load:** `lerp(rho_crown, a_snow, k_load a)` with `k_load` = the share of crown surface facing up as seen, about 0.5 from the stand's sphere geometry. This is the first route. The measured route (Hedstrom and Pomeroy 1998: storm SWE with crown LAI) needs the storm's snowfall SWE, which `pipeline/snow` can add to the field later.
+3. **Canopy hiding lives in one place (rule 4).** Where the stand draws, it hides ground snow with its own crowns, from `r` (before hiding). Where the stand does not draw (beyond its fade, cliffs, outside its weight), `snow_ice.surface` hides snow with the MODIS-fitted `1 - k canopy`. The step at the stand's fade is measured: the mean of the stand pixel and of the snow-ice pixel over the fade band must agree within 0.02. If not, `k` is refitted to the stand's gap fraction (ecology's `canopy_gap_fraction` once it exists).
+4. **Leaf-off.** The world date (ADR 0020, `--utc`) is part of the contract. Broadleaf communities (aspen, maple, Gambel oak, riparian) are leaf-off from about mid-October to May: stems only, cover about 0.1 to 0.2. The stand derives this from the date and its community form table, so snow shows through deciduous slopes. `trees-broadleaf` needs the same for its explicit trees (open task).
+5. **Grass** reads depth: blade parts below the snow surface are not drawn. A first cut uses the field depth at the camera (1 km data, 50 m grass domain). Per-blade depth with drift tails behind clumps comes later.
+6. Once the stand reads `snow_ice.ground`, the resolve stops adding snow under the stand weight (the stand carries it). The resolve already keeps the snow part apart from materials' soil detail (snow-ice-0002).
 
 ## Alternatives considered
 

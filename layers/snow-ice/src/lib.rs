@@ -13,7 +13,7 @@ pub mod field;
 pub mod pass;
 
 pub use field::{FieldSample, SnowField, field_dir};
-pub use pass::{PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
+pub use pass::{GROUND, PASS_NAME, SURFACE, SnowFrameInput, SnowIce};
 
 use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::{LatticePoint3, OctaveSeed3, gnoise3, octave_seed3};
@@ -72,6 +72,10 @@ pub const RELIEF_W_MAX: u32 = 12;
 /// Offset of the relief lattice from the cover noise's (2^-8 m units), so they are independent.
 /// About 400 km: ECEF in these units stays under 1.75e9, inside i32.
 pub const RELIEF_LATTICE_OFFSET: [i32; 4] = [100_003_007, 73_000_133, -91_000_211, 0];
+/// Crowns hold intercepted snow for this many days after the last snowfall of at least
+/// `pipeline/snow` FRESH_MM (3 mm SWE), unloading linearly (ADR 0038; Hedstrom and Pomeroy
+/// 1998 measured unloading over days; 2 days is a first cut).
+pub const INTERCEPT_DAYS: f32 = 2.0;
 /// RMS of `gnoise3` values (measured by `tests/cover.rs::gnoise3_rms`).
 pub const GNOISE3_RMS: f32 = 0.3046;
 

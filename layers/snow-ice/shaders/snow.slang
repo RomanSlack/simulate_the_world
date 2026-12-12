@@ -42,7 +42,7 @@ struct SnowFrame
     float4 misc;            // x: SPAN px, y: region cell (m), z: global cell (m), w: number of octaves
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
-    float4 relief;          // x: relief amplitude a at 1 m (m), y: exponent H, z: coarsest octave w used
+    float4 relief;          // x: relief amplitude a at 1 m (m), y: exponent H, z: coarsest octave w used, w: interception days
     int4 relief_off;        // xyz: lattice offset of the relief noise (2^-8 m units)
 };
 
@@ -52,6 +52,9 @@ struct SnowFrame
 [[vk::binding(3, 0)]] Texture2D<float> global_tex;   // IMS snow share
 [[vk::binding(4, 0)]] SamplerState lin;
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_snow;
+// snow_ice.ground (ADR 0038): r ground cover before canopy hiding, g snow albedo (green),
+// b depth / 4 m, a fresh-interception share for crowns. Albedo inputs, no lighting.
+[[vk::binding(6, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_ground;
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -84,6 +87,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     if (depth <= 0.0)
     {
         out_snow.Store(id.xy, float4(0.0, 0.0, 0.0, 0.0));
+        out_ground.Store(id.xy, float4(0.0, 0.0, 0.0, 0.0));
         return;
     }
     float3 p = rel_at(px, size);
@@ -115,6 +119,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float f_ground = g;
     float vis = 1.0;
     float age = 12.0; // outside the region: no age data, a week and a half
+    float depth4 = 0.0; // depth / 4 m (region only; outside it, unknown: 0)
     float edge = min(min(latd - F.region_size.z, F.region.x - latd), min(lond - F.region.y, F.region_size.w - lond));
     if (edge > 0.0)
     {
@@ -124,6 +129,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         f_ground = lerp(g, r.x, wb);
         vis = lerp(1.0, r.y, wb);
         age = r.w < 0.999 ? r.w * 255.0 * 0.25 : 12.0;
+        depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
     // Planet-fixed lattice point of the pixel (2^-8 m units).
@@ -214,10 +220,16 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             s = lerp(f_eff, fine, keep);
         }
     }
+    float s_ground = s;
     s *= vis;
 
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
     float3 L = F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
     out_snow.Store(id.xy, float4(s * alb * L, s));
+    // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
+    // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
+    // most intercepted snow unloads or sublimates within days). No temperature yet.
+    float load = saturate(1.0 - age / F.relief.w);
+    out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, load * float(s_ground > 0.0)));
 }

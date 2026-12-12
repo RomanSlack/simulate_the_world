@@ -10,12 +10,15 @@ use glam::{DVec3, Mat4};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::field::SnowField;
-use crate::{RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
+use crate::{INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/snow.spv"));
 pub const PASS_NAME: &str = "snow_ice.cover";
 /// Published output (README "Outputs").
 pub const SURFACE: ResourceId = ResourceId::Shared("snow_ice.surface");
+/// ADR 0038: per-pixel snow albedo inputs for the stand and grass (r ground cover before
+/// canopy hiding, g snow albedo green, b depth / 4 m, a fresh-interception share).
+pub const GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 12;
 /// Blend from the IMS global field into the region field over this many degrees inside the box.
 pub const EDGE_DEG: f32 = 0.1;
@@ -176,6 +179,18 @@ impl SnowIce {
             texture_binding_view_dimension: None,
         });
         graph.import_texture(SURFACE, out);
+        let ground = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some(GROUND.name()),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        graph.import_texture(GROUND, ground);
         let shared = Rc::new(Shared { pipeline, uniforms, region, global, sampler, width, height });
         graph.add_pass(Box::new(SnowPass { shared: shared.clone(), bind: None }));
         SnowIce { shared, field, octaves: Octaves::new() }
@@ -211,7 +226,7 @@ impl SnowIce {
         }
         // STW_SNOW_RELIEF scales the micro-relief amplitude (A/B; 0 turns it off).
         let k = std::env::var("STW_SNOW_RELIEF").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
-        u.relief = [RELIEF_A_M * k, RELIEF_H, RELIEF_W_MAX as f32, 0.0];
+        u.relief = [RELIEF_A_M * k, RELIEF_H, RELIEF_W_MAX as f32, INTERCEPT_DAYS];
         u.relief_off = RELIEF_LATTICE_OFFSET;
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
     }
@@ -224,7 +239,7 @@ struct SnowPass {
 
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH], writes: &[SURFACE], max_dispatches: 1 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: &[VIS_DEPTH], writes: &[SURFACE, GROUND], max_dispatches: 1 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -242,6 +257,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&sh.global) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
+                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));
