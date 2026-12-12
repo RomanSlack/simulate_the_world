@@ -1,0 +1,25 @@
+# water-rivers-0009/0010 shimmer check at grazing angles: the owner stand (eye 1.7 m above
+# ground at 40.701214 N 111.858794 W, ground 1312.05 m ellipsoidal), valley creeks 1 to 5 km
+# away. 1 s still, then a 2 s pan from heading 146 to 166 deg (10 deg/s) at pitch 2.
+format = "stw.path/1"
+name = "grazing-pan"
+planet = "wgs84"
+description = "water-rivers: 1 s still, then a 2 s 20 deg pan at eye height over the Salt Lake Valley creeks"
+
+[[segment]]
+kind = "fly"
+name = "warm"
+key = [
+  { t = 0.00, position = [40.701214, -111.858794, 1313.75], heading_deg = 146.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 1.00, position = [40.701214, -111.858794, 1313.75], heading_deg = 146.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]
+
+[[segment]]
+kind = "fly"
+name = "pan"
+velocity_break = true
+key = [
+  { t = 1.00, position = [40.701214, -111.858794, 1313.75], heading_deg = 146.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 2.00, position = [40.701214, -111.858794, 1313.75], heading_deg = 156.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 3.00, position = [40.701214, -111.858794, 1313.75], heading_deg = 166.0, pitch_deg = 2.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]
