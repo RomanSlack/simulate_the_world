@@ -142,11 +142,24 @@ Realism (from M3, after the human validation study): photo-matched views of Big 
 
 `water.rivers` (`src/pass.rs`, `shaders/rivers.slang`) is a full-screen raster pass of its own, registered right after water-lakes' `water.surface` and before `atmosphere.composite` (timing group `water`), on only with `--rivers`. It reads `vis.depth` and the light sun-visibility image, reconstructs the ground point, asks `river_at` (set 2, `river_surface.slang`) for coverage and channel state, and blends premultiplied over `color.hdr`, so the terrain already drawn there is the bed seen through the water. It is temporary: when both passes are measured, water-lakes folds `river_at` into its fragment (agreed with water-lakes, river body row 31) and this pass goes.
 
-What it draws: Cox-Munk glint and mean Fresnel sky reflection (shared `water_surface`), standing waves bed-locked at lambda = 2 pi v^2 / g (none below 0.23 m/s), two flow-map turbulence octaves, foam from v^3 / d, upwelling from the creek IOPs, wet bed at 0.6 of its dry radiance (Twomey, Bohren and Mergenthaler 1986). A height test keeps water off grass, trees and anything standing more than 0.3 m + 1 footprint above the water surface.
+What it draws: Cox-Munk glint and mean Fresnel sky reflection (shared `water_surface`), standing waves bed-locked at l0 = 2 pi D F^2 / (1 + F^2 / 3) (none below 0.23 m/s), two flow-map short-wave octaves, whitewater from the dissipation rate g S U, upwelling from the late-June creek optics, wet bed at 0.6 of its dry radiance (Twomey, Bohren and Mergenthaler 1986). A height test keeps water off grass, trees and anything standing more than 0.3 m + 1 footprint above the water surface.
 
 Coverage is the box-filter sum, clamped, raised to the capsule union where the footprint is under the half width: segment boxes leave thin wedges on the outer side of every bend, seen as seams across the creek in the first live renders; round joints close them (CPU and GPU, test `capsule_closes_bend_wedge`).
 
-Placeholders (UNMEASURED, each listed so it is replaced): slope variance 0.004 + 0.03 Fr^2; standing-wave slope 0.12 x saturate((v - 0.23) / 0.6); turbulence amplitudes; foam onset 3 m^2/s^3 and its pattern (uniform flecks, not yet in riffle lines); creek optics borrowed from water-lakes' alpine_tarn set.
+Surface model (water-rivers-0010; sources and derivations in [docs/research/creek-surface-optics.md](../../docs/research/creek-surface-optics.md)):
+
+| Quantity | Model | Source | Status |
+|---|---|---|---|
+| Slope variance along the flow | (0.025 (1 + F^2/3) / F)^2 (rms slope (sigma/D)(1 + F^2/3)/F^2 with sigma/D = 0.025 F), F clamped to 0.3 to 1 | Muraro 2021 Eq. 6, Horoshenkov 2013, Dolcetti 2016 | form sourced; sigma/D line UNVERIFIED for cobble beds |
+| Across the flow | 0.75 x along | Dolcetti 2016 (0.5 to 1) | estimate |
+| Short waves and boils | 0.001 per axis | below the flume probe spacing | UNVERIFIED |
+| Standing wavelength | 2 pi D F^2 / (1 + F^2/3), local depth and speed | Muraro 2021 | sourced |
+| Whitewater onset | g S U = 0.02 W/kg | Ulseth 2019 | value UNVERIFIED |
+| Whitewater cover | 1 - exp(-(eD - 0.02)/0.4); x 0.15 on plane beds (S < 0.02) | fit to Dufficy 2024; Montgomery and Buffington 1997 classes | fit ours; plane-bed factor UNVERIFIED |
+| Foam albedo | 0.38 | Richards and Moore 2011 via Dufficy 2024 | sourced |
+| Water colour | 3.3 NTU: Rrs 0.0064 / 0.0125 / 0.0048, a + bb 0.59 / 0.37 / 0.73 per m (R, G, B) | Water Quality Portal; Pope and Fry 1997; Kirk 1984; Lee 2002 | IOP split UNVERIFIED |
+| Wet bed | 0.6 of dry | Twomey 1986, Lekner and Dorf 1988 (0.54 to 0.61) | sourced |
+
 
 Known gaps seen live: grass grows in the channel and hides the creek from the bank (ecology, ADR 0033 point 2: no grass where `distance_to_water_m` < 0); from the owner view the valley creeks are sub-pixel and dashed where the coarse terrain stands above the water surface (terrain, ADR 0033 point 1: keep the bed below the water).
 

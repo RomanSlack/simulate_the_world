@@ -55,3 +55,11 @@ Late June water is greener and brighter than the alpine-tarn stand-in used in 00
 - Twomey, Bohren and Mergenthaler 1986 (Appl. Opt. 25:431) and Lekner and Dorf 1988 (Appl. Opt. 27:1278): the abstracts are qualitative only.
 - **Reconstructed form:** A_w = (1 - a)(1 - abar) A / (1 - abar A), with a about 0.066 and abar = 1 - (1 - a) / n^2 about 0.47. Dry albedo 0.2 / 0.3 / 0.4 gives a wet / dry ratio of 0.54 / 0.57 / 0.61.
 - **Use:** keep about 0.6 (range 0.5 to 0.7). Darker beds darken proportionally more. No measured granite or quartzite ratio was found.
+
+## As used in the engine (water-rivers-0010)
+
+The slope, whitewater and colour inputs above were set in the engine as follows:
+
+- **sigma / D = 0.025 F.** This is a line through the flume ranges. The note's constant sigma / D would make the slope diverge as 1 / F^2 at low F, which the flume data do not show. With the line, rms slope = 0.025 (1 + F^2 / 3) / F, F clamped to 0.3 to 1. At F 0.6 this gives mss along the flow 2.2e-3. The total with the cross-flow part (0.75x) and the short-wave floor (0.001 per axis) is 5.8e-3, against the 0004 placeholder's 1.5e-2.
+- **Whitewater.** The pattern threshold comes from measured quantiles of the shader's gradient noise (2e6 samples, sd 0.216), so the pattern's mean equals the modelled coverage.
+- **Rrs conversion.** Below-surface rrs is converted to water-lakes' above-surface Rrs with Rrs = 0.52 rrs / (1 - 1.7 rrs) (Lee et al. 2002). k = Kd x mu0, with mu0 0.87.
