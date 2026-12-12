@@ -58,6 +58,7 @@ void col_icef_hn(CloudCol c, float h, out float icef, out float hn)
     float isum = 0.0;
     float best = 0.0;
     hn = 0.0;
+    [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
     {
         ClLayer L = c.L[l];
@@ -79,6 +80,7 @@ void col_icef_hn(CloudCol c, float h, out float icef, out float hn)
 bool col_clear(CloudCol c, float h)
 {
     bool any = false;
+    [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
         any = any || (c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1);
     return !any;

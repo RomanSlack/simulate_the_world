@@ -1,16 +1,24 @@
 #!/bin/bash
 # clouds-0015: GPU time of the `clouds` group at a --stand view (exclusive lock, clocks logged).
-#   STW=binary [EYE=9000] [UTC=2012-06-26T02:15] [WARM=300] timing.sh OUT_DIR LAT,LON,HEADING,PITCH FOV
+#   STW=binary [EYE=9000] [UTC=2012-06-26T02:15] [WARM=300] timing.sh OUT_DIR LAT,LON,HEADING,PITCH FOV [extra stw args]
+# Keeps the final still as OUT_DIR/still.png (lossless, for image diffs) and prints every
+# pass with --per-pass.
 set -euo pipefail
-OUT=$1; STAND=$2; FOV=$3
+OUT=$1; STAND=$2; FOV=$3; shift 3
 mkdir -p "$OUT"
 nvidia-smi --query-gpu=clocks.gr,pstate,utilization.gpu --format=csv,noheader,nounits -lms 100 > "$OUT/clocks.csv" &
 SMI=$!
+# NOCLOUDS=1: the same view without --clouds (frame total only).
+CLOUDARGS="--clouds --clouds-snapshot ${SNAP:-era5-2012-06-25T21-blcu}"
+[ -n "${NOCLOUDS:-}" ] && CLOUDARGS=""
 tools/gpu-lock timeout -k 10 280 "$STW" --headless --stand "$STAND" --eye "${EYE:-9000}" --fov "$FOV" --utc "${UTC:-2012-06-26T02:15}" \
-  --clouds --clouds-snapshot "${SNAP:-era5-2012-06-25T21-blcu}" --no-hud --size 1920x1080 \
-  --shots 40 --warm "${WARM:-300}" --shots-dir "$OUT" --stats "$OUT/stats.jsonl" > "$OUT/log.txt" 2>&1 || true
+  $CLOUDARGS --no-hud --size "${SIZE:-1920x1080}" \
+  --shots 40 --warm "${WARM:-300}" --shots-dir "$OUT" --stats "$OUT/stats.jsonl" "$@" > "$OUT/log.txt" 2>&1 || true
 kill $SMI
-rm -rf "$OUT"/shot-* 
+for f in "$OUT"/shot-*.ppm; do python3 -I -c "
+import sys
+from PIL import Image
+Image.open(sys.argv[1]).save(sys.argv[2])" "$f" "$OUT/still.png" && rm -f "$f"; done
 python3 -I - "$OUT" <<'PY'
 import json, sys
 d = sys.argv[1]
@@ -24,7 +32,9 @@ for line in open(d + "/stats.jsonl"):
     g.setdefault("_frame_gpu_total", []).append(r["gpu_ms_total"])
 def q(v, p):
     v = sorted(v); return v[min(len(v) - 1, int(p * len(v)))]
-for k in ("clouds", "_frame_gpu_total"):
+for k in sorted(g):
+    if not (k.startswith("clouds") or k == "_frame_gpu_total"):
+        continue
     v = g.get(k, [])
     v = v[48:] if len(v) > 96 else v
     if v:
