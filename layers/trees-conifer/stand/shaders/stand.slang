@@ -107,6 +107,7 @@ struct Fr
     float kc_sky; // crowns, sky
     float dg;     // sky visibility of visible ground
     float mutual; // share of a visible crown point lit through the other crowns
+    float kc_fill; // crowns, canopy fill (surroundings that are canopy and ground, not sky)
 };
 
 float ex1(float x) { return x < 1e-4 ? 1.0 - 0.5 * x : (1.0 - exp(-x)) / x; }
@@ -157,6 +158,7 @@ Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float
     o.mutual = mutual;
     o.kc_dir = (1.0 - o.gv) * mutual * (2.0 / 3.0) * phase;
     o.kc_sky = (1.0 - o.gv) * F.shape.w * exp(-0.5 * la);
+    o.kc_fill = (1.0 - o.gv) * (1.0 - F.shape.w * exp(-0.5 * la));
     o.dg = exp(-1.6 * la);
     o.kg = min(kg, o.gv);
     return o;
@@ -391,8 +393,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float s0 = (1.0 - d) / mu0;
                     float sky_n = 0.6 + 0.4 * dot(n, up);
                     float rt0 = s0 * mu0 + d;
-                    float qg = f0r.kg * s0 * mu0 + f0r.gv * f0r.dg * d;
-                    float qc = f0r.kc_dir * s0 + f0r.kc_sky * d;
 
                     // Terrain albedo from its shade over its Lambert weights at this normal.
                     float ndl = max(dot(n, l), 0.0);
@@ -402,18 +402,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 alb = c / max(den, float3(1e-6, 1e-6, 1e-6));
                     float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
 
+                    // Canopy fill (CPU twin: canopy_fill): one bounce off the surrounding stand,
+                    // at the reference (horizontal irradiance 1) and now.
+                    float3 qg = f0r.kg * s0 * mu0 + f0r.gv * f0r.dg * d + f0r.gv * (1.0 - f0r.dg) * alb;
+                    float3 qc = f0r.kc_dir * s0 + f0r.kc_sky * d + f0r.kc_fill * alb;
+                    float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + F.sky_w.rgb);
+
                     // Ground reflectance solved per channel (step 5), then the radiance (step 6).
                     // Solved over the area-mean occupancy (the albedo is a 500 m mean); the
                     // radiance below uses the local membership occ.
-                    float mden = max(occ_mean * qg + (1.0 - occ_mean) * rt0, 1e-6);
+                    float3 mden = max(occ_mean * qg + (1.0 - occ_mean) * rt0, float3(1e-6, 1e-6, 1e-6));
                     float3 rg_raw = (alb * rt0 - occ_mean * rho_c * qc) / mden;
                     float3 rg = clamp(rg_raw, float3(F.limits.x, F.limits.x, F.limits.x), float3(F.limits.y, F.limits.y, F.limits.y));
                     // Past the bounds a common factor carries the mean (CPU twin: stand_radiance).
                     float3 kfix = alb * rt0 / max(rg * mden + occ_mean * rho_c * qc, float3(1e-9, 1e-9, 1e-9));
                     rg *= kfix;
                     rho_c *= kfix;
-                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * F.sky_w.rgb * sky_n;
-                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * F.sky_w.rgb;
+                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * F.sky_w.rgb * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * F.sky_w.rgb + fr.kc_fill * fill;
                     float3 lin = rg * tg + rho_c * tc;
 
                     // Explicit crowns where they resolve (crown radius over the footprint), the
@@ -440,7 +446,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
-                            lp = rho_c * hv.tint * (F.sun_w.rgb * vis * max(dot(ns, l), 0.0) * fr.mutual + F.sky_w.rgb * fr.kc_sky / max(1.0 - fr.gv, 1e-4));
+                            lp = rho_c * hv.tint * (F.sun_w.rgb * vis * max(dot(ns, l), 0.0) * fr.mutual + (F.sky_w.rgb * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
                         }
                         else
                         {
@@ -453,7 +459,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe);
                                 lit = 1.0 - hl.hit;
                             }
-                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * F.sky_w.rgb * sky_n);
+                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * F.sky_w.rgb * sky_n + (1.0 - fr.dg) * fill);
                         }
                         lin = lerp(lin, lp, wc);
                     }
