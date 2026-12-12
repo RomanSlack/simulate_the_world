@@ -24,7 +24,10 @@ Options:
 | `--frames A:B`, `--step N` | path frame range and frames advanced per rendered frame |
 | `--once` | stop at the end of the path instead of looping (timing runs) |
 | `--size WxH`, `--window WxH` | render size (default 1920x1080) and window size; present scales |
-| `--utc YYYY-MM-DDTHH:MM` | time for the Sun (default 2026-10-01T22:30, sun about 28 deg up) |
+| `--utc YYYY-MM-DDTHH:MM` | world instant, UTC: Sun, Moon, stars and the season's data follow it (ADR 0039) (default 2026-10-01T22:30, sun about 28 deg up) |
+| `--date YYYY-MM-DD --at MOMENT` | world instant by date and a moment solved at the standpoint (or the Dive target): `sunrise`, `noon` (default), `golden` (sun 6 deg, evening), `sunset`, `civil` (-6), `nautical` (-12), `night` (-18), `midnight`, or `HH:MM` local solar time |
+| `--clock-rate R` | world seconds per real second (default 0: paused; R key cycles 0, 1, 60, 600) |
+| `--scene NAME` | a named scene from `apps/stw/scenes.toml` (instant, optional standpoint and flags; flags on the command line win) |
 | `--stats FILE.jsonl` | one record per frame and per GPU timing, flushed as they arrive; `FILE.summary.json` at the end |
 | `--per-pass` | time every pass instead of pass groups (profiling mode, costs about 2 us per pass) |
 | `--target-px` | terrain selection target (projected cell size in px, default 4) |
@@ -42,6 +45,7 @@ Options:
 | `--pvt-budget N` | page bakes per frame for `--materials pvt` (default 64) |
 | `--pop-frames A,B,.. --pop-out FILE` | headless pop measurement (ADR 0010): at each listed path frame, render the same camera and frame index twice, the second time with the previous frame's LOD camera and one more frame of page bakes, and write the share of pixels whose display luma changed by more than 2 levels to FILE (JSONL). `STW_MAT_HASH=FILE` writes per-page content hashes at exit (`--materials pvt`) |
 | `--sun-vis-debug combined\|contact\|horizon` | show one `lighting.sun` term as grey (0.3 albedo) instead of the shaded terrain |
+| `--observer camera\|auto\|eye` | who looks (time-slider-0003, work in progress): `camera` (default), `auto` (the camera while its exposure program can expose the scene, a dark-adapting human eye, camera-optics `EyeObserver`, below that: about 0.47 cd/m2 handheld; the eye starts adapted after a clock jump), `eye` always |
 | `--shutter-max S` | longest shutter camera-optics' handheld exposure program may pick (default 1/30 s); e.g. `15` for a tripod night sky with stars |
 | `--fly --fly-forward` | scripted fly test: interactive camera holding W (no input injection) |
 | `--input-script FILE` | replay keys, mouse buttons and mouse motion (`src/script.rs`, examples in `scripts/`) through the live handlers on the wall clock. In the window real input is ignored and the window opens unfocused; with `--headless` the same live paths run offscreen (interactive controller, trees applying placements when ready, Fifo latency-1 present emulated at `--pace` Hz, default 60). `--record OUT.mp4` then writes a constant-rate screen recording of the presented image (`--record-width`, default 960; `STW_RECORD_CRF`, default 26) |
@@ -261,3 +265,7 @@ Same machine, exclusive lock, load average 27 to 37 (desktop busy), 56% of sampl
 ## Code
 
 `src/main.rs` CLI, window loop, headless and recording, stats. `src/engine.rs` the frame graph and per-frame feeds. `src/glue.rs` app passes (bridge, resolve, SH9 readback, present) and placeholder slots. `src/camera.rs` playback and flight. `src/surface.rs` the terrain distance query. `src/overlay.rs` text grid and font. `shaders/app.slang` resolve and present.
+
+## Time and season keys (ADR 0039, time-slider-0002)
+
+T / G: plus or minus 30 min (Shift: 5 min), carrying across midnight. `.` / `,`: plus or minus 1 day (Shift: 1 month). R: clock speed (paused, 1x, 60x, 600x). 1 to 7: sunrise, noon, golden hour, sunset, end of civil, nautical and astronomical twilight on the current date at the camera. F1 to F8: the scenes of `apps/stw/scenes.toml` in file order (F1 golden hour over Lake Blanche, F2 Great Salt Lake sunset, F3 last light on the Wasatch): instant, standpoint, eye height and field of view; aerial scenes start flying. After a jump the shadows take about 400 frames to settle, and a jump that changes the season data also reloads it. The HUD shows Mountain and UTC time, sun and Moon elevation, the Moon's lit fraction, and the season data in use (albedo window, lake month, snow, cloud snapshot). A date step that changes that data rebuilds the engine for the new date (about 5 s on the L40S, synchronous for now).

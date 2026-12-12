@@ -6,21 +6,28 @@
 # (--look off|agx|cinematic, camera-optics-0014; any flag you give replaces its default.)
 # Controls: WASD walk, Shift run, hold a mouse button + drag to look, V walk/fly, Q/E down/up
 # in flight, Esc quits (until the new controller lands). The log goes to $STW_DATA/live/last.log.
+# Time and season (ADR 0039): T/G +-30 min (Shift 5 min), . and , +-1 day (Shift: month),
+# R clock speed (paused, 1x, 60x, 600x), 1 sunrise 2 noon 3 golden 4 sunset 5 civil 6 nautical
+# 7 night. Start elsewhere in time with --utc, --date 2012-06-25 --at sunset, or --scene NAME
+# (apps/stw/scenes.toml).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 log_dir="${STW_DATA:-/data/stw}/live"
 mkdir -p "$log_dir"
-if [ ! -x target/release/stw ]; then
-    echo "building stw (release)..."
-    CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
-fi
+# Always build: cargo returns in about a second when nothing changed, and a stale binary
+# would miss new keys and fixes.
+echo "building stw (release, if changed)..."
+CARGO_BUILD_JOBS=4 nice -n 10 cargo build --release -p stw-app
 # stw rejects a repeated flag, so each default is added only if you did not give it.
+# --date or --scene replaces the default time; --scene also replaces the default pose.
 given=" $* "
 defaults=()
 add() { case "$given" in *" $1 "*) ;; *) defaults+=("$@") ;; esac; }
+has() { case "$given" in *" $1 "*) return 0 ;; esac; return 1; }
 add --clouds; add --trees; add --grass
 add --materials analytic
-add --stand 40.701214,-111.858794,156,2
-add --utc 2012-06-25T21:00
+has --scene || add --stand 40.701214,-111.858794,156,2
+has --scene || has --date || add --utc 2012-06-25T21:00
+echo "keys: T/G +-30 min (Shift 5)  . , +-1 day (Shift month)  R clock speed  1-7 sunrise noon golden sunset civil nautical night  F1-F8 scenes  H HUD"
 exec target/release/stw "${defaults[@]}" "$@" \
     2>&1 | tee "$log_dir/last.log"
