@@ -114,13 +114,28 @@ float value_noise(float2 x, uint oct)
     return lerp(a, b, u.y);
 }
 
-// Visible-area weight of a facet with normal nf seen from v (both in one frame, z up):
-// projected area over flat projected area, max(v.nf, 0) / (nf.z v.z), with a floor of a
-// quarter of the flat value so faces turned away read dim instead of black. Means are taken
-// with the same weight in both paths, so the floor does not break their agreement.
-float vis_weight(float3 v, float3 nf)
+// Visible-area weight of a facet seen from v (z up): projected area over flat projected
+// area, max(v.nf, 0) / (nf.z v.z), with a floor of a quarter of the flat value so faces turned
+// away read dim instead of black. Means are taken with the same weight in both paths, so the
+// floor does not break their agreement. Used through its mean (vis_mean_c) and quadrature.
+
+// Glint over explicit plus residual slopes (water-lakes-0005 step E): the statistical BRDF
+// (ocean water_brdf_glint) in the local frame, its slope pdf replaced by the residual's
+// centred on the explicit slope, Smith masking for the total slopes. Over the explicit
+// slopes the shifted Gaussian averages to the total's (a convolution), so the block mean is
+// the statistical glint exactly. Step C evaluated the BRDF in the frame tilted to the
+// explicit normal and weighted the pixel by that normal's visible area: +24 to +65% too
+// bright at 1 to 10 deg view toward the sun (CPU model), +48 to +52% live at 5 to 80 m.
+float glint_shifted(float n_w, float3 s_tot, float3 s_r, float2 slope, float3 l, float3 v)
 {
-    return max(dot(v, nf), 0.25 * v.z) / (nf.z * v.z);
+    if (l.z <= 0.0 || v.z <= 0.0)
+        return 0.0;
+    float3 h = normalize(l + v);
+    float p = slope_pdf(-h.x / h.z - slope.x, -h.y / h.z - slope.y, s_r);
+    float f = water_fresnel(dot(l, h), n_w);
+    float g = 1.0 / (1.0 + smith_lambda(l, s_tot) + smith_lambda(v, s_tot));
+    float c2 = h.z * h.z;
+    return f * p * g / (4.0 * l.z * v.z * c2 * c2);
 }
 
 // Slopes s (variance along, across the wind; s.z wind azimuth) in the frame of the view
@@ -310,14 +325,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n);
     float n_w = b.rrs.w;
-    // Resolved wave normal (east, north, up) and a frame around it whose first axis stays
-    // nearest east, so the BRDF's wind azimuth (s2.z, from east) keeps its meaning.
-    float3 nt = normalize(float3(-slope.x, -slope.y, 1.0));
-    float3 t1 = normalize(float3(1.0, 0.0, 0.0) - nt * nt.x);
-    float3 t2 = cross(nt, t1);
-    float3 lt = float3(dot(l, t1), dot(l, t2), dot(l, nt));
-    float3 vt = float3(dot(v, t1), dot(v, t2), max(dot(v, nt), 1e-4));
-    float glint = (lt.z > 0.0 && l.z > 0.0) ? water_brdf_glint(n_w, s2, lt, vt) * lt.z : 0.0;
+    float glint = glint_shifted(n_w, float3(res + s2.xy, s2.z), s2, slope, l, v) * max(l.z, 0.0);
     // Sky reflection over the unresolved slopes: quadrature of facet Fresnel x sky radiance
     // in the facet's mirror direction, each facet weighted by its visible projected area, with
     // the residual slopes added to the explicit slope in the local frame (water-lakes-0005
@@ -380,18 +388,15 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // projected area: weight the pixel by its visible area over the residual (e_r) over the
     // mean over all slopes, resolved and residual (equal to e_r without explicit waves), so
     // the block-mean radiance does not change where waves fade from geometry into the BRDF
-    // (ocean Decision 4, lakes.lod_radiance_delta).
-    // The glint BRDF is evaluated in the frame of the explicit normal, so its pixel keeps the
-    // step C weight: that normal's visible area over its mean for the resolved slopes.
-    bool xw = res.x + res.y > 0.0;
-    float vr = xw ? e_r / vis_mean(v, float3(res + s2.xy, s2.z)) : 1.0;
-    float vg = xw ? vis_weight(v, nt) / vis_mean(v, float3(max(res, float2(1e-6, 1e-6)), s2.z)) : 1.0;
-    float3 rad = wt.x * glint * e_sun * vg + (wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d) * vr;
+    // (ocean Decision 4, lakes.lod_radiance_delta). The glint needs no weight: its BRDF
+    // already carries the projected area (glint_shifted).
+    float vr = res.x + res.y > 0.0 ? e_r / vis_mean(v, float3(res + s2.xy, s2.z)) : 1.0;
+    float3 rad = wt.x * glint * e_sun + (wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d) * vr;
     if (lf.wave_var1.z > 0.5)
     {
         // Per-term dump (linear radiance, before exposure), read back by Lakes::set_frame.
         uint ti = (uint(px.y) * uint(lf.wave_var1.z) + uint(px.x)) * 2u;
-        float3 gl3 = glint * e_sun * vg, sk3 = f * l_sky * vr, up3 = (1.0 - f) * rrs * e_d * vr;
+        float3 gl3 = glint * e_sun, sk3 = f * l_sky * vr, up3 = (1.0 - f) * rrs * e_d * vr;
         terms[ti] = float4((gl3.r + gl3.g + gl3.b) / 3.0, (sk3.r + sk3.g + sk3.b) / 3.0, (up3.r + up3.g + up3.b) / 3.0, lf.wave_var1.w);
         terms[ti + 1u] = float4(a, vr, res.x + res.y, v.z);
     }

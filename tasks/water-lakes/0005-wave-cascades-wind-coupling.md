@@ -63,4 +63,5 @@ All acceptance criteria above (wave_stats_err <= 10%, mss_vs_coxmunk within 5%, 
 - C done (branch `water-lakes/0005-step-c`): `lakes.lod_radiance_delta` eye set mean 1.3%, p95 6.2%, far 0.0% (pass, float per-term dump); per-pixel effective fetch; `water` p99 0.184 ms at Gilbert Bay.
 - Step D: explicit and residual slopes composed exactly for sky reflection and upwelling; eye lod-pair mean 0.6%, p95 3.9%; the near-field sky deficit is gone (within -1.6 to +3.1% at 5 to 80 m).
 - Wave time from the world clock (ADR 0039): wired; live default rate 1x, bench sets --clock-rate 1.
-- Remaining for done: Open follow-up: near-field glint is +48 to +52% at 5 to 80 m in the sun 60 / 10 m/s to-sun case (README "Exact composition").
+- Step E: glint over explicit plus residual slopes (shifted residual pdf); to-sun near-field glint went from +48..52% to -9..+5% at 10 m/s; eye mean 0.5%, p95 2.9%.
+- Remaining for done: lead review. Open: reruns are not bit-identical (0.08% mean), likely the async field and fetch builds.
