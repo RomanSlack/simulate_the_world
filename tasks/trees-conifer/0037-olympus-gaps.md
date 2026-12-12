@@ -1,10 +1,10 @@
 ---
-id: trees-conifer-0036
+id: trees-conifer-0037
 layer: trees-conifer
 title: Isolate implausible canopy gap colors on the Olympus approach
 status: claimed
 owner: Codex
-branch: trees-conifer/0036-olympus-gaps
+branch: trees-conifer/0037-olympus-gaps
 claimed_at: 2026-12-12
 depends: [trees-conifer-0032]
 metric: olympus/pink_pixels
