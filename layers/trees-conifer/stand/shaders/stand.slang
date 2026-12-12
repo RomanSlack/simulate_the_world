@@ -381,9 +381,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             occ = lerp(occ, fine, keep);
                         }
                     }
-                    occ *= rock;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
-                    if (uint(F.dbg.x) == 10u) occ = occ_mean * rock; // debug: cliffs only
+                    if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
 
                     // Fractions now and at the reference geometry (step 4).
@@ -486,6 +485,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     }
                     float3 lgap = rg * tgap;
                     float3 L = occ * lin + (1.0 - occ) * lgap;
+                    // Cliffs carry no stand: bare terrain there, as without the forest (the
+                    // solved gap ground is the stand's matrix, not rock).
+                    L = lerp(alb * tgap, L, rock);
                     uint mode = uint(F.dbg.x);
                     if (mode == 1u) L = float3(cover, cover, cover) * up_flat;
                     else if (mode == 2u) L = float3(occ, occ, occ) * up_flat;

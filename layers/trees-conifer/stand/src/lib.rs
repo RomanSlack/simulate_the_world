@@ -294,9 +294,9 @@ pub fn cover_from_ndvi(ndvi: f32) -> f32 {
 }
 
 /// Plausible reflectance of the ground the rule-4 solve leaves between crowns (rgb): from
-/// shaded litter (low) to 1.6x the June sagebrush steppe and grassland medians (0.14, 0.11,
-/// 0.07; high). Above it the gaps read cream or snow-like (gallery 1025, lead review).
-pub const GAP_RANGE: [[f32; 3]; 2] = [[0.015, 0.015, 0.008], [0.22, 0.18, 0.12]];
+/// shaded litter (low) to 1.6x the open matrix ([`OPEN_MATRIX_RGB`]; high). Above it the gaps
+/// read cream or snow-like (gallery 1025, lead review).
+pub const GAP_RANGE: [[f32; 3]; 2] = [[0.015, 0.015, 0.008], [0.157, 0.142, 0.083]];
 
 /// Ground reflectance (rgb) the rule-4 solve gives a community at the reference geometry
 /// (level ground, nadir view, noon sun at latitude `lat_rad` on day `centre_doy`), for its
@@ -315,9 +315,10 @@ pub fn reference_gap(a: [f32; 3], c: f32, f: &Form, lat_rad: f32, centre_doy: f3
     (rg, clamped)
 }
 
-/// Reflectance of the open matrix between crowns (June median of the Montane Sagebrush Steppe
-/// community, terrain-0017 table, id 0): the gap colour the crown fit aims for.
-pub const OPEN_MATRIX_RGB: [f32; 3] = [0.138, 0.111, 0.071];
+/// Reflectance of the open matrix between crowns on the mountain: June median of the Montane
+/// Sagebrush Steppe-Mountain Big Sagebrush community (terrain-0017 table, id 6: grass, forbs
+/// and big sagebrush). The valley steppe (id 0, 0.138/0.111/0.071) read cream between stands.
+pub const OPEN_MATRIX_RGB: [f32; 3] = [0.098, 0.089, 0.052];
 
 /// Latitude of the June table's area (terrain-0017 AOI, Wasatch front) for the reference sun.
 pub const TABLE_LAT_DEG: f32 = 40.65;
