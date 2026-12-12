@@ -66,13 +66,18 @@ COP_SHIFT_E, COP_SHIFT_N, COP_BIAS = 2.1, 0.6, 1.2  # S4: lidar shift (+E, +N) a
 FEATHER = 16  # samples, lidar -> Copernicus blend at level 23 (pipeline spec)
 HOLDOUT = 0.003
 SEED = 20261210
+WORKERS = int(os.environ.get("STW_WORKERS", "8"))  # pod: more; the output does not depend on it
 
 COP_TILES = [(lat, lon) for lat in (41, 40, 39) for lon in (113, 112, 111)]  # N{lat} W{lon}, row-major from NW
-LIDAR = [  # (path, geoid grid, column offset in the mosaic, project tag)
-    (RAW / "usgs_3dep_1m/USGS_1M_12_x43y450_UT_StatewideNCentral_2020_A20.tif", "us_noaa_g2012bu0.tif", 0, 1),
-    (RAW / "usgs_3dep_1m/USGS_1M_12_x44y450_UT_StatewideNCentral_2020_A20.tif", "us_noaa_g2012bu0.tif", 10000, 1),
-    (RAW / "usgs_3dep_1m/USGS_1M_12_x43y450_UT_2023SaltLakeCo_C24.tif", "us_noaa_g2018u0.tif", 0, 2),
+LIDAR = [  # (path, geoid grid, project tag); earlier entries win where tiles overlap
+    (RAW / "usgs_3dep_1m/USGS_1M_12_x43y450_UT_StatewideNCentral_2020_A20.tif", "us_noaa_g2012bu0.tif", 1),
+    (RAW / "usgs_3dep_1m/USGS_1M_12_x44y450_UT_StatewideNCentral_2020_A20.tif", "us_noaa_g2012bu0.tif", 1),
+    (RAW / "usgs_3dep_1m/USGS_1M_12_x43y450_UT_2023SaltLakeCo_C24.tif", "us_noaa_g2018u0.tif", 2),
 ]
+# terrain-0013: the Valley View standpoint (40.701214 N, 111.858794 W) lies in x42y451,
+# outside the two tiles above, where the pages had only Copernicus GLO-30 (a surface
+# model: roofs and trees as 12 m hills). Extra 2023 SLCo tiles with --tiles.
+SLCO = "usgs_3dep_1m/USGS_1M_12_{}_UT_2023SaltLakeCo_C24.tif"
 
 # ---------------------------------------------------------------- cube mapping
 # Port of layers/planet-shape/src/cube.rs (S2 faces, quadratic projection, the
@@ -326,40 +331,67 @@ def build_cop(glob, inject):
     return lev
 
 
-def lidar_mosaic(rng):
-    """NAD83(2011) ellipsoidal heights on the 1 m UTM grid of x43y450 + x44y450, plus
-    held-out checkpoints. 2020 QL1 wins where both projects have data."""
-    W, Hh = 20012, 10012
+def lidar_sources(natural):
+    """LIDAR, each with the un-humaned version from `natural` (unhuman_floor.py) when it
+    exists: (read path, replaced-weight path or None, geoid grid, tag)."""
+    out = []
+    for path, grid, tag in LIDAR:
+        nat = Path(natural) / f"{path.stem}_natural.tif" if natural else None
+        if nat is not None and nat.exists():
+            out.append((nat, Path(natural) / f"{path.stem}_w.tif", grid, tag))
+        else:
+            out.append((path, None, grid, tag))
+    return out
+
+
+def lidar_mosaic(rng, natural=None):
+    """NAD83(2011) ellipsoidal heights on the 1 m UTM grid covering every LIDAR tile, plus
+    held-out checkpoints. 2020 QL1 wins where both projects have data. Checkpoints are
+    drawn only from measured posts (not from posts unhuman_floor.py replaced)."""
+    srcs = lidar_sources(natural)
+    trs = []
+    for path, _, _, _ in srcs:
+        with rasterio.open(path) as src:
+            tr = src.transform
+            assert src.crs.to_epsg() == 26912 and tr.a == 1.0 and tr.e == -1.0, path
+            trs.append((tr.c, tr.f, src.shape))
+    e0 = min(t[0] for t in trs)
+    n0 = max(t[1] for t in trs)  # NW corner (pixel-is-area, 1 m)
+    W = int(round(max(t[0] + t[2][1] for t in trs) - e0))
+    Hh = int(round(n0 - min(t[1] - t[2][0] for t in trs)))
     h83 = np.full((Hh, W), np.nan, np.float32)
     proj = np.zeros((Hh, W), np.uint8)
+    replaced = np.zeros((Hh, W), bool)
     utm_to_nad = Transformer.from_crs("EPSG:6341", "EPSG:6318", always_xy=True)
-    e0, n0 = 429994.0, 4500006.0  # corner of x43y450 (pixel-is-area, 1 m)
-    for path, grid, coff, tag in LIDAR:
+    for (path, wpath, grid, tag), (te, tn, _) in zip(srcs, trs):
+        coff, roff = int(round(te - e0)), int(round(n0 - tn))
         with rasterio.open(path) as src:
             z = src.read(1)
-            tr = src.transform
-            assert src.crs.to_epsg() == 26912 and tr.a == 1.0 and tr.e == -1.0
-            assert abs(tr.c - (e0 + coff)) < 1e-3 and abs(tr.f - n0) < 1e-3, (tr, path)
         valid = (z > -1e4)
         # geoid on a 50 m lattice, bilinear to the posts (the grid is smooth at that scale)
         ge = e0 + coff + np.arange(0, z.shape[1] + 50, 50, dtype=np.float64)
-        gn = n0 - np.arange(0, z.shape[0] + 50, 50, dtype=np.float64)
+        gn = n0 - roff - np.arange(0, z.shape[0] + 50, 50, dtype=np.float64)
         E, N = np.meshgrid(ge, gn)
         lo, la = utm_to_nad.transform(E, N)
         G = geoid_n(grid, lo.ravel(), la.ravel()).reshape(E.shape)
         rr, cc = np.mgrid[0:z.shape[0], 0:z.shape[1]]
         Ng = ndimage.map_coordinates(G, [(rr + 0.5) / 50.0, (cc + 0.5) / 50.0], order=1).astype(np.float32)
         del rr, cc
-        sl = (slice(0, z.shape[0]), slice(coff, coff + z.shape[1]))
+        sl = (slice(roff, roff + z.shape[0]), slice(coff, coff + z.shape[1]))
         take = valid & ~np.isfinite(h83[sl])
         h83[sl][take] = z[take] + Ng[take]
         proj[sl][take] = tag
+        if wpath is not None:
+            with rasterio.open(wpath) as src:
+                replaced[sl][take] = src.read(1)[take] > 0
         print(f"lidar {path.name}: valid {valid.mean():.3f}, taken {take.mean():.3f}, "
               f"geoid {G.min():.3f}..{G.max():.3f}", flush=True)
         del z, Ng
     # held-out checkpoints: posts away from data edges, outside the feather zone
     # (there the surface is deliberately blended towards Copernicus, not lidar)
     ok = ndimage.distance_transform_edt(np.pad(np.isfinite(h83), 1))[1:-1, 1:-1] > FEATHER + 2
+    ok &= ~ndimage.binary_dilation(replaced, iterations=2)
+    del replaced
     cand = np.flatnonzero(ok)
     pick = np.sort(rng.choice(cand, size=int(HOLDOUT * cand.size), replace=False))
     r, c = np.unravel_index(pick, h83.shape)
@@ -369,7 +401,7 @@ def lidar_mosaic(rng):
     h83[r, c] = np.nanmean(nb, axis=0)
     E = e0 + c + 0.5
     N = n0 - r - 0.5
-    return h83, (E, N, held, tags), (e0, n0)
+    return h83, (E, N, held, tags), (e0, n0, W, Hh)
 
 
 def write_checkpoints(out, E, N, h83, tags):
@@ -383,7 +415,7 @@ def write_checkpoints(out, E, N, h83, tags):
     with open(out / "checkpoints.bin", "wb") as f:
         f.write(rec.tobytes())
     return {"file": "checkpoints.bin", "count": int(len(E)),
-            "record": "6 x f64 LE: lat_deg, lon_deg, h_ellipsoidal_m (ITRF2014 @2020.0), project (1 = 2020 QL1, 2 = 2023 SLCo), utm_e, utm_n",
+            "record": "6 x f64 LE: lat_deg, lon_deg, h_ellipsoidal_m (ITRF2014 @2020.0), project (1 = 2020 QL1, 2 = 2023 SLCo, 3 = 2018 Central QL1, 4 = 2018 Central QL2, 5 = 2023 USFS R4), utm_e, utm_n",
             "dh_mean": float(np.mean(h2 - h83))}
 
 
@@ -418,9 +450,9 @@ def _lidar_row(args):
     return pj, h.reshape(PAGE, -1), vm.reshape(PAGE, -1)
 
 
-def build_lidar(cop, out, inject):
+def build_lidar(cop, out, inject, natural=None):
     rng = np.random.default_rng(SEED)
-    h83, (E, N, held, tags), (e0, n0) = lidar_mosaic(rng)
+    h83, (E, N, held, tags), (e0, n0, W, Hh) = lidar_mosaic(rng, natural)
     ck = write_checkpoints(out, E, N, held, tags) if inject is None else None
     # validity: distance (in posts) inside the data, for feathering
     # Missing posts are filled with the nearest valid post before the spline
@@ -442,15 +474,15 @@ def build_lidar(cop, out, inject):
     del coef, wgt
     # page range: the mosaic outline mapped onto face 4 at level 23
     nad = Transformer.from_crs("EPSG:6341", "EPSG:4326", always_xy=True)
-    bE = np.concatenate([np.linspace(e0, e0 + 20012, 300), np.linspace(e0, e0 + 20012, 300), np.full(300, e0), np.full(300, e0 + 20012)])
-    bN = np.concatenate([np.full(300, n0), np.full(300, n0 - 10012), np.linspace(n0 - 10012, n0, 300), np.linspace(n0 - 10012, n0, 300)])
+    bE = np.concatenate([np.linspace(e0, e0 + W, 300), np.linspace(e0, e0 + W, 300), np.full(300, e0), np.full(300, e0 + W)])
+    bN = np.concatenate([np.full(300, n0), np.full(300, n0 - Hh), np.linspace(n0 - Hh, n0, 300), np.linspace(n0 - Hh, n0, 300)])
     blo, bla = nad.transform(bE, bN)
     fi, fj = latlon_to_cell(FACE, L_LIDAR, bla, blo)
     pis = list(range(int(fi.min()) // PAGE, int(fi.max()) // PAGE + 1))
     pjs = list(range(int(fj.min()) // PAGE, int(fj.max()) // PAGE + 1))
     lev = Level(L_LIDAR)
     t0 = time.time()
-    with ProcessPoolExecutor(max_workers=8) as ex:
+    with ProcessPoolExecutor(max_workers=WORKERS) as ex:
         for pj, h, vm in ex.map(_lidar_row, [(pj, pis, inject, shm) for pj in pjs]):
             for k, pi in enumerate(pis):
                 hb, wb = h[:, k * PAGE:(k + 1) * PAGE], vm[:, k * PAGE:(k + 1) * PAGE]
@@ -578,7 +610,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--inject", choices=["nad83"], default=None)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--tiles", default="", help="extra 2023 SLCo tiles, e.g. x42y451,x42y450")
+    ap.add_argument("--natural", default=None, help="unhuman_floor.py output dir (terrain-0013)")
+    ap.add_argument("--lidar", default=None, help="JSON list of {file, geoid, tag} (terrain-0018), "
+                    "appended after LIDAR in priority order; files under --lidar-dir")
+    ap.add_argument("--lidar-dir", default=str(RAW / "usgs_3dep_1m"))
     a = ap.parse_args()
+    if a.lidar:
+        have = {p.name for p, _, _ in LIDAR}
+        for e in json.loads(Path(a.lidar).read_text()):
+            if e["file"] not in have:
+                LIDAR.append((Path(a.lidar_dir) / e["file"], e["geoid"], e["tag"]))
+    for t in filter(None, a.tiles.split(",")):
+        LIDAR.append((RAW / SLCO.format(t), "us_noaa_g2018u0.tif", 2))
     out = Path(a.out) if a.out else STW / ("derived/terrain/v1" if a.inject is None else f"derived/terrain/v1-inject-{a.inject}")
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -586,7 +630,7 @@ def main():
     print(f"global done {time.time() - t0:.0f} s", flush=True)
     cop = cached("copernicus_L19", build_cop, glob, a.inject)
     print(f"copernicus done {time.time() - t0:.0f} s", flush=True)
-    lid, ck = build_lidar(cop, out, a.inject)
+    lid, ck = build_lidar(cop, out, a.inject, a.natural)
     print(f"lidar done {time.time() - t0:.0f} s", flush=True)
     levels = pyramid({L_GLOBAL: glob, L_COP: cop, L_LIDAR: lid})
     files = [write_level(out, levels[P]) for P in sorted(levels)]

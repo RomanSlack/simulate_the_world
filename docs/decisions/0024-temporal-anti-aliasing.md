@@ -27,6 +27,13 @@ Measured with the offscreen live replay (valley-view-0002, `apps/stw/scripts/fli
 5. **Determinism.** The jitter sequence is a pure function of the frame index, so a replay with the same frame count is reproducible on one machine. TAA history still makes a frame depend on earlier frames, so ADR 0010 rule 7 (gated frames are history-free) holds only with TAA off. The bench keeps gating single-sample frames and ADR 0010's resolved frames (K jittered renders averaged) until the bench owner decides otherwise.
 6. **Ownership.** `app.taa` in apps/stw is a stand-in in the `render.taau` slot, like `app.surface_resolve` for the material resolve. render-core moves it into the layer as `render.taau`, with upscaling (`render_scale` below 1) as a later step. Jitter moves into the core-coords camera contract (a `jitter_px` that `view_proj_rte_f64` applies) only if a layer needs the unjittered camera separately (for example, selection that must not see the jitter).
 
+## Update (render-core-0012, 2026-12-11)
+
+- **Moved.** `app.taa` is now `render.taau` in render-core (`layers/render-core/src/taau.rs`, `shaders/taau.slang`), unchanged in behaviour: same shader, jitter (`stw_render_core::taau::taa_jitter`) and parameters (`TaauParams`). The pass takes the colour resource as an argument and writes it back in place, so apps/stw only constructs it and writes the parameters each frame. The pass is identical within run-to-run noise: a TAA-on still differs from the pre-move build by 0.82 levels mean and 20 max, while two runs of the same build differ by 2.5 mean and 34 max (exposure and readback latency).
+- **Metric.** The d1/d2 frame-difference metrics above rank AA wrongly on a walk: they count real image motion, and a 16-spp truth (each frame rendered 16 times with time frozen and Halton jitter, averaged in linear light, `STW_REF_SPP=16`) scores d2 14.2 while TAA scores 10.5, so a lower d2 can mean blur. The score is **tflick**, the mean |(f_t - f_t-1) - (truth_t - truth_t-1)| on the ground band (`apps/stw/tools/flicker_vs_ref.py`). Valley-walk frames 300:450, 1080p, grass: no AA 30.8, TAA 12.8.
+- **Findings that shape the next step.** The reprojection is accurate: TAA with clipping disabled has the lowest error against truth. The interactive controller's own frame sequence (replayed from `STW_POSE_LOG`) shows the same 58 to 60% removal as the bench path. Weight, clip-width and anti-flicker-feedback changes are flat or worse on tflick. The per-frame signal is the lever: grass's footprint prefilter (`STW_GRASS_AA=1`) takes TAA's tflick from 12.8 to 9.2 and no-AA's from 30.8 to 14.3.
+- **`vis.motion` stays deferred** until a measured case. Grass in wind with TAA is already at bare-terrain level standing still (grass-0002 data), so sway motion vectors cannot recover much of the walking residual.
+
 ## Alternatives considered
 
 | Option | Why not (or why later) |
@@ -42,7 +49,7 @@ Measured with the offscreen live replay (valley-view-0002, `apps/stw/scripts/fli
 - The live Valley View stops flickering at rest (luma change 14.3 to 2.2 levels) and is 2.6 to 3x steadier in motion. The cost is 0.12 ms p50.
 - Still frames gain the sub-pixel detail of 8 jittered samples. Under fast motion the image softens: the clip and the speed-dependent weight trade ghosting for blur, which is the usual TAA trade.
 - Layers must not add their own per-frame noise without telling render-core: TAA averages it (good), but noise faster than the clip can follow shows as residual crawl. lighting.sun's per-frame contact-ray jitter now converges instead of flickering.
-- The bench needs a flicker metric. `flicker.py`'s d1/d2 on the ground band is the candidate: `bench/live_flicker` on the replay script.
+- The bench needs a flicker metric: tflick against a 16-spp truth (see the update above), not d1/d2.
 - render-core must own the pass, the history textures (2 x 16.6 MB at 1080p, as ARCHITECTURE 6 budgeted) and, later, `vis.motion`.
 
 ## How we would know we were wrong

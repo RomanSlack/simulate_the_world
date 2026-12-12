@@ -50,9 +50,10 @@ pub struct AlbedoStore {
 /// `$STW_DATA/derived/terrain/albedo/` and the day of year at the centre of its windows.
 /// v1 is the fall composite (windows centred on day 266 and 282), v2-june the early summer one
 /// (169 and 177); v3-june (terrain-0017) is v2-june with June HLS 30 m reflectance in the AOI
-/// and is preferred when present (ties go to the earlier entry). The first entry is the
+/// and is preferred when present; v4-june (terrain-0022) is v3-june with the topographic
+/// illumination of the overpass removed, preferred over both (ties go to the earlier entry). The first entry is the
 /// default when no date is given.
-pub const SEASONS: [(&str, u32); 3] = [("v1", 274), ("v3-june", 173), ("v2-june", 173)];
+pub const SEASONS: [(&str, u32); 4] = [("v1", 274), ("v4-june", 173), ("v3-june", 173), ("v2-june", 173)];
 
 /// Days between two days of the year, around the year end (365-day year).
 fn day_distance(a: u32, b: u32) -> u32 {
@@ -262,7 +263,7 @@ mod tests {
         // Valley View (2012-06-25, day 177) is June; the Dive (1 Oct, day 274) and the snow
         // scene (7 Dec, day 341) are fall.
         let near = |d| SEASONS.iter().min_by_key(|(_, c)| day_distance(d, *c)).unwrap().0;
-        assert_eq!((near(177), near(274), near(341)), ("v3-june", "v1", "v1"));
+        assert_eq!((near(177), near(274), near(341)), ("v4-june", "v1", "v1"));
     }
 
     fn store() -> Option<AlbedoStore> {

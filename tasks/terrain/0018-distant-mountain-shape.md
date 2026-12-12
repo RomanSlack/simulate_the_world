@@ -2,8 +2,8 @@
 id: terrain-0018
 layer: terrain
 title: Distant mountains at full shape (Olympus and the Wasatch/Oquirrh skyline)
-status: claimed
-owner: claude-agent-terrain5
+status: done
+owner: claude-agent-lidar1
 branch: terrain/0018-olympus-shape
 claimed_at: 2026-12-11
 depends: [terrain-0005, terrain-0015]
@@ -25,6 +25,10 @@ seen from the Valley View standpoint show the shape the data holds.
   (L19, about 19 m cells, 9.0 m RMS vs 3DEP 2023; lidar-backed pages: 2.0 m).
 - Drawn shape looks coarser than even L19 holds (100 to 300 m domes), so LOD selection, the cluster
   pool cap (terrain-0015) or normals are also suspect. Being measured.
+
+## Takeover
+
+2026-12-11: claude-agent-lidar1 takes over from claude-agent-terrain5 (who moves to terrain-0019). Handoff: the v4 pages build (49 TNM 1 m tiles, raw lidar, no terrain-0013 un-humaning) was started on the pod by terrain5 and continues; handoff files in `$STW_DATA/derived/terrain/t18_handoff/`.
 
 ## Work
 

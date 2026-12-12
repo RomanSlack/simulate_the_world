@@ -53,6 +53,7 @@ use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassK
 
 use crate::gpu::{Budget, DRAW_ARGS, DRAW_UNIFORMS, GEN_PARAMS, GenParams, INSTANCES, JOBS, Look, PAGES, SLOT_META, TerrainGpu, make_job};
 use crate::height::{Terrain, page_finest_m};
+use crate::loader::{LoaderStats, PageLoader};
 use crate::pages::{PageKey, PageStore};
 use crate::select::{ROOT_LEVEL, SelectParams, Selected, View, cluster_href, frustum_planes, refinement_pad, roots};
 
@@ -112,7 +113,80 @@ const FREE_TARGET: usize = 32_768;
 /// of one long frame: about 1 ms of CPU per 1,000 jobs at the Valley View (job setup and
 /// page lookups), and 6,500 in one frame were measured in a 240 deg/s turn.
 const GEN_FRAME_CAP: u32 = 4_096;
+/// Visible nodes missing within 50 m of the eye above which the generation cap is lifted.
+const NEAR_GAP: u32 = 1_000;
+/// terrain-0020: nodes whose bounding sphere comes within this many metres of the camera
+/// stay resident (requested, stamped) also outside the frustum, so a turn finds the ground
+/// around the eye resident. `STW_TERRAIN_RING_M` overrides it (0 turns the ring off) for
+/// measurements.
+const RING_M: f32 = 0.0;
+
+fn ring_m() -> f32 {
+    static R: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *R.get_or_init(|| std::env::var("STW_TERRAIN_RING_M").ok().and_then(|v| v.parse().ok()).unwrap_or(RING_M))
+}
 const MAX_PAGE_LEVEL: u8 = 26;
+/// terrain-0021: pages warmed around the eye and the predicted eye, in pages of each
+/// level. A level-P page is needed out to about 500 level-P cells (4 px at 1080p) from
+/// the eye, about 8 pages, in every direction: a turn needs the whole disc, not a cone.
+const PREFETCH_R: i64 = 8;
+/// Seconds of motion ahead for the predicted eye.
+const PREDICT_S: f64 = 1.0;
+
+/// `STW_TERRAIN_SYNC_PAGES=1`: upload pages read on the render thread (A/B of terrain-0021).
+fn sync_pages() -> bool {
+    static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *S.get_or_init(|| std::env::var("STW_TERRAIN_SYNC_PAGES").is_ok_and(|v| v == "1"))
+}
+
+fn prefetch_r() -> i64 {
+    std::env::var("STW_TERRAIN_PREFETCH_R").ok().and_then(|s| s.parse().ok()).unwrap_or(PREFETCH_R)
+}
+
+/// Prefetch around the eye and ahead of its motion (terrain-0021). Warming only reads
+/// the file cache; it never changes what is drawn.
+#[derive(Default)]
+pub struct Prefetch {
+    last: Option<(DVec3, Instant)>,
+    /// Per point (eye, predicted) and level: the centre page last enumerated.
+    centre: FxHashMap<(u8, u8), (u8, i64, i64)>,
+    r: Option<i64>,
+}
+
+impl Prefetch {
+    pub(crate) fn update(&mut self, loader: &mut PageLoader, store: &PageStore, pos: DVec3) {
+        let r = *self.r.get_or_insert_with(prefetch_r);
+        if r <= 0 {
+            return;
+        }
+        let now = Instant::now();
+        let vel = match self.last {
+            Some((p, t)) if now > t => (pos - p) / (now - t).as_secs_f64().max(1e-3),
+            _ => DVec3::ZERO,
+        };
+        self.last = Some((pos, now));
+        if loader.warmed() > 400_000 {
+            loader.reset_warm();
+            self.centre.clear();
+        }
+        let ahead = pos + vel * PREDICT_S;
+        for (pt, p) in [(0u8, pos), (1u8, ahead)] {
+            let (k, _) = stw_planet_shape::normal_to_key(p.normalize(), 32);
+            for &level in store.levels.keys() {
+                let sh = 32 - level as u32 + 6;
+                let n = 1i64 << (level - 6);
+                let (ci, cj) = ((k.i as u64 >> sh) as i64, (k.j as u64 >> sh) as i64);
+                if self.centre.insert((pt, level), (k.face, ci, cj)) == Some((k.face, ci, cj)) {
+                    continue;
+                }
+                let keys = (-r..=r).flat_map(|dj| (-r..=r).map(move |di| (ci + di, cj + dj)))
+                    .filter(|&(i, j)| (0..n).contains(&i) && (0..n).contains(&j))
+                    .map(|(i, j)| PageKey { level, face: k.face, pi: i as u32, pj: j as u32 });
+                loader.warm(store, keys);
+            }
+        }
+    }
+}
 /// Counter indices (see `shaders/select.slang`).
 const C_REQ: usize = 32;
 const C_LEAF: usize = 33;
@@ -126,6 +200,8 @@ const C_FRUSTUM: usize = 40;
 const C_HORIZON: usize = 41;
 const C_MISSING: usize = 43;
 const C_CAPPED: usize = 44;
+const C_NEAR_MISSING: usize = 45;
+const C_NEAR_FALLBACK: usize = 46;
 /// terrain-0010: the per-face camera anchors with every face usable. `core-coords-0004`
 /// marks a face more than about 78 degrees from the nadir not valid (the nadir has no
 /// projection onto its plane); seen from orbit such faces are on screen, and before
@@ -163,6 +239,8 @@ struct SelParamsGpu {
     caps: [u32; 4],
     /// terrain-0019: the refinement noise's layer seed (tight node bounds).
     ls: [u32; 4],
+    /// terrain-0020: (ring radius around the eye, metres; 0; 0; 0).
+    ring: [f32; 4],
 }
 
 #[repr(C)]
@@ -284,6 +362,10 @@ pub struct SelCounters {
     pub capped: u32,
     /// The frame's dispatch cap (split levels below it).
     pub cap: u32,
+    /// terrain-0020: visible nodes without a cluster within 50 m of the eye, and tiles
+    /// drawn in place of missing children within 50 m (kept below the eye).
+    pub near_missing: u32,
+    pub near_fallback: u32,
 }
 
 /// What `prepare_gpu` did on the CPU this frame.
@@ -302,6 +384,8 @@ pub struct GpuFrame {
     pub readback_skipped: bool,
     /// Counters that arrived this frame (from earlier frames).
     pub counters: Vec<SelCounters>,
+    /// Page loader counters (terrain-0021).
+    pub loader: LoaderStats,
 }
 
 /// One GPU-selected leaf (the desired cut, independent of residency).
@@ -535,6 +619,8 @@ impl GpuSelect {
             sc.culled_horizon = c[C_HORIZON];
             sc.missing = c[C_MISSING];
             sc.capped = c[C_CAPPED];
+            sc.near_missing = c[C_NEAR_MISSING];
+            sc.near_fallback = c[C_NEAR_FALLBACK];
             sc.cap = c[63];
             self.deepest = (2..32u32).rev().find(|&l| sc.per_level[l as usize] > 0);
             self.capped = sc.capped > 0;
@@ -579,6 +665,9 @@ impl TerrainGpu {
         if !self.gsel().initialized {
             self.init_roots(gpu, graph, t);
         }
+        let loader = self.loader.get_or_insert_with(PageLoader::new);
+        loader.poll();
+        self.prefetch.update(loader, &t.store, cam.pos);
 
         // page requests: upload the whole missing chain down to min(V, finest)
         let preq = std::mem::take(&mut self.gsel().pending_preq);
@@ -602,13 +691,34 @@ impl TerrainGpu {
                 if budget.page_uploads.is_some_and(|b| uploads >= b) {
                     break;
                 }
-                if self.upload_page(gpu, graph, &t.store, key, false).is_none() {
+                // terrain-0021: only pages the loader has read; the rest of the chain is
+                // queued and uploaded when it arrives (the GPU asks again every frame)
+                if sync_pages() {
+                    // A/B only: read on the render thread, as terrain-0021a did
+                    if self.upload_page(gpu, graph, &t.store, key, false).is_none() {
+                        break;
+                    }
+                    uploads += 1;
+                    continue;
+                }
+                let loader = self.loader.as_mut().expect("loader");
+                let Some(words) = loader.take(&t.store, key) else {
+                    for l in lvl + 1..=v.min(MAX_PAGE_LEVEL) {
+                        let k = PageStore::key_at(l, face, ic, jc);
+                        if !self.page_map.contains_key(&k) && seen.insert(k) {
+                            loader.take(&t.store, k);
+                        }
+                    }
+                    break;
+                };
+                if self.upload_words(gpu, graph, key, &words, false).is_none() {
                     break;
                 }
                 uploads += 1;
             }
         }
         out.page_uploads = uploads;
+        out.loader = self.loader.as_ref().unwrap().stats();
 
         // GPU last-used stamps: page CLOCK ages, cluster eviction windows
         let stamps = std::mem::take(&mut self.gsel().pending_stamps);
@@ -633,7 +743,11 @@ impl TerrainGpu {
         if gs.free.len() < FREE_LOW {
             let horizon = gs.rb_frame.saturating_sub(EVICT_AGE);
             let mut cand: Vec<(u64, u32)> = (0..gs.vertex_slots as usize)
-                .filter(|&s| !gs.pinned[s] && gs.slot_key[s].is_some())
+                // terrain-0020: leaves first. A node with resident children is not evicted
+                // before them: evicting it cut the chain to its whole resident subtree, so
+                // after a spin brought it back one coarse tile stood in for tens of thousands
+                // of resident clusters until it was regenerated (drawn 40k to 3k and back)
+                .filter(|&s| !gs.pinned[s] && gs.slot_key[s].is_some() && gs.child[s * 4..s * 4 + 4].iter().all(|&c| c == INVALID))
                 .map(|s| (gs.last_used[s].max(gs.alloc_frame[s]), s as u32))
                 .filter(|&(u, _)| u < horizon)
                 .collect();
@@ -689,8 +803,14 @@ impl TerrainGpu {
         req.sort_unstable_by_key(ord);
         req.dedup_by_key(|r| (r[0] & 0xffff, r[1], r[2]));
         let mut gen_uploads = 0u32;
+        // terrain-0020: when the ground near the eye is missing (startup, a jump) the cap is
+        // lifted 4x: one long frame beats a third of a second of coarse tiles at the feet
+        let near_gap = out.counters.last().is_some_and(|c| c.near_missing > NEAR_GAP);
+        let frame_cap = if near_gap { 4 * GEN_FRAME_CAP } else { GEN_FRAME_CAP };
+        let cap = budget.generations.unwrap_or(frame_cap).min(crate::gpu::MAX_JOBS) as usize;
+        let mut pending = Vec::new();
         for r in req {
-            if self.jobs.len() as u32 >= budget.generations.unwrap_or(GEN_FRAME_CAP).min(crate::gpu::MAX_JOBS) {
+            if self.jobs.len() + pending.len() >= cap {
                 break;
             }
             let key = CellKey::new(((r[0] >> 8) & 255) as u8, (r[0] & 255) as u8, r[1], r[2]);
@@ -712,8 +832,24 @@ impl TerrainGpu {
             let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
             let gs = self.gsel.as_mut().unwrap();
             gs.slot_page[slot as usize] = pk.level;
-            let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
-            self.jobs.push(make_job(t, &s, pk, pslot, slot, coarse));
+            pending.push((key, want, cell_m, pk, pslot, slot, coarse));
+            if self.jobs.len() + pending.len() >= cap {
+                break;
+            }
+        }
+        // terrain-0020: job setup (anchor, geoid, albedo tiles) is pure per job and about
+        // 1 to 5 us each; a fast turn asks for thousands per frame, so build them in parallel
+        // (the order, and so the job list, is unchanged)
+        {
+            use rayon::prelude::*;
+            let built: Vec<_> = pending
+                .par_iter()
+                .map(|&(key, want, cell_m, pk, pslot, slot, coarse)| {
+                    let s = Selected { key, page: want, h_ref: cluster_href(t, key, want), cell_m, dist: 0.0 };
+                    make_job(t, &s, pk, pslot, slot, coarse)
+                })
+                .collect();
+            self.jobs.extend(built);
         }
         out.generated = self.jobs.len() as u32;
         let t1 = Instant::now();
@@ -766,6 +902,7 @@ impl TerrainGpu {
             l6b: [l6[4], l6[5], params.max_level as u32, 0],
             caps: [gs.vertex_slots, REQ_CAP, PREQ_CAP, LEAF_CAP],
             ls: t.ls.state,
+            ring: [ring_m(), 0.0, 0.0, 0.0],
         };
         let r = graph.resources();
         let q = &gpu.queue;
@@ -887,7 +1024,7 @@ impl TerrainGpu {
         let o = 256 + LEAF_CAP as usize * 16;
         let inst: &[[f32; 4]] = bytemuck::cast_slice(&data[o..o + ni * 16]);
         let gs = self.gsel();
-        let drawn = inst.iter().map(|i| gs.slot_key[i[3].to_bits() as usize].expect("drawn slot has a key")).collect();
+        let drawn = inst.iter().map(|i| gs.slot_key[(i[3].to_bits() & 0x7fff_ffff) as usize].expect("drawn slot has a key")).collect();
         drop(data);
         dst.unmap();
         (leaves, drawn, c)

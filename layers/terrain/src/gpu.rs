@@ -107,6 +107,9 @@ pub struct DrawUniforms {
     pub morph: [f32; 4],
     /// Selection camera minus projection camera, ECEF metres (metrics only).
     pub eye: [f32; 4],
+    /// terrain-0020: the selection camera's up (ECEF radial); stand-in tiles near the eye
+    /// are kept below the plane 0.5 m under the eye along it.
+    pub up: [f32; 4],
 }
 
 /// Lighting and output settings of a view.
@@ -204,6 +207,10 @@ pub struct TerrainGpu {
     pub skirt_scale: f32,
     /// Write normals instead of shaded colour (metrics only).
     pub show_normals: bool,
+    /// Page reads off the render thread (terrain-0021), GPU-driven path only.
+    pub(crate) loader: Option<crate::loader::PageLoader>,
+    /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
+    pub(crate) prefetch: crate::gpu_select::Prefetch,
 }
 
 fn storage(gpu: &GpuContext, label: &str, size: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -294,6 +301,8 @@ impl TerrainGpu {
             morph_target_px: 4.0,
             skirt_scale: 1.0,
             show_normals: false,
+            loader: None,
+            prefetch: Default::default(),
         }
     }
 
@@ -321,14 +330,18 @@ impl TerrainGpu {
     }
 
     pub(crate) fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
+        let words = store.get(key)?.words();
+        self.upload_words(gpu, graph, key, &words, pin)
+    }
+
+    /// Puts a page's GPU words (`PageRef::words`) into a page slot.
+    pub(crate) fn upload_words(&mut self, gpu: &GpuContext, graph: &FrameGraph, key: PageKey, words: &[u32], pin: bool) -> Option<u32> {
         let (s, old) = self.pages.take(self.frame)?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
         self.page_events.push((s as u32, key, old));
-        let page = store.get(key)?;
-        let words = page.words();
-        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
+        gpu.queue.write_buffer(graph.resources().buffer(PAGES), s as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(words));
         self.pages.keys[s] = Some(key);
         self.pages.used[s] = self.frame;
         self.pages.pinned[s] = pin;
@@ -469,6 +482,8 @@ impl TerrainGpu {
         du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
         let e = cam_sel.pos - cam_proj.pos;
         du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
+        let u = cam_sel.pos.normalize();
+        du.up = [u.x as f32, u.y as f32, u.z as f32, 0.0];
         du
     }
 
@@ -635,6 +650,7 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0; 4],
+        up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, 0.0] },
     }
 }
 
