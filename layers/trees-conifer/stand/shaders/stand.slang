@@ -463,6 +463,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             bool rock_field = false;
             bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
             float3 gap_rock = float3(0.0, 0.0, 0.0);
+            bool rock_cover_measured = false; // class 1: lidar tree cover (ADR 0025 decision 7)
+            float rock_cover = 0.0;
             if (F.rock.x > 0.5)
             {
                 RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
@@ -472,6 +474,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rock_field = true;
                     on_rock = rm.stand_on_rock;
                     gap_rock = rm.gap;
+                    rock_cover_measured = rm.cover_measured;
+                    rock_cover = rm.cover;
                     // ADR 0025 amendment (class 1): the crowns stand over rock filling the whole
                     // pixel and match the cell's albedo f a_rock + (1 - f) a_rest. The cell's f,
                     // not the pixel's e: the crowns' existence, size and spacing must not change
@@ -499,6 +503,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                 {
                     cv0 = rock_stand_cover(id0, alb, gap_rock, up, lat);
                     cv1 = id1 < ECO_W_WATER ? rock_stand_cover(id1, alb, gap_rock, up, lat) : 0.0;
+                    // ADR 0025 decision 7: where lidar measured the cell's tree cover (map view,
+                    // trees over 3 m), that is the cover; the solve above only where it did not.
+                    // The crowns' colour then carries the cell's albedo (kc below, the mean pin).
+                    if (rock_cover_measured && F.rock.y < 0.5)
+                    {
+                        cv0 = min(rock_cover, F.unmix.z);
+                        cv1 = cv0;
+                    }
                 }
                 float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
                 bool per_pixel = fmod(forms[id0 * FORM_STRIDE + 2u].w, 2.0) > 0.5;
