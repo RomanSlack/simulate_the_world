@@ -66,6 +66,21 @@ float river_segment_coverage(RiverSegment s, float2 p, float f)
     return ov_a * ov_c / (f * f);
 }
 
+// Smoothed inside-ness of the segment capsule (radius hw), fading out for footprints wider
+// than 2 hw: closes the wedges the boxes leave on the outer side of bends (lib.rs
+// capsule_coverage).
+float river_capsule_coverage(RiverSegment s, float2 p, float f)
+{
+    float2 ab = s.a.zw - s.a.xy;
+    float len = max(length(ab), 1e-6);
+    float2 t = ab / len;
+    float2 r = p - s.a.xy;
+    float ac = clamp(dot(r, t), 0.0, len);
+    float dist = length(r - t * ac);
+    float hw = s.b.z;
+    return saturate((hw - dist) / f + 0.5) * saturate(2.0 * hw / f - 1.0);
+}
+
 bool river_cell(float2 p, out uint k)
 {
     float2 c = floor((p - river_frame.grid.xy) / river_frame.east.w);
@@ -86,13 +101,18 @@ float river_coverage(float3 pos_rel_camera, float footprint_m)
         return 0.0;
     float f = clamp(footprint_m, 1e-3, 1.41421356 * river_frame.north.w);
     float sum = 0.0;
+    float cap = 0.0;
     for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
-        sum += river_segment_coverage(river_segments[river_cell_items[i]], p, f);
-    return min(sum, 1.0);
+    {
+        RiverSegment s = river_segments[river_cell_items[i]];
+        sum += river_segment_coverage(s, p, f);
+        cap = max(cap, river_capsule_coverage(s, p, f));
+    }
+    return max(min(sum, 1.0), cap);
 }
 
 // Coverage plus the channel state of the segment the pixel is deepest in (capsule distance,
-// as Rivers::channel_at). Slope variance: placeholder, unmeasured (water-rivers-0004 fits it):
+// as Rivers::channel_at inside the banks; outside them the nearest segment, depth 0). Slope variance: placeholder, unmeasured (water-rivers-0004 fits it):
 // total 0.004 + 0.03 Fr^2, 60 % along the flow.
 RiverSample river_at(float3 pos_rel_camera, float footprint_m)
 {
@@ -104,11 +124,14 @@ RiverSample river_at(float3 pos_rel_camera, float footprint_m)
         return o;
     float f = clamp(footprint_m, 1e-3, 1.41421356 * river_frame.north.w);
     float sum = 0.0;
-    float best = 1.0;
+    float cap = 0.0;
+    float best = 1e30; // nearest segment even outside the wetted edge, so the footprint fringe
+                       // past the bank still has a surface height (depth 0 there)
     for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
     {
         RiverSegment s = river_segments[river_cell_items[i]];
         sum += river_segment_coverage(s, p, f);
+        cap = max(cap, river_capsule_coverage(s, p, f));
         float2 ab = s.a.zw - s.a.xy;
         float len = max(length(ab), 1e-6);
         float2 t = ab / len;
@@ -120,7 +143,7 @@ RiverSample river_at(float3 pos_rel_camera, float footprint_m)
         {
             best = x;
             float depth = s.b.w;
-            float ld = 1.5 * depth * (1.0 - x * x);
+            float ld = 1.5 * depth * max(1.0 - x * x, 0.0);
             o.surface_h = lerp(s.b.x, s.b.y, ac / len);
             o.depth_m = ld;
             // lateral profile u ~ d^(2/3), normalised to hold the section discharge (lib.rs PROFILE_NORM)
@@ -133,6 +156,6 @@ RiverSample river_at(float3 pos_rel_camera, float footprint_m)
             o.reach = asuint(s.c.z);
         }
     }
-    o.coverage = min(sum, 1.0);
+    o.coverage = max(min(sum, 1.0), cap);
     return o;
 }

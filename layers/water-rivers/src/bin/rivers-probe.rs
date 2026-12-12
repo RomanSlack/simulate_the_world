@@ -68,7 +68,12 @@ fn main() {
             let rel = p - cam_ecef;
             for &f in &feet {
                 pts.push([rel.x as f32, rel.y as f32, rel.z as f32, f as f32]);
-                let ch = r.channel_at_plane(e, n);
+                // depth and surface compared only clear of the edge, where f32 vs f64 decides
+                let ch = if off.abs() < 0.9 {
+                    r.channel_at_plane(e, n)
+                } else {
+                    None
+                };
                 cpu.push((
                     r.coverage_plane(e, n, f),
                     f,
