@@ -6,7 +6,7 @@ status: open
 owner:
 branch:
 claimed_at:
-depends: [terrain-0022, data-pipeline-0013]
+depends: [terrain-0022, data-pipeline-0013, data-pipeline-0015]
 metric: open-to-thicket contrast of v5-june against NEON REDB (neon_psf_check.py, HLS-like blur sigma 15 m); level-14 means unchanged
 ---
 
@@ -26,6 +26,20 @@ v4-june keeps only 66 to 74% of the open-to-thicket contrast that NEON REDB show
 - The loss is not resolution. The blur explains about a quarter of the loss (NEON contrast falls 11 to 12%). Even an excessive blur (sigma 25 m) leaves HLS at 71 to 80% of NEON.
 - The loss is not the build's processing: v4's contrast equals raw HLS's, because the per-band MODIS gain scales both ends.
 - The loss is in HLS's radiometry. HLS = 0.55 to 0.70 x NEON + 0.015 to 0.035 per band (r 0.77 to 0.91). A slope under 1 with a positive intercept is the signature of a residual additive term (atmospheric path or adjacency from the bright valley) over dark targets, not of blur.
+
+## Rejected first: global radiometric inversion (2026-12-12, rock1, `neon_psf_check.py invert`)
+
+The lead's cheaper option was NEON_est = (HLS - b) / a, plus an adjacency form, (HLS - beta x env - c) / alpha, with env the HLS mean within 0.5, 1 and 2 km. Each was fitted on half the NEON tiles and scored on the other half. Both fail.
+
+- **Site-specific.** The fits differ by half: a = 0.65 / 0.46 / 0.55 on half A against 0.72 / 0.60 / 0.70 on half B.
+  - Held-out contrast against blurred NEON: fit A then test B gives 1.13 / 1.41 / 1.32; fit B then test A gives 1.03 / 1.14 / 0.99. G misses the 10% target in both folds.
+  - In fit A then test B, per-cell RMSE gets worse in G (0.0152 against raw HLS's 0.0121).
+  - The adjacency term does not help. Its coefficient changes sign between folds (beta -0.32 to +0.18), so the valley neighbourhood is not what drives the residual here.
+- **Breaks bright cells.** Over the whole AOI (fit on all NEON cells):
+  - HLS 0.1 to 0.2 cells become x1.28 to 1.35, 0.2 to 0.3 become x1.35 to 1.55, and above 0.3 (rock, playa) become x1.38 to 1.67.
+  - 7.8% of dark cells (HLS under 0.05) go negative.
+  - Level-14 block means move by a median of +16 to 19% (p5 to p95: x0.69 to 1.48) before the MODIS re-forcing.
+- **Verdict:** a linear fit made on dark vegetated targets does not extrapolate, so this task uses the lidar un-mix below.
 
 ## Method (proposal)
 
@@ -48,3 +62,15 @@ Lidar cover is needed for every level-18 cell of the lower slopes, not only for 
 ## Not in scope: the 18 to 19% brightness excess
 
 The decomposition is below. The excess is mostly sun-angle normalisation, not a build error, so it belongs to the directional (phase) term of the shrubs and conifer far-field materials, not here.
+
+## Result so far (2026-12-12, rock1)
+
+- **Cover pass (data-pipeline-0015, 71 min):** 171,733 cells, 89,963 measured by 2013 lidar, 81,770 filled by the prior. Prior held-out mean absolute tile bias: tree 0.075, bare 0.081.
+- **v5-june build** (`--season june --field v2 --hls --topo --unmix .../lidar_cover/v1/cells_filled.npz`): 133,772 cells un-mixed (measured plus prior). dc p5 to p95 is -0.26 to +0.30, and the mean change is 0.
+- **Rule 4, v4 against v5:**
+  - Level 14: mean difference 0, max 0.0017 (R). The task said 0.001, so the max is just over the line; it is rounding in the forcing's last fix.
+  - Level 18: 1.5% of AOI cells change by more than 0.002 (max 0.021 R).
+- **Renders (L40S, fixed exposure):**
+  - vv014: 16.6% of pixels change by more than 2 DN. Lower-slope r/g goes from 0.867 to 0.882 on changed pixels, so browner, with more patches.
+  - Owner view: only 1.06% change by more than 2 DN. At 8 to 25 km, an albedo contrast of 0.017 x dc in R is 1 to 3 DN after haze.
+- **Reading:** the fix is right at cell level, but it does not make the owner view's "tan with dark patches". The photos' dark patches at distance are much stronger than the nadir albedo contrast, which points to canopy self-shadow at the afternoon sun (the directional term) and to July dryness (vv001 and vv009 are July). Next is forest1's vv009 and vv001 score on v4 against v5.

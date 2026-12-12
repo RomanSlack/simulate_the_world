@@ -1,0 +1,31 @@
+---
+id: terrain-0034
+layer: terrain
+title: July albedo set (v5-july, HLS 4 to 20 Jul with the lidar un-mix) for photo-day matching of vv001 and vv009
+status: claimed
+owner: claude-agent-rock1
+branch: terrain/0033-albedo-lidar-unmix
+claimed_at: 2026-12-12
+depends: [terrain-0033]
+metric: vv001 and vv009 lower-slope colour against the photos (forest1's score); level-14 means re-forced
+---
+
+## Goal
+
+vv001 (5 Jul) and vv009 (6 Jul) are July photos, and our albedo is a June median. HLS over the slopes each photo sees moves r/g by +0.045 to +0.047 and G by -6 to -12% from June to 4 to 20 Jul (`pipeline/studies/season_brdf_check.py july`). Build a July set so world day picks it.
+
+## Method
+
+Built on the desktop CPU (nice 19, 4 threads; lead 2026-12-12) with `out`-free tools:
+- MODIS region composite: `albedo_fetch.py region --season july`, windows centred on day 190 and 196.
+- HLS July: `STW_HLS_SEASON=july hls_fetch.py`, topographic C-correction `STW_HLS_SEASON=july hls_topo.py`.
+- Build: `build_albedo.py --season july --field v2 --hls --topo --unmix .../lidar_cover/v1/cells_filled.npz --out v5-july`.
+- Global levels 6 to 10 reuse src-june's global composite (copied). They only matter far from the AOI.
+- Granules are deleted after the composite.
+
+The set stays off the engine's SEASONS list until v5-june merges. A/B with `STW_ALBEDO_DIR`.
+
+## Acceptance
+
+- Level-14 means equal the July MODIS composite (pyramid check, forcing fix).
+- vv001 and vv009 A/B (June v5 against July v5) at photo-day conditions; lower slopes move toward the photos in forest1's score.

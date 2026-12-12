@@ -45,12 +45,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from albedo_fetch import latlon_to_face_cell  # noqa: E402
 
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
-OUT = STW / "derived/terrain/albedo/hls-june"
+# terrain-0034: STW_HLS_SEASON=july fetches 4 to 20 July into hls-july (vv001 and vv009 are 5 and 6 July)
+HLS_SEASON = os.environ.get("STW_HLS_SEASON", "june")
+OUT = STW / "derived/terrain/albedo" / f"hls-{HLS_SEASON}"
 FIELD = STW / "derived/ecology/field/v2/S18.pages"
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/hls2-s30"  # one blob container for both collections
 YEARS = (2019, 2020, 2021, 2022, 2023)
-WINDOW = ("06-10", "07-03")
+WINDOW = {"june": ("06-10", "07-03"), "july": ("07-04", "07-20")}[HLS_SEASON]
 LEVEL, FACE, PAGE = 18, 4, 64
 MAX_CLOUD = 60
 BANDS = {"hls2-s30": ("B02", "B03", "B04", "B8A"), "hls2-l30": ("B02", "B03", "B04", "B05")}
@@ -207,7 +209,7 @@ def do_fetch(g, quick):
             done[0] += 1
             print(f"[{done[0]}/{len(items)}] {it['id']}: {r} ({time.time() - t0:.0f} s)", flush=True)
 
-    with ThreadPoolExecutor(12) as ex:
+    with ThreadPoolExecutor(int(os.environ.get("STW_FETCH_WORKERS", "12"))) as ex:
         list(ex.map(work, items))
 
 

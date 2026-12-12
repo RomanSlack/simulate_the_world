@@ -213,5 +213,179 @@ def phenology():
         print(f"  {y}: {len(a)} granules, mean anomaly R {a[:, 2].mean():+.4f} G {a[:, 1].mean():+.4f} B {a[:, 0].mean():+.4f}")
 
 
+def neon_cells(sig=15):
+    """NEON blurred to HLS (30 m box plus a sigma-m Gaussian), averaged to level-18 cells, with
+    the HLS train composite, NEON cover and the NEON tile of each cell."""
+    from scipy.ndimage import gaussian_filter, uniform_filter
+    from rasterio.warp import transform
+    from albedo_fetch import latlon_to_face_cell
+    tl = tiles()
+    e0, n0 = min(e for e, _ in tl), min(n for _, n in tl)
+    e1, n1 = max(e for e, _ in tl) + 1000, max(n for _, n in tl) + 1000
+    W, H = (e1 - e0) // STEP, (n1 - n0) // STEP
+    mos = {k: np.zeros((H, W)) for k in ("R", "G", "B", "valid", "cover")}
+    tid = np.full((H, W), -1.0)
+    for t, (e, n) in enumerate(tl):
+        z = np.load(G5 / f"{e}_{n}.npz")
+        r0, c0 = (n1 - (n + 1000)) // STEP, (e - e0) // STEP
+        for k in mos:
+            mos[k][r0:r0 + 200, c0:c0 + 200] = z[k]
+        tid[r0:r0 + 200, c0:c0 + 200] = t
+    w = mos["valid"]
+    E, N = np.meshgrid(e0 + STEP * (np.arange(W) + 0.5), n1 - STEP * (np.arange(H) + 0.5))
+    lon, lat = (np.array(v) for v in transform("EPSG:32612", "EPSG:4326", E.ravel().tolist(), N.ravel().tolist()))
+    face, ci, cj = latlon_to_face_cell(lat, lon, 18)
+    hz = np.load(HLS)
+    hci0, hcj0, hni = int(hz["ci0"]), int(hz["cj0"]), int(hz["ni"])
+    keys, inv = np.unique((cj - hcj0) * hni + (ci - hci0), return_inverse=True)
+    K = len(keys)
+    npx = np.bincount(inv, minlength=K)
+    wc = np.bincount(inv, weights=w.ravel(), minlength=K)
+    far = uniform_filter((w > 0.99).astype(float), size=2 * 60 // STEP + 1) > 0.999
+    farc = np.bincount(inv, weights=far.ravel().astype(float), minlength=K) >= npx
+    cover = np.bincount(inv, weights=(mos["cover"] * w).ravel(), minlength=K) / np.maximum(wc, 1e-9)
+    tile = np.round(np.bincount(inv, weights=tid.ravel(), minlength=K) / npx).astype(int)
+    nb = []
+    for b in BANDS:
+        num, den = uniform_filter(mos[b] * w, 30 // STEP), uniform_filter(w.copy(), 30 // STEP)
+        if sig:
+            num, den = gaussian_filter(num, sig / STEP), gaussian_filter(den, sig / STEP)
+        nb.append(np.bincount(inv, weights=(num / np.maximum(den, 1e-9) * w).ravel(), minlength=K) / np.maximum(wc, 1e-9))
+    hb = hz["train_bgrn"].reshape(4, -1)[:, keys].astype(np.float64) / 1e4
+    ok = (wc >= 0.95 * npx) & farc & (hb[0] > 0)
+    raw = np.stack([np.bincount(inv, weights=(mos[b] * w).ravel(), minlength=K) / np.maximum(wc, 1e-9) for b in BANDS], -1)
+    cbar = {}
+    for r in (150, 300, 600):
+        num, den = gaussian_filter(mos["cover"] * w, r / STEP), gaussian_filter(w.copy(), r / STEP)
+        cbar[r] = np.bincount(inv, weights=(num / np.maximum(den, 1e-9) * w).ravel(), minlength=K) / np.maximum(wc, 1e-9)
+    return {"keys": keys, "ok": ok, "cover": cover, "tile": tile, "neon": np.stack(nb, -1), "hz": hz,
+            "ntiles": len(tl), "neon_raw": raw, "cbar": cbar}
+
+
+def hls_grid(hz):
+    """Whole-AOI HLS train composite as (nj, ni, 3) rgb, nan where missing."""
+    b = hz["train_bgrn"].astype(np.float64) / 1e4
+    rgb = np.stack([b[2], b[1], b[0]], -1)
+    rgb[b[0] <= 0] = np.nan
+    return rgb
+
+
+def env_mean(rgb, radius_cells):
+    """Gaussian neighbourhood mean of each band, nan-aware."""
+    from scipy.ndimage import gaussian_filter
+    ok = np.isfinite(rgb[..., 0]).astype(float)
+    out = np.empty_like(rgb)
+    for c in range(3):
+        num = gaussian_filter(np.nan_to_num(rgb[..., c]), radius_cells)
+        out[..., c] = num / np.maximum(gaussian_filter(ok, radius_cells), 1e-6)
+    return out
+
+
+def invert():
+    """Radiometric inversion of HLS toward NEON, fitted on half the NEON tiles, scored on the
+    other half: (A) global affine NEON = (HLS - b) / a; (B) adjacency NEON = (HLS - beta env - c) / alpha
+    with env the HLS neighbourhood mean (radius 0.5, 1, 2 km); then the effect on bright cells and
+    on level-14 means over the whole AOI."""
+    d = neon_cells(15)
+    hz, keys, ok = d["hz"], d["keys"], d["ok"]
+    ni = int(hz["ni"])
+    rgb = hls_grid(hz)
+    flat = rgb.reshape(-1, 3)
+    hls = flat[keys]
+    neon, cover, tile = d["neon"], d["cover"], d["tile"]
+    ok = ok & np.isfinite(hls[:, 0])
+    halves = [(tile % 2 == 0), (tile % 2 == 1)]
+    print(f"cells {ok.sum()}: half A {(ok & halves[0]).sum()}, half B {(ok & halves[1]).sum()}")
+
+    def score(name, est, sel):
+        o, t = sel & (cover < 0.2), sel & (cover > 0.5)
+        dn = neon[o].mean(0) - neon[t].mean(0)
+        de = est[o].mean(0) - est[t].mean(0)
+        rm = np.sqrt(((est[sel] - neon[sel]) ** 2).mean(0))
+        print(f"    {name:34s} contrast/NEON {(de / dn).round(2)}  mean/NEON {(est[sel].mean(0) / neon[sel].mean(0)).round(2)}  rmse {rm.round(4)}  (n open {o.sum()}, thicket {t.sum()})")
+
+    envs = {r: env_mean(rgb, r * 1000 / 33.0).reshape(-1, 3) for r in (0.5, 1.0, 2.0)}
+    models = {}
+    for fit_h, test_h, label in ((0, 1, "fit A, test B"), (1, 0, "fit B, test A")):
+        fs, ts = ok & halves[fit_h], ok & halves[test_h]
+        print(label)
+        score("HLS raw", hls, ts)
+        est = np.empty_like(hls)
+        ab = []
+        for c in range(3):
+            a, b = np.polyfit(neon[fs, c], hls[fs, c], 1)
+            est[:, c] = (hls[:, c] - b) / a
+            ab.append((round(a, 3), round(b, 4)))
+        score(f"A affine {ab}", est, ts)
+        models[("A", fit_h)] = ab
+        for r, env in envs.items():
+            ev = env[keys]
+            est = np.empty_like(hls)
+            co = []
+            for c in range(3):
+                X = np.c_[neon[fs, c], ev[fs, c], np.ones(fs.sum())]
+                al, be, cc = np.linalg.lstsq(X, hls[fs, c], rcond=None)[0]
+                est[:, c] = (hls[:, c] - be * ev[:, c] - cc) / al
+                co.append((round(al, 3), round(be, 3), round(cc, 4)))
+            score(f"B adjacency r {r} km {co}", est, ts)
+            models[("B", r, fit_h)] = co
+    # whole AOI with the fit on all NEON cells: bright cells and level-14 means
+    print("whole AOI, models fitted on all NEON cells")
+    allc = ok
+    for name in ("A", "B1"):
+        est = np.empty_like(flat)
+        for c in range(3):
+            if name == "A":
+                a, b = np.polyfit(neon[allc, c], hls[allc, c], 1)
+                est[:, c] = (flat[:, c] - b) / a
+            else:
+                ev = envs[1.0]
+                X = np.c_[neon[allc, c], ev[keys][allc, c], np.ones(allc.sum())]
+                al, be, cc = np.linalg.lstsq(X, hls[allc, c], rcond=None)[0]
+                est[:, c] = (flat[:, c] - be * ev[:, c] - cc) / al
+        good = np.isfinite(flat[:, 0])
+        lum = flat[good].mean(1)
+        for lo, hi in ((0, 0.05), (0.05, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 1)):
+            m = (lum >= lo) & (lum < hi)
+            if m.sum():
+                print(f"  {name} HLS mean {lo}-{hi}: n {m.sum():8d}  HLS {flat[good][m].mean(0).round(4)} -> {est[good][m].mean(0).round(4)}  ratio {(est[good][m].mean(0) / flat[good][m].mean(0)).round(2)}  negative {(est[good][m] < 0).any(1).mean():.3f}")
+        # level-14 blocks are 16 x 16 level-18 cells
+        nj = flat.shape[0] // ni
+        h = rgb.reshape(nj // 16, 16, ni // 16, 16, 3)
+        e = est.reshape(nj, ni, 3).reshape(nj // 16, 16, ni // 16, 16, 3)
+        hm, em = np.nanmean(h, axis=(1, 3)), np.nanmean(e, axis=(1, 3))
+        okb = np.isfinite(hm[..., 0]) & np.isfinite(em[..., 0])
+        rel = em[okb] / hm[okb]
+        print(f"  {name} level-14 block mean ratio est/HLS: median {np.median(rel, 0).round(3)}, p5 {np.percentile(rel, 5, 0).round(3)}, p95 {np.percentile(rel, 95, 0).round(3)} (re-forced to MODIS by the build's ratio field)")
+
+
+def unmix():
+    """terrain-0033 candidate: add the contrast HLS misses, zero-mean in a neighbourhood,
+    est = HLS + k (c - cbar_r), c = cell cover (CHM >= 2 m), cbar_r its Gaussian mean at radius r.
+    k per band fitted on half the NEON tiles, scored on the other half against unblurred NEON
+    cell means (the albedo a cell should have) and the sigma-15 blurred ones."""
+    d = neon_cells(15)
+    hz, keys, ok = d["hz"], d["keys"], d["ok"]
+    hls = hls_grid(hz).reshape(-1, 3)[keys]
+    ok = ok & np.isfinite(hls[:, 0])
+    cover, tile, raw, blur = d["cover"], d["tile"], d["neon_raw"], d["neon"]
+    halves = [(tile % 2 == 0), (tile % 2 == 1)]
+
+    def contrast(x, sel):
+        o, t = sel & (cover < 0.2), sel & (cover > 0.5)
+        return x[o].mean(0) - x[t].mean(0)
+
+    for r, cb in d["cbar"].items():
+        dc = cover - cb
+        kall = np.array([np.polyfit(dc[ok], (raw - hls)[ok, c], 1)[0] for c in range(3)])
+        print(f"r {r} m, all NEON cells: k {kall.round(4)} (terrain-0033 K_UNMIX when r = 300)")
+        for fit_h, test_h, label in ((0, 1, "fit A, test B"), (1, 0, "fit B, test A")):
+            fs, ts = ok & halves[fit_h], ok & halves[test_h]
+            k = np.array([np.polyfit(dc[fs], (raw - hls)[fs, c], 1)[0] for c in range(3)])
+            est = hls + dc[:, None] * k
+            print(f"r {r} m, {label}: k {k.round(4)}  contrast/raw NEON {(contrast(est, ts) / contrast(raw, ts)).round(2)} (HLS {(contrast(hls, ts) / contrast(raw, ts)).round(2)})"
+                  f"  /blurred {(contrast(est, ts) / contrast(blur, ts)).round(2)}  rmse vs raw {np.sqrt(((est - raw)[ts] ** 2).mean(0)).round(4)} (HLS {np.sqrt(((hls - raw)[ts] ** 2).mean(0)).round(4)})")
+
+
 if __name__ == "__main__":
-    {"extract": extract, "analyse": analyse, "phenology": phenology}[sys.argv[1]]()
+    {"extract": extract, "analyse": analyse, "phenology": phenology, "invert": invert, "unmix": unmix}[sys.argv[1]]()

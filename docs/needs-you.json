@@ -48,6 +48,12 @@
       "title": "Choose: natural ground (v4n) or current ground (v4) as the default at your standpoint",
       "why": "terrain-0013 removed the bulldozed bench and canal cut near the Valley View standpoint. Your real standpoint sits on a graded pad; the natural ground there is 1.84 m lower, so with v4n your eye drops and the grass hides most mid-ground trees. Compare gallery/2026-12-12/968 and 969 (terrain agent's worktree; also on main).",
       "do": "Reply 'natural' or 'current' to the lead. Until then v4 stays the default and v4n is opt-in via STW_TERRAIN_PAGES (pod only for now)."
+    },
+    {
+      "id": "earthdata-login",
+      "title": "A free NASA Earthdata login on the pod, so we can use measured MODIS BRDF for the Valley View slopes",
+      "why": "The owner view's lower slopes look uniform green partly because the engine renders them as matte (Lambertian) at noon brightness. A first estimate says the afternoon, side-lit, grazing view makes vegetated slopes 15 to 40% darker, which is ten times what the albedo contrast fix did. MODIS MCD43A1 gives the measured per-pixel shape (Ross-Thick/Li-Sparse kernel weights) for these slopes. It is free but only from NASA LP DAAC behind an Earthdata login. Planetary Computer does not host it.",
+      "do": "Make a free account at https://urs.earthdata.nasa.gov (or use an existing one). Then put one line in /root/.netrc on the pod: machine urs.earthdata.nasa.gov login YOUR_USER password YOUR_PASSWORD (chmod 600). Or drop a .netrc file in the inbox folder and the lead copies it to the pod. Agents only download MCD43A1 for tile h09v04."
     }
   ]
 }

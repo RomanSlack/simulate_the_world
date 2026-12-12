@@ -51,7 +51,8 @@ OUT = STW / "derived/terrain/albedo/src"  # main() switches it per season
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/modiseuwest/modis-061-cogs"
 YEARS = (2019, 2020, 2021, 2022, 2023)
-SEASONS = {"fall": ((266, 282), "src"), "june": ((169, 177), "src-june")}
+SEASONS = {"fall": ((266, 282), "src"), "june": ((169, 177), "src-june"),
+           "july": ((190, 196), "src-july")}  # terrain-0034: windows 182 to 204, around 4 to 20 July
 DOYS = SEASONS["fall"][0]
 BANDS = (1, 4, 3, 2, 6)  # r, g, b, nir, swir1.6
 L_GLOBAL = 11
@@ -217,7 +218,7 @@ def do_global(dates, quick):
                     for k in range(4):
                         tgt[k][u] += sums[k]
 
-        with ThreadPoolExecutor(64) as ex:
+        with ThreadPoolExecutor(int(os.environ.get("STW_FETCH_WORKERS", "64"))) as ex:
             list(ex.map(work, items))
         free = acc[3] > 0
         anyv = free | (sacc[3] > 0)
