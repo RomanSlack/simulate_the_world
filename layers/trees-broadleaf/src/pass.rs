@@ -131,6 +131,10 @@ pub struct ExtTree {
     pub yaw: f32,
     /// Appearance seed (per-tree colour variation).
     pub seed: u32,
+    /// Handover hash in [0, 1): drawn only while it is under f(distance), f rising from 0 at
+    /// [`ExtraTrees::fade_m`]'s outer distance to 1 at its inner one (the stand draws the
+    /// rest, ADR 0026 decision 3). Negative: always drawn.
+    pub fade_u: f32,
 }
 
 /// Extra placement: (lat deg, lon deg, radius m) to the trees within that radius.
@@ -144,10 +148,13 @@ pub struct ExtraTrees {
     pub place: ExtraPlaceFn,
     /// Extra trees are placed within this radius of the anchor (at most the pass's own).
     pub radius_m: f64,
+    /// Handover distances (outer, inner) from the camera (m) for [`ExtTree::fade_u`].
+    pub fade_m: [f64; 2],
 }
 
-/// A placed tree for drawing: ENU base position, scale, yaw (cos, sin), seed, archetype.
-type PlacedTree = ([f64; 3], f32, [f32; 2], u32, u32);
+/// A placed tree for drawing: ENU base position, scale, yaw (cos, sin), seed, archetype,
+/// handover hash (negative: always drawn).
+type PlacedTree = ([f64; 3], f32, [f32; 2], u32, u32, f32);
 
 /// A placed set around an anchor, in the anchor's ENU frame.
 struct Placed {
@@ -168,13 +175,13 @@ fn to_placed(lat: f64, lon: f64, trees: &[Tree], ext: &[ExtTree], ext_base: u32,
         let arch = t.species as u32 * VARIANTS + t.look[0] % VARIANTS;
         let scale = t.height_m / lib[arch as usize].height_m;
         let a = stw_procgen_core::rand01(t.look[2]) * std::f32::consts::TAU;
-        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch)
+        (p.to_array(), scale, [a.cos(), a.sin()], t.look[3], arch, -1.0)
     });
     let extra = ext.iter().map(|t| {
         let p = et * (t.base - anchor);
         let arch = ext_base + t.archetype;
         let scale = t.height_m / lib[arch as usize].height_m;
-        (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch)
+        (p.to_array(), scale, [t.yaw.cos(), t.yaw.sin()], t.seed, arch, t.fade_u)
     });
     Placed { anchor, enu, trees: own.chain(extra).collect() }
 }
@@ -200,6 +207,7 @@ struct State {
     pending: Option<mpsc::Receiver<PlacementResult>>,
     /// Extra placement (ADR 0026), its radius, and the first extra archetype in `lib`.
     extra_place: Option<(ExtraPlaceFn, f64)>,
+    fade_m: [f64; 2],
     ext_base: u32,
     /// Frame the pending placement started at, its anchor cell and whether it is the full
     /// radius.
@@ -297,6 +305,7 @@ impl TreesBroadleaf {
         let ext_base = lib.len() as u32;
         let mut ext_optics = Vec::new();
         let mut extra_place = None;
+        let mut fade_m = [0.0; 2];
         if let Some(x) = extra {
             for mut a in x.archetypes {
                 a.species += SPECIES.len() as u8;
@@ -304,6 +313,7 @@ impl TreesBroadleaf {
             }
             ext_optics = x.optics;
             extra_place = Some((x.place, x.radius_m));
+            fade_m = x.fade_m;
         }
         let mut verts: Vec<Vertex> = Vec::new();
         let mut idx: Vec<u32> = Vec::new();
@@ -369,7 +379,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
         TreesBroadleaf { shared }
@@ -452,10 +462,17 @@ impl TreesBroadleaf {
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
         let n_arch = st.lib.len();
         let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * LODS];
-        for &(pos, scale, rot, seed, arch) in &p.trees {
+        for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
+            if fade_u >= 0.0 {
+                // Handover from the base's distance, as the stand measures it (smoothstep).
+                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
+                if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
+                    continue;
+                }
+            }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
             let r = a.bound_r as f64 * scale as f64;

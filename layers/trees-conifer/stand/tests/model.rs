@@ -130,7 +130,7 @@ fn forms_from_community_names() {
     assert_eq!(form_of("Rocky Mountain Gambel Oak-Mixed Montane Shrubland").0, OAK);
     assert!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland").1);
     // Every vegetated community of the table gets a form and a cover in [0, 1].
-    let t = pass::forms_table(&|_| false, &[], 274.0);
+    let t = pass::forms_table(&|_| false, &[], 274.0, false);
     assert!(t.chunks(pass::FORM_STRIDE).all(|f| (0.0..=1.0).contains(&f[0][3])));
     assert!(t.chunks(pass::FORM_STRIDE).filter(|f| f[0][3] > 0.3).count() >= 8);
 }
