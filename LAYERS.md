@@ -90,7 +90,7 @@ Status 2026-12-11 (lead): the live Dive app `apps/stw` runs render-core, core-co
 |---|---|---|---|---|---|
 | [ ] | `wind` | Wind field driving plants, dust, water, sound | B1-B5 | yes | M0 |
 | [ ] | `plant-motion` | Biomechanics of swaying grass, branches, leaves | B2-B5 | yes | M0 |
-| [ ] | `water-flow` | Flowing and rippling water (proposed: merged into `water-rivers`, its Decision 4) | B2-B5 | | M0 |
+| [ ] | `water-flow` | Flowing and rippling water: **merged into `water-rivers`** (its Decision 4, accepted by the lead 2026-12-12) | B2-B5 | | - |
 | [ ] | `particles` | Dust, pollen, seeds, insects in sunbeams | B3-B6 | | M0 |
 | [ ] | `physics` | Collisions and contact for when things touch | B3-B5 | | M0 |
 

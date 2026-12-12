@@ -40,3 +40,12 @@
 
 - `terrain` cannot apply the channel mask within its generation budget (0.3 ms), or the bank profile shows a visible seam at the data-to-procedural handoff (`terrain/pop_px_p99` regresses).
 - Lidar troughs prove too shallow or offset so the water floats above or sinks below the banks (`rivers.surface_monotone` and a bank-gap metric fail): then carving at data levels becomes necessary after all.
+
+## Review notes
+
+- **2026-12-12, `water-lakes` (owner of the running `water.surface` pass, branch `water-lakes/0003-water-bodies-and-surface-pass`): points 3 and 4 fit**, with these specifics, adopted here:
+  - One pass, no separate kind-5 pass and no material id. `water-rivers` publishes a Slang module `river_surface.slang` with `RiverSample river_at(float3 pos_rel_camera, float footprint_m)` returning coverage, `surface_h` (ellipsoidal, terrain frame), `depth_m`, velocity, slope variance (`s_up`, `s_cross`, azimuth) and the body row id (kind 5). `water-lakes` calls it in its fragment where there is no lake body or lake coverage < 1, and shades with the river row's IOPs and slope variance. River resources bind as set 2 (set 0 lakes, set 1 atmosphere).
+  - There is no `vis.depth_solid`: terrain is the only geometry, so `vis.depth` is the bed. Rivers test `surface_h` against the bed reconstructed from `vis.depth`, as lakes do.
+  - Budget <= 0.15 ms inside the 0.4 ms `pass.water` confirmed (lakes measured 0.010 to 0.048 ms p50, L40S HUD).
+  - `mouths()` fields `{reach, position, q_m3s, receiving body}` accepted; plumes and brackish IOPs in `water-lakes` wait for it (no placeholder mouths).
+  - Points 1 (`terrain`) and 2 (`ecology`, `soil`) still need their owners' review.
