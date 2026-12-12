@@ -30,8 +30,14 @@ pub const COVER_AMP: [f64; 4] = [1.0, 0.6, 0.36, 0.216];
 pub const EROSION_LAMBDA_M: [f64; 3] = [800.0, 400.0, 200.0];
 pub const EROSION_AMP: [f64; 3] = [0.4, 0.25, 0.15];
 /// clouds-0012 cumulus billows: wavelengths (m) and amplitude per metre of wavelength.
-pub const CU_BILLOW_LAMBDA_M: [f64; 6] = [1600.0, 800.0, 400.0, 200.0, 100.0, 50.0];
+pub const CU_BILLOW_LAMBDA_M: [f64; 8] = [1600.0, 800.0, 400.0, 200.0, 100.0, 50.0, 25.0, 12.5];
 pub const CU_BILLOW_AMP: f64 = 0.2;
+/// Billow amplitude of octave lambda: CU_BILLOW_AMP lambda (1600 m / lambda)^0.3, so small
+/// octaves are relatively stronger than self-similar (cauliflower detail down to ~10 m;
+/// clouds-0012 step 2).
+pub fn cu_billow_amp_m(lambda_m: f64) -> f64 {
+    CU_BILLOW_AMP * lambda_m * (1600.0 / lambda_m).powf(0.3)
+}
 /// Half-width of the never-realized uniform sub-pixel term nu that softens cloud edges.
 pub const NU_HALF_WIDTH: f64 = 0.05;
 /// Entries per CDF table.
@@ -491,7 +497,7 @@ impl CloudNoise {
             }
             let o = self.billow_octave(l, j);
             let n = self.sample(o.channel, o.apply(x));
-            d += w * CU_BILLOW_AMP * lam * (0.8 - n.abs() / 0.3);
+            d += w * cu_billow_amp_m(lam) * (0.8 - n.abs() / 0.3);
         }
         d
     }
@@ -502,7 +508,9 @@ impl CloudNoise {
         let (o, k) = match j {
             0 => (&self.erosion[l][2], 0.125),
             1..=3 => (&self.erosion[l][j - 1], 1.0),
-            _ => (&self.erosion[l][j - 4], 8.0),
+            4 | 5 => (&self.erosion[l][j - 4], 8.0),
+            6 => (&self.erosion[l][2], 8.0),
+            _ => (&self.erosion[l][0], 64.0),
         };
         OctaveXf { inv_period_m: o.inv_period_m * k, lambda_m: CU_BILLOW_LAMBDA_M[j], ..*o }
     }
