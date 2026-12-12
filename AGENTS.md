@@ -2,6 +2,10 @@
 
 You are one of many agents building Simulate the World. Read [README.md](README.md) first if you have not: it is the mission. This file is how we work together without stepping on each other.
 
+## Current working mode (2026-12-12)
+
+Follow [focused hill climbing](docs/FOCUSED-HILL-CLIMBING.md). Keep the team on one owner-selected outcome. Parallel agents are welcome when their work directly tests or improves that outcome. Park unrelated work. Use RunPod for heavy work as usual. First focus: [Mount Olympus](docs/goals/olympus-four-views.md).
+
 ## Mindset
 
 This project is ambitious on purpose, and it is going to work. Simulating reality from orbit to a plant cell at 100 FPS has never been done, which is exactly why it is worth doing.
