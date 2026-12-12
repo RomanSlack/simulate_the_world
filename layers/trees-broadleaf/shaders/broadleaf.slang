@@ -96,6 +96,14 @@ float h01(uint x)
     return float(hash(x) >> 8) * (1.0 / 16777216.0);
 }
 
+// Light reflected by the sunlit ground below, onto a surface with normal n (shade units).
+// PLACEHOLDER ground albedo 0.25 (dry valley soil and grass) until terrain or materials
+// publish the albedo at the tree's base.
+float3 ground_bounce(float3 n)
+{
+    return 0.25 * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
+}
+
 // Length of the ray p + t d (t >= 0) inside the crown ellipsoid (archetype units).
 float crown_path(Arch a, float3 p, float3 d)
 {
@@ -215,9 +223,15 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float2 inv = float2(i.rot.x, -i.rot.y);
     float3 sl = yaw(fr.sun.xyz, inv);
     float k = a.crown_c.w;
-    float tsun = exp(-k * crown_path(a, i.lp, sl));
+    float tmean = exp(-k * crown_path(a, i.lp, sl));
+    // Sunflecks: the crown is clumped, so a shoot (card) is either in a gap of the
+    // canopy above it (full sun) or behind leaves (umbra), with probability tmean of
+    // being lit. Same mean as the smooth Beer-Lambert value, which takes over once a
+    // card is under a few pixels (prefilter, ADR 0010).
+    float lit = h01(hash(i.meta * 747796405u + i.seed)) < tmean ? 1.0 : 0.04;
+    float tsun = lerp(lit, tmean, fade);
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
-    float ao = 0.25 + 0.75 * tup;
+    float ao = 0.45 + 0.55 * tup;
 
     // Colour: per tree, per card and per leaf variation; a lighter midrib.
     float vt = 0.85 + 0.3 * h01(i.seed);
@@ -228,8 +242,23 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     refl *= 1.0 + 0.25 * rib;
     float3 trans = s.trans.rgb * vt * vl;
     float3 l = fr.sun.xyz;
-    float3 direct = fr.sun_w.rgb * tsun * (refl * max(dot(n, l), 0.0) + trans * max(-dot(nc, l), 0.0));
-    float3 sky = fr.sky_w.rgb * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) * ao;
+    float3 v = -normalize(i.wp);
+    // Cuticle specular (GGX, alpha 0.25, F0 0.04): the sheen of sunlit leaves. In
+    // shade units (albedo x S x n.l is radiance / pi), so the BRDF is scaled by pi.
+    float nl_s = max(dot(nl, l), 0.0);
+    float nv = max(dot(nl, v), 1e-3);
+    float3 hv = normalize(l + v);
+    float nh = max(dot(nl, hv), 0.0);
+    float a2 = 0.25 * 0.25;
+    float dd = nh * nh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159265 * dd * dd);
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(hv, v), 0.0), 5.0);
+    float kg = 0.125; // Smith-Schlick k = alpha / 2
+    float G = (nl_s / (nl_s * (1.0 - kg) + kg)) * (nv / (nv * (1.0 - kg) + kg));
+    float spec = 3.14159265 * D * F * G / (4.0 * nv + 1e-4) * (1.0 - 0.6 * fade);
+    float3 direct = fr.sun_w.rgb * tsun * (refl * max(dot(n, l), 0.0) + trans * max(-dot(nc, l), 0.0) + spec);
+    float fsky = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
+    float3 sky = (fr.sky_w.rgb * ((refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + 0.6 * fsky) + ground_bounce(n) * (refl + 0.5 * trans)) * ao;
     return pack(direct, sky);
 }
 
@@ -247,7 +276,7 @@ FsOut bark_fs(VOut i)
     float fw = length(fwidth(float2(u, i.uv.y)));
     float fade = saturate(fw * 2.0 - 0.5);
     float depth = s.bark.w;
-    float mult = lerp(lerp(1.0 - 0.55 * depth, 1.0 + 0.1 * depth, plate), 1.0 - 0.17 * depth, fade);
+    float mult = lerp(lerp(1.0 - 0.35 * depth, 1.0 + 0.08 * depth, plate), 1.0 - 0.1 * depth, fade);
     float3 alb = s.bark.rgb * mult * (0.9 + 0.2 * h01(i.seed + 3u));
     // Micro-relief: plates tilt the normal across the fissure.
     float3 n = normalize(i.n);
@@ -256,9 +285,14 @@ FsOut bark_fs(VOut i)
     float2 inv = float2(i.rot.x, -i.rot.y);
     float3 sl = yaw(fr.sun.xyz, inv);
     float k = a.crown_c.w;
-    float tsun = exp(-k * crown_path(a, i.lp, sl));
+    float tmean = exp(-k * crown_path(a, i.lp, sl));
+    // Sunflecks on the wood, as on the leaves: 0.4 m patches lit with probability tmean.
+    int3 cell = int3(floor(i.lp / 0.4));
+    float lit = h01(hash(uint(cell.x * 73856093) ^ uint(cell.y * 19349663) ^ uint(cell.z * 83492791) ^ i.seed)) < tmean ? 1.0 : 0.04;
+    float tsun = lerp(lit, tmean, saturate(fw * 4.0));
+    // Sky reaches a stem mostly from the side, below the crown.
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     float3 direct = fr.sun_w.rgb * alb * max(dot(n, fr.sun.xyz), 0.0) * tsun;
-    float3 sky = fr.sky_w.rgb * alb * (0.6 + 0.4 * n.z) * (0.3 + 0.7 * tup);
+    float3 sky = (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.55 + 0.45 * tup) + ground_bounce(n)) * alb;
     return pack(direct, sky);
 }

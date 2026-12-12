@@ -10,6 +10,7 @@ description = "Broadleaf trees: riparian cottonwoods, box elder, willow and Gamb
 wgpu = { workspace = true, features = ["spirv"] }
 glam = { workspace = true, features = ["bytemuck"] }
 bytemuck.workspace = true
+rayon.workspace = true
 stw-render-core = { path = "../render-core" }
 stw-procgen-core = { path = "../procgen-core" }
 stw-planet-shape = { path = "../planet-shape" }

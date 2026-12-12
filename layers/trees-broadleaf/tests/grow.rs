@@ -40,3 +40,31 @@ fn report_sizes() {
     }
     eprintln!("vertices {tv}");
 }
+
+/// Allometry of the grown meshes (LOD0): total height, crown width (mean of the x and y
+/// extents of the leaves), crown base (lowest 2% of leaf vertices), DBH (bark vertices
+/// between 1.2 and 1.4 m, widest radius). Printed for comparison with published values.
+#[test]
+fn report_allometry() {
+    for a in library() {
+        let lv = &a.leaves[0].vertices;
+        let bv = &a.bark[0].vertices;
+        let top = lv.iter().chain(bv.iter()).map(|v| v.pos[2]).fold(f32::MIN, f32::max);
+        let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for v in lv {
+            x0 = x0.min(v.pos[0]);
+            x1 = x1.max(v.pos[0]);
+            y0 = y0.min(v.pos[1]);
+            y1 = y1.max(v.pos[1]);
+        }
+        let mut zs: Vec<f32> = lv.iter().map(|v| v.pos[2]).collect();
+        zs.sort_by(f32::total_cmp);
+        let base = zs[zs.len() / 50];
+        let dbh = 2.0 * bv.iter().filter(|v| v.pos[2] > 1.2 && v.pos[2] < 1.4).map(|v| (v.pos[0] * v.pos[0] + v.pos[1] * v.pos[1]).sqrt()).fold(0.0, f32::max);
+        let w = 0.5 * ((x1 - x0) + (y1 - y0));
+        eprintln!(
+            "{:22} v{} h {:5.1} crown w {:5.1} (w/h {:4.2}) base {:4.1} (live crown ratio {:4.2}) dbh-ish {:4.2} m",
+            SPECIES[a.species as usize].name, a.variant, top, w, w / top, base, (top - base) / top, dbh
+        );
+    }
+}

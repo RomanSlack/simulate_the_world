@@ -1,6 +1,6 @@
 //! Placement: the cover-density inversion, and determinism on the Valley View field when
 //! it is present ($STW_DATA/derived/ecology/field/v1/valley; skipped otherwise).
-use stw_trees_broadleaf::place::{density_per_ha, place};
+use stw_trees_broadleaf::place::{WORLD_SEED, density_per_ha, genet_share, in_genet, place};
 
 #[test]
 fn riparian_density_follows_the_cover_inversion() {
@@ -26,4 +26,29 @@ fn valley_placement_is_deterministic() {
     let b = place(&field, 40.701214, -111.858794, 400.0, &g);
     assert!(!a.is_empty());
     assert_eq!(a, b);
+}
+
+/// Oak stems stand only inside genets at a raised density: the share of ground inside
+/// genets must match the expectation the density is raised by, or the mean cover drifts.
+#[test]
+fn genet_share_matches_its_expectation() {
+    use stw_planet_shape::cube::{CellKey, cell_metrics, normal_to_key};
+    use stw_planet_shape::ellipsoid::normal_from_geodetic;
+    let n0 = normal_from_geodetic(40.70f64.to_radians(), (-111.86f64).to_radians());
+    let (c, _) = normal_to_key(n0, 22);
+    let (dx, dy, _) = cell_metrics(CellKey::new(c.face, 22, c.i, c.j));
+    let pls = stw_procgen_core::LayerSeed::placement(WORLD_SEED, stw_procgen_core::layer_id("ecology").unwrap(), 1);
+    let unit = dx / 1024.0;
+    // 400 x 400 points on a 5 m grid (2 km square).
+    let step = (5.0 / unit) as u32;
+    let (i0, j0) = ((c.i << 10) - 200 * step, (c.j << 10) - 200 * step);
+    let mut inside = 0u32;
+    for y in 0..400 {
+        for x in 0..400 {
+            inside += in_genet(&pls, c.face, i0 + x * step, j0 + y * step, unit) as u32;
+        }
+    }
+    let got = inside as f64 / 160000.0;
+    let want = genet_share(dx * dy);
+    assert!((got - want).abs() / want < 0.08, "measured {got:.4} vs expected {want:.4}");
 }

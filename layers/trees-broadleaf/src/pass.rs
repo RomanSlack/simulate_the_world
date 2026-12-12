@@ -32,6 +32,9 @@ pub const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float
 
 /// Trees are placed within this radius of the anchor.
 pub const RADIUS_M: f64 = 3_000.0;
+/// The first placement (blocking, first frame) covers this radius; the full radius
+/// follows on a thread.
+pub const FIRST_RADIUS_M: f64 = 800.0;
 /// Re-place when the camera is this far from the anchor.
 pub const REPLACE_M: f64 = 1_000.0;
 /// LOD by tree height on screen (pixels): LOD0 above the first, LOD1 above the second,
@@ -147,6 +150,8 @@ struct State {
     draws: Vec<Draw>,
     pub drawn: [usize; LODS],
     pub placed_count: usize,
+    /// The placed set covers `RADIUS_M` (not only `FIRST_RADIUS_M`).
+    full: bool,
 }
 
 struct Shared {
@@ -280,7 +285,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0 });
+        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false });
         let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
         TreesBroadleaf { shared }
@@ -302,21 +307,26 @@ impl TreesBroadleaf {
             st.placed_count = trees.len();
             st.placed = Some(to_placed(lat, lon, &trees, &st.lib));
             st.pending = None;
+            st.full = true;
         }
-        let far = st.placed.as_ref().is_none_or(|p| (p.anchor - f.camera_ecef).length() > REPLACE_M);
-        if far && st.pending.is_none() {
+        // Horizontal distance from the anchor (the anchor is on the ellipsoid, the camera
+        // about 1.3 km above it in the valley).
+        let far = st.placed.as_ref().is_none_or(|p| (p.enu.transpose() * (f.camera_ecef - p.anchor)).truncate().length() > REPLACE_M);
+        if (far || !st.full) && st.pending.is_none() {
             let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             let field = st.field.clone();
             let ground = st.ground.clone();
+            let first = st.placed.is_none();
+            let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = place(&field, lat, lon, RADIUS_M, &g);
-                eprintln!("trees-broadleaf: placed {} trees within {RADIUS_M} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
+                let trees = place(&field, lat, lon, radius, &g);
+                eprintln!("trees-broadleaf: placed {} trees within {radius} m in {:.0} ms", trees.len(), t0.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees)
             };
-            if st.placed.is_none() {
+            if first {
                 let (la, lo, trees) = run();
                 st.placed_count = trees.len();
                 st.placed = Some(to_placed(la, lo, &trees, &st.lib));
