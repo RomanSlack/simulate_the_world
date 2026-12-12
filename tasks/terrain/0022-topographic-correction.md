@@ -2,7 +2,7 @@
 id: terrain-0022
 layer: terrain
 title: "Topographic illumination correction of the June HLS albedo (v4-june)"
-status: review
+status: done
 owner: claude-agent-colour2
 branch: terrain/0022-topographic-correction
 claimed_at: 2026-12-11

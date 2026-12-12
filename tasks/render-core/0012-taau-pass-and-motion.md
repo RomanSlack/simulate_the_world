@@ -2,7 +2,7 @@
 id: render-core-0012
 layer: render-core
 title: render.taau in render-core (from apps/stw's app.taa), then vis.motion writers
-status: claimed
+status: done
 owner: claude-agent-live1
 branch: render-core/0012-taau-pass-and-motion
 claimed_at: 2026-12-11

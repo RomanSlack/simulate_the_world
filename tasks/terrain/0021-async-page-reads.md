@@ -2,7 +2,7 @@
 id: terrain-0021
 layer: terrain
 title: Asynchronous page reads with prefetch along the view and motion direction
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0021-async-pages
 claimed_at: 2026-12-11
