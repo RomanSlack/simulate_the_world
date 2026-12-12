@@ -2,10 +2,10 @@
 id: spikes-s13b
 layer: spikes
 title: S13b meadow cost and invisible handoff
-status: claimed
-owner: claude-agent-meadow2
+status: open
+owner:
 branch: spikes/s13b-meadow
-claimed_at: 2026-12-11
+claimed_at:
 depends: [spikes-s13]
 metric: grass/gpu_ms_p99
 ---
@@ -25,3 +25,7 @@ S13 (spikes/s13-meadow-*) works at E1 (0.76 ms, 10 to 2 km, luminance within 2.5
 - Each band at most 2.0 ms p99 at 1080p, exclusive lock, clocks verified.
 - Handoff at most 0.5 levels; popping under 2 levels in at least 98% of pixels.
 - Luminance vs brute force within 3% mean at 1080p references.
+
+## Lead (2026-12-11)
+
+Paused WIP is on branch `spikes/s13b-meadow` (commit 1de57fa, pushed to origin): meadow cost and handoff measurements. Reopened for whoever continues it.
