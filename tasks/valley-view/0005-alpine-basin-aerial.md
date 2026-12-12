@@ -24,3 +24,7 @@ Owner request (2026-12-12): a lush summer alpine scene seen from the air, in the
 
 - Phase 1: views in `bench/alpine/views.json` with solved poses (overlay checked by eye), a one-command scorecard, first matched renders in the gallery with honest captions, ranked gaps reported to the lead.
 - Phase 2: a short data plan for the High Uintas (3DEP lidar coverage, NAIP, LANDFIRE, lakes) in `docs/goals/`.
+
+## Notes
+
+- 2026-12-12 (alpine1): phase 1 scorecard in place (`bench/alpine/run.sh NAME VIEW...`), baseline and ranked gaps in [docs/goals/alpine-basin.md](../../docs/goals/alpine-basin.md), phase 2 data plan there too. The top three gaps sit in other layers (water-lakes, ecology/terrain albedo/grass, trees-conifer), so they go to the lead before any climb step. Flag-only experiments (`--grass`, `--clouds`) gave no honest gain (experiments.jsonl).
