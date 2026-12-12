@@ -61,5 +61,5 @@ Rule 3 makes one more demand. Each near conifer must sit on a stand crown the st
 ## How we would know we were wrong
 
 - The close view at the west-face stand fails the lead's gate (no real silhouettes against the sky), or trees cost more than 2.0 ms there.
-- vv014 at 6 km moves beyond noise after the quantised keep test.
+- vv014 at 6 km moves beyond noise, or the threshold-crown mismatch in the fade band exceeds 5%, or crowns visibly pop while walking through 800 to 1,000 m.
 - A third layer (shrubs, krummholz) needs the same hook with a different vertex format or shading model. Then factor the shared instancing crate instead of growing this contract.
