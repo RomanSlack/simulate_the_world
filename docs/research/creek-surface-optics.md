@@ -63,3 +63,57 @@ The slope, whitewater and colour inputs above were set in the engine as follows:
 - **sigma / D = 0.025 F.** This is a line through the flume ranges. The note's constant sigma / D would make the slope diverge as 1 / F^2 at low F, which the flume data do not show. With the line, rms slope = 0.025 (1 + F^2 / 3) / F, F clamped to 0.3 to 1. At F 0.6 this gives mss along the flow 2.2e-3. The total with the cross-flow part (0.75x) and the short-wave floor (0.001 per axis) is 5.8e-3, against the 0004 placeholder's 1.5e-2.
 - **Whitewater.** The pattern threshold comes from measured quantiles of the shader's gradient noise (2e6 samples, sd 0.216), so the pattern's mean equals the modelled coverage.
 - **Rrs conversion.** Below-surface rrs is converted to water-lakes' above-surface Rrs with Rrs = 0.52 rrs / (1 - 1.7 rrs) (Lee et al. 2002). k = Kd x mu0, with mu0 0.87.
+
+## 5. Whitewater, domain check and field model (water-rivers-0010, second pass)
+
+### What Dufficy et al. 2024 measured
+
+Full text via Europe PMC, data on Zenodo 14210265:
+
+- **Method:** reach averages over 125 to 330 m sub-reaches, read by hand on transects every 10 m of drone orthomosaics. f_ww = 1 - non-aerated width / wetted width (Eq. 6).
+- **Whitewater includes partial aeration.** In `aeration.csv`, fully aerated water is 0.07 to 0.43 of the width (reach means 0.13 to 0.33) and partly aerated water 0.39 to 0.76.
+- **No eD in the paper.** It fits f_ww = a + b Q only (Table 4). The eD relation of the first pass was our re-derivation: eD = g S U is about 0.34 to 0.7 W/kg in R1 and R2, 0.8 to 1.5 in R3.
+- **Flows:** 0.6 to 3.4 m^3/s, July to September 2017. The snowmelt peak was not flown.
+- **Site:** South Creek, British Columbia; widths 7.4 to 14.6 m; velocity 0.46 to 0.95 m/s.
+- **Albedo:** no spatial structure is reported. The cited reach albedo runs from about 0.1 at low flow to 0.36 at high flow.
+
+**Big Cottonwood in late June:** USGS 10168500, daily statistics 1931 to 1989. 10168000 is Little Cottonwood.
+
+| Day | Median | p10 to p90 |
+|---|---|---|
+| June 15 | 6.3 m^3/s | 2.7 to 10.4 |
+| June 30 | 4.2 m^3/s | 1.7 to 7.4 |
+
+The annual peak comes about May 31, median 11 m^3/s. Late June is on the falling limb, above Dufficy's sampled range, so this is an extrapolation.
+
+**Reflectance:**
+
+| Surface | Albedo | Source |
+|---|---|---|
+| Whitecaps, mean | about 0.40 | Dierssen 2019 |
+| Stage A, many foam layers | 0.50 | Dierssen 2019 |
+| Thin residual foam | about 0.18 | Dierssen 2019 |
+| Bow wake | 0.50 to 0.75 | Moore et al. 1998 |
+| Effective, time averaged | about 0.22 | Koepke 1984 |
+
+Bubbles darken the red and NIR (Frouin et al. 1996).
+
+### Model
+
+The renderer treats aeration a as a lerp weight from water toward dense whitewater with albedo 0.5, so partial aeration shows the water and bed. Placement uses the step-pool literature:
+
+- **Step spacing:** about 1 to 2 widths (Chin 2002), with (H / L) / S = 1 to 2 (Abrahams et al. 1995) and 1.36 to 1.82 in the field (Wilcox and Wohl 2006). Placement sits between regular and random (Erikson and Turowski 2026).
+- **Pool-riffle spacing:** 5 to 7 widths.
+- **Roller length:** 4.7 (y2 - y1), rough bed (Hassanpour et al. 2017).
+- **Jump length:** 6 y2 (USBR).
+
+### Calibration
+
+`layers/water-rivers/tools/aeration_calib.py` is a bit-exact numpy twin of the shader noise. The table compares against fully white 0.07 to 0.43 and full + partial 0.48 to 0.95:
+
+| Case | Fully white (a > 0.7) | Full + partial (a > 0.15) | Reach albedo |
+|---|---|---|---|
+| Canyon mouth (eD 0.79, step-pool) | 0.24 | 0.77 | 0.25 |
+| Low-flow step-pool (eD 0.3) | 0.10 | 0.59 | 0.17 |
+
+Reference photo `bench/references/heldout/creek/bcc_hurley_2008-07.jpg` (CC BY 2.0, mid-canyon, July 2008): dense white is about 20 to 25%, in bands and behind boulders, with clear olive-gold water over a visible bed. No high-flow photo at either canyon mouth was found under an open licence.
