@@ -1830,6 +1830,7 @@ dependencies = [
  "stw-celestial",
  "stw-clouds",
  "stw-core-coords",
+ "stw-ecology",
  "stw-flight-camera",
  "stw-lighting-gi",
  "stw-materials",
@@ -1838,6 +1839,7 @@ dependencies = [
  "stw-snow-ice",
  "stw-terrain",
  "stw-terrain-micro",
+ "stw-trees-broadleaf",
  "wgpu",
  "winit",
 ]
@@ -2082,6 +2084,20 @@ dependencies = [
  "stw-planet-shape",
  "stw-render-core",
  "stw-terrain",
+ "wgpu",
+]
+
+[[package]]
+name = "stw-trees-broadleaf"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "pollster",
+ "stw-ecology",
+ "stw-planet-shape",
+ "stw-procgen-core",
+ "stw-render-core",
  "wgpu",
 ]
 

@@ -51,6 +51,7 @@ use stw_terrain::gpu::{Budget, Look, TerrainGpu};
 use stw_terrain::gpu_select::{GpuFrame, SelCounters};
 use stw_terrain::{SelectParams, Terrain};
 use stw_snow_ice::{SnowField, SnowFrameInput, SnowIce};
+use stw_trees_broadleaf::{TreeFrameInput, TreesBroadleaf};
 use stw_terrain_micro::{FrameOpts, GroundRecipe, TerrainMicro};
 
 use crate::glue::{self, PLACEHOLDER_GROUP, Placeholder, Present, PresentTarget, SLOTS, Sh9Readback, Sh9Ring, SurfaceResolve, TerrainBridge};
@@ -126,6 +127,9 @@ pub struct EngineDesc {
     pub materials: Option<stw_materials::Mode>,
     /// Page-cache configuration (`--materials pvt`).
     pub pvt: stw_materials::PvtConfig,
+    /// Broadleaf trees (trees-broadleaf-0001, `--trees`): placed by ecology's community
+    /// field (`$STW_TREES_FIELD`, default the Valley View crop of ecology's field).
+    pub trees: bool,
 }
 
 /// Largest offset between the world date and the snow field built for it (ADR 0020).
@@ -144,6 +148,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),
         "materials.bake" => (0.3, "ADR 0018 proposal: page bake 0.3"),
+        "trees_broadleaf" => (2.0, "trees-broadleaf README (proposed: Valley View profile, ADR 0019)"),
         "camera_optics" => (0.4, "camera-optics README: post 0.7 minus TAAU 0.3"),
         "app.surface_resolve" => (0.3, "ADR 0017: terrain/soil/rock share of material resolve 1.5"),
         "app.terrain_bridge" => (0.05, "glue, from headroom 0.3"),
@@ -357,6 +362,8 @@ pub struct Engine {
     pub materials: Option<stw_materials::Materials>,
     /// Camera footprints are computed from for the next frame (pop measurement); None: the camera.
     pub materials_lod: Option<DVec3>,
+    /// trees-broadleaf-0001 broadleaf trees when `--trees`.
+    pub trees: Option<TreesBroadleaf>,
     /// Which star data `celestial.sky` runs with ("research", or "none": discs only).
     pub star_profile: String,
     pub utc: (i32, u32, u32, u32, u32, f64),
@@ -425,7 +432,20 @@ impl Engine {
                 graph.set_timing_group(slot(name).name, PLACEHOLDER_GROUP);
             }
         };
-        add_slot(&mut graph, "vegetation.envelope");
+        // Broadleaf trees (trees-broadleaf-0001): load `vis.depth`, write
+        // `trees_broadleaf.surface`, which the resolve turns into radiance.
+        let trees = if d.trees {
+            let dir = std::env::var_os("STW_TREES_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("valley"));
+            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--trees: ecology field {}: {e}", dir.display()))?;
+            let t = terrain.clone();
+            let ground: stw_trees_broadleaf::pass::GroundFn = Arc::new(move |lat, lon| t.height_at(lat, lon, 22).0);
+            let tb = TreesBroadleaf::new(gpu, &mut graph, w, h, Arc::new(field), ground);
+            graph.set_timing_group(stw_trees_broadleaf::PASS_NAME, "trees_broadleaf");
+            Some(tb)
+        } else {
+            add_slot(&mut graph, "vegetation.envelope");
+            None
+        };
         // Ground detail (terrain-micro-0003, layer README integration note): reads
         // `vis.depth`, writes `terrain_micro.surface` and `terrain_micro.material`, which
         // the resolve applies. Talus everywhere until `soil` publishes recipes.
@@ -486,7 +506,7 @@ impl Engine {
             }
             m
         });
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some());
+        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         add_slot(&mut graph, "water.surface");
@@ -584,6 +604,7 @@ impl Engine {
             snow,
             materials,
             materials_lod: None,
+            trees,
             star_profile,
             utc,
             sun_cache: None,
@@ -776,10 +797,17 @@ impl Engine {
             camera: v4(cam.pos),
             micro: [self.micro.is_some() as u32 as f32, self.materials.is_some() as u32 as f32, 0.0, 0.0],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            trees: [self.trees.is_some() as u32 as f32, 0.0, 0.0, 0.0],
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
+        }
+        if let Some(t) = &self.trees {
+            t.set_frame(
+                gpu,
+                &TreeFrameInput { camera_ecef: cam.pos, view_proj: vp, px_angle: cam.fov_y / self.height as f64, sun_dir: sun, sun_w: sw, sky_w: light.sky },
+            );
         }
         if let Some(s) = &self.snow {
             s.set_frame(

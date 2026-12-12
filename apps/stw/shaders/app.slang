@@ -28,6 +28,7 @@ struct ResolveParams
     float4 camera;          // xyz: camera ECEF (f32)
     float4 micro;           // x: 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials)
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
+    float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
@@ -55,6 +56,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
     albedo_ratio = mat_albedo.Load(int3(px, 0)).rgb;
     return true;
 }
+[[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
 
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
@@ -70,6 +72,17 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 n = cross(ddx(p), ddy(p));
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
+    if (rp.trees.x > 0.5)
+    {
+        // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
+        // scales its direct share.
+        float4 tr = trees_surface.Load(int3(px, 0));
+        if (tr.a >= 1.0)
+        {
+            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+            return float4(tr.rgb * (1.0 - (tr.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
+        }
+    }
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
     if (rp.snow.x > 0.5)
     {

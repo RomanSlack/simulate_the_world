@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow] [--trees]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting]
@@ -80,6 +80,9 @@ struct Args {
     /// cache bake) and count pixels whose display luma changed by more than 2 levels.
     pop_frames: Vec<u64>,
     pop_out: Option<PathBuf>,
+    /// trees-broadleaf-0001 riparian cottonwoods, box elder, willow and Gambel oak placed
+    /// by ecology (`--trees`; off until within the profile budget).
+    trees: bool,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -163,6 +166,7 @@ fn parse_args() -> Args {
         pvt_budget: val("--pvt-budget").map_or(stw_materials::PvtConfig::default().budget, |s| s.parse().unwrap()),
         pop_frames: val("--pop-frames").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
         pop_out: val("--pop-out").map(PathBuf::from),
+        trees: has("--trees"),
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -290,6 +294,7 @@ impl Run {
             }),
             materials: args.materials,
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
+            trees: args.trees,
         };
         let mut engine = Engine::new(gpu, &desc, terrain.clone()).expect("engine");
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {

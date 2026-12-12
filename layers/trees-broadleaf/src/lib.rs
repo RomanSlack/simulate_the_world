@@ -1,0 +1,21 @@
+//! trees-broadleaf: riparian cottonwoods, box elder, willow and Gambel oak
+//! (layers/trees-broadleaf/README.md, trees-broadleaf-0001).
+//!
+//! - [`species`]: growth form and optics per species, with sources.
+//! - [`place`]: where trees stand, from ecology's community field (ADR 0012).
+//! - [`grow`]: procedural tree archetypes (branch skeleton, bark tubes, leaf cards) and
+//!   their level-of-detail meshes.
+//! - [`pass`]: `trees_broadleaf.draw`, the live raster pass (writes `vis.depth` and
+//!   `trees_broadleaf.surface`, which the material resolve turns into radiance).
+
+pub mod grow;
+pub mod pass;
+pub mod place;
+pub mod species;
+
+pub use pass::{PASS_NAME, SURFACE, TreeFrameInput, TreesBroadleaf};
+
+/// ADR 0015 layer id (`procgen-core` layer table).
+pub const LAYER_ID: u16 = 28;
+/// Generator version: bump when the look of a tree changes (never its place).
+pub const GENERATOR_VERSION: u32 = 1;
