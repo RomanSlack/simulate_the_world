@@ -14,7 +14,11 @@ dates around the app's default day (1 Oct). Per sample, snow is NDSI = (b4 - b6)
 > 0.4 with b2 > 0.11 and b4 > 0.1 (the MOD10 test). Composite per cell: median of the snow-free
 dates; where every date is snow (ice sheets, glaciers) the median of all dates, flagged.
 
-Outputs ($STW_DATA/derived/terrain/albedo/src/):
+terrain-0016: `--season june` takes the windows centred on day 169 and 177 (10 Jun to 3 Jul) of
+the same years instead (ADR 0020: seasonal pages), into src-june/; `--extra-year 2012` adds that
+year's windows to the region as its own composite (`y2012_*`, a diagnostic: never in all/train).
+
+Outputs ($STW_DATA/derived/terrain/albedo/src/, src-june/ for June):
   global/<date>.npz   per date: level-11 cube cells (6 x 2048 x 2048) mean r, g, b (u16, 1e-4),
                       snow flag; written as each date completes (a rerun skips it)
   global_l11.npz      composite: r, g, b (u16, 1e-4, 0 = no data), n_free, snow (u8)
@@ -23,6 +27,7 @@ Outputs ($STW_DATA/derived/terrain/albedo/src/):
   manifest.json       items read (id, href, date), counts
 
 Usage (pod): /workspace/venv-pipe/bin/python -I albedo_fetch.py [global|region|composite|all] [--quick]
+             [--season fall|june] [--extra-year YYYY]
   --quick: two dates and tile h09v04 only (about a minute).
 """
 import argparse
@@ -42,11 +47,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_pages import face_xyz_to_uv, uv_to_st  # noqa: E402
 
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
-OUT = STW / "derived/terrain/albedo/src"
+OUT = STW / "derived/terrain/albedo/src"  # main() switches it per season
 STAC = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN_URL = "https://planetarycomputer.microsoft.com/api/sas/v1/token/modiseuwest/modis-061-cogs"
 YEARS = (2019, 2020, 2021, 2022, 2023)
-DOYS = (266, 282)
+SEASONS = {"fall": ((266, 282), "src"), "june": ((169, 177), "src-june")}
+DOYS = SEASONS["fall"][0]
 BANDS = (1, 4, 3, 2, 6)  # r, g, b, nir, swir1.6
 L_GLOBAL = 11
 OVR = 2  # overview index: 2400 / 8 = 300 px, 3.7 km
@@ -265,9 +271,9 @@ def do_global_composite(dates):
     print(f"global composite: {(out[0] > 0).sum()} cells with data, {snow.sum()} permanent snow", flush=True)
 
 
-def do_region(dates):
+def do_region(dates, extra=()):
     per = {}
-    for (year, doy) in dates:
+    for (year, doy) in list(dates) + list(extra):
         items = items_for(year, doy, REGION_TILES)
         got = {}
         for it in items:
@@ -294,6 +300,14 @@ def do_region(dates):
         res[f"{name}_rgb"] = o.reshape(3, 4800, 2400)
         res[f"{name}_nfree"] = nf.reshape(4800, 2400)
         res[f"{name}_snow"] = s.reshape(4800, 2400)
+    for y in sorted({d[0] for d in extra}):
+        ds = [d for d in extra if d[0] == y]
+        st = np.stack([per[d][0].reshape(3, -1) for d in ds])
+        sn = np.stack([per[d][1].reshape(-1) for d in ds])
+        o, nf, s = median_composite(st, sn)
+        res[f"y{y}_rgb"] = o.reshape(3, 4800, 2400)
+        res[f"y{y}_nfree"] = nf.reshape(4800, 2400)
+        res[f"y{y}_snow"] = s.reshape(4800, 2400)
     np.savez_compressed(OUT / "region.npz", tiles=np.array(REGION_TILES), **res)
     print("region composite written", flush=True)
 
@@ -316,8 +330,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("what", nargs="?", default="all")
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--season", default="fall", choices=sorted(SEASONS))
+    ap.add_argument("--extra-year", type=int, action="append", default=[])
     a = ap.parse_args()
+    global OUT, DOYS
+    DOYS, sub = SEASONS[a.season]
+    OUT = STW / "derived/terrain/albedo" / sub
     dates = [(y, d) for y in YEARS for d in DOYS]
+    extra = [(y, d) for y in a.extra_year for d in DOYS]
     if a.quick:
         dates = dates[4:6]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -329,7 +349,7 @@ def main():
     if a.what in ("global", "composite", "all"):
         do_global_composite(dates)
     if a.what in ("region", "all"):
-        do_region(dates)
+        do_region(dates, extra)
 
 
 if __name__ == "__main__":

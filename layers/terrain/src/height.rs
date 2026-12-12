@@ -95,10 +95,20 @@ impl Terrain {
     /// Height pages from [`PageStore::default_dir`]; albedo pages from
     /// [`AlbedoStore::default_dir`] if present (else `None`: neutral grey, as before terrain-0011).
     pub fn open_default() -> Result<Self, String> {
+        Self::open_for_day(None)
+    }
+
+    /// As [`Terrain::open_default`], with the albedo set of world day of year `doy`
+    /// ([`AlbedoStore::dir_for_day`], terrain-0016); `None` is the default (fall) set.
+    pub fn open_for_day(doy: Option<u32>) -> Result<Self, String> {
+        let dir = match doy {
+            Some(d) => AlbedoStore::dir_for_day(d).map(|(p, _, _)| p).unwrap_or_else(AlbedoStore::default_dir),
+            None => AlbedoStore::default_dir(),
+        };
         Ok(Terrain {
             store: PageStore::open(&PageStore::default_dir())?,
             ls: LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3),
-            albedo: AlbedoStore::open(&AlbedoStore::default_dir()).ok(),
+            albedo: AlbedoStore::open(&dir).ok(),
         })
     }
 
