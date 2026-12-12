@@ -2,10 +2,10 @@
 id: materials-0008
 layer: materials
 title: Bake the quartzite rock material into the ADR 0018 page cache
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-rock1
+branch: materials/0008-decoupled-octaves
+claimed_at: 2026-12-12
 depends: [geology-0001]
 metric: geology.material GPU ms p99 (Valley View profile and the west-face stand)
 ---
