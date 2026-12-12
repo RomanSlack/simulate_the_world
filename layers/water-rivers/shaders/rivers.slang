@@ -201,11 +201,14 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float sv_total = s.s_up + s.s_cross;
     float2 slope = 0.0; // resolved slopes in plane axes
     float resolved = 0.0;
-    // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) with the local
-    // depth and speed (Muraro et al. 2021, Eq. 6), none below 0.23 m/s (gravity-capillary
+    // 1. Standing waves, locked to the bed: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al.
+    // 2021, Eq. 6) with the segment's section means, so l0 is constant within a segment: a
+    // wavelength that varies per pixel scales the km-sized plane coordinate differently at
+    // neighbouring pixels and turns the phase into per-pixel noise (seen in 0010; 0004 had
+    // it with 2 pi v^2 / g of the local speed). None below 0.23 m/s (gravity-capillary
     // minimum phase speed). They carry the stationary-wave slope variance of river_at.
-    float fr_l = speed / sqrt(G * max(s.depth_m, 0.05));
-    float lam = TAU * speed * speed / G / (1.0 + fr_l * fr_l / 3.0);
+    float fr_m = s.u_mean / sqrt(G * max(s.d_mean, 0.05));
+    float lam = TAU * s.u_mean * s.u_mean / G / (1.0 + fr_m * fr_m / 3.0);
     if (speed > 0.23)
     {
         float keep = saturate((lam / max(foot, 1e-3) - 2.0) * 0.5);
@@ -266,17 +269,16 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // f = 1 - exp(-(eD - 0.02) / 0.4) to step-pool and cascade reaches (Dufficy, Eaton and Moore
     // 2024: 0.53 to 0.70 at eD 0.42, 0.83 to 0.96 at 0.65). Plane-bed reaches (S < 0.02,
     // Montgomery and Buffington 1997) reach only 0.05 to 0.25 (UNVERIFIED): scaled to 0.15.
-    // Patches half a standing wavelength along the flow, in bands across it, advected; the threshold puts the pattern's
-    // mean at f (foam_threshold), and far away the mean is drawn directly.
+    // Patches of a fixed 0.5 m cell (about half the standing wavelength at Big Cottonwood's
+    // canyon mouth, l0 1.1 m; a cell that follows the flow would need a continuous along-channel
+    // coordinate, see lam above), advected; the threshold puts the pattern's mean at f
+    // (foam_threshold), and far away the mean is drawn directly. Riffle bands across the
+    // flow need that coordinate too (not yet).
     float e_diss = G * s.slope * speed;
     float bedform = lerp(0.15, 1.0, smoothstep(0.02, 0.04, s.slope));
     float foam_mean = (1.0 - exp(-max(e_diss - pf.k.w, 0.0) / 0.4)) * bedform;
-    float cell = clamp(0.5 * lam, 0.2, 1.5);
-    // Riffle bands: the noise is stretched 3x across the flow, so patches line up across the
-    // channel at the standing-wave spacing (a linear change of coordinates keeps the value
-    // distribution, hence the calibrated mean).
-    float2 qa = q - vel * frac(t / 8.0) * 8.0;
-    float3 fn = gnoise(float2(dot(qa, fdir) / cell, dot(qa, fcross) / (3.0 * cell)), 41u);
+    const float cell = 0.5;
+    float3 fn = gnoise((q - vel * frac(t / 8.0) * 8.0) / cell, 41u);
     float th = foam_threshold(foam_mean);
     float foam = foam_mean > 1e-4 ? smoothstep(th - 0.05, th + 0.05, fn.x) : 0.0;
     float keep_foam = saturate((cell / max(foot, 1e-3) - 2.0) * 0.5);

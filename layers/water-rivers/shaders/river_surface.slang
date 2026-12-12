@@ -36,6 +36,8 @@ struct RiverSample
     float s_up;       // slope variance along the flow
     float s_cross;    // slope variance across the flow
     float slope;      // water surface slope of the segment (m/m)
+    float u_mean;     // section mean velocity of the segment (m/s)
+    float d_mean;     // section mean depth of the segment (m)
     float azimuth;    // flow direction (rad from east, counter-clockwise)
     uint body_row;    // row in the shared body table (WaterBody.kind 5)
     uint reach;
@@ -240,6 +242,8 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
             o.s_up = rms * rms + RIVER_SHORT_WAVE_MSS;
             o.s_cross = 0.75 * rms * rms + RIVER_SHORT_WAVE_MSS;
             o.slope = s.c.w;
+            o.u_mean = s.c.x;
+            o.d_mean = depth;
             o.azimuth = atan2(t.y, t.x);
             o.reach = asuint(s.c.z);
         }
