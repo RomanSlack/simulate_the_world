@@ -15,6 +15,7 @@
 // (`cl_column`, 8 fetches plus the geodetic conversion) is reused for many samples
 // (`cl_density_col`).
 
+#define CL_PARAMS_UNIFORM
 #include "clouds_common.slang"
 
 [[vk::binding(1, CLOUDS_SET)]] Texture3D<float4> cl_noise;

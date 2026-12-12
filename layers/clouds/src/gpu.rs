@@ -31,6 +31,9 @@ pub const N_EROSION_OCTAVES: usize = 9;
 /// clouds-0012 billow octaves, 8 per layer (`CloudNoise::billow_octave`).
 pub const N_BILLOW_OCTAVES: usize = 24;
 pub const PARAM_WORDS: usize = PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES) * OCTAVE_WORDS;
+/// Whole uint4 of the uniform parameter block of the texture backend (`CL_PARAM_VEC4` in
+/// clouds_common.slang, clouds-0011).
+pub const PARAM_VEC4: usize = PARAM_WORDS.div_ceil(4);
 pub const NODE_FLOATS: usize = 31;
 pub const TABLE_CDF: usize = 8;
 pub const TABLE_INV: usize = TABLE_CDF + 5 * CDF_N;
@@ -180,5 +183,15 @@ impl GpuInputs {
             tables,
             window: win,
         }
+    }
+}
+
+#[cfg(test)]
+mod param_block_tests {
+    #[test]
+    fn uniform_block_size_matches_shader() {
+        let src = include_str!("../shaders/clouds_common.slang");
+        let want = format!("static const uint CL_PARAM_VEC4 = {}u;", super::PARAM_VEC4);
+        assert!(src.contains(&want), "clouds_common.slang must declare `{want}`");
     }
 }
