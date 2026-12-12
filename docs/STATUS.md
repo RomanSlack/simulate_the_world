@@ -38,6 +38,7 @@ Maturity: render-core, core-coords, planet-shape, terrain, celestial, camera-opt
 - Colours look washed out near the ground: no vegetation, no water surface, a generic camera response with no toe (camera-optics-0003 matches a real camera; needs reference RAW photos).
 - Blue water-shaded quadrilateral on land seen from about 1,700 km (terrain-0012, predates today's fixes).
 - `stw-atmosphere` `tests/aerial.rs` crashes (SIGSEGV) in about 1 of 3 runs with parallel test threads; passes serially (atmosphere-0012).
+- Rocks in `--micro` are flat single-colour facets with sharp polygon edges; the owner called this out (terrain-micro-0005).
 - Nothing below the ground detail exists in the engine yet: no grass, shrubs, trees, water surface. The trees-conifer, S12c stand table and S10/S8 spikes are standalone.
 
 ## Hill-climb candidates (one metric each)
