@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "vv009-still"
+planet = "wgs84"
+description = "rock1 crack check: vv009 solved pose (bench/mountains/views.json), eye about 1.7 m, held still. Heights WGS84 ellipsoidal (ground 1348.9 m orthometric, geoid about -16.9 m)."
+
+[[segment]]
+kind = "fly"
+name = "still"
+key = [
+  { t = 0.00, position = [40.518969, -111.900714, 1333.7], heading_deg = 60.395, pitch_deg = -5.85, roll_deg = 0.0, fov_y_deg = 24.184 },
+  { t = 2.00, position = [40.518969, -111.900714, 1333.7], heading_deg = 60.395, pitch_deg = -5.85, roll_deg = 0.0, fov_y_deg = 24.184 },
+]
