@@ -343,3 +343,17 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
     The Dive "before" is the pod's main binary.
   - **Image.** The owner view is bit-identical. vv014 differs from main by 0.64/255 on cloud pixels, against 0.55 between two runs of the branch. Dive stills differ by a frame mean of 0.01 to 0.02.
   - **Still open.** The 4070 SUPER is not measured (local GPU down). Lesson for every Slang layer: no runtime-indexed local arrays in hot shaders. Check with `slangc -target spirv-asm | grep "OpVariable.*Function"`.
+- **2026-12-12 clouds-0011, step 2 (claude-agent-clouds15): parameters from a uniform buffer.**
+  - **Change.** The texture backend (`cloud_field.slang`: the march, bake and probes) now reads the 707 parameter words from a uniform buffer, under `CL_PARAMS_UNIFORM` with `CL_PARAM_VEC4 = 177`, checked by a test. That covers 15 words per noise octave per sample, at addresses that are the same for the whole dispatch. The storage-buffer path stays for the parity kernel (`clouds.slang`).
+  - **Result** (L40S, clouds p50):
+
+    | View | Before | After |
+    |---|---|---|
+    | Owner view | 3.93 ms | 3.35 ms |
+    | vv014 | 2.48 ms | 2.25 ms |
+    | Dive frames 2240 to 2960, p99 | 1.15 ms | 1.06 ms |
+
+    The owner view is bit-identical.
+  - **Breakdown at the owner view** (before this step): 0.67 ms with every primary density forced to 0 (ray setup and empty steps). The rest is work behind cloud hits, and sun lighting is about 1.6 ms of it: 2.32 ms with `cl_light` constant. With `thick=0` (no surface bisection and skin) it is 2.03 ms.
+  - **Not the cost:** halving the billow octaves saves nothing.
+  - **Slower, reverted:** force-unrolling the billow loop, and a single `march_seg` call site (the SPIR-V shrinks from 1.55 to 0.65 MB, but the kernel is slower).
