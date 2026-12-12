@@ -1105,8 +1105,13 @@ impl Engine {
         info.e_sky_g = e_sky[1];
         // Auto white balance (next frame's camera): gains that make the global horizontal
         // light (sun on a level card plus sky irradiance) neutral, green kept at 1.
+        // A neutral night floor (starlight and airglow, about 0.002 lx: commonly quoted,
+        // UNVERIFIED; not yet rendered as light) keeps the gains from following the last
+        // traces of twilight to red x2.4 and blue x0.25 at night, which tinted the stars and
+        // Milky Way orange-red (time-slider-0003). Negligible above about 0.2 lx.
+        const NIGHT_FLOOR: f64 = 0.002 / 683.0;
         let mu = sun.dot(up).max(0.0) * fade;
-        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c]);
+        let g: [f64; 3] = std::array::from_fn(|c| e_ref[c] * mu + e_sky[c] + NIGHT_FLOOR);
         if g.iter().all(|&x| x > 0.0) {
             self.exposure.white_balance = [g[1] / g[0], 1.0, g[1] / g[2]];
         }
