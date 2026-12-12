@@ -239,7 +239,8 @@ float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp,
     // sqrt softened at the edge (slope at most 0.5 sqrt(S0 / 25 m) = 4): f32 rounding of s near 0
     // must not flip the 8 m edge ramp (CPU parity).
     float top = min(CL_CU_ASPECT * (sqrt((s + 25.0) * CL_CU_S0) - sqrt(25.0 * CL_CU_S0)), thick);
-    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0);
+    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
+    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + 0.06 * max(billow_m, 0.0);
     float m = min(top - hz, hz - base);
     float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), m);
     if (edge <= 0.0) return 0.0;

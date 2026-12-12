@@ -199,7 +199,7 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
     return lc;
 }
 
-float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, LightCol lc)
+float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc)
 {
     float3 sun = atmo_frame.sun.xyz;
     uint nl = fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u);
@@ -223,9 +223,20 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, LightCol l
     // J ~ (F_up + F_down) / 2 pi ~ 1.6 E / 2 pi ~ 0.25 E (reflectance 0.8 below a normally lit
     // surface; Bohren 1987), decaying with the sun-path optical depth like the diffuse flux,
     // 1 / (1 + 3/4 (1 - g) tau) with g = 0.85.
+    // In-scatter probability (Schneider 2017, Nubis, SIGGRAPH Advances: "depth_probability =
+    // 0.05 + pow(lodded_density, remap(height, 0.3, 0.85, 0.5, 2.0))", "vertical_probability =
+    // pow(remap(height, 0.07, 0.14, 0.1, 1.0), 0.8)"): the diffused light is weaker near the
+    // cloud's boundary, most of all at its base and thin edges, which the slab estimate above
+    // ignores (Kallweit et al. 2017: it depends on the density around the point). Applied to the
+    // diffusion term only; height = hn in the layer, density = sigma / 0.08 /m.
     if (cf.thick.x > 0.5)
+    {
+        float hgt = clamp(hn, 0.0, 1.0);
+        float dprob = 0.05 + pow(saturate(sig / 0.08), lerp(0.5, 2.0, saturate((hgt - 0.3) / 0.55)));
+        float vprob = pow(lerp(0.1, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 / (1.0 + 0.1125 * tau);
+           + 0.25 / (1.0 + 0.1125 * tau) * min(dprob, 1.0) * vprob;
+    }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     return lc.sun_e * ms + amb;
 }
@@ -310,7 +321,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 }
                 pl = dir * min(hi + 1.0 / sig, t);
             }
-            float3 li = cl_light(pl, c, fp, icef, hn, lc);
+            float3 li = cl_light(pl, c, fp, icef, hn, sig, lc);
             float tr = exp(-sig * dt);
             float w = s.T * (1.0 - tr);
             s.L += li * w;

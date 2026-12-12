@@ -224,6 +224,23 @@ Realism (from M3, after the human validation study research 04 requires): `sky.p
 - Mitsuba 3: https://www.mitsuba-renderer.org ; libRadtran: https://www.libradtran.org
 - Evaluation photographs (never engine inputs): NASA astronaut photography of the Great Basin and Pacific cloud systems (public domain), calibrated sky photographs as for `atmosphere`.
 
+## Literature adopted for the Valley View cumulus (clouds-0012)
+
+These sources were read on 2026-12-11; slide-only decks are marked. Defects: (a) smooth plastic billows and bright bases, (b) cream tint, (c) uniform horizon row, (d) speckle, (e) fine/coarse calibration.
+
+| Source | What we take | Defect | Status | Cost |
+|---|---|---|---|---|
+| Hillaire 2016, "Physically Based Sky, Atmosphere and Cloud Rendering in Frostbite", SIGGRAPH PBS course | energy-conserving step `(S - S exp(-sigma d)) / sigma`; 4 geometric sun samples; aerial perspective at the transmittance-weighted depth | (d) | in use since clouds-0006 | 0 |
+| Wrenninge, Kulla, Lundqvist 2013, "Oz: The Great and Volumetric", SIGGRAPH Talks | multiple-scattering octaves (Oz defaults N = 8, a = b = c = 1/2; Hillaire's a <= b) | (a) | default path; clouds-0012 measured that 3 octaves lose the light diffused through tau 50 to 100, so the Valley View profile replaces octaves 1 and 2 with a two-stream diffusion source (Bohren 1987) | 0 |
+| Jendersie, d'Eon 2023, "An Approximate Mie Scattering Function for Fog and Cloud Rendering", SIGGRAPH Talks | HG + Draine fit for droplet diameter (5 to 50 um): forward peak, silver lining; no glory or fogbow | (a) rim | in use (droplet diameter 17 to 24 um from r_eff) | 0 |
+| Schneider 2017, "Nubis: Authoring Real-Time Volumetric Cloudscapes with the Decima Engine", SIGGRAPH Advances | in-scatter probability `0.05 + pow(density, remap(h, 0.3, 0.85, 0.5, 2.0))`, `pow(remap(h, 0.07, 0.14, 0.1, 1.0), 0.8)`: diffused light weaker at bases and edges | (a) | clouds-0012 step 3, on the diffusion term | under 0.1 ms |
+| Schneider 2022 "Nubis, Evolved" and 2023 "Nubis Cubed", SIGGRAPH Advances (slide text only) | distance-to-surface stepping `max(sdf, sqrt(dist) 0.08)` with fine steps inside the shell; noise mip by distance `log2(1 + dist k)`; density sharpening `pow(d, 0.3 to 0.6)` | (a), (d) | next: our s is an approximate distance to the edge | expected neutral or cheaper (Nubis: 10 ms to 2.2 to 4 ms) |
+| Kallweit et al. 2017, "Deep Scattering", ACM TOG 36(6) | diagnosis: thick-cloud radiance depends on density at many scales around the point; a single sun-ray tau misses edge darkening and the white interior | (a) | informs the in-scatter term; the network is offline (6 s per frame) | n/a |
+| Högfeldt 2016, "Convincing Cloud Rendering", Chalmers MSc | the Frostbite scheme (half resolution, temporal 5%) | n/a | consistent with ours | n/a |
+| Neggers, Jonker, Siebesma 2003, J. Atmos. Sci. 60 | shallow cumulus size distribution N(l) ~ l^-1.70 up to a scale break of 400 to 1,250 m (Benner and Curry 1998: -1.98) | (c) | next: cloud cells with power-law sizes, matched to ERA5 cover | about 0 (2D) |
+
+No source treats (b) physically: at albedo about 1 the cloud takes the illuminant colour, so (b) was the camera white balance (atmosphere-0014). For (e), no published method exists. The proposal is to calibrate mean transmittance, not mean extinction, per cover and footprint, offline.
+
 ## Integration note for `apps/stw` (clouds-0006)
 
 The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does not edit it. What the app needs:
