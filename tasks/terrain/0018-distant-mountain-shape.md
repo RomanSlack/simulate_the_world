@@ -2,7 +2,7 @@
 id: terrain-0018
 layer: terrain
 title: Distant mountains at full shape (Olympus and the Wasatch/Oquirrh skyline)
-status: review
+status: done
 owner: claude-agent-lidar1
 branch: terrain/0018-olympus-shape
 claimed_at: 2026-12-11
