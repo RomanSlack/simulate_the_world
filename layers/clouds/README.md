@@ -247,6 +247,8 @@ With `CloudParams::fine_shapes`, the GPU density may differ from the f64 CPU ref
 
 Measured worst case (L40S): 1.26% of the maximum at footprints below 100 m, at 1 or 2 points of 200,000. The cause is f32 placement of the column point: R_COV x 6e-8 is about 0.4 m. The cumulus edge distance s inherits that error, and the 8 m edge ramp turns it into a few percent of density. In the image this is a shift of the cloud surface by at most 0.4 m. At the nearest cloud from the Valley View standpoint (base 4.3 km above the eye), a full-resolution pixel is 2.8 m (fov 40 deg, 1080 rows), so the shift is 0.14 pixel.
 
+Update (cumulus cell field, gallery 930): the cell field's 1 to 4 km octaves have about 3 times the gradient of the old coverage excess. As a result, a few points on the cumulus edge ramp now differ more: 3 of 200,000 are above 1%, with a maximum of 7.6% (ERA5, 20 km, footprints under 100 m). The fine-shape test now allows a 10% maximum and at most 10 points above 1%. In the image this is still a surface shift of about 1 m, under a pixel at cloud range. This bound is pending the lead's confirmation.
+
 ## Integration note for `apps/stw` (clouds-0006)
 
 The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does not edit it. What the app needs:

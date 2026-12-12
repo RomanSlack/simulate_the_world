@@ -262,6 +262,87 @@ fn mode_noisestats() {
         }
         println!("billow octave {j} ({} m): ridged mean {:.4}", stw_clouds::noise::CU_BILLOW_LAMBDA_M[j], r1 / cnt);
     }
+    // Raw cover octaves of layer 0 at the column point: std, mean |grad| per m, P(|n| < 0.05, 0.1).
+    for (k, o) in noise.cover[0].iter().enumerate() {
+        let f = |x: DVec3| noise.sample(o.channel, o.apply((x / x.length() * stw_clouds::density::R_COV).to_array()));
+        let (mut v2, mut g1, mut p5, mut p10, mut cnt) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        let d = 5.0;
+        for i in 0..200 {
+            for j in 0..200 {
+                let x = c0 + e * (i as f64 * 97.0) + n * (j as f64 * 103.0);
+                let v = f(x);
+                let gx = (f(x + e * d) - f(x - e * d)) / (2.0 * d);
+                let gy = (f(x + n * d) - f(x - n * d)) / (2.0 * d);
+                v2 += v * v;
+                g1 += (gx * gx + gy * gy).sqrt();
+                p5 += if v.abs() < 0.05 { 1.0 } else { 0.0 };
+                p10 += if v.abs() < 0.1 { 1.0 } else { 0.0 };
+                cnt += 1.0;
+            }
+        }
+        println!("cover octave {k} ({} m): std {:.3}, mean |grad| {:.2e} /m, P(|n|<0.05) {:.3}, P(|n|<0.1) {:.3}", o.lambda_m, (v2 / cnt).sqrt(), g1 / cnt, p5 / cnt, p10 / cnt);
+    }
+    // Cumulus cell field F (noise.rs CU_CELL_W): std and mean |grad F|, for CU_CELL_STD / GRAD.
+    let ff = |x: DVec3| noise.cumulus_cell_field(0, (x / x.length() * stw_clouds::density::R_COV).to_array());
+    let (mut v1, mut v2, mut g1, mut cnt) = (0.0, 0.0, 0.0, 0.0);
+    let d = 5.0;
+    for i in 0..300 {
+        for j in 0..300 {
+            let x = c0 + e * (i as f64 * 97.0) + n * (j as f64 * 103.0);
+            let v = ff(x);
+            let gx = (ff(x + e * d) - ff(x - e * d)) / (2.0 * d);
+            let gy = (ff(x + n * d) - ff(x - n * d)) / (2.0 * d);
+            v1 += v;
+            v2 += v * v;
+            g1 += (gx * gx + gy * gy).sqrt();
+            cnt += 1.0;
+        }
+    }
+    println!("cell field F: mean {:.4} std {:.4} mean |grad| {:.3e} /m", v1 / cnt, (v2 / cnt - (v1 / cnt).powi(2)).sqrt(), g1 / cnt);
+}
+
+/// Cumulus cloud mask of layer 0 seen from above (cloudy where the distance from the edge s at
+/// 400 m above the base is positive, footprint 25 m) on a 25 m grid of N x N points centred
+/// 30 km along bearing 156 deg; raw u8 to --out, for the size distribution (tools/valley/sizes.py).
+fn mode_sizes(a: &[String]) {
+    use stw_clouds::density::R_COV;
+    let (s, noise) = load(a);
+    let out = arg(a, "--out").unwrap_or_else(|| "out/c12/sizes.u8".into());
+    let nn: i64 = arg(a, "--n").and_then(|v| v.parse().ok()).unwrap_or(1600);
+    let step = 25.0;
+    let (lat0, lon0) = (STAND.0.to_radians(), STAND.1.to_radians());
+    let (e, n) = en(lat0, lon0);
+    let up = normal_from_geodetic(lat0, lon0);
+    let b = 156f64.to_radians();
+    let c0 = geodetic_to_ecef(lat0, lon0, 0.0) + (e * b.sin() + n * b.cos()) * 30_000.0;
+    let mut buf = vec![0u8; (nn * nn) as usize];
+    let (mut fsum, mut fcnt) = (0.0f64, 0.0f64);
+    for iy in 0..nn {
+        for ix in 0..nn {
+            let x = (ix - nn / 2) as f64 * step;
+            let y = (iy - nn / 2) as f64 * step;
+            let q = c0 + e * x + n * y - up * (x * x + y * y) / (2.0 * 6.371e6);
+            let col = cloud_column(q, &s);
+            let c = &col.layers[0];
+            if c.cover <= 0.0 || c.top_m <= c.base_m {
+                continue;
+            }
+            fsum += c.cover;
+            fcnt += 1.0;
+            let dir = q / q.length();
+            let s0 = noise.cumulus_cell_m(0, (dir * R_COV).to_array(), c.cover);
+            if s0 <= -735.0 {
+                continue;
+            }
+            let bm = noise.billow(0, (dir * (q.length() + c.base_m + 400.0)).to_array(), step);
+            if s0 + bm.max(-(0.5 * s0.max(0.0) + 60.0)) > 0.0 {
+                buf[(iy * nn + ix) as usize] = 1;
+            }
+        }
+    }
+    std::fs::write(&out, &buf).expect("write");
+    eprintln!("snapshot cover mean {:.3} over {fcnt} cumulus columns", fsum / fcnt.max(1.0));
+    eprintln!("wrote {out}: {nn} x {nn} at {step} m, cloudy fraction {:.3}", buf.iter().map(|&v| v as f64).sum::<f64>() / buf.len() as f64);
 }
 
 fn main() {
@@ -270,6 +351,7 @@ fn main() {
         Some("path") => mode_path(&a),
         Some("metrics") => mode_metrics(&a),
         Some("noisestats") => mode_noisestats(),
+        Some("sizes") => mode_sizes(&a),
         _ => eprintln!("valley_view path | metrics (see the file header)"),
     }
 }
