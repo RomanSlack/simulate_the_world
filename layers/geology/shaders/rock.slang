@@ -52,6 +52,9 @@ struct RockFrame
     float4 anchor_rel;      // camera - anchor (m, ECEF axes)
     int4 anchor_q;          // anchor in 2^-8 m units
     uint4 mat_on;           // x: 1 evaluates the quartzite material
+    float4 sun;             // sun direction (ECEF)
+    float4 sun_w;           // terrain's sun weight, w luminance
+    float4 sky_w;           // terrain's sky weight, w luminance
 };
 
 // Within this range a pixel's key is the camera's f64 key plus the Jacobian times its
@@ -112,12 +115,18 @@ void rock_material(uint2 px, float3 p, float3 n, float fp)
     i.n_ja = F.n_ja.xyz;
     i.n_jb = F.n_jb.xyz;
     i.fp = fp;
+    i.n_geo = n;
+    i.up = F.up0.xyz;
+    i.sun = F.sun.xyz;
+    i.sun_l = F.sun_w.w;
+    i.sky_l = F.sky_w.w;
     QzOut o = quartzite_eval(i);
-    float3 g = o.grad - dot(o.grad, n) * n; // relief gradient in the surface
-    float3 nm = normalize(n - g);
+    float3 nb = o.n_macro;                   // bed steps and joint blocks
+    float3 g = o.grad - dot(o.grad, nb) * nb; // micro-relief gradient in that surface
+    float3 nm = normalize(nb - g);
     // Lambert darkening of resolved relief (about sigma^2 / 2) compensated in the albedo,
     // as materials.detail does
-    float comp = 1.0 / (1.0 - 0.5 * min(o.sigma2, 0.8));
+    float comp = o.stair_comp / (1.0 - 0.5 * min(o.sigma2, 0.8));
     out_rock_albedo.Store(px, float4(clamp(o.ratio * comp, 0.25, 2.0), 1.0));
     out_rock_normal.Store(px, float4(nm, 1.0));
 }

@@ -9,7 +9,8 @@
 //
 // What it draws (targets from the vv014 photo of the Mount Olympus quartzite):
 //   packages  12 m bed packages: tone bands visible from kilometres away
-//   beds      1.5 m beds: per-bed tone, rounded ledges (relief) and dark partings
+//   beds      1.5 m beds: per-bed tone, dark partings, and with the 12 m packages a staircase of
+//             bedding-plane treads and joint-block risers (normals, qz_stairs)
 //   joints    two sets across the beds (2.0 m and 3.5 m), dark cracks along half their length,
 //             and every 14 to 16 m open fractures, 0.6 m dark lines along a third of theirs
 //   lichen    grey crust over half the surface in 0.25 to 4 m patches, 4 times as long down
@@ -27,7 +28,6 @@
 // every footprint.
 
 static const float QZ_BED = 1.5;          // bed thickness (m)
-static const float QZ_LEDGE = 0.12;       // ledge relief: height amplitude per bed thickness
 static const float QZ_PART_W = 0.04;      // parting line width (m)
 static const float QZ_PART_D = 0.55;      // parting line darkening
 static const float QZ_BED_TONE = 0.10;    // per-bed tone (+-)
@@ -81,10 +81,17 @@ struct QzIn
     float3 n_ja;        // joint normals (ECEF, unit)
     float3 n_jb;
     float fp;           // pixel footprint on the surface (m)
+    float3 n_geo;       // the drawn surface's normal (ECEF, unit, facing the camera)
+    float3 up;          // the vertical (ECEF, unit)
+    float3 sun;         // sun direction (ECEF, unit)
+    float sun_l;        // luminance of the sun and sky weights (the stairs' light compensation)
+    float sky_l;
 };
 
 struct QzOut
 {
+    float3 n_macro;     // the stepped surface's normal (bed ledges and joint-block risers), before grad
+    float stair_comp;   // the drawn plane's light over the staircase's area-mean light (multiply the albedo)
     float3 ratio;       // albedo ratio, area mean 1
     float3 grad;        // relief gradient (height per metre), ECEF axes (caller projects it)
     float sigma2;       // resolved relief slope variance (shading compensation)
@@ -125,6 +132,57 @@ float qz_line(float d, float lw, float spacing, float fp)
     return lerp(lw / spacing, c, qz_smooth(1.0, 2.0, spacing / max(fp, 1e-5)));
 }
 
+// Bed-step relief as normals (lead 2026-12-12: rock reads as rock at 0.3 to 3 km through the
+// shading of its steps). A face of slope theta drawn as a plane is a staircase of risers
+// (joint faces, near vertical) and treads (bedding planes): with riser height r and tread
+// a = r / tan(theta), the riser's share of the plane's length is sin^2(theta), and the
+// area-weighted normal of riser and tread is the plane's, so the mean normal is kept.
+// u: step phase (steps of 1 in u), e: phase per footprint (antialiasing), block: joint-block
+// hash (riser azimuth and lean), lean: mean riser lean back from vertical (rad).
+float3 qz_stairs(float3 n, float3 up, float3 tread, float u, float e, uint block, float lean)
+{
+    float c = dot(n, up);
+    float3 hz = n - c * up;
+    float hl = length(hz);
+    if (hl < 1e-3 || c <= 0.0)
+        return n;
+    hz /= hl;
+    float s2 = 1.0 - c * c; // riser share: sin^2(theta)
+    float fr = u - floor(u);
+    float din = fr < s2 ? min(fr, s2 - fr) : -min(fr - s2, 1.0 - fr);
+    float rw = saturate(din / max(e, 1e-3) + 0.5);
+    // joint blocks: risers turn +-25 deg about the vertical and lean back 0 to 2 lean
+    float az = (float(block & 1023u) / 1023.0 - 0.5) * 0.87;
+    float lb = lean * 2.0 * float((block >> 10u) & 255u) / 255.0;
+    float3 side = cross(up, hz);
+    float3 riser = normalize((hz * cos(az) + side * sin(az)) * cos(lb) + up * sin(lb));
+    float3 t = dot(tread, up) < 0.0 ? -tread : tread;
+    return normalize(lerp(t, riser, rw));
+}
+
+float qz_light(float3 n, QzIn i)
+{
+    return i.sun_l * max(dot(n, i.sun), 0.0) + i.sky_l * (0.6 + 0.4 * dot(n, i.up));
+}
+
+// Rule 4 for the stairs: the measured albedo is the plane's, so the staircase's area-mean light
+// must equal the plane's. Returns light(plane) / (sin^2 light(riser) + cos^2 light(tread)),
+// with the mean riser (no azimuth spread, mean lean).
+float qz_stair_comp(float3 n, float3 tread, float lean, QzIn i)
+{
+    float c = dot(n, i.up);
+    float3 hz = n - c * i.up;
+    float hl = length(hz);
+    if (hl < 1e-3 || c <= 0.0)
+        return 1.0;
+    hz /= hl;
+    float s2 = 1.0 - c * c;
+    float3 riser = normalize(hz * cos(lean) + i.up * sin(lean));
+    float3 t = dot(tread, i.up) < 0.0 ? -tread : tread;
+    float m = s2 * qz_light(riser, i) + (1.0 - s2) * qz_light(t, i);
+    return clamp(qz_light(n, i) / max(m, 1e-4), 0.5, 2.0);
+}
+
 uint qz_hash(int k, uint salt)
 {
     uint h = uint(k) * 0x9e3779b1u ^ salt * 0x85ebca77u;
@@ -154,10 +212,16 @@ QzOut quartzite_eval(QzIn i)
     float kp = floor(s / QZ_PKG);
     float tp = (float(qz_hash(int(kp), 0x9a3du) >> 8u) / 8388607.5 - 1.0) * QZ_PKG_TONE;
     float lum = (1.0 + wb * tone) * (1.0 + qz_w(QZ_PKG, fp) * tp);
-    // ledge: h = A T 4 u (1 - u), dh/ds = A (4 - 8 u), along the bed normal
-    float dh = QZ_LEDGE * (4.0 - 8.0 * fu) * wb;
-    grad += dh * i.n_bed;
-    sig2 += wb * wb * QZ_LEDGE * QZ_LEDGE * 16.0 / 3.0; // mean of (4 - 8u)^2 is 16 / 3
+    // steps: 12 m packages (risers leaning back about 12 deg, blocks between the major
+    // joints), the 1.5 m beds within them (blocks between the joints), each faded by footprint
+    uint bpk = qz_hash(int(floor(i.ja / QZ_MJA)) * 7919 + int(floor(i.jb / QZ_MJB)), 0x6b1du) ^ qz_hash(int(kp), 0x11u);
+    uint bbd = qz_hash(int(floor(i.ja / QZ_JA)) * 7919 + int(floor(i.jb / QZ_JB)), 0x2c7fu) ^ qz_hash(int(k), 0x23u);
+    float3 n_pkg = qz_stairs(i.n_geo, i.up, i.n_bed, s / QZ_PKG, fp / QZ_PKG, bpk, 0.1);
+    n_pkg = normalize(lerp(i.n_geo, n_pkg, qz_w(QZ_PKG, fp)));
+    float3 n_st = qz_stairs(n_pkg, i.up, i.n_bed, u, fp / QZ_BED, bbd, 0.05);
+    o.n_macro = normalize(lerp(n_pkg, n_st, wb));
+    float wpk = qz_w(QZ_PKG, fp);
+    o.stair_comp = lerp(1.0, qz_stair_comp(i.n_geo, i.n_bed, 0.1, i), wpk) * lerp(1.0, qz_stair_comp(n_pkg, i.n_bed, 0.05, i), wb);
     // parting lines at the bed boundaries
     float dpart = min(fu, 1.0 - fu) * QZ_BED;
     float cpart = qz_line(dpart, QZ_PART_W, QZ_BED, fp);

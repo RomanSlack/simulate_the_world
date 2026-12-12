@@ -281,6 +281,11 @@ struct RockFrame {
     anchor_q: [i32; 4],
     /// x: 1 evaluates the quartzite material.
     mat_on: [u32; 4],
+    /// Sun direction (ECEF, unit) and terrain's sun and sky weights (luminance in w): the
+    /// stair compensation of the quartzite material.
+    sun: [f32; 4],
+    sun_w: [f32; 4],
+    sky_w: [f32; 4],
 }
 
 /// ECEF of geodetic (lat, lon in degrees, height in m), WGS84.
@@ -428,7 +433,7 @@ impl Geology {
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
-    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState) {
+    pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState, sun: [f32; 3], sun_w: [f32; 3], sky_w: [f32; 3]) {
         let vp = view_proj_rte_f64(cam);
         let pix = 2.0 * (cam.fov_y * 0.5).tan() / cam.viewport.y as f64;
         let mut f = RockFrame::zeroed();
@@ -468,6 +473,10 @@ impl Geology {
         let aq = (anchor * 256.0).floor();
         f.anchor_q = [aq.x as i32, aq.y as i32, aq.z as i32, 0];
         f.mat_on = [self.material as u32, 0, 0, 0];
+        let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        f.sun = [sun[0], sun[1], sun[2], 0.0];
+        f.sun_w = [sun_w[0], sun_w[1], sun_w[2], lum(sun_w)];
+        f.sky_w = [sky_w[0], sky_w[1], sky_w[2], lum(sky_w)];
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
     }
 }

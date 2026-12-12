@@ -78,6 +78,9 @@ CONIFER_NDVI, CONIFER_SLOPE, CLASS1_CLIFF = 0.75, 25.0, 0.2
 # (shade split in proportion, a / (a + b)) to 0.51, the photo's hand count of about 0.5
 # (vv014 cliff band: 59% rock on screen in the photo, 49% rendered at f 0.42).
 CLASS1_SHADE_ROCK = 0.75
+# cliff share over which the split ramps in from proportional (lower band) to CLASS1_SHADE_ROCK:
+# west face cells with cliff share > 0.5 keep 0.56, those under 0.35 drop to 0.36 (0.46 before)
+CLASS1_SPLIT_CLIFF = (0.3, 0.5)
 # purest rock cells for the end member
 LUM = np.array([0.2126, 0.7152, 0.0722])
 # Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
@@ -634,7 +637,11 @@ def main():
         ab = np.clip(np.linalg.lstsq(E, rho.T, rcond=None)[0], 0.0, None)
         sh = np.clip(1.0 - ab.sum(0), 0.0, 1.0)  # shade member
         tot = ab.sum(0) + sh
-        f[m] = np.where(ab.sum(0) > 1e-3, np.clip((ab[0] + CLASS1_SHADE_ROCK * sh) / np.maximum(tot, 1e-6), 0.0, 0.97), 0.0)
+        # the calibrated split on the cliff band only (lead 2026-12-12: the lower band overshot);
+        # below it the shade splits in proportion (f = a / (a + b))
+        prop = ab[0] / np.maximum(ab.sum(0), 1e-6)
+        w_sh = prop + (CLASS1_SHADE_ROCK - prop) * smoothstep(CLASS1_SPLIT_CLIFF[0], CLASS1_SPLIT_CLIFF[1], st["cliff"][m])
+        f[m] = np.where(ab.sum(0) > 1e-3, np.clip((ab[0] + w_sh * sh) / np.maximum(tot, 1e-6), 0.0, 0.97), 0.0)
     cls1 &= f > 0
     land = lith > 0
     log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
@@ -688,7 +695,7 @@ def main():
         "conifer_canopy_rgb": [round(float(v), 4) for v in a_c],
         "class1_cells": int(cls1.sum()),
         "end_members": ends,
-        "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS, "class1_shade_rock_calibrated_not_measured": CLASS1_SHADE_ROCK,
+        "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS, "class1_shade_rock_calibrated_not_measured": CLASS1_SHADE_ROCK, "class1_split_cliff_ramp": list(CLASS1_SPLIT_CLIFF),
                    "pure": [PURE_F, PURE_NDVI, PURE_COS],
                    "ndvi_bare": round(float(n_bare), 4), "ndvi_veg": round(float(n_veg), 4)},
         "sources": {"ndvi": str(HLS / "composite.npz"), "heights": str(PAGES), "lithology": "USGS SGMC Utah (UT.zip, 2022-01-12)",
