@@ -625,6 +625,7 @@ def main():
     ap.add_argument("--subcell", default="", help="geology-0006: model.npz of subcell_fit.py; masks ranked by the calibrated score")
     ap.add_argument("--subcell-fitted-only", action="store_true", help="ignore the measured 2013 labels (validation)")
     ap.add_argument("--subcell-rank", default="p", choices=["p", "q"], help="q: rock1's slope + convexity score from the 1 m DTM (control)")
+    ap.add_argument("--rock-share", default="", help="geology-0010: naip_rock.py cells output; f = min(avail, NAIP rock share) off measured class 1 cells")
     ap.add_argument("--subcell-box", default="40.48,40.74,-111.86,-111.66", help="lat0,lat1,lon0,lon1 of the scored cells")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -783,6 +784,20 @@ def main():
         f[mo] = np.clip(f[mo] + w_edge[mo] * local[mo], 0.0, 0.97)
         log(f"class 1 edge blend: {int(mo.sum())} cells outside the lidar, mean bias added {(w_edge[mo] * local[mo]).mean():.3f}")
     f[m1] = np.minimum(bare_l[m1], 0.97)
+    if a.rock_share:
+        # geology-0010: the cliff share (q over 47 deg) missed granite slabs and talus (Lone Peak:
+        # f 0.17 where the 2018 lidar measures 0.66 bare, rank correlation -0.31). Where NAIP
+        # 0.6 m imagery saw the cell (lit share >= 0.3), its rock share (not vegetated, not shadow)
+        # replaces the cliff share; avail (June NDVI bare, lithology) still caps it.
+        # Only raises f, on bedrock: dark rock (shaded quartzite cliffs) reads as NDVI noise and
+        # would lose its rock; soil and dry grass between trees read as rock (v22 trial: grass
+        # cells +0.045). STW_ROCK_SHARE_KEY: share (NDVI rule) or share_ls (plus saturation < 0.2).
+        zs = np.load(a.rock_share)
+        sh, lt = zs[os.environ.get("STW_ROCK_SHARE_KEY", "share")], zs["lit"]
+        use = np.isfinite(sh) & (lt >= 0.3) & ~m1 & (lith >= 2)
+        f_old = f[use].copy()
+        f[use] = np.maximum(f[use], np.minimum(avail[use], np.minimum(sh[use], 0.97)))
+        log(f"rock share (NAIP): {int(use.sum())} cells, f {f_old.mean():.4f} -> {f[use].mean():.4f}")
     cov8 = np.where(lith >= 2, cover_code(tree_l), 0).astype(np.uint8)  # rock-bearing cells only
     cls1 &= f > 0
     land = lith > 0
