@@ -1,7 +1,7 @@
 //! Valley View bench (atmosphere-0013), CPU only: the engine's sky model at the Valley View
 //! standpoint and time, in the format of `tools/valley/compare_valley.py`.
 //!
-//! valley-bench <out.json> [--aod A] [--albedo A] [--preset slc|clean] [--phase FILE]
+//! valley-bench <out.json> [--aod A] [--albedo A] [--preset slc|clean] [--phase FILE] [--sun-el DEG] [--targets N:RAZ:KM:H,..]
 //!
 //! - Sky radiance on the view grid of `tools/valley/valley_ref.py` (zenith 0 to 89.5 deg,
 //!   relative azimuth 0 to 180 every 10 deg) at sun elevation 64.42 deg, through the CPU LUTs
@@ -92,7 +92,8 @@ fn main() {
     let (ms, ms_a) = build_multiscatter_lut(&p, &t, mw as usize, mh as usize, 8, 20);
     let luts = Luts { transmittance: t, multiscatter: ms, multiscatter_albedo: ms_a };
     let obs = [0.0, 0.0, m.bottom + 1.7];
-    let er = SUN_EL.to_radians();
+    let sun_el: f64 = arg(&a, "--sun-el").map_or(SUN_EL, |s| s.parse().unwrap());
+    let er = sun_el.to_radians();
     let sun = [er.cos(), 0.0, er.sin()];
     let dir = |zen: f64, raz: f64| {
         let (z, r) = (zen.to_radians(), raz.to_radians());
@@ -127,9 +128,22 @@ fn main() {
     }
 
     // Targets: in-scatter, transmittance, sky above the ridge (0.5 deg higher).
-    let targets: Vec<serde_json::Value> = TARGETS
+    // `--targets "name:raz:km:h,..."` replaces the Valley View targets (e.g. a photo view's).
+    let custom: Vec<(String, f64, f64, f64)> = arg(&a, "--targets").map_or_else(
+        || TARGETS.iter().map(|&(n, r, d, h)| (n.to_string(), r, d, h)).collect(),
+        |s| {
+            s.split(',')
+                .map(|t| {
+                    let f: Vec<&str> = t.split(':').collect();
+                    (f[0].to_string(), f[1].parse().unwrap(), f[2].parse().unwrap(), f[3].parse().unwrap())
+                })
+                .collect()
+        },
+    );
+    let targets: Vec<serde_json::Value> = custom
         .iter()
-        .map(|&(name, daz, d_km, h)| {
+        .map(|(name, daz, d_km, h)| {
+            let (daz, d_km, h) = (*daz, *d_km, *h);
             let d = d_km * 1e3;
             let el = (h / d).atan(); // flat-earth elevation; curvature drops it by d / 2R (under 0.13 deg)
             let el = el - d / (2.0 * m.bottom);
@@ -163,7 +177,7 @@ fn main() {
 
     let res = serde_json::json!({
         "generator": "layers/atmosphere/src/bin/valley-bench.rs", "path": "CPU LUTs (512x128, MS 64x32x2) + f64 march 128 steps",
-        "params_version": p.version, "phase": arg(&a, "--phase"), "preset": if clean { "clean" } else { "slc" }, "scattering_band": p.scattering_band, "aod550": aod, "albedo": albedo, "sun_el_deg": SUN_EL, "solar_toa_rgb": SOLAR_TOA,
+        "params_version": p.version, "phase": arg(&a, "--phase"), "preset": if clean { "clean" } else { "slc" }, "scattering_band": p.scattering_band, "aod550": aod, "albedo": albedo, "sun_el_deg": sun_el, "solar_toa_rgb": SOLAR_TOA,
         "vza_deg": vza, "raz_deg": raz, "rgb": rgb, "edir_rgb": edir, "edn_rgb": edn,
         "targets": targets, "horizontal": horiz,
     });
