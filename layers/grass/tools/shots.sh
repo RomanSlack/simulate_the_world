@@ -3,6 +3,7 @@
 # gpu-lock --shared hold. Usage: layers/grass/tools/shots.sh OUT_DIR [extra stw args...]
 # Views (owner standpoint 40.701214 -111.858794, 2012-06-25 21:00 UTC):
 #   feet    eye 1.7 m, heading 156, pitch -60 (the ground at the walker's feet)
+#   mid     eye 1.7 m, heading 156, pitch -15 (tussocks at 3 to 15 m)
 #   stand   eye 1.7 m, heading 156, pitch 2 (the owner's view)
 #   south   eye 1.7 m, heading 180, pitch -1 (down the valley)
 #   m100    eye 100 m, heading 156, pitch -12 (the 100 m view)
@@ -29,6 +30,7 @@ Image.open(sys.argv[1]).save(sys.argv[2])" "$(ls "$d"/*.ppm | head -1)" "$OUT/$n
 for v in ${VIEWS:-feet stand south m100}; do
   case $v in
     feet) run feet 156 -60 1.7 "$@" ;;
+    mid) run mid 156 -15 1.7 "$@" ;;
     stand) run stand 156 2 1.7 "$@" ;;
     south) run south 180 -1 1.7 "$@" ;;
     m100) run m100 156 -12 100 "$@" ;;

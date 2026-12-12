@@ -165,8 +165,9 @@ struct Shared {
     norm_at: Option<(u8, i64, i64)>,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
-    /// Measurement knobs: STW_GRASS_AA=0 draws blades as in v11 (no footprint prefilter, no
-    /// analytic coverage; the prefilter is the default since v14); STW_GRASS_PPR_SCALE scales the pixels per radian grass
+    /// Measurement knobs: blades draw as in v11 unless STW_GRASS_AA=1 (footprint prefilter
+    /// and analytic coverage: 34% less walking flicker, but it changes the near field's look,
+    /// gallery 1112, so it is opt-in until that is solved); STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
     ppr_scale: f32,
@@ -331,7 +332,7 @@ impl Grass {
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
-            legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
+            legacy_aa: !std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "1"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
@@ -792,7 +793,7 @@ impl DrawPass {
         // twice: opaque core fragments with depth writes, then partial ones without. Buckets
         // 1 to 3 test depth without writing it; their coverage 1 - prod(1 - a) does not
         // depend on order, only the colour mix of overlapping partial fragments does.
-        // Legacy (v11, STW_GRASS_AA=0): opaque blades with depth writes, one draw each.
+        // Legacy (v11, the default; STW_GRASS_AA=1 selects the prefilter): opaque blades with depth writes, one draw each.
         let legacy = g.shared.borrow().legacy_aa;
         let draws: Vec<(&str, &str, bool)> = if legacy {
             vec![("vs_b0", "blade_fs", true), ("vs_b1", "blade_fs", true), ("vs_b2", "blade_fs", true), ("vs_b3", "blade_fs", true)]
