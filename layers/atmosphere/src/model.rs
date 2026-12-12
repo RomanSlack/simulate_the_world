@@ -31,6 +31,10 @@ pub struct Model {
     pub ground_hit: bool,
     /// Aerosol forward-peak fraction (delta-M truncation, atmosphere-0009).
     pub fwd: Rgb,
+    /// Band factors on the scattering coefficients for scattered light only
+    /// (`AtmosphereParams::scattering_band`, atmosphere-0014); extinction unchanged.
+    pub ray_band: Rgb,
+    pub mie_band: Rgb,
 }
 
 /// Scattering and extinction at one point.
@@ -61,6 +65,8 @@ impl Model {
             albedo: f3(DEFAULT_GROUND_ALBEDO),
             ground_hit: true,
             fwd: f3(p.mie_forward_fraction()),
+            ray_band: f3(p.scattering_band[0]),
+            mie_band: f3(p.scattering_band[1]),
         }
     }
 
@@ -80,9 +86,9 @@ impl Model {
         let [d_ray, d_mie, d_oz] = self.densities(h);
         let mut m = Medium { sca_ray: [0.0; 3], sca_mie: [0.0; 3], extinction: [0.0; 3] };
         for c in 0..3 {
-            m.sca_ray[c] = self.ray_sca[c] * d_ray;
-            m.sca_mie[c] = self.mie_sca[c] * d_mie;
-            m.extinction[c] = m.sca_ray[c] + self.mie_ext[c] * d_mie + self.oz_abs[c] * d_oz;
+            m.sca_ray[c] = self.ray_sca[c] * d_ray * self.ray_band[c];
+            m.sca_mie[c] = self.mie_sca[c] * d_mie * self.mie_band[c];
+            m.extinction[c] = self.ray_sca[c] * d_ray + self.mie_ext[c] * d_mie + self.oz_abs[c] * d_oz;
         }
         m
     }

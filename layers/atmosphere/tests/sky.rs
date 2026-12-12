@@ -53,14 +53,25 @@ fn set_sun(sky: &SharedSkyState, el: f64, solar: [f64; 3], pre_exposure: f64) {
 /// to 13.1% at the same time.
 #[test]
 fn sky_view_matches_cpu_ray_march() {
+    sky_view_vs_cpu(AtmosphereParams::natural_present_slc());
+}
+
+/// The Valley View preset: band-averaged scattering (atmosphere-0014) must reach the GPU
+/// sky-view LUT exactly as the CPU model has it, per channel (it changes colour, not luminance).
+#[test]
+fn sky_view_matches_cpu_ray_march_clean_summer_band() {
+    sky_view_vs_cpu(AtmosphereParams::natural_present_slc_clean_summer());
+}
+
+fn sky_view_vs_cpu(p: AtmosphereParams) {
     const STEPS: usize = 1024;
     let gpu = ctx();
-    let p = AtmosphereParams::natural_present_slc();
     let (mut g, sky) = standalone_graph(&gpu, p, 16, 16);
     let m = Model::new(&p);
     let mut stats = Vec::new();
     for el in [-4.0, 5.0, 30.0] {
         let mut worst = (0.0f64, 0.0, 0.0, 0.0);
+        let mut worst_br = 0.0f64;
         let mut sum2 = 0.0;
         let mut n = 0usize;
         set_sun(&sky, el, [1.0; 3], if el < 0.0 { 1e3 } else { 10.0 });
@@ -88,13 +99,18 @@ fn sky_view_matches_cpu_ray_march() {
             let c = sky_radiance(&m, &luts, [0.0, 0.0, m.bottom + 1.0], *v, sun, STEPS);
             let (yc, yg) = ((0..3).map(|i| c[i] * LUMA[i]).sum::<f64>(), (0..3).map(|i| got[k][i] as f64 * LUMA[i]).sum::<f64>());
             let e = (yg - yc) / yc;
+            // chromaticity: blue over red, GPU vs CPU
+            let br = (got[k][2] as f64 / got[k][0] as f64) / (c[2] / c[0]) - 1.0;
+            if el > 0.0 {
+                worst_br = worst_br.max(br.abs());
+            }
             sum2 += e * e;
             n += 1;
             if e.abs() > worst.0.abs() {
                 worst = (e, el, v[2].acos().to_degrees(), dot(*v, sun));
             }
         }
-        stats.push((el, (sum2 / n as f64).sqrt(), worst));
+        stats.push((el, (sum2 / n as f64).sqrt(), worst, worst_br));
     }
     let errs = gpu.take_errors();
     assert!(errs.is_empty(), "{errs:?}");
@@ -102,8 +118,11 @@ fn sky_view_matches_cpu_ray_march() {
     let rms = (day.iter().map(|s| s.1 * s.1).sum::<f64>() / day.len() as f64).sqrt();
     let worst = day.iter().map(|s| s.2).fold((0.0f64, 0.0, 0.0, 0.0), |a, b| if b.0.abs() > a.0.abs() { b } else { a });
     let tw = stats.iter().find(|s| s.0 < 0.0).unwrap();
-    let per: Vec<_> = stats.iter().map(|s| serde_json::json!({"sun_el": s.0, "lum_rel_rms": s.1, "max": s.2.0, "vza": s.2.2})).collect();
-    println!("{}", serde_json::json!({"sky_view_vs_cpu": {"cpu_steps": STEPS, "daylight_rms": rms, "per_sun": per}}));
+    let per: Vec<_> =
+        stats.iter().map(|s| serde_json::json!({"sun_el": s.0, "lum_rel_rms": s.1, "max": s.2.0, "vza": s.2.2, "blue_over_red_max": s.3})).collect();
+    println!("{}", serde_json::json!({"sky_view_vs_cpu": {"preset_version": p.version, "cpu_steps": STEPS, "daylight_rms": rms, "per_sun": per}}));
+    let br = day.iter().map(|s| s.3).fold(0.0f64, f64::max);
+    assert!(br < 0.02, "sky-view LUT vs CPU ray march: daylight blue/red max {br}");
     assert!(rms < 0.005, "sky-view LUT vs CPU ray march: daylight luminance rms {rms}");
     assert!(worst.0.abs() < 0.025, "sky-view LUT vs CPU ray march: daylight max {worst:?}");
     assert!(tw.1 < 0.04 && tw.2.0.abs() < 0.15, "sky-view LUT vs CPU ray march: twilight {tw:?}");

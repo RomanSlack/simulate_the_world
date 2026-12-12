@@ -12,15 +12,19 @@
 //!     [--no-albedo] [--micro] [--snow] [--trees]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
-//!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting]
+//!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting] [--wb d65|scene]
+//!     [--exif N,T,ISO]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
-//! vignetting (atmosphere-0013).
+//! vignetting (atmosphere-0013), and auto white balance to the light at the camera
+//! (`--wb scene`, atmosphere-0014).
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
 //! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
 //! Shift runs, mouse look, V toggles walk and flight); headless it renders that still view.
 //! ```
+
+#![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
 use stw_app::{camera, engine, glue, horizon, overlay, surface};
 
@@ -310,6 +314,17 @@ impl Run {
             engine.set_clean_summer_sky();
             engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
             engine.exposure.vignetting = false;
+            engine.exposure.awb = true;
+        }
+        if let Some(a) = std::env::args().skip_while(|a| a != "--exif").nth(1) {
+            let v: Vec<f64> = a.split(',').map(|x| x.parse().expect("--exif N,T,ISO")).collect();
+            engine.exposure.fixed = Some(stw_camera_optics::exposure::CameraSettings { f_number: v[0], shutter_s: v[1], iso: v[2] });
+        }
+        match std::env::args().skip_while(|a| a != "--wb").nth(1).as_deref() {
+            None => {}
+            Some("d65") => engine.exposure.awb = false,
+            Some("scene") => engine.exposure.awb = true,
+            Some(x) => panic!("--wb d65|scene, not {x}"),
         }
         match std::env::args().skip_while(|a| a != "--response").nth(1).as_deref() {
             None => {}
@@ -459,7 +474,7 @@ impl Run {
             "generated": info.terrain.generated, "page_uploads": info.terrain.page_uploads, "evicted": info.terrain.evicted, "resident": info.terrain.resident,
             "sel_frame": info.sel.frame, "clusters": info.sel.drawn, "leaves": info.sel.leaves, "fallback": info.sel.fallback, "stale": info.sel.stale,
             "missing": info.sel.missing, "capped": info.sel.capped, "overflow": info.sel.overflow,
-            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "ground_albedo": info.ground_albedo, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
+            "height_m": info.height_m, "d_m": cs.d_raw_m, "band": format!("{:?}", cs.band), "ev100": info.ev100, "e_sun_g": info.e_sun_g, "e_sky_g": info.e_sky_g, "wb": info.white_balance, "ground_albedo": info.ground_albedo, "celestial": [info.celestial.discs, info.celestial.milky_way, info.celestial.stars], "lut_recomputes": info.lut_recomputes, "horizon": hz,
             "guard_violations": info.report.guard_violations.len(),
         });
         let mut rec = rec;
