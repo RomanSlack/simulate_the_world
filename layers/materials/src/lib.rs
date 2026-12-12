@@ -52,7 +52,7 @@ const MAX_LEVELS: usize = 24;
 const STREAM_ALBEDO: u32 = 0;
 const STREAM_RELIEF: u32 = 1;
 /// The shader's warm (iron-oxide) colour direction: zero-mean octaves along it shift hue.
-pub const WARM: [f32; 3] = [0.6, 0.0, -0.8];
+pub const WARM: [f32; 3] = [0.5, 0.15, -0.45];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -104,10 +104,10 @@ impl Material {
                 } else {
                     0.06
                 };
-                let warm_std = if w % 3 == 0 { 0.05 } else { 0.0 };
+                let warm_std = if w % 3 == 0 { 0.03 } else { 0.0 };
                 // Relief: self-affine, H 0.8 (Brown and Scholz 1985): slope ~ cell^(H - 1),
-                // 0.25 rad at the 7.8 mm octave.
-                let slope_rms = 0.25 * (cell / 0.0078125).powf(-0.2);
+                // 0.15 rad at the 7.8 mm octave.
+                let slope_rms = 0.15 * (cell / 0.0078125).powf(-0.2);
                 OctDef { w, albedo_std, warm_std, slope_rms }
             })
             .collect();
@@ -163,8 +163,8 @@ impl Material {
             if wr > 0.0 {
                 let n = gnoise3(q, w, &self.seeds_r[k]);
                 let h = o.amp[2] * cell;
-                for c in 0..3 {
-                    s[c] += (wr * h * 256.0) * n.d[c];
+                for (sc, d) in s.iter_mut().zip(n.d) {
+                    *sc += (wr * h * 256.0) * d;
                 }
                 sig2 += wr * wr * o.amp[3] * o.amp[3];
             }
@@ -332,6 +332,9 @@ struct PvtState {
     jobs: Vec<[i32; 4]>,
     stats: PvtStats,
     seq: u64,
+    /// Frame each entry's page was last wanted (by a pixel or as an ancestor): LRU.
+    last_used: Vec<u64>,
+    frame: u64,
 }
 
 impl PvtState {
@@ -348,6 +351,8 @@ impl PvtState {
             jobs: Vec::new(),
             stats: PvtStats::default(),
             seq: 0,
+            last_used: vec![0; cfg.entries()],
+            frame: 0,
         }
     }
 
@@ -396,6 +401,10 @@ impl PvtState {
         // the page and its coarser ancestors (fallback chain)
         let (mut l, mut px, mut py) = (l, px, py);
         while l < self.cfg.levels {
+            if self.in_window(l, px, py) && self.resident(l, px, py) {
+                let i = self.index(l, px, py);
+                self.last_used[i] = self.frame;
+            }
             if self.in_window(l, px, py) && !self.resident(l, px, py) && self.queued.insert((l, px, py)) {
                 self.seq += 1;
                 self.queue.insert((std::cmp::Reverse(l), self.seq, px, py));
@@ -410,6 +419,15 @@ impl PvtState {
     fn take_jobs(&mut self) {
         self.jobs.clear();
         let mut full = 0;
+        // LRU victims: resident pages not wanted for at least 8 frames, oldest first
+        let mut victims: Vec<(u64, usize)> = if self.queue.is_empty() || self.free.len() >= self.cfg.budget {
+            Vec::new()
+        } else {
+            let mut v: Vec<(u64, usize)> =
+                self.held.iter().enumerate().filter(|(i, h)| h.is_some() && self.last_used[*i] + 8 <= self.frame).map(|(i, _)| (self.last_used[i], i)).collect();
+            v.sort_unstable_by(|a, b| b.cmp(a)); // pop() takes the oldest
+            v
+        };
         while self.jobs.len() < self.cfg.budget {
             let Some(k) = self.queue.pop_first() else { break };
             let (l, px, py) = (k.0.0, k.2, k.3);
@@ -423,10 +441,18 @@ impl PvtState {
                 // happen after set_windows); keep it simple
                 continue;
             }
+            if self.free.is_empty()
+                && let Some((_, vi)) = victims.pop()
+            {
+                self.free.push(self.table[vi] - 1);
+                self.table[vi] = 0;
+                self.held[vi] = None;
+            }
             let Some(slot) = self.free.pop() else {
                 full += 1;
                 break;
             };
+            self.last_used[i] = self.frame;
             self.table[i] = slot + 1;
             self.held[i] = Some((l, px, py));
             self.jobs.push([l as i32, px as i32, py as i32, slot as i32]);
@@ -526,7 +552,7 @@ impl Materials {
             octs,
             page_table: buffer(gpu, "materials.page_table", n, B::STORAGE | B::COPY_DST),
             feedback: buffer(gpu, "materials.feedback", n, B::STORAGE | B::COPY_SRC | B::COPY_DST),
-            jobs: buffer(gpu, "materials.bake_jobs", cfg.budget.max(1) as u64 * 16, B::STORAGE | B::COPY_DST),
+            jobs: buffer(gpu, "materials.bake_jobs", cfg.budget.max(1) as u64 * 48, B::STORAGE | B::COPY_DST),
             n_jobs: Cell::new(0),
             ring,
             stand_in: tex(gpu, "materials.no_micro", 1, 1, T::TEXTURE_BINDING).create_view(&Default::default()),
@@ -560,7 +586,9 @@ impl Materials {
         f.cam = [ip[0], ip[1], ip[2], self.material.octaves.len() as i32];
         f.cam_sub = [sub[0] as f32, sub[1] as f32, sub[2] as f32, pix as f32];
         f.lod = [lod.x as f32, lod.y as f32, lod.z as f32, self.shared.micro as u32 as f32];
-        f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, 0.0];
+        // STW_MAT_DEBUG: 1 no relief, 2 no albedo (cost split; spike only)
+        let dbg = std::env::var("STW_MAT_DEBUG").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+        f.relief = [self.material.relief_out.0, self.material.relief_out.1, self.material.base_rough, dbg as f32];
         f.dims = [self.shared.width, self.shared.height, W_MIN, if self.mode == Mode::Pvt { 1 } else { 0 }];
         let mut st = PvtStats::default();
         if self.mode == Mode::Pvt {
@@ -621,6 +649,7 @@ impl Materials {
                 p.enqueue(l, px, py);
             }
         }
+        p.frame += 1;
         if self.freeze.get() {
             p.jobs.clear();
             p.stats.baked = 0;
@@ -630,7 +659,19 @@ impl Materials {
         p.stats.requested = requested;
         gpu.queue.write_buffer(&self.shared.page_table, 0, bytemuck::cast_slice(&p.table));
         if !p.jobs.is_empty() {
-            gpu.queue.write_buffer(&self.shared.jobs, 0, bytemuck::cast_slice(&p.jobs));
+            // per job: address, page origin on the region plane as a lattice point (f64)
+            let mut v: Vec<[i32; 4]> = Vec::with_capacity(p.jobs.len() * 3);
+            for j in &p.jobs {
+                let t = cfg.t0 * (1u64 << j[0]) as f64;
+                let o = (j[1] as f64 * cfg.page as f64) * t;
+                let o2 = (j[2] as f64 * cfg.page as f64) * t;
+                let x = reg.anchor + reg.basis.col(0) * o + reg.basis.col(1) * o2;
+                let (ip, sub) = split_metres(x.to_array());
+                v.push(*j);
+                v.push([ip[0], ip[1], ip[2], 0]);
+                v.push([(sub[0] as f32).to_bits() as i32, (sub[1] as f32).to_bits() as i32, (sub[2] as f32).to_bits() as i32, 0]);
+            }
+            gpu.queue.write_buffer(&self.shared.jobs, 0, bytemuck::cast_slice(&v));
         }
         self.shared.n_jobs.set(p.jobs.len() as u32);
         p.stats
@@ -652,6 +693,42 @@ impl Materials {
         let mut v: Vec<[i64; 4]> = p.held.iter().zip(&p.table).filter_map(|(h, &e)| h.map(|(l, x, y)| [l as i64, x, y, e as i64 - 1])).collect();
         v.sort();
         v
+    }
+
+    /// FNV-1a hash of each resident page's texels (Rgba16Float bytes, border included),
+    /// keyed by (level, page x, page y): page content must be a pure function of the
+    /// address. Blocking readback of the whole atlas; spike tool only.
+    pub fn page_hashes(&self, gpu: &GpuContext, graph: &FrameGraph) -> Vec<([i64; 3], u64)> {
+        let cfg = self.shared.cfg;
+        let atlas = graph.resources().texture(ATLAS);
+        let (w, h) = (cfg.atlas_px, cfg.atlas_px);
+        let row = w as u64 * 8;
+        let buf = buffer(gpu, "materials.atlas_read", row * h as u64, wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            atlas.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        gpu.queue.submit([enc.finish()]);
+        buf.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let data = buf.slice(..).get_mapped_range().expect("mapped");
+        let side = (cfg.page + 1) as usize;
+        let per = cfg.per_row() as usize;
+        let mut out = Vec::new();
+        for [l, x, y, slot] in self.resident_pages() {
+            let (sx, sy) = ((slot as usize % per) * side, (slot as usize / per) * side);
+            let mut hsh: u64 = 0xcbf2_9ce4_8422_2325;
+            for r in 0..side {
+                let o = (sy + r) * row as usize + sx * 8;
+                for b in &data[o..o + side * 8] {
+                    hsh = (hsh ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+                }
+            }
+            out.push(([l, x, y], hsh));
+        }
+        out
     }
 
     pub fn config(&self) -> PvtConfig {
@@ -687,11 +764,10 @@ impl Materials {
         let size = (pts.len() * 32) as u64;
         let pout = buffer(gpu, "probe.out", size, B::STORAGE | B::COPY_SRC);
         let read = buffer(gpu, "probe.read", size, B::MAP_READ | B::COPY_DST);
-        let e = |binding, b: &wgpu::Buffer| wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() };
         let bg = dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("probe"),
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[e(0, &fb), e(1, &ob), e(12, &pin), e(13, &pout)],
+            entries: &[bentry(0, &fb), bentry(1, &ob), bentry(12, &pin), bentry(13, &pout)],
         });
         let mut enc = dev.create_command_encoder(&Default::default());
         {
@@ -711,6 +787,10 @@ impl Materials {
 
 fn bentry(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: b.as_entire_binding() }
+}
+
+fn tv(binding: u32, v: &wgpu::TextureView) -> wgpu::BindGroupEntry<'_> {
+    wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }
 }
 
 const READS_PLAIN: &[ResourceId] = &[VIS_DEPTH];
@@ -739,7 +819,6 @@ impl Pass for DetailPass {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let r = ctx.resources;
             let dv = r.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-            let tv = |binding, v: &wgpu::TextureView| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
             let (ms, mm) = if sh.micro {
                 (r.view(ResourceId::Shared("terrain_micro.surface")), r.view(ResourceId::Shared("terrain_micro.material")))
             } else {
@@ -758,9 +837,8 @@ impl Pass for DetailPass {
                 bentry(8, &sh.feedback),
                 tv(9, atlas),
             ];
-            // auto layout: only the bindings the entry point uses
+            // one entry point serves both modes: every binding is bound (stand-ins in analytic mode)
             let layout = sh.detail.get_bind_group_layout(0);
-            let entries: Vec<_> = if sh.mode == Mode::Pvt { entries } else { entries.into_iter().filter(|e| e.binding <= 6).collect() };
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(DETAIL_PASS), layout: &layout, entries: &entries });
             self.bind = Some((ctx.generation, bg));
         }
@@ -856,12 +934,12 @@ mod tests {
                 let x = [(h[0] % 4_000_000) as f64 * 0.0137, (h[1] % 4_000_000) as f64 * 0.0137, (h[2] % 4_000_000) as f64 * 0.0137];
                 let q = LatticePoint3::from_metres(x);
                 let s = m.eval(&q, f);
-                for c in 0..3 {
-                    sum[c] += s.ratio[c] as f64;
+                for (sc, r) in sum.iter_mut().zip(s.ratio) {
+                    *sc += r as f64;
                 }
             }
-            for c in 0..3 {
-                let mean = sum[c] / n as f64;
+            for (c, sc) in sum.iter().enumerate() {
+                let mean = sc / n as f64;
                 assert!((mean - 1.0).abs() < 0.01, "footprint {f} channel {c}: mean {mean}");
             }
         }

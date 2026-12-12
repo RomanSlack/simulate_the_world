@@ -23,7 +23,7 @@ struct MatFrame
     int4 cam;               // xyz: camera lattice point (units of 2^-8 m), w: octave count
     float4 cam_sub;         // xyz: camera sub-unit offset [0, 1), w: pixel angle (rad)
     float4 lod;             // xyz: LOD camera minus camera (m), w: 1 = read terrain_micro
-    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: unused
+    float4 relief;          // x, y: relief fade-out ratio (cell / footprint) start, end; z: base roughness; w: debug bits (1 no relief, 2 no albedo)
     uint4 dims;             // x, y: size; z: w of octave 0; w: mode
     // PVT (mode 1): plane of the cache region and the camera's place on it
     float4 east;            // xyz: plane east (ECEF), w: finest texel size t0 (m)
@@ -54,13 +54,13 @@ struct Oct
 [[vk::binding(7, 0)]] StructuredBuffer<uint> page_table;     // per (level, wx, wy): slot + 1, 0 = not resident
 [[vk::binding(8, 0)]] RWStructuredBuffer<uint> feedback;     // same indexing: 1 = wanted this frame
 [[vk::binding(9, 0)]] Texture2D<float4> atlas;               // baked pages (Rgba16Float: lum, warm, slope x, slope y)
-[[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> atlas_w;
-[[vk::binding(11, 0)]] StructuredBuffer<int4> bake_jobs;     // per page: (level, page x, page y, slot)
+[[vk::binding(10, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> atlas_w;
+[[vk::binding(11, 0)]] StructuredBuffer<int4> bake_jobs;     // 3 per page: (level, page x, page y, slot), page origin lattice units (xyz), origin sub-unit offset (asint)
 // probes
 [[vk::binding(12, 0)]] StructuredBuffer<float4> probe_in;    // xyz: offset from the camera lattice point (m), w: footprint (m)
 [[vk::binding(13, 0)]] RWStructuredBuffer<float4> probe_out; // 2 per point: (ratio rgb, roughness), (slope xyz per m, sigma^2)
 
-static const float3 WARM = float3(0.6, 0.0, -0.8);
+static const float3 WARM = float3(0.5, 0.15, -0.45);
 
 float smooth01(float a, float b, float x)
 {
@@ -106,8 +106,9 @@ MatSample mat_eval(LatticePoint3 q, float f, float albedo_from, float albedo_to,
         float cell = float(1u << w) * (1.0 / 256.0);
         float r = cell / f;
         float wt = smooth01(2.0, 4.0, r);
-        float wr = relief_on ? wt * (1.0 - smooth01(F.relief.x, F.relief.y, r)) : 0.0;
-        bool alb = wt > 0.0 && (albedo_from <= 0.0 || cell >= albedo_from) && (albedo_to <= 0.0 || cell < albedo_to);
+        uint dbg = uint(F.relief.w);
+        float wr = (relief_on && (dbg & 1u) == 0u) ? wt * (1.0 - smooth01(F.relief.x, F.relief.y, r)) : 0.0;
+        bool alb = (dbg & 2u) == 0u && wt > 0.0 && (albedo_from <= 0.0 || cell >= albedo_from) && (albedo_to <= 0.0 || cell < albedo_to);
         omit2 += (1.0 - wt) * (1.0 - wt) * o.amp.w * o.amp.w;
         if (alb)
         {
@@ -301,7 +302,8 @@ void detail_main(uint3 id : SV_DispatchThreadID)
                 }
             }
         }
-        if (F.pvt.w != 0 && L0 < nl && L0 >= 0)
+        // feedback from one pixel in 16 (fixed pattern: pages span hundreds of pixels)
+        if (F.pvt.w != 0 && L0 < nl && L0 >= 0 && (px.x & 3u) == 0u && (px.y & 3u) == 0u)
         {
             request(L0, texel_at(L0, xy));
             if (L0 + 1 < nl)
@@ -343,29 +345,32 @@ void detail_main(uint3 id : SV_DispatchThreadID)
 [numthreads(8, 8, 1)]
 void bake_main(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID)
 {
-    int4 job = bake_jobs[gid.y];
+    int4 job = bake_jobs[3u * gid.y];
+    int4 org = bake_jobs[3u * gid.y + 1u];
+    float3 osub = asfloat(bake_jobs[3u * gid.y + 2u].xyz);
     int pt = F.pvt.y;
     int tiles = (pt + 1 + 7) / 8;
     int2 tx = int2(int(gid.x) % tiles, int(gid.x) / tiles) * 8 + int2(lid.xy);
     if (tx.x > pt || tx.y > pt)
         return;
     int L = job.x;
-    int2 texel = job.yz * pt + tx;
     float t = F.east.w * float(1u << uint(L));
-    // texel centre relative to the camera's texel at this level (exact integers, then f32)
-    float2 dt = float2(texel - F.lvl_page[L].xy) + 0.5 - F.lvl_frac[L].xy;
-    float2 xy = dt * t;
-    float3 p = F.east.xyz * xy.x + F.north.xyz * xy.y;
-    // on the region's plane (fixed in the planet): cam_plane.z is the camera's height above it
-    LatticePoint3 q = lattice_at(p - cross(F.east.xyz, F.north.xyz) * F.cam_plane.z);
+    // texel centre from the page's own origin (f64 on the CPU, a pure function of the page
+    // address), so the content never depends on where the camera was when it was baked
+    float2 xy = (float2(tx) + 0.5) * t;
+    float3 u = osub + (F.east.xyz * xy.x + F.north.xyz * xy.y) * 256.0;
+    float3 fl = floor(u);
+    LatticePoint3 q;
+    q.p = org.xyz + int3(fl);
+    q.sub = u - fl;
     MatSample m = mat_eval(q, t, 0.0, 0.0, false);
-    // ratio = (1 + lum') + WARM * warm: channel g has WARM.y = 0, so lum' = g - 1, warm = (r - g) / WARM.x
-    float lum1 = m.ratio.y - 1.0;
-    float warm = (m.ratio.x - m.ratio.y) / WARM.x;
+    // ratio = (1 + lum) + WARM * warm: recover (lum, warm) from r and g
+    float warm = (m.ratio.x - m.ratio.y) / (WARM.x - WARM.y);
+    float lum1 = m.ratio.y - 1.0 - WARM.y * warm;
     int per = F.pvt.z;
     int slot = job.w;
     int2 origin = int2(slot % per, slot / per) * (pt + 1);
-    atlas_w[uint2(origin + tx)] = float4(lum1, warm, 0.0, 0.0);
+    atlas_w.Store(uint2(origin + tx), float4(lum1, warm, 0.0, 0.0));
 }
 
 // ---------------------------------------------------------------- probes (tests)
