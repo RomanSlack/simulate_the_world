@@ -2,7 +2,7 @@
 id: data-pipeline-0013
 layer: data-pipeline
 title: Canopy reflectance of Gambel oak, bigtooth maple and mountain mahogany from NEON AOP over Red Butte Canyon
-status: review
+status: done
 owner: claude-agent-rock1
 branch: data-pipeline/0013-neon-redb-canopy-spectra
 claimed_at: 2026-12-12
