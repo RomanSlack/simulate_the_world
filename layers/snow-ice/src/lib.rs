@@ -96,6 +96,21 @@ pub const DRIFT_N: u32 = 1024;
 pub const DRIFT_CELL_M: f32 = 0.08;
 /// Drift shading fades with distance like the drawn tufts (grass.slang SNOW_R0_M, SNOW_R1_M).
 pub const DRIFT_FADE_M: [f32; 2] = [5.0, 40.0];
+
+/// Sparkle (snow-ice-0007): specular ice facets that mirror the sun.
+/// - Facet density per m^2 of snow surface. UNVERIFIED estimate: fresh snow grains of about
+///   0.5 to 1 mm (precipitation particles and decomposing forms, Fierz et al. 2009, The
+///   International Classification for Seasonal Snow on the Ground) give about 1e6 grains per
+///   m^2 in the top layer; a few flat faces each. To climb against close-up references.
+/// - Facet normals: GGX around the snow normal, alpha 0.6 (broad: grains lie every way;
+///   assumption).
+/// - Fresnel F0 of ice (n = 1.31): ((n - 1) / (n + 1))^2 = 0.0184.
+/// - Half-vector bin: the sun's angular diameter, 0.0093 rad: a facet glints while the sun's
+///   disc reflects into the eye.
+pub const SPARKLE_FACETS_PER_M2: f32 = 3.0e6;
+pub const SPARKLE_ALPHA: f32 = 0.6;
+pub const ICE_F0: f32 = 0.0184;
+pub const SPARKLE_BIN_RAD: f32 = 0.0093;
 /// Crowns hold intercepted snow for this many days after the last snowfall of at least
 /// `pipeline/snow` FRESH_MM (3 mm SWE), unloading linearly (ADR 0038; Hedstrom and Pomeroy
 /// 1998 measured unloading over days; 2 days is a first cut).

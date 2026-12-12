@@ -10,7 +10,7 @@ use glam::{DVec3, Mat4};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::field::SnowField;
-use crate::{DRIFT_CELL_M, DRIFT_FADE_M, DRIFT_N, MOUND_DEPTH, TAIL_DEPTH, TAIL_K, TAIL_MAX_M, INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
+use crate::{ICE_F0, SPARKLE_ALPHA, SPARKLE_BIN_RAD, SPARKLE_FACETS_PER_M2, DRIFT_CELL_M, DRIFT_FADE_M, DRIFT_N, MOUND_DEPTH, TAIL_DEPTH, TAIL_K, TAIL_MAX_M, INTERCEPT_DAYS, RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/snow.spv"));
 pub const PASS_NAME: &str = "snow_ice.cover";
@@ -22,6 +22,8 @@ pub const GROUND: ResourceId = ResourceId::Shared("snow_ice.ground");
 pub const MAX_OCT: usize = 12;
 /// `grass.emergent` (ADR 0038 amendment 1): grass's grid of emergent tufts (stw_grass::EMERGENT,
 /// same layout: EMERGENT_N^2 u32, EMERGENT_CELL_M cells centred on grass's anchor).
+/// light.sun_vis (lighting): no glints in shadow.
+pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const GRASS_EMERGENT: ResourceId = ResourceId::Shared("grass.emergent");
 pub const EMERGENT_N: u32 = 384;
 pub const EMERGENT_CELL_M: f32 = 0.25;
@@ -66,6 +68,8 @@ struct SnowFrame {
     wind: [f32; 4],
     wind2: [f32; 4],
     drift: [f32; 4],
+    sparkle: [f32; 4],
+    sparkle2: [f32; 4],
 }
 
 /// Emergent-grid cells (dx, dy) whose tuft can reach a point: its mound (radius 1 m) and its
@@ -119,6 +123,8 @@ pub struct SnowFrameInput {
     pub detail: bool,
     /// grass.emergent this frame (None: no grass, or not yet anchored): mounds and drift tails.
     pub emergent: Option<Emergent>,
+    /// The app applies light.sun_vis to terrain's direct sun (glints only where lit).
+    pub sun_vis: bool,
 }
 
 struct Shared {
@@ -335,6 +341,10 @@ impl SnowIce {
         let k = std::env::var("STW_SNOW_RELIEF").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
         u.relief = [RELIEF_A_M * k, RELIEF_H, RELIEF_W_MAX as f32, INTERCEPT_DAYS];
         u.relief_off = RELIEF_LATTICE_OFFSET;
+        // STW_SNOW_SPARKLE scales the facet density (A/B; 0 turns sparkle off).
+        let ks = std::env::var("STW_SNOW_SPARKLE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        u.sparkle = [SPARKLE_FACETS_PER_M2 * ks, SPARKLE_ALPHA, ICE_F0, SPARKLE_BIN_RAD];
+        u.sparkle2 = [f.sun_vis as u32 as f32, 0.0, 0.0, 0.0];
         // Mounds and drift tails behind grass.emergent's tufts, along the storm's drift wind
         // (meta.json "storm_wind", pipeline/snow/storm_wind.py): up to two modes.
         let modes: Vec<(f32, f32)> = self.field.meta["storm_wind"]["modes"]
@@ -381,7 +391,7 @@ struct SnowPass {
 
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.grass { &[VIS_DEPTH, GRASS_EMERGENT] } else { &[VIS_DEPTH] }, writes: &[SURFACE, GROUND], max_dispatches: 2 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.grass { &[VIS_DEPTH, LIGHT_SUN_VIS, GRASS_EMERGENT] } else { &[VIS_DEPTH, LIGHT_SUN_VIS] }, writes: &[SURFACE, GROUND], max_dispatches: 2 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -401,6 +411,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
+                    wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(LIGHT_SUN_VIS)) },
                 ],
             });
             let bb = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {

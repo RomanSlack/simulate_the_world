@@ -23,6 +23,7 @@ static const uint MAX_OCT = 12u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float RAD = 0.0174532925;
 static const float EARLY_SIGMA = 3.5;
+static const float PI_F = 3.14159265;
 
 struct SnowFrame
 {
@@ -51,6 +52,8 @@ struct SnowFrame
     float4 wind;            // xy: storm drift wind 1, downwind (east, north); z: its share; w: wind 2's share
     float4 wind2;           // xy: storm drift wind 2, downwind (east, north); z, w: drift fade distances (m)
     float4 drift;           // drift map: x cells per side, y cell (m), z number of grid offsets
+    float4 sparkle;         // x: facets per m^2 (0 off), y: facet roughness alpha (GGX), z: Fresnel F0, w: half-vector bin (rad)
+    float4 sparkle2;        // x: 1 applies light.sun_vis
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -69,6 +72,77 @@ struct SnowFrame
 [[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> drift_out; // r: height (rgba16f: filterable, write-only storage is core)
 [[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
 [[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
+[[vk::binding(11, 0)]] Texture2D<float> sun_vis_tex;       // light.sun_vis
+
+// Giles 2010 single-precision erfinv approximation.
+float erfinv_approx(float x)
+{
+    float w = -log(max((1.0 - x) * (1.0 + x), 1e-12));
+    float p;
+    if (w < 5.0)
+    {
+        w = w - 2.5;
+        p = 2.81022636e-08;
+        p = 3.43273939e-07 + p * w;
+        p = -3.5233877e-06 + p * w;
+        p = -4.39150654e-06 + p * w;
+        p = 0.00021858087 + p * w;
+        p = -0.00125372503 + p * w;
+        p = -0.00417768164 + p * w;
+        p = 0.246640727 + p * w;
+        p = 1.50140941 + p * w;
+    }
+    else
+    {
+        w = sqrt(w) - 3.0;
+        p = -0.000200214257;
+        p = 0.000100950558 + p * w;
+        p = 0.00134934322 + p * w;
+        p = -0.00367342844 + p * w;
+        p = 0.00573950773 + p * w;
+        p = -0.0076224613 + p * w;
+        p = 0.00943887047 + p * w;
+        p = 1.00167406 + p * w;
+        p = 2.83297682 + p * w;
+    }
+    return p * x;
+}
+
+// Poisson draw with mean lam from a uniform u (inverse CDF below 12, normal above).
+// No break or continue in loops (they hung the L40S, docs/STATUS.md).
+float poisson_inv(float lam, float u)
+{
+    if (lam > 12.0)
+    {
+        // Box-Muller would need two uniforms; the probit of u is enough here
+        float z = sqrt(2.0) * erfinv_approx(2.0 * u - 1.0);
+        return max(round(lam + sqrt(lam) * z), 0.0);
+    }
+    float p = exp(-lam), c = p, k = 0.0;
+    for (uint i = 1u; i < 40u; i++)
+    {
+        if (c < u)
+        {
+            p *= lam / float(i);
+            c += p;
+            k += 1.0;
+        }
+    }
+    return k;
+}
+
+
+// Glint factor k / lambda for a planet-fixed lattice cell of 2^lvl units (2^-8 m) and a
+// half-vector bin: k facets of the cell reflect the sun to the eye, lambda expected. Mean 1.
+float glint_ratio(int3 lp, uint lvl, int3 hb, float pdir)
+{
+    float c = exp2(float(lvl)) / 256.0;               // cell edge (m)
+    float lam = max(F.sparkle.x * c * c * pdir, 1e-9); // expected facets in the bin
+    int3 cell = lp >> int(lvl);
+    uint3 h = pcg3d(uint3(cell) ^ pcg3d(uint3(hb) + uint3(lvl * 0x9e3779b9u, 0x85ebca6bu, 0xc2b2ae35u)));
+    float u = (float(h.x >> 8u) + 0.5) / 16777216.0;
+    return poisson_inv(lam, u) / lam;
+}
 
 // Snow surface height (m) at anchor-local x from the emergent tufts that can reach it: per
 // tuft a mound round its base and, per storm wind, a tail downwind that rises to its peak at a
@@ -316,7 +390,40 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
     float3 L = F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
-    out_snow.Store(id.xy, float4(s * alb * L, s));
+    float3 rad = alb * L;
+    // Sparkle: ice facets that mirror the sun to the eye. A GGX lobe of facet normals round
+    // the snow normal gives the mean specular; a pixel sees k ~ Poisson(lambda) facets of its
+    // planet-fixed cell (cell at the footprint scale, two levels blended) in the half-vector
+    // bin, so radiance = lobe x k / lambda: the mean is the smooth lobe at every distance
+    // (ADR 0010), the variance is the glints. No glints in shadow (light.sun_vis).
+    float nl = dot(n_snow, F.sun.xyz);
+    if (F.sparkle.x > 0.0 && nl > 0.0 && s > 0.0)
+    {
+        float3 v = -p / dist;
+        float nv = max(dot(n_snow, v), 1e-3);
+        float3 hv = normalize(F.sun.xyz + v);
+        float nh = saturate(dot(n_snow, hv));
+        float a2 = F.sparkle.y * F.sparkle.y;
+        float dd = nh * nh * (a2 - 1.0) + 1.0;
+        float D = a2 / (PI_F * dd * dd);
+        float vh = saturate(dot(v, hv));
+        float Fr = F.sparkle.z + (1.0 - F.sparkle.z) * pow(1.0 - vh, 5.0);
+        // Smith-GGX separable masking
+        float gl = 2.0 * nl / (nl + sqrt(a2 + (1.0 - a2) * nl * nl));
+        float gv = 2.0 * nv / (nv + sqrt(a2 + (1.0 - a2) * nv * nv));
+        float fs = Fr * D * gl * gv / (4.0 * nl * nv);
+        // P(a facet's normal is in the bin) = D (n.h) x bin solid angle
+        float bin = F.sparkle.w;
+        float pdir = D * nh * bin * bin;
+        int3 hb = int3(floor(hv / bin));
+        float lf = log2(max(foot * 256.0, 1.0)); // cell edge 2^lf units = the footprint
+        uint l0 = uint(floor(lf));
+        float g = lerp(glint_ratio(lp.p, l0, hb, pdir), glint_ratio(lp.p, l0 + 1u, hb, pdir), lf - float(l0));
+        float sv = F.sparkle2.x > 0.5 ? saturate(sun_vis_tex.Load(int3(px, 0))) : 1.0;
+        // terrain's weights are irradiance / pi: the BRDF fs times pi n.l
+        rad += F.sun_w.rgb * (PI_F * fs * nl * g * sv);
+    }
+    out_snow.Store(id.xy, float4(s * rad, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.
