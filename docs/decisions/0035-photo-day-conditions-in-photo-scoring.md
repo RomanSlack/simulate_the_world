@@ -1,4 +1,4 @@
-# ADR 0034: Photo-day observation conditions in photo-matched scoring
+# ADR 0035: Photo-day observation conditions in photo-matched scoring
 
 **Status:** Proposed
 **Date:** 2026-12-12

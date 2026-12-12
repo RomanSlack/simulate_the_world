@@ -26,7 +26,7 @@ Each cause measured with numbers; every attempt in `layers/atmosphere/experiment
 
 ## Results (2026-12-12, claude-agent-haze1)
 
-Diagnosis only: no engine error found, so no engine change (owner view and orbit stills untouched by construction; the only code change is `valley-bench --sun-el --targets`, CPU). Every attempt in `layers/atmosphere/experiments.jsonl`; README log; ADR 0034 (Proposed); gallery 1360, 1361. Renders: live engine on the L40S through `bench/mountains/render.sh`.
+Diagnosis only: no engine error found, so no engine change (owner view and orbit stills untouched by construction; the only code change is `valley-bench --sun-el --targets`, CPU). Every attempt in `layers/atmosphere/experiments.jsonl`; README log; ADR 0035 (Proposed); gallery 1360, 1361. Renders: live engine on the L40S through `bench/mountains/render.sh`.
 
 Share of the vv009 gap (render C* 7.0, b* -5.2; photo 25.8, -25.5):
 
@@ -41,4 +41,4 @@ Share of the vv009 gap (render C* 7.0, b* -5.2; photo 25.8, -25.5):
 
 vv001 (neutral camera): mountain/sky ratios in the 12 to 16 km bin within 5% (R, G) and 9% (B) at AOD 0.050; at the photo hour's 0.11 the scorecard moves C* 0.79 to 0.85, b* 0.83 to 0.93, Y 1.13 to 1.17.
 
-Next (proposed, not done): ADR 0034 in `bench/mountains` (per-view `aod550` and neutral boxes; views.json is valley-view-0004's file); treat vv001 as the haze reference; vv009's colour as unreliable until the window question is settled; render surface colour (tan, implied albedo 0.09/0.10/0.07) is the materials and rock work already under way.
+Next (proposed, not done): ADR 0035 in `bench/mountains` (per-view `aod550` and neutral boxes; views.json is valley-view-0004's file); treat vv001 as the haze reference; vv009's colour as unreliable until the window question is settled; render surface colour (tan, implied albedo 0.09/0.10/0.07) is the materials and rock work already under way.
