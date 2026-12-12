@@ -27,18 +27,21 @@ def h01(k, seed=53):
     return (hash3(k, 0, seed) & 0xffff) / 65536
 
 
-TQ = [(0.0, 0.69), (0.02, 0.4315), (0.05, 0.3624), (0.1, 0.2869), (0.2, 0.1881), (0.3, 0.1221), (0.5, 0.0)]
-
-
-def foam_threshold(f):
-    g = np.minimum(f, 1 - f)
-    t = np.interp(g, [q[0] for q in TQ], [q[1] for q in TQ])
-    return np.where(f < 0.5, t, -t)
 
 
 def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+EDGE = 0.08; P_CAP = (15 / 16) ** 2  # shader WW_EDGE, WW_P_CAP, WW_TH_BODY, WW_TH_LACE
+TH_BODY = np.array([0.8312, 0.5038, 0.4017, 0.3295, 0.2702, 0.2177, 0.1692, 0.1231, 0.0781, 0.0331, -0.0129, -0.0613, -0.1138, -0.1736, -0.2465, -0.3507])
+TH_LACE = np.array([0.0, -0.0135, -0.0279, -0.0430, -0.0592, -0.0765, -0.0951, -0.1153, -0.1373, -0.1614, -0.1883, -0.2188, -0.2544, -0.2975, -0.3536, -0.4391])
+
+
+def soft_th(p, tab):
+    x = np.sqrt(np.clip(p, 0, 1)) * 16; i = np.minimum(np.floor(x), 14).astype(int); f = x - i
+    return tab[i] + (tab[i + 1] - tab[i]) * f
 
 
 P = dict(H=0.5, TAIL=0.5, CORE_LO=0.25, FAR_C=2.0, CORE_MEAN=0.6267)
@@ -60,9 +63,12 @@ def field(chain_s, across, L, d_mean, hw, I, p=P):
     p_core = np.clip(I * core * lat, 0, 1)
     p_tail = np.clip(I * p['TAIL'] * np.exp(-x / Lt) * lat, 0, 1)
     pf = 1 - (1 - p_core) * (1 - p_tail)
-    th = foam_threshold(pf)
     n = (gnoise(chain_s / 3.6, across / 0.6, 61) + gnoise(chain_s / 1.2, across / 0.2, 63) + gnoise(chain_s / 0.4, across / 0.07, 65)) / np.sqrt(3)
-    a = smoothstep(th - 0.06, th + 0.06, n)
+    pc = np.minimum(pf, P_CAP)
+    a_lace = 1 - np.exp(-np.maximum(-np.abs(n) - soft_th(pc, TH_LACE), 0) / EDGE)
+    a_body = 1 - np.exp(-np.maximum(n - soft_th(pc, TH_BODY), 0) / EDGE)
+    a = a_lace + (a_body - a_lace) * smoothstep(0.15, 0.5, pf)
+    a = a + (1 - a) * np.clip((pf - P_CAP) / (1 - P_CAP), 0, 1)
     field.p_mean = float(pf.mean())
     pbar = (p['CORE_MEAN'] * (p['CORE_LO'] + 0.5) * Lr + p['TAIL'] * Lt * (1 - np.exp(-L / Lt))) / L
     far = np.clip(p['FAR_C'] * (1 - np.exp(-I * pbar * lat / p['FAR_C'])), 0, 1)
@@ -79,7 +85,7 @@ def stats(p=P, n=300000):
     for name, L, d, hw, I in CASES:
         s = np.random.default_rng(0).uniform(0, 3000, n); a_ = np.random.default_rng(1).uniform(-hw, hw, n)
         a, far = field(s, a_, L, d, hw, I, p)
-        out.append((name, float((a > 0.7).mean()), field.p_mean, float(a.mean()), float(0.05 + 0.45 * a.mean()), float(far.mean())))
+        out.append((name, float((a > 0.7).mean()), field.p_mean, float(a.mean()), float((0.05 * (1 - a) + a * 0.5 * (0.5 + 0.5 * a)).mean()), float(far.mean())))
     return out
 
 

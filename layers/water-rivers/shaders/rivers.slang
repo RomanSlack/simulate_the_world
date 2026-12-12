@@ -127,16 +127,26 @@ float ww_hash01(float k)
     return float(hash3(int2(int(k), 0), 53u) & 0xffffu) / 65536.0;
 }
 
-float river_aeration(RiverSample s, float speed, float t, float foot, float onset)
+// E[a^2] / E[a] of the soft foam as a function of its mean (tools/aeration_calib.py fit, max
+// error 0.024): the foam albedo rises with a, so a prefiltered texel shades with this instead of
+// its mean to keep the near-field brightness (ADR 0010, rule 4).
+float ww_albedo_weight(float mean_a)
+{
+    return saturate(0.145 + 1.04 * sqrt(mean_a));
+}
+
+// x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
+// pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset)
 {
     if (s.bed == 5u)
-        return 0.0;
+        return float2(0.0, 0.0);
     float e_diss = G * s.slope * speed;
     float I = 1.0 - exp(-max(e_diss - onset, 0.0) / 0.4);
     if (s.bed != 1u && s.bed != 2u)
         I *= WW_RIFFLE;
     if (I < 1e-4)
-        return 0.0;
+        return float2(0.0, 0.0);
     float L = s.step_len;
     float H = RIVER_STEP_H;
     float Lr = 4.7 * H;
@@ -146,8 +156,9 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
     float pbar = (WW_CORE_MEAN * (WW_CORE_LO + 0.5) * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
     float far_a = saturate(WW_FAR_C * (1.0 - exp(-I * pbar * lat / WW_FAR_C)));
     float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
+    float2 far = float2(far_a, ww_albedo_weight(far_a));
     if (keep <= 0.0)
-        return far_a;
+        return far;
     // step coordinate warped across the channel (+-0.1 step), so the bands wobble and break
     float3 g = gnoise(float2(s.across_m / 2.0, s.step_cyc / 0.7), 71u);
     float kc = s.step_cyc + WW_WARP * g.x;
@@ -165,20 +176,18 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
     float p_core = saturate(I * core * lat);
     float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
-    // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn
-    // bimodal: three streak octaves (3.6 x 0.6, 1.2 x 0.2 and 0.4 x 0.07 m, along x across),
-    // each faded below 2 px, normalised by their combined amplitude and thresholded softly at
-    // the quantile that covers p (foam_threshold), which keeps the mean at p; at footprints
-    // past the coarse octave the result is p itself. Advected along the chain with the reach's
-    // section velocity: shear-free, no flow-map reset (the offset wraps with time every
-    // 2,048 s); the texture has a seam where the velocity changes between reaches.
+    // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
+    // soft foam over a three-octave streak noise (3.6 x 0.6, 1.2 x 0.2 and 0.4 x 0.07 m, along
+    // x across), each octave faded below 2 px and the sum normalised; the transfer keeps the
+    // mean at p (ww_soft_th), and past the coarse octave's footprint the result is p itself.
+    // Advected along the chain with the reach's section velocity: shear-free, no flow-map
+    // reset; the texture has a seam where the velocity changes between reaches.
     float k_C = saturate((0.6 / max(foot, 1e-3) - 2.0) * 0.5);
     float k_c = saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5);
     float k_f = saturate((0.07 / max(foot, 1e-3) - 2.0) * 0.5);
-    float streak = p;
+    float2 streak = float2(p, ww_albedo_weight(p));
     if (k_C > 0.0)
     {
-        float th = foam_threshold(p);
         float2 sc = float2(s.chain_s - s.u_mean * t, s.across_m);
         float n = gnoise(sc / float2(3.6, 0.6), 61u).x;
         if (k_c > 0.0)
@@ -186,34 +195,38 @@ float river_aeration(RiverSample s, float speed, float t, float foot, float onse
         if (k_f > 0.0)
             n += k_f * gnoise(sc / float2(0.4, 0.07), 65u).x;
         n *= rsqrt(1.0 + k_c * k_c + k_f * k_f);
-        streak = lerp(p, smoothstep(th - 0.06, th + 0.06, n), k_C);
+        // Soft, translucent foam: aer = 1 - exp(-(v - th) / WW_EDGE) past a threshold th that
+        // keeps the mean at p (tables below). Thin foam in the tails gathers on lines (the
+        // ridge -|n|: long along-flow lace); dense cores use n itself (patches with holes).
+        float pc = min(p, WW_P_CAP);
+        float a_lace = 1.0 - exp(-max(-abs(n) - ww_soft_th(pc, true), 0.0) / WW_EDGE);
+        float a_body = 1.0 - exp(-max(n - ww_soft_th(pc, false), 0.0) / WW_EDGE);
+        float a_soft = lerp(a_lace, a_body, smoothstep(0.15, 0.5, p));
+        a_soft = lerp(a_soft, 1.0, saturate((p - WW_P_CAP) / (1.0 - WW_P_CAP)));
+        streak = lerp(streak, float2(a_soft, a_soft), k_C);
     }
-    float near_a = streak;
-    return lerp(far_a, near_a, keep);
+    return lerp(far, streak, keep);
 }
 
-// Threshold on gnoise's value above which a fraction f of the plane lies: quantiles of this
-// noise measured on 2e6 samples (sd 0.216, range +-0.69; water-rivers-0010), symmetric about
-// f = 0.5. smoothstep(t - 0.05, t + 0.05) keeps the mean within 0.001 of f.
-float foam_threshold(float f)
+// Thresholds for the soft foam transfer 1 - exp(-max(v - th, 0) / WW_EDGE) whose mean over
+// the plane is p, on a grid uniform in sqrt(p) (node i: p = (i / 16)^2), for v = n (body) and
+// v = -|n| (lace), n the normalised three-octave sum (sd 0.216). Measured on 2e6 samples of
+// the numpy twin (tools/aeration_calib.py); the lookup keeps the mean within 0.007 of p up to
+// WW_P_CAP = (15 / 16)^2, above which the result ramps linearly to 1 (exact in the mean).
+static const float WW_EDGE = 0.08;
+static const float WW_P_CAP = 0.87890625;
+static const float WW_TH_BODY[16] = { 0.8312, 0.5038, 0.4017, 0.3295, 0.2702, 0.2177, 0.1692, 0.1231,
+                                      0.0781, 0.0331, -0.0129, -0.0613, -0.1138, -0.1736, -0.2465, -0.3507 };
+static const float WW_TH_LACE[16] = { 0.0, -0.0135, -0.0279, -0.0430, -0.0592, -0.0765, -0.0951, -0.1153,
+                                      -0.1373, -0.1614, -0.1883, -0.2188, -0.2544, -0.2975, -0.3536, -0.4391 };
+
+float ww_soft_th(float p, bool lace)
 {
-    float g = min(f, 1.0 - f);
-    float t;
-    if (g < 0.02)
-        t = lerp(0.69, 0.4315, g / 0.02);
-    else if (g < 0.05)
-        t = lerp(0.4315, 0.3624, (g - 0.02) / 0.03);
-    else if (g < 0.1)
-        t = lerp(0.3624, 0.2869, (g - 0.05) / 0.05);
-    else if (g < 0.2)
-        t = lerp(0.2869, 0.1881, (g - 0.1) / 0.1);
-    else if (g < 0.3)
-        t = lerp(0.1881, 0.1221, (g - 0.2) / 0.1);
-    else
-        t = lerp(0.1221, 0.0, (g - 0.3) / 0.2);
-    return f < 0.5 ? t : -t;
+    float x = sqrt(saturate(p)) * 16.0;
+    int i = min(int(x), 14);
+    float f = x - float(i);
+    return lace ? lerp(WW_TH_LACE[i], WW_TH_LACE[i + 1], f) : lerp(WW_TH_BODY[i], WW_TH_BODY[i + 1], f);
 }
-
 
 // Mean Fresnel of a rough surface (Bruneton, Neyret and Holzschuch 2010, eq. 12 fit), as
 // water-lakes uses.
@@ -364,10 +377,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 up_deep = pf.rrs.rgb * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr
 
     // Whitewater as a prefiltered aeration field (water-rivers-0010; see river_aeration).
-    float aer = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w);
+    float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w);
+    float aer = ww.x;
     // Dense whitewater albedo 0.5 (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
     // little lower, UNVERIFIED); partial aeration is a lerp toward it, so water and bed show through.
-    float3 foam_rad = float3(0.47, 0.5, 0.5) / 3.14159265 * e_d;
+    // Thin foam (soft edges, lace) is darker than a dense mat: thin foam about 0.18 (Dierssen
+    // 2019), so the albedo rises from 0.25 at trace cover to 0.5 at full (linear: UNVERIFIED).
+    float3 foam_rad = float3(0.47, 0.5, 0.5) * (0.5 + 0.5 * ww.y) / 3.14159265 * e_d;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
     // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface
