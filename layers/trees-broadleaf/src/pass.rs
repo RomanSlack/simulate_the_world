@@ -536,7 +536,9 @@ impl TreesBroadleaf {
             // y: needle-spray shading terms switched off (diagnostics, `STW_SPRAY_OFF` bits: 1
             // specular, 2 sky sheen, 4 transmission, 8 sunflecks to the mean, 16 direct
             // reflection, 32 sky).
-            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0, 0.0],
+            // z: spray cost experiments (`STW_SPRAY_COST` bits: 1 plain 0.5 alpha test, 2 no
+            // mask (mean coverage), 4 discard every spray fragment at once).
+            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }
