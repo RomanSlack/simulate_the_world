@@ -471,6 +471,102 @@ struct Shared {
     rb: Option<(usize, u32, u32)>,
 }
 
+/// terrain-0029: the resident clusters, (key -> slot), as a fixed open-addressing table
+/// (linear probing, backward-shift deletion). `FxHashMap` rehashed in place whenever its
+/// tombstones used up the free space: 3 to 5 ms on one frame of a spin. This table never
+/// grows or rehashes: capacity is twice the slot count, and deletion leaves no tombstones.
+struct ResidentTable {
+    keys: Vec<u64>,
+    vals: Vec<u32>,
+    shift: u32,
+    len: usize,
+}
+
+const RES_EMPTY: u64 = u64::MAX;
+
+impl ResidentTable {
+    fn new(slots: usize) -> Self {
+        let cap = (2 * slots).next_power_of_two().max(16);
+        ResidentTable { keys: vec![RES_EMPTY; cap], vals: vec![INVALID; cap], shift: 64 - cap.trailing_zeros(), len: 0 }
+    }
+    /// Unique per key: a marker bit at 2 * level above (i, j), the face in the top 3 bits
+    /// (levels up to 29: 62 bits).
+    fn pack(k: &CellKey) -> u64 {
+        let l = k.level as u32;
+        (k.face as u64) << 61 | 1u64 << (2 * l) | (k.i as u64) << l | k.j as u64
+    }
+    fn home(&self, p: u64) -> usize {
+        (p.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> self.shift) as usize
+    }
+    fn get(&self, k: &CellKey) -> Option<u32> {
+        let p = Self::pack(k);
+        let m = self.keys.len() - 1;
+        let mut h = self.home(p);
+        loop {
+            match self.keys[h] {
+                x if x == p => return Some(self.vals[h]),
+                RES_EMPTY => return None,
+                _ => h = (h + 1) & m,
+            }
+        }
+    }
+    fn insert(&mut self, k: &CellKey, v: u32) {
+        let p = Self::pack(k);
+        let m = self.keys.len() - 1;
+        let mut h = self.home(p);
+        loop {
+            match self.keys[h] {
+                x if x == p => {
+                    self.vals[h] = v;
+                    return;
+                }
+                RES_EMPTY => {
+                    self.keys[h] = p;
+                    self.vals[h] = v;
+                    self.len += 1;
+                    return;
+                }
+                _ => h = (h + 1) & m,
+            }
+        }
+    }
+    fn remove(&mut self, k: &CellKey) {
+        let p = Self::pack(k);
+        let m = self.keys.len() - 1;
+        let mut h = self.home(p);
+        loop {
+            match self.keys[h] {
+                x if x == p => break,
+                RES_EMPTY => return,
+                _ => h = (h + 1) & m,
+            }
+        }
+        self.len -= 1;
+        // backward shift: an entry later in the run moves into the hole unless its home
+        // lies (cyclically) in (hole, entry]
+        let mut hole = h;
+        let mut j = h;
+        loop {
+            j = (j + 1) & m;
+            let x = self.keys[j];
+            if x == RES_EMPTY {
+                break;
+            }
+            let home = self.home(x);
+            if (j.wrapping_sub(home) & m) >= (j.wrapping_sub(hole) & m) {
+                self.keys[hole] = x;
+                self.vals[hole] = self.vals[j];
+                hole = j;
+            }
+        }
+        self.keys[hole] = RES_EMPTY;
+        self.vals[hole] = INVALID;
+    }
+    fn len(&self) -> usize {
+        self.len
+    }
+}
+
 pub struct GpuSelect {
     shared: Rc<RefCell<Shared>>,
     ring: Rc<Vec<Readback>>,
@@ -478,7 +574,7 @@ pub struct GpuSelect {
     pt: PageTable,
     edits: Vec<Edit>,
     bounds_list: Vec<u32>,
-    resident: FxHashMap<CellKey, u32>,
+    resident: ResidentTable,
     slot_key: Vec<Option<CellKey>>,
     slot_page: Vec<u8>,
     /// terrain-0026: each slot's normal tile (`NO_TILE`: none) and the shading levels its
@@ -490,6 +586,12 @@ pub struct GpuSelect {
     /// its GPU records cleared by the taking job (`GenJob::fine`).
     tile_owner: Vec<u32>,
     tile_hand: usize,
+    /// terrain-0028: tiles checked in a row without a victim, and the read-back frame they
+    /// were checked against. Within one read-back frame no tile becomes a victim again
+    /// (stamps and allocation frames only grow), so after a whole circle the search stops
+    /// until the next read-back: 2,000 failed 256-tile scans cost 2 to 3 ms in the spin.
+    tile_miss: usize,
+    tile_miss_rb: u64,
     /// `STW_TERRAIN_FINE_NORMALS=0`: no tiles (vertex normals; A/B).
     tiles_off: bool,
     alloc_frame: Vec<u64>,
@@ -602,7 +704,7 @@ impl GpuSelect {
             pt: PageTable::new(pt_cap),
             edits: Vec::new(),
             bounds_list: Vec::new(),
-            resident: FxHashMap::with_capacity_and_hasher(vertex_slots as usize, Default::default()),
+            resident: ResidentTable::new(vertex_slots as usize),
             slot_key: vec![None; vertex_slots as usize],
             slot_page: vec![0; vertex_slots as usize],
             slot_tile: vec![NO_TILE; vertex_slots as usize],
@@ -610,6 +712,8 @@ impl GpuSelect {
             tile_free: (0..NTILE_COLS * NTILE_COLS).rev().collect(),
             tile_owner: vec![INVALID; (NTILE_COLS * NTILE_COLS) as usize],
             tile_hand: 0,
+            tile_miss: 0,
+            tile_miss_rb: 0,
             tiles_off: std::env::var("STW_TERRAIN_FINE_NORMALS").is_ok_and(|v| v == "0"),
             alloc_frame: vec![0; vertex_slots as usize],
             last_used: vec![0; vertex_slots as usize],
@@ -644,17 +748,17 @@ impl GpuSelect {
 
     fn alloc(&mut self, k: CellKey, frame: u64) -> Option<u32> {
         let slot = self.free.pop()?;
-        self.resident.insert(k, slot);
+        self.resident.insert(&k, slot);
         self.slot_key[slot as usize] = Some(k);
         self.alloc_frame[slot as usize] = frame;
         if k.level < 29 {
             for (q, ck) in k.children().into_iter().enumerate() {
-                let v = self.resident.get(&ck).copied().unwrap_or(INVALID);
+                let v = self.resident.get(&ck).unwrap_or(INVALID);
                 self.set_child(slot as usize * 4 + q, v);
             }
         }
         if k.level > ROOT_LEVEL
-            && let Some(&ps) = self.resident.get(&k.parent())
+            && let Some(ps) = self.resident.get(&k.parent())
         {
             self.set_child(ps as usize * 4 + ((k.i & 1) + 2 * (k.j & 1)) as usize, slot);
         }
@@ -672,8 +776,11 @@ impl GpuSelect {
             Some(t) => (t, None),
             None => {
                 let n = self.tile_owner.len();
+                if self.tile_miss_rb != self.rb_frame {
+                    (self.tile_miss, self.tile_miss_rb) = (0, self.rb_frame);
+                }
                 let mut found = None;
-                for _ in 0..TILE_SCAN {
+                for _ in 0..TILE_SCAN.min(n.saturating_sub(self.tile_miss)) {
                     let t = self.tile_hand;
                     self.tile_hand = (self.tile_hand + 1) % n;
                     let o = self.tile_owner[t] as usize;
@@ -681,8 +788,10 @@ impl GpuSelect {
                         found = Some(t as u32);
                         break;
                     }
+                    self.tile_miss += 1;
                 }
                 let t = found?;
+                self.tile_miss = 0;
                 let o = self.tile_owner[t as usize];
                 self.slot_tile[o as usize] = NO_TILE;
                 self.slot_nb[o as usize] = 0;
@@ -703,7 +812,7 @@ impl GpuSelect {
         }
         self.slot_nb[slot as usize] = 0;
         if k.level > ROOT_LEVEL
-            && let Some(&ps) = self.resident.get(&k.parent())
+            && let Some(ps) = self.resident.get(&k.parent())
         {
             self.set_child(ps as usize * 4 + ((k.i & 1) + 2 * (k.j & 1)) as usize, INVALID);
         }
@@ -948,14 +1057,31 @@ impl TerrainGpu {
         }
 
         // cluster requests: dedupe, coarse first, allocate or regenerate in place
-        let mut req = std::mem::take(&mut self.gsel().pending_req);
+        let req = std::mem::take(&mut self.gsel().pending_req);
         // (level, face, i, j, finest page first) packed into one u128: the same order as the
-        // tuple, about 20% cheaper to sort (the list is often full: 8,192 entries)
+        // tuple. terrain-0029: the list (often full: 8,192 entries) is not sorted whole any
+        // more. It is bucketed by level (coarse first, O(n)), and only the part of a bucket
+        // the generation cap lets through is selected and sorted, a chunk at a time; what
+        // is processed comes in the order a full sort gave (slots and tiles are assigned in
+        // that order), duplicates (same node, coarser page) dropped as before.
         let ord = |r: &[u32; 4]| -> u128 {
             ((r[0] & 255) as u128) << 80 | ((r[0] >> 8 & 255) as u128) << 72 | (r[1] as u128) << 40 | (r[2] as u128) << 8 | (255 - (r[0] >> 16 & 255)) as u128
         };
-        req.sort_unstable_by_key(ord);
-        req.dedup_by_key(|r| (r[0] & 0xffff, r[1], r[2]));
+        // bucket b is by[start[b]..start[b + 1]] (levels are at most 31)
+        let mut start = [0usize; 34];
+        for r in &req {
+            start[(r[0] & 31) as usize + 2] += 1;
+        }
+        for b in 2..34 {
+            start[b] += start[b - 1];
+        }
+        let mut by = vec![[0u32; 4]; req.len()];
+        for r in &req {
+            let b = &mut start[(r[0] & 31) as usize + 1];
+            by[*b] = *r;
+            *b += 1;
+        }
+        let mut last = None;
         let mut gen_uploads = 0u32;
         // terrain-0020: when the ground near the eye is missing (startup, a jump) the cap is
         // lifted 4x: one long frame beats a third of a second of coarse tiles at the feet
@@ -963,70 +1089,88 @@ impl TerrainGpu {
         let (gcap, lift) = gen_caps();
         let frame_cap = if near_gap { lift * gcap } else { gcap };
         let cap = budget.generations.unwrap_or(frame_cap).min(crate::gpu::MAX_JOBS) as usize;
-        let mut pending = Vec::new();
+        let mut pending = Vec::with_capacity(cap.min(req.len()));
         let mut allocs = 0usize;
-        for r in req {
-            if self.jobs.len() + pending.len() >= cap {
-                break;
-            }
-            let key = CellKey::new(((r[0] >> 8) & 255) as u8, (r[0] & 255) as u8, r[1], r[2]);
-            let p_req = ((r[0] >> 16) & 255) as u8;
-            let nb_req = ((r[0] >> 25) & 3) as u8;
-            let cell_m = f32::from_bits(r[3]) as f64;
-            let gs = self.gsel.as_mut().unwrap();
-            let slot = match gs.resident.get(&key) {
-                Some(&s) if gs.slot_page[s as usize] >= p_req && gs.slot_nb[s as usize] >= nb_req => continue,
-                Some(&s) => s,
-                None => match gs.alloc(key, frame) {
-                    Some(s) => {
-                        allocs += 1;
-                        s
-                    }
-                    None => break,
-                },
-            };
-            let (face, i0, j0, size) = key.footprint();
-            let (ic, jc) = (i0 + size / 2, j0 + size / 2);
-            let want = PageStore::key_at(p_req, face, ic, jc);
-            let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
-            let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
-            // terrain-0026: the resident shading pages (levels V + 1, V + 2) for the normal tile
-            let mut fine = [None; 2];
-            let mut nb = 0u8;
-            for (k, f) in fine.iter_mut().enumerate() {
-                let level = key.level + 4 + k as u8;
-                if level > MAX_PAGE_LEVEL {
-                    break;
+        'req: for b in 0..32 {
+            let (mut lo, hi) = (start[b], start[b + 1]);
+            while lo < hi {
+                let room = cap.saturating_sub(self.jobs.len() + pending.len());
+                if room == 0 {
+                    break 'req;
                 }
-                let fk = PageStore::key_at(level, face, ic, jc);
-                let Some(&fs) = self.page_map.get(&fk) else { break };
-                self.pages.used[fs as usize] = self.frame;
-                *f = Some((fk, fs));
-                nb += 1;
-            }
-            let gs = self.gsel.as_mut().unwrap();
-            gs.slot_page[slot as usize] = pk.level;
-            // a tile for drawn clusters only (selection asks with nb_req > 0) or one that has
-            // one; without a tile to be had the levels are recorded anyway (vertex normals
-            // then) so selection does not ask again
-            let mut tile = gs.slot_tile[slot as usize];
-            let mut from = None;
-            if nb > 0 && tile == NO_TILE && nb_req > 0 {
-                (tile, from) = gs.take_tile(slot).unwrap_or((NO_TILE, None));
-                out.tiles_short += (tile == NO_TILE) as u32;
-            } else if nb == 0 && tile != NO_TILE {
-                gs.tile_free.push(tile);
-                gs.tile_owner[tile as usize] = INVALID;
-                tile = NO_TILE;
-            }
-            gs.slot_tile[slot as usize] = tile;
-            if tile == NO_TILE && nb_req == 0 {
-                nb = 0;
-            }
-            gs.slot_nb[slot as usize] = nb;
-            pending.push((key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from));
-            if self.jobs.len() + pending.len() >= cap {
-                break;
+                let n = room.min(hi - lo);
+                let chunk = &mut by[lo..hi];
+                if n < chunk.len() {
+                    chunk.select_nth_unstable_by_key(n, ord);
+                }
+                chunk[..n].sort_unstable_by_key(ord);
+                lo += n;
+                for &r in &by[lo - n..lo] {
+                    let dk = (r[0] & 0xffff, r[1], r[2]);
+                    if last == Some(dk) {
+                        continue;
+                    }
+                    last = Some(dk);
+                    if self.jobs.len() + pending.len() >= cap {
+                        break 'req;
+                    }
+                    let key = CellKey::new(((r[0] >> 8) & 255) as u8, (r[0] & 255) as u8, r[1], r[2]);
+                    let p_req = ((r[0] >> 16) & 255) as u8;
+                    let nb_req = ((r[0] >> 25) & 3) as u8;
+                    let cell_m = f32::from_bits(r[3]) as f64;
+                    let gs = self.gsel.as_mut().unwrap();
+                    let slot = match gs.resident.get(&key) {
+                        Some(s) if gs.slot_page[s as usize] >= p_req && gs.slot_nb[s as usize] >= nb_req => continue,
+                        Some(s) => s,
+                        None => match gs.alloc(key, frame) {
+                            Some(s) => {
+                                allocs += 1;
+                                s
+                            }
+                            None => break 'req,
+                        },
+                    };
+                    let (face, i0, j0, size) = key.footprint();
+                    let (ic, jc) = (i0 + size / 2, j0 + size / 2);
+                    let want = PageStore::key_at(p_req, face, ic, jc);
+                    let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
+                    let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
+                    // terrain-0026: the resident shading pages (levels V + 1, V + 2) for the normal tile
+                    let mut fine = [None; 2];
+                    let mut nb = 0u8;
+                    for (k, f) in fine.iter_mut().enumerate() {
+                        let level = key.level + 4 + k as u8;
+                        if level > MAX_PAGE_LEVEL {
+                            break;
+                        }
+                        let fk = PageStore::key_at(level, face, ic, jc);
+                        let Some(&fs) = self.page_map.get(&fk) else { break };
+                        self.pages.used[fs as usize] = self.frame;
+                        *f = Some((fk, fs));
+                        nb += 1;
+                    }
+                    let gs = self.gsel.as_mut().unwrap();
+                    gs.slot_page[slot as usize] = pk.level;
+                    // a tile for drawn clusters only (selection asks with nb_req > 0) or one that has
+                    // one; without a tile to be had the levels are recorded anyway (vertex normals
+                    // then) so selection does not ask again
+                    let mut tile = gs.slot_tile[slot as usize];
+                    let mut from = None;
+                    if nb > 0 && tile == NO_TILE && nb_req > 0 {
+                        (tile, from) = gs.take_tile(slot).unwrap_or((NO_TILE, None));
+                        out.tiles_short += (tile == NO_TILE) as u32;
+                    } else if nb == 0 && tile != NO_TILE {
+                        gs.tile_free.push(tile);
+                        gs.tile_owner[tile as usize] = INVALID;
+                        tile = NO_TILE;
+                    }
+                    gs.slot_tile[slot as usize] = tile;
+                    if tile == NO_TILE && nb_req == 0 {
+                        nb = 0;
+                    }
+                    gs.slot_nb[slot as usize] = nb;
+                    pending.push((key, want, cell_m, pk, pslot, slot, coarse, fine, tile, nb, from));
+                }
             }
         }
         self.gsel.as_mut().unwrap().last_alloc = allocs;
@@ -1490,6 +1634,46 @@ impl Pass for ReadbackPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// terrain-0029: the resident table agrees with a hash map through a churn of inserts
+    /// and removals in a small table (long runs, wrap-around), keys at every level.
+    #[test]
+    fn resident_table_matches_map() {
+        let mut t = ResidentTable::new(512);
+        let mut m: FxHashMap<CellKey, u32> = FxHashMap::default();
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut rnd = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut keys = Vec::new();
+        for n in 0..200_000u32 {
+            let r = rnd();
+            if keys.len() < 500 && (r & 3 != 0 || keys.is_empty()) {
+                let level = (r >> 8) as u8 % 30;
+                let side = 1u64 << level;
+                let k = CellKey::new((r >> 16) as u8 % 6, level, ((r >> 20) % side) as u32, ((r >> 40) % side) as u32);
+                t.insert(&k, n);
+                if m.insert(k, n).is_none() {
+                    keys.push(k);
+                }
+            } else {
+                let k = keys.swap_remove((r >> 32) as usize % keys.len());
+                t.remove(&k);
+                m.remove(&k);
+            }
+            if n % 997 == 0 {
+                assert_eq!(t.len(), m.len());
+                for k in &keys {
+                    assert_eq!(t.get(k), m.get(k).copied());
+                }
+                let gone = CellKey::new(5, 29, (r >> 3) as u32 & ((1 << 29) - 1), 7);
+                assert_eq!(t.get(&gone), m.get(&gone).copied());
+            }
+        }
+    }
 
     /// The GPU page walk relies on nesting: every page has its parent page (level
     /// P - 1 at the same point), so the deepest existing page is reached level by

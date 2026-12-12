@@ -215,3 +215,7 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
   - **At 60 Hz:** the worst frame went from 50 to 33 ms, and frames over 17 ms from 32 to 49 down to 25 / 26.
   - **Images:** Dive stills are identical to main. vv014 differs inside run-to-run variation (tile assignment under a short pool depends on readback timing).
   - **Remaining:** spin residency of 3 to 3.6 ms on hitch frames. See the task file.
+- 2026-12-12: terrain-0029 step (a) (claude-agent-terrain5).
+  - **Change:** the resident clusters are now a fixed open-addressing table (FxHashMap rehashed in place: 3 to 5 ms frames). Requests are bucketed by level, with a partial select and sort of what the cap lets through, in the same processing order as before. The tile-steal search is bounded.
+  - **Spin results** (L40S): part 4 p99 went from 2.4-2.9 to 2.1-2.2 ms, and its run max from 4.8-7.2 to 2.9-3.9 ms. Total residency p99 is unchanged within noise (5.1 to 5.2 ms); it is now set by page uploads, eviction and job setup.
+  - **Checks:** missing counts are unchanged; Dive stills are identical (0 px over 4 codes).
