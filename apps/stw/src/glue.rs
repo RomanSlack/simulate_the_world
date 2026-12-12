@@ -146,8 +146,11 @@ pub struct ResolveParams {
     pub rock: [f32; 4],
     /// Per lithology id: the rock albedo end member (linear rgb), w 1 where measured.
     pub rock_rgb: [[f32; 4]; 9],
-    /// atmosphere-0017: x step (m) of `sun_h`, y the atmosphere's ground radius (m, f32),
-    /// z 1 scales terrain's and rock's direct sun by `sun_h` at the pixel's height.
+    /// atmosphere-0017: x step (m) of `sun_h`, y the camera's height above the atmosphere's
+    /// ground (m), z 1 scales terrain's and rock's direct sun by `sun_h` at the pixel's height,
+    /// w the camera's geocentric distance (m, f32). The pixel's height is y plus its distance
+    /// from the centre minus w: relative, because the atmosphere's sphere (the nadir's Gaussian
+    /// radius) is not the ellipsoid, km apart at 40 N.
     pub sun_h_info: [f32; 4],
     /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
     /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).

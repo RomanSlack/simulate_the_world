@@ -32,7 +32,7 @@ struct ResolveParams
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
     float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug)
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
-    float4 sun_h_info;      // atmosphere-0017: x step (m), y ground radius (m), z 1 on
+    float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
 };
 
@@ -42,7 +42,7 @@ float3 sun_height_k(float3 p)
 {
     if (rp.sun_h_info.z < 0.5)
         return float3(1.0, 1.0, 1.0);
-    float h = length(p + rp.camera.xyz) - rp.sun_h_info.y;
+    float h = rp.sun_h_info.y + (length(p + rp.camera.xyz) - rp.sun_h_info.w);
     float x = clamp(h / rp.sun_h_info.x, 0.0, 15.0);
     uint i = min(uint(x), 14u);
     return lerp(rp.sun_h[i].rgb, rp.sun_h[i + 1u].rgb, x - float(i));
