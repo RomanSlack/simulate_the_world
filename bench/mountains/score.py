@@ -16,6 +16,10 @@ this is the score the engine climbs) and as shot ("as shot" column). The spread 
 boxes is reported: over about 5% means the references disagree. Renders use the view's `aod550`
 (render.sh passes --aod).
 
+Exposure: the render / photo luminance ratio on the photo's sky in a 60 px band above the region (where
+the DEM sees no terrain) is reported, with the luminance ratios divided by it (frame exposure differs:
+the engine meters its own frame, the photo's camera its own; geology-0008).
+
 Scores (sRGB decoded to linear; Y = Rec. 709 luminance; L*, C* from CIELAB D65):
   lum      Y p5 / p50 / p95 and L* p5 / p50 / p95 (as displayed: no exposure matching)
   contrast Y p95/p5 and std(Y)/mean(Y)
@@ -184,12 +188,20 @@ def main():
     sr, br = stats(rd, M, dist, bins)
     ss = stats(shot, M, dist, bins)[0] if cast else sp
     corr = {k: float(np.corrcoef(bp[k][M], br[k][M])[0, 1]) for k in bp}
+    # exposure: render / photo luminance on the photo's sky within 60 px above the region, where the
+    # DEM sees no terrain either (geology-0008: vv009's whole frame is 0.75 of the photo's there)
+    expo = None
+    if dist is not None:
+        band = ndimage.binary_dilation(M, structure=np.ones((121, 1))) & ~M & sky & ~np.isfinite(dist) & ~wires
+        if band.sum() > 500:
+            lum = np.array([0.2126, 0.7152, 0.0722])
+            expo = float(np.median(srgb_to_lin(rd[band]) @ lum) / np.median(srgb_to_lin(ph[band]) @ lum))
     # render sky inside the region (pose or silhouette error): bright smooth blue
     rsky = (rd[..., 2] > rd[..., 0] + 40) & (boxmean(rd.mean(2), 2) > 120) & M
     res = {"view": a.view, "render": a.render, "region_px": int(M.sum()), "wire_px": int(wires.sum()),
            "render_sky_in_region": float(rsky.sum() / max(M.sum(), 1)), "photo": sp, "render": sr,
            "structure_corr": corr, "photo_as_shot": ss, "photo_cast": cast, "aod550": V.get("aod550"),
-           "colour_note": V.get("colour_note")}
+           "colour_note": V.get("colour_note"), "exposure_sky_ratio": expo}
 
     def r3(x):
         if isinstance(x, dict): return {k: r3(v) for k, v in x.items()}
@@ -210,6 +222,10 @@ def main():
         p, r, q = res["photo"][k], res["render"][k], res["photo_as_shot"][k]
         print(f"  {k:16s} {p:9.4f} {r:9.4f} {r / p if p else float('nan'):7.2f} {q:9.4f} {r / q if q else float('nan'):7.2f}")
     print("  structure corr (band-pass, same pixels):", res["structure_corr"])
+    if expo:
+        e = res["exposure_sky_ratio"]
+        print(f"  exposure (render/photo, sky above the ridge): {e:.3f}; Y p5/p50/p95 ratios at matched exposure: "
+              + " / ".join(f"{res['render'][k] / res['photo'][k] / e:.2f}" for k in ("Y_p5", "Y_p50", "Y_p95")))
     for hp, hr in zip(res["photo"]["haze"], res["render"]["haze"]):
         if hp and hr:
             print(f"  haze {hp['km'][0]:>2}-{hp['km'][1]:<2} km ({hp['px']:6d} px): Y {hp['Y_mean']:.3f} / {hr['Y_mean']:.3f}, cv {hp['Y_cv']:.3f} / {hr['Y_cv']:.3f}, C* {hp['C_mean']:.1f} / {hr['C_mean']:.1f}")
