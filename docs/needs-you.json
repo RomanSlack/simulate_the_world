@@ -24,6 +24,24 @@
       "do": "On a clear, haze-free day, stand at 40.701214 N 111.858794 W, phone main camera (1x), no zoom, no HDR or filters if you can switch them off; take 3 to 5 shots: heading 156 (towards Lone Peak) at the horizon, one tilted up to include more sky, one towards the sun side (about 230 to 250). Keep the original files (EXIF has time, exposure and GPS). If your phone can save RAW/DNG too, include those.",
       "drop": "valley-view-phone-photos",
       "need_files": 3
+    },
+    {
+      "id": "runpod-credit",
+      "title": "Top up the Runpod credit (about $19.67 left on 2026-12-12)",
+      "why": "All heavy builds, renders and benches run on the L40S pod. At its hourly rate the balance lasts roughly 20 hours. When it runs low the lead stops the pod and agents fall back to low-priority checks on this desktop.",
+      "do": "Add credit in the Runpod console (prepaid balance). No reply needed; the lead checks the balance."
+    },
+    {
+      "id": "desktop-disk-full",
+      "title": "Free some space on the desktop's main drive (about 7 GB free of 1.1 TB)",
+      "why": "The drive hit 1 GB free on 2026-12-12. Project data is about 134 GB of it; the rest is outside the project. The lead cleared rebuildable build folders and old renders but will not touch your own files. Large data (for example the 7.6 GB natural-ground terrain v4n) is now kept on the pod only.",
+      "do": "Check ~/Downloads (about 21 GB) and ~/.cache (about 16 GB), or anything else of yours you can delete. Aim for 50 GB or more free."
+    },
+    {
+      "id": "natural-ground-default",
+      "title": "Choose: natural ground (v4n) or current ground (v4) as the default at your standpoint",
+      "why": "terrain-0013 removed the bulldozed bench and canal cut near the Valley View standpoint. Your real standpoint sits on a graded pad; the natural ground there is 1.84 m lower, so with v4n your eye drops and the grass hides most mid-ground trees. Compare gallery/2026-12-12/968 and 969 (terrain agent's worktree; also on main).",
+      "do": "Reply 'natural' or 'current' to the lead. Until then v4 stays the default and v4n is opt-in via STW_TERRAIN_PAGES (pod only for now)."
     }
   ]
 }
