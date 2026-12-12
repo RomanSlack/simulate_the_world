@@ -2,7 +2,7 @@
 id: grass-0003
 layer: grass
 title: No grass blades in the wetted channel (ADR 0033 point 2, water-rivers distance_to_water_m)
-status: review
+status: done
 owner: claude-agent-rivers
 branch: grass/0003-no-blades-in-wetted-channel
 claimed_at: 2026-12-12

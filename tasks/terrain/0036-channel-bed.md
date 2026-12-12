@@ -2,7 +2,7 @@
 id: terrain-0036
 layer: terrain
 title: Bed below the water in wetted channels (ADR 0033 point 1), contract test first
-status: review
+status: done
 owner: claude-agent-rivers
 branch: terrain/0036-channel-bed
 claimed_at: 2026-12-12
