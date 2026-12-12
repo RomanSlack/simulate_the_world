@@ -545,9 +545,10 @@ impl Run {
             grass: args.grass,
             forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
-            // ADR 0024: on in the live Valley View profile; headless stills keep their
-            // single-sample frames unless asked.
-            taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
+            // ADR 0024: on in the Valley View profile, live and headless alike, so stills match
+            // what the owner sees (headless stills were single-sample until 2026-12-12: blade
+            // aliasing, near-black specks; snow-ice-0004). `--taa off` for A/B.
+            taa: args.taa.unwrap_or(args.stand.is_some()),
             rock: args.rock.unwrap_or(args.stand.is_some()),
             // water-lakes-0003: on unless --no-lakes; the world month picks the raster
             // (default world date 2026-10-01, engine.rs).
