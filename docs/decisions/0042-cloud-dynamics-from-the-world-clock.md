@@ -1,6 +1,6 @@
 # ADR 0042: Cloud dynamics from the world clock: hourly interpolation, continuous advection, cumulus life cycles
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-12, lead under owner delegation; the life-cycle and coverage-octave composition in cl_coverage to be agreed with clouds-0021)
 **Date:** 2026-12-12
 **Affects:** `clouds` (field, density, march, shadow, sky), `apps/stw` (cloud keys from the world clock), `pipeline/clouds` (hourly boundary-layer cumulus variants). Refines ADR 0039 decision 2 for clouds. Builds on ADR 0020 (one world date) and ADR 0041 (coverage organisation, whose parameter block this appends to).
 
