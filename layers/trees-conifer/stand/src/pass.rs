@@ -266,7 +266,13 @@ impl Stand {
         u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
         u.limits = [GROUND_MIN, GROUND_MAX, VIEW_MEAN_BOUNDS[0], VIEW_MEAN_BOUNDS[1]];
         u.topo = [self.topo, TOPO_SPACING_M, CLIFF_SLOPE_DEG[0], CLIFF_SLOPE_DEG[1]];
-        u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
+        // `STW_CROWN_PX=a,b` overrides the explicit crowns' fade-in radii (px), for experiments.
+        let px = std::env::var("STW_CROWN_PX").ok().and_then(|v| {
+            let x: Vec<f32> = v.split(',').filter_map(|t| t.parse().ok()).collect();
+            (x.len() == 2).then(|| [x[0], x[1]])
+        });
+        let px = px.unwrap_or(CROWN_RESOLVE_PX);
+        u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
