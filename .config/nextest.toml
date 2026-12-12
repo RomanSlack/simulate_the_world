@@ -2,5 +2,34 @@
 # with no GPU and no $STW_DATA.
 [profile.ci]
 fail-fast = false
-# Every test in its own process (nextest default) also isolates the stw-atmosphere
-# tests/aerial.rs SIGSEGV seen with parallel threads in one process (atmosphere-0012).
+# Every test runs in its own process (nextest's default), which also isolates the
+# stw-atmosphere tests/aerial.rs SIGSEGV seen with parallel test threads in one process
+# (atmosphere-0012). aerial.rs needs a GPU, so it is excluded below anyway.
+#
+# Skipped in place: procgen-core, ecology and clouds GPU parity tests return early when
+# STW_SKIP_GPU=1 (set by ci.yml; layers/*/tests/common/gpu.rs), so they pass as no-ops.
+#
+# Excluded: test binaries that need a GPU adapter (every test in them calls
+# GpuContext::headless() or ::new(software) and panics without one) or terrain pages
+# under $STW_DATA. They run on the reference machine:
+#   tools/gpu-lock --shared cargo test -p <crate> --test <name>
+# Measured on the first CI run (bench-0012, run 48910067737): 51 failures, all GPU tests
+# (these binaries plus the STW_SKIP_GPU ones); 361 tests passed. A new GPU test binary must be added here, or call
+# GpuContext::headless() through a skip (as layers/terrain-micro/tests/gpu_parity.rs does).
+# Follow-up: install Mesa lavapipe on the runner and run the software-adapter tests
+# (bench det on llvmpipe, camera-optics gpu, render-core headless_software_device).
+default-filter = """
+not (
+    binary_id(stw-atmosphere::aerial)
+  | binary_id(stw-atmosphere::gpu)
+  | binary_id(stw-atmosphere::irradiance)
+  | binary_id(stw-atmosphere::orbit)
+  | binary_id(stw-atmosphere::sky)
+  | binary_id(stw-bench::det)
+  | binary_id(stw-camera-optics::gpu)
+  | binary_id(stw-lighting-gi::gpu)
+  | binary_id(stw-lighting-gi::sun_gpu)
+  | binary_id(stw-render-core::gpu)
+  | binary_id(stw-terrain::whole_globe)
+)
+"""

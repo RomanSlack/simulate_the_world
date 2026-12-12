@@ -20,6 +20,8 @@ env:
   # Debug info off in CI: smaller target dir on the runner's disk, faster links.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
+  # procgen-core, ecology and clouds GPU parity tests skip themselves with this set.
+  STW_SKIP_GPU: "1"
 
 jobs:
   check:
