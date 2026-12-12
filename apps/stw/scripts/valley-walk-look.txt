@@ -1,0 +1,22 @@
+# valley-walk-look (valley-view-0002): what a person does on first trying the Valley View
+# live: walk, sprint, look around, a fast turn, look at the sky, back up. Times in seconds.
+# Holds the right mouse button throughout so mouse look works with the old (drag to look)
+# and the new (captured) controllers alike.
+0.0  button right down
+2.0  key W down
+5.0  key Shift down
+9.0  key Shift up
+9.0  look 60 0
+11.0 look 0 0
+11.0 key A down
+13.0 key A up
+13.0 look -90 0
+15.0 look 0 15
+16.5 look 0 -15
+18.0 look 0 0
+18.0 key W up
+19.0 look 240 0
+20.5 look 0 0
+21.0 key S down
+23.0 key S up
+24.0 quit

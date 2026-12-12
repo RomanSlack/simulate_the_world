@@ -1,0 +1,139 @@
+//! Input scripts for the window (valley-view-0002): recorded keys, mouse buttons and mouse
+//! motion replayed on the wall clock through the same handlers the keyboard and mouse
+//! use, so a scripted run exercises the live windowed path (wall-clock camera steps,
+//! non-deterministic streaming) instead of the headless one.
+//!
+//! One event per line, `#` starts a comment, times in seconds since the first frame:
+//!
+//! ```text
+//! 0.5  button right down     # mouse buttons: left | right, down | up
+//! 1.0  key W down            # keys: W A S D Q E C F V Space Shift Ctrl Tab Esc Up Down Left Right
+//! 3.0  look 90 0             # mouse motion: yaw and pitch rate in deg/s (right, up), held
+//! 4.0  look 0 0
+//! 9.0  quit
+//! ```
+//!
+//! `look` is turned into raw mouse counts with the app's mouse sensitivity and fed in
+//! as device motion each frame (counts per frame = rate x frame time), so the same
+//! script turns the view by the same angle whatever the sensitivity.
+
+use winit::keyboard::KeyCode;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Action {
+    Key(KeyCode, bool),
+    /// Mouse button: right (true) or left (false), pressed.
+    Button(bool, bool),
+    /// Look rate: yaw and pitch, degrees per second (right and up positive).
+    Look(f64, f64),
+    Quit,
+}
+
+pub struct Script {
+    events: Vec<(f64, Action)>,
+    next: usize,
+    look: (f64, f64),
+}
+
+fn key(name: &str) -> Option<KeyCode> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "w" => KeyCode::KeyW,
+        "a" => KeyCode::KeyA,
+        "s" => KeyCode::KeyS,
+        "d" => KeyCode::KeyD,
+        "q" => KeyCode::KeyQ,
+        "e" => KeyCode::KeyE,
+        "c" => KeyCode::KeyC,
+        "f" => KeyCode::KeyF,
+        "v" => KeyCode::KeyV,
+        "space" => KeyCode::Space,
+        "shift" => KeyCode::ShiftLeft,
+        "ctrl" => KeyCode::ControlLeft,
+        "tab" => KeyCode::Tab,
+        "esc" => KeyCode::Escape,
+        "up" => KeyCode::ArrowUp,
+        "down" => KeyCode::ArrowDown,
+        "left" => KeyCode::ArrowLeft,
+        "right" => KeyCode::ArrowRight,
+        _ => return None,
+    })
+}
+
+impl Script {
+    pub fn parse(text: &str) -> Result<Script, String> {
+        let mut events = Vec::new();
+        for (n, line) in text.lines().enumerate() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let w: Vec<&str> = line.split_whitespace().collect();
+            let err = || format!("input script line {}: {line:?}", n + 1);
+            let t: f64 = w[0].parse().map_err(|_| err())?;
+            let down = |s: Option<&&str>| match s.copied() {
+                Some("down") => Ok(true),
+                Some("up") => Ok(false),
+                _ => Err(err()),
+            };
+            let num = |i: usize| w.get(i).and_then(|x| x.parse::<f64>().ok()).ok_or_else(err);
+            let a = match w.get(1).copied() {
+                Some("key") => Action::Key(w.get(2).and_then(|k| key(k)).ok_or_else(err)?, down(w.get(3))?),
+                Some("button") => {
+                    let right = match w.get(2).copied() {
+                        Some("right") => true,
+                        Some("left") => false,
+                        _ => return Err(err()),
+                    };
+                    Action::Button(right, down(w.get(3))?)
+                }
+                Some("look") => Action::Look(num(2)?, num(3)?),
+                Some("quit") => Action::Quit,
+                _ => return Err(err()),
+            };
+            events.push((t, a));
+        }
+        if events.windows(2).any(|p| p[1].0 < p[0].0) {
+            return Err("input script: events must be in time order".into());
+        }
+        Ok(Script { events, next: 0, look: (0.0, 0.0) })
+    }
+
+    /// Events due by time `t` (s), in order. `Look` events also set the held rate.
+    pub fn due(&mut self, t: f64) -> Vec<Action> {
+        let mut out = Vec::new();
+        while let Some(&(te, a)) = self.events.get(self.next)
+            && te <= t
+        {
+            if let Action::Look(y, p) = a {
+                self.look = (y, p);
+            }
+            out.push(a);
+            self.next += 1;
+        }
+        out
+    }
+
+    /// Mouse counts for a frame of `dt` seconds at the held look rate (x right, y down,
+    /// as device motion arrives), for `deg_per_count` sensitivity.
+    pub fn mouse(&self, dt: f64, deg_per_count: f64) -> (f64, f64) {
+        (self.look.0 * dt / deg_per_count, -self.look.1 * dt / deg_per_count)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_replays_in_time_order() {
+        let mut s = Script::parse("# walk\n0.5 button right down\n1 key W down\n2 look 90 -10 # turn\n3 look 0 0\n4 quit\n").unwrap();
+        assert_eq!(s.due(0.4), vec![]);
+        assert_eq!(s.due(1.5), vec![Action::Button(true, true), Action::Key(KeyCode::KeyW, true)]);
+        assert_eq!(s.due(2.0), vec![Action::Look(90.0, -10.0)]);
+        let (x, y) = s.mouse(0.5, 0.05);
+        assert!((x - 900.0).abs() < 1e-9 && (y - 100.0).abs() < 1e-9);
+        assert_eq!(s.due(10.0), vec![Action::Look(0.0, 0.0), Action::Quit]);
+        assert!(Script::parse("1 key W\n").is_err());
+        assert!(Script::parse("2 quit\n1 quit\n").is_err());
+    }
+}

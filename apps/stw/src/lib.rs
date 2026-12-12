@@ -7,4 +7,6 @@ pub mod engine;
 pub mod glue;
 pub mod horizon;
 pub mod overlay;
+pub mod record;
+pub mod script;
 pub mod surface;

@@ -26,7 +26,7 @@
 
 #![recursion_limit = "256"] // serde_json::json! of the per-frame stats line
 
-use stw_app::{camera, engine, glue, horizon, overlay, surface};
+use stw_app::{camera, engine, glue, horizon, overlay, record, script, surface};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -109,6 +109,21 @@ struct Args {
     /// Vertical field of view, degrees (default: the path's; 40 with `--stand`).
     fov_deg: Option<f64>,
     eye_m: f64,
+    /// Window: replay this input script (`script.rs`) instead of the keyboard and mouse.
+    input_script: Option<PathBuf>,
+    /// Window `--record`: output video width (px).
+    record_width: u32,
+    /// Offscreen live replay (`--headless --input-script`): present cadence emulated at this
+    /// rate (Hz), with one frame in flight as the window's Fifo latency 1.
+    pace_hz: f64,
+}
+
+impl Args {
+    /// The live (interactive, non-deterministic) code paths: the window, or an input script
+    /// replayed offscreen.
+    fn live(&self) -> bool {
+        !self.headless || self.input_script.is_some()
+    }
 }
 
 fn parse_wh(s: &str) -> (u32, u32) {
@@ -215,6 +230,9 @@ fn parse_args() -> Args {
         }),
         fov_deg: val("--fov").map(|s| s.parse().expect("--fov degrees")),
         eye_m: val("--eye").map_or(camera::EYE_M, |s| s.parse().expect("--eye metres")),
+        input_script: val("--input-script").map(PathBuf::from),
+        record_width: val("--record-width").map_or(960, |s| s.parse().unwrap()),
+        pace_hz: val("--pace").map_or(60.0, |s| s.parse().unwrap()),
     }
 }
 
@@ -287,6 +305,12 @@ struct Run {
     gpu_name: String,
     /// Pop measurement: the repeated frame keeps exposure still.
     dt_zero: bool,
+    /// Mouse look active (button held).
+    look: bool,
+    /// `--input-script`: replayed instead of the keyboard and mouse, from the first frame.
+    script: Option<script::Script>,
+    t0: Option<Instant>,
+    t_last: f64,
 }
 
 impl Run {
@@ -346,7 +370,7 @@ impl Run {
         if let Some(t) = &engine.trees {
             // Windowed: never wait for a background placement (headless keeps the
             // deterministic fixed-frame apply).
-            t.set_deterministic(args.headless);
+            t.set_deterministic(!args.live());
         }
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
@@ -407,8 +431,8 @@ impl Run {
         };
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
-        ctl.realtime = !args.headless && !args.frame_locked;
-        if args.fly || (args.stand.is_some() && !args.headless) {
+        ctl.realtime = args.live() && !args.frame_locked;
+        if args.fly || (args.stand.is_some() && args.live()) {
             ctl.next(0.0, &surface);
             ctl.toggle_mode();
             if args.stand.is_some() {
@@ -420,6 +444,10 @@ impl Run {
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
         }
+        let script = args.input_script.as_ref().map(|p| {
+            let text = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("--input-script {}: {e}", p.display()));
+            script::Script::parse(&text).unwrap_or_else(|e| panic!("{e}"))
+        });
         let stats_out = args.stats.as_ref().map(|p| {
             if let Some(d) = p.parent() {
                 std::fs::create_dir_all(d).ok();
@@ -448,6 +476,10 @@ impl Run {
             frames: 0,
             gpu_name: gpu.adapter_info.name.clone(),
             dt_zero: false,
+            look: false,
+            script,
+            t0: None,
+            t_last: 0.0,
         }
     }
 
@@ -706,6 +738,45 @@ impl Run {
         }
     }
 
+    fn mouse_button(&mut self, _right: bool, down: bool) {
+        self.look = down;
+    }
+
+    fn mouse_motion(&mut self, dx: f64, dy: f64) {
+        if self.look {
+            self.ctl.mouse.0 += dx;
+            self.ctl.mouse.1 += dy;
+        }
+    }
+
+    /// Applies the input script's events due now (wall clock from the first frame).
+    /// False when the run should end.
+    fn replay(&mut self) -> bool {
+        let now = Instant::now();
+        let t = (now - *self.t0.get_or_insert(now)).as_secs_f64();
+        let dt = t - self.t_last;
+        self.t_last = t;
+        let Some(sc) = self.script.as_mut() else { return true };
+        let due = sc.due(t);
+        let (dx, dy) = sc.mouse(dt, camera::MOUSE_DEG_PER_COUNT);
+        for a in due {
+            let go = match a {
+                script::Action::Key(k, d) => self.key(k, d),
+                script::Action::Button(r, d) => {
+                    self.mouse_button(r, d);
+                    true
+                }
+                script::Action::Look(..) => true,
+                script::Action::Quit => false,
+            };
+            if !go {
+                return false;
+            }
+        }
+        self.mouse_motion(dx, dy);
+        true
+    }
+
     fn key(&mut self, code: KeyCode, down: bool) -> bool {
         let h = &mut self.ctl.held;
         match code {
@@ -759,7 +830,18 @@ struct Windowed {
     gpu: GpuContext,
     surface: WindowSurface<'static>,
     run: Run,
-    look: bool,
+    /// `--record` in the window: the presented images as a screen recording.
+    rec: Option<record::Recorder>,
+}
+
+impl Windowed {
+    fn finish(&mut self) {
+        self.run.finish(&self.gpu);
+        if let Some(r) = self.rec.as_mut() {
+            r.finish(&self.gpu);
+            eprintln!("stw: recording closed ({} captures dropped: ring busy)", r.dropped);
+        }
+    }
 }
 
 struct App {
@@ -774,18 +856,26 @@ impl ApplicationHandler for App {
         }
         let args = self.args.take().unwrap();
         let (ww, wh) = args.window.unwrap_or(args.size);
+        let scripted = args.input_script.is_some();
         let attrs = Window::default_attributes()
             .with_title("Simulate the World: Dive skeleton")
-            .with_inner_size(winit::dpi::PhysicalSize::new(ww, wh));
+            .with_inner_size(winit::dpi::PhysicalSize::new(ww, wh))
+            // A scripted run must not take the keyboard from whoever is at the desktop.
+            .with_active(!scripted);
         let window = Arc::new(el.create_window(attrs).expect("window"));
         let size = window.inner_size();
         let (gpu, mut surface) = GpuContext::windowed(window.clone(), size.width, size.height, &ContextDesc::reference()).expect("device");
         // render-core picks Immediate (no vsync) for timing; a window people watch wants
         // vsync: ~600 uncapped fps tear on the desktop's monitors (render-core-0011).
-        let modes = surface.surface.get_capabilities(&gpu.adapter).present_modes;
+        let caps = surface.surface.get_capabilities(&gpu.adapter);
+        let modes = caps.present_modes;
         eprintln!("stw: present modes {modes:?}, asked {:?}", args.present);
         if modes.contains(&args.present) {
             surface.config.present_mode = args.present;
+        }
+        if args.record.is_some() {
+            assert!(caps.usages.contains(wgpu::TextureUsages::COPY_SRC), "--record: the swapchain cannot be copied");
+            surface.config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         // Fifo with 1 frame of latency: on the reference desktop (X11, four 60 Hz monitors)
         // latency 2 stalled `present` for 4 vsyncs on 23 of 852 frames, 1 on 3 of 681.
@@ -795,27 +885,31 @@ impl ApplicationHandler for App {
             "stw: {} ({:?}), surface {:?} {}x{} {:?}",
             gpu.adapter_info.name, gpu.adapter_info.backend, surface.config.format, surface.config.width, surface.config.height, surface.config.present_mode
         );
+        let rec = args.record.as_ref().map(|p| {
+            record::Recorder::new(p, surface.config.format, args.record_fps, args.record_width)
+        });
         let run = Run::new(&gpu, args, surface.config.format);
         el.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
-        self.state = Some(Windowed { window, gpu, surface, run, look: false });
+        self.state = Some(Windowed { window, gpu, surface, run, rec });
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
         let Some(s) = self.state.as_mut() else { return };
-        if let DeviceEvent::MouseMotion { delta } = event
-            && s.look
-        {
-            s.run.ctl.mouse.0 += delta.0;
-            s.run.ctl.mouse.1 += delta.1;
+        if s.run.script.is_some() {
+            return;
+        }
+        if let DeviceEvent::MouseMotion { delta } = event {
+            s.run.mouse_motion(delta.0, delta.1);
         }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(s) = self.state.as_mut() else { return };
+        let scripted = s.run.script.is_some();
         match event {
             WindowEvent::CloseRequested => {
-                s.run.finish(&s.gpu);
+                s.finish();
                 el.exit();
             }
             WindowEvent::Resized(sz) if sz.width > 0 && sz.height > 0 => {
@@ -823,18 +917,18 @@ impl ApplicationHandler for App {
                 s.surface.config.height = sz.height;
                 s.surface.surface.configure(&s.gpu.device, &s.surface.config);
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput { event, .. } if !scripted => {
                 if let PhysicalKey::Code(code) = event.physical_key
                     && !s.run.key(code, event.state == ElementState::Pressed)
                 {
-                    s.run.finish(&s.gpu);
+                    s.finish();
                     el.exit();
                 }
             }
-            WindowEvent::MouseInput { state, button: MouseButton::Right | MouseButton::Left, .. } => {
-                s.look = state == ElementState::Pressed;
+            WindowEvent::MouseInput { state, button: b @ (MouseButton::Right | MouseButton::Left), .. } if !scripted => {
+                s.run.mouse_button(b == MouseButton::Right, state == ElementState::Pressed);
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, .. } if !scripted => {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
                     MouseScrollDelta::PixelDelta(p) => (p.y / 40.0).round() as i32,
@@ -842,6 +936,11 @@ impl ApplicationHandler for App {
                 s.run.ctl.scroll += steps;
             }
             WindowEvent::RedrawRequested => {
+                if !s.run.replay() {
+                    s.finish();
+                    el.exit();
+                    return;
+                }
                 let ta = Instant::now();
                 let acquired = s.surface.surface.get_current_texture();
                 s.run.acquire_ms = ta.elapsed().as_secs_f64() * 1e3;
@@ -857,13 +956,16 @@ impl ApplicationHandler for App {
                 let view = frame.texture.create_view(&Default::default());
                 let (w, h) = (frame.texture.width(), frame.texture.height());
                 let go = s.run.frame(&s.gpu, (view, w, h));
+                if let Some(r) = s.rec.as_mut() {
+                    r.capture(&s.gpu, &frame.texture, s.run.t_last);
+                }
                 let tp = Instant::now();
                 s.gpu.queue.present(frame);
                 s.run.present_ms = tp.elapsed().as_secs_f64() * 1e3;
                 if go {
                     s.window.request_redraw();
                 } else {
-                    s.run.finish(&s.gpu);
+                    s.finish();
                     el.exit();
                 }
             }
@@ -873,6 +975,47 @@ impl ApplicationHandler for App {
 }
 
 // ------------------------------------------------------------------ headless
+
+/// Offscreen live replay (valley-view-0002, `--headless --input-script`): the window's
+/// code paths without a window. The script drives the interactive controller on the wall
+/// clock, streaming runs non-deterministic (trees apply background placements when ready),
+/// and the window's present is emulated: Fifo with one frame in flight, so each frame
+/// starts after the previous one's GPU work has finished and at the next vblank of a
+/// `--pace` Hz display (default 60). `--record` writes a screen recording (`record.rs`).
+fn headless_live(args: Args) {
+    let gpu = GpuContext::headless().expect("gpu");
+    eprintln!("stw: offscreen live replay on {} ({:?}), {} Hz present emulated", gpu.adapter_info.name, gpu.adapter_info.backend, args.pace_hz);
+    let (w, h) = args.size;
+    let fmt = wgpu::TextureFormat::Rgba8Unorm;
+    let target = glue::texture(&gpu, "app.offscreen", w, h, fmt, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+    let mut rec = args.record.as_ref().map(|p| record::Recorder::new(p, fmt, args.record_fps, args.record_width));
+    let tick = 1.0 / args.pace_hz;
+    let mut run = Run::new(&gpu, args, fmt);
+    let start = Instant::now();
+    loop {
+        if !run.replay() {
+            break;
+        }
+        let view = target.create_view(&Default::default());
+        if !run.frame(&gpu, (view, w, h)) {
+            break;
+        }
+        if let Some(r) = rec.as_mut() {
+            r.capture(&gpu, &target, run.t_last);
+        }
+        let tp = Instant::now();
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let t = start.elapsed().as_secs_f64();
+        let vblank = (t / tick).ceil() * tick;
+        std::thread::sleep(std::time::Duration::from_secs_f64((vblank - t).max(0.0)));
+        run.present_ms = tp.elapsed().as_secs_f64() * 1e3;
+    }
+    run.finish(&gpu);
+    if let Some(r) = rec.as_mut() {
+        r.finish(&gpu);
+        eprintln!("stw: recording closed ({} captures dropped: ring busy)", r.dropped);
+    }
+}
 
 /// Renders the path offscreen (no window); with `--record`, pipes frames to ffmpeg.
 /// Recording reads every frame back and blocks on it, so its timings are not valid.
@@ -1014,6 +1157,10 @@ fn headless(args: Args) {
 
 fn main() {
     let args = parse_args();
+    if args.headless && args.input_script.is_some() {
+        headless_live(args);
+        return;
+    }
     if args.headless {
         headless(args);
         return;
