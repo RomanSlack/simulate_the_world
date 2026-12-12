@@ -3,35 +3,38 @@
 Per level-18 cell (about 38 m) of the HLS June grid (terrain-0017, face 4, 1920 x 1920 cells):
 
   f      fraction of the cell that is bare rock (0 to 1)
-  mu     mean slope (degrees) of the cell's finest terrain samples
-  sigma  spread (standard deviation, degrees) of those slopes
+  mask   for cells on lidar (levels 23, 21) with 0 < f < 1: which of the cell's 16 x 16
+         sub-cells (2.4 m) are rock: the round(256 f) with the highest structure score q
   lith   lithology class of the cell centre (LITH below)
 
-f = bare x rock_given_bare:
-  bare             1 - fractional vegetation cover from June NDVI, FVC = (NDVI - NDVI_bare) /
-                   (NDVI_veg - NDVI_bare) clamped to [0, 1] (Gutman and Ignatov 1998), the end
-                   members the 1st and 99th NDVI percentiles of the land cells in the box
-  rock_given_bare  for bedrock units, the share of the cell's samples steeper than STEEP
-                   degrees plus half the share between GENTLE and STEEP (bare ground on gentle
-                   slopes is soil or dry grass, on steep slopes bedrock); unconsolidated units
-                   (alluvium, lake deposits, colluvium) carry UNCONS of that.
+f = min(bare, cliff share):
+  bare         1 - fractional vegetation cover from June NDVI, FVC = (NDVI - NDVI_bare) /
+               (NDVI_veg - NDVI_bare) clamped to [0, 1] (Gutman and Ignatov 1998), the end
+               members the 1st and 99th NDVI percentiles of the land cells in the box; times
+               UNCONS on unconsolidated units, 0 where there is no unit
+  cliff share  mean over the cell's finest height samples of smoothstep(Q_CLIFF - Q_RAMP,
+               Q_CLIFF + Q_RAMP, q), q = slope + CONV_W x convexity (degrees; convexity the
+               height over the mean of the four samples CURV_M away, as an angle): cliff bands
+               and ribs, not the 25 to 38 deg slopes (lead review of gallery 1052)
 
 Sources:
   NDVI   HLS v2.0 June median composite, $STW_DATA/derived/terrain/albedo/hls-june/composite.npz
          (terrain-0017, hls_fetch.py; NIR S30 B8A / L30 B05)
   slope  terrain height pages ($STW_TERRAIN_PAGES or derived/terrain/v4): level 23 (1.2 m, the
-         lidar of terrain-0018; the scale terrain draws within a few km) where present, else
-         21, 19, 18
+         lidar of terrain-0018) where present, else 21, 19, 18
   lith   USGS State Geologic Map Compilation, Utah (Horton et al. 2017, from Hintze et al. 2000,
          1:500,000), https://mrdata.usgs.gov/geology/state/shp/UT.zip into raw/geology/
-  albedo terrain's June albedo level 18 (derived/terrain/albedo/v3-june) for the per-lithology
-         rock end member: the median albedo of cells with f >= 0.6
+  albedo terrain's June albedo level 18 (derived/terrain/albedo/v4-june, topographically
+         corrected by terrain-0022) for the end members (see "end members" in main)
 
-Output $STW_DATA/derived/geology/rock/v1/:
+Output $STW_DATA/derived/geology/rock/v2/:
   R18.pages ... R12.pages  "STWRPG01", level, count, 64; directory of (face, pi, pj) u32; then per
-                           page 64 x 64 x 4 u8 (f x 255, mu x 255/90, sigma x 255/45, lith), rows j.
-                           Coarser levels: area means of f, mu, sigma (pooled), lith the mode.
-  index.json               levels, classes, end members, sources, metrics
+                           page 64 x 64 x 4 u8 (f x 255, page-local mask index u16 (0xFFFF none),
+                           lith | k code << 4 | rest class << 7; k is 1, code 3, since terrain corrects), rows j.
+                           Coarser levels: area means of f, lith the mode, no masks.
+  M18.masks                "STWRMK01", level, count; per page (face, pi, pj, n); then per page n
+                           masks of 8 u32 (bit y * 16 + x = sub-cell (x, y) is rock)
+  index.json               levels, masks, classes, end members, sources, metrics
   preview_l18.png          f over the box (diagnostic)
 
 Usage (pod): /workspace/venv-pipe/bin/python -I build_rock.py [--box lat0,lat1,lon0,lon1]
@@ -53,7 +56,7 @@ from build_pages import cell_latlon  # noqa: E402
 STW = Path(os.environ.get("STW_DATA", "/data/stw"))
 HLS = STW / "derived/terrain/albedo/hls-june"
 PAGES = Path(os.environ.get("STW_TERRAIN_PAGES", STW / "derived/terrain/v4"))
-ALBEDO = STW / "derived/terrain/albedo/v3-june"
+ALBEDO = STW / "derived/terrain/albedo/v4-june"  # terrain-0022: topographically corrected
 GEOL = STW / "raw/geology"
 OUT = STW / "derived/geology/rock/v2"
 PAGE = 64
@@ -67,7 +70,17 @@ CONV_W = 0.5
 CURV_M = 2.4
 K_MIN, K_MAX = 0.76, 1.96  # topographic correction factor range (4 bits, step 0.08, code 3 is k = 1 exactly)
 UNCONS = 0.2
+# conifer canopy end member (dense steep forest on bedrock) and the cliff share above which a
+# bedrock cell's rest is conifers on rock (rest class 1)
+CONIFER_NDVI, CONIFER_SLOPE, CLASS1_CLIFF = 0.75, 25.0, 0.2
 # purest rock cells for the end member
+LUM = np.array([0.2126, 0.7152, 0.0722])
+# Rock chroma (r, g, b; scaled to luminance later) from USGS splib07b convolved to Sentinel-2
+# B4, B3, B2 (Kokaly et al. 2017, doi:10.5066/F7RR1WDJ, ASCIIdata_splib07b_rsSentinel2.zip):
+# weathered quartzite as half grey foliose lichen (Lichen_Xanthoparmelia-1: 0.228, 0.223,
+# 0.188) and half iron-stained quartz (Goethite0.02+Quartz_GDS240: 0.654, 0.553, 0.380); for
+# scale, pure quartz HS32.4B is b/r 0.96, Ottawa sand 0.82, 2% hematite 0.40.
+LAB_CHROMA = {"quartzite-sandstone": [0.441, 0.388, 0.284]}
 PURE_F, PURE_NDVI, PURE_COS = 0.5, 0.3, 0.7
 
 # lithology classes (u8 ids); names are the contract (layers/geology/README.md)
@@ -139,6 +152,9 @@ def cell_metres(level, face, i, j):
     return float(dist(la0, lo0, la1, lo1)), float(dist(la0, lo0, la2, lo2))
 
 
+HEIGHT_LEVELS = {}
+
+
 def smoothstep(e0, e1, x):
     t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
     return t * t * (3 - 2 * t)
@@ -152,10 +168,11 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
     with share(q > t) = f, the spread of q, mean slope and gradient, and the source level.
     Convexity only where the samples resolve CURV_M (level 23 and 21); coarser levels slope only."""
     out = {k: np.zeros((nj, ni)) for k in ("f", "t", "sq", "mu", "cliff", "gxm", "gym")}
+    lidar_pages = []
     seen = np.zeros((nj, ni), bool)
     src = np.zeros((nj, ni), np.uint8)
     for L in (23, 21, 19, 18):
-        lev = HeightLevel(L)
+        lev = HEIGHT_LEVELS.setdefault(L, HeightLevel(L))
         if not lev.dir:
             continue
         r = 1 << (L - L_FIELD)  # samples per field cell along an axis
@@ -208,6 +225,8 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
                 fr = pos - lo
                 t = (1 - fr) * np.take_along_axis(qs, lo[:, None], -1)[:, 0] + fr * np.take_along_axis(qs, hi[:, None], -1)[:, 0]
                 t = np.where(f <= 0.0, qs[:, -1] + 1.0, t)
+                if r >= 8:
+                    lidar_pages.append((L, pi, pj))
                 out["f"][tj, ti] = f
                 out["t"][tj, ti] = t
                 out["sq"][tj, ti] = qb.std(-1)
@@ -220,7 +239,97 @@ def slope_stats(face, ci0, cj0, ni, nj, avail):
                 done += 1
         log(f"slope: level {L}: {done} pages, cells still empty {int((~seen).sum())}")
     out["src"] = src
+    out["lidar_pages"] = lidar_pages
     return out
+
+
+def sub_q16(q, r, cells):
+    """Rock score of a height page's samples at 16 x 16 per field cell: [cj][ci][y][x]."""
+    qc = q.reshape(cells, r, cells, r).transpose(0, 2, 1, 3)
+    if r == 32:
+        return qc.reshape(cells, cells, 16, 2, 16, 2).mean((3, 5))
+    if r == 16:
+        return qc
+    return qc.repeat(16 // r, 2).repeat(16 // r, 3)
+
+
+def page_q(h, dx, dy):
+    """Slope + CONV_W x convexity (deg) of a height page's 64 x 64 samples."""
+    b = (h.shape[0] - PAGE) // 2
+    gx = (h[b:b + PAGE, b + 1:b + PAGE + 1] - h[b:b + PAGE, b - 1:b + PAGE - 1]) / (2 * dx)
+    gy = (h[b + 1:b + PAGE + 1, b:b + PAGE] - h[b - 1:b + PAGE - 1, b:b + PAGE]) / (2 * dy)
+    s = np.degrees(np.arctan(np.hypot(gx, gy)))
+    st = int(round(CURV_M / dx))
+    if 1 <= st <= b:
+        c = h[b:b + PAGE, b:b + PAGE]
+        nb = 0.25 * (h[b:b + PAGE, b + st:b + PAGE + st] + h[b:b + PAGE, b - st:b + PAGE - st]
+                     + h[b + st:b + PAGE + st, b:b + PAGE] + h[b - st:b + PAGE - st, b:b + PAGE])
+        return s + CONV_W * np.degrees(np.arctan((c - nb) / (st * dx)))
+    return s
+
+
+def lidar_page_cells(face, ci0, cj0, ni, nj, lidar_pages):
+    """Per lidar height page (finest first): its 16 x 16 q per field cell and the box cells
+    (cj, ci) it covers that no finer page covered."""
+    seen = np.zeros((nj, ni), bool)
+    for (L, pi, pj) in sorted(set(lidar_pages), reverse=True):
+        h = HEIGHT_LEVELS[L].page((face, pi, pj))
+        r = 1 << (L - L_FIELD)
+        cells = PAGE // r
+        dx, dy = cell_metres(L, face, pi * PAGE + 32, pj * PAGE + 32)
+        q16 = sub_q16(page_q(h, dx, dy), r, cells)
+        fi0, fj0 = pi * cells - ci0, pj * cells - cj0
+        jj, ii = np.arange(cells) + fj0, np.arange(cells) + fi0
+        for a, cj in enumerate(jj):
+            if not 0 <= cj < nj:
+                continue
+            for bcol, ci in enumerate(ii):
+                if 0 <= ci < ni and not seen[cj, ci]:
+                    seen[cj, ci] = True
+                    yield cj, ci, q16[a, bcol]
+
+
+def cell_t16(face, ci0, cj0, ni, nj, f, lidar_pages):
+    """Each lidar cell's own threshold on its 16 x 16 q: between the n-th and (n+1)-th highest,
+    n = round(256 f) (above the max where n = 0, below the min where n = 256). NaN elsewhere."""
+    t16 = np.full((nj, ni), np.nan)
+    for cj, ci, q in lidar_page_cells(face, ci0, cj0, ni, nj, lidar_pages):
+        qs = -np.sort(-q.reshape(256))
+        n = int(np.rint(f[cj, ci] * 256))
+        t16[cj, ci] = qs[0] + 1.0 if n <= 0 else (qs[-1] - 1.0 if n >= 256 else 0.5 * (qs[n - 1] + qs[n]))
+    return t16
+
+
+def continuous_masks(face, ci0, cj0, ni, nj, t16, lidar_pages):
+    """Rock masks that continue across cells: sub-cell (x, y) is rock where its q exceeds the
+    cell thresholds t16 interpolated bilinearly between cell centres (a cell without lidar
+    uses its neighbour's). The cell's f becomes the mask's mean, so the mask is the fraction
+    (rule 4) and edges follow q contours through cell borders instead of stopping on them.
+    Returns (tj, ti, words) of cells with 0 < n < 256, and n per cell (-1 without a mask)."""
+    t = t16.copy()
+    for _ in range(2):  # fill cells without lidar from neighbours (edges of the lidar)
+        nan = np.isnan(t)
+        if not nan.any():
+            break
+        pad = np.pad(t, 1, mode="edge")
+        nb = np.stack([pad[:-2, 1:-1], pad[2:, 1:-1], pad[1:-1, :-2], pad[1:-1, 2:]])
+        t = np.where(nan, np.nanmean(np.where(np.isnan(nb), np.nan, nb), 0), t)
+    tp = np.pad(np.nan_to_num(t, nan=90.0), 1, mode="edge")
+    nmap = np.full((nj, ni), -1, np.int64)
+    out_tj, out_ti, out_w = [], [], []
+    u = (np.arange(16) + 0.5) / 16 - 0.5  # sub-cell centre relative to the cell centre
+    w0, wc, w1 = np.where(u < 0, -u, 0.0), 1 - np.abs(u), np.where(u > 0, u, 0.0)
+    for cj, ci, q in lidar_page_cells(face, ci0, cj0, ni, nj, lidar_pages):
+        win = tp[cj:cj + 3, ci:ci + 3]  # tp is padded by one cell
+        tv = w0[:, None] * win[0] + wc[:, None] * win[1] + w1[:, None] * win[2]  # [y][3]
+        tt = tv[:, 0:1] * w0[None, :] + tv[:, 1:2] * wc[None, :] + tv[:, 2:3] * w1[None, :]
+        bits = (q > tt).reshape(256)
+        n = int(bits.sum())
+        nmap[cj, ci] = n
+        if 0 < n < 256:
+            out_tj.append(cj); out_ti.append(ci)
+            out_w.append((bits.reshape(8, 32).astype(np.uint64) << np.arange(32, dtype=np.uint64)).sum(-1).astype(np.uint32))
+    return np.array(out_tj, int), np.array(out_ti, int), (np.array(out_w, np.uint32).reshape(-1, 8)), nmap
 
 
 # ---------------------------------------------------------------- geology
@@ -311,6 +420,20 @@ def write_level(level, face, ci, cj, data):
     return {"level": level, "file": name, "pages": len(keys), "bytes": 20 + 12 * len(keys) + len(payload)}
 
 
+def write_masks(level, page_masks):
+    """M18.masks: "STWRMK01", level, page count; per page (face, pi, pj, count); then per page
+    its masks, 8 u32 each (bit y*16+x of the cell's 16 x 16 sub-cells)."""
+    keys = sorted(page_masks)
+    name = f"M{level:02d}.masks"
+    with open(OUT / name, "wb") as fh:
+        fh.write(b"STWRMK01" + struct.pack("<II", level, len(keys)))
+        fh.write(b"".join(struct.pack("<IIII", *k, len(page_masks[k])) for k in keys))
+        for k in keys:
+            fh.write(np.ascontiguousarray(np.array(page_masks[k], np.uint32)).tobytes())
+    n = sum(len(v) for v in page_masks.values())
+    return {"level": level, "file": name, "pages": len(keys), "masks": n, "bytes": 16 + 16 * len(keys) + 32 * n}
+
+
 def downsample(f, mu, sd, lith):
     """Area means over 2 x 2 (cells of one level are equal-area enough within a page box: the
     quadratic projection's sibling area ratio is within 0.1% here); sigma pooled; lith mode."""
@@ -380,8 +503,10 @@ def main():
     bb, aa = np.polyfit(cos_i[fit], alb[..., 0][fit], 1)
     C = float(aa / bb)
     k_topo = np.clip((np.sin(el) + C) / (np.maximum(cos_i, 0.05) + C), K_MIN, K_MAX)
-    # interim (ADR 0025): k on quartzite only, until terrain-0022 publishes corrected albedo
-    k_topo = np.where(lith == 2, k_topo, 1.0)
+    # ADR 0025 decision 6: terrain-0022's v4-june albedo is topographically corrected (per
+    # community and band, SCS+C), so k is 1 everywhere (code 3); the fit above is diagnostic
+    # (it should find little cos i dependence left)
+    k_topo = np.ones_like(k_topo)
     kq = np.rint((k_topo - K_MIN) / (K_MAX - K_MIN) * 15)
     k_topo = K_MIN + kq * (K_MAX - K_MIN) / 15  # as stored
     log(f"topographic C {C:.3f} (red = {aa:.3f} + {bb:.3f} cos i); k p5/p50/p95 {np.percentile(k_topo[lith >= 2], [5, 50, 95]).round(2)}")
@@ -398,18 +523,69 @@ def main():
         pure = m & (f >= PURE_F) & (ndvi < PURE_NDVI) & (cos_i > PURE_COS)
         if m.sum() < 200 or pure.sum() < 20:
             continue
-        ar = np.median(alb[pure][:, :3] * k_topo[pure][:, None], 0)
+        ac = alb[pure][:, :3] * k_topo[pure][:, None]
+        ar_sat = np.median(ac, 0)
+        ar = ar_sat
+        if name in LAB_CHROMA:
+            # Low NDVI is not only rock: June's cured cheatgrass and soil read NDVI 0.15 to 0.25
+            # and tan (b/r about 0.5), so even the purest 30 m cliff cells are tan mixtures. The
+            # rock's chroma comes from lab spectra instead and its brightness from the
+            # brightest pure cells (95th percentile luminance), the least mixed.
+            y = ac @ LUM
+            ch = np.array(LAB_CHROMA[name])
+            ar = ch * np.percentile(y, 95) / (ch @ LUM)
         x = 1.0 - f[m]
         rest = [float(np.dot(x, alb[..., k][m] - f[m] * ar[k] / k_topo[m]) / np.dot(x, x)) for k in range(3)]
         ends[name] = {"rgb": [round(float(v), 4) for v in ar], "rest_rgb": [round(v, 4) for v in rest],
-                      "b_over_r": round(float(ar[2] / ar[0]), 3), "cells": int(m.sum()), "pure_cells": int(pure.sum())}
+                      "b_over_r": round(float(ar[2] / ar[0]), 3), "satellite_pure_median_rgb": [round(float(v), 4) for v in ar_sat], "cells": int(m.sum()), "pure_cells": int(pure.sum())}
     log("end members", ends)
 
+    # Rest class 1, stand on rock (lead 2026-12-12): on the cliff band the non-rock part is
+    # conifer crowns over rock, not ground. There June NDVI measures the trees, so the rock
+    # fraction comes from spectral mixture analysis with a shade end member (Adams, Smith &
+    # Gillespie 1993): rho = a A_r + b A_c + s 0 in rgb, least squares, and f = a / (a + b),
+    # the rock share of the sunlit part. Two-member red unmixing without shade gave 0.25 on
+    # the Olympus face, because the overpass sees tree shadows on the rock gaps (s 0.27
+    # there); those shadows are lighting, which the renderer makes itself.
+    con = (lith >= 2) & (ndvi > CONIFER_NDVI) & (mu > CONIFER_SLOPE) & np.isfinite(alb[..., 0]) & (alb[..., 3] > 0.99)
+    a_c = np.median(alb[con][:, :3], 0)
+    log(f"conifer canopy end member {a_c.round(4)} from {int(con.sum())} cells")
+    cls1 = (lith >= 2) & (src >= 21) & (st["cliff"] > CLASS1_CLIFF) & np.isfinite(alb[..., 0])
+    f_before = f.copy()
+    for c, name in enumerate(LITH):
+        if name not in ends:
+            continue
+        m = cls1 & (lith == c)
+        E = np.stack([np.array(ends[name]["rgb"]), a_c], 1)  # [rgb][rock, conifer]
+        rho = np.nan_to_num(alb[m][:, :3])
+        ab = np.clip(np.linalg.lstsq(E, rho.T, rcond=None)[0], 0.0, None)
+        f[m] = np.where(ab.sum(0) > 1e-3, np.clip(ab[0] / np.maximum(ab.sum(0), 1e-6), 0.0, 0.97), 0.0)
+    cls1 &= f > 0
+    land = lith > 0
+    log(f"class 1 cells {int(cls1.sum())}; their f {f_before[cls1].mean():.3f} -> {f[cls1].mean():.3f}")
+
+    log("masks")
+    t16 = cell_t16(face, ci0, cj0, ni, nj, f, st["lidar_pages"])
+    mtj, mti, mw, nmap = continuous_masks(face, ci0, cj0, ni, nj, t16, st["lidar_pages"])
+    f_cell = f.copy()
+    f = np.where(nmap >= 0, nmap / 256.0, f)
+    log(f"masks {len(mtj)}; f from masks vs cell quantiles: mean {f[land].mean():.4f} vs {f_cell[land].mean():.4f}, "
+        f"mean abs {np.abs(f - f_cell)[nmap >= 0].mean():.4f}")
+
     # pack level 18
-    q = np.stack([np.rint(f * 255), np.rint(np.clip(t_q, 0, 90) * 255 / 90), np.rint(np.clip(sq, 0, 45) * 255 / 45),
-                  lith.astype(np.float64) + 16 * kq], -1).astype(np.uint8)
+    # masks: per field page, in row order; the cell word carries the page-local mask index
+    midx = np.full((nj, ni), 0xFFFF, np.int64)
+    page_masks = {}
+    order = np.lexsort((mti, mtj, mti // PAGE, mtj // PAGE))
+    for k in order:
+        pk = (face, (ci0 + int(mti[k])) // PAGE, (cj0 + int(mtj[k])) // PAGE)
+        lst = page_masks.setdefault(pk, [])
+        midx[mtj[k], mti[k]] = len(lst)
+        lst.append(mw[k])
+    q = np.stack([np.rint(f * 255), midx & 255, midx >> 8, lith.astype(np.float64) + 16 * kq + 128 * cls1], -1).astype(np.uint8)
     levels = [write_level(L_FIELD, face, ci0, cj0, q)]
-    fl, mul, sdl, ll = f, t_q, sq, lith
+    mfile = write_masks(L_FIELD, page_masks)
+    fl, mul, sdl, ll = f, t_q, sq, lith  # (t, sigma_q pooled only for the diagnostics)
     # coarser levels carry k = 1: their albedo is mostly MODIS at 500 m, no slope resolved
     k1 = np.rint((1.0 - K_MIN) / (K_MAX - K_MIN) * 15)
     ci, cj = ci0, cj0
@@ -422,17 +598,20 @@ def main():
         nj2 = -(-(cj - pj0 + fl.shape[0]) // PAGE) * PAGE
         qq = np.zeros((nj2, ni2, 4), np.uint8)
         qq[cj - pj0:cj - pj0 + fl.shape[0], ci - pi0:ci - pi0 + fl.shape[1]] = np.stack(
-            [np.rint(fl * 255), np.rint(np.clip(mul, 0, 90) * 255 / 90), np.rint(np.clip(sdl, 0, 45) * 255 / 45),
+            [np.rint(fl * 255), np.full_like(fl, 255), np.full_like(fl, 255),
              ll.astype(np.float64) + 16 * k1], -1).astype(np.uint8)
         levels.append(write_level(L, face, pi0, pj0, qq))
     land = lith > 0
     idx = {
         "format": "stw-geology-rock/2",
         "page_cells": PAGE,
-        "sample": "cell; u8 x 4: rock fraction x 255, rock score threshold t x 255/90 (deg; share(q > t) = f), rock score std x 255/45 (deg), lithology id | topographic albedo factor code << 4 (k = k_min + code (k_max - k_min) / 15)",
+        "masks": mfile,
+        "sample": "cell; u8 x 4: rock fraction x 255, page-local rock mask index (u16 little-endian in bytes 1-2, 0xFFFF none; masks file: 16 x 16 bits per cell, bit y*16+x set where rock, the round(256 f) sub-cells of highest q), lithology id | topographic albedo factor code << 4 (k = k_min + code (k_max - k_min) / 15)",
         "topographic": {"k_min": K_MIN, "k_max": K_MAX, "C": round(C, 4), "fit": [round(float(aa), 4), round(float(bb), 4)],
                         "sun_overpass_el_az_deg": [63.0, 118.0]},
         "lithology": LITH,
+        "conifer_canopy_rgb": [round(float(v), 4) for v in a_c],
+        "class1_cells": int(cls1.sum()),
         "end_members": ends,
         "params": {"q_cliff_deg": Q_CLIFF, "q_ramp_deg": Q_RAMP, "conv_weight": CONV_W, "curv_m": CURV_M, "unconsolidated_factor": UNCONS,
                    "pure": [PURE_F, PURE_NDVI, PURE_COS],

@@ -15,7 +15,8 @@ Regions (per image, from CIELAB of the displayed pixels):
   terrain below the skyline, above the bottom 7% (houses in the photo)
   shade   terrain with linear luminance under half the terrain median
   rock    lit terrain, L* >= 50 and chroma <= 22 and a* > -4 (pale, unsaturated, not green)
-  forest  lit terrain, a* <= -6 (green), or L* < 40 with a* <= -2
+  green   lit terrain, a* <= -6 (green), or L* < 40 with a* <= -2 (green chroma, not tree
+          cover: bare grass scores as green too; tree cover is scored by hand on crops)
   other   the rest of lit terrain (tan grass, mixed)
 
 Usage:
@@ -68,9 +69,9 @@ def segment(rgb8):
     lit = terrain & ~shade
     C = np.hypot(a, b)
     rock = lit & (L >= 50) & (C <= 22) & (a > -4)
-    forest = lit & ~rock & ((a <= -6) | ((L < 40) & (a <= -2)))
-    other = lit & ~rock & ~forest
-    return dict(sky=sky, terrain=terrain, shade=shade, rock=rock, forest=forest, other=other), labi, Y, first
+    green = lit & ~rock & ((a <= -6) | ((L < 40) & (a <= -2)))
+    other = lit & ~rock & ~green
+    return dict(sky=sky, terrain=terrain, shade=shade, rock=rock, green=green, other=other), labi, Y, first
 
 
 def crop_ratio(Y, t):
@@ -110,7 +111,7 @@ def score(path):
         "relief_dog_1_2_4_8": relief(Y, t),
         "regions": {},
     }
-    for k in ("sky", "terrain", "shade", "rock", "forest", "other"):
+    for k in ("sky", "terrain", "shade", "rock", "green", "other"):
         m = seg[k]
         n = int(m.sum())
         r = {"fraction_of_terrain" if k != "sky" else "fraction_of_frame": float(n / (t.sum() if k != "sky" else m.size))}
@@ -140,7 +141,7 @@ def main():
     for n, p in zip(names, a.renders):
         s, seg = score(p)
         d = {}
-        for k in ("rock", "forest", "shade", "sky", "terrain"):
+        for k in ("rock", "green", "shade", "sky", "terrain"):
             if "lab_mean" in s["regions"][k] and "lab_mean" in photo["regions"][k]:
                 d[k] = round(de(s["regions"][k]["lab_mean"], photo["regions"][k]["lab_mean"]), 2)
         s["dE_vs_photo"] = d
@@ -159,14 +160,14 @@ def main():
         Path(a.out).write_text(txt)
     # compact table
     keys = ["photo"] + names
-    print(f"{'run':14s} {'p95/p5':>7s} {'crop3':>6s} {'dark':>6s} {'rock%':>6s} {'forest%':>7s} {'shade%':>6s}  rock Lab            forest Lab          shade Lab")
+    print(f"{'run':14s} {'p95/p5':>7s} {'crop3':>6s} {'dark':>6s} {'rock%':>6s} {'green%':>7s} {'shade%':>6s}  rock Lab            green Lab           shade Lab")
     for k in keys:
         s = res[k]
         r = s["regions"]
         f = lambda q: " ".join(f"{x:6.1f}" for x in r[q].get("lab_mean", [np.nan] * 3))
         print(
             f"{k:14s} {s['shading_p95_p5']:7.2f} {s['shading_p95_p5_crop3']:6.2f} {s['dark_fraction']:6.3f} {r['rock']['fraction_of_terrain'] * 100:6.1f} "
-            f"{r['forest']['fraction_of_terrain'] * 100:7.1f} {r['shade']['fraction_of_terrain'] * 100:6.1f}  {f('rock')}  {f('forest')}  {f('shade')}"
+            f"{r['green']['fraction_of_terrain'] * 100:7.1f} {r['shade']['fraction_of_terrain'] * 100:6.1f}  {f('rock')}  {f('green')}  {f('shade')}"
         )
 
 
@@ -175,7 +176,7 @@ def write_mask(seg, path):
     img = np.zeros((H, W, 3), np.uint8)
     img[seg["sky"]] = (90, 140, 230)
     img[seg["rock"]] = (225, 215, 195)
-    img[seg["forest"]] = (40, 120, 40)
+    img[seg["green"]] = (40, 120, 40)
     img[seg["other"]] = (170, 150, 90)
     img[seg["shade"]] = (25, 25, 60)
     Image.fromarray(img).resize((W // 2, H // 2)).save(path)

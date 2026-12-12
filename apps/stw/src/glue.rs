@@ -301,11 +301,11 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(tr) },
                     wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::TextureView(gr) },
                     wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::TextureView(fo) },
-                    wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(rk) },
                     wgpu::BindGroupEntry {
                         binding: 20,
                         resource: wgpu::BindingResource::TextureView(r.view(stw_lighting_gi::resources::LIGHT_SKY_VIS)),
                     },
+                    wgpu::BindGroupEntry { binding: 21, resource: wgpu::BindingResource::TextureView(rk) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

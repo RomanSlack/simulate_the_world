@@ -4,32 +4,25 @@
 //!
 //! - [`RockField`]: the rock exposure field built offline by `tools/build_rock.py` from
 //!   measured data (HLS June NDVI, terrain's finest slopes, the USGS geologic map of Utah):
-//!   per cube-sphere cell the rock fraction, the slope statistics the placement needs and the
-//!   lithology, plus per-lithology rock albedo end members.
-//! - [`Geology`]: the `geology.rock` pass, which places each cell's rock fraction on the
-//!   pixels of that cell (steep first, planet-fixed noise for the edges, prefiltered by the
-//!   pixel footprint) and publishes `geology.rock` for the resolve, materials and stands.
+//!   per cube-sphere cell the rock fraction and lithology, a 16 x 16 rock mask of the cell
+//!   (2.4 m sub-cells: the cliff bands and ribs of the 1.2 m lidar), plus per-lithology rock
+//!   albedo end members.
+//! - [`Geology`]: the `geology.rock` pass, which reads each pixel's rock cover from the mask,
+//!   prefiltered by the pixel footprint (box means of the mask, the cell fraction past one
+//!   cell), and publishes `geology.rock` for the resolve, materials and stands.
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use bytemuck::{Pod, Zeroable};
 use stw_core_coords::{CameraState, view_proj_rte_f64};
-use stw_procgen_core::LayerSeed;
-use stw_procgen_core::noise3::{LatticePoint3, gnoise3, octave_seed3, split_metres};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rock.spv"));
 
-pub const LAYER_ID: u16 = stw_procgen_core::layer_id("geology").unwrap();
-/// Generator version: changing the placement noise re-rolls where the rock sits.
-pub const GENERATOR_VERSION: u32 = 1;
-/// Same world as terrain (`stw_terrain::height::WORLD_SEED`, "STW_NP01").
-pub const WORLD_SEED: u64 = 0x5354_575f_4e50_3031;
-
 pub const ROCK_PASS: &str = "geology.rock";
 /// Rgba8Unorm: x rock cover of the pixel (0 to 1, footprint mean), y the cell's rock
-/// fraction, z (lithology id | topographic albedo code << 4) / 255 (see [`topo_factor`]),
+/// fraction, z (lithology id | topographic albedo code << 4 | rest class << 7) / 255 (see [`topo_factor`]),
 /// w 1 where the field has data.
 pub const ROCK: ResourceId = ResourceId::Shared("geology.rock");
 
@@ -39,21 +32,6 @@ pub const LITHOLOGY: [&str; 9] =
 
 const PAGE: usize = 64;
 const MAX_LEVEL: usize = 32;
-const MAX_OCT: usize = 12;
-/// Placement noise octaves (`gnoise3` w: cell 2^w lattice units of 2^-8 m): 0.5 m to 32 m (under the 38 m field cell).
-const W_FINE: u32 = 7;
-const W_COARSE: u32 = 13;
-/// Octave amplitude ~ cell^H.
-const NOISE_H: f32 = 0.3;
-/// Weight of the rock score anomaly z = (q - t) / max(sigma_q, 3 deg) in the placement score.
-pub const ROCK_WEIGHT: f32 = 1.0;
-/// Weight of the unit-variance noise residual (ledges, patches) in the placement score.
-pub const NOISE_WEIGHT: f32 = 0.35;
-/// Rock score q = slope + CONV_WEIGHT x convexity (degrees) at CURV_M (tools/build_rock.py).
-pub const CONV_WEIGHT: f32 = 0.5;
-pub const CURV_M: f32 = 2.4;
-const STREAM_PLACE: u32 = 0;
-
 /// One level of the field: dense page grid over one face.
 #[derive(Clone, Debug, Default)]
 pub struct Level {
@@ -70,9 +48,14 @@ pub struct Level {
 pub struct RockField {
     pub dir: PathBuf,
     pub levels: Vec<Option<Level>>,
-    /// 4096 words per page: f | t << 8 | sigma_q << 16 | (lith | k code << 4) << 24.
+    /// 4096 words per page: f | page-local mask index << 8 (0xFFFF none) | (lith | k code << 4 | rest class << 7) << 24.
     pub cells: Vec<u32>,
-    /// Per lithology: rock albedo end member (linear rgb), w 1 where measured.
+    /// Per page slot: first word of its masks in `masks` (`u32::MAX` none).
+    pub mask_base: Vec<u32>,
+    /// Rock masks, 8 words each: bit y * 16 + x is sub-cell (x, y) of the cell.
+    pub masks: Vec<u32>,
+    /// Per lithology: rock albedo end member (linear rgb), w 1 where measured. Slot 0 (lithology
+    /// "none", no rock) holds the conifer canopy end member of rest class 1.
     pub end_members: [[f32; 4]; 9],
 }
 
@@ -80,13 +63,13 @@ pub struct RockField {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CellValue {
     pub f: f32,
-    /// Rock score threshold (deg): share(q > t) over the cell's samples is f.
-    pub t_deg: f32,
-    /// Spread of the rock score q over the cell's samples (deg).
-    pub sigma_q_deg: f32,
+    /// Page-local rock mask index, if the cell has one (0 < f < 1 on lidar).
+    pub mask: Option<u16>,
     pub lith: u8,
     /// Topographic albedo factor: terrain's albedo here times k is the flat-equivalent albedo.
     pub k_topo: f32,
+    /// Rest class 1: the non-rock part is conifer crowns over rock ground (ADR 0025).
+    pub stand_on_rock: bool,
 }
 
 /// Range of the topographic albedo factor (4-bit code; `index.json` "topographic").
@@ -101,10 +84,10 @@ pub fn topo_factor(code: u8) -> f32 {
 pub fn decode(w: u32) -> CellValue {
     CellValue {
         f: (w & 255) as f32 / 255.0,
-        t_deg: ((w >> 8) & 255) as f32 * 90.0 / 255.0,
-        sigma_q_deg: ((w >> 16) & 255) as f32 * 45.0 / 255.0,
+        mask: Some(((w >> 8) & 0xFFFF) as u16).filter(|&m| m != 0xFFFF),
         lith: ((w >> 24) & 15) as u8,
-        k_topo: topo_factor((w >> 28) as u8),
+        k_topo: topo_factor(((w >> 28) & 7) as u8),
+        stand_on_rock: (w >> 31) & 1 == 1,
     }
 }
 
@@ -136,8 +119,16 @@ impl RockField {
                 }
             }
         }
+        // slot 0 (lithology "none" has no rock): the conifer canopy end member of rest class 1
+        if let Some(rgb) = idx["conifer_canopy_rgb"].as_array() {
+            let c: Vec<f32> = rgb.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
+            if c.len() == 3 {
+                end_members[0] = [c[0], c[1], c[2], 1.0];
+            }
+        }
         let mut levels: Vec<Option<Level>> = vec![None; MAX_LEVEL + 1];
         let mut cells = Vec::new();
+        let mut slot_of = std::collections::HashMap::new();
         for l in idx["levels"].as_array().ok_or("index.json: no levels")? {
             let file = l["file"].as_str().ok_or("level without file")?;
             let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
@@ -165,12 +156,36 @@ impl RockField {
             let base = (cells.len() / (PAGE * PAGE)) as u32;
             for (k, key) in keys.iter().enumerate() {
                 slots[((key[2] - pj0) * npi + (key[1] - pi0)) as usize] = base + k as u32;
+                slot_of.insert((level, key[0], key[1], key[2]), base + k as u32);
             }
             let payload = &bytes[20 + 12 * n..];
             cells.extend(payload.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
             levels[level] = Some(Level { face, pi0, pj0, npi, npj, slots });
         }
-        Ok(RockField { dir: dir.to_path_buf(), levels, cells, end_members })
+        let mut mask_base = vec![u32::MAX; cells.len() / (PAGE * PAGE)];
+        let mut masks = Vec::new();
+        if let Some(file) = idx["masks"]["file"].as_str() {
+            let bytes = std::fs::read(dir.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            if bytes.len() < 16 || &bytes[..8] != b"STWRMK01" {
+                return Err(format!("{file}: bad header"));
+            }
+            let u = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
+            let (level, n) = (u(8) as usize, u(12) as usize);
+            let mut off = 16 + 16 * n;
+            for k in 0..n {
+                let e = 16 + 16 * k;
+                let (face, pi, pj, count) = (u(e), u(e + 4), u(e + 8), u(e + 12) as usize);
+                if off + count * 32 > bytes.len() {
+                    return Err(format!("{file}: bad size"));
+                }
+                if let Some(&slot) = slot_of.get(&(level, face, pi, pj)) {
+                    mask_base[slot as usize] = masks.len() as u32;
+                    masks.extend(bytes[off..off + count * 32].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+                }
+                off += count * 32;
+            }
+        }
+        Ok(RockField { dir: dir.to_path_buf(), levels, cells, mask_base, masks, end_members })
     }
 
     /// The word of cell (ci, cj) at `level` on `face`, if present.
@@ -204,44 +219,13 @@ impl RockField {
     }
 }
 
-/// Standard normal CDF (twin of `phi` in rock.slang).
-pub fn phi(x: f32) -> f32 {
-    let z = x.abs() * std::f32::consts::FRAC_1_SQRT_2;
-    let t = 1.0 / (1.0 + 0.327_591_1 * z);
-    let y = 1.0 - (((((1.061_405_4 * t - 1.453_152) * t) + 1.421_413_7) * t - 0.284_496_74) * t + 0.254_829_6) * t * (-z * z).exp();
-    if x >= 0.0 { 0.5 + 0.5 * y } else { 0.5 - 0.5 * y }
-}
-
-/// Standard deviation of one `gnoise3` octave's value (sampled once).
-pub fn noise_std() -> f32 {
-    let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
-    let s = octave_seed3(&ls, 8, 99);
-    let (mut v1, mut v2) = (0.0f64, 0.0f64);
-    let n = 16_384u32;
-    for i in 0..n {
-        let h = stw_procgen_core::pcg4d([i, 0x2545_f491, 3, 17]);
-        let p = LatticePoint3 { p: [(h[0] >> 8) as i32, (h[1] >> 8) as i32, (h[2] >> 8) as i32], sub: [0.5, 0.25, 0.75] };
-        let x = gnoise3(&p, 8, &s).v as f64;
-        v1 += x;
-        v2 += x * x;
-    }
-    let n = n as f64;
-    (v2 / n - (v1 / n).powi(2)).sqrt() as f32
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct RockFrame {
     inv_view_proj: [[f32; 4]; 4],
-    cam: [i32; 4],
-    cam_sub: [f32; 4],
+    /// xyz camera ECEF (f32, for the cell lookup), w radians per pixel
     cam_ecef: [f32; 4],
     dims: [u32; 4],
-    params: [f32; 4],
-    curv: [f32; 4],
-    amp: [[f32; 4]; MAX_OCT],
-    seed: [[u32; 4]; MAX_OCT],
-    off: [[u32; 4]; MAX_OCT],
 }
 
 struct Shared {
@@ -250,6 +234,8 @@ struct Shared {
     tables: wgpu::Buffer,
     slots: wgpu::Buffer,
     cells: wgpu::Buffer,
+    mask_base: wgpu::Buffer,
+    masks: wgpu::Buffer,
     width: u32,
     height: u32,
 }
@@ -257,7 +243,6 @@ struct Shared {
 /// The `geology.rock` pass.
 pub struct Geology {
     shared: Rc<Shared>,
-    octaves: Vec<([f32; 4], [u32; 4], [u32; 4])>,
     pub end_members: [[f32; 4]; 9],
     /// Debug: cover = the cell fraction (no placement).
     pub flat: bool,
@@ -283,13 +268,18 @@ impl Geology {
             cache: None,
         });
         let (t, s) = field.gpu_tables();
-        let cells: &[u32] = if field.cells.is_empty() { &[0u32; 4] } else { &field.cells };
+        let nonempty = |v: &[u32]| -> Vec<u32> { if v.is_empty() { vec![u32::MAX; 4] } else { v.to_vec() } };
+        let cells = nonempty(&field.cells);
+        let mask_base = nonempty(&field.mask_base);
+        let masks = nonempty(&field.masks);
         let shared = Rc::new(Shared {
             pipe,
             frame: buffer_init(gpu, "geology.frame", &[0u8; std::mem::size_of::<RockFrame>()], B::UNIFORM),
             tables: buffer_init(gpu, "geology.rock_tables", bytemuck::cast_slice(&t), B::STORAGE),
             slots: buffer_init(gpu, "geology.rock_slots", bytemuck::cast_slice(&s), B::STORAGE),
-            cells: buffer_init(gpu, "geology.rock_cells", bytemuck::cast_slice(cells), B::STORAGE),
+            cells: buffer_init(gpu, "geology.rock_cells", bytemuck::cast_slice(&cells), B::STORAGE),
+            mask_base: buffer_init(gpu, "geology.rock_mask_base", bytemuck::cast_slice(&mask_base), B::STORAGE),
+            masks: buffer_init(gpu, "geology.rock_masks", bytemuck::cast_slice(&masks), B::STORAGE),
             width,
             height,
         });
@@ -308,40 +298,17 @@ impl Geology {
             }),
         );
         graph.add_pass(Box::new(RockPass { shared: shared.clone(), bind: None }));
-        let ls = LayerSeed::new(WORLD_SEED, LAYER_ID, GENERATOR_VERSION, 3);
-        let sd = noise_std();
-        let ws: Vec<u32> = (W_FINE..=W_COARSE).rev().collect();
-        let raw: Vec<f32> = ws.iter().map(|&w| ((1u64 << w) as f32 / 256.0).powf(NOISE_H)).collect();
-        let norm = raw.iter().map(|a| a * a).sum::<f32>().sqrt();
-        let octaves = ws
-            .iter()
-            .zip(&raw)
-            .map(|(&w, a)| {
-                let os = octave_seed3(&ls, w, STREAM_PLACE);
-                ([a / norm / sd, (1u64 << w) as f32 / 256.0, (a / norm) * (a / norm), 0.0], [os.s[0], os.s[1], os.s[2], w], [os.off.0[0], os.off.0[1], os.off.0[2], 0])
-            })
-            .collect();
-        Geology { shared, octaves, end_members: field.end_members, flat: false }
+        Geology { shared, end_members: field.end_members, flat: false }
     }
 
     /// Writes this frame's inputs. Call before `run_frame`.
     pub fn set_frame(&self, gpu: &GpuContext, cam: &CameraState) {
         let vp = view_proj_rte_f64(cam);
-        let (ip, sub) = split_metres(cam.pos.to_array());
         let pix = 2.0 * (cam.fov_y * 0.5).tan() / cam.viewport.y as f64;
         let mut f = RockFrame::zeroed();
         f.inv_view_proj = vp.inverse().as_mat4().to_cols_array_2d();
-        f.cam = [ip[0], ip[1], ip[2], self.octaves.len() as i32];
-        f.cam_sub = [sub[0] as f32, sub[1] as f32, sub[2] as f32, pix as f32];
-        f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, 0.0];
+        f.cam_ecef = [cam.pos.x as f32, cam.pos.y as f32, cam.pos.z as f32, pix as f32];
         f.dims = [self.shared.width, self.shared.height, self.flat as u32, 0];
-        f.params = [ROCK_WEIGHT, 3.0, 0.02, NOISE_WEIGHT];
-        f.curv = [CONV_WEIGHT, CURV_M, 0.0, 0.0];
-        for (k, o) in self.octaves.iter().enumerate() {
-            f.amp[k] = o.0;
-            f.seed[k] = o.1;
-            f.off[k] = o.2;
-        }
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&f));
     }
 }
@@ -374,6 +341,8 @@ impl Pass for RockPass {
                     b(2, &sh.tables),
                     b(3, &sh.slots),
                     b(4, &sh.cells),
+                    b(6, &sh.mask_base),
+                    b(7, &sh.masks),
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(ROCK)) },
                 ],
             });
@@ -391,18 +360,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn phi_is_the_normal_cdf() {
-        assert!((phi(0.0) - 0.5).abs() < 1e-6);
-        assert!((phi(1.0) - 0.841_344_7).abs() < 1e-5);
-        assert!((phi(-1.959_964) - 0.025).abs() < 1e-5);
-    }
-
-    #[test]
     fn decode_round_trip() {
-        let c = decode(255 | (128 << 8) | (64 << 16) | (2 << 24));
+        let c = decode(255 | (0x0102 << 8) | (2 << 24));
         assert_eq!(c.f, 1.0);
-        assert!((c.t_deg - 45.18).abs() < 0.01);
+        assert_eq!(c.mask, Some(0x0102));
+        assert_eq!(decode(0xFFFF << 8).mask, None);
         assert_eq!(c.lith, 2);
+        assert!(!c.stand_on_rock);
+        let c1 = decode((2 | 3 << 4 | 1 << 7) << 24);
+        assert!(c1.stand_on_rock);
+        assert_eq!(c1.lith, 2);
+        assert!((c1.k_topo - 1.0).abs() < 1e-6);
     }
 
     /// The built field (if present): Mount Olympus's west face is quartzite with rock.
