@@ -2,14 +2,14 @@
 
 **Status:** Proposed
 **Date:** 2026-12-11
-**Affects:** geology (new, M0 to M1), app resolve, trees-conifer (stand), materials, terrain (albedo)
+**Affects:** geology (new, M0 to M1), app resolve, trees-conifer (stand), materials, terrain (albedo; terrain-0022 signs off on decision 6)
 
 ## Context
 
 Mount Olympus in vv014 is pale quartzite on everything steep; the engine draws it as tan grass because nothing says where bare rock is (owner, 2026-12-11: "the rock areas need to be way more white, rock-like"). geology-0001 builds a rock exposure field from measured data (layers/geology/README.md):
 
-- per level-18 cell (about 38 m): rock fraction f from June HLS NDVI (bare fraction) times the share of the cell's 1.2 m lidar slopes that are steep, zero on unconsolidated units of the USGS geologic map of Utah; the cell's slope mean and spread; the lithology; a topographic albedo factor k;
-- per lithology, a rock albedo end member A_r from linear unmixing of terrain's 30 m albedo against f.
+- per level-18 cell (about 38 m): rock fraction f = min(bare fraction from June HLS NDVI, cliff share of the cell's 1.2 m lidar samples), where the cliff share comes from a structure score q = slope + 0.5 x convexity (cliff bands and ribs over 45 to 50 deg, not the 25 to 38 deg slopes); a fifth of that on unconsolidated units of the USGS geologic map of Utah; the threshold t of q with share(q > t) = f and the spread of q; the lithology; an interim topographic albedo factor k (quartzite only);
+- per lithology, a rock albedo end member A_r from the purest rock cells (high f, low NDVI, sunlit, k-corrected), the rest by least squares.
 
 Three consumers need the same answer per pixel: the resolve (terrain's albedo split into rock and the rest), the conifer stand (no trees on rock pixels, the cell's tree cover kept), and materials (a rock material where it is rock). If each derived rock from slope on its own, they would disagree (the stand's 42 to 55 deg cutoff already disagrees with the field). forest1 proposed a transient screen texture written before the stand (relayed by the lead, 2026-12-11); this ADR settles it.
 
@@ -18,19 +18,20 @@ The measured fact that shapes the contract: terrain's albedo pages are reflectan
 ## Decision
 
 1. **`geology.rock`**, a transient Rgba8Unorm texture on the `vis.depth` pixel grid, written by the pass `geology.rock` (compute, reads only `vis.depth`), before the resolve and the stand:
-   - x: e, the rock cover of the pixel's footprint (0 to 1), prefiltered by footprint (ADR 0010): the placement's omitted noise variance turns the step into a footprint mean, and the slope term fades out past 2 to 8 m footprint;
+   - x: e, the rock cover of the pixel's footprint (0 to 1): rock where the pixel's structure score q (slope and convexity from the depth buffer) exceeds the cell's t, with a small noise residual; prefiltered by footprint (ADR 0010): the omitted noise variance turns the step into a footprint mean, and past 2 to 8 m footprint e fades to f;
    - y: f, the cell's rock fraction (bilinear between cell centres);
-   - z: (lithology id | k code << 4) / 255; lithology ids are `stw_geology::LITHOLOGY`; k = 0.8 + code x 1.2 / 15 (`stw_geology::topo_factor`);
+   - z: (lithology id | k code << 4) / 255; lithology ids are `stw_geology::LITHOLOGY`; k = 0.76 + code x 0.08 (`stw_geology::topo_factor`; code 3 is k = 1);
    - w: 1 where the field has data, 0 elsewhere (no rock, every consumer behaves as before).
-   The cell mean of e is f for a Gaussian placement score (unit test) and within 0.05 of f on the lidar's own slope distribution (`tools/cov_twin.py`); screen space sees more rock than area on faces turned to the camera, which is correct for steep-first placement.
+   The cell mean of e is f where the drawn geometry resolves the lidar (t is the exact quantile of q over the cell's samples); renders check it (`tools/rock_cov.py`).
 2. **A_r per lithology as a uniform**: `stw_geology::Geology::end_members` ([[f32; 4]; 9], linear rgb, w 1 where measured). Consumers copy it into their own uniforms. A transient channel would cost bandwidth for a value that is constant per lithology.
-3. **The unmixing rule**, the same in every consumer: with rho the pixel's terrain albedo and rho_k = k rho its flat-equivalent,
-   - f_eff = min(f, 0.97, the largest f that keeps the rest at 15% of rho_k in every channel), e_eff = e f_eff / f;
-   - rock pixels A_r, the rest a_rest = (rho_k - f_eff A_r) / (1 - f_eff);
-   - the cell mean is rho_k (rule 4 against the flat-equivalent albedo).
-4. **Stand**: weight (1 - e_eff) w / (1 - f_eff) (capped at 1), so trees leave rock pixels and the cell's tree cover moves onto the rest; the stand's slope cutoff goes. The resolve applies this as an interim (`app.slang`) until the stand reads `geology.rock` itself (trees-conifer, same day as acceptance).
+3. **The unmixing rule** is one Slang function, `rock_unmix(rk, rho, ends)` in `layers/geology/shaders/rock_unmix.slang`, included by every consumer (the resolve, the stand), so they cannot drift (forest1's review). With rho the pixel's terrain albedo as measured:
+   - rho = f A_r / k + (1 - f) a_rest: k corrects only the rock part (canopies are not Lambertian; terrain-0022 corrects them per community);
+   - f_eff = min(f, 0.97, the largest f that keeps rho - f A_r / k at 15% of rho in every channel), e_eff = e f_eff / f;
+   - a_rest = (rho - f_eff A_r / k) / (1 - f_eff);
+   - f = 0, no field data (w = 0) or no end member: not valid, e = f = 0, a_rest = rho.
+4. **Composite** (forest1's review): the pixel is split, never lerped over the mixed albedo (that would count rock as e squared under a stand). The resolve draws e_eff T_rock + (1 - e_eff) lerp(T_rest, S, w), with T_rock and T_rest terrain's shading at A_r and a_rest. The stand reads `geology.rock`, unmixes its own ground albedo as a_rest, and writes w as its share of the non-rock part; neither side divides. Its slope cutoff goes where the field is valid and stays as the fallback outside the field. Until the stand does this, the resolve's interim moves the stand's whole-cell cover onto the rest, w / (1 - f_eff) capped at 1 (labelled interim in `app.slang`).
 5. **Materials** selects its rock material by e and lithology (next geology-0001 step; the material function lives in materials, ADR 0018).
-6. **Terrain**: the topographic correction belongs to the albedo pages. Until terrain applies it, geology carries k in the field and the resolve applies it; when terrain's pages are corrected, k becomes 1 and this field drops it (format version bump).
+6. **k is interim.** The topographic correction belongs to terrain's albedo pages (terrain-0022: per band and per community, SCS+C). Until those pages are corrected, geology carries k in the field for quartzite only (k = 1 elsewhere) and it ships behind `--rock`; once terrain publishes corrected albedo, k is removed (code 3, k = 1, and a field format bump).
 
 ## Alternatives considered
 

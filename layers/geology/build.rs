@@ -33,7 +33,8 @@ fn main() {
     entries.sort();
     for src in entries {
         let name = src.file_name().unwrap().to_string_lossy().to_string();
-        if !name.ends_with(".slang") {
+        // modules without entry points (rock_unmix.slang) are included by consumers, not compiled
+        if !name.ends_with(".slang") || !std::fs::read_to_string(&src).unwrap().contains("[shader(") {
             continue;
         }
         let spv = out.join(name.replace(".slang", ".spv"));
