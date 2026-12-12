@@ -2,10 +2,10 @@
 id: grass-0005
 layer: grass
 title: "Near-black specks on blades with TAA off; STW_GRASS_AA=1 draws wider, different blades"
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: claude-agent-rock1
+branch: grass/0005-taa-off-specks
+claimed_at: 2026-12-12
 depends: []
 metric: near-black pixel count on the summer near grass still with --taa off (bench/snow/grass_dots.sh), and blade width vs the species table with STW_GRASS_AA=1
 ---
