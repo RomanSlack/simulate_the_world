@@ -100,5 +100,41 @@ def main(outdir):
     plt.close(fig)
 
 
+def figure_v2(outdir, windows=(("Big Cottonwood lower canyon", 435300.0, 437300.0, 4496300.0, 4497900.0),
+                               ("Little Cottonwood mouth and Bells Canyon", 431000.0, 434000.0, 4489200.0, 4491600.0))):
+    """v1 (10 m D8) vs v2 (lidar-snapped) centrelines on the 1 m hillshade (evaluation chart)."""
+    import geopandas as gpd
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    sys.path.insert(0, os.path.dirname(__file__))
+    import snap_lidar as sl
+    v1 = gpd.read_file(os.path.join(OUT, "reaches.gpkg"), layer="reaches")
+    v1 = v1[v1.wet_june]
+    v2 = gpd.read_file(os.path.join(OUT, "v2", "centrelines_v2.gpkg"), layer="centrelines")
+    lid = sl.Lidar(sl.FIT)
+    fig, axs = plt.subplots(1, len(windows), figsize=(7.5 * len(windows), 7), dpi=110)
+    for ax, (name, x0, x1, y0, y1) in zip(np.atleast_1d(axs), windows):
+        z, _, _ = lid.read(x0, y0, x1, y1)
+        z = np.where(np.isfinite(z), z, np.nanmean(z))
+        ax.imshow(hillshade(z, 1.0), cmap="gray", extent=(x0, x1, y0, y1))
+        for l in v1.cx[x0:x1, y0:y1].geometry:
+            ax.plot(*l.xy, color="#ff4040", lw=1.2, label="v1: 10 m D8")
+        for l in v2.cx[x0:x1, y0:y1].geometry:
+            xy = np.asarray(l.coords)
+            ax.plot(xy[:, 0], xy[:, 1], color="#20c0ff", lw=1.4, label="v2: snapped to 1 m lidar")
+        h, lab = ax.get_legend_handles_labels()
+        u = dict(zip(lab, h))
+        ax.legend(u.values(), u.keys(), loc="lower left", fontsize=8)
+        ax.set_xlim(x0, x1); ax.set_ylim(y0, y1); ax.set_title(name, fontsize=9)
+    fig.suptitle("water-rivers-0003 (evaluation chart): wet centrelines before and after lidar snapping", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(os.path.join(outdir, "v2_snap.jpg"), pil_kwargs={"quality": 85})
+    plt.close(fig)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if len(sys.argv) > 2 and sys.argv[2] == "v2":
+        figure_v2(sys.argv[1])
+    else:
+        main(sys.argv[1])
