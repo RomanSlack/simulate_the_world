@@ -663,7 +663,7 @@ GrassTargets blade_fs(BladeOut i)
 {
     // ADR 0038: under snow only what stands above its surface shows (culms and seed heads
     // of the taller bunchgrasses through 30 cm; the leaves of short ones are buried).
-    if (i.hab < fr.snow.x)
+    if (fr.snow.x > 0.0 && i.hab < fr.snow.x)
         discard;
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
