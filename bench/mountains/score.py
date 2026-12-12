@@ -218,6 +218,8 @@ def main():
     print(f"  view aod550 (render.sh passes --aod): {res['aod550'] if res['aod550'] is not None else 'none, engine default'}")
     if res["colour_note"]:
         print(f"  colour note: {res['colour_note']}")
+    for k, why in V.get("low_confidence", {}).items():
+        print(f"  low confidence {k}: {why}")
     # headline: luminance levels at matched exposure (ADR 0035 amendment 1); the as-rendered ratio stays
     # beside it so a wrong engine sky (the band's assumption) cannot hide
     e = res["exposure_sky_ratio"] or 1.0
@@ -227,8 +229,9 @@ def main():
     for k in keys:
         p, r, q = res["photo"][k], res["render"][k], res["photo_as_shot"][k]
         ee = e if k in ("Y_p5", "Y_p50", "Y_p95") else 1.0
+        low = "  low confidence (views.json low_confidence)" if k in V.get("low_confidence", {}) else ""
         print(f"  {k:16s} {p:9.4f} {r:9.4f} {r / p / ee if p else float('nan'):7.2f} {r / p if p else float('nan'):8.2f} "
-              f"{q:9.4f} {r / q / ee if q else float('nan'):7.2f}")
+              f"{q:9.4f} {r / q / ee if q else float('nan'):7.2f}{low}")
     print("  structure corr (band-pass, same pixels):", res["structure_corr"])
     for hp, hr in zip(res["photo"]["haze"], res["render"]["haze"]):
         if hp and hr:

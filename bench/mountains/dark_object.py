@@ -44,8 +44,8 @@ yp = score.srgb_to_lin(ph) @ LUM
 ypc = ndimage.grey_closing(yp, size=(9, 9))
 yr = score.srgb_to_lin(load(beauty)) @ LUM
 yd = score.srgb_to_lin(load(dbg12)) @ LUM
-# any debug-11 class colour is a stand pixel, black in debug 12 (path <= beauty drops the few that are not)
-stand = (load(dbg11).max(-1) > 140) & M
+# stand pixels are black in debug 12 (path <= beauty drops the few that are not)
+stand = (np.abs(load(dbg11) - load(beauty)).max(-1) > 40) & M  # debug 11 recoloured it (non-stand pixels keep the beauty colour)
 sp, sr = np.median(yp[band]), np.median(yr[band])
 print(f"{view}: sky band Y photo {sp:.4f}, render {sr:.4f}; all values below over the band")
 km = dist / 1000
