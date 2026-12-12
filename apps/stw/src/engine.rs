@@ -394,7 +394,7 @@ pub struct Engine {
     /// trees-broadleaf-0001 broadleaf trees when `--trees`.
     pub trees: Option<TreesBroadleaf>,
     /// grass-0002 valley-floor grass when `--grass`, and its wind clock (s).
-    grass: Option<stw_grass::Grass>,
+    pub grass: Option<stw_grass::Grass>,
     grass_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,

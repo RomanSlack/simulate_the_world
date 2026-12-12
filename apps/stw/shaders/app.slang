@@ -57,7 +57,7 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
     return true;
 }
 [[vk::binding(13, 0)]] Texture2D<float4> trees_surface; // trees_broadleaf.surface: shade, 1 + direct share (0: none)
-[[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: blade shade, 1 + direct share; canopy: a = coverage < 1
+[[vk::binding(14, 0)]] Texture2D<float4> grass_surface; // grass.surface: r blade coverage, g r x direct share, a canopy coverage
 [[vk::binding(15, 0)]] Texture2D<float4> stand_surface; // trees_conifer.stand: stand radiance (terrain shade units, sun_vis applied), weight
 
 [shader("fragment")]
@@ -85,25 +85,17 @@ float4 resolve_fs(VsOut i) : SV_Target0
             return float4(tr.rgb * (1.0 - (tr.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
         }
     }
-    // grass-0002: a blade is shaded by grass itself (like a tree); the canopy covers a
-    // fraction of a ground pixel, and ground detail applies only to the rest.
-    float grass_cov = 0.0;
-    if (rp.trees.y > 0.5)
-    {
-        float4 gs = grass_surface.Load(int3(px, 0));
-        if (gs.a >= 1.0)
-        {
-            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-            return float4(gs.rgb * (1.0 - (gs.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
-        }
-        grass_cov = gs.a;
-    }
+    // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
+    // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
+    // applies only to the rest.
+    float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    float grass_cov = gb.a;
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
     if (rp.snow.x > 0.5)
     {
         // snow-ice-0001: cover over terrain's shade, same units; light.sun_vis below applies to both.
         float4 sn = snow_surface.Load(int3(px, 0));
-        c = c * (1.0 - sn.a) + sn.rgb;
+        c = c * (1.0 - sn.a * (1.0 - gb.r)) + sn.rgb * (1.0 - gb.r);
     }
     float3 f = float3(1.0, 1.0, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
@@ -161,6 +153,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float v = saturate(sun_vis.Load(int3(px, 0)));
         float3 den = s + k;
         f = select(den > 1e-6, (s * v + k) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+    }
+    if (gb.r > 0.0)
+    {
+        float vb = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+        float share = saturate(gb.g / gb.r);
+        f = lerp(f, float3(1.0, 1.0, 1.0) * (1.0 - share * (1.0 - vb)), saturate(gb.r));
     }
     float3 outc = c * f;
     if (rp.trees.z > 0.5)

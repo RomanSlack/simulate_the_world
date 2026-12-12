@@ -386,6 +386,9 @@ impl Run {
             // deterministic fixed-frame apply).
             t.set_deterministic(!args.live());
         }
+        if let Some(g) = &engine.grass {
+            g.set_deterministic(args.headless); // same rule as trees
+        }
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
         }
@@ -1047,11 +1050,13 @@ fn headless(args: Args) {
     let record = args.record.clone();
     let fps = args.record_fps;
     let mut run = Run::new(&gpu, args, fmt);
+    // STW_RECORD_CRF=0: lossless luma for temporal measurements (grass flicker metric)
+    let crf = std::env::var("STW_RECORD_CRF").unwrap_or_else(|_| "23".into());
     let mut ff = record.map(|out| {
         std::process::Command::new("nice")
             .args(["-n", "19", "ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"])
             .arg(format!("{w}x{h}"))
-            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "4"])
+            .args(["-r", &fps.to_string(), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", &crf, "-pix_fmt", "yuv420p", "-threads", "4"])
             .arg(out)
             .stdin(std::process::Stdio::piped())
             .spawn()

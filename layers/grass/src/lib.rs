@@ -14,9 +14,9 @@
 //! surface the app's material-resolve placeholder reads) and `grass.draw` writes
 //! `vis.depth`, so lighting, aerial perspective and exposure see the grass. They also write
 //! [`GRASS_SURFACE`] (Rgba16Float, cleared each frame), the contract with the material
-//! resolve: where a blade was drawn rgb = its shade (terrain's units) and a = 1 + the direct
-//! sun's share of it (light.sun_vis scales that share), the same convention as
-//! `trees_broadleaf.surface`; where only the canopy was drawn a = its coverage in [0, 1).
+//! resolve: r = blade coverage of the pixel (blades are coverage-blended: analytic edge and
+//! thin-line coverage, v12), g = r times the direct sun's share of the blade shade
+//! (light.sun_vis scales that share), a = canopy coverage of the ground in [0, 1].
 //! Ground detail (terrain-micro, materials) belongs to the ground, so the resolve must not
 //! apply it to blade pixels and must scale it down by the canopy coverage.
 //!
@@ -27,7 +27,7 @@ pub mod species;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 
 use glam::{DMat3, DVec2, DVec3};
 use rayon::prelude::*;
@@ -154,7 +154,7 @@ struct Anchor {
 
 struct Shared {
     terrain: Arc<Terrain>,
-    field: Option<CommunityField>,
+    field: Arc<Option<CommunityField>>,
     opts: GrassOpts,
     frame_buf: wgpu::Buffer,
     heights: wgpu::Texture,
@@ -165,19 +165,52 @@ struct Shared {
     norm_at: Option<(u8, i64, i64)>,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
+    /// Measurement knobs: STW_GRASS_AA=0 draws blades as v11 did (no footprint prefilter,
+    /// for before/after flicker runs); STW_GRASS_PPR_SCALE scales the pixels per radian grass
+    /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
+    legacy_aa: bool,
+    ppr_scale: f32,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
     profiles: wgpu::Buffer,
     anchor: Option<Anchor>,
     /// Profile shares of every community id.
-    comm_profile: Vec<Option<(usize, u8)>>,
+    comm_profile: Arc<Vec<Option<(usize, u8)>>>,
     pub stats: GrassStats,
+    /// Background builds (the anchor windows and the normal window are pure functions of
+    /// their snapped position): (requested key, frame started, result).
+    pending_anchor: Option<Pending<(u8, u64, u64), AnchorData>>,
+    pending_norm: Option<Pending<(u8, i64, i64), NormData>>,
+    frame: u64,
+    /// Apply background builds a fixed number of frames after they start (headless and
+    /// bench: reproducible); off: as soon as they are ready (windowed: never blocks).
+    deterministic: bool,
+}
+
+/// A background build: (key, frame started, result channel).
+type Pending<K, T> = (K, u64, mpsc::Receiver<T>);
+type NormData = Vec<[i8; 4]>;
+
+/// Frames after which a background build is applied in deterministic mode.
+const APPLY_AFTER_FRAMES: u64 = 2;
+
+/// CPU products of an anchor move (built off the render thread).
+struct AnchorData {
+    face: u8,
+    i0: u64,
+    j0: u64,
+    h_ref: f64,
+    heights: Vec<f32>,
+    eco: [Vec<[u8; 4]>; 2],
 }
 
 /// What the CPU did this frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GrassStats {
+    /// A new anchor was applied this frame.
     pub rebuilt: bool,
+    /// Render-thread CPU spent on grass's windows this frame (uploads; builds run on
+    /// worker threads except the first).
     pub rebuild_ms: f64,
     pub rebuilds: u64,
 }
@@ -260,10 +293,10 @@ impl Grass {
                 mapped_at_creation: false,
             }),
         );
-        let comm_profile = stw_ecology::communities().iter().map(|c| species::community_profile(&c.name)).collect();
+        let comm_profile = Arc::new(stw_ecology::communities().iter().map(|c| species::community_profile(&c.name)).collect());
         let shared = Rc::new(RefCell::new(Shared {
             terrain,
-            field,
+            field: Arc::new(field),
             opts,
             frame_buf,
             heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
@@ -272,6 +305,8 @@ impl Grass {
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
+            legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
+            ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -283,6 +318,10 @@ impl Grass {
             anchor: None,
             comm_profile,
             stats: GrassStats::default(),
+            pending_anchor: None,
+            pending_norm: None,
+            frame: 0,
+            deterministic: true,
         }));
         if let Some(v) = std::env::var_os("STW_GRASS_DEBUG") {
             shared.borrow_mut().opts.debug_profiles = true;
@@ -298,6 +337,13 @@ impl Grass {
         g
     }
 
+    /// On (default): background window builds are applied a fixed number of frames after
+    /// they start (headless, bench: reproducible). Off: as soon as they are ready (windowed:
+    /// the render thread never waits).
+    pub fn set_deterministic(&self, on: bool) {
+        self.shared.borrow_mut().deterministic = on;
+    }
+
     pub fn stats(&self) -> GrassStats {
         self.shared.borrow().stats
     }
@@ -307,27 +353,57 @@ impl Grass {
     pub fn set_frame(&self, gpu: &GpuContext, f: &GrassFrame) {
         let mut s = self.shared.borrow_mut();
         s.stats.rebuilt = false;
+        s.stats.rebuild_ms = 0.0;
+        s.frame += 1;
+        let t0 = std::time::Instant::now();
         let cam = f.cam;
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
         let n = stw_planet_shape::normal_from_geodetic(lat, lon);
         let (k, _) = normal_to_key(n, 32);
         let snap = |x: u32| (x as u64 / ANCHOR_SNAP) * ANCHOR_SNAP + ANCHOR_SNAP / 2;
-        let (ai, aj) = (snap(k.i), snap(k.j));
-        if s.anchor.as_ref().is_none_or(|a| a.face != k.face || a.i0 != ai || a.j0 != aj) {
-            let t0 = std::time::Instant::now();
-            s.rebuild(gpu, k.face, ai, aj);
-            s.stats.rebuilt = true;
-            s.stats.rebuilds += 1;
-            s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
-        }
-        // terrain-normal window around the camera (snapped; rebuilt rarely)
+        let want = (k.face, snap(k.i), snap(k.j));
+        // terrain-normal window around the camera (snapped)
         let nci = (k.i as i64 >> NORM_SHIFT).div_euclid(NORM_SNAP) * NORM_SNAP - (NORM / 2) as i64;
         let ncj = (k.j as i64 >> NORM_SHIFT).div_euclid(NORM_SNAP) * NORM_SNAP - (NORM / 2) as i64;
-        if s.norm_at != Some((k.face, nci, ncj)) {
-            let t0 = std::time::Instant::now();
-            s.rebuild_norm(gpu, k.face, nci, ncj);
-            s.stats.rebuild_ms += t0.elapsed().as_secs_f64() * 1e3;
+        let want_norm = (k.face, nci, ncj);
+        if s.anchor.is_none() {
+            // first frame: synchronous
+            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, want);
+            s.apply_anchor(gpu, d);
+            let px = build_norm(&s.terrain, want_norm);
+            s.apply_norm(gpu, want_norm, &px);
         }
+        // finished background builds
+        let det = s.deterministic;
+        let frame = s.frame;
+        if let Some(d) = s.pending_anchor.as_ref().and_then(|(_, started, rx)| ready(det, frame, *started, rx)) {
+            s.pending_anchor = None;
+            s.apply_anchor(gpu, d);
+        }
+        if let Some((key, px)) = s.pending_norm.as_ref().and_then(|(key, started, rx)| ready(det, frame, *started, rx).map(|px| (*key, px))) {
+            s.pending_norm = None;
+            s.apply_norm(gpu, key, &px);
+        }
+        // start builds for where the camera is now (the current windows stay in use meanwhile)
+        let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
+        if cur != Some(want) && s.pending_anchor.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let (t, fd, cp) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(build_anchor(&t, &fd, &cp, want));
+            });
+            s.pending_anchor = Some((want, frame, rx));
+        }
+        if s.norm_at != Some(want_norm) && s.pending_norm.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let t = s.terrain.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(build_norm(&t, want_norm));
+            });
+            s.pending_norm = Some((want_norm, frame, rx));
+        }
+        let (nci, ncj) = s.norm_at.map_or((nci, ncj), |n| (n.1, n.2));
+        s.stats.rebuild_ms = t0.elapsed().as_secs_f64() * 1e3;
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
@@ -357,7 +433,7 @@ impl Grass {
             anchor: a.off.gpu(),
             anchor_rel: {
                 let r = origin - cam.pos;
-                [r.x as f32, r.y as f32, r.z as f32, px_per_rad as f32]
+                [r.x as f32, r.y as f32, r.z as f32, px_per_rad as f32 * s.ppr_scale]
             },
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
@@ -376,7 +452,7 @@ impl Grass {
             // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
             // wind layer exists), gust amplitude 0.12 rad.
             wind: [0.6, -0.8, 0.12, 0.0],
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, 0.0, 0.0, 0.0],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, 0.0, 0.0],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
@@ -392,83 +468,98 @@ impl Grass {
     }
 }
 
-impl Shared {
-    fn rebuild(&mut self, gpu: &GpuContext, face: u8, i0: u64, j0: u64) {
-        // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
-        let h_ref = self.terrain.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
-        let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
-        let t = &self.terrain;
-        let hs: Vec<f32> = (0..GRID * GRID)
+/// A background build's result if it is to be applied this frame (deterministic: blocks at
+/// `started + APPLY_AFTER_FRAMES`).
+fn ready<T>(det: bool, frame: u64, started: u64, rx: &mpsc::Receiver<T>) -> Option<T> {
+    if det {
+        (frame >= started + APPLY_AFTER_FRAMES).then(|| rx.recv().ok()).flatten()
+    } else {
+        rx.try_recv().ok()
+    }
+}
+
+/// The height grid and the two ecology windows of an anchor (pure; runs on a worker).
+fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], (face, i0, j0): (u8, u64, u64)) -> AnchorData {
+    // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
+    let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
+    let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
+    let heights: Vec<f32> = (0..GRID * GRID)
+        .into_par_iter()
+        .map(|n| {
+            let (x, y) = ((n % GRID) as i64, (n / GRID) as i64);
+            let i = (i0 as i64 + grid0 + x * GRID_UNITS as i64) as u64;
+            let j = (j0 as i64 + grid0 + y * GRID_UNITS as i64) as u64;
+            (t.height_at_key(face, i, j, DVec2::ZERO, 26).0 - h_ref) as f32
+        })
+        .collect();
+    let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
+        let level = (32 - shift) as u8;
+        let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
+        let cj = (j0 >> shift) as i64 - (ECO / 2) as i64;
+        (0..ECO * ECO)
             .into_par_iter()
             .map(|n| {
-                let (x, y) = ((n % GRID) as i64, (n / GRID) as i64);
-                let i = (i0 as i64 + grid0 + x * GRID_UNITS as i64) as u64;
-                let j = (j0 as i64 + grid0 + y * GRID_UNITS as i64) as u64;
-                (t.height_at_key(face, i, j, DVec2::ZERO, 26).0 - h_ref) as f32
-            })
-            .collect();
-        write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&hs));
-        for (shift, which) in [(ECO_NEAR_SHIFT, 0), (ECO_FAR_SHIFT, 1)] {
-            let level = (32 - shift) as u8;
-            let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
-            let cj = (j0 >> shift) as i64 - (ECO / 2) as i64;
-            let field = self.field.as_ref();
-            let cp = &self.comm_profile;
-            let px: Vec<[u8; 4]> = (0..ECO * ECO)
-                .into_par_iter()
-                .map(|n| {
-                    let (x, y) = ((n % ECO) as i64, (n / ECO) as i64);
-                    let Some(f) = field else { return [255, 0, 0, 0] };
-                    let i = (((ci + x) << shift) + (1 << (shift - 1))) as u32;
-                    let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
-                    let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
-                    let mut out = [0f32; 4];
-                    let w0 = c.w0_q8 as f32 / 255.0;
-                    for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
-                        if let Some(Some((p, s))) = cp.get(id as usize) {
-                            out[*p] += w * *s as f32 / 255.0;
-                        }
+                let (x, y) = ((n % ECO) as i64, (n / ECO) as i64);
+                let Some(f) = field else { return [255, 0, 0, 0] };
+                let i = (((ci + x) << shift) + (1 << (shift - 1))) as u32;
+                let j = (((cj + y) << shift) + (1 << (shift - 1))) as u32;
+                let c = f.community_at(LatticePoint { face, i, j, sub: [0.0; 2] }, level);
+                let mut out = [0f32; 4];
+                let w0 = c.w0_q8 as f32 / 255.0;
+                for (id, w) in [(c.ids[0], w0), (c.ids[1], 1.0 - w0)] {
+                    if let Some(Some((p, s))) = cp.get(id as usize) {
+                        out[*p] += w * *s as f32 / 255.0;
                     }
-                    out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
-                })
-                .collect();
-            let t = if which == 0 { &self.eco_near } else { &self.eco_far };
-            write_tex(gpu, t, ECO, 4, bytemuck::cast_slice(&px));
-        }
-        let off = OffsetAnchor::enu(face, i0, j0, h_ref);
+                }
+                out.map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
+            })
+            .collect()
+    });
+    AnchorData { face, i0, j0, h_ref, heights, eco }
+}
+
+/// Terrain's own normals (height_at_key at NORM_LEVEL) in the local ENU of the window
+/// centre, at texel centres (pure; runs on a worker).
+fn build_norm(t: &Terrain, (face, ci, cj): (u8, i64, i64)) -> Vec<[i8; 4]> {
+    let half = 1i64 << (NORM_SHIFT - 1);
+    let ctr = |x: i64| (((x + (NORM / 2) as i64) << NORM_SHIFT) + half) as u64;
+    let (_, nc) = t.height_at_key(face, ctr(ci), ctr(cj), DVec2::ZERO, NORM_LEVEL);
+    let up = nc.normalize();
+    let east = DVec3::Z.cross(up).normalize();
+    let north = up.cross(east);
+    (0..NORM * NORM)
+        .into_par_iter()
+        .map(|n| {
+            let (x, y) = ((n % NORM) as i64, (n / NORM) as i64);
+            let i = (((ci + x) << NORM_SHIFT) + half) as u64;
+            let j = (((cj + y) << NORM_SHIFT) + half) as u64;
+            let (_, nn) = t.height_at_key(face, i, j, DVec2::ZERO, NORM_LEVEL);
+            let q = |v: f64| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
+            [q(nn.dot(east)), q(nn.dot(north)), q(nn.dot(up)), 0]
+        })
+        .collect()
+}
+
+impl Shared {
+    fn apply_anchor(&mut self, gpu: &GpuContext, d: AnchorData) {
+        write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&d.heights));
+        write_tex(gpu, &self.eco_near, ECO, 4, bytemuck::cast_slice(&d.eco[0]));
+        write_tex(gpu, &self.eco_far, ECO, 4, bytemuck::cast_slice(&d.eco[1]));
+        let (face, i0, j0) = (d.face, d.i0, d.j0);
+        let off = OffsetAnchor::enu(face, i0, j0, d.h_ref);
         let cell_area = {
             let (cx, cy, ang) = stw_planet_shape::cell_metrics(stw_planet_shape::CellKey::new(face, CLUMP_LEVEL, (i0 >> 6) as u32, (j0 >> 6) as u32));
             cx * cy * ang.sin()
         };
         gpu.queue.write_buffer(&self.profiles, 0, bytemuck::cast_slice(&species::profiles_gpu(cell_area)));
         self.anchor = Some(Anchor { face, i0, j0, off });
+        self.stats.rebuilt = true;
+        self.stats.rebuilds += 1;
     }
-}
 
-impl Shared {
-    /// Terrain's own normals (height_at_key at NORM_LEVEL) in the anchor-free local ENU of
-    /// the window centre, at texel centres.
-    fn rebuild_norm(&mut self, gpu: &GpuContext, face: u8, ci: i64, cj: i64) {
-        let t = &self.terrain;
-        let half = 1i64 << (NORM_SHIFT - 1);
-        let ctr = |x: i64| (((x + (NORM / 2) as i64) << NORM_SHIFT) + half) as u64;
-        let (_, nc) = t.height_at_key(face, ctr(ci), ctr(cj), DVec2::ZERO, NORM_LEVEL);
-        let up = nc.normalize();
-        let east = DVec3::Z.cross(up).normalize();
-        let north = up.cross(east);
-        let px: Vec<[i8; 4]> = (0..NORM * NORM)
-            .into_par_iter()
-            .map(|n| {
-                let (x, y) = ((n % NORM) as i64, (n / NORM) as i64);
-                let i = (((ci + x) << NORM_SHIFT) + half) as u64;
-                let j = (((cj + y) << NORM_SHIFT) + half) as u64;
-                let (_, nn) = t.height_at_key(face, i, j, DVec2::ZERO, NORM_LEVEL);
-                let q = |v: f64| (v * 127.0).round().clamp(-127.0, 127.0) as i8;
-                [q(nn.dot(east)), q(nn.dot(north)), q(nn.dot(up)), 0]
-            })
-            .collect();
-        write_tex(gpu, &self.norm, NORM, 4, bytemuck::cast_slice(&px));
-        self.norm_at = Some((face, ci, cj));
+    fn apply_norm(&mut self, gpu: &GpuContext, key: (u8, i64, i64), px: &[[i8; 4]]) {
+        write_tex(gpu, &self.norm, NORM, 4, bytemuck::cast_slice(px));
+        self.norm_at = Some(key);
     }
 }
 
@@ -683,9 +774,11 @@ impl DrawPass {
                         module: m,
                         entry_point: Some("blade_fs"),
                         compilation_options: Default::default(),
+                        // coverage-blended (analytic edge and thin-line coverage); grass.surface
+                        // keeps the canopy's coverage in alpha
                         targets: &[
-                            Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
-                            Some(wgpu::ColorTargetState { format: GRASS_SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                            Some(wgpu::ColorTargetState { format: stw_terrain::gpu::COLOR_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR }),
+                            Some(wgpu::ColorTargetState { format: GRASS_SURFACE_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::COLOR }),
                         ],
                     }),
                     multiview_mask: None,
