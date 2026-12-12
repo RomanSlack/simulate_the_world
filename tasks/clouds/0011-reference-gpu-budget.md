@@ -74,3 +74,12 @@ Lead's direction: the Valley View comes first, so this pass profiles the Valley 
   - empty-step overhead (the state machine added 0.07 ms);
   - sharing the sun samples between the skin sub-steps, which are a few metres apart (changes the image; needs an A/B);
   - 4070 SUPER timing.
+
+## Parked (lead, 2026-12-12: owner direction "perfect realism, including cloud dynamics")
+
+- **State.** Owner-view clouds stand at 2.41 ms on the L40S (budget 1.5). PR #15's `CL_SKIN_SHARED_SUN` stays off.
+- **Next ideas, in order:**
+  1. **March kernel register pressure.** Find the live state that raises it (Seg, LightCol and CloudCol held across the loop) and measure the occupancy effect. Two candidates: keep `lc` as indices and recompute, or take the column refetch out of the loop.
+  2. **Coarse density test before the full sample.** Excess plus profile at a coarse footprint, and skip the billow when its maximum push cannot reach the surface. Must stay bit-identical: an exact bound only.
+  3. **4070 SUPER timing**, when the local GPU returns.
+- **Do not retry** (measured, reverted; details in experiments.jsonl): clear-air fast loops (any K), fewer billow octaves, unrolls, a single march_seg call site, sun=2 in the skin.
