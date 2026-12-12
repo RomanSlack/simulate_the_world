@@ -375,7 +375,7 @@ float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
     for (int it = 0; it < 10; it++)
     {
         float c = 0.5 * (lo + hi);
-        float occ = F.rock.y < 0.5 && F.rock.z > 1.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // clumped as off rock (trees-conifer-0033)
+        float occ = F.rock.y < 0.5 && fmod(F.rock.z, 4.0) > 1.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // clumped as off rock (trees-conifer-0033)
         Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
@@ -574,7 +574,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // the canopy in isolated crowns (0.22 vs 0.41) and pair correlation 1.55 vs
                     // 1.27 at 4 m; this rule with the 8 to 32 m octaves gives 0.29 and 1.49
                     // (tools/chm_clumping.py fit). Spread evenly, they read as specks (owner, vv014).
-                    float occ_mean = on_rock && F.rock.y < 0.5 && F.rock.z > 1.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    float occ_mean = on_rock && F.rock.y < 0.5 && fmod(F.rock.z, 4.0) > 1.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -638,6 +638,10 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                     float tshift = -F.topo.x * ins + conc;
+                    // On rock no terrain shift: the lidar's cell cover already holds the terrain's
+                    // pattern, and shifting the clumps again overshot vv009's relief (4 to 16 px
+                    // 1.35 against base 1.10 and photo 1.0; without the shift 1.15).
+                    if (on_rock) tshift = 0.0;
                     float slope_deg = degrees(acos(clamp(dot(n, up), -1.0, 1.0)));
                     // the slope fade only where geology.rock has no data (outside its box)
                     float rock = rock_field ? 1.0 : 1.0 - smoothstep(F.topo.z, F.topo.w, slope_deg);
@@ -686,7 +690,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         }
                     }
                     // On rock with clumps off (STW_ROCK1_CLUMPS=0): crowns spread evenly, no terrain shift.
-                    if (on_rock && F.rock.z > 1.5) occ = occ_mean;
+                    if (on_rock && fmod(F.rock.z, 4.0) > 1.5) occ = occ_mean;
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
