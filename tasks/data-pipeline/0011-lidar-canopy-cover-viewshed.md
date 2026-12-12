@@ -2,7 +2,7 @@
 id: data-pipeline-0011
 layer: data-pipeline
 title: Per-cell lidar canopy product (tree cover, shrub, bare share) over the Valley View viewshed from 3DEP point clouds
-status: review
+status: done
 owner: claude-agent-forest1
 branch: trees-conifer/0024-stand-on-rock
 claimed_at: 2026-12-12

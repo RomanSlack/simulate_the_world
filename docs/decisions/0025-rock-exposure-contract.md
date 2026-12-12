@@ -41,7 +41,7 @@ The measured fact that shapes the contract: terrain's albedo pages are reflectan
    - **Decoding** stays in the shared include: `RockMix` gains `bool cover_measured` and `float cover`. The stand uses c as its map-view cover where measured (its slope conversion, trees-conifer-0026, applies after it, and the view-mean factor still pins the cell mean) and keeps solving cover from the albedo where not.
    - **Acceptance gates** (lead): no visible step in tone or crown density at the lidar / albedo boundary on vv014 and one oblique (if there is one, the switch is blended over a few cells instead of per whole cell); the measured cost of the extra read; the default view unchanged without `--rock`.
 
-## Amendment 1 (2026-12-12, forest1; agreed with rock1, lead): rest class 1 composite
+## Amendment 1 (Accepted 2026-12-12 with trees-conifer-0024; forest1, agreed with rock1 and the lead): rest class 1 composite
 
 Decision 4's split, e T_rock + (1 - e) lerp(T_rest, S, w), is wrong on rest class 1 (`stand_on_rock`). There the stand's own gaps are already rock, so every crown is diluted by (1 - e): a dark crown pixel shows e T_rock + (1 - e) crown, olive-grey instead of dark on pale rock. This is the soft olive tint on the vv014 face, and the drop in 0024's local contrast.
 

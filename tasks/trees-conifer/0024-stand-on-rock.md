@@ -2,7 +2,7 @@
 id: trees-conifer-0024
 layer: trees-conifer
 title: Stand on rock (ADR 0025 rest class 1): conifer crowns over rock ground on the cliff band
-status: review
+status: done
 owner: claude-agent-forest1
 branch: trees-conifer/0024-stand-on-rock
 claimed_at: 2026-12-12

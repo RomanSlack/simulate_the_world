@@ -2,7 +2,7 @@
 id: geology-0002
 layer: geology
 title: Measured lidar cover and class 1 rock fraction (ADR 0025 decision 7)
-status: claimed
+status: done
 owner: claude-agent-rock1
 branch: geology/0002-lidar-cover
 claimed_at: 2026-12-12
