@@ -229,17 +229,13 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
     // cloud's boundary, most of all at its base and thin edges, which the slab estimate above
     // ignores (Kallweit et al. 2017: it depends on the density around the point). Applied to the
     // diffusion term only; height = hn in the layer, density = sigma / 0.08 /m.
-    // clouds-0012 "dull" (gallery 931): the probabilities are softened (dprob floor 0.4,
-    // vprob floor 0.5) and the diffusion decays as 1 / (1 + 0.05 tau): with Nubis' 0.05 and
-    // 0.1 floors and 0.1125 the cloud faces were 0.4 to 0.67 of a white Lambertian surface and
-    // the shaded parts 40% under the photos in linear light (tools/valley/dull.py).
     if (cf.thick.x > 0.5)
     {
         float hgt = clamp(hn, 0.0, 1.0);
-        float dprob = 0.4 + 0.6 * pow(saturate(sig / 0.08), lerp(0.5, 2.0, saturate((hgt - 0.3) / 0.55)));
-        float vprob = pow(lerp(0.5, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
+        float dprob = 0.05 + pow(saturate(sig / 0.08), lerp(0.5, 2.0, saturate((hgt - 0.3) / 0.55)));
+        float vprob = pow(lerp(0.1, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 / (1.0 + 0.05 * tau) * min(dprob, 1.0) * vprob;
+           + 0.25 / (1.0 + 0.1125 * tau) * min(dprob, 1.0) * vprob;
     }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     return lc.sun_e * ms + amb;
@@ -343,7 +339,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                     if (tt < tb && s.T >= 0.01)
                     {
                         float l2 = min(ls, tb - tt);
-                        float tm = tt + j * l2;
+                        float tm = tt + 0.5 * l2;
                         float qm = tm * (2.0 * r0 * du + tm);
                         float hm = h_a + qm / (sqrt(r0 * r0 + qm) + r0);
                         float im, nm;

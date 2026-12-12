@@ -38,35 +38,6 @@ pub const CU_BILLOW_AMP: f64 = 0.2;
 pub fn cu_billow_amp_m(lambda_m: f64) -> f64 {
     CU_BILLOW_AMP * lambda_m * (1600.0 / lambda_m).powf(0.3)
 }
-/// Cumulus cell field F (`CloudNoise::cumulus_cell_m`): standard deviation and mean horizontal
-/// gradient per metre, measured by `valley_view noisestats` (layer 0, 90,000 points).
-pub const CU_CELL_W: [f64; 4] = [0.0, 1.0, 1.0, 0.75];
-pub const CU_CELL_STD: f64 = 0.4430;
-pub const CU_CELL_GRAD: f64 = 9.1e-4;
-/// Inward shift (m) of the cell edges that keeps the projected cumulus cover at the snapshot's
-/// (`valley_view sizes`: 0.097 against the snapshot's 0.090).
-pub const CU_CELL_BIAS_M: f64 = 170.0;
-
-/// Inverse standard normal CDF (Acklam's rational approximation, relative error below 1.2e-9).
-#[allow(clippy::excessive_precision)]
-pub fn inv_norm(p: f64) -> f64 {
-    const A: [f64; 6] = [-3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.383577518672690e2, -3.066479806614716e1, 2.506628277459239];
-    const B: [f64; 5] = [-5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2, 6.680131188771972e1, -1.328068155288572e1];
-    const C: [f64; 6] = [-7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
-    const D: [f64; 4] = [7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996, 3.754408661907416];
-    let p = p.clamp(1e-9, 1.0 - 1e-9);
-    let tail = |q: f64| (((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5]) / ((((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0);
-    if p < 0.02425 {
-        tail((-2.0 * p.ln()).sqrt())
-    } else if p > 1.0 - 0.02425 {
-        -tail((-2.0 * (1.0 - p).ln()).sqrt())
-    } else {
-        let q = p - 0.5;
-        let r = q * q;
-        (((((A[0] * r + A[1]) * r + A[2]) * r + A[3]) * r + A[4]) * r + A[5]) * q / (((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0)
-    }
-}
-
 /// Half-width of the never-realized uniform sub-pixel term nu that softens cloud edges.
 pub const NU_HALF_WIDTH: f64 = 0.05;
 /// Entries per CDF table.
@@ -511,30 +482,6 @@ impl CloudNoise {
         partial - (self.inv_cdf(1.0 - fc) + off[1])
     }
 
-    /// Cumulus cell field (clouds-0012): approximate distance (m) from the edge of the cumulus
-    /// cells of layer l at column point x_cov for cloud fraction fc, positive inside. The cells
-    /// are the excursions of F = n_4km + n_2km + 0.75 n_1km (raw coverage octaves,
-    /// `CU_CELL_W`) above the Gaussian quantile of 1 - fc; without the 8 km octave a cumulus
-    /// layer becomes a population of 0.1 to 3 km clouds instead of a few 5 to 10 km blobs
-    /// (`valley_view sizes`, 40 x 40 km in the view: 126 to 339 clouds, size slope -1.49 to
-    /// -1.33 below 1 km and -1.36 to -2.38 above; Neggers et al. 2003: -1.70 below a 0.4 to
-    /// 1.25 km break, steeper above). CU_CELL_BIAS_M keeps the projected cover at fc after the
-    /// billows' outward push.
-    pub fn cumulus_cell_m(&self, l: usize, x_cov: [f64; 3], fc: f64) -> f64 {
-        if fc <= 0.0 {
-            return -1e9;
-        }
-        if fc >= 1.0 {
-            return 1e9;
-        }
-        (self.cumulus_cell_field(l, x_cov) - CU_CELL_STD * inv_norm(1.0 - fc)) / CU_CELL_GRAD - CU_CELL_BIAS_M
-    }
-
-    /// The cell field F = sum_k CU_CELL_W[k] n_k of the raw coverage octaves of layer l.
-    pub fn cumulus_cell_field(&self, l: usize, x_cov: [f64; 3]) -> f64 {
-        self.cover[l].iter().zip(CU_CELL_W).map(|(o, w)| if w != 0.0 { w * self.sample(o.channel, o.apply(x_cov)) } else { 0.0 }).sum()
-    }
-
     /// Billow displacement (m) of the cumulus surface at x (clouds-0012): octaves at
     /// `CU_BILLOW_LAMBDA_M` with amplitudes `CU_BILLOW_AMP x lambda`, each `0.8 - |n| / 0.3`
     /// (round puffs, sharp creases), faded by footprint. The three erosion transforms serve
@@ -544,11 +491,7 @@ impl CloudNoise {
     pub fn billow(&self, l: usize, x: [f64; 3], footprint_m: f64) -> f64 {
         let mut d = 0.0;
         for (j, &lam) in CU_BILLOW_LAMBDA_M.iter().enumerate() {
-            // Faded one octave earlier than the other noise (clouds-0012): the ridged term's
-            // creases carry detail several times finer than lambda, which speckled distant
-            // tops at lambda = 2 to 4 footprints. Its mean is about 0 (under 0.01 measured per
-            // octave, `valley_view noisestats`), so fading keeps the mean surface.
-            let w = octave_weight(0.5 * lam, footprint_m);
+            let w = octave_weight(lam, footprint_m);
             if w <= 0.0 {
                 continue;
             }

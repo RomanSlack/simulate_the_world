@@ -41,10 +41,6 @@ static const float CL_COVER_LAMBDA[4] = { 8000.0, 4000.0, 2000.0, 1000.0 };
 static const float CL_EROSION_LAMBDA[3] = { 800.0, 400.0, 200.0 };
 // clouds-0012 cumulus shape (density.rs CU_*, noise.rs CU_BILLOW_*).
 static const float CL_CU_GRAD = 3.4e-4;
-static const float CL_CU_CELL_W[4] = { 0.0, 1.0, 1.0, 0.75 };
-static const float CL_CU_CELL_STD = 0.4430;
-static const float CL_CU_CELL_GRAD = 9.1e-4;
-static const float CL_CU_CELL_BIAS = 170.0;
 static const float CL_CU_S0 = 1600.0;
 static const float CL_CU_ASPECT = 1.0;
 static const float CL_CU_BASE_ROUND = 120.0;
@@ -219,36 +215,6 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
     return partial - (cl_inv_cdf(1.0 - fc) + off.y);
 }
 
-// noise.rs inv_norm (Acklam).
-float cl_inv_norm(float p)
-{
-    p = clamp(p, 1e-7, 1.0 - 1e-7);
-    float pt = min(p, 1.0 - p);
-    if (pt < 0.02425)
-    {
-        float q = sqrt(-2.0 * log(pt));
-        float v = (((((-7.784894002430293e-3 * q - 3.223964580411365e-1) * q - 2.400758277161838) * q - 2.549732539343734) * q + 4.374664141464968) * q + 2.938163982698783)
-                / ((((7.784695709041462e-3 * q + 3.224671290700398e-1) * q + 2.445134137142996) * q + 3.754408661907416) * q + 1.0);
-        return p < 0.5 ? v : -v;
-    }
-    float q = p - 0.5;
-    float r = q * q;
-    return (((((-3.969683028665376e1 * r + 2.209460984245205e2) * r - 2.759285104469687e2) * r + 1.383577518672690e2) * r - 3.066479806614716e1) * r + 2.506628277459239) * q
-         / (((((-5.447609879822406e1 * r + 1.615858368580409e2) * r - 1.556989798598866e2) * r + 6.680131188771972e1) * r - 1.328068155288572e1) * r + 1.0);
-}
-
-// Cumulus cell edge distance in metres (noise.rs cumulus_cell_m).
-float cl_cumulus_cell(uint l, float3 dcov, float fc)
-{
-    if (fc <= 0.0) return -1e9;
-    if (fc >= 1.0) return 1e9;
-    uint base = CL_OCT + l * 4u * CL_OCT_WORDS;
-    float f = 0.0;
-    for (uint k = 1u; k < 4u; k++)
-        f += CL_CU_CELL_W[k] * cl_octave_raw(base + k * CL_OCT_WORDS, dcov);
-    return (f - CL_CU_CELL_STD * cl_inv_norm(1.0 - fc)) / CL_CU_CELL_GRAD - CL_CU_CELL_BIAS;
-}
-
 // Billow displacement in metres (noise.rs billow).
 float cl_billow(uint l, float3 d, float fp)
 {
@@ -258,8 +224,7 @@ float cl_billow(uint l, float3 d, float fp)
     for (uint j = 0u; j < 8u; j++)
     {
         float lam = CL_CU_BILLOW_LAMBDA[j];
-        // Faded one octave earlier than the other noise (noise.rs billow: ridged creases).
-        float w = cl_weight(0.5 * lam, fp);
+        float w = cl_weight(lam, fp);
         float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
         acc += w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
     }
@@ -267,9 +232,10 @@ float cl_billow(uint l, float3 d, float fp)
 }
 
 // density.rs cumulus_sigma.
-float cl_cumulus_sigma(float s0, float billow_m, float hz, float thick, float fp, float sig1)
+float cl_cumulus_sigma(float e, float billow_m, float hz, float thick, float fp, float sig1)
 {
     // Inward billow pushes reach at most half the coverage depth plus 60 m (no tunnels).
+    float s0 = e / CL_CU_GRAD;
     float s = s0 + max(billow_m, -(0.5 * max(s0, 0.0) + 60.0)) * (0.35 + 0.65 * cl_smoothstep(0.0, 400.0, hz));
     if (s <= 0.0) return 0.0;
     // sqrt softened at the edge (slope at most 0.5 sqrt(S0 / 25 m) = 4): f32 rounding of s near 0
@@ -316,16 +282,14 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float cu = 0.0;
     if (wcu > 0.0)
     {
-        // Edge distance (m): cumulus cells, or the coverage excess for the high layer's sheets.
-        // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m): a gate the
-        // billows can cross cuts clouds along a contour.
-        float s0 = l == 2u ? cl_cover_excess(l, dcov_geom - L.d, L.cc, L.off) / CL_CU_GRAD
-                           : cl_cumulus_cell(l, dcov_geom - L.d, L.cc);
-        if (s0 > -735.0)
+        float ex = cl_cover_excess(l, dcov_geom - L.d, L.cc, L.off);
+        // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m = 0.222 in e):
+        // a gate the billows can cross cuts clouds along a coverage contour.
+        if (ex > -0.25)
         {
             float b = cl_billow(l, o - L.d, fp);
-            cu = l == 2u ? cl_sheet_sigma(s0 * CL_CU_GRAD, b, h, L.z0, L.z1, fp, L.tau)
-                         : cl_cumulus_sigma(s0, b, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+            cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
+                         : cl_cumulus_sigma(ex, b, h - L.z0, L.z1 - L.z0, fp, L.sig1);
         }
     }
     float vs = strat * (1.0 - wcu);

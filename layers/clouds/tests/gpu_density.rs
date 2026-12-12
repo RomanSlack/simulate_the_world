@@ -156,16 +156,10 @@ fn gpu_density_matches_cpu_reference() {
                 // Fine shapes (clouds-0012): the cumulus edge is a ramp a few metres wide in s,
                 // a distance from the cloud edge, and f32 places the column point to about
                 // 0.4 m (R_COV x 6e-8), so a point on the ramp can differ by a few percent of
-                // the maximum while the shape moves by under half a metre. Tolerance 3% (lead,
-                // 2026-12-11). With the cumulus cell field (1 to 4 km octaves, about 3x the
-                // gradient of the old coverage excess) a handful of ramp points reach 7.6% (3 of
-                // 200,000 above 1%, ERA5 20 km, footprints under 100 m): fine shapes allow a
-                // 10% maximum and at most 10 points above 1% (README tolerance note).
-                let tol = if fine { 0.10 } else { 0.01 };
+                // the maximum while the shape moves by under half a metre. Tolerance 3% until
+                // the contract states a positional tolerance for sharp shapes (lead to decide).
+                let tol = if fine { 0.03 } else { 0.01 };
                 assert!(max_err <= tol * max_sigma, "{max_err} > {tol} of {max_sigma} ({n_over} points)");
-                if fine {
-                    assert!(n_over <= 10, "{n_over} fine-shape points above 1% of {max_sigma}");
-                }
             }
         }
     }

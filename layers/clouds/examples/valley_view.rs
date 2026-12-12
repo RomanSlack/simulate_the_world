@@ -282,30 +282,13 @@ fn mode_noisestats() {
         }
         println!("cover octave {k} ({} m): std {:.3}, mean |grad| {:.2e} /m, P(|n|<0.05) {:.3}, P(|n|<0.1) {:.3}", o.lambda_m, (v2 / cnt).sqrt(), g1 / cnt, p5 / cnt, p10 / cnt);
     }
-    // Cumulus cell field F (noise.rs CU_CELL_W): std and mean |grad F|, for CU_CELL_STD / GRAD.
-    let ff = |x: DVec3| noise.cumulus_cell_field(0, (x / x.length() * stw_clouds::density::R_COV).to_array());
-    let (mut v1, mut v2, mut g1, mut cnt) = (0.0, 0.0, 0.0, 0.0);
-    let d = 5.0;
-    for i in 0..300 {
-        for j in 0..300 {
-            let x = c0 + e * (i as f64 * 97.0) + n * (j as f64 * 103.0);
-            let v = ff(x);
-            let gx = (ff(x + e * d) - ff(x - e * d)) / (2.0 * d);
-            let gy = (ff(x + n * d) - ff(x - n * d)) / (2.0 * d);
-            v1 += v;
-            v2 += v * v;
-            g1 += (gx * gx + gy * gy).sqrt();
-            cnt += 1.0;
-        }
-    }
-    println!("cell field F: mean {:.4} std {:.4} mean |grad| {:.3e} /m", v1 / cnt, (v2 / cnt - (v1 / cnt).powi(2)).sqrt(), g1 / cnt);
 }
 
 /// Cumulus cloud mask of layer 0 seen from above (cloudy where the distance from the edge s at
 /// 400 m above the base is positive, footprint 25 m) on a 25 m grid of N x N points centred
 /// 30 km along bearing 156 deg; raw u8 to --out, for the size distribution (tools/valley/sizes.py).
 fn mode_sizes(a: &[String]) {
-    use stw_clouds::density::R_COV;
+    use stw_clouds::density::{CU_GRAD, R_COV};
     let (s, noise) = load(a);
     let out = arg(a, "--out").unwrap_or_else(|| "out/c12/sizes.u8".into());
     let nn: i64 = arg(a, "--n").and_then(|v| v.parse().ok()).unwrap_or(1600);
@@ -330,7 +313,7 @@ fn mode_sizes(a: &[String]) {
             fsum += c.cover;
             fcnt += 1.0;
             let dir = q / q.length();
-            let s0 = noise.cumulus_cell_m(0, (dir * R_COV).to_array(), c.cover);
+            let s0 = noise.coverage_excess(0, (dir * R_COV).to_array(), c.cover, c.noise_offset) / CU_GRAD;
             if s0 <= -735.0 {
                 continue;
             }

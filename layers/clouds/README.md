@@ -247,7 +247,7 @@ With `CloudParams::fine_shapes`, the GPU density may differ from the f64 CPU ref
 
 Measured worst case (L40S): 1.26% of the maximum at footprints below 100 m, at 1 or 2 points of 200,000. The cause is f32 placement of the column point: R_COV x 6e-8 is about 0.4 m. The cumulus edge distance s inherits that error, and the 8 m edge ramp turns it into a few percent of density. In the image this is a shift of the cloud surface by at most 0.4 m. At the nearest cloud from the Valley View standpoint (base 4.3 km above the eye), a full-resolution pixel is 2.8 m (fov 40 deg, 1080 rows), so the shift is 0.14 pixel.
 
-Update (cumulus cell field, gallery 930): the cell field's 1 to 4 km octaves have about 3 times the gradient of the old coverage excess. As a result, a few points on the cumulus edge ramp now differ more: 3 of 200,000 are above 1%, with a maximum of 7.6% (ERA5, 20 km, footprints under 100 m). The fine-shape test now allows a 10% maximum and at most 10 points above 1%. In the image this is still a surface shift of about 1 m, under a pixel at cloud range. This bound is pending the lead's confirmation.
+Approved bound (lead, 2026-12-12): the fine-shape parity may reach 10% of the maximum with at most 10 of 200,000 points above 1%. Reasoning: the residual comes only from the cumulus edge ramp (8 m), where a surface shift of about 1 m (f32 placement of the column point times a steeper edge field) turns into a few percent of density at a handful of points; at the nearest Valley View cloud a pixel is 2.8 m, so the shift stays sub-pixel. The cumulus cell field that needed it (max 7.6%, 3 points above 1%; gallery 930) was reverted for its look, so the test keeps the tighter bound above until a field that needs the 10% lands.
 
 ## Integration note for `apps/stw` (clouds-0006)
 
@@ -313,8 +313,7 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
 
   Gallery 920, 921, 922.
 - 2026-12-12: clouds-0012 after step 4 (claude-agent-clouds6).
-  - **Fixes.** Dark edge speckle (reconstruct, 926); see-through tunnels (inward billow push capped, 927); woven step pattern (skin steps across step boundaries, profile 128 far steps, 928); less speckle (billows faded one octave earlier, skin samples jittered, 929).
-  - **Cumulus size distribution (930).** A cell field from the 4/2/1 km coverage octaves gives 339 clouds in 40 x 40 km instead of 126. The size slope above 1 km is -2.38 (was -1.36); below 1 km it is -1.33 (Neggers 2003: -1.7).
-  - **Brighter clouds for the owner's "dull" feedback (931).** In linear light at fixed exposure the clouds now match 52 photos: bright/sky 5.80 vs 6.00, shaded/sky 2.38 vs 2.57.
-  - **Step-count bias.** Silhouettes at 128 steps are 2 to 10% darker than at 512, which is not fixed. Meeting 2% needs 256 steps (+4.7 ms on the L40S). Grazing probes from the shape's distance estimate fix the bias but cost 20 ms, because the estimate is below the step length almost everywhere in the cell field.
-  - **Tools:** `tools/valley/{sizes.py, dull.py, stepbias.py, fixed_exposure_stills.sh}`, plus `valley_view sizes`.
+  - **Fixes (merged).** Dark edge speckle (reconstruct, 926); see-through tunnels (inward billow push capped, 927); woven step pattern (skin steps across step boundaries, profile 128 far steps, 928).
+  - **Reverted after the lead's owner-view review (gallery 932/933, rework 934).** The early billow fade (929), the cumulus cell field (930, 126 to 339 clouds in 40 x 40 km) and the brighter "dull" lighting (931, shaded/sky 1.55 to 2.38) improved their metrics but turned the clouds into smooth paper-white blobs and exposed the high layer's lens sheets. Main's look is the bar: cauliflower relief wherever it is over about 2 px and grey flat bases.
+  - **Step-count bias, measured on the TAA-accumulated image** (per-frame jittered step offset already in, warm 96, fixed exposure): at 128 steps the bright parts are 1.5 to 6.5% darker than at 512 and the shaded ones 0 to 3.9% lighter. Not fixed: a thin-piece hit compensation changed it by under 0.5 points, so missed thin pieces are not the cause; 256 steps (1.5 to 2%) is not affordable.
+  - **Tools:** `tools/valley/{sizes.py, dull.py, stepbias.py, fixed_exposure_stills.sh}`, plus `valley_view sizes` and `noisestats`.
