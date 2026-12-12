@@ -326,7 +326,7 @@ impl TerrainGpu {
         let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
         graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
-        graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING));
+        graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC));
         // No albedo until `upload_albedo`: one empty tile (alpha 0 = the neutral stand-in).
         graph.import_texture(ALBEDO, albedo_atlas(gpu, 1));
         let counts = Rc::new(Cell::new((0, 0)));

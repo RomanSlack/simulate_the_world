@@ -530,6 +530,9 @@ pub struct Engine {
     /// Reference renders (`STW_REF_SPP`): jitter over this many Halton samples without the
     /// TAA pass (0: off).
     pub ref_spp: u64,
+    /// Last frame's camera (ECEF), relative-to-eye view-projection and key-light direction,
+    /// for `STW_DUMP_LIGHT` buffer dumps (lighting-gi-0014).
+    pub last_view: (DVec3, glam::DMat4, DVec3),
 }
 
 pub use stw_render_core::taau::{halton_jitter, taa_jitter};
@@ -705,6 +708,10 @@ impl Engine {
                     params: lighting_gi::sun::SunParams {
                         sky_from_horizon: d.sky_horizon,
                         sky_near_steps: std::env::var("STW_SKY_NEAR_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(0),
+                        near_steps: crate::horizon::hzk(3, 24.0) as u32,
+                        near_range_texels: crate::horizon::hzk(4, 4.4) as f32,
+                        near_max_levels: crate::horizon::hzk(5, 4.0) as u32,
+                        near_footprint: crate::horizon::hzk(9, 1.0) as f32,
                         ..Default::default()
                     },
                     ..Default::default()
@@ -921,6 +928,7 @@ impl Engine {
             taa_prev: None,
             taa_reset: true,
             ref_spp: 0,
+            last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
                 let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().expect("STW_TAA a,a_fast,gamma,speed")).collect();
                 [v[0], v[1], v[2], v[3]]
@@ -1108,6 +1116,7 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
+        self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
             gpu,
             &SunFrame {
