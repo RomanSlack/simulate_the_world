@@ -1,6 +1,6 @@
 # ADR 0025: Rock exposure contract (`geology.rock`)
 
-**Status:** Proposed
+**Status:** Accepted (lead, standing owner delegation, 2026-12-12; `--rock` stays opt-in until geology cost meets its slice)
 **Date:** 2026-12-11
 **Affects:** geology (new, M0 to M1), app resolve, trees-conifer (stand), materials, terrain (albedo; terrain-0022 signs off on decision 6)
 

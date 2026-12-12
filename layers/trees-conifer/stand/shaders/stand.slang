@@ -158,6 +158,14 @@ float mutual_lit(float la, float sv, float sl, float o)
     return min(ex1(joint) / ex1(la * sv), 1.0);
 }
 
+// CPU twin: `surface_cover` in src/lib.rs. Cover per unit of sloped surface from the map-view
+// cover c (Boolean model: the crown count per horizontal area is kept, cos_slope = n.up,
+// floored like the fractions' ndz).
+float surface_cover(float c, float cos_slope)
+{
+    return 1.0 - pow(1.0 - min(c, 0.999), max(cos_slope, 0.2));
+}
+
 // CPU twin: `fractions` in src/lib.rs.
 Fr stand_fractions(float cover, float4 form, float3 v, float3 l, float3 n, float3 up)
 {
@@ -557,6 +565,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (uint(F.dbg.x) == 9u) occ = occ_mean; // debug: no terrain or clump shift
                     if (uint(F.dbg.x) == 10u) occ = occ_mean; // debug: cliffs only (bare terrain on them, below)
                     float c_in = min(cover / occ_mean, F.shape.y);
+                    // The cover is per map-view (horizontal) area, as the satellites measure it;
+                    // crowns stand per horizontal area, so per unit of sloped surface there are
+                    // cos(slope) as many (CPU twin: surface_cover). The statistics and the crown
+                    // lattice count per surface area, so they take c_s; the level reference
+                    // (albedo solve) keeps c_in.
+                    float c_s = surface_cover(c_in, dot(n, up));
 
                     // Fractions now and at the reference geometry (step 4).
                     float3 v = -p / dist;
@@ -565,7 +579,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float z0 = abs(lat - F.refl.x);
                     float mu0 = cos(z0);
                     float3 l0 = mu0 * up - sign(lat - F.refl.x) * sin(z0) * north;
-                    Fr fr = stand_fractions(c_in, form, v, l, n, up);
+                    Fr fr = stand_fractions(c_s, form, v, l, n, up);
                     // Reference: level ground (terrain's albedo is a community mean without a
                     // slope term), horizontal irradiance 1, diffuse share d.
                     Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
@@ -618,9 +632,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
                         float un = dot(up, n);
-                        float lam = min(-log(1.0 - min(c_in, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
+                        float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
-                        float tm = member_threshold(occ, c_in, form.x);
+                        float tm = member_threshold(occ, c_s, form.x);
                         float3 av = normalize(v - n * cv + up * 1e-4);
                         float cva = max(cv, 0.05);
                         float rv = min(sqrt(lattice_m(-log(max(fr.gv, 1e-4)), pe) * cva / (PI * lam)), F.crowns.x * cva);

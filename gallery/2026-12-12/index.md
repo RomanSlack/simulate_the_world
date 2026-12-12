@@ -35,3 +35,4 @@
   - Bottom left: geology-0001 now, with sun-shaded cracks and joint blocks.
   - Bottom right: a temporary resolve edit (not committed) that draws rock over every rock cell, with the material off. The blotches and banding vanish.
   - Source: the class 1 rest composite (`e x rock + (1 - e) x crown` washes dark crowns to olive). forest1 fixes it on trees-conifer 0024. Band powers: `layers/geology/tools/vv014_spectrum.py`.
+- `1104-trees-conifer-0026-slope-density-ab.jpg`: trees-conifer-0026, **live engine** (L40S), vv014 pose, forested lower slopes at 2x (nearest neighbour). Left: before, one crown per 4 m cell of sloped surface at the map-view cover. Right: crowns per horizontal area (c_s = 1 - (1 - c)^cos slope). Crowns are sparser on steep slopes; the mean holds (relative Y 0.834 -> 0.832) and the ground between darkens to carry it.

@@ -403,3 +403,19 @@ fn member_crowns_keep_the_blend_mean() {
         }
     }
 }
+/// Crowns stand per horizontal area: on a slope the surface cover keeps the crown count per
+/// map-view m2 (-ln(1 - c_s) / cos = -ln(1 - c)), and on level ground it is the cover itself.
+#[test]
+fn surface_cover_keeps_crowns_per_horizontal_area() {
+    use stw_trees_conifer_stand::surface_cover;
+    for c in [0.1f32, 0.38, 0.7] {
+        assert!((surface_cover(c, 1.0) - c).abs() < 1e-6);
+        for deg in [30.0f32, 45.0, 60.0] {
+            let cs = deg.to_radians().cos();
+            let k = -(1.0 - surface_cover(c, cs)).ln() / cs;
+            assert!((k / -(1.0 - c).ln() - 1.0).abs() < 1e-4, "c {c} slope {deg}: {k}");
+        }
+    }
+    // 60 degrees: c 0.38 per map area is 0.21 per surface area
+    assert!((surface_cover(0.38, 0.5) - 0.2126).abs() < 1e-3);
+}
