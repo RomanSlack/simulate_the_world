@@ -24,6 +24,7 @@ static const uint MAX_OCT = 8u;
 static const float E2 = 0.00669437999014; // WGS84 first eccentricity squared
 static const float A_WGS = 6378137.0;
 static const float PI = 3.14159265;
+static const uint FORM_STRIDE = 7u; // float4 rows per community (src/pass.rs FORM_STRIDE)
 
 struct StandFrame
 {
@@ -42,6 +43,7 @@ struct StandFrame
     float4 crowns;          // x: cell size (m), y: log2 cell size in 2^-8 m units, z, w: crown radius in px for the crown term 0 and 1
     uint4 crown_seed;       // xyz: crown lattice seed
     float4 dbg;             // x: debug mode (0 off, 1 cover, 2 clump membership, 3 ground reflectance, 4 red: common factor used, 5 r concavity g shade-side insolation b not cliff, 6 crown pixels only, 7 ground pixels only, 8 bare terrain as the stand sees it: albedo x Lambert, 9 membership = area mean, 10 area mean x cliff fade), y: 1 = clumping on
+    float4 unmix;           // x, y: 1 / open-matrix red, green; z: max cover (per-pixel cover, trees-conifer-0018)
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
 };
@@ -226,6 +228,24 @@ CrownHit crown_test(int3 P, float3 sub, float3 t, float3 n, float3 a, float cosa
     return r;
 }
 
+// CPU twin: `pixel_cover` in src/lib.rs. Cover of a pixel of albedo `alb` from community
+// `id`'s table (rows 3..6): 0 where at least as bright as the open matrix.
+float pixel_cover(uint id, float3 alb)
+{
+    float y = 0.5 * (alb.r * F.unmix.x + alb.g * F.unmix.y);
+    float prev = forms[id * FORM_STRIDE + 3u].x;
+    if (y >= prev)
+        return 0.0;
+    for (uint k = 1u; k < 16u; k++)
+    {
+        float tk = forms[id * FORM_STRIDE + 3u + k / 4u][k % 4u];
+        if (y >= tk)
+            return (float(k) - 1.0 + (prev - y) / max(prev - tk, 1e-9)) / 15.0 * F.unmix.z;
+        prev = tk;
+    }
+    return F.unmix.z;
+}
+
 [numthreads(8, 8, 1)]
 void stand_main(uint3 id : SV_DispatchThreadID)
 {
@@ -269,13 +289,24 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             uint wd = eco_state_word(key.x, key.y, key.z, uint(lev));
             uint id0 = wd & 1023u, id1 = (wd >> 10u) & 1023u;
             float w0 = float((wd >> 20u) & 255u) / 255.0;
+            // Terrain albedo from its shade over its Lambert weights at this normal.
+            float3 l = F.sun.xyz;
+            float sky_n = 0.6 + 0.4 * dot(n, up);
+            float ndl = max(dot(n, l), 0.0);
+            float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
+            float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
+            float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
             if (id0 < ECO_W_WATER)
             {
-                float4 f0 = forms[id0 * 3u];
-                float4 f1 = id1 < ECO_W_WATER ? forms[id1 * 3u] : float4(f0.xyz, 0.0);
-                float4 c0 = forms[id0 * 3u + 1u];
-                float4 c1 = id1 < ECO_W_WATER ? forms[id1 * 3u + 1u] : float4(c0.rgb, c0.w);
-                float m0 = w0 * f0.w, m1 = (1.0 - w0) * f1.w;
+                float4 f0 = forms[id0 * FORM_STRIDE];
+                float4 f1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE] : float4(f0.xyz, 0.0);
+                float4 c0 = forms[id0 * FORM_STRIDE + 1u];
+                float4 c1 = id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 1u] : float4(c0.rgb, c0.w);
+                // Per-pixel cover (trees-conifer-0018): unmixed from this pixel's albedo with
+                // the gap fixed at the open matrix, where the June table has the community.
+                float cv0 = forms[id0 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id0, alb) : f0.w;
+                float cv1 = id1 < ECO_W_WATER ? (forms[id1 * FORM_STRIDE + 2u].w > 0.5 ? pixel_cover(id1, alb) : f1.w) : 0.0;
+                float m0 = w0 * cv0, m1 = (1.0 - w0) * cv1;
                 float cover = m0 + m1;
                 if (cover > 1e-3)
                 {
@@ -283,8 +314,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float t1 = m1 / cover;
                     float4 form = float4(lerp(f0.xyz, f1.xyz, t1), 0.0);
                     float3 rho_c = lerp(c0.rgb, c1.rgb, t1);
-                    float3 tau0 = forms[id0 * 3u + 2u].rgb;
-                    float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * 3u + 2u].rgb : tau0, t1);
+                    float3 tau0 = forms[id0 * FORM_STRIDE + 2u].rgb;
+                    float3 tau_c = lerp(tau0, id1 < ECO_W_WATER ? forms[id1 * FORM_STRIDE + 2u].rgb : tau0, t1);
                     float near_flag = lerp(c0.w, c1.w, t1);
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
@@ -387,7 +418,6 @@ void stand_main(uint3 id : SV_DispatchThreadID)
 
                     // Fractions now and at the reference geometry (step 4).
                     float3 v = -p / dist;
-                    float3 l = F.sun.xyz;
                     float3 north = normalize(float3(0.0, 0.0, 1.0) - up * up.z);
                     // Reference sun: noon of the albedo composite at this latitude.
                     float z0 = abs(lat - F.refl.x);
@@ -399,15 +429,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     Fr f0r = stand_fractions(c_in, form, up, l0, up, up);
                     float d = F.refl.z;
                     float s0 = (1.0 - d) / mu0;
-                    float sky_n = 0.6 + 0.4 * dot(n, up);
                     float rt0 = s0 * mu0 + d;
 
-                    // Terrain albedo from its shade over its Lambert weights at this normal.
-                    float ndl = max(dot(n, l), 0.0);
-                    float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
-                    float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
-                    float3 c = surface_ldr.Load(int3(px, 0)).rgb;
-                    float3 alb = c / max(den, float3(1e-6, 1e-6, 1e-6));
                     float vis = F.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
 
                     // Canopy fill (CPU twin: canopy_fill): one bounce off the surrounding stand,

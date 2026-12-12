@@ -131,8 +131,8 @@ fn forms_from_community_names() {
     assert!(form_of("Rocky Mountain Bigtooth Maple Ravine Woodland").1);
     // Every vegetated community of the table gets a form and a cover in [0, 1].
     let t = pass::forms_table(&|_| false, &[], 274.0);
-    assert!(t.chunks(3).all(|f| (0.0..=1.0).contains(&f[0][3])));
-    assert!(t.chunks(3).filter(|f| f[0][3] > 0.3).count() >= 8);
+    assert!(t.chunks(pass::FORM_STRIDE).all(|f| (0.0..=1.0).contains(&f[0][3])));
+    assert!(t.chunks(pass::FORM_STRIDE).filter(|f| f[0][3] > 0.3).count() >= 8);
 }
 
 #[test]
@@ -267,4 +267,24 @@ fn solved_gaps_stay_plausible_over_the_whole_june_table() {
         n += 1;
     }
     assert!(n > 20);
+}
+
+#[test]
+fn community_crowns_and_pixel_cover_invert_the_reference() {
+    for (name, _, a) in JUNE_ROWS {
+        let (f, _) = form_of(name);
+        let (rho, c) = community_crowns(a, &f, 173.0);
+        let t = cover_table(rho, &f, 173.0);
+        // The community median unmixes back to its own cover.
+        let cp = pixel_cover(a, &t);
+        eprintln!("{name}: cover {c:.3} pixel {cp:.3} rho {rho:?} g/r {:.2}", rho[1] / rho[0]);
+        assert!((cp - c).abs() < 0.03 || c < 0.05, "{name}: {cp} vs {c}");
+        // A pixel brighter than the matrix has no stand; a darker one more.
+        assert_eq!(pixel_cover(OPEN_MATRIX_RGB.map(|m| 1.2 * m), &t), 0.0);
+        if c > 0.05 {
+            assert!(pixel_cover(a.map(|x| 0.8 * x), &t) > cp);
+            let (gap, clamped) = reference_gap(a, c, &f, TABLE_LAT_DEG.to_radians(), 173.0);
+            let _ = (gap, clamped);
+        }
+    }
 }

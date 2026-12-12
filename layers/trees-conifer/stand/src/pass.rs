@@ -13,7 +13,7 @@ use stw_procgen_core::LayerSeed;
 use stw_procgen_core::noise3::octave_seed3;
 use stw_render_core::{GpuContext, FrameGraph, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
-use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, unmix_cover, reference_gap, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
+use crate::{CLIFF_SLOPE_DEG, TOPO_INSOLATION, TOPO_SPACING_M, CROWN_CELL_M, CROWN_RESOLVE_PX, CROWN_SKY, GROUND_MAX, GROUND_MIN, VIEW_MEAN_BOUNDS, EDGE_HALF_WIDTH, GENERATOR_VERSION, GNOISE3_RMS, LAYER_ID, MAX_CLUMP_COVER, NP_WORLD_SEED, OCT_EXPONENT, OCT_W, REF_DIFFUSE, crown_reflectance, crown_transmittance, community_crowns, cover_table, COVER_TABLE_N, MAX_JUNE_COVER, OPEN_MATRIX_RGB, reference_gap, gap_plausible, JuneCommunity, GAP_RANGE, TABLE_LAT_DEG, solar_declination, form_of, woody_cover};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stand.spv"));
 pub const PASS_NAME: &str = "trees_conifer.stand";
@@ -47,6 +47,7 @@ struct StandFrame {
     crowns: [f32; 4],
     crown_seed: [u32; 4],
     dbg: [f32; 4],
+    unmix: [f32; 4],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
 }
@@ -105,37 +106,44 @@ fn storage(gpu: &GpuContext, label: &str, data: &[u8]) -> wgpu::Buffer {
     b
 }
 
-/// Per community id: (r, b, hc, woody cover), (crown reflectance rgb, near flag),
-/// (crown transmittance rgb, 0). Woody cover is unmixed from the June table where it has the
-/// community ([`unmix_cover`], trees-conifer-0018), the ecology cover table otherwise.
+/// float4 rows per community in the forms table.
+pub const FORM_STRIDE: usize = 3 + COVER_TABLE_N / 4;
+
+/// Per community id ([`FORM_STRIDE`] rows): (r, b, hc, median woody cover), (crown reflectance
+/// rgb, near flag), (crown transmittance rgb, 1 = per-pixel cover), the [`cover_table`] (16).
+/// Communities in the June table get crowns and cover from it ([`community_crowns`],
+/// trees-conifer-0018) and per-pixel unmixing; others keep the ecology cover and leaf optics.
 /// Communities whose reference gap leaves [`GAP_RANGE`] are reported on stderr.
 pub fn forms_table(near_drawn: &dyn Fn(&str) -> bool, june: &[JuneCommunity], centre_doy: f32) -> Vec<[f32; 4]> {
     let comms = stw_ecology::table::communities();
     let n = comms.iter().map(|c| c.id as usize + 1).max().unwrap_or(0);
     let table = stw_ecology::table::cover_table();
-    let mut out = vec![[0.0f32; 4]; n * 3];
+    let mut out = vec![[0.0f32; 4]; n * FORM_STRIDE];
     for c in comms {
         if c.nonvegetated {
             continue;
         }
         let (f, thicket) = form_of(&c.name);
-        let rho = crown_reflectance(&f);
-        let cov = match june.iter().find(|j| j.id == c.id) {
+        let i = c.id as usize * FORM_STRIDE;
+        let (rho, cov, per_pixel) = match june.iter().find(|j| j.id == c.id) {
             Some(j) => {
-                let cov = unmix_cover(j.median_rgb, rho, &f, centre_doy);
+                let (rho, cov) = community_crowns(j.median_rgb, &f, centre_doy);
                 let (gap, clamped) = reference_gap(j.median_rgb, cov, &f, TABLE_LAT_DEG.to_radians(), centre_doy);
                 if cov > 0.0 && (clamped || !gap_plausible(gap)) {
                     eprintln!("trees-conifer stand: WARNING community {} ({}) cover {cov:.2}: gap reflectance {gap:?} outside {GAP_RANGE:?}", c.id, c.name);
                 }
-                cov
+                let t = cover_table(rho, &f, centre_doy);
+                for (k, row) in t.chunks(4).enumerate() {
+                    out[i + 3 + k] = [row[0], row[1], row[2], row[3]];
+                }
+                (rho, cov, 1.0)
             }
-            None => table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)),
+            None => (crown_reflectance(&f), table.get(c.id as usize).map_or(0.0, |q| woody_cover(q, thicket)), 0.0),
         };
-        let i = c.id as usize * 3;
         out[i] = [f.r, f.b, f.hc, cov];
         out[i + 1] = [rho[0], rho[1], rho[2], near_drawn(&c.name) as u32 as f32];
         let tau = crown_transmittance(&f);
-        out[i + 2] = [tau[0], tau[1], tau[2], 0.0];
+        out[i + 2] = [tau[0], tau[1], tau[2], per_pixel];
     }
     out
 }
@@ -214,6 +222,7 @@ impl Stand {
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, CROWN_RESOLVE_PX[0], CROWN_RESOLVE_PX[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
         u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
+        u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, 0.0];
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], amp.to_bits()];

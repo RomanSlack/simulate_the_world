@@ -395,6 +395,121 @@ pub fn unmix_cover(a: [f32; 3], rho: [f32; 3], f: &Form, centre_doy: f32) -> f32
     0.5 * (lo + hi)
 }
 
+/// Reference albedo (rgb) of a stand of cover `c` with crowns `rho` and the open matrix
+/// ([`OPEN_MATRIX_RGB`]) as ground: the forward model the rule-4 solve inverts (level ground,
+/// nadir, noon sun of `centre_doy` at [`TABLE_LAT_DEG`]). The canopy fill depends on the
+/// albedo itself, so it is iterated to a fixed point.
+pub fn reference_albedo(c: f32, rho: [f32; 3], f: &Form, centre_doy: f32) -> [f32; 3] {
+    let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let tau = crown_transmittance(f);
+    let up = Vec3::Z;
+    let phi = clump_occupancy(c);
+    let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
+    let r0 = ref_light(z0);
+    let f0 = fractions(c_in, f, up, l0, up, up);
+    let rt0 = terrain_term(r0, l0, up, up);
+    std::array::from_fn(|ch| {
+        let m = OPEN_MATRIX_RGB[ch];
+        let mut a = m;
+        for _ in 0..8 {
+            let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a);
+            a = (phi * (m * qg + rho[ch] * qc + tau[ch] * qt) + (1.0 - phi) * m * rt0) / rt0;
+        }
+        a
+    })
+}
+
+/// Entries of the per-community cover table ([`cover_table`]).
+pub const COVER_TABLE_N: usize = 16;
+
+/// Per-pixel unmixing table of a community: the reference albedo, red and green over the
+/// matrix and averaged, at covers k / (N - 1) x [`MAX_JUNE_COVER`]. Made non-increasing (a
+/// pixel's cover is the first entry at or below its own value; brighter than the matrix is 0).
+pub fn cover_table(rho: [f32; 3], f: &Form, centre_doy: f32) -> [f32; COVER_TABLE_N] {
+    let mut t = [0.0; COVER_TABLE_N];
+    let mut last = f32::INFINITY;
+    for (k, v) in t.iter_mut().enumerate() {
+        let c = k as f32 / (COVER_TABLE_N - 1) as f32 * MAX_JUNE_COVER;
+        let a = reference_albedo(c, rho, f, centre_doy);
+        let y = 0.5 * (a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1]);
+        last = last.min(y);
+        *v = last;
+    }
+    t
+}
+
+/// Cover of one pixel from its albedo `a` by the community's [`cover_table`]: 0 where the pixel
+/// is at least as bright as the matrix (the residual stays in the ground: rock or soil),
+/// linear between entries, at most [`MAX_JUNE_COVER`]. GPU twin in shaders/stand.slang.
+pub fn pixel_cover(a: [f32; 3], t: &[f32; COVER_TABLE_N]) -> f32 {
+    let y = 0.5 * (a[0] / OPEN_MATRIX_RGB[0] + a[1] / OPEN_MATRIX_RGB[1]);
+    if y >= t[0] {
+        return 0.0;
+    }
+    for k in 1..COVER_TABLE_N {
+        if y >= t[k] {
+            let u = (t[k - 1] - y) / (t[k - 1] - t[k]).max(1e-9);
+            return (k as f32 - 1.0 + u) / (COVER_TABLE_N - 1) as f32 * MAX_JUNE_COVER;
+        }
+    }
+    MAX_JUNE_COVER
+}
+
+/// Crown reflectance and median cover of a community from its June median colour: crowns keep
+/// the leaf optics' hue ([`crown_reflectance`]) times one brightness factor s in [0.5, 3]
+/// (bark, branches and litter seen through real crowns; broadleaf crowns are lighter), and
+/// (cover, s) minimise the squared relative gap error over r, g, b against the matrix
+/// (grid search, then the cover is re-unmixed at the chosen s). Below cover 0.05 s = 1.
+/// An exact per-channel fit was tried first and rejected: it made crowns g/r 12.
+pub fn community_crowns(a: [f32; 3], f: &Form, centre_doy: f32) -> ([f32; 3], f32) {
+    let leaf = crown_reflectance(f);
+    let err = |rho: [f32; 3], c: f32| -> f32 {
+        let (gap, _) = gap_unclamped(a, rho, c, f, centre_doy);
+        (0..3).map(|ch| (gap[ch] / OPEN_MATRIX_RGB[ch] - 1.0).powi(2)).sum()
+    };
+    let mut best = (f32::INFINITY, 1.0f32);
+    for i in 0..=50 {
+        let sc = 0.5 + 2.5 * i as f32 / 50.0;
+        let rho = leaf.map(|x| x * sc);
+        let c = unmix_cover(a, rho, f, centre_doy);
+        if c < 0.05 {
+            continue;
+        }
+        let e = err(rho, c);
+        if e < best.0 {
+            best = (e, sc);
+        }
+    }
+    let rho = leaf.map(|x| x * best.1);
+    let c = unmix_cover(a, rho, f, centre_doy);
+    if c < 0.05 {
+        let c = unmix_cover(a, leaf, f, centre_doy);
+        return (leaf, c);
+    }
+    (rho, c)
+}
+
+/// Unclamped rule-4 gap (rgb) at the reference for albedo `a`, crowns `rho` and cover `c`.
+fn gap_unclamped(a: [f32; 3], rho: [f32; 3], c: f32, f: &Form, centre_doy: f32) -> ([f32; 3], ()) {
+    let z0 = ref_noon_zenith(TABLE_LAT_DEG.to_radians(), centre_doy);
+    let l0 = Vec3::new(z0.sin(), 0.0, z0.cos());
+    let tau = crown_transmittance(f);
+    let up = Vec3::Z;
+    let phi = clump_occupancy(c);
+    let c_in = (c / phi.max(1e-6)).min(MAX_CLUMP_COVER);
+    let r0 = ref_light(z0);
+    let f0 = fractions(c_in, f, up, l0, up, up);
+    let rt0 = terrain_term(r0, l0, up, up);
+    (
+        std::array::from_fn(|ch| {
+            let (qg, qc, qt) = stand_terms(&f0, r0, l0, up, up, a[ch]);
+            (a[ch] * rt0 - phi * (rho[ch] * qc + tau[ch] * qt)) / (phi * qg + (1.0 - phi) * rt0).max(1e-6)
+        }),
+        (),
+    )
+}
+
 /// Whether a gap reflectance lies in [`GAP_RANGE`].
 pub fn gap_plausible(rg: [f32; 3]) -> bool {
     (0..3).all(|c| rg[c] >= GAP_RANGE[0][c] && rg[c] <= GAP_RANGE[1][c])
