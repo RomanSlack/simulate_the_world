@@ -131,6 +131,10 @@ pub struct CloudSettings {
     /// clouds-0012: diffusion term for optically thick cloud and the surface search on
     /// entering it (march.slang). Off by default (Dive look unchanged) until measured there.
     pub thick_light: bool,
+    /// clouds-0012: in-scatter vertical probability at the cloud base (Nubis 0.1) and the
+    /// diffusion decay per unit sun-path optical depth (0.75 (1 - g) = 0.1125), march.slang.
+    pub base_vprob: f32,
+    pub diff_k: f32,
 }
 
 impl Default for CloudSettings {
@@ -150,6 +154,8 @@ impl Default for CloudSettings {
             clip: ClipSettings::default(),
             refetch_frac: 0.0,
             thick_light: false,
+            base_vprob: 0.1,
+            diff_k: 0.1125,
         }
     }
 }
@@ -220,7 +226,8 @@ pub struct CloudFrameGpu {
     /// global shell; `region`: x, y = tier radii (m), z, w = 1 where the tier has cloud.
     pub reg_shells: [[f32; 4]; 8],
     pub region: [f32; 4],
-    /// clouds-0012: x = 1 for thick-cloud lighting (`CloudSettings::thick_light`); yzw unused.
+    /// clouds-0012: x = 1 for thick-cloud lighting (`CloudSettings::thick_light`), z =
+    /// `base_vprob`, w = `diff_k`; y unused.
     pub thick: [f32; 4],
 }
 
@@ -292,7 +299,7 @@ impl CloudSettings {
     }
 
     /// Applies `key=value` overrides separated by commas (keys: far, near, sun, alpha,
-    /// interleave, clip (0/1), clip_q, clip_fine, sun_fp). Used for `STW_CLOUDS_SETTINGS`, the
+    /// interleave, clip (0/1), clip_q, clip_fine, sun_fp, thick, vbase, diffk). Used for `STW_CLOUDS_SETTINGS`, the
     /// research knob of clouds-0012 (profile experiments without app changes).
     pub fn apply_overrides(&mut self, spec: &str) {
         for kv in spec.split(',').filter(|x| !x.trim().is_empty()) {
@@ -309,6 +316,8 @@ impl CloudSettings {
                 "clip_q" => self.clip.max_coarsening = f as f32,
                 "clip_fine" => self.clip.fine_level = f as u32,
                 "thick" => self.thick_light = f != 0.0,
+                "vbase" => self.base_vprob = f as f32,
+                "diffk" => self.diff_k = f as f32,
                 x => panic!("STW_CLOUDS_SETTINGS: unknown key {x:?}"),
             }
         }
@@ -426,7 +435,7 @@ impl CloudState {
             size: [mw, mh, f.width, f.height],
             reg_shells,
             region,
-            thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0],
+            thick: [if st.thick_light { 1.0 } else { 0.0 }, 0.0, st.base_vprob, st.diff_k],
         };
         self.prev = Some(Prev { camera_ecef: cam, view_proj: f.view_proj, pre_exposure: f.pre_exposure });
         self.frames += 1;
