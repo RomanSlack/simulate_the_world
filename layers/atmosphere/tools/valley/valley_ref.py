@@ -29,7 +29,7 @@ import libradtran_ref as lr  # noqa: E402
 
 SUN_EL = 64.42
 ALBEDO = 0.10
-CASES = {"aod082": 0.082, "aod068": 0.068, "aod098": 0.098, "aod135": 0.135}
+CASES = {"aod050": 0.050, "aod082": 0.082, "aod068": 0.068, "aod098": 0.098, "aod135": 0.135}
 VZA = [float(z) for z in range(0, 90, 5)] + [89.5]
 RAZ = [float(a) for a in range(0, 181, 10)]
 ROOT = Path(lr.WORK).parent / "valley-view/lrt"

@@ -11,7 +11,9 @@
 //!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--no-albedo] [--micro] [--snow]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
-//!     [--aod A] [--response standin|dorf] [--no-vignetting]
+//!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting]
+//! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
+//! vignetting (atmosphere-0013).
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
 //! `--eye` metres (default 1.7) above the terrain. Windowed it starts walking (WASD,
@@ -272,12 +274,25 @@ impl Run {
         if let Some(u) = args.utc.or(args.snow.then_some(SNOW_SCENE_UTC)) {
             engine.set_utc(u).expect("utc");
         }
+        if args.stand.is_some() {
+            // Valley View profile (atmosphere-0013): clean-summer aerosol, measured camera
+            // response, lens shading corrected like a phone JPEG. Flags below override.
+            engine.set_clean_summer_sky();
+            engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian;
+            engine.exposure.vignetting = false;
+        }
         match std::env::args().skip_while(|a| a != "--response").nth(1).as_deref() {
-            None | Some("standin") => {}
+            None => {}
+            Some("standin") => engine.exposure.response = stw_camera_optics::CameraResponse::StandIn,
             Some("dorf") => engine.exposure.response = stw_camera_optics::CameraResponse::DorfDigitalMedian,
             Some(x) => panic!("--response standin|dorf, not {x}"),
         }
-        engine.exposure.vignetting = !std::env::args().any(|a| a == "--no-vignetting");
+        if std::env::args().any(|a| a == "--no-vignetting") {
+            engine.exposure.vignetting = false;
+        }
+        if std::env::args().any(|a| a == "--vignetting") {
+            engine.exposure.vignetting = true;
+        }
         if let Some(a) = std::env::args().skip_while(|a| a != "--aod").nth(1) {
             engine.set_aod550(a.parse().expect("--aod <aerosol optical depth at 550 nm>"));
         }

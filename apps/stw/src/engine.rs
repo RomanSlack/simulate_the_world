@@ -380,6 +380,12 @@ impl Engine {
         self.params = AtmosphereParams::natural_present_slc().with_aod550(aod550);
     }
 
+    /// The clean-summer Natural Present aerosol (AOD 0.050; ADR 0021 Proposed), the
+    /// Valley View profile's default.
+    pub fn set_clean_summer_sky(&mut self) {
+        self.params = AtmosphereParams::natural_present_slc_clean_summer();
+    }
+
     pub fn new(gpu: &GpuContext, d: &EngineDesc, terrain: Arc<Terrain>) -> Result<Self, String> {
         let (w, h) = (d.width, d.height);
         let mut graph = FrameGraph::new(gpu, 64);

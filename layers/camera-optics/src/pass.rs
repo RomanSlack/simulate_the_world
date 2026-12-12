@@ -56,7 +56,8 @@ pub enum CameraResponse {
     /// Measured consumer digital cameras (atmosphere-0013): the median of the 25 digital
     /// camera curves in Columbia's DoRF database (Grossberg and Nayar 2003: Sony DSC-S315
     /// x 18, Fuji FinePix 2900Z x 3, Canon Optura x 4), fitted as
-    /// `x^n / (x^n + k^n) (1 + k^n)` with n = 1.0976, k = 0.2343 (rms 0.004, max 0.014).
+    /// `x^n / (x^n + k^n) (1 + k^n)` with n = 1.0976, k = 0.2343 (rms 0.004, max 0.014),
+    /// x = 1.4677 times the signal so the meter's 10.4% lands on 118 of 255 (ISO 12232 SOS).
     /// Replaces curve and sRGB encoding: DoRF curves map irradiance to the final pixel.
     DorfDigitalMedian,
 }
