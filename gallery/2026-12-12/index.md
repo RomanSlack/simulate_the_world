@@ -108,3 +108,5 @@
   - Right: the fix with the 2013-02-01 snow. EV 14 is too bright for this midday frame.
 
   The foothill band moves from r/g 0.94, b/g 1.13 to r/g 1.03, b/g 1.09. The fix shows the solved gap ground under oak and maple, which reads pink-brown rather than grey-brown. That points at the June per-channel ground solve under closed deciduous canopy (a magenta residual), not at leaf-off.
+- `1930-vv001-albedo-june-vs-july.jpg`: terrain-0035, **live engine** (`apps/stw`, L40S, --warm 400), vv001 pose and photo day. Top: v5-june albedo; bottom: v5-july. July is slightly greener and darker on the slopes, and a* matches the photo (-0.90 against -0.97; June -1.44). The blocky rock squares are geology's field cells, the same in both.
+- `1930-vv009-albedo-june-vs-july.jpg`: terrain-0035, **live engine** (L40S, --warm 400), vv009. Top: v5-june; bottom: v5-july. Mountain contrast overshoots slightly more in July (p95/p5 1.12 against 1.07, photo 1.0). The two dark horizontal lines in the June frame's mid-ground are not in July (not investigated).
