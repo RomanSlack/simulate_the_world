@@ -321,7 +321,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 22, resource: wgpu::BindingResource::TextureView(rk) },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
-                    wgpu::BindGroupEntry { binding: 25, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

@@ -349,12 +349,13 @@ impl Stand {
 
     /// Communities another layer draws in full at every distance (shrubs-0002: oak, maple and
     /// mahogany thickets when `shrubs.surface` runs, ADR 0031): the stand keeps no woody cover
-    /// there (row 7 z of the forms table; the shader scales their cover by 1 - z).
+    /// there (row 7 y of the forms table; the shader scales their cover by 1 - y. Row 7 z is the
+    /// deciduous share for leaf-off, snow-ice-0003).
     pub fn leave_to(&mut self, gpu: &GpuContext, drawn: &dyn Fn(&str) -> bool) {
         for c in stw_ecology::table::communities() {
             let i = c.id as usize * FORM_STRIDE + 3 + COVER_TABLE_N / 4;
             if i < self.forms_cpu.len() && drawn(&c.name) {
-                self.forms_cpu[i][2] = 1.0;
+                self.forms_cpu[i][1] = 1.0;
             }
         }
         gpu.queue.write_buffer(&self.shared.forms, 0, bytemuck::cast_slice(&self.forms_cpu));
