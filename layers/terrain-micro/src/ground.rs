@@ -109,6 +109,15 @@ pub struct Grain {
     pub rot: [f64; 2],
 }
 
+/// Edge rounding (terrain-micro-0005, shader `EDGE_K`): faces meet through a quadratic
+/// smooth minimum of this width (shape units); concave, and never above the hard minimum.
+const EDGE_K: f64 = 0.08;
+
+fn smin(a: f64, b: f64) -> f64 {
+    let h = (EDGE_K - (a - b).abs()).max(0.0);
+    a.min(b) - h * h / (4.0 * EDGE_K)
+}
+
 const FACET_DIRS: [[f64; 2]; 5] = [[1.0, 0.0], [0.309, 0.951], [-0.809, 0.588], [-0.809, -0.588], [0.309, -0.951]];
 
 /// Shape height in units of the grain's height scale; < -1 outside the outline.
@@ -131,9 +140,9 @@ pub fn grain_shape(oc: &OctaveConst, gh: u32, h2: u32, q: [f64; 2]) -> f64 {
             let k = k as u32;
             let g = 0.9 + 1.6 * b8(h4, k & 3);
             let t = 0.85 + 0.3 * b8(h3, (k + 2) & 3);
-            hp = hp.min(t + g * 0.25 - g * (v[0] * fd[0] + v[1] * fd[1]));
+            hp = smin(hp, t + g * 0.25 - g * (v[0] * fd[0] + v[1] * fd[1]));
         }
-        dome = mix(dome, (dome * 1.25).min(hp), ang);
+        dome = mix(dome, smin(dome * 1.25, hp), ang);
     }
     if oc.kind == Kind::Crumb as u32 {
         dome *= 0.85 + 0.15 * (v[0] * (b8(h3, 0) - 0.5) + v[1] * (b8(h3, 1) - 0.5)) * 4.0;
@@ -363,8 +372,11 @@ pub fn grain_normal(oc: &OctaveConst, g: &Grain, x: [f64; 2], e: f64) -> [f64; 3
 }
 
 /// Sun visibility at `x`, height `h0` (grain coordinates), through the grains of
-/// octaves `octs` at full height on a horizontal base: the GPU's shadow march step for
-/// step (binary per octave, at most 8 steps per octave).
+/// octaves `octs` at full height on a horizontal base. The GPU traces its shadows exactly
+/// (terrain-micro-0005, `shadow_main`); this twin marches in steps of `SUN_STEP` grain
+/// sizes, which converges on the exact result (the old 0.3-grain, 8-step march missed
+/// most shadows and is kept on the GPU only for A/B).
+pub const SUN_STEP: f64 = 0.05;
 pub fn sun_visibility(k: &Consts, seed: u32, cams: &[OctCam], octs: std::ops::Range<usize>, x: [f64; 2], h0: f64, sun: [f64; 3]) -> f64 {
     if sun[2] <= 0.0 {
         return 0.0;
@@ -377,7 +389,7 @@ pub fn sun_visibility(k: &Consts, seed: u32, cams: &[OctCam], octs: std::ops::Ra
             continue;
         }
         let tex = (topo - h0) / sun[2];
-        let steps = ((tex * sxy / (0.3 * oc.d as f64)).ceil() as i64).clamp(1, 8);
+        let steps = ((tex * sxy / (SUN_STEP * oc.d as f64)).ceil() as i64).clamp(1, 256);
         for i in 1..=steps {
             let tau = tex * i as f64 / steps as f64;
             let p = [x[0] + sun[0] * tau, x[1] + sun[1] * tau];
