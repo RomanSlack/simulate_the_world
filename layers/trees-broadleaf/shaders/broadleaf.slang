@@ -152,7 +152,8 @@ float4 leaf_mask(float2 uv, uint card, uint shape, float len, float fw)
         for (int dx = -1; dx <= 1; dx++)
         {
             float2 c = cell + float2(float(dx), float(dy));
-            if (all(c >= 0.0) && all(c < g))
+            // Leaves only inside a round window: no square card silhouettes.
+            if (all(c >= 0.0) && all(c < g) && length((c + 0.5) / g - 0.5) < 0.42)
             {
                 uint hc = hash(card ^ hash(uint(c.x) + 97u * uint(c.y) + 7u));
                 float2 ctr = (c + 0.5 + (float2(h01(hc), h01(hc + 1u)) - 0.5) * 0.6) / g;
@@ -206,7 +207,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     // Prefilter (ADR 0010): once a leaf is under about a pixel the card's coverage
     // becomes a soft round clump of the same mean, instead of aliasing leaf by leaf.
     float fade = smoothstep(0.35, 1.2, fw / s.trans.w);
-    float blob = saturate(0.5 - (length(i.uv - 0.5) - 0.40) / max(fw, 0.02));
+    // Radius 0.314: area 0.31, the mask's measured mean coverage (grow.rs CARD_COVERAGE).
+    float blob = saturate(0.5 - (length(i.uv - 0.5) - 0.314) / max(fw, 0.02));
     float alpha = lerp(m.x, blob, fade);
     if (alpha < 0.5)
         discard;
