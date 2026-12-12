@@ -201,11 +201,13 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
     return lc;
 }
 
-float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc)
+// `tau_in` >= 0: reuse that sun-path optical depth instead of marching it (shared skin sun
+// samples, clouds-0011 A/B); the result's tau is returned in `tau_out`.
+float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc, float tau_in, out float tau_out)
 {
     float3 sun = atmo_frame.sun.xyz;
-    uint nl = fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u);
-    float tau = 0.0;
+    uint nl = tau_in >= 0.0 ? 0u : (fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u));
+    float tau = max(tau_in, 0.0);
     float dist = 0.0;
     float ds = max(30.0, fp);
     for (uint k = 0u; k < nl; k++)
@@ -214,6 +216,7 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
         dist += ds;
         ds *= 2.0;
     }
+    tau_out = tau;
     // Octaves n < cf.light.y (at most 3): sum of a^n phase_n exp(-b^n tau).
     float no = cf.light.y;
     float3 wa = float3(1.0, cf.ms.x, cf.ms.x * cf.ms.x) * float3(no > 0.5 ? 1.0 : 0.0, no > 1.5 ? 1.0 : 0.0, no > 2.5 ? 1.0 : 0.0);
@@ -248,6 +251,10 @@ float tmap(float x, float ta, float len, float k, float ek)
     if (k < 1e-3) return ta + len * x;
     return ta + len * (exp(k * x) - 1.0) / ek;
 }
+
+#ifndef CL_SKIN_SHARED_SUN
+#define CL_SKIN_SHARED_SUN false
+#endif
 
 Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, float3 e_sky_cam)
 {
@@ -297,6 +304,9 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float t = ta, t1 = ta, dt = 0.0, fp = 0.0, sig = 0.0, icef = 0.0, hn = 0.0, sig_next = 0.0;
     float3 p = float3(0.0, 0.0, 0.0);
     uint guard = 0u;
+    // Sun-path optical depth of the first lit skin sub-step, reused by the others when
+    // CL_SKIN_SHARED_SUN (A/B, off by default).
+    float skin_tau = -1.0;
     while (i < n && guard < 16u * n + 16u)
     {
         guard++;
@@ -426,7 +436,9 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         }
         if (do_light)
         {
-            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc);
+            float tau_used;
+            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc, state == 2u && CL_SKIN_SHARED_SUN ? skin_tau : -1.0, tau_used);
+            if (state == 2u) skin_tau = tau_used;
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -445,6 +457,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             // sub-step midpoints, so the visible skin no longer depends on the step jitter
             // (which wove the IGN pattern into the cloud faces at 64 steps).
             state = 2u;
+            skin_tau = -1.0;
             tt = lo;
             ls = max(6.0, 2.0 * fp);
             kk = 0u;
