@@ -2,7 +2,7 @@
 id: terrain-0017
 layer: terrain
 title: "June mountain slopes as green as the photos: finer albedo source and the Gambel oak fit"
-status: review
+status: done
 owner: claude-agent-colour2
 branch: terrain/0017-june-canopy-greenness
 claimed_at: 2026-12-11
