@@ -130,3 +130,10 @@
 - `2151-clouds-0021-dive-sunset-blocks-main-vs-new.jpg`: same, Dive frames 1200 and 1400 at 2026-10-02 01:00 UTC (the time-slider audit's sunset). Top main: bright stair-step rims (clouds-0014). Bottom: rims mostly gone; the deck near the terminator is dim (not yet checked against GOES).
 - `2152-clouds-0021-scorecard-sheet-vs-modis.jpg`: clouds-0021 orbit scorecard, rows 3,000 / 1,000 / 300 / 60 / 10 km: engine (new) | MODIS Terra true colour 2012-06-25 (evaluation only) | engine cloud mask | MODIS mask, on one ground grid. MODIS cumulus follow the ranges; the engine's are uniform 8 km noise (ADR 0041). MODIS does not resolve the 10 km view.
 - `2153-terrain-placeholder-outside-dive-region-clouds-off.jpg`: evidence for terrain-0037, **live engine** (L40S, 960x540, clouds off, fixed exposure). Top: Colorado 38.5 N 106.0 W nadir at 1,000, 300 and 60 km (2026-10-01 22:30 UTC). At 300 km a flat dark-blue square sits at the centre (a placeholder colour); at 1,000 km the land to the east is a smooth smear. Bottom: Uintas 40.9 N 110.6 W at 3,000 to 10 km (2012-06-25 18 UTC); east of about 110.5 W the land is blurry beside the crisp Wasatch. From orbit these read as cloud.
+- `1479-snow-0006-drift-tails-ab.jpg`: snow-ice-0006, **live engine** (L40S, `--forest --trees --grass --rock --materials analytic --warm 400 --taa on`), 2013-02-01T15:30Z with the sun at about 8 deg, owner pose looking down 15 deg, EV 13. Panels:
+  - top left: drifts off (`STW_SNOW_DRIFT=0`);
+  - top right: mounds and drift tails behind the emergent grass tufts (ADR 0038 amendment 1), heading 205;
+  - bottom left: drifts on, heading 25;
+  - bottom right: |difference| x 8.
+
+  The tails are 12 tuft heights long, capped at 3 m, 0.4 H deep. They follow the storm's two transport-weighted winds from KSLC: downwind 348 deg (0.46) and 110 deg (0.40). They come from a height map baked once per grass anchor and fade from 5 to 40 m like the drawn tufts. A first try that took the highest tuft per pixel from a narrow search window drew faceted creases; the baked, summed map is smooth.
