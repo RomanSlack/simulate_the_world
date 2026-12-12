@@ -89,12 +89,13 @@ fn main() {
         let d = (g[1] as f64 - *c as f64).abs();
         by_f[feet.iter().position(|x| x == f).unwrap()].push(d);
         agree_at = agree_at.max((g[0] - g[1]).abs() as f64); // river_at and river_coverage agree
-        if let Some((dep, h)) = ch {
-            if g[0] > 0.0 && k % feet.len() == 0 {
-                dmax_depth = dmax_depth.max((g[2] - dep).abs() as f64);
-                dmax_h = dmax_h.max((g[3] as f64 - h).abs());
-                nch += 1;
-            }
+        if let Some((dep, h)) = ch
+            && g[0] > 0.0
+            && k % feet.len() == 0
+        {
+            dmax_depth = dmax_depth.max((g[2] - dep).abs() as f64);
+            dmax_h = dmax_h.max((g[3] as f64 - h).abs());
+            nch += 1;
         }
     }
     let stats = |v: &mut Vec<f64>| {
