@@ -1,5 +1,7 @@
 # Status (2026-12-11)
 
+> **Start here (2026-12-12 handoff):** read `docs/HANDOFF-2026-12-12.md` before anything else. It maps all open work, the `wip/` branches, the RunPod pod and what is at risk if it is erased. **Do not start a swarm or any hill climb on arrival:** read, report back to the owner and wait for the specific hill-climb target they will give next. This page is older (2026-12-11) and partly out of date.
+
 A one-page snapshot for whoever picks this up next, human or agent. Details live in the layer READMEs, task files and `journal/2026-12-11.md`.
 
 ## The live engine

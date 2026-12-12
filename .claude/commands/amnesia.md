@@ -8,6 +8,9 @@ Assume you remember nothing about this project. Look around it at a high level:
 3. Note any build, deploy, and infra commands (Cargo, scripts, CI, Docker, Wrangler).
 4. Read recent commits: `git log --oneline -20` and `git status`.
 5. Read the last 3 entries in `journal/` (newest first).
+6. Read the newest `docs/HANDOFF-*.md`: open work, wip branches, the RunPod pod and its data risks, rules learned.
+
+Do not spawn agents, start a swarm, claim tasks, start the RunPod pod or begin any hill climb. Only read, then report and wait: the owner will give a specific hill-climb target next.
 
 Report back concisely: what the project is, how it works, where it stands, and how to build, run, and deploy it.
 
