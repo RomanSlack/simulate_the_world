@@ -42,14 +42,6 @@
       "title": "Choose: natural ground (v4n) or current ground (v4) as the default at your standpoint",
       "why": "terrain-0013 removed the bulldozed bench and canal cut near the Valley View standpoint. Your real standpoint sits on a graded pad; the natural ground there is 1.84 m lower, so with v4n your eye drops and the grass hides most mid-ground trees. Compare gallery/2026-12-12/968 and 969 (terrain agent's worktree; also on main).",
       "do": "Reply 'natural' or 'current' to the lead. Until then v4 stays the default and v4n is opt-in via STW_TERRAIN_PAGES (pod only for now)."
-    },
-    {
-      "id": "talus-closeups",
-      "title": "(Optional) Close-up photos of summit talus rock faces",
-      "why": "terrain-micro-0005 gives the summit blocks surface texture (mineral speckle, chips, bedding). Its acceptance compares texture within one block, seen from 1 m and 0.3 m, against photos, but the reference talus photos are all shot from metres away. Close-ups of real quartzite and siltstone blocks would calibrate the amplitudes.",
-      "do": "On any Wasatch talus (ideally Big Cottonwood Formation quartzite and siltstone, e.g. near Twin Peaks or Mount Olympus), photograph single block faces in daylight from 1 m and from 30 cm. Shoot both sunlit and shaded faces, with a coin or ruler in frame for scale. Drop them in the folder below.",
-      "drop": "talus-closeups",
-      "need_files": 3
     }
   ]
 }
