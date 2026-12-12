@@ -999,6 +999,8 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     sun_vis: self.sun_vis,
+                    sky_vis: self.sky_vis,
+                    sky_bounce: self.sky_bounce,
                 },
             );
         }

@@ -122,10 +122,10 @@ pub fn lattice_m(target: f32, pe: f32) -> f32 {
 
 /// Terrain control of the stands (shader step 3b): weight of the slope's relative equinox-noon
 /// insolation ([`aspect_insolation`]) in the clump threshold (noise standard deviations per
-/// unit; a 30 degree north face at 40.7 N, -0.43, moves the threshold by 0.64). Ecology:
+/// unit; a 30 degree north face at 40.7 N, -0.43, moves the threshold by 1.3). Ecology:
 /// Wasatch vegetation zones sit several hundred feet lower on north aspects (ecology README,
-/// research 03). The weight is a first cut, UNVERIFIED: to be fitted to vv014's stand map.
-pub const TOPO_INSOLATION: f32 = 1.5;
+/// research 03). Set to 3 from the owner view and vv014 at the solved pose (gallery 1026, 1029, trees-conifer-0018; was 1.5).
+pub const TOPO_INSOLATION: f32 = 3.0;
 
 /// Aspect part of a slope's equinox-noon irradiance relative to level ground: tan(lat) n.south
 /// (`south`: horizontal unit vector toward the equator side, i.e. geographic south). The
@@ -142,8 +142,9 @@ pub const TOPO_SPACING_M: f32 = 30.0;
 /// about 40 degrees; steeper ground is cliff (first cut, UNVERIFIED).
 pub const CLIFF_SLOPE_DEG: [f32; 2] = [42.0, 55.0];
 
-/// Half width of the clump edge in normalized noise units (sharp crown and stand edges).
-pub const EDGE_HALF_WIDTH: f32 = 0.08;
+/// Half width of the clump edge in normalized noise units: 0.4 reads as density following the
+/// terrain, 0.08 (the first cut) as camouflage blotches at 10 km (gallery 1026, 1029).
+pub const EDGE_HALF_WIDTH: f32 = 0.4;
 /// RMS of `gnoise3` values (snow-ice measured it: `layers/snow-ice/tests/cover.rs`).
 pub const GNOISE3_RMS: f32 = 0.3046;
 /// Sky visibility of an isolated crown's visible surface (upper half sees sky, lower half the

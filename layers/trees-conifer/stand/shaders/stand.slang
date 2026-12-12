@@ -34,7 +34,7 @@ struct StandFrame
     float4 cam_frac;        // xyz: fractional units of the camera; w: number of octaves
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
     float4 sun_w;           // rgb: terrain's direct weight S; w: SPAN px
-    float4 sky_w;           // rgb: terrain's sky weight K
+    float4 sky_w;           // rgb: terrain's sky weight K; w: light.sky_vis 0 off, 1 on, 2 with bounce
     float4 refl;            // x: solar declination at the albedo set's window centre (rad), z: diffuse share, w: 1 / RMS of gnoise3
     float4 ramp;            // x, y: near fade (m) for every community; z, w: fade for communities drawn as trees nearer
     float4 shape;           // x: edge half width (normalized z), y: max clump cover, z: unused, w: crown sky visibility
@@ -52,8 +52,25 @@ struct StandFrame
 [[vk::binding(1, 0)]] Texture2D<float> vis_depth;      // reversed Z, 0 = nothing drawn
 [[vk::binding(2, 0)]] Texture2D<float4> surface_ldr;   // terrain's shade (app.surface_ldr, linear)
 [[vk::binding(3, 0)]] Texture2D<float> sun_vis;        // light.sun_vis
-[[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // 3 per community id: (r, b, hc, woody cover), (crown rgb, near flag), (unused)
+[[vk::binding(4, 0)]] StructuredBuffer<float4> forms;  // FORM_STRIDE per community id (src/pass.rs forms_table)
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> out_stand;
+[[vk::binding(6, 0)]] Texture2D<float4> sky_vis;       // light.sky_vis: z cosine-weighted sky visibility, w occluders' sun cosine
+
+// Factor on the sky terms from light.sky_vis (lighting-gi-0010; the resolve's sky_term_factor,
+// apps/stw/shaders/app.slang): flat-horizon visibility V0 = (1 + n.up) / 2, the occluded part
+// V0 - V sees terrain of albedo rho lit by its sun and half the sky. F.sky_w.w: 0 off, 1 on,
+// 2 on with that bounce.
+float3 sky_factor(int2 px, float nu, float3 rho)
+{
+    if (F.sky_w.w < 0.5)
+        return float3(1.0, 1.0, 1.0);
+    float4 sv = sky_vis.Load(int3(px, 0));
+    float v0 = max(0.5 * (1.0 + nu), 0.05);
+    float3 b = float3(0.0, 0.0, 0.0);
+    if (F.sky_w.w > 1.5)
+        b = clamp(rho, 0.02, 0.8) * (F.sun_w.rgb * sv.w + 0.5 * F.sky_w.rgb) / max(F.sky_w.rgb, float3(1e-6, 1e-6, 1e-6));
+    return clamp((sv.z + max(v0 - sv.z, 0.0) * b) / v0, 0.0, 1.25);
+}
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -296,6 +313,9 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             float3 up_flat = F.sun_w.rgb * max(dot(up, l), 0.0) + F.sky_w.rgb;
             float3 den = max(F.sun_w.rgb * ndl + F.sky_w.rgb * sky_n, 0.25 * up_flat);
             float3 alb = surface_ldr.Load(int3(px, 0)).rgb / max(den, float3(1e-6, 1e-6, 1e-6));
+            // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
+            // weights, as the resolve divides terrain's shade by them).
+            float3 sky_k = F.sky_w.rgb * sky_factor(px, dot(n, up), alb);
             if (id0 < ECO_W_WATER)
             {
                 float4 f0 = forms[id0 * FORM_STRIDE];
@@ -442,7 +462,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float3 qg = f0r.kg * s0 * mu0 + f0r.gv * f0r.dg * d + f0r.gv * (1.0 - f0r.dg) * alb;
                     float3 qc = f0r.kc_dir * s0 + f0r.kc_sky * d + f0r.kc_fill * alb;
                     float3 qct = rho_c * qc + tau_c * (f0r.kc_tr * s0); // crowns at the reference, transmission included
-                    float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + F.sky_w.rgb);
+                    float3 fill = alb * (F.sun_w.rgb * max(dot(up, l), 0.0) * vis + sky_k);
 
                     // Ground reflectance solved per channel (step 5), then the radiance (step 6).
                     // Solved over the area-mean occupancy (the albedo is a 500 m mean); the
@@ -455,12 +475,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rg *= kfix;
                     rho_c *= kfix;
                     tau_c *= kfix;
-                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * F.sky_w.rgb * sky_n + fr.gv * (1.0 - fr.dg) * fill;
-                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * F.sky_w.rgb + fr.kc_fill * fill;
+                    float3 tg = fr.kg * F.sun_w.rgb * ndl * vis + fr.gv * fr.dg * sky_k * sky_n + fr.gv * (1.0 - fr.dg) * fill;
+                    float3 tc = fr.kc_dir * F.sun_w.rgb * vis + fr.kc_sky * sky_k + fr.kc_fill * fill;
                     float3 lin = rg * tg + rho_c * tc + tau_c * (fr.kc_tr * F.sun_w.rgb * vis);
                     // Rule 4 at this geometry too (CPU twin: view_mean_factor): the clump-mean
                     // radiance equals the bare terrain's, one factor on ground and crowns.
-                    float3 tgap = F.sun_w.rgb * ndl * vis + F.sky_w.rgb * sky_n;
+                    float3 tgap = F.sun_w.rgb * ndl * vis + sky_k * sky_n;
                     float3 kv = clamp(alb * tgap / max(occ_mean * lin + (1.0 - occ_mean) * rg * tgap, float3(1e-9, 1e-9, 1e-9)), float3(F.limits.z, F.limits.z, F.limits.z), float3(F.limits.w, F.limits.w, F.limits.w));
                     rg *= kv;
                     rho_c *= kv;
@@ -493,7 +513,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         {
                             float3 dd = (hv.o - v * dot(hv.o, v)) / max(rv, 1e-4);
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
-                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (F.sky_w.rgb * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
                         }
                         else
                         {
@@ -506,7 +526,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe);
                                 lit = 1.0 - hl.hit;
                             }
-                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * F.sky_w.rgb * sky_n + (1.0 - fr.dg) * fill);
+                            lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
                         }
                         lin = lerp(lin, lp, wc);
                     }

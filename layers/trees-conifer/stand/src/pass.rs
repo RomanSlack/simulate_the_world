@@ -22,6 +22,8 @@ pub const FOREST_SURFACE: ResourceId = ResourceId::Shared("trees_conifer.stand")
 /// The app's terrain shade and lighting-gi's sun visibility (inputs).
 pub const SURFACE_LDR: ResourceId = ResourceId::Shared("app.surface_ldr");
 pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
+/// lighting-gi's sky visibility (z: cosine-weighted, w: occluders' sun cosine; lighting-gi-0010).
+pub const LIGHT_SKY_VIS: ResourceId = ResourceId::Transient("light.sky_vis");
 pub const MAX_OCT: usize = 8;
 /// Depth-difference span for the shading normal (px), as snow-ice.
 pub const NORMAL_SPAN_PX: f32 = 2.0;
@@ -66,6 +68,10 @@ pub struct StandFrameInput {
     pub sky_w: [f32; 3],
     /// Apply `light.sun_vis` (the app's `--no-sun-vis` turns it off).
     pub sun_vis: bool,
+    /// Apply `light.sky_vis` to the sky terms, and its terrain bounce (the resolve's
+    /// `sky_vis`, `sky_bounce`; lighting-gi-0010).
+    pub sky_vis: bool,
+    pub sky_bounce: bool,
 }
 
 struct Shared {
@@ -222,7 +228,7 @@ impl Stand {
         u.cam_frac = [fr.x as f32, fr.y as f32, fr.z as f32, self.octaves.len().min(MAX_OCT) as f32];
         u.sun = [f.sun_dir.x as f32, f.sun_dir.y as f32, f.sun_dir.z as f32, f.sun_vis as u32 as f32];
         u.sun_w = [f.sun_w[0], f.sun_w[1], f.sun_w[2], NORMAL_SPAN_PX];
-        u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0];
+        u.sky_w = [f.sky_w[0], f.sky_w[1], f.sky_w[2], if f.sky_vis { if f.sky_bounce { 2.0 } else { 1.0 } } else { 0.0 }];
         u.refl = [solar_declination(self.albedo_centre_doy), 0.0, REF_DIFFUSE, 1.0 / GNOISE3_RMS];
         u.ramp = [NEAR_FADE_M[0], NEAR_FADE_M[1], self.near_drawn_fade[0], self.near_drawn_fade[1]];
         u.shape = [self.edge, MAX_CLUMP_COVER, 0.0, CROWN_SKY];
@@ -249,7 +255,7 @@ struct StandPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
-const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS];
+const READS: &[ResourceId] = &[VIS_DEPTH, SURFACE_LDR, LIGHT_SUN_VIS, LIGHT_SKY_VIS];
 
 impl Pass for StandPass {
     fn desc(&self) -> PassDesc {
@@ -271,6 +277,7 @@ impl Pass for StandPass {
                     tv(3, r.view(LIGHT_SUN_VIS)),
                     wgpu::BindGroupEntry { binding: 4, resource: sh.forms.as_entire_binding() },
                     tv(5, r.view(FOREST_SURFACE)),
+                    tv(6, r.view(LIGHT_SKY_VIS)),
                 ],
             });
             // Bindings ecology.slang declares but this kernel never reads are stripped from the

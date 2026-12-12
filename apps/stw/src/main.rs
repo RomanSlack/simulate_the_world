@@ -402,7 +402,7 @@ impl Run {
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
             trees: args.trees,
             grass: args.grass,
-            forest: args.forest.unwrap_or(false),
+            forest: args.forest.unwrap_or(args.stand.is_some()),
             sky_horizon: args.sky_vis,
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
