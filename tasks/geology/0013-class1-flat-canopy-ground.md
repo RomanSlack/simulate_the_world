@@ -43,3 +43,12 @@ Touches geology's `rock_unmix.slang` and the app resolve: coordinate with trees-
 - No flat-colour patches at the gallery 1400 pose: the probe count is 0 and the patch area carries terrain detail.
 - Owner view and vv014 within run noise.
 - Rule 4 cell mean within 2%.
+
+## Review (forest1, trees-conifer owner, 2026-12-12)
+
+**Fix agreed:** use `a_resid` wherever `!on_rock1`; the stand is unchanged.
+- `on_rock1` is the right signal at all ranges. The stand writes alpha -1 - a only when w x rock > 0.999 (stand.slang:886).
+- Elsewhere the resolve blends lerp(own, stand, w), so its own base must be bare ground (`a_resid`). `A_c` there double-counts canopy.
+- No extra range fade inside the stand; the weight w already does it.
+
+**To measure:** cell means on either side of the w x rock = 0.999 threshold (handover band 2.8 to 3.0 km, cliff fade edges), at a B3/B4 boundary view and at vv014. With `on_rock1` the mean is f A_r + (1 - f) A_c; with `a_resid` it is rho. If the step is over noise, blend `a_rest_eff = lerp(a_resid, A_c, smoothstep near w x rock = 1)` instead of switching. forest1 reviews the diff.
