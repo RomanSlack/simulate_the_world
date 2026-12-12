@@ -1,0 +1,92 @@
+# atmosphere-0013: Valley View standpoint stills until apps/stw --stand lands (valley-view-0001).
+# 40.7036 N 111.8910 W, eye 1.7 m above the ground (ground 1,277.81 m ellipsoidal from the app d_m at 1,276 m: -1.81), fov_y 40 deg.
+# One view held for 2 s per key pair; shots at frames 100, 400, 700, 1000, 1300 (t = 1, 4, 7, 10, 13 s).
+# Views: south (heading 180, pitch -1), lone-peak (heading 150, pitch 2), oquirrhs (heading 235, pitch 2), sun (heading 234, pitch 48), olympus (heading 118, pitch 3)
+format = "stw.path/1"
+name = "valley-view-stand"
+planet = "wgs84"
+description = "atmosphere-0013 Valley View: fixed standpoint, five held views"
+
+[[segment]]
+kind = "fly"
+name = "views"
+
+[[segment.key]]
+t = 0.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 180.0
+pitch_deg = -1.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 2.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 180.0
+pitch_deg = -1.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 3.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 150.0
+pitch_deg = 2.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 5.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 150.0
+pitch_deg = 2.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 6.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 235.0
+pitch_deg = 2.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 8.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 235.0
+pitch_deg = 2.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 9.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 234.0
+pitch_deg = 48.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 11.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 234.0
+pitch_deg = 48.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 12.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 118.0
+pitch_deg = 3.0
+roll_deg = 0.0
+fov_y_deg = 40.0
+
+[[segment.key]]
+t = 14.0
+position = [40.7036, -111.8910, 1279.51]
+heading_deg = 118.0
+pitch_deg = 3.0
+roll_deg = 0.0
+fov_y_deg = 40.0
