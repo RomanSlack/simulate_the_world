@@ -442,25 +442,7 @@ pub struct Engine {
     pub ref_spp: u64,
 }
 
-/// Halton(2, 3) sub-pixel offsets (pixels, -0.5..0.5), 8 per cycle (UE4's TAA sequence
-/// length).
-pub fn taa_jitter(frame: u64) -> (f64, f64) {
-    halton_jitter(frame % 8 + 1)
-}
-
-/// Halton(2, 3) point `i` (from 1) as a sub-pixel offset (pixels, -0.5..0.5).
-pub fn halton_jitter(i: u64) -> (f64, f64) {
-    let halton = |mut i: u64, b: u64| {
-        let (mut f, mut r) = (1.0, 0.0);
-        while i > 0 {
-            f /= b as f64;
-            r += f * (i % b) as f64;
-            i /= b;
-        }
-        r
-    };
-    (halton(i, 2) - 0.5, halton(i, 3) - 0.5)
-}
+pub use stw_render_core::taau::{halton_jitter, taa_jitter};
 
 pub fn to_core(cs: &CameraState, w: u32, h: u32) -> CoreCamera {
     CoreCamera {
@@ -687,10 +669,10 @@ impl Engine {
             add_slot(&mut graph, "clouds.march");
         }
         let taa = if d.taa {
-            let t = glue::Taa::new(gpu, &module, w, h);
+            let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
             graph.add_pass(Box::new(t));
-            graph.set_timing_group("app.taa", "taa");
+            graph.set_timing_group(stw_render_core::taau::TAAU_PASS, "taa");
             Some(params)
         } else {
             add_slot(&mut graph, "render.taau");
@@ -1121,7 +1103,7 @@ impl Engine {
                 _ => (vp_unjit, DVec3::ZERO, 1.0),
             };
             let m = |x: glam::DMat4| x.as_mat4().to_cols_array_2d();
-            let tp = glue::TaaParams {
+            let tp = stw_render_core::taau::TaauParams {
                 inv_vp: m(vp_unjit.inverse()),
                 vp: m(vp_unjit),
                 vp_jit: m(vp),
