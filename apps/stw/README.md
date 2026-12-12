@@ -274,3 +274,9 @@ T / G: plus or minus 30 min (Shift: 5 min), carrying across midnight. `.` / `,`:
 ### Olympus close replay, valley-view-0007 (experimental)
 
 With the [Olympus path](../../docs/goals/olympus-four-views.md) use `STW_COARSE_TALUS=1`, `--micro --rock --materials analytic --forest --frames 3800:8300` to inspect the summit. This switches the single active micro recipe everywhere in the replay. Only the extra resolve blend is gated by exposed class 1 quartzite, slope, fraction and range. The seed and grain addresses stay fixed through the turn. Recipe proportions are estimates from a different summit viewpoint. Need local recipe selection, crest contours, cross-distance agreement and cost checks before promotion.
+
+## Olympus close inspection (2026-12-12)
+
+`--path olympus-ribs` is a synthetic pass across the northwest buttress. `olympus-west` is the separate aerial reference path. In the opt-in `STW_COARSE_TALUS=1 --micro --rock --materials analytic` experiment, 95846f38 includes sparse 2 m fragments and transfers their relative tilt, reflectance and sun factor to quartzite. These are ray intersections against the terrain-micro surface. The terrain silhouette and collision still follow the height field. The existing global recipe limits this to inspection until soil placement is available.
+
+At frame 4700, 1280 x 720, 1.5 px selection, forest hidden, STW_ROCK_FLAT=1 (cell mean exposure), June 25 23:30 UTC and scene WB, the crop x 300..980 y 300..670 gains high-frequency luma std 10.41 to 11.80 (subtract sigma 1.5 px Gaussian), mean 111.81 to 112.75. 4 m runs made the ridge look rubble covered. The 2 m change barely affects the aerial pass (six-band error 0.193 to 0.192). See docs/goals/olympus-four-views.md.

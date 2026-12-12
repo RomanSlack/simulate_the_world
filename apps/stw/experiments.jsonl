@@ -16,3 +16,30 @@
 {"date":"2026-12-12","task":"valley-view-0007","commit":"46771eff+blocks","hypothesis":"Include cliff cells","scores":{"west_center_green":13.19,"band8":7.5},"verdict":"larger blocks needed, reference 13.7"}
 {"date":"2026-12-12","task":"valley-view-0007","commit":"46771eff+coarse","hypothesis":"Increase four coarse fractions and angularity","scores":{"west_center_green":22.57,"band8":12.3},"verdict":"square and yellow"}
 {"date":"2026-12-12","task":"valley-view-0007","commit":"9c745ce6","hypothesis":"Quartzite chromaticity on class 1 talus and reduce coarse block height","scores":{"west_center_green":16.81,"band8":10.7,"noon_green":0.29,"noon_band8":8.6},"verdict":"opt-in trial, green proxy sensitive to light"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"westday","scores":{"west_band_error":0.193},"verdict":"daylight candidate"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"westtrees","scores":{"west_band_error":0.169},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"westgold","scores":{"west_band_error":0.219},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"westwarm","scores":{"west_band_error":0.279},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"westcamera","scores":{"west_band_error":0.2},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"westphone","scores":{"west_band_error":0.216},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"isolate1","scores":{"west_band_error":0.268},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"unshadow","scores":{"west_band_error":0.213},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"noambient","scores":{"west_band_error":0.194},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"nodetail","scores":{"west_band_error":0.288},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"july","scores":{"west_band_error":0.22},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"julydate","scores":{"west_band_error":0.216},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"unmix","scores":{"west_band_error":0.418},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"unmixtrees","scores":{"west_band_error":0.327},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38","hypothesis":"compose","scores":{"west_band_error":0.192},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0","hypothesis":"original","scores":{"west_band_error":0.193},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38","hypothesis":"compose","scores":{"mean_hf_green_pct":{"4700":[112.75,11.8,17.05],"5300":[119.34,15.29,9.72],"6000":[110.19,16.46,37.45],"6500":[81.61,12.96,20.21]}},"verdict":"keep opt-in"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38+clear1","hypothesis":"clear1","scores":{"mean_hf_green_pct":{"4700":[114.72,11.09,5.79],"5300":[121.39,15.35,4.89],"6000":[110.17,16.47,37.15],"6500":[81.56,12.93,20.21]}},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38+clear2","hypothesis":"clear2","scores":{"mean_hf_green_pct":{"4700":[113.11,11.78,17.03],"5300":[119.09,15.26,9.36],"6000":[110.19,16.49,37.33],"6500":[81.61,12.95,20.2]}},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38+clear3","hypothesis":"clear3","scores":{"mean_hf_green_pct":{"4700":[115.02,11.04,5.81],"5300":[121.09,15.31,4.78],"6000":[110.07,16.45,37.11],"6500":[81.55,12.92,20.15]}},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38+sizes1","hypothesis":"sizes1","scores":{"mean_hf_green_pct":{"4700":[114.85,11.14,5.84],"5300":[121.29,13.89,5.0],"6000":[104.48,14.69,35.67],"6500":[82.75,12.66,19.67]}},"verdict":"reject, overly large rubble"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38+sizes","hypothesis":"sizes","scores":{"mean_hf_green_pct":{"4700":[112.91,11.8,16.91],"5300":[119.25,13.82,9.92],"6000":[104.59,14.65,35.93],"6500":[82.81,12.69,19.73]}},"verdict":"reject, overly large rubble"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"95846f38+clear128","hypothesis":"clear128","scores":{"mean_hf_green_pct":{"4700":[112.76,11.34,14.38],"5300":[121.31,14.86,7.27],"6000":[110.03,16.48,37.4],"6500":[81.61,12.93,20.21]}},"verdict":"diagnostic only"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0+sparse","hypothesis":"2/4 m at 0.13/0.045, extended fade","scores":{"ridge_hf":8.68},"verdict":"reject softer ridge"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0+rib","hypothesis":"2/4 m at 0.23/0.12, extended fade","scores":{"frame":4700},"verdict":"reject rubble on ridge"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0+chunky","hypothesis":"2/4 m at 0.28/0.18, extended fade","scores":{"ridge_hf":9.31},"verdict":"reject rounded summit"}
+{"date":"2026-12-12","task":"valley-view-0008","commit":"6b4cc8c0+detail","hypothesis":"Earlier talus at 1.5 px","scores":{"ridge_hf":10.41,"mean":111.81},"verdict":"baseline"}
