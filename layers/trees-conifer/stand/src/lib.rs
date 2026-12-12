@@ -148,19 +148,24 @@ pub struct Form {
     pub b: f32,
     /// Crown centre height above ground (m).
     pub hc: f32,
-    /// Leaf (needle) reflectance and transmittance at 630 / 550 / 445 nm.
+    /// Leaf (needle) reflectance and transmittance in terrain's albedo bands (MODIS 1 / 4 / 3:
+    /// 620-670, 545-565, 459-479 nm).
     pub leaf_r: [f32; 3],
     pub leaf_t: [f32; 3],
 }
 
-// Needles: reflectance 0.06 / 0.10 / 0.05, transmittance 0.03 / 0.06 / 0.02 (typical spruce and
-// fir needle spectra are a little darker and less transmissive than broadleaves in the
-// visible; UNVERIFIED values, to be replaced by needle optics when materials publishes them).
-const NEEDLE_R: [f32; 3] = [0.06, 0.10, 0.05];
-const NEEDLE_T: [f32; 3] = [0.03, 0.06, 0.02];
-// Broadleaves: trees-broadleaf README (LOPEX93, PROSPECT-5 at chlorophyll 35 to 50 ug cm^-2).
-const LEAF_R: [f32; 3] = [0.05, 0.12, 0.04];
-const LEAF_T: [f32; 3] = [0.04, 0.10, 0.02];
+// Leaf optics: PROSPECT-D (Feret et al. 2017, Remote Sens. Environ. 193: 204-215; `prosail`
+// 2.0.5), averaged over terrain's albedo bands; script `tools/leaf_optics.py`. Modelled, not
+// measured for these species (no open Douglas fir, white fir, Gambel oak or bigtooth maple
+// spectra with transmittance found; ECOSTRESS holds reflectance only).
+// Needles: N 2.3, chlorophyll 45 ug/cm2, carotenoids 11, water 0.035 cm, dry matter 0.025 g/cm2
+// (conifer needle ranges: Malenovsky et al. 2006, Norway spruce; LMA 200-300 g/m2).
+const NEEDLE_R: [f32; 3] = [0.0631, 0.1652, 0.0437];
+const NEEDLE_T: [f32; 3] = [0.0109, 0.0605, 0.0007];
+// Broadleaves: N 1.6, chlorophyll 40, carotenoids 9, water 0.012, dry matter 0.006 (LOPEX93 and
+// ANGERS medians for deciduous leaves, Feret et al. 2017).
+const LEAF_R: [f32; 3] = [0.0523, 0.1391, 0.0419];
+const LEAF_T: [f32; 3] = [0.0284, 0.1197, 0.0034];
 
 /// Spruce-fir: AF and ES, 14 to 30 m, crown 50 to 70% of height, crown diameter 4 m stand-grown
 /// (trees-conifer README, Silvics, Bechtold 2004).
@@ -260,11 +265,14 @@ pub struct Fractions {
     pub kc_sky: f32,
     /// Sky visibility of the visible ground (ambient occlusion by crowns).
     pub dg: f32,
+    /// Canopy-fill term of the crowns: visible crown area x the share of a crown's surroundings
+    /// that is other canopy and ground rather than sky (1 - crown sky visibility).
+    pub kc_fill: f32,
 }
 
 pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> Fractions {
     if cover <= 0.0 {
-        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0 };
+        return Fractions { gv: 1.0, kg: if l.dot(n) > 0.0 { 1.0 } else { 0.0 }, kc_dir: 0.0, kc_sky: 0.0, dg: 1.0, kc_fill: 0.0 };
     }
     // Scale the vertical by s = r / b: spheroids become spheres of radius r. Directions
     // transform with S, normals with S^-1.
@@ -299,8 +307,9 @@ pub fn fractions(cover: f32, f: &Form, v: Vec3, l: Vec3, n: Vec3, up: Vec3) -> F
     let mutual = mutual_lit(la, 1.0 / cv, sec_l, o);
     let kc_dir = (1.0 - gv) * mutual * (2.0 / 3.0) * phase;
     let kc_sky = (1.0 - gv) * CROWN_SKY * (-0.5 * la).exp();
+    let kc_fill = (1.0 - gv) * (1.0 - CROWN_SKY * (-0.5 * la).exp());
     let dg = (-1.6 * la).exp();
-    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg }
+    Fractions { gv, kg: kg.min(gv), kc_dir, kc_sky, dg, kc_fill }
 }
 
 /// Chance that a visible crown point is sunlit through the other crowns: crown surface at
@@ -329,11 +338,21 @@ pub fn terrain_term(lt: Light, l: Vec3, n: Vec3, up: Vec3) -> f32 {
 }
 
 /// Stand radiance terms per unit ground and per unit crown reflectance.
-pub fn stand_terms(fr: &Fractions, lt: Light, l: Vec3, n: Vec3, up: Vec3) -> (f32, f32) {
+pub fn stand_terms(fr: &Fractions, lt: Light, l: Vec3, n: Vec3, up: Vec3, a: f32) -> (f32, f32) {
     let sky = lt.k * (0.6 + 0.4 * n.dot(up));
-    let g = fr.kg * lt.s * l.dot(n).max(0.0) * lt.vis + fr.gv * fr.dg * sky;
-    let c = fr.kc_dir * lt.s * lt.vis + fr.kc_sky * lt.k;
+    let fill = canopy_fill(lt, l, up, a);
+    let g = fr.kg * lt.s * l.dot(n).max(0.0) * lt.vis + fr.gv * fr.dg * sky + fr.gv * (1.0 - fr.dg) * fill;
+    let c = fr.kc_dir * lt.s * lt.vis + fr.kc_sky * lt.k + fr.kc_fill * fill;
     (g, c)
+}
+
+/// One bounce inside the stand: the part of an element's surroundings that is not sky is other
+/// crowns and ground, lit like the stand as a whole, so it sends the stand's albedo `a` times
+/// the horizontal irradiance (direct with its visibility, plus sky). This is the light that
+/// fills canopy shadows green-yellow instead of sky blue (first order of the canopy multiple
+/// scattering, Kuusk 1985), with the measured albedo standing in for the stand's reflectance.
+pub fn canopy_fill(lt: Light, l: Vec3, up: Vec3, a: f32) -> f32 {
+    a * (lt.s * l.dot(up).max(0.0) * lt.vis + lt.k)
 }
 
 /// Reference lighting of the measured albedo: horizontal irradiance 1, diffuse share
@@ -355,7 +374,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l
     // The reference is level ground: terrain's albedo is a community mean fitted to 500 m
     // MODIS pixels without a slope term (terrain-0011), not a per-slope reflectance.
     let f0 = fractions(c_in, f, up, l0, up, up);
-    let (qg, qc) = stand_terms(&f0, r0, l0, up, up);
+    let (qg, qc) = stand_terms(&f0, r0, l0, up, up, a);
     let rt0 = terrain_term(r0, l0, up, up);
     // Measured albedo = stand at the reference geometry, averaged over the clump pattern: the
     // solve uses the area-mean occupancy phi (the albedo is a 500 m mean), the radiance below
@@ -368,7 +387,7 @@ pub fn stand_radiance(a: f32, rho_c: f32, c: f32, occ: f32, f: &Form, v: Vec3, l
     let k = a * rt0 / (rg * den + phi * rho_c * qc).max(1e-9);
     let (rg, rho) = (rg * k, rho_c * k);
     let fr = fractions(c_in, f, v, l, n, up);
-    let (tg, tc) = stand_terms(&fr, lt, l, n, up);
+    let (tg, tc) = stand_terms(&fr, lt, l, n, up, a);
     let lin = rg * tg + rho * tc;
     let lgap = rg * terrain_term(lt, l, n, up);
     (occ * lin + (1.0 - occ) * lgap, rg, rg != rg_raw)

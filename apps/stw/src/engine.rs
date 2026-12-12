@@ -577,9 +577,16 @@ impl Engine {
         });
         // Mountain forests (trees-conifer-0015): after the terrain bridge and `lighting.sun`,
         // writes `trees_conifer.stand`, which the resolve mixes over its own shading.
-        let forest = if d.forest {
-            let dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
-            let field = stw_ecology::CommunityField::load(&dir).map_err(|e| format!("--forest: ecology field {}: {e}", dir.display()))?;
+        let forest_dir = std::env::var_os("STW_FOREST_FIELD").map(std::path::PathBuf::from).unwrap_or_else(|| stw_ecology::CommunityField::default_dir().join("wasatch"));
+        // A missing field turns the forest off with a warning (the rest of the frame runs).
+        let forest_field = if d.forest {
+            stw_ecology::CommunityField::load(&forest_dir)
+                .map_err(|e| eprintln!("stw: WARNING --forest disabled: ecology field {}: {e} (pull it with STW_PULL_DATA=derived/ecology/field/v2/wasatch, or set $STW_FOREST_FIELD)", forest_dir.display()))
+                .ok()
+        } else {
+            None
+        };
+        let forest = if let Some(field) = forest_field {
             // Communities trees-broadleaf draws as instances within its radius fade in beyond it.
             let near = |name: &str| d.trees && stw_trees_broadleaf::species::community_species(name).is_some();
             let mut s = stw_trees_conifer_stand::Stand::new(gpu, &mut graph, w, h, &field, &near);

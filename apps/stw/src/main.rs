@@ -9,14 +9,15 @@
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
-//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest]
+//!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
 //!     [--exif N,T,ISO]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
-//! (`--wb scene`, atmosphere-0014). `--exif` alone also turns auto white balance on.
+//! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
+//! `--no-forest` turns them off). `--exif` alone also turns auto white balance on.
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
 //!
 //! `--stand` (Valley View, docs/goals/valley-view.md): start on foot at that spot, eye
@@ -97,8 +98,9 @@ struct Args {
     trees: bool,
     /// Valley-floor grass (grass-0002; off by default until it is in a profile budget).
     grass: bool,
-    /// trees-conifer-0015 mountain forests as the stand shader (`--forest`).
-    forest: bool,
+    /// trees-conifer-0015 mountain forests as the stand shader: `--forest` / `--no-forest`;
+    /// default on with `--stand` (Valley View profile), off otherwise.
+    forest: Option<bool>,
     sun_vis_debug: Option<stw_lighting_gi::sun::SunDebugTerm>,
     page_uploads: u32,
     /// Window present mode (default fifo: vsync, no tearing; immediate for GPU timing).
@@ -212,7 +214,7 @@ fn parse_args() -> Args {
         pop_out: val("--pop-out").map(PathBuf::from),
         trees: has("--trees"),
         grass: has("--grass"),
-        forest: has("--forest"),
+        forest: if has("--no-forest") { Some(false) } else if has("--forest") { Some(true) } else { None },
         sun_vis_debug: val("--sun-vis-debug").map(|s| {
             use stw_lighting_gi::sun::SunDebugTerm as T;
             match s.as_str() {
@@ -389,7 +391,7 @@ impl Run {
             pvt: stw_materials::PvtConfig { budget: args.pvt_budget, ..Default::default() },
             trees: args.trees,
             grass: args.grass,
-            forest: args.forest,
+            forest: args.forest.unwrap_or(args.stand.is_some()),
             // ADR 0024: on in the live Valley View profile; headless stills keep their
             // single-sample frames unless asked.
             taa: args.taa.unwrap_or(args.stand.is_some() && args.live()),
