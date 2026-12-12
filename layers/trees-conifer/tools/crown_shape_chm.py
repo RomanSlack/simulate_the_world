@@ -53,8 +53,9 @@ def segment(can):
             if 0 <= jj < ny and 0 <= ii < nx and lab[jj, ii] and can[jj, ii] > bh: best, bh = lab[jj, ii], can[jj, ii]
         if best and can[j, i] > 0.5 * top[best]: lab[j, i] = best
     return lab, top
-for arg in sys.argv[1:]:
-    tx, ty = map(int, arg.split('_')); M = 30.0
+def chm_tile(arg, M=30.0):
+    """1 m CHM, presence, DTM and crown segmentation of a 1 km UTM tile plus margin M; also the points (column, row, height)."""
+    tx, ty = map(int, arg.split('_'))
     ux0, ux1, uy0, uy1 = tx * 1000 - M, tx * 1000 + 1000 + M, ty * 1000 - M, ty * 1000 + 1000 + M
     cs = [to3857.transform(a, b) for a in (ux0, ux1) for b in (uy0, uy1)]
     bx0, bx1 = min(c[0] for c in cs) - 5, max(c[0] for c in cs) + 5; by0, by1 = min(c[1] for c in cs) - 5, max(c[1] for c in cs) + 5
@@ -76,6 +77,14 @@ for arg in sys.argv[1:]:
     can = np.zeros((ny, nx), np.float32); np.maximum.at(can, (J[v], I[v]), np.clip(hag[v], 0, 60))
     have = np.zeros((ny, nx), bool); have[J, I] = True
     lab, top = segment(can)
+    gx, gy = np.meshgrid(ux0 + 0.5 + np.arange(nx), uy0 + 0.5 + np.arange(ny))
+    dtm = ground(gx.ravel(), gy.ravel()).reshape(ny, nx)
+    gcount = np.zeros((ny, nx), np.float32); g2 = c == 2; np.add.at(gcount, (J[g2], I[g2]), 1.0)
+    return dict(can=can, have=have, dtm=dtm, lab=lab, top=top, ux0=ux0, uy0=uy0, I=I, J=J, hag=hag, gcount=gcount)
+if __name__ == '__main__':
+  for arg in sys.argv[1:]:
+    tx, ty = map(int, arg.split('_'))
+    T = chm_tile(arg); can, have, lab, top, ux0, uy0, I, J, hag = (T[k] for k in ['can', 'have', 'lab', 'top', 'ux0', 'uy0', 'I', 'J', 'hag'])
     nl = len(top)
     area = np.bincount(lab.ravel(), minlength=nl)
     # crown base: 10th percentile of the crown's returns above 1 m
