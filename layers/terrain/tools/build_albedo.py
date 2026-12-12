@@ -59,6 +59,7 @@ FALL_SRC = STW / "derived/terrain/albedo/src"
 SEASONS = {  # name: (source dir, default output, days of year of the window centres)
     "fall": ("src", "v1", (266, 282)),
     "june": ("src-june", "v2-june", (169, 177)),
+    "july": ("src-july", "v5-july", (190, 196)),  # terrain-0034; global levels from src-june's global (copied)
 }
 ROOT = Path(__file__).resolve().parents[3]
 PAGE, BORDER = 64, 2
@@ -776,7 +777,7 @@ def main():
     UNMIX = Path(a.unmix) if a.unmix else None
     FIELD = STW / f"derived/ecology/field/{a.field}/S18.pages"
     if a.hls:
-        HLS = STW / "derived/terrain/albedo/hls-june" / ("composite_topo.npz" if a.topo else "composite.npz")
+        HLS = STW / "derived/terrain/albedo" / f"hls-{a.season}" / ("composite_topo.npz" if a.topo else "composite.npz")
     sub, vname, doys = SEASONS[a.season]
     SRC = STW / "derived/terrain/albedo" / sub
     out = Path(a.out or STW / "derived/terrain/albedo" / vname)
