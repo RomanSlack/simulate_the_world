@@ -8,7 +8,8 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--no-albedo] [--micro] [--snow] [--trees]
+//!     [--sun-vis-debug combined|contact|horizon] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
+//!     [--no-albedo] [--micro] [--snow] [--trees]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf] [--no-vignetting|--vignetting]
@@ -335,6 +336,11 @@ impl Run {
         eprintln!("stw: frame graph order: {}", engine.execution_order(gpu).join(", "));
         for s in glue::SLOTS {
             eprintln!("stw: placeholder {:<22} {:5.2} ms ({}), owners {}: {}", s.name, s.budget_ms, s.source, s.owners, s.status);
+        }
+        let a: Vec<String> = std::env::args().collect();
+        let clouds_profile = a.iter().position(|x| x == "--clouds-profile").and_then(|i| a.get(i + 1));
+        if args.stand.is_some() || clouds_profile.is_some_and(|p| p == "valley-view") {
+            engine.clouds_valley_view_profile();
         }
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {

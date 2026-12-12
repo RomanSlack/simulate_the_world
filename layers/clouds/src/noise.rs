@@ -29,6 +29,9 @@ pub const COVER_AMP: [f64; 4] = [1.0, 0.6, 0.36, 0.216];
 /// sum a x max|n| = 0.8 x 1.203 < 1).
 pub const EROSION_LAMBDA_M: [f64; 3] = [800.0, 400.0, 200.0];
 pub const EROSION_AMP: [f64; 3] = [0.4, 0.25, 0.15];
+/// clouds-0012 cumulus billows: wavelengths (m) and amplitude per metre of wavelength.
+pub const CU_BILLOW_LAMBDA_M: [f64; 6] = [1600.0, 800.0, 400.0, 200.0, 100.0, 50.0];
+pub const CU_BILLOW_AMP: f64 = 0.2;
 /// Half-width of the never-realized uniform sub-pixel term nu that softens cloud edges.
 pub const NU_HALF_WIDTH: f64 = 0.05;
 /// Entries per CDF table.
@@ -454,6 +457,54 @@ impl CloudNoise {
         let s = w.iter().take_while(|&&x| x >= 1.0).count();
         assert!(s >= 1, "coverage_resolved_many needs the coarsest octave resolved");
         self.coverage_states(l, x_cov, 0.0, fcs, off, &w, s, out, dout);
+    }
+
+    /// Resolved coverage excess e = sum_k a_k n_k - thr (all four octaves, threshold of the
+    /// finest state with its calibration offset): positive inside a cloudy column, about
+    /// proportional to the distance from the column's edge (clouds-0012 cumulus shape).
+    pub fn coverage_excess(&self, l: usize, x_cov: [f64; 3], fc: f64, off: [f64; 2]) -> f64 {
+        if fc <= 0.0 {
+            return -1e9;
+        }
+        if fc >= 1.0 {
+            return 1e9;
+        }
+        let mut partial = 0.0;
+        for o in &self.cover[l] {
+            partial += o.amp * self.sample(o.channel, o.apply(x_cov));
+        }
+        partial - (self.inv_cdf(1.0 - fc) + off[1])
+    }
+
+    /// Billow displacement (m) of the cumulus surface at x (clouds-0012): octaves at
+    /// `CU_BILLOW_LAMBDA_M` with amplitudes `CU_BILLOW_AMP x lambda`, each `0.8 - |n| / 0.3`
+    /// (round puffs, sharp creases), faded by footprint. The three erosion transforms serve
+    /// the 800 / 400 / 200 m octaves, the 200 m one at 1/8 of its frequency the 1,600 m octave
+    /// (splits wide coverage blobs into separate towers), and at 8x their frequency the 800
+    /// and 400 m ones the 100 / 50 m octaves.
+    pub fn billow(&self, l: usize, x: [f64; 3], footprint_m: f64) -> f64 {
+        let mut d = 0.0;
+        for (j, &lam) in CU_BILLOW_LAMBDA_M.iter().enumerate() {
+            let w = octave_weight(lam, footprint_m);
+            if w <= 0.0 {
+                continue;
+            }
+            let o = self.billow_octave(l, j);
+            let n = self.sample(o.channel, o.apply(x));
+            d += w * CU_BILLOW_AMP * lam * (0.8 - n.abs() / 0.3);
+        }
+        d
+    }
+
+    /// Billow octave j of layer l: an erosion transform with its frequency scaled (a separate
+    /// octave with its own anchor phase on the GPU, `gpu::param_words`).
+    pub fn billow_octave(&self, l: usize, j: usize) -> OctaveXf {
+        let (o, k) = match j {
+            0 => (&self.erosion[l][2], 0.125),
+            1..=3 => (&self.erosion[l][j - 1], 1.0),
+            _ => (&self.erosion[l][j - 4], 8.0),
+        };
+        OctaveXf { inv_period_m: o.inv_period_m * k, lambda_m: CU_BILLOW_LAMBDA_M[j], ..*o }
     }
 
     /// Erosion factor 1 + sum w_j a_j n_j (always > 0; mean 1 at every footprint).

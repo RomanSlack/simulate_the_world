@@ -28,7 +28,9 @@ pub const PARAM_OCTAVES: usize = 32;
 pub const OCTAVE_WORDS: usize = 15;
 pub const N_COVER_OCTAVES: usize = 12;
 pub const N_EROSION_OCTAVES: usize = 9;
-pub const PARAM_WORDS: usize = PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES) * OCTAVE_WORDS;
+/// clouds-0012 billow octaves, 6 per layer (`CloudNoise::billow_octave`).
+pub const N_BILLOW_OCTAVES: usize = 18;
+pub const PARAM_WORDS: usize = PARAM_OCTAVES + (N_COVER_OCTAVES + N_EROSION_OCTAVES + N_BILLOW_OCTAVES) * OCTAVE_WORDS;
 pub const NODE_FLOATS: usize = 31;
 pub const TABLE_CDF: usize = 8;
 pub const TABLE_INV: usize = TABLE_CDF + 5 * CDF_N;
@@ -94,6 +96,7 @@ pub fn param_words(
     for c in 0..4 {
         params[23 + c] = f(noise.channel_mean[c]);
     }
+    params[27] = f(if p.fine_shapes { 1.0 } else { 0.0 });
     let x_cov_a = anchor / anchor.length() * R_COV;
     let mut at = PARAM_OCTAVES;
     for l in 0..N_LAYERS {
@@ -105,6 +108,12 @@ pub fn param_words(
     for l in 0..N_LAYERS {
         for o in &noise.erosion[l] {
             params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(o, anchor));
+            at += OCTAVE_WORDS;
+        }
+    }
+    for l in 0..N_LAYERS {
+        for j in 0..crate::noise::CU_BILLOW_LAMBDA_M.len() {
+            params[at..at + OCTAVE_WORDS].copy_from_slice(&octave_words(&noise.billow_octave(l, j), anchor));
             at += OCTAVE_WORDS;
         }
     }

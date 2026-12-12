@@ -64,7 +64,8 @@ void col_icef_hn(CloudCol c, float h, out float icef, out float hn)
         float x = L.z1 > L.z0 ? (h - L.z0) / (L.z1 - L.z0) : -1.0;
         float w = L.sigma_l * cl_profile(x);
         wsum += w;
-        isum += w * L.icef;
+        // clouds-0012: the cumulus part is liquid.
+        isum += w * L.icef * (l == 2u ? 1.0 : 1.0 - L.cu);
         if (w > best)
         {
             best = w;

@@ -94,10 +94,11 @@ CloudSample cloud_density(float3 o, float fp)
                 acc += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), l * CL_LAYER_FIELDS + fi);
             v[fi] = acc;
         }
-        ClLayer L = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt);
-        float val = cl_layer_sigma(L, l, h, o, dcov_geom, fp);
+        ClLayer L = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, land);
+        float icl;
+        float val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);
         sigma += val;
-        ice_acc += val * L.icef;
+        ice_acc += val * icl;
     }
     res.sigma_t = sigma;
     res.ice_fraction = sigma > 0.0 ? ice_acc / sigma : 0.0;

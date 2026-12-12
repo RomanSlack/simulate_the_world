@@ -270,10 +270,68 @@ pub struct CloudState {
 
 pub type SharedCloudState = Arc<Mutex<CloudState>>;
 
-pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, params: CloudParams) -> SharedCloudState {
+impl CloudSettings {
+    /// Valley View profile (ADR 0019, clouds-0012): standing on the ground, the far segment
+    /// spans 5 to 60 km of sky, so 64 far steps (cauliflower edges resolve; 24 smear them,
+    /// 160 look the same as 64), 4 sun samples, and the direct density (the baked clipmap
+    /// softens the billows and left dotted patches that varied from run to run in stills).
+    /// RTX 4070 SUPER at the standpoint: clouds group p99 6.7 ms (default 3.2), L40S 2.75 ms
+    /// (1.30).
+    pub fn valley_view() -> Self {
+        let mut s = Self { far_steps: 64, sun_samples: 4, ..Self::default() };
+        s.clip.enabled = false;
+        s
+    }
+
+    /// Applies `key=value` overrides separated by commas (keys: far, near, sun, alpha,
+    /// interleave, clip (0/1), clip_q, clip_fine, sun_fp). Used for `STW_CLOUDS_SETTINGS`, the
+    /// research knob of clouds-0012 (profile experiments without app changes).
+    pub fn apply_overrides(&mut self, spec: &str) {
+        for kv in spec.split(',').filter(|x| !x.trim().is_empty()) {
+            let (k, v) = kv.split_once('=').unwrap_or_else(|| panic!("STW_CLOUDS_SETTINGS: {kv:?} is not key=value"));
+            let f: f64 = v.trim().parse().unwrap_or_else(|_| panic!("STW_CLOUDS_SETTINGS: bad value in {kv:?}"));
+            match k.trim() {
+                "far" => self.far_steps = f as u32,
+                "near" => self.near_steps = f as u32,
+                "sun" => self.sun_samples = f as u32,
+                "alpha" => self.alpha = f as f32,
+                "interleave" => self.far_interleave = f as u32,
+                "sun_fp" => self.sun_fp_scale = f as f32,
+                "clip" => self.clip.enabled = f != 0.0,
+                "clip_q" => self.clip.max_coarsening = f as f32,
+                "clip_fine" => self.clip.fine_level = f as u32,
+                x => panic!("STW_CLOUDS_SETTINGS: unknown key {x:?}"),
+            }
+        }
+    }
+}
+
+/// Valley View profile (ADR 0019, clouds-0012): `CloudSettings::valley_view` (then the
+/// `STW_CLOUDS_SETTINGS` overrides) and the fine cumulus shapes (`CloudParams::fine_shapes`).
+pub fn set_valley_view_profile(state: &SharedCloudState) {
+    let mut s = CloudSettings::valley_view();
+    if let Ok(spec) = std::env::var("STW_CLOUDS_SETTINGS") {
+        s.apply_overrides(&spec);
+    }
+    let mut st = state.lock().unwrap();
+    st.settings = s;
+    st.params.fine_shapes = true;
+}
+
+pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: CloudParams) -> SharedCloudState {
+    if let Ok(spec) = std::env::var("STW_CLOUDS_MS") {
+        let v: Vec<f32> = spec.split(',').map(|x| x.trim().parse().expect("STW_CLOUDS_MS a,b,c")).collect();
+        params.ms_octaves = [v[0], v[1], v[2]];
+        eprintln!("clouds: ms_octaves {:?}", params.ms_octaves);
+    }
+    let mut settings = CloudSettings::default();
+    if let Ok(spec) = std::env::var("STW_CLOUDS_SETTINGS") {
+        settings.apply_overrides(&spec);
+        eprintln!("clouds: settings {settings:?}");
+    }
     Arc::new(Mutex::new(CloudState {
         frame: CloudFrameInput::default(),
-        settings: CloudSettings::default(),
+        settings,
         params,
         noise,
         field,

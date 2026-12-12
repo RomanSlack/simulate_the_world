@@ -65,7 +65,7 @@ CloudCol cl_column(float3 o)
         float4 a = s[2u * l];
         float4 b = s[2u * l + 1u];
         float v[10] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, wind[l].x, wind[l].y };
-        c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt);
+        c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, c.land);
     }
     return c;
 }
@@ -88,9 +88,10 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     float best = 0.0;
     for (uint l = 0u; l < 3u; l++)
     {
-        float val = cl_layer_sigma(c.L[l], l, h, o, dcov_geom, fp);
+        float icl;
+        float val = cl_layer_sigma(c.L[l], l, h, o, dcov_geom, fp, icl);
         sigma += val;
-        ice_acc += val * c.L[l].icef;
+        ice_acc += val * icl;
         if (val > best)
         {
             best = val;

@@ -908,6 +908,15 @@ impl Engine {
         Ok(info)
     }
 
+    /// clouds-0012: the Valley View cloud profile (ADR 0019: march settings and fine cumulus
+    /// shapes), with `--stand` or
+    /// `--clouds-profile valley-view`.
+    pub fn clouds_valley_view_profile(&self) {
+        if let Some(c) = &self.clouds {
+            clouds_pass::set_valley_view_profile(c);
+        }
+    }
+
     /// GPU timings that arrived since the last call (also folded into `stats`).
     pub fn drain_timings(&mut self) -> Vec<FrameTimings> {
         let t = self.graph.drain_timings();
