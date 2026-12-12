@@ -2,7 +2,7 @@
 //! cell's ground fraction F at every footprint (the coarse view and the fine view agree).
 
 use stw_procgen_core::noise3::{LatticePoint3, gnoise3};
-use stw_snow_ice::{GNOISE3_RMS, Octaves, cover_fine};
+use stw_snow_ice::{GNOISE3_RMS, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, cover_fine};
 
 /// Points on a 2 km patch of a horizontal plane near Twin Peaks (ECEF metres).
 fn patch(n: usize, size_m: f64, salt: u64) -> Vec<[f64; 3]> {
@@ -51,5 +51,28 @@ fn mean_cover_equals_the_cell_fraction_at_every_footprint() {
         }
     }
     eprintln!("worst |mean - F| {worst:.4}");
+    assert!(worst < 0.02, "{worst}");
+}
+
+/// snow-ice-0002: on steep ground the footprint mean is the shed expectation f (1 - SHED steep),
+/// including fully covered cells (F = 1), which used to stay white on cliffs.
+#[test]
+fn steep_ground_mean_is_the_shed_expectation() {
+    let o = Octaves::new();
+    let pts = patch(40_000, 20_000.0, 3);
+    let slope = 0.5 * (SLOPE_START_DEG + SLOPE_FULL_DEG);
+    let cs = slope.to_radians().cos();
+    let (c0, c1) = (SLOPE_START_DEG.to_radians().cos(), SLOPE_FULL_DEG.to_radians().cos());
+    let steep = (c0 - cs) / (c0 - c1);
+    let mut worst = 0.0f32;
+    for foot in [0.2f32, 5.0, 150.0] {
+        let zs: Vec<(f32, f32)> = pts.iter().map(|p| o.z(&LatticePoint3::from_metres(*p), foot)).collect();
+        for f in [0.5f32, 1.0] {
+            let want = f * (1.0 - SHED * steep);
+            let mean = zs.iter().map(|&(z, k)| cover_fine(f, z, k, cs)).sum::<f32>() / zs.len() as f32;
+            worst = worst.max((mean - want).abs());
+            eprintln!("steep {steep:.2} foot {foot:6.1} F {f:.1} mean {mean:.4} want {want:.4}");
+        }
+    }
     assert!(worst < 0.02, "{worst}");
 }

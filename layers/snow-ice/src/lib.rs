@@ -46,15 +46,32 @@ pub fn albedo(age_days: f32) -> [f32; 3] {
 
 /// Half width of the cover threshold transition (in units of the cell's ground fraction).
 pub const THRESHOLD_HALF_WIDTH: f32 = 0.04;
-/// Shedding: z gains `SHED` on slopes steeper than `SLOPE_FULL_DEG`, from 0 at
-/// `SLOPE_START_DEG`. Slopes above about 50 to 60 degrees release new snow as sluffs and
-/// rarely carry a continuous cover (McClung and Schaerer 2006, The Avalanche Handbook:
-/// most slab avalanches start on 30 to 45 degrees, steeper slopes sluff continuously).
-pub const SHED: f32 = 2.5;
+/// Shedding (snow-ice-0002): on slopes from `SLOPE_START_DEG` to `SLOPE_FULL_DEG` the expected
+/// cover falls from F to F (1 - `SHED`), at any F. Slopes above about 50 to 60 degrees release
+/// new snow as sluffs and rarely carry a continuous cover (McClung and Schaerer 2006, The
+/// Avalanche Handbook: most slab avalanches start on 30 to 45 degrees, steeper slopes sluff
+/// continuously); ledges and cracks keep some, so not all of it (0.8, unfitted: bench/snow
+/// `dark_share` on steep faces is the check). Before snow-ice-0002 this was a shift of the
+/// noise threshold that never acted on fully covered cells, so cliffs stayed white.
+pub const SHED: f32 = 0.8;
 pub const SLOPE_START_DEG: f32 = 40.0;
 pub const SLOPE_FULL_DEG: f32 = 60.0;
 /// Depth-difference span for the shading normal (px).
 pub const NORMAL_SPAN_PX: f32 = 2.0;
+/// Snow surface micro-relief (snow-ice-0002): height h = sum over octaves of
+/// `RELIEF_A_M` lambda^`RELIEF_H` gnoise3, wavelengths 0.25 m (w = 6) to 2^(`RELIEF_W_MAX` - 8) m
+/// (16 m). Fresh wind-affected snow: ripples and small sastrugi of centimetres over decimetres,
+/// drift undulations of decimetres over metres (Filhol and Sturm 2015, Snow bedforms: a review,
+/// J. Geophys. Res. Earth Surf. 120: ripples decimetres long and centimetres high, dunes and
+/// sastrugi metres long and decimetres high).
+/// 0.02 m at 1 m with H = 0.8 gives about 2 to 3 degrees of slope per octave and 5 to 6
+/// degrees RMS over the band: a first cut, unfitted (bench/snow `snow_texture` is the check).
+pub const RELIEF_A_M: f32 = 0.02;
+pub const RELIEF_H: f32 = 0.8;
+pub const RELIEF_W_MAX: u32 = 12;
+/// Offset of the relief lattice from the cover noise's (2^-8 m units), so they are independent.
+/// About 400 km: ECEF in these units stays under 1.75e9, inside i32.
+pub const RELIEF_LATTICE_OFFSET: [i32; 4] = [100_003_007, 73_000_133, -91_000_211, 0];
 /// RMS of `gnoise3` values (measured by `tests/cover.rs::gnoise3_rms`).
 pub const GNOISE3_RMS: f32 = 0.3046;
 
@@ -120,14 +137,16 @@ pub fn phi(z: f32) -> f32 {
 }
 
 /// Cover of one point from the cell's ground fraction `f`, the normalized noise `zn`, the
-/// kept share `keep` and the cosine of the slope (CPU twin of the shader).
+/// kept share `keep` and the cosine of the slope (CPU twin of the shader). On steep ground the
+/// expected cover is f (1 - SHED steep), and the footprint mean is that (rule 4 per slope).
 pub fn cover_fine(f: f32, zn: f32, keep: f32, cos_slope: f32) -> f32 {
-    if f <= 0.0 || f >= 1.0 || keep <= 1e-3 {
-        return f.clamp(0.0, 1.0);
-    }
     let (c0, c1) = (SLOPE_START_DEG.to_radians().cos(), SLOPE_FULL_DEG.to_radians().cos());
     let steep = ((c0 - cos_slope) / (c0 - c1)).clamp(0.0, 1.0);
-    let t = phi(zn + SHED * steep);
+    let f = f.clamp(0.0, 1.0) * (1.0 - SHED * steep);
+    if f <= 0.0 || f >= 1.0 || keep <= 1e-3 {
+        return f;
+    }
+    let t = phi(zn);
     let fine = smoothstep(t - THRESHOLD_HALF_WIDTH, t + THRESHOLD_HALF_WIDTH, f);
     f + (fine - f) * keep
 }

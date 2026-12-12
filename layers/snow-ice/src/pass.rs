@@ -10,7 +10,7 @@ use glam::{DVec3, Mat4};
 use stw_render_core::{FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, ResourceId, vis::VIS_DEPTH};
 
 use crate::field::SnowField;
-use crate::{ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
+use crate::{RELIEF_A_M, RELIEF_H, RELIEF_LATTICE_OFFSET, RELIEF_W_MAX, ALBEDO_AGED, ALBEDO_FRESH, AGE_TAU_DAYS, GNOISE3_RMS, NORMAL_SPAN_PX, Octaves, SHED, SLOPE_FULL_DEG, SLOPE_START_DEG, THRESHOLD_HALF_WIDTH};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/snow.spv"));
 pub const PASS_NAME: &str = "snow_ice.cover";
@@ -39,6 +39,8 @@ struct SnowFrame {
     misc: [f32; 4],
     oct: [[u32; 4]; MAX_OCT],
     off: [[u32; 4]; MAX_OCT],
+    relief: [f32; 4],
+    relief_off: [i32; 4],
 }
 
 /// Per-frame inputs (all from the app's existing per-frame state).
@@ -207,6 +209,10 @@ impl SnowIce {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], o.w[i]];
             u.off[i] = [sd.off.0[0], sd.off.0[1], sd.off.0[2], o.amp[i].to_bits()];
         }
+        // STW_SNOW_RELIEF scales the micro-relief amplitude (A/B; 0 turns it off).
+        let k = std::env::var("STW_SNOW_RELIEF").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        u.relief = [RELIEF_A_M * k, RELIEF_H, RELIEF_W_MAX as f32, 0.0];
+        u.relief_off = RELIEF_LATTICE_OFFSET;
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
     }
 }

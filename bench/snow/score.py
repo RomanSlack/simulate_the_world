@@ -13,13 +13,17 @@ terms are ratios inside one image that do not depend on exposure, white balance 
   dark_level   median Y of those dark pixels / sunlit snow
   snow_texture std of log Y inside sunlit snow after a 31 px box high-pass (relief, sastrugi,
                tree wells as seen from afar; a flat white field scores about 0)
+  L_median     median CIE L* of the region as displayed (exposure included; fresh snow in a
+               photo: about 80 to 95)
   snow_sky     median Y of sunlit snow / median Y of the sky band just above the region
                (exposure-free brightness of snow against the sky; the scene's own meter)
 
 Pixel classes (linear sRGB, Y Rec. 709) inside the image's region polygon (views.json):
-  S = p97 of Y in the region (the sunlit-snow level); chroma c = (max - min) / max of RGB.
+  S = p97 of Y in the region (the sunlit-snow level); RGB is divided by the mean colour of the
+  pixels above S (the light's colour on snow), then chroma c = (max - min) / max.
   sunlit snow  Y >= SUN x S and c <= CHROMA
-  shaded snow  DARK x S <= Y < SUN x S, c <= CHROMA and B >= 0.95 R (snow in shade is never red)
+  shaded snow  DARK x S <= Y < SUN x S, c <= SHADE_CHROMA and B >= 0.95 R after that division
+               (shade is bluer than the lit snow, never redder)
   dark         Y < DARK x S
 These thresholds are fixed for every image (no tuning per photo). A sunlit-rock face of
 similar brightness counts as snow: the report keeps the class images (--sheet) so that can be
@@ -27,7 +31,7 @@ checked by eye.
 
 Usage:
   /data/stw/.venv/bin/python bench/snow/score.py IMAGE_KEY [IMAGE_KEY...] [--sheet out.jpg] [--out scores.json]
-  IMAGE_KEY is a key of bench/snow/views.json (photo or render; renders give their file).
+  IMAGE_KEY is a key of bench/snow/views.json; renders as KEY@path/to/shot.ppm (the key gives the region).
 """
 import argparse
 import json
@@ -40,7 +44,7 @@ from scipy import ndimage
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-SUN, DARK, CHROMA = 0.55, 0.12, 0.35
+SUN, DARK, CHROMA, SHADE_CHROMA = 0.55, 0.12, 0.25, 0.6
 
 
 def srgb_to_lin(a):
@@ -69,11 +73,16 @@ def poly_mask(shape, polys):
 
 def classes(lin, region):
     Y = lin @ np.array([0.2126, 0.7152, 0.0722])
-    mx, mn = lin.max(-1), lin.min(-1)
-    c = (mx - mn) / np.maximum(mx, 1e-6)
     S = np.percentile(Y[region], 97)
+    # White point: the colour of the brightest snow (top 3% of the region), so tinted light
+    # (sunrise, alpenglow) does not read as chroma; shaded snow is compared to it.
+    top = region & (Y >= S)
+    wp = lin[top].mean(0) / max(lin[top].mean(0).mean(), 1e-9)
+    rel = lin / wp
+    mx, mn = rel.max(-1), rel.min(-1)
+    c = (mx - mn) / np.maximum(mx, 1e-6)
     sun = region & (Y >= SUN * S) & (c <= CHROMA)
-    shade = region & (Y >= DARK * S) & (Y < SUN * S) & (c <= CHROMA) & (lin[..., 2] >= 0.95 * lin[..., 0])
+    shade = region & (Y >= DARK * S) & (Y < SUN * S) & (c <= SHADE_CHROMA) & (rel[..., 2] >= 0.95 * rel[..., 0])
     dark = region & (Y < DARK * S)
     return Y, S, sun, shade, dark
 
@@ -97,6 +106,9 @@ def score(view):
     hp = lY - ndimage.uniform_filter(lY, 31)
     inner = ndimage.binary_erosion(sun, iterations=3)
     out["snow_texture"] = round(float(hp[inner].std()), 4) if inner.sum() > 200 else None
+    # As displayed: median CIE L* of the region (what the viewer sees; exposure included).
+    Yr = Y[region]
+    out["L_median"] = round(float(np.median(np.where(Yr > 0.008856, 116 * np.cbrt(Yr) - 16, 903.3 * Yr))), 1)
     if "sky" in view:
         sky = poly_mask((H, W), [view["sky"]])
         out["snow_sky"] = round(float(ys / np.median(Y[sky])), 3)
@@ -137,10 +149,14 @@ def main():
     views = json.loads(Path(a.views).read_text())
     res, rows = {}, []
     for k in a.keys:
-        s, r = score(views[k])
+        name, _, path = k.partition("@")
+        view = dict(views[name])
+        if path:
+            view["file"] = path
+        s, r = score(view)
         res[k] = s
         rows.append((k, r))
-    cols = ["sun_shade", "shade_blue", "dark_share", "dark_level", "snow_texture", "snow_sky", "share_sun", "share_shade"]
+    cols = ["L_median", "sun_shade", "shade_blue", "dark_share", "dark_level", "snow_texture", "snow_sky", "share_sun", "share_shade"]
     print(f"{'image':28s} " + " ".join(f"{c:>12s}" for c in cols))
     for k, s in res.items():
         print(f"{k:28s} " + " ".join(f"{s.get(c) if s.get(c) is not None else float('nan'):12.3f}" for c in cols))

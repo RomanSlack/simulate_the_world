@@ -38,10 +38,12 @@ struct SnowFrame
     float4 global_;         // north edge lat, west edge lon, cells per deg, south edge lat
     float4 alb_fresh;       // rgb: fresh snow albedo; w: age scale tau (days)
     float4 alb_aged;        // rgb: albedo at F_age = 1; w: noise normalisation 1 / RMS
-    float4 shape;           // x: threshold half width, y: shedding strength, z: cos slope start, w: cos slope full
+    float4 shape;           // x: threshold half width, y: shed share at full steepness, z: cos slope start, w: cos slope full
     float4 misc;            // x: SPAN px, y: region cell (m), z: global cell (m), w: number of octaves
     uint4 oct[MAX_OCT];     // per octave: (seed s.xyz, w)
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
+    float4 relief;          // x: relief amplitude a at 1 m (m), y: exponent H, z: coarsest octave w used
+    int4 relief_off;        // xyz: lattice offset of the relief noise (2^-8 m units)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -124,15 +126,52 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         age = r.w < 0.999 ? r.w * 255.0 * 0.25 : 12.0;
     }
 
-    // Sub-data cover (planet-fixed noise, band-limited by the footprint).
-    float s = f_ground;
-    if (F.cam_frac.w > 0.5 && f_ground > 0.0 && f_ground < 1.0)
+    // Planet-fixed lattice point of the pixel (2^-8 m units).
+    float3 u = p * 256.0 + F.cam_frac.xyz;
+    float3 ui = floor(u);
+    LatticePoint3 lp;
+    lp.p = F.cam_units.xyz + int3(ui);
+    lp.sub = u - ui;
+
+    // Snow surface micro-relief (snow-ice-0002): drift undulations, wind ripples and
+    // sastrugi as a height field h = sum a(lambda) gnoise3, wavelengths RELIEF_W (0.25 to
+    // 16 m), a = RELIEF_A lambda^RELIEF_H m; the shading normal tilts by its tangential
+    // gradient. Octaves fade out from 4 to 2 footprints per wavelength (ADR 0010), so the
+    // relief never aliases; the lattice is offset from the cover noise's (decorrelated).
+    float3 n_snow = n;
+    if (F.cam_frac.w > 0.5 && F.relief.x > 0.0)
     {
-        float3 u = p * 256.0 + F.cam_frac.xyz;
-        float3 ui = floor(u);
-        LatticePoint3 lp;
-        lp.p = F.cam_units.xyz + int3(ui);
-        lp.sub = u - ui;
+        LatticePoint3 lr = lp;
+        lr.p += int3(F.relief_off.xyz);
+        float3 grad = float3(0.0, 0.0, 0.0);
+        uint no = uint(F.misc.w);
+        for (uint o = 0u; o < no; o++)
+        {
+            uint w = F.oct[o].w;
+            float lambda = exp2(float(w) - 8.0);
+            float m = saturate((lambda / foot - 2.0) * 0.5);
+            if (w <= uint(F.relief.z) && m > 0.0)
+            {
+                OctaveSeed3 os;
+                os.s = F.oct[o].xyz;
+                os.off = F.off[o].xyz;
+                float4 g = gnoise3(lr, w, os);
+                grad += (F.relief.x * pow(lambda, F.relief.y) * m / lambda) * g.yzw;
+            }
+        }
+        grad -= dot(grad, up) * up;
+        n_snow = normalize(n - grad);
+    }
+
+    // Sub-data cover (planet-fixed noise, band-limited by the footprint).
+    // Shedding (snow-ice-0002): steep ground keeps only part of the cell's cover, at any F
+    // (before, a fully covered cell stayed white on cliffs): the expected cover is
+    // f_ground (1 - SHED steep), and the noise threshold below distributes it.
+    float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
+    float f_eff = f_ground * (1.0 - F.shape.y * steep);
+    float s = f_eff;
+    if (F.cam_frac.w > 0.5 && f_eff > 0.0 && f_eff < 1.0)
+    {
         // Octaves are ordered coarse to fine (src/lib.rs). The threshold in z for this F is
         // zf = phi^-1(F) - shed; once the octaves left cannot move z across it by more than
         // EARLY_SIGMA of their spread, the pixel is decided and the rest is skipped (tail
@@ -149,9 +188,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float keep = sqrt(var_kept / max(var_all, 1e-12));
         if (keep > 1e-3)
         {
-            float steep = saturate((F.shape.z - dot(n, up)) / (F.shape.z - F.shape.w));
-            float fc = clamp(f_ground, 0.001, 0.999);
-            float zf = atanh(2.0 * fc - 1.0) / 0.851 - F.shape.y * steep; // in normalized units
+            float fc = clamp(f_eff, 0.001, 0.999);
+            float zf = atanh(2.0 * fc - 1.0) / 0.851; // in normalized units
             float scale = F.alb_aged.w / sqrt(var_kept);                  // raw z -> normalized
             // No `continue` or `break` in loops: they hung the L40S (docs/STATUS.md).
             float z = 0.0, var_left = var_kept;
@@ -171,15 +209,15 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                     open = abs(z * scale - zf) <= EARLY_SIGMA * sqrt(max(var_left, 0.0) / var_kept) + 0.2;
                 }
             }
-            float t = phi(z * scale + F.shape.y * steep);
-            float fine = smoothstep(t - F.shape.x, t + F.shape.x, f_ground);
-            s = lerp(f_ground, fine, keep);
+            float t = phi(z * scale);
+            float fine = smoothstep(t - F.shape.x, t + F.shape.x, f_eff);
+            s = lerp(f_eff, fine, keep);
         }
     }
     s *= vis;
 
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
-    float3 L = F.sun_w.rgb * max(dot(n, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
+    float3 L = F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
     out_snow.Store(id.xy, float4(s * alb * L, s));
 }

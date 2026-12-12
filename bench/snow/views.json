@@ -1,0 +1,394 @@
+{
+ "_about": "bench/snow regions (snow-ice-0002). Photos: evaluation only (bench/references/snow-manifest.json). Render views (r_*) take the file as KEY@path on the command line. Coordinates in the image's own pixels.",
+ "oquirrh_pleasant_grove": {
+  "file": "bench/references/heldout/snow/oquirrh_from_pleasant_grove_2005-12-29.jpg",
+  "region": [
+   [
+    0,
+    520
+   ],
+   [
+    1920,
+    520
+   ],
+   [
+    1920,
+    760
+   ],
+   [
+    0,
+    760
+   ]
+  ],
+  "sky": [
+   [
+    0,
+    400
+   ],
+   [
+    900,
+    400
+   ],
+   [
+    900,
+    480
+   ],
+   [
+    0,
+    480
+   ]
+  ],
+  "kind": "range, midday sun"
+ },
+ "provo_mtn": {
+  "file": "bench/references/heldout/snow/provo_squaw_peak_2009-01-03.jpg",
+  "region": [
+   [
+    0,
+    540
+   ],
+   [
+    1920,
+    540
+   ],
+   [
+    1920,
+    760
+   ],
+   [
+    0,
+    760
+   ]
+  ],
+  "kind": "range, midday sun"
+ },
+ "provo_fg": {
+  "file": "bench/references/heldout/snow/provo_squaw_peak_2009-01-03.jpg",
+  "region": [
+   [
+    0,
+    920
+   ],
+   [
+    1920,
+    920
+   ],
+   [
+    1920,
+    1440
+   ],
+   [
+    0,
+    1440
+   ]
+  ],
+  "kind": "valley snow field, midday sun"
+ },
+ "wasatch_valley_0315": {
+  "file": "bench/references/heldout/snow/wasatch_valley_2006-03-15.jpg",
+  "region": [
+   [
+    0,
+    500
+   ],
+   [
+    1920,
+    500
+   ],
+   [
+    1920,
+    800
+   ],
+   [
+    0,
+    800
+   ]
+  ],
+  "sky": [
+   [
+    0,
+    380
+   ],
+   [
+    1920,
+    380
+   ],
+   [
+    1920,
+    480
+   ],
+   [
+    0,
+    480
+   ]
+  ],
+  "kind": "Wasatch from the valley, afternoon sun on west faces"
+ },
+ "wasatch_valley_0120": {
+  "file": "bench/references/heldout/snow/wasatch_valley_2006-01-20.jpg",
+  "region": [
+   [
+    450,
+    600
+   ],
+   [
+    1900,
+    600
+   ],
+   [
+    1900,
+    760
+   ],
+   [
+    450,
+    760
+   ]
+  ],
+  "sky": [
+   [
+    0,
+    420
+   ],
+   [
+    1300,
+    420
+   ],
+   [
+    1300,
+    560
+   ],
+   [
+    0,
+    560
+   ]
+  ],
+  "kind": "Wasatch from the valley, low winter sun"
+ },
+ "timp_alpenglow": {
+  "file": "bench/references/heldout/snow/timp_alpenglow_2008-02-08.jpg",
+  "region": [
+   [
+    0,
+    570
+   ],
+   [
+    1920,
+    570
+   ],
+   [
+    1920,
+    1000
+   ],
+   [
+    0,
+    1000
+   ]
+  ],
+  "kind": "alpenglow"
+ },
+ "timp_sunset": {
+  "file": "bench/references/heldout/snow/timp_sunset_2008-01-19.jpg",
+  "region": [
+   [
+    0,
+    650
+   ],
+   [
+    1920,
+    650
+   ],
+   [
+    1920,
+    1230
+   ],
+   [
+    0,
+    1230
+   ]
+  ],
+  "kind": "alpenglow"
+ },
+ "wasatch_antelope": {
+  "file": "bench/references/heldout/snow/wasatch_alpenglow_antelope_2023-03-18.jpg",
+  "region": [
+   [
+    0,
+    590
+   ],
+   [
+    1920,
+    590
+   ],
+   [
+    1920,
+    680
+   ],
+   [
+    0,
+    680
+   ]
+  ],
+  "sky": [
+   [
+    0,
+    450
+   ],
+   [
+    1920,
+    450
+   ],
+   [
+    1920,
+    560
+   ],
+   [
+    0,
+    560
+   ]
+  ],
+  "kind": "alpenglow, distant range"
+ },
+ "big_cottonwood": {
+  "file": "bench/references/heldout/snow/big_cottonwood_2023-03-11.jpg",
+  "region": [
+   [
+    0,
+    100
+   ],
+   [
+    400,
+    0
+   ],
+   [
+    1920,
+    350
+   ],
+   [
+    1920,
+    850
+   ],
+   [
+    0,
+    850
+   ]
+  ],
+  "sky": [
+   [
+    1300,
+    60
+   ],
+   [
+    1900,
+    60
+   ],
+   [
+    1900,
+    250
+   ],
+   [
+    1300,
+    250
+   ]
+  ],
+  "kind": "canyon, low sun"
+ },
+ "r_range_156": {
+  "region": [
+   [
+    0,
+    330
+   ],
+   [
+    1400,
+    330
+   ],
+   [
+    1400,
+    575
+   ],
+   [
+    0,
+    575
+   ]
+  ],
+  "sky": [
+   [
+    1300,
+    120
+   ],
+   [
+    1900,
+    120
+   ],
+   [
+    1900,
+    250
+   ],
+   [
+    1300,
+    250
+   ]
+  ],
+  "kind": "render, owner view range band"
+ },
+ "r_fg_156": {
+  "region": [
+   [
+    0,
+    620
+   ],
+   [
+    1920,
+    620
+   ],
+   [
+    1920,
+    1080
+   ],
+   [
+    0,
+    1080
+   ]
+  ],
+  "kind": "render, valley snow near field"
+ },
+ "r_range_250": {
+  "region": [
+   [
+    0,
+    520
+   ],
+   [
+    1660,
+    520
+   ],
+   [
+    1660,
+    590
+   ],
+   [
+    0,
+    590
+   ]
+  ],
+  "sky": [
+   [
+    0,
+    380
+   ],
+   [
+    1920,
+    380
+   ],
+   [
+    1920,
+    480
+   ],
+   [
+    0,
+    480
+   ]
+  ],
+  "kind": "render, Oquirrh band"
+ }
+}
