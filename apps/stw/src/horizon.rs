@@ -46,7 +46,7 @@ const TARGET_TEXEL_PX: f64 = 2.0;
 const TARGET_PAGES: usize = 48;
 /// `STW_HZK=a,b,..` (lighting-gi-0014 research knobs; empty or unset entries keep the
 /// default): 0 TARGET_TEXEL_PX, 1 TARGET_LEVELS, 2 TARGET_PAGES, 3 near steps,
-/// 4 NEAR_RANGE_TEXELS, 5 NEAR_MAX_LEVELS, 6 and 7 NEAR_GRID, 8 NEAR_RAYS_PER_FRAME, 9 NEAR_FOOTPRINT.
+/// 4 NEAR_RANGE_TEXELS, 5 NEAR_MAX_LEVELS, 6 and 7 NEAR_GRID, 8 NEAR_RAYS_PER_FRAME, 9 NEAR_FOOTPRINT, 10 NEAR_LATERAL, 11 near march start in footprints.
 pub fn hzk(i: usize, default: f64) -> f64 {
     std::env::var("STW_HZK").ok().and_then(|v| v.split(',').nth(i).and_then(|x| x.parse().ok())).unwrap_or(default)
 }
@@ -73,11 +73,15 @@ const MAX_UPLOADS: usize = 48;
 /// range 4.4 page texels).
 const NEAR_GRID: (u32, u32) = (24, 15);
 const NEAR_RAYS_PER_FRAME: u32 = 4;
+/// Rays per frame are this many times more while there is no complete plan (lighting-gi-0016).
+const FIRST_PLAN_RAY_FACTOR: u32 = 3;
 /// Plan rays stop here: farther ground is covered by the horizon pages' own levels.
 const NEAR_RAY_MAX_M: f64 = 40_000.0;
 const NEAR_MAX_LEVELS: u8 = 4;
 const NEAR_FOOTPRINT: f64 = 1.0;
 const NEAR_RANGE_TEXELS: f64 = 4.4;
+/// Data pages requested to each side of a plan ray's sun path (lighting-gi-0016).
+const NEAR_LATERAL: u32 = 1;
 /// Level of the heights the CPU rays are cast against (150 m cells).
 const NEAR_RAY_LEVEL: u8 = 16;
 
@@ -132,7 +136,9 @@ pub struct HorizonFeed {
     /// `pages` on the frame its last levels are recorded.
     in_gen: Option<Gen>,
     /// What `HorizonPass` records this frame: (job, march levels n0 .. n1, n1 0: to the end).
+    /// With sweep pages, up to `pages_per_frame()` whole-page jobs (lighting-gi-0016).
     job: Option<(HzJob, u32, u32)>,
+    sweep_jobs: Vec<HzJob>,
     frame: u64,
     pub stats: HorizonStats,
     /// Data pages the near-terrain march wants (nearest first), from the last complete plan.
@@ -140,12 +146,48 @@ pub struct HorizonFeed {
     /// The plan in progress: next grid ray and the hits so far (distance, page).
     near_next: u32,
     near_hits: Vec<(f64, PageId)>,
+    /// A complete near plan exists (lighting-gi-0016: the first one is used while it grows).
+    plan_done: bool,
 }
 
 pub type SharedHorizon = Rc<RefCell<HorizonFeed>>;
 
+/// Sweep pages (lighting-gi-0009, -0016) are generated whole in one frame; the per-texel
+/// kernel (`STW_HZ_SWEEP=0`, A/B) keeps `LEVELS_PER_FRAME_DEFAULT` march levels a frame.
+fn sweep_on() -> bool {
+    std::env::var("STW_HZ_SWEEP").map_or(true, |v| v != "0")
+}
+
+/// Sweep pages generated per frame at most (`STW_HZ_PAGES` overrides, up to
+/// `MAX_PAGES_PER_FRAME`).
+const PAGES_PER_FRAME_DEFAULT: usize = 1;
+const MAX_PAGES_PER_FRAME: u32 = 8;
+fn pages_per_frame() -> usize {
+    std::env::var("STW_HZ_PAGES").ok().and_then(|v| v.parse().ok()).unwrap_or(PAGES_PER_FRAME_DEFAULT).clamp(1, MAX_PAGES_PER_FRAME as usize)
+}
+
+/// Whether page `id` (corners, edge midpoints and centre at its centre height) projects
+/// into the view (with a 20% margin), or contains the camera.
+fn page_in_view(src: &Pages, id: PageId, camera: DVec3, vp: &DMat4) -> bool {
+    let h = centre_height(src, id);
+    let (k, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(
+        stw_planet_shape::ecef_to_geodetic(camera).0,
+        stw_planet_shape::ecef_to_geodetic(camera).1,
+    ), 32);
+    if k.face == id.face && (k.i >> (38 - id.level)) == id.pi && (k.j >> (38 - id.level)) == id.pj {
+        return true;
+    }
+    [0.0, 32.0, 64.0].iter().any(|&x| {
+        [0.0, 32.0, 64.0].iter().any(|&y| {
+            let c = *vp * (lattice(id, x, y, h) - camera).extend(1.0);
+            c.w > 0.0 && (c.x / c.w).abs() <= 1.2 && (c.y / c.w).abs() <= 1.2
+        })
+    })
+}
+
 fn levels_per_frame() -> u32 {
-    std::env::var("STW_HZ_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(LEVELS_PER_FRAME_DEFAULT).clamp(1, 64)
+    let d = if sweep_on() { 64 } else { LEVELS_PER_FRAME_DEFAULT };
+    std::env::var("STW_HZ_LEVELS").ok().and_then(|v| v.parse().ok()).unwrap_or(d).clamp(1, 64)
 }
 
 /// A horizon page in generation (see `HorizonFeed::in_gen`).
@@ -162,16 +204,18 @@ struct Gen {
 impl HorizonFeed {
     pub fn new(gpu: &stw_render_core::GpuContext) -> SharedHorizon {
         Rc::new(RefCell::new(Self {
-            hz: HorizonGpu::new(gpu, DATA_SLOTS, 1, 1, OUT_PAGES),
-            kp: KernelParams::default(),
+            hz: HorizonGpu::new(gpu, DATA_SLOTS, MAX_PAGES_PER_FRAME, 1, OUT_PAGES),
+            kp: if sweep_on() { KernelParams::default() } else { KernelParams::per_texel() },
             pages: HashMap::new(),
             in_gen: None,
             job: None,
+            sweep_jobs: Vec::new(),
             frame: 0,
             stats: HorizonStats::default(),
             near: Vec::new(),
             near_next: 0,
             near_hits: Vec::new(),
+            plan_done: false,
             targets: Vec::new(),
             target_hits: Vec::new(),
         }))
@@ -212,7 +256,49 @@ impl HorizonFeed {
         // One missing page, the clipmap coarsest first, then the targets nearest first:
         // upload its data, then generate it.
         let next = wanted[..clip].iter().rev().chain(wanted[clip..].iter()).find(|id| !self.pages.contains_key(id)).copied();
-        if let Some(g) = self.in_gen.as_mut() {
+        if sweep_on() {
+            // lighting-gi-0016: sweep pages cost about 0.2 ms whole, so several per frame,
+            // in screen order: clipmap pages in view (coarsest first), the targets (nearest
+            // first), then the clipmap pages out of view.
+            let vp = view.map(|v| v.inv_view_proj.inverse());
+            let in_view = |id: &PageId| vp.is_none_or(|vp| page_in_view(&src, *id, camera, &vp));
+            let order: Vec<PageId> = wanted[..clip]
+                .iter()
+                .rev()
+                .filter(|id| in_view(id))
+                .chain(wanted[clip..].iter())
+                .chain(wanted[..clip].iter().rev().filter(|id| !in_view(id)))
+                .filter(|id| !self.pages.contains_key(id))
+                .copied()
+                .collect();
+            let exists = |p: PageId| store.get(PageKey { level: p.level, face: p.face, pi: p.pi, pj: p.pj }).is_some();
+            let mut budget = MAX_UPLOADS;
+            for id in order.into_iter().take(pages_per_frame()) {
+                let f = page_frame(&src, id);
+                let need = needed_pages(id, f.cell_m, &self.kp, &exists);
+                let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
+                if self.hz.resident() + missing.len() > self.hz.page_slots as usize {
+                    if !self.sweep_jobs.is_empty() {
+                        break; // never clear the pool under this frame's earlier jobs
+                    }
+                    self.hz.clear_pages();
+                }
+                let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
+                let batch = &missing[..missing.len().min(budget)];
+                if !batch.is_empty() {
+                    let n = self.hz.upload(gpu, &src, batch).unwrap_or(0);
+                    st.uploads += n as u32;
+                    budget -= batch.len();
+                }
+                if batch.len() < missing.len() {
+                    break;
+                }
+                let Some(slot) = self.free_slot(frame) else { break };
+                self.sweep_jobs.push(job(&f, slot));
+                self.pages.insert(id, (slot, frame, frame, !wanted[..clip].contains(&id)));
+                st.generated += 1;
+            }
+        } else if let Some(g) = self.in_gen.as_mut() {
             // continue the page in progress (its data stays resident: the pool is only
             // cleared by this branch's start, and a near-plan clear below restarts it)
             let n1 = g.level + levels_per_frame();
@@ -259,7 +345,11 @@ impl HorizonFeed {
         // grid is done; uploaded with what is left of this frame's budget.
         if let Some(v) = view {
             let total = near_grid().0 * near_grid().1;
-            let end = (self.near_next + hzk(8, NEAR_RAYS_PER_FRAME as f64) as u32).min(total);
+            // lighting-gi-0016: until the first plan completes (startup, or after a jump that
+            // dropped it), 3x the rays and the partial plan is used as it grows.
+            let first = !self.plan_done;
+            let rays = hzk(8, NEAR_RAYS_PER_FRAME as f64) as u32 * if first { FIRST_PLAN_RAY_FACTOR } else { 1 };
+            let end = (self.near_next + rays).min(total);
             // `STW_HZ_TARGETS=0`: clipmap only (as before lighting-gi-0010's targets);
             // `STW_HZ_TARGETS=N`: targets from frame N on (A/B and pop measurements)
             let after: u64 = std::env::var("STW_HZ_TARGETS").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
@@ -269,12 +359,19 @@ impl HorizonFeed {
                 near_ray(&src, store, camera, v, &wanted[..clip], r, &mut self.near_hits, tg);
             }
             self.near_next = end;
+            let dedup = |mut hits: Vec<(f64, PageId)>| -> Vec<PageId> {
+                hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut seen = std::collections::HashSet::new();
+                hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect()
+            };
+            if first && end < total {
+                self.near = dedup(self.near_hits.clone());
+                let mut t = dedup(self.target_hits.clone());
+                t.truncate(hzk(2, TARGET_PAGES as f64) as usize);
+                self.targets = t;
+            }
             if end == total {
-                let dedup = |mut hits: Vec<(f64, PageId)>| -> Vec<PageId> {
-                    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    let mut seen = std::collections::HashSet::new();
-                    hits.into_iter().filter_map(|(_, p)| seen.insert(p).then_some(p)).collect()
-                };
+                self.plan_done = true;
                 self.near = dedup(std::mem::take(&mut self.near_hits));
                 let mut t = dedup(std::mem::take(&mut self.target_hits));
                 // `STW_HZ_TARGETS=0`: clipmap only (A/B)
@@ -387,13 +484,20 @@ fn near_ray(src: &Pages, store: &PageStore, camera: DVec3, v: &NearView, wanted:
     let page_m = face_m / (1u64 << (k.level - 6)) as f64;
     let range = hzk(4, NEAR_RANGE_TEXELS) * cell_h;
     let steps = (range / (0.5 * page_m)).ceil() as u32 + 1;
+    // lighting-gi-0016: and `NEAR_LATERAL` pages to each side across the sun path, so the
+    // pixels between plan rays (a grid cell is about a data page wide at 15 km) find their
+    // march's pages resident (a missing page reads as no occluder).
+    let lat = sh.cross(up);
+    let nl = hzk(10, NEAR_LATERAL as f64) as i32;
     for s in 0..=steps {
-        let q = hit + sh * (range * s as f64 / steps as f64);
-        let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(q);
-        let (kq, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
-        let pk = PageStore::key_at(k.level, kq.face, kq.i as u64, kq.j as u64);
-        if store.get(pk).is_some() {
-            hits.push((t, PageId { level: pk.level, face: pk.face, pi: pk.pi, pj: pk.pj }));
+        for l in -nl..=nl {
+            let q = hit + sh * (range * s as f64 / steps as f64) + lat * (page_m * l as f64);
+            let (la, lo, _) = stw_planet_shape::ecef_to_geodetic(q);
+            let (kq, _) = normal_to_key(stw_planet_shape::normal_from_geodetic(la, lo), 32);
+            let pk = PageStore::key_at(k.level, kq.face, kq.i as u64, kq.j as u64);
+            if store.get(pk).is_some() {
+                hits.push((t, PageId { level: pk.level, face: pk.face, pi: pk.pi, pj: pk.pj }));
+            }
         }
     }
 }
@@ -487,12 +591,17 @@ pub struct HorizonPass(pub SharedHorizon);
 
 impl Pass for HorizonPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: "app.horizon_pages", kind: PassKind::Copy, reads: &[], writes: &[LIGHT_HORIZON_PAGES], max_dispatches: 1 }
+        PassDesc { name: "app.horizon_pages", kind: PassKind::Copy, reads: &[], writes: &[LIGHT_HORIZON_PAGES], max_dispatches: 2 }
     }
     fn record(&mut self, ctx: &mut PassContext) {
         let mut f = self.0.borrow_mut();
-        let Some((j, n0, n1)) = f.job.take() else { return };
         let gpu = ctx.gpu;
+        if !f.sweep_jobs.is_empty() {
+            let jobs = std::mem::take(&mut f.sweep_jobs);
+            f.hz.dispatch_page_levels(gpu, ctx.encoder(), &jobs, 0, 0, &f.kp, None);
+            return;
+        }
+        let Some((j, n0, n1)) = f.job.take() else { return };
         f.hz.dispatch_page_levels(gpu, ctx.encoder(), &[j], n0, n1, &f.kp, None);
     }
 }

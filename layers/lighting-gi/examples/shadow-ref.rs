@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p stw-lighting-gi --example shadow-ref -- DUMP_STEM [--stride S] [--rows Y0:Y1] [--min-dist M]
-//!     [--ss N] [--fp-level K] [--suffix S] [--sectors] [--far-level L --far-from M] [--emulate LP]
+//!     [--ss N] [--fp-level K] [--occ] [--suffix S] [--sectors] [--far-level L --far-from M] [--emulate LP]
 //! ```
 //! `--ss N`: footprint-filtered truth, the mean over N x N receivers in the pixel.
 //! Attribution variants (lighting-gi-0014): `--sectors` (16-sector azimuth interpolation),
@@ -24,7 +24,7 @@
 //!
 //! Output `STEM.ref.f32`: 6 planes of w x h f32 (NaN where not computed):
 //! V_ref, n.l at the footprint level, mean n.l 2 levels finer, mean n.l 4 levels finer,
-//! h_render - h_data (m), distance (m).
+//! h_render - h_data (m) (with `--occ`: distance of the highest horizon sample), distance (m).
 
 use glam::{DMat4, DVec3, DVec4};
 use rayon::prelude::*;
@@ -76,13 +76,21 @@ fn horizon_range(t: &Terrain, n_obs: DVec3, h_obs: f64, az: f64, stop: f64, va: 
         let vu = v.dot(n_obs);
         let vh = (v - n_obs * vu).length();
         let e = vu.atan2(vh) + REFRACTION_K * vh / (2.0 * R0);
-        best = best.max(e);
+        if e > best {
+            best = e;
+            OCC_D.set(d);
+        }
         if best >= stop {
             return best;
         }
         d += (1e-3 * d).max(0.5);
     }
     best
+}
+
+thread_local! {
+    /// Distance (m) of the highest horizon sample of the last march (`--occ`).
+    static OCC_D: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NAN) };
 }
 
 /// The engine's representation at clipmap page level `lp` (`--emulate LP`): near march from
@@ -145,6 +153,7 @@ fn main() {
     let suffix = val("--suffix").unwrap_or_default();
     let fp_level: Option<u8> = val("--fp-level").map(|s| s.parse().unwrap());
     let ss: usize = val("--ss").map_or(1, |s| s.parse().unwrap());
+    let occ = args.iter().any(|a| a == "--occ");
     let emulate: Option<u8> = val("--emulate").map(|s| s.parse().unwrap());
     let view: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{stem}.view.json")).unwrap()).unwrap();
     let (w, h) = (view["w"].as_u64().unwrap() as usize, view["h"].as_u64().unwrap() as usize);
@@ -237,7 +246,7 @@ fn main() {
                 }
                 acc / 16.0
             };
-            [v as f32, nf.dot(sun).max(0.0) as f32, mean_nl((lf + 2).min(23)) as f32, mean_nl((lf + 4).min(23)) as f32, (h_r - h_d) as f32, dist as f32]
+            [v as f32, nf.dot(sun).max(0.0) as f32, mean_nl((lf + 2).min(23)) as f32, mean_nl((lf + 4).min(23)) as f32, if occ { OCC_D.get() as f32 } else { (h_r - h_d) as f32 }, dist as f32]
         })
         .collect();
     eprintln!("shadow-ref: {} pixels in {:.1} s (px angle {:.3e} rad)", pixels.len(), t0.elapsed().as_secs_f64(), px_angle);
