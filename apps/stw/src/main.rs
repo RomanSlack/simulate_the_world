@@ -10,7 +10,7 @@
 //!     [--date YYYY-MM-DD [--at sunrise|noon|golden|sunset|civil|nautical|night|midnight|HH:MM]]
 //!     [--clock-rate R] [--scene NAME (apps/stw/scenes.toml)]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
-//!     [--sun-vis-debug combined|contact|horizon|near] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
+//!     [--sun-vis-debug combined|contact|horizon|near|cloud] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
@@ -283,7 +283,8 @@ fn parse_args() -> Args {
                 "contact" => T::Contact,
                 "horizon" => T::Horizon,
                 "near" => T::Near,
-                x => panic!("--sun-vis-debug combined|contact|horizon|near, not {x}"),
+                "cloud" => T::Cloud,
+                x => panic!("--sun-vis-debug combined|contact|horizon|near|cloud, not {x}"),
             }
         }),
         page_uploads: val("--page-uploads").map_or(256, |s| s.parse().unwrap()),

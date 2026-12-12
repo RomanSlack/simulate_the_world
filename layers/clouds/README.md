@@ -158,7 +158,9 @@ GPU resources (readable after the named pass):
 |---|---|---|---|
 | `clouds.radiance` | `Rgba16Float`, render_resolution / 2 | rgb: cloud in-scattered radiance with aerial perspective applied, x `pre_exposure`; a: cloud transmittance | `clouds.reconstruct` |
 | `clouds.depth` | `R32Float`, render_resolution / 2 | transmittance-weighted mean distance to cloud, metres; +inf where no cloud | `clouds.reconstruct` |
-| `clouds.shadow_map` | 2 cascades, 1024 x 1024 `Rgba16Float` each, sun-space orthographic (20 km at about 20 m per texel, 200 km at about 200 m) | Hillaire/UE "beer shadow map": front depth, mean extinction, max optical depth | `clouds.shadow` |
+| `clouds.sun_transmittance` (ADR 0037; implemented, clouds-0016) | 1024 x 1024 `R16Float`, sun-space orthographic, camera-centred and texel-snapped, half-width 48 km (94 m per texel); placement in `CloudState::sun_map` (`shadow::SunMapping`) | exp(-tau) of direct sun through every cloud layer along the texel's sun line; 1 on the border (no cloud outside) | `clouds.shadow` |
+| `CloudState::sky_ratio` (CPU, clouds-0016) | `[f32; 3]` | cloudy over clear sky irradiance at the camera, per channel, smoothed over 3 s; the engine multiplies `e_sky` (every consumer's `sky_w`) by it, so the sun term alone carries the cloud shadow. Limits: one ratio for all of the view, no directional shape (step two: clouds-0022) | `clouds.sky` |
+| `clouds.shadow_map` (later, ADR 0037 alternatives) | 2 cascades, 1024 x 1024 `Rgba16Float` each, sun-space orthographic (20 km at about 20 m per texel, 200 km at about 200 m) | Hillaire/UE "beer shadow map": front depth, mean extinction, max optical depth (receivers inside or above cloud, light shafts) | `clouds.shadow` |
 | `clouds.sky_view` | 192 x 108 `Rgba16Float`, same parameterisation as `atmosphere.sky_view_lut` | sky radiance including clouds, seen from the camera | `clouds.sky` |
 | `clouds.sky_sh9` | storage buffer, 9 x `vec3<f32>` | irradiance SH9 of `clouds.sky_view` (replaces `atmosphere.sky_sh9` for consumers that want clouds) | `clouds.sky` |
 
@@ -369,3 +371,46 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
     The owner view is bit-identical. vv014 is within its run-to-run noise.
   - **Cost.** The empty-step overhead rose from 0.67 to 0.74 ms at the owner view. On the Dive (frames 2240 to 2960, mostly clear) clouds p50 went from 0.22 to 0.31 ms and p99 from 1.15 to 1.13 ms.
   - **Rejected.** 2 sun samples in the skin saves only 0.04 ms and visibly flattens the undersides (gallery 1260).
+
+- 2026-12-12: clouds-0016, cloud shadows on the ground (claude-agent-clouds15; ADR 0037 accepted).
+  - **What.** `clouds.shadow` publishes `clouds.sun_transmittance`, and lighting-gi multiplies `light.sun_vis` by it. Every surface that applies `light.sun_vis` now gets cloud shadows: terrain, stands, grass, snow, water.
+  - **How it runs.**
+    - Raster passes, because R16Float is not a storage format.
+    - Once per build: a layer-range grid (8 x 8 texel cells, 6 probe heights per layer plus the range ends).
+    - Every frame: one slice of rows, marched in 12 shares per texel (3 layers x 4 interleaved shares, `R32Float` scratch), then summed into the back texture.
+    - The finished build is copied to the published texture one frame later, together with its mapping.
+    - Build length: 64 frames with the sun above 20 deg, 256 below. With no map yet (start, teleport) it runs 16 slices per frame, so the first map appears after 4 frames (high sun) or 16 (low sun).
+  - **Why so split.** The pass is latency-bound, not throughput-bound. With one fragment per texel, 32 rows took 0.22 ms and 16 rows 0.17 ms: the longest chain of dependent fetches in one fragment sets the time.
+  - **Cost (L40S, owner view, `clouds.shadow` p50 / p99).**
+    - 21:00 UTC: 0.067 / 0.098 ms.
+    - 02:15 UTC (sun 7 deg): 0.073 / 0.091 ms.
+    - Before the split and the range grid: 0.28 / 0.32 ms and 0.53 / 0.94 ms.
+  - **Accuracy (`clouds_bench shadow`, 400 random ground points within 40 km).** The CPU reference marches the CPU density along the sun from each point in 20 m steps. The GPU value is read through the published mapping exactly as `sun_vis.slang` reads it.
+    - Sun at 64 deg: shadowed or not agrees on 99.5% of points. Texel-centre error p95 0.021, 5.5% of points over 0.02.
+    - Sun at 7 deg: 98% agree. Texel-centre p95 0.07, max 0.26, 12% over 0.02. This is step aliasing on 25 km slant paths; 200 steps per layer would bring it to 9%.
+  - **Fixed on the way.** Layer ranges taken from a single column missed clouds whose layer the line crosses 40 to 80 km away at low sun (errors of 1.0). Probing 6 heights per layer fixed that.
+  - **Measured, not kept.** Contiguous step blocks with a 4 km column refetch: slower and less accurate. 300 m steps at high sun: 0.068 ms but 8.5% of points over 0.02.
+  - **Owner view (gallery 1480, 1481, 1482).** At 15:00 the camera stands inside a cumulus shadow. At golden hour, cloud shadows cross the Wasatch face.
+    - The first report of 3.4% for shaded over sunlit was a measurement error: it inverted the sRGB curve on a DoRF-encoded still.
+    - With fixed exposure and the DoRF curve inverted, the clear-sky fill gives 9.9% (R 6.9%, G 9.7%, B 16.2%). That equals the engine's own fill, e_sky 15.5 over 150 global (green).
+    - `light.sun_vis` multiplies only the sun term; the sky term was never attenuated. The gap was the missing light scattered by the clouds themselves.
+  - **Edge width (10 to 90%).**
+    - 15:00: median 9 px (4 to 18) on the range at 15 to 25 km. The physical penumbra there is about 20 m, under 2 px; the 94 m texel gives about 6 px. The near cascade is the fix.
+    - Golden hour: median 31 px. The physical penumbra (about 230 m at 25 km of slant path) is wider than the texel there.
+  - **Cloudy sky fill (`clouds.sky`, `CloudState::sky_ratio`).**
+    - Every 4 frames, 256 cosine-weighted hemisphere rays from the camera run the view's `march_seg`, each ray in 8 pieces on separate threads.
+    - Ratio = sum of (cloud radiance + clear sky through the cloud) over sum of clear sky, in the same quadrature, per channel.
+    - It is smoothed over 3 s of frame time and dropped on a history reset. The engine multiplies `e_sky` by it, so every consumer's `sky_w` gets it; the sun term alone carries the shadow. `STW_NO_CLOUD_SKY` turns it off for A/B.
+    - Source: under broken cumulus, instantaneous diffuse exceeds clear sky by up to 225 W m^-2 (Berg, Kassianov, Long and Mills 2011, JGR 116 D01202, eight ARM SGP summers).
+    - 15:00: sky ratio 1.39. Shaded over sunlit goes from 9.9% to 13.8% (R 11.1%, G 13.6%, B 19.5%), inside the sourced 10 to 20%.
+    - Golden hour: sky ratio 1.71. The shaded foreground is 31% brighter.
+    - It still looks dark at fixed exposure because the DoRF response has no toe (14% of the signal encodes to about 20/255). That belongs to camera-optics.
+    - Cost: 0.31 ms p99 on update frames (1 in 4), about 0.001 ms p50. The first version, one full march per thread, took 0.83 ms.
+    - Measured, not kept:
+      - A 0.16 rad footprint (each direction's cone) costs 0.06 ms but smears cumulus into a bright haze (ratio 4.6).
+      - Capping sun samples at 1 or 2 biases the ratio to 3.0 and 1.9.
+      - 16 pieces: 0.28 ms. Each piece that starts inside a cloud pays a surface bisection.
+    - Limits: one ratio for all of the view, and no directional shape. Step two is clouds-0022.
+    - The 0.31 ms spike is the next cost target: resume the march across frames with persistent ray state, so each frame's chain stays short.
+  - **`CloudState::set_field`** swaps the field (a new snapshot, for example a date change) without rebuilding the passes. It bumps `field_gen`, which keys every cached bind group over the field (`bind_key`), and resets like a history reset: temporal history, planner (re-bake), shadow map (catch-up), sky ratio.
+    - Fixed on the way: `clouds.shadow` checked `frame.reset`, which `clouds.bake` had already cleared, so a teleport never triggered the catch-up. It now checks `frames <= 1`.

@@ -20,6 +20,8 @@ pub mod gpu;
 pub mod metrics;
 pub mod noise;
 pub mod pass;
+pub mod shadow;
+pub mod sky;
 pub mod snapshot;
 
 pub use density::{CloudParams, CloudSample, cloud_column, cloud_density};

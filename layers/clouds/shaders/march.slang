@@ -27,6 +27,8 @@
 [[vk::binding(9, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> m_near;
 [[vk::binding(10, 0)]] [[vk::image_format("rgba32f")]] WTexture2D<float4> m_aux;
 [[vk::binding(23, 0)]] [[vk::image_format("r32f")]] WTexture2D<float> m_fdepth;
+// clouds.sky: per direction, the sky as it is (clouds included) and the clear sky
+[[vk::binding(28, 0)]] RWStructuredBuffer<float4> sky_out;
 
 struct Seg
 {
@@ -486,24 +488,10 @@ struct RaySetup
     float3 e_sky_cam;
 };
 
-RaySetup ray_setup(uint2 px)
+// Cloud interval (ta, tb) of the unit ray `dir` from the camera, clipped to the shells and
+// the ground (tb < ta: none).
+float2 cloud_interval(float3 dir)
 {
-    RaySetup r;
-    uint2 msz = cf.size.xy;
-    r.uv = (float2(px) + 0.5) / float2(msz);
-    float3 dir = cf_ray_dir(cf, r.uv);
-    r.dir = dir;
-    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
-    uint2 fs = cf.size.zw;
-    uint2 p0 = px * 2u;
-    float dmax = 0.0;
-    for (uint k = 0u; k < 4u; k++)
-    {
-        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
-        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
-    }
-    r.t_end = cf_depth_distance(cf, r.uv, dmax);
-
     // Clip to the cloud shells and the ground: within region.x of the camera to regional tier
     // 0, within region.y to tier 1, beyond to the global shell (clouds-0011); the hull of the
     // three parts is marched.
@@ -540,6 +528,30 @@ RaySetup ray_setup(uint2 px)
         ta = 0.0;
         tb = -1.0;
     }
+    return float2(ta, tb);
+}
+
+RaySetup ray_setup(uint2 px)
+{
+    RaySetup r;
+    uint2 msz = cf.size.xy;
+    r.uv = (float2(px) + 0.5) / float2(msz);
+    float3 dir = cf_ray_dir(cf, r.uv);
+    r.dir = dir;
+    // Ray limit: the nearest surface of the 2 x 2 render pixels (reversed Z: largest depth).
+    uint2 fs = cf.size.zw;
+    uint2 p0 = px * 2u;
+    float dmax = 0.0;
+    for (uint k = 0u; k < 4u; k++)
+    {
+        uint2 q = min(p0 + uint2(k & 1u, k >> 1u), fs - 1u);
+        dmax = max(dmax, cf_vis_depth.Load(int3(int2(q), 0)));
+    }
+    r.t_end = cf_depth_distance(cf, r.uv, dmax);
+
+    float2 iv = cloud_interval(dir);
+    float ta = iv.x;
+    float tb = iv.y;
     r.ta = ta;
     r.tb = min(tb, r.t_end);
     // Interleaved gradient noise, golden-ratio step per frame (deterministic).
@@ -619,4 +631,41 @@ void march_far_main(uint3 id: SV_DispatchThreadID)
     }
     m_far.Store(px, float4(fr.L * pe, fr.T));
     m_fdepth.Store(px, seg_depth(fr));
+}
+
+// clouds.sky (clouds-0016): the sky as it actually is, clouds included, over the camera's
+// hemisphere. SKY_RINGS x SKY_RINGS cosine-weighted directions (stratum centres, azimuth
+// rotated by the golden ratio per update), each ray's cloud interval split into SKY_PARTS
+// equal pieces marched by separate threads (one long march per thread was latency-bound,
+// 0.83 ms). Measured, not kept: a footprint as wide as each direction's cone (0.16 rad)
+// smears the cumulus into a bright haze (ratio 4.6 instead of 1.42); capping the sun samples
+// at 1 or 2 per lit sample brightens it 2.1x and 1.3x. Per direction: SKY_PARTS x
+// (radiance, transmittance) of its pieces, then the clear sky; the CPU composites the pieces
+// front to back and adds the clear sky through them (sky.rs). Air between the camera and the
+// cloud is not separated from the sky behind it.
+static const uint SKY_RINGS = 16u;
+static const uint SKY_PARTS = 8u;
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void sky_main(uint3 id: SV_DispatchThreadID)
+{
+    uint i = id.x / SKY_PARTS;
+    uint part = id.x % SKY_PARTS;
+    if (i >= SKY_RINGS * SKY_RINGS) return;
+    float u = (float(i / SKY_RINGS) + 0.5) / float(SKY_RINGS);
+    float phi = 6.2831853 * ((float(i % SKY_RINGS) + 0.5) / float(SKY_RINGS) + frac(0.61803399 * cf.cam.w));
+    float st = sqrt(u);
+    float ct = sqrt(1.0 - u);
+    float3 dir = normalize(atmo_frame.up.xyz * ct + (atmo_frame.east.xyz * cos(phi) + atmo_frame.north.xyz * sin(phi)) * st);
+    float2 iv = cloud_interval(dir);
+    float len = max(iv.y - iv.x, 0.0) / float(SKY_PARTS);
+    float ta = iv.x + len * float(part);
+    float cos_s = dot(dir, atmo_frame.sun.xyz);
+    float3 e_sky_cam = cf.light.z < 1.0 ? sky_irradiance(atmo_frame.up.xyz) : float3(0.0, 0.0, 0.0);
+    float j = frac(0.7548777 * float(id.x) + 0.61803399 * cf.cam.w);
+    Seg s = march_seg(dir, ta, len > 0.0 ? ta + len : ta - 1.0, max(ceil((cf.ctl.z + cf.ctl.w) / float(SKY_PARTS)), 4.0), j, cos_s, e_sky_cam);
+    uint base = i * (SKY_PARTS + 1u);
+    sky_out[base + part] = float4(s.L, s.T);
+    if (part == 0u)
+        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), 0.0);
 }
