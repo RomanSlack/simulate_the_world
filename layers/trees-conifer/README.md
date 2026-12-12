@@ -285,3 +285,4 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
   - closed-stand crown suppression on rock: a flat green rest.
 
   Gallery 2026-12-12/1003.
+- 2026-12-12 (0024, class 1 composite, ADR 0025 amendment 1): on rest class 1 the crowns now occlude the rock (`lerp(T_rock, S, a)` in the resolve) and are no longer diluted by the rock share. The stand solves cover per pixel for the pixel's whole albedo, with no clumps on rock, and writes crown shadows as alpha ds. The rule 4 test holds the cell mean within 0.1%; a fixed (1 - e) c_r per pixel was off by 5.8%. vv014: crop3 8.00 -> 8.93, dark 0.112 -> 0.123, shade 11.2 -> 12.3%, rock 21.6% (photo 23.9). Pan tflick 4.33 -> 4.51. `STW_ROCK1_SPLIT=1` gives the old composite for A/B. Lowering the explicit crown threshold did nothing. Gallery 1102.

@@ -274,7 +274,9 @@ impl Stand {
         let px = px.unwrap_or(CROWN_RESOLVE_PX);
         u.crowns = [CROWN_CELL_M, CROWN_CELL_M.log2() + 8.0, px[0], px[1]];
         u.crown_seed = [self.crown_seed[0], self.crown_seed[1], self.crown_seed[2], 0];
-        u.dbg = [self.debug[0], self.debug[1], self.debug[2], 0.0];
+        // w: 1 = class 1 drawn the old way (split composite, clumps), `STW_ROCK1_SPLIT=1` for A/B
+        let split = std::env::var("STW_ROCK1_SPLIT").is_ok_and(|v| v == "1");
+        u.dbg = [self.debug[0], self.debug[1], self.debug[2], split as u32 as f32];
         u.unmix = [1.0 / OPEN_MATRIX_RGB[0], 1.0 / OPEN_MATRIX_RGB[1], MAX_JUNE_COVER, PIXEL_CLUMP_MAX_W as f32];
         if let Some(e) = self.shared.rock {
             u.rock_ends = e;

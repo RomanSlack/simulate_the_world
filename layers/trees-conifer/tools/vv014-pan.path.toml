@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "vv014-pan"
+planet = "wgs84"
+description = "vv014 pose, a 0.6 degree pan right over 0.6 s (flicker of explicit crowns at 6 km)"
+
+[[segment]]
+kind = "fly"
+name = "pan"
+key = [
+  { t = 0.00, position = [40.6646, -111.8356, 1317.74], heading_deg = 100.0, pitch_deg = 9.9, roll_deg = 0.0, fov_y_deg = 16.2 },
+  { t = 0.60, position = [40.6646, -111.8356, 1317.74], heading_deg = 100.6, pitch_deg = 9.9, roll_deg = 0.0, fov_y_deg = 16.2 },
+]

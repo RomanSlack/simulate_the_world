@@ -269,7 +269,7 @@ float rock_stand_cover(uint id, float3 a_c, float3 a_r, float3 up, float lat)
     for (int it = 0; it < 10; it++)
     {
         float c = 0.5 * (lo + hi);
-        float occ = min(max(sqrt(c), c / F.shape.y), 1.0);
+        float occ = F.dbg.w < 0.5 ? 1.0 : min(max(sqrt(c), c / F.shape.y), 1.0); // on rock no clumps (ADR 0025 amendment)
         Fr fr = stand_fractions(min(c / max(occ, 1e-6), F.shape.y), float4(f.xyz, 0.0), up, l0, up, up);
         float3 qg = fr.kg * s0 * mu0 + fr.gv * fr.dg * d + fr.gv * (1.0 - fr.dg) * a_c;
         float3 qc = fr.kc_dir * s0 + fr.kc_sky * d + fr.kc_fill * a_c;
@@ -363,6 +363,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
             bool rock_field = false;
             bool on_rock = false; // rest class 1: crowns over rock ground (gap_rock)
             float3 gap_rock = float3(0.0, 0.0, 0.0);
+            float rock_e = 0.0; // the pixel's rock cover e
             if (F.shape.z > 0.5)
             {
                 RockMix rm = rock_unmix(geology_rock.Load(int3(px, 0)), alb, F.rock_ends);
@@ -372,6 +373,12 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     rock_field = true;
                     on_rock = rm.stand_on_rock;
                     gap_rock = rm.gap;
+                    rock_e = rm.e;
+                    // ADR 0025 amendment (class 1): the crowns stand over rock filling the whole
+                    // pixel, so they match the whole pixel's albedo e a_rock + (1 - e) a_rest
+                    // (cover 0 on bare rock, c_r on the rest, solved in between at mask edges).
+                    if (on_rock && F.dbg.w < 0.5)
+                        alb = rm.albedo;
                 }
             }
             // Sky light now, occluded by the horizons (the albedo estimate above uses the plain
@@ -411,7 +418,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     float w = near_w * lerp(1.0, smoothstep(F.ramp.z, F.ramp.w, dist), near_flag);
 
                     // Clumps (step 3).
-                    float occ_mean = min(max(sqrt(cover), cover / F.shape.y), 1.0);
+                    // On rock no clumps: the lidar mask places rock and crowns (specks over the rest).
+                    float occ_mean = on_rock && F.dbg.w < 0.5 ? 1.0 : min(max(sqrt(cover), cover / F.shape.y), 1.0);
 
                     // Terrain moves the clumps (step 3b): stands favour slopes facing away from
                     // the sun and concave ground (gullies, draws), thin on sunny faces and
@@ -590,6 +598,14 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // statistics above everywhere else: the same fractions drawn as crowns, so the
                     // expected value stays the statistical one (src/lib.rs `crown_radii`).
                     float crown_px = -1.0; // debug: 1 crown pixel, 0 ground pixel, -1 statistics
+                    float3 lp_rock = float3(0.0, 0.0, 0.0); // class 1: the explicit pixel's crown radiance x alpha
+                    float a_exp = 0.0; // class 1: its alpha over the rock (1 crown, ds shadowed rock, 0 lit rock)
+                    float ds = 0.0; // class 1: direct share of the rock's radiance (what a crown shadow removes)
+                    {
+                        float3 sdir = F.sun_w.rgb * ndl * vis;
+                        float3 Yw = float3(0.2126, 0.7152, 0.0722);
+                        ds = dot(sdir, Yw) / max(dot(sdir + sky_k * sky_n, Yw), 1e-9);
+                    }
                     float3 dbg_cls = float3(0.0, 0.0, 0.0); // debug 11: crown lit / crown self-shadowed / gap lit / gap shadowed
                     float wc = F.dbg.z > 0.5 ? smoothstep(F.crowns.z, F.crowns.w, form.x / foot) : 0.0;
                     // Shrub thickets (oak, maple) are one continuous low-relief canopy: no crowns.
@@ -598,6 +614,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     // gaps a closed canopy shows are lower crowns, not shadowed ground holes, so
                     // the statistics carry it (mean kept; the clumps keep the texture).
                     wc *= on_rock ? 1.0 : 1.0 - smoothstep(0.80, 0.90, c_in); // around CLOSED_COVER (src/lib.rs); on rock the gaps are rock and show
+                    float3 lin_stat = lin; // class 1 output: the statistics before the explicit crowns
                     if (wc > 0.0 && occ > 0.0)
                     {
                         float cv = dot(v, n), cl = dot(l, n);
@@ -621,6 +638,8 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             float3 ns = dd + v * sqrt(max(1.0 - dot(dd, dd), 0.0));
                             dbg_cls = dot(ns, l) > 0.0 ? float3(1.0, 1.0, 1.0) : float3(1.0, 0.0, 0.0);
                             lp = hv.tint * (F.sun_w.rgb * vis * fr.mutual * (rho_c * max(dot(ns, l), 0.0) + tau_c * max(-dot(ns, l), 0.0)) + rho_c * (sky_k * fr.kc_sky + fill * fr.kc_fill) / max(1.0 - fr.gv, 1e-4));
+                            lp_rock = lp;
+                            a_exp = 1.0;
                         }
                         else
                         {
@@ -634,6 +653,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                                 lit = 1.0 - hl.hit;
                             }
                             lp = rg * (F.sun_w.rgb * ndl * vis * lit + fr.dg * sky_k * sky_n + (1.0 - fr.dg) * fill);
+                            a_exp = (1.0 - lit) * ds; // a crown's shadow on the rock: its direct light removed
                             dbg_cls = lit > 0.5 ? float3(0.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);
                         }
                         lin = lerp(lin, lp, wc);
@@ -655,6 +675,22 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     else if (mode == 3u) L = rg * up_flat;
                     else if (mode == 4u) L = float3(any(abs(kfix - 1.0) > 0.01) ? 1.0 : 0.0, 0.0, 0.0) * up_flat;
                     outv = float4(L, w);
+                    if (on_rock && mode == 0u && w * rock > 0.999 && F.dbg.w < 0.5)
+                    {
+                        // ADR 0025 amendment (class 1): crowns and their shadows over the rock,
+                        // which the resolve shades with its material (lerp(T_rock, S, a)). The
+                        // statistics: visible crowns (1 - gv) at their radiance, visible shadowed
+                        // ground (gv - kg) losing the direct share ds; the explicit pixel: a crown
+                        // (alpha 1) or rock, shadowed (alpha ds, black) or lit (alpha 0).
+                        float3 sa_stat = lin_stat - rg * tg;
+                        float a_stat = (1.0 - fr.gv) + (fr.gv - fr.kg) * ds;
+                        float wce = (wc > 0.0 && occ > 0.0) ? wc : 0.0;
+                        float a = lerp(a_stat, a_exp, wce);
+                        float3 sa = lerp(sa_stat, lp_rock, wce);
+                        // Marked for the resolve as alpha -1 - a (its old split, below full weight,
+                        // keeps the near fade and the cliff fade as they were).
+                        outv = float4(sa / max(a, 1e-6), -1.0 - a);
+                    }
                 }
             }
         }

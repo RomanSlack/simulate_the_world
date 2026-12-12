@@ -125,6 +125,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // c_rock the rock's (A_r); the stand covers only the rest, composited at the end as
     // e T_rock + (1 - e) lerp(T_rest, S, w) (ADR 0025 decision 4).
     float rock_m = 0.0;
+    bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
     float4 rock_nm = float4(0.0, 0.0, 0.0, 0.0); // the rock's material normal, w 1 where evaluated
     if (rp.rock.x > 0.5)
@@ -141,6 +142,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (mix.valid)
         {
             rock_m = mix.e;
+            // the stand marks its class 1 output (alpha -1 - a) where it drew it at full weight
+            on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = c * clamp(mix.a_rock / rho, 0.0, 8.0);
@@ -251,12 +254,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // trees-conifer-0015: the stand over terrain's shading; materials' albedo ratio
         // (mean 1) still carries the sub-stand detail.
         float4 st = stand_surface.Load(int3(px, 0));
-        if (st.a > 0.0)
+        if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
             outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a);
     }
-    if (rock_m > 0.0) // geology-0001: the rock part of the pixel
+    if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {
         float3 f_rock = f;
         if (rock_nm.w > 0.5)
@@ -275,7 +278,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 nr = rock_nm.xyz;
             f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nr, up)) * skf) / max(den, 1e-6);
         }
-        outc = rock_m * c_rock * f_rock + (1.0 - rock_m) * outc;
+        if (on_rock1)
+        {
+            // ADR 0025 amendment (class 1): the stand's crowns and their shadows over rock
+            // filling the pixel (the stand solved them for the whole pixel's albedo):
+            // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
+            float4 st = stand_surface.Load(int3(px, 0));
+            outc = lerp(c_rock * f_rock, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
+        }
+        else
+            outc = rock_m * c_rock * f_rock + (1.0 - rock_m) * outc;
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }
