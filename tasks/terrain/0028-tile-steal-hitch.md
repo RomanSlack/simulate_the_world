@@ -2,7 +2,7 @@
 id: terrain-0028
 layer: terrain
 title: Spin hitch from normal-tile steals (one write_buffer pair per steal)
-status: review
+status: done
 owner: claude-agent-terrain5
 branch: terrain/0028-tile-steal-hitch
 claimed_at: 2026-12-12
