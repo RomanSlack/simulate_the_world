@@ -12,6 +12,7 @@
 //!   upwelling from `stw-ocean`'s shared water optics) for lake pixels.
 
 pub mod pass;
+pub mod wave_pass;
 pub mod waves;
 
 use std::path::{Path, PathBuf};

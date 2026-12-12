@@ -8,10 +8,10 @@
 //      pyramid (trilinear at the footprint) where it is coarser, cross-faded;
 //   3. shading from the shared water optics (ocean/shaders/water_surface.slang): Cox-Munk
 //      glint for the frame's wind with a zero-mean gust modulation of the slope variance
-//      (prefiltered by footprint, ADR 0010), mean Fresnel times the sky radiance in the
-//      mirror direction (Bruneton et al. 2010 eq. for the mean Fresnel of a rough
-//      surface), upwelling Rrs x downwelling irradiance with the Lee et al. 1999 shallow
-//      term over the body's bed (synthesized where the data bed is flattened DEM water).
+//      (prefiltered by footprint, ADR 0010), facet Fresnel times the sky radiance in each
+//      facet's mirror direction (3 x 3 quadrature over the unresolved slopes), explicit
+//      wave slopes from water.waves near the camera (water-lakes-0005), upwelling Rrs x
+//      downwelling irradiance with the Lee et al. 1999 shallow term over the body's bed (synthesized where the data bed is flattened DEM water).
 // Aerial perspective and clouds composite over it afterwards, as over terrain.
 
 import water_surface;
@@ -33,6 +33,13 @@ struct LakeFrame
     float4 wind;            // (0, 0, 0, gust amplitude): the wind is per body (LakeGpu.wind)
     float4 fine;            // (footprint m where the per-pixel test is full, where coverage is full, debug view 0/1/2, 0)
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
+    float4 waves;           // x: body id with explicit waves (0: none)
+    float4 wave_rel;        // xyz: camera minus the body's wave anchor (m, ECEF axes)
+    float4 wave_e;          // xyz: anchor east
+    float4 wave_n;          // xyz: anchor north
+    float4 wave_tile;       // xyz: cascade tile lengths (m)
+    float4 wave_var0;       // slope variance (up, cross) of cascades 0 and 1
+    float4 wave_var1;       // xy: of cascade 2
 };
 
 struct LakeGpu
@@ -52,6 +59,8 @@ struct LakeGpu
 [[vk::binding(5, 0)]] SamplerState lin;
 [[vk::binding(6, 0)]] Texture2D<float> level_grid;
 [[vk::binding(7, 0)]] StructuredBuffer<LakeGpu> lakes;
+[[vk::binding(8, 0)]] Texture2DArray<float4> wave_slopes; // water.waves: rg = (d eta / d east, d eta / d north)
+[[vk::binding(9, 0)]] SamplerState wave_lin;              // repeat
 
 static const float DEG = 0.0174532925199433;
 
@@ -103,13 +112,35 @@ float value_noise(float2 x, uint oct)
     return lerp(a, b, u.y);
 }
 
-// Mean Fresnel reflectance of a rough water surface seen at cos_v (Bruneton, Neyret and
-// Holzschuch 2010, "Real-time realistic ocean lighting using seamless transitions from
-// geometry to BRDF", eq. 12 fit), sigma2 the isotropic slope variance.
-float mean_fresnel(float cos_v, float sigma2)
+// Visible-area weight of a facet with normal nf seen from v (both in one frame, z up):
+// projected area over flat projected area, max(v.nf, 0) / (nf.z v.z), with a floor of a
+// quarter of the flat value so faces turned away read dim instead of black (one normal per
+// pixel cannot show the crest in front that really hides them). Means are taken with the
+// same weight in both paths, so the floor does not break their agreement.
+float vis_weight(float3 v, float3 nf)
 {
-    float s = sqrt(sigma2);
-    return pow(1.0 - clamp(cos_v, 0.0, 1.0), 5.0 * exp(-2.69 * s)) / (1.0 + 22.7 * pow(s, 1.5));
+    return max(dot(v, nf), 0.25 * v.z) / (nf.z * v.z);
+}
+
+// Mean of vis_weight over Gaussian slopes s (along, across the wind, azimuth s.z), 3 x 3
+// Gauss-Hermite.
+float vis_mean(float3 v, float3 s)
+{
+    float2 sd = sqrt(s.xy) * 1.7320508;
+    float cw = cos(s.z), sw = sin(s.z);
+    float m = 0.0;
+    [ForceUnroll]
+    for (int iu = -1; iu <= 1; iu++)
+    {
+        [ForceUnroll]
+        for (int ic = -1; ic <= 1; ic++)
+        {
+            float wq = (iu == 0 ? 0.6666667 : 0.1666667) * (ic == 0 ? 0.6666667 : 0.1666667);
+            float zu = float(iu) * sd.x, zc = float(ic) * sd.y;
+            m += wq * vis_weight(v, normalize(float3(-(zu * cw - zc * sw), -(zu * sw + zc * cw), 1.0)));
+        }
+    }
+    return m;
 }
 
 [shader("fragment")]
@@ -186,19 +217,87 @@ float4 fs_lakes(VsOut i) : SV_Target0
         lam *= 0.37;
     }
     float m = max(1.0 + lf.wind.w * g, 0.2);
-    s2.xy = max(s2.xy * m, float2(1e-3, 1e-3));
+
+    // Explicit waves (water-lakes-0005 step B): slopes of the three cascades, each faded out
+    // by footprint before its shortest waves reach 2 px (cascades 0 and 1 keep waves of 4
+    // texels and longer, cascade 2 of 2 texels; ADR 0010), so nothing aliases. The faded
+    // share of slope variance stays in the BRDF (ocean Decision 4): residual = total minus
+    // sum w_c^2 var_c, and the zero-mean gust modulation acts on the residual only.
+    float2 slope = float2(0.0, 0.0);
+    float2 res = float2(0.0, 0.0);
+    if (lf.waves.x > 0.5 && uint(lf.waves.x) == id)
+    {
+        float3 qw = lf.wave_rel.xyz + rel;
+        float2 pw = float2(dot(qw, lf.wave_e.xyz), dot(qw, lf.wave_n.xyz));
+        float var_up[3] = { lf.wave_var0.x, lf.wave_var0.z, lf.wave_var1.x };
+        float var_cr[3] = { lf.wave_var0.y, lf.wave_var0.w, lf.wave_var1.y };
+        [ForceUnroll]
+        for (uint c = 0; c < 3; c++)
+        {
+            float tex_m = lf.wave_tile[c] / 256.0;
+            float shortest = (c == 2 ? 2.0 : 4.0) * tex_m;
+            float wc = 1.0 - smoothstep(0.25 * shortest, 0.5 * shortest, foot);
+            if (wc > 0.0)
+            {
+                float2 sc = wave_slopes.SampleLevel(wave_lin, float3(pw / lf.wave_tile[c], float(c)), 0.0).xy;
+                slope += wc * sc;
+                res += wc * wc * float2(var_up[c], var_cr[c]);
+            }
+        }
+    }
+    s2.xy = max(max(s2.xy - res, float2(0.0, 0.0)) * m, float2(1e-3, 1e-3));
 
     // Light.
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
     float3 e_sky = sky_irradiance(n);
     float n_w = b.rrs.w;
-    float glint = l.z > 0.0 ? water_brdf_glint(n_w, s2, l, v) * l.z : 0.0;
-    float3 r = float3(-v.x, -v.y, v.z); // mirror direction in the local frame (up stays up)
-    r.z = max(r.z, 0.02);
-    float3 rw = normalize(r.x * east + r.y * north + r.z * n);
-    float f = mean_fresnel(v.z, 0.5 * (s2.x + s2.y));
-    float3 l_sky = sky_radiance(rw);
+    // Resolved wave normal (east, north, up) and a frame around it whose first axis stays
+    // nearest east, so the BRDF's wind azimuth (s2.z, from east) keeps its meaning.
+    float3 nt = normalize(float3(-slope.x, -slope.y, 1.0));
+    float3 t1 = normalize(float3(1.0, 0.0, 0.0) - nt * nt.x);
+    float3 t2 = cross(nt, t1);
+    float3 lt = float3(dot(l, t1), dot(l, t2), dot(l, nt));
+    float3 vt = float3(dot(v, t1), dot(v, t2), max(dot(v, nt), 1e-4));
+    float glint = (lt.z > 0.0 && l.z > 0.0) ? water_brdf_glint(n_w, s2, lt, vt) * lt.z : 0.0;
+    // Sky reflection over the unresolved slopes: 3 x 3 Gauss-Hermite quadrature of facet
+    // Fresnel x sky radiance in the facet's mirror direction, each facet weighted by its
+    // projected area and Smith masking (as the explicit normal is below), so the statistical
+    // and the explicit paths average the same integrand (ocean Decision 4). Replaces the
+    // single mirror direction with Bruneton's mean-Fresnel fit (water-lakes-0005 step B).
+    float f = 0.0;
+    float3 l_sky = float3(0.0, 0.0, 0.0);
+    {
+        float2 sd = sqrt(s2.xy) * 1.7320508;
+        float cw = cos(s2.z), sw = sin(s2.z);
+        float wsum = 0.0;
+        [ForceUnroll]
+        for (int iu = -1; iu <= 1; iu++)
+        {
+            [ForceUnroll]
+            for (int ic = -1; ic <= 1; ic++)
+            {
+                float wq = (iu == 0 ? 0.6666667 : 0.1666667) * (ic == 0 ? 0.6666667 : 0.1666667);
+                float zu = float(iu) * sd.x, zc = float(ic) * sd.y;
+                float3 nf = normalize(float3(-(zu * cw - zc * sw), -(zu * sw + zc * cw), 1.0));
+                float vis_q = vis_weight(vt, nf);
+                float3 rq = reflect(-vt, nf);
+                float3 rl = rq.x * t1 + rq.y * t2 + rq.z * nt; // tilted frame -> local
+                rl.z = max(rl.z, 0.02);
+                float3 rwq = normalize(rl.x * east + rl.y * north + rl.z * n);
+                float fq = water_fresnel(dot(vt, nf), n_w) * wq * vis_q;
+                f += fq;
+                l_sky += fq * sky_radiance(rwq);
+                wsum += wq * vis_q;
+            }
+        }
+        // Normalize by the quadrature's own visible area (its estimate of 1 + Lambda).
+        float norm = 1.0 / max(wsum, 1e-4);
+        f *= norm;
+        l_sky *= norm;
+        f = min(f, 1.0);
+        l_sky = f > 0.0 ? l_sky / f : l_sky;
+    }
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
@@ -210,6 +309,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 rrs = water_upwelling_rrs(us, max(depth, 0.01), b.bed.yzw, max(cs_w, 0.05), max(cv_w, 0.05));
     float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
     float3 rad = glint * e_sun + f * l_sky + (1.0 - f) * rrs * e_d;
+    // One explicit normal per pixel samples facets by area, but the eye sees them by
+    // projected area: weight by vis_weight over its mean for the resolved slopes, the same
+    // weighting the statistical path uses, so the block-mean radiance does not change where
+    // waves fade from geometry into the BRDF (ocean Decision 4, lakes.lod_radiance_delta).
+    if (res.x + res.y > 0.0)
+        rad *= vis_weight(v, nt) / vis_mean(v, float3(max(res, float2(1e-6, 1e-6)), s2.z));
     if (lf.fine.z > 1.5)
         return float4(lf.grid_size.yzw * e_d * lf.anchor_e.w, a); // STW_LAKES_DEBUG=2: measured reflectance, Lambertian
     if (lf.fine.z > 0.5)

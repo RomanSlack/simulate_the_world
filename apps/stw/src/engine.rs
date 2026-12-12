@@ -185,6 +185,7 @@ fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<st
     match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::new(gpu, graph, r)) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
+            graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
             eprintln!("stw: lakes from {} (month {m})", root.display());
             Some(l)
         }
@@ -210,6 +211,7 @@ pub fn group_budget(group: &str) -> Option<(f64, &'static str)> {
         "terrain_micro" => (1.5, "terrain-micro README: S10b target, no ADR 0017 line yet"),
         "snow_ice" => (0.15, "snow-ice README (proposed, from material resolve 1.5)"),
         "water" => (0.4, "ocean README: pass.water 0.4 inside material resolve 1.5 (proposed)"),
+        "water.waves" => (0.1, "ocean README: explicit-wave cascades 0.1, counted inside pass.water 0.4"),
         "geology" => (0.15, "geology-0001 proposal: rock placement 0.15"),
         "geology.material" => (0.20, "ADR 0017 amendment 1 (proposed): rock material 0.20 until the page bake"),
         "materials" => (0.3, "ADR 0017: terrain/soil/rock materials 0.3 (ADR 0018 proposes 0.5 lookup)"),

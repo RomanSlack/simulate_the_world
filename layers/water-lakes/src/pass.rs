@@ -9,6 +9,8 @@ use bytemuck::{Pod, Zeroable};
 use glam::{DMat4, DVec3};
 use stw_render_core::{ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId, vis::VIS_DEPTH};
 
+use crate::wave_pass::{WAVES_RANGE_M, WaveGpu, WavesPass};
+use crate::waves::{Spectrum, WaveField, WaveInput, WaveTime};
 use crate::{LakeBody, Region};
 
 pub const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/lakes.spv"));
@@ -45,6 +47,18 @@ struct LakeFrame {
     wind: [f32; 4],
     fine: [f32; 4],
     sun: [f32; 4],
+    /// Explicit waves (water-lakes-0005 step B): (active body id or 0, 0, 0, 0).
+    waves: [f32; 4],
+    /// Camera minus the active body's wave anchor (m, ECEF axes).
+    wave_rel: [f32; 4],
+    wave_e: [f32; 4],
+    wave_n: [f32; 4],
+    /// Tile lengths of the cascades (m).
+    wave_tile: [f32; 4],
+    /// Slope variance of each cascade along and across the wind: (c0 up, c0 cross, c1 up,
+    /// c1 cross), (c2 up, c2 cross, 0, 0).
+    wave_var0: [f32; 4],
+    wave_var1: [f32; 4],
 }
 
 #[repr(C)]
@@ -88,6 +102,8 @@ struct Shared {
     cov_tex: wgpu::TextureView,
     grid_tex: wgpu::TextureView,
     sampler: wgpu::Sampler,
+    waves: Rc<WaveGpu>,
+    repeat: wgpu::Sampler,
 }
 
 pub struct LakesPass {
@@ -95,6 +111,12 @@ pub struct LakesPass {
     reads: &'static [ResourceId],
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
+
+/// A body's wave anchor and texel centres, (lat, lon) in radians.
+type BodyPoints = ((f64, f64), Vec<(f64, f64)>);
+/// The active body's field: key (body, month, tenth of an hour), field, per-cascade slope
+/// variance (along, across the wind).
+type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 3]);
 
 /// The handle the app keeps (per-frame inputs).
 pub struct Lakes {
@@ -104,6 +126,11 @@ pub struct Lakes {
     fetch_med: Vec<[f32; crate::FETCH_DIRS]>,
     /// (month, tenth of an hour) the body table was last written for.
     rows_key: std::cell::Cell<(u32, i64)>,
+    /// Per body: wave anchor (lat, lon, rad) and up to 4,096 texel centres (lat, lon, rad)
+    /// for the nearest-body search.
+    body_pts: Vec<BodyPoints>,
+    /// The active body's field and its key (body, month, tenth of an hour).
+    field: std::cell::RefCell<Option<ActiveField>>,
 }
 
 /// Dominant-body mip chain: each parent texel takes the most frequent non-zero id of its
@@ -317,6 +344,13 @@ impl Lakes {
                     ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Texture { sample_type: T::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2Array, multisampled: false },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry { binding: 9, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
             ],
         });
         let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
@@ -394,11 +428,22 @@ impl Lakes {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler });
+        let repeat = dev.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("water_lakes.repeat"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let waves = Rc::new(WaveGpu::new(gpu));
+        graph.add_pass(Box::new(WavesPass { gpu: waves.clone() }));
+        let body_pts = body_points(&region);
+        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)) })
+        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None) })
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
@@ -444,6 +489,7 @@ impl Lakes {
         }
         let s = f.sun_dir;
         u.sun = [s.x as f32, s.y as f32, s.z as f32, f.sun_vis as u32 as f32];
+        self.set_waves(gpu, f, lat, lon, &mut u);
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
         // Body table: level anomaly for the world month (the coverage raster stays the
         // build's) and wind for the world hour, rewritten every 6 minutes of world time.
@@ -455,6 +501,95 @@ impl Lakes {
             self.rows_key.set(key);
         }
     }
+}
+
+impl Lakes {
+    /// Explicit waves: picks the nearest body within `WAVES_RANGE_M` (none when
+    /// `STW_LAKES_WAVES=0` or the wind is under 1 m/s), rebuilds its field when the body or
+    /// the body table's wind changes, and writes the wave uniforms. The wave time is the
+    /// world time in integer microseconds reduced mod 2,048 s (`WaveTime`).
+    fn set_waves(&self, gpu: &GpuContext, f: &LakeFrameInput, lat: f64, lon: f64, u: &mut LakeFrame) {
+        let wg = &self.shared.waves;
+        let on = std::env::var("STW_LAKES_WAVES").map_or(true, |v| v != "0");
+        let (_, _, hc) = stw_planet_shape::ecef_to_geodetic(f.camera_ecef);
+        let mut best = (f64::INFINITY, 0usize);
+        for (i, (_, pts)) in self.body_pts.iter().enumerate() {
+            for &(plat, plon) in pts {
+                let dn = (plat - lat) * 6_371_000.0;
+                let de = (plon - lon) * 6_371_000.0 * lat.cos();
+                let d2 = dn * dn + de * de;
+                if d2 < best.0 {
+                    best = (d2, i);
+                }
+            }
+        }
+        let body = &self.region.bodies[best.1];
+        let level = body.level_m;
+        let dist = (best.0 + (hc - level).powi(2)).sqrt();
+        let key = (body.id as u32, f.month, (f.utc_hour.rem_euclid(24.0) * 10.0).floor() as i64);
+        let wind = body_wind(body, f.utc_hour, &self.fetch_med[body.id as usize]);
+        let sp = (wind[0] as f64).hypot(wind[1] as f64);
+        if !on || dist > WAVES_RANGE_M || sp < 1.0 {
+            wg.active.set(0);
+            return;
+        }
+        let mut cache = self.field.borrow_mut();
+        if cache.as_ref().is_none_or(|c| c.0 != key) {
+            let fetch = &self.fetch_med[body.id as usize];
+            let (e, n) = (wind[0] as f64, wind[1] as f64);
+            let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
+            let mut sp_fit = Spectrum::fit(WaveInput { u10: sp, wind_dir: n.atan2(e), fetch_m: fetch[d].max(10.0) as f64, depth_m: body.max_depth_m as f64, body: body.id as u32 });
+            let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
+            sp_fit.set_budget([tot[0] as f64 * wind[3] as f64, tot[1] as f64 * wind[3] as f64]);
+            let field = WaveField::new(sp_fit);
+            let var = [field.slope_var(0), field.slope_var(1), field.slope_var(2)];
+            wg.upload(gpu, &field);
+            eprintln!(
+                "stw: waves for {} at {sp:.1} m/s, fetch {:.0} m, tiles {:.1} / {:.2} / {:.3} m, resolved slope variance {:.4} of {:.4}",
+                body.name,
+                fetch[d],
+                field.cascades[0].l,
+                field.cascades[1].l,
+                field.cascades[2].l,
+                var.iter().map(|v| v[0] + v[1]).sum::<f64>(),
+                (tot[0] + tot[1]) as f64 * wind[3] as f64
+            );
+            *cache = Some((key, field, var));
+        }
+        let (_, field, var) = cache.as_ref().unwrap();
+        let ticks = (f.time_s * 1e6).round() as i64;
+        wg.set_frame(gpu, field, WaveTime::from_ticks(ticks));
+        wg.active.set(body.id as u32);
+        let ((alat, alon), _) = self.body_pts[best.1];
+        let anchor = stw_planet_shape::geodetic_to_ecef(alat, alon, level);
+        let ae = DVec3::new(-alon.sin(), alon.cos(), 0.0);
+        let an = stw_planet_shape::normal_from_geodetic(alat, alon).cross(ae);
+        let r = f.camera_ecef - anchor;
+        u.waves = [body.id as f32, 0.0, 0.0, 0.0];
+        u.wave_rel = [r.x as f32, r.y as f32, r.z as f32, 0.0];
+        u.wave_e = [ae.x as f32, ae.y as f32, ae.z as f32, 0.0];
+        u.wave_n = [an.x as f32, an.y as f32, an.z as f32, 0.0];
+        let l = |c: usize| field.cascades[c].l as f32;
+        u.wave_tile = [l(0), l(1), l(2), 0.0];
+        u.wave_var0 = [var[0][0] as f32, var[0][1] as f32, var[1][0] as f32, var[1][1] as f32];
+        u.wave_var1 = [var[2][0] as f32, var[2][1] as f32, 0.0, 0.0];
+    }
+}
+
+/// Per body (in `region.bodies` order): the wave anchor (centroid of its texels) and up to
+/// 4,096 texel centres, all (lat, lon) in radians.
+fn body_points(r: &Region) -> Vec<BodyPoints> {
+    r.bodies
+        .iter()
+        .map(|b| {
+            let texels: Vec<(usize, usize)> = (0..r.rows).flat_map(|y| (0..r.cols).map(move |x| (x, y))).filter(|&(x, y)| r.body[y * r.cols + x] == b.id).collect();
+            let ll = |&(x, y): &(usize, usize)| ((r.north - (y as f64 + 0.5) * r.step_deg).to_radians(), (r.west + (x as f64 + 0.5) * r.step_deg).to_radians());
+            let n = texels.len().max(1) as f64;
+            let c = texels.iter().map(ll).fold((0.0, 0.0), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
+            let stride = texels.len().div_ceil(4096).max(1);
+            (c, texels.iter().step_by(stride).map(ll).collect())
+        })
+        .collect()
 }
 
 impl Pass for LakesPass {
@@ -480,6 +615,8 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 6, resource: tv(&sh.grid_tex) },
                     wgpu::BindGroupEntry { binding: 7, resource: sh.bodies.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 8, resource: tv(&sh.waves.slopes) },
+                    wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.repeat) },
                 ],
             });
             let atmo = stw_atmosphere::sky_pass::consumer_bind_group(ctx.gpu, res, &sh.atmo_layout);

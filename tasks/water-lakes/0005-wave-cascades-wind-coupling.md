@@ -54,3 +54,9 @@ Build the shared wave machinery first for lakes: fetch-limited JONSWAP peak plus
 ### Done means
 
 All acceptance criteria above (wave_stats_err <= 10%, mss_vs_coxmunk within 5%, lod_radiance_delta, `water.waves` p99 <= 0.1 ms, CPU/GPU agreement and rerun hash), live-engine A/B stills of the moving lake in the gallery, README metrics and log, experiments.jsonl, journal, and `pass.water` still within 0.4 ms together with the waves.
+
+## Progress (2026-12-12, claude-agent-waves)
+
+- B.1 done: CPU reference field, `lakes.wave_stats_err` 2.8%, `water.mss_vs_coxmunk` 1.5% (README "Explicit waves, CPU reference").
+- B.2 done: `water.waves` live, 0.015 ms p99 (L40S), CPU vs GPU 4e-4 relative; explicit normals and sky quadrature in `water.surface` (`pass.water` 0.186 ms full-screen); orbit_shots_check 6/6.
+- Remaining for done: `bench/scenes/lakes/lod-pair-gsl` and the real `lakes.lod_radiance_delta` (on/off proxy: whole frame within 2.7%, distance bands up to 11.5% at eye height); per-pixel fetch; SimTime from the app; field rebuild off the render thread.
