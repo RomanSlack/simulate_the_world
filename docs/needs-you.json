@@ -2,6 +2,12 @@
   "_comment": "Things only the owner can do. tools/needs-you.py renders this to $STW_DATA/inbox/index.html every minute. Agents and the lead add or close items here.",
   "items": [
     {
+      "id": "reboot-nvidia-driver",
+      "title": "Reboot the desktop when convenient (NVIDIA driver updated underneath, GPU unusable for new programs)",
+      "why": "An automatic update at 06:48 on 2026-12-12 upgraded the NVIDIA driver libraries from 580.178 to 580.196 but the running kernel module is still 580.178. Until a reboot, nvidia-smi fails with 'Driver/library version mismatch' and the engine falls back to the Intel iGPU and cannot run. Your desktop session keeps working. Agents use the cloud pod meanwhile.",
+      "do": "Reboot when it suits you. Optional: to stop this recurring, exclude NVIDIA packages from unattended upgrades (add \"nvidia-\" to Unattended-Upgrade::Package-Blacklist in /etc/apt/apt.conf.d/50unattended-upgrades). No reply needed."
+    },
+    {
       "id": "fir-photos-lower",
       "title": "(Optional) Fir photos showing the LOWER crown against sky",
       "why": "Thanks for the last batch: 2 of 4 were usable, but only their upper crowns are clean (forest or grass sits behind the lower branches). The lower crown is exactly where the model and photos disagree, so it is still judged on only 3 photos. Optional now: an agent is searching public-domain government photo archives and published crown measurements instead. Your own photos would still be the best data.",
