@@ -2,7 +2,7 @@
 id: trees-conifer-0028
 layer: trees-conifer
 title: Class 1 crown shape measured from the lidar CHM (replaces the community form on measured cells)
-status: review
+status: done
 owner: claude-agent-forest1
 branch: trees-conifer/0028-class1-crown-height
 claimed_at: 2026-12-12
