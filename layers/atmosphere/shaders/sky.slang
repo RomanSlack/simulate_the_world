@@ -253,7 +253,31 @@ float4 composite_add_fs(VsOut i) : SV_Target0
     if (z <= 0.0)
         return float4(sky_radiance_scaled(dir), 0.0);
     float2 uv = i.pos.xy / float2(atmo_frame.size.xy);
-    return float4(aerial_inscatter_scaled(uv, dir, d_km), 0.0);
+    float3 light = aerial_inscatter_scaled(uv, dir, d_km);
+    float mu = dot(dir, atmo_frame.sun.xyz);
+    float2 source = float2(atmo_frame.east.w, atmo_frame.north.w);
+    if (mu > FORWARD_PEAK_COS && all(source > 0.0) && all(source < 1.0))
+    {
+        // The atmosphere march has no terrain. Estimate how much of the
+        // foreground column is in shadow along the ray toward the key.
+        // At screen fraction t toward infinity reversed depth is z*(1-t)
+        // for the endpoint, or z*(1-t)/f for sample distance fraction f.
+        float shadow = 0.0;
+        [unroll] for (int j = 1; j <= 4; j++)
+        {
+            float t = float(j) * .24;
+            int2 px = int2(lerp(uv, source, t) * float2(atmo_frame.size.xy));
+            float blocker = depth.Load(int3(px, 0));
+            shadow = max(shadow, saturate(1.0 - z * (1.0 - t) / max(blocker, 1e-15)));
+        }
+        // Preserve the diffuse pedestal of the Mie phase function. Fade
+        // the estimate out before its screen-space evidence disappears.
+        float3 peak = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, mu);
+        float3 base = mie_phase_from_lut(atmo_mie_phase_lut, atmo_sampler, FORWARD_PEAK_COS);
+        float2 edge = min(source, 1.0 - source);
+        light *= 1.0 - shadow * smoothstep(0.0, .04, min(edge.x,edge.y)) * saturate(1.0 - base / max(peak, .00001));
+    }
+    return float4(light, 0.0);
 }
 
 // ---- atmosphere.sky, third dispatch: the aerial-perspective froxels ----

@@ -41,3 +41,9 @@ same FOV and time for each pair. Hard HDR clipping at very low adaptation
 can underestimate flux. The CIE veil models contrast loss, with perceived
 appearance still dependent on the display and adaptation. A 22° ice
 crystal halo would require microphysics. No ring is added.
+
+A second halo survived behind terrain with optics disabled. In the
+atmosphere composite estimate the blocked fraction of the foreground
+column from four reversed-depth probes toward the projected key light.
+Suppress only the excess over the 10° Mie pedestal. This approximation
+affects Sun and Moon, fades at screen edges and misses offscreen blockers.

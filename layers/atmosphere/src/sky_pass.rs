@@ -167,11 +167,19 @@ impl SkyFrameGpu {
         // pixels are marched per pixel (atmosphere-0006). Clamp 10 m under the top.
         let h_km = (f.height_m.clamp(0.0, top_height_m - 10.0)) * 1e-3;
         let s = f.pre_exposure;
+        // Project the light at infinity. Spare basis lanes carry screen UV
+        // for depth testing the direct forward lobe in the composite.
+        let clip = f.view_proj * sun.extend(0.0);
+        let (u, v) = if clip.w > 1e-6 {
+            (0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w)
+        } else {
+            (-1.0, -1.0)
+        };
         Self {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             up: v4(up, h_km),
-            east: v4(east, 0.0),
-            north: v4(north, 0.0),
+            east: v4(east, u),
+            north: v4(north, v),
             sun: v4(sun, sun.dot(up)),
             solar: [(f.solar_irradiance[0] * s) as f32, (f.solar_irradiance[1] * s) as f32, (f.solar_irradiance[2] * s) as f32, s as f32],
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
