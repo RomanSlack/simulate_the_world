@@ -2,7 +2,7 @@
 id: clouds-0026
 layer: clouds
 title: Keep cloud masses continuous from orbit through the Wasatch
-status: claimed
+status: review
 owner: Codex orbit
 branch: valley-view/0013-orbit
 claimed_at: 2026-12-12

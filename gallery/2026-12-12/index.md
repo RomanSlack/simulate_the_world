@@ -194,3 +194,26 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-24-west.mp4 | Live apps/stw, L40S. Measured treetops over a statistical forest background, June cumulus, rock meshes. 720p25 replay with two second lead. No timing claim.
 - olympus-24-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Broader measured crowns, paired sprays, attenuated sun on trunks. Ground shadowing remains incomplete.
 - olympus-28-cloudbase.mp4 | Live apps/stw, L40S. Lifted cloud bases, projected sunlight, seven sun samples. 720p25 replay with two second lead. No timing claim.
+- olympus/olympus-orbit-v1.mp4 | Draft live flight, 768x432 10 fps L40S. Fast clock from 08:00 UTC through midnight UTC in 24 seconds, then a circuit of Mount Olympus.
+- olympus/olympus-orbit-v2.mp4 | Draft live flight, 768x432 10 fps L40S. Fixed f/8 1/280 shutter ISO 100 and a steeper arc over the far side.
+- olympus/olympus-orbit-v3.mp4 | Live Olympus orbit 1280x720 25 fps L40S. Daylight exposure from orbit and auto exposure by the mountain. Direct cloud shadow map off to test popping.
+- olympus/olympus-orbit-v4.mp4 | Live Olympus orbit test, 720p25. 2.5 px terrain target, 56 cloud steps, 3 sun samples, all cloud shadows and recovered canopy tile.
+- olympus/olympus-orbit-v5.mp4 | Live Olympus orbit test, 720p25. Terrain requests horizon siblings. Cloud shadow map refreshes in four frames instead of 64.
+- olympus/olympus-orbit-v6.mp4 | Live Olympus orbit test 720p25. Preserve visible terrain pages for a full GPU feedback cycle. Four-slice shadows.
+- olympus/olympus-orbit-v7.mp4 | Live Olympus orbit 720p50. Steeper plunge, eight-frame direct shadow refresh and AgX highlight rolloff with elevation cache fix.
+- olympus/olympus-orbit-v8.mp4 | Live Olympus orbit 720p50. Cinematic camera response and EV14.55 in orbit. Direct cloud shadows enabled. Reused solar integration model.
+- olympus/olympus-orbit-v9.mp4 | Live Olympus orbit 1080p50. Measured phone HDR response and protected terrain cache, direct shadows enabled.
+- olympus/olympus-orbit-v10.mp4 | Live descent 720p50, 12 km shadow-map edge fade and four-frame refresh, 80 steps and 450 m independent column threshold.
+- olympus/olympus-orbit-v11.mp4 | Live descent 720p50, v8 control with shadow atlas taper only.
+- olympus/olympus-orbit-v12.mp4 | Live descent 720p50, v11 with cloud-top scattering held over unresolved skins independently of column coverage.
+- olympus/olympus-orbit-v13.mp4 | Live descent 720p50, v12 with four-slice direct shadows and app block draw culling.
+- olympus/olympus-orbit-cloud-8-13.mp4 | Evaluation. Matched live descent at 50 fps, 8 to 23 s. Above v8, below v13 with cloud-top light retained and faster shadow refresh.
+- olympus/olympus-orbit-v14.mp4 | Live Olympus night orbit through dawn, 1080p50 L40S. Continuous cloud-top lighting, four-frame direct shadow refresh, terrain residency guard and rock culling.
+- olympus/olympus-orbit-v15.mp4 | Live 720p50 diagnostic. Cloud SKY off for comparison with v13, no grade changes.
+- olympus/olympus-orbit-v16.mp4 | Live 720p50 diagnostic. Cloud SHADOW off for comparison with v13, no grade changes.
+- olympus/olympus-orbit-v17.mp4 | Live ground sky study 720p50. Restoring missing Rayleigh and aerosol scatter between the observer and surface using the measured atmosphere, matched to v13.
+- olympus/olympus-orbit-v18.mp4 | Live 720p50 shadow and summit check. Measured terrain receiver height sets the lower bound for the missing air column.
+- olympus/olympus-orbit-v19.mp4 | Live shadow study at 720p50. Estimate additional diffuse light transmitted through the ERA5 clouds below the camera. Compared against v18.
+- olympus/olympus-orbit-v20.mp4 | Live 720p50 camera control with neutral AgX instead of the cinematic saturation boost. Same weather and ground lighting as v19.
+- olympus/olympus-orbit-v21.mp4 | Live 720p50 temporal study. Move projected shadows every frame with the changing sun using the ERA5 cloud height and opacity. Same optics as v19.
+- olympus/olympus-orbit-v22.mp4 | Live 720p50 temporal study. Anchor the light atlas to a nearby fixed point on Earth to reduce sampling jitter as sunlight rotates. Optical center projection from v21 retained.

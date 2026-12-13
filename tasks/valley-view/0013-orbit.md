@@ -2,7 +2,7 @@
 id: valley-view-0013
 layer: valley-view
 title: Orbit through dawn to a circuit of Mount Olympus
-status: claimed
+status: review
 owner: Codex orbit
 branch: valley-view/0013-orbit
 claimed_at: 2026-12-12
