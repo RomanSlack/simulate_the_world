@@ -165,6 +165,7 @@ pub struct Blocks {
     frame: wgpu::Buffer,
     radius: f64,
     extents: Vec<f32>,
+    obstacles: Vec<(DVec3, f32)>,
 }
 
 struct BlockPass {
@@ -198,6 +199,14 @@ impl Blocks {
         data.retain(|b| length(b[2]) > 0.0);
         data.sort_by(|a, b| length(b[2]).total_cmp(&length(a[2])));
         let extents = data.iter().map(|b| length(b[2])).collect();
+        // The nominal long semi-axis is also the LOD sorting key.
+        // Keep only stones large enough to deflect visible surface flow.
+        let obstacles = if river.is_some() {
+            data.iter().take_while(|b| length(b[2]) >= 0.08).map(|b| {
+                let c = DVec3::new(b[0][0] as f64, b[0][1] as f64, b[0][2] as f64);
+                (origin + c, length(b[2]))
+            }).collect()
+        } else { Vec::new() };
         let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
         eprintln!("Study nondegenerate blocks {}", data.len());
         let buffer = |label, contents: &[u8], usage| {
@@ -289,7 +298,11 @@ impl Blocks {
             .ok()
             .and_then(|s| s.parse::<u8>().ok())
             .unwrap_or(if river.is_some() { 3 } else { 0 }) as f32;
-        Ok(Self { origin, frame, radius, extents, light_frame, material, span: if bank { 56.0 } else { 500.0 } })
+        Ok(Self { origin, frame, radius, extents, obstacles, light_frame, material, span: if bank { 56.0 } else { 500.0 } })
+    }
+
+    pub fn obstacles(&self) -> &[(DVec3, f32)] {
+        &self.obstacles
     }
 
     // The study volume is fixed in ECEF. Only the translation depends
