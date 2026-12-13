@@ -134,6 +134,27 @@ impl Lighting {
     }
 }
 
+/// Single scattering between the camera and the ground, missing from the eye's
+/// sky SH. Approximate the outgoing beam with the same air mass as the incident
+/// beam. The two transmittances then multiply to the existing ground beam, and
+/// the slant factor cancels its horizontal projection. Half the Rayleigh lobe
+/// points down. Split aerosol into a forward fraction g and an isotropic rest.
+fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f64; 3]) -> [f64; 3] {
+    use stw_atmosphere::params::{PROFILE_NODES, PROFILE_STEP_KM, column_nodes};
+    let columns = column_nodes(&p.density_nodes());
+    let at = |h: f64, i: usize| {
+        let x = (h * 1e-3 / PROFILE_STEP_KM).clamp(0.0, (PROFILE_NODES - 1) as f64);
+        let k = (x as usize).min(PROFILE_NODES - 2);
+        1e3 * (columns[k][i] as f64 + (x - k as f64) * (columns[k + 1][i] - columns[k][i]) as f64)
+    };
+    let metres = |i| (at(height_m, i) - at(ground_m, i)).max(0.0);
+    std::array::from_fn(|c| {
+        let ray = metres(0) * (p.rayleigh_scattering[c] * p.scattering_band[0][c]) as f64;
+        let mie = metres(1) * (p.mie_scattering[c] * p.scattering_band[1][c]) as f64;
+        0.5 * direct[c] * (ray + (1.0 + p.mie_g as f64) * mie)
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct EngineDesc {
     pub width: u32,
@@ -1251,7 +1272,8 @@ impl Engine {
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
         let sky_ratio = self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()).and_then(|c| c.lock().unwrap().sky_ratio).unwrap_or([1.0; 3]);
-        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + NIGHT_FLOOR);
+        let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
+        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + NIGHT_FLOOR);
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -1702,6 +1724,24 @@ mod tests {
             let lit = albedo[c] * (l.sun_intensity as f64 * TERRAIN_SUN_TINT[c] * ndl + l.sky[c] as f64 * (0.6 + 0.4 * n_up));
             enc(lit) * l.scale[c]
         })
+    }
+
+    #[test]
+    fn surface_sky_recovers_the_missing_air_column() {
+        let p = AtmosphereParams::natural_present_slc_clean_summer();
+        let sunlight = [152.0, 157.0, 130.0];
+        assert_eq!(below_eye_sky(&p, 0.0, 0.0, sunlight), [0.0; 3]);
+        assert_eq!(below_eye_sky(&p, 8000.0, 0.0, [0.0; 3]), [0.0; 3]);
+        assert_eq!(below_eye_sky(&p, 2500.0, 2500.0, sunlight), [0.0; 3]);
+        let low = below_eye_sky(&p, 1000.0, 0.0, sunlight);
+        let high = below_eye_sky(&p, 17000.0, 0.0, sunlight);
+        let orbit = below_eye_sky(&p, 1e6, 0.0, sunlight);
+        assert_eq!(orbit, below_eye_sky(&p, 1e7, 0.0, sunlight));
+        for i in 0..3 {
+            assert!(0.0 < low[i] && low[i] < high[i] && high[i] <= orbit[i]);
+        }
+        assert!(orbit[0] < orbit[1] && orbit[1] < orbit[2]);
+        assert!(below_eye_sky(&p.with_aod550(0.0), 1000.0, 0.0, sunlight)[1] < low[1]);
     }
 
     #[test]
