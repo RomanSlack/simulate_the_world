@@ -240,3 +240,18 @@ The direct aerosol peak persisted over rock with observer scatter disabled.
 Trial 06 estimates column shadow in reversed depth. In the 27 by 27
 patch at x523 y472 the 8-bit gray mean fell from 78.1 to 32.7. Screen
 edges and very close foreground branches need moving checks. See ADR 0048.
+
+### 2026-12-13 | Solar twilight alongside the Moon (ADR 0064 proposed)
+
+SkyFrameInput.twilight carries a second direction and spectral irradiance.
+The first two array layers hold the direct source's sky as before.
+The other two hold residual twilight in its own azimuth basis. Read
+them only when twilightLight.w is enabled. Integrate both into SH9
+and the aerial volume. The extra two RGBA16F layers at 192 by 108
+cost 331,776 bytes. The application keeps one direct shadow source,
+selects the Moon below minus six degrees of solar elevation if above
+the horizon, and fades secondary sunlight from minus 12 to minus 15.
+This treatment is for ground views below 80 km. Orbit needs a separate
+test for the terminator. The twilight sweep in sky-07 kept the late
+terrain visible. Mean final ground code value rose from 0.43 to 28.02
+with both the observer timing and lighting changes.

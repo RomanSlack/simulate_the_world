@@ -2,7 +2,7 @@
 id: celestial-0013
 layer: celestial
 title: Moonlight through twilight, cloud edges and stellar scintillation
-status: claimed
+status: review
 owner: Codex
 branch: celestial/0013-twilight
 claimed_at: 2026-12-13T14:56:00-07:00

@@ -509,3 +509,21 @@ At frame 30 of grove-53 and 55, the median local blue excess over the
 crest fell from 17 to 0 code values. The sample is 310 columns from
 x 790, at the original maximum B minus R in rows 255 through 364,
 relative to 14 pixels higher. This is one matched 1080p view.
+
+### 2026-12-13 | Backlit boundaries
+
+Trial sky-08 includes local density in the first light-path interval
+near forward scattering. This limits light leaking through a thin skin
+when the first midpoint is clear. The ambient estimate returns diffuse
+sky via ground albedo and exposes a larger fraction of the hemisphere
+on thin sun paths. See sky-11 for a 32 degree view through broken clouds.
+The steady rim frame changed only slightly, upper-band mean 55.74 to
+55.89. The larger change during twilight comes from overlapping sources.
+
+L40S 1080p, the 12 second 480x valley dusk replay, GPU lock and
+2520 MHz after warmup. Run 10 averaged 58.52 FPS with GPU p99
+13.78 ms. Run 12 with STW_CLOUDS_SETTINGS=far=72,interleave=4
+averaged 77.72 FPS with GPU p99 10.77 ms. Both exceeded 10 ms.
+Kept the regular profile. In a 960 by 460 sky crop the 95th percentile
+of mean absolute temporal second differences grew from 3.90 to 4.15
+in encoded luma units. This includes motion and encoder noise.

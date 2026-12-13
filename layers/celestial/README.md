@@ -331,3 +331,15 @@ and the research catalogue installed under STW_DATA.
 ```
 --stand 40.676,-111.84182,182,27 --fov 66 --utc 2026-08-12T04:10 --clock-rate 540 --observer eye --taa on --wb scene
 ```
+
+### 2026-12-13 | Stellar motion and scintillation (0013)
+
+The observer now samples the ephemeris at every changing world instant.
+The old minute increments moved a star by up to a quarter degree.
+The point shader uses four temporal bands with phases hashed from the
+catalogue index. Exposure duration and accelerated frame intervals
+suppress fast variations. The effect diminishes at high elevation angles
+and vanishes at 16 km observer altitude. The catalogue probe disables
+the modulation. This is a visual approximation, without a measured
+turbulence profile. See [Principles of Stellar Interferometry](https://ecommons.cornell.edu/bitstream/1813/41240/3/Principles-of-Stellar-Interferometry.pdf)
+for physical context. Replay sky-09 in real time to inspect it.

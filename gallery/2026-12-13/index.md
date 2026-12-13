@@ -409,3 +409,15 @@
 - [sky-05-dusk.jpg](sky/sky-05-dusk.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
 - [sky-05-moon.jpg](sky/sky-05-moon.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
 - [Milky Way over the valley](sky/sky-05.mp4) Live apps/stw, 1080p eye mode, 108 simulation minutes in 12 seconds, 540x, no dropped captures.
+- [sky-06-first.jpg](sky/sky-06-first.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-06-last.jpg](sky/sky-06-last.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-06-rim.jpg](sky/sky-06-rim.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-06-slope.jpg](sky/sky-06-slope.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-07-first.jpg](sky/sky-07-first.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-07-last.jpg](sky/sky-07-last.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-07-rim.jpg](sky/sky-07-rim.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-07-slope.jpg](sky/sky-07-slope.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-08-first.jpg](sky/sky-08-first.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [sky-08-last.jpg](sky/sky-08-last.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [sky-08-rim.jpg](sky/sky-08-rim.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [sky-08-slope.jpg](sky/sky-08-slope.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
