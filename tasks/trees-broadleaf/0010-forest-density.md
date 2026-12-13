@@ -2,7 +2,7 @@
 id: trees-broadleaf-0010
 layer: trees-broadleaf
 title: Canopy density, aerial through understorey
-status: claimed
+status: review
 owner: Codex
 branch: trees-broadleaf/0010-forest-density
 claimed_at: 2026-12-13T08:22:00-07:00
