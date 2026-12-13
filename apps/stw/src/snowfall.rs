@@ -109,6 +109,8 @@ const COUNT: u32 = 65536;
 // Four 11 by 11 terrain windows and up to 16 nearby tree contacts.
 const SOURCES: usize = 4 * 121 + 16;
 const HEADER: usize = 20;
+const PLUME_SAMPLES: u32 = 24;
+const PARTICLES: u32 = 384;
 const WORDS: usize = HEADER + SOURCES * 2;
 
 pub struct Sources<'a> {
@@ -126,7 +128,7 @@ fn lift(speed: f32, wet: f32) -> f32 {
 }
 
 impl Sources<'_> {
-    fn write(&self, u: &mut [[f32; 4]], cam: DVec3, up: DVec3, wind: DVec3, temp: f32) -> usize {
+    fn write(&self, u: &mut [[f32; 4]], cam: DVec3, up: DVec3, wind: DVec3, temp: f32) -> (usize, usize) {
         use stw_planet_shape::{
             CellKey, cell_metrics, geodetic_from_normal, geodetic_to_ecef, key_center_normal,
             normal_to_key,
@@ -135,6 +137,7 @@ impl Sources<'_> {
         let speed = wind.length() as f32;
         let loose = (self.pack[0] / 0.025).clamp(0., 1.) * (-self.pack[2]).exp();
         let mut count = 0;
+        let mut near = 0;
         if loose > 0. && lift(speed * 1.4, wet) > 0. {
             for level in [23, 21, 18, 15] {
                 let (center, _) = normal_to_key(up, level);
@@ -181,6 +184,9 @@ impl Sources<'_> {
                         count += 1;
                     }
                 }
+                if level == 21 {
+                    near = count;
+                }
             }
         }
         let shed = self.canopy * lift(speed * 1.18, wet);
@@ -196,10 +202,14 @@ impl Sources<'_> {
                     .extend(height * 0.23)
                     .to_array();
                 u[2 * count + 1] = [shed, (r.to_bits() & 0xffffff) as f32, 0., 1.];
+                // Pack close sources first, retaining their world IDs.
+                u.swap(2 * count, 2 * near);
+                u.swap(2 * count + 1, 2 * near + 1);
+                near += 1;
                 count += 1;
             }
         }
-        count
+        (count, near)
     }
 }
 
@@ -297,7 +307,7 @@ impl Snowfall {
         let north = up.cross(east);
         let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
         let mut u = [[0f32; 4]; WORDS];
-        let plumes = sources.write(&mut u[HEADER..], cam.pos, up, wind, w.temp_c);
+        let (plumes, near) = sources.write(&mut u[HEADER..], cam.pos, up, wind, w.temp_c);
         if rate <= 0. && plumes == 0 {
             self.count.set(0);
             return;
@@ -366,7 +376,9 @@ impl Snowfall {
         u[17][1] = w.travel_m.unwrap_or((t * wind.length()) as f32);
         u[18] = sun.as_vec3().extend(0.).to_array();
         u[19] = [direct[0], direct[1], direct[2], 0.];
-        self.count.set(first + plumes as u32 * 24);
+        u[17][2] = (plumes as u32 * PLUME_SAMPLES) as f32;
+        u[17][3] = PARTICLES as f32;
+        self.count.set(first + plumes as u32 * PLUME_SAMPLES + near as u32 * PARTICLES);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u[..HEADER + 2 * plumes]));
     }

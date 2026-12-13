@@ -1,3 +1,4 @@
+#include "particles.slang"
 // A distance-integrated scattering veil plus explicitly resolved crystals.
 // Render after opaque TAA so its stationary history cannot trail moving snow.
 struct Flurry
@@ -51,10 +52,13 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
     if (instance >= uint(sf.transport.x))
     {
         uint index = instance - uint(sf.transport.x);
-        uint j = (index / 24u) * 2u;
+        bool individual = index >= uint(sf.transport.z);
+        if (individual) index -= uint(sf.transport.z);
+        uint lanes = individual ? uint(sf.transport.w) : 24u;
+        uint j = (index / lanes) * 2u;
         float4 src = sf.source[j];
         float4 data = sf.source[j+1u];
-        uint id = flake_key(uint(data.y) ^ ((index % 24u) * 31337u));
+        uint id = flake_key(uint(data.y) ^ ((index % lanes) * 31337u));
         float3 wind = sf.east.xyz*sf.east.w + sf.north.xyz*sf.north.w;
         float speed = length(wind);
         float3 side = normalize(cross(sf.up.xyz,wind));
@@ -62,6 +66,49 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float time = sf.up.w;
         float phase = 6.2831853*flake_sample(id);
         bool canopy = data.w > .5;
+        float nearWeight = 1.-smoothstep(6.,21.,length(src.xyz));
+        if (individual)
+        {
+            if (nearWeight <= 0. || speed < .001) return o;
+            float3 forward = wind/speed;
+            bool suspended = canopy || (id & 3u) == 0u;
+            float3 start = src.xyz + span*(side*(flake_sample(id+1u)-.5)
+                          + forward*(flake_sample(id+2u)-.5));
+            float slope = canopy ? 0. : clamp(data.z,-.18,.18);
+            start += sf.up.xyz*(.004 + slope*dot(start-src.xyz,forward));
+            float gust = 0.;
+            [unroll] for (uint m=0u; m<3u; ++m)
+                gust += sf.amplitude[m]*(.54-.14*m)*cos(dot(sf.band[m].xyz,start)+sf.band[m].w);
+            float pulse = smoothstep(-.65,.8,gust+.13*sin(phase));
+            float drag = (suspended ? .66 : .33) + .24*flake_sample(id+4u);
+            float rise = suspended ? .11+.52*flake_sample(id+5u) : .009+.108*pow(flake_sample(id+5u),2.);
+            float run = (suspended ? 3.2 : 1.15) * (.68+.65*flake_sample(id+6u));
+            float fall = canopy ? span*2.8 : 0.;
+            ParticleFlight grain = particle_flight(start,forward,side,sf.up.xyz,
+                sf.transport.y,speed,run,flake_sample(id+7u),drag,rise*(.6+.7*pulse),
+                fall,slope,suspended ? .18 : .046,phase);
+            float4 c = mul(sf.vp,float4(grain.position,1.));
+            if (c.w <= .04 || any(abs(c.xy) > 1.08*c.w)) return o;
+            float4 rate = mul(sf.vp,float4(grain.velocity,0.));
+            float4 trail = particle_extent(c, rate, sf.screen.xy, .0012);
+            float radius = (.00014+.00052*flake_sample(id+8u))*sf.screen.w/c.w;
+            float support = clamp(sqrt(1.32 + radius*radius),1.15,3.5);
+            float2 offset = trail.xy*o.uv.x*(support+trail.z) + float2(-trail.y,trail.x)*o.uv.y*support;
+            o.pos = c;
+            o.pos.xy += offset*(2.*c.w/sf.screen.xy);
+            float mu = clamp(dot(normalize(grain.position),sf.sun.xyz),-1.,1.);
+            float g = suspended ? .68 : .79;
+            float den = 1.+g*g-2.*g*mu;
+            o.scatter = .67*((1.-g*g)*rsqrt(den)/den-1.);
+            float energy = min(1., (radius*radius + .14)/(support*(support+trail.w)));
+            float opacity = data.x*grain.weight*nearWeight*(.19+1.81*pulse*pulse);
+            opacity *= smoothstep(.04,.24,c.w);
+            o.profile = float4(-c.w,1.-exp(-energy*opacity*1.65),-1.-trail.z,support);
+            return o;
+        }
+        // Existing aggregate plumes take over beyond the inspection range.
+        float aggregate = span < 9. || canopy ? 1.-nearWeight : 1.;
+        if (aggregate <= 0.) return o;
         bool grain = !canopy && span < 9. && (id & 3u) != 0u;
         // Different drag and residence times keep the two populations
         // from sliding together. Phase comes from integrated wind travel.
@@ -98,7 +145,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         o.pos = c;
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
         float optical = grain ? .70 : (span < 9. ? .34 : .10) * (1.+2.3*upslope);
-        float depth = viewFade*data.x*envelope*optical*(.13+1.65*pulse*pulse);
+        float depth = aggregate*viewFade*data.x*envelope*optical*(.13+1.65*pulse*pulse);
         // Redistribute only the direct beam into a forward lobe.
         // Integrated HG mean is one. Preserve the diffuse sky fill.
         float mu = clamp(dot(normalize(p),sf.sun.xyz),-1.,1.);
@@ -195,6 +242,13 @@ float4 fs_snowfall(Falling i) : SV_Target0
     }
     if (i.profile.x < 0.)
     {
+        if (i.profile.z < 0.)
+        {
+            float dz = max(.001,-i.profile.x/sf.screen.w);
+            float visible = smoothstep(-dz,dz,dist+i.profile.x);
+            float alpha = visible*i.profile.y*particle_kernel(i.uv,-i.profile.z-1.,i.profile.w);
+            return float4(sf.light.rgb + i.scatter*sf.direct.rgb,alpha);
+        }
         float edge = smoothstep(-.6, .6, (dist+i.profile.x)/i.profile.w);
         float eddy = sin(7.*i.uv.x+i.profile.z)*sin(5.*i.uv.y+sf.up.w);
         // Keep crosswind filaments below the pixel Nyquist frequency.
