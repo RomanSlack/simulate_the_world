@@ -53,6 +53,7 @@ struct LakeGpu
     float4 k;      // rgb: band a + bb (1/m); w: max synthesized depth (m)
     float4 bed;    // x: synthesized bed slope; yzw: bottom albedo
     float4 wind;   // xy: 10 m wind (east, north, m/s, toward); z: surfactant; w: fetch-limited slope variance factor
+    float4 ice;    // stage, ice thickness m, snow depth m, unused
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<LakeFrame> lf;
@@ -252,6 +253,8 @@ float vis_mean(float3 v, float3 s)
 // const array: indexed dynamically, the array was copied into every invocation and made
 // the lakes pass 100x slower (21.7 ms full screen on the L40S, step C review).
 [[vk::binding(12, 0)]] StructuredBuffer<float4> vis_rule;
+
+#include "lake_ice.slang"
 
 [shader("fragment")]
 float4 fs_lakes(VsOut i) : SV_Target0
@@ -476,6 +479,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // already carries the projected area (glint_shifted).
     float vr = res.x + res.y > 0.0 ? e_r / vis_mean(v, float3(res + s2.xy, s2.z)) : 1.0;
     float3 rad = wt.x * glint * e_sun + (wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d) * vr;
+    if (b.ice.x > 0.0 && b.ice.y > 0.0 && lf.fine.z == 0.0)
+        rad = freeze_lake(rad, b.ice.xyz, bw.xy, q, water_rel, n, east, north, v, l, foot, shore_m, rrs, e_sun, e_sky, float2(w,h));
     if (lf.wave_var1.z > 0.5)
     {
         // Per-term dump (linear radiance, before exposure), read back by Lakes::set_frame.
