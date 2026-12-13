@@ -85,3 +85,11 @@ Average differences in the 4 to 8 s gust were 1.266 summit and 1.040
 forest versus 0.176 and 0.149 in the calm 0.5 to 1.5 s interval. The
 coarser trial scored 0.554 and 0.747 during the gust. These are motion
 checks on the encoded video. They cannot establish physical accuracy.
+
+Grove-25 measured the four-window version at 1920 by 1080 on the L40S,
+exclusive lock, owner desktop unused. After 61 frames the ridge and forest
+averaged 98.18 and 128.09 fps. Whole-frame GPU p99 was 11.664 and 8.961 ms.
+The airborne draw alone measured 0.101 and 0.112 ms p99 over the full runs.
+The particle draw timing excludes CPU source queries. Both runs had two
+startup stalls while clocks rose from 210 MHz. No warmed frame exceeded
+33.33 ms. The reference-machine 10 ms gate remains open.
