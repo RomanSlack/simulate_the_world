@@ -8,7 +8,7 @@
 //!     [--stats OUT.jsonl] [--target-px PX]
 //!     [--no-placeholders] [--per-pass] [--utc YYYY-MM-DDTHH:MM] [--no-hud]
 //!     [--date YYYY-MM-DD [--at sunrise|noon|golden|sunset|civil|nautical|night|midnight|HH:MM]]
-//!     [--clock-rate R] [--scene NAME (apps/stw/scenes.toml)]
+//!     [--clock-rate R | --time-lapse END_UTC,SECONDS] [--orbit-ev EV100] [--scene NAME (apps/stw/scenes.toml)]
 //!     [--page-uploads N] [--max-seconds S] [--shutter-max S] [--no-sun-vis]
 //!     [--sun-vis-debug combined|contact|horizon|near|cloud] [--near-shadows|--no-near-shadows] [--sky-vis|--no-sky-vis] [--no-sky-bounce] [--sky-vis-debug] [--clouds] [--clouds-snapshot ID] [--clouds-profile valley-view]
 //!     [--no-albedo] [--micro] [--snow] [--trees] [--grass] [--forest|--no-forest] [--no-lakes] [--rivers]
@@ -90,6 +90,8 @@ struct Args {
     /// World seconds per real second (`--clock-rate`; default 1 in a window so water and
     /// clouds move, 0 headless so frames stay a pure function of the path; R cycles it live).
     clock_rate: f64,
+    time_lapse: Option<TimeLapse>,
+    orbit_ev: Option<f64>,
     hud: bool,
     /// Longest shutter the exposure program may pick (s); default handheld 1/30.
     shutter_max_s: Option<f64>,
@@ -219,6 +221,22 @@ fn default_clock_rate(headless: bool) -> f64 {
     if headless { 0.0 } else { 1.0 }
 }
 
+/// Headless playback. Drive dated lighting by path time while the chosen weather
+/// snapshot drifts at playback speed. Ease the solar motion to a stop on arrival.
+#[derive(Clone, Copy, Debug)]
+struct TimeLapse {
+    start: f64,
+    end: f64,
+    seconds: f64,
+}
+
+impl TimeLapse {
+    fn instant(self, frame: u64) -> f64 {
+        let u = (frame as f64 * 0.01 / self.seconds).min(1.0);
+        self.start + (self.end - self.start) * (u + u * u * (1.0 - u))
+    }
+}
+
 fn parse_args() -> Args {
     let a: Vec<String> = std::env::args().collect();
     if let Some(f) = repeated_flag(&a) {
@@ -253,6 +271,19 @@ fn parse_args() -> Args {
         }),
         at: val("--at"),
         clock_rate: val("--clock-rate").map_or(default_clock_rate(headless), |s| s.parse().expect("--clock-rate R")),
+        time_lapse: val("--time-lapse").map(|v| {
+            assert!(headless && !has("--clock-rate"), "--time-lapse needs --headless and controls the clock rate");
+            let (end, duration) = v.split_once(',').expect("--time-lapse END_UTC,SECONDS");
+            let start = clock::to_seconds(parse_utc(&val("--utc").expect("--time-lapse requires --utc")));
+            let end = clock::to_seconds(parse_utc(end));
+            let seconds: f64 = duration.parse().expect("--time-lapse duration in seconds");
+            assert!(end > start && seconds.is_finite() && seconds > 0.0);
+            TimeLapse { start, end, seconds }
+        }),
+        orbit_ev: val("--orbit-ev").map(|ev| {
+            assert!(!has("--exif"), "--orbit-ev needs auto exposure below orbit");
+            ev.parse().expect("--orbit-ev EV100")
+        }),
         hud: !has("--no-hud"),
         shutter_max_s: val("--shutter-max").map(|s| s.parse().expect("--shutter-max seconds")),
         sun_vis: !has("--no-sun-vis"),
@@ -787,11 +818,16 @@ impl Run {
             self.engine.exposure.eye_reset = true;
         }
         let u = self.clock.utc();
-        if (u.0, u.1, u.2, u.3, u.4) != (self.engine.utc.0, self.engine.utc.1, self.engine.utc.2, self.engine.utc.3, self.engine.utc.4) {
+        let last = self.engine.utc;
+        if (u.0, u.1, u.2, u.3, u.4) != (last.0, last.1, last.2, last.3, last.4) {
             if let Err(e) = self.engine.set_utc(u) {
                 eprintln!("stw: clock {u:?}: {e}");
             }
-            if season_key(&self.args, u) != self.season && self.season_pending.is_none() {
+            // The finest dataset time key is hourly. Avoid filesystem probes
+            // for every simulated minute when accelerating through a day.
+            if (u.0, u.1, u.2, u.3) != (last.0, last.1, last.2, last.3)
+                && self.season_pending.is_none() && season_key(&self.args, u) != self.season
+            {
                 self.season_pending = Some(Instant::now());
             }
         }
@@ -939,7 +975,13 @@ impl Run {
         if !self.dt_zero {
             // the frame's simulated time: wall time live, the path's fixed step in playback, so
             // a headless run with a rate is still a pure function of the path (rule 3)
+            if let Some(lapse) = self.args.time_lapse {
+                self.clock.t = lapse.instant(cs.frame_index);
+            }
             self.tick_clock(gpu, sim_dt);
+        }
+        if let Some(ev) = self.args.orbit_ev {
+            self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
         }
         self.build_hud(&cs);
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
@@ -1829,6 +1871,27 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{default_clock_rate, repeated_flag};
+
+    #[test]
+    fn time_lapse_stops_at_arrival() {
+        let lapse = super::TimeLapse { start: 0.0, end: 58500.0, seconds: 24.0 };
+        assert_eq!(lapse.instant(0), 0.0);
+        assert!((0..2400).all(|i| lapse.instant(i) < lapse.instant(i + 1)));
+        assert_eq!(lapse.instant(2400), 58500.0);
+        assert_eq!(lapse.instant(5400), 58500.0);
+    }
+
+    #[test]
+    fn orbit_exposure_releases_the_meter() {
+        let mut camera = super::engine::Exposure::new(3000.0);
+        camera.meter_orbit(14.8, 4.0e6);
+        assert!((camera.fixed.unwrap().ev100() - 14.8).abs() < 1e-8);
+        let normal = camera.program.settings_for(3000.0).ev100();
+        camera.meter_orbit(14.8, 2.0e6);
+        assert!((camera.fixed.unwrap().ev100() - (14.8 + normal) * 0.5).abs() < 1e-8);
+        camera.meter_orbit(14.8, 1.0e6);
+        assert!(camera.fixed.is_none());
+    }
 
     #[test]
     fn live_clock_runs_in_real_time() {

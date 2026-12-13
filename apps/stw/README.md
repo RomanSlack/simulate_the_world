@@ -300,3 +300,9 @@ L40S 1080p close pass, frames 200:3400 step 3, exclusive locks, frame p99 10.369
 ### Olympus video comparison (valley-view-0011)
 
 See [the Axiom study](../../docs/research/olympus-axiom.md) for recording and scoring. The optional STW_OLYMPUS_LIFT=0.65 diagnostic tests residual darkening on exposed quartzite in the mean-cover, no-forest coarse fragment experiment. It changes reflectance on slopes and leaves the existing procedural relief intact. Omit it for normal operation. The June 26 00:15 trial improved intermediate-frame luma MAE from 28.784 to 28.537 at fixed light, with regressions near both ends. No maturity or performance gate change.
+
+### 2026-12-12, Olympus dawn flight
+
+`--path olympus-orbit` is a 58 s continuous WGS84 descent from 11,800 km range and a 381 degree circuit ending 398 m from the target. In a headless recording, `--utc 2012-06-25T08:00 --time-lapse 2012-06-26T00:15,24` advances the world clock from night to late afternoon local time in 24 path seconds and eases it to a stop. The explicit weather snapshot drifts at playback speed. This is a lighting study. It does not replay 16 hours of weather.
+
+`--orbit-ev 14.55` holds the camera exposure above 3,000 km and smoothly hands it back to metering between 3,000 and 1,000 km. This avoids the meter blowing out the sunlit part of Earth against black space. Leave off `--exif` when using this flag.
