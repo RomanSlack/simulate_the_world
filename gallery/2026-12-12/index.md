@@ -621,3 +621,6 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-plants-13-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
 - blanche/blanche-plants-13-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
 - blanche/blanche-plants-13-weather.jpg | Live apps/stw, Matched cloud profile check against 11 plus ERA5 cloud field at moonrise, evaluation only.
+- blanche/blanche-plants-14-day.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
+- blanche/blanche-plants-14-night.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
+- blanche/blanche-plants-14-rise.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
