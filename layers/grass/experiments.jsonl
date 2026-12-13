@@ -40,3 +40,4 @@
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "0c5f1b95", "run": "grove-86", "result": "Turn with projected coverage and contact", "verdict": "keep"}
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "0c5f1b95", "run": "grove-87", "result": "L40S warm wall p99 17.001 ms, GPU 9.702 ms, one warm stall", "verdict": "timing"}
 {"date": "2026-12-13", "task": "weather-0004", "commit": "f7dfdfee", "run": "grove-103", "result": "Resolved stems, fill and occlusion. Combined with fine snow. Centre detail 3.921, change 0.438. 900 frames", "verdict": "keep for review"}
+{"date":"2026-12-13","task":"snow-ice-0008","commit":"8953f0cf","run":138,"hypothesis":"bend stems under snow contact","result":"grass.draw 0.0242 ms p99 vs 0.0231 ms on 124, L40S tuft walk","verdict":"review"}

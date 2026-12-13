@@ -183,3 +183,36 @@ backlight walk this reduced dark components larger than 3000 pixels from
 90 frames to 5 out of 420. This diagnostic includes blades and follows a
 slightly different track after the crouch speed correction. Compare
 grove-110 and 120. The vertical faces still affect sky visibility.
+
+### 2026-12-13. Wind bed and contact prototype, ADR 0062
+
+The live app passes grounded walking state, facing and storm history to
+`SnowIce::prepare_bed`. A 512 by 512 grid with 25 mm spacing resolves
+signed displacement, footprint compression, wind transfer and shelter.
+The mesh follows this field out to 4 m and fades back to the original
+surface by 6 m. Snow lighting uses a filtered slope across triangles,
+a footprint-filtered tread, pressure-dependent attenuation and a broad
+specular lobe. The grid precedes terrain. Grass placement can run before
+it because placement reads height data independently of the depth pass.
+
+The input storm integrates temperature, liquid content and wind over
+five-minute intervals. The bed is a bounded procedural approximation
+using the net transport direction, loose-snow exposure and a difference
+of upwind and local fields. It is not a mass-conserving solver. Particles
+read the surface at launch. Individual landing impacts do not update it.
+Footprints use distance along the path, alternating sides, varying roll
+and crust failure. Up to 4096 contacts are retained in memory. The newest
+64 within 18 m are available to the shader. Leaving the ground breaks the
+path. Time reversal clears history. No disk save or collision feedback.
+
+Evaluation references include [snow bedform photos](https://csdms.colorado.edu/w/images/Kochanski_CSDMS_POSTER_May2018.pdf),
+[wind-aligned erosion](https://www.hko.gov.hk/en/education/weather/meteorology-basics/00139-sastrugi.html),
+[snow optics](https://nsidc.org/learn/parts-cryosphere/snow/science-snow)
+and a [low-angle trail](https://www.svenskakyrkan.se/bilder/ikon/5001-Nationella-bilder/1227803.jpg?doprocessing=1&w=800).
+These informed appearance. Coefficients are estimates, not field fits.
+
+For contact regression use the valley preset with
+`layers/weather/front/tracks.txt` at 51 degrees. Compare 127 (faceted),
+128 (filtered), 131 (tread), 135 (pressure variation, capture drops).
+The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
+138. The whole scene measured 9.348 ms GPU p99 vs 9.277 before in 124.

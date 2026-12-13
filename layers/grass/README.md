@@ -181,3 +181,11 @@ coordinates for weathering and nodes, plus approximate reflected light
 from adjacent snow. The near-field resolve checks eight visible samples
 for contact. Thin stalks still use integrated cylinder shading. Remaining
 problems include straight silhouettes and clean cuts at the surface.
+
+### 2026-12-13. Snow-bed contact
+
+The blade draw samples terrain.snow_bed at the rooted base. Relief changes
+the buried fraction. Compression lays the exposed span down and reduces
+its response to gusts. The placement pass still writes grass.emergent
+before snow displacement. L40S grass.draw p99 increased from 0.0231 ms
+in 124 to 0.0242 ms in 138 on the winter walk. See proposed ADR 0062.

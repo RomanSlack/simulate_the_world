@@ -272,3 +272,15 @@ is unchanged. This does not change selection, requests, heights stored
 in the mesh, or skirt depths. The regression test covers 2 cm to 100 m.
 Retest with the moving camera, since held frames settle and lose the
 transient stand-ins.
+
+### 2026-12-13. Low winter eye and local displacement
+
+ADR 0062 adds terrain.snow_bed, a 512 square RGBA16F texture addressed
+by two camera-relative mapping rows. The snow layer writes signed local
+height in metres before terrain drawing. Inactive views leave the rows
+zero. Terrain uses the red channel and fades the offset out from 4 to 6 m.
+The measured DEM and CPU collision surface remain unchanged. Coarse
+fallback tiles retain the 0.50 m safety cap. Detailed stand-ins only apply
+the near clearance within 2 m. Compare 123 at 5.5 s with 140. The sampled
+640 by 360 S1 crack check (144, every 60 frames) reported zero uncovered
+pixels on both strict and standard counts.

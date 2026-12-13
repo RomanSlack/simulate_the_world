@@ -365,3 +365,21 @@
 - grove/grove-125.mp4 | Live apps/stw. Windblown grains, low backlight at 32 degrees, clean recapture of 122.
 - grove/grove-125-check.jpg | Evaluation only. Six samples of the observer walk, grove-125.
 - grove/grove-106-125-eval.mp4 | Evaluation only. Native pixel crops, old 106 on left, new 125 on right. Live engine at 30 fps.
+- grove/grove-127.mp4 | Live apps/stw. First displacement and boot contact test. Walking backwards then crouching.
+- grove/grove-128.mp4 | Live apps/stw. Second track pass. Stable toe heading and softer normals.
+- grove/grove-129.mp4 | Live apps/stw. Backlit crossing, particles read surface displacement, compression and tuft shelter.
+- grove/grove-130.mp4 | Live apps/stw. Low lens check against 125 with geometry and coupled launch.
+- grove/grove-131.mp4 | Live apps/stw. Third pass. Pressure ridges, granular snow, wind history and filtered tread.
+- grove/grove-132.mp4 | Diagnostic, 135 dropped captures. Live apps/stw. Crouch replay. Limit clearance change to near field, check horizon.
+- grove/grove-133.mp4 | Live apps/stw. Telephoto comparison under the original lighting.
+- grove/grove-135.mp4 | Diagnostic, 126 dropped captures. Live apps/stw. Varied pressure, broken rims, loose powder and compressed stems. Compare 131.
+- grove/grove-136.mp4 | Diagnostic, 24 dropped captures. Live apps/stw. Wind patches around exposed stalks at 51 degrees.
+- grove/grove-137.mp4 | Diagnostic, 161 dropped captures. Live apps/stw. Loose snow on the lee side and harder scour, low backlight.
+- grove/grove-139.mp4 | Diagnostic, nine dropped captures. Live apps/stw. Snow surface review, varied prints under an alternating gait and bent grass.
+- grove/grove-140.mp4 | Live apps/stw. Walking through drifts from a 30 cm lens height. Recheck skyline at 5.5 s.
+- grove/grove-141.mp4 | Live apps/stw. Close backlight and saltation over wind scour.
+- grove/grove-142.mp4 | Live apps/stw. Nine metres above the valley. Check the transition to the existing slope and grass pass.
+- grove/grove-143.mp4 | Live apps/stw. Sixty-five metres above the valley. Check the far-field surface.
+- grove/grove-126.mp4 | Live apps/stw. Crouch clearance replay, terrain only. Compare with 123 near 5.5 s.
+- grove/grove-126-check.jpg | Evaluation only. Six samples of the observer walk, grove-126.
+- grove/grove-145.mp4 | Live apps/stw. Final pressure and powder walk with hardware recording, 51 degrees.

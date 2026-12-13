@@ -2,7 +2,7 @@
 id: snow-ice-0008
 layer: snow-ice
 title: Wind relief and walker contact
-status: claimed
+status: review
 owner: Codex
 branch: snow-ice/0008-surface
 claimed_at: 2026-12-13T14:19:00-07:00

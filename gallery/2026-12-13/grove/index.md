@@ -52,3 +52,20 @@ snow on foot. See weather-0004.
 - grove-106-122-eval.mp4 | Diagnostic, 122 had nine dropped captures. Evaluation only. Old 106 left, new 122 right. Synchronized native crops.
 - grove-125.mp4 | Live apps/stw. Windblown grains, low backlight at 32 degrees, clean recapture of 122.
 - grove-106-125-eval.mp4 | Evaluation only. Old 106 left, new 125 right. Native crops.
+- grove-127.mp4 | Live apps/stw. First displacement and boot contact test. Walking backwards then crouching.
+- grove-128.mp4 | Live apps/stw. Second track pass. Stable toe heading and softer normals.
+- grove-129.mp4 | Live apps/stw. Backlit crossing, particles read surface displacement, compression and tuft shelter.
+- grove-130.mp4 | Live apps/stw. Low lens check against 125 with geometry and coupled launch.
+- grove-131.mp4 | Live apps/stw. Third pass. Pressure ridges, granular snow, wind history and filtered tread.
+- grove-132.mp4 | Diagnostic, 135 dropped captures. Live apps/stw. Crouch replay. Limit clearance change to near field, check horizon.
+- grove-133.mp4 | Live apps/stw. Telephoto comparison under the original lighting.
+- grove-135.mp4 | Diagnostic, 126 dropped captures. Live apps/stw. Varied pressure, broken rims, loose powder and compressed stems. Compare 131.
+- grove-136.mp4 | Diagnostic, 24 dropped captures. Live apps/stw. Wind patches around exposed stalks at 51 degrees.
+- grove-137.mp4 | Diagnostic, 161 dropped captures. Live apps/stw. Loose snow on the lee side and harder scour, low backlight.
+- grove-139.mp4 | Diagnostic, nine dropped captures. Live apps/stw. Snow surface review, varied prints under an alternating gait and bent grass.
+- grove-140.mp4 | Live apps/stw. Walking through drifts from a 30 cm lens height. Recheck skyline at 5.5 s.
+- grove-141.mp4 | Live apps/stw. Close backlight and saltation over wind scour.
+- grove-142.mp4 | Live apps/stw. Nine metres above the valley. Check the transition to the existing slope and grass pass.
+- grove-143.mp4 | Live apps/stw. Sixty-five metres above the valley. Check the far-field surface.
+- grove-126.mp4 | Live apps/stw. Crouch clearance replay, terrain only. Compare with 123 near 5.5 s.
+- grove-145.mp4 | Live apps/stw. Final pressure and powder walk with hardware recording, 51 degrees.
