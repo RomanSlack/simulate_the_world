@@ -75,11 +75,11 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         if (c.w < .2) return o;
         float4 dir = mul(sf.vp,float4(wind/speed,0.));
         float2 axis = normalize((dir.xy - c.xy*dir.w/c.w)*sf.screen.xy + 1e-5);
-        float width = grain ? max(.005*span, 1.4*c.w/sf.screen.w) : span*(.046+.119*age);
+        float width = grain ? max(.003*span, 1.1*c.w/sf.screen.w) : span*(.032+.088*age);
         float2 offset = axis*o.uv.x*width*2.6 + float2(-axis.y,axis.x)*o.uv.y*width;
         o.pos = c;
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
-        float optical = grain ? .86 : (span < 9. ? .42 : .13) * (1.+2.3*upslope);
+        float optical = grain ? .70 : (span < 9. ? .34 : .10) * (1.+2.3*upslope);
         float depth = data.x*envelope*gust*optical*(.36+1.6*pulse);
         o.profile = float4(-c.w,1.-exp(-depth),phase,width);
         return o;
@@ -172,8 +172,12 @@ float4 fs_snowfall(Falling i) : SV_Target0
     {
         float edge = smoothstep(-.6, .6, (dist+i.profile.x)/i.profile.w);
         float eddy = sin(7.*i.uv.x+i.profile.z)*sin(5.*i.uv.y+sf.up.w);
+        // Keep crosswind filaments below the pixel Nyquist frequency.
+        float v = i.uv.y + .09 * eddy;
+        float fine = 1.0 - smoothstep(.05, .24, fwidth(v));
+        eddy += fine * .76 * sin(21.*v + 2.4*i.uv.x - i.profile.z);
         float alpha = edge*i.profile.y*pow(saturate(1.-dot(i.uv,i.uv)),2.)*(1.+.38*eddy);
-        return float4(sf.light.rgb*(.49+.08*eddy),alpha);
+        return float4(sf.light.rgb*(.64+.08*eddy),alpha);
     }
     if(i.profile.x>=dist) discard;
     float2 p=i.uv;

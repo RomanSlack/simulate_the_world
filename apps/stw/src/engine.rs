@@ -1605,7 +1605,12 @@ impl Engine {
             // surviving the layers above the camera, not the clear Sun.
             let beam = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
                 let st = clouds.lock().unwrap();
-                crate::snowfall::sun_beam(col, &st.params, h, sun.dot(up))
+                let incident = if self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east") {
+                    stw_clouds::snapshot::front_sun_column(*col, up, h, sun, self.cloud_time_s)
+                } else {
+                    *col
+                };
+                crate::snowfall::sun_beam(&incident, &st.params, h, sun.dot(up))
             }) };
             let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32 * beam));
             let sources = crate::snowfall::Sources {

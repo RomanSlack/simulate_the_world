@@ -333,6 +333,24 @@ impl Snapshot {
     }
 }
 
+pub const EAST_FRONT_LON: f32 = -111.773;
+
+/// Approximate the fraction of the approaching front between a local
+/// scatterer and the sun. Project to each layer before estimating cover.
+/// The GPU resolves the fine folds that this column average omits.
+pub fn front_sun_column(mut col: CloudColumn, up: glam::DVec3, eye: f64, sun: glam::DVec3, elapsed: f64) -> CloudColumn {
+    let east = glam::DVec3::Z.cross(up).normalize_or_zero();
+    let lon = up.y.atan2(up.x).to_degrees();
+    let x = (lon - f64::from(EAST_FRONT_LON)) * 111320. * up.x.hypot(up.y) + 13. * elapsed;
+    let slope = sun.dot(east) / sun.dot(up).max(0.02);
+    for (layer, lead) in col.layers.iter_mut().zip([0., 2300., 9200.]) {
+        let z = (layer.base_m + layer.top_m) * 0.5;
+        let t = (0.5 + (x + lead + (z - eye).max(0.) * slope) / 6000.).clamp(0., 1.);
+        layer.cover *= t * t * (3. - 2. * t);
+    }
+    col
+}
+
 /// Controlled mountain-weather cases for --clouds-snapshot. Uniform macro
 /// forcing leaves the same moving, planet-fixed coverage field at every
 /// location. These are idealized soundings, not climatology or observations.

@@ -227,7 +227,7 @@ impl CloudField {
             w[29..32].copy_from_slice(&[(-112.0_f32), 41.0, 1300.0].map(f32::to_bits));
         }
         if self.east_front {
-            w[29] = (-111.755_f32).to_bits();
+            w[29] = crate::snapshot::EAST_FRONT_LON.to_bits();
         }
         gpu.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&w));
     }
