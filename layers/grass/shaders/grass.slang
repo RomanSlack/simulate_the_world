@@ -853,6 +853,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     if (broad) width = w * (twig ? 1.0 - .77*t : .08 + 1.16*sin(PI*t)*(.48+.96*t));
     if (forest) o.leaf = float4(t, r4, width / max(.00001,w), twig ? 3.0 : broad ? 2.0 : 1.0);
+    else o.leaf = float4(t, r4, culm ? 1.0 : 0.0, 0.0);
     float cap = 0.0;
     if (held > 0.0)
     {
@@ -1112,7 +1113,51 @@ GrassTargets blade_fs(BladeOut i)
         lit = dp + refl * fr.sky_w.rgb * sky;
     }
     else
-        lit = leaf_shade2(normalize(i.n), normalize(i.t), v, refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
+    {
+        float3 axis = normalize(i.t);
+        float3 n = normalize(i.n);
+        bool round = i.misc.w > .5;
+        float z = clamp(i.misc.z, -1., 1.);
+        float width = fwidth(i.misc.z);
+        float resolved = 1. - smoothstep(.28, 1.25, width);
+        float3 base = refl;
+        if (i.leaf.w == 0.)
+        {
+            // Blade-local coordinates move with bending straw. Narrow
+            // longitudinal ribs and irregular nodes fade with resolution.
+            float phase = i.leaf.x * (4.0 + i.leaf.y * 2.0) + i.leaf.y;
+            float node = (1.-smoothstep(.015,.048,abs(frac(phase)-.5)))
+                       * (1.-smoothstep(.01,.05,fwidth(phase))) * i.leaf.z;
+            float fibre = weather(float2(z * 3.5, i.leaf.x * 18.) + i.leaf.y * 47.);
+            float pale = weather(float2(z * .8, i.leaf.x * 12.) - i.leaf.y * 83.);
+            base *= 1. + .45 * fibre + .36 * pale - .28 * node;
+        }
+        lit = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), round, dp);
+        if (round && resolved > .0 && i.leaf.w == 0.)
+        {
+            // The unresolved cylinder model is an average over the strip.
+            // Resolve its lit and shaded sides only once several pixels wide.
+            float3 side = cross(v,axis);
+            if (dot(side,side) > 1e-6)
+            {
+                side = normalize(side);
+                n = normalize(cross(axis,side)*sqrt(max(.0,1.-z*z)) + side*z);
+                float3 sun;
+                float3 face = leaf_shade2(n, axis, v, base, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), false, sun);
+                lit = lerp(lit, face, resolved);
+                dp = lerp(dp, sun, resolved);
+            }
+        }
+        if (i.leaf.w == 0. && fr.snow.x > 0.)
+        {
+            // Diffuse light from the lower hemisphere fills vertical
+            // straw. Restrict this approximation to the explicit near field.
+            float fill = smoothstep(.01,.08,fr.snow.x) * (1.-smoothstep(4.,13.,length(i.rel)));
+            float ground = round ? .5 : .5-.5*dot(n*sign(dot(n,v)),fr.basis_u.xyz);
+            float3 reflected = fr.sky_w.rgb + fr.sun_w.rgb * saturate(dot(fr.sun.xyz,fr.basis_u.xyz));
+            lit += base * reflected * (.66 * fill * ground * tuft_vis_sky(hf));
+        }
+    }
     if (i.load > .0)
     {
         // The snow above a cylindrical stem sees the sky, even where

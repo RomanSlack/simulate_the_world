@@ -21,6 +21,7 @@ struct OpticsParams
     float4 look;     // camera look (misc.w = 1): x grade power, y grade saturation, z display dither on (1/0), w exposure offset, stops
     float4 look_hl;  // camera look highlight shoulder: x start, y end (stops over grey after the look's exposure), z strength (0 = off), w unused
     float4 moon; // apparent unit direction, angular radius (radians), zero disables
+    float4 focus; // inverse near, focus diopters, sigma per diopter, unused
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -245,9 +246,7 @@ void meter(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
 
 [[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> lin_out;
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void observe(uint3 id : SV_DispatchThreadID)
+void expose_pixel(uint3 id, float sigma)
 {
     if (any(id.xy >= P.dims.xy))
         return;
@@ -311,7 +310,25 @@ void observe(uint3 id : SV_DispatchThreadID)
         float sigma = 0.04 / (0.04 + l);
         c = P.scale.y * lum + (sigma * P.scot.w * ls) * P.wb.xyz;
     }
-    lin_out.Store(id.xy, float4(c, 1.0));
+    lin_out.Store(id.xy, float4(c, sigma));
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void observe(uint3 id : SV_DispatchThreadID)
+{
+    expose_pixel(id, 0.0);
+}
+
+[[vk::binding(7, 0)]] Texture2D<float> focus_depth;
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void observe_focus(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id.xy >= P.dims.xy)) return;
+    float inverseZ = focus_depth.Load(int3(id.xy,0)) * P.focus.x;
+    expose_pixel(id, clamp((inverseZ - P.focus.y) * P.focus.z, -2.4, 2.4));
 }
 
 // ---------------------------------------------------------------------------------
@@ -324,6 +341,29 @@ void observe(uint3 id : SV_DispatchThreadID)
 
 float3 blur_line(int2 px, int2 axis)
 {
+    if (P.focus.z > 0.0)
+    {
+        float4 center = blur_src.Load(int3(px,0));
+        float variance = center.a * center.a + P.scale.z * P.scale.z;
+        if (variance < 0.0625) return center.rgb;
+        float3 sum = center.rgb;
+        float total = 1.0;
+        int2 bound = int2(P.dims.xy) - 1;
+        int radius = min(6, int(ceil(2.5 * sqrt(variance))));
+        for (int j = 1; j <= radius; ++j)
+        {
+            float kernel = exp(-0.5 * float(j*j) / variance);
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                float4 tap = blur_src.Load(int3(clamp(px + sign*j*axis, int2(0), bound),0));
+                // Suppress colour bleeding across a focused silhouette.
+                float w = kernel * (1.0 - smoothstep(.4, 1.6, abs(tap.a-center.a)));
+                sum += w * tap.rgb;
+                total += w;
+            }
+        }
+        return sum / total;
+    }
     int r = int(P.misc.y);
     if (r == 0)
         return blur_src.Load(int3(px, 0)).rgb;
@@ -346,7 +386,7 @@ void blur_h(uint3 id : SV_DispatchThreadID)
 {
     if (any(id.xy >= P.dims.xy))
         return;
-    blur_dst.Store(id.xy, float4(blur_line(int2(id.xy), int2(1, 0)), 1.0));
+    blur_dst.Store(id.xy, float4(blur_line(int2(id.xy), int2(1, 0)), blur_src.Load(int3(id.xy, 0)).a));
 }
 
 [shader("compute")]

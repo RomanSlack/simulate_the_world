@@ -540,6 +540,30 @@ float4 resolve_fs(VsOut i) : SV_Target0
         bare = 1.0 - sa;
         ground *= 1.0 - sa;
         snow_c = sn.rgb * (1.0 - gb.r);
+        // Short-range sky occlusion from visible stems. Reject samples
+        // suspended above the receiver and unrelated foreground objects.
+        if (rp.trees.y > .5 && sa > .01 && length(p) < 3.0)
+        {
+            float cover = 0.;
+            float3 localUp = normalize(rp.camera.xyz+p);
+            for (int j=0; j<8; ++j)
+            {
+                float a = float(j)*2.399963;
+                int2 q = px + int2(round(float2(cos(a),sin(a)) * (1.5 + float(j))));
+                q = clamp(q, int2(0), int2(size)-1);
+                float blade = grass_surface.Load(int3(q,0)).r;
+                if (blade > .0)
+                {
+                    float2 uv = (float2(q)+.5)/float2(size);
+                    float z = vis_depth.Load(int3(q,0));
+                    float4 hit = mul(rp.inv_view_proj,float4(uv*float2(2.,-2.)+float2(-1.,1.),z,1.));
+                    float3 delta = hit.xyz/max(hit.w,1e-6)-p;
+                    float r = length(delta);
+                    cover += blade * saturate(dot(delta,localUp)/max(r,1e-5)) * (1.-smoothstep(.003,.025,r));
+                }
+            }
+            snow_c *= 1. - .48 * saturate(cover * .35) * (1.-smoothstep(1.,3.,length(p)));
+        }
     }
     float3 f = float3(1.0, 1.0, 1.0);
     // trees-conifer-0018: the bare terrain's shade at the ground normal over its shade at the

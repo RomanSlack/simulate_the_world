@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 export STW_DATA="${STW_DATA:-/data/stw}"
+export STW_FOCUS="${STW_FOCUS:-1}"
 export STW_TERRAIN_PAGES="${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}"
 export STW_WARM_START=1 STW_GROUND_GRAIN=1 STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MINERAL_BRDF=1 STW_STONE_MATERIAL=3
 export STW_SNOW_EVENT=layers/weather/front/snow.json STW_TAA=0.10,0.4,1.75,24.0 STW_PROTECT_HIGHLIGHTS=1 STW_SNOW_RELIEF=1

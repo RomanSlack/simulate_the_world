@@ -1110,7 +1110,11 @@ impl Engine {
         let snowfall = crate::snowfall::Snowfall::register(gpu, &mut graph, &module)?;
 
         // Camera optics: meter, observe, blur, finish -> color.display.
-        let optics = CameraOptics::new(gpu, &mut graph, w, h);
+        let optics = if std::env::var("STW_FOCUS").as_deref() == Ok("1") {
+            CameraOptics::with_depth(gpu, &mut graph, w, h)
+        } else {
+            CameraOptics::new(gpu, &mut graph, w, h)
+        };
         for p in [
             "camera_optics.meter_clear",
             "camera_optics.meter",
@@ -1825,6 +1829,10 @@ impl Engine {
         self.optics.moon = (self.moon_key && kb.key.kind == stw_lighting_gi::sun::KeyBodyKind::Moon
             && std::env::var_os("STW_NO_DISC_GLARE").is_none())
             .then_some((kb.key.dir.to_array(), kb.key.angular_radius));
+        // Focus on the centre ray's intersection with the local ground
+        // plane. Looking across the horizon takes the lens to infinity.
+        let down = -(r * -DVec3::Z).dot(up);
+        self.optics.track_focus(cs.near_m, down.max(0.0) / cs.d_raw_m.max(0.2), dt_s);
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {

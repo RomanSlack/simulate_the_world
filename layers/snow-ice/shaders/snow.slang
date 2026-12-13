@@ -380,7 +380,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float patch = 0.0;
     if (s > 0.0 && F.cam_frac.w > 0.5 && F.relief.x > 0.0 && dist < 40.0)
     {
-        float surface = max(foot, max(length(dx), length(dy)) / float(k));
+        float surface = max(dist * F.camera.w, max(length(dx), length(dy)) / float(k));
         float3 slope = float3(0.0);
         for (uint j = 0u; j < 3u; ++j)
         {
@@ -398,6 +398,23 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 grain += strength * g.x;
                 if (j == 0u) patch = g.x * keep;
             }
+        }
+        // Quarter the lattice spacing for small clumps in a close view.
+        // Shift unsigned coordinates so the low bits wrap across faces
+        // without a floating point world-position conversion.
+        float fine = smoothstep(2.5, 5.0, (2.0 / 1024.0) / max(surface, 1e-5));
+        if (fine > 0.)
+        {
+            LatticePoint3 small;
+            small.p = asint((asuint(lp.p) << 2u) + uint3(floor(lp.sub * 4.)));
+            small.sub = frac(lp.sub * 4.);
+            OctaveSeed3 os;
+            os.s = F.oct[3].xyz;
+            os.off = F.off[3].xyz;
+            float4 g = gnoise3(small, 1u, os);
+            float strength = fine * (1. - eventWet);
+            slope += g.yzw * (.13 * strength);
+            grain += 1.4 * strength * g.x;
         }
         n_snow = normalize(n_snow - slope + dot(slope,n_snow)*n_snow);
     }
