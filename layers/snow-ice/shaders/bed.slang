@@ -15,20 +15,29 @@ float bed_noise(float3 p, uint octave)
     return gnoise3(lp,octave,os).x;
 }
 
-float2 boot(float2 q, float4 stepData)
+float2 boot(float2 q, float4 stepData, float3 p, float3 origin, float loose)
 {
     float2 toe = float2(cos(stepData.z),sin(stepData.z));
     float x = dot(q,toe);
     float y = dot(q,float2(toe.y,-toe.x))*sign(stepData.w);
     // Rounded heel and forefoot, narrow inside arch and raised rim.
+    // The boot is unchanged. Stance, the local crust and which end of
+    // the sole takes the load change how much powder gets displaced.
+    float balance = clamp(bed_noise(origin,7u)*2.2,-1.,1.);
+    float roll = clamp(bed_noise(origin,6u)*2.,-1.,1.);
+    float chip = bed_noise(p,4u);
+    float load = clamp(.61+.46*loose + 2.9*x*balance+4.*y*roll,.25,1.4);
     float arch = exp(-490.*(x+.025)*(x+.025));
     float2 d = float2(x,y-.011*arch);
     float2 edge = abs(d)-float2(.099,.017+.006*smoothstep(-.09,.04,x)-.009*arch);
     float sd = length(max(edge,0.))+min(max(edge.x,edge.y),0.)-.040;
-    float inside = 1.-smoothstep(-.029,.013,sd);
+    sd += .016*chip+.010*bed_noise(p,5u)+.026*(1.-load);
+    float inside = 1.-smoothstep(-.025,.009,sd);
     float rim = exp(-1850.*(sd-.016)*(sd-.016));
     float lug = .5+.5*cos(106.*x-36.*abs(y));
-    return abs(stepData.w)*float2(.007*rim-inside*(.024+.005*lug-.008*arch),inside);
+    float lip = (.003+.012*loose)*rim*clamp(.93+1.35*chip+5.*y*roll,.1,1.8);
+    float press = (.016+.014*loose+.004*lug-.013*arch)*load;
+    return abs(stepData.w)*float2(lip-inside*press,inside*saturate(load));
 }
 
 [shader("compute")]
@@ -66,8 +75,15 @@ void bed_cs(uint3 tid : SV_DispatchThreadID)
     float offset = fmod(drift,16.);
     float ripple = lerp(bed_noise(p-flow*offset,6u),bed_noise(p-flow*(offset-16.),6u),
                         smoothstep(0.,16.,offset));
-    float transfer = mobile*((b-a)*.039 + ripple*.012*(1.-shelter));
-    float height = .019*a + .009*bed_noise(p,7u) + transfer + mound;
+    // Broken crust on the windward side, broad low-frequency lee pillows.
+    // Stretch the receiver along the accumulated transport direction.
+    float c = bed_noise(p,9u);
+    float ridge = bed_noise(p-.43*flow,7u);
+    float scour = smoothstep(-.21,.36,c+.47*a+.32*ridge)*(1.-shelter);
+    float crust = smoothstep(-.09,.32,bed_noise(p,7u)+.27*b);
+    float transfer = mobile*((b-a)*.041 + ripple*.016*scour + .023*(.5-crust)*scour);
+    float loose = saturate(.53+transfer*14.+.42*shelter-.45*mobile*scour);
+    float height = .048*c + .023*a + .010*ridge + transfer + mound;
     float2 mark = 0.;
     float owner = 0.;
     for (uint i=0u; i<uint(F.trackCount.x); i++)
@@ -76,7 +92,7 @@ void bed_cs(uint3 tid : SV_DispatchThreadID)
         float2 d = q-t.xy;
         if (dot(d,d) < .05)
         {
-            float2 hit = boot(d,t);
+            float2 hit = boot(d,t,p,p-east*d.x-north*d.y,loose);
             if (abs(hit.x)>abs(mark.x)) { mark = hit; owner = float(i+1u); }
         }
     }

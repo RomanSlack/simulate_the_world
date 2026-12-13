@@ -9,3 +9,8 @@ The first two rows of the mapping transform camera-relative ECEF to UV.
 The snow pass writes before terrain drawing, and reads it for optics
 after depth. Fade at the window edge. Retain the existing distant
 surface and particle representations. No change to budget or measured DEM.
+
+Grass draw and snow transport also sample the texture. The alpha channel
+holds twice the one-based contact slot plus a shelter value in [0,1].
+Use an unfiltered lookup for that channel. Grass placement precedes the bed
+pass, then the grass draw follows displaced terrain. No feedback cycle.

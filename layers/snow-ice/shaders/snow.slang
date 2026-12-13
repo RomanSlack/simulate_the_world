@@ -232,6 +232,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float compression = 0.;
     float accumulation = 0.;
     float tread = 0.;
+    float loose = .5;
     if (F.bed[0].w > 0. && dist < 6.)
     {
         float2 uv = float2(dot(F.bed[0],float4(p,1.)),dot(F.bed[1],float4(p,1.)));
@@ -246,6 +247,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         float3 base = t.xyz*2.-1.;
         if (t.w > .5 && dot(base,up) > .75)
             n = normalize(lerp(n,normalize(base-slope),1.-smoothstep(4.,6.,dist)));
+        loose = saturate(.5+local.z*19.+local.x*5.);
         compression = local.y;
         if (compression > .06)
         {
@@ -257,9 +259,13 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 float2 toe = float2(cos(t.z),sin(t.z));
                 float2 side = float2(-toe.y,toe.x);
                 float x = dot(d,toe), y = dot(d,side);
-                float phi = 234.*(x+.42*abs(y));
+                // Interrupt the tread at the waist and at crumbled edges.
+                float heel = smoothstep(-.06,-.025,x);
+                float phi = 220.*(x+lerp(-.23,.36,heel)*abs(y));
                 float detail = smoothstep(.18,.75,compression)*(1.-smoothstep(.002,.008,max(length(dx),length(dy))/float(k)));
-                float2 dir = toe+.42*sign(y)*side;
+                detail *= smoothstep(.004,.023,abs(x+.046))*(1.-smoothstep(.034,.054,abs(y)));
+                detail *= saturate(1.4-1.38*loose);
+                float2 dir = toe+lerp(-.23,.36,heel)*sign(y)*side;
                 float3 axis = 12.8*(dir.x*F.bed[0].xyz+dir.y*F.bed[1].xyz);
                 n = normalize(n+axis*(.19*sin(phi)*detail));
                 tread = detail*cos(phi);
@@ -448,7 +454,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 os.s = F.oct[j].xyz;
                 os.off = F.off[j].xyz;
                 float4 g = gnoise3(lp, w, os);
-                float strength = keep * (1.0 - 0.55 * eventWet);
+                float strength = keep * (1.0 - 0.55 * eventWet) * (.46+1.13*loose);
                 slope += g.yzw * (cell * strength * (.025 + .022 * float(j)));
                 grain += strength * g.x;
                 if (j == 0u) patch = g.x * keep;
@@ -467,7 +473,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             os.s = F.oct[3].xyz;
             os.off = F.off[3].xyz;
             float4 g = gnoise3(small, 1u, os);
-            float strength = fine * (1. - eventWet);
+            float strength = fine * (1. - eventWet) * (.72+.77*loose);
             slope += g.yzw * (.25 * strength);
             grain += 1.4 * strength * g.x;
         }
@@ -489,6 +495,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float glint = pow(saturate(dot(halfDir,n_snow)),180.+200.*eventWet);
     float sparkle = smoothstep(.45,1.05,grain) * (1.-compression);
     L += F.sun_w.rgb*sunAccess*nlSun*glint*(.12+.55*eventWet+2.6*sparkle);
+    L *= lerp(float3(.90,.93,.98),float3(1.07,1.05,1.02),loose);
     L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm

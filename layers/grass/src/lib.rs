@@ -139,6 +139,7 @@ struct FrameGpu {
     l2f: [f32; 4],
     snow: [f32; 4],
     plant_snow: [f32; 4],
+    bed: [[f32; 4]; 2],
     roots: [[f32; 4]; 16],
     woodland: Woodland,
 }
@@ -174,6 +175,8 @@ pub struct GrassFrame<'a> {
     pub snow_depth_m: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
+    /// Relative ECEF to local snow UV, zero when inactive.
+    pub bed: [[f32; 4]; 2],
     /// Nearby stem centres in camera-relative ECEF and radii in metres (ADR 0046).
     pub roots: [[f32; 4]; 16],
     pub woodland: Woodland,
@@ -603,6 +606,7 @@ impl Grass {
             },
             snow: [f.snow_depth_m.max(0.0), phase(wave.x), phase(wave.y), phase(wave.z)],
             plant_snow: f.plant_snow,
+            bed: f.bed,
             roots: f.roots,
             woodland: f.woodland,
         };
@@ -822,6 +826,7 @@ fn entries<'a>(s: &'a Shared, ctx: &'a PassContext, views: &'a [wgpu::TextureVie
             11 => wgpu::BindingResource::TextureView(&views[4]),
             12 => wgpu::BindingResource::TextureView(&views[5]),
             13 => r.binding(EMERGENT),
+            14 => wgpu::BindingResource::TextureView(r.view(stw_terrain::gpu::SNOW_BED)),
             _ => unreachable!(),
         };
         out.push(wgpu::BindGroupEntry { binding: b, resource });
@@ -1000,7 +1005,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: PASS_DRAW,
             kind: PassKind::Raster(RasterTargets { color: DRAW_TARGETS, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
-            reads: &[CLUMPS, ARGS],
+            reads: &[CLUMPS, ARGS, stw_terrain::gpu::SNOW_BED],
             writes: &[],
             max_dispatches: 4,
         }
@@ -1015,7 +1020,7 @@ impl Pass for DrawPass {
             let bgs = self
                 .pipelines
                 .iter()
-                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 7, 9]) }))
+                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 4, 7, 9, 14]) }))
                 .collect();
             self.bind = Some((ctx.generation, bgs));
         }

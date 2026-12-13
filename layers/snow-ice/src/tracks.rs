@@ -58,18 +58,22 @@ impl Tracks {
         // Residual path length survives stops and changes in frame cadence.
         while self.remaining <= length {
             let t = self.remaining / length;
-            let [width, yaw, stride, _] = pcg4d([self.step, 0x424f4f54, crate::LAYER_ID.into(), 0]);
+            let [width, yaw, stride, sway] = pcg4d([self.step, 0x424f4f54, crate::LAYER_ID.into(), 0]);
             let side = if self.step & 1 == 0 { 1.0 } else { -1.0 };
             if self.prints.len() == HISTORY {
                 self.prints.pop_front();
             }
+            // Slow lateral meander spans several strides. Keep the two feet
+            // on opposite sides of the path even in the narrowest stance.
+            let weave = 0.026 * (f64::from(self.step) * 0.83).sin();
+            let offset = side * (0.053 + 0.065 * f64::from(rand01(width))) + weave;
             self.prints.push_back(Print {
-                center: a + delta * t + right * (side * (0.075 + 0.025 * f64::from(rand01(width)))),
-                toe: forward + right * (side * (0.05 + 0.11 * f64::from(rand01(yaw)))),
+                center: a + delta * t + right * offset,
+                toe: forward + right * (side * (0.03 + 0.21 * f64::from(rand01(yaw))) + 0.14 * (f64::from(rand01(sway)) - 0.5)),
                 side: side as f32,
                 exposure: self.exposure - (1.0 - t) * drift,
             });
-            self.remaining += 0.61 + 0.1 * f64::from(rand01(stride));
+            self.remaining += 0.54 + 0.24 * f64::from(rand01(stride));
             self.step = self.step.wrapping_add(1);
         }
         self.remaining -= length;

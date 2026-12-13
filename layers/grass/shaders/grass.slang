@@ -49,6 +49,7 @@ struct Frame
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
     float4 snow;          // x: snow depth (m, ADR 0038), yzw: gust phases at anchor
     float4 plant_snow;
+    float4 bed[2];
     float4 roots[16];
     float4 woodland_offset;
     uint4 woodland[256];
@@ -101,6 +102,7 @@ struct Clump
 // (east, north) metres, centred on the anchor; per cell the tallest emergent tuft packed as
 // (height above the snow, 2 mm) << 22 | (crown radius, 1 cm) << 16 | (offset x, 1/256 cell) << 8
 // | offset y. Zero: none. Written under snow only (src/lib.rs EMERGENT_N, EMERGENT_CELL_M).
+[[vk::binding(14, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(13, 0)]] RWStructuredBuffer<uint> emergent;
 static const uint EMERGENT_N = 384u;
 static const float EMERGENT_CELL_M = 0.25;
@@ -818,10 +820,17 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 p2 = p1 + (up * cl1 + dir * sl1) * len * 0.5;
     // Solve the unbent quadratic height for its first snow crossing. Start
     // the strip there even at one segment, so clipping cannot move its foot.
+    float2 relief = 0.;
+    if (fr.bed[0].w > 0. && !forest && dot(base,base)<36.)
+    {
+        float4 root = float4(base,1.);
+        float2 uv = float2(dot(fr.bed[0],root),dot(fr.bed[1],root));
+        relief = snow_bed.SampleLevel(lin,uv,0.).xy*(1.-smoothstep(4.,6.,length(base)));
+    }
     float buried = 0.;
     if (fr.snow.x > 0. && !forest)
     {
-        float z = (fr.snow.x + .02) / max(len, .001);
+        float z = (fr.snow.x + relief.x + .02) / max(len, .001);
         float disc = cl0*cl0 + 2.*(cl1-cl0)*z;
         buried = disc < 0. ? 1. : saturate(2.*z / max(.001, cl0 + sqrt(max(0.,disc))));
     }
@@ -832,8 +841,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 drift = wdir * bend * len;
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
-    // The snow pass perturbs normals, not terrain depth. Put the cut end
-    // on that mesh while retaining botanical height for shading and burial.
+    // The ground now includes the local relief. Press stems under the
+    // tread and lay the exposed portion down with the prevailing lean.
+    if (relief.y > .02)
+    {
+        float press = smoothstep(.02,.65,relief.y);
+        float3 flat = bez(p0,p1,p2,buried) + wdir*len*span - up*.008;
+        pc = lerp(pc,flat,press);
+        tg = normalize(lerp(tg,wdir,press));
+    }
     float sink = forest ? 0. : fr.snow.x;
     pc -= up * sink;
     float3 side = normalize(cross(up, dir) + ea * 1e-4);
@@ -891,7 +907,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.n = normalize(cross(tg, side));
     o.rel = p;
-    o.hab = dot(p - c.pos.xyz, up) + sink;
+    o.hab = dot(p - c.pos.xyz, up) + sink - relief.x;
     float height = forest ? (shrub ? .56 : .24) : S.shape.x;
     float hfrac = saturate(o.hab / max(height * hs, 0.05));
     if (forest) refl *= (.74 + .35*t) * (.55 + .45*hfrac);
