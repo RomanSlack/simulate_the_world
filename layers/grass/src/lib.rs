@@ -240,6 +240,8 @@ struct Shared {
     snow: bool,
     pending_norm: Option<Pending<(u8, i64, i64), NormData>>,
     frame: u64,
+    wind_time_s: f64,
+    wind_travel: DVec3,
     /// One long-lived thread runs the builds (spawning a thread per build cost up to 57 ms
     /// on the render thread on the pod).
     worker: Worker,
@@ -421,6 +423,8 @@ impl Grass {
             snow: false,
             pending_norm: None,
             frame: 0,
+            wind_time_s: 0.,
+            wind_travel: DVec3::ZERO,
             worker: Worker::new(),
             deterministic: true,
         }));
@@ -526,9 +530,17 @@ impl Grass {
         if s.stats.rebuild_ms > 5.0 && s.frame > 1 {
             eprintln!("grass: set_frame windows {:.1} ms at frame {} (anchor applied {})", s.stats.rebuild_ms, s.frame, s.stats.rebuilt);
         }
+        let s = &mut *s;
         let a = s.anchor.as_ref().unwrap();
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
+        // Reduce the advected ECEF wave phases before casting to shader precision.
+        let wind = basis * DVec3::new(f.plant_snow[1] as f64, f.plant_snow[2] as f64, 0.);
+        let elapsed = f.time_s - s.wind_time_s;
+        s.wind_time_s = f.time_s;
+        s.wind_travel += wind * elapsed;
+        let wave = (origin - s.wind_travel * 0.65) * DVec3::new(0.31, 0.47, 0.63);
+        let phase = |r: f64| r.rem_euclid(std::f64::consts::TAU) as f32;
         let cam_local = basis.transpose() * (cam.pos - origin);
         let vp = stw_core_coords::view_proj_rte_f64(cam);
         let col = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
@@ -589,7 +601,7 @@ impl Grass {
                 let m = glam::DMat2::from_cols(DVec2::new(di.x, di.y), DVec2::new(dj.x, dj.y)).inverse();
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
-            snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
+            snow: [f.snow_depth_m.max(0.0), phase(wave.x), phase(wave.y), phase(wave.z)],
             plant_snow: f.plant_snow,
             roots: f.roots,
             woodland: f.woodland,

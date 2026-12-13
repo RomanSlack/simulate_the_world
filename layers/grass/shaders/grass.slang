@@ -47,7 +47,7 @@ struct Frame
     float4 debug; // xy: debug and legacy AA, z: forest floor study, w: anchor altitude
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
-    float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
+    float4 snow;          // x: snow depth (m, ADR 0038), yzw: gust phases at anchor
     float4 plant_snow;
     float4 roots[16];
     float4 woodland_offset;
@@ -793,11 +793,18 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     if (!forest) w *= partial * min(1.,hs);
     // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
-    float3 wdir = ea * fr.wind.x + no * fr.wind.y;
+    // Keep the growing lean fixed. Only the exposed span follows the storm.
+    float speed = length(storm);
+    float3 flow = (ea * storm.x + no * storm.y) / max(speed, .01);
+    float3 wdir = lerp(wdir0, flow, smoothstep(.0, 2., speed));
     float2 wp = to_local(c.pos.xyz - fr.anchor_rel.xyz).xy; // anchor-local position (planet-fixed)
     float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));
     float phase = fr.wind.w + dot(units, fr.wind.xy) * (0.35 / 512.0) - fr.cam_local.w * 1.9;
     float gust = fr.wind.z * (0.6 + 0.4 * sin(phase) + 0.25 * sin(phase * 2.3 + 1.7 + r1 * 6.0) + 0.15 * sin(fr.cam_local.w * 5.0 + r3 * 40.0));
+    // A common pressure pulse across the tuft plus individual tip flutter.
+    float3 wave = fr.snow.yzw + (c.pos.xyz - fr.anchor_rel.xyz) * float3(.31,.47,.63);
+    float pulse = .65 + dot(sin(wave), float3(.21,.18,.12)) + .08*sin(fr.cam_local.w*8. + r3*40.);
+    gust = lerp(gust, (.12 + .42*scour)*pulse, smoothstep(.0, 3., speed));
     float bend = gust * (culm ? 1.3 : 0.8);
     bend *= 1.0 - .7 * held;
     if (forest) bend *= twig ? .0 : .43;
@@ -808,12 +815,27 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float sl1 = sin(min(lean1, 2.2)), cl1 = cos(min(lean1, 2.2));
     float3 p0 = base;
     float3 p1 = p0 + (up * cl0 + dir * sl0) * len * 0.5;
-    float3 p2 = p1 + (up * cl1 + dir * sl1) * len * 0.5 + wdir * bend * len * 0.5;
-    p1 += wdir * bend * len * 0.15;
+    float3 p2 = p1 + (up * cl1 + dir * sl1) * len * 0.5;
+    // Solve the unbent quadratic height for its first snow crossing. Start
+    // the strip there even at one segment, so clipping cannot move its foot.
+    float buried = 0.;
+    if (fr.snow.x > 0. && !forest)
+    {
+        float z = (fr.snow.x + .02) / max(len, .001);
+        float disc = cl0*cl0 + 2.*(cl1-cl0)*z;
+        buried = disc < 0. ? 1. : saturate(2.*z / max(.001, cl0 + sqrt(max(0.,disc))));
+    }
 
     float t = float(seg + cs.y) / float(segs);
-    float3 pc = bez(p0, p1, p2, t);
-    float3 tg = normalize(bez_d(p0, p1, p2, t) + up * 1e-4);
+    t = lerp(buried, 1., t);
+    float span = t - buried;
+    float3 drift = wdir * bend * len;
+    float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
+    float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
+    // The snow pass perturbs normals, not terrain depth. Put the cut end
+    // on that mesh while retaining botanical height for shading and burial.
+    float sink = forest ? 0. : fr.snow.x;
+    pc -= up * sink;
     float3 side = normalize(cross(up, dir) + ea * 1e-4);
     // a slight twist along the blade so it is not one plane
     float tw = (r8 - 0.5) * 1.5 * t;
@@ -853,7 +875,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.n = normalize(cross(tg, side));
     o.rel = p;
-    o.hab = dot(p - c.pos.xyz, up);
+    o.hab = dot(p - c.pos.xyz, up) + sink;
     float height = forest ? (shrub ? .56 : .24) : S.shape.x;
     float hfrac = saturate(o.hab / max(height * hs, 0.05));
     if (forest) refl *= (.74 + .35*t) * (.55 + .45*hfrac);
@@ -861,6 +883,14 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
     if (culm && t > 0.82)
         refl = head * 1.1;
+    if (!forest && fr.snow.x > .0)
+    {
+        // Winter straw varies between weathered grey and intact seed heads.
+        float grey = dot(refl, float3(.21,.72,.07));
+        float cure = smoothstep(.0,.07,fr.snow.x);
+        refl = lerp(refl, grey*float3(1.12,.96,.76), cure*(.25+.52*r7));
+        refl *= 1. - cure*(.12+.24*r8)*(1.-.6*t);
+    }
     o.load = cap * (.9 + .1 * r3);
     trans *= 1.0 - .8 * cap;
     o.refl = refl;
@@ -990,6 +1020,7 @@ GrassTargets blade_fs(BladeOut i)
     if (fr.snow.x > 0.0)
     {
         float cap = 1.0 - smoothstep(0.0, SNOW_CAP_M, i.hab - fr.snow.x);
+        if (i.leaf.w == 0.) cap *= .32 + .68*fr.plant_snow.x;
         float face = 0.5 * saturate(abs(dot(normalize(i.n), fr.basis_u.xyz)) * 2.0 - 0.6);
         refl = lerp(refl, SNOW_CAP_ALB, max(cap, face * fr.plant_snow.x * (1.0 - fr.plant_snow.w)));
     }
@@ -1180,7 +1211,7 @@ float4 canopy_main(FsIn i)
             gn = normalize(lerp(up, nl, nw));
             // Wetness from the lidar microtopography (v13): concave ground (normals turning
             // inward, divergence < 0 over +-1 texel, 70 m) collects water: swales and
-            // channels. Lattice axes are not east/north, but divergence is axis-free enough
+            // channels. Lattice axes are not east/north, but divergence is axis-span enough
             // for a wetness proxy.
             float ex1 = norm_tex.SampleLevel(lin, (tq + float2(1.0, 0.0)) / nsz, 0.0).x;
             float ex0 = norm_tex.SampleLevel(lin, (tq - float2(1.0, 0.0)) / nsz, 0.0).x;
