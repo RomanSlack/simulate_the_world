@@ -260,6 +260,7 @@ struct PassFrameGpu {
     up_c: [f32; 4],
     cam_h: [f32; 4],
     obstacles: [f32; 4],
+    view_proj: [[f32; 4]; 4],
 }
 
 /// Per-frame inputs.
@@ -286,6 +287,10 @@ struct Shared {
     stones: Option<ResourceId>,
     wake: wgpu::Texture,
     wake_transform: Cell<[f32; 4]>,
+    falls: Vec<crate::falls::Fall>,
+    fall_pipeline: wgpu::RenderPipeline,
+    fall_instances: wgpu::Buffer,
+    fall_count: Cell<u32>,
 }
 
 pub struct RiversPass {
@@ -332,7 +337,7 @@ impl RiversGpu {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: vis,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -363,21 +368,21 @@ impl RiversGpu {
             ..Default::default()
         });
         let module = gpu.shader_module(PASS_NAME, SPIRV);
-        let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_pipeline = |vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(PASS_NAME),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
                 module: &module,
-                entry_point: Some("vs_full"),
+                entry_point: Some(vs),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers,
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs_rivers"),
+                entry_point: Some(fs),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba16Float,
@@ -401,6 +406,20 @@ impl RiversGpu {
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = make_pipeline("vs_full", "fs_rivers", &[]);
+        let stride = std::mem::size_of::<crate::falls::Instance>() as u64;
+        let fall_pipeline = make_pipeline("vs_fall", "fs_fall", &[Some(wgpu::VertexBufferLayout {
+            array_stride: stride,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4],
+        })]);
+        let falls = crate::falls::build(&rivers);
+        let fall_instances = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water.rivers.falls"),
+            size: falls.len().max(1) as u64 * stride,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water_rivers.pass_frame"),
             size: std::mem::size_of::<PassFrameGpu>() as u64,
@@ -422,6 +441,10 @@ impl RiversGpu {
         let shared = Rc::new(Shared {
             wake,
             wake_transform: Cell::new([0.0; 4]),
+            falls,
+            fall_pipeline,
+            fall_instances,
+            fall_count: Cell::new(0),
             pipeline,
             layout,
             atmo_layout,
@@ -496,10 +519,29 @@ impl RiversGpu {
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
             up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
             obstacles: self.shared.wake_transform.get(),
+            view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
             cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, 0.0, 0.0],
         };
         gpu.queue
             .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+        // Only nearby drops get an extra rasterized sheet. The normal
+        // channel pass supplies the terrain-following flow below them.
+        let mut visible = Vec::new();
+        if debug == 0.0 || debug == 3.0 {
+            for fall in &self.shared.falls {
+                let delta = fall.lip - c;
+                let d2 = delta.length_squared();
+                if d2 < crate::falls::RANGE_M.powi(2) {
+                    visible.push((d2, fall.relative(delta)));
+                }
+            }
+        }
+        self.shared.fall_count.set(visible.len() as u32);
+        if !visible.is_empty() {
+            visible.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let instances: Vec<_> = visible.into_iter().map(|(_, data)| data).collect();
+            gpu.queue.write_buffer(&self.shared.fall_instances, 0, bytemuck::cast_slice(&instances));
+        }
         let rf = RiverFrameGpu::new(&self.rivers, c, f.time_s);
         gpu.queue
             .write_buffer(&self.shared.river.frame, 0, bytemuck::bytes_of(&rf));
@@ -574,6 +616,11 @@ impl Pass for RiversPass {
         r.set_bind_group(1, atmo, &[]);
         r.set_bind_group(2, &sh.river.bind, &[]);
         r.draw(0..3, 0..1);
+        if sh.fall_count.get() != 0 {
+            r.set_pipeline(&sh.fall_pipeline);
+            r.set_vertex_buffer(0, sh.fall_instances.slice(..));
+            r.draw(0..crate::falls::VERTICES, 0..sh.fall_count.get());
+        }
     }
 }
 
