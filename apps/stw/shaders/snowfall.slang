@@ -13,6 +13,7 @@ struct Flurry
     float4 amplitude;
     float4 transport;
     float4 sun, direct;
+    float4 particle_sources[65];
     float4 source[1000];
 };
 [[vk::binding(0,0)]] ConstantBuffer<Flurry> sf;
@@ -55,7 +56,9 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         bool individual = index >= uint(sf.transport.z);
         if (individual) index -= uint(sf.transport.z);
         uint lanes = individual ? uint(sf.transport.w) : 24u;
-        uint j = (index / lanes) * 2u;
+        uint slot = index / lanes;
+        if (individual) slot = uint(sf.particle_sources[slot >> 2u][slot & 3u]);
+        uint j = slot * 2u;
         float4 src = sf.source[j];
         float4 data = sf.source[j+1u];
         uint id = flake_key(uint(data.y) ^ ((index % lanes) * 31337u));

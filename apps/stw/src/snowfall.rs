@@ -108,10 +108,47 @@ const COUNT: u32 = 65536;
 
 // Four 11 by 11 terrain windows and up to 16 nearby tree contacts.
 const SOURCES: usize = 4 * 121 + 16;
-const HEADER: usize = 20;
+const SOURCE_IDS: usize = 20;
+const HEADER: usize = SOURCE_IDS + (2usize * 121 + 16).div_ceil(4);
 const PLUME_SAMPLES: u32 = 24;
 const PARTICLES: u32 = 384;
 const WORDS: usize = HEADER + SOURCES * 2;
+
+// Cull whole flight envelopes before expanding each into hundreds of grains.
+// Keep the original source order for both the plumes and the surviving grains.
+fn visible_sources(u: &mut [[f32; 4]], near: usize, vp: DMat4, wind: DVec3, up: DVec3) -> usize {
+    let dir = wind.normalize_or_zero();
+    let side = up.cross(dir).normalize_or_zero();
+    let w = vp.row(3) * 1.08;
+    let planes = [w, w + vp.row(0), w - vp.row(0), w + vp.row(1), w - vp.row(1)];
+    let mut visible = 0;
+    for i in 0..near {
+        let [x, y, z, span] = u[HEADER + 2 * i];
+        let p = DVec3::new(x.into(), y.into(), z.into());
+        if p.length_squared() > 21.01 * 21.01 {
+            continue;
+        }
+        // Bound snowfall.slang's 4.256 m run, 0.23 m sway, 0.6 m rise
+        // and either terrain slope or canopy drop, including launch jitter.
+        let half = 0.5 * f64::from(span);
+        let canopy = u[HEADER + 2 * i + 1][3] > 0.5;
+        let drop = if canopy { half * 2.8 } else { 0.0 };
+        let center = p + dir * 2.13 + up * (0.30 - drop);
+        let height = 0.32 + drop + if canopy { 0.0 } else { 0.18 * (half + 4.26) };
+        if planes.iter().any(|plane| {
+            let n = plane.truncate();
+            let extent = (half + 2.13) * n.dot(dir).abs()
+                + (half + 0.24) * n.dot(side).abs()
+                + height * n.dot(up).abs();
+            n.dot(center) + plane.w + extent < 0.0
+        }) {
+            continue;
+        }
+        u[SOURCE_IDS + visible / 4][visible % 4] = i as f32;
+        visible += 1;
+    }
+    visible
+}
 
 pub struct Sources<'a> {
     pub terrain: &'a stw_terrain::Terrain,
@@ -378,7 +415,8 @@ impl Snowfall {
         u[19] = [direct[0], direct[1], direct[2], 0.];
         u[17][2] = (plumes as u32 * PLUME_SAMPLES) as f32;
         u[17][3] = PARTICLES as f32;
-        self.count.set(first + plumes as u32 * PLUME_SAMPLES + near as u32 * PARTICLES);
+        let visible = visible_sources(&mut u, near, vp, wind, up);
+        self.count.set(first + plumes as u32 * PLUME_SAMPLES + visible as u32 * PARTICLES);
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::cast_slice(&u[..HEADER + 2 * plumes]));
     }
@@ -442,6 +480,17 @@ impl Pass for Draw {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn culling_keeps_grains_that_can_blow_into_view() {
+        let vp = DMat4::perspective_infinite_reverse_rh(1., 1., 0.01);
+        let mut u = [[0.; 4]; WORDS];
+        for (i, z) in [6., -5., 2., -25.].into_iter().enumerate() {
+            u[HEADER + i * 2] = [0., 0., z, 1.];
+        }
+        assert_eq!(visible_sources(&mut u, 4, vp, -DVec3::Z, DVec3::Y), 2);
+        assert_eq!(&u[SOURCE_IDS][..2], &[1., 2.]);
+    }
+
     #[test]
     fn transport_requires_wind_and_loose_snow() {
         assert_eq!(lift(5., 0.), 0.);
