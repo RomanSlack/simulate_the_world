@@ -546,14 +546,13 @@ fn smooth_water(f: &[f32], cols: usize, rows: usize, sigma: f64) -> Vec<f32> {
 
 /// Inputs of `fetch_ratio_map` for the body table's winds at a world hour.
 /// `STW_LAKES_FETCH_PX=0` turns the map off (ratio 1: the body's median fetch everywhere).
-fn fetch_winds(bodies: &[LakeBody], utc_hour: f64, fetch_med: &[[f32; crate::FETCH_DIRS]]) -> Vec<Option<(f64, f64)>> {
+fn fetch_winds(bodies: &[LakeBody], utc_hour: f64) -> Vec<Option<(f64, f64)>> {
     let mut w = vec![None; MAX_BODIES];
     if std::env::var("STW_LAKES_FETCH_PX").is_ok_and(|v| v == "0") {
         return w;
     }
     for b in bodies {
-        let bw = body_wind(b, utc_hour, &fetch_med[b.id as usize]);
-        let (e, n) = (bw[0] as f64, bw[1] as f64);
+        let [e, n] = wind_vector(b, utc_hour).map(|v| v as f32 as f64);
         if let Some(slot) = w.get_mut(b.id as usize) {
             *slot = Some((e.atan2(n), e.hypot(n)));
         }
@@ -561,10 +560,9 @@ fn fetch_winds(bodies: &[LakeBody], utc_hour: f64, fetch_med: &[[f32; crate::FET
     w
 }
 
-/// Wind per body for the world hour: the climatology (or STW_LAKES_WIND="E,N", m/s, for
-/// scoring), its fetch along the wind, and the fetch-limited slope variance factor.
-fn body_wind(b: &LakeBody, utc_hour: f64, fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
-    let envf = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+/// Climatology or STW_LAKES_WIND="E,N" (m/s). Only the body table and a new
+/// wave field need the two spectrum integrations in body_wind.
+fn wind_vector(b: &LakeBody, utc_hour: f64) -> [f64; 2] {
     let ov: Vec<f64> = std::env::var("STW_LAKES_WIND").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
     let (e, n) = if ov.len() == 2 {
         (ov[0], ov[1])
@@ -572,6 +570,11 @@ fn body_wind(b: &LakeBody, utc_hour: f64, fetch: &[f32; crate::FETCH_DIRS]) -> [
         let (sp, to) = crate::wind::june_wind(crate::wind::lake_key(b), utc_hour);
         (sp * to.sin(), sp * to.cos())
     };
+    [e, n]
+}
+
+fn body_wind([e, n]: [f64; 2], fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
+    let envf = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
     let sp = e.hypot(n);
     let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
     let factor = crate::wind::fetch_factor(sp, fetch[d].max(1.0) as f64) * envf("STW_LAKES_MSS_SCALE").unwrap_or(1.0);
@@ -590,7 +593,7 @@ fn body_rows(bodies: &[LakeBody], month: u32, utc_hour: f64, fetch: &[[f32; crat
             rrs: [rrs[0], rrs[1], rrs[2], b.n_water],
             k: [k[0], k[1], k[2], b.max_depth_m],
             bed: [b.bed_slope, alb[0], alb[1], alb[2]],
-            wind: body_wind(b, utc_hour, &fetch[b.id as usize]),
+            wind: body_wind(wind_vector(b, utc_hour), &fetch[b.id as usize]),
         };
     }
     Ok(rows)
@@ -693,11 +696,12 @@ impl Lakes {
             mapped_at_creation: false,
         });
         let fetch_med = fetch_medians(&region);
+        let initial = body_rows(&region.bodies, region.month, 18.0, &fetch_med)?;
         for b in &region.bodies {
-            let w = body_wind(b, 18.0, &fetch_med[b.id as usize]);
+            let w = initial[b.id as usize].wind;
             eprintln!("stw: lake {} wind at 18 UTC {:.1} m/s ({}), slope variance factor {:.3}", b.name, w[0].hypot(w[1]), crate::wind::lake_key(b), w[3]);
         }
-        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&body_rows(&region.bodies, region.month, 18.0, &fetch_med)?));
+        gpu.queue.write_buffer(&bodies, 0, bytemuck::cast_slice(&initial));
         let (w, h) = (region.cols, region.rows);
         let body_tex = upload(gpu, "water_lakes.body", wgpu::TextureFormat::R8Uint, 1, &body_mips(w, h, &region.body));
         let rg: Vec<u8> = region
@@ -742,7 +746,7 @@ impl Lakes {
         // winds now (load time), rebuilt on a worker thread when the body table's wind changes.
         let (fc, fr) = (region.fetch_cols, region.fetch_rows);
         let body_half: Arc<Vec<u8>> = Arc::new((0..fc * fr).map(|i| region.body[(2 * (i / fc)).min(region.rows - 1) * region.cols + (2 * (i % fc)).min(region.cols - 1)]).collect());
-        let fetch_levels = fetch_ratio_map(&region.fetch, &body_half, fc, fr, &fetch_winds(&region.bodies, 18.0, &fetch_med));
+        let fetch_levels = fetch_ratio_map(&region.fetch, &body_half, fc, fr, &fetch_winds(&region.bodies, 18.0));
         let fetch_tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("water_lakes.fetch_ratio"),
             size: wgpu::Extent3d { width: fc as u32, height: fr as u32, depth_or_array_layers: 1 },
@@ -832,7 +836,7 @@ impl Lakes {
             self.rows_key.set(key);
             // The per-pixel fetch map for the new winds, off the render thread (about 1.8 M
             // texels); the previous map stays until it arrives.
-            let winds = fetch_winds(&r.bodies, f.utc_hour, &self.fetch_med);
+            let winds = fetch_winds(&r.bodies, f.utc_hour);
             let (fetch, body_half, fc, fr) = (r.fetch.clone(), self.body_half.clone(), r.fetch_cols, r.fetch_rows);
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
@@ -879,8 +883,9 @@ impl Lakes {
         self.frames.set(frame + 1);
         let epoch = std::env::var("STW_LAKES_WAVES_REBUILD").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&n| n > 0).map_or(0, |n| frame / n);
         let key = (body.id as u32, f.month, (f.utc_hour.rem_euclid(24.0) * 10.0).floor() as i64 + 1000 * epoch as i64);
-        let wind = body_wind(body, f.utc_hour, &self.fetch_med[body.id as usize]);
-        let sp = (wind[0] as f64).hypot(wind[1] as f64);
+        let vector = wind_vector(body, f.utc_hour);
+        let [e, n] = vector.map(|v| v as f32 as f64);
+        let sp = e.hypot(n);
         if !on || dist > WAVES_RANGE_M || sp < 1.0 {
             wg.active.set(0);
             return;
@@ -896,7 +901,7 @@ impl Lakes {
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let t0 = std::time::Instant::now();
-                let (e, n) = (wind[0] as f64, wind[1] as f64);
+                let wind = body_wind(vector, &fetch);
                 let d = (e.atan2(n).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * crate::FETCH_DIRS as f64).round() as usize % crate::FETCH_DIRS;
                 let mut sp_fit = Spectrum::fit(WaveInput { u10: sp, wind_dir: n.atan2(e), fetch_m: fetch[d].max(10.0) as f64, depth_m: depth, body: bid });
                 let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
@@ -1024,7 +1029,15 @@ mod tests {
         let (fc, fr) = (r.fetch_cols, r.fetch_rows);
         let body_half: Vec<u8> = (0..fc * fr).map(|i| r.body[(2 * (i / fc)).min(r.rows - 1) * r.cols + (2 * (i % fc)).min(r.cols - 1)]).collect();
         for hour in [12.0, 18.0, 23.0] {
-            let map = fetch_ratio_map(&r.fetch, &body_half, fc, fr, &fetch_winds(&r.bodies, hour, &med));
+            let winds = fetch_winds(&r.bodies, hour);
+            let rows = body_rows(&r.bodies, r.month, hour, &med).unwrap();
+            for (i, w) in winds.iter().enumerate() {
+                if let Some(pair) = w {
+                    let [e, n, _, _] = rows[i].wind.map(f64::from);
+                    assert_eq!(*pair, (e.atan2(n), e.hypot(n)));
+                }
+            }
+            let map = fetch_ratio_map(&r.fetch, &body_half, fc, fr, &winds);
             if let Some(dir) = std::env::var_os("STW_DUMP_FETCH") {
                 std::fs::write(std::path::Path::new(&dir).join(format!("fetch_ratio_{hour}_{fc}x{fr}.u8")), &map[0].2).unwrap();
             }
