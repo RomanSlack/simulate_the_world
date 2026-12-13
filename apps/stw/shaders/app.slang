@@ -36,6 +36,8 @@ struct ResolveParams
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
     float4x4 tree_sun;
+    float4 sky_lobe[9];
+    float4 sky_rest;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -220,6 +222,20 @@ float3 broken_face(float3 pos, float fp, float w, float slab, inout float3 nm)
 // occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
 // / pi, with the surrounding albedo taken as this pixel's (`rho`) and the occluders'
 // mean sun cosine from lighting.sun (sky_vis.w).
+// The terrain bridge denominator must keep its original lighting. Only
+// replace incident sky in the final shading, after recovering reflectance.
+float3 slope_sky(float3 n, float3 up)
+{
+    float hemi = 0.6 + 0.4 * dot(n, up);
+    if (rp.sky_rest.w < .5) return rp.sky_w.rgb * hemi;
+    float3 E = .282095 * rp.sky_lobe[0].rgb
+        + .488603 * (n.y * rp.sky_lobe[1].rgb + n.z * rp.sky_lobe[2].rgb + n.x * rp.sky_lobe[3].rgb)
+        + 1.092548 * (n.x*n.y * rp.sky_lobe[4].rgb + n.y*n.z * rp.sky_lobe[5].rgb + n.x*n.z * rp.sky_lobe[7].rgb)
+        + .315392 * (3.0*n.z*n.z - 1.0) * rp.sky_lobe[6].rgb
+        + .546274 * (n.x*n.x - n.y*n.y) * rp.sky_lobe[8].rgb;
+    return max(E, 0.0) + rp.sky_rest.rgb * hemi;
+}
+
 float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
     if (rp.micro.z < 0.5)
@@ -464,19 +480,19 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 c_rock *= chips;
             }
         }
-        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
+        float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
         f = ratio * num / max(den, 1e-6);
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
-        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up)) * skf) / max(den, 1e-6);
-        float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up)) * skf;
+        f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
+        float3 num_n = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0) * v + slope_sky(n, up) * skf;
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
         {
             // the grass-covered part: light.sun_vis only, at the ground normal
             float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
             float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-            float3 g = select(s + k > 1e-6, (s * v + k * skf) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
+            float3 g = select(s + k > 1e-6, (s * v + slope_sky(n, up) * skf) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
             f = lerp(f, g, grass_cov);
         }
     }
@@ -494,7 +510,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
         float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
-        f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
+        f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
         f_snow = f;
     }
     if (gb.r > 0.0)
@@ -543,7 +559,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
-            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nr, up)) * skf) / max(den, 1e-6);
+            f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)
         {

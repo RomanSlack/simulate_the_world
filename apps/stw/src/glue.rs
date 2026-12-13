@@ -157,6 +157,8 @@ pub struct ResolveParams {
     /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
     pub sun_h: [[f32; 4]; SUN_H_N],
     pub tree_sun: [[f32; 4]; 4],
+    pub sky_lobe: [[f32; 4]; 9],
+    pub sky_rest: [f32; 4],
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).

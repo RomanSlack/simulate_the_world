@@ -1422,7 +1422,24 @@ impl Engine {
         let k = light.scale.map(|x| (x * pre) as f32);
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
+        // Preserve the horizontal match to Lighting::new. Only the
+        // atmospheric SH component has a known directional distribution.
+        let directional = std::env::var_os("STW_SLOPE_SKY").is_some();
+        let mut sky_rest = [0.0; 4];
+        let mut sky_lobe = [[0.0; 4]; 9];
+        if directional && let Some(sh) = self.sky_sh {
+            for c in 0..3 {
+                let gain = light.sky[c] as f64 / e_sky[c].max(1e-12);
+                sky_rest[c] = (gain * (e_sky[c] - e_sky_clear[c] * sky_ratio[c] as f64)) as f32;
+                for i in 0..9 {
+                    sky_lobe[i][c] = (gain * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
+                }
+            }
+            sky_rest[3] = 1.0;
+        }
         let rp = glue::ResolveParams {
+            sky_lobe,
+            sky_rest,
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
             sun: v4(sun),
