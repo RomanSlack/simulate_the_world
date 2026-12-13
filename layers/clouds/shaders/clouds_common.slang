@@ -314,12 +314,26 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float hn = (h - L.z0) / (L.z1 - L.z0);
     float prof = cl_profile(hn);
     if (prof <= 0.0) return 0.0;
-    float wcu = L.cu * cl_weight(1000.0, fp);
+    // Mixed-phase decks retain the column water path and ice fraction.
+    // Blend out before coverage octaves alias, including on the sun ray.
+    float cold = l < 2u ? cl_pf(27u) * cl_weight(500.0, fp) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
+    float wcu = L.cu * cl_weight(1000.0, fp) * (1.0 - cold);
     float strat = 0.0;
-    if (wcu < 1.0)
+    if (wcu < 1.0 && cold < 1.0)
     {
         float cov = cl_coverage(l, dcov_geom - L.d, L.c0 * prof, L.cc * prof, L.off, fp);
         if (cov > 0.0) strat = L.sigma_l * cov * cl_erosion(l, o - L.d, fp);
+    }
+    if (cold > 0.0)
+    {
+        float3 adv = L.d + L.shear * (90.0 * (hn - 0.5));
+        float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off);
+        float b = cl_erosion(l, o - adv, fp) - 1.0;
+        float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
+        // Move both shoulders together to keep the nominal profile integral 0.7.
+        float lift = clamp(-0.6 * b, -0.19, 0.19);
+        float rim = cl_smoothstep(0.0, 0.3 + lift, hn) * (1.0 - cl_smoothstep(0.7 + lift, 1.0, hn));
+        strat = lerp(strat, L.sigma_l * mask * rim * max(0.05, 1.0 + 2.0 * b), cold);
     }
     float cu = 0.0;
     if (wcu > 0.0)

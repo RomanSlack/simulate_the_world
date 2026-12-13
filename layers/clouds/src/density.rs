@@ -287,14 +287,34 @@ pub fn density_at(
         }
         let d = (e * c.wind_u + n * c.wind_v) * dt_s;
         let x_cov = dir * R_COV - d;
-        let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine };
+        let cold = if l < 2 && p.fine_shapes {
+            crate::noise::octave_weight(500.0, footprint_m) * smoothstep(0.08, 0.32, c.ice_fraction)
+        } else {
+            0.0
+        };
+        let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine * (1.0 - cold) };
         let mut strat = 0.0;
-        if wcu < 1.0 {
-            let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
+        let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
+        if wcu < 1.0 && cold < 1.0 {
             let cov = noise.coverage(l, x_cov.to_array(), c.cover_lod0 * prof, c.cover * prof, c.noise_offset, footprint_m);
             if cov > 0.0 {
                 strat = sigma_l * cov * noise.erosion(l, (pos - d).to_array(), footprint_m);
             }
+        }
+        if cold > 0.0 {
+            let shear = if l == 0 {
+                DVec3::ZERO
+            } else {
+                let lower = &col.layers[l - 1];
+                e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v)
+            };
+            let adv = d + shear * (90.0 * (hn - 0.5));
+            let ex = noise.coverage_excess(l, (dir * R_COV - adv).to_array(), c.cover, c.noise_offset);
+            let b = noise.erosion(l, (pos - adv).to_array(), footprint_m) - 1.0;
+            let mask = smoothstep(-0.12, 0.12, ex + 0.6 * b);
+            let lift = (-0.6 * b).clamp(-0.19, 0.19);
+            let rim = smoothstep(0.0, 0.3 + lift, hn) * (1.0 - smoothstep(0.7 + lift, 1.0, hn));
+            strat += cold * (sigma_l * mask * rim * (1.0 + 2.0 * b).max(0.05) - strat);
         }
         let mut cu = 0.0;
         if wcu > 0.0 {
