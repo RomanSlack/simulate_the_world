@@ -296,3 +296,7 @@ Use `olympus-ledge` (slow parallax study) or `olympus-ribs` with the camera sett
 In the 1280 x 720 ribs pose at frame 3000 the sky boundary rose by over 2 px in 353 columns (95th percentile over all columns 15 px). At each column compare the first pixel from the top that fails B > R + 19 and B > 115 in the two JPEGs. This tests that geometry changes the silhouette, not how well it matches a photo.
 
 L40S 1080p close pass, frames 200:3400 step 3, exclusive locks, frame p99 10.369 and 6.763 ms versus 6.496 and 6.521 ms on the earlier no-mesh runs. Median frame 5.605 and 5.618 ms. Busy median clock 93.5% of maximum from 100 ms sampling. Timing indicative only, no reference result. One run went over the 10 ms target.
+
+### Olympus video comparison (valley-view-0011)
+
+See [the Axiom study](../../docs/research/olympus-axiom.md) for recording and scoring. The optional STW_OLYMPUS_LIFT=0.65 diagnostic tests residual darkening on exposed quartzite in the mean-cover, no-forest coarse fragment experiment. It changes reflectance on slopes and leaves the existing procedural relief intact. Omit it for normal operation. The June 26 00:15 trial improved intermediate-frame luma MAE from 28.784 to 28.537 at fixed light, with regressions near both ends. No maturity or performance gate change.

@@ -182,3 +182,7 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-10-compare.mp4 | Local evaluation of identical flights. Baseline above, meshes below.
 - olympus-10-ribs.mp4 | Local live 36 s ridge traversal with solid blocks.
 - olympus-10-west.mp4 | Local live aerial reference path. The separate watermarked comparison is evaluation only.
+- olympus-11-sun.mp4 | Local evaluation only. Earlier light, CRF 23, compression differs from the control.
+- olympus-11-light.mp4 | Live L40S, 720p25, CRF 19. Masked intermediate luma error 29.49 to 28.78, fine error 2.76 to 2.95. Watermarked comparisons only in the private gallery.
+- olympus-11-lift.mp4 | L40S evaluation, first reflectance trial. Improves the middle of the pass but overbrightens the ridge.
+- olympus-11-incline.mp4 | Live L40S evaluation, 00:15 UTC and lift 0.65. Intermediate local detail error 3.827 to 3.565 compared with 10.
