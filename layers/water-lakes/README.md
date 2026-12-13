@@ -308,3 +308,21 @@ It cannot recover unseen scenery, and previously visible objects can persist.
 In 720p50 frames at 10 through 14 seconds, rows 295..459, outer 74 pixels
 each side, fraction with B above G+6 and R+30 fell from 71.9/71.5 percent
 to 6.6/0 percent in run 12. This measures a specific blue edge artifact.
+
+### Lake surface and contact, 2026-12-12
+
+Sample phase at the intersection of the view ray and free surface.
+A fourth FFT packs two real wave heights into one complex transform.
+The moving coverage test uses the height at the receiving rock. Within
+the scene reflection path the shallows retain bottom contrast, with a
+differential Snell offset from the dry image. Screen-space refraction
+cannot show hidden substrate. There is no breaking-wave or runup solver.
+
+At 3.9 m/s and 76 m fetch the CPU wave test produced RMS heights 4.32
+and 0.44 mm. The maximum relative RMS error printed for the GPU heights
+was 0.00042 across the three test cases. On blanche-rim frames 50..170
+at 1080p50, mean adjacent luma change in x 1320..1439, y 478..567 was
+0.07, 0.95 and 2.72 for 0, 3.9 and 6.7 m/s. Dry control x 805..924,
+y 565..654 was 0.14, 0.11 and 0.09. Trial 120 sent the fastest modes
+to the statistical term. It raised the strong-wind p99 difference from
+28 to 43, so it was dropped. See docs/research/lake-blanche-seasonal-surface.md.

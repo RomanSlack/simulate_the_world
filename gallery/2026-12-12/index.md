@@ -532,3 +532,14 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-bark-24.mp4 | Live Lake Blanche, 1080p50, measured canopy, Testing reduced contact contrast in shade.
 - blanche/blanche-110-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, View-aware contact selection across the approach, 64 m reach.
 - blanche/blanche-bark-25.mp4 | Live Lake Blanche, 1080p50, measured canopy, Grass responds to each visible root footprint.
+- blanche/blanche-bark-26.mp4 | Live Lake Blanche, 1080p50, measured canopy, Diagnostic, still grass to separate wind motion from shimmer on the same 12 second approach.
+- blanche/blanche-bark-27.mp4 | Live Lake Blanche, 1080p50, measured canopy, Diagnostic, wind restored and analytic grass coverage enabled for comparison.
+- blanche/blanche-112-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Summer lake rim baseline, 3.9 m/s wind toward ENE.
+- blanche/blanche-113-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Same 3.9 m/s wind, sampling the surface instead of the submerged terrain.
+- blanche/blanche-114-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Fixed view, first wave heights sampled on the rocks. Wind 3.9 m/s.
+- blanche/blanche-115-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Bottom texture in shallow water. Same camera, wind and wave phase as 114.
+- blanche/blanche-119-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Ripples bend the underwater image of the bed. 3.9 m/s, same locked view.
+- blanche/blanche-116-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Still air. Compare 119 for the same view at 3.9 m/s.
+- blanche/blanche-117-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, 6.7 m/s wind at the same rocks as 116 and 119.
+- blanche/blanche-120-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, 6.7 m/s, same rocks. Fast unresolved waves go into the reflection roughness.
+- blanche/blanche-121-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Lake rim, 2.4 m/s summer wind with surface phase, moving waterline and refraction.
