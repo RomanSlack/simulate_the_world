@@ -78,6 +78,26 @@ fn properties(habit: Habit, temp: f32) -> [f32; 4] {
     }
 }
 
+/// Independent fractional layers and direct-beam attenuation through
+/// each cloudy fraction. Keep the engine's diffuse irradiance separate.
+pub fn sun_beam(
+    column: &stw_clouds::CloudColumn,
+    params: &stw_clouds::CloudParams,
+    eye: f64,
+    mu: f64,
+) -> f32 {
+    let mut beam = 1.;
+    for layer in &column.layers {
+        if layer.top_m <= eye || layer.cover <= 0. || layer.top_m <= layer.base_m {
+            continue;
+        }
+        let fraction = (layer.top_m - eye.max(layer.base_m)) / (layer.top_m - layer.base_m);
+        let tau = stw_clouds::density::layer_tau(layer, column.land, params);
+        beam *= 1. - layer.cover * (1. - (-fraction * tau / mu.max(0.02)).exp());
+    }
+    beam as f32
+}
+
 const NAME: &str = "weather.snowfall";
 const CUBES: [f64; 3] = [6., 18., 54.];
 const COUNT: u32 = 65536;
