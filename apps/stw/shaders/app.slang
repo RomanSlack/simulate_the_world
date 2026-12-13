@@ -161,7 +161,7 @@ float bed_joints(float3 pos, float fp, float strength, inout float3 nm)
 
 // Keep a moving band of resolvable stone scales. Only weights vary with
 // distance. Each octave has a fixed position and orientation in world space.
-float3 broken_face(float3 pos, float fp, float w, inout float3 nm)
+float3 broken_face(float3 pos, float fp, float w, float slab, inout float3 nm)
 {
     if (w <= .001 || fp >= 6.0) return 1.0;
     float lod = log2(max(.004, 1.32 * fp));
@@ -169,6 +169,7 @@ float3 broken_face(float3 pos, float fp, float w, inout float3 nm)
     float value = 0.0;
     float fissure = 0.0;
     float support = 0.0;
+    float pits = 0.0;
     [unroll] for (int i = 1; i < 4; ++i)
     {
         float level = floor(lod) + i;
@@ -180,12 +181,16 @@ float3 broken_face(float3 pos, float fp, float w, inout float3 nm)
         float4 q = chip_plane(mul(basis, pos) * exp2(-level) + 37.71 * level);
         float seam = 1.0 - smoothstep(0.0, .18, abs(q.w));
         slope += mul(q.xyz, basis) * (weight * (.55 + clamp(q.w * 15.0, -1.0, 1.0) * seam));
+        // Sparse weathering pits in the negative tail of the same volume.
+        // Resolve at most one additional cavity per point, even at LOD overlap.
+        pits = max(pits, weight * smoothstep(.31, .71, -q.w));
         value += weight * q.w;
         fissure += weight * (seam - .14);
     }
     float roughness = clamp(.76 + .10 * fissure, .5, .95);
     nm = normalize(nm - (slope - dot(nm,slope)*nm) * (w * .50 * roughness));
-    return max(.35, 1.0 + w * (.031 * support + value * float3(.24,.24,.26) - .44 * fissure));
+    float pit_gain = 1.0 + slab * (.085 * support - .97 * pits);
+    return pit_gain * max(.35, 1.0 + w * (.031 * support + value * float3(.24,.24,.26) - .44 * fissure));
 }
 
 // lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
@@ -427,7 +432,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio = lerp(ratio, 1.0, slab);
             float3 before = nm;
             float mask = cover.w * (.64 + .36 * smoothstep(.10, .62, rock_m));
-            float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w * (1.0 - .5 * slab), nm);
+            float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w * (1.0 - .5 * slab), slab, nm);
             chips *= bed_joints(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
             ratio *= chips;
             if (rock_nm.w > .5)
