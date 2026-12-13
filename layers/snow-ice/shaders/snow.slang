@@ -55,6 +55,11 @@ struct SnowFrame
     float4 shaded; // depth (m), liquid saturation, age (days), recent drainage
     float4 sunny;
     float4 plants; // canopy fraction, loading east/north wind m/s, thaw
+    float4 bed[2];
+    float4 weather;
+    float4 trackCount;
+    float4 steps[64];
+
 
 };
 
@@ -138,6 +143,8 @@ void drift_bake_cs(uint3 id : SV_DispatchThreadID)
     float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
     drift_out.Store(id.xy, float4(drift_profile(x), 0.0));
 }
+
+#include "bed.slang"
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -224,6 +231,16 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
+    float compression = 0.;
+    float accumulation = 0.;
+    if (F.bed[0].w > 0. && dist < 6.)
+    {
+        float2 uv = float2(dot(F.bed[0],float4(p,1.)),dot(F.bed[1],float4(p,1.)));
+        float4 local = bed_map.SampleLevel(lin,uv,0.)*(1.-smoothstep(4.,6.,dist));
+        compression = local.y;
+        accumulation = local.x;
+        depth4 = max(0.,depth4+.25*accumulation);
+    }
     float originalLoad = saturate(1.0 - age / F.relief.w) * float(f_ground > 0.0);
     float pockets = 0.0;
     // Planet-fixed lattice point of the pixel (2^-8 m units).
@@ -305,7 +322,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             float gn = (drift_map.SampleLevel(lin, uv + du.yx, 0.0).r - drift_map.SampleLevel(lin, uv - du.yx, 0.0).r) / (2.0 * dc);
             float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
             g3 -= dot(g3, up) * up;
-            n_snow = normalize(n_snow - g3);
+            n_snow = normalize(n_snow - g3*smoothstep(4.,6.,dist));
             // Short contact shadow only. Longer shadows belong to lighting.
             float contact = fade * (1.0 - smoothstep(10., 18., dist));
             if (contact > 0.0)
@@ -383,6 +400,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
 
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
+    alb *= 1. - compression*float3(.17,.14,.10);
     alb *= 1.0 - eventWet * float3(.095,.078,.062);
     // Packed grains below the drift band. Filter on the longer surface
     // differential so a shallow view cannot resolve across a footprint.
@@ -437,6 +455,13 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float spread = clamp(.42 + .22 * eventWet + .14 * patch, .28, .76);
     float direct = nlSun * (1.0 + spread * az * (1.0 - nv) * (1.0 - nlSun));
     float3 L = sunAccess * F.sun_w.rgb * direct + skyAccess * F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
+    // Longer paths through compacted snow preferentially lose red light.
+    float pocket = saturate(-accumulation*21.+compression*.35);
+    L *= 1.-pocket*float3(.22,.14,.07);
+    float3 halfDir = normalize(view+F.sun.xyz);
+    float glint = pow(saturate(dot(halfDir,n_snow)),180.+200.*eventWet);
+    float sparkle = smoothstep(.45,1.05,grain) * (1.-compression);
+    L += F.sun_w.rgb*sunAccess*nlSun*glint*(.12+.55*eventWet+2.6*sparkle);
     L *= 1.0 + .047 * clamp(grain, -1.5, 1.5);
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm

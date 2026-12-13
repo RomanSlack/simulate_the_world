@@ -1015,6 +1015,7 @@ impl Run {
             self.engine.exposure.meter_orbit(ev, cs.d_raw_m);
         }
         self.build_hud(&cs);
+        self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
         let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
             Ok(i) => i,
             Err(e) => {

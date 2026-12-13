@@ -63,6 +63,7 @@ pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 /// that recover albedo from `terrain.color`, or tilt detail off the ground, use it instead
 /// of a normal from depth: at level 32 (2.3 mm cells) the mesh faces are about 100 px
 /// across at 2 cm and differ from the shading normal by up to about 0.1 rad.
+pub const SNOW_BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
 pub const NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
 pub const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// Albedo atlas (terrain-0011): every albedo page as a 68 x 68 tile, `Rgba8UnormSrgb`.
@@ -138,6 +139,7 @@ pub struct DrawUniforms {
     pub eye: [f32; 4],
     /// Selection camera up (ECEF radial) and stand-in clearance in metres.
     pub up: [f32; 4],
+    pub bed: [[f32;4];2],
 }
 
 /// Lighting and output settings of a view.
@@ -235,6 +237,7 @@ pub struct TerrainGpu {
     pub skirt_scale: f32,
     /// Write normals instead of shaded colour (metrics only).
     pub show_normals: bool,
+    pub bed: [[f32;4];2],
     /// Page reads off the render thread (terrain-0021), GPU-driven path only.
     pub(crate) loader: Option<crate::loader::PageLoader>,
     /// Prefetch state (terrain-0021): last eye position and the page blocks warmed.
@@ -323,6 +326,14 @@ impl TerrainGpu {
             })
         };
         let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        graph.import_texture(SNOW_BED, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(SNOW_BED.name()),
+            size: wgpu::Extent3d { width: 512, height: 512, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            view_formats: &[], texture_binding_view_dimension: None,
+        }));
         graph.import_texture(COLOR, tex("terrain.color", COLOR_FORMAT, rt));
         graph.import_texture(DEPTH, tex("terrain.depth", wgpu::TextureFormat::Depth32Float, rt));
         graph.import_texture(NORMAL, tex("terrain.normal", NORMAL_FORMAT, rt | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC));
@@ -356,6 +367,7 @@ impl TerrainGpu {
             morph_target_px: 4.0,
             skirt_scale: 1.0,
             show_normals: false,
+            bed: [[0.;4];2],
             loader: None,
             prefetch: Default::default(),
         }
@@ -586,6 +598,7 @@ impl TerrainGpu {
         let mut du = draw_uniforms(cam_proj, look);
         let selection = draw_uniforms(cam_sel, look);
         du.haze = selection.haze;
+        du.bed = self.bed;
         du.up = selection.up;
         if self.show_normals {
             du.tint[0] = 2.0;
@@ -792,6 +805,7 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0; 4],
+        bed: [[0.;4];2],
         up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, fallback_clearance(cam.near)] },
     }
 }
@@ -1011,7 +1025,7 @@ impl Pass for DrawPass {
         PassDesc {
             name: "terrain.draw_forward",
             kind: PassKind::Raster(RasterTargets { color: self.color, depth: Some(DepthTarget { id: DEPTH, clear: Some(0.0) }) }),
-            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES] },
+            reads: if self.indirect { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED, DRAW_ARGS] } else { &[VERTICES, SLOTS, INSTANCES, DRAW_UNIFORMS, ALBEDO, NTILES, SNOW_BED] },
             writes: &[],
             max_dispatches: 1,
         }
@@ -1034,6 +1048,7 @@ impl Pass for DrawPass {
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(r.view(ALBEDO)) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(NTILES)) },
+                    wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(r.view(SNOW_BED)) },
                 ],
             });
             self.bind = Some((ctx.generation, bg));

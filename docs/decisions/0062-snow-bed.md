@@ -1,0 +1,11 @@
+# 0062. Shared local snow displacement
+Status: Proposed
+
+Snow-ice computes a near surface from storm history, grass.emergent
+and grounded walker contacts. Terrain supplies a shared 512 square
+RGBA16F texture terrain.snow_bed. Red is signed vertical relief in metres,
+green compression, blue redistribution and alpha tuft interception.
+The first two rows of the mapping transform camera-relative ECEF to UV.
+The snow pass writes before terrain drawing, and reads it for optics
+after depth. Fade at the window edge. Retain the existing distant
+surface and particle representations. No change to budget or measured DEM.

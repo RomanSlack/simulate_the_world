@@ -446,9 +446,11 @@ struct DrawUniforms
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
-    float4 up;          // terrain-0020: selection camera up (ECEF radial), stand-in clearance (m)
+    float4 up;
+    float4 bed[2];          // terrain-0020: selection camera up (ECEF radial), stand-in clearance (m)
 };
 
+[[vk::binding(7, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(0, 0)]] ConstantBuffer<DrawUniforms> du;
 [[vk::binding(1, 0)]] StructuredBuffer<SlotInfo> slots;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
@@ -601,6 +603,13 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
         float vh = dot(vo.rel, du.up.xyz);
         if (vh > -du.up.w)
             vo.rel -= (vh + du.up.w) * du.up.xyz;
+    }
+    if (du.bed[0].w > 0. && dot(vo.rel,vo.rel) < 100.)
+    {
+        float4 p = float4(vo.rel,1.);
+        float2 uv = float2(dot(du.bed[0],p),dot(du.bed[1],p));
+        float fade = 1.-smoothstep(4.,6.,length(vo.rel));
+        vo.rel += du.up.xyz * (snow_bed.SampleLevel(albedo_sampler,uv,0.).r * fade);
     }
     vo.pos = mul(du.view_proj, float4(vo.rel + du.eye.xyz, 1.0));
     vo.n = to_ecef(face, n);

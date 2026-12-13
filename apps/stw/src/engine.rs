@@ -654,6 +654,7 @@ pub struct Engine {
     micro: Option<TerrainMicro>,
     coarse_talus: bool,
     /// snow-ice-0001 snow cover when `--snow`.
+    pub walk_contact: bool,
     snow: Option<SnowIce>,
     storm: Option<stw_snow_ice::storm::Storm>,
     /// materials-0002 surface detail when `--materials`.
@@ -1179,6 +1180,7 @@ impl Engine {
             cloud_last_pos: None,
             micro,
             coarse_talus,
+            walk_contact: false,
             snow,
             storm,
             materials,
@@ -1438,6 +1440,23 @@ impl Engine {
         // Terrain: feedback from earlier frames (pages, slots, generation jobs) and this
         // frame's camera records; selection runs on the GPU inside the graph.
         let tp = Instant::now();
+        let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
+        let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let mut snow_depth_m = base_depth_m;
+        let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
+        let mut damp = 0.;
+        if let Some((q, _)) = event {
+            snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
+            damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
+            plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
+            for (out, value) in plant_snow[1..].iter_mut().zip(&q.plants[1..]) {
+                *out += storm_weight * (*value - *out);
+            }
+        }
+        if let Some(s) = &mut self.snow {
+            let contact = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
+            self.tg.bed = s.prepare_bed(cam.pos, up, contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
+        }
         info.terrain = self.tg.prepare_gpu(gpu, &self.graph, &self.terrain, &cam, &look, self.budget, &self.sel_params);
         info.terrain_cpu_ms = tp.elapsed().as_secs_f64() * 1e3;
         self.stats.terrain_cpu_ms.push(info.terrain_cpu_ms);
@@ -1499,19 +1518,6 @@ impl Engine {
             },
         );
 
-        let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
-        let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
-        let mut snow_depth_m = base_depth_m;
-        let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
-        let mut damp = 0.;
-        if let Some((q, _)) = event {
-            snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
-            damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
-            plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
-            for (out, value) in plant_snow[1..].iter_mut().zip(&q.plants[1..]) {
-                *out += storm_weight * (*value - *out);
-            }
-        }
         // Material-resolve placeholder: terrain shade back to radiance x pre_exposure,
         // direct sun times `light.sun_vis`.
         let k = light.scale.map(|x| (x * pre) as f32);
