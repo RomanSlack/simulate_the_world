@@ -30,7 +30,7 @@ struct ResolveParams
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
     float4 trees;           // x: 1 shades trees_broadleaf.surface where drawn (--trees); y: 1 reads grass.surface (--grass); z: 1 mixes trees_conifer.stand (--forest); w: 1 mixes shrubs.surface (--shrubs)
-    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure
+    float4 rock;            // x: 1 unmixes terrain's albedo with geology.rock (--rock); y: 1 shows the rock cover (debug), z: cell-mean exposure, w: trial reflectance lift
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
@@ -193,6 +193,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float f = mix.f;
             uint lith = mix.lith;
             c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            // Diagnostic for residual slope darkening in the measured reflectance.
+            // Only lift the exposed fraction, retaining within-face variation.
+            if (rp.rock.w > 0.0 && mean_cover && lith == 2u && rp.micro.x > 1.5)
+            {
+                float3 y = float3(0.2126, 0.7152, 0.0722);
+                float lift = dot(rp.rock_rgb[2].rgb, y) / max(dot(rho, y), 1e-4);
+                float slope = dot(nn, up);
+                float steep = smoothstep(0.18, 0.6, slope) * (1.0 - smoothstep(0.65, 0.9, slope));
+                c_rock *= lerp(1.0, clamp(lift, 1.0, 2.0), rp.rock.w * steep);
+            }
             // the quartzite material (geology.rock_albedo, ratio of mean 1): beds, joints,
             // lichen, varnish and grain; its normal shades the rock part below
             float4 ra = rock_albedo.Load(int3(px, 0));
