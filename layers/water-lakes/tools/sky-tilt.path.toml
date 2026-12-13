@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "Lake Blanche reflected sky"
+planet = "wgs84"
+description = "Tilt from Sundial through the horizon, hold water, then return."
+[[segment]]
+kind = "fly"
+name = "reflection"
+key = [
+  { t = 0.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 1.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 3.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = -6.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 5.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = -25.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 6.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = -25.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 8.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = -6.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 10.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 11.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+]

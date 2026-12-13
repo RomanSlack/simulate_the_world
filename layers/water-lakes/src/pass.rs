@@ -213,7 +213,7 @@ struct Ridge {
 
 struct Shared {
     ridge: Option<wgpu::Texture>,
-    capture: std::cell::Cell<bool>,
+    capture: std::cell::Cell<Option<Ridge>>,
     last: std::cell::Cell<Option<Ridge>>,
     scene: bool,
     pipeline: wgpu::RenderPipeline,
@@ -236,7 +236,7 @@ struct Shared {
 
 const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
 
-struct LakeScene(Rc<Shared>);
+struct LakeScene;
 impl Pass for LakeScene {
     fn desc(&self) -> PassDesc {
         PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
@@ -244,12 +244,23 @@ impl Pass for LakeScene {
     fn record(&mut self, ctx: &mut PassContext) {
         let res = ctx.resources;
         let src = res.texture(COLOR_HDR);
-        if self.0.capture.replace(false) {
-            if let Some(ridge) = &self.0.ridge {
-                ctx.encoder().copy_texture_to_texture(src.as_image_copy(), ridge.as_image_copy(), src.size());
-            }
-        }
         ctx.encoder().copy_texture_to_texture(src.as_image_copy(), res.texture(SCENE).as_image_copy(), src.size());
+    }
+}
+
+// Save the distant environment only after the sky has been drawn. The
+// dry surface snapshot contains unlit background pixels at sky directions.
+struct RidgeCapture(Rc<Shared>);
+impl Pass for RidgeCapture {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "water_lakes.environment", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        if let (Some(view), Some(ridge)) = (self.0.capture.take(), &self.0.ridge) {
+            let src = ctx.resources.texture(COLOR_HDR);
+            ctx.encoder().copy_texture_to_texture(src.as_image_copy(), ridge.as_image_copy(), src.size());
+            self.0.last.set(Some(view));
+        }
     }
 }
 
@@ -895,7 +906,7 @@ impl Lakes {
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             };
             graph.declare_transient(SCENE, desc);
-            graph.add_pass(Box::new(LakeScene(shared.clone())));
+            graph.add_pass(Box::new(LakeScene));
         }
         Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
     }
@@ -903,6 +914,11 @@ impl Lakes {
     /// Pre-water HDR color with the same projection and depth as the terrain.
     pub fn dry_scene(&self) -> Option<ResourceId> {
         self.shared.scene.then_some(SCENE)
+    }
+
+    /// Call after the atmosphere, celestial and cloud composite passes.
+    pub fn register_environment(&self, graph: &mut FrameGraph) {
+        if self.shared.scene { graph.add_pass(Box::new(RidgeCapture(self.shared.clone()))); }
     }
 
     pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
@@ -952,17 +968,17 @@ impl Lakes {
         if self.shared.scene {
             let forward = (f.view_proj.inverse() * glam::DVec4::new(0., 0., 1., 1.)).truncate().normalize();
             let now = Ridge { camera: c, forward, sun: f.sun_dir, proj: f.view_proj, exposure: f.pre_exposure, time: f.time_s };
-            let mut old = self.shared.last.get().unwrap_or(now);
+            let prior = self.shared.last.get();
+            let old = prior.unwrap_or(now);
             let age = (old.time - now.time).abs();
             let travel = old.camera.distance(c);
             let quality = (1.0 - age / 30.0).min(1.0 - travel / 40.0).min(1.0 - old.sun.distance(now.sun) / 0.02);
-            if quality <= 0.0 || old.forward.dot(forward) < 0.5 || forward.dot(up) >= old.forward.dot(up).min(0.0) {
-                old = now;
-                self.shared.last.set(Some(now));
-                self.shared.capture.set(true);
+            if prior.is_none() || quality <= 0.0 || old.forward.dot(forward) < 0.5 || forward.dot(up) >= old.forward.dot(up) - 0.001 {
+                self.shared.capture.set(Some(now));
             }
             u.ridge_proj = old.proj.as_mat4().to_cols_array_2d();
-            u.ridge = [old.exposure as f32, (quality * 2.0).clamp(0.0, 1.0) as f32, 0., 0.];
+            let confidence = if prior.is_some() { (quality * 2.0).clamp(0.0, 1.0) } else { 0.0 };
+            u.ridge = [old.exposure as f32, confidence as f32, 0., 0.];
         }
         // Radius of curvature: prime vertical N at the camera's latitude (WGS84).
         let e2 = 0.006_694_379_990_14;

@@ -94,7 +94,7 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
     float4 prior = mul(lf.ridge_proj, float4(ray, 0.0));
     float2 prev = prior.xy / max(prior.w, .001) * float2(.5, -.5) + .5;
     float2 border = min(prev, 1.0 - prev);
-    float valid = smoothstep(-.075, .0, border.y) * smoothstep(-.35, -.15, border.x) * lf.ridge.y;
+    float valid = smoothstep(.0, .12, border.y) * smoothstep(-.18, .0, border.x) * lf.ridge.y;
     float3 fallback = sky;
     if (valid > 0.0 && prior.w > .01)
     {
@@ -124,16 +124,16 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
         float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
         if (z <= 0.0)
         {
-            if (lf.sky_ratio.w == 0.0) return sky;
             // Only use the current hemisphere image if the mirror direction
             // actually sees sky. Fade to the directional field off screen.
             float2 sky_uv = step.xy / step.w * float2(.5,-.5) + .5;
             float2 edge = min(sky_uv, 1.0 - sky_uv);
             float weight = smoothstep(.0, .05, min(edge.x, edge.y));
-            if (weight == 0.0 || depth_tex.Load(int3(int2(sky_uv * size), 0)) > 0.0) return sky;
+            if (lf.sky_ratio.w == 0.0) return lerp(fallback, sky, weight);
+            if (weight == 0.0 || depth_tex.Load(int3(int2(sky_uv * size), 0)) > 0.0) return fallback;
             float4 c = sky_cloud.SampleLevel(lin, sky_uv, 0);
             float3 view = c.rgb / max(lf.anchor_e.w, 1e-8) + c.a * sky_radiance(ray);
-            return lerp(sky, view, weight);
+            return lerp(fallback, view, weight);
         }
         float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
         float t_next = dot(hit.xyz / hit.w - pos, ray);

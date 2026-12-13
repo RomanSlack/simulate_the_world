@@ -1095,6 +1095,7 @@ impl Engine {
         } else {
             add_slot(&mut graph, "clouds.march");
         }
+        if let Some(l) = &lakes { l.register_environment(&mut graph); }
         let taa = if d.taa {
             let t = stw_render_core::taau::Taau::new(gpu, glue::COLOR_HDR, w, h);
             let params = t.params.clone();
