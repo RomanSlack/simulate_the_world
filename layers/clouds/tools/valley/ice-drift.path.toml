@@ -1,0 +1,13 @@
+format = "stw.path/1"
+name = "ice-drift"
+planet = "wgs84"
+description = "Stationary view of the ice layer over Bolivia. Compare advection with a fixed camera."
+[[segment]]
+kind = "fly"
+name = "ice"
+key = [
+ { t = 0.00, position = [-16.0, -63.0, 6100.0], heading_deg = 149.0, pitch_deg = 38.0, roll_deg = 0.0, fov_y_deg = 56 },
+ { t = 1.00, position = [-16.0, -63.0, 6100.0], heading_deg = 149.0, pitch_deg = 38.0, roll_deg = 0.0, fov_y_deg = 56 },
+ { t = 15.00, position = [-16.0, -63.0, 6100.0], heading_deg = 149.0, pitch_deg = 38.0, roll_deg = 0.0, fov_y_deg = 56 },
+ { t = 16.00, position = [-16.0, -63.0, 6100.0], heading_deg = 149.0, pitch_deg = 38.0, roll_deg = 0.0, fov_y_deg = 56 },
+]

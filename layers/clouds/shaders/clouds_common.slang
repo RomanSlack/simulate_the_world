@@ -356,7 +356,7 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
                 [ForceUnroll]
                 for (int i = -2; i <= 2; i++)
                     strand += cl_octave_raw(field, center + axis * (float(i) * 124.0));
-                cu *= 1.0 + 0.85 * strength * dot(axis, axis) * tanh(strand);
+                cu *= 1.0 + 0.58 * strength * dot(axis, axis) * tanh(strand);
             }
         }
     }

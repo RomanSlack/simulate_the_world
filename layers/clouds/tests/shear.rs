@@ -47,5 +47,9 @@ fn ice_structure_follows_vertical_shear() {
     let east = sheet(8.0, 0.0);
     let north = sheet(0.0, 8.0);
     println!("mean optical depth, east and north differences: calm {calm:?}, east {east:?}, north {north:?}");
-    assert!(east.1 < east.2 && north.2 < north.1);
+    // Across-shear variation should dominate without adding an opaque veil.
+    assert!(east.2 > 1.25 * east.1 && north.1 > 1.25 * north.2);
+    for sheared in [east, north] {
+        assert!((sheared.0 / calm.0 - 1.0).abs() < 0.1);
+    }
 }

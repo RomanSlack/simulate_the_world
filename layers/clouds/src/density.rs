@@ -327,7 +327,7 @@ pub fn density_at(
                             let q = center + axis * (i as f64 * 124.0);
                             noise.sample(field.channel, field.apply(q.to_array()))
                         }).sum::<f64>();
-                        sigma * (1.0 + 0.85 * strength * axis.length_squared() * trace.tanh())
+                        sigma * (1.0 + 0.58 * strength * axis.length_squared() * trace.tanh())
                     } else {
                         sigma
                     }
