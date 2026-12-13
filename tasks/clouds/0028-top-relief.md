@@ -2,7 +2,7 @@
 id: clouds-0028
 layer: clouds
 title: Resolve cloud top relief from above the Wasatch
-status: claimed
+status: review
 owner: Codex
 branch: clouds/0028-top-relief
 claimed_at: 2026-12-13T11:44:00-07:00

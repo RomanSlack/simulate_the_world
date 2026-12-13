@@ -194,3 +194,19 @@
 - grove/grove-32-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-32.
 - grove/grove-31.mp4 | Live apps/stw. Wasatch cloud tops. Northwest at 13 km looking toward the valley and Great Salt Lake, June 25 21 UTC.
 - grove/grove-32.mp4 | Live apps/stw. Wasatch cloud tops. Earlier ERA5 cloud cover at 18 UTC with the same 21 UTC sun.
+- grove/grove-33-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-33.
+- grove/grove-33.mp4 | Live apps/stw. Cloud tops at 13 km. Solar depth in the diffuse term and finer integration at first contact. Compare to 32.
+- grove/grove-34-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-34.
+- grove/grove-34.mp4 | Live apps/stw. Wasatch upslope from the valley. Synthetic 20-minute moisture pulse over measured terrain, 60x.
+- grove/grove-35-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-35.
+- grove/grove-35.mp4 | Live apps/stw. Valley. A synthetic pulse of moist air crosses the measured Wasatch terrain at 60x. Local cloud shadows and variable saturation.
+- grove/grove-36-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-36.
+- grove/grove-36.mp4 | Live apps/stw. Above the crest. A synthetic pulse of moist air crosses the measured Wasatch terrain at 60x. Local cloud shadows and variable saturation.
+- grove/grove-37-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-37.
+- grove/grove-38-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-38.
+- grove/grove-37.mp4 | Live apps/stw. Valley. Windward formation and clearing at 60x with parcel-scale scattering.
+- grove/grove-38.mp4 | Live apps/stw. Above the crest. Windward formation and clearing at 60x with parcel-scale scattering.
+- grove/grove-40-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-40.
+- grove/grove-40.mp4 | Live apps/stw. Valley. Continuous cloud shadows at 60x, full coverage every frame on a 256-square grid.
+- grove/grove-41-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-41.
+- grove/grove-41.mp4 | Live apps/stw. Above the crest. Continuous cloud shadows at 60x, full coverage every frame on a 256-square grid.

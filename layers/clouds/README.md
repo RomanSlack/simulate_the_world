@@ -467,3 +467,26 @@ uses parameter word 28 to scale both cover bands and water path. The app
 matches this in its lighting column and disables cached density for the
 moving deck. Default scale 1 retains the ordinary snapshot. See
 layers/weather/README.md for the local-shadow tradeoff.
+
+### 2026-12-13 Wasatch formation and accelerated shadows
+
+[Research and repro](../../docs/research/wasatch-upslope.md). The synthetic
+wasatch-upslope case requires the derived N40 W112 flow surface. Keep
+clip=0. Its GPU terrain conditioning is specific to this experiment.
+Grove-33 tests the general top lighting change separately on ERA5.
+
+The general shadow pass switches above 0.25 simulated seconds per frame to
+a 256-square march every frame and returns at 0.10 or below. The 1024-square
+published texture still covers 96 km. Interpolate transmittance after the
+march. Keep the normal sliced path at ordinary speed. The trade is softer
+shadow edges and a larger minimum scratch allocation (3 MiB instead of
+0.75 MiB at default slices). The previously completed map is still published
+one frame later. Compare clips with tools/upslope/shadow_steps.py.
+
+| Lower-frame measurement at 60x | Valley 37 to 40 | Crest 38 to 41 |
+| --- | --- | --- |
+| Change at old update frames divided by neighboring change | 3.350 to 0.801 | 1.535 to 0.901 |
+| Peak absolute mean luma change, 8-bit | 1.076 to 0.510 | 3.656 to 1.537 |
+
+This measures periodic stepping in the encoded video. It includes moving
+clouds. It is not a reference shadow accuracy test.
