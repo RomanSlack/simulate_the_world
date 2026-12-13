@@ -194,7 +194,7 @@ impl<K: Copy> Clock<K> {
         for _ in 0..2 * n {
             let s = self.hand;
             self.hand = (self.hand + 1) % n;
-            if self.pinned[s] || self.used[s] == frame {
+            if self.pinned[s] || (self.keys[s].is_some() && self.used[s] >= frame) {
                 continue;
             }
             if self.keys[s].is_none() || self.used[s] + 1 < frame {
@@ -385,6 +385,13 @@ impl TerrainGpu {
         graph.import_texture(ALBEDO, tex);
     }
 
+    // GPU stamps trail the CPU frame. Dropping a still-visible ancestor page
+    // can flatten its entire subtree while the loader fetches it again.
+    fn allocate_page_slot(&mut self) -> Option<(usize, Option<PageKey>)> {
+        let lag = if self.gsel.is_some() { crate::gpu_select::page_feedback_lag(self.page_slots) } else { 0 };
+        self.pages.take(self.frame.saturating_sub(lag))
+    }
+
     pub(crate) fn upload_page(&mut self, gpu: &GpuContext, graph: &FrameGraph, store: &PageStore, key: PageKey, pin: bool) -> Option<u32> {
         let words = store.get(key)?.words();
         self.upload_words(gpu, graph, key, &words, pin)
@@ -392,7 +399,7 @@ impl TerrainGpu {
 
     /// Puts a page's GPU words (`PageRef::words`) into a page slot.
     pub(crate) fn upload_words(&mut self, gpu: &GpuContext, graph: &FrameGraph, key: PageKey, words: &[u32], pin: bool) -> Option<u32> {
-        let (s, old) = self.pages.take(self.frame)?;
+        let (s, old) = self.allocate_page_slot()?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
@@ -407,7 +414,7 @@ impl TerrainGpu {
 
     /// Like `upload_words`, the words written later by `flush_uploads` (this frame).
     pub(crate) fn stage_words(&mut self, key: PageKey, words: Vec<u32>) -> Option<u32> {
-        let (s, old) = self.pages.take(self.frame)?;
+        let (s, old) = self.allocate_page_slot()?;
         if let Some(o) = old {
             self.page_map.remove(&o);
         }
@@ -1037,5 +1044,26 @@ impl Pass for DrawPass {
         } else {
             e.draw_indexed(0..576, 0, 0..n);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Clock;
+
+    #[test]
+    fn page_clock_protects_every_stamp_in_flight() {
+        let mut pages = Clock::new(4);
+        let lag = crate::gpu_select::page_feedback_lag(16_384);
+        assert_eq!(lag, 12);
+        // Startup has no stamps yet. Empty slots still accept uploads.
+        assert_eq!(pages.take(0), Some((0, None)));
+        pages.keys = vec![Some(0), Some(1), Some(2), Some(3)];
+        pages.pinned[0] = true;
+        pages.used = vec![0, 99, 100 - lag, 30];
+        assert_eq!(pages.take(100 - lag), Some((3, Some(3))));
+        pages.keys[3] = Some(4);
+        pages.used[3] = 100;
+        assert_eq!(pages.take(100 - lag), None);
     }
 }
