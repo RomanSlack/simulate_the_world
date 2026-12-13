@@ -664,14 +664,24 @@ impl TreesBroadleaf {
         let planes: Vec<DVec4> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].iter().map(|pl| *pl / pl.truncate().length()).collect();
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
         let n_arch = st.lib.len();
-        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * LODS];
+        // Casters outside the frustum use the same fixed sun geometry.
+        // Do not also submit their camera LOD to the visible pass.
+        const BUCKETS: usize = LODS + 1;
+        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
+        let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
+        let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
+        let in_shadow = |pos: DVec3, r: f64| {
+            let uv = sun_clip * pos.extend(1.0);
+            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+        };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
                 // Handover from the base's distance, as the stand measures it (smoothstep).
-                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
+                let range = if st.canopy.is_empty() { 1.0 } else { (h / 12.0).clamp(0.25, 1.0) };
+                let t = ((rel.length() / range - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
                 if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
                     continue;
                 }
@@ -681,12 +691,13 @@ impl TreesBroadleaf {
             // Horizontal scale of measured crowns. Their bases, height
             // and azimuth stay fixed. Carry the scale in the yaw vector.
             let width = if !st.canopy.is_empty() && arch >= st.ext_base {
-                canopy::width(h as f32, a.crown_r.x * scale)
+                canopy::width(h as f32, a.crown_r.x * scale, seed)
             } else {
                 1.0
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
-            if (self.shared.shadow.is_none() || centre.length_squared() > 380.0 * 380.0) && planes.iter().any(|pl| pl.truncate().dot(ecef) + pl.w < -r) {
+            let visible = in_view(ecef, r);
+            if !visible && !in_shadow(ecef, r) {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -694,8 +705,8 @@ impl TreesBroadleaf {
             if px < MIN_PX {
                 continue;
             }
-            let lod = if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
-            buckets[arch as usize * LODS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch });
+            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            buckets[arch as usize * BUCKETS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch });
         }
         let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
@@ -705,9 +716,9 @@ impl TreesBroadleaf {
             if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
                 continue;
             }
-            let (arch, lod) = (b / LODS, b % LODS);
+            let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            st.drawn[lod] += list.len();
+            if lod < LODS { st.drawn[lod] += list.len(); }
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
@@ -721,13 +732,15 @@ impl TreesBroadleaf {
                             let pos = p.enu * stem;
                             let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
                             let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
-                            roots.push((score as f32, pos.as_vec3().extend(r * scale)));
+                            // Avoid displacing mature contacts with distant seedlings.
+                            let weight = ((r * scale) / 0.15).clamp(0.33, 1.0);
+                            roots.push((score as f32 / weight, pos.as_vec3().extend(r * scale)));
                         }
                     }
                 }
             }
             all.extend_from_slice(list);
-            let r = st.ranges[arch][lod];
+            let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
             // The sun map covers a fixed 25 cm per texel. A camera zoom must
             // not swap out all the branches and holes casting each shadow.
             let caster = st.ranges[arch][1];
@@ -747,19 +760,22 @@ impl TreesBroadleaf {
         for index in 0..st.canopy.len() {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
-            if pos.length() > 3200.0 + patch.radius || (self.shared.shadow.is_none() || pos.length() > 380.0 + patch.radius) && planes.iter().any(|pl| pl.truncate().dot(pos) + pl.w < -patch.radius) {
+            let visible = in_view(pos, patch.radius);
+            let casts = in_shadow(pos, patch.radius);
+            if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
                 continue;
             }
             let start = all.len() as u32;
             if all.len() == MAX_INSTANCES {
                 break;
             }
-            let range = patch.range;
+            let range = if visible { patch.range } else { Range::default() };
+            let caster = if casts { patch.range } else { Range::default() };
             // Patch vertices are ECEF offsets, so the three yaw and seed
             // words can carry the patch vertical for the canopy shader.
             let up = patch.center.normalize().as_vec3();
             all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [up.x, up.y], seed: up.z.to_bits(), arch: u32::MAX });
-            st.draws.push(Draw { bark: false, range, caster: range, instances: start..start+1 });
+            st.draws.push(Draw { bark: false, range, caster, instances: start..start+1 });
         }
         // Bark first (opaque, early depth), then the alpha-tested leaves.
         st.draws.sort_by_key(|d| !d.bark);
@@ -786,11 +802,11 @@ impl TreesBroadleaf {
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {
-            let view_proj = sun_matrix(f.camera_ecef, f.sun_dir).as_mat4().to_cols_array_2d();
+            let view_proj = sun_clip.as_mat4().to_cols_array_2d();
             // Camera-facing coverage compensation for sparse sprays would
             // compound across overlapping layers in light space.
             let mut caster = FrameU { view_proj, ..u };
-            caster.misc[0] = 0.0;
+            caster.misc[0] = -u.misc[0];
             gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
         }
     }
