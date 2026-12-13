@@ -51,6 +51,11 @@ struct SnowFrame
     float4 wind;            // xy: storm drift wind 1, downwind (east, north); z: its share; w: wind 2's share
     float4 wind2;           // xy: storm drift wind 2, downwind (east, north); z, w: drift fade distances (m)
     float4 drift;           // drift map: x cells per side, y cell (m), z number of grid offsets
+    float4 domain; // unit storm centre and inverse chord radius
+    float4 shaded; // depth (m), liquid saturation, age (days), recent drainage
+    float4 sunny;
+    float4 plants; // canopy fraction, east/north wind m/s, thaw
+
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -203,6 +208,26 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
+    float eventWet = 0.0;
+    float caught = 0.0;
+    if (F.domain.w > 0.0)
+    {
+        float extent = 1.0 - smoothstep(0.6, 1.0, length(up-F.domain.xyz)*F.domain.w);
+        float3 east = float3(-sin(lon),cos(lon),0.0);
+        float3 north = cross(up,east);
+        // Equator-facing ground receives more of the prescribed daily
+        // shortwave dose. No dependency on the current viewing direction.
+        float exposure = saturate(0.52 - sign(lat)*dot(n,north));
+        float4 pack = lerp(F.shaded,F.sunny,exposure);
+        float h = pack.x * extent;
+        float share = 1.0 - exp(-h / 0.028);
+        eventWet = pack.y * share;
+        caught = F.plants.x * extent;
+        f_ground += (1.0 - f_ground) * share;
+        age = lerp(age,pack.z,share);
+        depth4 += h * 0.25;
+    }
+
     // Planet-fixed lattice point of the pixel (2^-8 m units).
     float3 u = p * 256.0 + F.cam_frac.xyz;
     float3 ui = floor(u);
@@ -315,11 +340,15 @@ void snow_main(uint3 id : SV_DispatchThreadID)
 
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
+    alb *= 1.0 - eventWet * float3(.095,.078,.062);
     float3 L = F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.
     float load = saturate(1.0 - age / F.relief.w);
-    out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, load * float(s_ground > 0.0)));
+    float canopy = load * float(s_ground > 0.0);
+    if (F.domain.w > 0.0)
+        canopy = caught + (1.0 - caught) * canopy * exp(-F.shaded.x * 120.0);
+    out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, canopy));
 }

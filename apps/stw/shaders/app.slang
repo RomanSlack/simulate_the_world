@@ -773,6 +773,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 floor_lit = forest_floor(px, p, ns, footprint, litter * exposed, root_access, sunlight, rock_m, outc, bare, snow_out);
         outc = floor_lit;
     }
+    // Meltwater darkens recently uncovered soil. Preserve snow radiance.
+    if (rp.snow.z > 0.0)
+        outc -= max(outc - snow_out, 0.0) * (.32 * rp.snow.z * bare * (1.0-saturate(gb.r)));
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {
         float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);

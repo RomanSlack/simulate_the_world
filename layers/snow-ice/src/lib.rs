@@ -10,6 +10,7 @@
 //!   ([`albedo`]) for tests.
 
 pub mod field;
+pub mod storm;
 pub mod pass;
 
 pub use field::{FieldSample, SnowField, field_dir};

@@ -654,6 +654,7 @@ pub struct Engine {
     coarse_talus: bool,
     /// snow-ice-0001 snow cover when `--snow`.
     snow: Option<SnowIce>,
+    storm: Option<stw_snow_ice::storm::Storm>,
     /// materials-0002 surface detail when `--materials`.
     pub materials: Option<stw_materials::Materials>,
     /// geology-0001 rock placement when `--rock`.
@@ -933,6 +934,11 @@ impl Engine {
         }
         // Snow cover (snow-ice-0001): reads `vis.depth`, writes `snow_ice.surface`, which the
         // resolve mixes over terrain's shade. The field is the one built for the world date.
+        let storm = std::env::var_os("STW_SNOW_EVENT")
+            .map(|path| stw_snow_ice::storm::Storm::read(std::path::Path::new(&path))).transpose()?;
+        if storm.is_some() && d.snow.is_none() {
+            return Err("STW_SNOW_EVENT needs --snow and a dated snow field".into());
+        }
         let snow = match d.snow {
             Some(utc) => {
                 let (field, off) = SnowField::for_instant(utc, SNOW_FIELD_MAX_MINUTES)?;
@@ -1160,6 +1166,7 @@ impl Engine {
             micro,
             coarse_talus,
             snow,
+            storm,
             materials,
             geology,
             rock_debug: 0,
@@ -1450,8 +1457,17 @@ impl Engine {
         );
 
         let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
-        let snow_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
-        let plant_snow = crate::plant_snow::state(local_snow, self.world_t);
+        let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
+        let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
+        let mut snow_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
+        let mut damp = 0.;
+        if let Some((q, _)) = event {
+            snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
+            damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
+            plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
+            plant_snow[1..].copy_from_slice(&q.plants[1..]);
+        }
         // Material-resolve placeholder: terrain shade back to radiance x pre_exposure,
         // direct sun times `light.sun_vis`.
         let k = light.scale.map(|x| (x * pre) as f32);
@@ -1492,7 +1508,7 @@ impl Engine {
                 DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)
             }).as_vec3().extend(self.substrate).to_array(),
             micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
-            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, 0.0, 0.0],
+            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, damp, 0.0],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
@@ -1546,7 +1562,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
-                    plant_snow: self.snow.as_ref().and_then(|_| std::env::var_os("STW_PLANT_SNOW")).map(|_| plant_snow),
+                    plant_snow: (event.is_some() || (self.snow.is_some() && std::env::var_os("STW_PLANT_SNOW").is_some())).then_some(plant_snow),
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
@@ -1590,6 +1606,7 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &SnowFrameInput {
+                    event,
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,

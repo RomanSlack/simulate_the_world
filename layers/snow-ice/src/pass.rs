@@ -66,6 +66,10 @@ struct SnowFrame {
     wind: [f32; 4],
     wind2: [f32; 4],
     drift: [f32; 4],
+    domain: [f32;4],
+    shaded: [f32;4],
+    sunny: [f32;4],
+    plants: [f32;4],
 }
 
 /// Emergent-grid cells (dx, dy) whose tuft can reach a point: its mound (radius 1 m) and its
@@ -106,6 +110,7 @@ pub const MAX_OFFSETS: usize = 1024;
 /// Per-frame inputs (all from the app's existing per-frame state).
 #[derive(Clone, Copy, Debug)]
 pub struct SnowFrameInput {
+    pub event: Option<(crate::storm::Snapshot, [f32;4])>,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
     pub inv_view_proj: Mat4,
@@ -305,6 +310,12 @@ impl SnowIce {
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &SnowFrameInput) {
         let mut u = SnowFrame::zeroed();
+        if let Some((q, domain)) = f.event {
+            u.domain = domain;
+            u.shaded = q.shade;
+            u.sunny = q.sunny;
+            u.plants = q.plants;
+        }
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
         u.camera = [c.x as f32, c.y as f32, c.z as f32, f.px_angle as f32];
