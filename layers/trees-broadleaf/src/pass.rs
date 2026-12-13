@@ -259,7 +259,27 @@ struct State {
     full: bool,
 }
 
+pub const SUN_DEPTH: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
+const SHADOW_N: u32 = 2048;
+
+struct Shadow {
+    frame: wgpu::Buffer,
+    bark: wgpu::RenderPipeline,
+    leaf: wgpu::RenderPipeline,
+}
+
+// Orthographic reversed Z. Snap the light-space origin to whole texels.
+fn sun_matrix(camera: DVec3, sun: DVec3) -> DMat4 {
+    let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
+    let axis = |v: DVec3| {
+        let q = camera.dot(v) * 4.0;
+        (v / 256.0).extend((q - q.round()) * 2.0 / SHADOW_N as f64)
+    };
+    DMat4::from_cols(axis(right), axis(sun.cross(right)), (sun / 1024.0).extend(0.5), DVec4::W).transpose()
+}
+
 struct Shared {
+    shadow: Option<Shadow>,
     bark_pipe: wgpu::RenderPipeline,
     leaf_pipe: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
@@ -285,7 +305,7 @@ pub struct TreeStats {
     pub drawn: [usize; LODS],
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>) -> wgpu::RenderPipeline {
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
     let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
     let iattrs = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x2, 6 => Uint32, 7 => Uint32];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -313,7 +333,7 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
             module,
             entry_point: Some(fs),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: if shadow { &[] } else { &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] },
         }),
         multiview_mask: None,
         cache: None,
@@ -328,8 +348,8 @@ impl TreesBroadleaf {
         use wgpu::util::DeviceExt;
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_broadleaf", SPIRV);
-        let bark_pipe = pipeline(gpu, &module, "bark_fs", Some(wgpu::Face::Back));
-        let leaf_pipe = pipeline(gpu, &module, "leaf_fs", None);
+        let bark_pipe = pipeline(gpu, &module, "bark_fs", Some(wgpu::Face::Back), false);
+        let leaf_pipe = pipeline(gpu, &module, "leaf_fs", None, false);
         let mut lib = library();
         let ext_base = lib.len() as u32;
         let mut ext_optics = Vec::new();
@@ -429,8 +449,29 @@ impl TreesBroadleaf {
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
         let state = RefCell::new(State { canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
-        let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
-        graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
+        let shadow = std::env::var_os("STW_TREE_SUN").map(|_| {
+            graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some(SUN_DEPTH.name()),
+                size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[], texture_binding_view_dimension: None,
+            }));
+            Shadow {
+                frame: dev.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("trees_broadleaf.sun_frame"), size: frame.size(),
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+                }),
+                bark: pipeline(gpu, &module, "bark_fs", None, true),
+                leaf: pipeline(gpu, &module, "leaf_fs", None, true),
+            }
+        });
+        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
+        if shared.shadow.is_some() {
+            graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
+        }
+        graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: false, bind: None }));
         TreesBroadleaf { shared }
     }
 
@@ -438,6 +479,10 @@ impl TreesBroadleaf {
     /// blocks). On (default): at a fixed frame after they start, for reproducible runs.
     pub fn set_deterministic(&self, on: bool) {
         self.shared.state.borrow_mut().deterministic = on;
+    }
+
+    pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
+        self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
     }
 
     pub fn stats(&self) -> TreeStats {
@@ -541,7 +586,7 @@ impl TreesBroadleaf {
                 1.0
             };
             let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
-            if planes.iter().any(|pl| pl.truncate().dot(ecef) + pl.w < -r) {
+            if (self.shared.shadow.is_none() || centre.length_squared() > 380.0 * 380.0) && planes.iter().any(|pl| pl.truncate().dot(ecef) + pl.w < -r) {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -572,7 +617,7 @@ impl TreesBroadleaf {
         for index in 0..st.canopy.len() {
             let patch = &st.canopy[index];
             let pos = patch.center - f.camera_ecef;
-            if pos.length() > 3200.0 + patch.radius || planes.iter().any(|pl| pl.truncate().dot(pos) + pl.w < -patch.radius) {
+            if pos.length() > 3200.0 + patch.radius || (self.shared.shadow.is_none() || pos.length() > 380.0 + patch.radius) && planes.iter().any(|pl| pl.truncate().dot(pos) + pl.w < -patch.radius) {
                 continue;
             }
             let start = all.len() as u32;
@@ -606,10 +651,15 @@ impl TreesBroadleaf {
             misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
+        if let Some(shadow) = &self.shared.shadow {
+            let view_proj = sun_matrix(f.camera_ecef, f.sun_dir).as_mat4().to_cols_array_2d();
+            gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&FrameU { view_proj, ..u }));
+        }
     }
 }
 
 struct TreePass {
+    shadow: bool,
     shared: Rc<Shared>,
     bind: Option<(wgpu::BindGroup, wgpu::BindGroup)>,
 }
@@ -619,8 +669,12 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Co
 impl Pass for TreePass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: PASS_NAME,
-            kind: PassKind::Raster(RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            name: if self.shadow { "trees_broadleaf.sun" } else { PASS_NAME },
+            kind: PassKind::Raster(if self.shadow {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: Some(0.0) }) }
+            } else {
+                RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
+            }),
             reads: &[],
             writes: &[],
             max_dispatches: 4096,
@@ -629,19 +683,25 @@ impl Pass for TreePass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
+        let (bark, leaf, frame) = if self.shadow {
+            let sun = sh.shadow.as_ref().unwrap();
+            (&sun.bark, &sun.leaf, &sun.frame)
+        } else {
+            (&sh.bark_pipe, &sh.leaf_pipe, &sh.frame)
+        };
         if self.bind.is_none() {
             let mk = |p: &wgpu::RenderPipeline| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some(PASS_NAME),
                     layout: &p.get_bind_group_layout(0),
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: sh.frame.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 1, resource: sh.archs.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 2, resource: sh.specs.as_entire_binding() },
                     ],
                 })
             };
-            self.bind = Some((mk(&sh.bark_pipe), mk(&sh.leaf_pipe)));
+            self.bind = Some((mk(bark), mk(leaf)));
         }
         let st = sh.state.borrow();
         let (bb, lb) = self.bind.as_ref().unwrap();
@@ -656,10 +716,10 @@ impl Pass for TreePass {
             }
             if cur != Some(d.bark) {
                 if d.bark {
-                    e.set_pipeline(&sh.bark_pipe);
+                    e.set_pipeline(bark);
                     e.set_bind_group(0, bb, &[]);
                 } else {
-                    e.set_pipeline(&sh.leaf_pipe);
+                    e.set_pipeline(leaf);
                     e.set_bind_group(0, lb, &[]);
                 }
                 cur = Some(d.bark);

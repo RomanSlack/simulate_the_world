@@ -1437,6 +1437,7 @@ impl Engine {
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
             sun_h_info: [glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f32],
+            tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));

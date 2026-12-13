@@ -156,6 +156,7 @@ pub struct ResolveParams {
     /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
     /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
     pub sun_h: [[f32; 4]; SUN_H_N],
+    pub tree_sun: [[f32; 4]; 4],
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -279,6 +280,9 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     }
     if trees {
         v.push(stw_trees_broadleaf::SURFACE);
+        if std::env::var_os("STW_TREE_SUN").is_some() {
+            v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
+        }
     }
     if grass {
         v.push(stw_grass::GRASS_SURFACE);
@@ -370,6 +374,9 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
+                    wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
+                    ) },
                     wgpu::BindGroupEntry { binding: 28, resource: wgpu::BindingResource::Sampler(&self.substrate_sampler) },
                 ],
             });

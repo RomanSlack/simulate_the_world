@@ -35,6 +35,7 @@ struct ResolveParams
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
+    float4x4 tree_sun;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -101,6 +102,27 @@ float3 shading_normal(int2 px, float3 n_face)
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
+[[vk::binding(29, 0)]] Texture2D<float> tree_depth;
+
+float tree_visibility(float3 p)
+{
+    if (rp.tree_sun[3][3] == 0.0) return 1.0;
+    float3 q = mul(rp.tree_sun, float4(p, 1.0)).xyz;
+    float edge = max(abs(q.x), abs(q.y));
+    if (edge >= .998 || q.z <= 0.0 || q.z >= 1.0) return 1.0;
+    float2 uv = (q.xy * float2(.5, -.5) + .5) * 2048.0 - .5;
+    int2 base = int2(floor(uv));
+    float2 t = frac(uv);
+    float shadow = 0.0;
+    [unroll] for (int y = 0; y <= 1; ++y)
+    [unroll] for (int x = 0; x <= 1; ++x)
+    {
+        float z = tree_depth.Load(int3(base + int2(x,y), 0));
+        shadow += (x == 0 ? 1.0 - t.x : t.x) * (y == 0 ? 1.0 - t.y : t.y)
+                * smoothstep(.00035, .0009, z - q.z);
+    }
+    return 1.0 - shadow * (1.0 - smoothstep(.84, .998, edge));
+}
 
 float4 slope_material(float3 pos, float footprint)
 {
@@ -227,6 +249,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
+    float sunlight = saturate(sun_vis.Load(int3(px, 0))) * tree_visibility(p);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -234,7 +257,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float4 tr = trees_surface.Load(int3(px, 0));
         if (tr.a >= 1.0)
         {
-            float v = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+            float v = rp.scale.w > 0.5 ? sunlight : 1.0;
             return float4(tr.rgb * (1.0 - (tr.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
         }
     }
@@ -363,7 +386,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.scale.w > 2.5) // --sky-vis-debug: light.sky_vis visibility as a grey 0.3 albedo
         return float4(0.3 * sky_vis.Load(int3(px, 0)).z * rp.scale.rgb, 1.0);
     if (rp.scale.w > 1.5) // --sun-vis-debug: the term as a grey 0.3 albedo
-        return float4(0.3 * saturate(sun_vis.Load(int3(px, 0))) * rp.scale.rgb, 1.0);
+        return float4(0.3 * sunlight * rp.scale.rgb, 1.0);
     float4 mm = rp.micro.x > 0.5 ? micro_material.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, -1.0);
     float3 mat_n = float3(0.0, 0.0, 0.0);
     float3 mat_ratio;
@@ -418,7 +441,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         {
             ratio *= mat_ratio;
         }
-        float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
+        float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
         float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         if (rp.substrate.w > 0.0)
         {
@@ -468,7 +491,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float ndl = max(dot(n, rp.sun.xyz), 0.0);
         float3 s = rp.sun_w.rgb * ndl;
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-        float3 v = saturate(sun_vis.Load(int3(px, 0))) * sun_height_k(p);
+        float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
         float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + k * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
@@ -476,7 +499,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     if (gb.r > 0.0)
     {
-        float vb = rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+        float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
         f = lerp(f, float3(1.0, 1.0, 1.0) * (1.0 - share * (1.0 - vb)), saturate(gb.r));
     }
@@ -515,7 +538,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 up = normalize(p + rp.camera.xyz);
             float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
-            float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
+            float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
             float3 skf = sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
