@@ -171,3 +171,21 @@ fn gpu_density_matches_cpu_reference() {
         }
     }
 }
+
+// Uniform wind in the standard synthetic snapshot gives zero shear. Isolate
+// the upper layer so thick cumulus cannot mask an ice-density mismatch.
+#[test]
+fn sheared_ice_matches_cpu_reference() {
+    let mut snap = Snapshot::synthetic();
+    for layer in &mut snap.layers[..2] {
+        layer.water_path_g_m2.fill(0.0);
+    }
+    snap.layers[2].wind_u.fill(21.0);
+    snap.layers[2].wind_v.fill(-4.0);
+    let (peak, error, _, clouds) = run(&snap, "ice-only shear", 20_000.0, true);
+    if peak == 0.0 && clouds == 0 {
+        return; // GPU skipped
+    }
+    assert!(clouds > n_points() / 100);
+    assert!(error <= 0.01 * peak, "{error} > 1% of {peak}");
+}

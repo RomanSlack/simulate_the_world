@@ -298,9 +298,9 @@ pub fn density_at(
         }
         let mut cu = 0.0;
         if wcu > 0.0 {
+            let lower = &col.layers[1];
+            let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
             let shift = if l == 2 {
-                let lower = &col.layers[1];
-                let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
                 let span = (c.top_m - c.base_m).min(2000.0);
                 let z = ((h - c.base_m) / span).clamp(0.0, 1.0) - 0.5;
                 let travel = shear * (3000.0 * z);
@@ -316,7 +316,21 @@ pub fn density_at(
             if ex > -0.25 {
                 let (b, bc) = noise.billow_split(l, (pos - d - shift).to_array(), footprint_m);
                 cu = if l == 2 {
-                    sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)
+                    let sigma = sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau);
+                    // The same advected strand runs through the depth of the sheared lens.
+                    let strength = c.ice_fraction * crate::noise::octave_weight(400.0, footprint_m);
+                    if sigma > 0.0 && strength > 0.0 {
+                        let axis = shear / (16.0 + shear.length_squared()).sqrt();
+                        let field = noise.billow_octave(l, 2);
+                        let center = pos - d - dir * (h - c.base_m - 0.5 * (c.top_m - c.base_m).min(2000.0));
+                        let trace = (-2..=2).map(|i| {
+                            let q = center + axis * (i as f64 * 260.0);
+                            noise.sample(field.channel, field.apply(q.to_array()))
+                        }).sum::<f64>();
+                        sigma * (1.0 + 0.85 * strength * axis.length_squared() * trace.tanh())
+                    } else {
+                        sigma
+                    }
                 } else {
                     cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq)
                 };
