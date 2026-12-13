@@ -295,3 +295,13 @@ warm frames, 8-bit gray went from 85.7 to 190.8 for the eye and
 27.9 to 46.6 on a camera. A tripod needs longer meter settling.
 Trial 03 uses 320 frames, scene white balance and --shutter-max 12.
 The cloudy ridge uses the fallback 2012-06-25T18 snapshot.
+
+### 2026-12-13. Finite aperture ground inspection
+
+ADR 0060 proposes an optional depth read via CameraOptics::with_depth.
+The launcher enables Auto depth for the winter walk. All sharp retains
+the previously available lens path. With the same low view in 101 and 102,
+the upper patch lost 29 percent of fine contrast, the centre lost 9 percent.
+These are image statistics, not a lens calibration. The original five
+software Vulkan observer tests passed with Mesa on the desktop after
+the L40S image had no fallback adapter. The new path ran live on L40S.

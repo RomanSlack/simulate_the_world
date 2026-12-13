@@ -173,3 +173,11 @@ Use projected width perpendicular to the stem when preserving subpixel
 coverage. Grove 85 at 4.73 s shows fewer gaps along diagonal heads than
 82. Both pass the panel test. This is a visual comparison, with no
 separate temporal aliasing score yet.
+
+### 2026-12-13. Winter inspection
+
+Grove 103 resolves the sunny and shaded sides of wide culms, with stem
+coordinates for weathering and nodes, plus approximate reflected light
+from adjacent snow. The near-field resolve checks eight visible samples
+for contact. Thin stalks still use integrated cylinder shading. Remaining
+problems include straight silhouettes and clean cuts at the surface.

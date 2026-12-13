@@ -21,3 +21,8 @@
 {"date":"2026-12-13","commit":"7cbbd004","trial":"launcher-01","hypothesis":"Defer window mapping and isolate the launcher from blocking preload","scores":{"app_tests":38,"desktop_clips":2,"frames":[38,34],"drops":[0,0]},"verdict":"review, Xvfb pod crashed before startup, real X11 window passed. No startup speed claim."}
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "ffeacbf5", "run": "grove-95", "result": "Shared advected modes, slower hopping grains, panel peak 81, zero flagged frames", "verdict": "keep"}
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "ffeacbf5", "run": "grove-97", "result": "Turn with dual shadow transition and gusts, zero dropped captures", "verdict": "keep"}
+{"date": "2026-12-13", "task": "weather-0004", "commit": "0372a423", "run": "grove-99", "result": "0.30 m crouch returned to 1.70, 900 frames. Missed the tuft, retained bare patch as control", "verdict": "control"}
+{"date": "2026-12-13", "task": "weather-0004", "commit": "f7dfdfee", "run": "grove-104", "result": "Exclusive L40S warm wall p99 16.001 ms, GPU 9.311 ms, 76.4 fps", "verdict": "timing"}
+{"date": "2026-12-13", "task": "weather-0004", "commit": "1ca8a99e", "run": "grove-105", "result": "Low backlight, 32 degree lens with direction-independent drift lighting", "verdict": "control"}
+{"date": "2026-12-13", "task": "weather-0004", "commit": "1ca8a99e", "run": "grove-106", "result": "Forward scatter for the beam, separate grain and plume lobes", "verdict": "keep for review"}
+{"date":"2026-12-13","task":"weather-0004","commit":"1ca8a99e","run":"grove-107","result":"L40S unpaced tuft walk 76.52 fps warm, wall p99 16.001 ms, GPU p99 9.274 ms, no frames above 33.33 ms","verdict":"timing"}

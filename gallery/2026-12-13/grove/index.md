@@ -27,3 +27,12 @@ Start with 97 for the sunset walk. Compare 91 and 96 at 2.07 and
 3.33 seconds for the mountain shadow test. Use 95 for a lower walk
 through the grass with the new gusts, before the final shadow handoff.
 The panel from 77 is absent from this replay. See terrain-0044.
+
+### Winter observer
+
+Watch grove 103 for a continuous valley walk, crouch and turn, then
+106 for the low backlit view. Compare 99 and 100 over bare snow,
+101 and 102 for the aperture, 105 and 106 for windborne crystals.
+Footage comes from the live app. Check sheets are evaluation only.
+The launcher offers Auto depth and All sharp. Hold C to inspect the
+snow on foot. See weather-0004.

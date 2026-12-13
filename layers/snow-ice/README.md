@@ -165,3 +165,11 @@ by octave size. Multiply by 256 lattice units per metre to convert
 to physical slope. Grove 88 uses gain 1.0, replacing the front's 2.1
 compensation. The slope change applies to all relief-enabled snow.
 Verify other events before promotion. Relief remains a shading effect.
+
+### 2026-12-13. Close snow response
+
+ADR 0060. In the 30 cm bare patch, grove 99 to 100, centre high-pass
+standard deviation increased from 0.722 to 2.106 gray levels while mean
+luma went from 118.90 to 119.28. Three filtered bands and a broad direct
+term. Grove 103 adds a 1.95 mm band near the observer. The smallest
+band cannot substitute for actual individual crystal geometry.

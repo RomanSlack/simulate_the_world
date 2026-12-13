@@ -300,3 +300,29 @@
 - grove/grove-96.mp4 | Live apps/stw. Static ridge. Blend incoming height and horizon shadows together.
 - grove/grove-97.mp4 | Live apps/stw. Valley sunset, paired shadow transitions and blowing snow following the moving wind field.
 - grove/grove-97-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-97.
+- grove/grove-99.mp4 | Live apps/stw. Control. 30 seconds from the Wasatch to a 30 cm observer and back toward sunset.
+- grove/grove-99-preview.jpg | Evaluation only. Live pod preview of grove-99.
+- grove/grove-99-check.jpg | Evaluation only. Six samples of the observer walk, grove-99.
+- grove/grove-100.mp4 | Live apps/stw. Lighting trial with three filtered snow bands and a broad forward scattering term. Same observer path as 99.
+- grove/grove-100-check.jpg | Evaluation only. Six samples of the observer walk, grove-100.
+- grove/grove-101-focus.jpg | Evaluation only. Live frame at 14 s from grove-101.
+- grove/grove-102-focus.jpg | Evaluation only. Live frame at 14 s from grove-102.
+- grove/grove-101.mp4 | Live apps/stw. Adjusted approach to grass. Control with pinhole focus.
+- grove/grove-101-check.jpg | Evaluation only. Six samples of the observer walk, grove-101.
+- grove/grove-102.mp4 | Live apps/stw. Matched walk. Finite aperture camera tracking the snow near the centre of view.
+- grove/grove-102-check.jpg | Evaluation only. Six samples of the observer walk, grove-102.
+- grove/grove-103-focus.jpg | Evaluation only. Live frame at 14 s from grove-103.
+- grove/grove-103.mp4 | Live apps/stw. Snow bounce on straw, resolved stem lighting, contact occlusion and fine grain, tracking lens.
+- grove/grove-103-check.jpg | Evaluation only. Six samples of the observer walk, grove-103.
+- grove/grove-105-focus.jpg | Evaluation only. Live frame at 4 s from grove-105.
+- grove/launcher-03-360.png | Native launcher settings with focus choice and low backlight, offscreen at 360 px.
+- grove/launcher-03-390.png | Native launcher settings with focus choice and low backlight, offscreen at 390 px.
+- grove/launcher-03-430.png | Native launcher settings with focus choice and low backlight, offscreen at 430 px.
+- grove/launcher-03-768.png | Native launcher settings with focus choice and low backlight, offscreen at 768 px.
+- grove/launcher-03-1024.png | Native launcher settings with focus choice and low backlight, offscreen at 1024 px.
+- grove/launcher-03-1280.png | Native launcher settings with focus choice and low backlight, offscreen at 1280 px.
+- grove/grove-106-focus.jpg | Evaluation only. Live frame at 4 s from grove-106.
+- grove/grove-105.mp4 | Live apps/stw. Backlight control at 42 cm, low view facing the west hills.
+- grove/grove-105-check.jpg | Evaluation only. Six samples of the observer walk, grove-105.
+- grove/grove-106.mp4 | Live apps/stw. Windborne snow with directional solar scattering, same camera as 105.
+- grove/grove-106-check.jpg | Evaluation only. Six samples of the observer walk, grove-106.

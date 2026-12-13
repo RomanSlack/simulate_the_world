@@ -167,3 +167,29 @@ python3 layers/weather/front/check_ridge.py out/contact/ridge.mp4
 The panel check counts thick dark patches in a fixed snow band. The ridge
 check counts grayscale changes greater than eight in a 700 by 75 pixel
 patch after the first second. Both are shot-specific regression checks.
+
+### Winter observer benchmark, 2026-12-13
+
+Hold C on foot to approach the snow. Release to stand. Select Low backlight
+and Tele 32° for the backlit drifting grains. Auto depth uses the local
+ground plane, with limitations described in ADR 0060. The All sharp option
+keeps the same scene and disables lens defocus. Windborne powder uses a
+broader angular scattering profile than the low grains.
+
+For the 30 s valley inspection use tuft.txt. For bare ground use observer.txt
+instead. Use a separate output folder for each run. The 9 s backlight.txt
+path needs STW_FRONT_VIEW=backlight and STW_FRONT_FOV=32 and is for visual
+review only. The camera output is an evaluation view with the balanced
+look applied. Reference images remain outside the engine.
+
+```sh
+mkdir -p out/observer
+STW_FOCUS=1 STW_RECORD_CRF=17 tools/gpu-lock --shared layers/weather/front/play --headless --size 1920x1080 --record-width 1920 --record-fps 30 --pace 30 --input-script layers/weather/front/tuft.txt --stats out/observer/stats.jsonl --record out/observer/forest.mp4
+python3 layers/weather/front/check_observer.py out/observer
+```
+
+The checker expects OpenCV and NumPy. It fails on incomplete cadence,
+50 ms stalls, incorrect observer height or terrain overflow. During the
+hold at 14 s it measures high-pass contrast of the 24-frame mean and RMS
+frame changes in three 640 by 200 crops. These proxies include motion,
+compression and lighting. Compare identical paths and encoding settings.

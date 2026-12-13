@@ -3,7 +3,7 @@ id: weather-0004
 layer: weather
 title: Winter observer from valley to snow
 owner: Codex
-status: claimed
+status: review
 branch: weather/0004-winter-observer
 claimed_at: 2026-12-13T13:41:55-07:00
 depends: [terrain-0044]

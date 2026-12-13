@@ -39,3 +39,5 @@
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "018ac8d1", "run": "grove-88", "result": "Convert noise derivative to metres. Panel peak 90, zero flagged frames", "verdict": "keep"}
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "018ac8d1", "run": "grove-89", "result": "Turn with corrected slopes and standard amplitude", "verdict": "keep"}
 {"date": "2026-12-13", "task": "terrain-0044", "commit": "018ac8d1", "run": "grove-90", "result": "L40S warm wall p99 16.997 ms, GPU 9.655 ms, zero warm stalls", "verdict": "timing"}
+{"date": "2026-12-13", "task": "weather-0004", "commit": "3abf2616", "run": "grove-100", "result": "Three filtered snow bands. Centre contrast SD 0.722 to 2.106, frame change RMS 0.346 to 0.284, top change 0.648 to 0.768", "verdict": "keep for review"}
+{"date": "2026-12-13", "task": "weather-0004", "commit": "f7dfdfee", "run": "grove-103", "result": "1.95 mm grain with contact. Bottom patch detail SD 0.853 to 1.999, change 0.211 to 0.220", "verdict": "keep for review"}
