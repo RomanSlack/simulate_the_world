@@ -1484,6 +1484,10 @@ impl Engine {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
         let tt = Instant::now();
+        let plant_snow = crate::plant_snow::state(
+            self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees())),
+            self.world_t,
+        );
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
@@ -1495,10 +1499,7 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    snow_load: self.snow.as_ref().map_or(0.0, |s| {
-                        let q = s.field.sample(lat.to_degrees(), lon.to_degrees());
-                        if q.depth_m > 0.0 { q.age_days.map_or(0.0, |a| (1.0 - a / stw_snow_ice::INTERCEPT_DAYS).clamp(0.0, 1.0)) } else { 0.0 }
-                    }),
+                    snow_load: plant_snow[0],
                 },
             );
             rp.roots = t.root_contacts();
