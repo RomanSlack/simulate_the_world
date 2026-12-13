@@ -341,3 +341,28 @@ Flight 55 vs 50 on 83 intermediate Axiom frames reduced detail gap from 1.551 to
 `--path olympus-orbit` is a 58 s continuous WGS84 descent from 11,800 km range and a 381 degree circuit ending 398 m from the target. In a headless recording, `--utc 2012-06-25T08:00 --time-lapse 2012-06-26T00:15,24` advances the world clock from night to late afternoon local time in 24 path seconds and eases it to a stop. The explicit weather snapshot drifts at playback speed. This is a lighting study. It does not replay 16 hours of weather.
 
 `--orbit-ev 14.55` holds the camera exposure above 3,000 km and smoothly hands it back to metering between 3,000 and 1,000 km. This avoids the meter blowing out the sunlit part of Earth against black space. Leave off `--exif` when using this flag.
+
+Replay of `gallery/live/olympus-orbit-v14.mp4` on the L40S. Set `STW_CANOPY_TILES` to the directory with the Olympus study's measured lidar tiles (including 433_4501) first.
+
+```sh
+STW_CLOUDS_SETTINGS=thick=1,sun=3,far=56,vbase=0.38,diffk=0.18 \
+STW_SHADOW=slices=4 STW_STAND_CROWNS=0 STW_OLYMPUS_BLOCKS=1 STW_COARSE_TALUS=1 STW_ROCK_FLAT=1 STW_RECORD_CRF=24 \
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" --path olympus-orbit --trees --forest \
+  --clouds --clouds-profile valley-view --clouds-snapshot era5-2012-06-25T21 --materials analytic \
+  --micro --rock --near-shadows --sky-vis --target-px 2.5 --taa on --aod 0.05 --response dorf \
+  --look cinematic --wb d65 --orbit-ev 14.55 --no-vignetting --utc 2012-06-25T08:00 \
+  --time-lapse 2012-06-26T00:15,24 --headless --no-hud --once --size 1920x1080 \
+  --step 2 --record-fps 50 --record /tmp/olympus-orbit.mp4 --stats /tmp/olympus-orbit.jsonl
+```
+
+Use `--step 1` and `STW_SHADOW=slices=8` for the same 80 ms atlas refresh at 100 Hz. The timing run omits recording and holds the exclusive GPU lock. The 5,801-frame L40S v14 run returned 9.912 ms p99 frame, 8.330 ms p99 GPU and 112.87 ms peak frame. Busy samples had median clock 94% of maximum. Treat as diagnostic until full-clock reference hardware tests.
+
+The v19 patch additionally estimates diffuse light arriving below the camera's sky probe. It integrates Rayleigh and aerosol single scatter over the missing column down to terrain and applies the cloud march's slab transmission to the vertical overlap with each measured layer. One column at nadir lights all visible terrain. The decoded cloud snapshot stays resident on CPU (about 129 MB). Long oblique views and multiple cloud decks still need regional probes.
+
+v21 projects sunlight through the opacity-weighted cloud height each frame between map updates, and v22 anchors the atlas locally. The same full L40S timing run at v22 returned frame 6.395 ms median, 11.759 ms p99 and 112.464 ms maximum. GPU p99 was 8.313 ms. The frame p99 regressed from 9.912 ms in v14. 69 frames exceeded 10 ms (v14 had 58), including 68 before arrival at 24 s. Of 418 clock samples, 342 were above 25% utilization with median clock 94.6% of peak. This remains an experiment above the 10 ms frame target.
+
+### Combined wall and orbit (valley-view-0014)
+
+Trial 61 combines orbit v22, the measured six-tile substrate, persistent mineral joints and the optional `--look wide`. It uses the cinematic midtone settings but extends the highlight shoulder to 5.5 stops with strength 0.72. Leave the look off for Axiom measurements.
+
+In 1080p50 playback at 42 s, the test crop x 180..1740, y 100..960 has 0.02% luma above 245 and 0.27% below 20. Trial 57 had 10.54% and 0.29%. A one-stop meter correction (59) had 0.15% and 11.13%, losing detail on shaded faces. The comparisons include changes to the sky and wall. All 2,901 frames of 61 had zero missing near draws and zero guard violations. Minimum adjacent draw retention from 24 s was 99.31%. This recording does not measure real-time cost.
