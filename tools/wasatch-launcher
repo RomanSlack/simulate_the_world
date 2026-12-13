@@ -95,11 +95,18 @@ class Launcher(Gtk.ApplicationWindow):
         self.note = label("Click inside the world to look around. Esc releases the mouse.", "note")
         content.add(self.note)
         self.start = button("Launch world", self.primary, "launch")
-        self.clip = button("Record clip", lambda: self.send("record"), "record")
-        content.add(row(self.start, self.clip))
-        self.view = button("Switch to flight", lambda: self.send("view"))
+        self.clip = button("Record", lambda: self.send("record"), "record")
+        self.plane = button("Start in sky", lambda: self.send("plane") if self.live else self.primary(plane=True), "sky")
+        content.add(row(self.start, self.plane))
+        self.view = button("Free camera", lambda: self.send("view"))
         self.hud = button("Show HUD", lambda: self.send("hud"))
-        content.add(row(self.view, self.hud))
+        content.add(row(self.view, self.hud, self.clip))
+        self.moment = choice(["Jump to...", "Sunrise", "Noon", "Golden hour", "Sunset", "Civil twilight", "Nautical twilight", "Night"])
+        self.weather = choice(["Forecast", "Clear", "Broken clouds", "Snow", "Rain"])
+        self.moment.connect("changed", self.set_time)
+        self.weather_handler = self.weather.connect("changed", lambda w: self.send(f"weather {w.get_active()}"))
+        content.add(row(label("Time of day", "note"), label("Weather", "note")))
+        content.add(row(self.moment, self.weather))
         self.options = Gtk.Expander(label="Launch settings")
         settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, margin_top=7)
         self.options.add(settings)
@@ -124,7 +131,7 @@ class Launcher(Gtk.ApplicationWindow):
         settings.add(self.auto)
         settings.add(self.show_hud)
         content.add(self.options)
-        content.add(label("WASD  Move   Ctrl  Walk   C  Crouch\nF   Fly / walk     H   HUD     F9   Record", "keys"))
+        content.add(label("X  Plane   F  Walk / free camera   H  HUD\nA/D  Bank   W/S  Climb / dive   E/Q  Speed\nY  Weather   1-7  Time   F9  Record", "keys"))
         content.add(row(button("Open clips", lambda: self.open_path(VIDEOS)),
                         button("Session log", lambda: self.open_path(self.path if self.log else STATE))))
         self.connect("delete-event", self.close_requested)
@@ -143,10 +150,18 @@ class Launcher(Gtk.ApplicationWindow):
     def controls(self):
         active = self.live and not self.stopping
         self.options.set_sensitive(not self.proc)
+        self.plane.set_sensitive(active or not self.proc)
+        self.moment.set_sensitive(active)
+        self.weather.set_sensitive(active)
+        if not self.proc:
+            self.plane.set_label("Start in sky")
+            self.view.set_label("Free camera")
+            self.hud.set_label("Show HUD")
+            self.weather.set_active(0)
         self.view.set_sensitive(active)
         self.hud.set_sensitive(active)
         self.clip.set_sensitive(active and self.can_record)
-        self.clip.set_label("Stop recording" if self.recording else "Record clip")
+        self.clip.set_label("Stop clip" if self.recording else "Record")
         self.clip.set_name("recording" if self.recording else "record")
         self.start.set_label("Stop world" if self.live else "Cancel" if self.proc else "Retry" if self.error else "Launch world")
         self.start.set_sensitive(not self.stopping)
@@ -160,7 +175,12 @@ class Launcher(Gtk.ApplicationWindow):
             except OSError:
                 self.note.set_text("The engine connection closed. Check the session log.")
 
-    def primary(self):
+    def set_time(self, combo):
+        if combo.get_active() > 0:
+            self.send(f"time {combo.get_active() - 1}")
+            combo.set_active(0)
+
+    def primary(self, plane=False):
         if self.stopping:
             self.terminate(signal.SIGKILL)
             return
@@ -201,8 +221,12 @@ class Launcher(Gtk.ApplicationWindow):
                 self.clips.mkdir(parents=True)
                 env["STW_CLIP_DIR"] = str(self.clips)
             args = ["tools/gpu-lock", "--shared", "layers/weather/front/play", "--size", "1920x1080",
-                    "--window", self.size.get_active_text().replace("×", "x"),
+                    "--observer", "auto", "--window", self.size.get_active_text().replace("×", "x"),
                     "--record-fps", self.fps.get_active_text().split()[0]]
+            if plane:
+                args.append("--plane")
+                if self.lens.get_active() == 0:
+                    env["STW_FRONT_FOV"] = "68"
             with self.path.open("a") as output:
                 self.proc = subprocess.Popen(args, cwd=ROOT, env=env, start_new_session=True,
                                              stdin=subprocess.PIPE, text=True, stdout=output, stderr=output)
@@ -227,8 +251,12 @@ class Launcher(Gtk.ApplicationWindow):
     def event(self, line):
         if line.startswith("stw: view "):
             _, _, mode, hud = line.split()
-            self.view.set_label("Switch to flight" if mode == "walk" else "Switch to walk")
+            self.view.set_label("Free camera" if mode == "walk" else "Walk")
+            self.plane.set_label("Hover" if mode == "plane" else "Fly plane")
             self.hud.set_label("Hide HUD" if hud == "true" else "Show HUD")
+        elif line.startswith("stw: weather "):
+            with self.weather.handler_block(self.weather_handler):
+                self.weather.set_active(int(line.split()[-1]))
         elif line.startswith("stw: clip "):
             self.recording = line == "stw: clip started"
             if self.recording:

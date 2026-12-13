@@ -45,6 +45,8 @@ fn key(name: &str) -> Option<KeyCode> {
         "q" => KeyCode::KeyQ,
         "e" => KeyCode::KeyE,
         "c" => KeyCode::KeyC,
+        "x" => KeyCode::KeyX,
+        "y" => KeyCode::KeyY,
         "f" => KeyCode::KeyF,
         "v" => KeyCode::KeyV,
         "space" => KeyCode::Space,

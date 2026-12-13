@@ -421,3 +421,8 @@
 - [sky-08-last.jpg](sky/sky-08-last.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
 - [sky-08-rim.jpg](sky/sky-08-rim.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
 - [sky-08-slope.jpg](sky/sky-08-slope.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [flight-13.mp4](sky/flight-13.mp4) Live apps/stw. Plane launch above Salt Lake Valley, right and left banks, clearing front and golden hour. One dropped capture.
+- [flight-14.mp4](sky/flight-14.mp4) Live apps/stw. Diagnostic. Ground switch, snow, rain, night and dawn. Poor exposure and seasonal reload stall, superseded below.
+- [Launcher QA](sky/flight-qa1.jpg) GTK offscreen controls at 360, 390, 430, 768, 1024 and 1280 px. Simulated session events.
+- [flight-16.mp4](sky/flight-16.mp4) Live apps/stw. Diagnostic. No seasonal reload or recording drops. Night still needs a second meter reading after the sky updates.
+- [flight-17.mp4](sky/flight-17.mp4) Live apps/stw. Live controls. Land, switch to snow and rain, jump to night then sunrise, return to forecast and climb back into flight. 1080p, zero dropped captures.

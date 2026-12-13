@@ -12,7 +12,7 @@ struct Flurry
     float4 band[3];
     float4 amplitude;
     float4 transport;
-    float4 sun, direct;
+    float4 sun, direct; // sun.w is precipitation depth in metres
     float4 bed[2];
     float4 particle_sources[65];
     float4 source[1000];
@@ -250,13 +250,14 @@ float4 fs_snowfall(Falling i) : SV_Target0
     {
         float2 xy = i.uv * (.5*sf.screen.xy/sf.screen.w);
         float path = min(10000.0,dist*sqrt(1.0+dot(xy,xy)));
+        float3 ray = normalize(sf.vp[3].xyz + xy.x * normalize(sf.vp[0].xyz) + xy.y * normalize(sf.vp[1].xyz));
+        path = min(path, sf.sun.w / max(.01, dot(ray, sf.up.xyz)));
         float density = 1.0;
         float gust = smoothstep(1.8,10.0,length(float2(sf.east.w,sf.north.w)));
         if (gust > 0.0)
         {
             // Analytic path average of the wind-advected field. Each
             // harmonic falls toward its mean over long view distances.
-            float3 ray = normalize(sf.vp[3].xyz + xy.x * normalize(sf.vp[0].xyz) + xy.y * normalize(sf.vp[1].xyz));
             [unroll] for (int m=0;m<3;++m)
             {
                 float4 wave = sf.band[m];
@@ -266,7 +267,12 @@ float4 fs_snowfall(Falling i) : SV_Target0
             }
         }
         float mist = 1.0-exp(-path*sf.habit.w*density);
-        return float4(sf.light.rgb*.32, mist);
+        // Low sunlight is filtered by the precipitation before reaching
+        // the scatterers. Diffuse skylight still illuminates the column.
+        float beam = exp(-.5 * sf.sun.w * sf.habit.w / max(.05, dot(sf.up.xyz, sf.sun.xyz)));
+        float3 ambient = max(0., sf.light.rgb - sf.direct.rgb);
+        float phase = .6 + 1.2 * pow(saturate(dot(ray, sf.sun.xyz)), 4.);
+        return float4((ambient + sf.direct.rgb * beam * phase) * .32, mist);
     }
     if (i.profile.x < 0.)
     {

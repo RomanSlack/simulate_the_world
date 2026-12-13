@@ -216,3 +216,5 @@ For contact regression use the valley preset with
 128 (filtered), 131 (tread), 135 (pressure variation, capture drops).
 The 1080p tuft walk on L40S measured 0.0273 ms p99 for the new pass in
 138. The whole scene measured 9.348 ms GPU p99 vs 9.277 before in 124.
+
+2026-12-13, proposed ADR 0065. `SnowField::path_for_instant` exposes the existing nearest dated field selection without raster I/O. The Wasatch clock now reuses 20130201T1500 across the sunset to sunrise jump. The redundant 2.98 s rebuild in flight 14 disappeared in flights 16 and 17.

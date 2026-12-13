@@ -530,3 +530,23 @@ There is no particle history buffer or respawn queue. Keep the swept bounds
 in `src/snowfall.rs` conservative when changing the flight parameters.
 The current trajectories approximate local slope and have no obstacle
 collision or deposition feedback. Dust and spray have no emitters yet.
+
+### Plane and live controls (valley-view-0020, 2026-12-13)
+
+In the Wasatch launcher, **Start in sky** starts 1200 m above the terrain at 85 m/s. For a direct start run `STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The camera cruises automatically. This is assisted sightseeing flight with bank-driven turns, independent gaze and a 35 m terrain floor. It does not model stalls, collisions with buildings or a cockpit.
+
+| Control | Effect |
+|---|---|
+| X | Enter plane mode or stop in a hovering free camera. Launches below 100 m rise to 1200 m. |
+| A/D, W/S or arrows | Bank left/right, climb/dive. Release to level. |
+| E/Q or wheel | Set speed from 25 to 240 m/s. |
+| Click and move mouse, Space | Look around, recenter. Esc releases the pointer for launcher controls. |
+| F | Land at walking height, or switch from walking to free camera. |
+| Y | Cycle forecast, clear, broken clouds, snow, rain. |
+| 1 through 7 | Sunrise, noon, golden hour, sunset, civil twilight, nautical twilight, night. |
+| T/G, Shift+T/G, R | Forward/back 30 minutes, 5 minutes with Shift, cycle clock rate. |
+| H, F9 | HUD, record clip in launcher sessions. |
+
+The live weather control changes cloud cover and airborne precipitation on the Wasatch preset. It uses existing cloud and snowfall passes. Ground snowpack and wind still follow the dated simulation. Returning to Forecast releases the overrides. Launcher stdin commands are `plane`, `time 0` through `time 6`, and `weather 0` through `weather 4` in the order above.
+
+Flight 18, 6 s unpaced headless Wasatch cruise at 1920x1080 on the L40S, exclusive GPU, no desktop. Mean 59.76 fps, wall p99 33.00 ms, 2 of 358 frames over 33.33 ms. Warm GPU p99 8.48 ms at 2520 MHz. This does not clear the reference Dive gate. Flight 17 exercises the controls and exposure in the gallery.

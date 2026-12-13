@@ -24,3 +24,6 @@ progressbar progress { background: #b6e3d8; border: none; }
 progressbar trough { background: #304045; border: none; }
 expander, checkbutton { color: #e8efef; font-size: 14px; }
 expander title { padding: 6px 0; }
+#sky { background: #b7d6f5; color: #102437; font-weight: bold; }
+#sky:hover { background: #d4e9ff; }
+#sky:disabled { background: #263234; color: #829294; }

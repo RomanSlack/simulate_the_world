@@ -3,7 +3,7 @@ id: valley-view-0020
 layer: valley-view
 title: Airborne launch and live environment controls
 owner: codex
-status: claimed
+status: review
 branch: valley-view/0020-plane-controls
 claimed_at: 2026-12-13
 metric: flight/clearance_m

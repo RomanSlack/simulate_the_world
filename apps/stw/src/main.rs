@@ -71,6 +71,7 @@ use surface::TerrainSurface;
 struct Args {
     path: String,
     fly: bool,
+    plane: bool,
     once: bool,
     step: u64,
     frames: Option<(u64, u64)>,
@@ -250,6 +251,7 @@ fn parse_args() -> Args {
     Args {
         path: val("--path").unwrap_or_else(|| "dive-orbit-to-valley-wgs84".into()),
         fly: has("--fly"),
+        plane: has("--plane"),
         once: has("--once") || headless,
         step: val("--step").map_or(1, |s| s.parse().unwrap()),
         frames: val("--frames").map(|s| {
@@ -341,7 +343,7 @@ fn parse_args() -> Args {
         shots: val("--shots").map_or(Vec::new(), |s| s.split(',').map(|x| x.parse().unwrap()).collect()),
         shots_dir: val("--shots-dir").map_or_else(|| PathBuf::from("out/stw/shots"), PathBuf::from),
         warm: val("--warm").map_or(24, |s| s.parse().unwrap()),
-        stand: val("--stand").map(|s| {
+        stand: val("--stand").or_else(|| has("--plane").then(|| "40.676,-111.84182,105,-10".into())).map(|s| {
             let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().expect("--stand LAT,LON,HEADING[,PITCH]")).collect();
             assert!(v.len() == 3 || v.len() == 4, "--stand LAT,LON,HEADING[,PITCH]");
             (v[0], v[1], v[2], v.get(3).copied().unwrap_or(-1.0))
@@ -477,7 +479,7 @@ struct Run {
 }
 
 /// One-line key help for the clock (ADR 0039), printed at startup and in the HUD.
-const KEY_HELP: &str = "TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
+const KEY_HELP: &str = "X PLANE  Y WEATHER  TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
@@ -558,14 +560,18 @@ impl SeasonPreload {
 }
 
 /// Which built data a world instant selects (ADR 0039 decision 2): the albedo composite,
-/// the lake month, the snow field's half day and the cloud snapshot. Equal keys mean the
+/// the lake month, the selected snow field and the cloud snapshot. Equal keys mean the
 /// loaded data is already right; time of day alone never changes it (except the hourly
 /// cloud snapshots where they are built).
 fn season_key(args: &Args, w: clock::Utc) -> String {
     let doy = day_of_year(w.0, w.1, w.2);
     let albedo = stw_terrain::albedo::AlbedoStore::dir_for_day(doy).map_or("default".into(), |(_, n, _)| n.to_string());
     let lakes = if std::env::args().any(|a| a == "--no-lakes") { 0 } else { w.1 };
-    let snow = if args.snow { format!("{}-{:02}-{:02}/{}", w.0, w.1, w.2, w.3 / 12) } else { "off".into() };
+    let snow = if args.snow {
+        stw_snow_ice::SnowField::path_for_instant((w.0, w.1, w.2, w.3, w.4), engine::SNOW_FIELD_MAX_MINUTES)
+            .map(|(p, _)| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "missing".into())
+    } else { "off".into() };
     let clouds = if args.clouds { clouds_snapshot_for(args, w).unwrap_or_else(|| "default".into()) } else { "off".into() };
     format!("albedo {albedo}  lakes m{lakes:02}  snow {snow}  clouds {clouds}")
 }
@@ -756,15 +762,23 @@ impl Run {
         let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {
-            Some(st) => stand_path(st, args.eye_m, args.fov_deg.unwrap_or(40.0), &surface),
+            Some(mut st) => {
+                let mut eye = args.eye_m;
+                if args.plane {
+                    eye = eye.max(1200.);
+                    st.3 = -10.;
+                }
+                stand_path(st, eye, args.fov_deg.unwrap_or(40.0), &surface)
+            }
             None => load_path(&args.path, &args.planet),
         };
         let (first, end) = args.frames.unwrap_or((0, path.frame_count()));
         let mut ctl = Controller::new(path, first, end, args.step, !args.once);
         ctl.realtime = args.live() && !args.frame_locked;
         ctl.sens = args.sens;
-        if args.fly || (args.stand.is_some() && args.live()) {
+        if args.plane || args.fly || (args.stand.is_some() && args.live()) {
             enter_stand(&mut ctl, args.stand.is_some().then_some(args.eye_m), args.fov_deg, &surface);
+            if args.plane { ctl.toggle_plane(&surface); }
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
         }
@@ -846,7 +860,7 @@ impl Run {
         // standing in the new light, so the eye starts adapted to it.
         let jump = (self.clock.t - clock::to_seconds(self.engine.utc)).abs() > 600.0 + self.clock.rate * wall_dt;
         if jump {
-            self.engine.exposure.eye_reset = true;
+            self.engine.reset_light_history();
         }
         let u = self.clock.utc();
         let last = self.engine.utc;
@@ -887,6 +901,7 @@ impl Run {
                 match Run::build_engine(gpu, &self.args, at, self.target_format, Some(pre)) {
                     Ok((mut engine, terrain)) => {
                         engine.set_utc(self.clock.utc()).ok();
+                        engine.weather = self.engine.weather;
                         self.engine = engine;
                         self.engine.overlay_on.set(overlay);
                         self.surface = TerrainSurface(terrain);
@@ -1133,14 +1148,18 @@ impl Run {
             Mode::Fly => {
                 let esc = if self.esc_at.is_some_and(|t| t.elapsed().as_secs_f64() < 2.0) { "   ESC AGAIN TO QUIT" } else { "" };
                 let look = if self.captured { "MOUSE LOOK (ESC FREES)" } else { "CLICK TO LOOK" };
-                match self.ctl.walk {
-                    Some(_) => format!(
+                match (self.ctl.walk, self.ctl.body.plane) {
+                    (Some(_), _) => format!(
                         "WALK {:.1} M/S  WASD  SHIFT SPRINT {:.1}  CTRL WALK {:.1}  SPACE JUMP  F FLY  {look}{esc}",
                         self.ctl.body.vel.length(),
                         camera::SPRINT_M_S,
                         camera::WALK_M_S
                     ),
-                    None => format!(
+                    (None, Some(p)) => format!(
+                        "PLANE {:.0} M/S SET {:.0}  A/D BANK  W/S CLIMB/DIVE  E/Q OR WHEEL SPEED  SPACE CENTER  X HOVER  F LAND",
+                        p.speed, p.throttle
+                    ),
+                    (None, None) => format!(
                         "FLY {} (SET {}{})  WASD  SPACE/E UP  C/Q DOWN  WHEEL SPEED  SHIFT X5  CTRL X0.2  B HEIGHT-SPEED  F WALK  {look}{esc}",
                         fmt_speed(self.ctl.body.vel.length()),
                         fmt_speed(self.ctl.fly_speed),
@@ -1182,7 +1201,7 @@ impl Run {
             ),
         );
         h.line(Tone::Grey, &format!("DATA {}{}", self.season.to_uppercase(), if self.season_pending.is_some() || self.season_job.is_some() { "  (LOADING NEW SEASON)" } else { "" }));
-        h.line(Tone::Grey, KEY_HELP);
+        h.line(Tone::Grey, &format!("WEATHER {}  {KEY_HELP}", engine::WEATHER[self.engine.weather.preset]));
         let yn = |b: bool| if b { "YES" } else { "NO" };
         h.line(
             Tone::White,
@@ -1371,11 +1390,22 @@ impl Run {
             }
             // A standpoint has no path to play back (Tab used to freeze the view there).
             KeyCode::Tab if self.args.stand.is_none() => self.ctl.toggle_mode(),
-            KeyCode::KeyV | KeyCode::KeyF => {
-                self.ctl.walk = match self.ctl.walk {
-                    Some(_) => None,
-                    // an aerial standpoint (scene eye over 10 m) lands at standing height
-                    None => Some(if self.args.eye_m <= 10.0 { self.args.eye_m } else { camera::EYE_M }),
+            KeyCode::KeyX => {
+                self.ctl.toggle_plane(&self.surface);
+                self.engine.taa_reset = true;
+            }
+            KeyCode::KeyY => {
+                let w = &mut self.engine.weather;
+                w.preset = (w.preset + 1) % engine::WEATHER.len();
+                eprintln!("stw: weather {}", w.preset);
+            }
+            KeyCode::KeyV | KeyCode::KeyF if fly => {
+                if self.ctl.walk.is_some() {
+                    self.ctl.walk = None;
+                } else {
+                    let eye = if self.args.eye_m <= 10.0 { self.args.eye_m } else { camera::EYE_M };
+                    self.ctl.land(&self.surface, eye);
+                    self.engine.taa_reset = true;
                 }
             }
             KeyCode::KeyB => self.ctl.fly_auto = !self.ctl.fly_auto,
@@ -1469,7 +1499,7 @@ impl Windowed {
     }
 
     fn report_view(&self) {
-        let view = if self.run.ctl.walk.is_some() { "walk" } else { "fly" };
+        let view = if self.run.ctl.body.plane.is_some() { "plane" } else if self.run.ctl.walk.is_some() { "walk" } else { "fly" };
         eprintln!("stw: view {view} {}", self.run.engine.overlay_on.get());
     }
 
@@ -1577,6 +1607,9 @@ impl ApplicationHandler for App {
                 s.surface.surface.configure(&s.gpu.device, &s.surface.config);
             }
             WindowEvent::KeyboardInput { event, .. } if !scripted => {
+                if event.repeat && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyF | KeyCode::KeyV)) {
+                    return;
+                }
                 if s.commands.is_some() && event.physical_key == PhysicalKey::Code(KeyCode::F9) {
                     if event.state == ElementState::Pressed && !event.repeat {
                         s.toggle_clip();
@@ -1621,6 +1654,18 @@ impl ApplicationHandler for App {
                         }
                         "record" => s.toggle_clip(),
                         "hud" => { s.run.key(KeyCode::KeyH, true); }
+                        "plane" => { s.run.key(KeyCode::KeyX, true); }
+                        cmd if cmd.starts_with("weather ") => {
+                            if let Ok(i) = cmd[8..].parse::<usize>() && i < engine::WEATHER.len() {
+                                s.run.engine.weather.preset = i;
+                            }
+                        }
+                        cmd if cmd.starts_with("time ") => {
+                            let keys = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7];
+                            if let Ok(i) = cmd[5..].parse::<usize>() && let Some(&key) = keys.get(i) {
+                                s.run.clock_key(key, false);
+                            }
+                        }
                         "view" => { s.run.key(KeyCode::KeyF, true); }
                         _ => continue,
                     }

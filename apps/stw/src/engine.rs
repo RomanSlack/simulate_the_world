@@ -443,7 +443,7 @@ impl Exposure {
                 m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
             } else { m };
         }
-        let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
+        let a = if self.eye_reset && hist.is_some() { 1.0 } else { 1.0 - (-dt_s.max(0.0) / self.tau_s).exp() };
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
         self.settings = self.fixed.unwrap_or_else(|| self.program.settings_for(self.log_l.exp()));
         if self.eye_reset && hist.is_some() {
@@ -584,7 +584,41 @@ pub struct FrameInfo {
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
 pub type DrawnKey = (u8, u8, u32, u32);
 
+pub const WEATHER: [&str; 5] = ["Forecast", "Clear", "Broken clouds", "Snow", "Rain"];
+
+#[derive(Clone, Copy, Default)]
+pub struct LiveWeather {
+    pub preset: usize,
+    // Forecast weight, deck override, snowfall and rain in mm/h.
+    mix: Option<[f32; 4]>,
+}
+
+impl LiveWeather {
+    fn advance(&mut self, dt: f64) -> [f32; 4] {
+        let forecast = [1., 0., 0., 0.];
+        let target = match self.preset {
+            1 => [0., 0., 0., 0.],
+            2 => [0., 0.52, 0., 0.],
+            3 => [0., 1., 0.55, 0.],
+            4 => [0., 1., 0., 2.5],
+            _ => forecast,
+        };
+        if self.preset == 0 && self.mix.is_none() {
+            return forecast;
+        }
+        let mut mix = self.mix.unwrap_or(forecast);
+        let alpha = 1. - (-dt / 0.65).exp() as f32;
+        for (x, goal) in mix.iter_mut().zip(target) {
+            *x += (goal - *x) * alpha;
+            if (*x - goal).abs() < 0.001 { *x = goal; }
+        }
+        self.mix = (mix != forecast).then_some(mix);
+        mix
+    }
+}
+
 pub struct Engine {
+    pub weather: LiveWeather,
     blocks: Option<crate::blocks::Blocks>,
     ground_grain: bool,
     forest_floor: bool,
@@ -697,6 +731,7 @@ pub struct Engine {
     taa: Option<wgpu::Buffer>,
     taa_prev: Option<(glam::DMat4, DVec3)>,
     pub taa_reset: bool,
+    meter_after: Option<u64>,
     /// `app.taa` weights: current frame at rest, at speed; clip sigma; speed (px/frame) of
     /// full weight. `STW_TAA=a,a_fast,gamma,speed` overrides (research knob).
     taa_tune: [f32; 4],
@@ -1175,6 +1210,7 @@ impl Engine {
             walk_contact: false,
             snow,
             storm,
+            weather: LiveWeather::default(),
             materials,
             geology,
             rock_debug: 0,
@@ -1209,6 +1245,7 @@ impl Engine {
             taa,
             taa_prev: None,
             taa_reset: true,
+            meter_after: None,
             ref_spp: 0,
             last_view: (DVec3::ZERO, glam::DMat4::IDENTITY, DVec3::ZERO),
             taa_tune: std::env::var("STW_TAA").map_or([0.1, 0.4, 1.0, 24.0], |s| {
@@ -1294,6 +1331,12 @@ impl Engine {
         Some(v)
     }
 
+    /// Reject delayed meter samples from before a time jump.
+    pub fn reset_light_history(&mut self) {
+        self.meter_after = Some(self.frame);
+        self.taa_reset = true;
+    }
+
     /// Renders one frame for camera `cs` into `target` (view, width, height).
     /// `dt_s` is the simulated time since the previous frame (exposure adaptation).
     pub fn render(&mut self, gpu: &GpuContext, cs: &CameraState, dt_s: f64, hud: &TextGrid, target: (wgpu::TextureView, u32, u32)) -> Result<FrameInfo, String> {
@@ -1335,7 +1378,17 @@ impl Engine {
         info.height_m = h;
         info.ground_m = h - cs.d_raw_m;
         let tq = Instant::now();
-        let hist = self.optics.poll_histogram(gpu).map(|(_, v)| v);
+        let hist = self.optics.poll_histogram(gpu)
+            .filter(|(frame, _)| self.meter_after.is_none_or(|first| *frame >= first))
+            .map(|(_, v)| v);
+        // The atmosphere and pre-exposed HDR buffers need several frames to
+        // settle after a jump between daylight and starlight.
+        if let Some(first) = self.meter_after && hist.is_some() {
+            self.exposure.eye_reset = true;
+            if self.frame >= first + 8 {
+                self.meter_after = None;
+            }
+        }
         self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
@@ -1366,9 +1419,13 @@ impl Engine {
         let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
         let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
         let mut column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
-        if let (Some(storm), Some(state), Some(col)) = (&self.storm, &self.clouds, &mut column) {
-            if storm.modulate_clouds {
-                let deck = event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction);
+        let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
+        let adjusting = self.weather.preset != 0 || self.weather.mix.is_some();
+        let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
+        if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
+            if timed_deck || adjusting {
+                let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
+                let deck = forecast * base + coverage;
                 let mut st = state.lock().unwrap();
                 // A static density cache cannot follow changing coverage.
                 st.settings.clip.enabled = false;
@@ -1392,7 +1449,6 @@ impl Engine {
         let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
         // The sliced shadow atlas spans several forecast hours during
         // accelerated forcing. Use the current column for the surface beam.
-        let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
         let fade = if timed_deck {
             let transmission = self.clouds.as_ref().zip(column.as_ref()).map_or(1., |(state,col)| {
                 crate::snowfall::sun_beam(col, &state.lock().unwrap().params, info.ground_m, sun.dot(up))
@@ -1592,7 +1648,7 @@ impl Engine {
             }
         }
         if let Some(snowfall) = &self.snowfall {
-            let weather = match event {
+            let mut weather = match event {
                 Some((q, _)) => crate::snowfall::Weather {
                     rate_mm_h: q.rate_mm_h * storm_weight,
                     rain_mm_h: q.rain_mm_h * storm_weight,
@@ -1604,6 +1660,11 @@ impl Engine {
                 },
                 None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
             };
+            if adjusting {
+                weather.rate_mm_h = forecast * weather.rate_mm_h + snow;
+                weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
+                weather.temp_c += (5. - weather.temp_c) * rain / 2.5 + (-5. - weather.temp_c) * snow / 0.55;
+            }
             // Airborne crystals see the cloudy sky plus only the beam
             // surviving the layers above the camera, not the clear Sun.
             let beam = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
@@ -1615,9 +1676,16 @@ impl Engine {
                 };
                 crate::snowfall::sun_beam(&incident, &st.params, h, sun.dot(up))
             }) };
+            // Approximate the depth of falling precipitation below the first
+            // active cloud. Within the cloud, keep a short local scattering path.
+            let depth = column.as_ref().and_then(|col| col.layers.iter()
+                .filter(|l| l.cover > 0.05 && l.top_m > h)
+                .map(|l| (l.base_m - h).max(150.) as f32)
+                .reduce(f32::min)).unwrap_or(900.);
             let direct = std::array::from_fn(|i| k[i] * sw[i] * 0.32 * beam);
             let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
             let sources = crate::snowfall::Sources {
+                depth,
                 terrain: &self.terrain,
                 lakes: self.lakes.as_ref().map(|l| l.region.as_ref()),
                 month: self.utc.1,
@@ -1799,7 +1867,7 @@ impl Engine {
             // ADR 0039: with the world clock running faster than real time the clouds drift
             // at the clock's rate; paused or real time they keep drifting in real time.
             self.cloud_time_s += dt_s * self.clock_rate.max(1.0);
-            let reset = self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
+            let reset = self.taa_reset || self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
             self.cloud_last_pos = Some(cam.pos);
             let mut st = c.lock().unwrap();
             st.frame = CloudFrameInput {
@@ -2127,5 +2195,22 @@ mod tests {
             let lit = TERRAIN_ALBEDO_MAX * (l.sun_intensity as f64 * tint + sky as f64);
             assert!(lit <= 0.95, "{lit}");
         }
+    }
+}
+
+#[cfg(test)]
+mod live_weather_tests {
+    use super::*;
+
+    #[test]
+    fn switch_mid_transition_then_restore_forecast() {
+        let mut w = LiveWeather { preset: 3, ..Default::default() };
+        let snow = w.advance(0.5)[2];
+        w.preset = 4;
+        let blend = w.advance(0.1);
+        assert!(blend[2] > 0. && blend[2] < snow && blend[3] > 0.);
+        w.preset = 0;
+        for _ in 0..240 { w.advance(1. / 30.); }
+        assert!(w.mix.is_none());
     }
 }
