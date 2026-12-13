@@ -318,13 +318,13 @@ pub fn density_at(
                 cu = if l == 2 {
                     let sigma = sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau);
                     // The same advected strand runs through the depth of the sheared lens.
-                    let strength = c.ice_fraction * crate::noise::octave_weight(400.0, footprint_m);
+                    let strength = c.ice_fraction * crate::noise::octave_weight(200.0, footprint_m);
                     if sigma > 0.0 && strength > 0.0 {
                         let axis = shear / (16.0 + shear.length_squared()).sqrt();
-                        let field = noise.billow_octave(l, 2);
+                        let field = noise.billow_octave(l, 3);
                         let center = pos - d - dir * (h - c.base_m - 0.5 * (c.top_m - c.base_m).min(2000.0));
                         let trace = (-2..=2).map(|i| {
-                            let q = center + axis * (i as f64 * 260.0);
+                            let q = center + axis * (i as f64 * 124.0);
                             noise.sample(field.channel, field.apply(q.to_array()))
                         }).sum::<f64>();
                         sigma * (1.0 + 0.85 * strength * axis.length_squared() * trace.tanh())

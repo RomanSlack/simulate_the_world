@@ -346,16 +346,16 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
             cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
                          : cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
             // Filter the upper layer along shear, fading to the original mean at coarse footprints.
-            float strength = L.icef * cl_weight(400.0, fp);
+            float strength = L.icef * cl_weight(200.0, fp);
             if (l == 2u && cu > 0.0 && strength > 0.0)
             {
                 float3 axis = L.shear * rsqrt(16.0 + dot(L.shear, L.shear));
-                uint field = CL_OCT + (21u + l * 8u + 2u) * CL_OCT_WORDS;
+                uint field = CL_OCT + (21u + l * 8u + 3u) * CL_OCT_WORDS;
                 float3 center = o - L.d - normalize(cl_pf3(0u) + o) * (h - L.z0 - 0.5 * min(L.z1 - L.z0, 2000.0));
                 float strand = 0.0;
                 [ForceUnroll]
                 for (int i = -2; i <= 2; i++)
-                    strand += cl_octave_raw(field, center + axis * (float(i) * 260.0));
+                    strand += cl_octave_raw(field, center + axis * (float(i) * 124.0));
                 cu *= 1.0 + 0.85 * strength * dot(axis, axis) * tanh(strand);
             }
         }
