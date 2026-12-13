@@ -1,0 +1,19 @@
+format = "stw.path/1"
+name = "cataract"
+planet = "wgs84"
+description = "Surveyed western Blanche outlet arc"
+
+[[segment]]
+kind = "fly"
+name = "channel"
+key = [
+  { t = 0.000, position = [40.60388905, -111.70005247, 2630.83], heading_deg = 119.67, pitch_deg = -28.87, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 1.000, position = [40.60388009, -111.70005133, 2630.63], heading_deg = 114.92, pitch_deg = -29.31, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 2.000, position = [40.60387113, -111.70005020, 2630.33], heading_deg = 109.65, pitch_deg = -29.14, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 3.000, position = [40.60385321, -111.70004793, 2630.08], heading_deg = 97.67, pitch_deg = -29.74, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 4.000, position = [40.60383528, -111.70004567, 2629.83], heading_deg = 84.41, pitch_deg = -29.14, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 5.000, position = [40.60381736, -111.70004341, 2629.63], heading_deg = 71.15, pitch_deg = -27.46, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 6.000, position = [40.60379944, -111.70004114, 2629.43], heading_deg = 59.18, pitch_deg = -24.78, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 7.000, position = [40.60378151, -111.70003888, 2629.23], heading_deg = 49.15, pitch_deg = -21.68, roll_deg = 0.0, fov_y_deg = 54.00 },
+  { t = 8.000, position = [40.60377255, -111.70003774, 2629.03], heading_deg = 44.90, pitch_deg = -19.66, roll_deg = 0.0, fov_y_deg = 54.00 },
+]

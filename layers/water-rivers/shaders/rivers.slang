@@ -15,8 +15,8 @@
 //     to Dufficy, Eaton and Moore 2024), advected;
 //   - the bed seen through the water: the terrain already in color.hdr, attenuated by
 //     (1 - Fresnel) x transmittance (green band) through blending; a = coverage x (1 - that).
-// Every amplitude comes from the slope budget of river_at and the sources in
-// docs/research/creek-surface-optics.md (water-rivers-0010); UNVERIFIED parts are marked.
+// Initial calibration in docs/research/creek-surface-optics.md. Changes to
+// the transfer, transport and wakes are in docs/research/running-water-0012.md.
 
 import water_surface;
 #define ATMOSPHERE_SET 1
@@ -108,14 +108,13 @@ float3 gnoise(float2 x, uint s, int wrap_x = -1)
 //     jitter of the toe (spacing between regular and random, Erikson and Turowski 2026);
 //   - a dense roller below each toe, Gaussian over Lr = 4.7 H (roller length 4.7 (y2 - y1),
 //     Hassanpour et al. 2017), plus a lip rising over the last 0.4 m above it; a partial tail
-//     decaying over the jump length 6 y2 with y2 = depth + H (USBR); streaks 1.2 m along by
-//     0.2 m across covering that local fraction, advected by a two-phase flow map (2 s); step
-//     bands wobble across the channel and their cores are patchy; half strength at the banks;
+//     decaying over 6 (depth + H) / 1.65. The 0012 trial caps H by depth and
+//     advects packets by integrated travel time. Patchy bands weaken at banks.
 //   - intensity from the energy dissipation rate g S U: 1 - exp(-(eD - onset) / 0.4); riffles
 //     at half strength (UNVERIFIED), dune-ripple beds none;
 //   - prefiltered (ADR 0010): streaks fade to their mean below 2 px per streak width, the
 //     profile to its period mean below 2 px per roller length.
-// Calibrated (tools/aeration_calib.py, bit-exact noise twin) on Dufficy, Eaton and Moore 2024's
+// Original 0010 baseline (tools/aeration_calib.py) on Dufficy, Eaton and Moore 2024's
 // fully aerated reach fractions 0.07 to 0.43 (reach means 0.13 to 0.33) and the reference photo
 // bench/references/heldout/creek/bcc_hurley_2008-07.jpg (dense white 20 to 25%): Big Cottonwood
 // at the canyon mouth (eD 0.79) is 0.25 white (a > 0.7), mean a 0.27, reach albedo 0.17; a
@@ -192,8 +191,8 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
     p += (1.0 - p) * agitation;
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
-    // soft foam over a three-octave streak noise (0.94 x 0.45, 0.27 x 0.14 and 0.08 x 0.045 m, along
-    // x across), each octave faded below 2 px and the sum normalised; the transfer keeps the
+    // soft foam over three octaves (0.5 x 0.45, 0.125 x 0.14 and 0.0625 x 0.045,
+    // seconds x metres), faded below 2 px across and normalized. Transfer keeps the
     // mean at p (ww_soft_th), and past the coarse octave's footprint the result is p itself.
     // The x axis is travel time. Each octave fits an integer number
     // of periods in the 2048 s clock, including both noise endpoints.

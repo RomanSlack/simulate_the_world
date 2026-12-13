@@ -1,5 +1,5 @@
-//! `water.rivers` (water-rivers-0004): river pixels over `color.hdr`, one full-screen raster
-//! draw right after water-lakes' `water.surface` and before `atmosphere.composite`
+//! `water.rivers` (water-rivers-0004): river pixels over `color.hdr`, a full-screen raster
+//! draw and optional instanced ballistic sheets right after water-lakes' `water.surface` and before `atmosphere.composite`
 //! (shaders/rivers.slang). Reads `vis.depth`, `light.sun_vis` and the atmosphere consumer set.
 //! Temporary own pass: the same `river_at` module and set-2 buffers ([`RiverBuffers`]) are
 //! what `water.surface` will bind when the river branch moves into it (ADR 0033 review notes).

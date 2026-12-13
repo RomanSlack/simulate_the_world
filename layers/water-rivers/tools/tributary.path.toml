@@ -1,0 +1,16 @@
+format = "stw.path/1"
+name = "tributary"
+planet = "wgs84"
+description = "Over a small surveyed 1.7 m stream"
+
+[[segment]]
+kind = "fly"
+name = "channel"
+key = [
+  { t = 0.000, position = [40.61738761, -111.68235191, 2436.96], heading_deg = 99.02, pitch_deg = -23.68, roll_deg = 0.0, fov_y_deg = 52.00 },
+  { t = 1.000, position = [40.61738733, -111.68234704, 2436.88], heading_deg = 99.48, pitch_deg = -24.80, roll_deg = 0.0, fov_y_deg = 52.00 },
+  { t = 2.000, position = [40.61738679, -111.68234230, 2436.81], heading_deg = 99.61, pitch_deg = -26.22, roll_deg = 0.0, fov_y_deg = 52.00 },
+  { t = 3.000, position = [40.61738591, -111.68233770, 2436.69], heading_deg = 99.10, pitch_deg = -27.24, roll_deg = 0.0, fov_y_deg = 52.00 },
+  { t = 4.000, position = [40.61738569, -111.68233345, 2436.63], heading_deg = 99.72, pitch_deg = -29.04, roll_deg = 0.0, fov_y_deg = 52.00 },
+  { t = 5.000, position = [40.61738566, -111.68233034, 2436.59], heading_deg = 100.56, pitch_deg = -30.61, roll_deg = 0.0, fov_y_deg = 52.00 },
+]

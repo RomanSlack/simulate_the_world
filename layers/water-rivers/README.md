@@ -116,6 +116,8 @@ Guarantees: (1) the water surface never rises downstream along a reach chain; (2
 | `rivers.surface_monotone` (physics): water surface rises downstream | every reach chain, CPU | 0 violations | Within chains: **0 rising steps** (v2 lidar chains, 63,012 steps; baked product, 151,199 steps; 32 segments rise up to 1.7 cm in ellipsoidal height, which is the geoid slope under a level orthometric surface). Junctions: 62 of 2,011 left as breaks where holding continuity would lift a tributary more than 2 m (Bingham pit and other priority-flood fills; 2 in the owner-view canyons, 2.1 and 2.2 m) |
 | `rivers.coverage_consistency` (consistency contract): rendered water area of a reach from 10 km (line) vs 300 m (ribbon), same footprint | `bench/scenes/rivers/lod-pair-jordan`, `lod-pair-bcc` | <= 2% area, <= 0.5 8-bit levels luma step (ADR 0010) | not measured |
 | `rivers.standing_wave_lambda` (physics): dominant wavelength of the stationary surface pattern vs 2 pi v^2 / g, and no stationary pattern where v < 0.23 m/s | CPU field statistics | within 10% | not measured |
+| `rivers.temporal_coherence` (0012) | Fixed 1080p rapid, drop, glide clips, 50 Hz | Reduce peak D2 / median | 1.289/3.133/1.712 to 1.107/1.226/1.268. Mean D2 increased in whitewater. See [motion checks](../../docs/research/running-water-0012.md). |
+| `water.rivers` prototype p99 (0012) | L40S at 1080p, 248 measured frames per view, trial 18 | <= 0.15 ms | 0.2220/0.1116/0.1145 ms rapid/drop/glide. Rapid misses slice. Reference GPU untested. |
 | `pass.water` rivers share, GPU ms p99 | `bench/scenes/rivers/bcc-bank` (new), `valley-flyover` | <= 0.15 ms (+0.05 geometry) | **0.129 ms p99, 0.126 p50** (`water.rivers`, temporary own pass, full screen, L40S, 1080p, exclusive lock, SM clock >= 90% of peak in 81% of samples), bank of Big Cottonwood Creek, `tools/river_shots.sh` |
 | `rivers.coverage_cpu_gpu` (consistency): GPU `river_coverage` vs CPU `Rivers::coverage_plane`, 16,272 points across 2,256 segments | `rivers-probe` | <= 1e-3 | max 8.2e-5 at 8 m footprints, 3.9e-4 at 2 m, **1.3e-3 at 0.5 m** (9 of 4,068 points over 1e-3: f32 camera-relative positions 3 km out move an edge by about 0.2 mm, and coverage moves 2 per metre at 0.5 m); depth 1.9e-4 m, surface 3.8e-4 m |
 | `rivers.far_lines` (consistency): owner view, creek pixels in the coverage debug (continuity of sub-pixel creeks) | `tools/far_shots.sh` | continuous lines, no dashes | **1,069 px** with the elliptic footprint (0009), was 219 with the isotropic one; visually continuous except where terrain hides the channel |
@@ -137,6 +139,22 @@ Realism (from M3, after the human validation study): photo-matched views of Big 
 4. `rivers.centerline_err_m` p90: needs an independent thalweg reference (flow accumulation on the check survey, or surveyed points) before more tuning.
 6. The Jordan reaches the lake-level flats as several flood-order paths that each carry the full flow; the bake keeps one mouth per (body, discharge) cluster within 1 km (21 dropped). The delta itself needs real distributaries (0007).
 5. Do rivers get ribbon clusters through `terrain`'s cluster machinery (a second height provider, as ocean Open question 2 asks) or their own simple ribbon meshes? Proposal: own ribbon meshes per page at M2 (a few thousand triangles), revisit if water-lakes gets the height-provider hook.
+
+## Moving water prototype (water-rivers-0012)
+
+The v2 bake stays unchanged. The renderer packs section travel time into
+spare bits of the bed code at upload. The cell lists gain an 8 row and
+8 column mask prefix per occupied cell. Consumers must build set 2 via
+`RiverBuffers::new`. The visual surface integrates foam travel over reach
+changes, scales rollers by depth, varies sediment optics by regime and
+adds refracted submerged gravel. `RiversGpu::new_with_stones` accepts the
+optional stone material mask. `set_obstacles` refreshes the wake map from
+the matching absolute ECEF centres and long radii. On near steep steps
+the same raster pass draws a second set of instanced ballistic sheets and
+spray. `STW_RIVERS_DEBUG=3` highlights the detached sheets.
+
+See [references, coefficients, camera paths and limits](../../docs/research/running-water-0012.md).
+The older calibration table below describes the baseline.
 
 ## Live pass (water-rivers-0004, temporary)
 
@@ -176,3 +194,10 @@ Known gaps seen live: grass grows in the channel and hides the creek from the ba
   - Soft translucent foam (exp transfer whose thresholds keep the mean), albedo 0.25 to 0.5 by cover, and a prefiltered albedo weight (near/far within 2%).
   - Lace on the middle and fine octaves; where they are under 2 px it is replaced by its density, modulated by the coarse octave. Drawing it on the coarse octave reads as contour lines (runs 5 to 7).
   - L40S: water.rivers 0.196 ms p99, grazing creek d2 2.287.
+
+- 2026-12-12, water-rivers-0012. Tested 10 release cases and 24,408
+  GPU probe points, unchanged probe aggregates including the inherited
+  0.001304 maximum error. Live gallery clips flow-24-drop, flow-20-rapid
+  and flow-21-tributary. Near-mask optimization improved the three p99
+  comparisons against the v2 baseline. The rapid remains over budget.
+  Quick bench determinism passed, clock check invalid. Retain as prototype.

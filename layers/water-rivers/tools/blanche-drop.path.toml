@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "brink"
+planet = "wgs84"
+description = "Live upstream pass toward a surveyed break"
+
+[[segment]]
+kind = "fly"
+name = "channel"
+key = [
+  { t = 0.000, position = [40.60387198, -111.70003845, 2630.13], heading_deg = 112.53, pitch_deg = -30.65, roll_deg = 0.0, fov_y_deg = 62.00 },
+  { t = 1.000, position = [40.60385493, -111.70002441, 2629.48], heading_deg = 101.55, pitch_deg = -32.84, roll_deg = 0.0, fov_y_deg = 62.00 },
+  { t = 2.000, position = [40.60383786, -111.70001039, 2629.03], heading_deg = 84.41, pitch_deg = -35.62, roll_deg = 0.0, fov_y_deg = 62.00 },
+  { t = 3.000, position = [40.60381994, -111.70000813, 2628.83], heading_deg = 64.39, pitch_deg = -32.57, roll_deg = 0.0, fov_y_deg = 62.00 },
+  { t = 4.000, position = [40.60380159, -111.70001175, 2629.03], heading_deg = 50.67, pitch_deg = -28.63, roll_deg = 0.0, fov_y_deg = 62.00 },
+  { t = 5.000, position = [40.60378996, -111.70001623, 2629.43], heading_deg = 45.43, pitch_deg = -27.43, roll_deg = 0.0, fov_y_deg = 62.00 },
+  { t = 6.000, position = [40.60378238, -111.70002715, 2630.23], heading_deg = 45.71, pitch_deg = -28.14, roll_deg = 0.0, fov_y_deg = 62.00 },
+]
