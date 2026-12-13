@@ -63,16 +63,20 @@ void reconstruct_main(uint3 id: SV_DispatchThreadID)
         {
             for (int dx = -1; dx <= 1; dx++)
             {
-                float4 c = r_far.Load(int3(clamp(px + int2(dx, dy), int2(0, 0), lim), 0));
-                if (c.a >= 0.0)
+                int3 tap = int3(clamp(px + int2(dx, dy), int2(0, 0), lim), 0);
+                // A terrain-clipped march is not evidence of clear sky. Keep it out
+                // of both the history clamp and the sparse fill above a skyline.
+                bool visible = aux.z < CL_NONE || r_aux.Load(tap).z >= CL_NONE;
+                float4 c = r_far.Load(tap);
+                if (visible && c.a >= 0.0)
                 {
                     mn = min(mn, c);
                     mx = max(mx, c);
                     sum += c;
                     cnt += 1.0;
                 }
-                float dq = r_fdepth.Load(int3(clamp(px + int2(dx, dy), int2(0, 0), lim), 0));
-                if (dq < CL_NONE)
+                float dq = r_fdepth.Load(tap);
+                if (visible && dq < CL_NONE)
                 {
                     dsum += dq;
                     dcnt += 1.0;

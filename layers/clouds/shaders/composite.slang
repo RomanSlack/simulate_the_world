@@ -66,6 +66,25 @@ float4 composite_fs(VsOut i) : SV_Target
             best_v = v;
         }
     }
+    // A narrow sky gap can have all four marches clipped by their 2x2
+    // terrain blocks. Recover the nearest unoccluded sample on the next ring.
+    if (t_px >= CL_NONE && best < 1.0)
+    {
+        float nearest = 8.0;
+        for (int y = -1; y <= 2; y++)
+        for (int x = -1; x <= 2; x++)
+        {
+            int2 q = clamp(b + int2(x, y), int2(0, 0), msz - 1);
+            float2 delta = float2(q) - hp;
+            float d2 = dot(delta, delta);
+            if (d2 < nearest && c_aux.Load(int3(q, 0)).z >= CL_NONE)
+            {
+                nearest = d2;
+                best_v = c_radiance.Load(int3(q, 0));
+            }
+        }
+        return best_v;
+    }
     float4 c = wsum > 1e-3 ? sum / wsum : best_v;
     return float4(c.rgb, clamp(c.a, 0.0, 1.0));
 }
