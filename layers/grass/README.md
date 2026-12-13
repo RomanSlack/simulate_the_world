@@ -136,3 +136,14 @@ fallen wood when STW_FOREST_FLOOR=1. These use bucket 1 at all near
 distances, with their own widths. Reusing the grass leaf count correction
 made broad leaves several times too wide. See the [floor trial](../ground-litter/README.md)
 for the cameras, L40S costs and remaining limits.
+
+### 2026-12-13. Meadow and bank handoff
+
+ADR 0056 prototype. The old 90 m placement radius extended past the
+256-square terrain grid on this slope. Filter blade coverage from 22 to
+54 m and compensate with projected residual cover. Anchor soil variation
+and wind to the integer lattice. STW_GRASS_AA=0 restores the opaque
+diagnostic path. See trees-broadleaf/tools/shore_score.py. The June
+altitude response is a regional proxy for delayed curing. Validate it
+against other biomes before using it for other seasons.
+[Lake Blanche bank reference](https://www.parkcityhikes.com/post/lake-blanche).

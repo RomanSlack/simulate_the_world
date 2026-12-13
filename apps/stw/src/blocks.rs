@@ -108,7 +108,10 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                             sink = (0.06 + 0.23 * u(17)) * diameter * support;
                         }
                     }
-                    (apron, std::f64::consts::PI * u(4), 0.35 + 0.54 * u(9))
+                    // Coherent bedding across outcrop fragments. Small scree rolls freely.
+                    let slab = (diameter / 0.95).min(1.);
+                    let angle = joint * slab + u(4) * (1. - 0.86 * slab);
+                    (apron, std::f64::consts::PI * angle, 0.30 + 0.41 * u(9))
                 } else {
                     (steep * (0.8 + 0.50 * joint), 0.60 * (joint - 0.5) + 0.19 * (u(4) - 0.5), 0.41 + 0.43 * u(9))
                 };
@@ -125,10 +128,10 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     .map_or([0.14, 0.12, 0.1], |a| a.0);
                 if bank {
                     // Vary grain brightness and oxidation across adjacent clasts.
-                    let iron = (u(12) - 0.5) as f32 * if river.is_some() { 0.58 } else { 1.0 };
+                    let iron = (u(12) - 0.5) as f32 * if river.is_some() { 0.58 } else { 0.42 };
                     let value = (0.5 + 0.83 * u(13)) as f32;
                     let mean = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
-                    rgb = [mean * value * (1.12 + iron * 0.44), mean * value, mean * value * (0.88 - iron * 0.32)];
+                    rgb = [mean * value * (1.055 + iron * 0.44), mean * value, mean * value * (0.945 - iron * 0.32)];
                 }
                 // Height over a sloping water surface at each point on a clast.
                 let water = if let (Some(ch), Some(r)) = (channel, river) {

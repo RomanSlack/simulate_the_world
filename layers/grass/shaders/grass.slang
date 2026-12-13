@@ -44,7 +44,7 @@ struct Frame
     int4 eco_far;         // far ecology window: same layout
     uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
     float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: gust phase at grid origin
-    float4 debug; // xy: debug and legacy AA, z: forest floor study
+    float4 debug; // xy: debug and legacy AA, z: forest floor study, w: anchor altitude
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
     float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
@@ -192,6 +192,13 @@ static const float SNOW_R1_M = 40.0;
 static const float SNOW_EMERGE = 1.4;
 static const float SNOW_CAP_M = 0.06;
 static const float3 SNOW_CAP_ALB = float3(0.86, 0.88, 0.90);
+
+// The June steppe profiles cure later upslope. Evaluate at the root,
+// independently of camera height. Share this bias with the far field.
+float green_delay(float altitude)
+{
+    return smoothstep(1750., 2700., altitude);
+}
 
 float explicit_weight(float d)
 {
@@ -442,6 +449,12 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 float fl = float(nl) * saturate(S.shape.z * ppm / WMIN_PX);
                 float fcn = float(nc) * saturate(max(S.shape.z * 0.45, 0.0012) * ppm / WMIN_PX);
                 float capf = float(BUCKET_BLADES[bucket]);
+                if (fr.debug.y < .5)
+                {
+                    // Reach the next draw budget before switching topology.
+                    if (bucket == 0u) capf = lerp(capf,64.,smoothstep(3.,6.,dist));
+                    if (bucket == 1u) capf = lerp(capf,16.,smoothstep(12.,20.,dist));
+                }
                 if (fr.debug.y > 0.5)
                 {
                     // v11 counts with STW_GRASS_AA=0 (floored at the cap; sub-pixel blades)
@@ -670,9 +683,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (blade >= nl + nc)
         return o;
     bool culm = blade >= nl;
-    uint4 h = hash4(c.info.y, c.info.z, blade, 0x6a09e667u);
+    // A change in leaf count must not re-seed the surviving culms.
+    uint lane = culm ? 0x80000000u | (blade - nl) : blade;
+    uint4 h = hash4(c.info.y, c.info.z, lane, 0x6a09e667u);
     float r1 = hashf(h.x), r2 = hashf(h.y), r3 = hashf(h.z), r4 = hashf(h.w);
-    uint4 h2 = hash4(h.x, h.y, blade, 0xbb67ae85u);
+    uint4 h2 = hash4(h.x, h.y, lane, 0xbb67ae85u);
     float r5 = hashf(h2.x), r6 = hashf(h2.y), r7 = hashf(h2.z), r8 = hashf(h2.w);
 
     float3 up = fr.basis_u.xyz;
@@ -691,12 +706,14 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 refl;
     float trans;
     float tip_cure = 0.0;
+    float delay = green_delay(fr.debug.w + dot(c.pos.xyz - fr.anchor_rel.xyz,up));
+    float3 head = lerp(S.head.rgb, S.green.rgb*1.35, .79*delay);
     if (culm)
     {
         len = S.shape.y * hs * (0.8 + 0.4 * r4);
         w = max(S.shape.z * 0.45, 0.0012);
         lean0 = 0.12 + 0.2 * r5;
-        refl = S.head.rgb * (0.85 + 0.3 * r6);
+        refl = head * (0.85 + 0.3 * r6);
         trans = 0.25;
     }
     else
@@ -705,11 +722,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         w = S.shape.z * (0.75 + 0.5 * r6);
         lean0 = lerp(S.lean.x, S.lean.y, r5);
         float cure_bias = (float(c.info.x >> 24u) / 255.0 - 0.5) * 1.2; // cured vs green patches
-        bool cured = r7 < saturate(S.cured.w + cure_bias);
+        bool cured = r7 < saturate(S.cured.w + cure_bias - .55*delay);
         refl = cured ? S.cured.rgb : S.green.rgb;
         refl *= 0.8 + 0.4 * r8;
         trans = cured ? 0.35 : S.green.w;
-        tip_cure = cured ? 0.0 : 0.25 + 0.5 * r8; // green leaves with cured tips
+        tip_cure = cured ? 0.0 : (0.25 + 0.5 * r8)*(1.-.74*delay); // green leaves with cured tips
     }
     // Young multi-stem shrubs, basal rosettes and fine sedge clumps.
     // A branch and its leaves use exactly the same bent stem centreline.
@@ -774,7 +791,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         if (!forest) w *= float(S.count.x) / max(c.pos.w, 1e-3);
         partial = saturate(c.pos.w - float(blade));
     }
-    if (!forest) w *= partial;
+    if (!forest) w *= partial * min(1.,hs);
     // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
     float3 wdir = ea * fr.wind.x + no * fr.wind.y;
     float2 wp = to_local(c.pos.xyz - fr.anchor_rel.xyz).xy; // anchor-local position (planet-fixed)
@@ -843,7 +860,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
     if (culm && t > 0.82)
-        refl = S.head.rgb * 1.1;
+        refl = head * 1.1;
     o.load = cap * (.9 + .1 * r3);
     trans *= 1.0 - .8 * cap;
     o.refl = refl;
@@ -876,10 +893,10 @@ float cuticle_spec(float3 n, float3 v, float3 L)
 {
     float3 h = normalize(v + L);
     float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 1e-3), nl = max(dot(n, L), 0.0);
-    float a2 = 0.35 * 0.35 * 0.35 * 0.35;
+    float a2 = 0.35 * 0.35;
     float dd = nh * nh * (a2 - 1.0) + 1.0;
     float D = a2 / (PI * dd * dd);
-    float k = 0.35 * 0.35 * 0.5;
+    float k = 0.35 * 0.5;
     float G = (nv / (nv * (1.0 - k) + k)) * (nl / (nl * (1.0 - k) + k));
     float F = 0.04 + 0.96 * pow(1.0 - max(dot(v, h), 0.0), 5.0);
     // radiance per irradiance is D G F / (4 n.l n.v); times n.l, and times pi for terrain's
@@ -1244,6 +1261,7 @@ float4 canopy_main(FsIn i)
         float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span;
         tuft += vnoise(x,origin >> shift) * (1.0 - smoothstep(.25,.50,footprint/span));
     }
+    float delay = green_delay(fr.debug.w + loc.z);
     float shade_sun = exp(-0.35 * patch) * clamp(1.0 + .54 * tuft, .22, 1.78);
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
@@ -1261,6 +1279,10 @@ float4 canopy_main(FsIn i)
         float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
         float cq = 1.0 - exp(-lam * A);
         float3 m = float3(0.0, 0.0, 0.0);
+        // Include the greener culms in the residual mean. Retain a
+        // pigment floor in wet profiles that were already green.
+        float3 rho = max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.);
+        rho = lerp(rho, max(rho - .65*P.cure.rgb, float3(.071,.111,.052)),delay);
         float lean = P.geom.w;
         // Weighted by each element's projected area toward the eye (|n.v| for flat leaves,
         // the cylinder's silhouette width for round ones), so a leaf turning edge-on fades
@@ -1277,7 +1299,7 @@ float4 canopy_main(FsIn i)
             bool round = (k & 1u) == 1u && P.t24.y != 0u;
             float tv = dot(tg, v);
             float wk = round ? sqrt(max(1.0 - tv * tv, 0.0)) : abs(dot(nn, v));
-            m += wk * leaf_shade(nn, tg, v, max(P.canopy.rgb + P.cure.rgb * cure_bias, 0.0) * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
+            m += wk * leaf_shade(nn, tg, v, rho * CANOPY_CAL, P.geom.z, tuft_vis_sun(hv) * shade_sun, tuft_vis_sky(hv), round);
             wsum += wk;
         }
         canopy_lit += wq * cq * m / max(wsum, 1e-4);

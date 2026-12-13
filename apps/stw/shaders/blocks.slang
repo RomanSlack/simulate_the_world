@@ -108,7 +108,7 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
         float seam = (1.0 - smoothstep(.0, width, abs(bed.w + .08 * grain))) * (.045 / width) * (1.0 - smoothstep(.05, .13, fp));
         float iron = smoothstep(.24, .56, stain + .32 * grain + .14 * bed.w);
         float3 chips = broken_face(p, fp, .84, .52, n);
-        rho *= lerp(float3(.99, 1.04, 1.09), float3(1.38, .72, .42), iron)
+        rho *= lerp(float3(.99, 1.04, 1.09), float3(1.16, .93, .79), iron)
              * chips * (1.0 - .68 * seam + .12 * bed.w);
         roughness = clamp(.62 + .16 * iron - .22 * (chips.g - 1.0) + .12 * smoothstep(.001, .022, fp), .41, .93);
     }

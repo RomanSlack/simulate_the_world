@@ -578,7 +578,7 @@ impl Grass {
                 let phase = (0.6 * a.i0 as f64 - 0.8 * a.j0 as f64) * (0.35 / 512.0);
                 phase.rem_euclid(20.0 * std::f64::consts::PI) as f32
             }],
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, 0.0],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north

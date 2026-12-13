@@ -267,3 +267,15 @@ intervals from both walks the averages were 59.65 and 59.81 fps, p99
 16.705 and 16.691 ms. Median P0 clocks ranged from 2145 to 2325 MHz
 below peak 2520, so isolated pass savings are inconclusive. The strict
 30 fps floor at startup and reference-machine gate remain open.
+
+### 2026-12-13. Measured vegetation, Lake Blanche
+
+Prototype, ADR 0056. Compare grove-01 and grove-14 using shore.path.toml
+at 1280x720 with --step 2 --record-fps 50. Run tools/shore_score.py on
+the movie files. The largest jump at the 19 anchor changes relative to
+neighbour frames fell from 1.436 to 1.027. Warm pixels in the tree crop
+fell from 3229 to 31. Turning off transmission alone left 3139. Most of
+the apparent bright needle edges were ground pixels lit with depth quads
+spanning both tree and hillside. Use the stored ground normal in those gaps.
+Remaining issues include bright foreground stalks and discrete mesh switches.
+See gallery/2026-12-13/grove and journal/2026-12-13.md for timings.
