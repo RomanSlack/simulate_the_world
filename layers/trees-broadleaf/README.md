@@ -76,3 +76,16 @@ Public domain and CC photos of Wasatch Front riparian cottonwoods in summer, und
 ## Log
 
 - 2026-12-11: layer created (trees-broadleaf-0001). Species table, placement through ecology's field, procedural archetypes (5 species x 4 variants x 3 LODs), live pass behind `--trees`.
+
+### 2026-12-12, trees-broadleaf-0005, measured canopy pilot
+
+This is a bounded replay. With both `--forest --trees`, `STW_CANOPY_TILES` replaces placement for the whole run. Use only inside the measured study area. Existing defaults are unchanged. Run from the repository root with NumPy, SciPy and pyproj installed.
+
+```sh
+python layers/trees-broadleaf/tools/canopy.py "$STW_DATA/derived/geology/lidar_canopy/v2/chm1m" /tmp/oly-canopy13
+export STW_CANOPY_TILES=/tmp/oly-canopy13 STW_STAND_CROWNS=0
+```
+
+Use a fresh directory after a recipe change. For the live west replay use `--path olympus-west`. For the separate near diagnostic use `--path layers/trees-broadleaf/tools/canopy.path.toml`. Both use the same trees. One mesh per occupied 200 m patch tracks the outer returns at 2 m spacing. Four horizon angles per vertex approximate sunlight. At 410 to 220 m individual crowns come in, at 360 to 190 m the mesh goes away. Maxima are observations. Species, widths and neighbouring extinction are estimates. Area per observed peak includes unresolved neighbours. Radius estimates for 6 to 10 m peaks ranged from 2.6 to 3.1 m across three tiles.
+
+355 patches, 124950 peaks, 120.9 MB including archetypes. This is resident, no streaming. June with 21 UTC weather and cloud settings vbase=0.25,diffk=0.28. At 1080p on the L40S, earlier c93e2450 west pass with statistical crowns still enabled, 550 frames, frame p99 11.648 ms, GPU p99 8.100 ms, tree pass p99 0.194 ms. Below target FPS. No 4070 result. Near ground lacks full tree shadows. Keeping the surface down to 9 m created sheets between trunks and was rejected.

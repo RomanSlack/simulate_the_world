@@ -66,3 +66,9 @@ pub(super) fn load(dir: &Path, verts: &mut Vec<Vertex>, indices: &mut Vec<u32>, 
     eprintln!("canopy: {} patches, {} maxima", patches.len(), stems.len());
     (patches, stems)
 }
+
+/// Approximate the effective radius of canopy per local maximum on
+/// Wasatch tiles 434_4500, 434_4501 and 435_4500. Includes unresolved stems.
+pub(super) fn width(height: f32, radius: f32) -> f32 {
+    (0.92 * height.sqrt() / radius).clamp(1.0, 2.8)
+}

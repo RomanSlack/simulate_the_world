@@ -1,0 +1,19 @@
+format = "stw.path/1"
+name = "canopy-check"
+planet = "wgs84"
+description = "West approach to the south stand"
+[[segment]]
+kind = "fly"
+name = "trees"
+key = [
+ { t = 0.0, position = [40.654071495, -111.781995753, 2617.50], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 1.0, position = [40.654071495, -111.781995753, 2617.50], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 2.0, position = [40.654071495, -111.781995753, 2617.50], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 6.0, position = [40.654245640, -111.780223493, 2535.00], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 10.0, position = [40.654384936, -111.778805678, 2469.00], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 14.0, position = [40.654471987, -111.777919540, 2427.75], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 18.0, position = [40.654521894, -111.777411487, 2404.10], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 20.0, position = [40.654530018, -111.777328780, 2400.25], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 21.0, position = [40.654530018, -111.777328780, 2400.25], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+ { t = 22.0, position = [40.654530018, -111.777328780, 2400.25], heading_deg = 82.6, pitch_deg = -28.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+]

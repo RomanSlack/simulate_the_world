@@ -67,12 +67,23 @@ float3 yaw(float3 v, float2 r)
 VOut tree_vs(VIn i)
 {
     VOut o;
-    float3 w = yaw(i.pos * i.ipos.w, i.irot) + i.ipos.xyz;
+    float2 rot = i.irot;
+    float3 local = i.pos;
+    float spread = length(rot);
+    if (spread > 1.001)
+    {
+        // Grow the outer branches while keeping the bole at its original diameter.
+        rot /= spread;
+        local.xy *= lerp(1.0, spread, smoothstep(0.15, 0.53, length(local.xy)));
+    }
+    float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
     if (i.iarch == 0xffffffffu) e = w; // canopy patches have camera-relative ECEF bases
     o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.lp = i.pos;
-    o.n = yaw(i.nrm, i.irot);
+    o.n = yaw(i.nrm, rot);
+    if (spread > 1.001)
+        o.n = normalize(float3(o.n.xy / spread, o.n.z));
     o.uv = i.uv;
     if (i.iarch == 0xffffffffu)
     {
@@ -86,7 +97,7 @@ VOut tree_vs(VIn i)
     o.meta = i.meta;
     o.seed = i.iseed;
     o.arch = i.iarch;
-    o.rot = i.irot;
+    o.rot = rot;
     return o;
 }
 
@@ -396,6 +407,9 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         // between the two power-of-two grids around the pixel scale; TAA's sub-pixel jitter
         // moves the samples across the grid, so the dither integrates into partial coverage.
         alpha = lerp(m.x, spray_cover(s.trans.w), (cost & 2u) != 0u ? 1.0 : fade);
+        // Several overlapping sprays share each patch of an unresolved crown.
+        if (fr.misc.x > 0.5)
+            alpha *= 2.0 - alpha;
         if (alpha < ((cost & 1u) != 0u ? 0.5 : hashed_threshold(i.lp, i.seed)))
             discard;
     }
@@ -504,5 +518,12 @@ FsOut bark_fs(VOut i)
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     float3 direct = fr.sun_w.rgb * alb * max(dot(n, fr.sun.xyz), 0.0) * tsun;
     float3 sky = (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.55 + 0.45 * tup) + ground_bounce(n)) * alb;
+    if (fr.misc.x > 0.5)
+    {
+        // Optical depth of neighbouring foliage rises below the canopy top.
+        float depth = saturate((a.crown_c.z + a.crown_r.z - i.lp.z) / (2.0 * a.crown_r.z));
+        direct *= exp(-1.12 * depth / max(fr.sun.z, .25));
+        sky *= exp(-0.7 * depth);
+    }
     return pack(direct, sky);
 }

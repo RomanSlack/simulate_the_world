@@ -533,7 +533,14 @@ impl TreesBroadleaf {
             }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
-            let r = a.bound_r as f64 * scale as f64;
+            // Horizontal scale of measured crowns. Their bases, height
+            // and azimuth stay fixed. Carry the scale in the yaw vector.
+            let width = if !st.canopy.is_empty() && arch >= st.ext_base {
+                canopy::width(h as f32, a.crown_r.x * scale)
+            } else {
+                1.0
+            };
+            let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
             if planes.iter().any(|pl| pl.truncate().dot(ecef) + pl.w < -r) {
                 continue;
             }
@@ -543,7 +550,7 @@ impl TreesBroadleaf {
                 continue;
             }
             let lod = if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
-            buckets[arch as usize * LODS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot, seed, arch });
+            buckets[arch as usize * LODS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch });
         }
         let mut all: Vec<Inst> = Vec::new();
         st.draws.clear();
@@ -596,7 +603,7 @@ impl TreesBroadleaf {
             // reflection, 32 sky).
             // z: spray cost experiments (`STW_SPRAY_COST` bits: 1 plain 0.5 alpha test, 2 no
             // mask (mean coverage), 4 discard every spray fragment at once).
-            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
+            misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
     }

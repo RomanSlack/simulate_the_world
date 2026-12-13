@@ -186,3 +186,10 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-11-light.mp4 | Live L40S, 720p25, CRF 19. Masked intermediate luma error 29.49 to 28.78, fine error 2.76 to 2.95. Watermarked comparisons only in the private gallery.
 - olympus-11-lift.mp4 | L40S evaluation, first reflectance trial. Improves the middle of the pass but overbrightens the ridge.
 - olympus-11-incline.mp4 | Live L40S evaluation, 00:15 UTC and lift 0.65. Intermediate local detail error 3.827 to 3.565 compared with 10.
+- olympus-13-canopy.mp4 | Live apps/stw, L40S. Measured canopy surface with four sun horizons and explicit near trees. June 26 00:15 UTC. 720p25 replay with two second lead. No timing claim.
+- olympus-14-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Surface and tree positions from the same canopy lidar.
+- olympus-14-canopy.mp4 | Live apps/stw, L40S. Measured canopy. Two metre exterior grid, directional self-shadow, duplicate placements removed. Forest and trees on. 720p25 replay with two second lead. No timing claim.
+- olympus-17-clouds.mp4 | Live apps/stw, L40S. Three-dimensional canopy, June 25 21 UTC ERA5 clouds. Summer sun at 00:15 UTC, cloud lighting vbase=0.25,diffk=0.28. 720p25 replay with two second lead. No timing claim.
+- olympus-17-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Earlier handover, cloud shadows, measured canopy.
+- olympus-24-west.mp4 | Live apps/stw, L40S. Measured treetops over a statistical forest background, June cumulus, rock meshes. 720p25 replay with two second lead. No timing claim.
+- olympus-24-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Broader measured crowns, paired sprays, attenuated sun on trunks. Ground shadowing remains incomplete.
