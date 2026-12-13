@@ -14,3 +14,8 @@ Grass draw and snow transport also sample the texture. The alpha channel
 holds twice the one-based contact slot plus a shelter value in [0,1].
 Use an unfiltered lookup for that channel. Grass placement precedes the bed
 pass, then the grass draw follows displaced terrain. No feedback cycle.
+
+For temporary vegetation contact the app also supplies GrassFrame.foot,
+the grounded walker in ECEF metres or None when airborne. Grass keeps
+its own short path history. This allows stems to recover between prints
+and on bare ground without using snow as a proxy for the walker's legs.

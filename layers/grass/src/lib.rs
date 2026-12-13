@@ -26,6 +26,7 @@
 //! grid from `water-rivers`' `distance_to_water_m` (ADR 0033 point 2): no clump roots in
 //! the channel.
 
+mod contact;
 pub mod species;
 
 use std::cell::RefCell;
@@ -140,6 +141,7 @@ struct FrameGpu {
     snow: [f32; 4],
     plant_snow: [f32; 4],
     bed: [[f32; 4]; 2],
+    trail: [[f32; 4]; 32],
     roots: [[f32; 4]; 16],
     woodland: Woodland,
 }
@@ -175,6 +177,8 @@ pub struct GrassFrame<'a> {
     pub snow_depth_m: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
+    /// Grounded walker position in ECEF metres. None in flight.
+    pub foot: Option<DVec3>,
     /// Relative ECEF to local snow UV, zero when inactive.
     pub bed: [[f32; 4]; 2],
     /// Nearby stem centres in camera-relative ECEF and radii in metres (ADR 0046).
@@ -238,6 +242,7 @@ struct Shared {
     /// Background builds (the anchor windows and the normal window are pure functions of
     /// their snapped position): (requested key, frame started, result).
     pending_anchor: Option<Pending<(u8, u64, u64), AnchorData>>,
+    trail: contact::Trail,
     /// This frame's `grass.emergent` placement (None until anchored); `snow` when written.
     emergent: Option<EmergentFrame>,
     snow: bool,
@@ -422,6 +427,7 @@ impl Grass {
             comm_profile,
             stats: GrassStats::default(),
             pending_anchor: None,
+            trail: Default::default(),
             emergent: None,
             snow: false,
             pending_norm: None,
@@ -482,6 +488,7 @@ impl Grass {
         s.frame += 1;
         let t0 = std::time::Instant::now();
         let cam = f.cam;
+        let trail = s.trail.update(cam.pos, f.foot, f.time_s);
         let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.pos);
         let n = stw_planet_shape::normal_from_geodetic(lat, lon);
         let (k, _) = normal_to_key(n, 32);
@@ -607,6 +614,7 @@ impl Grass {
             snow: [f.snow_depth_m.max(0.0), phase(wave.x), phase(wave.y), phase(wave.z)],
             plant_snow: f.plant_snow,
             bed: f.bed,
+            trail,
             roots: f.roots,
             woodland: f.woodland,
         };

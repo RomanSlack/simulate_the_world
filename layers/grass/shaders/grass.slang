@@ -50,6 +50,7 @@ struct Frame
     float4 snow;          // x: snow depth (m, ADR 0038), yzw: gust phases at anchor
     float4 plant_snow;
     float4 bed[2];
+    float4 trail[32];
     float4 roots[16];
     float4 woodland_offset;
     uint4 woodland[256];
@@ -841,16 +842,53 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 drift = wdir * bend * len;
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
-    // The ground now includes the local relief. Press stems under the
-    // tread and lay the exposed portion down with the prevailing lean.
-    if (relief.y > .02)
-    {
-        float press = smoothstep(.02,.65,relief.y);
-        float3 flat = bez(p0,p1,p2,buried) + wdir*len*span - up*.008;
-        pc = lerp(pc,flat,press);
-        tg = normalize(lerp(tg,wdir,press));
-    }
     float sink = forest ? 0. : fr.snow.x;
+    // Test the exposed stem, including blades leaning into the walker.
+    // Use one transform for a woody plant so its leaves stay on the twig.
+    float brush = 0.;
+    float3 away = 0.;
+    float weights = 0.;
+    float3 pivot = shrub ? c.pos.xyz - up*.028 : bez(p0,p1,p2,buried);
+    if (fr.trail[0].w > 0. && dot(pivot,pivot) < 36.)
+    {
+        float3 reach = shrub ? float3(0.) : (p2-pivot)*.78;
+        reach -= up*dot(up,reach);
+        float inv = rcp(max(dot(reach,reach),.00001));
+        [loop] for (uint i=0u; i<32u; ++i)
+        {
+            float4 foot = fr.trail[i];
+            if (foot.w <= 0.) break;
+            float3 d = pivot - foot.xyz;
+            float z = dot(d,up);
+            d -= up*z;
+            d += reach*saturate(-dot(d,reach)*inv);
+            float force = foot.w*(1.-smoothstep(.085,.265,length(d)))
+                        * (1.-smoothstep(.32,.68,abs(z-sink)));
+            // Blend the push direction across contacts. Picking only the
+            // strongest sample flips the stem when adjacent pressures tie.
+            float weight = force*force;
+            away += weight*d;
+            weights += weight;
+            brush = max(brush,force);
+        }
+    }
+    float stamp = smoothstep(.02,.65,relief.y);
+    float press = max(stamp, brush*(shrub ? .47*brush : culm ? .86 : .98));
+    if (press > .001)
+    {
+        float3 push = away / max(.001,weights) + (shrub ? ea : dir)*.035;
+        float3 axis = normalize(push + up*.0001);
+        float3 flat = pivot + axis*len*span - up*(.008*span);
+        float3 tangent = axis;
+        if (shrub)
+        {
+            flat = pc + (axis-up)*dot(pc-pivot,up);
+            tangent = tg + (axis-up)*dot(tg,up);
+        }
+        pc = lerp(pc,flat,press);
+        tg = normalize(lerp(tg,tangent,press));
+        held *= 1.-press;
+    }
     pc -= up * sink;
     float3 side = normalize(cross(up, dir) + ea * 1e-4);
     // a slight twist along the blade so it is not one plane
