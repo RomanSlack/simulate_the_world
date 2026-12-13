@@ -2,7 +2,7 @@
 id: clouds-0024
 layer: clouds
 title: Assess Cloud Lab and quantify one directional sky test
-status: claimed
+status: review
 owner: Codex
 branch: clouds/0024-cloud-lab
 claimed_at: 2026-12-12
