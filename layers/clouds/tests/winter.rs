@@ -41,3 +41,23 @@ fn storm_moves_and_replays() {
     }
     assert!(counts[0] > counts[1] && counts[1] > 0);
 }
+
+#[test]
+fn west_sun_reaches_valley_before_east_front() {
+    use glam::DVec3;
+    use stw_clouds::snapshot::{CloudColumn, EAST_FRONT_LON, front_sun_column};
+
+    let lon = (f64::from(EAST_FRONT_LON) - 0.08).to_radians();
+    let lat = 40.67_f64.to_radians();
+    let up = DVec3::new(lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin());
+    let east = DVec3::Z.cross(up).normalize();
+    let mut col = CloudColumn::default();
+    col.layers[1].base_m = 2850.;
+    col.layers[1].top_m = 5840.;
+    col.layers[1].cover = 0.96;
+    let cover = |dir: DVec3, t| front_sun_column(col, up, 1360., dir.normalize(), t).layers[1].cover;
+    assert_eq!(cover(-east + 0.15 * up, 0.), 0.);
+    assert_eq!(cover(east + 0.15 * up, 0.), 0.96);
+    assert_eq!(cover(up, 0.), 0.);
+    assert_eq!(cover(up, 700.), 0.96);
+}

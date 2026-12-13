@@ -66,7 +66,11 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         // Detached canopy tufts descend. Near the ground, saltating grains
         // follow shallower trajectories than the diffuse suspended plume.
         bool grain = span < 9. && (id & 3u) != 0u;
-        float height = (grain ? .025+.12*envelope : .04+(.23+.26*upslope)*envelope)*span;
+        // A wide source samples more ground, not a taller column of air.
+        // Keep saltation close to the snow. Only exposed slopes loft spindrift.
+        float mixHeight = data.w > .5 ? span : min(span, 3.4 + 17.0*upslope);
+        float height = grain ? (.018 + .095*envelope)*min(span,1.65)
+                             : (.04 + (.23+.26*upslope)*envelope)*mixHeight;
         float climb = data.w > .5 ? -.65*age*age : max(-.05,data.z)*age;
         float3 p = src.xyz + wind/speed * (age*span*2.4)
                  + sf.up.xyz * (height*gust + span*climb)
@@ -75,12 +79,15 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         if (c.w < .2) return o;
         float4 dir = mul(sf.vp,float4(wind/speed,0.));
         float2 axis = normalize((dir.xy - c.xy*dir.w/c.w)*sf.screen.xy + 1e-5);
-        float width = grain ? max(.003*span, 1.1*c.w/sf.screen.w) : span*(.032+.088*age);
-        float2 offset = axis*o.uv.x*width*2.6 + float2(-axis.y,axis.x)*o.uv.y*width;
+        float width = grain ? max(.003*span, 1.1*c.w/sf.screen.w)
+                            : min(span, mixHeight + .016*c.w)*(.032+.088*age);
+        float viewFade = smoothstep(3.0, 10.0, c.w / width);
+        float stretch = lerp(1.0, 3.2, saturate(length(dir.xy - c.xy*dir.w/c.w)));
+        float2 offset = axis*o.uv.x*width*stretch + float2(-axis.y,axis.x)*o.uv.y*width;
         o.pos = c;
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
         float optical = grain ? .70 : (span < 9. ? .34 : .10) * (1.+2.3*upslope);
-        float depth = data.x*envelope*gust*optical*(.36+1.6*pulse);
+        float depth = viewFade*data.x*envelope*gust*optical*(.36+1.6*pulse);
         o.profile = float4(-c.w,1.-exp(-depth),phase,width);
         return o;
     }
@@ -175,7 +182,7 @@ float4 fs_snowfall(Falling i) : SV_Target0
         // Keep crosswind filaments below the pixel Nyquist frequency.
         float v = i.uv.y + .09 * eddy;
         float fine = 1.0 - smoothstep(.05, .24, fwidth(v));
-        eddy += fine * .76 * sin(21.*v + 2.4*i.uv.x - i.profile.z);
+        eddy += fine * .76 * sin(13.*v + 2.4*i.uv.x - i.profile.z);
         float alpha = edge*i.profile.y*pow(saturate(1.-dot(i.uv,i.uv)),2.)*(1.+.38*eddy);
         return float4(sf.light.rgb*(.64+.08*eddy),alpha);
     }
