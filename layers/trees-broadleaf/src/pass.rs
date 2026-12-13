@@ -653,7 +653,11 @@ impl TreesBroadleaf {
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {
             let view_proj = sun_matrix(f.camera_ecef, f.sun_dir).as_mat4().to_cols_array_2d();
-            gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&FrameU { view_proj, ..u }));
+            // Camera-facing coverage compensation for sparse sprays would
+            // compound across overlapping layers in light space.
+            let mut caster = FrameU { view_proj, ..u };
+            caster.misc[0] = 0.0;
+            gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
         }
     }
 }
