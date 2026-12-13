@@ -21,6 +21,11 @@ fn hash(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
+fn shore_weight(height: f64) -> f64 {
+    let dh = height - BLANCHE.2;
+    (1.0 - dh.max(0.0) / 4.0).clamp(0.0, 1.0) * (dh / 0.10).clamp(0.0, 1.0)
+}
+
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool) -> Vec<[[f32; 4]; 5]> {
     let mut rocks = Vec::new();
     let scales: &[(u8, u32, f64)] = if bank {
@@ -53,8 +58,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool) -> Vec
                 let (weight, angle, thickness) = if bank {
                     // Hydroflattened lidar is the surface of open water. Use the
                     // source scale before micro-relief to select dry roots.
-                    let dh = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, 23).0 - BLANCHE.2;
-                    let apron = (1.0 - dh.max(0.0) / 4.0).clamp(0.0, 1.0) * (dh / 0.10).clamp(0.0, 1.0);
+                    let base = if level == 23 { h } else { terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, 23).0 };
+                    let apron = shore_weight(base);
                     (apron, std::f64::consts::PI * u(4), 0.35 + 0.54 * u(9))
                 } else {
                     (steep * (0.8 + 0.50 * joint), 0.60 * (joint - 0.5) + 0.19 * (u(4) - 0.5), 0.41 + 0.43 * u(9))
@@ -119,6 +124,7 @@ pub fn enabled() -> bool {
 }
 
 pub struct Blocks {
+    material: f32,
     light_frame: wgpu::Buffer,
     span: f64,
     pub origin: DVec3,
@@ -234,7 +240,11 @@ impl Blocks {
                 frame: frame.clone(),
             }));
         }
-        Self { origin, frame, radius, extents, light_frame, span: if bank { 56.0 } else { 500.0 } }
+        let material = std::env::var("STW_STONE_MATERIAL")
+            .ok()
+            .and_then(|s| s.parse::<u8>().ok())
+            .unwrap_or(0) as f32;
+        Self { origin, frame, radius, extents, light_frame, material, span: if bank { 56.0 } else { 500.0 } }
     }
 
     // The study volume is fixed in ECEF. Only the translation depends
@@ -257,8 +267,7 @@ impl Blocks {
         data[4] = (self.origin - eye).as_vec3().extend(cutoff).to_array();
         data[5] = look.sun.as_vec3().extend(look.sun_intensity).to_array();
         data[6] = glam::Vec3::from(look.sky).extend(look.ambient).to_array();
-        let mode = std::env::var("STW_STONE_MATERIAL").ok().and_then(|x| x.parse::<u8>().ok()).unwrap_or(0);
-        data[7] = self.origin.normalize().as_vec3().extend(mode as f32).to_array();
+        data[7] = self.origin.normalize().as_vec3().extend(self.material).to_array();
         // DrawIndexedIndirectArgs at byte 128. Base vertex and first instance are zero.
         data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count), 0.0, 0.0];
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
@@ -299,6 +308,16 @@ impl Pass for BlockPass {
 mod tests {
     use super::indices;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn dry_shore_only() {
+        let lake = super::BLANCHE.2;
+        for dh in [-0.1, 0.0, 4.0, 4.1] {
+            assert_eq!(super::shore_weight(lake + dh), 0.0);
+        }
+        assert!(super::shore_weight(lake + 0.1) > 0.97);
+        assert_eq!(super::shore_weight(lake + 2.0), 0.5);
+    }
 
     #[test]
     fn closed_block() {

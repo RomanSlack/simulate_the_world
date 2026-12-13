@@ -317,3 +317,43 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-43-close.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
 - blanche/blanche-43-crowns.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
 - blanche/blanche-43-vista.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
+- blanche/blanche-44-bare.jpg | Live apps/stw, Stand only, bare terrain and full midday scene to identify the distant silhouettes.
+- blanche/blanche-44-noon.jpg | Live apps/stw, Stand only, bare terrain and full midday scene to identify the distant silhouettes.
+- blanche/blanche-44-stand.jpg | Live apps/stw, Stand only, bare terrain and full midday scene to identify the distant silhouettes.
+- blanche/blanche-45-roof.jpg | Live apps/stw, Measured canopy shell vs individual stems. Rockmask shows geology coverage.
+- blanche/blanche-45-rockmask.jpg | Live apps/stw, Measured canopy shell vs individual stems. Rockmask shows geology coverage.
+- blanche/blanche-45-stems.jpg | Live apps/stw, Measured canopy shell vs individual stems. Rockmask shows geology coverage.
+- blanche/blanche-46-bank14.jpg | Live apps/stw, Fixed EV 14 and 14.32 on vista, fixed 14 on bank for exposure diagnosis.
+- blanche/blanche-46-ev14.jpg | Live apps/stw, Fixed EV 14 and 14.32 on vista, fixed 14 on bank for exposure diagnosis.
+- blanche/blanche-46-ev143.jpg | Live apps/stw, Fixed EV 14 and 14.32 on vista, fixed 14 on bank for exposure diagnosis.
+- blanche/blanche-47-close.jpg | Live apps/stw, Verify 40 morning at 1080p and isolate grass gap shading without custom rocks.
+- blanche/blanche-47-off.jpg | Live apps/stw, Verify 40 morning at 1080p and isolate grass gap shading without custom rocks.
+- blanche/blanche-47-on.jpg | Live apps/stw, Verify 40 morning at 1080p and isolate grass gap shading without custom rocks.
+- blanche/blanche-48-dense.jpg | Live apps/stw, Evaluation of 1 m canopy samples in live app with auto and fixed exposure.
+- blanche/blanche-48-dense14.jpg | Live apps/stw, Evaluation of 1 m canopy samples in live app with auto and fixed exposure.
+- blanche/blanche-49-valley-off.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-49-ridge-off.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-49-valley-on.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-49-ridge-on.jpg | Live apps/stw, Grass gap shading off and on, South Salt Lake and Olympus without bounded study geometry.
+- blanche/blanche-51-talus.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-51-valley.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-51-nolith.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-51-nomicro.jpg | Live apps/stw, Exposure-weighted scree on valley and ridge. Nolith disables geology, nomicro disables gravel.
+- blanche/blanche-52-bank.jpg | Live apps/stw, Blend exposed scree with sheltered valley soil, compare the bank and morning preservation frame.
+- blanche/blanche-52-valley.jpg | Live apps/stw, Blend exposed scree with sheltered valley soil, compare the bank and morning preservation frame.
+- blanche/blanche-52-preserve.jpg | Live apps/stw, Blend exposed scree with sheltered valley soil, compare the bank and morning preservation frame.
+- blanche/blanche-53-near.jpg | Live apps/stw, Test mapped wall material in shadow, in direct sun and at wide scale.
+- blanche/blanche-53-ribs.jpg | Live apps/stw, Test mapped wall material in shadow, in direct sun and at wide scale.
+- blanche/blanche-53-sun.jpg | Live apps/stw, Test mapped wall material in shadow, in direct sun and at wide scale.
+- blanche/blanche-54-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Morning control in native 1080p with near surface normals, material and shadows.
+- blanche/blanche-55-bank.jpg | Live apps/stw, Terrain slope and geology controlling the soil and gravel blend, without custom meshes.
+- blanche/blanche-55-valley.jpg | Live apps/stw, Terrain slope and geology controlling the soil and gravel blend, without custom meshes.
+- blanche/blanche-55-edge.jpg | Live apps/stw, Terrain slope and geology controlling the soil and gravel blend, without custom meshes.
+- blanche/blanche-56-close.jpg | Live apps/stw, Asymmetric chipped silhouette test in morning light at 4, 7 and 9 seconds.
+- blanche/blanche-56-lip.jpg | Live apps/stw, Asymmetric chipped silhouette test in morning light at 4, 7 and 9 seconds.
+- blanche/blanche-56-approach.jpg | Live apps/stw, Asymmetric chipped silhouette test in morning light at 4, 7 and 9 seconds.
+- blanche/blanche-57-before.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
+- blanche/blanche-57-clock.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
+- blanche/blanche-57-after.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
+- blanche/blanche-58-origin.jpg | Live apps/stw, Same lake at 9 seconds after first seeing the mountain. Origin is frame zero.
+- blanche/blanche-58-prior.jpg | Live apps/stw, Same lake at 9 seconds after first seeing the mountain. Origin is frame zero.

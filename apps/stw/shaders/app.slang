@@ -492,9 +492,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         // The trial fragment recipe runs everywhere. Keep the substrate's
         // own material relief outside exposed rock, including on the valley floor.
-        if (rp.micro.x > 1.5 && rp.rock.x > 0.5 && mm.w >= 0.0)
+        bool gaps = rp.block_local.w == 1.0 && rp.snow.x < .5;
+        if ((rp.micro.x > 1.5 || gaps) && rp.rock.x > 0.5 && mm.w >= 0.0)
         {
             float weight = smoothstep(0.04, 0.45, rock_m);
+            if (gaps && rp.micro.x < 1.5)
+            {
+                // Prefer fines on level soil and gravel on sloping ground.
+                // Only apply this to the exposed gaps between near blades.
+                float level = smoothstep(.90, .997, saturate(dot(ns, up)));
+                float gap = gb.a - grass_cov;
+                weight = 1.0 - gap * level * .72 * (1.0 - weight);
+            }
             float3 detail = mat_on ? mat_n - nm : float3(0.0, 0.0, 0.0);
             float3 base = normalize(ns + detail - ns * dot(detail, ns));
             nm = normalize(lerp(base, mat_on ? mat_n : nm, weight));

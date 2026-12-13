@@ -585,6 +585,7 @@ pub type DrawnKey = (u8, u8, u32, u32);
 
 pub struct Engine {
     blocks: Option<crate::blocks::Blocks>,
+    ground_grain: bool,
     pub width: u32,
     pub height: u32,
     pub graph: FrameGraph,
@@ -1095,6 +1096,7 @@ impl Engine {
             height: h,
             graph,
             blocks,
+            ground_grain: std::env::var("STW_GROUND_GRAIN").as_deref() == Ok("1"),
             terrain,
             tg,
             sel_params,
@@ -1454,8 +1456,13 @@ impl Engine {
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
             sun_h_info: [glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f32],
-            block_local: self.blocks.as_ref().map_or([0.0; 4], |b| (cam.pos - b.origin).as_vec3()
-                .extend(std::env::var("STW_GROUND_GRAIN").map_or(0.0, |s| if s == "0" { 1.0 } else { 2.0 })).to_array()),
+            // Restore existing material in grass gaps anywhere. The additional
+            // mineral grain currently needs a bounded local coordinate frame.
+            block_local: if self.ground_grain {
+                self.blocks.as_ref().map_or([0.0, 0.0, 0.0, 1.0], |b| (cam.pos - b.origin).as_vec3().extend(2.0).to_array())
+            } else {
+                [0.0; 4]
+            },
             block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),

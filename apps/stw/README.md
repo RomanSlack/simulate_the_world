@@ -392,3 +392,13 @@ Trial 41 kept existing relief without additional grain. High-pass RMS
 in trials 39, 40 and 41. Contrast alone does not measure realism.
 The bank and ridge geometry are bounded tests. No global streaming or
 reference machine performance claim.
+
+Outside either mesh study, STW_GROUND_GRAIN=1 restores the existing material
+between resolved grass blades without adding geometry. With --micro --rock
+it reduces the single scree recipe on level ground in proportion to the
+grass share and lack of exposed rock. This is an interim approximation.
+Scree composition still needs measured soil inputs. Snow keeps its own mask.
+At 17 UTC on the morning path, trial 50 measured 9.096 vs 9.408 ms L40S
+GPU p99 without and with the bank study, 748 samples per arm, peaks 39.911
+and 40.192 ms. Clock ramp during startup, no desktop timing. These values
+precede the silhouette tests.
