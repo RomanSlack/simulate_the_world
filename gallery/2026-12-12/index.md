@@ -624,3 +624,21 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-plants-14-day.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
 - blanche/blanche-plants-14-night.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
 - blanche/blanche-plants-14-rise.jpg | Live apps/stw, Fine cloud profile and new optical scatter. February survey, January lunar lighting, June weather with additional daytime overcast. Evaluation.
+- blanche/blanche-moon-01-camera.jpg | Live apps/stw. Full Moon controls above the Wasatch, eye, camera on tripod and fixed exposure.
+- blanche/blanche-moon-01-eye.jpg | Live apps/stw. Full Moon controls above the Wasatch, eye, camera on tripod and fixed exposure.
+- blanche/blanche-moon-01-lunar.jpg | Live apps/stw. Full Moon controls above the Wasatch, eye, camera on tripod and fixed exposure.
+- blanche/blanche-lunar-02-camera.jpg | Live apps/stw. Full Moon, measured disc flux scattered by eye or camera optics. First trial.
+- blanche/blanche-lunar-02-eye.jpg | Live apps/stw. Full Moon, measured disc flux scattered by eye or camera optics. First trial.
+- blanche/blanche-lunar-02-lunar.jpg | Live apps/stw. Full Moon, measured disc flux scattered by eye or camera optics. First trial.
+- blanche/blanche-lunar-03-camera.jpg | Live apps/stw. Adapted eye and tripod at 320 warm frames, scene white balance. Ridge includes clouds.
+- blanche/blanche-lunar-03-eye.jpg | Live apps/stw. Adapted eye and tripod at 320 warm frames, scene white balance. Ridge includes clouds.
+- blanche/blanche-lunar-03-ridge.jpg | Live apps/stw. Adapted eye and tripod at 320 warm frames, scene white balance. Ridge includes clouds.
+- blanche/blanche-lunar-04-above.jpg | Live apps/stw. Gibbous Moon clearing the ridge, 2026-10-28. Check whether terrain masks the optical halo.
+- blanche/blanche-lunar-04-behind.jpg | Live apps/stw. Gibbous Moon clearing the ridge, 2026-10-28. Check whether terrain masks the optical halo.
+- blanche/blanche-lunar-04-rising.jpg | Live apps/stw. Gibbous Moon clearing the ridge, 2026-10-28. Check whether terrain masks the optical halo.
+- blanche/blanche-lunar-05-control.jpg | Live apps/stw. Behind the ridge. Control has no disc glare. Comparing terrain shadows and the limb breaking the horizon.
+- blanche/blanche-lunar-05-partial.jpg | Live apps/stw. Behind the ridge. Control has no disc glare. Comparing terrain shadows and the limb breaking the horizon.
+- blanche/blanche-lunar-05-shadows.jpg | Live apps/stw. Behind the ridge. Control has no disc glare. Comparing terrain shadows and the limb breaking the horizon.
+- blanche/blanche-lunar-06-above.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
+- blanche/blanche-lunar-06-behind.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
+- blanche/blanche-lunar-06-rising.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
