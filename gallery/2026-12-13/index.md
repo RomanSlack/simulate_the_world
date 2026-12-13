@@ -99,3 +99,23 @@
 - duff/duff-11-430x242.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
 - duff/duff-11-768x432.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
 - duff/duff-11-movie.mp4 | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- wintercloud/wintercloud-01-broken.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-clear.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-deck.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-overcast.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-gaps.jpg | Live apps/stw. Synthetic controls. Existing warm cumulus implementation, including bright disc under heavy deck.
+- wintercloud/wintercloud-01-valley.jpg | Live apps/stw. Synthetic controls. Existing warm cumulus implementation, including bright disc under heavy deck.
+- wintercloud/wintercloud-02-deck.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-02-gaps.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-02-valley.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-03-broken.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-deck.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-gaps.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-overcast.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-valley.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-04-gaps.mp4 | Live apps/stw. Fixed winter camera, 15x weather, broken cover.
+- wintercloud/wintercloud-05-deck.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-05-gaps.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-05-valley.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-06-deck.jpg | Live apps/stw. Direct density with 48 far steps and four solar taps, compare 03.
+- wintercloud/wintercloud-07-deck.jpg | Live apps/stw. Direct density with 48 far steps and restored seven solar taps.
