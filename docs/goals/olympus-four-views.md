@@ -68,3 +68,27 @@ nice -n 19 tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
 Run `--path olympus-west`. A two-second lead precedes the 22 s flight. Compare frames 200, 700, 1100, 1500, 2000 and 2400 to source seconds 0, 5, 9, 13, 18 and 22. Approximate pose from the north and south summit pixels and early distant peaks, constant vertical FOV and a constant-acceleration flight. Rounded model errors reach 3 px per summit axis at 854 x 480. This measures the fit to hand-picked landmarks only. Foreground parallax remains approximate.
 
 For the texture diagnostic resize to 854 x 480, take log(8 + Rec.709 luma in byte units), subtract Gaussian blurs at sigma s and 2s for s = 0.65, 1.3, 2.6, 5.2, 10.4, 20.8 px. Compute standard deviations in [215,455) x [128,302). Average the absolute natural log of render/reference standard deviation ratios across all 36 samples. Lower is closer in contrast. Trees or noise can improve this number without improving rock geometry. Inspect the moving comparison as well.
+
+### Reproducing the rock inspection
+
+The gallery's 09 flights use the live app. On the pod with terrain pages configured, run the following inside the synced checkout. The rock coverage switch uses the measured cell fraction in place of the binary subcell placement. Albedo grain, relief, fracture shading and cast shadows remain enabled. Forest is hidden to check the bare surface. These settings are for inspection only.
+
+```sh
+export STW_ROCK_FLAT=1 STW_COARSE_TALUS=1
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
+  --path olympus-west --utc 2012-06-26T00:55 --aod 0.05 \
+  --headless --no-hud --size 1280x720 --response dorf --wb d65 --no-vignetting \
+  --no-forest --rock --near-shadows --sky-vis --materials analytic --micro \
+  --target-px 1.5 --taa on --once --step 4 --record-fps 25 --record /tmp/west.mp4
+```
+
+Use `olympus-ribs` and add `--exif 8,0.00556,100` for the synthetic close pass. Use `olympus` and change UTC to `2012-06-25T22:00` for the four-view loop. The clock advances 4 path frames per encoded frame. Playback rate does not measure engine speed.
+
+For pose checks replace the recording options from `--once` onwards with `--warm 170 --shots 200,700,1100,1500,2000,2400 --shots-dir /tmp/west`. Convert the PPMs to same-name JPEGs at ffmpeg quality 2. The chute check instead uses frame 1900 of the ribs path with 130 warm frames. Save the six reference frames as ref-0.png through ref-22.png using the times above.
+
+```sh
+python apps/stw/tools/olympus_check.py west /tmp/west "$STW_DATA/refs/olympus/oblique"
+python apps/stw/tools/olympus_check.py chute /tmp/ribs/shot-01900.jpg
+```
+
+The chute check compares luma three pixels either side of the old line x = 464 + 0.23 y over rows 42 through 284, after a 1.4 px Gaussian blur. This is a regression check for that shot only.
