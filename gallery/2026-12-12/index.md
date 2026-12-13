@@ -601,3 +601,23 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-plants-04-root.jpg | Live apps/stw, Winter contact control at the boughs camera, 9 s.
 - blanche/blanche-plants-05-root.jpg | Live apps/stw, Winter root test with visibility weighted contact selection.
 - blanche/blanche-plants-06-root.jpg | Live apps/stw, Winter root contact using horizontal distance to the upright stem.
+- blanche/blanche-plants-07-day.jpg | Live apps/stw, Wider 05 far camera, snow held fixed. Cloud and gibbous moon exposure trials.
+- blanche/blanche-plants-07-night.jpg | Live apps/stw, Wider 05 far camera, snow held fixed. Cloud and gibbous moon exposure trials.
+- blanche/blanche-plants-08-day.jpg | Live apps/stw, Live 55 degree evaluation, Feb 1 survey with prescribed overcast daylight or Jan 27 lunar light. Cloud positions are illustrative.
+- blanche/blanche-plants-08-full.jpg | Live apps/stw, Live 55 degree evaluation, Feb 1 survey with prescribed overcast daylight or Jan 27 lunar light. Cloud positions are illustrative.
+- blanche/blanche-plants-08-eye.jpg | Live apps/stw, Live evaluation at 55 degrees. February survey, prescribed cloudy day or Jan 27 full moon, camera and eye.
+- blanche/blanche-plants-09-human.jpg | Live apps/stw, 55 degree view, fixed winter cover. Near full moon with thin cloud or softer daylight.
+- blanche/blanche-plants-09-night.jpg | Live apps/stw, 55 degree view, fixed winter cover. Near full moon with thin cloud or softer daylight.
+- blanche/blanche-plants-09-soft.jpg | Live apps/stw, Live 55 degree evaluation, Feb 1 snow survey. Jan 27 near full moon with 8 percent cloud layer or 80 percent cloudy daylight.
+- blanche/blanche-plants-10-clear.jpg | Live apps/stw, Live evaluation. January near-full moon on February survey, 55 degree lens and wider moonrise.
+- blanche/blanche-plants-10-rise.jpg | Live apps/stw, Live evaluation. January near-full moon on February survey, 55 degree lens and wider moonrise.
+- blanche/blanche-plants-10-tripod.jpg | Live apps/stw, Live evaluation. January near-full moon on February survey, 55 degree lens and wider moonrise.
+- blanche/blanche-plants-11-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-11-camera.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-11-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-12-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-12-camera.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-12-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-13-night.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-13-moon.jpg | Live apps/stw, Moonlit snow, camera and eye. Sparse procedural clouds with January moon and February snow held fixed.
+- blanche/blanche-plants-13-weather.jpg | Live apps/stw, Matched cloud profile check against 11 plus ERA5 cloud field at moonrise, evaluation only.

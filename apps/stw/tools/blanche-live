@@ -15,4 +15,4 @@ exec "${CARGO_TARGET_DIR:-target}/release/stw" --no-hud \
   --forest --trees --shrubs --grass --materials analytic --micro --rock \
   --near-shadows --sky-vis --taa on --utc 2012-06-25T17:00 --size 1920x1080 \
   --aod 0.05 --wb d65 --response dorf --no-vignetting --target-px 2.25 \
-  --look balanced --path blanche-sundial --clock-rate 1 --once --step 1 "$@"
+  --look balanced --clouds-profile valley-view --path blanche-sundial --clock-rate 1 --once --step 1 "$@"
