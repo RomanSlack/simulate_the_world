@@ -2,10 +2,10 @@
 id: terrain-0045
 layer: terrain
 title: Isolate vertical depth steps under low winter traversal
-status: open
-owner:
-branch:
-claimed_at:
+status: claimed
+owner: Codex
+branch: terrain/0045-winter-depth-steps
+claimed_at: 2026-12-13T14:19:48-07:00
 depends: [terrain-0044]
 metric: winter/false_vertical_pixels
 ---
