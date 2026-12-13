@@ -23,7 +23,7 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float grain = chip_plane(local * 29.0).w * (1.0 - smoothstep(.008,.025,foot));
     float micro = coarse * .65 + grain * .35;
     float damp = saturate(data.w * (1.0 + micro * .45));
-    float3 base = dry * (1.0 - damp * lerp(.44,.30,rock));
+    float3 base = dry * (1.0 - damp * lerp(.53,.38,rock));
     float film = smoothstep(.02,.55,mm * (1.0 + micro * .65));
     if (film < .001) return lerp(dry, base, weight);
 
@@ -36,9 +36,9 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float4 crest = lerp(chip_plane(float3(p1 * 9.0, 13.7)), chip_plane(float3(p0 * 9.0, 2.3)), 1.0 - abs(2.0*u-1.0));
     float speed = saturate(length(velocity));
     float keep = 1.0 - smoothstep(.025,.055,foot);
-    float3 ripple = (east * crest.x + north * crest.y) * (.056 * keep * speed);
-    float pool = smoothstep(.5,12.0,mm) * (1.0 - speed);
-    float3 nf = normalize(lerp(n, up, .86 * pool) + ripple);
+    float deep = smoothstep(.7,6.0,mm);
+    float3 ripple = (east * crest.x + north * crest.y) * ((.045 + .10 * deep) * keep * speed);
+    float3 nf = normalize(lerp(n,up,deep * (.94 - .34 * speed)) + ripple);
     float nv = saturate(dot(nf, eye));
     float nl = saturate(dot(nf, rp.sun.xyz));
     float3 h = normalize(eye + rp.sun.xyz);
@@ -50,6 +50,14 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float vis = .5 / max(.001, nl * sqrt(nv*nv*(1.0-a*a)+a*a) + nv * sqrt(nl*nl*(1.0-a*a)+a*a));
     float3 glint = rp.sun_w.rgb * sun_height_k(p) * sun * min(4.0, nl * fs * d*d * vis);
     float3 reflected = slope_sky(nf, up) * (.45 + .55 * saturate(dot(reflect(-eye,nf),up)));
-    float3 wet = lerp(base, reflected, f) + glint;
+    // Fast water running over shallow roughness entrains air along
+    // the crests. Fade whitewater to its mean as the packet shrinks.
+    float froude = length(velocity) * rsqrt(.00981 * max(mm,1.0));
+    float energy = smoothstep(.5,1.6,length(velocity)) * smoothstep(.85,2.4,froude) * deep;
+    float packet = smoothstep(.19,.72,crest.w + .17 * coarse);
+    float aeration = energy * lerp(.10,packet,keep);
+    float3 sky = slope_sky(nf, up);
+    float3 light = rp.sun_w.rgb * sun_height_k(p) * sun * nl + sky;
+    float3 wet = lerp(lerp(base, reflected, f) + glint, .47 * light, aeration);
     return lerp(dry, lerp(base,wet,film), weight);
 }

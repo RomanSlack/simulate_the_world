@@ -1,11 +1,12 @@
 // Study mesh. Load terrain depth, then write the same forward color and normal.
 struct BlockFrame { float4x4 vp; float4 offset; float4 sun; float4 sky; float4 up; };
-struct Block { float4 p; float4 x; float4 y; float4 z; float4 rho; };
+struct Block { float4 p; float4 x; float4 y; float4 z; float4 rho; float4 water; };
 [[vk::binding(30, 0)]] ConstantBuffer<BlockFrame> bf;
 [[vk::binding(31, 0)]] StructuredBuffer<Block> blocks;
 struct BlockOut {
     float4 pos : SV_Position;
     float3 local : LOCAL;
+    float height : HEIGHT;
     nointerpolation float4 rho : RHO;
 };
 
@@ -56,6 +57,7 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     BlockOut o;
     o.pos = mul(bf.vp, float4(center + local, 1.0));
     o.local = local;
+    o.height = dot(b.water.xyz,local) + b.water.w;
     o.rho = b.rho;
     return o;
 }
@@ -109,6 +111,14 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
         rho *= lerp(float3(.99, 1.04, 1.09), float3(1.38, .72, .42), iron)
              * chips * (1.0 - .68 * seam + .12 * bed.w);
         roughness = clamp(.62 + .16 * iron - .22 * (chips.g - 1.0) + .12 * smoothstep(.001, .022, fp), .41, .93);
+    }
+    if (i.height < .35)
+    {
+        float level = i.height + .038 * stain + .018 * grain;
+        float damp = 1.0 - smoothstep(.04 - fp,.23 + fp,level);
+        float film = 1.0 - smoothstep(.005 - fp,.085 + fp,level);
+        rho *= 1.0 - .40 * damp;
+        roughness = lerp(roughness,.27 + .05 * grain,film);
     }
     float3 light = bf.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, bf.sun.xyz), 0.0)
         + bf.sky.rgb * (0.6 + 0.4 * dot(n, up));
