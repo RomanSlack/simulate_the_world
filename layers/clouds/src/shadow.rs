@@ -55,6 +55,14 @@ const UNIFORM_STRIDE: u64 = 256;
 /// each march (columns; shadow.slang `PARTS`). One fragment's chain of dependent fetches sets
 /// the pass time.
 const PARTS: u32 = 4;
+// During accelerated weather pack four quarter-width rows across the
+// scratch target. The public map and its sun-space extent stay unchanged.
+const FAST_SCALE: u32 = 4;
+const FAST_ROWS: u32 = SIZE / (FAST_SCALE * FAST_SCALE);
+
+fn accelerated(dt: f64, was_fast: bool) -> bool {
+    dt.abs() > if was_fast { 0.1 } else { 0.25 }
+}
 
 /// Placement of the published map (ADR 0037): u along `axis_u`, v along `axis_v`, square of
 /// half-width `half_m` centred on `centre` (ECEF; only its projection on the axes matters).
@@ -140,6 +148,8 @@ pub struct ShadowPass {
     /// The completed build waiting to be copied to the published texture (next frame).
     pending: Option<Build>,
     published: Option<Build>,
+    last_time: f64,
+    fast: bool,
     /// `CloudState::field_gen` the bind groups were made for.
     field_gen: u64,
 }
@@ -251,7 +261,7 @@ impl ShadowPass {
         let back_view = back.create_view(&Default::default());
         let partial = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("clouds.shadow_partial"),
-            size: wgpu::Extent3d { width: SIZE * PARTS, height: 3 * SIZE / settings.slices, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: SIZE * PARTS, height: 3 * (SIZE / settings.slices).max(FAST_ROWS), depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -301,6 +311,8 @@ impl ShadowPass {
             pending: None,
             field_gen: 0,
             published: None,
+            last_time: 0.0,
+            fast: false,
         }
     }
 
@@ -340,6 +352,13 @@ impl Pass for ShadowPass {
             ctx.encoder().copy_texture_to_texture(self.back.as_image_copy(), front.as_image_copy(), wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 });
             self.published = Some(b);
         }
+        // Never mix weather times from different rows in a fast replay.
+        let fast = accelerated(f.seconds_since_snapshot - self.last_time, self.fast);
+        self.last_time = f.seconds_since_snapshot;
+        if fast != self.fast {
+            self.build = None;
+            self.fast = fast;
+        }
         let sun = f.sun_dir;
         if sun.length_squared() == 0.0 {
             return;
@@ -348,6 +367,7 @@ impl Pass for ShadowPass {
             let (la, lo, _) = WGS84.ecef_to_geodetic(f.camera_ecef);
             let low = sun.dot(stw_planet_shape::ellipsoid::normal_from_geodetic(la, lo)) < LOW_SUN_DEG.to_radians().sin();
             let rows = SIZE / if low { LOW_SUN_FACTOR * self.settings.slices } else { self.settings.slices };
+            let rows = if fast { SIZE } else { rows };
             self.build = Some(Build { map: mapping(f.camera_ecef, sun), rows, sun, time_s: f.seconds_since_snapshot, next_row: 0 });
         }
         if self.build.is_none() {
@@ -368,7 +388,9 @@ impl Pass for ShadowPass {
             self.partial_bind = Some(ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(SHADOW_PASS), layout: &self.partial_layout, entries: &e }));
         }
         let subs = if self.published.is_none() && self.pending.is_none() { CATCH_UP } else { 1 };
-        let rn = SIZE / RANGE_CELL;
+        let scale = if fast { FAST_SCALE } else { 1 };
+        let grid = SIZE / scale;
+        let rn = grid / RANGE_CELL;
         let queue = ctx.gpu.queue.clone();
         let enc = ctx.encoder();
         for sub in 0..subs {
@@ -376,7 +398,7 @@ impl Pass for ShadowPass {
             let row0 = b.next_row;
             let rows = b.rows.min(SIZE - row0);
             let m = b.map;
-            let texel = 2.0 * HALF_M / SIZE as f64;
+            let texel = 2.0 * HALF_M / grid as f64;
             // A point on texel (0, 0)'s line, near the camera: remove the offset's sun component.
             let c0 = m.centre + (m.axis_u + m.axis_v) * (texel * 0.5 - HALF_M) - cam;
             let o0 = c0 - b.sun * c0.dot(b.sun);
@@ -388,7 +410,7 @@ impl Pass for ShadowPass {
                 s: v4(b.sun, set.steps as f64),
                 up: v4(up, 0.0),
                 zr: [shell.0 as f32, shell.1 as f32, 0.0, set.max_step_m as f32],
-                rows: [row0, rows, SIZE, 0],
+                rows: [row0, rows, grid, scale],
             };
             let off = sub as u64 * UNIFORM_STRIDE;
             queue.write_buffer(&self.uniform, off, bytemuck::bytes_of(&g));
@@ -396,7 +418,8 @@ impl Pass for ShadowPass {
             if row0 == 0 {
                 passes.push((&self.ranges_view, &self.ranges_pipeline, self.bind.as_ref().unwrap(), (0, 0, 2 * rn, rn)));
             }
-            passes.push((&self.partial_view, &self.partial_pipeline, self.partial_bind.as_ref().unwrap(), (0, 0, SIZE * PARTS, 3 * rows)));
+            let scratch_rows = if fast { FAST_ROWS } else { rows };
+            passes.push((&self.partial_view, &self.partial_pipeline, self.partial_bind.as_ref().unwrap(), (0, 0, SIZE * PARTS, 3 * scratch_rows)));
             passes.push((&self.back_view, &self.resolve_pipeline, &self.resolve_bind, (0, row0, SIZE, rows)));
             for (view, pipeline, bind, scissor) in passes {
                 let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -430,6 +453,16 @@ impl Pass for ShadowPass {
 
 #[cfg(test)]
 mod mapping_tests {
+    #[test]
+    fn fast_shadow_layout_and_hysteresis() {
+        assert_eq!(super::FAST_ROWS * super::SIZE, (super::SIZE / super::FAST_SCALE).pow(2));
+        assert!(!super::accelerated(1.0 / 30.0, false));
+        assert!(super::accelerated(2.4, false));
+        assert!(super::accelerated(0.2, true));
+        assert!(!super::accelerated(0.2, false));
+        assert!(!super::accelerated(0.04, true));
+    }
+
     use super::*;
 
     #[test]

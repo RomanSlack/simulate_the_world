@@ -16,7 +16,7 @@ struct ShadowFrame
     float4 s;     // xyz: unit direction to the sun; w: most march steps per layer
     float4 up;    // xyz: up at the camera; w: 0
     float4 zr;    // x: shell bottom, y: shell top (m above the ellipsoid); z: 0; w: longest march step (m)
-    uint4 rows;   // x: first row, y: row count, z: map size, w: 0
+    uint4 rows;   // x: first row, y: row count, z: march grid size, w: output scale
 };
 
 [[vk::binding(33, 0)]] ConstantBuffer<ShadowFrame> sf;
@@ -158,7 +158,8 @@ VsOut vs_full(uint vid: SV_VulkanVertexID)
 float fs_partial(VsOut i) : SV_Target
 {
     uint2 q = uint2(i.pos.xy);
-    uint2 px = uint2(q.x / PARTS, sf.rows.x + q.y / 3u);
+    uint linear = (q.y / 3u) * (sf.rows.z * sf.rows.w) + q.x / PARTS;
+    uint2 px = uint2(linear % sf.rows.z, sf.rows.x + linear / sf.rows.z);
     float3 b = sf.o0.xyz + float(px.x) * sf.du.xyz + float(px.y) * sf.dv.xyz;
     return layer_tau(b, sf.s.xyz, px, q.y % 3u, q.x % PARTS);
 }
@@ -178,19 +179,37 @@ float4 fs_ranges(VsOut i) : SV_Target
 
 [[vk::binding(35, 0)]] Texture2D<float> partial_tau;
 
-// Pass 2: the map's rows of the slice, exp(-sum of the shares); border texels 1.
+// Inverse of fs_partial packing. Mix transmittance, not optical depth.
+float transmission(uint2 px)
+{
+    uint width = sf.rows.z * sf.rows.w;
+    uint linear = (px.y - sf.rows.x) * sf.rows.z + px.x;
+    uint2 origin = uint2((linear % width) * PARTS, (linear / width) * 3u);
+    float tau = 0.0;
+    for (uint k = 0u; k < 3u * PARTS; k++)
+        tau += partial_tau.Load(int3(origin + uint2(k % PARTS, k / PARTS), 0));
+    return exp(-tau);
+}
+
 [shader("fragment")]
 float fs_resolve(VsOut i) : SV_Target
 {
-    uint n = sf.rows.z;
+    uint n = sf.rows.z * sf.rows.w;
     uint2 px = uint2(i.pos.xy);
     if (px.x == 0u || px.y == 0u || px.x == n - 1u || px.y == n - 1u)
         return 1.0;
-    float tau = 0.0;
-    for (uint k = 0u; k < 3u * PARTS; k++)
-        tau += partial_tau.Load(int3(int(px.x * PARTS + k % PARTS), int((px.y - sf.rows.x) * 3u + k / PARTS), 0));
+    float tr;
+    if (sf.rows.w > 1u)
+    {
+        float2 p = clamp(i.pos.xy / float(sf.rows.w) - 0.5, 0.0, float(sf.rows.z - 1u));
+        uint2 a = min(uint2(p), sf.rows.z - 2u);
+        float2 t = p - float2(a);
+        tr = lerp(lerp(transmission(a), transmission(a + uint2(1,0)), t.x),
+                  lerp(transmission(a + uint2(0,1)), transmission(a + uint2(1,1)), t.x), t.y);
+    }
+    else tr = transmission(px);
     // Fade the last 12 km into the atmosphere outside the finite map.
     uint2 d = min(px, uint2(n - 1u, n - 1u) - px);
     float w = smoothstep(0.0, 0.125 * float(n), float(min(d.x, d.y)));
-    return lerp(1.0, exp(-tau), w);
+    return lerp(1.0, tr, w);
 }
