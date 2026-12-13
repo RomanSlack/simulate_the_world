@@ -57,6 +57,7 @@ struct StandFrame
     uint4 off[MAX_OCT];     // per octave: (offset xyz, amplitude as float bits)
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
+    float4 plant_snow;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -782,6 +783,11 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                         float4 sg = snow_ground.Load(int3(px, 0));
                         float r_s = saturate(sg.r);
                         float k_load = 0.5 * saturate(sg.a);
+                        if (F.plant_snow.x >= 0.0)
+                        {
+                            float scour = smoothstep(1.0, 10.0, length(F.plant_snow.yz));
+                            k_load = 0.5 * F.plant_snow.x * (1.0 - .57 * scour) * (1.0 - .67 * F.plant_snow.w);
+                        }
                         // Class 1 (crowns over rock, drawn through the resolve's rock composite): the
                         // resolve already puts snow_ice.surface on the rock, so the stand's ground
                         // keeps the rock (only the crowns take the load); else snow twice.

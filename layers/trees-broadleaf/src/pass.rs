@@ -65,6 +65,7 @@ struct FrameU {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     misc: [f32; 4],
+    plant_snow: [f32; 4],
 }
 
 #[repr(C)]
@@ -106,9 +107,8 @@ pub struct TreeFrameInput {
     /// Deciduous species bare (the world date in [`leaf_off`]'s window; ADR 0039): their leaf
     /// draws are skipped, the extra (evergreen) archetypes keep theirs.
     pub leaf_off: bool,
-    /// Share of the branches' upward faces under fresh snow (0..1; `snow_ice.ground`'s
-    /// interception share at the camera, ADR 0038).
-    pub snow_load: f32,
+    /// Intercepted load, east and north wind (m/s), thaw fraction.
+    pub plant_snow: [f32; 4],
 }
 
 /// Deciduous leaf-off window, day of year: bare from LEAF_FALL_DOY to LEAF_OUT_DOY. Wasatch
@@ -776,7 +776,8 @@ impl TreesBroadleaf {
             // reflection, 32 sky).
             // z: spray cost experiments (`STW_SPRAY_COST` bits: 1 plain 0.5 alpha test, 2 no
             // mask (mean coverage), 4 discard every spray fragment at once).
-            misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
+            misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
+            plant_snow: f.plant_snow,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
         if let Some(shadow) = &self.shared.shadow {

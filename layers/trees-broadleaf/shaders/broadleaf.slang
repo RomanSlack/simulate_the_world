@@ -13,7 +13,8 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K
-    float4 misc;        // x: 1 = measured canopy, camera pass; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
+    float4 misc;        // x: 1 = measured canopy, camera pass; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
+    float4 plant_snow;  // load, east/north wind in m/s, thaw
 };
 
 struct Arch
@@ -64,6 +65,17 @@ float3 yaw(float3 v, float2 r)
     return float3(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x, v.z);
 }
 
+// Local crown exposure, independent of the camera. Wind strips the
+// upwind face first. A warm, sunlit sector loses its load earlier.
+float retention(float3 radial)
+{
+    float speed = length(fr.plant_snow.yz);
+    float windward = saturate(.5 - .5 * dot(radial.xy, fr.plant_snow.yz) / max(speed, .01));
+    float wind = smoothstep(1.0, 10.0, speed) * (.23 + .74 * windward);
+    float melt = fr.plant_snow.w * (.43 + .57 * saturate(dot(radial, fr.sun.xyz)));
+    return fr.plant_snow.x * (1.0 - wind) * (1.0 - melt);
+}
+
 [shader("vertex")]
 VOut tree_vs(VIn i)
 {
@@ -76,6 +88,15 @@ VOut tree_vs(VIn i)
         // Grow the outer branches while keeping the bole at its original diameter.
         rot /= spread;
         local.xy *= lerp(1.0, spread, smoothstep(0.15, 0.53, length(local.xy)) * smoothstep(.5,1.5,local.z));
+    }
+    if (fr.plant_snow.x > 0.0 && i.iarch != 0xffffffffu)
+    {
+        // Both needles and wood bend with distance from the stem. Keep
+        // their joints together and apply the same bend to shadow casters.
+        float r = length(local.xy);
+        float3 radial = yaw(local, rot) / max(r, .01);
+        float overhang = max(r - .23, 0.0);
+        local.z -= .12 * overhang * smoothstep(.4, 1.8, local.z) * retention(float3(radial.xy, 0.0));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
@@ -384,6 +405,11 @@ FsOut canopy_fs(VOut i)
     // The lower tiers are nested under other sprays. Attenuate both
     // the direct path and the visible sky using measured sky access.
     float access = saturate(openness + 0.38 * tufts + 0.18 * detail);
+    if (fr.plant_snow.x > 0.0)
+    {
+        float mass = retention(n) * (.12 + .78 * access + .22 * detail);
+        rho = lerp(rho, float3(.83,.88,.94) * (.8 + .2 * n.z + .1 * tufts), saturate(mass));
+    }
     float sun_path = exp(-1.58 * (1.0 - access) / max(fr.sun.z, .25));
     return pack(rho * fr.sun_w.rgb * light * i.uv.y * sun_path,
                 rho * fr.sky_w.rgb * (0.16 + 0.84 * access));
@@ -418,6 +444,22 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float br = spray ? sqrt(spray_cover(s.trans.w) / 3.14159265) : 0.314;
     float blob = saturate(0.5 - (length(i.uv - (spray ? float2(0.5, 0.55) : float2(0.5, 0.5))) - br) / max(fw, 0.02));
     float alpha = lerp(m.x, blob, fade);
+    float cap = 0.0;
+    float2 pillow = (i.uv - float2(.5,.53)) * float2(2.7, 2.15);
+    if (fr.plant_snow.x > 0.0)
+    {
+        float3 radial = normalize((i.lp - a.crown_c.xyz) / a.crown_r.xyz);
+        float load = retention(yaw(radial, i.rot.xy));
+        // Accretion joins the fan's gaps. Upright branchlets hold less
+        // snow. Upper and outer layers screen the interior of the tree.
+        float catchment = (.42 + .58 * abs(i.n.z)) * (.35 + .65 * smoothstep(-.9, .6, radial.z));
+        float mass = load * catchment;
+        float bias = h01(i.meta ^ i.seed);
+        float patch = smoothstep(0.0, .14, mass) * smoothstep(.05, .55, mass + .32 * (bias - .5));
+        float margin = .2 + .88 * sqrt(mass) - length(pillow);
+        float local_cap = patch * smoothstep(-.11-fw,.11+fw,margin);
+        cap = lerp(local_cap, saturate(mass * .93), fade);
+    }
     if (spray)
     {
         // Needle sprays: the mask fades to the card's mean coverage (rule 4 at every distance)
@@ -429,6 +471,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         // Several overlapping sprays share each patch of an unresolved crown.
         if (fr.misc.x > 0.5)
             alpha *= lerp(2.0 - alpha, 1.0, fan);
+        alpha = max(alpha, cap);
         if (alpha < ((cost & 1u) != 0u ? 0.5 : hashed_threshold(i.lp, i.seed)))
             discard;
     }
@@ -528,6 +571,16 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     // shoots in a forest. Attenuate the indirect path under the crown.
     float3 bounce = ground_bounce(n) * (needles ? (0.08 + 0.32 * tmean) : 1.0);
     float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * bounce * (refl + 0.5 * trans)) * ao;
+    if (cap > 0.0)
+    {
+        float3 domed = float3(pillow, sqrt(saturate(1.0 - dot(pillow, pillow))));
+        float3 ns = normalize(float3(ncr.xy * .55 + domed.xy * (.47 * (1.0-fade)), .7 + .3 * domed.z) + .2 * jit);
+        float3 frost = lerp(float3(.88,.93,.96), float3(.63,.72,.78), fr.plant_snow.w) * (.92 + .08 * vl);
+        float3 snow_sun = fr.sun_w.rgb * frost * saturate(dot(ns, l)) * lerp(tsun, tmean, .65);
+        float3 snow_sky = fr.sky_w.rgb * frost * (.6 + .4 * ns.z) * ao;
+        direct = lerp(direct, snow_sun, cap);
+        sky = lerp(sky, snow_sky, cap);
+    }
     return pack(direct, sky);
 }
 
@@ -613,8 +666,11 @@ FsOut bark_fs(VOut i)
     float wood = .90 + .20 * h01(i.seed + 3u);
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
-    if (fr.misc.w > 0.0)
-        alb = lerp(alb, float3(.88,.9,.92), fr.misc.w * smoothstep(.35,.8,i.n.z));
+    if (fr.plant_snow.x > 0.0)
+    {
+        float mantle = retention(normalize(i.n)) * smoothstep(.2,.75,i.n.z + .16 * weather);
+        alb = lerp(alb, float3(.84,.89,.94) * (.94 + .10 * grain), mantle);
+    }
     float2 inv = float2(i.rot.x, -i.rot.y);
     // Transform a unit light ray into the unstretched crown. Keep its
     // length so crown_path returns distance in the stretched volume.
