@@ -48,6 +48,7 @@ struct Frame
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
     float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
+    float4 plant_snow;
     float4 roots[16];
 };
 
@@ -480,6 +481,7 @@ struct BladeOut
     float4 misc : MISC; // x: height along the plant 0..1, y: transmittance scale, z: side (-1..1), w: 1 = round (cylinder shading)
     float3 t : TANGENT;
     float aa : AA; // footprint prefilter: true width / geometric width (<= 1, tips and floors)
+    float load : LOAD;
     float hab : HAB; // height above the clump's base (m), for burial in snow
 };
 
@@ -521,6 +523,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.misc = float4(0.0, 0.0, 0.0, 0.0);
     o.t = float3(0.0, 0.0, 1.0);
     o.aa = 0.0;
+    o.load = 0.0;
     o.hab = 0.0;
     if (blade >= nl + nc)
         return o;
@@ -566,6 +569,13 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         trans = cured ? 0.35 : S.green.w;
         tip_cure = cured ? 0.0 : 0.25 + 0.5 * r8; // green leaves with cured tips
     }
+    // Flexible leaves bow more than hollow stalks. The remaining
+    // seed head catches more snow than the narrow stem beneath it.
+    float2 storm = fr.plant_snow.yz;
+    float scour = smoothstep(2.0, 10.0, length(storm));
+    float held = fr.plant_snow.x * (1.0 - fr.plant_snow.w) * (.58 + .42 * r6)
+               * (1.0 - scour * (.5 + .4 * dot(outw, (storm.x * ea + storm.y * no) / max(length(storm), .01))));
+    lean0 += held * (culm ? .19 : .36);
     // footprint prefilter: widen survivors by n / kept; the last kept element of each kind
     // shrinks with the fractional count (see place_cs)
     float partial;
@@ -587,6 +597,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float phase = dot(wp, fr.wind.xy) * 0.35 - fr.cam_local.w * 1.9;
     float gust = fr.wind.z * (0.6 + 0.4 * sin(phase) + 0.25 * sin(phase * 2.3 + 1.7 + r1 * 6.0) + 0.15 * sin(fr.cam_local.w * 5.0 + r3 * 40.0));
     float bend = gust * (culm ? 1.3 : 0.8);
+    bend *= 1.0 - .7 * held;
     // control points: base, mid, tip (droop: tip leans 1 + droop times the base lean)
     float sl0 = sin(lean0), cl0 = cos(lean0);
     float lean1 = lean0 * (1.0 + S.lean.z) + 0.1;
@@ -614,6 +625,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         // taper 1 - t^3, kept wider than zero at the tip so 1-segment strips are trapezoids
         width = w * max(1.0 - t * t * t, 0.08);
     }
+    float cap = held * (culm ? smoothstep(.62,.93,t) : .22 + .73 * sin(PI*t));
+    width *= 1.0 + cap * 1.25;
     // Analytic coverage (v12): tapered tips no narrower than WMIN_TIP_PX geometrically, with
     // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
     // pixel wider on each side so the fragment shader can fade both edges by distance.
@@ -633,6 +646,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
     if (culm && t > 0.82)
         refl = S.head.rgb * 1.1;
+    o.load = cap * (.9 + .1 * r3);
+    trans *= 1.0 - .8 * cap;
     o.refl = refl;
     // culms and involute (rolled, thread-like) leaves are round: cylinder shading
     // z: across the strip, +-1 at the geometric edges (beyond 1 in the AA margin)
@@ -747,10 +762,22 @@ GrassTargets blade_fs(BladeOut i)
     {
         float cap = 1.0 - smoothstep(0.0, SNOW_CAP_M, i.hab - fr.snow.x);
         float face = 0.5 * saturate(abs(dot(normalize(i.n), fr.basis_u.xyz)) * 2.0 - 0.6);
-        refl = lerp(refl, SNOW_CAP_ALB, max(cap, face));
+        refl = lerp(refl, SNOW_CAP_ALB, max(cap, face * fr.plant_snow.x * (1.0 - fr.plant_snow.w)));
     }
     float3 dp;
     float3 lit = leaf_shade2(normalize(i.n), normalize(i.t), v, refl, i.misc.y, tuft_vis_sun(hf), tuft_vis_sky(hf), i.misc.w > 0.5, dp);
+    if (i.load > .0)
+    {
+        // The snow above a cylindrical stem sees the sky, even where
+        // the viewer sees the shaded side of the stem underneath.
+        float3 axis = normalize(i.t);
+        float3 up = fr.basis_u.xyz;
+        float3 ns = normalize(up - .8 * axis * dot(axis, up) + .18 * i.n * i.misc.z);
+        float3 cap_sun = SNOW_CAP_ALB * fr.sun_w.rgb * saturate(dot(ns, fr.sun.xyz)) * tuft_vis_sun(hf);
+        float3 cap_sky = SNOW_CAP_ALB * fr.sky_w.rgb * (.6 + .4 * dot(ns, up)) * tuft_vis_sky(hf);
+        lit = lerp(lit, cap_sun + cap_sky, i.load);
+        dp = lerp(dp, cap_sun, i.load);
+    }
     float ls = dot(lit, float3(0.2126, 0.7152, 0.0722));
     float share = ls > 1e-6 ? saturate(dot(dp, float3(0.2126, 0.7152, 0.0722)) / ls) : 0.0;
     // coverage: distance to the strip's geometric edge in pixels (z is +-1 there), box filter

@@ -1427,6 +1427,9 @@ impl Engine {
             },
         );
 
+        let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
+        let snow_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let plant_snow = crate::plant_snow::state(local_snow, self.world_t);
         // Material-resolve placeholder: terrain shade back to radiance x pre_exposure,
         // direct sun times `light.sun_vis`.
         let k = light.scale.map(|x| (x * pre) as f32);
@@ -1464,7 +1467,7 @@ impl Engine {
                 DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)
             }).as_vec3().extend(self.substrate).to_array(),
             micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
-            snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
+            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, 0.0, 0.0],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
@@ -1484,10 +1487,6 @@ impl Engine {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
         let tt = Instant::now();
-        let plant_snow = crate::plant_snow::state(
-            self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees())),
-            self.world_t,
-        );
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
@@ -1526,6 +1525,7 @@ impl Engine {
             s.set_frame(
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
+                    plant_snow, snow_depth_m,
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
@@ -1552,8 +1552,7 @@ impl Engine {
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
-            let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, roots: rp.roots });
+            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, plant_snow, roots: rp.roots });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.

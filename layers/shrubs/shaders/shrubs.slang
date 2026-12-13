@@ -47,6 +47,7 @@ struct ShrubFrame
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
     float4 limits;          // gap ratio min, max; canopy ratio min, max
     float4 rock;            // x 1 reads geology.rock
+    float4 plant_snow;
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
     uint4 off[MAX_OCT];
@@ -566,7 +567,17 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                     float can_sky = dir_on ? m_cur.y / m_ref.y : 1.0;
                     float3 L_can = a_can * (can_dir + sky_k * sky_n * can_sky);
                     float3 L_gap = a_gap * (direct * gsun + sky_k * sky_n * (1.0 - 0.5 * cs));
+                    // In snow the ground pass owns gaps. Return canopy
+                    // radiance and its projected coverage separately.
+                    float load = F.plant_snow.x * (1.0 - F.plant_snow.w);
+                    float scour = smoothstep(2.0, 10.0, length(F.plant_snow.yz));
+                    float3 snow_alb = float3(.82,.87,.92);
+                    float3 cap_light = snow_alb * (direct + sky_k * sky_n);
+                    L_can = lerp(L_can, cap_light, .49 * load * (1.0 - .48 * scour));
+                    float exposed = smoothstep(.0, .5, 1.0 - F.rock.y / max(.1, hbar * (1.0 - .25*load)));
+                    float share = cs_v * exposed;
                     float3 L = cs_v * L_can + (1.0 - cs_v) * L_gap;
+                    float3 only_crown = L_can * share;
                     float crown_px = -1.0;
 
                     // Explicit crowns where they resolve.
@@ -584,6 +595,17 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             float2 sh = shp / m_cur;
                             Le = a_can * hv.tint * (dir_on ? F.sun_w.rgb * vis * (shp.x * COS_REF_SUN / m_ref.x) + sky_k * sky_n * (shp.y / m_ref.y)
                                                            : direct * sh.x + sky_k * sky_n * sh.y);
+                            if (load > .0)
+                            {
+                                float3 east = normalize(float3(-up.y, up.x, 0.0));
+                                float3 wind = F.plant_snow.y * east + F.plant_snow.z * cross(up, east);
+                                float lee = dot(hv.nrm, wind) / max(length(wind), .01);
+                                float retention = 1.0 - scour * (.54 - .43 * lee);
+                                float upward = saturate(dot(hv.nrm, up));
+                                float cap = load * retention * smoothstep(.06,.79,upward + .14*pa.zn);
+                                float3 light = F.sun_w.rgb * vis * shp.x + sky_k * sky_n * shp.y;
+                                Le = lerp(Le, snow_alb * hv.tint * light, cap);
+                            }
                             crown_px = 1.0;
                         }
                         else
@@ -595,9 +617,20 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                             crown_px = lit > 0.5 ? 0.0 : 0.5;
                         }
                         L = lerp(L, Le, wc);
+                        only_crown = lerp(only_crown, hv.hit * exposed * Le, wc);
+                        share = lerp(share, hv.hit * exposed, wc);
                     }
                     float wout = present * smoothstep(0.005, 0.03, s);
-                    outv = float4(L, wout);
+                    if (F.rock.y > 0.0)
+                    {
+                        // The lidar crown envelope contains gaps between
+                        // bare winter shoots. Snow bridges some of them.
+                        float density = (.28 + .31 * load * (1.0 - .5 * scour))
+                            * (.88 + .12 * tanh(pa.zn));
+                        outv = float4(only_crown / max(share, 1e-5), wout * share * density);
+                    }
+                    else
+                        outv = float4(L, wout);
                     uint dbg = F.grid2.y;
                     if (dbg > 0u)
                     {

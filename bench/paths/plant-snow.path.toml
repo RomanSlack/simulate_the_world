@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "plant-snow"
+planet = "wgs84"
+description = "Still winter valley grass, one accelerated interception cycle with STW_PLANT_SNOW=cycle."
+
+[[segment]]
+kind = "fly"
+name = "tufts"
+key = [
+  { t = 0.0, position = [40.701214,-111.858794,1311.31], heading_deg = 205.0, pitch_deg = -23.0, roll_deg = 0.0, fov_y_deg = 44.0 },
+  { t = 16.0, position = [40.701214,-111.858794,1311.31], heading_deg = 205.0, pitch_deg = -23.0, roll_deg = 0.0, fov_y_deg = 44.0 },
+]

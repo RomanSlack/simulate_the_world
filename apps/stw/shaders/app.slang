@@ -669,10 +669,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     if (rp.trees.w > 0.5)
     {
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
-        // (the rock part below stays rock; snow on shrubs is ADR 0038's, later).
+        // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
         if (sb.a > 0.0 && !on_rock1)
-            outc = lerp(outc, sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out, sb.a);
+        {
+            float3 shrub = rp.snow.y > 0.0 ? sb.rgb
+                : sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
+            outc = lerp(outc, shrub, sb.a);
+        }
     }
     if (rp.trees.z > 0.5)
     {
