@@ -72,3 +72,58 @@ pub(super) fn load(dir: &Path, verts: &mut Vec<Vertex>, indices: &mut Vec<u32>, 
 pub(super) fn width(height: f32, radius: f32) -> f32 {
     (0.92 * height.sqrt() / radius).clamp(1.0, 2.8)
 }
+
+/// Split each close spray into a pair of smaller shoots from the same
+/// attachment point. Retain total card area and keep both bases attached.
+pub(super) fn fork_sprays(mesh: &mut crate::grow::Mesh) {
+    use glam::Vec3;
+    use std::f32::consts::FRAC_1_SQRT_2;
+    let source = std::mem::take(&mut mesh.vertices);
+    mesh.indices.clear();
+    mesh.vertices.reserve(2 * source.len());
+    for card in source.chunks_exact(4) {
+        let [p, q, _, r] = std::array::from_fn(|i| Vec3::from_array(card[i].pos));
+        let u = q - p;
+        let v = r - p;
+        let n = Vec3::from_array(card[0].nrm);
+        let root = p + 0.5 * u + 0.15 * v;
+        for (side, seed) in [(-1.0, card[0].meta), (1.0, card[0].meta ^ 0x25afbe91)] {
+            let (a, b) = (0.27 + 0.47 * stw_procgen_core::rand01(seed)).sin_cos();
+            let dir = (b * v + side * a * u) * FRAC_1_SQRT_2;
+            let (tilt, flat) = (1.2 * (stw_procgen_core::rand01(seed.rotate_left(11)) - 0.5)).sin_cos();
+            let across = ((b * u - side * a * v) * flat + n * u.length() * tilt) * FRAC_1_SQRT_2;
+            let nrm = across.cross(dir).normalize().to_array();
+            let base = mesh.vertices.len() as u32;
+            for vert in card {
+                let pos = root + across * (vert.uv[0] - 0.5) + dir * (vert.uv[1] - 0.15);
+                mesh.vertices.push(Vertex { pos: pos.to_array(), nrm, uv: vert.uv, meta: seed });
+            }
+            mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| i + base));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+
+    #[test]
+    fn fork_preserves_attachment_and_area() {
+        let mut mesh = crate::grow::Mesh::default();
+        for uv in [[0., 0.], [1., 0.], [1., 1.], [0., 1.]] {
+            mesh.vertices.push(Vertex { pos: [uv[0], uv[1], 0.], nrm: [0., 0., 1.], uv, meta: 17 });
+        }
+        fork_sprays(&mut mesh);
+        assert_eq!(mesh.vertices.len(), 8);
+        assert_eq!(mesh.triangles(), 4);
+        for card in mesh.vertices.chunks_exact(4) {
+            let p = Vec3::from_array(card[0].pos);
+            let u = Vec3::from_array(card[1].pos) - p;
+            let v = Vec3::from_array(card[3].pos) - p;
+            let n = Vec3::from_array(card[0].nrm);
+            assert!((u.cross(v).dot(n) - 0.5).abs() < 1e-6);
+            assert!((p + 0.5 * u + 0.15 * v).distance(Vec3::new(0.5, 0.15, 0.)) < 1e-6);
+        }
+    }
+}
