@@ -2,7 +2,7 @@
 id: terrain-micro-0010
 layer: terrain-micro
 title: Reject steep silhouette depth samples in terrain tangents
-status: claimed
+status: review
 owner: Codex
 branch: terrain-micro/0010-silhouette
 claimed_at: 2026-12-13T08:40:45-07:00

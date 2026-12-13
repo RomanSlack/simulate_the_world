@@ -1,0 +1,34 @@
+- forest/forest-01-walk.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-01-900.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-01-1680.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-01-0.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-03-walk.jpg | Live apps/stw, Lake Blanche. Separate offscreen shadow-only instances from camera rendering.
+- forest/forest-03-900.jpg | Live apps/stw, Lake Blanche. Separate offscreen shadow-only instances from camera rendering.
+- forest/forest-05-walk.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-05-900.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-05-1680.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-05-0.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-06-walk.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-06-900.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-06-1680.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-06-0.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-07-walk.jpg | Live apps/stw, Lake Blanche. Shared pigment from measured stem to aerial canopy. Second trial of clustered conifer recruitment.
+- forest/forest-07-900.jpg | Live apps/stw, Lake Blanche. Shared pigment from measured stem to aerial canopy. Second trial of clustered conifer recruitment.
+- forest/forest-07-1680.jpg | Live apps/stw, Lake Blanche. Shared pigment from measured stem to aerial canopy. Second trial of clustered conifer recruitment.
+- forest/forest-09-wood.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-09-trees.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-09-shadows.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-09-notaa.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-10-dry.jpg | Live apps/stw, Lake Blanche. Trunk artifact diagnostic. Wood with lake disabled followed by bare terrain.
+- forest/forest-10-bare.jpg | Live apps/stw, Lake Blanche. Trunk artifact diagnostic. Wood with lake disabled followed by bare terrain.
+- forest/forest-11-isolate.jpg | Live apps/stw, Lake Blanche. Debug empty distant canopy and unoccluded terrain. Investigating rectangular patches beside trunks.
+- forest/forest-12-walk.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-12-900.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-12-1680.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-12-0.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-14-nolake.jpg | Live apps/stw, Lake Blanche. No water pass or micro terrain. Trunk edge diagnostic without needles or ground plants.
+- forest/forest-16-fullmat.jpg | Live apps/stw, Lake Blanche. Trunk diagnostic. Water explicitly off. Compare analytic materials with micro terrain, analytic alone and micro alone.
+- forest/forest-16-mat.jpg | Live apps/stw, Lake Blanche. Trunk diagnostic. Water explicitly off. Compare analytic materials with micro terrain, analytic alone and micro alone.
+- forest/forest-16-micro.jpg | Live apps/stw, Lake Blanche. Trunk diagnostic. Water explicitly off. Compare analytic materials with micro terrain, analytic alone and micro alone.
+- forest/forest-17-walk.jpg | Live apps/stw, Lake Blanche. Robust terrain tangents at trunk silhouettes. Full walking view and wood-only diagnostic.
+- forest/forest-17-micro.jpg | Live apps/stw, Lake Blanche. Robust terrain tangents at trunk silhouettes. Full walking view and wood-only diagnostic.
