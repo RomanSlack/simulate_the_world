@@ -42,7 +42,7 @@ float river_wave_length(RiverSegment s)
 float river_step_spacing(RiverSegment s)
 {
     float w = max(2.0 * s.b.z, 0.5);
-    uint bed = asuint(s.d.y);
+    uint bed = asuint(s.d.y) & 7u;
     if (bed == 1u || bed == 2u)
         return clamp(RIVER_STEP_H / (1.6 * max(s.c.w, 1e-4)), w, 2.0 * w);
     return 6.0 * w;
@@ -59,6 +59,8 @@ struct RiverSample
     float slope;      // water surface slope of the segment (m/m)
     float u_mean;     // section mean velocity of the segment (m/s)
     float d_mean;     // section mean depth of the segment (m)
+    float grade;      // local drop / horizontal length
+    float transit_s;  // travel time from the start of the chain, modulo 2048 s
     float chain_s;    // chainage (m along the chain, downstream positive; blended across joints)
     float wave_cyc;   // stationary-wave phase (cycles, mod 4096; blended across joints)
     float step_cyc;   // step / riffle coordinate (cycles of the step spacing, mod 4096; blended)
@@ -248,7 +250,7 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     // second nearest segment of any chain: the chainage is blended with it near joints, so it
     // stays continuous on the inner side of bends, where the nearest segment switches
     float best2 = 1e30;
-    float3 c2 = 0.0; // (chainage, wave cycles, step cycles) of the second nearest segment
+    float4 c2 = 0.0; // (chainage, wave cycles, step cycles) of the second nearest segment
     uint start = river_cell_start[k];
     uint end = river_cell_start[k + 1];
     if (start == end)
@@ -272,7 +274,8 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
         float along = dot(r, t);
         float ac = clamp(along, 0.0, len);
         float x = length(r - t * ac) / s.b.z;
-        float3 c_here = float3(s.d.x + ac, s.d.z + ac / river_wave_length(s), s.d.w + ac / river_step_spacing(s));
+        float transit = float(asuint(s.d.y) >> 3) / 4096.0 + ac / max(0.05, s.c.x);
+        float4 c_here = float4(s.d.x + ac, s.d.z + ac / river_wave_length(s), s.d.w + ac / river_step_spacing(s), transit);
         if (x >= best && x < best2)
         {
             best2 = x;
@@ -281,13 +284,15 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
         if (x < best)
         {
             best2 = best;
-            c2 = float3(o.chain_s, o.wave_cyc, o.step_cyc);
+            c2 = float4(o.chain_s, o.wave_cyc, o.step_cyc, o.transit_s);
             best = x;
             o.chain_s = c_here.x;
             o.wave_cyc = c_here.y;
             o.step_cyc = c_here.z;
+            o.transit_s = transit;
+            o.grade = (s.b.x - s.b.y) / len;
             o.across_m = -r.x * t.y + r.y * t.x;
-            o.bed = asuint(s.d.y);
+            o.bed = asuint(s.d.y) & 7u;
             o.half_width = s.b.z;
             o.wave_len = river_wave_length(s);
             o.step_len = river_step_spacing(s);
@@ -316,6 +321,8 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     {
         float2 dc = c2.yz - float2(o.wave_cyc, o.step_cyc);
         dc -= RIVER_CYCLE_WRAP * round(dc / RIVER_CYCLE_WRAP);
+        float dt = c2.w - o.transit_s;
+        o.transit_s += wb * (dt - 2048.0 * round(dt / 2048.0));
         o.chain_s = lerp(o.chain_s, c2.x, wb);
         o.wave_cyc += wb * dc.x;
         o.step_cyc += wb * dc.y;

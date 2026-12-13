@@ -69,7 +69,7 @@ uint hash3(int2 p, uint s)
 }
 
 // Gradient noise value and analytic derivative (quintic), planet-fixed plane coordinates.
-float3 gnoise(float2 x, uint s)
+float3 gnoise(float2 x, uint s, int wrap_x = -1)
 {
     float2 i = floor(x);
     float2 f = x - i;
@@ -83,7 +83,9 @@ float3 gnoise(float2 x, uint s)
     for (int k = 0; k < 4; k++)
     {
         int2 o = int2(k & 1, k >> 1);
-        float a = float(hash3(p + o, s) & 0xffffu) / 65536.0 * TAU;
+        int2 h = p + o;
+        h.x &= wrap_x;
+        float a = float(hash3(h, s) & 0xffffu) / 65536.0 * TAU;
         float2 g = float2(cos(a), sin(a));
         gs[k] = g;
         v[k] = dot(g, f - float2(o));
@@ -176,29 +178,30 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     float patch = saturate(0.5 + 2.0 * gnoise(float2(s.across_m / 1.5, kc / 0.7), 73u).x);
     float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + patch);
     float p_core = saturate(I * core * lat);
-    float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
+    // Aerated tails decay into sparse bubbles, leaving transparent gaps.
+    float p_tail = saturate(I * WW_TAIL * exp(-1.65 * x / Lt) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
     // soft foam over a three-octave streak noise (0.94 x 0.45, 0.27 x 0.14 and 0.08 x 0.045 m, along
     // x across), each octave faded below 2 px and the sum normalised; the transfer keeps the
     // mean at p (ww_soft_th), and past the coarse octave's footprint the result is p itself.
-    // Advected along the chain with the reach's section velocity: shear-free, no flow-map
-    // reset; the texture has a seam where the velocity changes between reaches.
+    // The x axis is travel time. Each octave fits an integer number
+    // of periods in the 2048 s clock, including both noise endpoints.
     float k_C = saturate((0.45 / max(foot, 1e-3) - 2.0) * 0.5);
     float k_c = saturate((0.14 / max(foot, 1e-3) - 2.0) * 0.5);
     float k_f = saturate((0.045 / max(foot, 1e-3) - 2.0) * 0.5);
     float2 streak = float2(p, ww_albedo_weight(p));
     if (k_C > 0.0)
     {
-        float2 sc = float2(s.chain_s - s.u_mean * t, s.across_m);
+        float2 sc = float2(s.transit_s - t, s.across_m);
         // Foam is stretched by the current and folded by local eddies.
         // Deflect fine structure more at the edge of the large packets.
         sc += drift;
-        float3 coarse = gnoise(sc / float2(0.94, 0.45), 61u);
+        float3 coarse = gnoise(sc / float2(0.5, 0.45), 61u, 4095);
         sc += 0.063 * float2(-coarse.z, coarse.y);
-        float3 mid = k_c > 0.0 ? k_c * gnoise(sc / float2(0.27, 0.14), 63u) : 0.0;
+        float3 mid = k_c > 0.0 ? k_c * gnoise(sc / float2(0.125, 0.14), 63u, 16383) : 0.0;
         sc += 0.018 * float2(-mid.z, mid.y);
-        float3 fine = k_f > 0.0 ? k_f * gnoise(sc / float2(0.08, 0.045), 65u) : 0.0;
+        float3 fine = k_f > 0.0 ? k_f * gnoise(sc / float2(0.0625, 0.045), 65u, 32767) : 0.0;
         float n_C = coarse.x;
         float n_c = mid.x;
         float n_f = fine.x;
@@ -210,11 +213,11 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
         // octave is unresolved the lace is replaced by that density (its mean), not drawn on a
         // coarser octave (which reads as contour lines: run 5 to 7).
         float pc = min(p, WW_P_CAP);
-        float w_body = smoothstep(0.15, 0.5, p);
+        float w_body = smoothstep(0.015, 0.20, p);
         float a_soft = 0.0;
         if (w_body < 1.0)
         {
-            float p_mod = clamp(p * (1.0 + 2.5 * n_C), 0.0, WW_P_CAP);
+            float p_mod = clamp(p * (1.0 + 2.8 * n_C), 0.0, WW_P_CAP);
             float a_lace = p_mod;
             if (k_c > 0.0)
             {
@@ -284,10 +287,13 @@ float2 flow_slopes(float2 p, float2 vel, float lam, float t, uint seed)
     for (uint k = 0; k < 2; k++)
     {
         float ph = frac(t / PERIOD + 0.5 * float(k));
-        float w = 1.0 - abs(2.0 * ph - 1.0);
+        // Smooth fade with constant sum of squared amplitudes, so the
+        // agitation does not pulse when the two maps exchange weight.
+        float w = smoothstep(0.0, 1.0, 1.0 - abs(2.0 * ph - 1.0));
+        w *= rsqrt(w * w + (1.0 - w) * (1.0 - w));
         float2 q = (p - vel * (ph * PERIOD)) / lam;
         uint cyc = uint(floor(t / PERIOD + 0.5 * float(k)));
-        float3 n = gnoise(q + float2(float(cyc & 7u) * 17.31, 0.0), seed + k);
+        float3 n = gnoise(q, seed + k + (cyc & 1023u) * 31u);
         s += w * n.yz;
     }
     return s; // per unit amplitude per wavelength (d(noise)/d(q))
@@ -376,7 +382,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float amp = sqrt(2.0 * max(s.s_up - RIVER_SHORT_WAVE_MSS, 0.0)); // cos amplitude of the rms slope
         float3 mod = gnoise(sn / 4.0, 7u); // crest bending and patchiness, bed-fixed
         float ph = TAU * s.wave_cyc + 4.0 * mod.x + 1.7 * gnoise(sn / 0.81, 29u).x;
-        float env = saturate(0.6 + mod.x);
+        // Section means describe a wave train, not coherent parallel
+        // crests spanning an entire wide, nearly flat channel.
+        float env = saturate(0.48 + 1.6 * mod.x) * (0.28 + 0.72 * agitation);
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
     }
@@ -400,6 +408,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 froth;
     float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w, drift, froth);
     float aer = ww.x;
+    // Tilt the local plane toward the bed on chutes.
+    slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
     float sv = max(sv_total - resolved, 1e-3) + 0.004 * agitation;
     float3 s2 = float3(0.5 * sv, 0.5 * sv, 0.0);
