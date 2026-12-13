@@ -99,6 +99,10 @@ const PAGE_WINDOW: u32 = 4_096;
 /// window, 6 in the bench), so the entry reused is normally mapped already; if not,
 /// that frame skips its readback instead of waiting (terrain-0014).
 const RING: usize = 8;
+/// A page is sampled once per sweep and reported after the readback delay.
+pub(crate) fn page_feedback_lag(slots: u32) -> u64 {
+    u64::from(slots.div_ceil(PAGE_WINDOW)) + RING as u64
+}
 /// Read-back frames a cluster slot must be unused in before it may be evicted. Counted
 /// against the newest read-back frame, not the current one, so the readback lag never
 /// lets a cluster the view still draws (or a drawn ancestor: interior nodes are stamped

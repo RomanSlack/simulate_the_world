@@ -245,3 +245,7 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
 
 - 2026-12-12, terrain-0041. West aerial inspection in `bench/paths/olympus-west.path.toml`. Six-camera log band error for 4, 1.5 and 1 px targets with mean rock exposure and forest off was 0.261, 0.254 and 0.254. Leave defaults alone. Three isolated residual boosts changed measured relief by 0.26 to 0.47 m RMS without recovering the slab faces. Discarded. See `docs/goals/olympus-four-views.md` for the protocol.
 - 2026-12-12, terrain-0042. Nine competing plane fits per sample on scratch pages lost local detail (3.809 to 4.085). Incising existing concavities reached 3.777. Neither recovered slab structure. Preserve measured pages.
+
+### 2026-12-12, terrain-0043, page feedback during an orbit
+
+In the Olympus descent and circuit after 22 s, a two-frame collapse of visible rock left trees in front of the wrong slope. A counter probe found 14,552 draws falling to 3,753 with zero missing clusters and zero ancestor fallbacks. Requesting horizon siblings did not help. The elevation cache could discard an active page because its last-use stamp was older than one frame. Each of the 16,384 page slots is sampled once in four frames, followed by asynchronous readback. Keep slots through the sweep and eight-entry readback ring. Minimum adjacent-frame draw retention rose from 26.04% to 98.76% at 720p25. At 1080p100 it was 99.48%, with zero capped or near-missing nodes during the flight. These are L40S pilot results. Additional cache-pressure testing is pending.
