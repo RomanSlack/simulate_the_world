@@ -14,6 +14,14 @@ Start with something the owner can recognize and describe precisely. Record wher
 
 Choose a small set of repeatable observations that expose different failure modes. For a visual subject these might span distance, angle and lighting. For motion they might span onset, sustained movement and recovery. For sound they might span approaching, passing behind an obstruction and emerging. Choose the observations for the problem. The transitions between them are part of the test.
 
+## Look for omissions before tuning
+
+The owner sets the experience. The team is responsible for finding what makes it convincing. Before proposing changes, each contributor independently reviews real examples at the requested scales. Write down what is visible and how it behaves before looking at the engine output. Include uncommon states, gaps, transitions, evidence of past events and interactions with nearby surfaces. Check multiple examples so an incidental object in one image does not become a universal rule.
+
+Compare that inventory with the live replay. Identify what is absent, implausibly uniform, misplaced or moving incorrectly. Rank the gaps by visual impact, evidence and cost. Assign the most consequential gaps, including those the owner never mentioned. For example, in a forest look for the whole succession from seedlings to mature trees, snags, fallen trunks, fragments and decomposition. Check how those alter light, soil cover, moisture and the space where new plants grow. Verify frequency and placement against the habitat. Preserve bare patches too.
+
+In each review, show the evidence for the choices, the largest unresolved omission, the cost at each distance and what survives a moving camera. Recheck the inventory on a held-out scene. When the owner points out a missed category, record why the comparison missed it and check related systems for the same blind spot.
+
 ## Run the loop
 
 1. **Collect evidence first.** Index observations, source rights, conditions, uncertainty and missing coverage. Separate material suitable for measurement from examples useful for judgment. Reserve an independent case to test transfer. Keep evaluation references out of generation.
