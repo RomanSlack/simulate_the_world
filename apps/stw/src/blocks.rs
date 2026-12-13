@@ -83,22 +83,29 @@ fn indices() -> Vec<u16> {
 pub struct Blocks {
     origin: DVec3,
     frame: wgpu::Buffer,
+    radius: f64,
+    extents: Vec<f32>,
 }
 
 struct BlockPass {
     pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
     index: wgpu::Buffer,
-    count: u32,
+    frame: wgpu::Buffer,
 }
 
 impl Blocks {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, m: &wgpu::ShaderModule, terrain: &Terrain) -> Self {
         let d = &gpu.device;
         let origin = geodetic_to_ecef(LAT.to_radians(), LON.to_radians(), 2600.0);
-        let data = instances(terrain, origin);
-        let count = data.len() as u32;
-        eprintln!("Olympus block candidates {count}");
+        let mut data = instances(terrain, origin);
+        // Compact the draw list only. The persistent candidates keep their original seeds.
+        let length = |a: [f32; 4]| glam::Vec3::new(a[0], a[1], a[2]).length();
+        data.retain(|b| length(b[2]) > 0.0);
+        data.sort_by(|a, b| length(b[2]).total_cmp(&length(a[2])));
+        let extents = data.iter().map(|b| length(b[2])).collect();
+        let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
+        eprintln!("Olympus nondegenerate blocks {}", data.len());
         let buffer = |label, contents: &[u8], usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -109,8 +116,8 @@ impl Blocks {
         let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE);
         let frame = buffer(
             "joint frame",
-            &[0; 128],
-            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            &[0; 160],
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::INDIRECT,
         );
         let index = buffer("joint topology", bytemuck::cast_slice(&indices()), wgpu::BufferUsages::INDEX);
         let target = |format| {
@@ -165,18 +172,24 @@ impl Blocks {
             pipeline,
             bind,
             index,
-            count,
+            frame: frame.clone(),
         }));
-        Self { origin, frame }
+        Self { origin, frame, radius, extents }
     }
 
-    pub fn update(&self, gpu: &GpuContext, vp: Mat4, eye: DVec3, look: &Look) {
-        let mut data = [[0.0; 4]; 8];
+    pub fn update(&self, gpu: &GpuContext, vp: Mat4, eye: DVec3, look: &Look, px_angle: f64) {
+        // Bound the footprint by the nearest candidate centre. At the cutoff
+        // the shader has already reduced the stone to zero area.
+        let cutoff = ((self.origin.distance(eye) - self.radius).max(0.0) * px_angle * 0.1) as f32;
+        let count = self.extents.partition_point(|&v| v > cutoff) as u32;
+        let mut data = [[0.0; 4]; 10];
         data[..4].copy_from_slice(&vp.to_cols_array_2d());
-        data[4] = (self.origin - eye).as_vec3().extend(0.0).to_array();
+        data[4] = (self.origin - eye).as_vec3().extend(cutoff).to_array();
         data[5] = look.sun.as_vec3().extend(look.sun_intensity).to_array();
         data[6] = glam::Vec3::from(look.sky).extend(look.ambient).to_array();
         data[7] = self.origin.normalize().as_vec3().extend(0.0).to_array();
+        // DrawIndexedIndirectArgs at byte 128. Base vertex and first instance are zero.
+        data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count), 0.0, 0.0];
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
     }
 }
@@ -202,7 +215,7 @@ impl Pass for BlockPass {
         r.set_pipeline(&self.pipeline);
         r.set_bind_group(0, &self.bind, &[]);
         r.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint16);
-        r.draw_indexed(0..INDEX_COUNT, 0, 0..self.count);
+        r.draw_indexed_indirect(&self.frame, 128);
     }
 }
 

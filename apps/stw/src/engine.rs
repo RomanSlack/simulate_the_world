@@ -1302,7 +1302,7 @@ impl Engine {
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
         if let Some(blocks) = &self.blocks {
-            blocks.update(gpu, vp.as_mat4(), cam.pos, &look);
+            blocks.update(gpu, vp.as_mat4(), cam.pos, &look, near_view.px_angle);
         }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
