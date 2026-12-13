@@ -625,7 +625,12 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         // taper 1 - t^3, kept wider than zero at the tip so 1-segment strips are trapezoids
         width = w * max(1.0 - t * t * t, 0.08);
     }
-    float cap = held * (culm ? smoothstep(.62,.93,t) : .22 + .73 * sin(PI*t));
+    float cap = 0.0;
+    if (held > 0.0)
+    {
+        float head = culm ? smoothstep(.61,.90,t) : .18 + .78 * sin(PI*t);
+        cap = smoothstep(.1,.78,held * head * (.92 + .25 * r4));
+    }
     width *= 1.0 + cap * 1.25;
     // Analytic coverage (v12): tapered tips no narrower than WMIN_TIP_PX geometrically, with
     // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
@@ -772,7 +777,7 @@ GrassTargets blade_fs(BladeOut i)
         // the viewer sees the shaded side of the stem underneath.
         float3 axis = normalize(i.t);
         float3 up = fr.basis_u.xyz;
-        float3 ns = normalize(up - .8 * axis * dot(axis, up) + .18 * i.n * i.misc.z);
+        float3 ns = normalize(up - .52 * axis * dot(axis, up) + .14 * i.n * clamp(i.misc.z, -1.0, 1.0));
         float3 cap_sun = SNOW_CAP_ALB * fr.sun_w.rgb * saturate(dot(ns, fr.sun.xyz)) * tuft_vis_sun(hf);
         float3 cap_sky = SNOW_CAP_ALB * fr.sky_w.rgb * (.6 + .4 * dot(ns, up)) * tuft_vis_sky(hf);
         lit = lerp(lit, cap_sun + cap_sky, i.load);
