@@ -253,8 +253,9 @@ static const float SPRAY_FIT_A = 0.00740;
 static const float SPRAY_FIT_B = 6.081;
 static const float SPRAY_FIT_C = -25.26;
 
-float4 spray_mask(float2 uv, uint card, float wn, float fw)
+float4 spray_mask(float2 uv, uint card, float wn, float fw, out float support)
 {
+    support = 0.0;
     float bend = (h01(card) - 0.5) * 0.12;
     float best = 0.0;
     float id = 0.0;
@@ -293,6 +294,12 @@ float4 spray_mask(float2 uv, uint card, float wn, float fw)
         float t = saturate(dot(p, d) / dot(d, d));
         float dist = length(p - t * d);
         float w = wn * (0.55 + 0.45 * (1.0 - t));
+        // Snow bridges neighbouring twigs but tapers towards the bud.
+        if (fr.plant_snow.x > 0.0)
+        {
+            float width = w * (1.3 + 1.2 * h01(card + uint(k) + 97u));
+            support = max(support, saturate(1.0 - dist / max(width,.001)));
+        }
         float comb = abs(frac(t * length(d) / sp + 0.5 * h01(card + uint(k) + 51u)) - 0.5) * sp;
         float needle = dist > 0.5 * w ? max(dist - w, comb - 0.25 * sp) : dist - w;
         float sd = lerp(dist - 0.75 * w, needle, res);
@@ -435,17 +442,19 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float fan = needles ? 1.0 - smoothstep(0.02, 0.085, fw) : 0.0;
     // Fully prefiltered sprays skip the mask (their alpha is the mean coverage below).
     float4 m = float4(0.0, 0.0, 0.0, 0.0);
+    float support = 0.0;
     if (!spray)
         m = leaf_mask(i.uv, i.meta, shape, s.trans.w, fw);
     else if (fade < 0.999 && (cost & 2u) == 0u)
-        m = spray_mask(i.uv, i.meta, s.trans.w, fw);
+        m = spray_mask(i.uv, i.meta, s.trans.w, fw, support);
     // Radius 0.314: area 0.31, the mask's measured mean coverage (grow.rs CARD_COVERAGE);
     // sprays from their own coverage, centred on the spray (v 0.55).
     float br = spray ? sqrt(spray_cover(s.trans.w) / 3.14159265) : 0.314;
     float blob = saturate(0.5 - (length(i.uv - (spray ? float2(0.5, 0.55) : float2(0.5, 0.5))) - br) / max(fw, 0.02));
     float alpha = lerp(m.x, blob, fade);
     float cap = 0.0;
-    float2 pillow = (i.uv - float2(.5,.53)) * float2(2.7, 2.15);
+    float relief = 0.0;
+    float bias = h01(i.meta ^ i.seed);
     if (fr.plant_snow.x > 0.0)
     {
         float3 radial = normalize((i.lp - a.crown_c.xyz) / a.crown_r.xyz);
@@ -454,11 +463,14 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         // snow. Upper and outer layers screen the interior of the tree.
         float catchment = (.42 + .58 * abs(i.n.z)) * (.35 + .65 * smoothstep(-.9, .6, radial.z));
         float mass = load * catchment;
-        float bias = h01(i.meta ^ i.seed);
         float patch = smoothstep(0.0, .14, mass) * smoothstep(.05, .55, mass + .32 * (bias - .5));
-        float margin = .2 + .88 * sqrt(mass) - length(pillow);
-        float local_cap = patch * smoothstep(-.11-fw,.11+fw,margin);
-        cap = lerp(local_cap, saturate(mass * .93), fade);
+        float bridge = spray ? support : m.x;
+        float cluster = i.uv.y - .8 * abs(i.uv.x - .5);
+        float ripples = sin(32.0 * cluster + 11.0 * bias) * (1.0 - smoothstep(.015,.07,fw));
+        float margin = bridge + .1 * ripples - .62 + .48 * mass;
+        float local_cap = patch * smoothstep(-.095-fw, .095+fw, margin);
+        cap = lerp(local_cap, saturate(mass * .74), fade);
+        relief = (bridge + .3 * ripples) * (1.0 - fade);
     }
     if (spray)
     {
@@ -573,11 +585,14 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * bounce * (refl + 0.5 * trans)) * ao;
     if (cap > 0.0)
     {
-        float3 domed = float3(pillow, sqrt(saturate(1.0 - dot(pillow, pillow))));
-        float3 ns = normalize(float3(ncr.xy * .55 + domed.xy * (.47 * (1.0-fade)), .7 + .3 * domed.z) + .2 * jit);
-        float3 frost = lerp(float3(.88,.93,.96), float3(.63,.72,.78), fr.plant_snow.w) * (.92 + .08 * vl);
+        // Vary each snow ridge's normal in the actual twig frame.
+        float3 axis = abs(i.n.z) > .95 ? float3(0,1,0) : float3(0,0,1);
+        float3 u = normalize(cross(i.n, axis));
+        float3 tilt = u * (relief - .5) + cross(i.n,u) * ((bias - .5) * .6);
+        float3 ns = normalize(float3(ncr.xy * .48, 1.0) + tilt * (1.0 - fade) + .18 * jit);
+        float3 frost = lerp(float3(.83,.91,.98), float3(.63,.72,.78), fr.plant_snow.w) * (.92 + .08 * vl);
         float3 snow_sun = fr.sun_w.rgb * frost * saturate(dot(ns, l)) * lerp(tsun, tmean, .65);
-        float3 snow_sky = fr.sky_w.rgb * frost * (.6 + .4 * ns.z) * ao;
+        float3 snow_sky = fr.sky_w.rgb * frost * (.6 + .4 * ns.z) * (.18 + .82 * ao);
         direct = lerp(direct, snow_sun, cap);
         sky = lerp(sky, snow_sky, cap);
     }
