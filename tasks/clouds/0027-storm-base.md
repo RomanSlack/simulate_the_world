@@ -2,7 +2,7 @@
 id: clouds-0027
 layer: clouds
 title: Storm deck variation in a mountain winter
-status: claimed
+status: review
 owner: codex-cloud-weather
 branch: clouds/0027-storm-base
 claimed_at: 2026-12-13T09:02:00-07:00
