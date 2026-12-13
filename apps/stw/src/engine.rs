@@ -670,9 +670,8 @@ pub struct Engine {
     grass_time_s: f64,
     /// water-lakes-0003 lakes in `water.surface` (default on when the raster exists).
     lakes: Option<stw_water_lakes::pass::Lakes>,
-    /// water-rivers-0004 rivers when `--rivers`, and their flow clock (s).
+    /// water-rivers-0004 rivers when `--rivers`, using the same clock as waves.
     rivers: Option<stw_water_rivers::pass::RiversGpu>,
-    rivers_time_s: f64,
     /// trees-conifer-0015 stand shader when `--forest`.
     pub forest: Option<stw_trees_conifer_stand::Stand>,
     /// shrubs-0002 shrub pass when `--shrubs`.
@@ -1018,7 +1017,7 @@ impl Engine {
         }
         let entrances = match (&lakes, &rivers) {
             (Some(l), Some(r)) if std::env::var("STW_INLETS").as_deref() == Ok("1") =>
-                crate::runoff::entrances(&terrain, &l.region, &r.rivers),
+                crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
             _ => Vec::new(),
         };
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, lakes.as_ref().map(|l| l.region.as_ref()),
@@ -1171,7 +1170,6 @@ impl Engine {
             grass_time_s: 0.0,
             lakes,
             rivers,
-            rivers_time_s: 0.0,
             forest,
             shrubs,
             star_profile,
@@ -1615,7 +1613,6 @@ impl Engine {
         }
 
         if let Some(r) = &self.rivers {
-            self.rivers_time_s += dt_s;
             r.set_frame(
                 gpu,
                 &stw_water_rivers::pass::RiverFrameInput {
@@ -1625,7 +1622,7 @@ impl Engine {
                     sun_dir: sun,
                     sun_vis: self.sun_vis,
                     pre_exposure: pre,
-                    time_s: self.rivers_time_s,
+                    time_s: self.world_t,
                 },
             );
         }

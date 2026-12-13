@@ -405,6 +405,7 @@ pub fn entrances(
     terrain: &Terrain,
     lakes: &Region,
     rivers: &Rivers,
+    month: u32,
 ) -> Vec<stw_water_lakes::pass::Inflow> {
     let (anchor, east, north) = rivers.plane_frame();
     let up = east.cross(north);
@@ -423,7 +424,7 @@ pub fn entrances(
         let dir = Vec2::new(x - e, y - n).normalize_or_zero();
         let mut wet = false;
         if let Some(body) = lake {
-            let level = body.surface_h(la, lo, lakes.month);
+            let level = body.surface_h(la, lo, month);
             wet = terrain.height_at(la, lo, 24).0 < level;
             if wet
                 && let Some((end, false)) = previous
