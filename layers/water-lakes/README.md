@@ -308,3 +308,50 @@ It cannot recover unseen scenery, and previously visible objects can persist.
 In 720p50 frames at 10 through 14 seconds, rows 295..459, outer 74 pixels
 each side, fraction with B above G+6 and R+30 fell from 71.9/71.5 percent
 to 6.6/0 percent in run 12. This measures a specific blue edge artifact.
+
+### Freshwater ice comparison, 2026-12-12
+
+Proposed optical experiment in the live lake pass, independent of the
+seasonal snow-on-land field. `STW_LAKES_ICE=progress,ice_m,snow_m` sets
+a prescribed state on freshwater lakes and ponds. Omit it or set
+`0,0,0` for open water. Progress is an extent control in [0,1]. Actual
+coverage also depends on the distance to shore and wind. The ice and
+snow thicknesses in metres are independent comparison inputs. They do
+not specify a safe load or local freeze date. See
+[the field evidence and limitations](../../docs/research/lake-ice.md).
+
+| Trial | STW_LAKES_ICE | STW_LAKES_WIND (east, north m/s) |
+|---|---|---|
+| First rim | `.2,.025,0` | `2.5,.6` |
+| Partial, mobile plates | `.53,.11,.002` | `4.6,.7` |
+| Consolidated, bare | `1,.23,0` | `2.5,.6` |
+| Patchy drifts | `1,.32,.035` | `4.6,.7` |
+| Snow blanket | `1,.42,.13` | `1.2,.5` |
+
+Use `apps/stw` with the Blanche derived inputs and view settings, replacing
+the launcher wind and date. For trial 08 compare `--snow --utc
+2013-02-01T17:40 --path blanche-rim` at frame 100, 1280x720, 48 warm
+frames. Gray pixels above 230 in x 948..1227, y 126..442 fell from
+27.42% open to 4.68% at progress .37, ice .05 m and snow .002 m.
+Slab transmission uses the mean bottom under the ice. The exposed wall
+is an analytic edge treatment. Physical collision, mechanical cracking,
+melt pools and a heat budget are still open. Ice is disabled during the
+liquid diagnostic views and per-term dumps.
+
+Trial 09 on `blanche-shore`, live headless, input script `25 quit`,
+1080p at 60 Hz, exclusive L40S, median P0 clock 2520/2520 MHz.
+The partial and open runs use identical 4.6,0.7 m/s wind.
+
+| Metric | Open | Partial |
+|---|---:|---:|
+| Average fps | 59.64 | 59.73 |
+| Wall p99 ms | 16.889 | 16.887 |
+| Intervals above 1000/30 ms | 6/1311 | 6/1313 |
+| Peak wall ms | 33.558 | 33.356 |
+| Water median ms | 0.293 | 0.343 |
+| Water p99 ms | 0.380 | 0.460 |
+
+Water p99 exceeded the proposed 0.4 ms slice in the partial run. Recheck
+on the reference GPU and profile the low-angle part of the path at 12 s.
+Always unset STW_WATER_LAKES before region tests. They expect the region
+containing Great Salt Lake, which the Blanche-only raster omits.

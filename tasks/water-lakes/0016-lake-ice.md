@@ -2,7 +2,7 @@
 id: water-lakes-0016
 layer: water-lakes
 title: Frost rim, mobile pans, consolidated freshwater ice and wind-scoured snow
-status: claimed
+status: review
 owner: Codex lake ice
 branch: water-lakes/0016-lake-ice
 claimed_at: 2026-12-12T22:27:00-07:00
