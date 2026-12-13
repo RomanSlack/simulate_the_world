@@ -175,7 +175,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (mix.valid)
         {
             // With cell-mean exposure and no crowns, both components share
-            // the measured mean. A binary stand class would show a 38 m seam.
+            // the measured luminance. A binary stand class would show a 38 m seam.
             bool mean_cover = rp.rock.z > 0.5 && rp.trees.z < 0.5;
             rock_m = mix.e;
             // Loose fragments on shallow, rock-rich ground. Across the mixed
@@ -192,7 +192,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             on_rock1 = mix.stand_on_rock && rp.trees.z > 0.5 && stand_surface.Load(int3(px, 0)).a < -0.5;
             float f = mix.f;
             uint lith = mix.lith;
-            c_rock = mean_cover ? c : c * clamp(mix.a_rock / rho, 0.0, 8.0);
+            c_rock = mean_cover ? ground : c * clamp(mix.a_rock / rho, 0.0, 8.0);
             // the quartzite material (geology.rock_albedo, ratio of mean 1): beds, joints,
             // lichen, varnish and grain; its normal shades the rock part below
             float4 ra = rock_albedo.Load(int3(px, 0));
@@ -283,9 +283,21 @@ float4 resolve_fs(VsOut i) : SV_Target0
             rock_nm.xyz = normalize(nr + 0.75 * (tilt - nr * dot(tilt, nr)));
             c_rock *= ratio;
         }
+        // The trial fragment recipe runs everywhere. Keep the substrate's
+        // own material relief outside exposed rock, including on the valley floor.
+        if (rp.micro.x > 1.5 && rp.rock.x > 0.5 && mm.w >= 0.0)
+        {
+            float weight = smoothstep(0.04, 0.45, rock_m);
+            float3 detail = mat_on ? mat_n - nm : float3(0.0, 0.0, 0.0);
+            float3 base = normalize(ns + detail - ns * dot(detail, ns));
+            nm = normalize(lerp(base, mat_on ? mat_n : nm, weight));
+            ratio = lerp(float3(1.0, 1.0, 1.0), ratio, weight);
+            sunf = lerp(1.0, sunf, weight);
+        }
+        else if (mat_on)
+            nm = mat_n;
         if (mat_on)
         {
-            nm = mat_n;
             ratio *= mat_ratio;
         }
         float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
