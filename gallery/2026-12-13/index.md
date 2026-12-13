@@ -146,3 +146,17 @@
 - wintercloud/wintercloud-05-valley.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
 - wintercloud/wintercloud-06-deck.jpg | Live apps/stw. Direct density with 48 far steps and four solar taps, compare 03.
 - wintercloud/wintercloud-07-deck.jpg | Live apps/stw. Direct density with 48 far steps and restored seven solar taps.
+- water-sky/water-sky-01.mp4 | Live apps/stw. Sundial, broken deck, directional reflections with the same weather sequence as winter 11.
+- water-sky/water-sky-02.mp4 | Live apps/stw. Full winter overcast reflection control, 44-hour event compressed into 15 s.
+- runoff/runoff-41-rapid.mp4 | Live apps/stw. Entrained air below the foam in Big Cottonwood Creek. Same path as 39.
+- runoff/runoff-42-rapid.mp4 | Live apps/stw. Big Cottonwood Creek under synthetic overcast. Cloud irradiance, reflection and entrained air.
+- water-sky/water-sky-03.mp4 | Live apps/stw. Same-frame cloud radiance over Lake Blanche, broken deck.
+- water-sky/water-sky-04.mp4 | Live apps/stw. Same-frame cloud radiance over Lake Blanche, overcast.
+- runoff/runoff-43-rapid.mp4 | Live apps/stw. Narrowed the air plume and let quiet lanes show the bed, same rapid path as 39 and 41.
+- runoff/runoff-44-rapid.mp4 | Live apps/stw. Overcast control for the narrower air plume, same path as 42.
+- water-sky/water-sky-06.mp4 | Live apps/stw. Tilt from Sundial down to the reflected sky over a summer surface and back. Synthetic broken cloud and a light breeze.
+- water-sky/water-sky-07.mp4 | Live apps/stw. Tilt test after capturing the lit sky and ridge together for the offscreen reflection.
+- water-sky/water-sky-08.mp4 | Live apps/stw. Filtered long waves. Same light breeze and camera as 07.
+- water-sky/water-sky-09.mp4 | Live apps/stw. Filtered long waves under a 5 m/s breeze, tilt and return.
+- water-sky/water-sky-11.mp4 | Live apps/stw. Lake Blanche, 15 m to 1.5 m above lake level with a 3.6 m/s breeze and synthetic broken clouds.
+- water-sky/water-sky-12.mp4 | Live apps/stw. Matched descent. Partly immersed bank stones from local land support, with a 3.6 m/s breeze.

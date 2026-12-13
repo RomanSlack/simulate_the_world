@@ -451,3 +451,11 @@ changes. [Controls and visual review](../../docs/research/water-sky-0018.md).
 | Largest row step at held tilt, before and after | 4.761 to 0.346 / 255 |
 
 Four startup intervals exceeded 33.33 ms. The reference GPU gate is open.
+
+2026-12-13, 0019. The STW_BANK_BLOCKS shoreline study probes nearby
+level-23 terrain at a seeded offset. Shallow roots must have adjacent
+raised land and sink in proportion to estimated support. The matched
+ripple-descent went from 22,668 to 23,051 clasts, with all 37 app tests
+passing. Estimated support is not surveyed bathymetry. This study is
+still scoped to the local Blanche bank. The post-change capture was a
+visual run only. Some shore stretches are still straight.
