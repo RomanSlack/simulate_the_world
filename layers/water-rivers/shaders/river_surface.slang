@@ -22,10 +22,31 @@ struct RiverSegment
     float4 a; // e0 n0 e1 n1 (plane m)
     float4 b; // h0 h1 (ellipsoidal m) half_width depth (m)
     float4 c; // velocity (m/s, section mean) froude reach (uint bits) slope
+    float4 d; // chainage at a.xy (m, continuous along the chain) bed code (uint bits) chain (uint bits) 0
 };
 
 // Slope variance per axis of the short waves and boils (see river_at; UNVERIFIED).
 static const float RIVER_SHORT_WAVE_MSS = 0.001;
+static const float RIVER_CYCLE_WRAP = 4096.0; // bake_segments.py CYCLE_WRAP
+static const float RIVER_STEP_H = 0.5;        // bake_segments.py STEP_H_M (UNVERIFIED)
+
+// bake_segments.py wave_length: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al. 2021), >= 0.05 m.
+float river_wave_length(RiverSegment s)
+{
+    float f2 = s.c.y * s.c.y;
+    return max(6.28318530718 * s.b.w * f2 / (1.0 + f2 / 3.0), 0.05);
+}
+
+// bake_segments.py step_spacing: step-pool and cascade (codes 1, 2) L = H / (1.6 S) within 1 to
+// 2 widths; other beds riffles every 6 widths.
+float river_step_spacing(RiverSegment s)
+{
+    float w = max(2.0 * s.b.z, 0.5);
+    uint bed = asuint(s.d.y);
+    if (bed == 1u || bed == 2u)
+        return clamp(RIVER_STEP_H / (1.6 * max(s.c.w, 1e-4)), w, 2.0 * w);
+    return 6.0 * w;
+}
 
 struct RiverSample
 {
@@ -38,6 +59,14 @@ struct RiverSample
     float slope;      // water surface slope of the segment (m/m)
     float u_mean;     // section mean velocity of the segment (m/s)
     float d_mean;     // section mean depth of the segment (m)
+    float chain_s;    // chainage (m along the chain, downstream positive; blended across joints)
+    float wave_cyc;   // stationary-wave phase (cycles, mod 4096; blended across joints)
+    float step_cyc;   // step / riffle coordinate (cycles of the step spacing, mod 4096; blended)
+    float across_m;   // signed distance from the centreline (m, left of the flow positive)
+    uint bed;         // bed code of the reach (rivers.json bed_codes; 0 unknown)
+    float half_width; // of the nearest segment (m)
+    float wave_len;   // stationary wavelength of the nearest segment (m)
+    float step_len;   // step / riffle spacing of the nearest segment (m)
     float azimuth;    // flow direction (rad from east, counter-clockwise)
     uint body_row;    // row in the shared body table (WaterBody.kind 5)
     uint reach;
@@ -216,6 +245,10 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     float cap = 0.0;
     float best = 1e30; // nearest segment even outside the wetted edge, so the footprint fringe
                        // past the bank still has a surface height (depth 0 there)
+    // second nearest segment of any chain: the chainage is blended with it near joints, so it
+    // stays continuous on the inner side of bends, where the nearest segment switches
+    float best2 = 1e30;
+    float3 c2 = 0.0; // (chainage, wave cycles, step cycles) of the second nearest segment
     for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
     {
         RiverSegment s = river_segments[river_cell_items[i]];
@@ -228,9 +261,25 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
         float along = dot(r, t);
         float ac = clamp(along, 0.0, len);
         float x = length(r - t * ac) / s.b.z;
+        float3 c_here = float3(s.d.x + ac, s.d.z + ac / river_wave_length(s), s.d.w + ac / river_step_spacing(s));
+        if (x >= best && x < best2)
+        {
+            best2 = x;
+            c2 = c_here;
+        }
         if (x < best)
         {
+            best2 = best;
+            c2 = float3(o.chain_s, o.wave_cyc, o.step_cyc);
             best = x;
+            o.chain_s = c_here.x;
+            o.wave_cyc = c_here.y;
+            o.step_cyc = c_here.z;
+            o.across_m = -r.x * t.y + r.y * t.x;
+            o.bed = asuint(s.d.y);
+            o.half_width = s.b.z;
+            o.wave_len = river_wave_length(s);
+            o.step_len = river_step_spacing(s);
             float depth = s.b.w;
             float ld = 1.5 * depth * max(1.0 - x * x, 0.0);
             o.surface_h = lerp(s.b.x, s.b.y, ac / len);
@@ -247,6 +296,18 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
             o.azimuth = atan2(t.y, t.x);
             o.reach = asuint(s.c.z);
         }
+    }
+    // symmetric blend: weight 0.5 on the bisector of the two segments, 0 once the second is
+    // 0.15 half widths farther; only neighbours along one line (chainages within 2 half widths;
+    // confluences keep their seam). Cycles blend through their wrapped difference.
+    float wb = 0.5 * saturate(1.0 - (best2 - best) / 0.15);
+    if (best2 < 1e29 && abs(c2.x - o.chain_s) < 2.0 * o.half_width && wb > 0.0)
+    {
+        float2 dc = c2.yz - float2(o.wave_cyc, o.step_cyc);
+        dc -= RIVER_CYCLE_WRAP * round(dc / RIVER_CYCLE_WRAP);
+        o.chain_s = lerp(o.chain_s, c2.x, wb);
+        o.wave_cyc += wb * dc.x;
+        o.step_cyc += wb * dc.y;
     }
     o.coverage = max(min(sum, 1.0), cap);
     return o;

@@ -1,6 +1,6 @@
 //! `stw-water-rivers`: flowing water (layers/water-rivers/README.md).
 //!
-//! Reads the baked product of `tools/bake_segments.py` (`$STW_DATA/derived/water-rivers/bake/v1/`,
+//! Reads the baked product of `tools/bake_segments.py` (`$STW_DATA/derived/water-rivers/bake/v2/`,
 //! format [`FORMAT`]): the reach table, channel segments in the anchor tangent plane, a uniform
 //! cell grid over them, and the river mouths.
 //!
@@ -20,17 +20,21 @@ use std::path::{Path, PathBuf};
 use bytemuck::{Pod, Zeroable};
 use glam::DVec3;
 
-pub const FORMAT: &str = "stw.water-rivers.segments/1";
+pub const FORMAT: &str = "stw.water-rivers.segments/2";
 
-/// One channel segment, the GPU layout (48 bytes) and the file record.
+/// One channel segment, the GPU layout (64 bytes) and the file record.
 /// `a`: e0 n0 e1 n1 (plane m); `b`: h0 h1 (ellipsoidal m) half_width depth (m);
-/// `c`: velocity (m/s, section mean) froude reach (u32 bits) slope.
+/// `c`: velocity (m/s, section mean) froude reach (u32 bits) slope;
+/// `d`: chainage at (e0, n0) (m along the chain from its upstream end, continuous across
+/// segment joints and reaches) bed code (u32 bits, rivers.json `bed_codes`) chain (u32 bits) 0
+/// (format /2, water-rivers-0010).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable, PartialEq)]
 pub struct SegmentGpu {
     pub a: [f32; 4],
     pub b: [f32; 4],
     pub c: [f32; 4],
+    pub d: [f32; 4],
 }
 
 impl SegmentGpu {
@@ -119,7 +123,7 @@ pub fn default_dir() -> PathBuf {
     let data = std::env::var_os("STW_DATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| "/data/stw".into());
-    data.join("derived/water-rivers/bake/v1")
+    data.join("derived/water-rivers/bake/v2")
 }
 
 pub struct Rivers {
@@ -185,19 +189,20 @@ impl Rivers {
         let f =
             |v: &serde_json::Value, k: &str| v[k].as_f64().ok_or(format!("rivers.json: no {k}"));
         let raw = std::fs::read(dir.join("segments.f32")).map_err(|e| e.to_string())?;
-        if raw.len() % 48 != 0 {
+        if raw.len() % 64 != 0 {
             return Err(format!("segments.f32: {} bytes", raw.len()));
         }
         let segments: Vec<SegmentGpu> = raw
-            .chunks_exact(48)
+            .chunks_exact(64)
             .map(|c| {
-                let v: [f32; 12] = std::array::from_fn(|i| {
+                let v: [f32; 16] = std::array::from_fn(|i| {
                     f32::from_le_bytes([c[4 * i], c[4 * i + 1], c[4 * i + 2], c[4 * i + 3]])
                 });
                 SegmentGpu {
                     a: [v[0], v[1], v[2], v[3]],
                     b: [v[4], v[5], v[6], v[7]],
                     c: [v[8], v[9], v[10], v[11]],
+                    d: [v[12], v[13], v[14], v[15]],
                 }
             })
             .collect();
@@ -544,6 +549,7 @@ mod tests {
             a: [e0, n0, e1, n1],
             b: [100.0, 99.0, hw, 0.5],
             c: [1.0, 0.4, f32::from_bits(0), 0.01],
+            d: [0.0, f32::from_bits(2), f32::from_bits(0), 0.0],
         }
     }
 
