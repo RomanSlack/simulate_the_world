@@ -27,3 +27,7 @@ tools/gpu-lock --shared "$CARGO_TARGET_DIR"/release/stw --headless --no-hud --sn
 ```
 
 In the second trial the first three existing coverage octaves advect a bounded dew-point anomaly. At peak humidity the depression ranges from 7 to 17 K. The 8-slice terrain shadow map follows the same density field as the camera. There is still lag during accelerated playback. The optical model treats this layer as liquid. No condensate budget, precipitation feedback, blocking solver or leeward wave train is included.
+
+## Accelerated shadow replay
+
+The eight-slice setting above reproduces the earlier cadence only on the parent of 65de4d29. On the later build the simulated time step selects the fast path automatically. At 60x, one 25 fps frame spans 2.4 simulated seconds. The 256 by 256 march updates all rows at that instant. The following frame publishes the result. Compare grove-37 with 40 and 38 with 41 using `layers/clouds/tools/upslope/shadow_steps.py`. The lower-frame update ratios fell from 3.350 to 0.801 and 1.535 to 0.901. See the [journal](../../journal/2026-12-13.md) for timing caveats.
