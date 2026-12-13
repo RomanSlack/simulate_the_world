@@ -137,6 +137,28 @@ float4 chip_plane(float3 x)
     return float4(g, a + dot(g, f));
 }
 
+// A second, fixed scale for persistent joints. The long axes run up the
+// wall and into it, with narrow gaps across the strike of the NW slabs.
+float bed_joints(float3 pos, float fp, float strength, inout float3 nm)
+{
+    float w = strength * (1.0 - smoothstep(.6, 2.8, fp));
+    if (w < .001) return 1.0;
+    float3 east = float3(.93007655, -.36528892, .00662825);
+    float3 north = float3(.23332782, .60783973, .75802921);
+    float3 up = cross(east, north);
+    float3 strike = .921 * east + .389 * north;
+    float3 along = .921 * north - .389 * east;
+    float3x3 basis = float3x3(strike / 4.7, along / 14.0, up / 19.0);
+    float4 fault = chip_plane(mul(basis, pos));
+    float3 g = mul(fault.xyz, basis);
+    g -= nm * dot(nm, g);
+    float width = .092 + fp * length(g);
+    float cut = 1.0 - smoothstep(.0, width, abs(fault.w));
+    float depth = w * (.092 / width);
+    nm = normalize(nm - g * (depth * clamp(fault.w / width, -1.0, 1.0) * cut * 5.0));
+    return 1.0 + w * (.047 + .125 * fault.w) - .64 * depth * cut;
+}
+
 // Keep a moving band of resolvable stone scales. Only weights vary with
 // distance. Each octave has a fixed position and orientation in world space.
 float3 broken_face(float3 pos, float fp, float w, inout float3 nm)
@@ -393,11 +415,12 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (rp.substrate.w > 0.0)
         {
             // Transfer part of the older soft relief to the angular field.
-            float replace_weight = .42 * cover.w * (1.0 - smoothstep(1.5, 4.0, footprint));
+            float replace_weight = (.55 + .36 * cover.y) * cover.w * (1.0 - smoothstep(1.5, 4.0, footprint));
             nm = normalize(lerp(nm, ns, replace_weight));
             float3 before = nm;
             float mask = cover.w * (.64 + .36 * smoothstep(.10, .62, rock_m));
             float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
+            chips *= bed_joints(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
             ratio *= chips;
             if (rock_nm.w > .5)
             {
