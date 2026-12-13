@@ -70,14 +70,17 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     let apron = if let Some(ch) = channel {
                         let slope = r.segments[ch.segment as usize].c[3] as f64;
                         let energy = (slope / 0.09).sqrt().min(1.0);
+                        // A block can lodge on a step, but not on a free fall.
+                        let support = ((1.15 - slope) / 0.80).clamp(0.0, 1.0);
                         let exposure = 0.45 + 0.55 * (ch.across.abs() as f64).powi(2);
                         let size = (0.18 + 1.35 * energy) / diameter;
-                        exposure * size.min(1.0) * (0.58 + 0.68 * joint)
+                        support * exposure * size.min(1.0) * (0.58 + 0.68 * joint)
                     } else {
                         let d = r.distance_to_water_m(p + origin, 1.25).max(0.0) as f64;
                         (1.0 - d / 1.25).max(0.0) * (0.55 / diameter).min(1.0)
                     };
-                    (apron, std::f64::consts::PI * u(4), 0.43 + 0.47 * u(9))
+                    let ledge = ((n.dot(up) - 0.45) / 0.40).clamp(0.0, 1.0);
+                    (apron * ledge, std::f64::consts::PI * u(4), 0.43 + 0.47 * u(9))
                 } else if bank {
                     // Hydroflattened lidar is the surface of open water. Use the
                     // source scale before micro-relief to select dry roots.
