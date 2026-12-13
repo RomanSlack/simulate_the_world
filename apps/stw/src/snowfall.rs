@@ -108,7 +108,8 @@ const COUNT: u32 = 65536;
 
 // Four 11 by 11 terrain windows and up to 16 nearby tree contacts.
 const SOURCES: usize = 4 * 121 + 16;
-const WORDS: usize = 18 + SOURCES * 2;
+const HEADER: usize = 20;
+const WORDS: usize = HEADER + SOURCES * 2;
 
 pub struct Sources<'a> {
     pub terrain: &'a stw_terrain::Terrain,
@@ -287,6 +288,8 @@ impl Snowfall {
         vp: DMat4,
         up: DVec3,
         light: [f32; 3],
+        sun: DVec3,
+        direct: [f32; 3],
         sources: Sources,
     ) {
         let rate = (w.rate_mm_h + w.rain_mm_h).clamp(0., 50.);
@@ -294,7 +297,7 @@ impl Snowfall {
         let north = up.cross(east);
         let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
         let mut u = [[0f32; 4]; WORDS];
-        let plumes = sources.write(&mut u[18..], cam.pos, up, wind, w.temp_c);
+        let plumes = sources.write(&mut u[HEADER..], cam.pos, up, wind, w.temp_c);
         if rate <= 0. && plumes == 0 {
             self.count.set(0);
             return;
@@ -361,9 +364,11 @@ impl Snowfall {
         let first = 1 + (COUNT as f32 * fraction).ceil() as u32;
         u[17][0] = first as f32;
         u[17][1] = w.travel_m.unwrap_or((t * wind.length()) as f32);
+        u[18] = sun.as_vec3().extend(0.).to_array();
+        u[19] = [direct[0], direct[1], direct[2], 0.];
         self.count.set(first + plumes as u32 * 24);
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::cast_slice(&u[..18 + 2 * plumes]));
+            .write_buffer(&self.params, 0, bytemuck::cast_slice(&u[..HEADER + 2 * plumes]));
     }
 }
 

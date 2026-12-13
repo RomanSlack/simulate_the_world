@@ -11,6 +11,7 @@ struct Flurry
     float4 band[3];
     float4 amplitude;
     float4 transport;
+    float4 sun, direct;
     float4 source[1000];
 };
 [[vk::binding(0,0)]] ConstantBuffer<Flurry> sf;
@@ -21,6 +22,7 @@ struct Falling
     float4 pos : SV_Position;
     float2 uv : TEXCOORD0;
     nointerpolation float4 profile : TEXCOORD1;
+    nointerpolation float scatter : TEXCOORD2;
 };
 
 uint flake_key(uint n)
@@ -40,6 +42,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
     o.uv = float2(vertex & 1u, vertex >> 1u) * 2.0 - 1.0;
     o.pos = float4(0,0,0,1);
     o.profile = 0.0;
+    o.scatter = 0.;
     if(instance == 0u) {
         o.pos.xy = o.uv;
         return o;
@@ -96,6 +99,13 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
         float optical = grain ? .70 : (span < 9. ? .34 : .10) * (1.+2.3*upslope);
         float depth = viewFade*data.x*envelope*optical*(.13+1.65*pulse*pulse);
+        // Redistribute only the direct beam into a forward lobe.
+        // Integrated HG mean is one. Preserve the diffuse sky fill.
+        float mu = clamp(dot(normalize(p),sf.sun.xyz),-1.,1.);
+        float g = grain ? .78 : .62;
+        float den = 1. + g*g - 2.*g*mu;
+        float hg = (1.-g*g) * rsqrt(den) / den;
+        o.scatter = (grain ? .72 : .24) * (hg - 1.);
         o.profile = float4(-c.w,1.-exp(-depth),phase,width);
         return o;
     }
@@ -194,7 +204,7 @@ float4 fs_snowfall(Falling i) : SV_Target0
         float2 q = float2(i.uv.x, v + .055*fine*eddy);
         float rim = saturate(1.-dot(q,q));
         float alpha = edge*i.profile.y*rim*rim*(1.+.43*eddy);
-        return float4(sf.light.rgb*(.64+.08*eddy),alpha);
+        return float4((sf.light.rgb + i.scatter*sf.direct.rgb)*(.64+.08*eddy),alpha);
     }
     if(i.profile.x>=dist) discard;
     float2 p=i.uv;

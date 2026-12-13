@@ -1616,7 +1616,8 @@ impl Engine {
                 };
                 crate::snowfall::sun_beam(&incident, &st.params, h, sun.dot(up))
             }) };
-            let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32 * beam));
+            let direct = std::array::from_fn(|i| k[i] * sw[i] * 0.32 * beam);
+            let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
             let sources = crate::snowfall::Sources {
                 terrain: &self.terrain,
                 lakes: self.lakes.as_ref().map(|l| l.region.as_ref()),
@@ -1627,7 +1628,7 @@ impl Engine {
                 }),
                 canopy: plant_snow[0],
             };
-            snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sources);
+            snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));

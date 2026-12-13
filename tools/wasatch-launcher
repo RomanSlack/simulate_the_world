@@ -82,7 +82,7 @@ class Launcher(Gtk.ApplicationWindow):
         hero.add(label("Wasatch Front", "title"))
         hero.add(label("Salt Lake Valley    /    Winter sunset", "location"))
         box.add(hero)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin=16)
         box.add(content)
         self.status = label("Ready to explore", "status")
         self.timer = Gtk.Label(name="timer", xalign=1)
@@ -101,13 +101,14 @@ class Launcher(Gtk.ApplicationWindow):
         self.hud = button("Show HUD", lambda: self.send("hud"))
         content.add(row(self.view, self.hud))
         self.options = Gtk.Expander(label="Launch settings")
-        settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=10)
+        settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, margin_top=7)
         self.options.add(settings)
         self.size = choice(["1280×720", "1600×900", "1920×1080"], 1)
         self.fps = choice(["30 fps", "60 fps"])
         self.lens = choice(["Natural · 51°", "Wide · 68°", "Tele · 32°"])
-        self.origin = choice(["Valley sunset", "Grass close-up"])
-        self.preferences = (self.size, self.lens, self.fps, self.origin)
+        self.origin = choice(["Valley sunset", "Grass close-up", "Low backlight"])
+        self.focus = choice(["Auto depth", "All sharp"])
+        self.preferences = (self.size, self.lens, self.fps, self.origin, self.focus)
         try:
             saved = json.loads((STATE / "display.json").read_text())
             if isinstance(saved, list):
@@ -118,12 +119,12 @@ class Launcher(Gtk.ApplicationWindow):
             pass
         self.auto = Gtk.CheckButton(label="Record from launch")
         self.show_hud = Gtk.CheckButton(label="Show HUD at launch")
-        for key, widget in [("Start", self.origin), ("Window", self.size), ("Lens", self.lens), ("Recording", self.fps)]:
+        for key, widget in [("Start", self.origin), ("Window", self.size), ("Lens", self.lens), ("Focus", self.focus), ("Recording", self.fps)]:
             settings.add(row(label(key), widget))
         settings.add(self.auto)
         settings.add(self.show_hud)
         content.add(self.options)
-        content.add(label("WASD   Move     Ctrl   Walk     Shift   Run\nF   Fly / walk     H   HUD     F9   Record", "keys"))
+        content.add(label("WASD  Move   Ctrl  Walk   C  Crouch\nF   Fly / walk     H   HUD     F9   Record", "keys"))
         content.add(row(button("Open clips", lambda: self.open_path(VIDEOS)),
                         button("Session log", lambda: self.open_path(self.path if self.log else STATE))))
         self.connect("delete-event", self.close_requested)
@@ -191,7 +192,8 @@ class Launcher(Gtk.ApplicationWindow):
                 self.log.close()
             self.log = self.path.open("x+", encoding="utf8", errors="replace")
             env = dict(os.environ, STW_LAUNCHER="1", STW_BIN=str(BIN), STW_RECORD_CRF="18",
-                       STW_FRONT_VIEW=("valley", "contact")[self.origin.get_active()],
+                       STW_FRONT_VIEW=("valley", "contact", "backlight")[self.origin.get_active()],
+                       STW_FOCUS=("1", "0")[self.focus.get_active()],
                        STW_FRONT_FOV=("51", "68", "32")[self.lens.get_active()],
                        STW_FRONT_HUD=str(int(self.show_hud.get_active())))
             self.clips = VIDEOS / session
