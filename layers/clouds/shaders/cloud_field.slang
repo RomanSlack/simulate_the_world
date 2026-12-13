@@ -68,6 +68,10 @@ CloudCol cl_column(float3 o)
     {
         float4 a = s[2u * l];
         float4 b = s[2u * l + 1u];
+        // Keep the same wind and noise phase as the deck builds or clears.
+        float deck = cl_pf(28u);
+        a.xy *= deck;
+        b.z *= deck;
         float v[10] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, wind[l].x, wind[l].y };
         c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, c.land, wind_below);
     }

@@ -46,3 +46,34 @@ p99, 10.8198 ms GPU p99, 0.0546 ms pass p99 and zero intervals over
 33.33 ms. Three active samples ran at 210 MHz during startup. That
 run exceeds 10 ms GPU p99 and needs a repeat with sustained clocks.
 It does not isolate the cost of the cloud layer from the snow changes.
+
+### 2026-12-13. Valley cycle and blowing snow
+
+Prototype under [ADR 0057](../../docs/decisions/0057-weather-cycle.md).
+Start at --utc 2012-06-25T17:00 --clock-rate 1 --snow --clouds
+--clouds-profile valley-view. Use STW_SNOW_EVENT=layers/weather/valley.json,
+--path layers/weather/valley.path.toml and --clouds-snapshot winter-overcast
+for the 21 s valley study. The prescribed 42 h event advances independently
+of the sun. This is a synthetic weather study over the June background.
+
+With gust.json, use --clouds-snapshot winter-broken and either ridge.path.toml
+or layers/snow-ice/tools/walkway.path.toml. The camera starts after eight
+storm hours. Precipitation is zero for the entire shot. A 15 m/s gust tests
+wind transport separately from fresh snowfall. Nearby tree contacts are
+available with --trees. These runs use --step 4 --record-fps 25.
+
+Three 11 by 11 windows of terrain cells provide wind exposure. Cell keys
+seed moving snow. Current column depth, age, liquid content and temperature
+gate surface pickup. Tree radius estimates a source height for the nearest
+16 contacts. Each active source draws up to 24 soft parcels. These are
+visual proxies. The snowpack handles canopy release and melt separately.
+There is no conservative transfer between terrain cells or branch-resolved
+wind. The terrain windows end at cube face boundaries. A local dry patch
+inside a snowy forecast column can still emit snow. Lake rejection uses
+the loaded lake region. Rain and flakes share one interpolated population.
+
+During dynamic cover, the ground beam uses the current mean cloud column.
+The static atlas updates in slices and leaves old storm shadows after a
+fast clearing. The column approximation loses local shadow structure.
+The deck follows the camera's event weight and direct density disables the
+static cache. Use the ordinary snapshot for static weather benchmarks.

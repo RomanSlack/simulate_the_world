@@ -151,3 +151,8 @@ independent. No change to the reference budget or maturity.
 
 The opt-in path costs more at partial cover. The quick replay matched all
 three paths but missed the clock gate. Full Dive qualification is open.
+
+2026-12-13. Proposed ADR 0057 adds liquid rate, solar fraction and integrated
+particle travel to storm samples. The particle clock runs at playback speed
+while the pack follows the accelerated forcing. The gust path begins after
+snowfall has stopped. See layers/weather for presets and limitations.

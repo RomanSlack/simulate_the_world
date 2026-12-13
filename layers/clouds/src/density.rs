@@ -89,6 +89,8 @@ pub const RHO_ICE: f64 = 917.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct CloudParams {
     pub version: u32,
+    /// Fraction of the imposed cloud deck retained during an event.
+    pub deck_fraction: f32,
     /// Snapshot id, e.g. "era5-2012-06-25T18".
     pub snapshot: String,
     /// Liquid droplet effective radius, land and ocean (Han, Rossow and Lacis 1994).
@@ -114,6 +116,7 @@ pub struct CloudParams {
 impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
+            deck_fraction: 1.,
             version: 2, // clouds-0012: cumulus shape and high-layer sheets at fine footprints
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],

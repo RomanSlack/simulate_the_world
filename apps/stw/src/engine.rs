@@ -1371,7 +1371,23 @@ impl Engine {
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
-        let column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
+        let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
+        let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
+        let mut column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
+        if let (Some(storm), Some(state), Some(col)) = (&self.storm, &self.clouds, &mut column) {
+            if storm.modulate_clouds {
+                let deck = event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction);
+                let mut st = state.lock().unwrap();
+                // A static density cache cannot follow changing coverage.
+                st.settings.clip.enabled = false;
+                st.params.deck_fraction = deck;
+                for layer in &mut col.layers {
+                    layer.cover *= f64::from(deck);
+                    layer.cover_lod0 *= f64::from(deck);
+                    layer.water_path_g_m2 *= f64::from(deck);
+                }
+            }
+        }
         let mut water_sky = None;
         let (sky_ratio, td) = if let Some((clouds, col)) = self.clouds.as_ref().zip(column.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()) {
             let st = clouds.lock().unwrap();
@@ -1382,6 +1398,15 @@ impl Engine {
         } else { ([1.0; 3], 0.0) };
         let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
         let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
+        // The sliced shadow atlas spans several forecast hours during
+        // accelerated forcing. Use the current column for the surface beam.
+        let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
+        let fade = if timed_deck {
+            let transmission = self.clouds.as_ref().zip(column.as_ref()).map_or(1., |(state,col)| {
+                crate::snowfall::sun_beam(col, &state.lock().unwrap().params, info.ground_m, sun.dot(up))
+            });
+            fade * f64::from(transmission)
+        } else { fade };
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -1452,7 +1477,7 @@ impl Engine {
                 caster_count: 0,
                 horizon_pages: &descs,
                 // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
-                cloud: self.clouds.as_ref().zip(column.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
+                cloud: self.clouds.as_ref().zip(column.as_ref()).filter(|_| !timed_deck && std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
                     let st = clouds.lock().unwrap();
                     let map = st.sun_map?;
                     let mut depth = 0.0;
@@ -1471,8 +1496,6 @@ impl Engine {
         );
 
         let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
-        let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
-        let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
         let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
         let mut snow_depth_m = base_depth_m;
         let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
@@ -1490,26 +1513,6 @@ impl Engine {
         let k = light.scale.map(|x| (x * pre) as f32);
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
-        if let Some(snowfall) = &self.snowfall {
-            let weather = match event {
-                Some((q, _)) => crate::snowfall::Weather {
-                    rate_mm_h: q.rate_mm_h * storm_weight,
-                    temp_c: q.temp_c,
-                    wind_east_ms: q.plants[1],
-                    wind_north_ms: q.plants[2],
-                    time_s: self.world_t,
-                },
-                None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
-            };
-            // Airborne crystals see the cloudy sky plus only the beam
-            // surviving the layers above the camera, not the clear Sun.
-            let beam = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
-                let st = clouds.lock().unwrap();
-                crate::snowfall::sun_beam(col, &st.params, h, sun.dot(up))
-            });
-            let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32 * beam));
-            snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter);
-        }
         // Preserve the horizontal match to Lighting::new. Only the
         // atmospheric SH component has a known directional distribution.
         let directional = std::env::var_os("STW_SLOPE_SKY").is_some();
@@ -1584,6 +1587,38 @@ impl Engine {
             if self.forest_floor && let Some(floor) = &mut self.floor {
                 rp.woodland = floor.update(cam.pos);
             }
+        }
+        if let Some(snowfall) = &self.snowfall {
+            let weather = match event {
+                Some((q, _)) => crate::snowfall::Weather {
+                    rate_mm_h: q.rate_mm_h * storm_weight,
+                    rain_mm_h: q.rain_mm_h * storm_weight,
+                    travel_m: Some(q.travel_m),
+                    temp_c: q.temp_c,
+                    wind_east_ms: q.plants[1],
+                    wind_north_ms: q.plants[2],
+                    time_s: self.world_t,
+                },
+                None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
+            };
+            // Airborne crystals see the cloudy sky plus only the beam
+            // surviving the layers above the camera, not the clear Sun.
+            let beam = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
+                let st = clouds.lock().unwrap();
+                crate::snowfall::sun_beam(col, &st.params, h, sun.dot(up))
+            }) };
+            let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32 * beam));
+            let sources = crate::snowfall::Sources {
+                terrain: &self.terrain,
+                lakes: self.lakes.as_ref().map(|l| l.region.as_ref()),
+                month: self.utc.1,
+                roots: &rp.roots,
+                pack: event.map_or([snow_depth_m, 0., 0., 0.], |(q, _)| {
+                    std::array::from_fn(|i| (q.sunny[i] + q.shade[i]) * 0.5 * storm_weight)
+                }),
+                canopy: plant_snow[0],
+            };
+            snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sources);
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));

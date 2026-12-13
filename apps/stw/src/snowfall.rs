@@ -11,6 +11,8 @@ use stw_render_core::{
 #[derive(Default, Clone, Copy)]
 pub struct Weather {
     pub rate_mm_h: f32,
+    pub rain_mm_h: f32,
+    pub travel_m: Option<f32>,
     pub temp_c: f32,
     pub wind_east_ms: f32,
     pub wind_north_ms: f32,
@@ -39,6 +41,8 @@ fn parse(spec: &str) -> Result<(Weather, Habit), String> {
     };
     let weather = Weather {
         rate_mm_h: value()?,
+        rain_mm_h: 0.,
+        travel_m: None,
         temp_c: value()?,
         wind_east_ms: value()?,
         wind_north_ms: value()?,
@@ -102,6 +106,98 @@ const NAME: &str = "weather.snowfall";
 const CUBES: [f64; 3] = [6., 18., 54.];
 const COUNT: u32 = 65536;
 
+// Three 11 by 11 terrain windows and up to 16 nearby tree contacts.
+const SOURCES: usize = 379;
+const WORDS: usize = 18 + SOURCES * 2;
+
+pub struct Sources<'a> {
+    pub terrain: &'a stw_terrain::Terrain,
+    pub lakes: Option<&'a stw_water_lakes::Region>,
+    pub month: u32,
+    pub roots: &'a [[f32; 4]; 16],
+    pub pack: [f32; 4],
+    pub canopy: f32,
+}
+
+fn lift(speed: f32, wet: f32) -> f32 {
+    let threshold = 7.7 + 2.2 * wet;
+    ((speed - threshold + 1.) / 6.).clamp(0., 1.).powi(2) * (1. - wet)
+}
+
+impl Sources<'_> {
+    fn write(&self, u: &mut [[f32; 4]], cam: DVec3, up: DVec3, wind: DVec3, temp: f32) -> usize {
+        use stw_planet_shape::{
+            CellKey, cell_metrics, geodetic_from_normal, geodetic_to_ecef, key_center_normal,
+            normal_to_key,
+        };
+        let wet = self.pack[1].max(temp / 2.).clamp(0., 1.);
+        let speed = wind.length() as f32;
+        let loose = (self.pack[0] / 0.025).clamp(0., 1.) * (-self.pack[2]).exp();
+        let mut count = 0;
+        if loose > 0. && lift(speed * 1.4, wet) > 0. {
+            for level in [21, 18, 15] {
+                let (center, _) = normal_to_key(up, level);
+                for dy in -5..=5 {
+                    for dx in -5..=5 {
+                        let i = center.i.wrapping_add_signed(dx);
+                        let j = center.j.wrapping_add_signed(dy);
+                        if i >= 1 << level || j >= 1 << level {
+                            continue;
+                        }
+                        let key = CellKey::new(center.face, level, i, j);
+                        let n = key_center_normal(key);
+                        let (lat, lon) = geodetic_from_normal(n);
+                        let (a, b) = (lat.to_degrees(), lon.to_degrees());
+                        let (h, normal) = self.terrain.height_at(a, b, level + 2);
+                        let exposure = (-normal.dot(wind.normalize())).clamp(-0.5, 0.5) as f32;
+                        let pos = geodetic_to_ecef(lat, lon, h) - cam;
+                        let span = cell_metrics(key).0 as f32;
+                        let r = pos.length() as f32 / span;
+                        let edge = (4.5 - r).clamp(0., 1.)
+                            * if level == 21 {
+                                1.
+                            } else {
+                                (r * 8. - 3.5).clamp(0., 1.)
+                            };
+                        let amount = loose * edge * lift(speed * (1. + 0.8 * exposure), wet);
+                        if amount <= 0.
+                            || self.lakes.is_some_and(|l| {
+                                l.texel(a, b)
+                                    .and_then(|(x, y)| l.body(l.body[y * l.cols + x]))
+                                    .is_some_and(|body| h <= body.surface_h(a, b, self.month))
+                            })
+                        {
+                            continue;
+                        }
+                        let id =
+                            i.wrapping_mul(73856093) ^ j.wrapping_mul(19349663) ^ u32::from(level);
+                        u[2 * count] = pos.as_vec3().extend(span).to_array();
+                        u[2 * count + 1] = [amount, (id & 0xffffff) as f32, exposure, 0.];
+                        count += 1;
+                    }
+                }
+            }
+        }
+        let shed = self.canopy * lift(speed * 1.18, wet);
+        if shed > 0. {
+            for &[x, y, z, r] in self.roots {
+                if r <= 0. {
+                    continue;
+                }
+                let height = (60. * r).clamp(1.5, 18.);
+                let base = DVec3::new(x as f64, y as f64, z as f64);
+                u[2 * count] = (base + up * f64::from(height * 0.72))
+                    .as_vec3()
+                    .extend(height * 0.23)
+                    .to_array();
+                u[2 * count + 1] = [shed, (r.to_bits() & 0xffffff) as f32, 0., 1.];
+                count += 1;
+            }
+        }
+        count
+    }
+}
+
 pub struct Snowfall {
     pub standalone: Weather,
     habit: Habit,
@@ -132,7 +228,7 @@ impl Snowfall {
         let d = &gpu.device;
         let params = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some(NAME),
-            size: 16 * 17,
+            size: (16 * WORDS) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -187,16 +283,20 @@ impl Snowfall {
         vp: DMat4,
         up: DVec3,
         light: [f32; 3],
+        sources: Sources,
     ) {
-        let rate = w.rate_mm_h.clamp(0., 50.);
-        if rate <= 0. {
+        let rate = (w.rate_mm_h + w.rain_mm_h).clamp(0., 50.);
+        let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
+        let north = up.cross(east);
+        let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
+        let mut u = [[0f32; 4]; WORDS];
+        let plumes = sources.write(&mut u[18..], cam.pos, up, wind, w.temp_c);
+        if rate <= 0. && plumes == 0 {
             self.count.set(0);
             return;
         }
-        let mut u = [[0f32; 4]; 17];
+
         u[..4].copy_from_slice(&vp.as_mat4().to_cols_array_2d());
-        let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
-        let north = up.cross(east);
         u[4] = east.as_vec3().extend(w.wind_east_ms).to_array();
         u[5] = north.as_vec3().extend(w.wind_north_ms).to_array();
         u[6] = up
@@ -210,6 +310,13 @@ impl Snowfall {
             (0.5 * cam.viewport.y as f64 / (0.5 * cam.fov_y).tan()) as f32,
         ];
         u[8] = properties(self.habit, w.temp_c);
+        // One continuous population through mixed precipitation. A liquid
+        // drop falls faster and flutters much less than a wet aggregate.
+        let liquid = w.rain_mm_h / (w.rate_mm_h + w.rain_mm_h).max(1e-6);
+        for (x, drop) in u[8].iter_mut().zip([1.65, 5.8, 0.001, 0.000086]) {
+            *x += liquid * (drop - *x);
+        }
+        u[16][3] = liquid;
         u[8][3] *= rate.powf(0.84);
         let fraction = (rate / 4.).sqrt().min(1.);
         u[9] = [
@@ -229,7 +336,6 @@ impl Snowfall {
         // Three Fourier modes with integral periods over the outer ECEF
         // cell. Blend bounded displacements from two eight-second windows
         // so changes of wind do not integrate over the entire epoch.
-        let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
         let t = w.time_s.rem_euclid(4096.);
         let a = (t / 8.).fract();
         let b = (t / 8. + 0.5).fract();
@@ -248,9 +354,12 @@ impl Snowfall {
             u[13 + i] = k.as_vec3().extend(y.atan2(x) as f32).to_array();
             u[16][i] = x.hypot(y) as f32;
         }
-        self.count.set(1 + (COUNT as f32 * fraction).ceil() as u32);
+        let first = 1 + (COUNT as f32 * fraction).ceil() as u32;
+        u[17][0] = first as f32;
+        u[17][1] = w.travel_m.unwrap_or((t * wind.length()) as f32);
+        self.count.set(first + plumes as u32 * 24);
         gpu.queue
-            .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
+            .write_buffer(&self.params, 0, bytemuck::cast_slice(&u[..18 + 2 * plumes]));
     }
 }
 
@@ -312,6 +421,12 @@ impl Pass for Draw {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transport_requires_wind_and_loose_snow() {
+        assert_eq!(lift(5., 0.), 0.);
+        assert_eq!(lift(18., 1.), 0.);
+        assert!(lift(11., 0.) > lift(11., 0.5));
+    }
     #[test]
     fn reject_bad_forcing() {
         for spec in ["-1,-6,0,0", "1,0,0", "1,0,NaN,1", "1,0,0,0,unknown"] {

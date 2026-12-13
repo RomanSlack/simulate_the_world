@@ -94,13 +94,20 @@ pub struct Snapshot {
     /// Intercepted share, east/north wind (m/s), thaw share.
     pub plants: [f32; 4],
     pub loading_wind: [f32; 2],
+    /// Solid and liquid precipitation in mm water equivalent per hour.
     pub rate_mm_h: f32,
+    pub rain_mm_h: f32,
+    pub solar_fraction: f32,
+    /// Integrated speed on the particle clock, metres since event start.
+    pub travel_m: f32,
     pub temp_c: f32,
 }
 
 pub struct Storm {
     /// Unit normal at storm centre and inverse chord radius.
     pub domain: [f32; 4],
+    /// Opt in to interpreting the solar forcing as a clearing index.
+    pub modulate_clouds: bool,
     start: f64,
     speed: f64,
     samples: Vec<Snapshot>,
@@ -156,6 +163,7 @@ impl Storm {
             );
         }
         let mut samples = Vec::new();
+        let mut travel = 0.;
         let mut shade = Pack::default();
         let mut sunny = Pack::default();
         for pair in knots.windows(2) {
@@ -163,15 +171,17 @@ impl Storm {
             let count = ((b[0] - a[0]) * STEPS as f64).round() as usize;
             let at = |t: f64| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t / count as f64);
             for i in 0..count {
-                samples.push(snapshot(shade, sunny, at(i as f64)));
+                samples.push(snapshot(shade, sunny, at(i as f64), travel));
                 let forcing = at(i as f64 + 0.5);
+                travel += forcing[3].hypot(forcing[4]) * 3600. / (STEPS as f64 * speed);
                 shade.step(forcing, 0.);
                 sunny.step(forcing, 1.);
             }
         }
-        samples.push(snapshot(shade, sunny, *knots.last().unwrap()));
+        samples.push(snapshot(shade, sunny, *knots.last().unwrap(), travel));
         Ok(Self {
             domain,
+            modulate_clouds: doc["modulate_clouds"].as_bool().unwrap_or(false),
             start,
             speed,
             samples,
@@ -193,7 +203,11 @@ impl Storm {
         let i = t as usize;
         let a = self.samples[i];
         if i == end {
-            return Some(Snapshot { rate_mm_h: 0., ..a });
+            return Some(Snapshot {
+                rate_mm_h: 0.,
+                rain_mm_h: 0.,
+                ..a
+            });
         }
         let b = self.samples[i + 1];
         let mix = |a: f32, b: f32| a + (b - a) * t.fract() as f32;
@@ -204,12 +218,15 @@ impl Storm {
             plants: blend(a.plants, b.plants),
             loading_wind: std::array::from_fn(|i| mix(a.loading_wind[i], b.loading_wind[i])),
             rate_mm_h: mix(a.rate_mm_h, b.rate_mm_h),
+            rain_mm_h: mix(a.rain_mm_h, b.rain_mm_h),
+            travel_m: mix(a.travel_m, b.travel_m),
+            solar_fraction: mix(a.solar_fraction, b.solar_fraction),
             temp_c: mix(a.temp_c, b.temp_c),
         })
     }
 }
 
-fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6]) -> Snapshot {
+fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64) -> Snapshot {
     Snapshot {
         shade: shade.visual(),
         loading_wind: shade.loading_wind.map(|v| v as f32),
@@ -221,6 +238,9 @@ fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6]) -> Snapshot {
             (w[2] / 4.).clamp(0., 1.) as f32,
         ],
         rate_mm_h: (w[1] * snow_share(w[2])) as f32,
+        rain_mm_h: (w[1] * (1. - snow_share(w[2]))) as f32,
+        travel_m: travel as f32,
+        solar_fraction: w[5] as f32,
         temp_c: w[2] as f32,
     }
 }
@@ -249,6 +269,24 @@ mod tests {
         }
         assert!(pack.depth < 1e-8);
     }
+    #[test]
+    fn dry_gust_and_rain_are_separate_from_snowfall() {
+        let event = Storm::parse(
+            br#"{"start_utc_s":0,"seconds_per_second":3600,
+            "center_deg":[40,-111],"radius_km":10,"modulate_clouds":true,
+            "hours":[[0,3,-6,3,0,0],[1,0,-3,13,0,0],[2,7,6,3,0,0],[3,0,6,0,0,1]]}"#,
+        )
+        .unwrap();
+        let gust = event.at(1.).unwrap();
+        assert!(event.modulate_clouds && gust.shade[0] > 0.);
+        assert_eq!(gust.rate_mm_h + gust.rain_mm_h, 0.);
+        let rain = event.at(2.).unwrap();
+        assert_eq!((rain.rate_mm_h, rain.rain_mm_h), (0., 7.));
+        assert!((rain.travel_m - 16.).abs() < 1e-4);
+        assert_eq!(event.at(3.).unwrap().solar_fraction, 1.);
+        assert_eq!(event.at(1.).unwrap(), gust);
+    }
+
     #[test]
     fn reversal_and_exposure() {
         let s = Storm::parse(include_bytes!("../tools/thaw.json")).unwrap();

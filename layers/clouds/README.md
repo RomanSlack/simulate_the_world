@@ -461,3 +461,9 @@ CloudState::sky_directions exposes 16 cosine rings by 16 east-to-north
 azimuths. Each entry holds cloud radiance RGB and transmittance from the
 existing sky readback. The grid clears with sky history. The lake can also
 read clouds.radiance after reconstruction for detailed visible directions.
+
+2026-12-13. ADR 0057 trial for synthetic storm playback. The GPU field
+uses parameter word 28 to scale both cover bands and water path. The app
+matches this in its lighting column and disables cached density for the
+moving deck. Default scale 1 retains the ordinary snapshot. See
+layers/weather/README.md for the local-shadow tradeoff.
