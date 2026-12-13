@@ -44,6 +44,7 @@ struct ResolveParams
     float4 runoff;
     float4 runoff_e;
     float4 runoff_n;
+    float4 rain;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with

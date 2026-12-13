@@ -1,3 +1,4 @@
+#include "rain_impacts.slang"
 // A wet substrate and a mobile dielectric film are separate. Use the
 // existing local illumination and rock normals even under the film.
 [[vk::binding(34, 0)]] Texture2D<float4> runoff_map;
@@ -41,6 +42,11 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float keep = 1.0 - smoothstep(.025,.055,foot);
     float deep = smoothstep(.7,6.0,mm);
     float3 ripple = (east * crest.x + north * crest.y) * ((.045 + .10 * deep) * keep * speed);
+    if (rp.rain.x > 0.0 && deep > 0.0)
+    {
+        float2 impact = rain_impacts(q,t,foot,rp.rain.x) * deep;
+        ripple += east * impact.x + north * impact.y;
+    }
     float3 nf = normalize(lerp(n,up,deep * (.94 - .34 * speed)) + ripple);
     float nv = saturate(dot(nf, eye));
     float nl = saturate(dot(nf, rp.sun.xyz));

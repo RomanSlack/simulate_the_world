@@ -1470,7 +1470,7 @@ impl Engine {
         }
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
-            runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4],
+            runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
@@ -1599,6 +1599,8 @@ impl Engine {
                 &stw_water_lakes::pass::LakeFrameInput {
                     inflow,
                     entrances: &self.entrances,
+                    rain: rp.rain,
+                    rain_origin: rp.runoff,
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,

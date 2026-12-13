@@ -380,6 +380,10 @@ impl Runoff {
             .extend(1.0 / (N as f32 * DX as f32))
             .to_array();
         params.runoff_n = self.north.as_vec3().extend(t as f32).to_array();
+        let seconds_left = self.duration as f64 / HZ as f64 - t;
+        let mm_h = self.rain as f64 * 3_600_000.0 / UNITS;
+        let strength = (mm_h / 90.0).min(1.0).sqrt() * (1.0 + seconds_left / 0.4).clamp(0., 1.);
+        params.rain = [strength as f32, t as f32, params.runoff_e[3], 0.0];
         if g.jet.z < 0.001 {
             return None;
         }

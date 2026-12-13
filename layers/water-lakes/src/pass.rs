@@ -70,7 +70,8 @@ struct LakeFrame {
     ridge: [f32; 4],
     inlet: [[f32; 4]; 5],
     inlet_flow: [[f32; 4]; 5],
-
+    rain: [f32; 4],
+    rain_origin: [f32; 4],
 }
 
 #[repr(C)]
@@ -102,6 +103,10 @@ pub struct Inflow {
 pub struct LakeFrameInput<'a> {
     pub entrances: &'a [Inflow],
     pub inflow: Option<Inflow>,
+    /// Strength, seconds from onset, inverse tile width and padding.
+    pub rain: [f32; 4],
+    /// Camera minus event origin in ECEF metres and tile opacity.
+    pub rain_origin: [f32; 4],
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection.
     pub view_proj: DMat4,
@@ -891,6 +896,8 @@ impl Lakes {
         u.view_proj = f.view_proj.as_mat4().to_cols_array_2d();
         u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
+        u.rain = f.rain;
+        u.rain_origin = f.rain_origin;
         // Keep four mapped channels and one transient event. Fade against
         // the fifth distance so changing rank cannot pop a source in.
         let mut near = [(100.0_f64, None); 5];

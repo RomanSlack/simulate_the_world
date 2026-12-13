@@ -165,6 +165,7 @@ pub struct ResolveParams {
     pub runoff: [f32; 4],
     pub runoff_e: [f32; 4],
     pub runoff_n: [f32; 4],
+    pub rain: [f32; 4],
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).

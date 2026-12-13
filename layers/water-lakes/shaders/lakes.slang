@@ -18,6 +18,8 @@ import water_surface;
 #define ATMOSPHERE_SET 1
 #include "atmosphere_frame.slang"
 
+#include "rain_impacts.slang"
+
 struct LakeFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
@@ -46,6 +48,8 @@ struct LakeFrame
     float4 ridge; // pre-exposure, confidence
     float4 inlet[5]; // relative ECEF, body id
     float4 inlet_flow[5]; // discharge m^3/s, downstream EN, width m
+    float4 rain;
+    float4 rain_origin;
 };
 
 struct LakeGpu
@@ -436,6 +440,16 @@ float4 fs_lakes(VsOut i) : SV_Target0
     res *= m;
     s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
 
+    if (lf.rain.x > 0.0)
+    {
+        float3 local = lf.rain_origin.xyz + water_rel;
+        float2 offset = float2(dot(local,east), dot(local,north));
+        float edge = max(abs(offset.x),abs(offset.y)) * lf.rain.z;
+        float intensity = lf.rain.x * (1.0 - smoothstep(.38,.49,edge)) * (1.0 - frozen.a);
+        float fp = foot * rsqrt(max(v.z,.001));
+        slope += rain_impacts(offset,lf.rain.y,fp,intensity);
+        s2.xy += .0018 * intensity * intensity * smoothstep(.006,.016,fp);
+    }
     // A local hydrograph can coexist with mapped entrances. Store a
     // concentration, not a colour overlay, so direct sun, reflection,
     // shadows and ice still respond through the normal lake path.
