@@ -18,12 +18,12 @@
 //! What is drawn when (the budget rule of the spec): the two disc quads every frame;
 //! the stars only when the brightest star, all in one pixel at full transmittance,
 //! would reach `VISIBILITY_FRACTION` of display white; the Milky Way (one full-screen
-//! draw, the expensive part) under the same rule for its brightest texel.
+//! draw including airglow) under the same rule for its brightest texel or glow estimate.
 //!
 //! Data: the `research` profile (Hipparcos and Tycho-2 points, Gaia DR3 Milky Way, all
 //! CC BY-NC 3.0 IGO) loads from `$STW_DATA/derived/celestial/`, never from git. The
 //! `open` profile has no star source yet (`celestial-0010`): [`SkyData::none`] draws
-//! the discs only.
+//! the discs and airglow.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -55,6 +55,9 @@ pub const DISPLAY_WHITE_HDR: f64 = 0.0625 / 0.18;
 /// Stars and the Milky Way are skipped when their brightest pixel stays under this
 /// fraction of display white (task celestial-0007).
 pub const VISIBILITY_FRACTION: f64 = 1e-4;
+
+// Quiet-night zenith emission before extinction, excluding the catalogue.
+const AIRGLOW: f64 = 0.000115 / 683.0;
 /// Star splat: Gaussian sigma in pixels (pixel-integrated, 7 x 7 footprint).
 pub const STAR_SIGMA_PX: f32 = 0.6;
 /// Cube face size of the Milky Way map (10.5 arcmin per texel at the face centre;
@@ -269,7 +272,7 @@ impl CelestialGpu {
             moon: v4(sky.moon_dir_from(cam), r_moon),
             moon_sun: v4(moon_sun, 0.0),
             moon_k: [(e_moon[0] * k) as f32, (e_moon[1] * k) as f32, (e_moon[2] * k) as f32, 0.0],
-            misc: [f.pre_exposure as f32, (1.0 / MILKY_WAY_SCALE) as f32, OUTPUT_CLAMP, 0.0],
+            misc: [f.pre_exposure as f32, (1.0 / MILKY_WAY_SCALE) as f32, OUTPUT_CLAMP, AIRGLOW as f32],
             counts: [star_count, 0, 0, 0],
         }
     }
@@ -543,7 +546,7 @@ impl Pass for SkyPass {
         let omega = (u.pix[0] * u.pix[1]) as f64;
         let drawn = Drawn {
             discs: true,
-            milky_way: self.milky_way_max > 0.0 && milky_way_visible(self.milky_way_max, frame.pre_exposure),
+            milky_way: milky_way_visible(self.milky_way_max.max(6.0 * AIRGLOW), frame.pre_exposure),
             stars: !self.stars.is_empty() && points_visible(self.star_max, frame.pre_exposure, omega),
         };
         self.state.lock().unwrap().drawn = drawn;

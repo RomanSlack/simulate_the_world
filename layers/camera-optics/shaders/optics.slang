@@ -339,6 +339,16 @@ void observe_focus(uint3 id : SV_DispatchThreadID)
 [[vk::binding(5, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> blur_dst;
 [[vk::binding(6, 0)]] [[vk::image_format("rgba8")]] WTexture2D<float4> display_out;
 
+[[vk::binding(8, 0)]] Texture2D<float4> eye_source;
+
+// Split before either blur and restore once after both. Splitting per
+// axis would create horizontal and vertical streaks around bright stars.
+float3 eye_core(float3 tap)
+{
+    float share = .22 * smoothstep(.8,2.,P.scale.z);
+    return tap * (share * smoothstep(.012,.075,dot(tap,REC709_Y)));
+}
+
 float3 blur_line(int2 px, int2 axis)
 {
     if (P.focus.z > 0.0)
@@ -370,11 +380,14 @@ float3 blur_line(int2 px, int2 axis)
     float inv = -0.5 / (P.scale.z * P.scale.z);
     float3 acc = 0.0;
     float wsum = 0.0;
+    bool split = axis.x != 0 && P.dims.z != 0u && P.scale.z > .8;
     int2 hi = int2(P.dims.xy) - 1;
     for (int i = -r; i <= r; i++)
     {
         float w = exp(float(i * i) * inv);
-        acc += w * blur_src.Load(int3(clamp(px + i * axis, int2(0, 0), hi), 0)).rgb;
+        float3 tap = blur_src.Load(int3(clamp(px + i * axis, int2(0, 0), hi), 0)).rgb;
+        if (split) tap -= eye_core(tap);
+        acc += w * tap;
         wsum += w;
     }
     return acc / wsum;
@@ -469,6 +482,8 @@ void finish(uint3 id : SV_DispatchThreadID)
     }
     else
     {
+        if (P.scale.z > .8 && P.focus.z <= 0.)
+            c += eye_core(eye_source.Load(int3(id.xy,0)).rgb);
         // Eye on a display: luminance above the knee rolls off towards peak white,
         // hue kept; channels still over 1 clip.
         float y = dot(c, REC709_Y);

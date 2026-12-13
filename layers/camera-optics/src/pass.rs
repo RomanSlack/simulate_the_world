@@ -592,7 +592,7 @@ impl Pass for OpticsPass {
             Stage::Observe if self.shared.depth => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST, VIS_DEPTH], &[LINEAR]),
             Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST], &[LINEAR]),
             Stage::BlurH => ("camera_optics.blur_h", PassKind::Compute, &[LINEAR], &[BLUR_TMP]),
-            Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP], &[COLOR_DISPLAY]),
+            Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP, LINEAR], &[COLOR_DISPLAY]),
         };
         PassDesc { name, kind, reads, writes, max_dispatches: 1 }
     }
@@ -626,7 +626,7 @@ impl Pass for OpticsPass {
                 Stage::Meter => (0, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }]),
                 Stage::Observe => (1, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }, tv(3, LINEAR)]),
                 Stage::BlurH => (2, vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)]),
-                _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY)]),
+                _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY), tv(8, LINEAR)]),
             };
             let depth;
             if pipe == 1 && sh.depth {
