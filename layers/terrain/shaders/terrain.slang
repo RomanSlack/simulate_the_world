@@ -446,7 +446,7 @@ struct DrawUniforms
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
-    float4 up;          // terrain-0020: selection camera up (ECEF radial)
+    float4 up;          // terrain-0020: selection camera up (ECEF radial), stand-in clearance (m)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<DrawUniforms> du;
@@ -595,12 +595,12 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
         // terrain-0020: a tile standing in near the eye (for missing children, or made
         // from coarser data than exists) may lie above the eye: its mean includes higher
         // ground kilometres away. Seen from below it is a ceiling and its skirts are walls.
-        // It is flattened to 0.5 m below the eye until the right tiles arrive; a plane, so
+        // One clearance plane for all stand-ins, scaled to the selection camera, so
         // the triangles between its (far apart) vertices stay below too. Never applied to
         // the final tiles, so the coarse-to-fine agreement holds once they are resident.
         float vh = dot(vo.rel, du.up.xyz);
-        if (vh > -0.5)
-            vo.rel -= (vh + 0.5) * du.up.xyz;
+        if (vh > -du.up.w)
+            vo.rel -= (vh + du.up.w) * du.up.xyz;
     }
     vo.pos = mul(du.view_proj, float4(vo.rel + du.eye.xyz, 1.0));
     vo.n = to_ecef(face, n);

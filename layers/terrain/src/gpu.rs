@@ -136,8 +136,7 @@ pub struct DrawUniforms {
     pub morph: [f32; 4],
     /// Selection camera minus projection camera, ECEF metres (metrics only).
     pub eye: [f32; 4],
-    /// terrain-0020: the selection camera's up (ECEF radial); stand-in tiles near the eye
-    /// are kept below the plane 0.5 m under the eye along it.
+    /// Selection camera up (ECEF radial) and stand-in clearance in metres.
     pub up: [f32; 4],
 }
 
@@ -585,7 +584,9 @@ impl TerrainGpu {
     /// relative to `cam_sel` (the camera the clusters were selected for).
     pub(crate) fn draw_uniforms(&self, cam_proj: &CameraState, cam_sel: &CameraState, look: &Look) -> DrawUniforms {
         let mut du = draw_uniforms(cam_proj, look);
-        du.haze = draw_uniforms(cam_sel, look).haze;
+        let selection = draw_uniforms(cam_sel, look);
+        du.haze = selection.haze;
+        du.up = selection.up;
         if self.show_normals {
             du.tint[0] = 2.0;
         }
@@ -598,8 +599,6 @@ impl TerrainGpu {
         du.morph = [(cam_sel.px_per_rad() / self.morph_target_px) as f32, crate::morph::S0 as f32, crate::morph::S1 as f32, self.morph as u32 as f32];
         let e = cam_sel.pos - cam_proj.pos;
         du.eye = [e.x as f32, e.y as f32, e.z as f32, 0.0];
-        let u = cam_sel.pos.normalize();
-        du.up = [u.x as f32, u.y as f32, u.z as f32, 0.0];
         du
     }
 
@@ -763,6 +762,13 @@ pub fn quantize_href(h: f64) -> f64 {
     (h * 256.0).round() / 256.0
 }
 
+// Near is 5% of effective surface distance. Keep one shared ceiling
+// guard across LODs, but leave 70% of that distance for relief under
+// low cameras. Standing and higher views keep the 0.5 m guard.
+fn fallback_clearance(near: f64) -> f32 {
+    (6.0 * near).min(0.5) as f32
+}
+
 fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
     let vp: Mat4 = view_proj_rte(cam);
     let mut face = [[0.0f32; 4]; 18];
@@ -786,7 +792,7 @@ fn draw_uniforms(cam: &CameraState, look: &Look) -> DrawUniforms {
         tint: [look.debug_levels as u32 as f32, 1.0, 0.0, 0.0],
         morph: [0.0; 4],
         eye: [0.0; 4],
-        up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, 0.0] },
+        up: { let u = cam.pos.normalize(); [u.x as f32, u.y as f32, u.z as f32, fallback_clearance(cam.near)] },
     }
 }
 
@@ -1049,7 +1055,16 @@ impl Pass for DrawPass {
 
 #[cfg(test)]
 mod tests {
-    use super::Clock;
+    use super::{Clock, fallback_clearance};
+
+    #[test]
+    fn fallback_plane_does_not_sink_ground_under_a_low_eye() {
+        for height in [0.02, 0.30, 0.42, 1.70, 100.0] {
+            let clearance = fallback_clearance(stw_core_coords::near_plane(height));
+            assert!(clearance > 0.0 && f64::from(clearance) < height);
+            assert!((f64::from(clearance) - (height * 0.30).min(0.50)).abs() < 1e-6);
+        }
+    }
 
     #[test]
     fn page_clock_protects_every_stamp_in_flight() {
