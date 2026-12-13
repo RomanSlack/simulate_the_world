@@ -1498,7 +1498,7 @@ impl Engine {
                     sun_w: sw,
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
-                    snow_load: plant_snow[0],
+                    plant_snow,
                 },
             );
             rp.roots = t.root_contacts();
@@ -1517,6 +1517,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
+                    plant_snow: self.snow.as_ref().and_then(|_| std::env::var_os("STW_PLANT_SNOW")).map(|_| plant_snow),
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
