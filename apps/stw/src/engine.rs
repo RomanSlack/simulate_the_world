@@ -1809,6 +1809,9 @@ pub fn cloud_noise() -> Arc<stw_clouds::CloudNoise> {
 /// `None` is the default snapshot.
 pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapshot, String> {
     use stw_clouds::{Snapshot, calibrate};
+    if let Some(deck) = snapshot.and_then(stw_clouds::snapshot::winter_deck) {
+        return Ok(deck);
+    }
     let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
     let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or("era5-2012-06-25T18")));
     let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
