@@ -228,3 +228,42 @@ Trial 05, `blanche-crowns` frame 1630 at 1280x720. Fix the dry image
 mask at G > max(R,B) + 4, 480441 pixels. The fraction with 8-bit gray
 above 140 is 0.022% dry, 5.706% dusting, 24.739% loaded, 15.334% wind,
 3.756% thaw. A response diagnostic only, not a likeness score.
+
+### 2026-12-13 measured forest structure, 0010
+
+The [Utah Geological Survey photograph](https://geology.utah.gov/potd-march-14-2017-big-cottonwood-canyon-wasatch-range/)
+and [Lydia's lake view](https://www.lostwithlydia.com/destinations/usa/ut/Weekend-in-Salt-Lake-City/)
+show narrow uneven leaders, bare stems and young growth among mature trees.
+The [June trail photos](https://www.beexploring.com/tripreport/lake-blanche/)
+also show substantial lower broadleaf growth. The trail and high lake have
+different vegetation. Keep the measured high forest conifer-dominant.
+
+Trial 12 uses the same measured 11,905 canopy maxima as 01. The outer
+lobes take pigment and snag identity from the closest measured stem in
+plan view. The individual meshes retain those identities across LODs and
+sun passes. Pitch, asymmetry, lean and spread vary per measured crown.
+Tree age, wax, pigment loss, the 1/32 snag rate and 5,306 juvenile positions
+are inferred. The survey does not measure those parameters. Juveniles
+occur in clusters between mature neighbours within a 16 m ECEF cell,
+leaving isolated trees alone. Heights range from 1.5 to 7.3 m. The
+measured placement grounds them on the runtime terrain and gives small
+trees a shorter draw range. Offscreen shadow casters skip camera draws.
+
+Review gallery forest-01 vs forest-12. Use blanche-crowns frames 0, 900,
+1680 and stand 40.603650,-111.690800 heading 176 pitch 5 eye 1.7 FOV 62,
+2012-06-25 17 UTC. At 1920x1080, walk crop (220,510)-(1400,750)
+changed from 20.27% to 23.42% pixels with G > max(R,B) + 4. This is a
+green-pixel diagnostic only. The same metric in the aerial crop
+(660,530)-(1440,720) drops from 59.42% to 45.06% with warmer pigments.
+Still missing are uneven broken leaders and complex multi-age edges.
+The crown envelope drops the woody snag skeleton beyond handoff.
+
+L40S exclusive lock with 60 Hz pacing, desktop unused, trial 02 vs 13.
+Approach average 55.55 to 56.11 fps, wall p99 33.342 to 33.359 ms,
+no frames over 34 ms in either run. Walk average 55.82 to 51.79 fps,
+p99 33.363 to 49.999 ms. All five candidate frames over 34 ms were in
+the first five intervals, worst 300.08 ms. After removing the first 60
+intervals from both walks the averages were 59.65 and 59.81 fps, p99
+16.705 and 16.691 ms. Median P0 clocks ranged from 2145 to 2325 MHz
+below peak 2520, so isolated pass savings are inconclusive. The strict
+30 fps floor at startup and reference-machine gate remain open.
