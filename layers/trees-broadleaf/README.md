@@ -59,6 +59,7 @@ LOD switches keep the crown's leaf area (cards x area constant), so a crown's me
 | Metric | Bench scene / camera path | Target | Current |
 |---|---|---|---|
 | `trees_broadleaf/gpu_p99_ms` | Valley View stand and walk, 4070 SUPER | <= 2.0 | not measured |
+| `valley-view/bark-detail` | blanche-bark frame 1000, sigma 3 high-pass RMS | improve over 0.36 | 2.06 in trial 04 |
 | `trees_broadleaf/judge_*` | judge set (bench/judges) on live stills vs riparian cottonwood photos (`$STW_DATA/refs/valley-view/trees/`) | to be set from the first run | not measured |
 | `trees_broadleaf/crown_gap_fraction` | archetype side silhouettes vs published crown porosity of deciduous trees in leaf | within 0.05 | not measured |
 | `trees_broadleaf/crown_area_err` | rendered crown projected area vs the placement target (ecology `crown_area_contract_err`) | <= 5% | not measured |
@@ -182,3 +183,26 @@ On the bare cottonwood crop (x=690..1199, y=764..849), mean grey level
 fell from 94.81 to 89.48 in trials 10/11. Box elder (x=745..1099,
 y=584..739) went from 81.09 to 78.14. At Lake Blanche frame 400
 (x=846..1079, y=740..897) the mean fell from 75.04 to 73.15.
+
+### Ground contact and wood, 2026-12-12
+
+Proposed output under ADR 0046, `root_contacts()` after `set_frame`
+returns up to 16 camera-relative ECEF bases and radii in metres. A zero
+radius ends the active list. Fade at the first omitted stem or 24 m.
+The ground resolve estimates the portion of sky blocked by nearby wood.
+Each basal stem gets a proxy, including those in clumps. Sun shadows use a stable
+mesh at detail level 1, including during camera zoom.
+
+Both conifer and broadleaf bark share a periodic field of large plates,
+smaller chips, grain and weathering. The height gradient perturbs the
+normal. Furrows modify roughness and reflectance. At frame 1000 on
+`blanche-bark`, 1080p crop x 652..1169, y 150..919, grayscale high-pass
+RMS at sigma 3 rose from 0.36 to 2.06 in trial 04. Mean went from 28.17
+to 27.79. This measures spatial contrast only.
+
+Measured bases now sample the same terrain callback as procedural ones.
+The Blanche sample had 11,905 stems and up to 0.67 m of disagreement.
+Trial 13 over-widened the cottonwood, whose generator already widens the
+first segment. Follow its existing lean and taper through the added rings.
+Check the split stem at 40.699954,-111.909282 looking west at pitch -20,
+the cottonwood at 40.700043,-111.910651 at -19, and `blanche-roots`.

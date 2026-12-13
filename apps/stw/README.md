@@ -501,3 +501,21 @@ From frame 16, absolute luma differences along accepted tracks fell
 from 2.735 to 2.499, with jumps over 15 down from 1.01% to .81%.
 Spatial high-pass RMS (Gaussian sigma 2) fell from 10.74 to 10.54.
 These diagnostics include motion estimation and codec error.
+
+### Trunk and ground checks, 2026-12-12
+
+Tree sun depth is enabled with trees in this branch. Use STW_TREE_SUN=0
+to isolate it. The shared ground resolve keeps a smaller receiver bias
+for terrain and applies the near stem sky visibility to the diffuse sky
+share of grass, rock and soil. The Blanche launcher also enables highlight
+protection and a 1.75 TAA clipping gamma, experimental outside this path.
+The root camera is `blanche-roots`. Use the same launcher settings and
+replace the path. For a low inspection of the split trunk without forest
+data, use `--trees --stand 40.699954,-111.909282,270,-4 --eye 0.40 --fov 48`.
+
+On the L40S, 1080p offscreen at 60 Hz, trial 104 on the shore averaged
+58.35 fps with p99 33.338 ms and 22 of 1166 intervals above 1000/30 ms.
+Trial 107 on the approach averaged 55.44 fps, p99 33.341 ms and 60 of
+997 late, with two terrain request overflows. Neither exceeded 34 ms.
+These were intermediate builds. Median P0 clocks were 2205 and 2115 of
+2520 MHz. The reference budget remains open.

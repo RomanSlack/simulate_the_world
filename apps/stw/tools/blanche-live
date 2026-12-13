@@ -10,6 +10,7 @@ unset STW_OLYMPUS_SUBSTRATE
 export STW_GROUND_GRAIN=1 STW_STONE_MATERIAL=3 STW_BANK_BLOCKS=1
 export STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MINERAL_BRDF=1 STW_STAND_CROWNS=0
 export STW_LAKES_SCENE=1 STW_LAKES_WIND=1.4,0.6 STW_WARM_START=1
+export STW_PROTECT_HIGHLIGHTS=1 STW_TAA=0.10,0.4,1.75,24.0
 exec "${CARGO_TARGET_DIR:-target}/release/stw" --no-hud \
   --forest --trees --shrubs --grass --materials analytic --micro --rock \
   --near-shadows --sky-vis --taa on --utc 2012-06-25T17:00 --size 1920x1080 \

@@ -510,3 +510,20 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche-flicker-12-still.mp4 | Live engine evaluation at 1080p50. Control for terrain normal test 10 with matching LOD1 caster mesh.
 - blanche-flicker-13-move.mp4 | Live engine evaluation at 1080p50. Exact terrain shading normal and 1.75 sigma TAA clip on bank crossing and forest approach.
 - blanche-flicker-13-near.mp4 | Live engine evaluation at 1080p50. Exact terrain shading normal and 1.75 sigma TAA clip on bank crossing and forest approach.
+- blanche/blanche-bark-15.mp4 | Live Lake Blanche, 1080p50, measured canopy, Curved root flare over the bank, quieter ground normals and independent shadow geometry.
+- blanche/blanche-105-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Integrated trunk contacts, shared bark, stable caster geometry and terrain normals.
+- blanche/blanche-bark-16-cotton.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-16-elder.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-16-1000.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-16-400.jpg | Live apps/stw, Preserve the original trunk lean and taper through the root flare.
+- blanche/blanche-bark-18-elder.jpg | Live apps/stw, Extended the underground ring, included grass in the trunk skylight estimate.
+- blanche/blanche-bark-18-400.jpg | Live apps/stw, Extended the underground ring, included grass in the trunk skylight estimate.
+- blanche/blanche-bark-19-elder.jpg | Live apps/stw, Split trunk from a low angle to check the soil line.
+- blanche/blanche-bark-20-elder.jpg | Live apps/stw, Diagnostic only, red tint marks wood below tree origin.
+- blanche/blanche-bark-21-elder.jpg | Live apps/stw, Resolve individual contact positions in a multi-stem tree.
+- blanche/blanche-bark-21-400.jpg | Live apps/stw, Resolve individual contact positions in a multi-stem tree.
+- blanche/blanche-bark-21-upper.jpg | Live apps/stw, Resolve individual contact positions in a multi-stem tree.
+- blanche/blanche-bark-22-elder.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-22-upper.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-22-400.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-22-cotton.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.

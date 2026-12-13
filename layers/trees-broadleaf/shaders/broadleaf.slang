@@ -654,6 +654,10 @@ FsOut bark_fs(VOut i)
     sky *= 1.0 - .22 * collar;
     // Bark at the soil line receives splash and holds moisture.
     float wet = collar * (.21 + .11 * weather + .08 * plate.y);
+    // Soil and litter shield the lowest few centimetres. Break the
+    // contact line along furrows so moisture follows the bark relief.
+    float soil = 1.0 - smoothstep(.0, .12 + .035 * weather + .035 * split, base_height);
+    wet += (.32 - .14 * wet) * soil;
     direct *= 1.0 - wet;
     sky *= 1.0 - wet;
     return pack(direct, sky);

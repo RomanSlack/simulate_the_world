@@ -40,7 +40,7 @@ Propose a read-only output on TreesBroadleaf after set_frame. The closest
 radii in metres. Reduce radius to zero at the next omitted distance. This
 lets the ground pass approximate sky blocked by the trunk's horizontal
 angular width within five radii. It is an approximation for sloped terrain
-and represents a clump by a single base. No texture or extra pass.
+and uses individual stem centres at local soil level for clumps. No texture or extra pass.
 The existing shadow output is on by default when trees are enabled in
 this branch. STW_TREE_SUN=0 disables it for comparisons. Check the
 reference machine before promoting either change.

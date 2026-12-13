@@ -229,6 +229,7 @@ struct Draw {
 
 struct State {
     roots: [[f32; 4]; 16],
+    collars: Vec<Vec<[f32; 3]>>, // local x, y and radius per stem at soil height
     canopy: Vec<canopy::Patch>,
     lib: Vec<Archetype>,
     /// Index ranges per (archetype, lod): bark, leaves.
@@ -349,7 +350,8 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
 
 // Tubes start with a closed ring at axial coordinate zero. Carry the
 // same seam, grain direction and taper into an irregular root flare.
-fn flare_roots(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, base: usize) {
+fn flare_roots(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, base: usize) -> Vec<[f32; 3]> {
+    let mut collars = Vec::new();
     let end = verts.len();
     let mut start = base;
     while start < end {
@@ -360,35 +362,55 @@ fn flare_roots(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, base: usize) {
             continue;
         }
         let n = verts[start..end].iter().take_while(|v| v.uv[1] == 0.0).count();
-        let lift = (1.4 * r).min(0.55 * verts[start + n].uv[1]);
+        // Both generators already widen the first ring. Follow their
+        // existing taper and lean instead of lifting a second wide rim.
+        let length = verts[start + n].uv[1];
+        let lift = (1.7 * r).min(0.75 * length);
+        let along = |mut v: Vertex, next: Vertex, z: f32| {
+            for k in 0..3 {
+                v.pos[k] += (next.pos[k] - v.pos[k]) * (z.max(0.0) / length);
+            }
+            v.pos[2] += z.min(0.0);
+            v.uv[1] = z;
+            v
+        };
+        // A clump can have several off-centre stems starting below
+        // the soil. Locate each centre where it crosses local z = 0.
+        let center = |v: Vertex| {
+            DVec3::from(v.pos.map(f64::from)) - DVec3::from(v.nrm.map(f64::from)) * (v.meta as f64 * 0.001)
+        };
+        let a = center(first);
+        let b = center(verts[start + n]);
+        let t = (-a.z / (b.z - a.z).max(1e-6)).clamp(0.0, 1.0);
+        let c = a.lerp(b, t);
+        let next_r = verts[start + n].meta as f32 * 0.001;
+        collars.push([c.x as f32, c.y as f32, r + (next_r - r) * t as f32]);
         let mut prev = (start - base) as u32;
         for (z, flare) in [(0.45 * lift, 0.23), (0.0, 1.0), (-1.6 * r - 0.16, 1.45)] {
             let offset = (verts.len() - base) as u32;
             for j in 0..n {
-                let mut v = verts[start + j];
+                let mut v = along(verts[start + j], verts[start + n + j], z);
                 let angle = std::f32::consts::TAU * v.uv[0];
                 let rib = 0.5 + 0.5 * (4.0 * angle + (3.0 * angle).sin()).cos();
-                let extra = flare * r * (0.06 + 0.42 * rib * rib);
+                let extra = flare * r * (0.02 + 0.27 * rib * rib);
                 v.pos[0] += v.nrm[0] * extra;
                 v.pos[1] += v.nrm[1] * extra;
-                v.pos[2] += z;
-                v.uv[1] = z;
                 v.nrm[2] += extra / (r + lift);
                 verts.push(v);
                 if j > 0 {
                     let a = offset + j as u32 - 1;
                     let c = prev + j as u32 - 1;
-                    idx.extend_from_slice(&[a, a+1, c+1, a, c+1, c]);
+                    idx.extend_from_slice(&[a, a + 1, c + 1, a, c + 1, c]);
                 }
             }
             prev = offset;
         }
-        for v in &mut verts[start..start+n] {
-            v.pos[2] += lift;
-            v.uv[1] = lift;
+        for j in start..start + n {
+            verts[j] = along(verts[j], verts[j + n], lift);
         }
         start += n;
     }
+    collars
 }
 
 impl TreesBroadleaf {
@@ -424,6 +446,7 @@ impl TreesBroadleaf {
         let mut verts: Vec<Vertex> = Vec::new();
         let mut idx: Vec<u32> = Vec::new();
         let mut ranges = Vec::new();
+        let mut collars = Vec::new();
         for a in &lib {
             let mut r = [[Range::default(); 2]; LODS];
             for (l, rl) in r.iter_mut().enumerate() {
@@ -432,7 +455,8 @@ impl TreesBroadleaf {
                     verts.extend_from_slice(&m.vertices);
                     idx.extend_from_slice(&m.indices);
                     if k == 0 {
-                        flare_roots(&mut verts, &mut idx, rl[k].base_vertex as usize);
+                        let stems = flare_roots(&mut verts, &mut idx, rl[k].base_vertex as usize);
+                        if l == 0 { collars.push(stems); }
                         rl[k].count = idx.len() as u32 - rl[k].first;
                     }
                 }
@@ -518,7 +542,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { roots: [[0.0; 4]; 16], canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
@@ -687,9 +711,14 @@ impl TreesBroadleaf {
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
-                if base.length_squared() < 24.0 * 24.0 {
-                    let r = st.lib[arch].bark[0].vertices[0].meta as f32 * 0.001 * scale;
-                    roots.push((base.length() as f32, (p.enu * base).as_vec3().extend(r)));
+                if base.length_squared() < 30.0 * 30.0 {
+                    let [cos, sin] = glam::Vec2::from_array(i.rot).normalize().to_array();
+                    for &[u, v, r] in &st.collars[arch] {
+                        let stem = base + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
+                        if stem.length_squared() < 24.0 * 24.0 {
+                            roots.push((stem.length() as f32, (p.enu * stem).as_vec3().extend(r * scale)));
+                        }
+                    }
                 }
             }
             all.extend_from_slice(list);
@@ -839,18 +868,26 @@ mod root_tests {
 
     #[test]
     fn root_rings_keep_indices_local_and_extend_below_ground() {
+        let mut saw_split = false;
         for tree in library() {
             for mesh in tree.bark {
                 let mut v = vec![Vertex::default(); 7];
                 v.extend_from_slice(&mesh.vertices);
                 let mut idx = Vec::new();
-                flare_roots(&mut v, &mut idx, 7);
+                let stems = flare_roots(&mut v, &mut idx, 7);
+                if stems.len() > 1 {
+                    saw_split = true;
+                    assert_ne!(stems[0][..2], stems[1][..2]);
+                }
+                assert!(stems.iter().all(|s| s[2] > 0.0 && s.iter().all(|x| x.is_finite())));
                 assert!(idx.iter().all(|&i| (i as usize) < v.len() - 7));
                 if !mesh.vertices.is_empty() && mesh.vertices[0].uv[1] == 0.0 && mesh.vertices[0].pos[2] <= 0.0 {
+                    assert!(!stems.is_empty());
                     assert!(!idx.is_empty());
                     assert!(v.iter().any(|v| v.uv[1] < 0.0));
                 }
             }
         }
+        assert!(saw_split);
     }
 }

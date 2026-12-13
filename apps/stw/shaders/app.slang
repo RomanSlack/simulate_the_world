@@ -662,7 +662,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     {
         float vb = rp.scale.w > 0.5 ? sunlight : 1.0;
         float share = saturate(gb.g / gb.r);
-        f = lerp(f, float3(1.0, 1.0, 1.0) * (1.0 - share * (1.0 - vb)), saturate(gb.r));
+        f = lerp(f, float3(1.0, 1.0, 1.0) * lerp(root_access, vb, share), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
