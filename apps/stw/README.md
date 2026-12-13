@@ -335,3 +335,9 @@ Trial 53 (dbf4b560) retains all nonzero-volume instances in descending extent or
 Regenerate the material file using a fresh path after 53. The fourth channel now measures bare upland support before classifying the slope. The shader uses the terrain footprint to blend across three fixed octaves. Each sample interpolates four integer-hashed mineral values inside a tetrahedron. Its exact plane gradient perturbs both ground and quartzite normals. Seams, roughness and albedo share the same field. This adds shading detail only. It does not move the silhouette or change collision geometry. Finer scales stop at a 4 mm lower bound on the scale selector.
 
 Flight 55 vs 50 on 83 intermediate Axiom frames reduced detail gap from 1.551 to 0.384 but raised luma MAE from 29.068 to 29.992. Nine-frame windows in six 256 px crops per flight showed more motion-compensated residual in absolute luma codes on the west flight (1.45 to 1.82) and the close pass (2.65 to 3.18). Relative to local detail it changed from 0.195 to 0.191 and 0.280 to 0.268. These numbers include optical flow errors and video compression. Trial 57 filters the seam slope, fades the mean compensation with the active bands and retains less soft relief.
+
+### 2026-12-12, Olympus dawn flight
+
+`--path olympus-orbit` is a 58 s continuous WGS84 descent from 11,800 km range and a 381 degree circuit ending 398 m from the target. In a headless recording, `--utc 2012-06-25T08:00 --time-lapse 2012-06-26T00:15,24` advances the world clock from night to late afternoon local time in 24 path seconds and eases it to a stop. The explicit weather snapshot drifts at playback speed. This is a lighting study. It does not replay 16 hours of weather.
+
+`--orbit-ev 14.55` holds the camera exposure above 3,000 km and smoothly hands it back to metering between 3,000 and 1,000 km. This avoids the meter blowing out the sunlit part of Earth against black space. Leave off `--exif` when using this flag.

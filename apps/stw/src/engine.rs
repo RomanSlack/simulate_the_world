@@ -370,6 +370,17 @@ impl Exposure {
         }
     }
 
+    /// Lock the daylight exposure above the planet, where black space dominates
+    /// the histogram. Hand back to the continuously adapting meter on descent.
+    pub fn meter_orbit(&mut self, ev: f64, distance_m: f64) {
+        let u = ((distance_m - 1.0e6) / 2.0e6).clamp(0.0, 1.0);
+        self.fixed = (u > 0.0).then(|| {
+            let metered = self.program.settings_for(self.log_l.exp()).ev100();
+            let stops = metered + u * u * (3.0 - 2.0 * u) * (ev - metered);
+            CameraSettings { f_number: 8.0, shutter_s: 64.0 / stops.exp2(), iso: 100.0 }
+        });
+    }
+
     pub fn update(&mut self, hist: Option<&[u32]>, dt_s: f64) {
         if let Some(m) = hist.and_then(meter) {
             self.metered = m;
@@ -1125,8 +1136,6 @@ impl Engine {
         } else {
             sun
         };
-        let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-        let e = stw_atmosphere::sun_irradiance_at(pos.to_array(), s.to_array(), toa, &self.frame_params);
         let t = ((el - SUN_FADE_DEG.0) / (SUN_FADE_DEG.1 - SUN_FADE_DEG.0)).clamp(0.0, 1.0);
         let fade = t * t * (3.0 - 2.0 * t);
         // atmosphere-0017: the sun at the pixel's height over the sun at the ground (the
@@ -1136,7 +1145,8 @@ impl Engine {
             let k: [f32; 3] = std::array::from_fn(|c| (tab[i][c] / tab[0][c].max(1e-12)).clamp(0.0, 16.0));
             [k[0], k[1], k[2], 0.0]
         });
-        let e = e.map(|x| x as f64);
+        // The first receiver is the same metre-above-ground sample.
+        let e = tab[0].map(f64::from);
         self.sun_cache = Some((up, sun, e, fade, toa, sun_h));
         (e, fade)
     }
