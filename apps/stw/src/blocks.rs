@@ -39,8 +39,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
     for &(level, half, diameter) in scales {
         let (key, _) = normal_to_key(center, level);
         let step = 1u64 << (32 - level);
-        for i in key.i - half..key.i + half {
-            for j in key.j - half..key.j + half {
+        for i in key.i.saturating_sub(half)..(key.i + half).min(1 << level) {
+            for j in key.j.saturating_sub(half)..(key.j + half).min(1 << level) {
                 let seed = hash(hash(i) ^ hash(j).rotate_left(13) ^ hash(level as u32) ^ 0x734621b9);
                 if seed & 255 > 124 {
                     continue;
@@ -50,15 +50,14 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let y = j as u64 * step + hash(seed ^ 2) as u64 % step;
                 let up = finest_to_normal(key.face, x, y);
                 let (lat, lon) = geodetic_from_normal(up);
-                // Cull on the static channel mask before querying terrain.
+                let (h, n) = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, level.max(23));
+                let p = geodetic_to_ecef(lat, lon, h) - origin;
                 let channel = if let Some(r) = river {
-                    let pt = geodetic_to_ecef(lat, lon, 0.0);
+                    let pt = p + origin;
                     let at = r.channel_at(pt);
                     if at.is_none() && r.distance_to_water_m(pt, 1.25) > 1.25 { continue; }
                     at
                 } else { None };
-                let (h, n) = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, level.max(23));
-                let p = geodetic_to_ecef(lat, lon, h) - origin;
                 let steep = ((0.80 - n.dot(up)) * 4.2).clamp(0.0, 1.0);
                 let rim = (i.abs_diff(key.i).max(j.abs_diff(key.j))) as f64 / half as f64;
                 // Share the fracture direction over a parent patch. A broad
