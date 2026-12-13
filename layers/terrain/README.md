@@ -258,3 +258,17 @@ mean local fallback count after frame 15 fell from 31.83 in the diagnostic
 to 0.396. Mean generation rose from 148.75 to 165.70 and maximum resident
 count from 63,352 to 68,692. No overflow in that replay. Retest faster
 travel and tight page budgets before promotion.
+
+### 2026-12-13. Low camera fallback clearance, terrain-0045
+
+In the grove-123 drift walk, near_fallback was positive on 198 of 420
+frames. At 5.5 s and 8 s the eye was 0.330 and 0.421 m from terrain
+and 73 and 58 nearby stand-ins were drawn. A constant 0.5 m clearance
+would lower level ground on these clusters by 17 and 8 cm, exposing
+their neighbors' skirts. All stand-ins now share a clearance plane
+six near-plane distances below the selection camera, capped at 0.5 m.
+At 0.30 m this gives 9 cm of clearance. At 1.70 m the original plane
+is unchanged. This does not change selection, requests, heights stored
+in the mesh, or skirt depths. The regression test covers 2 cm to 100 m.
+Retest with the moving camera, since held frames settle and lose the
+transient stand-ins.
