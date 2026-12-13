@@ -2,7 +2,7 @@
 id: water-lakes-0018
 layer: water-lakes
 title: Directional cloud reflections over water
-status: claimed
+status: review
 owner: Codex
 branch: water-lakes/0018-cloud-reflections
 claimed_at: 2026-12-13T10:18:00-07:00

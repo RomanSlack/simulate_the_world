@@ -432,3 +432,22 @@ stalled three test captures. Fixed unrolling restored rendering.
 Channel and wave motion now follow world time, including when paused.
 Full rendered creek repeats differed by 1.44/255 mean absolute RGB
 in JPEG captures. Only the grid state passed exact replay.
+
+### 2026-12-13. Reflected clouds and filtered waves, 0018
+
+[ADR 0055](../../docs/decisions/0055-water-sky.md) proposes directional
+cloud lighting and visible sky reflection. When using STW_LAKES_SCENE=1
+register_environment saves the lit view after clouds for offscreen rays.
+The sky-tilt and ripple-descent paths test the transition. Two filtered
+versions of the long cascade keep the same wave phases through distance
+changes. [Controls and visual review](../../docs/research/water-sky-0018.md).
+
+| L40S 1080p, windy tilt, warm | Result |
+|---|---:|
+| Lake surface p99 | 0.412 ms |
+| Wave transforms p99 | 0.021 ms |
+| Environment capture p99 | 0.014 ms |
+| Full scene GPU p99 | 10.426 ms |
+| Largest row step at held tilt, before and after | 4.761 to 0.346 / 255 |
+
+Four startup intervals exceeded 33.33 ms. The reference GPU gate is open.

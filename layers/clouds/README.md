@@ -455,3 +455,9 @@ For a controlled A/B, run `apps/stw` with `--clouds --clouds-profile valley-view
 * Exclusive L40S, off desktop, 1920x1080, 9 s per fixed Sundial view, direct 128 steps and seven solar taps. At P0 2520 MHz the overcast and broken cases averaged 63.39 and 64.42 fps respectively, frame p99 19.00 and 19.00 ms, GPU p99 13.74 and 11.96 ms, clouds group p99 9.03 and 7.26 ms. This clears 30 fps on that scene but exceeds layer and total budgets. Cold GPU maxima of 150 and 168 ms include startup. A trial with the clipmap and 40 steps, four solar taps, blew out the overcast deck around the sun and changed gap placement. Rejected that configuration. These cost tests exclude concurrent new precipitation work.
 * The isolated `bench quick --layer clouds --clouds` retry, run `2026-12-13T16:17:00Z-nogit-quick-engine-252967`, repeated poses, leaves and draws on all three paths but failed clock validation. All 62 P0 samples were below 2500 MHz. The reference-machine gate remains open.
 * In a direct-density test with 48 far steps, four solar samples reproduced the washout even without the clipmap. Restoring seven solar samples at the same 48 steps brought the highlight back to 178. This matched the 128-step overcast sky to a mean absolute luma difference of 0.12/255 across the top 200 rows. At the minimum 30 m starting interval, doubling steps reach only 450 m with four samples versus 3810 m with seven. Keep the quality settings pending a broader motion test.
+
+2026-12-13, water-lakes-0018. Proposed [ADR 0055](../../docs/decisions/0055-water-sky.md).
+CloudState::sky_directions exposes 16 cosine rings by 16 east-to-north
+azimuths. Each entry holds cloud radiance RGB and transmittance from the
+existing sky readback. The grid clears with sky history. The lake can also
+read clouds.radiance after reconstruction for detailed visible directions.

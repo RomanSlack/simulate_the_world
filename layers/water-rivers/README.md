@@ -241,3 +241,14 @@ median P0 clock 2520 MHz, one of 123 samples above 20% utilization was
 below 90% clock. The timings are provisional. Both miss the 10 ms gate.
 The grouped water time does not isolate the 0.15 ms river slice. The
 quick run reproduced the three paths but failed its clock check.
+
+### 2026-12-13. Subsurface air trial 0014
+
+Under breaking surfaces, combine attenuation and scattering from bubbles
+with the existing water column and suspended fines. The static obstacle
+wake is sampled upstream along local velocity. This approximates a short
+residence time without particle history. Keep the separate surface foam
+and bed transmission. The initial overly broad trial raised the foreground
+bright fraction from 7.9% to 16.4%. Stronger wake selection reduced it to
+8.2%. [Reference review and limitations](../../docs/research/water-sky-0018.md).
+Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
