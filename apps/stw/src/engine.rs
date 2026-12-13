@@ -378,6 +378,7 @@ pub struct Exposure {
     pub settings: CameraSettings,
     pub observer: Observer,
     pub tau_s: f64,
+    protect_highlights: bool,
     /// Camera response curve (`--response`; atmosphere-0013).
     pub response: CameraResponse,
     /// cos^4 vignetting (`--no-vignetting`: phones correct lens shading in the JPEG).
@@ -416,6 +417,7 @@ impl Exposure {
             settings,
             observer: Observer::Camera(CameraObserver::new(settings)),
             tau_s: 0.4,
+            protect_highlights: std::env::var("STW_PROTECT_HIGHLIGHTS").as_deref() == Ok("1"),
             response: CameraResponse::StandIn,
             vignetting: true,
             lens_vignetting: None,
@@ -439,8 +441,12 @@ impl Exposure {
     }
 
     pub fn update(&mut self, hist: Option<&[u32]>, dt_s: f64) {
-        if let Some(m) = hist.and_then(meter) {
-            self.metered = m;
+        if let Some(h) = hist && let Some(m) = meter(h) {
+            self.metered = if self.protect_highlights {
+                // Keep sunlit ground within two stops of the meter as the
+                // field fills with shade. Discount small specular glints.
+                m.max(0.25 * metered_luminance(h, 0.88, 0.98).unwrap_or(m))
+            } else { m };
         }
         let a = 1.0 - (-dt_s.max(0.0) / self.tau_s).exp();
         self.log_l += (self.metered.max(1e-9).ln() - self.log_l) * a;
@@ -1918,6 +1924,21 @@ mod tests {
         d[hist_bin(300.0)] = 500;
         d[hist_bin(3_000.0)] = 500;
         assert_eq!(meter(&d), metered_luminance(&d, 0.05, 0.95));
+    }
+
+    #[test]
+    fn highlight_protection_ignores_glints_but_keeps_the_sunlit_bank() {
+        let mut exposure = Exposure::new(100.0);
+        exposure.protect_highlights = true;
+        let mut h = vec![0u32; stw_camera_optics::exposure::HIST_BINS];
+        h[hist_bin(100.0)] = 990;
+        h[hist_bin(100_000.0)] = 10;
+        exposure.update(Some(&h), 0.02);
+        assert_eq!(exposure.metered, meter(&h).unwrap());
+        h[hist_bin(100.0)] -= 200;
+        h[hist_bin(4_000.0)] = 200;
+        exposure.update(Some(&h), 0.02);
+        assert!(exposure.metered > 2.0 * meter(&h).unwrap());
     }
 
     #[test]
