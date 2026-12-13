@@ -4,7 +4,7 @@ layer: weather
 title: Airborne snow at walking scale
 owner: Codex-snowfall
 branch: weather/0001-snowfall
-status: claimed
+status: review
 claimed_at: 2026-12-13T09:02:00-07:00
 depends: []
 metric: weather/snowfall_ms_p99

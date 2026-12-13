@@ -1,0 +1,5 @@
+{"commit":"424dd6b4","trial":"01","hypothesis":"ECEF shells support distinct regimes at stand height","scores":{"bare_controls":1,"storm_cases":5},"verdict":"iterate, too bright and too few fine flakes"}
+{"commit":"4c479880","trial":"02","hypothesis":"shorter shutter and fine-particle compensation retain powder","scores":{"winter_controls":1,"storm_cases":5,"unit_pass":2},"verdict":"keep, winter light differs from trial 01"}
+{"commit":"4c479880","trial":"03","hypothesis":"walking camera retains depth at real time","scores":{"L40S_p99_pass_ms":0.0493,"dry_fps":84.97,"aggregate_fps":82.17},"verdict":"keep"}
+{"commit":"b7fb96b3+streamer-prototype","trial":"04","hypothesis":"beam attenuation reduces overcast glare","scores":{"winter_controls":1,"storm_cases":2,"unit_pass":2},"verdict":"keep, trunks remain distinct but snow still warm, preserve phase amplitude next"}
+{"commit":"ef1eb5e2","trial":"05","hypothesis":"integrating three moving density modes preserves near contrast in gusts","scores":{"L40S_fps":79.06,"GPU_p99_ms":10.8198,"pass_p99_ms":0.0546,"active_low_clock_samples":3},"verdict":"keep opt-in only, warm overcast and faint streaks, repeat timing"}
