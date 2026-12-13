@@ -148,19 +148,25 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     froth = 0.0;
     if (s.bed == 5u)
         return float2(0.0, 0.0);
-    float e_diss = G * s.slope * speed;
+    // A small catchment can have a steep mean reach but a shallow
+    // local glide. Weight the local grade and cap roller height by
+    // the available flow depth to prevent overlapping white bands.
+    float local_grade = lerp(s.slope, clamp(s.grade, 0.0, 0.8), 0.68);
+    float e_diss = G * local_grade * speed;
     float I = 1.0 - exp(-max(e_diss - onset, 0.0) / 0.4);
     if (s.bed != 1u && s.bed != 2u)
         I *= WW_RIFFLE;
     if (I < 1e-4)
         return float2(0.0, 0.0);
     float L = s.step_len;
-    float H = RIVER_STEP_H;
+    float H = min(RIVER_STEP_H, s.d_mean * 0.93);
+    I *= lerp(smoothstep(0.15, 0.95, s.u_mean), 1.0, smoothstep(0.1, 0.42, s.grade));
     float Lr = 4.7 * H;
     float Lt = 6.0 * (s.d_mean + H);
     float lat = 1.0 - 0.5 * smoothstep(0.6, 1.0, abs(s.across_m) / max(s.half_width, 0.1));
     // period mean of the near field (tools/aeration_calib.py fit, within WW_FAR_ERR)
-    float pbar = (WW_CORE_MEAN * (WW_CORE_LO + 0.5) * Lr + WW_TAIL * Lt * (1.0 - exp(-L / Lt))) / L;
+    float tail_len = Lt / 1.65;
+    float pbar = (WW_CORE_MEAN * (WW_CORE_LO + 0.5) * Lr + WW_TAIL * tail_len * (1.0 - exp(-L / tail_len))) / L;
     float far_a = saturate(WW_FAR_C * (1.0 - exp(-I * pbar * lat / WW_FAR_C)));
     float keep = saturate((Lr / max(foot, 1e-3) - 2.0) * 0.5);
     float2 far = float2(far_a, ww_albedo_weight(far_a));
@@ -182,7 +188,7 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     float core = max(exp(-2.0 * (x / Lr) * (x / Lr)), smoothstep(-0.4, 0.0, xn)) * (WW_CORE_LO + patch);
     float p_core = saturate(I * core * lat);
     // Aerated tails decay into sparse bubbles, leaving transparent gaps.
-    float p_tail = saturate(I * WW_TAIL * exp(-1.65 * x / Lt) * lat);
+    float p_tail = saturate(I * WW_TAIL * exp(-x / tail_len) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
     p += (1.0 - p) * agitation;
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
@@ -362,7 +368,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     RiverFootprint fp = river_pixel_footprint(rel, pf.misc.x, pf.up_c.xyz);
     if (pf.misc.w < 0.5)
         fp = river_footprint_iso(foot);
-    RiverSample s = river_at_fp(rel, fp);
+    RiverSample s = river_at_fp(rel, fp, pf.misc.z == 0.0);
     if (s.coverage <= 0.002)
         discard;
     // Height test: only the ground of the channel takes water, not grass, trees or a bridge
@@ -413,8 +419,36 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float speed = length(vel);
     float2 fdir = speed > 1e-4 ? vel / speed : float2(cos(s.azimuth), sin(s.azimuth));
     float2 fcross = float2(-fdir.y, fdir.x);
+    // Project flow phase onto the local water plane, not onto the
+    // hit below it. A vertical submerged rock face would otherwise
+    // stretch the same white streak down the rock like paint.
+    float3 flow_axis = fdir.x * river_frame.east.xyz + fdir.y * river_frame.north.xyz;
+    float3 normal = n + s.grade * flow_axis;
+    float incidence = -dot(rel / dist, normal);
+    float ds = min(max(clearance, 0.0), s.d_mean) / max(0.2, incidence);
+    float2 delta = -float2(dot(rel, river_frame.east.xyz), dot(rel, river_frame.north.xyz))
+        * (min(ds, 0.48) / dist) * smoothstep(0.03, 0.2, incidence);
+    float along = dot(delta, fdir);
+    s.transit_s += along / max(0.05, s.u_mean);
+    s.across_m += dot(delta, fcross);
+    s.chain_s += along;
+    s.wave_cyc += along / max(0.05, s.wave_len);
+    s.step_cyc += along / s.step_len;
     float t = pf.misc.y;
     float agitation = smoothstep(0.02, 0.9, G * s.slope * speed);
+    // Hydrographic widths are smoothed over whole reaches. Break the
+    // near shoreline at actual protrusions and a wet gravel fringe,
+    // staying within the surveyed envelope and fading to it at distance.
+    float margin = min(0.53, 0.27 * s.half_width);
+    if (s.inset < 1.6 * margin && fp.major < margin)
+    {
+        float bank = 0.46 + 0.87 * gnoise(q * 1.3, 302u).x;
+        float detail = 1.0 - smoothstep(0.025, 0.08, fp.major);
+        bank += 0.24 * detail * gnoise(q * 6.9, 304u).x;
+        float line = saturate(bank) * margin - clamp(clearance, -0.26, 0.18) * 0.35;
+        float immersion = smoothstep(0.0, margin * 0.45, s.inset - line);
+        s.coverage *= lerp(immersion, 1.0, smoothstep(0.3, 1.0, fp.major / margin));
+    }
 
     // Slope budget: total from river_at (placeholder until fitted), resolved parts subtracted.
     float sv_total = s.s_up + s.s_cross;
@@ -458,7 +492,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         lam_t *= 0.3;
     }
     float2 drift = float2(dot(eddy, fcross), -dot(eddy, fdir));
-    float churn = agitation * saturate(0.68 * wake.x + 0.36 * wake.z);
+    float churn = agitation * saturate(0.58 * wake.x + 0.29 * wake.z);
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
     slope += agitation * (0.28 * wake.x * fdir - 0.28 * wake.w * fcross);
@@ -466,8 +500,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // The channel search projects onto the horizontal survey plane,
     // but on a chute we see the water nearly face-on. Evaluate foam
     // at that projected footprint to avoid a blurred white slab.
-    float3 flow_axis = fdir.x * river_frame.east.xyz + fdir.y * river_frame.north.xyz;
-    float3 local_up = normalize(n + s.grade * flow_axis);
+    float3 local_up = normalize(normal);
     float face_foot = foot / max(0.025, abs(dot(local_up, rel / dist)));
     float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, froth);
     // A steep sheet separates from the surveyed slope. Keep a thinner
