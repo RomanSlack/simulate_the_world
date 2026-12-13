@@ -637,6 +637,7 @@ pub struct Engine {
     /// clouds-0006 state when `--clouds`; seconds since the weather snapshot (advects
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
+    snowfall: Option<crate::snowfall::Snowfall>,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
@@ -1100,6 +1101,8 @@ impl Engine {
             None
         };
 
+        let snowfall = crate::snowfall::Snowfall::register(gpu, &mut graph, &module)?;
+
         // Camera optics: meter, observe, blur, finish -> color.display.
         let optics = CameraOptics::new(gpu, &mut graph, w, h);
         for p in [
@@ -1157,6 +1160,7 @@ impl Engine {
             sky_vis_debug: false,
             sun_vis_debug: None,
             clouds,
+            snowfall,
             cloud_columns,
             cloud_time_s: 0.0,
             clock_rate: 0.0,
@@ -1473,6 +1477,11 @@ impl Engine {
         let k = light.scale.map(|x| (x * pre) as f32);
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
+        if let Some(snowfall) = &self.snowfall {
+            let weather = crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone };
+            let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32));
+            snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter);
+        }
         // Preserve the horizontal match to Lighting::new. Only the
         // atmospheric SH component has a known directional distribution.
         let directional = std::env::var_os("STW_SLOPE_SKY").is_some();

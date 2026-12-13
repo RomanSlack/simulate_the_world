@@ -13,5 +13,6 @@ pub mod overlay;
 mod plant_snow;
 pub mod record;
 mod runoff;
+pub mod snowfall;
 pub mod script;
 pub mod surface;
