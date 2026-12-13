@@ -531,3 +531,4 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-106-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Canopy approach from 360 m to the near stand, shared contact and shadow changes.
 - blanche/blanche-bark-24.mp4 | Live Lake Blanche, 1080p50, measured canopy, Testing reduced contact contrast in shade.
 - blanche/blanche-110-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, View-aware contact selection across the approach, 64 m reach.
+- blanche/blanche-bark-25.mp4 | Live Lake Blanche, 1080p50, measured canopy, Grass responds to each visible root footprint.

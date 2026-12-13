@@ -1552,7 +1552,7 @@ impl Engine {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let snow_depth_m = self.snow.as_ref().map_or(0.0, |s| s.field.sample(lat.to_degrees(), lon.to_degrees()).depth_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m });
+            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, roots: rp.roots });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.

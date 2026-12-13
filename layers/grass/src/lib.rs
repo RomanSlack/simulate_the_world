@@ -138,6 +138,7 @@ struct FrameGpu {
     /// Anchor-local east/north metres -> finest-unit offsets (dI, dJ): row-major 2x2.
     l2f: [f32; 4],
     snow: [f32; 4],
+    roots: [[f32; 4]; 16],
 }
 
 /// Per-frame inputs from the app.
@@ -154,6 +155,8 @@ pub struct GrassFrame<'a> {
     /// Snow depth at the camera (m; 0 without snow). Blade parts below it are not drawn
     /// (ADR 0038; the field is 1 km, the grass domain 50 m).
     pub snow_depth_m: f32,
+    /// Nearby stem centres in camera-relative ECEF and radii in metres (ADR 0046).
+    pub roots: [[f32; 4]; 16],
 }
 
 /// Tunables that are not data (README "LOD").
@@ -561,6 +564,7 @@ impl Grass {
                 [m.x_axis.x as f32, m.y_axis.x as f32, m.x_axis.y as f32, m.y_axis.y as f32]
             },
             snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
+            roots: f.roots,
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];

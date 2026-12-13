@@ -100,3 +100,20 @@ levels of 1600 and 2400 m. These are June trial assumptions. Blades and
 the nearby canopy use the same reduction of height and dry leaf share.
 The open-bank camera at 40.606146, -111.692602 shows the change between
 runs 07 and 11. Valley grass species still make poor alpine proxies.
+
+### Stem contacts, 2026-12-12
+
+Proposed ADR 0046. GrassFrame receives the same 16 camera-relative stem
+contacts as the ground pass. Nearby explicit tufts shrink continuously
+as the root approaches wood. The snow field, species and clump count
+stay unchanged. Contact fades with the stem list. Blades outside the
+footprint can still blow across a trunk.
+
+In the live 1080p blanche-roots clip, the two dark blade tips across
+the bark at 10 s in 23 are gone in 25. At frame 499, x 1020..1149 and
+y 600..714, the fraction of gray pixels over 30 levels darker than
+their Gaussian neighbourhood (sigma 5) fell from 3.66% to 0.58%.
+This crop also includes bark relief. Across frames 320..439, tracked
+mean absolute difference dropped from 1.371 to 1.349, but jumps over
+15 rose from .518% to .524% and p99 remained 11. This fixes visible
+intrusion in the test, with no clear improvement to temporal stability.

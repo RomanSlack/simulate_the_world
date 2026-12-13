@@ -48,6 +48,7 @@ struct Frame
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
     float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
+    float4 roots[16];
 };
 
 struct Species
@@ -410,6 +411,22 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     Clump o;
                     // camera-relative root: anchor_rel + basis * loc; w: kept leaves (float)
                     o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), fl);
+                    // Shorten only drawn tufts in the footprint of nearby
+                    // wood. Keep the placement hash and snow field intact.
+                    if (dist < 27.0 && fr.roots[0].w > 0.0)
+                    {
+                        float room = 1.0;
+                        [loop] for (int j = 0; j < 16; ++j)
+                        {
+                            float4 stem = fr.roots[j];
+                            if (stem.w <= 0.0) break;
+                            float3 delta = o.pos.xyz - stem.xyz;
+                            float lateral = length(delta - fr.basis_u.xyz * dot(delta, fr.basis_u.xyz));
+                            float spread = min(2.0 * stem.w, (S.shape.w + .35 * S.shape.x) * hs);
+                            room = min(room, smoothstep(.88 * stem.w, stem.w + spread, lateral));
+                        }
+                        hs *= max(.02, room);
+                    }
                     // w: plant size (1/16384) and kept culms (1/256), 16 bits each
                     o.info = uint4(sp | (dl_n << 8u) | (dc_n << 16u) | (pc << 24u), a.z, a.w, uint(hs * 16384.0 + 0.5) | (min(uint(fcn * 256.0 + 0.5), 0xffffu) << 16u));
                     clumps[bucket * CAPACITY + slot_i] = o;

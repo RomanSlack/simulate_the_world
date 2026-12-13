@@ -2,7 +2,7 @@
 
 **Status** Proposed
 **Date** 2026-12-12
-**Affects** trees-broadleaf and apps/stw
+**Affects** trees-broadleaf, grass and apps/stw
 
 ## Context
 
@@ -44,3 +44,13 @@ and uses individual stem centres at local soil level for clumps. No texture or e
 The existing shadow output is on by default when trees are enabled in
 this branch. STW_TREE_SUN=0 disables it for comparisons. Check the
 reference machine before promoting either change.
+
+## Explicit grass near wood
+
+Pass the same 16 contacts to GrassFrame. Reduce rendered tuft size as
+the horizontal distance to a trunk approaches its radius. Apply this
+after the snow field is written so an anchor's snow distribution remains
+independent of camera distance. Keep hashes, clump counts and the far
+canopy unchanged. This approximates competition at the root. It does
+not resolve individual wind-blown blade collisions. Check the approach
+for changes in size when the contact list turns over.
