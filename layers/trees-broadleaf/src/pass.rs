@@ -109,6 +109,8 @@ pub struct TreeFrameInput {
     pub leaf_off: bool,
     /// Intercepted load, east and north wind (m/s), thaw fraction.
     pub plant_snow: [f32; 4],
+    /// Ground snow depth for indirect illumination, independent of branch load.
+    pub snow_depth_m: f32,
 }
 
 /// Deciduous leaf-off window, day of year: bare from LEAF_FALL_DOY to LEAF_OUT_DOY. Wasatch
@@ -791,7 +793,7 @@ impl TreesBroadleaf {
             enu_u: v4(p.enu.z_axis),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
-            sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
+            sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
             // y: needle-spray shading terms switched off (diagnostics, `STW_SPRAY_OFF` bits: 1
             // specular, 2 sky sheen, 4 transmission, 8 sunflecks to the mean, 16 direct
             // reflection, 32 sky).

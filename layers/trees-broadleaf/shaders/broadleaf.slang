@@ -12,7 +12,7 @@ struct Frame
     float4 enu_u;
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
-    float4 sky_w;       // rgb: terrain's sky weight K
+    float4 sky_w;       // rgb: terrain's sky weight K, w: snow-covered ground fraction
     float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
     float4 plant_snow;  // load, east/north wind in m/s, thaw
 };
@@ -159,7 +159,8 @@ float h01(uint x)
 // publish the albedo at the tree's base.
 float3 ground_bounce(float3 n)
 {
-    return 0.25 * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
+    float3 rho = lerp(float3(.25), float3(.81,.84,.86), fr.sky_w.w);
+    return rho * (fr.sun_w.rgb * max(fr.sun.z, 0.0) + fr.sky_w.rgb) * (0.5 - 0.5 * n.z);
 }
 
 // Length of the ray p + t d (t >= 0) inside the crown ellipsoid (archetype units).
@@ -764,6 +765,10 @@ FsOut bark_fs(VOut i)
         sky = alb * (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.35 + 0.65 * tup)
                      + ground_bounce(n) * (0.08 + 0.32 * tmean)) * exp(-1.05 * depth);
     }
+    // Bright surrounding gaps also feed diffuse light sideways under
+    // crowns. Limit the direct contribution to partial gap exposure.
+    float3 gap = fr.sky_w.rgb + .22 * fr.sun_w.rgb * saturate(fr.sun.z);
+    sky += alb * gap * (.34 * fr.sky_w.w * saturate(1.0 - n.z));
     // Ground occludes the lower hemisphere at the root collar.
     float base_height = max(0.0, i.lp.z * i.scale);
     float collar = 1.0 - smoothstep(.0, .18 + i.meta * .0015 * i.scale, base_height);

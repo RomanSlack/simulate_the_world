@@ -617,6 +617,10 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
     float radius = r*(1.0-.32*u);
     float3 centre = c.pos.xyz + u*span + up * radius * (.50-.27*decay);
     float3 p = centre + off + radial*(shape*radius);
+    // A rounded mantle thickens the upper arc before the whole bole
+    // vanishes into the pack. Broken ends retain less than the crown.
+    float top = smoothstep(.08,.92,dot(radial,up));
+    p += up * (min(fr.snow.x*.58,radius*.52)*top*shape*(cap ? .52 : 1.));
     o.pos = mul(fr.view_proj,float4(p,1.0));
     o.rel = p;
     o.hab = dot(p-c.pos.xyz-u*span,up);
@@ -984,6 +988,17 @@ GrassTargets blade_fs(BladeOut i)
         float3 rho = lerp(bark,bare,cap ? .64+.34*scar : split);
         rho *= max(.09, .88+.74*grain+.47*scar-.48*crack);
         float3 n = normalize(i.n + cross(i.n,i.t)*(.72*chips+.37*grain) + i.t*(.63*scar));
+        if (fr.snow.x > 0.)
+        {
+            float3 up = fr.basis_u.xyz;
+            float hold = dot(i.n,up) + .16*scar + .09*chips;
+            float rim = .71 - .48*smoothstep(.0,.067,fr.snow.x);
+            float deposit = smoothstep(rim-.14,rim+.14,hold) * smoothstep(.0,.009,fr.snow.x);
+            float edge = 1.0 - smoothstep(.0,.025,i.hab-fr.snow.x);
+            float snow = max(deposit,edge * smoothstep(.0,.008,fr.snow.x));
+            rho = lerp(rho,SNOW_CAP_ALB*(.94+.08*grain-.14*fr.plant_snow.w),snow);
+            n = normalize(lerp(n,normalize(i.n+.43*up+.11*chips*i.t),snow));
+        }
         float mu = saturate(dot(n,fr.sun.xyz));
         float nh = saturate(dot(n,normalize(v+fr.sun.xyz)));
         float cut = 1.5*chips;

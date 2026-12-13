@@ -1470,7 +1470,9 @@ impl Engine {
             snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
             damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
             plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
-            plant_snow[1..].copy_from_slice(&q.plants[1..]);
+            for (out, value) in plant_snow[1..].iter_mut().zip(&q.plants[1..]) {
+                *out += storm_weight * (*value - *out);
+            }
         }
         // Material-resolve placeholder: terrain shade back to radiance x pre_exposure,
         // direct sun times `light.sun_vis`.
@@ -1478,7 +1480,16 @@ impl Engine {
         let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
         if let Some(snowfall) = &self.snowfall {
-            let weather = crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone };
+            let weather = match event {
+                Some((q, _)) => crate::snowfall::Weather {
+                    rate_mm_h: q.rate_mm_h * storm_weight,
+                    temp_c: q.temp_c,
+                    wind_east_ms: q.plants[1],
+                    wind_north_ms: q.plants[2],
+                    time_s: self.world_t,
+                },
+                None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
+            };
             let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32));
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter);
         }
@@ -1549,6 +1560,7 @@ impl Engine {
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     plant_snow,
+                    snow_depth_m,
                 },
             );
             rp.roots = t.root_contacts();
@@ -1668,7 +1680,17 @@ impl Engine {
         info.cpu_parts[3] = tg.elapsed().as_secs_f64() * 1e3;
         // Atmosphere sky input.
         let ts = Instant::now();
-        let ground_albedo = self.ground_albedo(up, cs.d_raw_m);
+        let mut ground_albedo = self.ground_albedo(up, cs.d_raw_m);
+        if let (Some(albedo), Some((q, domain))) = (&mut ground_albedo, event) {
+            // The cache contains only measured background. Limit storm
+            // bounce to the fraction of the lighting disc it can occupy.
+            let radius = cs.d_raw_m.clamp(20_000., 3_000_000.) as f32;
+            let area = (6_371_000. / (domain[3] * radius)).min(1.).powi(2);
+            let cover = 1. - (-(q.shade[0] + q.sunny[0]) / 0.056).exp();
+            for (v, white) in albedo.iter_mut().zip(stw_snow_ice::ALBEDO_FRESH) {
+                *v += (white - *v) * (cover * storm_weight * area * 0.68);
+            }
+        }
         {
             let mut st = self.sky.lock().unwrap();
             st.frame.view_proj = view_proj_rte_f64(&cam);
