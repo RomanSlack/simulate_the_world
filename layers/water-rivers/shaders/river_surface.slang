@@ -250,6 +250,7 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     // second nearest segment of any chain: the chainage is blended with it near joints, so it
     // stays continuous on the inner side of bends, where the nearest segment switches
     float best2 = 1e30;
+    float grade2 = 0.0;
     float4 c2 = 0.0; // (chainage, wave cycles, step cycles) of the second nearest segment
     uint start = river_cell_start[k];
     uint end = river_cell_start[k + 1];
@@ -280,10 +281,12 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
         {
             best2 = x;
             c2 = c_here;
+            grade2 = (s.b.x - s.b.y) / len;
         }
         if (x < best)
         {
             best2 = best;
+            grade2 = o.grade;
             c2 = float4(o.chain_s, o.wave_cyc, o.step_cyc, o.transit_s);
             best = x;
             o.chain_s = c_here.x;
@@ -321,6 +324,7 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     {
         float2 dc = c2.yz - float2(o.wave_cyc, o.step_cyc);
         dc -= RIVER_CYCLE_WRAP * round(dc / RIVER_CYCLE_WRAP);
+        o.grade = lerp(o.grade, grade2, wb);
         float dt = c2.w - o.transit_s;
         o.transit_s += wb * (dt - 2048.0 * round(dt / 2048.0));
         o.chain_s = lerp(o.chain_s, c2.x, wb);

@@ -18,6 +18,7 @@ struct FallOut
     nointerpolation float4 dir : DIRECTION;
     nointerpolation float4 up : VERTICAL;
     nointerpolation float width : WIDTH;
+    nointerpolation float spray : SPRAY;
 };
 
 [shader("vertex")]
@@ -26,25 +27,66 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     uint cell = vid / 6u;
     uint k = vid % 6u;
     uint2 corner = uint2(k == 1u || k == 2u || k == 4u, k == 2u || k >= 4u);
-    float2 uv = (float2(cell % 16u, cell / 16u) + float2(corner)) / float2(16.0, 12.0);
-    float across = uv.x * 2.0 - 1.0;
-    float f = uv.y;
-    float T = v.flow.x;
-    float down = f * v.up.w - 0.5 * G * T * T * f * (1.0 - f);
-    float3 side = cross(v.up.xyz, v.dir.xyz);
-    float rib = gnoise(float2(0.5, across * 4.0), uint(v.flow.w)).x;
-    float fold = (4.0 * f * (1.0 - f)) * min(0.36, 0.15 * v.dir.w) * rib;
-    float3 rel = v.lip.xyz + v.dir.xyz * (f * v.dir.w + fold) - v.up.xyz * down
-        + side * (v.lip.w * across * (0.91 + 0.14 * f) + 0.34 * fold);
     FallOut o;
-    o.rel = rel;
-    o.pos = mul(pf.view_proj, float4(rel, 1.0));
-    o.sheet = float2(f, across);
     o.flow = v.flow;
     o.flow.z *= 1.0 - smoothstep(95.0, 180.0, length(v.lip.xyz));
     o.dir = v.dir;
     o.up = v.up;
     o.width = v.lip.w;
+    o.spray = 0.0;
+    float T = v.flow.x;
+    float3 side = cross(v.up.xyz, v.dir.xyz);
+    if (cell >= 12u * 16u)
+    {
+        // At re-entry the slope-normal component of velocity is
+        // gT/2 / sqrt(1 + grade^2). Divert a fraction into the spray.
+        // Packet lifetime is capped at 0.5 s. Rebirth is hidden at
+        // zero opacity and the integer seed wraps with the world clock.
+        uint key = uint(v.flow.w);
+        float birth = float(hash3(int2(cell, 0), key) & 65535u) / 65536.0;
+        float cycle = pf.misc.y * 2.0 + birth;
+        float age = frac(cycle);
+        int2 address = int2(cell, int(cycle) & 4095);
+        uint a = hash3(address, key + 83u);
+        uint b = hash3(address, key + 89u);
+        float2 r = float2(a & 65535u, a >> 16) / 32768.0 - 1.0;
+        float2 j = float2(b & 65535u, b >> 16) / 65536.0;
+        float vn = 0.5 * G * T * v.dir.w / length(float2(v.dir.w, v.up.w));
+        float kick = min(2.7, (0.36 + 0.51 * j.x) * vn);
+        float3 launch = kick * (v.dir.xyz * (0.22 + 0.54 * j.y) + v.up.xyz + side * r.y);
+        // Fan out the impacts along the slope. Breakup at the brink
+        // produces clusters of jets, rather than a straight spray line.
+        float rib = gnoise(float2(0.43, r.x * v.lip.w / 0.37), key).x;
+        float shift = (0.98 * rib + 0.41 * (j.y - 0.5)) * min(1.0, v.up.w / 2.0);
+        float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
+        float3 origin = v.lip.xyz + path + normalize(path) * shift
+            + side * (r.x * v.lip.w * 0.87) + v.up.xyz * 0.045;
+        float dt = age * 0.5;
+        float3 center = origin + dt * (launch - v.up.xyz * (0.5 * G * dt));
+        float3 view = normalize(-center);
+        float3 axis = normalize(cross(view, abs(dot(view, v.up.xyz)) < 0.99 ? v.up.xyz : side));
+        float3 vertical = cross(axis, view);
+        float radius = (0.021 + 0.098 * j.x * j.x + 0.072 * age) * min(1.0, v.lip.w);
+        float2 st = float2(corner) * 2.0 - 1.0;
+        o.rel = center + (st.x * axis + st.y * vertical) * radius;
+        o.pos = mul(pf.view_proj, float4(o.rel, 1.0));
+        o.sheet = st;
+        o.spray = 0.00001 + smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.35, 1.0, age))
+            * saturate(0.60 + 1.5 * rib);
+        o.flow.w = float(a & 65535u);
+        return o;
+    }
+    float2 uv = (float2(cell % 16u, cell / 16u) + float2(corner)) / float2(16.0, 12.0);
+    float across = uv.x * 2.0 - 1.0;
+    float f = uv.y;
+    float down = f * v.up.w - 0.5 * G * T * T * f * (1.0 - f);
+    float rib = gnoise(float2(0.5, across * 4.0), uint(v.flow.w)).x;
+    float fold = (4.0 * f * (1.0 - f)) * min(0.36, 0.15 * v.dir.w) * rib;
+    float3 rel = v.lip.xyz + v.dir.xyz * (f * v.dir.w + fold) - v.up.xyz * down
+        + side * (v.lip.w * across * (0.91 + 0.14 * f) + 0.34 * fold);
+    o.rel = rel;
+    o.pos = mul(pf.view_proj, float4(rel, 1.0));
+    o.sheet = float2(f, across);
     return o;
 }
 
@@ -62,6 +104,16 @@ float4 fs_fall(FallOut i) : SV_Target0
     if (i.pos.z <= depth)
         discard;
     float3 up = i.up.xyz;
+    if (i.spray > 0.0)
+    {
+        float r2 = dot(i.sheet, i.sheet);
+        float fluff = gnoise(i.sheet * 3.7, uint(i.flow.w)).x;
+        float weight = i.flow.z * i.spray * saturate(0.56 - 0.66 * r2 + 0.45 * fluff);
+        float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+        float3 light = sky_irradiance(up) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
+        float3 rad = float3(0.43, 0.48, 0.50) * light / 3.14159265;
+        return float4(rad * pf.cam.w * weight, weight);
+    }
     float3 side = cross(up, i.dir.xyz);
     float vx = i.dir.w / T;
     float vz = i.up.w / T + G * (tau - 0.5 * T);
@@ -78,9 +130,9 @@ float4 fs_fall(FallOut i) : SV_Target0
     float3 thread = gnoise(float2(t * 16.0, y / 0.082), key + 27u, 32767);
     float fine = 1.0 - smoothstep(0.006, 0.018, footprint);
     float3 beads = fine * gnoise(float2(t * 64.0, (y + 0.035 * thread.x) / 0.026), key + 37u, 131071);
-    float material = 0.48 + 0.95 * lip.x + 0.63 * burst.x + 0.74 * thread.x + 0.59 * beads.x;
-    float edge = 1.0 - smoothstep(0.62, 1.0, abs(i.sheet.y));
-    float alpha = i.flow.z * edge * smoothstep(0.0, 0.08, f) * (1.0 - smoothstep(0.9, 1.0, f));
+    float material = 0.47 + 1.30 * lip.x + 0.60 * burst.x + 0.75 * thread.x + 0.74 * beads.x;
+    float edge = 1.0 - smoothstep(0.52, 1.0, abs(i.sheet.y) + 0.22 * burst.x);
+    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16, f) * (1.0 - smoothstep(0.76, 1.0, f + 0.10 * lip.x));
     alpha *= smoothstep(-0.02, 0.7, material + 0.16 * impact);
     if (pf.misc.z == 3.0)
         return float4(float3(0.9, 0.08, 0.35) * 1e3 * pf.cam.w * alpha, alpha);

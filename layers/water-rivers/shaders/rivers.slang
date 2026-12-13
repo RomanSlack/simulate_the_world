@@ -424,12 +424,21 @@ float4 fs_rivers(VsOut i) : SV_Target0
     drift.x += wake.x * 0.12;
     slope += agitation * (0.28 * wake.x * fdir - 0.28 * wake.w * fcross);
     float2 froth;
-    float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w, drift, churn, froth);
+    // The channel search projects onto the horizontal survey plane,
+    // but on a chute we see the water nearly face-on. Evaluate foam
+    // at that projected footprint to avoid a blurred white slab.
+    float3 flow_axis = fdir.x * river_frame.east.xyz + fdir.y * river_frame.north.xyz;
+    float3 local_up = normalize(n + s.grade * flow_axis);
+    float face_foot = foot / max(0.025, abs(dot(local_up, rel / dist)));
+    float2 ww = river_aeration(s, speed, t, min(fp.major, face_foot), pf.k.w, drift, churn, froth);
     // A steep sheet separates from the surveyed slope. Keep a thinner
     // dark film over rock underneath the airborne strands.
-    float chute = smoothstep(0.48, 1.15, s.grade);
+    float chute = smoothstep(0.40, 1.1, s.grade);
     float aer = ww.x * (1.0 - 0.71 * chute);
-    s.coverage *= 1.0 - 0.30 * chute;
+    // A wet dark chute behind the jet should not show through as
+    // dry vegetation. Thin, incompletely aerated areas retain the
+    // underlying rock texture at reduced brightness.
+    s.coverage *= 1.0 - 0.09 * chute;
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
@@ -489,7 +498,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (pf.misc.z > 1.5 && pf.misc.z < 2.5) // STW_RIVERS_DEBUG=2: aeration darkens what is below (black = 1)
         return float4(0.0, 0.0, 0.0, aer * s.coverage);
     float bed_t = (1.0 - f) * tr.g * 0.6;
-    float ao = 1.0 - 0.61 * wake.y;
+    float ao = (1.0 - 0.61 * wake.y) * (1.0 - 0.45 * chute);
     float3 rad = lerp(water, foam_rad, aer) * ao;
     float bed_w = lerp(bed_t, 0.0, aer) * ao;
     float a = s.coverage * (1.0 - bed_w);
