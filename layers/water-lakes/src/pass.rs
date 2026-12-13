@@ -695,6 +695,14 @@ impl Lakes {
     /// Uploads the region (body ids with dominant-body mips, coverage and shore distance
     /// with area-mean mips, the level grid, the body table) and adds the pass.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, region: Region) -> Result<Self, String> {
+        let lakes = Self::prepare(gpu, graph, region)?;
+        lakes.register_surface(graph);
+        Ok(lakes)
+    }
+
+    /// Set up waves and the pre-water scene. An app sharing the dry
+    /// scene with channels registers them before register_surface.
+    pub fn prepare(gpu: &GpuContext, graph: &mut FrameGraph, region: Region) -> Result<Self, String> {
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let tex = |binding, sample_type| wgpu::BindGroupLayoutEntry {
@@ -873,7 +881,6 @@ impl Lakes {
             })
         });
         let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
-        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         if scene {
             let hdr = graph.resources().texture(COLOR_HDR);
             let desc = stw_render_core::TransientDesc::Texture {
@@ -882,11 +889,20 @@ impl Lakes {
             };
             graph.declare_transient(SCENE, desc);
             graph.add_pass(Box::new(LakeScene(shared.clone())));
-            reads.push(SCENE);
         }
-        reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
-        graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
         Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
+    }
+
+    /// Pre-water HDR color with the same projection and depth as the terrain.
+    pub fn dry_scene(&self) -> Option<ResourceId> {
+        self.shared.scene.then_some(SCENE)
+    }
+
+    pub fn register_surface(&self, graph: &mut FrameGraph) {
+        let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend(self.dry_scene());
+        reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
+        graph.add_pass(Box::new(LakesPass { shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).

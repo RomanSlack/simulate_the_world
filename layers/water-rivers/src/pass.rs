@@ -286,6 +286,7 @@ struct Shared {
     uniforms: wgpu::Buffer,
     river: RiverBuffers,
     stones: Option<ResourceId>,
+    scene: Option<ResourceId>,
     wake: wgpu::Texture,
     wake_transform: Cell<[f32; 4]>,
     falls: Vec<crate::falls::Fall>,
@@ -321,6 +322,17 @@ impl RiversGpu {
         rivers: Rivers,
         stones: Option<ResourceId>,
     ) -> Result<Self, String> {
+        Self::new_with_scene(gpu, graph, rivers, stones, None)
+    }
+
+    /// Optional pre-water HDR scene, with the same camera and exposure.
+    pub fn new_with_scene(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        rivers: Rivers,
+        stones: Option<ResourceId>,
+        scene: Option<ResourceId>,
+    ) -> Result<Self, String> {
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::FRAGMENT;
         let tex = |binding| wgpu::BindGroupLayoutEntry {
@@ -349,6 +361,7 @@ impl RiversGpu {
                 tex(1), // vis.depth (depth-only view read as float)
                 tex(2), // light.sun_vis
                 tex(3), // optional stone material
+                tex(5), // optional dry bank radiance
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: vis,
@@ -452,9 +465,11 @@ impl RiversGpu {
             uniforms,
             river,
             stones,
+            scene,
         });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend(stones);
+        reads.extend(scene);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(RiversPass {
             shared: shared.clone(),
@@ -521,7 +536,7 @@ impl RiversGpu {
             up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
             obstacles: self.shared.wake_transform.get(),
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, 0.0, 0.0],
+            cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, self.shared.scene.is_some() as u32 as f32, 0.0],
         };
         gpu.queue
             .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
@@ -600,6 +615,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: tv(res.view(sh.stones.unwrap_or(LIGHT_SUN_VIS))),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: tv(res.view(sh.scene.unwrap_or(LIGHT_SUN_VIS))),
                         },
                         wgpu::BindGroupEntry {
                             binding: 4,

@@ -250,9 +250,9 @@ pub struct EngineDesc {
 
 /// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
 /// notice when the product is missing (`tools/bake_segments.py`).
-fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool) -> Option<stw_water_rivers::pass::RiversGpu> {
+fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool, scene: Option<stw_render_core::ResourceId>) -> Option<stw_water_rivers::pass::RiversGpu> {
     let mask = stones.then_some(crate::blocks::STONE);
-    match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_stones(gpu, graph, r, mask)) {
+    match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_scene(gpu, graph, r, mask, scene)) {
         Ok(r) => {
             graph.set_timing_group(stw_water_rivers::pass::PASS_NAME, "water");
             eprintln!("stw: rivers from {} ({} segments)", stw_water_rivers::default_dir().display(), r.rivers.segments.len());
@@ -275,7 +275,7 @@ fn open_lakes(gpu: &GpuContext, graph: &mut FrameGraph, month: u32) -> Option<st
         eprintln!("stw: no lake raster under {} (water-build); lakes off", root.display());
         return None;
     };
-    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::new(gpu, graph, r)) {
+    match stw_water_lakes::Region::open(&root.join(format!("m{m:02}"))).and_then(|r| stw_water_lakes::pass::Lakes::prepare(gpu, graph, r)) {
         Ok(l) => {
             graph.set_timing_group(stw_water_lakes::pass::PASS_NAME, "water");
             graph.set_timing_group(stw_water_lakes::wave_pass::PASS_NAME, "water.waves");
@@ -1005,14 +1005,14 @@ impl Engine {
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
-        // ADR 0049. Flooded channels lie below the receiving lake. Its
-        // monthly, depth-tested shoreline determines the overlap per pixel.
-        let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some()));
-        // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
-        // before `atmosphere.composite`; registered here so it runs before the composite
-        // (both load `color.hdr`; ties keep registration order).
+        // ADR 0049. Both passes sample the same dry scene. The lake
+        // covers channels flooded by the seasonal water level.
         let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
-        if lakes.is_none() {
+        let dry = lakes.as_ref().and_then(|l| l.dry_scene());
+        let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some(), dry));
+        if let Some(l) = &lakes {
+            l.register_surface(&mut graph);
+        } else {
             add_slot(&mut graph, "water.surface");
         }
         let entrances = match (&lakes, &rivers) {

@@ -42,6 +42,7 @@ struct RiverPassFrame
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
 [[vk::binding(3, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
+[[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
 
 static const float G = 9.80665;
 static const float TAU = 6.28318530718;
@@ -348,6 +349,42 @@ float3 cobble_light(float2 p, float3 sun, float3 sky, float3 lw, float cl, float
     return albedo * (sun * diffuse + sky * (0.56 + 0.44 * height)) / 3.14159265;
 }
 
+// Project the mirror ray against visible bank relief. Reject hits under
+// the projected water plane, poorly converged depths and missing pixels.
+// The lake pass supplies the pre-water copy. No second scene render.
+float3 bank_light(float3 surface, float3 ray, float3 up, float3 sky, float2 size)
+{
+    float4 start = mul(pf.view_proj, float4(surface,1.0));
+    float4 step = mul(pf.view_proj, float4(ray,0.0));
+    if (step.w <= .05) return sky;
+    float t = 500.0;
+    float error = 1.0;
+    float height = 0.0;
+    float2 uv = 0.0;
+    [ForceUnroll]
+    for (int k = 0; k < 4; k++)
+    {
+        float4 clip = start + step * t;
+        float2 ndc = clip.xy / clip.w;
+        uv = ndc * float2(.5,-.5) + .5;
+        if (any(uv <= 0.0) || any(uv >= 1.0)) return sky;
+        float z = depth_tex.Load(int3(int2(uv * size),0));
+        if (z <= 0.0) return sky;
+        float4 hit = mul(pf.inv_view_proj,float4(ndc,z,1.0));
+        float3 point = hit.xyz / hit.w - surface;
+        height = dot(point,up);
+        float next = dot(point,ray);
+        if (next <= .2) return sky;
+        error = abs(next - t) / next;
+        t = next;
+    }
+    float2 edge = min(uv,1.0-uv);
+    float confidence = smoothstep(0.0,.04,min(edge.x,edge.y))
+        * (1.0-smoothstep(.05,.35,error)) * smoothstep(.03,.28,height);
+    float3 bank = bank_scene.Load(int3(int2(uv * size),0)).rgb / max(1e-8,pf.cam.w);
+    return lerp(sky,bank,confidence);
+}
+
 [shader("fragment")]
 float4 fs_rivers(VsOut i) : SV_Target0
 {
@@ -537,6 +574,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
     rw = normalize(rw + n * max(0.02 - dot(rw, n), 0.0)); // keep the mirror ray above the horizon
     float f = mean_fresnel(v.z, sv);
     float3 l_sky = sky_radiance(rw);
+    float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
+    if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
+    {
+        float3 surface = rel + vw * min(ds,dist * .9);
+        float3 reflected = bank_light(surface, rw, n, l_sky, float2(w,h));
+        l_sky = lerp(l_sky,reflected,reflectivity * (1.0 - smoothstep(.35,.55,dot(rw,n))));
+    }
     float cl = max(dot(lw, n), 0.0);
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
