@@ -44,8 +44,8 @@ struct LakeFrame
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
     float4x4 ridge_proj;
     float4 ridge; // pre-exposure, confidence
-    float4 inlet; // relative ECEF, body id
-    float4 inlet_flow; // discharge in m^3/s
+    float4 inlet[5]; // relative ECEF, body id
+    float4 inlet_flow[5]; // discharge m^3/s, downstream EN, width m
 };
 
 struct LakeGpu
@@ -436,18 +436,60 @@ float4 fs_lakes(VsOut i) : SV_Target0
     res *= m;
     s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
 
-    // Local inlet. At short range resolve expanding capillary-gravity
-    // waves. Let the wind spectrum dominate outside the splash zone.
-    if (lf.inlet.w == float(id) && lf.inlet_flow.x > 0.0)
+    // A local hydrograph can coexist with mapped entrances. Store a
+    // concentration, not a colour overlay, so direct sun, reflection,
+    // shadows and ice still respond through the normal lake path.
+    float plume = 0.0;
+    float3 suspended = 0.0;
+    for (uint j = 0; j < 5; j++)
     {
-        float3 delta = water_rel - lf.inlet.xyz;
-        float2 xy = float2(dot(delta,east), dot(delta,north));
-        float r = length(xy);
-        float drive = saturate(sqrt(lf.inlet_flow.x * 40.0));
-        float band = drive * exp(-r / (0.5 + 2.0 * drive)) * (1.0 - frozen.a);
-        float phase = 23.0 * r - 6.2831853 * (4890.0 / 2048.0) * lf.anchor_rel.w;
-        slope += xy / max(r, .06) * (.095 * band * cos(phase) * (1.0 - smoothstep(.05,.13,foot)));
-        s2.xy += .004 * band * band;
+        float4 source = lf.inlet[j];
+        if (source.w == 0.0) break;
+        if (source.w != float(id)) continue;
+        float4 flow = lf.inlet_flow[j];
+        float3 delta = water_rel - source.xyz;
+        float2 offset = float2(dot(delta,east), dot(delta,north));
+        if (flow.w == 0.0)
+        {
+            float r = length(offset);
+            float drive = saturate(sqrt(flow.x * 40.0));
+            float band = drive * exp(-r / (0.5 + 2.0 * drive)) * (1.0 - frozen.a);
+            float phase = 23.0 * r - 6.2831853 * (4890.0 / 2048.0) * lf.anchor_rel.w;
+            float scatter = value_noise(offset * 3.6, 250u);
+            slope += offset / max(r, .06) * (.135 * band * cos(phase + 1.6 * scatter) * (1.0 - smoothstep(.05,.13,foot)));
+            s2.xy += .004 * band * band;
+            continue;
+        }
+        float2 axis = flow.yz;
+        float2 side = float2(-axis.y, axis.x);
+        float2 p = float2(dot(offset,axis), dot(offset,side)) / flow.w;
+        if (p.x < -1.5 || p.x > 15.0 || abs(p.y) > 10.0) continue;
+        // Spreading, wind shear and dilution in channel widths. Shift two
+        // samples downstream and change seed only while each has zero weight.
+        float d = max(0.0,p.x);
+        p.y -= clamp(dot(bw.xy, side),-4.0,4.0) * .018 * d * sqrt(d);
+        float spread = .37 + .16 * d;
+        float speed = clamp(flow.x / (flow.w * max(.2,.08 * flow.w)),.15,3.0);
+        float time = lf.anchor_rel.w / 16.0;
+        float phase = frac(time);
+        float2 adv = float2(speed * 16.0 / flow.w,0.0);
+        float2 uv = p * float2(1.0,1.6);
+        float2 uv0 = uv - (phase - .5) * adv;
+        float2 uv1 = uv - (frac(phase + .5) - .5) * adv;
+        uint a0 = uint(time) & 127u, a1 = (uint(time + .5) & 127u) + 128u;
+        float w0 = smoothstep(0.0,1.0,1.0 - abs(phase*2.0-1.0));
+        float eddy = lerp(value_noise(uv1,a1),value_noise(uv0,a0),w0);
+        float detail = lerp(value_noise(uv1*4.0,a1),value_noise(uv0*4.0,a0),w0);
+        detail *= 1.0 - smoothstep(.03,.09,foot / flow.w);
+        float y = p.y/spread + .58 * eddy + .23 * detail;
+        float mix = exp(-.65*y*y - .17*d) * smoothstep(-1.5,-.1,p.x) * (1.0 - smoothstep(9.0,15.0,d));
+        mix *= saturate(flow.x / (.05 * flow.w)) * saturate(.90 + .26 * eddy + .14 * detail);
+        mix *= 1.0 - smoothstep(.25,.7,foot / flow.w);
+        float silt = smoothstep(4.0,19.0,flow.w);
+        suspended += mix * lerp(float3(.00637,.01245,.00475),float3(.0211,.0253,.0102),silt);
+        plume += mix;
+        slope += .046 * mix * (axis * detail + side * eddy);
+        s2.xy += .002 * mix;
     }
     // Light.
     float n_w = b.rrs.w;
@@ -535,6 +577,8 @@ float4 fs_lakes(VsOut i) : SV_Target0
         bottom = lerp(local, bottom, .16 + .84 * smoothstep(.03, .96, depth));
     }
     float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));
+    if (plume > 0.0)
+        rrs = lerp(rrs, suspended / plume, saturate(plume));
     // STW_LAKES_DEBUG=3 / 4 / 5: glint only / sky reflection only / upwelling only.
     float3 wt = lf.fine.z > 4.5 ? float3(0, 0, 1) : (lf.fine.z > 3.5 ? float3(0, 1, 0) : (lf.fine.z > 2.5 ? float3(1, 0, 0) : float3(1, 1, 1)));
     // One explicit normal per pixel samples facets by area, but the eye sees them by

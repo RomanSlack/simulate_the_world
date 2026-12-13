@@ -386,10 +386,68 @@ impl Runoff {
             + (self.east * g.jet.x as f64 + self.north * g.jet.y as f64) / g.jet.z as f64;
         Some(stw_water_lakes::pass::Inflow {
             position: sink,
+            dir: [0.; 2],
+            width: 0.,
             body: g.lake,
             discharge: g.jet.z * fade * 0.001,
         })
     }
+}
+
+/// Locate actual entry into seasonal water. Some baked downstream
+/// endpoints are kilometres offshore. Do this once, never per frame.
+pub fn entrances(
+    terrain: &Terrain,
+    lakes: &Region,
+    rivers: &Rivers,
+) -> Vec<stw_water_lakes::pass::Inflow> {
+    let (anchor, east, north) = rivers.plane_frame();
+    let up = east.cross(north);
+    let mut sites = Vec::new();
+    let mut previous = None;
+    for seg in &rivers.segments {
+        let [e, n, x, y] = seg.a;
+        let [z, _, half, _] = seg.b;
+        let p = anchor + east * e as f64 + north * n as f64;
+        let (_, _, h) = ecef_to_geodetic(p);
+        let (lat, lon, _) = ecef_to_geodetic(p + up * (z as f64 - h));
+        let (la, lo) = (lat.to_degrees(), lon.to_degrees());
+        let lake = lakes
+            .texel(la, lo)
+            .and_then(|(i, j)| lakes.body(lakes.body[j * lakes.cols + i]));
+        let dir = Vec2::new(x - e, y - n).normalize_or_zero();
+        let mut wet = false;
+        if let Some(body) = lake {
+            let level = body.surface_h(la, lo, lakes.month);
+            wet = terrain.height_at(la, lo, 24).0 < level;
+            if wet
+                && let Some((end, false)) = previous
+                && end == [e, n]
+                && dir != Vec2::ZERO
+            {
+                let position = geodetic_to_ecef(lat, lon, level);
+                let discharge = rivers.reaches[seg.reach() as usize].q_m3s;
+                if !sites.iter().any(|s: &stw_water_lakes::pass::Inflow| {
+                    s.body == body.id && s.position.distance(position) < 6.0 * s.width as f64
+                }) {
+                    eprintln!(
+                        "river inlet {la:.6},{lo:.6} level={level:.2} width={:.2} Q={discharge:.2} heading={:.1}",
+                        2. * half,
+                        dir.x.atan2(dir.y).to_degrees()
+                    );
+                    sites.push(stw_water_lakes::pass::Inflow {
+                        position,
+                        discharge,
+                        body: body.id,
+                        dir: dir.to_array(),
+                        width: 2. * half,
+                    });
+                }
+            }
+        }
+        previous = Some(([x, y], wet));
+    }
+    sites
 }
 
 #[cfg(test)]

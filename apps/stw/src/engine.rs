@@ -609,6 +609,7 @@ pub struct Engine {
     optics: CameraOptics,
     pub exposure: Exposure,
     runoff: Option<crate::runoff::Runoff>,
+    entrances: Vec<stw_water_lakes::pass::Inflow>,
     resolve_params: wgpu::Buffer,
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
@@ -1015,6 +1016,11 @@ impl Engine {
         if lakes.is_none() {
             add_slot(&mut graph, "water.surface");
         }
+        let entrances = match (&lakes, &rivers) {
+            (Some(l), Some(r)) if std::env::var("STW_INLETS").as_deref() == Ok("1") =>
+                crate::runoff::entrances(&terrain, &l.region, &r.rivers),
+            _ => Vec::new(),
+        };
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(r), Some(b)) = (&rivers, &blocks) {
@@ -1124,6 +1130,7 @@ impl Engine {
             optics,
             exposure: Exposure::new(3_000.0),
             runoff,
+            entrances,
             resolve_params,
             present_target,
             overlay_on,
@@ -1591,6 +1598,7 @@ impl Engine {
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
                     inflow,
+                    entrances: &self.entrances,
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,

@@ -68,8 +68,8 @@ struct LakeFrame {
     wave_var1: [f32; 4],
     ridge_proj: [[f32; 4]; 4],
     ridge: [f32; 4],
-    inlet: [f32; 4],
-    inlet_flow: [f32; 4],
+    inlet: [[f32; 4]; 5],
+    inlet_flow: [[f32; 4]; 5],
 
 }
 
@@ -92,11 +92,15 @@ pub struct Inflow {
     pub body: u8,
     /// Cubic metres per second.
     pub discharge: f32,
+    /// Downstream east/north and channel width in metres. Zero for sheet runoff.
+    pub dir: [f32; 2],
+    pub width: f32,
 }
 
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
-pub struct LakeFrameInput {
+pub struct LakeFrameInput<'a> {
+    pub entrances: &'a [Inflow],
     pub inflow: Option<Inflow>,
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection.
@@ -881,15 +885,31 @@ impl Lakes {
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
-    pub fn set_frame(&self, gpu: &GpuContext, f: &LakeFrameInput) {
+    pub fn set_frame(&self, gpu: &GpuContext, f: &LakeFrameInput<'_>) {
         let r = &self.region;
         let mut u = LakeFrame::zeroed();
         u.view_proj = f.view_proj.as_mat4().to_cols_array_2d();
         u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
-        if let Some(source) = f.inflow {
-            u.inlet = (source.position - c).as_vec3().extend(source.body as f32).to_array();
-            u.inlet_flow[0] = source.discharge;
+        // Keep four mapped channels and one transient event. Fade against
+        // the fifth distance so changing rank cannot pop a source in.
+        let mut near = [(100.0_f64, None); 5];
+        for &s in f.entrances {
+            let d = s.position.distance(c) / f64::from(s.width.max(2.0));
+            let i = near.partition_point(|v| v.0 <= d);
+            if i < 5 {
+                near[i..].rotate_right(1);
+                near[i] = (d, Some(s));
+            }
+        }
+        let mapped = near[..4].iter().filter_map(|&(d, s)| {
+            let mut s = s?;
+            s.discharge *= ((near[4].0 - d) / 15.0).clamp(0., 1.) as f32;
+            Some(s)
+        });
+        for (i, source) in f.inflow.into_iter().chain(mapped).enumerate() {
+            u.inlet[i] = (source.position - c).as_vec3().extend(source.body as f32).to_array();
+            u.inlet_flow[i] = [source.discharge, source.dir[0], source.dir[1], source.width];
         }
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);
