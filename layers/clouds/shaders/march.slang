@@ -269,8 +269,14 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
     if (slab_w > 0.0)
     {
         // clouds-0021: coarse samples: single scattering plus the slab's multiple scattering.
+        // Resolve sunlit lobes and occluded folds only where the march
+        // samples individual clouds. Keep the column mean at orbital scale.
+        float resolved = smoothstep(0.5, 0.8, face) * (1.0 - smoothstep(64.0, 500.0, fp));
+        float escape = 1.0 / (1.0 + cf.thick.w * tau);
+        float diffuse = slab_source(slab_tc, lc.mu0, face);
+        diffuse = lerp(diffuse, min(0.25, diffuse * 1.22) * escape, resolved);
         float ms_slab = dot(float3(1.0, 0.0, 0.0) * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau))
-                      + slab_source(slab_tc, lc.mu0, face);
+                      + diffuse;
         ms = lerp(ms, ms_slab, slab_w);
     }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
@@ -456,7 +462,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 hn = nm;
                 h_sig = hs;
                 sig_next = sig;
-                if (sig > 0.0 && cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 0.25)
+                if (sig > 0.0 && (cf.thick.x > 0.5 || (du < -0.1 && fp < 500.0)) && prev_sig <= 0.0 && sig * dt > 0.25)
                 {
                     // Entering a dense cloud within a long step, the visible part is the
                     // first 1 / sigma behind the surface, not the jittered sample deep
