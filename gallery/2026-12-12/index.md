@@ -200,3 +200,6 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-48-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Rebuilt the missing west canopy and added terrain-derived soil, slab and fracture weights.
 - olympus-50-west.mp4 | Live apps/stw, L40S. Preserve rock hue while correcting slab brightness, with softer soil color. 720p25 replay with two second lead. No timing claim.
 - olympus-50-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Preserve rock hue while correcting slab brightness, with softer soil color.
+- olympus-55-west.mp4 | Live apps/stw, L40S. Angular fractures spanning multiple scales on exposed surfaces. 720p25 replay with two second lead. No timing claim.
+- olympus-55-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Angular fractures spanning multiple scales on exposed surfaces.
+- olympus-55-wall-motion.mp4 | Live wall comparison crop at 1:1 pixels, 25 fps, 16 to 28 seconds. Left 50, right 55. Test for angular relief and stability in motion.

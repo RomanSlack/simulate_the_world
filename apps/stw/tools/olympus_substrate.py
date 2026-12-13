@@ -36,7 +36,7 @@ def weights(a):
     alignment = (.30*sx + .71*sy + .64) / norm
     slab = ramp(alignment, .74, .97) * steep * (1 - .27*fracture)
     crag = ramp(-sy / norm, .05, .55) * steep * (.33 + .67*fracture)
-    attr = np.stack((soil, slab, crag, (1 - steep) * ramp(h, 2290, 2600)), axis=-1) * bare[:,:,None]
+    attr = np.stack((soil, slab, crag, ramp(h, 2100, 2390)), axis=-1) * bare[:,:,None]
     attr *= (a['have'] * ramp(h, 1900, 2280))[:,:,None]
     return attr
 

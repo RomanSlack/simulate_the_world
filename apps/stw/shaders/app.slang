@@ -112,6 +112,60 @@ float4 slope_material(float3 pos, float footprint)
     return smoothstep(0.0, 80.0, edge) * weights;
 }
 
+// Continuous, piecewise-planar height and exact gradient in one tetrahedron.
+float chip_corner(int3 cell)
+{
+    uint3 a = uint3(cell);
+    uint h = (a.x * 73856093u) ^ (a.y * 19349663u) ^ (a.z * 83492791u);
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    h = (h ^ (h >> 15)) * 0x846ca68bu;
+    return float(h >> 8) / 8388608.0 - 1.0;
+}
+
+float4 chip_plane(float3 x)
+{
+    int3 k = int3(floor(x));
+    float3 f = frac(x);
+    float3 order = step(f.yzx, f);
+    float3 first = order * (1.0 - order.zxy);
+    float3 last = (1.0 - order) * order.zxy;
+    float a = chip_corner(k);
+    float b = chip_corner(k + int3(first));
+    float c = chip_corner(k + 1 - int3(last));
+    float d = chip_corner(k + 1);
+    float3 g = first * (b-a) + (1.0-first-last) * (c-b) + last * (d-c);
+    return float4(g, a + dot(g, f));
+}
+
+// Keep a moving band of resolvable stone scales. Only weights vary with
+// distance. Each octave has a fixed position and orientation in world space.
+float3 broken_face(float3 pos, float fp, float w, inout float3 nm)
+{
+    if (w <= .001 || fp >= 6.0) return 1.0;
+    float lod = log2(max(.004, 1.32 * fp));
+    float3 slope = 0.0;
+    float value = 0.0;
+    float fissure = 0.0;
+    float support = 0.0;
+    [unroll] for (int i = 1; i < 4; ++i)
+    {
+        float level = floor(lod) + i;
+        float weight = smoothstep(0.0, 1.0, level-lod) * (1.0-smoothstep(2.0, 3.0, level-lod));
+        weight *= 1.0 - smoothstep(2.0, 4.0, level);
+        support += weight;
+        float3x3 basis = float3x3(.36,.48,-.80, -.80,.60,0, .48,.64,.60);
+        if ((int(level) & 1) != 0) basis = transpose(basis);
+        float4 q = chip_plane(mul(basis, pos) * exp2(-level) + 37.71 * level);
+        float seam = 1.0 - smoothstep(0.0, .18, abs(q.w));
+        slope += mul(q.xyz, basis) * (weight * (.55 + clamp(q.w * 15.0, -1.0, 1.0) * seam));
+        value += weight * q.w;
+        fissure += weight * (seam - .14);
+    }
+    float roughness = clamp(.76 + .10 * fissure, .5, .95);
+    nm = normalize(nm - (slope - dot(nm,slope)*nm) * (w * .50 * roughness));
+    return max(.35, 1.0 + w * (.031 * support + value * float3(.24,.24,.26) - .44 * fissure));
+}
+
 // lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
 // assumes a flat horizon, whose cosine-weighted visibility is V0 = (1 + n.up) / 2; the
 // occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
@@ -170,6 +224,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // c_rock the rock's (A_r); the stand covers only the rest, composited at the end as
     // e T_rock + (1 - e) lerp(T_rest, S, w) (ADR 0025 decision 4).
     float talus = 0.0;
+    float4 cover = rp.substrate.w > 0.0 ? slope_material(p + rp.substrate.xyz, footprint) : float4(0.0);
     float bed_gain = 1.0;
     float3 ground = c;
     float rock_m = 0.0;
@@ -335,6 +390,21 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         float3 v = (rp.scale.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0) * sun_height_k(p);
         float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
+        if (rp.substrate.w > 0.0)
+        {
+            // Transfer part of the older soft relief to the angular field.
+            float replace_weight = .42 * cover.w * (1.0 - smoothstep(1.5, 4.0, footprint));
+            nm = normalize(lerp(nm, ns, replace_weight));
+            float3 before = nm;
+            float mask = cover.w * (.64 + .36 * smoothstep(.10, .62, rock_m));
+            float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
+            ratio *= chips;
+            if (rock_nm.w > .5)
+            {
+                rock_nm.xyz = normalize(lerp(rock_nm.xyz, ns, replace_weight) + nm - before);
+                c_rock *= chips;
+            }
+        }
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + rp.sky_w.rgb * (0.6 + 0.4 * dot(nm, up)) * skf;
         f = ratio * num / max(den, 1e-6);
         c = lerp(c, ground, talus);
@@ -429,12 +499,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     if (rp.substrate.w > 0.0)
     {
-        float4 cover = slope_material(p + rp.substrate.xyz, footprint);
         float3 gain = float3(1.0);
         gain *= lerp(float3(1.0), float3(.91, .88, .88), cover.x);
         gain *= lerp(1.0, bed_gain, .78 * cover.y);
         gain *= lerp(float3(1.0), float3(.30, .32, .33), cover.z);
-        gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w);
+        gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
         outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
     }
     return float4(outc * rp.scale.rgb, 1.0);

@@ -310,11 +310,11 @@ export STW_CHM1M="$STW_DATA/derived/geology/lidar_canopy/v2/chm1m"
 python layers/geology/tools/subcell_labels.py nodes 433_4501
 python layers/geology/tools/subcell_labels.py run 433_4501
 python layers/trees-broadleaf/tools/canopy.py "$STW_CHM1M" /tmp/oly-canopy47
-python apps/stw/tools/olympus_substrate.py "$STW_CHM1M" /tmp/substrate47.bin
-export STW_CANOPY_TILES=/tmp/oly-canopy47 STW_OLYMPUS_SUBSTRATE=/tmp/substrate47.bin
+python apps/stw/tools/olympus_substrate.py "$STW_CHM1M" /tmp/substrate55.bin
+export STW_CANOPY_TILES=/tmp/oly-canopy47 STW_OLYMPUS_SUBSTRATE=/tmp/substrate55.bin
 ```
 
-Check for 16 roof files covering 433..436 and 4499..4502. The 3 by 2 km material study uses six of those input tiles, with 40 m aprons. Its four channels estimate sheltered sediment, coherent slabs, broken faces and dry open ground. The dominant slab normal is a terrain measurement. Its geological interpretation and all tint factors remain hypotheses. Linear coverage mips at 1, 2, 4 and 8 m share one local UTM approximation anchored at (435000, 4501000). The shader blends out over the outer 80 m. Keep this local experiment opt-in. Reference video is evaluation only.
+Check for 16 roof files covering 433..436 and 4499..4502. The 3 by 2 km material study uses six of those input tiles, with 40 m aprons. Its four channels estimate sheltered sediment, coherent slabs, broken faces and exposed upland terrain. The dominant slab normal is a terrain measurement. Its geological interpretation and all tint factors remain hypotheses. Linear coverage mips at 1, 2, 4 and 8 m share one local UTM approximation anchored at (435000, 4501000). The shader blends out over the outer 80 m. Keep this local experiment opt-in. Reference video is evaluation only.
 
 Trial 50, 720p25 west video, 83 intermediate samples on the foreground mask. Baseline is flight 28 with the incomplete canopy. The result includes both changes. Lower is better.
 
@@ -327,3 +327,11 @@ Trial 50, 720p25 west video, 83 intermediate samples on the foreground mask. Bas
 | distance in a,b | 3.441 | 3.662 | 3.465 |
 
 Normalize only the brightness of measured exposed slabs. Matching the three channels independently gave violet streaks (trial 49). A bright slab at 22 s remains too contrasty and the dark tower is still too light. No claim of a global solution.
+
+Trial 53 (dbf4b560) retains all nonzero-volume instances in descending extent order. The CPU selects a prefix for an indirect draw, using distance to the study bounds and the camera's angular pixel size. The vertex shader fades the smallest chips to zero first. At fixed light on the orbit path (1080p step 10, 578 timed samples each, L40S exclusive, 99.4% median busy clock), median app.blocks fell from 0.186 to 0.001 ms in the first 110 samples and 0.188 to 0.162 ms after sample 250. Three close crops at 19, 23 and 29 s had no pixel changing over 15 luma codes. Frame p99 was 12.011 ms and is not a reference pass. No change in layer maturity.
+
+### Side wall study (valley-view-0012, trial 57)
+
+Regenerate the material file using a fresh path after 53. The fourth channel now measures bare upland support before classifying the slope. The shader uses the terrain footprint to blend across three fixed octaves. Each sample interpolates four integer-hashed mineral values inside a tetrahedron. Its exact plane gradient perturbs both ground and quartzite normals. Seams, roughness and albedo share the same field. This adds shading detail only. It does not move the silhouette or change collision geometry. Finer scales stop at a 4 mm lower bound on the scale selector.
+
+Flight 55 vs 50 on 83 intermediate Axiom frames reduced detail gap from 1.551 to 0.384 but raised luma MAE from 29.068 to 29.992. Nine-frame windows in six 256 px crops per flight showed more motion-compensated residual in absolute luma codes on the west flight (1.45 to 1.82) and the close pass (2.65 to 3.18). Relative to local detail it changed from 0.195 to 0.191 and 0.280 to 0.268. These numbers include optical flow errors and video compression. Trial 57 filters the seam slope, fades the mean compensation with the active bands and retains less soft relief.
