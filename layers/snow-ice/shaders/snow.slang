@@ -374,7 +374,43 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
     alb *= 1.0 - eventWet * float3(.095,.078,.062);
-    float3 L = sunAccess * F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + skyAccess * F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
+    // Packed grains below the drift band. Filter on the longer surface
+    // differential so a shallow view cannot resolve across a footprint.
+    float grain = 0.0;
+    float patch = 0.0;
+    if (s > 0.0 && F.cam_frac.w > 0.5 && F.relief.x > 0.0 && dist < 40.0)
+    {
+        float surface = max(foot, max(length(dx), length(dy)) / float(k));
+        float3 slope = float3(0.0);
+        for (uint j = 0u; j < 3u; ++j)
+        {
+            uint w = j == 0u ? 4u : (j == 1u ? 2u : 1u);
+            float cell = exp2(float(w));
+            float keep = smoothstep(2.5, 5.0, cell / (256.0 * surface));
+            if (keep > 0.0)
+            {
+                OctaveSeed3 os;
+                os.s = F.oct[j].xyz;
+                os.off = F.off[j].xyz;
+                float4 g = gnoise3(lp, w, os);
+                float strength = keep * (1.0 - 0.55 * eventWet);
+                slope += g.yzw * (cell * strength * (.024 + .007 * float(j)));
+                grain += strength * g.x;
+                if (j == 0u) patch = g.x * keep;
+            }
+        }
+        n_snow = normalize(n_snow - slope + dot(slope,n_snow)*n_snow);
+    }
+    // A broad forward lobe at grazing incidence. Its azimuth term
+    // averages to zero over a ring of directions around the local normal.
+    float3 view = -p / max(dist, 1e-4);
+    float nlSun = saturate(dot(n_snow, F.sun.xyz));
+    float nv = saturate(dot(n_snow, view));
+    float az = nlSun * nv - dot(view, F.sun.xyz);
+    float spread = clamp(.42 + .22 * eventWet + .14 * patch, .28, .76);
+    float direct = nlSun * (1.0 + spread * az * (1.0 - nv) * (1.0 - nlSun));
+    float3 L = sunAccess * F.sun_w.rgb * direct + skyAccess * F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
+    L *= 1.0 + .047 * clamp(grain, -1.5, 1.5);
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
