@@ -7,34 +7,41 @@ float ice_field(float2 p, float scale, float fp, uint seed)
 
 // Nearest and second-nearest jittered nuclei give the edges of broken
 // plates. Retain the crystal seed across the interior of a plate.
-float2 ice_plate(float2 x)
+float4 ice_plate(float2 x)
 {
     int2 tile = int2(floor(x));
     float d1 = 9.0, d2 = 9.0, tone = 0.0;
+    float2 a = 0.0, b = 0.0;
     [unroll] for (int j = -1; j <= 1; ++j)
     [unroll] for (int i = -1; i <= 1; ++i)
     {
         int2 cell = tile + int2(i,j);
         float2 q = float2(cell) + .5 + .43 * float2(lattice_value(cell, 431u), lattice_value(cell, 432u)) - x;
         float d = dot(q,q);
-        d2 = min(d2, max(d1,d));
-        if (d < d1) { d1 = d; tone = lattice_value(cell,433u); }
-        d1 = min(d1,d);
+        if (d < d1)
+        {
+            b = a; d2 = d1;
+            a = q; d1 = d; tone = lattice_value(cell,433u);
+        }
+        else if (d < d2) { b = q; d2 = d; }
     }
-    return float2(sqrt(d2) - sqrt(d1), tone);
+    float scale = rsqrt(max(1.e-6,dot(b-a,b-a)));
+    return float4((d2-d1)*scale, tone, (b-a)*scale);
 }
 
-float3 freeze_lake(float3 liquid, float3 state, float2 wind, float3 q, float3 pos,
+float4 freeze_lake(LakeGpu lake, float3 q, float3 pos,
                    float3 n, float3 east, float3 north, float3 v, float3 l, float foot,
-                   float shore, float3 rrs, float3 sun, float3 sky, float2 size)
+                   float shore, float depth, float3 sun, float3 sky, float2 size)
 {
+    float3 state = lake.ice.xyz;
+    float2 wind = lake.wind.xy;
     float stage = state.x;
     float speed = length(wind);
     float2 axis = speed > .01 ? wind / speed : float2(1,0);
     float2 p = float2(dot(q,lf.anchor_e.xyz), dot(q,lf.anchor_n.xyz));
     float2 along = float2(dot(p,axis), dot(p,float2(-axis.y,axis.x)));
     float fp = foot * rsqrt(max(.04, v.z));
-    float aa = max(.025, fp);
+    float aa = max(.005, fp);
     float bank = ice_field(p, 14.0, fp, 10u);
     float rough = ice_field(p, 2.4, fp, 11u);
     float frost = ice_field(p, .22, fp, 12u);
@@ -53,26 +60,45 @@ float3 freeze_lake(float3 liquid, float3 state, float2 wind, float3 q, float3 po
     float2 adv = p - wind * drift;
     float grains = ice_field(adv,.12,fp,439u);
     float2 distort = float2(ice_field(adv,3.5,fp,441u), ice_field(adv,4.6,fp,442u));
-    float2 plate = ice_plate((adv + .24*distort + .032*grains) / 2.2);
+    float4 plate = ice_plate((adv + .24*distort + .032*grains) / 2.2);
     float gap = 1.1 * plate.x;
     float scatter = smoothstep(.45,3.2,speed);
-    float loose = smoothstep(.12,.6,stage) * scatter;
+    float loose = smoothstep(.12,.5,stage) * scatter;
     float open = (.22 * (1.0-stage) + .025) * (1.0 + .72*plate.y);
-    float pan = loose * smoothstep(open-aa,open+aa,gap)
-              * smoothstep(.6-1.3*stage,.8-1.3*stage,plate.y+.36*bank);
+    // Floating freshwater slab, density ratios 917/1000 for ice and
+    // 300/1000 for snow. Intersect the top along the eye ray, exposing
+    // the near wall in the strip between the raised top and waterline.
+    float freeboard = max(.0, .083*state.y - .30*state.z);
+    float rise = min(.12, freeboard + state.z);
+    float edge_shift = clamp(dot(plate.zw,v.xy)*rise / max(v.z,.08),-.8*open,.8*open);
+    float available = loose * smoothstep(.6-1.3*stage,.8-1.3*stage,plate.y+.36*bank);
+    float base = smoothstep(open-aa,open+aa,gap);
+    float top = smoothstep(open-aa,open+aa,gap-edge_shift);
+    float side = available * (1.0-solid) * max(.0,base-top);
+    float pan = available * max(base,top);
     // Small broken fragments collect around the larger plates.
     float fragments = ice_field(adv,.31,fp,440u) + .34*grains;
     float chips = loose * smoothstep(.60,.79,fragments) * smoothstep(-.6,.2,bank + .4*plate.y);
     pan = max(pan, chips);
     float cover = lerp(pan,1.0,solid);
-    if (cover <= 0.0) return liquid;
+    if (cover <= 0.0) return float4(0.0);
+
+    // Bottom transmission through a static sheet has no moving wave
+    // offset. The shared optics still account for metre-scale depth.
+    UpwellingSample ice_us;
+    ice_us.rrs_deep = lake.rrs.xyz;
+    ice_us.k = lake.k.xyz;
+    float ni = 1.0 / (lake.rrs.w * lake.rrs.w);
+    float2 mu = sqrt(1.0 - ni * (1.0 - float2(l.z*l.z,v.z*v.z)));
+    float3 rrs = water_upwelling_rrs(ice_us,max(depth,.01),lake.bed.yzw,mu.x,mu.y);
     float crack = (1.0 - smoothstep(.0,.015+aa,gap)) * (.015 / (.015+aa));
-    float seam = 1.0 - smoothstep(.0, .055+aa, abs(gap-open));
+    float seam = 1.0 - smoothstep(.0, .055+aa, abs(gap-open-edge_shift));
     // A consolidated sheet has clear areas and local bands of
     // refrozen fragments. Keep free drift out of the attached sheet.
-    float remains = lerp(1.0,.38*smoothstep(.0,.65,rough + bank),solid);
-    float white = saturate(.12 + .17*rough + .23*bank + .13*plate.y*scatter
-                         + (.55 + .69*seam)*pan*remains + .55*rim + crack*(.2 + 1.3*remains));
+    float lock = smoothstep(.77,.84,stage);
+    float remains = lerp(1.0,lock*.38*smoothstep(.0,.65,rough + bank),solid);
+    float white = saturate(.12 + .17*rough + .23*bank + .55*rim
+                         + (.13*plate.y*scatter + (.55 + .69*seam + .18*grains)*pan + 1.3*crack)*remains);
     float cloudy = saturate(white + .09*frost + .065*grit);
 
     // Under-ice upwelling loses light on the inward and outward paths.
@@ -105,5 +131,8 @@ float3 freeze_lake(float3 liquid, float3 state, float2 wind, float3 q, float3 po
     float3 sn = normalize(n + (.12*frost + .075*grit)*east + (.1*rough-.06*grit)*north);
     float3 snow_lit = (sky + sun*max(0.0,dot(sn,lf.sun.xyz))) * .31831;
     float3 albedo = float3(.88,.91,.94) * (.96 + .035*grit + .022*frost);
-    return lerp(liquid,lerp(ice,albedo*snow_lit,opacity),cover);
+    float3 wall = (.5*sky + sun*max(.0,dot(l.xy,plate.zw))) * .31831;
+    float3 face = wall * lerp(float3(.19,.31,.36),albedo,opacity) * (1.0+.14*grains);
+    float3 surface = lerp(ice,albedo*snow_lit,opacity);
+    return float4(surface*cover + side*(face-surface),cover);
 }
