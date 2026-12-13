@@ -1,12 +1,12 @@
 ---
-id: valley-view-0013
+id: valley-view-0014
 layer: valley-view
 title: Carry the Olympus wall into the sunrise descent
 status: claimed
 owner: Codex
-branch: valley-view/0013-olympus-integration
+branch: valley-view/0014-olympus-integration
 claimed_at: 2026-12-12T19:41:00-07:00
-depends: [valley-view-0012]
+depends: [valley-view-0012, valley-view-0013]
 metric: olympus/orbit_highlights
 ---
 
