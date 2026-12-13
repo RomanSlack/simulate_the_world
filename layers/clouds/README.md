@@ -430,3 +430,22 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
 Fine cumulus bases lift between lobes using the existing filtered 3D billow field. Keep lift below 42% of the dome and measure water growth above the local base. Trial 28 also projects incident solar flux by the cosine of the zenith angle near the base. The height blend is a hypothesis. Review still required outside this weather regime.
 
 June 25 21 UTC snapshot, June 26 00:15 UTC sun, Valley View profile, STW_CLOUDS_SETTINGS=thick=1,sun=7,vbase=0.38,diffk=0.18. Run tools/cloud_edges.py on the oblique reference directory and six-shot directories. On the 854 px sky bands the longest nearly horizontal edge averaged 272.5 px before, 155.5 px after and 160 px in the preview. This is sensitive to brightness and the window boundary. Top strip luma SD 43.8 to 29.5 vs 14.5 target. West flight intermediate mountain MAE 29.458 to 29.548, slightly worse. No promotion.
+
+#### Ice filaments, clouds-0025 follow-up
+
+The Valley View fine-shape path tilts the high cloud lens by bounded shear. The first pilot (33a82d3a) still showed broad smooth streaks. To break these into wisps, project each point back to the middle of its lens after subtracting advection. Sample the existing 200 m noise octave there and at two offsets in each direction along the shear. Using a common midpoint column keeps the strand visible through a deep lens. A 124 m sampling interval and 0.58 gain are visual experiments. The multiplier tends to one for weak shear, little ice and footprints of 100 m or larger. This modulates extinction within cloud, with no new occupied cells. It can change integrated extinction locally. There is no claim of exact mass conservation.
+
+The CPU synthetic test integrates 32 heights through a 2 km layer over 144 by 144 columns. Compare crosswind to along-wind mean absolute differences in optical depth and compare total depth in the same window. Calm, east and north winds have equal input water paths. The synthetic test window is separate from the Utah, Colorado, Bolivia and Alpine replay cameras.
+
+| Trial | East cross / along | North cross / along | Mean east depth | Mean north depth |
+| --- | ---: | ---: | ---: | ---: |
+| Pilot 37 | 1.31 | 1.26 | 0.2552 | 0.2379 |
+| 38, 400 m | 1.84 | 1.82 | 0.2533 | 0.2362 |
+| 39, 200 m | 1.48 | 1.44 | 0.2557 | 0.2384 |
+| 41, 200 m reduced contrast | 1.44 | 1.39 | 0.2556 | 0.2382 |
+
+The calm result is 0.2387. Trial 38 made the ice look lumpy in Bolivia. Trial 39 broke up the smooth band over Colorado but the full contrast looked repetitive. For trial 40 the two additional ambient visibility probes near cloud bases made little visual difference over Utah. Removed them. The ice work does not address the remaining level edges of lower decks.
+
+For a motion check use `--path layers/clouds/tools/valley/cloud-drift.path.toml` for Colorado at 2012-06-25T22:00 UTC, or `--path layers/clouds/tools/valley/ice-drift.path.toml --clock-rate 4` for a stationary Bolivia view at 2012-06-25T19:00 UTC. Both use `--clouds --clouds-profile valley-view --clouds-snapshot era5-2012-06-25T21 --no-forest --materials analytic --target-px 1.5 --taa on --aod 0.05 --response dorf --wb d65 --no-vignetting --size 1280x720 --headless --no-hud --once --step 4 --record-fps 25` and the trial 28 cloud settings above. Compare upper cloud shape, stability and direct sunlight without changing weather. No footage is read at runtime.
+
+The 41 vs 37 west replay at fixed illumination changed six-frame terrain luma error from 29.644 to 29.634 and local detail error from 3.297 to 3.301. The mean sky-band level edge was 158.5 to 154.8 px vs reference 160.0, slightly farther from the target. Keep this as an ice pilot. All 26 cloud tests passed on L40S. The isolated ice-only test had 0.0176% peak-normalized error across 200,000 positions. The existing real snapshot fine-shape tests still have one point above 1% per 200,000 at each range (max 2.46% and 3.57%), passing their existing exceptional-point allowance. No timings measured. Five extra samples per resolved fine ice point require an exclusive timing run before adoption.

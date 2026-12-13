@@ -194,3 +194,8 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-24-west.mp4 | Live apps/stw, L40S. Measured treetops over a statistical forest background, June cumulus, rock meshes. 720p25 replay with two second lead. No timing claim.
 - olympus-24-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Broader measured crowns, paired sprays, attenuated sun on trunks. Ground shadowing remains incomplete.
 - olympus-28-cloudbase.mp4 | Live apps/stw, L40S. Lifted cloud bases, projected sunlight, seven sun samples. 720p25 replay with two second lead. No timing claim.
+- cloud-wisps-thread39-transit.mp4 | Live apps/stw L40S. Wind-aligned 200 m ice filaments over Colorado, ERA5 June 25 21 UTC, sun 22 UTC. 720p25 replay.
+- cloud-wisps-blend41-transit.mp4 | Live apps/stw L40S Colorado, reduced ice contrast, ERA5 2012-06-25 21 UTC and 22 UTC sun. 720p25.
+- cloud-wisps-baseline-locked.mp4 | Live apps/stw L40S Bolivia, baseline. Stationary camera, 4x clock, 2012-06-25 21 UTC ERA5 and 19 UTC sun. 720p25.
+- cloud-wisps-blend41-locked.mp4 | Live apps/stw L40S Bolivia, blend41. Stationary camera, 4x clock, 2012-06-25 21 UTC ERA5 and 19 UTC sun. 720p25.
+- cloud-wisps-bolivia-motion.mp4 | Matched live apps/stw Bolivia, upper pilot 37, lower blend 41. Stationary camera, 4x clock. Evaluation only.
