@@ -120,3 +120,6 @@
 {"date":"2026-12-12","task":"terrain-0041","commit":"6b4cc8c0","hypothesis":"Vertex normals","scores":{"band_error":0.254},"verdict":"no gain"}
 {"date":"2026-12-12","task":"terrain-0041","commit":"6b4cc8c0","hypothesis":"Disable quartzite material","scores":{"band_error":0.366},"verdict":"reject"}
 {"date":"2026-12-12","task":"terrain-0041","commit":"6b4cc8c0","hypothesis":"Restore forest with cell means and finer selection","scores":{"band_error":0.23},"verdict":"diagnostic, dots on bare rock"}
+{"date":"2026-12-12","task":"terrain-0042","commit":"481ea44f","hypothesis":"Measured heights without loose meshes","scores":{"mae":28.328,"local_detail":3.809},"verdict":"control without vegetation"}
+{"date":"2026-12-12","task":"terrain-0042","commit":"481ea44f","hypothesis":"13 by 13 weighted plane fits","scores":{"mae":28.221,"local_detail":4.085,"rms_m":0.331},"verdict":"reject detail loss"}
+{"date":"2026-12-12","task":"terrain-0042","commit":"481ea44f","hypothesis":"Protect and incise concavities","scores":{"mae":28.328,"local_detail":3.777,"rms_m":0.405,"forest_mae":33.474,"forest_control_mae":33.660},"verdict":"marginal only, leave data unchanged"}
