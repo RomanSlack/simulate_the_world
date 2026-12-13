@@ -99,3 +99,20 @@
 - duff/duff-11-430x242.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
 - duff/duff-11-768x432.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
 - duff/duff-11-movie.mp4 | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- sfall/snowfall-01-aggregate.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-clear.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-powder.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-graupel.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-squall.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-wet.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-02-aggregate.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-clear.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-powder.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-graupel.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-squall.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-wet.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-03-movie.mp4 | apps/stw. Lake Blanche walking through aggregates under a 1 m/s east wind. February snowpack, stand-density vegetation.
+- sfall/snowfall-04-aggregate.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
+- sfall/snowfall-04-clear.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
+- sfall/snowfall-04-squall.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
+- sfall/snowfall-05-movie.mp4 | apps/stw. Gusting wind with drifting extinction bands under winter-overcast, 8 mm per hour powder.
