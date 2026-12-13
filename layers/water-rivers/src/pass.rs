@@ -210,6 +210,7 @@ struct Shared {
     atmo_layout: wgpu::BindGroupLayout,
     uniforms: wgpu::Buffer,
     river: RiverBuffers,
+    stones: Option<ResourceId>,
 }
 
 pub struct RiversPass {
@@ -227,6 +228,18 @@ pub struct RiversGpu {
 
 impl RiversGpu {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, rivers: Rivers) -> Result<Self, String> {
+        Self::new_with_stones(gpu, graph, rivers, None)
+    }
+
+    /// The optional material texture must identify explicit stones with positive alpha
+    /// and share the visibility depth. These use the physical waterline, without a
+    /// tolerance for the mismatch between lidar and the smoothed channel model.
+    pub fn new_with_stones(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        rivers: Rivers,
+        stones: Option<ResourceId>,
+    ) -> Result<Self, String> {
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::FRAGMENT;
         let tex = |binding| wgpu::BindGroupLayoutEntry {
@@ -254,6 +267,7 @@ impl RiversGpu {
                 },
                 tex(1), // vis.depth (depth-only view read as float)
                 tex(2), // light.sun_vis
+                tex(3), // optional stone material
             ],
         });
         let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
@@ -314,8 +328,10 @@ impl RiversGpu {
             atmo_layout,
             uniforms,
             river,
+            stones,
         });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend(stones);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(RiversPass {
             shared: shared.clone(),
@@ -357,7 +373,7 @@ impl RiversGpu {
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
             up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
-            cam_h: [hc as f32, 0.0, 0.0, 0.0],
+            cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, 0.0, 0.0],
         };
         gpu.queue
             .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
@@ -413,6 +429,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 2,
                             resource: tv(res.view(LIGHT_SUN_VIS)),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: tv(res.view(sh.stones.unwrap_or(LIGHT_SUN_VIS))),
                         },
                     ],
                 });
