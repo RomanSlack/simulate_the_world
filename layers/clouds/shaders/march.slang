@@ -9,7 +9,7 @@
 //   * per in-cloud step: sun transmittance from cf.light.x exponentially spaced samples
 //     (2 beyond a 1 km footprint), Wrenninge octaves with the Jendersie and d'Eon
 //     HG + Draine phase (liquid) and HG (ice), sky and ground ambient; energy-conserving
-//     step integration (Hillaire 2016); early termination at T < 0.01.
+//     step integration (Hillaire 2016); terminate at T < 0.01 except near the solar disc.
 // Output radiance is multiplied by pre_exposure (atmo_frame.solar.w) and has no aerial
 // perspective yet (clouds.reconstruct applies it).
 // clouds-0010: density samples come from the baked clipmap (clipmap.slang) where a valid level
@@ -324,6 +324,15 @@ float tmap(float x, float ta, float len, float k, float ek)
     return ta + len * (exp(k * x) - 1.0) / ek;
 }
 
+// One percent residual transmittance is enough to burn a bright hole
+// through an opaque deck when the background is the actual solar disc.
+// Continue through the optical tail only near the sun, allowing room for
+// half-resolution reconstruction and reprojection around the limb.
+float cl_stop(float cos_s)
+{
+    return lerp(0.01, 1e-6, smoothstep(0.9994, 0.99985, cos_s));
+}
+
 Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, float3 e_sky_cam)
 {
     Seg s;
@@ -333,6 +342,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     s.wsum = 0.0;
     s.steps = 0.0;
     if (tb <= ta) return s;
+    float stop_t = cl_stop(cos_s);
     float len = tb - ta;
     float pa = cf.cam.z;
     // Steps about one footprint long, at least 4 and at most nmax.
@@ -437,7 +447,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             {
                 // empty step (t1 <= t0): nothing integrated, prev_sig and t_prev unchanged
                 i++;
-                if (s.T < 0.01) break;
+                if (s.T < stop_t) break;
             }
             else
             {
@@ -584,16 +594,16 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             tt = lo;
             ls = max(6.0, 2.0 * fp);
             kk = 0u;
-            skin_end = !(tt < tb && s.T >= 0.01);
+            skin_end = !(tt < tb && s.T >= stop_t);
         }
         else if (state == 2u)
         {
-            skin_end = kk >= 8u || !(tt < tb && s.T >= 0.01);
+            skin_end = kk >= 8u || !(tt < tb && s.T >= stop_t);
         }
         if (skin_end)
         {
             t_done = tt;
-            if (tt < t1 && s.T >= 0.01) state = 3u;
+            if (tt < t1 && s.T >= stop_t) state = 3u;
             else step_done = true;
         }
         if (step_done)
@@ -602,8 +612,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             t_prev = max(t, t_done);
             state = 0u;
             i++;
-            if (s.T < 0.01) break;
-            if (run && s.T * (1.0 - rp * (1.0 - rT)) < 0.01) break;
+            if (s.T < stop_t) break;
+            if (run && s.T * (1.0 - rp * (1.0 - rT)) < stop_t) break;
         }
     }
     ica_close(s, run, rL, rT, rp, rd, rw);
@@ -729,7 +739,7 @@ void march_main(uint3 id: SV_DispatchThreadID)
         float fa = max(r.ta, dn);
         // clouds-0010: behind an opaque near segment (T < 0.01) the far segment adds at most
         // 1%: not marched, marked stale (T = -1) so clouds.reconstruct keeps its history.
-        skip = nr.T < 0.01;
+        skip = nr.T < cl_stop(r.cos_s);
         fr = march_seg(r.dir, fa, (sparse || skip) ? fa - 1.0 : r.tb, cf.ctl.z, r.j, r.cos_s, r.e_sky_cam);
     }
     m_near.Store(id.xy, float4(nr.L * pe, nr.T));
