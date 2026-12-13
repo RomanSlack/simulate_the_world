@@ -15,7 +15,7 @@
 //!     [--present fifo|fifo-relaxed|mailbox|immediate] [--frame-latency N] [--frame-locked]
 //!     [--stand LAT,LON,HEADING[,PITCH]] [--fov DEG] [--eye M]
 //!     [--aod A] [--response standin|dorf|phone|camera] [--no-vignetting|--vignetting] [--wb d65|scene]
-//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic]
+//!     [--exif N,T,ISO] [--lens-vignetting K1,K2,K3] [--no-shadow-chroma] [--look off|agx|cinematic|wide]
 //! With `--stand` the Valley View profile defaults to AOD 0.050, `--response dorf` and no
 //! vignetting (atmosphere-0013), and auto white balance to the light at the camera
 //! (`--wb scene`, atmosphere-0014), and the mountain forests (`--forest`, trees-conifer-0015;
@@ -23,10 +23,10 @@
 //! `--lens-vignetting K1,K2,K3`: a measured lens's falloff (lensfun `pa` model, r = 1 at the
 //! image half-diagonal) instead of cos^4, for photo-matched views with a known lens
 //! (camera-optics-0013). `--no-shadow-chroma` turns off the cameras' deep-shadow chroma
-//! reduction (on by default for every camera response). `--look agx|cinematic`: a display
+//! reduction (on by default for every camera response). `--look agx|cinematic|wide`: a display
 //! look for shots to post (camera-optics-0014): AgX tone mapping of the unclipped signal,
-//! `cinematic` adds a restrained grade; both add a +-1 LSB TPDF dither. Replaces the
-//! response curve; never used in photo scoring. Default `off`: the photo-matched camera.
+//! `cinematic` adds a grade and `wide` extends its highlight roll-off. All dither the
+//! output. Use the default `off` for the photo-matched camera and reference scoring.
 //! `--look-wb A`: fraction of the white-balance gains the look applies (log space; 0 = a
 //! camera on the daylight preset, keeps golden-hour warmth; 1 = full white balance).
 //!     [--materials analytic|pvt] [--pvt-budget N] [--pop-frames A,B,.. --pop-out FILE.jsonl]
@@ -691,7 +691,9 @@ impl Run {
             None | Some("off") => {}
             Some("agx") => engine.exposure.look = Some(stw_camera_optics::Look::AGX),
             Some("cinematic") => engine.exposure.look = Some(stw_camera_optics::Look::CINEMATIC),
-            Some(x) => panic!("--look off|agx|cinematic, not {x}"),
+            // Keep the same midtones and extend the shoulder on high-contrast flights.
+            Some("wide") => engine.exposure.look = Some(stw_camera_optics::Look { highlight: [1.5, 5.5, 0.72], ..stw_camera_optics::Look::CINEMATIC }),
+            Some(x) => panic!("--look off|agx|cinematic|wide, not {x}"),
         }
         if let Some(a) = std::env::args().skip_while(|a| a != "--look-wb").nth(1) {
             // Fraction of the white-balance gains the look applies (0 = daylight preset).
