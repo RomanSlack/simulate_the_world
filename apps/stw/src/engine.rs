@@ -250,12 +250,12 @@ pub struct EngineDesc {
 
 /// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
 /// notice when the product is missing (`tools/bake_segments.py`).
-fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph) -> Option<stw_water_rivers::pass::RiversGpu> {
-    let dir = stw_water_rivers::default_dir();
-    match stw_water_rivers::Rivers::open(&dir).and_then(|r| stw_water_rivers::pass::RiversGpu::new(gpu, graph, r)) {
+fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool) -> Option<stw_water_rivers::pass::RiversGpu> {
+    let mask = stones.then_some(crate::blocks::STONE);
+    match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_stones(gpu, graph, r, mask)) {
         Ok(r) => {
             graph.set_timing_group(stw_water_rivers::pass::PASS_NAME, "water");
-            eprintln!("stw: rivers from {} ({} segments)", dir.display(), r.rivers.segments.len());
+            eprintln!("stw: rivers from {} ({} segments)", stw_water_rivers::default_dir().display(), r.rivers.segments.len());
             Some(r)
         }
         Err(e) => {
@@ -756,7 +756,9 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
-        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain));
+        let river_data = d.rivers.then(|| stw_water_rivers::Rivers::open(&stw_water_rivers::default_dir()));
+        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain,
+            river_data.as_ref().and_then(|r| r.as_ref().ok()))).transpose()?;
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -1009,7 +1011,7 @@ impl Engine {
             add_slot(&mut graph, "water.surface");
         }
         // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
-        let rivers = if d.rivers { open_rivers(gpu, &mut graph) } else { None };
+        let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some()));
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
         }
