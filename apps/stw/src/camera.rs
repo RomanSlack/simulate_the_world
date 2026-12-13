@@ -557,7 +557,7 @@ impl Controller {
             Mode::Fly => {
                 let sc = std::mem::take(&mut self.scroll);
                 let fly = if self.body.creative {
-                    self.creative_speed = (self.creative_speed * 1.6f64.powi(sc)).clamp(0.5, 8192.);
+                    self.creative_speed = (self.creative_speed * 1.6f64.powi(sc)).clamp(0.5, 100_000.);
                     (self.creative_target(), false)
                 } else {
                     if self.body.plane.is_none() && sc != 0 {
@@ -723,10 +723,10 @@ fov_y_deg = 60.0
         c.scroll = 20;
         for _ in 0..120 { c.next(1. / 60., &flat); }
         let a = c.last.as_ref().unwrap().clone();
-        assert!((a.speed() - 8192.).abs() < 0.1);
+        assert!((a.speed() - 100_000.).abs() < 0.1);
         assert!((a.d_raw_m - EYE_M - 10.).abs() < 0.2);
         c.held.slow = true;
-        assert_eq!(c.creative_target(), 16384.);
+        assert_eq!(c.creative_target(), 200_000.);
         c.held.forward = false;
         for _ in 0..60 { c.next(1. / 60., &flat); }
         assert!(c.last.as_ref().unwrap().speed() < 0.001);

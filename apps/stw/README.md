@@ -562,6 +562,6 @@ Flight 26, 7 s accelerated cruise at 1920x1080, L40S with exclusive access, 2520
 
 ### Creative flight (valley-view-0023, 2026-12-13)
 
-Press M from any live view, or double-tap Space within 300 ms while walking. WASD travels level at any pitch. Space climbs, Shift descends, releasing brakes to a hover. Wheel or +/- adjusts speed by 1.6x per step from 0.5 to 8192 m/s, starting at 10. Hold Ctrl to double it. I shows controls. M or double Space restores gravity, F lands immediately. X switches to plane controls.
+Press M from any live view, or double-tap Space within 300 ms while walking. WASD travels level at any pitch. Space climbs, Shift descends, releasing brakes to a hover. Wheel or +/- adjusts speed by 1.6x per step from 0.5 m/s to 100 km/s, starting at 10 m/s. Hold Ctrl to double it (up to 200 km/s). I shows controls. M or double Space restores gravity, F lands immediately. X switches to plane controls.
 
 Flight 35 held 1692.2484 m ellipsoid height at samples 121 and 211 through a downward pitch and boost. Terrain clearance still takes priority on rising ground.
