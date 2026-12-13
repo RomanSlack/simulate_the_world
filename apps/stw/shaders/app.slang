@@ -247,6 +247,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // e T_rock + (1 - e) lerp(T_rest, S, w) (ADR 0025 decision 4).
     float talus = 0.0;
     float4 cover = rp.substrate.w > 0.0 ? slope_material(p + rp.substrate.xyz, footprint) : float4(0.0);
+    // The mapped slabs already have large-scale bedding in the lidar.
+    // Reduce duplicate streaks from the regional material and loose rubble.
+    float slab = cover.y * rp.substrate.w * (1.0 - smoothstep(1.5, 4.0, footprint));
     float bed_gain = 1.0;
     float3 ground = c;
     float rock_m = 0.0;
@@ -308,7 +311,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float4 ra = rock_albedo.Load(int3(px, 0));
             if (ra.w > 0.5)
             {
-                c_rock *= ra.rgb;
+                c_rock *= lerp(ra.rgb, 1.0, .86 * slab);
                 rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
             }
             if (!mean_cover)
@@ -391,7 +394,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 nr = rock_nm.xyz;
             float3 tilt = nm - ns * dot(nm, ns);
             rock_nm.xyz = normalize(nr + 0.75 * (tilt - nr * dot(tilt, nr)));
-            c_rock *= ratio;
+            c_rock *= lerp(ratio, 1.0, slab);
         }
         // The trial fragment recipe runs everywhere. Keep the substrate's
         // own material relief outside exposed rock, including on the valley floor.
@@ -416,15 +419,20 @@ float4 resolve_fs(VsOut i) : SV_Target0
         {
             // Transfer part of the older soft relief to the angular field.
             float replace_weight = (.55 + .36 * cover.y) * cover.w * (1.0 - smoothstep(1.5, 4.0, footprint));
-            nm = normalize(lerp(nm, ns, replace_weight));
+            float3 east = float3(.93007655, -.36528892, .00662825);
+            float3 north = float3(.23332782, .60783973, .75802921);
+            float3 bed = normalize(-.30 * east + .71 * north + .64 * up);
+            float3 base = normalize(lerp(ns, bed, .75 * slab * smoothstep(.66, .93, dot(ns, bed))));
+            nm = normalize(lerp(nm, base, replace_weight));
+            ratio = lerp(ratio, 1.0, slab);
             float3 before = nm;
             float mask = cover.w * (.64 + .36 * smoothstep(.10, .62, rock_m));
-            float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
+            float3 chips = broken_face(p + rp.substrate.xyz, footprint, mask * rp.substrate.w * (1.0 - .5 * slab), nm);
             chips *= bed_joints(p + rp.substrate.xyz, footprint, mask * rp.substrate.w, nm);
             ratio *= chips;
             if (rock_nm.w > .5)
             {
-                rock_nm.xyz = normalize(lerp(rock_nm.xyz, ns, replace_weight) + nm - before);
+                rock_nm.xyz = normalize(lerp(rock_nm.xyz, base, replace_weight) + nm - before);
                 c_rock *= chips;
             }
         }
