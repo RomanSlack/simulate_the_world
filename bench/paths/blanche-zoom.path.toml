@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "blanche-zoom"
+planet = "wgs84"
+description = "Locked eye at Lake Blanche. Zoom from 70 to 18 degrees to check for view-dependent shadow changes."
+
+[[segment]]
+kind = "fly"
+name = "sundial"
+key = [
+  { t = 0.0, position = [40.60578, -111.69298, 2693.80], heading_deg = 149.0, pitch_deg = 10.5, roll_deg = 0.0, fov_y_deg = 70.0 },
+  { t = 2.0, position = [40.60578, -111.69298, 2693.80], heading_deg = 149.0, pitch_deg = 10.5, roll_deg = 0.0, fov_y_deg = 18.0 },
+]

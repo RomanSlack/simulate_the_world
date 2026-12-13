@@ -97,7 +97,8 @@ depth covering 512 m. Use sun_projection for its camera-relative matrix.
 The app applies the shadow to direct illumination of resolved receivers.
 The explicit tree and ground paths participate. Separate stand and shrub
 radiance and the lake bottom still need direct visibility integration.
-The map reuses the camera LOD. Offscreen stems within 380 m can cast.
+The map uses LOD1 for stem and foliage casters at the 25 cm texel scale.
+The camera selects its own LOD. Offscreen stems within 380 m can cast.
 Run 17 on a dedicated L40S GPU lock, 1920x1080, 1098 GPU records per arm,
 had whole-frame p99 7.235 ms off, 7.674 ms on, and shadow pass p99 0.156 ms.
 Clocks were power limited, P0 median 2325 and 2310 MHz, maximum 2520.
@@ -107,3 +108,14 @@ after that change. No reference desktop score or merge gate claimed.
 Combined run 22 including the two trial surface light changes measured
 7.998 ms GPU p99 on this path. Peak 37.340 ms, 1098 records, P0 median
 2325 of 2520 MHz. The 512 m study cannot establish the whole Dive budget.
+
+2026-12-12, valley-view-0019. At a fixed eye and sun, the same tree
+swapped spray meshes when the field of view changed. For a 70 to 18
+degree zoom (`--path blanche-zoom --step 2 --frames 0:200 --clock-rate 0`,
+1080p, Blanche crown study, L40S), diagnostic reads of the 2048 square
+shadow texture counted 88,264 empty/occupied changes and 271,707 depth
+changes above 0.5 m over 99 frame pairs. Both counts fell to zero when
+the caster used LOD1 for all camera mesh buckets. Mean occupied texels
+fell 1.5%, from 773,496 to 761,953. This removes camera LOD changes
+in cast shadows, while moving between distance bands still changes
+which individual trees are drawn.
