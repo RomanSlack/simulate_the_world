@@ -68,6 +68,8 @@ struct LakeFrame {
     wave_var1: [f32; 4],
     ridge_proj: [[f32; 4]; 4],
     ridge: [f32; 4],
+    inlet: [f32; 4],
+    inlet_flow: [f32; 4],
 
 }
 
@@ -83,9 +85,19 @@ struct LakeGpu {
     ice: [f32; 4],
 }
 
+/// Local surface water entering a receiving body (ADR 0049).
+#[derive(Clone, Copy, Debug)]
+pub struct Inflow {
+    pub position: DVec3,
+    pub body: u8,
+    /// Cubic metres per second.
+    pub discharge: f32,
+}
+
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct LakeFrameInput {
+    pub inflow: Option<Inflow>,
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection.
     pub view_proj: DMat4,
@@ -875,6 +887,10 @@ impl Lakes {
         u.view_proj = f.view_proj.as_mat4().to_cols_array_2d();
         u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
+        if let Some(source) = f.inflow {
+            u.inlet = (source.position - c).as_vec3().extend(source.body as f32).to_array();
+            u.inlet_flow[0] = source.discharge;
+        }
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);
         // A downward tilt can remove the entire reflected ridge from the live view.

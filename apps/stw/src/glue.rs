@@ -162,6 +162,9 @@ pub struct ResolveParams {
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
     pub roots: [[f32; 4]; 16],
+    pub runoff: [f32; 4],
+    pub runoff_e: [f32; 4],
+    pub runoff_n: [f32; 4],
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -187,6 +190,7 @@ pub const SUN_H_STEP_M: f64 = 250.0;
 /// depth-derivative normal), and ground detail applies only to the ground the canopy leaves
 /// uncovered.
 pub struct SurfaceResolve {
+    runoff: wgpu::TextureView,
     substrate: wgpu::TextureView,
     substrate_sampler: wgpu::Sampler,
     pipeline: wgpu::RenderPipeline,
@@ -214,7 +218,7 @@ pub struct SurfaceResolve {
 
 impl SurfaceResolve {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
+    pub fn new(gpu: &GpuContext, m: &wgpu::ShaderModule, runoff: Option<&wgpu::Texture>, micro: bool, snow: bool, materials: bool, trees: bool, grass: bool, forest: bool, rock: bool, shrubs: bool) -> Self {
         let stand_in = (!micro || !snow || !trees || !grass || !forest || !rock || !shrubs).then(|| {
             texture(gpu, "app.surface_resolve.stand_in", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
@@ -246,6 +250,7 @@ impl SurfaceResolve {
             &data,
         );
         Self {
+            runoff: runoff.unwrap_or(&substrate).create_view(&Default::default()),
             substrate: substrate.create_view(&Default::default()),
             substrate_sampler: gpu.device.create_sampler(&wgpu::SamplerDescriptor {
                 min_filter: wgpu::FilterMode::Linear,
@@ -379,6 +384,7 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(ra) },
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
+                    wgpu::BindGroupEntry { binding: 34, resource: wgpu::BindingResource::TextureView(&self.runoff) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
                     wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&crate::blocks::STONE) { r.view(crate::blocks::STONE) } else { tr }

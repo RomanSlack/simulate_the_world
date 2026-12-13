@@ -244,7 +244,7 @@ pub struct EngineDesc {
     /// The value is the world month (the coverage raster built nearest to it is loaded).
     pub lakes: Option<u32>,
     /// Rivers (water-rivers-0004, `--rivers`): the baked creeks and the Jordan from
-    /// `$STW_DATA/derived/water-rivers/bake/v1`, drawn by `water.rivers` after the lakes.
+    /// `$STW_DATA/derived/water-rivers/bake/v2`, drawn by `water.rivers` after the lakes.
     pub rivers: bool,
 }
 
@@ -608,6 +608,7 @@ pub struct Engine {
     lut: SharedLutState,
     optics: CameraOptics,
     pub exposure: Exposure,
+    runoff: Option<crate::runoff::Runoff>,
     resolve_params: wgpu::Buffer,
     pub present_target: PresentTarget,
     pub overlay_on: Rc<Cell<bool>>,
@@ -998,7 +999,8 @@ impl Engine {
         } else {
             None
         };
-        let resolve = SurfaceResolve::new(gpu, &module, d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
+        let runoff_map = crate::runoff::Runoff::texture(gpu);
+        let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
         // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
@@ -1010,6 +1012,8 @@ impl Engine {
         }
         // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
         let rivers = if d.rivers { open_rivers(gpu, &mut graph) } else { None };
+        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, lakes.as_ref().map(|l| l.region.as_ref()),
+            rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
         }
@@ -1113,6 +1117,7 @@ impl Engine {
             lut,
             optics,
             exposure: Exposure::new(3_000.0),
+            runoff,
             resolve_params,
             present_target,
             overlay_on,
@@ -1452,6 +1457,7 @@ impl Engine {
         }
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
+            runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4],
             sky_lobe,
             sky_rest,
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
@@ -1503,6 +1509,7 @@ impl Engine {
             );
             rp.roots = t.root_contacts();
         }
+        let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(s) = &mut self.forest {
             s.set_frame(
@@ -1577,6 +1584,7 @@ impl Engine {
             l.set_frame(
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
+                    inflow,
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,

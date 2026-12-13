@@ -41,6 +41,9 @@ struct ResolveParams
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
+    float4 runoff;
+    float4 runoff_e;
+    float4 runoff_n;
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -266,6 +269,8 @@ float3 slope_sky(float3 n, float3 up)
     return max(E, 0.0) + rp.sky_rest.rgb * hemi;
 }
 
+#include "runoff.slang"
+
 // A vertical cylinder blocks asin(radius / distance) / pi of the sky
 // above flat ground. Restrict the estimate to the neighbourhood of the
 // root, where the broad terrain visibility field cannot see the wood.
@@ -357,7 +362,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 direct += mineral_sun(ns, normalize(-p), stone.w, stone.rgb);
             float3 sky = slope_sky(ns, up) * root_access * sky_term_factor(px, dot(ns,up), stone.rgb);
             float vis = rp.scale.w > .5 ? sunlight : 1.0;
-            return float4((direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky) * rp.scale.rgb, 1.0);
+            float3 lit = direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky;
+            if (rp.runoff.w > 0.0)
+                lit = surface_runoff(lit, p, ns, footprint, 1.0, vis, 1.0);
+            return float4(lit * rp.scale.rgb, 1.0);
         }
     }
     float grass_cov = gb.a;
@@ -731,6 +739,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         gain *= lerp(float3(1.0), float3(.30, .32, .33), cover.z);
         gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
         outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
+    }
+    if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
+    {
+        float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
+        if (dot(ns,p) > 0.0) ns = -ns;
+        if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
+        float exposed = bare * (1.0 - saturate(gb.r));
+        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
+        outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed);
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }

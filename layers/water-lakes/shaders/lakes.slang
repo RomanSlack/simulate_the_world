@@ -44,6 +44,8 @@ struct LakeFrame
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
     float4x4 ridge_proj;
     float4 ridge; // pre-exposure, confidence
+    float4 inlet; // relative ECEF, body id
+    float4 inlet_flow; // discharge in m^3/s
 };
 
 struct LakeGpu
@@ -434,6 +436,19 @@ float4 fs_lakes(VsOut i) : SV_Target0
     res *= m;
     s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
 
+    // Local inlet. At short range resolve expanding capillary-gravity
+    // waves. Let the wind spectrum dominate outside the splash zone.
+    if (lf.inlet.w == float(id) && lf.inlet_flow.x > 0.0)
+    {
+        float3 delta = water_rel - lf.inlet.xyz;
+        float2 xy = float2(dot(delta,east), dot(delta,north));
+        float r = length(xy);
+        float drive = saturate(sqrt(lf.inlet_flow.x * 40.0));
+        float band = drive * exp(-r / (0.5 + 2.0 * drive)) * (1.0 - frozen.a);
+        float phase = 23.0 * r - 6.2831853 * (4890.0 / 2048.0) * lf.anchor_rel.w;
+        slope += xy / max(r, .06) * (.095 * band * cos(phase) * (1.0 - smoothstep(.05,.13,foot)));
+        s2.xy += .004 * band * band;
+    }
     // Light.
     float n_w = b.rrs.w;
     float glint = glint_shifted(n_w, float3(res + s2.xy, s2.z), s2, slope, l, v) * max(l.z, 0.0);
