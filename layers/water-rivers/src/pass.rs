@@ -4,6 +4,7 @@
 //! Temporary own pass: the same `river_at` module and set-2 buffers ([`RiverBuffers`]) are
 //! what `water.surface` will bind when the river branch moves into it (ADR 0033 review notes).
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -258,6 +259,7 @@ struct PassFrameGpu {
     k: [f32; 4],
     up_c: [f32; 4],
     cam_h: [f32; 4],
+    obstacles: [f32; 4],
 }
 
 /// Per-frame inputs.
@@ -282,6 +284,8 @@ struct Shared {
     uniforms: wgpu::Buffer,
     river: RiverBuffers,
     stones: Option<ResourceId>,
+    wake: wgpu::Texture,
+    wake_transform: Cell<[f32; 4]>,
 }
 
 pub struct RiversPass {
@@ -339,6 +343,16 @@ impl RiversGpu {
                 tex(1), // vis.depth (depth-only view read as float)
                 tex(2), // light.sun_vis
                 tex(3), // optional stone material
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
@@ -393,7 +407,21 @@ impl RiversGpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let side = if stones.is_some() { crate::obstacles::SIDE } else { 1 };
+        let wake = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water.rivers.wakes"),
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
         let shared = Rc::new(Shared {
+            wake,
+            wake_transform: Cell::new([0.0; 4]),
             pipeline,
             layout,
             atmo_layout,
@@ -410,6 +438,29 @@ impl RiversGpu {
             bind: None,
         }));
         Ok(RiversGpu { shared, rivers: Arc::new(rivers) })
+    }
+
+    /// Refresh when the channel stone working set changes. Inputs are
+    /// absolute ECEF centres and long-axis radii in metres.
+    pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)]) {
+        if self.shared.stones.is_none() {
+            return;
+        }
+        let (map, transform) = crate::obstacles::map(&self.rivers, stones);
+        self.shared.wake_transform.set(transform);
+        if !map.is_empty() {
+            let wake = &self.shared.wake;
+            gpu.queue.write_texture(
+                wake.as_image_copy(),
+                bytemuck::cast_slice(&map),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(wake.width() * 4),
+                    rows_per_image: Some(wake.height()),
+                },
+                wake.size(),
+            );
+        }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &RiverFrameInput) {
@@ -444,6 +495,7 @@ impl RiversGpu {
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
             up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
+            obstacles: self.shared.wake_transform.get(),
             cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, 0.0, 0.0],
         };
         gpu.queue
@@ -482,6 +534,7 @@ impl Pass for RiversPass {
                     aspect: wgpu::TextureAspect::DepthOnly,
                     ..Default::default()
                 });
+            let wake = sh.wake.create_view(&Default::default());
             let own = ctx
                 .gpu
                 .device
@@ -504,6 +557,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: tv(res.view(sh.stones.unwrap_or(LIGHT_SUN_VIS))),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: tv(&wake),
                         },
                     ],
                 });

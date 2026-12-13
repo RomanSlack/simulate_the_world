@@ -1016,6 +1016,9 @@ impl Engine {
         let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some()));
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
+        if let (Some(r), Some(b)) = (&rivers, &blocks) {
+            r.set_obstacles(gpu, b.obstacles());
+        }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
         }

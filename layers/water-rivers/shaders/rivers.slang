@@ -33,12 +33,14 @@ struct RiverPassFrame
     float4 k;               // rgb: band a + bb (1/m); w: whitewater onset, dissipation g S U (W/kg)
     float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature + camera height (m)
     float4 cam_h;           // x: camera ellipsoidal height (m); y: stone mask present
+    float4 obstacles;       // xy: tangent-plane origin, z: inverse span, w: texels/m
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
 [[vk::binding(3, 0)]] Texture2D<float4> stone_material;
+[[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 
 static const float G = 9.80665;
 static const float TAU = 6.28318530718;
@@ -140,7 +142,7 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, out float2 froth)
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, float agitation, out float2 froth)
 {
     froth = 0.0;
     if (s.bed == 5u)
@@ -181,6 +183,7 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     // Aerated tails decay into sparse bubbles, leaving transparent gaps.
     float p_tail = saturate(I * WW_TAIL * exp(-1.65 * x / Lt) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
+    p += (1.0 - p) * agitation;
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
     // soft foam over a three-octave streak noise (0.94 x 0.45, 0.27 x 0.14 and 0.08 x 0.045 m, along
     // x across), each octave faded below 2 px and the sum normalised; the transfer keeps the
@@ -331,7 +334,18 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float h_px = pf.cam_h.x + up_off - hor2 / (2.0 * pf.up_c.w);
     float tol = 0.3 + 1.0 * foot;
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
+    float2 q = river_plane(rel); // plane position (m), planet-fixed
+    float4 wake = 0.0;
+    float2 uj = (q - pf.obstacles.xy) * pf.obstacles.z;
+    if (pf.obstacles.z > 0.0 && all(uj > 0.0) && all(uj < 1.0))
+    {
+        wake = wake_map.SampleLevel(atmo_sampler, uj, 0.0);
+        wake.w = (wake.w * 255.0 - 128.0) / 127.0;
+        wake *= 1.0 - smoothstep(0.85, 3.0, fp.major * pf.obstacles.w);
+    }
     float clearance = s.surface_h - h_px;
+    // Stagnation at the upstream face converts some velocity head to rise.
+    clearance += wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
     if (stone)
     {
         // Unlike the DEM, explicit boulders are visible above this waterline.
@@ -355,7 +369,6 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 north = cross(n, east);
     float2 pe = float2(dot(river_frame.east.xyz, east), dot(river_frame.east.xyz, north));
     float2 pn = float2(dot(river_frame.north.xyz, east), dot(river_frame.north.xyz, north));
-    float2 q = river_plane(rel); // plane position (m), planet-fixed
     float2 vel = s.velocity;     // plane axes
     float speed = length(vel);
     float2 fdir = speed > 1e-4 ? vel / speed : float2(cos(s.azimuth), sin(s.azimuth));
@@ -405,8 +418,12 @@ float4 fs_rivers(VsOut i) : SV_Target0
         lam_t *= 0.3;
     }
     float2 drift = float2(dot(eddy, fcross), -dot(eddy, fdir));
+    float churn = agitation * saturate(0.68 * wake.x + 0.36 * wake.z);
+    drift.y -= wake.w * (0.16 + 0.25 * wake.z);
+    drift.x += wake.x * 0.12;
+    slope += agitation * (0.28 * wake.x * fdir - 0.28 * wake.w * fcross);
     float2 froth;
-    float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w, drift, froth);
+    float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w, drift, churn, froth);
     float aer = ww.x;
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
@@ -467,8 +484,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (pf.misc.z > 1.5 && pf.misc.z < 2.5) // STW_RIVERS_DEBUG=2: aeration darkens what is below (black = 1)
         return float4(0.0, 0.0, 0.0, aer * s.coverage);
     float bed_t = (1.0 - f) * tr.g * 0.6;
-    float3 rad = lerp(water, foam_rad, aer);
-    float bed_w = lerp(bed_t, 0.0, aer);
+    float ao = 1.0 - 0.61 * wake.y;
+    float3 rad = lerp(water, foam_rad, aer) * ao;
+    float bed_w = lerp(bed_t, 0.0, aer) * ao;
     float a = s.coverage * (1.0 - bed_w);
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);
