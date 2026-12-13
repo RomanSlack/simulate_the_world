@@ -673,9 +673,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float4 sb = shrubs_surface.Load(int3(px, 0));
         if (sb.a > 0.0 && !on_rock1)
         {
-            float3 shrub = rp.snow.y > 0.0 ? sb.rgb
-                : sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
-            outc = lerp(outc, shrub, sb.a);
+            float3 shrub = sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
+            outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), sb.a);
         }
     }
     if (rp.trees.z > 0.5)

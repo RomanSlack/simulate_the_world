@@ -627,7 +627,10 @@ void shrubs_main(uint3 id : SV_DispatchThreadID)
                         // bare winter shoots. Snow bridges some of them.
                         float density = (.28 + .31 * load * (1.0 - .5 * scour))
                             * (.88 + .12 * tanh(pa.zn));
-                        outv = float4(only_crown / max(share, 1e-5), wout * share * density);
+                        float winter = smoothstep(0.0, .03, F.rock.y);
+                        float cover = lerp(1.0, share * density, winter);
+                        float3 radiance = lerp(L, only_crown * density, winter);
+                        outv = float4(radiance / max(cover, 1e-5), wout * cover);
                     }
                     else
                         outv = float4(L, wout);
