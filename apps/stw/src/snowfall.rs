@@ -1,0 +1,285 @@
+//! Airborne snow, ADR 0054. The distribution is sampled on periodic
+//! ECEF cubes. Per-frame work is independent of total storm area.
+use crate::glue::COLOR_HDR;
+use glam::{DMat4, DVec3};
+use stw_core_coords::CameraState;
+use stw_render_core::{
+    ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets,
+    vis::VIS_DEPTH,
+};
+
+#[derive(Default, Clone, Copy)]
+pub struct Weather {
+    pub rate_mm_h: f32,
+    pub temp_c: f32,
+    pub wind_east_ms: f32,
+    pub wind_north_ms: f32,
+    pub time_s: f64,
+}
+
+#[derive(Clone, Copy)]
+enum Habit {
+    Auto,
+    Powder,
+    Aggregate,
+    Wet,
+    Graupel,
+}
+
+fn parse(spec: &str) -> Result<(Weather, Habit), String> {
+    let usage =
+        "STW_SNOWFALL requires mm/h,tempC,east_m/s,north_m/s[,auto|powder|aggregate|wet|graupel]";
+    let mut fields = spec.split(',');
+    let mut value = || {
+        fields
+            .next()
+            .and_then(|s| s.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .ok_or(usage)
+    };
+    let weather = Weather {
+        rate_mm_h: value()?,
+        temp_c: value()?,
+        wind_east_ms: value()?,
+        wind_north_ms: value()?,
+        time_s: 0.,
+    };
+    let habit = match fields.next().unwrap_or("auto").trim() {
+        "auto" => Habit::Auto,
+        "powder" => Habit::Powder,
+        "aggregate" => Habit::Aggregate,
+        "wet" => Habit::Wet,
+        "graupel" => Habit::Graupel,
+        _ => return Err(usage.into()),
+    };
+    if fields.next().is_some() || weather.rate_mm_h < 0. {
+        return Err(usage.into());
+    }
+    Ok((weather, habit))
+}
+
+// Representative diameter (mm), settling speed (m/s), flutter amplitude
+// (m), optical extinction at 1 mm water equivalent per hour (1/m).
+fn properties(habit: Habit, temp: f32) -> [f32; 4] {
+    match habit {
+        Habit::Powder => [1.65, 0.68, 0.038, 0.0032],
+        Habit::Aggregate => [4.7, 1.02, 0.095, 0.0025],
+        Habit::Wet => [5.9, 1.68, 0.046, 0.00086],
+        Habit::Graupel => [2.6, 2.65, 0.009, 0.00068],
+        Habit::Auto => {
+            let (a, b, f) = if temp < -4.0 {
+                (Habit::Powder, Habit::Aggregate, (temp + 13.) / 9.)
+            } else {
+                (Habit::Aggregate, Habit::Wet, (temp + 4.) / 5.)
+            };
+            let (a, b) = (properties(a, temp), properties(b, temp));
+            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * f.clamp(0., 1.))
+        }
+    }
+}
+
+const NAME: &str = "weather.snowfall";
+const CUBES: [f64; 3] = [6., 18., 54.];
+const COUNT: u32 = 65536;
+
+pub struct Snowfall {
+    pub standalone: Weather,
+    habit: Habit,
+    params: wgpu::Buffer,
+    count: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+struct Draw {
+    pipeline: wgpu::RenderPipeline,
+    params: wgpu::Buffer,
+    count: std::rc::Rc<std::cell::Cell<u32>>,
+    bind: Option<(u64, wgpu::BindGroup)>,
+}
+
+impl Snowfall {
+    pub fn register(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        module: &wgpu::ShaderModule,
+    ) -> Result<Option<Self>, String> {
+        let (standalone, habit) = match std::env::var("STW_SNOWFALL") {
+            Ok(s) => parse(&s)?,
+            Err(_) if std::env::var_os("STW_SNOW_EVENT").is_some() => {
+                (Weather::default(), Habit::Auto)
+            }
+            Err(_) => return Ok(None),
+        };
+        let d = &gpu.device;
+        let params = d.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(NAME),
+            size: 16 * 13,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(NAME),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module,
+                entry_point: Some("vs_snowfall"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module,
+                entry_point: Some("fs_snowfall"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba16Float,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let count = std::rc::Rc::new(std::cell::Cell::new(0));
+        graph.add_pass(Box::new(Draw {
+            pipeline,
+            params: params.clone(),
+            count: count.clone(),
+            bind: None,
+        }));
+        Ok(Some(Self {
+            standalone,
+            habit,
+            params,
+            count,
+        }))
+    }
+
+    pub fn set_frame(
+        &self,
+        gpu: &GpuContext,
+        w: Weather,
+        cam: &CameraState,
+        vp: DMat4,
+        up: DVec3,
+        light: [f32; 3],
+    ) {
+        let rate = w.rate_mm_h.clamp(0., 50.);
+        if rate <= 0. {
+            self.count.set(0);
+            return;
+        }
+        let mut u = [[0f32; 4]; 13];
+        u[..4].copy_from_slice(&vp.as_mat4().to_cols_array_2d());
+        let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
+        let north = up.cross(east);
+        u[4] = east.as_vec3().extend(w.wind_east_ms).to_array();
+        u[5] = north.as_vec3().extend(w.wind_north_ms).to_array();
+        u[6] = up
+            .as_vec3()
+            .extend(w.time_s.rem_euclid(4096.) as f32)
+            .to_array();
+        u[7] = [
+            cam.viewport.x as f32,
+            cam.viewport.y as f32,
+            cam.near as f32,
+            (0.5 * cam.viewport.y as f64 / (0.5 * cam.fov_y).tan()) as f32,
+        ];
+        u[8] = properties(self.habit, w.temp_c);
+        u[8][3] *= rate.powf(0.84);
+        let fraction = (rate / 4.).sqrt().min(1.);
+        u[9] = [
+            light[0],
+            light[1],
+            light[2],
+            (rate / 4.).min(1.).sqrt().max(0.03),
+        ];
+        for (i, span) in CUBES.into_iter().enumerate() {
+            u[10 + i] = cam
+                .pos
+                .rem_euclid(DVec3::splat(span))
+                .as_vec3()
+                .extend(span as f32)
+                .to_array();
+        }
+        self.count.set(1 + (COUNT as f32 * fraction).ceil() as u32);
+        gpu.queue
+            .write_buffer(&self.params, 0, bytemuck::cast_slice(&u));
+    }
+}
+
+impl Pass for Draw {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: NAME,
+            kind: PassKind::Raster(RasterTargets {
+                color: &[ColorTarget {
+                    id: COLOR_HDR,
+                    clear: None,
+                }],
+                depth: None,
+            }),
+            reads: &[VIS_DEPTH],
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let n = self.count.get();
+        if n == 0 {
+            return;
+        }
+        if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
+            let depth =
+                ctx.resources
+                    .texture(VIS_DEPTH)
+                    .create_view(&wgpu::TextureViewDescriptor {
+                        aspect: wgpu::TextureAspect::DepthOnly,
+                        ..Default::default()
+                    });
+            let bg = ctx
+                .gpu
+                .device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(NAME),
+                    layout: &self.pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.params.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&depth),
+                        },
+                    ],
+                });
+            self.bind = Some((ctx.generation, bg));
+        }
+        let mut r = ctx.raster();
+        r.set_pipeline(&self.pipeline);
+        r.set_bind_group(0, &self.bind.as_ref().unwrap().1, &[]);
+        r.draw(0..4, 0..n);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reject_bad_forcing() {
+        for spec in ["-1,-6,0,0", "1,0,0", "1,0,NaN,1", "1,0,0,0,unknown"] {
+            assert!(parse(spec).is_err());
+        }
+    }
+    #[test]
+    fn wet_snow_settles_faster_and_extinguishes_less() {
+        let a = properties(Habit::Auto, -13.);
+        let b = properties(Habit::Auto, 1.);
+        assert!(a[1] < b[1] && a[3] > b[3]);
+    }
+}
