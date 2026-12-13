@@ -77,3 +77,11 @@ The static atlas updates in slices and leaves old storm shadows after a
 fast clearing. The column approximation loses local shadow structure.
 The deck follows the camera's event weight and direct density disables the
 static cache. Use the ordinary snapshot for static weather benchmarks.
+
+Grove-23 (summit) and 24 (forest) add the metre-scale window and stronger
+windward lift. For the locked 25 fps view, downsample to 480 by 270 luma
+and compare absolute frame differences in x 45 to 435, y 125 to 235.
+Average differences in the 4 to 8 s gust were 1.266 summit and 1.040
+forest versus 0.176 and 0.149 in the calm 0.5 to 1.5 s interval. The
+coarser trial scored 0.554 and 0.747 during the gust. These are motion
+checks on the encoded video. They cannot establish physical accuracy.
