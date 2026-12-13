@@ -91,17 +91,14 @@ bool materials_detail(int2 px, inout float3 n, out float3 albedo_ratio)
 [[vk::binding(25, 0)]] Texture2D<float4> snow_ground;    // snow_ice.ground (ADR 0038): r cover before canopy hiding
 [[vk::binding(21, 0)]] Texture2D<float4> terrain_normal; // terrain.normal: 0.5 + 0.5 x the normal surface_ldr was shaded with (ECEF), w 1
 
-// The normal terrain shaded `surface_ldr` with (terrain-0025), facing like `n_face` (the
-// depth-derivative normal, unit); `n_face` where terrain has none. Dividing terrain's
-// shade by a shade at the mesh face normal imprinted its level-32 triangles (2.3 mm,
-// about 100 px at 2 cm) as flat facets.
+// Use the terrain normal that shaded surface_ldr. The depth derivative can span
+// a foreground branch and the ground, flipping a valid normal as the camera jitters.
 float3 shading_normal(int2 px, float3 n_face)
 {
     float4 t = terrain_normal.Load(int3(px, 0));
     if (t.w < 0.5)
         return n_face;
-    float3 ns = normalize(t.xyz * 2.0 - 1.0);
-    return dot(ns, n_face) < 0.0 ? -ns : ns;
+    return normalize(t.xyz * 2.0 - 1.0);
 }
 
 [[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
