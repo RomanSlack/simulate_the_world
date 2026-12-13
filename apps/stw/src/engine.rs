@@ -1442,7 +1442,7 @@ impl Engine {
             sky_rest,
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
             inv_view_proj: vp.inverse().as_mat4().to_cols_array_2d(),
-            sun: v4(sun),
+            sun: sun.as_vec3().extend(std::env::var_os("STW_MINERAL_BRDF").is_some() as u32 as f32).to_array(),
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),

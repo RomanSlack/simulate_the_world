@@ -91,3 +91,12 @@ Every attempt is in `experiments.jsonl`.
   - (a) The near-black specks with TAA off are lighting-gi's one-ray contact shadow (light.sun_vis 0 on 91% of them; documented as noisy per frame, for TAA to accumulate). They are not grass coverage and not NaN. --no-sun-vis cuts them from 2,793 to 582 px.
   - (b) STW_GRASS_AA=1's wide blades are the v12 count prefilter's 1.5 px floor (area-preserving thinning), not a doubled floor. Leaves narrower than 1.5 px draw at 1.5 px: 1.7x to 17x their species width at 5 to 20 m.
   - Next: WMIN_PX 0.75 trial with flicker.sh before v12 can be the default. Details in the task.
+
+### Lake Blanche trial, 2026-12-12
+
+Proposed ADR 0044. RG8 carries water exclusion and a bank influence.
+The latter fades over 4 m of bank elevation and scales up between lake
+levels of 1600 and 2400 m. These are June trial assumptions. Blades and
+the nearby canopy use the same reduction of height and dry leaf share.
+The open-bank camera at 40.606146, -111.692602 shows the change between
+runs 07 and 11. Valley grass species still make poor alpine proxies.

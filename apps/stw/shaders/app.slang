@@ -222,6 +222,23 @@ float3 broken_face(float3 pos, float fp, float w, float slab, inout float3 nm)
 // occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
 // / pi, with the surrounding albedo taken as this pixel's (`rho`) and the occluders'
 // mean sun cosine from lighting.sun (sky_vis.w).
+// Dielectric GGX with correlated Smith masking. The bridge radiance
+// conversion already divides by pi. Replace the reflected fraction of
+// diffuse direct light before adding the directional lobe.
+float3 mineral_sun(float3 n, float3 eye, float rough, float3 diffuse)
+{
+    float nl = saturate(dot(n, rp.sun.xyz));
+    float nv = saturate(dot(n, eye));
+    if (nl * nv <= 0.0) return 0.0;
+    float3 h = normalize(eye + rp.sun.xyz);
+    float nh = saturate(dot(n, h));
+    float a2 = pow(clamp(rough, .35, 1.0), 4.0);
+    float q = 1.0 + (a2 - 1.0) * nh * nh;
+    float vis = .5 / max(.0001, nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2));
+    float F = .04 + .96 * pow(1.0 - saturate(dot(eye, h)), 5.0);
+    return nl * F * (a2 * vis / (q * q) - diffuse);
+}
+
 // The terrain bridge denominator must keep its original lighting. Only
 // replace incident sky in the final shading, after recovering reflectance.
 float3 slope_sky(float3 n, float3 up)
@@ -375,6 +392,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
     // own micro-relief (shaded in snow_ice.cover), so materials' soil albedo ratio and normal
     // and the rock material never apply to it; only light.sun_vis and sky_vis do (f_snow).
+    float bare = 1.0;
     float3 snow_c = float3(0.0, 0.0, 0.0);
     float3 f_snow = float3(1.0, 1.0, 1.0);
     if (rp.snow.x > 0.5)
@@ -391,6 +409,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float sa = sn.a * (1.0 - gb.r);
         c *= 1.0 - sa;
         c_rock *= 1.0 - sa;
+        bare = 1.0 - sa;
         ground *= 1.0 - sa;
         snow_c = sn.rgb * (1.0 - gb.r);
     }
@@ -407,6 +426,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 mat_n = float3(0.0, 0.0, 0.0);
     float3 mat_ratio;
     bool mat_on = materials_detail(px, mat_n, mat_ratio);
+    bool mineral = rp.sun.w > .5 && mat_on;
+    float rough = mineral ? mat_albedo.Load(int3(px, 0)).w : 1.0;
+    float3 spec = 0.0;
     if (mm.w >= 0.0 || mat_on)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
@@ -482,6 +504,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         float3 num = rp.sun_w.rgb * max(dot(nm, rp.sun.xyz), 0.0) * sunf * v + slope_sky(nm, up) * skf;
         f = ratio * num / max(den, 1e-6);
+        if (mineral)
+            spec = mineral_sun(nm, normalize(-p), rough, c * ratio / max(den, 1e-6)) * rp.sun_w.rgb * sunf * v
+                 * bare * (1.0 - saturate(grass_cov)) * (1.0 - saturate(gb.r));
         c = lerp(c, ground, talus);
         rock_m *= 1.0 - talus;
         f_snow = (rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0) * v + slope_sky(ns, up) * skf) / max(den, 1e-6);
@@ -520,7 +545,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         f = lerp(f, float3(1.0, 1.0, 1.0) * (1.0 - share * (1.0 - vb)), saturate(gb.r));
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
-    float3 outc = c * f + snow_out;
+    float3 outc = c * f + snow_out + spec;
     if (rp.trees.w > 0.5)
     {
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
@@ -541,6 +566,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {
+        float3 rock_spec = spec;
         float3 f_rock = f;
         if (rock_nm.w > 0.5)
         {
@@ -559,6 +585,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;
+            if (mineral)
+                rock_spec = mineral_sun(nr, normalize(-p), rough, c_rock / max(den, 1e-6)) * rp.sun_w.rgb * v * bare;
             f_rock = (rp.sun_w.rgb * max(dot(nr, rp.sun.xyz), 0.0) * v + slope_sky(nr, up) * skf) / max(den, 1e-6);
         }
         if (on_rock1)
@@ -567,10 +595,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // filling the pixel (the stand solved them for the whole pixel's albedo):
             // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
+            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
         }
         else
-            outc = rock_m * (c_rock * f_rock + snow_out) + (1.0 - rock_m) * outc;
+            outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
     }
     if (rp.substrate.w > 0.0)
     {

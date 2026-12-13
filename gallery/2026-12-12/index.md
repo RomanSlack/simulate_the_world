@@ -203,3 +203,65 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-55-west.mp4 | Live apps/stw, L40S. Angular fractures spanning multiple scales on exposed surfaces. 720p25 replay with two second lead. No timing claim.
 - olympus-55-ribs.mp4 | Live Olympus close approach on L40S. Same material field as the matched flight, fixed exposure. Angular fractures spanning multiple scales on exposed surfaces.
 - olympus-55-wall-motion.mp4 | Live wall comparison crop at 1:1 pixels, 25 fps, 16 to 28 seconds. Left 50, right 55. Test for angular relief and stability in motion.
+
+## Lake Blanche, experimental renderer
+
+- blanche/blanche-01-high.jpg | Live apps/stw, high. First Lake Blanche baseline, 2012-06-25 22 UTC. Missing forest, wrong shore and reflection. Debug shows water coverage.
+- blanche/blanche-01-shore.jpg | Live apps/stw, shore. First Lake Blanche baseline, 2012-06-25 22 UTC. Missing forest, wrong shore and reflection. Debug shows water coverage.
+- blanche/blanche-01-mirror.jpg | Live apps/stw, mirror. Initial Lake Blanche baseline, June afternoon. Debug shows water coverage.
+- blanche/blanche-01-debug.jpg | Live apps/stw, debug. Initial Lake Blanche baseline, June afternoon. Debug shows water coverage.
+- blanche/blanche-reference-01.jpg | Private Lake Blanche evaluation photos. Sources in blanche-sources.md. Compare summer views 1, 2 and 7 through 9. Snow views are seasonal controls only.
+- blanche/blanche-02-sky.jpg | Live apps/stw, Lake Blanche, no grass to inspect water. Sky control, calm and shore with scene reflections, wind at 2.5 east and 1 north.
+- blanche/blanche-02-calm.jpg | Live apps/stw, Lake Blanche reflection diagnostic, grass off to expose water. Calm, wind (2.5 east, 1 north m/s), north shore.
+- blanche/blanche-02-wind.jpg | Live apps/stw, Lake Blanche reflection diagnostic, grass off to expose water. Calm, wind (2.5 east, 1 north m/s), north shore.
+- blanche/blanche-02-shore.jpg | Live apps/stw, Lake Blanche reflection diagnostic with grass disabled.
+- blanche/blanche-03-breeze-frame.jpg | Live frame at five seconds, native tree placement restored, breeze at 1x.
+- blanche/blanche-03-breeze.mp4 | Live Lake Blanche reflection test. breeze, 720p50 at 1x time, still camera. Grass off to inspect surface, canopy pending.
+- blanche/blanche-03-calm.mp4 | Live Lake Blanche reflection test. calm, 720p50 at 1x time, still camera. Grass off to inspect surface, canopy pending.
+- blanche/blanche-04-mirror.jpg | Live apps/stw, Lake Blanche pilot with grass and river/lake root mask, default conifers and 1.4 east, 0.6 north wind.
+- blanche/blanche-04-shore.jpg | Live apps/stw, Lake Blanche pilot with grass and river/lake root mask, default conifers and 1.4 east, 0.6 north wind.
+- blanche/blanche-reference-02.jpg | Private evaluation photos of shore rock, shrubs, water movement and tree line. Sources in blanche-sources.md.
+- blanche/blanche-05-shore.jpg | Live apps/stw, shore. Live Lake Blanche with lidar canopy. Shore camera inside a grove, grass dominance still unresolved.
+- blanche/blanche-05-mirror.jpg | Live apps/stw, mirror. Live Lake Blanche with lidar canopy. Shore camera inside a grove, grass dominance still unresolved.
+- blanche/blanche-05-bank.jpg | Live Lake Blanche, measured canopy, excessive dry grass.
+- blanche/blanche-06-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, low moving reflection and shore test at 1x simulation time.
+- blanche/blanche-07-close.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-07-east.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-07-mid.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-07-west.jpg | Live view from open shoreline identified by lidar, grass enabled.
+- blanche/blanche-08-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Previous ridge view fallback for downward tilt, experimental.
+- Correction for blanche-08-shore.mp4 | August 25 lighting. Use 06 and later June controls for matching sun.
+- blanche/blanche-09-close.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09-east.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09-mid.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09-west.jpg | Live June lake bank height and moisture response trial.
+- blanche/blanche-09 series | FAILED. Missing grass canopy texture binding, all frames black. Superseded by 11.
+- blanche/blanche-11-mid.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-11-west.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-11-close.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-11-east.jpg | Live apps/stw, June alpine bank height and moisture, corrected canopy binding.
+- blanche/blanche-12-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, June 25, HDR ridge history and broadened edge sampling, shoreline vegetation trial.
+- blanche/blanche-13-close.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-13-east.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-13-mid.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-13-west.jpg | Live apps/stw, Measured 2 m tarn raster with 1867 wind fetch samples and 25 cm shore distance increments.
+- blanche/blanche-14-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Fine lake grid sampling and camera-relative coordinates, no changes to light yet.
+- blanche/blanche-15-base.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-raw.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-crowns.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-direct.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-sky.jpg | Live apps/stw, Lake Blanche lighting isolation, view name indicates variant.
+- blanche/blanche-15-side.jpg | Live apps/stw, Fixed camera lighting diagnostics. Side is 01 UTC, super is 4K.
+- blanche/blanche-15-super.jpg | Live apps/stw, Fixed camera lighting diagnostics. Side is 01 UTC, super is 4K.
+- blanche/blanche-16-base.jpg | Live apps/stw, Live tree sun map, 512 m footprint. Compare 15 at identical settings.
+- blanche/blanche-16-direct.jpg | Live apps/stw, Live tree sun map, 512 m footprint. Compare 15 at identical settings.
+- blanche/blanche-16-side.jpg | Live apps/stw, Live tree sun map. Compare 15 at identical settings.
+- blanche/blanche-18-base.jpg | Live apps/stw, Tree shadow test suppressing the extra camera coverage compensation in the sun view.
+- blanche/blanche-18-direct.jpg | Live apps/stw, Tree shadow test suppressing extra camera coverage compensation in sun view.
+- blanche/blanche-18-side.jpg | Live apps/stw, Shadow variant with camera-only spray coverage boost.
+- blanche/blanche-18-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Live tree geometry casting onto the bank, reflected in the lake. Shadow density under review.
+- blanche/blanche-19-base.jpg | Live apps/stw, Directional sky on slopes using the atmosphere SH9 radiance.
+- blanche/blanche-19-side.jpg | Live apps/stw, Directional sky on slopes using the atmosphere SH9 radiance.
+- blanche/blanche-20-base.jpg | Live apps/stw, Directional sky plus GGX direct response from material roughness.
+- blanche/blanche-20-side.jpg | Live apps/stw, Directional sky plus GGX direct response from material roughness.
+- blanche/blanche-21-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, June 25, combined tree shadow, directional sky and material roughness study. Opt-in live renderer.

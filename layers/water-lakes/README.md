@@ -285,3 +285,26 @@ Crate `stw-water-lakes` (`layers/water-lakes`). Region build `water-build` (CPU,
 The Olympus orbit advances 16 h 15 min in 24 seconds. Each of 162 six-minute crossings used to integrate the spectrum twice per body, on top of doing so every frame for the closest body. Fetch-map geometry and wave selection need only the east and north components rounded to the GPU table's f32 precision. The table still evaluates the exact slope factor from f64 wind. Wave field construction does that work on the existing worker. At the crossings CPU part 3 (which includes lakes) fell from 6.350 to 3.070 ms median on L40S, and from 0.571 to 0.018 ms between crossings. Whole-flight 1080p100 frame p99 fell from 11.759 to 9.386 ms, GPU p99 rose from 8.313 to 8.332 ms. These are diagnostics with median busy clock 94% of maximum. The reference desktop was not tested.
 
 The Twin Peaks cirque tarn has zero fetch in the measured grid. At 2.7 m/s and the existing fetch floors, fitting the 10 m wave shape to the 1 m variance target returned du = -1 and dc = -1.416. Negative energy led to NaN amplitudes. Even removing all high-frequency energy left long waves at 0.0147 resolved variance for 0.0091 total. When the fit is infeasible, bound both angular weights and reduce energy just enough for both slope components to fit. This preserves peak frequency at the cost of significant wave height. The measured 1 to 50 km cases retain their original solution.
+
+### Lake Blanche focused climb, 2026-12-12
+
+The local study uses `bench/paths/blanche-shore.path.toml`. Build a separate
+June region with `water-build --month 6 --tarn-source "$STW_DATA/derived/water-lakes/v1" --body 3 --out "$STW_DATA/derived/water-lakes/blanche-v1"`.
+Set STW_WATER_LAKES to that output root. The centroid must be inside the
+flattened water. This study region replaces the regional map for the run.
+It does not yet page alongside the regional product.
+
+| June body 3 | Regional | Local |
+|---|---:|---:|
+| North to south cell spacing (m) | 92.66 | 2 |
+| Wet half-resolution wind samples | 1 | 1867 |
+| GPU shore distance increment (m) | 50 | 0.25 |
+| Wind fetch at E 1.4 N 0.6 (m) | 140 | 76 |
+
+The 7481 wet cells represent a connected surface. Depth still uses the
+assumed 0.15 bed slope. STW_LAKES_SCENE=1 enables the HDR scene reflection
+trial. A recent higher view supplies distant radiance when tilting down.
+It cannot recover unseen scenery, and previously visible objects can persist.
+In 720p50 frames at 10 through 14 seconds, rows 295..459, outer 74 pixels
+each side, fraction with B above G+6 and R+30 fell from 71.9/71.5 percent
+to 6.6/0 percent in run 12. This measures a specific blue edge artifact.

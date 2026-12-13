@@ -89,3 +89,21 @@ export STW_CANOPY_TILES=/tmp/oly-canopy13 STW_STAND_CROWNS=0
 Use a fresh directory after a recipe change. For the live west replay use `--path olympus-west`. For the separate near diagnostic use `--path layers/trees-broadleaf/tools/canopy.path.toml`. Both use the same trees. One mesh per occupied 200 m patch tracks the outer returns at 2 m spacing. Four horizon angles per vertex approximate sunlight. At 410 to 220 m individual crowns come in, at 360 to 190 m the mesh goes away. Maxima are observations. Species, widths and neighbouring extinction are estimates. Area per observed peak includes unresolved neighbours. Radius estimates for 6 to 10 m peaks ranged from 2.6 to 3.1 m across three tiles.
 
 355 patches, 124950 peaks, 120.9 MB including archetypes. This is resident, no streaming. June with 21 UTC weather and cloud settings vbase=0.25,diffk=0.28. At 1080p on the L40S, earlier c93e2450 west pass with statistical crowns still enabled, 550 frames, frame p99 11.648 ms, GPU p99 8.100 ms, tree pass p99 0.194 ms. Below target FPS. No 4070 result. Near ground lacks full tree shadows. Keeping the surface down to 9 m created sheets between trunks and was rejected.
+
+### Outputs under proposed ADR 0045, 2026-12-12
+
+STW_TREE_SUN=1 adds trees_broadleaf.sun_depth, 2048 square D32 reversed
+depth covering 512 m. Use sun_projection for its camera-relative matrix.
+The app applies the shadow to direct illumination of resolved receivers.
+The explicit tree and ground paths participate. Separate stand and shrub
+radiance and the lake bottom still need direct visibility integration.
+The map reuses the camera LOD. Offscreen stems within 380 m can cast.
+Run 17 on a dedicated L40S GPU lock, 1920x1080, 1098 GPU records per arm,
+had whole-frame p99 7.235 ms off, 7.674 ms on, and shadow pass p99 0.156 ms.
+Clocks were power limited, P0 median 2325 and 2310 MHz, maximum 2520.
+Run 18 removes doubled spray coverage for the light pass. Retest timing
+after that change. No reference desktop score or merge gate claimed.
+
+Combined run 22 including the two trial surface light changes measured
+7.998 ms GPU p99 on this path. Peak 37.340 ms, 1098 records, P0 median
+2325 of 2520 MHz. The 512 m study cannot establish the whole Dive budget.
