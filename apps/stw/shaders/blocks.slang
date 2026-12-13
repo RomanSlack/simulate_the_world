@@ -36,7 +36,19 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     q.x *= 1.0 + 0.82 * tilt.x * q.y;
     q.y += 0.83 * tilt.y * q.x;
     float h = ring == 0u ? -1.5 : (ring == 1u ? 0.08 + 0.29 * frac(b.z.w + float(k) * b.y.w) : 0.71);
-    q *= ring == 2u ? 0.42 + 0.47 * b.p.w : 1.0;
+    // Unequal setbacks and a raised break across the crown avoid a single
+    // flat cap, without subdividing the hidden underside.
+    if (ring == 2u)
+    {
+        float chip = frac(b.x.w + float(k) * b.z.w);
+        q *= .32 + .37 * b.p.w + .19 * chip;
+        h += .25 * (chip - .5);
+    }
+    if (ring == 3u)
+    {
+        q = .31 * tilt;
+        h = .76 + .29 * b.rho.w;
+    }
     h += 0.86 * dot(q, tilt);
     q += h * 0.54 * tilt.yx;
     float3 local = b.x.xyz * q.x + b.y.xyz * q.y + b.z.xyz * h;
@@ -48,7 +60,7 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     return o;
 }
 
-struct BlockPixel { float4 color : SV_Target0; float4 normal : SV_Target1; };
+struct BlockPixel { float4 color : SV_Target0; float4 normal : SV_Target1; float4 stone : SV_Target2; };
 
 // Smooth lattice variation in metres, stable on the individual stone.
 float mineral(float3 p, float footprint)
@@ -83,10 +95,25 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     float roughness = 0.74 + 0.12 * stain;
     float3 rho = i.rho.rgb * (0.82 + 0.28 * i.rho.w + 0.21 * stain + 0.16 * grain);
     float3 perturb = float3(stain, grain, -stain) * (0.17 * roughness);
-    n = normalize(n + perturb - dot(perturb, n) * n);
+    if (bf.up.w < 1.5)
+        n = normalize(n + perturb - dot(perturb, n) * n);
+    else
+    {
+        // Share the wall's angular fracture field. Mineral boundaries
+        // weather at different rates, exposing narrow seams in the matrix.
+        float4 bed = chip_plane(p * 3.7) * (1.0 - smoothstep(.05, .13, fp));
+        float width = .045 + 3.7 * fp;
+        float seam = (1.0 - smoothstep(.0, width, abs(bed.w + .08 * grain))) * (.045 / width) * (1.0 - smoothstep(.05, .13, fp));
+        float iron = smoothstep(.24, .56, stain + .32 * grain + .14 * bed.w);
+        float3 chips = broken_face(p, fp, .84, .52, n);
+        rho *= lerp(float3(.99, 1.04, 1.09), float3(1.38, .72, .42), iron)
+             * chips * (1.0 - .68 * seam + .12 * bed.w);
+        roughness = clamp(.62 + .16 * iron - .22 * (chips.g - 1.0) + .12 * smoothstep(.001, .022, fp), .41, .93);
+    }
     float3 light = bf.sun.w * float3(1.0, 0.96, 0.90) * max(dot(n, bf.sun.xyz), 0.0)
         + bf.sky.rgb * (0.6 + 0.4 * dot(n, up));
     BlockPixel o;
+    o.stone = float4(saturate(rho), bf.up.w > .5 ? roughness : 0.0);
     o.color = float4(rho * light, 1.0);
     o.normal = float4(n * 0.5 + 0.5, 1.0);
     return o;

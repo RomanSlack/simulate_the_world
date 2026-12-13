@@ -273,3 +273,47 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-24-olympus-agx.jpg | Live apps/stw, Neutral AgX with experimental shared lighting. Compare 23 wide and 20 base.
 - blanche/blanche-25-olympus-balanced.jpg | Live apps/stw, Balanced AgX trial with shared slope light, tree shadows and roughness.
 - blanche/blanche-25-lake-balanced.jpg | Live apps/stw, Balanced AgX trial with shared slope light, tree shadows and roughness.
+- blanche/blanche-26-lake.jpg | Live apps/stw, Control for terrain geometry at fixed light and balanced exposure.
+- blanche/blanche-26-ribs.jpg | Live apps/stw, Control for terrain geometry at fixed light and balanced exposure.
+- blanche/blanche-27-lake.jpg | Live apps/stw, Live mesh trial, thicker grouped fractures on Olympus and new clasts on the north bank.
+- blanche/blanche-27-ribs.jpg | Live apps/stw, Live mesh trial, thicker grouped fractures on Olympus and new clasts on the north bank.
+- blanche/blanche-27-lake.jpg | Rejected. Hydroflattened lake mistaken for shallow bed, stones across open water.
+- blanche/blanche-28-lake.jpg | Live apps/stw, Dry-root shoreline trial, mineral variation and moderated ridge projection.
+- blanche/blanche-28-ribs.jpg | Live apps/stw, Dry-root shoreline trial, mineral variation and moderated ridge projection.
+- blanche/blanche-29-lake.jpg | Live apps/stw, Direct sunlight occlusion from the closed stone meshes, same cameras as 28.
+- blanche/blanche-29-ribs.jpg | Live apps/stw, Direct sunlight occlusion from the closed stone meshes, same cameras as 28.
+- blanche/blanche-30-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, First moving north-bank cobble trial, shadow and stability check.
+- blanche/blanche-31-close.jpg | Live apps/stw, Same bank with isolated stone reflectance and normals, control uses the terrain resolve.
+- blanche/blanche-31-control.jpg | Live apps/stw, Same bank with isolated stone reflectance and normals, control uses the terrain resolve.
+- blanche/blanche-31-lake.jpg | Live apps/stw, Same bank with isolated stone reflectance and normals, control uses the terrain resolve.
+- blanche/blanche-32-diffuse.jpg | Live apps/stw, Fixed bank comparison of mineral variation, surface relief, and relief without GGX.
+- blanche/blanche-32-mineral.jpg | Live apps/stw, Fixed bank comparison of mineral variation, surface relief, and relief without GGX.
+- blanche/blanche-32-relief.jpg | Live apps/stw, Fixed bank comparison of mineral variation, surface relief, and relief without GGX.
+- blanche/blanche-33-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, mineral and surface slope test, angular edges still visible.
+- blanche/blanche-34-ribs.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-34-lake.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-34-sun.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-34-sky.jpg | Live apps/stw, Rock response across sites. Diagnostic sun and sky visibility, low is late evening.
+- blanche/blanche-34-low.jpg | Live apps/stw, Rock study in both locations, sun and sky are diagnostic visibility, low is late sunlight.
+- blanche/blanche-36-raw.jpg | Live apps/stw, Crown geometry, raw disables TAA, revision includes TAA, low changes sun only.
+- blanche/blanche-36-revision.jpg | Live apps/stw, Crown geometry, raw disables TAA, revision includes TAA, low changes sun only.
+- blanche/blanche-36-low.jpg | Live apps/stw, Crown geometry, raw disables TAA, revision includes TAA, low changes sun only.
+- blanche/blanche-37-revision.jpg | Live apps/stw, Shared cliff fracture field on stones, at two sun angles and native 1080p.
+- blanche/blanche-37-low.jpg | Live apps/stw, Shared cliff fracture field on stones, at two sun angles and native 1080p.
+- blanche/blanche-37-near.jpg | Live apps/stw, Shared cliff fracture field on stones, at two sun angles and native 1080p.
+- blanche/blanche-38-revision.jpg | Live apps/stw, Milder mineral variation with bare ground control, granular soil and late sun.
+- blanche/blanche-38-soil.jpg | Live apps/stw, Milder mineral variation with bare ground control, granular soil and late sun.
+- blanche/blanche-38-low.jpg | Live apps/stw, Milder mineral variation with bare ground control, granular soil and late sun.
+- blanche/blanche-39-bounceoff.jpg | Live apps/stw, Isolate indirect illumination at 22 and 17 UTC. Compare bounceoff to 38 soil.
+- blanche/blanche-39-morning.jpg | Live apps/stw, Isolate indirect illumination at 22 and 17 UTC. Compare bounceoff to 38 soil.
+- blanche/blanche-39-morningoff.jpg | Live apps/stw, Isolate indirect illumination at 22 and 17 UTC. Compare bounceoff to 38 soil.
+- blanche/blanche-40-morning.jpg | Live apps/stw, Close ground keeps material under broad grass mask. Share is grass coverage diagnostic.
+- blanche/blanche-40-soil.jpg | Live apps/stw, Close ground keeps material under broad grass mask. Share is grass coverage diagnostic.
+- blanche/blanche-40-share.jpg | Live apps/stw, Close ground keeps material under broad grass mask. Share is grass coverage diagnostic.
+- blanche/blanche-41-clean.jpg | Live apps/stw, Clean tests no micro. Gaps tests existing ground relief only at two sun angles.
+- blanche/blanche-41-gaps.jpg | Live apps/stw, Clean tests no micro. Gaps tests existing ground relief only at two sun angles.
+- blanche/blanche-41-gaps17.jpg | Live apps/stw, Clean tests no micro. Gaps tests existing ground relief only at two sun angles.
+- blanche/blanche-42-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, Run 40 morning in motion at 17 UTC with grain between blades and rock shadows.
+- blanche/blanche-43-close.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
+- blanche/blanche-43-crowns.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.
+- blanche/blanche-43-vista.jpg | Live apps/stw, Native 1080p morning close and wide, with stand crown comparison.

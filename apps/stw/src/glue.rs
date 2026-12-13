@@ -156,6 +156,8 @@ pub struct ResolveParams {
     /// Direct sun at heights 0, step, 2 step, ... above the ground over the sun at the
     /// ground (rgb ratio per channel; `stw_atmosphere::sun_by_height`).
     pub sun_h: [[f32; 4]; SUN_H_N],
+    pub block_local: [f32; 4],
+    pub block_sun: [[f32; 4]; 4],
     pub tree_sun: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
@@ -280,6 +282,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     if materials {
         v.extend([stw_materials::ALBEDO, stw_materials::NORMAL]);
     }
+    if crate::blocks::enabled() { v.extend([crate::blocks::SUN_DEPTH, crate::blocks::STONE]); }
     if trees {
         v.push(stw_trees_broadleaf::SURFACE);
         if std::env::var_os("STW_TREE_SUN").is_some() {
@@ -376,6 +379,12 @@ impl Pass for SurfaceResolve {
                     wgpu::BindGroupEntry { binding: 24, resource: wgpu::BindingResource::TextureView(rn) },
                     wgpu::BindGroupEntry { binding: 26, resource: wgpu::BindingResource::TextureView(sh) },
                     wgpu::BindGroupEntry { binding: 27, resource: wgpu::BindingResource::TextureView(&self.substrate) },
+                    wgpu::BindGroupEntry { binding: 33, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&crate::blocks::STONE) { r.view(crate::blocks::STONE) } else { tr }
+                    ) },
+                    wgpu::BindGroupEntry { binding: 32, resource: wgpu::BindingResource::TextureView(
+                        if self.reads.contains(&crate::blocks::SUN_DEPTH) { r.view(crate::blocks::SUN_DEPTH) } else { &dv }
+                    ) },
                     wgpu::BindGroupEntry { binding: 29, resource: wgpu::BindingResource::TextureView(
                         if self.reads.contains(&stw_trees_broadleaf::pass::SUN_DEPTH) { r.view(stw_trees_broadleaf::pass::SUN_DEPTH) } else { &dv }
                     ) },

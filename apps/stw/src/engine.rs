@@ -749,7 +749,7 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
-        let blocks = std::env::var_os("STW_OLYMPUS_BLOCKS").map(|_| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain));
+        let blocks = crate::blocks::enabled().then(|| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain));
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -1454,6 +1454,9 @@ impl Engine {
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),
             sun_h_info: [glue::SUN_H_STEP_M as f32, ns.height_m as f32, self.sun_height as u32 as f32, cam.pos.length() as f32],
+            block_local: self.blocks.as_ref().map_or([0.0; 4], |b| (cam.pos - b.origin).as_vec3()
+                .extend(std::env::var("STW_GROUND_GRAIN").map_or(0.0, |s| if s == "0" { 1.0 } else { 2.0 })).to_array()),
+            block_sun: self.blocks.as_ref().map_or([[0.0; 4]; 4], |b| b.projection(cam.pos, sun).to_cols_array_2d()),
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };

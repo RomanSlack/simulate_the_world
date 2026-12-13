@@ -1,5 +1,5 @@
-//! Bounded Olympus study. Closed joint blocks inserted before the terrain depth copy.
-use glam::{DVec3, Mat4};
+//! Bounded ridge and shoreline studies. Closed joint blocks inserted before the terrain depth copy.
+use glam::{DMat4, DVec3, DVec4, Mat4};
 use stw_planet_shape::{finest_to_normal, geodetic_from_normal, geodetic_to_ecef, normal_from_geodetic, normal_to_key};
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets};
 use stw_terrain::{
@@ -8,8 +8,10 @@ use stw_terrain::{
 };
 use wgpu::util::DeviceExt;
 
-const LAT: f64 = 40.6576;
-const LON: f64 = -111.773;
+// Site coordinates select a finite working set. Individual stones are
+// addressed by the planet lattice, independently of the camera.
+const OLYMPUS: (f64, f64, f64) = (40.6576, -111.773, 2600.0);
+const BLANCHE: (f64, f64, f64) = (40.606146, -111.692602, 2684.607861328125);
 
 fn hash(mut x: u32) -> u32 {
     x ^= x >> 16;
@@ -19,10 +21,14 @@ fn hash(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
-fn instances(terrain: &Terrain, origin: DVec3) -> Vec<[[f32; 4]; 5]> {
+fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool) -> Vec<[[f32; 4]; 5]> {
     let mut rocks = Vec::new();
-    let center = normal_from_geodetic(LAT.to_radians(), LON.to_radians());
-    for (level, half, diameter) in [(20, 102, 9.0), (21, 105, 4.2), (22, 120, 2.0)] {
+    let scales: &[(u8, u32, f64)] = if bank {
+        &[(23, 112, 1.05), (24, 104, 0.48), (25, 90, 0.22), (26, 84, 0.10)]
+    } else {
+        &[(20, 102, 9.0), (21, 105, 4.2), (22, 120, 2.0)]
+    };
+    for &(level, half, diameter) in scales {
         let (key, _) = normal_to_key(center, level);
         let step = 1u64 << (32 - level);
         for i in key.i - half..key.i + half {
@@ -36,25 +42,46 @@ fn instances(terrain: &Terrain, origin: DVec3) -> Vec<[[f32; 4]; 5]> {
                 let y = j as u64 * step + hash(seed ^ 2) as u64 % step;
                 let up = finest_to_normal(key.face, x, y);
                 let (lat, lon) = geodetic_from_normal(up);
-                let (h, n) = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, 23);
+                let (h, n) = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, level.max(23));
                 let p = geodetic_to_ecef(lat, lon, h) - origin;
                 let steep = ((0.80 - n.dot(up)) * 4.2).clamp(0.0, 1.0);
                 let rim = (i.abs_diff(key.i).max(j.abs_diff(key.j))) as f64 / half as f64;
-                let radius = diameter * (0.42 + 0.39 * u(3)) * steep * ((1.0 - rim) * 5.0).min(1.0);
-                let strike = up.cross(n).normalize_or_zero();
+                // Share the fracture direction over a parent patch. A broad
+                // release plane keeps adjacent ribs from spinning separately.
+                let parent = hash(hash((x >> 13) as u32) ^ hash((y >> 13) as u32).rotate_left(13));
+                let joint = parent as f64 / 4294967296.0;
+                let (weight, angle, thickness) = if bank {
+                    // Hydroflattened lidar is the surface of open water. Use the
+                    // source scale before micro-relief to select dry roots.
+                    let dh = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, 23).0 - BLANCHE.2;
+                    let apron = (1.0 - dh.max(0.0) / 4.0).clamp(0.0, 1.0) * (dh / 0.10).clamp(0.0, 1.0);
+                    (apron, std::f64::consts::PI * u(4), 0.35 + 0.54 * u(9))
+                } else {
+                    (steep * (0.8 + 0.50 * joint), 0.60 * (joint - 0.5) + 0.19 * (u(4) - 0.5), 0.41 + 0.43 * u(9))
+                };
+                let radius = diameter * (0.42 + 0.39 * u(3)) * weight * ((1.0 - rim) * 5.0).min(1.0);
+                if radius <= 0.0 { continue; }
+                let strike = if bank { DVec3::Z.cross(n) } else { up.cross(n) }.normalize_or_zero();
                 let dip = n.cross(strike);
-                let (s, c) = (0.62 * (u(4) - 0.5)).sin_cos();
+                let (s, c) = angle.sin_cos();
                 let axis = |v: DVec3, w: f64| v.as_vec3().extend(w as f32).to_array();
-                let rgb = terrain
+                let mut rgb = terrain
                     .albedo
                     .as_ref()
                     .and_then(|a| a.at_normal(up, 20))
                     .map_or([0.14, 0.12, 0.1], |a| a.0);
+                if bank {
+                    // Vary grain brightness and oxidation across adjacent clasts.
+                    let iron = (u(12) - 0.5) as f32;
+                    let value = (0.5 + 0.83 * u(13)) as f32;
+                    let mean = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
+                    rgb = [mean * value * (1.12 + iron * 0.44), mean * value, mean * value * (0.88 - iron * 0.32)];
+                }
                 rocks.push([
                     axis(p, u(5)),
                     axis((strike * c + dip * s) * radius * (0.29 + 0.31 * u(6)), u(7)),
                     axis((dip * c - strike * s) * radius, u(8)),
-                    axis(n * radius * (0.32 + 0.36 * u(9)), u(10)),
+                    axis(n * radius * thickness, u(10)),
                     [rgb[0], rgb[1], rgb[2], u(11) as f32],
                 ]);
             }
@@ -64,7 +91,7 @@ fn instances(terrain: &Terrain, origin: DVec3) -> Vec<[[f32; 4]; 5]> {
 }
 
 // Three octagonal rings, with a chipped shoulder between the body and cap.
-const INDEX_COUNT: u32 = 44 * 3;
+const INDEX_COUNT: u32 = 46 * 3;
 fn indices() -> Vec<u16> {
     let mut ix = Vec::new();
     for base in [0, 8] {
@@ -75,19 +102,33 @@ fn indices() -> Vec<u16> {
         }
     }
     for k in 1..7 {
-        ix.extend([0, k + 1, k, 16, 16 + k, 17 + k]);
+        ix.extend([0, k + 1, k]);
+    }
+    for k in 0..8 {
+        ix.extend([16 + k, 16 + (k + 1) % 8, 24]);
     }
     ix
 }
 
+pub const STONE: stw_render_core::ResourceId = stw_render_core::ResourceId::Shared("app.stone_material");
+const STONE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub const SUN_DEPTH: stw_render_core::ResourceId = stw_render_core::ResourceId::Shared("app.joint_depth");
+
+pub fn enabled() -> bool {
+    std::env::var_os("STW_OLYMPUS_BLOCKS").is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some()
+}
+
 pub struct Blocks {
-    origin: DVec3,
+    light_frame: wgpu::Buffer,
+    span: f64,
+    pub origin: DVec3,
     frame: wgpu::Buffer,
     radius: f64,
     extents: Vec<f32>,
 }
 
 struct BlockPass {
+    shadow: bool,
     pipeline: wgpu::RenderPipeline,
     bind: wgpu::BindGroup,
     index: wgpu::Buffer,
@@ -97,15 +138,18 @@ struct BlockPass {
 impl Blocks {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, m: &wgpu::ShaderModule, terrain: &Terrain) -> Self {
         let d = &gpu.device;
-        let origin = geodetic_to_ecef(LAT.to_radians(), LON.to_radians(), 2600.0);
-        let mut data = instances(terrain, origin);
+        let bank = std::env::var_os("STW_BANK_BLOCKS").is_some();
+        let (lat, lon, h) = if bank { BLANCHE } else { OLYMPUS };
+        let center = normal_from_geodetic(lat.to_radians(), lon.to_radians());
+        let origin = geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
+        let mut data = instances(terrain, origin, center, bank);
         // Compact the draw list only. The persistent candidates keep their original seeds.
         let length = |a: [f32; 4]| glam::Vec3::new(a[0], a[1], a[2]).length();
         data.retain(|b| length(b[2]) > 0.0);
         data.sort_by(|a, b| length(b[2]).total_cmp(&length(a[2])));
         let extents = data.iter().map(|b| length(b[2])).collect();
         let radius = data.iter().map(|b| length(b[0])).fold(0.0, f32::max) as f64;
-        eprintln!("Olympus nondegenerate blocks {}", data.len());
+        eprintln!("Study nondegenerate blocks {}", data.len());
         let buffer = |label, contents: &[u8], usage| {
             d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -114,7 +158,7 @@ impl Blocks {
             })
         };
         let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE);
-        let frame = buffer(
+        let frame_buffer = || buffer(
             "joint frame",
             &[0; 160],
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::INDIRECT,
@@ -127,54 +171,80 @@ impl Blocks {
                 write_mask: wgpu::ColorWrites::ALL,
             })
         };
-        let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("app.blocks"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: m,
-                entry_point: Some("vs_block"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: m,
-                entry_point: Some("fs_block"),
-                compilation_options: Default::default(),
-                targets: &[target(COLOR_FORMAT), target(NORMAL_FORMAT)],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("joint blocks"),
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 30,
-                    resource: frame.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 31,
-                    resource: rocks.as_entire_binding(),
-                },
-            ],
-        });
-        graph.add_pass(Box::new(BlockPass {
-            pipeline,
-            bind,
-            index,
-            frame: frame.clone(),
+        let size = graph.resources().texture(COLOR).size();
+        graph.import_texture(STONE, crate::glue::texture(gpu, STONE.name(), size.width, size.height, STONE_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING));
+        let frame = frame_buffer();
+        let light_frame = frame_buffer();
+        graph.import_texture(SUN_DEPTH, d.create_texture(&wgpu::TextureDescriptor {
+            label: Some(SUN_DEPTH.name()),
+            size: wgpu::Extent3d { width: 2048, height: 2048, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[], texture_binding_view_dimension: None,
         }));
-        Self { origin, frame, radius, extents }
+        for (shadow, frame) in [(false, &frame), (true, &light_frame)] {
+            let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("app.blocks"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: m,
+                    entry_point: Some("vs_block"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: (!shadow).then_some(wgpu::FragmentState {
+                    module: m,
+                    entry_point: Some("fs_block"),
+                    compilation_options: Default::default(),
+                    targets: &[target(COLOR_FORMAT), target(NORMAL_FORMAT), target(STONE_FORMAT)],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("joint blocks"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 30,
+                        resource: frame.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 31,
+                        resource: rocks.as_entire_binding(),
+                    },
+                ],
+            });
+            graph.add_pass(Box::new(BlockPass {
+                pipeline,
+                bind,
+                shadow,
+                index: index.clone(),
+                frame: frame.clone(),
+            }));
+        }
+        Self { origin, frame, radius, extents, light_frame, span: if bank { 56.0 } else { 500.0 } }
+    }
+
+    // The study volume is fixed in ECEF. Only the translation depends
+    // on the camera. One shadow texel spans 2.7 cm at the shoreline.
+    pub fn projection(&self, eye: DVec3, sun: DVec3) -> Mat4 {
+        let axis = if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y };
+        let x = sun.cross(axis).normalize();
+        let row = |v: DVec3| v.extend(v.dot(eye - self.origin));
+        DMat4::from_cols(row(x * (2.0 / self.span)), row(sun.cross(x) * (2.0 / self.span)),
+            row(sun / (2.0 * self.span)) + DVec4::W * 0.5, DVec4::W).transpose().as_mat4()
     }
 
     pub fn update(&self, gpu: &GpuContext, vp: Mat4, eye: DVec3, look: &Look, px_angle: f64) {
@@ -187,24 +257,30 @@ impl Blocks {
         data[4] = (self.origin - eye).as_vec3().extend(cutoff).to_array();
         data[5] = look.sun.as_vec3().extend(look.sun_intensity).to_array();
         data[6] = glam::Vec3::from(look.sky).extend(look.ambient).to_array();
-        data[7] = self.origin.normalize().as_vec3().extend(0.0).to_array();
+        let mode = std::env::var("STW_STONE_MATERIAL").ok().and_then(|x| x.parse::<u8>().ok()).unwrap_or(0);
+        data[7] = self.origin.normalize().as_vec3().extend(mode as f32).to_array();
         // DrawIndexedIndirectArgs at byte 128. Base vertex and first instance are zero.
         data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count), 0.0, 0.0];
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
+        data[..4].copy_from_slice(&self.projection(eye, look.sun).to_cols_array_2d());
+        gpu.queue.write_buffer(&self.light_frame, 0, bytemuck::cast_slice(&data));
     }
 }
 
 impl Pass for BlockPass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: "app.blocks",
-            kind: PassKind::Raster(RasterTargets {
+            name: if self.shadow { "app.blocks_sun" } else { "app.blocks" },
+            kind: PassKind::Raster(if self.shadow {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: Some(0.0) }) }
+            } else { RasterTargets {
                 color: &[
                     ColorTarget { id: COLOR, clear: None },
                     ColorTarget { id: NORMAL, clear: None },
+                    ColorTarget { id: STONE, clear: Some(wgpu::Color::TRANSPARENT) },
                 ],
                 depth: Some(DepthTarget { id: DEPTH, clear: None }),
-            }),
+            } }),
             reads: &[],
             writes: &[],
             max_dispatches: 1,
@@ -233,7 +309,7 @@ mod tests {
             for i in 0..3 {
                 let a = tri[i];
                 let b = tri[(i + 1) % 3];
-                assert!(a < 24 && a != b);
+                assert!(a < 25 && a != b);
                 assert!(edges.insert((a, b), ()).is_none());
             }
         }

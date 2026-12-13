@@ -35,6 +35,8 @@ struct ResolveParams
     float4 rock_rgb[9];     // per lithology id: rock albedo end member (linear rgb), w 1 where measured
     float4 sun_h_info;      // atmosphere-0017: x step (m), y camera height above the atmosphere's ground (m), z 1 on, w |camera| (m)
     float4 sun_h[16];       // rgb: direct sun at heights 0, step, ... over the sun at the ground
+    float4 block_local;
+    float4x4 block_sun;
     float4x4 tree_sun;
     float4 sky_lobe[9];
     float4 sky_rest;
@@ -106,10 +108,13 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(28, 0)]] SamplerState substrate_sampler;
 [[vk::binding(29, 0)]] Texture2D<float> tree_depth;
 
-float tree_visibility(float3 p)
+[[vk::binding(33, 0)]] Texture2D<float4> stone_material;
+[[vk::binding(32, 0)]] Texture2D<float> block_depth;
+
+float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map)
 {
-    if (rp.tree_sun[3][3] == 0.0) return 1.0;
-    float3 q = mul(rp.tree_sun, float4(p, 1.0)).xyz;
+    if (projection[3][3] == 0.0) return 1.0;
+    float3 q = mul(projection, float4(p, 1.0)).xyz;
     float edge = max(abs(q.x), abs(q.y));
     if (edge >= .998 || q.z <= 0.0 || q.z >= 1.0) return 1.0;
     float2 uv = (q.xy * float2(.5, -.5) + .5) * 2048.0 - .5;
@@ -119,7 +124,7 @@ float tree_visibility(float3 p)
     [unroll] for (int y = 0; y <= 1; ++y)
     [unroll] for (int x = 0; x <= 1; ++x)
     {
-        float z = tree_depth.Load(int3(base + int2(x,y), 0));
+        float z = map.Load(int3(base + int2(x,y), 0));
         shadow += (x == 0 ? 1.0 - t.x : t.x) * (y == 0 ? 1.0 - t.y : t.y)
                 * smoothstep(.00035, .0009, z - q.z);
     }
@@ -282,7 +287,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
-    float sunlight = saturate(sun_vis.Load(int3(px, 0))) * tree_visibility(p);
+    float sunlight = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.tree_sun, tree_depth)
+                    * direct_visibility(p, rp.block_sun, block_depth);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -298,7 +304,29 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // Stone has its own reflectance and oriented facets. Skip the remote
+    // terrain unmix and broad grass canopy on top of explicit stone.
+    if (rp.block_sun[3][3] != 0.0 && gb.r == 0.0 && rp.scale.w < 1.5)
+    {
+        float4 stone = stone_material.Load(int3(px, 0));
+        if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
+        {
+            float3 ns = normalize(terrain_normal.Load(int3(px, 0)).xyz * 2.0 - 1.0);
+            if (dot(ns,p) > 0.0) ns = -ns;
+            float3 up = normalize(rp.camera.xyz + p);
+            float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
+            if (rp.sun.w > .5)
+                direct += mineral_sun(ns, normalize(-p), stone.w, stone.rgb);
+            float3 sky = slope_sky(ns, up) * sky_term_factor(px, dot(ns,up), stone.rgb);
+            float vis = rp.scale.w > .5 ? sunlight : 1.0;
+            return float4((direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky) * rp.scale.rgb, 1.0);
+        }
+    }
     float grass_cov = gb.a;
+    // Grass alpha includes the soil between clumps. At close range the
+    // blades have their own coverage in gb.r, so retain detail in the gaps.
+    if (rp.block_local.w > .5 && rp.snow.x < .5)
+        grass_cov *= smoothstep(6.0, 16.0, length(p));
     float3 c = surface_ldr.Load(int3(px, 0)).rgb;
     // geology-0001 (ADR 0025): terrain's 38 m albedo is a mix of bare rock (cell fraction f, at
     // the lithology's end member) and the rest; geology.rock says which pixels of the cell are
@@ -481,6 +509,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
         float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
+        if (rp.block_local.w > 1.5 && footprint < .04 && mat_on)
+        {
+            // Broken grains weather into the surrounding soil. Use the same
+            // fixed field as the nearby clasts, with finer, shallower cuts.
+            float w = (1.0 - smoothstep(.012, .04, footprint)) * (1.0 - saturate(grass_cov));
+            float3 q = p + rp.block_local.xyz;
+            float4 patch = chip_plane(q * 6.0);
+            float grit = w * smoothstep(-.57, .36, patch.w);
+            float3 chips = broken_face(q * 2.0, footprint * 2.0, .87 * grit, .85 * grit, nm);
+            ratio *= chips * (1.0 + w * patch.w * float3(.17, .23, .27));
+            rough = lerp(rough, clamp(.74 - .24 * (chips.g - 1.0), .47, .94), grit);
+        }
         if (rp.substrate.w > 0.0)
         {
             // Transfer part of the older soft relief to the angular field.

@@ -366,3 +366,29 @@ v21 projects sunlight through the opacity-weighted cloud height each frame betwe
 Trial 61 combines orbit v22, the measured six-tile substrate, persistent mineral joints and the optional `--look wide`. It uses the cinematic midtone settings but extends the highlight shoulder to 5.5 stops with strength 0.72. Leave the look off for Axiom measurements.
 
 In 1080p50 playback at 42 s, the test crop x 180..1740, y 100..960 has 0.02% luma above 245 and 0.27% below 20. Trial 57 had 10.54% and 0.29%. A one-stop meter correction (59) had 0.15% and 11.13%, losing detail on shaded faces. The comparisons include changes to the sky and wall. All 2,901 frames of 61 had zero missing near draws and zero guard violations. Minimum adjacent draw retention from 24 s was 99.31%. This recording does not measure real-time cost.
+
+### Lake Blanche morning, valley-view-0015
+
+Reproduce the close view from trial 40 with the measured canopy tile directory
+in STW_CANOPY_TILES and the Blanche v1 lake directory in STW_WATER_LAKES.
+
+```sh
+STW_GROUND_GRAIN=1 STW_STONE_MATERIAL=3 STW_BANK_BLOCKS=1 \
+STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MINERAL_BRDF=1 STW_STAND_CROWNS=0 \
+STW_LAKES_SCENE=1 STW_LAKES_WIND=1.4,0.6 \
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" --headless --no-hud \
+  --forest --trees --shrubs --grass --materials analytic --micro --rock \
+  --near-shadows --sky-vis --taa on --utc 2012-06-25T17:00 --size 1280x720 \
+  --aod 0.05 --wb d65 --response dorf --no-vignetting --target-px 1.5 \
+  --look balanced --path blanche-bank --shots 700 --warm 100 --shots-dir out/blanche-morning
+```
+
+The ground between individual blades was losing its micro relief because
+grass alpha includes the whole grass region. Fade this mask back in over
+6 to 16 m in the study. The explicit blade coverage still applies. Trial 39
+vs 40 at 17 UTC changed 51.91% of the bank crop by more than 12 grey levels.
+Trial 41 kept existing relief without additional grain. High-pass RMS
+(Gaussian sigma 1 px, x=16..129, y=462..555) was 1.06, 5.60 and 4.19
+in trials 39, 40 and 41. Contrast alone does not measure realism.
+The bank and ridge geometry are bounded tests. No global streaming or
+reference machine performance claim.
