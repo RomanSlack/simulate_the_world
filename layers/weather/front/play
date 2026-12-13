@@ -8,8 +8,8 @@ export STW_WARM_START=1 STW_GROUND_GRAIN=1 STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MI
 export STW_SNOW_EVENT=layers/weather/front/snow.json STW_TAA=0.10,0.4,1.75,24.0 STW_PROTECT_HIGHLIGHTS=1 STW_SNOW_RELIEF=2.1
 export STW_CLOUDS_SETTINGS=thick=1,clip=0,sun=7,vbase=0.38,diffk=0.18,far=72
 exec "${STW_BIN:-${CARGO_TARGET_DIR:-target}/release/stw}" \
-    --stand 40.669,-111.836,105,1 --eye 1.7 --fov 51 --utc 2013-02-02T00:10 --clock-rate 1 \
+    --stand 40.676,-111.84182,105,1 --eye 1.7 --fov 51 --utc 2013-02-02T00:19 --clock-rate 1 \
     --clouds --clouds-profile valley-view --clouds-snapshot wasatch-east --snow \
     --shrubs --grass --materials analytic --micro --rock --near-shadows --sky-vis \
-    --taa on --aod .035 --wb scene --response dorf --no-vignetting --target-px 2.25 \
+    --taa on --aod .055 --wb scene --response dorf --no-vignetting --target-px 3.0 \
     --look balanced --look-wb .45 --no-hud "$@"

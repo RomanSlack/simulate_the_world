@@ -93,3 +93,28 @@ The airborne draw alone measured 0.101 and 0.112 ms p99 over the full runs.
 The particle draw timing excludes CPU source queries. Both runs had two
 startup stalls while clocks rose from 210 MHz. No warmed frame exceeded
 33.33 ms. The reference-machine 10 ms gate remains open.
+
+### Valley before the storm, 2026-12-13
+
+Run `layers/weather/front/play --size 1920x1080` from a release build
+under the GPU lock. Set STW_BIN to override the player. The launcher
+defaults to the local v4 terrain. The L40S runs explicitly used v4n.
+Use `--headless --input-script layers/weather/front/turn.txt --pace 30`
+to repeat the live controller turn. For native capture also pass
+`--record-width 1920 --record-fps 30 --record <new-file.mp4>`.
+
+The 1.7 m view at 40.676 N, 111.84182 W looks toward the Wasatch at
+17:19 MST on February 1. The measured 20130201T1500 snow field is
+supplemented by a synthetic event. The prior snowfall has stopped.
+The wind is about 12.7 m/s toward the west-northwest. Local snow
+drifts independently of the incoming cloud. The [front study](../../docs/decisions/0058-winter-front.md)
+describes the beam approximation and the limits of long walks.
+
+Click to capture the mouse. WASD moves, Ctrl walks, Shift sprints,
+Space jumps and F toggles flight. Esc releases the mouse, then exits.
+
+The 3 px terrain target reduces opening panel artifacts compared with
+2.25 px. A dark panel still shows at 3.9 s in grove-77. The 16 s
+turn (grove-78, timing run 79) at 1920 by 1080 on L40S averaged
+74.49 fps after 61 frames. Wall p99 was 16.999 ms and GPU p99
+9.554 ms. No frames above 33.33 ms. Not a reference Dive pass.

@@ -147,3 +147,22 @@ diagnostic path. See trees-broadleaf/tools/shore_score.py. The June
 altitude response is a regional proxy for delayed curing. Validate it
 against other biomes before using it for other seasons.
 [Lake Blanche bank reference](https://www.parkcityhikes.com/post/lake-blanche).
+
+### 2026-12-13. Winter contact and gusts
+
+In grove-59 the apparent base still floated. Terrain snow changes the
+normal and reflectance without raising the mesh. Solve the first
+intersection of the resting quadratic blade with the pack, start the
+strip at that parameter, then lower the visible strip by the pack depth.
+Keep height in plant space for shading. Bend only the exposed span.
+This also anchors one-segment strips. The strongly curved return side
+of a drooping leaf still uses the fragment clip.
+
+The existing plant snow wind advects three ECEF waves at 65 percent
+of wind speed. Integrate displacement in double precision and reduce
+phase at the anchor. Keep the old breeze without storm forcing.
+A mathematical sweep of 10,812 crossings gave zero centreline travel
+at the cut under gusts, versus 10.26 mm median at bend 0.12 before.
+This checks the curve, not pixel motion. Compare grove-59 and 60
+at six seconds. Thin tips still break up. Depth is the local observer
+estimate, so variable pack depth across the scene remains approximate.

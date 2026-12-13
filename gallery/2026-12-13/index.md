@@ -210,3 +210,51 @@
 - grove/grove-40.mp4 | Live apps/stw. Valley. Continuous cloud shadows at 60x, full coverage every frame on a 256-square grid.
 - grove/grove-41-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-41.
 - grove/grove-41.mp4 | Live apps/stw. Above the crest. Continuous cloud shadows at 60x, full coverage every frame on a 256-square grid.
+- grove/grove-42-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-42.
+- grove/grove-42.mp4 | Live apps/stw. Valley storm study. First walking control at sunset, winter-broken placeholder sky, 1.7 m eye.
+- grove/grove-43-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-43.
+- grove/grove-44-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-44.
+- grove/grove-43.mp4 | Live apps/stw. East-facing walk about 5 pm in the Salt Lake Valley. The storm bank is over the range.
+- grove/grove-44.mp4 | Live apps/stw. Winter sunset from farther south with wind off the Wasatch.
+- grove/grove-45-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-45.
+- grove/grove-45.mp4 | Live apps/stw. Sunlit airborne powder at 5:13 pm. Eastbound walking comparison at a lower sun angle.
+- grove/grove-46-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-46.
+- grove/grove-46.mp4 | Live apps/stw. First full turn from the storm to the western sun. Rejected for oversized blowing snow.
+- grove/grove-49-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-49.
+- grove/grove-49.mp4 | Live apps/stw. Same spot as 45, powder height limited by wind exposure. Compare sky for streaks.
+- grove/grove-50-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-50.
+- grove/grove-50.mp4 | Live apps/stw. Valley walk and turn toward the Oquirrhs at 5:10 pm. Updated powder.
+- grove/grove-51-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-51.
+- grove/grove-51.mp4 | Live apps/stw. Walking ahead of a Wasatch snowstorm, westward turn to the Oquirrhs at 5:10 pm. Live inputs at 1x.
+- grove/grove-53-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-53.
+- grove/grove-53.mp4 | Live apps/stw. Native 1080p walking reference looking from the Wasatch to the sunset.
+- grove/grove-54-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-54.
+- grove/grove-54.mp4 | Live apps/stw. Alternate snowy valley at 17:14 MST, turn toward the Oquirrhs.
+- grove/grove-59.mp4 | Live apps/stw. Grass trial, gusts above a fixed snow crossing, lower camera angle.
+- grove/grove-59-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-59.
+- grove/grove-55.mp4 | Live apps/stw. Skyline sample separation, 17:10 MST, same track as 53.
+- grove/grove-55-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-55.
+- grove/grove-56.mp4 | Live apps/stw. Sun lower over the Oquirrhs at 17:19 MST with aerosol optical depth 0.065.
+- grove/grove-56-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-56.
+- grove/grove-60.mp4 | Live apps/stw. Grass grounded on the shaded snow surface, gusts travelling with storm wind. Same camera as 59.
+- grove/grove-60-check.jpg | Evaluation only. Four frames from the grass walk, grove-60.
+- grove/grove-61.mp4 | Live apps/stw. Walk and turn through winter grass, 17:19 MST, warm western haze and eastern storm. 1080p.
+- grove/grove-61-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-61.
+- grove/grove-62.mp4 | Live apps/stw. Evaluation only. Stationary patch control, all passes.
+- grove/grove-63.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no grass.
+- grove/grove-64.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no shrubs.
+- grove/grove-66.mp4 | Live apps/stw. Evaluation only. First-frame isolation, all passes.
+- grove/grove-67.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no grass.
+- grove/grove-68.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no shrubs.
+- grove/grove-69.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no micro, lakes or stand.
+- grove/grove-70.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no rock.
+- grove/grove-71.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no near shadows.
+- grove/grove-72.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no clouds.
+- grove/grove-73.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no snow.
+- grove/grove-74.mp4 | Live apps/stw. Evaluation only. Terrain selection at 4.5 px.
+- grove/grove-75.mp4 | Live apps/stw. Evaluation only. Terrain selection at 3 px.
+- grove/grove-76.mp4 | Live apps/stw. Evaluation only. Terrain selection at 24 m preload ring.
+- grove/grove-77.mp4 | Live apps/stw. Snow contact walk with 3 px terrain target. Same input as 60.
+- grove/grove-77-check.jpg | Evaluation only. Four frames from the grass walk, grove-77.
+- grove/grove-78.mp4 | Live apps/stw. Storm to sunset, full turn over windblown winter grasses at 17:19 MST. 3 px terrain target.
+- grove/grove-78-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-78.

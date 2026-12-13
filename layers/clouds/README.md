@@ -490,3 +490,22 @@ one frame later. Compare clips with tools/upslope/shadow_steps.py.
 
 This measures periodic stepping in the encoded video. It includes moving
 clouds. It is not a reference shadow accuracy test.
+
+### East approach study, 2026-12-13
+
+The [winter walk](../weather/README.md) uses the synthetic wasatch-east
+snapshot. Its regional curtain, shelf and ice shield move west at a
+prescribed front speed of 13 m/s with differential internal advection.
+The GPU density and terrain shadow use the same boundary. The sun
+estimate for the powder uses the layer midpoint projection and ignores
+small folds. Use clip=0. See [ADR 0058](../../docs/decisions/0058-winter-front.md).
+
+### 2026-12-13. Winter skyline
+
+A terrain-clipped ray used in the 3 by 3 history clamp admitted clear
+sky above a cloud-backed crest. Reject it for sky rays. If all four
+half-resolution taps hit terrain, search one extra ring for sky.
+At frame 30 of grove-53 and 55, the median local blue excess over the
+crest fell from 17 to 0 code values. The sample is 310 columns from
+x 790, at the original maximum B minus R in rows 255 through 364,
+relative to 14 pixels higher. This is one matched 1080p view.
