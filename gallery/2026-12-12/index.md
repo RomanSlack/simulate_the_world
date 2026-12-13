@@ -587,3 +587,17 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-trees-snow-05-wind.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
 - blanche/blanche-trees-snow-07-dry.jpg | Live apps/stw. Far stand isolation over the Blanche basin, with explicit mesh trees disabled.
 - blanche/blanche-trees-snow-07-loaded.jpg | Live apps/stw. Far stand isolation over the Blanche basin, with explicit mesh trees disabled.
+- blanche/blanche-ice-references-01.jpg | Evaluation photos only, Lake Blanche open margins and snow cover. Clockwise from top left: onX, KUER, Salt Lake Tribune, The Outbound. Sources in /data/stw/refs/blanche-winter/sources.txt.
+- blanche/blanche-plants-01-grass.jpg | Live apps/stw, Ground snow, existing winter grass and shrub treatment.
+- blanche/blanche-plants-01-shrub.jpg | Live apps/stw, Ground snow, existing winter grass and shrub treatment.
+- blanche/blanche-plants-02-grass.jpg | Live apps/stw, Loaded winter grass and shrubs, wind off.
+- blanche/blanche-plants-02-shrub.jpg | Live apps/stw, Loaded winter grass and shrubs, wind off.
+- blanche/blanche-plants-03-grass.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-plants-03-shrub.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-plants-03-thaw.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-plants-03-wind.jpg | Live apps/stw, Upper snow on stems, loaded, scoured and thawed states with the same ground snow.
+- blanche/blanche-123-shore.mp4 | Live winter valley grass, 720p50, Accelerated 16 s cycle of snow on seed heads, bending and wind release.
+- blanche/blanche-122-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Winter Lake Blanche with partial ice, drifting plates, and an accelerated 16 s plant snow cycle.
+- blanche/blanche-plants-04-root.jpg | Live apps/stw, Winter contact control at the boughs camera, 9 s.
+- blanche/blanche-plants-05-root.jpg | Live apps/stw, Winter root test with visibility weighted contact selection.
+- blanche/blanche-plants-06-root.jpg | Live apps/stw, Winter root contact using horizontal distance to the upright stem.

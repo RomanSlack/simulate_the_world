@@ -117,3 +117,13 @@ This crop also includes bark relief. Across frames 320..439, tracked
 mean absolute difference dropped from 1.371 to 1.349, but jumps over
 15 rose from .518% to .524% and p99 remained 11. This fixes visible
 intrusion in the test, with no clear improvement to temporal stability.
+
+### 2026-12-12 | Intercepted snow, ADR 0047 (proposed)
+
+Burial still uses local snow depth. The shared plant load bends emerged
+culms, broadens caps and changes the light on the top of each stem. Test
+with STW_PLANT_SNOW=cycle and --snow. In the 1280 x 720 winter grass crop
+(x 90 to 1189, y 300 to 609), RMS residual after a 3 px Gaussian blur was
+7.63 luma units in the control, 9.81 in the dark first trial, 8.61 loaded,
+7.76 scoured and 8.35 thawing after relighting. This measures contrast
+only. Clip 123 shows tilt variation and recovery, with breakup on fine stems.
