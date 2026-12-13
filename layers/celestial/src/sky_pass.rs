@@ -134,6 +134,8 @@ impl SkyData {
 pub struct CelestialFrame {
     /// Sun, Moon and Earth orientation at the frame's time; `None` draws nothing.
     pub sky: Option<SkyState>,
+    /// Integration interval in seconds. None keeps photometry probes steady.
+    pub integration_s: Option<f64>,
     /// Camera position (ECEF metres).
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection (rotation only, reversed-Z infinite), as given to
@@ -147,7 +149,7 @@ pub struct CelestialFrame {
 
 impl Default for CelestialFrame {
     fn default() -> Self {
-        Self { sky: None, camera_ecef: DVec3::X * 6.4e6, view_proj: DMat4::IDENTITY, pre_exposure: 1.0, width: 1920, height: 1080 }
+        Self { sky: None, integration_s: None, camera_ecef: DVec3::X * 6.4e6, view_proj: DMat4::IDENTITY, pre_exposure: 1.0, width: 1920, height: 1080 }
     }
 }
 
@@ -187,6 +189,8 @@ pub struct CelestialGpu {
     pub moon_k: [f32; 4],
     pub misc: [f32; 4],
     pub counts: [u32; 4],
+    pub phase: [f32; 4],
+    pub amplitude: [f32; 4],
 }
 
 /// Pixel size in tangent units (x, y) of a camera-relative view-projection: the pixel
@@ -236,6 +240,17 @@ pub fn milky_way_visible(max_radiance: f64, pre_exposure: f64) -> bool {
     max_radiance * pre_exposure >= VISIBILITY_FRACTION * DISPLAY_WHITE_HDR
 }
 
+// Narrow temporal bands with independent phase per catalogue index.
+// A Gaussian time filter rolls off fluctuations above the exposure rate.
+fn scintillation(us: i64, duration: Option<f64>, height_m: f64) -> ([f32; 4], [f32; 4]) {
+    let Some(dt) = duration else { return ([0.; 4], [0.; 4]) };
+    let column = (1. - height_m.max(0.) / 16_000.).max(0.);
+    let frequencies = [1.37, 3.71, 6.13, 10.97];
+    let phase = frequencies.map(|f| ((us as f64 * 1e-6 * f).rem_euclid(1.) * std::f64::consts::TAU) as f32);
+    let amplitude = frequencies.map(|f| (column * (-6. * (f * dt).powi(2)).exp()) as f32);
+    (phase, amplitude)
+}
+
 impl CelestialGpu {
     /// Uniforms for `f` (whose `sky` must be set) with `star_count` stars.
     pub fn new(f: &CelestialFrame, sky: &SkyState, star_count: u32) -> Self {
@@ -258,6 +273,7 @@ impl CelestialGpu {
         let alpha = sky.moon_phase(cam).0.min(170f64.to_radians());
         let e_moon = moon_irradiance_interim(sky, cam);
         let k = 1.0 / (0.5 * omega_moon * lommel_seeliger_phase(alpha).max(1e-6));
+        let (phase, amplitude) = scintillation(sky.t.0, f.integration_s, h);
         let moon_sun = (sky.sun.pos_ecef - sky.moon.pos_ecef).normalize();
         Self {
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
@@ -274,6 +290,8 @@ impl CelestialGpu {
             moon_k: [(e_moon[0] * k) as f32, (e_moon[1] * k) as f32, (e_moon[2] * k) as f32, 0.0],
             misc: [f.pre_exposure as f32, (1.0 / MILKY_WAY_SCALE) as f32, OUTPUT_CLAMP, AIRGLOW as f32],
             counts: [star_count, 0, 0, 0],
+            phase,
+            amplitude,
         }
     }
 }
@@ -628,6 +646,17 @@ pub fn refract_up(d: DVec3, camera_ecef: DVec3) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn star_fluctuations_filter_in_time_and_altitude() {
+        let t = 845_000_000_000_000;
+        let (p, a) = scintillation(t, Some(0.04), 1300.);
+        assert_ne!(p, scintillation(t + 16_667, Some(0.04), 1300.).0);
+        assert!(a[0] > a[3] && a[3] > 0.);
+        assert_eq!(scintillation(t, None, 0.).1, [0.; 4]);
+        assert_eq!(scintillation(t, Some(0.04), 20_000.).1, [0.; 4]);
+        assert_eq!(scintillation(t, Some(16.), 0.).1, [0.; 4]);
+    }
 
     #[test]
     fn lommel_seeliger_disc_integral() {

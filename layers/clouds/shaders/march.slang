@@ -42,6 +42,7 @@ struct Seg
 // Lighting state reused for every sample of one column fetch.
 struct LightCol
 {
+    float forwardWeight;
     float3 sun_e;  // sun irradiance normal to the beam at the fetch point (W m^-2)
     float3 e_up;   // diffuse irradiance from above (sky)
     float3 e_dn;   // diffuse irradiance from below (ground bounce)
@@ -189,13 +190,15 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
 {
     LightCol lc;
     lc.sun_e = sun_radiance(p);
+    lc.forwardWeight = smoothstep(.82, .995, cos_s);
     float3 sun = atmo_frame.sun.xyz;
     float mu = dot(normalize(cl_pf3(0u) + p), sun);
     // Above about 10 km the camera's SH9 sky is not the sky over a distant cloud: a stand-in
     // proportional to the sun irradiance at the point, until clouds.sky provides it.
     float3 e_high = lc.sun_e * (0.1 * clamp(mu + 0.1, 0.0, 1.0)) * float3(0.8, 0.95, 1.25);
     lc.e_up = lerp(e_sky_cam, e_high, cf.light.z);
-    lc.e_dn = atmo_frame.albedo.rgb * lc.sun_e * max(mu, 0.0);
+    // The ground still returns diffuse sky under cloud and after sunset.
+    lc.e_dn = atmo_frame.albedo.rgb * (lc.sun_e * max(mu, 0.0) + lc.e_up);
     lc.mu0 = mu;
     float d_um = lerp(cf.drop.y, cf.drop.x, c.land);
     float g1 = cf.ms.z;
@@ -231,7 +234,12 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
     float ds = max(30.0, fp);
     for (uint k = 0u; k < nl; k++)
     {
-        tau += sample_sigma_t(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds)) * ds;
+        float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds));
+        // At a backlit boundary a long midpoint step can land completely
+        // outside the cloud. Include the illuminated skin at the origin.
+        if (k == 0u)
+            extinction = lerp(extinction, sig, .25 * lc.forwardWeight);
+        tau += extinction * ds;
         dist += ds;
         ds *= 2.0;
     }
@@ -285,6 +293,10 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
         ms = lerp(ms, ms_slab, slab_w);
     }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
+    // The directly exposed edge sees more of the sky hemisphere than
+    // the interior. Limit this correction to optically thin sun paths.
+    float escapeSky = exp(-tau) * (1. - saturate(hn));
+    amb += lc.e_up * (.5 * escapeSky / (4. * CL_PI));
     return lc.sun_e * ms + amb;
 }
 

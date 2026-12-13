@@ -850,7 +850,7 @@ impl Run {
         }
         let u = self.clock.utc();
         let last = self.engine.utc;
-        if (u.0, u.1, u.2, u.3, u.4) != (last.0, last.1, last.2, last.3, last.4) {
+        if u != last {
             if let Err(e) = self.engine.set_utc(u) {
                 eprintln!("stw: clock {u:?}: {e}");
             }
@@ -1006,10 +1006,15 @@ impl Run {
         if !self.dt_zero {
             // the frame's simulated time: wall time live, the path's fixed step in playback, so
             // a headless run with a rate is still a pure function of the path (rule 3)
+            let previous = self.clock.t;
             if let Some(lapse) = self.args.time_lapse {
                 self.clock.t = lapse.instant(cs.frame_index);
             }
             self.tick_clock(gpu, sim_dt);
+            // Scripted time lapses set instants directly, bypassing clock.rate.
+            if self.args.time_lapse.is_some() && sim_dt > 0. {
+                self.engine.clock_rate = (self.clock.t - previous) / sim_dt;
+            }
         }
         if let Some(ev) = self.args.orbit_ev {
             self.engine.exposure.meter_orbit(ev, cs.d_raw_m);

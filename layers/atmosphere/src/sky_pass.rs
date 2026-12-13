@@ -23,7 +23,7 @@ pub const COMPOSITE_PASS: &str = "atmosphere.composite";
 pub const BUDGET_MS_SKY: f64 = 0.1;
 pub const BUDGET_MS_COMPOSITE: f64 = 0.25;
 
-/// Two layers of `SKY_VIEW_SIZE`, `Rgba16Float`: layer 0 Rayleigh single scattering,
+/// Two pairs of layers of `SKY_VIEW_SIZE`, `Rgba16Float`: layer 0 Rayleigh single scattering,
 /// multiple scattering and the ground; layer 1 aerosol single scattering without its
 /// phase function. Both times solar irradiance and `pre_exposure`.
 pub const SKY_VIEW_LUT: ResourceId = ResourceId::Shared("atmosphere.sky_view_lut");
@@ -87,6 +87,8 @@ pub struct SkyFrameInput {
     pub sun_dir: DVec3,
     /// Top-of-atmosphere solar irradiance per Rec.709 channel (W m^-2), from `celestial`.
     pub solar_irradiance: [f64; 3],
+    /// Optional twilight source, ECEF unit vector and TOA irradiance.
+    pub twilight: Option<(DVec3, [f64; 3])>,
     /// `color.hdr` = radiance x `pre_exposure`.
     pub pre_exposure: f64,
     /// Regional mean ground albedo under and around the camera, per Rec.709 channel, from
@@ -106,6 +108,7 @@ impl Default for SkyFrameInput {
             height_m: 1.0,
             sun_dir: DVec3::new(0.5f64.sqrt(), 0.0, 0.5f64.sqrt()),
             solar_irradiance: [1.0; 3],
+            twilight: None,
             pre_exposure: 1.0,
             ground_albedo: DEFAULT_GROUND_ALBEDO,
             width: 1920,
@@ -143,6 +146,7 @@ pub struct SkyFrameGpu {
     pub north: [f32; 4],
     pub sun: [f32; 4],
     pub solar: [f32; 4],
+    pub twilight: [[f32; 4]; 4],
     pub albedo: [f32; 4],
     /// x: camera height above the local ground (km), not clamped; y: segments of the
     /// per-pixel aerial-perspective march; z: segments of the sky march above the atmosphere.
@@ -182,6 +186,10 @@ impl SkyFrameGpu {
             north: v4(north, v),
             sun: v4(sun, sun.dot(up)),
             solar: [(f.solar_irradiance[0] * s) as f32, (f.solar_irradiance[1] * s) as f32, (f.solar_irradiance[2] * s) as f32, s as f32],
+            twilight: f.twilight.map_or([[0.; 4]; 4], |(dir, e)| {
+                let horizontal = (dir - up * up.dot(dir)).try_normalize().unwrap_or(east);
+                [v4(dir, dir.dot(up)), v4(DVec3::from_array(e) * s, 1.), v4(horizontal, 0.), v4(up.cross(horizontal), 0.)]
+            }),
             albedo: [f.ground_albedo[0], f.ground_albedo[1], f.ground_albedo[2], 0.0],
             cam: [(f.height_m.max(0.0) * 1e-3) as f32, st.ap_pixel_steps.max(1) as f32, st.orbit_sky_steps.max(2) as f32, 0.0],
             size: [f.width, f.height, st.steps, st.sh9 as u32],
@@ -213,7 +221,7 @@ pub fn import_sky(graph: &mut FrameGraph, gpu: &GpuContext) {
             texture_binding_view_dimension: None,
         })
     };
-    graph.import_texture(SKY_VIEW_LUT, tex(SKY_VIEW_LUT, [SKY_VIEW_SIZE[0], SKY_VIEW_SIZE[1], 2], wgpu::TextureDimension::D2));
+    graph.import_texture(SKY_VIEW_LUT, tex(SKY_VIEW_LUT, [SKY_VIEW_SIZE[0], SKY_VIEW_SIZE[1], 4], wgpu::TextureDimension::D2));
     for id in [AP_INSCATTER, AP_TRANSMITTANCE] {
         graph.import_texture(id, tex(id, [AP_SIZE; 3], wgpu::TextureDimension::D3));
     }

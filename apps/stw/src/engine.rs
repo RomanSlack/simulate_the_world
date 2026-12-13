@@ -82,18 +82,11 @@ const SUN_FADE_DEG: (f64, f64) = (-2.0, 0.5);
 /// balance's reference light; the sky dome itself does not draw it yet.
 const NIGHT_FLOOR: f64 = 0.002 / 683.0;
 
-/// Horizontal illuminance (lx) of the twilight sky by sun elevation (deg): this engine's own
-/// measurements at the owner pose (time-slider-0001, after the fade fix; -9.5 deg from the
-/// night audit), log-linear between them and extrapolated beyond. Only used to decide when
-/// the Moon outshines the twilight (`Engine::moonlight`).
-const TWILIGHT_LX: [(f64, f64); 5] = [(-9.5, 0.045), (-5.1, 14.0), (-3.6, 70.0), (-2.0, 271.0), (-0.4, 1300.0)];
-
-fn twilight_lx(el_deg: f64) -> f64 {
-    let t = &TWILIGHT_LX;
-    let k = (1..t.len()).find(|&k| el_deg < t[k].0).unwrap_or(t.len() - 1);
-    let (a, b) = (t[k - 1], t[k]);
-    let f = (el_deg - a.0) / (b.0 - a.0);
-    10f64.powf(a.1.log10() + f * (b.1.log10() - a.1.log10()))
+// Keep solar scattering while the Moon lights the ground. Fade only
+// the final residual sky, well past the end of nautical twilight.
+fn twilight_weight(elevation_deg: f64) -> f64 {
+    let f = ((elevation_deg + 15.) / 3.).clamp(0., 1.);
+    f * f * (3. - 2. * f)
 }
 
 /// `ground_irradiance` cache: up, light direction, irradiance, fade, top-of-atmosphere irradiance.
@@ -125,7 +118,9 @@ impl Lighting {
     pub fn new(e_ref: [f64; 3], fade: f64, e_sky: [f64; 3]) -> Self {
         let ratio: [f64; 3] = std::array::from_fn(|c| TERRAIN_SUN_TINT[c] * e_sky[c] / e_ref[c].max(1e-12));
         let m = ratio.iter().fold(0.0f64, |a, &b| a.max(b));
-        let a = (0.9 / (TERRAIN_ALBEDO_MAX * (fade + m))).min(1e4);
+        // With the Sun below the horizon the normalizing beam is still
+        // daylight strength. Allow the tiny diffuse term to use the byte range.
+        let a = 0.9 / (TERRAIN_ALBEDO_MAX * (fade + m).max(1e-12));
         Self {
             sun_intensity: (a * fade) as f32,
             sky: ratio.map(|r| (a * r) as f32),
@@ -642,12 +637,9 @@ pub struct Engine {
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
     pub clock_rate: f64,
-    /// The Moon as the light (time-slider-0005): when its light on the ground beats the
-    /// twilight sky, the atmosphere, sky light, clouds, water and direct light all take the
-    /// Moon's direction and irradiance instead of the Sun's (celestial's interim Moon
-    /// photometry, Allen 2000 phase law). `--no-moonlight` keeps the Sun.
+    /// Enable lunar direct light after sunset.
     pub moonlight: bool,
-    /// True while the Moon is the light (decided every 30 frames, with 2x hysteresis).
+    /// True when the Moon casts the direct shadows.
     pub moon_key: bool,
     cloud_last_pos: Option<DVec3>,
     /// terrain-micro-0003 ground detail when `--micro`.
@@ -1326,20 +1318,14 @@ impl Engine {
         let (az, el) = stw_celestial::az_el(lat, lon, cam.pos, self.celestial.sun.pos_ecef);
         info.sun_az_deg = az.to_degrees();
         info.sun_el_deg = el.to_degrees();
-        // The light: the Sun, or the Moon once its light on the ground beats the twilight
-        // sky (both horizontal, lx). From here on `sun` is the light's direction.
+        // Below civil twilight the Moon can light the slopes while
+        // residual sunlight still dominates the diffuse sky.
         let moon = self.celestial.moon_dir_from(cam.pos);
-        if !self.moonlight || moon.dot(up) <= 0.0 || el.to_degrees() > -0.5 {
-            self.moon_key = false;
-        } else if frame.is_multiple_of(30) || !self.moon_key {
-            let e = moon_irradiance_interim(&self.celestial, cam.pos);
-            let pos = up * (self.frame_params.bottom_radius_m as f64 + 1.0);
-            let t = stw_atmosphere::sun_irradiance_at(pos.to_array(), moon.to_array(), e.map(|x| x as f32), &self.frame_params);
-            // direct on a level card plus about 15% sky (UNVERIFIED ratio)
-            let moon_lx = 683.0 * t[1] as f64 * moon.dot(up) * 1.15;
-            let tw = twilight_lx(el.to_degrees());
-            self.moon_key = if self.moon_key { moon_lx > 0.5 * tw } else { moon_lx > 2.0 * tw };
-        }
+        self.moon_key = self.moonlight && moon.dot(up) > 0. && el.to_degrees() < -6. && h < 80_000.;
+        let weight = twilight_weight(el.to_degrees());
+        let twilight = (self.moon_key && weight > 0.).then(|| {
+            (sun, self.celestial.sun_irradiance_toa.map(|x| f64::from(x) * weight))
+        });
         let (sun, light_toa) = if self.moon_key {
             (moon, moon_irradiance_interim(&self.celestial, cam.pos).map(|x| x as f32))
         } else {
@@ -1350,7 +1336,7 @@ impl Engine {
         info.ground_m = h - cs.d_raw_m;
         let tq = Instant::now();
         let hist = self.optics.poll_histogram(gpu).map(|(_, v)| v);
-        self.exposure.update(hist.as_deref(), dt_s);
+        self.exposure.update(hist.as_deref(), dt_s * self.clock_rate.abs().max(1.));
         let pre = self.exposure.pre_exposure();
         info.pre_exposure = pre;
         info.ev100 = self.exposure.settings.ev100();
@@ -1525,15 +1511,22 @@ impl Engine {
         let sw: [f32; 3] = std::array::from_fn(|c| light.sun_intensity * TERRAIN_SUN_TINT[c] as f32);
         // Preserve the horizontal match to Lighting::new. Only the
         // atmospheric SH component has a known directional distribution.
-        let directional = std::env::var_os("STW_SLOPE_SKY").is_some();
+        let directional = if std::env::var_os("STW_SLOPE_SKY").is_some() {
+            1.
+        } else {
+            // Fade in directional sky before twilight. Keep the horizontal
+            // irradiance unchanged as the local sky lobe takes over.
+            let x = ((3. - el.to_degrees()) / 6.).clamp(0., 1.);
+            x * x * (3. - 2. * x)
+        };
         let mut sky_rest = [0.0; 4];
         let mut sky_lobe = [[0.0; 4]; 9];
-        if directional && let Some(sh) = self.sky_sh {
+        if directional > 0. && let Some(sh) = self.sky_sh {
             for c in 0..3 {
                 let gain = light.sky[c] as f64 / e_sky[c].max(1e-12);
-                sky_rest[c] = (gain * (e_sky[c] - e_sky_clear[c] * sky_ratio[c] as f64)) as f32;
+                sky_rest[c] = (gain * (e_sky[c] - directional * e_sky_clear[c] * sky_ratio[c] as f64)) as f32;
                 for i in 0..9 {
-                    sky_lobe[i][c] = (gain * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
+                    sky_lobe[i][c] = (gain * directional * stw_atmosphere::sh9::BAND_FACTOR[i]) as f32 * sh[i][c] * sky_ratio[c];
                 }
             }
             sky_rest[3] = 1.0;
@@ -1771,6 +1764,7 @@ impl Engine {
             st.frame.up = ns.up;
             st.frame.height_m = ns.height_m.max(1.0);
             st.frame.sun_dir = sun;
+            st.frame.twilight = twilight;
             st.frame.solar_irradiance = light_toa.map(|x| x as f64);
             st.frame.pre_exposure = pre;
             if let Some(a) = ground_albedo {
@@ -1786,7 +1780,9 @@ impl Engine {
         // changes; the app's clock does not run during a dive).
         {
             let mut st = self.celestial_pass.lock().unwrap();
+            let exposure_s = if self.exposure.eye_active { 0.06 } else { self.exposure.settings.shutter_s };
             st.frame = CelestialFrame {
+                integration_s: Some(exposure_s.max(dt_s * self.clock_rate.abs())),
                 sky: Some(self.celestial),
                 camera_ecef: cam.pos,
                 view_proj: view_proj_rte_f64(&cam),
@@ -1986,6 +1982,13 @@ fn day_of_year(y: i32, m: u32, d: u32) -> u32 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn twilight_fades_before_deep_night() {
+        assert_eq!(twilight_weight(-16.), 0.);
+        assert_eq!(twilight_weight(-13.5), 0.5);
+        assert_eq!(twilight_weight(-6.), 1.);
+    }
+
     /// terrain.slang `fs_main`'s lit colour (no haze), quantized to an sRGB byte as the
     /// Rgba8UnormSrgb target stores it, then the resolve's scale.
     fn shade(l: &Lighting, albedo: [f64; 3], ndl: f64, n_up: f64) -> [f64; 3] {
@@ -2059,11 +2062,13 @@ mod tests {
     #[test]
     fn horizontal_ground_gets_sun_plus_sky_irradiance() {
         let albedo = [0.30, 0.27, 0.20];
-        // sun 28 deg up (the default UTC), sun 3 deg up, twilight (direct sun gone)
+        // Day, low Sun, twilight, moonless ground and moonlit ground.
         let cases = [
             ([1250.0, 1190.0, 1020.0], 1.0, [120.0, 160.0, 230.0], 28f64),
             ([600.0, 450.0, 260.0], 1.0, [40.0, 50.0, 70.0], 3.0),
             ([600.0, 450.0, 260.0], 0.0, [2.0, 3.0, 5.0], -4.0),
+            ([600.0, 450.0, 260.0], 0.0, [NIGHT_FLOOR; 3], -18.0),
+            ([0.00032, 0.00029, 0.00025], 1.0, [0.00004; 3], 20.0),
         ];
         for (e_ref, fade, e_sky, el) in cases {
             let l = Lighting::new(e_ref, fade, e_sky);

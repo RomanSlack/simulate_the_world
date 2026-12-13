@@ -31,6 +31,8 @@ struct CelestialGpu
     float4 moon_k;          // rgb: Lommel-Seeliger radiance scale: L = k mu0 / (mu0 + mu)
     float4 misc;            // x: pre_exposure; y: 1 / Milky Way storage scale; z: output clamp; w: zenith airglow
     uint4 counts;           // x: star count
+    float4 phase;
+    float4 amplitude;
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<CelestialGpu> cel;
@@ -343,7 +345,19 @@ StarOut star_vs(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     float2 corner = x0 + q * size;
     o.pos = float4(corner.x / cel.pix.z * 2.0 - 1.0, 1.0 - corner.y / cel.pix.w * 2.0, 0.0, 1.0);
     o.box = float4(x0, c);
-    o.rgb = s.rgb.rgb * tr / (omega * norm);
+    // Intensity only. The same scalar applies to all six vertices.
+    float gain = 1.;
+    if (cel.amplitude.x > .0001)
+    {
+        uint h = iid * 747796405u + 2891336453u;
+        h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+        h ^= h >> 22u;
+        float4 offset = float4(h & 255u, (h >> 8u) & 255u, (h >> 16u) & 255u, h >> 24u);
+        float wave = dot(sin(cel.phase + offset * (6.2831853 / 256.)), cel.amplitude);
+        float air = 1. - smoothstep(.04,.76,dot(a,cel.up.xyz));
+        gain += wave * (.016 + .103 * air * air);
+    }
+    o.rgb = s.rgb.rgb * tr * gain / (omega * norm);
     return o;
 }
 
