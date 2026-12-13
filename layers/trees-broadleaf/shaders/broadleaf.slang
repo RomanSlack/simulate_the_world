@@ -403,6 +403,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     // about a pixel the card's coverage becomes a soft round clump of the same mean,
     // instead of aliasing leaf by leaf.
     float fade = smoothstep(0.35, 1.2, fw / (spray ? 0.1 : s.trans.w));
+    bool needles = spray && fr.misc.x > 0.5;
+    float fan = needles ? 1.0 - smoothstep(0.02, 0.085, fw) : 0.0;
     // Fully prefiltered sprays skip the mask (their alpha is the mean coverage below).
     float4 m = float4(0.0, 0.0, 0.0, 0.0);
     if (!spray)
@@ -424,7 +426,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         alpha = lerp(m.x, spray_cover(s.trans.w), (cost & 2u) != 0u ? 1.0 : fade);
         // Several overlapping sprays share each patch of an unresolved crown.
         if (fr.misc.x > 0.5)
-            alpha *= 2.0 - alpha;
+            alpha *= lerp(2.0 - alpha, 1.0, fan);
         if (alpha < ((cost & 1u) != 0u ? 0.5 : hashed_threshold(i.lp, i.seed)))
             discard;
     }
@@ -434,6 +436,17 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     uint leaf = hash(uint(m.y) ^ i.meta);
     float3 nc = normalize(front ? i.n : -i.n);       // card side facing the viewer
     float3 jit = float3(h01(leaf), h01(leaf + 5u), h01(leaf + 9u)) - 0.5;
+    float visibility = 1.0;
+    if (fan > 0.0)
+    {
+        // A resolved lateral carries several overlapping needle clusters.
+        // Treat it as a porous cylinder with a woody core, never a flat blade.
+        uint tuft = hash(uint(m.z * 9.0) + 31u * i.meta + uint(m.y));
+        float3 lean = float3(h01(tuft), h01(tuft + 3u), h01(tuft + 6u)) - 0.5;
+        jit = lerp(jit, 2.2 * lean, fan);
+        float path = sqrt(saturate(1.0 - m.w * m.w));
+        visibility = lerp(1.0, exp(-path * (0.36 + 1.65 * h01(tuft + 9u))), fan);
+    }
     float3 nl = normalize(nc + jit * 0.9 * (1.0 - fade));
     // Crown normal (ellipsoid gradient), so the crown shades as a volume.
     float3 g = (i.lp - a.crown_c.xyz) / (a.crown_r.xyz * a.crown_r.xyz);
@@ -457,7 +470,6 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
 
     // A measured conifer is a shoot volume. Diffuse light and the
     // rough sky lobe both travel through the same overlying foliage.
-    bool needles = spray && fr.misc.x > 0.5;
     if (needles)
     {
         float below = saturate((a.crown_c.z + a.crown_r.z - i.lp.z) / (2.0 * a.crown_r.z));
@@ -508,7 +520,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         t_ref = (off & 16u) != 0u ? 0.0 : 1.0;
         t_sky = (off & 32u) != 0u ? 0.0 : 1.0;
     }
-    float3 direct = fr.sun_w.rgb * tsun * (t_ref * refl * max(dot(n, l), 0.0) + t_tr * trans * max(-dot(nc, l), 0.0) + t_spec * spec);
+    float3 direct = fr.sun_w.rgb * tsun * (t_ref * refl * max(dot(n, l), 0.0) + t_tr * trans * max(-dot(lerp(nc, nl, fan), l), 0.0) + t_spec * spec);
+    direct *= visibility;
     // The dry, fully sunlit ground estimate overlights downward-facing
     // shoots in a forest. Attenuate the indirect path under the crown.
     float3 bounce = ground_bounce(n) * (needles ? (0.08 + 0.32 * tmean) : 1.0);
