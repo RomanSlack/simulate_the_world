@@ -72,6 +72,7 @@ pub fn shell_heights(s: &Snapshot) -> (f64, f64) {
 
 pub struct CloudField {
     upslope: bool,
+    east_front: bool,
     pub noise: wgpu::Texture,
     pub noise_view: wgpu::TextureView,
     pub columns: wgpu::Texture,
@@ -203,6 +204,7 @@ impl CloudField {
         let vram_bytes = (n as u64).pow(3) * 4 + (nn as u64) * 8 * COLUMN_SLICES as u64 + (tables_data.len() * 4 + PARAM_VEC4 * 16) as u64;
         CloudField {
             upslope,
+            east_front: s.id == "wasatch-east",
             noise: noise_tex,
             noise_view,
             columns,
@@ -223,6 +225,9 @@ impl CloudField {
         if self.upslope {
             // West and north tile edges in degrees, inflow altitude in metres.
             w[29..32].copy_from_slice(&[(-112.0_f32), 41.0, 1300.0].map(f32::to_bits));
+        }
+        if self.east_front {
+            w[29] = (-111.755_f32).to_bits();
         }
         gpu.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&w));
     }

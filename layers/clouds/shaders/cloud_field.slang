@@ -128,6 +128,32 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
          * smoothstep(0.0, 650.0, depth) * (0.004 + 0.021 * hn);
 }
 
+// Distance inside the advancing storm. The upper ice shield precedes
+// the core. Ice crystals trail west below the shelf in the crosswind.
+float cl_front(ClLayer L, uint l, float3 o, float h, float fp, float3 dcov)
+{
+    float2 ll = cl_lat_lon(o);
+    float east = (degrees(ll.y) - cl_pf(29u)) * (111320.0 * cos(ll.x));
+    float3 air = dcov - L.d;
+    float fold = cl_octave(CL_OCT, air) + cl_octave(CL_OCT + CL_OCT_WORDS, air);
+    float inside = east + 13.0 * cl_pf(15u) + 3700.0 * fold;
+    if (l == 0u)
+    {
+        float fall = saturate((L.z1 - h) / (L.z1 - L.z0));
+        float3 trail = air + cl_pf3(6u) * (2200.0 * fall);
+        float streak = cl_octave(CL_OCT + 2u * CL_OCT_WORDS, trail)
+                     + cl_weight(1000.0, fp) * cl_octave(CL_OCT + 3u * CL_OCT_WORDS, trail);
+        float curtain = smoothstep(0.0, 3500.0, inside - 1400.0 + 2200.0 * fall + 3400.0 * streak);
+        return curtain * smoothstep(-0.32, 0.4, fold + streak)
+             * smoothstep(0.0, 0.12, fall) * (1.0 - smoothstep(0.62, 1.0, fall)) * 0.00065;
+    }
+    float edge = l == 1u ? smoothstep(-3800.0, 1600.0, inside + 0.8 * (h - L.z0))
+                         : smoothstep(-15000.0, -3500.0, inside);
+    if (edge <= 0.0) return 0.0;
+    float ice;
+    return edge * cl_layer_sigma(L, l, h, o, dcov, fp, ice);
+}
+
 float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)
 {
     icef = 0.0;
@@ -148,7 +174,13 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     {
         float icl;
         ClLayer L = cl_col_layer(c, l);
-        float val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);
+        float val;
+        if (cl_pf(29u) != 0.0)
+        {
+            val = h > L.z0 && h < L.z1 ? cl_front(L, l, o, h, fp, dcov_geom) : 0.0;
+            icl = L.icef;
+        }
+        else val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);
         sigma += val;
         ice_acc += val * icl;
         if (val > best)
