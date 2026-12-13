@@ -184,3 +184,13 @@
 - grove/grove-24.mp4 | Live apps/stw. Lake Blanche forest. Same gust with drifting grains and suspended plumes. Existing snow only.
 - grove/grove-26.mp4 | Live apps/stw. South slope regression check. Limit the blade correction to explicit stone.
 - grove/grove-27.mp4 | Live apps/stw. Lake Blanche descent. Mixed stone and grass edges with independent meadow illumination.
+- grove/grove-28.mp4 | Live apps/stw. Above the Wasatch. Flying northwest over the Cottonwoods and turning west toward the Salt Lake Valley above the main broken cloud deck.
+- grove/grove-28-check.jpg | Evaluation contact sheet. The first pass loses sight of the valley in grey cloud.
+- grove/grove-29-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-29.
+- grove/grove-30-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-30.
+- grove/grove-29.mp4 | Live apps/stw. High crossing above the Wasatch at 10 km, synthetic broken winter layers.
+- grove/grove-30.mp4 | Live apps/stw. High crossing from the Cottonwoods to the Salt Lake Valley at 10 km, June 25 ERA5 weather.
+- grove/grove-31-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-31.
+- grove/grove-32-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-32.
+- grove/grove-31.mp4 | Live apps/stw. Wasatch cloud tops. Northwest at 13 km looking toward the valley and Great Salt Lake, June 25 21 UTC.
+- grove/grove-32.mp4 | Live apps/stw. Wasatch cloud tops. Earlier ERA5 cloud cover at 18 UTC with the same 21 UTC sun.
