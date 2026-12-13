@@ -27,7 +27,7 @@ pub struct Tracks {
 impl Tracks {
     /// Supply the ground contact or None for flight, jumps and bare ground.
     /// The wind clock is integrated speed since the beginning of the storm.
-    pub fn advance(&mut self, feet: Option<DVec3>, up: DVec3, travel_m: f64, wet: f32) {
+    pub fn advance(&mut self, feet: Option<DVec3>, up: DVec3, facing: DVec3, travel_m: f64, wet: f32) {
         if travel_m < self.travel {
             *self = Self::default();
         }
@@ -52,7 +52,7 @@ impl Tracks {
         if length < 1e-8 {
             return;
         }
-        let forward = tangent / length;
+        let forward = (facing - up*facing.dot(up)).try_normalize().unwrap_or(tangent / length);
         let right = forward.cross(up);
         // Interpolate contact position and weather at each stride crossing.
         // Residual path length survives stops and changes in frame cadence.
@@ -110,7 +110,7 @@ mod tests {
         let mut marks = Tracks::default();
         for i in 0..=n {
             let t = f64::from(i) / f64::from(n);
-            marks.advance(Some(BASE + DVec3::Y * (8. * t)), DVec3::Z, 80. * t, 0.);
+            marks.advance(Some(BASE + DVec3::Y * (8. * t)), DVec3::Z, DVec3::Y, 80. * t, 0.);
         }
         marks
     }
@@ -131,17 +131,26 @@ mod tests {
         let rows = marks.nearby(BASE, DVec3::X, DVec3::Y);
         let far = BASE + DVec3::X * 100.;
         for feet in [Some(far), None, Some(BASE), Some(BASE + DVec3::Z)] {
-            marks.advance(feet, DVec3::Z, 80., 0.);
+            marks.advance(feet, DVec3::Z, DVec3::Y, 80., 0.);
         }
         assert_eq!(rows, marks.nearby(BASE, DVec3::X, DVec3::Y));
         assert_eq!([[0.; 4]; 64], marks.nearby(far, DVec3::X, DVec3::Y));
     }
 
     #[test]
+    fn reverse_motion_keeps_toes_facing_forward() {
+        let mut t = Tracks::default();
+        for p in [BASE, BASE - DVec3::Y] {
+            t.advance(Some(p), DVec3::Z, DVec3::Y, 0., 0.);
+        }
+        assert!(t.prints.front().unwrap().toe.y > 0.9);
+    }
+
+    #[test]
     fn dry_tracks_fill_faster_than_wet_tracks() {
         let [mut dry, mut wet] = [walk(30), walk(30)];
-        dry.advance(None, DVec3::Z, 2500., 0.);
-        wet.advance(None, DVec3::Z, 2500., 1.);
+        dry.advance(None, DVec3::Z, DVec3::Y, 2500., 0.);
+        wet.advance(None, DVec3::Z, DVec3::Y, 2500., 1.);
         assert!(wet.nearby(BASE, DVec3::X, DVec3::Y)[0][3].abs() > 0.8);
         assert_eq!([[0.; 4]; 64], dry.nearby(BASE, DVec3::X, DVec3::Y));
     }

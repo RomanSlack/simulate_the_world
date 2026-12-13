@@ -325,10 +325,11 @@ impl SnowIce {
 
     /// Snap the sampling grid to the storm's fixed tangent frame. The
     /// fractional camera offset is computed before reducing to f32.
-    pub fn prepare_bed(&mut self, cam: DVec3, up: DVec3, feet: Option<DVec3>, altitude: f64, depth: f32, event: Option<crate::storm::Snapshot>) -> [[f32;4];2] {
+    pub fn prepare_bed(&mut self, cam: DVec3, up: DVec3, facing: DVec3, contact: bool, altitude: f64, depth: f32, event: Option<crate::storm::Snapshot>) -> [[f32;4];2] {
         let wet = event.map_or(0., |q| q.shade[1]);
         let travel = event.map_or(0., |q| q.travel_m);
-        self.tracks.advance(feet.filter(|_| depth > 0.008), up, travel.into(), wet);
+        let feet = (contact && depth > 0.008).then_some(cam - up * altitude);
+        self.tracks.advance(feet, up, facing, travel.into(), wet);
         let anchor = (up * 256.).round().normalize();
         let east = DVec3::Z.cross(anchor).try_normalize().unwrap_or(DVec3::Y);
         let north = anchor.cross(east);

@@ -59,8 +59,6 @@ struct SnowFrame
     float4 weather;
     float4 trackCount;
     float4 steps[64];
-
-
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -237,6 +235,16 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     {
         float2 uv = float2(dot(F.bed[0],float4(p,1.)),dot(F.bed[1],float4(p,1.)));
         float4 local = bed_map.SampleLevel(lin,uv,0.)*(1.-smoothstep(4.,6.,dist));
+        // Filter the measured bed slope independently of triangle size.
+        // Contact shadows and the silhouette still use displaced depth.
+        float2 du = float2(1./512.,0.);
+        float ge = bed_map.SampleLevel(lin,uv+du,0.).x-bed_map.SampleLevel(lin,uv-du,0.).x;
+        float gn = bed_map.SampleLevel(lin,uv+du.yx,0.).x-bed_map.SampleLevel(lin,uv-du.yx,0.).x;
+        float3 slope = 256.*(ge*F.bed[0].xyz+gn*F.bed[1].xyz);
+        float4 t = terrain_normal.Load(int3(px,0));
+        float3 base = t.xyz*2.-1.;
+        if (t.w > .5 && dot(base,up) > .75)
+            n = normalize(lerp(n,normalize(base-slope),1.-smoothstep(4.,6.,dist)));
         compression = local.y;
         accumulation = local.x;
         depth4 = max(0.,depth4+.25*accumulation);

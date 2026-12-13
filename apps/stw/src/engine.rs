@@ -1454,8 +1454,8 @@ impl Engine {
             }
         }
         if let Some(s) = &mut self.snow {
-            let contact = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
-            self.tg.bed = s.prepare_bed(cam.pos, up, contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
+            let facing = cs.orientation * -DVec3::Z;
+            self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
         }
         info.terrain = self.tg.prepare_gpu(gpu, &self.graph, &self.terrain, &cam, &look, self.budget, &self.sel_params);
         info.terrain_cpu_ms = tp.elapsed().as_secs_f64() * 1e3;
@@ -1633,6 +1633,7 @@ impl Engine {
                     std::array::from_fn(|i| (q.sunny[i] + q.shade[i]) * 0.5 * storm_weight)
                 }),
                 canopy: plant_snow[0],
+                bed: self.tg.bed,
             };
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter, sun, direct, sources);
         }

@@ -13,11 +13,13 @@ struct Flurry
     float4 amplitude;
     float4 transport;
     float4 sun, direct;
+    float4 bed[2];
     float4 particle_sources[65];
     float4 source[1000];
 };
 [[vk::binding(0,0)]] ConstantBuffer<Flurry> sf;
 [[vk::binding(1,0)]] Texture2D<float> snow_depth_test;
+[[vk::binding(2,0)]] Texture2D<float4> launch_surface;
 
 struct Falling
 {
@@ -85,6 +87,16 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
                           + forward*(flake_sample(birth+2u)-.5));
             float slope = canopy ? 0. : clamp(data.z,-.18,.18);
             start += sf.up.xyz*(.004 + slope*dot(start-src.xyz,forward));
+            float entrainment = 1.;
+            if (!canopy && sf.bed[0].w > 0. && dot(start,start) < 36.)
+            {
+                float2 st = float2(dot(sf.bed[0],float4(start,1.)),dot(sf.bed[1],float4(start,1.)));
+                float4 local = launch_surface.Load(int3(st*512.,0)) * (1.-smoothstep(4.,6.,length(start)));
+                start += sf.up.xyz * local.x;
+                // Loose scoured snow lifts more easily than the packed
+                // tread or the sheltered base of a grass tuft.
+                entrainment = (1.-.90*local.y)*(1.-.75*local.w)*clamp(1.-local.z*23.,.5,1.6);
+            }
             float rise = suspended ? .09+.51*flake_sample(birth+5u) : .008+.128*pow(flake_sample(birth+5u),2.);
             float fall = canopy ? span*2.8 : 0.;
             ParticleFlight grain = particle_flight(start,forward,side,sf.up.xyz,
@@ -113,7 +125,7 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             float den = 1.+g*g-2.*g*mu;
             o.scatter = .67*((1.-g*g)*rsqrt(den)/den-1.);
             float energy = min(1., (radius*radius + .095)/(support*(support+trail.w)));
-            float opacity = data.x*grain.weight*nearWeight*(.10+2.55*pulse*pulse);
+            float opacity = entrainment*data.x*grain.weight*nearWeight*(.10+2.55*pulse*pulse);
             opacity *= smoothstep(.04,.24,c.w);
             o.profile = float4(-c.w,1.-exp(-energy*opacity*1.65),-1.-trail.z,support);
             return o;

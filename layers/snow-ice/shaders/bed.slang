@@ -25,10 +25,10 @@ float2 boot(float2 q, float4 stepData)
     float2 d = float2(x,y-.011*arch);
     float2 edge = abs(d)-float2(.099,.017+.006*smoothstep(-.09,.04,x)-.009*arch);
     float sd = length(max(edge,0.))+min(max(edge.x,edge.y),0.)-.040;
-    float inside = 1.-smoothstep(-.026,.006,sd);
+    float inside = 1.-smoothstep(-.029,.013,sd);
     float rim = exp(-1850.*(sd-.016)*(sd-.016));
     float lug = .5+.5*cos(106.*x-36.*abs(y));
-    return abs(stepData.w)*float2(.010*rim-inside*(.031+.007*lug-.009*arch),inside);
+    return abs(stepData.w)*float2(.007*rim-inside*(.024+.005*lug-.008*arch),inside);
 }
 
 [shader("compute")]
@@ -57,7 +57,10 @@ void bed_cs(uint3 tid : SV_DispatchThreadID)
     // downwind neighbour. Bound displacement by the available pack.
     float a = bed_noise(p,8u);
     float b = bed_noise(p-flow*.32,8u);
-    float ripple = bed_noise(p-flow*fmod(F.weather.z*.00035,64.),6u);
+    float drift = F.weather.z*.00035;
+    float offset = fmod(drift,16.);
+    float ripple = lerp(bed_noise(p-flow*offset,6u),bed_noise(p-flow*(offset-16.),6u),
+                        smoothstep(0.,16.,offset));
     float transfer = mobile*((b-a)*.023 + ripple*.006*(1.-shelter));
     float height = .019*a + .009*bed_noise(p,7u) + transfer + mound;
     float2 mark = 0.;

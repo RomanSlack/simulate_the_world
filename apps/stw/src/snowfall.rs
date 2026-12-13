@@ -108,7 +108,7 @@ const COUNT: u32 = 65536;
 
 // Four 11 by 11 terrain windows and up to 16 nearby tree contacts.
 const SOURCES: usize = 4 * 121 + 16;
-const SOURCE_IDS: usize = 20;
+const SOURCE_IDS: usize = 22;
 const HEADER: usize = SOURCE_IDS + (2usize * 121 + 16).div_ceil(4);
 const PLUME_SAMPLES: u32 = 24;
 const PARTICLES: u32 = 384;
@@ -134,7 +134,7 @@ fn visible_sources(u: &mut [[f32; 4]], near: usize, vp: DMat4, wind: DVec3, up: 
         let canopy = u[HEADER + 2 * i + 1][3] > 0.5;
         let drop = if canopy { half * 2.8 } else { 0.0 };
         let center = p + dir * 2.13 + up * (0.30 - drop);
-        let height = 0.32 + drop + if canopy { 0.0 } else { 0.18 * (half + 4.26) };
+        let height = 0.42 + drop + if canopy { 0.0 } else { 0.18 * (half + 4.26) };
         if planes.iter().any(|plane| {
             let n = plane.truncate();
             let extent = (half + 2.13) * n.dot(dir).abs()
@@ -157,6 +157,7 @@ pub struct Sources<'a> {
     pub roots: &'a [[f32; 4]; 16],
     pub pack: [f32; 4],
     pub canopy: f32,
+    pub bed: [[f32; 4]; 2],
 }
 
 fn lift(speed: f32, wet: f32) -> f32 {
@@ -415,6 +416,7 @@ impl Snowfall {
         u[19] = [direct[0], direct[1], direct[2], 0.];
         u[17][2] = (plumes as u32 * PLUME_SAMPLES) as f32;
         u[17][3] = PARTICLES as f32;
+        u[20..22].copy_from_slice(&sources.bed);
         let visible = visible_sources(&mut u, near, vp, wind, up);
         self.count.set(first + plumes as u32 * PLUME_SAMPLES + visible as u32 * PARTICLES);
         gpu.queue
@@ -433,7 +435,7 @@ impl Pass for Draw {
                 }],
                 depth: None,
             }),
-            reads: &[VIS_DEPTH],
+            reads: &[VIS_DEPTH, stw_terrain::gpu::SNOW_BED],
             writes: &[],
             max_dispatches: 1,
         }
@@ -461,6 +463,10 @@ impl Pass for Draw {
                         wgpu::BindGroupEntry {
                             binding: 0,
                             resource: self.params.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::TextureView(ctx.resources.view(stw_terrain::gpu::SNOW_BED)),
                         },
                         wgpu::BindGroupEntry {
                             binding: 1,
