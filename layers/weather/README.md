@@ -118,3 +118,27 @@ The 3 px terrain target reduces opening panel artifacts compared with
 turn (grove-78, timing run 79) at 1920 by 1080 on L40S averaged
 74.49 fps after 61 frames. Wall p99 was 16.999 ms and GPU p99
 9.554 ms. No frames above 33.33 ms. Not a reference Dive pass.
+
+### Desktop controls, 2026-12-13
+
+From a release checkout, run `STW_BIN=/path/to/stw tools/wasatch-launcher`
+on Linux with GTK 3, Python GI bindings and FFmpeg. The installed desktop
+entry and the owner's gallery/live/walk-wasatch.sh use the tested binary.
+The launcher acquires the shared GPU lock. Additional command line flags
+in the gallery wrapper still go directly to the player. STW_PREVIEW can
+name a local gallery frame for the launcher header only.
+
+Window size, lens and recording rate persist in the XDG state directory
+under stw, alongside session logs. Rendering stays at 1920 by 1080.
+Recording reads the game window at its current size. F9 starts or ends
+a clip. Resizing closes it. A clean exit also closes the clip. Open clips
+uses the desktop Videos directory under Simulate the World, with a new
+folder per recorded session. H toggles the HUD, F switches between walking
+and flying. Esc releases the mouse. Closing the launcher during a live
+walk minimizes it. Stop world asks the player to finish before exiting.
+
+The launcher uses a private stdin pipe for record, hud, view and quit.
+A player started this way hides the window through synchronous startup.
+The first returned presentation marks readiness. Closing a clip waits for
+the encoder. Six queued raw frames bound encoder memory, so a slow encoder
+can drop frames. This does not shorten initialization or guarantee 60 fps.

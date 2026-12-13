@@ -258,3 +258,16 @@
 - grove/grove-77-check.jpg | Evaluation only. Four frames from the grass walk, grove-77.
 - grove/grove-78.mp4 | Live apps/stw. Storm to sunset, full turn over windblown winter grasses at 17:19 MST. 3 px terrain target.
 - grove/grove-78-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-78.
+- grove/launcher-valley-01.jpg | Launcher preview. Live player frame from grove-78 at 1.2 s.
+- grove/launcher-clip-001.mp4 | Live player desktop test. 001 walks with HUD off, 002 flies with HUD on.
+- grove/launcher-clip-002.mp4 | Live player desktop test. 001 walks with HUD off, 002 flies with HUD on.
+- grove/launcher-01-360.png | Launcher UI evaluation, 360. Offscreen GTK with simulated process events.
+- grove/launcher-01-390.png | Launcher UI evaluation, 390. Offscreen GTK with simulated process events.
+- grove/launcher-01-430.png | Launcher UI evaluation, 430. Offscreen GTK with simulated process events.
+- grove/launcher-01-768.png | Launcher UI evaluation, 768. Offscreen GTK with simulated process events.
+- grove/launcher-01-1024.png | Launcher UI evaluation, 1024. Offscreen GTK with simulated process events.
+- grove/launcher-01-1280.png | Launcher UI evaluation, 1280. Offscreen GTK with simulated process events.
+- grove/launcher-01-idle.png | Launcher UI evaluation, idle. Offscreen GTK with simulated process events.
+- grove/launcher-01-loading.png | Launcher UI evaluation, loading. Offscreen GTK with simulated process events.
+- grove/launcher-01-record.png | Launcher UI evaluation, record. Offscreen GTK with simulated process events.
+- grove/launcher-01-error.png | Launcher UI evaluation, error. Offscreen GTK with simulated process events.
