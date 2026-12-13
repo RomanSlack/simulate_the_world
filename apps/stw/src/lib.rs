@@ -3,6 +3,7 @@
 //! front end over these modules.
 
 mod blocks;
+mod duff;
 pub mod camera;
 pub mod clock;
 pub mod engine;

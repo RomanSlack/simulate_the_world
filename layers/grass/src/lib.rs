@@ -140,6 +140,22 @@ struct FrameGpu {
     snow: [f32; 4],
     plant_snow: [f32; 4],
     roots: [[f32; 4]; 16],
+    woodland: Woodland,
+}
+
+/// A 16 m ECEF crown density lattice, camera position in lattice units
+/// and reciprocal spacing (zero to disable). Four x-neighbours per word.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Woodland {
+    pub offset: [f32; 4],
+    pub packed: [[u32; 4]; 256],
+}
+
+impl Default for Woodland {
+    fn default() -> Self {
+        Self { offset: [0.; 4], packed: [[0; 4]; 256] }
+    }
 }
 
 /// Per-frame inputs from the app.
@@ -160,6 +176,7 @@ pub struct GrassFrame<'a> {
     pub plant_snow: [f32; 4],
     /// Nearby stem centres in camera-relative ECEF and radii in metres (ADR 0046).
     pub roots: [[f32; 4]; 16],
+    pub woodland: Woodland,
 }
 
 /// Tunables that are not data (README "LOD").
@@ -571,6 +588,7 @@ impl Grass {
             snow: [f.snow_depth_m.max(0.0), 0.0, 0.0, 0.0],
             plant_snow: f.plant_snow,
             roots: f.roots,
+            woodland: f.woodland,
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];

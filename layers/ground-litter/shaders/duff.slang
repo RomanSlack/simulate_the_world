@@ -35,8 +35,9 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
                     float access, float sunlight, float rock, float3 terrain, float bare, float3 snow)
 {
     float3 up = normalize(rp.camera.xyz + p);
-    float level = smoothstep(.54, .91, dot(ns, up));
-    float weight = level * litter * (1.0 - smoothstep(13.0, 35.0, length(p)));
+    float level = smoothstep(.54, .87, dot(ns, up));
+    float reach = rp.woodland_offset.w > .0 ? smoothstep(62.0,96.0,length(p)) : smoothstep(13.0,35.0,length(p));
+    float weight = level * litter * (1.0 - reach);
     if (weight < .001) return terrain;
     int3 origin = int3(floor(rp.camera.xyz));
     float3 q = rp.duff.xyz + p;
@@ -48,6 +49,10 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
     weight *= smoothstep(-1.08, -.18, patch + .42 * humus.w + .16 * crumbs.w - .30 * rock);
     float3 rho = lerp(float3(.061,.031,.016), float3(.034,.046,.015), moss);
     rho *= max(.12, .91 + .31 * humus.w + .60 * crumbs.w + .67 * grit.w);
+    // Subpixel understory tends toward the same muted green-brown
+    // reflectance and occluded ground as the explicit clumps.
+    float far = smoothstep(10.0,19.0,length(p)) * smoothstep(.24,.85,litter);
+    rho *= lerp(float3(1.0), float3(.51,.86,.55), far);
     float rough = .82 + .10 * crumbs.w;
     float3 tilt = -.16 * humus.xyz - .26 * crumbs.xyz - .32 * grit.xyz;
     if (fp < .018)
@@ -88,7 +93,7 @@ float3 forest_floor(int2 px, float3 p, float3 ns, float fp, float litter,
             float blade = grass_surface.Load(int3(tap,0)).r;
             occ += blade * smoothstep(-.015,.01,dz) * (1.0 - smoothstep(.23,.43,dz));
         }
-        lit *= 1.0 - .117 * occ * (1.0 - smoothstep(.009,.032,fp));
+        lit *= 1.0 - .087 * occ * (1.0 - smoothstep(.009,.032,fp));
     }
     return lerp(terrain, bare * lit + snow, weight);
 }

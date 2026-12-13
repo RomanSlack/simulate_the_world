@@ -50,6 +50,8 @@ struct Frame
     float4 snow;          // x: snow depth at the camera (m; ADR 0038): blade parts below it are buried
     float4 plant_snow;
     float4 roots[16];
+    float4 woodland_offset;
+    uint4 woodland[256];
 };
 
 struct Species
@@ -80,6 +82,9 @@ struct Clump
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<Frame> fr;
+#define DUFF_FRAME fr
+#include "../../ground-litter/shaders/stand_density.slang"
+#undef DUFF_FRAME
 [[vk::binding(1, 0)]] Texture2D<float> heights;   // h_ell - h_ref, grid texels
 [[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // profile shares (rgba = profiles 0..3), RGBA8Unorm
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
@@ -330,7 +335,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         pc = uint(max(0.0, float(pc) - 125.0 * water.y));
         // Sparse, integer-addressed forest candidates in the gaps between
         // grass profiles. Reuse terrain and wetness from the grass grid.
-        bool gap = fr.debug.z > .5 && fr.roots[0].w > 0.0 && prof == 99u &&
+        bool gap = fr.debug.z > .5 && (fr.woodland_offset.w > .0 || fr.roots[0].w > 0.0) && prof == 99u &&
                    water.x < .5 && length(dc) < 21.0 && idx == 0u;
         bool fallen = gap && (s.w & 1023u) == 127u;
         bool forest = gap && (fallen || (s.x >> 24u) < min(191u, 5u * (max(pd,104u) - 104u)));
@@ -375,7 +380,11 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     if (fallen) delta += span * saturate(-dot(delta,span)/max(dot(span,span),.01));
                     room = min(room, smoothstep(.95*stem.w, 1.5*stem.w+.15, length(delta)));
                 }
-                wood *= room * (1.0 - smoothstep(9.0,16.0,length(dl)));
+                // Keep occupancy independent of the changing contact list.
+                // Contacts only suppress intersections with actual trunks.
+                if (fr.woodland_offset.w > .0)
+                    wood = stand_cover(pos);
+                wood *= room * (1.0 - smoothstep(10.0,18.0,length(dl)));
                 b *= wood > .02 ? 1.0 : 0.0;
             }
             bool rooted = alive; // before the explicit fade: grass.emergent holds every tuft
@@ -606,7 +615,7 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
         }
     }
     float radius = r*(1.0-.32*u);
-    float3 centre = c.pos.xyz + u*span + up * radius * (.54-.31*decay);
+    float3 centre = c.pos.xyz + u*span + up * radius * (.50-.27*decay);
     float3 p = centre + off + radial*(shape*radius);
     o.pos = mul(fr.view_proj,float4(p,1.0));
     o.rel = p;
@@ -968,12 +977,12 @@ GrassTargets blade_fs(BladeOut i)
         float scar = weather(uv);
         float chips = weather(uv*float2(5.2,2.9)+.65*scar);
         float grain = weather(uv*float2(17,6)+chips);
-        float crack = smoothstep(.15,.42,abs(chips)+.32*grain);
+        float crack = smoothstep(.20,.49,abs(chips)+.22*grain);
         float split = smoothstep(.24,.41,scar+.38*chips);
         float3 bark = i.refl * float3(.85,.96,1.04) * (.77 + .83*chips);
         float3 bare = lerp(float3(.079,.043,.023),float3(.19,.136,.084),.48+.82*grain);
         float3 rho = lerp(bark,bare,cap ? .64+.34*scar : split);
-        rho *= max(.09, .88+.74*grain+.47*scar-.63*crack);
+        rho *= max(.09, .88+.74*grain+.47*scar-.48*crack);
         float3 n = normalize(i.n + cross(i.n,i.t)*(.72*chips+.37*grain) + i.t*(.63*scar));
         float mu = saturate(dot(n,fr.sun.xyz));
         float nh = saturate(dot(n,normalize(v+fr.sun.xyz)));
