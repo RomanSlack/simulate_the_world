@@ -550,3 +550,5 @@ In the Wasatch launcher, **Start in sky** starts 1200 m above the terrain at 85 
 The live weather control changes cloud cover and airborne precipitation on the Wasatch preset. It uses existing cloud and snowfall passes. Ground snowpack and wind still follow the dated simulation. Returning to Forecast releases the overrides. Launcher stdin commands are `plane`, `time 0` through `time 6`, and `weather 0` through `weather 4` in the order above.
 
 Flight 18, 6 s unpaced headless Wasatch cruise at 1920x1080 on the L40S, exclusive GPU, no desktop. Mean 59.76 fps, wall p99 33.00 ms, 2 of 358 frames over 33.33 ms. Warm GPU p99 8.48 ms at 2520 MHz. This does not clear the reference Dive gate. Flight 17 exercises the controls and exposure in the gallery.
+
+The Wasatch launcher shows the window size and clip frame rate before launch. Live controls appear on the first presented frame. Open Shortcuts in the footer for keyboard help. The visual system is documented in [DESIGN.md](../../DESIGN.md).

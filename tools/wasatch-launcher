@@ -11,7 +11,7 @@ import time
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.getenv("STW_DATA", "/data/stw"))
@@ -38,7 +38,7 @@ def button(text, action, name=""):
 
 
 def label(text, name=""):
-    return Gtk.Label(label=text, name=name, xalign=0, wrap=True, max_width_chars=34)
+    return Gtk.Label(label=text, name=name, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=60)
 
 
 def row(*widgets):
@@ -74,25 +74,28 @@ class Launcher(Gtk.ApplicationWindow):
         preview = Path(os.getenv("STW_PREVIEW", ""))
         if preview.is_file():
             cover = Gtk.CssProvider()
-            cover.load_from_data(("#hero { background-image: linear-gradient(to bottom, rgba(7,15,19,.42), "
-                                  "rgba(7,15,19,.02) 38%, rgba(7,15,19,.92)), url('" +
+            cover.load_from_data(("#hero { background-image: linear-gradient(to bottom, rgba(18,20,22,.62), "
+                                  "rgba(18,20,22,.04) 36%, rgba(18,20,22,.94)), url('" +
                                   preview.resolve().as_uri() + "'); background-size: cover; background-position: center; }").encode())
             hero.get_style_context().add_provider(cover, 810)
         hero.add(label("SIMULATE THE WORLD", "brand"))
         hero.add(label("Wasatch Front", "title"))
-        hero.add(label("Salt Lake Valley    /    Winter sunset", "location"))
+        hero.add(label("Salt Lake Valley, Utah", "location"))
         box.add(hero)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, margin=16)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=20)
         box.add(content)
-        self.status = label("Ready to explore", "status")
+        self.status = label("Ready", "status")
         self.timer = Gtk.Label(name="timer", xalign=1)
-        header = Gtk.Box(spacing=6)
+        self.summary = Gtk.Label(name="summary", xalign=1)
+        header = Gtk.Box(spacing=8)
         header.pack_start(self.status, True, True, 0)
         header.pack_end(self.timer, False, False, 0)
+        header.pack_end(self.summary, False, False, 0)
         content.add(header)
         self.progress = Gtk.ProgressBar()
         content.add(self.progress)
-        self.note = label("Click inside the world to look around. Esc releases the mouse.", "note")
+        self.note = label("", "note")
+        self.note.connect("notify::label", lambda widget, _: widget.set_visible(bool(widget.get_text())))
         content.add(self.note)
         self.start = button("Launch world", self.primary, "launch")
         self.clip = button("Record", lambda: self.send("record"), "record")
@@ -100,13 +103,17 @@ class Launcher(Gtk.ApplicationWindow):
         content.add(row(self.start, self.plane))
         self.view = button("Free camera", lambda: self.send("view"))
         self.hud = button("Show HUD", lambda: self.send("hud"))
-        content.add(row(self.view, self.hud, self.clip))
+        self.session = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.session.add(row(self.view, self.hud, self.clip))
         self.moment = choice(["Jump to...", "Sunrise", "Noon", "Golden hour", "Sunset", "Civil twilight", "Nautical twilight", "Night"])
         self.weather = choice(["Forecast", "Clear", "Broken clouds", "Snow", "Rain"])
+        self.moment.get_accessible().set_name("Time of day")
+        self.weather.get_accessible().set_name("Weather")
         self.moment.connect("changed", self.set_time)
         self.weather_handler = self.weather.connect("changed", lambda w: self.send(f"weather {w.get_active()}"))
-        content.add(row(label("Time of day", "note"), label("Weather", "note")))
-        content.add(row(self.moment, self.weather))
+        self.session.add(row(label("Time of day", "caption"), label("Weather", "caption")))
+        self.session.add(row(self.moment, self.weather))
+        content.add(self.session)
         self.options = Gtk.Expander(label="Launch settings")
         settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, margin_top=7)
         self.options.add(settings)
@@ -124,20 +131,46 @@ class Launcher(Gtk.ApplicationWindow):
                         widget.set_active(index)
         except (OSError, ValueError):
             pass
+        for widget in (self.size, self.fps):
+            widget.connect("changed", self.update_summary)
+        self.update_summary()
         self.auto = Gtk.CheckButton(label="Record from launch")
         self.show_hud = Gtk.CheckButton(label="Show HUD at launch")
         for key, widget in [("Start", self.origin), ("Window", self.size), ("Lens", self.lens), ("Focus", self.focus), ("Recording", self.fps)]:
+            widget.get_accessible().set_name(key)
             settings.add(row(label(key), widget))
         settings.add(self.auto)
         settings.add(self.show_hud)
         content.add(self.options)
-        content.add(label("X  Plane   F  Walk / free camera   H  HUD\nA/D  Bank   W/S  Climb / dive   E/Q  Speed\nY  Weather   1-7  Time   F9  Record", "keys"))
-        content.add(row(button("Open clips", lambda: self.open_path(VIDEOS)),
-                        button("Session log", lambda: self.open_path(self.path if self.log else STATE))))
+        footer = Gtk.Box(name="footer", spacing=6)
+        footer.add(button("Open clips", lambda: self.open_path(VIDEOS), "link"))
+        footer.add(button("Session log", lambda: self.open_path(self.path if self.log else STATE), "link"))
+        shortcuts = Gtk.MenuButton(label="Shortcuts", name="link", direction=Gtk.ArrowType.UP)
+        help_menu = Gtk.Popover.new(shortcuts)
+        keys = Gtk.Grid(row_spacing=7, column_spacing=18, margin=16)
+        for i, (key, action) in enumerate([
+            ("Click / Esc", "Capture / release mouse"),
+            ("X", "Plane / hover"), ("F", "Walk / free camera"),
+            ("A D", "Bank left / right"), ("W S", "Climb / dive"),
+            ("E Q", "Increase / reduce speed"), ("Space", "Center flight view"),
+            ("Y", "Cycle weather"), ("1 to 7", "Jump to time of day"),
+            ("H", "Toggle HUD"), ("F9", "Start / stop recording"),
+        ]):
+            keys.attach(label(key, "key"), 0, i, 1, 1)
+            keys.attach(label(action), 1, i, 1, 1)
+        help_menu.add(keys)
+        keys.show_all()
+        shortcuts.set_popover(help_menu)
+        footer.pack_end(shortcuts, False, False, 0)
+        box.pack_end(footer, False, False, 0)
         self.connect("delete-event", self.close_requested)
         self.show_all()
         self.controls()
         GLib.timeout_add(150, self.poll)
+
+    def update_summary(self, *_):
+        self.summary.set_text(f"{self.size.get_active_text()}  ·  Clips {self.fps.get_active_text()}")
+        self.summary.set_tooltip_text("Window size and recording frame rate")
 
     def open_path(self, path):
         try:
@@ -149,7 +182,13 @@ class Launcher(Gtk.ApplicationWindow):
 
     def controls(self):
         active = self.live and not self.stopping
-        self.options.set_sensitive(not self.proc)
+        self.options.set_visible(not self.proc)
+        self.session.set_visible(self.live)
+        self.timer.set_visible(bool(self.proc))
+        self.summary.set_visible(not self.proc and not self.error)
+        self.note.set_visible(bool(self.note.get_text()))
+        self.status.set_name("alert" if self.error or self.recording else "status")
+        self.start.set_name("stop" if self.live else "cancel" if self.proc else "launch")
         self.plane.set_sensitive(active or not self.proc)
         self.moment.set_sensitive(active)
         self.weather.set_sensitive(active)
@@ -237,6 +276,7 @@ class Launcher(Gtk.ApplicationWindow):
             self.controls()
             return
         self.started = time.monotonic()
+        self.timer.set_text("00:00")
         self.options.set_expanded(False)
         self.status.set_text("Waiting for graphics")
         self.note.set_text("The first load can take 30 seconds or longer. You can cancel anytime.")
@@ -302,7 +342,7 @@ class Launcher(Gtk.ApplicationWindow):
                 self.note.set_text(self.error)
             else:
                 self.status.set_text("Session ended" if self.live else "Launch cancelled")
-                self.note.set_text("You can launch another session.")
+                self.note.set_text("")
             self.proc = None
             self.live = self.stopping = self.recording = False
             self.controls()

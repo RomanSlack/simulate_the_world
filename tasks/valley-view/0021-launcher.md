@@ -2,7 +2,7 @@
 id: valley-view-0021
 layer: valley-view
 title: Minimal dark desktop controls for Wasatch
-status: claimed
+status: review
 owner: codex
 branch: valley-view/0021-launcher
 claimed_at: 2026-12-13

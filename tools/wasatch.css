@@ -1,29 +1,67 @@
-window { background: #101719; color: #f2f4ef; font: 15px "DejaVu Sans"; }
+@define-color base #121416;
+@define-color raised #202326;
+@define-color line #35393d;
+@define-color ink #ecefed;
+@define-color muted #a7afb5;
+@define-color sand #e6bb86;
+@define-color danger #ff998f;
+
+window, popover, menu {
+  background: @base;
+  color: @ink;
+  font: 14px "Lato";
+}
 #hero {
-  padding: 22px 20px 16px;
-  background: linear-gradient(145deg, #384d54, #1a272d);
+  padding: 18px 20px;
+  background-color: @raised;
+  border-bottom: 1px solid @line;
 }
-#brand { font-size: 11px; font-weight: bold; letter-spacing: 2px; color: #f7dfaf; }
-#title { font-size: 32px; font-weight: bold; margin-top: 55px; color: white; }
-#location { font-size: 13px; color: #f8efdf; margin-top: 3px; }
-#status { font-size: 17px; font-weight: bold; }
-#timer { color: #b1dcd3; font: bold 15px monospace; }
-#note, #keys { font-size: 13px; color: #b4c5c7; }
-#keys { padding: 10px 0; border-top: 1px solid #2c3a3e; }
+#brand { font: bold 11px "Lato"; letter-spacing: 2px; }
+#title { margin-top: 78px; font: bold 32px "Lato"; }
+#location { margin-top: 2px; font-size: 14px; }
+#status, #alert { font-weight: bold; }
+#alert { color: @danger; }
+#summary, #timer, #key { color: @muted; font: 13px "Ubuntu Mono"; }
+#timer, #key { color: @sand; }
+#note, #caption { font-size: 13px; color: @muted; }
+#caption { margin-top: 8px; }
+
 button {
-  border: 1px solid #344446; border-radius: 7px; padding: 9px 4px;
-  background: #202d30; color: #ecf2f2; font-size: 14px;
-  box-shadow: none; text-shadow: none; min-width: 0;
+  min-height: 30px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid @line;
+  background: @raised;
+  box-shadow: none;
+  text-shadow: none;
+  color: @ink;
+  font: bold 14px "Lato";
 }
-button:hover { background: #32464a; }
-button:disabled { color: #829294; background: #172023; border-color: #263234; }
-#launch { background: #b6e3d8; color: #102522; font-weight: bold; }
-#launch:hover { background: #d3faf0; }
-#recording { background: #ab3c30; color: white; }
-progressbar progress { background: #b6e3d8; border: none; }
-progressbar trough { background: #304045; border: none; }
-expander, checkbutton { color: #e8efef; font-size: 14px; }
+button:hover { background: @line; }
+button:active { background: @base; }
+button:disabled { color: @muted; background: @base; }
+button:focus, expander:focus, checkbutton:focus {
+  outline: 1px solid @ink;
+  outline-offset: -3px;
+}
+#launch, #sky { min-height: 36px; }
+#launch { color: @base; background: @sand; border-color: @sand; }
+#launch:hover { background: shade(@sand, 1.1); }
+#launch:active { background: shade(@sand, .92); }
+#launch:focus { outline-color: @base; }
+#stop, #recording { color: @danger; }
+#stop:hover, #recording { background: mix(@raised, @danger, .12); }
+#recording:hover { background: mix(@raised, @danger, .20); }
+combobox button { min-height: 26px; font-weight: normal; }
+menuitem { color: @ink; background: @raised; padding: 6px; }
+menuitem:hover { color: @base; background: @sand; }
+progressbar progress { background: @sand; border: none; }
+progressbar trough { background: @line; border: none; }
+expander, checkbutton { color: @ink; font-size: 14px; }
 expander title { padding: 6px 0; }
-#sky { background: #b7d6f5; color: #102437; font-weight: bold; }
-#sky:hover { background: #d4e9ff; }
-#sky:disabled { background: #263234; color: #829294; }
+expander arrow, combobox arrow { color: @muted; }
+checkbutton check:checked { background: @sand; color: @base; }
+#footer { padding: 6px 14px; border-top: 1px solid @line; }
+#link { background: transparent; color: @muted; border: none; font: 13px "Lato"; }
+#link:hover, #link:checked { color: @ink; background: @raised; }

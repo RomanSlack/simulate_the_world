@@ -426,3 +426,7 @@
 - [Launcher QA](sky/flight-qa1.jpg) GTK offscreen controls at 360, 390, 430, 768, 1024 and 1280 px. Simulated session events.
 - [flight-16.mp4](sky/flight-16.mp4) Live apps/stw. Diagnostic. No seasonal reload or recording drops. Night still needs a second meter reading after the sky updates.
 - [flight-17.mp4](sky/flight-17.mp4) Live apps/stw. Live controls. Land, switch to snow and rain, jump to night then sunrise, return to forecast and climb back into flight. 1080p, zero dropped captures.
+- [Dark launcher](launcher/dark-01-idle520.png) GTK desktop preview at 520 px. Walk or fly with capture settings shown.
+- [Live controls](launcher/dark-01-live520.png) GTK desktop preview with simulated flight, time and weather events.
+- [Launch sizes](launcher/dark-01-idle.jpg) Offscreen layout QA from 360 to 1280 px.
+- [Live sizes](launcher/dark-01-live.jpg) Offscreen session QA from 360 to 1280 px.
