@@ -642,3 +642,103 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-lunar-06-above.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
 - blanche/blanche-lunar-06-behind.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
 - blanche/blanche-lunar-06-rising.jpg | Live apps/stw. Terrain depth blocks the forward scattering lobe as the Moon rises behind the ridge.
+- flow/flow-01-0.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-1.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-10.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-11.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-12.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-13.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-14.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-15.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-2.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-3.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-4.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-5.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-6.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-7.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-8.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-01-9.jpg | Live v2 river scout before changes. Camera 0 under terrain, 1-4 rapids, 5-10 and 13-15 drops, 11-12 lowlands. Strong flat white streaks, gaps and stray vegetation.
+- flow/flow-02-1.mp4 | Live fixed baseline at 1080p50. 1 rapids, 5 alpine chute, 12 lowland. L40S shader p99 0.288 / 0.294 / 0.150 ms before correction.
+- flow/flow-02-12.mp4 | Live fixed baseline at 1080p50. 1 rapids, 5 alpine chute, 12 lowland. L40S shader p99 0.288 / 0.294 / 0.150 ms before correction.
+- flow/flow-02-5.mp4 | Live fixed baseline at 1080p50. 1 rapids, 5 alpine chute, 12 lowland. L40S shader p99 0.288 / 0.294 / 0.150 ms before correction.
+- flow/flow-03-1.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-12.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-2.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-5.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-03-8.jpg | Live first turbulent foam. Broken crests, shear from advected normals and a turbidity proxy. Same scout cameras as 01.
+- flow/flow-05-1.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-05-12.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-05-5.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-05-8.jpg | Live. Baseline with explicit creek clasts (1), evaluating coverage, contact and whitewater before changes.
+- flow/flow-06-1.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-12.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-2.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-5.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-06-8.jpg | Live. Transport over reach joints, softer whitewater tails and shorter wave fronts. Comparing creeks, steep drops and a silty glide.
+- flow/flow-07-1.jpg | Live. Explicit clasts induce a bow crest, lateral deflection, contact shade and turbulent wake.
+- flow/flow-08-5.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-6.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-7.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-8.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-08-9.jpg | Live. Trial 1 of instanced ballistic sheets, with gravity-stretched streamers, clasts near views 5 and 6.
+- flow/flow-09-0.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-1.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-2.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-3.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-4.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-5.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-6.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-7.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-09-8.jpg | Live. Checking clearance through the arc, brink and oblique cascade flyby cameras.
+- flow/flow-10-brink.mp4 | Live 50 fps orbit at the Blanche outlet. Gravity sheets on, clast generator off to isolate terrain contact.
+- flow/flow-11-5.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-11-7.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-11-8.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-11-9.jpg | Live. Impact spray, streamers and attenuated clasts near the survey break.
+- flow/flow-12-5.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-12-7.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-12-8.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-12-9.jpg | Live. Jet groups strike a wet rock face at staggered positions. Foam filtered using chute incidence.
+- flow/flow-13-1.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-13-2.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-13-3.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-13-4.jpg | Live. Refracted cobbles in fast shallow water. Channel bed shaded by direct sun and sky through the water column.
+- flow/flow-14-0.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-1.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-10.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-11.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-12.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-13.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-2.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-3.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-4.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-5.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-6.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-7.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-8.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-14-9.jpg | Live. Survey of smaller 1.5 to 1.8 m tributaries (0 to 8), rapids (9 to 11) and wide channels (12 and 13). Camera and alignment probes.
+- flow/flow-16-0.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-1.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-10.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-12.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-2.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-5.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-7.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-8.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-16-9.jpg | Live. Smaller streams respond to shallow depth and local grade, with fringe and projection corrections.
+- flow/flow-17-1.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-12.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-2.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-3.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-4.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-17-5.jpg | Live. Rechecking broad reaches, tributary contacts and cascade after edge changes.
+- flow/flow-19-wide.mp4 | Live. Eight second arc past the Blanche outlet, simulated gravity sheets and impact spray, recorded at 50 fps.
+- flow/flow-20-rapid.mp4 | Live. Advancing upstream along Big Cottonwood Creek. Bow crests, clear pockets, refracted gravel and eddies around exposed stones. Recorded at 50 fps.
+- flow/flow-21-tributary.mp4 | Live. The shallow 1.7 m tributary carries much less foam than the main channel, and stones break the surface. Recorded at 50 fps.
+- flow/flow-24-drop.mp4 | Live. Clear 62 degree sweep at the Blanche brink, keeping the falling stream in view. Recorded at 50 fps.
+- flow/flow-23-1.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-23-12.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-23-5.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-26-1.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-26-12.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- flow/flow-26-5.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
