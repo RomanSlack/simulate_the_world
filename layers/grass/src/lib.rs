@@ -187,7 +187,7 @@ struct Shared {
     heights: wgpu::Texture,
     eco_near: wgpu::Texture,
     eco_far: wgpu::Texture,
-    /// Wetted-channel mask on the height grid (R8Unorm, 1 = water); zero without rivers.
+    /// Wetted-channel mask on the height grid (RG8Unorm, water and mountain bank influence); zero without water.
     wet: wgpu::Texture,
     rivers: Option<Arc<Rivers>>,
     lakes: Option<Arc<Region>>,
@@ -262,7 +262,7 @@ struct AnchorData {
     h_ref: f64,
     heights: Vec<f32>,
     eco: [Vec<[u8; 4]>; 2],
-    wet: Vec<u8>,
+    wet: Vec<[u8; 2]>,
 }
 
 /// What the CPU did this frame.
@@ -372,7 +372,7 @@ impl Grass {
             heights: tex(gpu, "grass.heights", GRID, wgpu::TextureFormat::R32Float),
             eco_near: tex(gpu, "grass.eco_near", ECO, wgpu::TextureFormat::Rgba8Unorm),
             eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
-            wet: tex(gpu, "grass.wet", GRID, wgpu::TextureFormat::R8Unorm),
+            wet: tex(gpu, "grass.wet", GRID, wgpu::TextureFormat::Rg8Unorm),
             rivers: None,
             lakes: None,
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
@@ -617,7 +617,7 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             })
             .collect()
     });
-    let mut wet = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0);
+    let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0).into_iter().map(|w| [w, 0]).collect();
     if let Some(region) = lakes {
         // The body raster is padded. Test root height against the same water
         // level as the renderer so dry banks in padded texels stay vegetated.
@@ -629,9 +629,16 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
             if let Some((x, y)) = region.texel(lat, lon)
                 && let Some(body) = region.body(region.body[y * region.cols + x])
-                && h_ref + (heights[k] as f64) < body.surface_h(lat, lon, region.month)
             {
-                *mask = 255;
+                let level = body.surface_h(lat, lon, region.month);
+                let bank = h_ref + heights[k] as f64 - level;
+                if bank < 0.0 {
+                    mask[0] = 255;
+                }
+                // June pilot: shorter, less cured growth near a mountain water table.
+                // Fade with relief above the lake and toward the valley floor.
+                let moisture = (1.0 - bank.max(0.0) / 4.0).max(0.0);
+                mask[1] = (255.0 * moisture * ((level - 1600.0) / 800.0).clamp(0.0, 1.0)).round() as u8;
             }
         });
     }
@@ -689,7 +696,7 @@ impl Shared {
         write_tex(gpu, &self.heights, GRID, 4, bytemuck::cast_slice(&d.heights));
         write_tex(gpu, &self.eco_near, ECO, 4, bytemuck::cast_slice(&d.eco[0]));
         write_tex(gpu, &self.eco_far, ECO, 4, bytemuck::cast_slice(&d.eco[1]));
-        write_tex(gpu, &self.wet, GRID, 1, &d.wet);
+        write_tex(gpu, &self.wet, GRID, 2, bytemuck::cast_slice(&d.wet));
         let (face, i0, j0) = (d.face, d.i0, d.j0);
         let off = OffsetAnchor::enu(face, i0, j0, d.h_ref);
         let cell_area = {
@@ -888,7 +895,7 @@ impl Pass for CanopyPass {
             let bg = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_CANOPY),
                 layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11]),
+                entries: &entries(&s, ctx, &v, &[0, 2, 3, 4, 8, 10, 11, 12]),
             });
             self.bind = Some((ctx.generation, bg));
         }

@@ -82,7 +82,7 @@ struct Clump
 [[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // profile shares (rgba = profiles 0..3), RGBA8Unorm
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
 [[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
-[[vk::binding(12, 0)]] Texture2D<float> wet_tex;    // wetted channel on the height grid (grass-0003), R8Unorm
+[[vk::binding(12, 0)]] Texture2D<float2> wet_tex;    // wetted channel on the height grid (grass-0003), RG8Unorm
 [[vk::binding(4, 0)]] SamplerState lin;
 [[vk::binding(5, 0)]] RWStructuredBuffer<Clump> clumps;   // BUCKETS x capacity
 [[vk::binding(6, 0)]] RWStructuredBuffer<uint> args;      // BUCKETS x (vertex count, instances, 0, 0)
@@ -117,17 +117,17 @@ float3 to_local(float3 v)
 
 // Height relative to the anchor at finest-unit offset (dI, dJ), bilinear in the grid.
 // Wetted-channel mask (grass-0003, water-rivers distance_to_water_m < 0), bilinear on the
-// height grid: >= 0.5 is in the channel. Zero everywhere without --rivers.
-float grid_wet(float di, float dj)
+// height grid: >= 0.5 is in the channel. Second channel is dry-bank influence near mountain lakes.
+float2 grid_wet(float di, float dj)
 {
     float sx = clamp((di - float(fr.grid.z)) / float(fr.grid.y), 0.0, float(fr.grid.x - 1) - 0.001);
     float sy = clamp((dj - float(fr.grid.w)) / float(fr.grid.y), 0.0, float(fr.grid.x - 1) - 0.001);
     int2 p = int2(floor(float2(sx, sy)));
     float2 f = float2(sx, sy) - float2(p);
-    float w00 = wet_tex.Load(int3(p, 0));
-    float w10 = wet_tex.Load(int3(p + int2(1, 0), 0));
-    float w01 = wet_tex.Load(int3(p + int2(0, 1), 0));
-    float w11 = wet_tex.Load(int3(p + int2(1, 1), 0));
+    float2 w00 = wet_tex.Load(int3(p, 0));
+    float2 w10 = wet_tex.Load(int3(p + int2(1, 0), 0));
+    float2 w01 = wet_tex.Load(int3(p + int2(0, 1), 0));
+    float2 w11 = wet_tex.Load(int3(p + int2(1, 1), 0));
     return lerp(lerp(w00, w10, f.x), lerp(w01, w11, f.x), f.y);
 }
 
@@ -323,7 +323,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
         uint pc = patch8(absu, 0x3c5eu); // cured vs green patches
         alive = alive && ((s.w >> 8u) < min((P.t24.x >> 8u) * patch_density256(pd), 0xffffffu));
         // no roots in a wetted channel (grass-0003, ADR 0033 point 2)
-        alive = alive && grid_wet(float(dI), float(dJ)) < 0.5;
+        float2 water = grid_wet(float(dI), float(dJ));
+        alive = alive && water.x < 0.5;
+        pc = uint(max(0.0, float(pc) - 125.0 * water.y));
         if (alive)
         {
             float h_rel = grid_height(float(dI), float(dJ));
@@ -340,7 +342,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint slot = sp_pick < P.cum.x ? 0u : (sp_pick < P.cum.y ? 1u : (sp_pick < P.cum.z ? 2u : 3u));
             uint sp = P.ids[slot];
             Species S = species[sp];
-            float hs = 0.75 + 0.5 * hashf(a.z); // plant size
+            float hs = (0.75 + 0.5 * hashf(a.z)) * (1.0 - 0.69 * water.y); // plant size
             // Under snow whole clumps emerge or not (ADR 0038): a tuft whose leaves reach past
             // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
             // ones are buried whole, so the field is clumps and open snow, not even stubble.
@@ -866,6 +868,7 @@ float4 canopy_main(FsIn i)
     float patch;
     float cure_bias;
     float shrub_f;
+    float bank = 0.0;
     {
         // Anisotropic footprint (v13): a pixel at a grazing view covers foot across the view
         // and foot / sin(elevation) along it. Four taps spread along the view direction over
@@ -893,7 +896,9 @@ float4 canopy_main(FsIn i)
         ps *= 0.25;
         patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
         // cured vs green patches: the blades' per-clump bias (placement), linear in the share
-        cure_bias = (pc / 255.0 - 0.5) * 1.2;
+        // Match blade height and curing across the handoff to canopy.
+        bank = grid_wet(fl.x, fl.y).y * (1.0 - smoothstep(38.0, 58.0, d));
+        cure_bias = (max(pc - 125.0 * bank, 0.0) / 255.0 - 0.5) * 1.2;
         // swales: greener and denser (canopy only; see README)
         cure_bias -= 0.45 * wet;
         patch += 0.3 * wet;
@@ -915,7 +920,8 @@ float4 canopy_main(FsIn i)
         // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
         // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
         float lam = P.ground.w * (1.0 - b) * (1.0 + patch);
-        float r = P.geom.x, hh = P.geom.y;
+        float size_scale = 1.0 - 0.69 * bank;
+        float r = P.geom.x * size_scale, hh = P.geom.y * size_scale;
         float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
         float cq = 1.0 - exp(-lam * A);
         float3 m = float3(0.0, 0.0, 0.0);
