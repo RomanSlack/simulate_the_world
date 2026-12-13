@@ -89,6 +89,52 @@ pub struct RiverBuffers {
     pub bind: wgpu::BindGroup,
 }
 
+// A 64 m cell includes a 32 m apron for distant pixels. Precede each short
+// list by 4 x 4 masks so near pixels walk just the relevant segments. This
+// is an upload-time index only. Keep the original list and order for far
+// queries, crowded cells and the independent coverage probe.
+fn near_lists(rivers: &Rivers) -> (Vec<u32>, Vec<u32>) {
+    let mut starts = Vec::with_capacity(rivers.cell_start.len());
+    let mut items = Vec::with_capacity(rivers.cell_items.len() * 3);
+    let step = 4.0 / rivers.cell_m;
+    for (k, span) in rivers.cell_start.windows(2).enumerate() {
+        starts.push(items.len() as u32);
+        let ids = &rivers.cell_items[span[0] as usize..span[1] as usize];
+        if ids.is_empty() {
+            continue;
+        }
+        let mut masks = [0u32; 16];
+        if ids.len() <= 32 {
+            let x0 = rivers.e0 + (k % rivers.cols) as f64 * rivers.cell_m;
+            let y0 = rivers.n0 + (k / rivers.cols) as f64 * rivers.cell_m;
+            // A 0.5 m footprint reaches at most sqrt(2)/4 m past the
+            // capsule. Preserve the second nearest up to 0.15 more radii
+            // away as well. Leave 5 cm for f32 projection and indexing.
+            let min_r = ids.iter().map(|&i| rivers.segments[i as usize].half_width()).fold(f32::MAX, f32::min);
+            let scale = 1.15 + std::f64::consts::FRAC_1_SQRT_2 * 0.5 / min_r as f64;
+            for (bit, &id) in ids.iter().enumerate() {
+                let seg = rivers.segments[id as usize];
+                let [x, y, u, v] = seg.a.map(f64::from);
+                let pad = seg.half_width() as f64 * scale + 0.05;
+                let range = |a: f64, b: f64, origin: f64| {
+                    let lo = ((a.min(b) - pad - origin) * step).floor().clamp(0.0, 4.0) as usize;
+                    let hi = ((a.max(b) + pad - origin) * step).ceil().clamp(0.0, 4.0) as usize;
+                    lo..hi
+                };
+                for row in range(y, v, y0) {
+                    for col in range(x, u, x0) {
+                        masks[4 * row + col] |= 1 << bit;
+                    }
+                }
+            }
+        }
+        items.extend(masks);
+        items.extend_from_slice(ids);
+    }
+    starts.push(items.len() as u32);
+    (starts, items)
+}
+
 impl RiverBuffers {
     pub fn new(gpu: &GpuContext, rivers: &Rivers, visibility: wgpu::ShaderStages) -> Self {
         use wgpu::util::DeviceExt;
@@ -138,13 +184,14 @@ impl RiverBuffers {
             "water_rivers.segments",
             bytemuck::cast_slice(&rivers.segments),
         );
+        let (starts, indices) = near_lists(rivers);
         let start = mk(
             "water_rivers.cell_start",
-            bytemuck::cast_slice(&rivers.cell_start),
+            bytemuck::cast_slice(&starts),
         );
         let items = mk(
             "water_rivers.cell_items",
-            bytemuck::cast_slice(&rivers.cell_items),
+            bytemuck::cast_slice(&indices),
         );
         let bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water_rivers.set2"),
