@@ -78,14 +78,17 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
     float3 rate = float3(air+gust,-fall)+float3(cos(turn),-.74*sin(.74*turn),-.31*sin(turn))*(sf.habit.z*omega);
     float3 v = sf.east.xyz*rate.x + sf.north.xyz*rate.y + sf.up.xyz*rate.z;
     float4 dc = mul(sf.vp,float4(v,0));
-    float2 streak = (dc.xy-c.xy*(dc.w/c.w)) * (.5*sf.screen.xy/c.w) / 125.0;
+    float2 streak = (dc.xy-c.xy*(dc.w/c.w)) * (.5*sf.screen.xy/c.w) / 190.0;
     float blur = length(streak);
     float2 axis = blur>.001 ? streak/blur : float2(1,0);
     float radius = .0005*sf.habit.x*scale*sf.screen.w/c.w;
     float minor = sqrt(.55 + radius*radius + 1.5/(c.w*c.w));
     float major = minor + min(blur*.5,18.0);
     float energy = radius*radius / (minor * major);
-    float compensate = tier==0u ? 1.0 : (tier==1u ? 5.0 : 21.0);
+    float compensate = tier==0u ? 1.0 : (tier==1u ? 7.0 : 32.0);
+    // A resolved fine speck represents many unresolved grains. Scale
+    // the extinction contribution of compact particles at fixed flux.
+    compensate *= lerp(3.4,1.0,smoothstep(1.5,4.7,sf.habit.x));
     float opacity = saturate(energy*compensate*1.7)*weight*sf.light.w;
     float2 offset = axis*(major*o.uv.x) + float2(-axis.y,axis.x)*(minor*o.uv.y);
     o.pos = c;
@@ -104,7 +107,7 @@ float4 fs_snowfall(Falling i) : SV_Target0
         float2 xy = i.uv * (.5*sf.screen.xy/sf.screen.w);
         float path = min(10000.0,dist*sqrt(1.0+dot(xy,xy)));
         float mist = 1.0-exp(-path*sf.habit.w);
-        return float4(sf.light.rgb*.71, mist);
+        return float4(sf.light.rgb*.32, mist);
     }
     if(i.profile.x>=dist) discard;
     float2 p=i.uv;
