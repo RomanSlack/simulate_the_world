@@ -13,3 +13,4 @@ metric: forest/shore_visibility
 Close the small-tree gap and check stability on the Lake Blanche descent and
 a closer inspection. Preserve the water, lighting and sky controls. Includes
 apps/stw, measured canopy placement and shaders, and conifer LOD geometry.
+Includes grass coverage and edge filtering per owner follow-up, ADR 0056.

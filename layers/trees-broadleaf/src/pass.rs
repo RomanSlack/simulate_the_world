@@ -681,9 +681,8 @@ impl TreesBroadleaf {
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
-                // Handover from the base's distance, as the stand measures it (smoothstep).
-                let range = if st.canopy.is_empty() { 1.0 } else { (h / 12.0).clamp(0.25, 1.0) };
-                let t = ((rel.length() / range - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
+                // The canopy envelope fades by distance even over short trees.
+                let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
                 if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
                     continue;
                 }

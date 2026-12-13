@@ -525,7 +525,8 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     uint leaf = hash(uint(m.y) ^ i.meta);
     float3 nc = normalize(front ? i.n : -i.n);       // card side facing the viewer
     float3 jit = float3(h01(leaf), h01(leaf + 5u), h01(leaf + 9u)) - 0.5;
-    float visibility = 1.0;
+    // Average porous shoot transmission when the individual clusters disappear.
+    float visibility = needles ? 0.44 : 1.0;
     if (fan > 0.0)
     {
         // A resolved lateral carries several overlapping needle clusters.
@@ -534,7 +535,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         float3 lean = float3(h01(tuft), h01(tuft + 3u), h01(tuft + 6u)) - 0.5;
         jit = lerp(jit, 2.2 * lean, fan);
         float path = sqrt(saturate(1.0 - m.w * m.w));
-        visibility = lerp(1.0, exp(-path * (0.36 + 1.65 * h01(tuft + 9u))), fan);
+        visibility = lerp(visibility, exp(-path * (0.36 + 1.65 * h01(tuft + 9u))), fan);
     }
     float3 nl = normalize(nc + jit * 0.9 * (1.0 - fade));
     // Crown normal (ellipsoid gradient), so the crown shades as a volume.

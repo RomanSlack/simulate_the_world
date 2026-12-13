@@ -191,7 +191,7 @@ pub struct GrassOpts {
 
 impl Default for GrassOpts {
     fn default() -> Self {
-        Self { r0: 60.0, r1: 90.0, debug_profiles: false }
+        Self { r0: 22.0, r1: 54.0, debug_profiles: false }
     }
 }
 
@@ -219,8 +219,8 @@ struct Shared {
     norm_at: Option<(u8, i64, i64)>,
     /// Debug view (STW_GRASS_DEBUG=N, shader canopy_fs); 0 off.
     debug_mode: f32,
-    /// Measurement knobs: blades draw as in v11 unless STW_GRASS_AA=1 (footprint prefilter
-    /// and analytic coverage, v12 work in progress: not yet the default); STW_GRASS_PPR_SCALE scales the pixels per radian grass
+    /// STW_GRASS_AA=0 restores opaque v11 blades.
+    /// STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
     forest_floor: bool,
@@ -403,7 +403,7 @@ impl Grass {
             norm_at: None,
             debug_mode: 0.0,
             forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
-            legacy_aa: !std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "1"),
+            legacy_aa: std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "0"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("grass.linear"),
@@ -573,7 +573,11 @@ impl Grass {
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
             // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
             // wind layer exists), gust amplitude 0.12 rad.
-            wind: [0.6, -0.8, 0.12, 0.0],
+            wind: [0.6, -0.8, 0.12, {
+                // Fixed lattice phase. Both harmonics (1 and 2.3) repeat after 20 pi.
+                let phase = (0.6 * a.i0 as f64 - 0.8 * a.j0 as f64) * (0.35 / 512.0);
+                phase.rem_euclid(20.0 * std::f64::consts::PI) as f32
+            }],
             debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, 0.0],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {

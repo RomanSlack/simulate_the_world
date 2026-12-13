@@ -674,10 +674,11 @@ float4 resolve_fs(VsOut i) : SV_Target0
         stand_k = clamp(num / max(num_n, 1e-6), 0.5, 2.0);
         if (grass_cov > 0.0)
         {
-            // the grass-covered part: light.sun_vis only, at the ground normal
-            float3 s = rp.sun_w.rgb * max(dot(n, rp.sun.xyz), 0.0);
-            float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
-            float3 g = select(s + k > 1e-6, (s * v + slope_sky(n, up) * skf) / max(s + k, 1e-6), float3(1.0, 1.0, 1.0));
+            // The depth quad can span a needle and the meadow behind it.
+            // Use the stored ground normal on both sides of the light ratio.
+            float3 s = rp.sun_w.rgb * max(dot(ns, rp.sun.xyz), 0.0);
+            float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(ns, up));
+            float3 g = (s * v + slope_sky(ns, up) * skf) / max(s + k, 1e-6);
             f = lerp(f, g, grass_cov);
         }
     }

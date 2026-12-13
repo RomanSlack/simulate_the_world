@@ -43,7 +43,7 @@ struct Frame
     int4 eco;             // near ecology window: (texels, finest units per texel log2, first dI, first dJ)
     int4 eco_far;         // far ecology window: same layout
     uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
-    float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: unused
+    float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: gust phase at grid origin
     float4 debug; // xy: debug and legacy AA, z: forest floor study
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
@@ -178,7 +178,7 @@ static const float SHRUB_COVER[4] = { 0.15, 0.03, 0.10, 0.20 };
 static const float3 SHRUB_REFL = float3(0.10, 0.11, 0.075);
 
 // Footprint prefilter (v12): minimum element width in pixels, and for tapered tips.
-static const float WMIN_PX = 1.5;
+static const float WMIN_PX = 0.75;
 static const float WMIN_TIP_PX = 0.75;
 
 // Under snow (ADR 0038) the explicit stems fade out from SNOW_R0_M to SNOW_R1_M: the far
@@ -388,7 +388,9 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 b *= wood > .02 ? 1.0 : 0.0;
             }
             bool rooted = alive; // before the explicit fade: grass.emergent holds every tuft
-            alive = hashf(a.x) < b;
+            // Filtered tufts lose opacity continuously as their projected area
+            // moves to the residual canopy. Legacy opaque blades still thin by hash.
+            alive = forest || fr.debug.y > .5 ? hashf(a.x) < b : b > 0.0;
             // species from the profile's cumulative integer weights
             uint sp_pick = a.y & 0xffffu;
             uint slot = sp_pick < P.cum.x ? 0u : (sp_pick < P.cum.y ? 1u : (sp_pick < P.cum.z ? 2u : 3u));
@@ -442,7 +444,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 float capf = float(BUCKET_BLADES[bucket]);
                 if (fr.debug.y > 0.5)
                 {
-                    // v11 counts unless STW_GRASS_AA=1 (floored at the cap; sub-pixel blades)
+                    // v11 counts with STW_GRASS_AA=0 (floored at the cap; sub-pixel blades)
                     float keep = saturate(max(S.shape.z * ppm / 1.5, capf / float(nl + nc)));
                     fl = ceil(float(nl) * keep);
                     fcn = nc == 0u ? 0.0 : ceil(float(nc) * keep);
@@ -776,7 +778,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
     float3 wdir = ea * fr.wind.x + no * fr.wind.y;
     float2 wp = to_local(c.pos.xyz - fr.anchor_rel.xyz).xy; // anchor-local position (planet-fixed)
-    float phase = dot(wp, fr.wind.xy) * 0.35 - fr.cam_local.w * 1.9;
+    float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));
+    float phase = fr.wind.w + dot(units, fr.wind.xy) * (0.35 / 512.0) - fr.cam_local.w * 1.9;
     float gust = fr.wind.z * (0.6 + 0.4 * sin(phase) + 0.25 * sin(phase * 2.3 + 1.7 + r1 * 6.0) + 0.15 * sin(fr.cam_local.w * 5.0 + r3 * 40.0));
     float bend = gust * (culm ? 1.3 : 0.8);
     bend *= 1.0 - .7 * held;
@@ -822,9 +825,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // opacity times true / geometric width (thin-line prefilter), and the strip drawn half a
     // pixel wider on each side so the fragment shader can fade both edges by distance.
     float fp = length(pc) / fr.anchor_rel.w; // metres per pixel here
-    bool legacy = !forest && fr.debug.y > 0.5; // v11 unless STW_GRASS_AA=1 (no floor, no margin, opaque)
+    bool legacy = !forest && fr.debug.y > 0.5; // v11 with STW_GRASS_AA=0 (no floor, no margin, opaque)
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : width / wg;
+    if (!legacy && !forest)
+        o.aa *= explicit_weight(length(to_local(c.pos.xyz).xy));
     float sgn = float(cs.x) * 2.0 - 1.0;
     float wd = legacy ? wg : wg + fp;
     float3 p = pc + side * (0.5 * wd * sgn);
@@ -1090,12 +1095,12 @@ FsIn fs_vs(uint vid : SV_VulkanVertexID)
 
 // Planet-fixed value noise in the anchor plane, for ground albedo variation, faded by the
 // pixel footprint (ADR 0010: octaves under 2 px are replaced by their mean).
-float vnoise(float2 x)
+float vnoise(float2 x, uint2 origin)
 {
     float2 i = floor(x);
     float2 f = x - i;
     float2 u = f * f * (3.0 - 2.0 * f);
-    int2 ii = int2(i);
+    int2 ii = int2(origin + uint2(int2(i)));
     float a = hashf(hash4(uint(ii.x), uint(ii.y), 17u, 1u).x);
     float b = hashf(hash4(uint(ii.x + 1), uint(ii.y), 17u, 1u).x);
     float c = hashf(hash4(uint(ii.x), uint(ii.y + 1), 17u, 1u).x);
@@ -1124,12 +1129,6 @@ float4 canopy_main(FsIn i)
     {
         // local metres -> finest units (the lattice axes are not east and north)
         float2 f = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
-        // community boundaries follow 17 m texels: warp the lookup by planet-fixed noise
-        // (about one texel) so edges are organic, not tile-shaped
-        float2 wq = loc.xy * (1.0 / 23.0);
-        float2 warp = float2(vnoise(wq + float2(3.1, 7.7)), vnoise(wq + float2(11.3, 1.9))) * 14.0
-                    + float2(vnoise(wq * 3.1 + float2(5.5, 2.2)), vnoise(wq * 3.1 + float2(9.9, 4.4))) * 5.0;
-        f += float2(dot(fr.l2f.xy, warp), dot(fr.l2f.zw, warp));
         float2 tn = (f - float2(fr.eco.zw)) / float(1 << fr.eco.y);
         float2 tf = (f - float2(fr.eco_far.zw)) / float(1 << fr.eco_far.y);
         float nsz = float(fr.eco.x);
@@ -1232,7 +1231,20 @@ float4 canopy_main(FsIn i)
     // Mutual shadowing of the visible tops by density (v13): at grazing views the cover
     // saturates and density patches would vanish; denser stands shade more of what is seen
     // (mean about 1 over the patch field), so the far field keeps the clump pattern.
-    float shade_sun = exp(-0.35 * patch);
+    // Unresolved tussocks. Vary both projected area and light intercepted
+    // by the tops. Average each band out before it drops below two pixels.
+    float2 gp = float2(dot(fr.l2f.xy, loc.xy), dot(fr.l2f.zw, loc.xy));
+    uint2 origin = fr.cell0.yz * 64u;
+    float footprint = d / fr.anchor_rel.w * length(fr.l2f.xy) / max(.25,mu_v);
+    float tuft = 0.0;
+    for (uint j = 0u; j < 3u; ++j)
+    {
+        uint shift = 9u - 2u * j;
+        float span = float(1u << shift);
+        float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span;
+        tuft += vnoise(x,origin >> shift) * (1.0 - smoothstep(.25,.50,footprint/span));
+    }
+    float shade_sun = exp(-0.35 * patch) * clamp(1.0 + .54 * tuft, .22, 1.78);
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
@@ -1243,7 +1255,7 @@ float4 canopy_main(FsIn i)
         // Boolean model: residual clumps (1 - b) of density lambda, projected area of a
         // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
         // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
-        float lam = P.ground.w * (1.0 - b) * (1.0 + patch);
+        float lam = grass_share * P.ground.w * (1.0 - b) * (1.0 + patch) * max(.08, 1.0 + .64 * tuft);
         float size_scale = 1.0 - 0.69 * bank;
         float r = P.geom.x * size_scale, hh = P.geom.y * size_scale;
         float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
@@ -1274,7 +1286,6 @@ float4 canopy_main(FsIn i)
     }
     // interspace ground: soil, crust and litter, planet-fixed variation prefiltered by footprint
     float foot = d / fr.anchor_rel.w; // metres per pixel
-    float2 gp = loc.xy;
     // Octaves under 2 px fade to their mean (ADR 0010), so the far ground keeps the near
     // ground's mean: crust and litter enter as (fraction - mean) times the fade, plus the mean.
     float nv = 0.0;
@@ -1282,13 +1293,16 @@ float4 canopy_main(FsIn i)
     float litter = 0.0;
     float2 grad = float2(0.0, 0.0);
     float amp = 0.5;
-    float scale = 0.08; // 1 / 12.5 m
+
     for (uint o = 0u; o < 11u; o++)
     {
-        float wl = 1.0 / scale;
+        uint shift = 13u - o;
+        uint2 cell = origin >> shift;
+        float span = float(1u << shift);
+        float wl = span / length(fr.l2f.xy);
         float keep = saturate((wl / foot - 2.0) / 2.0);
-        float2 x = gp * scale + float2(float(o) * 17.3, float(o) * 9.1);
-        float nz = vnoise(x);
+        float2 x = (gp + float2(origin & ((1u << shift) - 1u))) / span + float2(float(o) * 17.3, float(o) * 9.1);
+        float nz = vnoise(x,cell);
         nv += amp * keep * nz;
         if (o >= 2u && o <= 5u) // biological crust patches, 0.3 to 3 m
             crust += 0.25 * (keep * (smoothstep(0.15, 0.55, nz) - 0.26) + 0.26);
@@ -1298,11 +1312,11 @@ float4 canopy_main(FsIn i)
         {
             // micro-relief: a height field of amplitude 0.12 x wavelength per octave
             float e = 0.05;
-            float gx = (vnoise(x + float2(e, 0.0)) - nz) / e;
-            float gy = (vnoise(x + float2(0.0, e)) - nz) / e;
+            float gx = (vnoise(x + float2(e, 0.0),cell) - nz) / e;
+            float gy = (vnoise(x + float2(0.0, e),cell) - nz) / e;
             grad += keep * 0.12 * float2(gx, gy);
         }
-        scale *= 2.1;
+
         amp *= 0.8;
     }
     float3 straw = float3(0.30, 0.235, 0.09); // litter: cured grass, a little darker
@@ -1315,13 +1329,14 @@ float4 canopy_main(FsIn i)
     // range only (residual weight 1 - b), competing with the grass for the view ray by
     // projected area, and casting shadows on the grass and ground it does not hide.
     float3 c;
+    float opacity;
     {
         float sc = 0.0;
         for (uint q2 = 0u; q2 < NUM_PROFILES; q2++)
             sc += sh[q2] / grass_share * SHRUB_COVER[q2];
         // ramped in from the blade range over 90 to 360 m: no explicit shrubs exist near the
         // camera yet, so a step at the blade edge would break rule 4 there
-        float cs = min(sc * shrub_f, 0.6) * smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
+        float cs = grass_share * min(sc * shrub_f, 0.6) * smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
         float rs = 0.4, hs = 0.7;
         float lam_s = -log(1.0 - cs) / (PI * rs * rs);
         float mu_s = max(dot(gn, L), 0.05);
@@ -1341,7 +1356,10 @@ float4 canopy_main(FsIn i)
         // crown: grey-green (Artemisia tridentata, about 0.07 / 0.11 / 0.10 at 450 / 550 /
         // 650 nm), half its visible crown sunlit on average, self-shaded sky
         float3 shrub_col = SHRUB_REFL * (fr.sun_w.rgb * 0.45 * max(dot(up, L), 0.0) + fr.sky_w.rgb * 0.55);
-        c = (f0 * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col;
+        // Placement samples ecology per tuft. Apply that probability to
+        // density before projection. Only uncovered soil mixes by land share.
+        opacity = hit + f0 * grass_share;
+        c = ((f0 * grass_share * ground_lit + fg * grass_col) * sh_dark + fs * shrub_col) / max(opacity,1e-5);
     }
     // debug views (STW_GRASS_DEBUG=N): 1 profiles, 2 grass share, 3 cover, 4 normal (ENU),
     // 5 interspace ground only, 6 canopy only
@@ -1359,7 +1377,7 @@ float4 canopy_main(FsIn i)
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
-    return float4(c, grass_share * fade);
+    return float4(c, opacity * fade);
 }
 
 [shader("fragment")]
