@@ -1,0 +1,308 @@
+#!/usr/bin/python3
+"""Desktop controls for the live Wasatch walk. Requires GTK 3 and PyGObject."""
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = Path(os.getenv("STW_DATA", "/data/stw"))
+BIN = Path(os.getenv("STW_BIN", ROOT / "target/release/stw"))
+STATE = Path(GLib.get_user_state_dir()) / "stw"
+VIDEOS = Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or Path.home() / "Videos") / "Simulate the World"
+STAGES = {
+    "stw: present modes": "Configuring graphics",
+    "stw: terrain pages": "Loading terrain",
+    "stw: land albedo": "Preparing the landscape",
+    "stw: snow field": "Loading snow and water",
+    "stw: lakes from": "Building the storm",
+    "stw: clouds wasatch-east": "Preparing shaders",
+    "stw: frame graph order": "Setting up the scene",
+    "stw: stand at": "Warming up the first view",
+    "stw: keys:": "Opening the game window",
+}
+
+
+def button(text, action, name=""):
+    widget = Gtk.Button(label=text, name=name)
+    widget.connect("clicked", lambda _: action())
+    return widget
+
+
+def label(text, name=""):
+    return Gtk.Label(label=text, name=name, xalign=0, wrap=True, max_width_chars=34)
+
+
+def row(*widgets):
+    box = Gtk.Box(spacing=8, homogeneous=True)
+    for widget in widgets:
+        box.add(widget)
+    return box
+
+
+def choice(items, default=0):
+    combo = Gtk.ComboBoxText()
+    for item in items:
+        combo.append_text(item)
+    combo.set_active(default)
+    return combo
+
+
+class Launcher(Gtk.ApplicationWindow):
+    proc = log = None
+    live = recording = stopping = can_record = False
+    error = ""
+
+    def __init__(self, app):
+        super().__init__(application=app, title="Simulate the World")
+        self.set_default_size(520, -1)
+        self.set_icon_name("applications-science")
+        css = Gtk.CssProvider()
+        css.load_from_path(str(ROOT / "tools/wasatch.css"))
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, 800)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(box)
+        hero = Gtk.Box(name="hero", orientation=Gtk.Orientation.VERTICAL)
+        preview = Path(os.getenv("STW_PREVIEW", ""))
+        if preview.is_file():
+            cover = Gtk.CssProvider()
+            cover.load_from_data(("#hero { background-image: linear-gradient(to bottom, rgba(7,15,19,.42), "
+                                  "rgba(7,15,19,.02) 38%, rgba(7,15,19,.92)), url('" +
+                                  preview.resolve().as_uri() + "'); background-size: cover; background-position: center; }").encode())
+            hero.get_style_context().add_provider(cover, 810)
+        hero.add(label("SIMULATE THE WORLD", "brand"))
+        hero.add(label("Wasatch Front", "title"))
+        hero.add(label("Salt Lake Valley    /    Winter sunset", "location"))
+        box.add(hero)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=18)
+        box.add(content)
+        self.status = label("Ready to explore", "status")
+        self.timer = Gtk.Label(name="timer", xalign=1)
+        header = Gtk.Box(spacing=6)
+        header.pack_start(self.status, True, True, 0)
+        header.pack_end(self.timer, False, False, 0)
+        content.add(header)
+        self.progress = Gtk.ProgressBar()
+        content.add(self.progress)
+        self.note = label("Click inside the world to look around. Esc releases the mouse.", "note")
+        content.add(self.note)
+        self.start = button("Launch world", self.primary, "launch")
+        self.clip = button("Record clip", lambda: self.send("record"), "record")
+        content.add(row(self.start, self.clip))
+        self.view = button("Switch to flight", lambda: self.send("view"))
+        self.hud = button("Show HUD", lambda: self.send("hud"))
+        content.add(row(self.view, self.hud))
+        self.options = Gtk.Expander(label="Launch settings")
+        settings = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=10)
+        self.options.add(settings)
+        self.size = choice(["1280×720", "1600×900", "1920×1080"], 1)
+        self.fps = choice(["30 fps", "60 fps"])
+        self.lens = choice(["Natural · 51°", "Wide · 68°", "Tele · 32°"])
+        self.preferences = (self.size, self.lens, self.fps)
+        try:
+            saved = json.loads((STATE / "display.json").read_text())
+            if isinstance(saved, list):
+                for widget, index in zip(self.preferences, saved):
+                    if type(index) is int and 0 <= index < len(widget.get_model()):
+                        widget.set_active(index)
+        except (OSError, ValueError):
+            pass
+        self.auto = Gtk.CheckButton(label="Record from launch")
+        self.show_hud = Gtk.CheckButton(label="Show HUD at launch")
+        for key, widget in [("Window", self.size), ("Lens", self.lens), ("Recording", self.fps)]:
+            settings.add(row(label(key), widget))
+        settings.add(self.auto)
+        settings.add(self.show_hud)
+        content.add(self.options)
+        content.add(label("WASD   Move     Ctrl   Walk     Shift   Run\nF   Fly / walk     H   HUD     F9   Record", "keys"))
+        content.add(row(button("Open clips", lambda: self.open_path(VIDEOS)),
+                        button("Session log", lambda: self.open_path(self.path if self.log else STATE))))
+        self.connect("delete-event", self.close_requested)
+        self.show_all()
+        self.controls()
+        GLib.timeout_add(150, self.poll)
+
+    def open_path(self, path):
+        try:
+            if path in (VIDEOS, STATE):
+                path.mkdir(parents=True, exist_ok=True)
+            Gtk.show_uri_on_window(self, path.as_uri(), Gdk.CURRENT_TIME)
+        except (OSError, GLib.Error) as exc:
+            self.note.set_text(str(exc))
+
+    def controls(self):
+        active = self.live and not self.stopping
+        self.options.set_sensitive(not self.proc)
+        self.view.set_sensitive(active)
+        self.hud.set_sensitive(active)
+        self.clip.set_sensitive(active and self.can_record)
+        self.clip.set_label("Stop recording" if self.recording else "Record clip")
+        self.clip.set_name("recording" if self.recording else "record")
+        self.start.set_label("Stop world" if self.live else "Cancel" if self.proc else "Retry" if self.error else "Launch world")
+        self.start.set_sensitive(not self.stopping)
+        self.progress.set_visible(bool(self.proc and not self.live))
+
+    def send(self, command):
+        if self.proc and self.live:
+            try:
+                self.proc.stdin.write(command + "\n")
+                self.proc.stdin.flush()
+            except OSError:
+                self.note.set_text("The engine connection closed. Check the session log.")
+
+    def primary(self):
+        if self.stopping:
+            self.terminate(signal.SIGKILL)
+            return
+        if self.proc:
+            self.stopping = True
+            self.stop_time = time.monotonic()
+            if self.live:
+                self.send("quit")
+            else:
+                self.terminate(signal.SIGTERM)
+            self.status.set_text("Saving clip" if self.recording else "Stopping")
+            self.controls()
+            return
+        self.error = ""
+        self.can_record = bool(shutil.which("ffmpeg"))
+        try:
+            if not os.access(BIN, os.X_OK):
+                raise OSError(f"Player missing or not executable at {BIN}")
+            pages = Path(os.getenv("STW_TERRAIN_PAGES", DATA / "derived/terrain/v4"))
+            if not (pages / "L06.pages").is_file():
+                raise OSError(f"Terrain pages missing at {pages}")
+            if self.auto.get_active() and not self.can_record:
+                raise OSError("Install FFmpeg or turn off recording at launch.")
+            STATE.mkdir(parents=True, exist_ok=True)
+            (STATE / "display.json").write_text(json.dumps([w.get_active() for w in self.preferences]))
+            session = time.strftime("%Y-%m-%d_%H-%M-%S") + f"-{time.time_ns() % 1000000:06}"
+            self.path = STATE / (session + ".log")
+            if self.log:
+                self.log.close()
+            self.log = self.path.open("x+", encoding="utf8", errors="replace")
+            env = dict(os.environ, STW_LAUNCHER="1", STW_BIN=str(BIN), STW_RECORD_CRF="18",
+                       STW_FRONT_FOV=("51", "68", "32")[self.lens.get_active()],
+                       STW_FRONT_HUD=str(int(self.show_hud.get_active())))
+            self.clips = VIDEOS / session
+            if self.can_record:
+                self.clips.mkdir(parents=True)
+                env["STW_CLIP_DIR"] = str(self.clips)
+            args = ["tools/gpu-lock", "--shared", "layers/weather/front/play", "--size", "1920x1080",
+                    "--window", self.size.get_active_text().replace("×", "x"),
+                    "--record-fps", self.fps.get_active_text().split()[0]]
+            with self.path.open("a") as output:
+                self.proc = subprocess.Popen(args, cwd=ROOT, env=env, start_new_session=True,
+                                             stdin=subprocess.PIPE, text=True, stdout=output, stderr=output)
+        except OSError as exc:
+            self.error = str(exc)
+            self.status.set_text("Cannot launch")
+            self.note.set_text(self.error)
+            self.controls()
+            return
+        self.started = time.monotonic()
+        self.options.set_expanded(False)
+        self.status.set_text("Waiting for graphics")
+        self.note.set_text("The first load can take 30 seconds or longer. You can cancel anytime.")
+        self.controls()
+
+    def terminate(self, sig):
+        try:
+            os.killpg(self.proc.pid, sig)
+        except ProcessLookupError:
+            pass
+
+    def event(self, line):
+        if line.startswith("stw: view "):
+            _, _, mode, hud = line.split()
+            self.view.set_label("Switch to flight" if mode == "walk" else "Switch to walk")
+            self.hud.set_label("Hide HUD" if hud == "true" else "Show HUD")
+        elif line.startswith("stw: clip "):
+            self.recording = line == "stw: clip started"
+            if self.recording:
+                self.clip_begin = time.monotonic()
+            self.status.set_text("Recording" if self.recording else "World running")
+            self.note.set_text({"stw: clip saved": "Clip saved. Open clips to view it.",
+                                "stw: clip started": "F9 stops the clip. Resizing the window ends this recording.",
+                                }.get(line, "Recording failed. Check the session log."))
+            self.controls()
+        elif line.startswith("stw: frame failed") or "panicked at" in line:
+            self.error = line[:140]
+        elif not self.live and not self.stopping:
+            if line == "stw: first frame presented":
+                self.live = True
+                self.status.set_text("World running")
+                self.note.set_text("F9 starts a clip. Esc releases the mouse." if self.can_record else "FFmpeg missing. Recording disabled.")
+                self.controls()
+                if self.auto.get_active():
+                    self.send("record")
+            for prefix, stage in STAGES.items():
+                if line.startswith(prefix):
+                    self.status.set_text(stage)
+
+    def poll(self):
+        if not self.proc:
+            return True
+        result = self.proc.poll()
+        for line in self.log:
+            self.event(line.strip())
+        now = time.monotonic()
+        elapsed = int(now - (self.clip_begin if self.recording else self.started))
+        self.timer.set_text(f"{elapsed // 60:02}:{elapsed % 60:02}")
+        if result is not None:
+            self.proc.stdin.close()
+            if self.can_record:
+                try:
+                    self.clips.rmdir()  # Only empty sessions.
+                except OSError:
+                    pass
+            if not self.stopping and (result or not self.live or self.error):
+                self.error = self.error or f"Engine exited with code {result}. Check the session log."
+                self.status.set_text("Session interrupted")
+                self.note.set_text(self.error)
+            else:
+                self.status.set_text("Session ended" if self.live else "Launch cancelled")
+                self.note.set_text("You can launch another session.")
+            self.proc = None
+            self.live = self.stopping = self.recording = False
+            self.controls()
+        elif self.stopping:
+            if self.live and now - self.stop_time > 10:
+                self.note.set_text("Restore the game window to finish saving. Force quit may lose the current clip.")
+                self.start.set_label("Force quit")
+                self.start.set_sensitive(True)
+            elif not self.live and now - self.stop_time > 3:
+                self.terminate(signal.SIGKILL)
+        elif not self.live:
+            self.progress.pulse()
+            if elapsed >= 60:
+                self.note.set_text("Still loading. Open the session log for details or cancel and retry.")
+        return True
+
+    def close_requested(self, *_):
+        if not self.proc:
+            return False
+        if self.live:
+            self.iconify()
+        elif not self.stopping:
+            self.primary()
+        return True
+
+
+def activate(app):
+    window = app.get_active_window() or Launcher(app)
+    window.present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="world.simulate.Wasatch")
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

@@ -1413,6 +1413,9 @@ struct Windowed {
     rec: Option<record::Recorder>,
     /// Cursor grabbed and hidden (follows `run.captured`).
     grabbed: bool,
+    commands: Option<std::sync::mpsc::Receiver<String>>,
+    clips: Option<PathBuf>,
+    clip_id: u32,
 }
 
 impl Windowed {
@@ -1431,12 +1434,42 @@ impl Windowed {
         self.window.set_cursor_visible(!self.grabbed);
     }
 
-    fn finish(&mut self) {
-        self.run.finish(&self.gpu);
-        if let Some(r) = self.rec.as_mut() {
-            r.finish(&self.gpu);
+    fn stop_recording(&mut self) {
+        if let Some(mut r) = self.rec.take() {
+            let saved = r.finish(&self.gpu);
+            if self.commands.is_some() {
+                self.window.set_title("Simulate the World");
+                eprintln!("stw: clip {}", if saved { "saved" } else { "failed" });
+            }
             eprintln!("stw: recording closed ({} captures dropped: ring busy)", r.dropped);
         }
+    }
+
+    fn toggle_clip(&mut self) {
+        if self.rec.is_some() {
+            self.stop_recording();
+            return;
+        }
+        let Some(dir) = &self.clips else {
+            eprintln!("stw: clip unavailable");
+            return;
+        };
+        self.clip_id += 1;
+        let path = dir.join(format!("clip-{:03}.mp4", self.clip_id));
+        let w = self.surface.config.width & !1;
+        self.rec = Some(record::Recorder::new(&path, self.surface.config.format, self.run.args.record_fps, w.max(2)));
+        self.window.set_title("REC   •   Simulate the World");
+        eprintln!("stw: clip started");
+    }
+
+    fn report_view(&self) {
+        let view = if self.run.ctl.walk.is_some() { "walk" } else { "fly" };
+        eprintln!("stw: view {view} {}", self.run.engine.overlay_on.get());
+    }
+
+    fn finish(&mut self) {
+        self.stop_recording();
+        self.run.finish(&self.gpu);
     }
 }
 
@@ -1453,8 +1486,11 @@ impl ApplicationHandler for App {
         let args = self.args.take().unwrap();
         let (ww, wh) = args.window.unwrap_or(args.size);
         let scripted = args.input_script.is_some();
+        // The launcher stays responsive while the synchronous preload owns this thread.
+        let launching = std::env::var_os("STW_LAUNCHER").is_some();
         let attrs = Window::default_attributes()
-            .with_title("Simulate the World: Dive skeleton")
+            .with_visible(!launching)
+            .with_title(if launching { "Simulate the World" } else { "Simulate the World: Dive skeleton" })
             .with_inner_size(winit::dpi::PhysicalSize::new(ww, wh))
             // A scripted run must not take the keyboard from whoever is at the desktop.
             .with_active(!scripted);
@@ -1469,7 +1505,9 @@ impl ApplicationHandler for App {
         if modes.contains(&args.present) {
             surface.config.present_mode = args.present;
         }
-        if args.record.is_some() {
+        let clips = std::env::var_os("STW_CLIP_DIR").map(PathBuf::from)
+            .filter(|_| launching && caps.usages.contains(wgpu::TextureUsages::COPY_SRC));
+        if args.record.is_some() || clips.is_some() {
             assert!(caps.usages.contains(wgpu::TextureUsages::COPY_SRC), "--record: the swapchain cannot be copied");
             surface.config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
@@ -1485,10 +1523,24 @@ impl ApplicationHandler for App {
             record::Recorder::new(p, surface.config.format, args.record_fps, args.record_width)
         });
         let run = Run::new(&gpu, args, surface.config.format);
+        if launching {
+            window.set_visible(true);
+        }
         eprintln!("stw: keys: {}", KEY_HELP.to_lowercase());
         el.set_control_flow(ControlFlow::Poll);
         window.request_redraw();
-        self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false });
+        let commands = launching.then(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel(16);
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+            rx
+        });
+        self.state = Some(Windowed { window, gpu, surface, run, rec, grabbed: false, commands, clips, clip_id: 0 });
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
@@ -1510,16 +1562,29 @@ impl ApplicationHandler for App {
                 el.exit();
             }
             WindowEvent::Resized(sz) if sz.width > 0 && sz.height > 0 => {
+                if s.clips.is_some() && (sz.width, sz.height) != (s.surface.config.width, s.surface.config.height) {
+                    // The encoder's raw input dimensions are fixed for each clip.
+                    s.stop_recording();
+                }
                 s.surface.config.width = sz.width;
                 s.surface.config.height = sz.height;
                 s.surface.surface.configure(&s.gpu.device, &s.surface.config);
             }
             WindowEvent::KeyboardInput { event, .. } if !scripted => {
+                if s.commands.is_some() && event.physical_key == PhysicalKey::Code(KeyCode::F9) {
+                    if event.state == ElementState::Pressed && !event.repeat {
+                        s.toggle_clip();
+                    }
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key
                     && !s.run.key(code, event.state == ElementState::Pressed)
                 {
                     s.finish();
                     el.exit();
+                }
+                if s.commands.is_some() && event.state == ElementState::Pressed {
+                    s.report_view();
                 }
                 s.sync_cursor();
             }
@@ -1541,6 +1606,20 @@ impl ApplicationHandler for App {
                 s.run.ctl.scroll += steps;
             }
             WindowEvent::RedrawRequested => {
+                while let Some(cmd) = s.commands.as_ref().and_then(|rx| rx.try_recv().ok()) {
+                    match cmd.as_str() {
+                        "quit" => {
+                            s.finish();
+                            el.exit();
+                            return;
+                        }
+                        "record" => s.toggle_clip(),
+                        "hud" => { s.run.key(KeyCode::KeyH, true); }
+                        "view" => { s.run.key(KeyCode::KeyF, true); }
+                        _ => continue,
+                    }
+                    s.report_view();
+                }
                 if !s.run.replay() {
                     s.finish();
                     el.exit();
@@ -1567,6 +1646,12 @@ impl ApplicationHandler for App {
                 let tp = Instant::now();
                 s.gpu.queue.present(frame);
                 s.run.present_ms = tp.elapsed().as_secs_f64() * 1e3;
+                if s.run.frames == 1 {
+                    eprintln!("stw: first frame presented");
+                    if s.commands.is_some() {
+                        s.report_view();
+                    }
+                }
                 if go {
                     s.window.request_redraw();
                 } else {
