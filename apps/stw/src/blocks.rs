@@ -27,7 +27,7 @@ fn shore_weight(height: f64) -> f64 {
     (1.0 - dh.max(0.0) / 4.0).clamp(0.0, 1.0) * (dh / 0.10).clamp(0.0, 1.0)
 }
 
-fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 5]> {
+fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
     let mut rocks = Vec::new();
     let scales: &[(u8, u32, f64)] = if river.is_some() {
         &[(22, 35, 2.0), (23, 52, 1.05), (24, 68, 0.50), (25, 88, 0.24), (26, 94, 0.115)]
@@ -101,17 +101,27 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     .map_or([0.14, 0.12, 0.1], |a| a.0);
                 if bank {
                     // Vary grain brightness and oxidation across adjacent clasts.
-                    let iron = (u(12) - 0.5) as f32;
+                    let iron = (u(12) - 0.5) as f32 * if river.is_some() { 0.58 } else { 1.0 };
                     let value = (0.5 + 0.83 * u(13)) as f32;
                     let mean = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
                     rgb = [mean * value * (1.12 + iron * 0.44), mean * value, mean * value * (0.88 - iron * 0.32)];
                 }
+                // Height over a sloping water surface at each point on a clast.
+                let water = if let (Some(ch), Some(r)) = (channel, river) {
+                    let e = DVec3::new(-lon.sin(), lon.cos(), 0.0);
+                    let down = e * ch.dir[0] as f64 + up.cross(e) * ch.dir[1] as f64;
+                    let slope = r.segments[ch.segment as usize].c[3].min(2.0) as f64;
+                    axis(up + down * slope, (h - ch.surface_h).clamp(-0.1, 0.45))
+                } else if bank && river.is_none() {
+                    axis(up, h - BLANCHE.2)
+                } else { [0.0, 0.0, 0.0, 1.0] };
                 rocks.push([
                     axis(p, u(5)),
                     axis((strike * c + dip * s) * radius * (0.29 + 0.31 * u(6)), u(7)),
                     axis((dip * c - strike * s) * radius, u(8)),
                     axis(n * radius * thickness, u(10)),
                     [rgb[0], rgb[1], rgb[2], u(11) as f32],
+                    water,
                 ]);
             }
         }
@@ -197,7 +207,7 @@ impl Blocks {
                 usage,
             })
         };
-        if data.is_empty() { data.push([[0.0; 4]; 5]); }
+        if data.is_empty() { data.push([[0.0; 4]; 6]); }
         let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE);
         let frame_buffer = || buffer(
             "joint frame",
