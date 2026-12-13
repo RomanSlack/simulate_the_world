@@ -466,9 +466,9 @@ float4 fs_lakes(VsOut i) : SV_Target0
         l_sky = f > 0.0 ? l_sky / f : l_sky;
         f = min(f / max(e_r, 1e-6), 1.0);
     }
+    float3 facet = normalize(n - slope.x * east - slope.y * north);
     if (lf.fine.w > .5 && dist < 3000.0)
     {
-        float3 facet = normalize(n - slope.x * east - slope.y * north);
         float3 ray = reflect(-vw, facet);
         float3 reflected = lake_reflection(water_rel, ray, n, l_sky, float2(w, h));
         l_sky = lerp(reflected, l_sky, smoothstep(1500.0, 3000.0, dist));
@@ -487,9 +487,22 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 bottom = b.bed.yzw;
     if (lf.fine.w > .5 && depth < 1.4)
     {
-        float3 dry = lake_scene.Load(int3(px, 0)).rgb / max(lf.anchor_e.w, 1e-8);
+        // Differential refraction relative to the flat interface. The
+        // background already anchors the mean ray at the visible bed.
+        float3 bent = refract(-vw, facet, 1.0 / n_w);
+        float3 flat = refract(-vw, n, 1.0 / n_w);
+        float3 offset = bent / max(.3, -dot(bent, n)) - flat / max(.3, -dot(flat, n));
+        float4 target = mul(lf.view_proj, float4(rel + offset * max(0.0, still_depth), 1.0));
+        float2 hit = target.xy / max(target.w, .001) * float2(.5, -.5) + .5;
+        float2 margin = min(uv, 1.0 - uv);
+        hit = uv + clamp(hit - uv, -.9 * margin, .9 * margin);
+        float zhit = depth_tex.Load(int3(int2(hit * float2(w, h)), 0));
+        float4 back = mul(lf.inv_view_proj, float4(hit * float2(2,-2) + float2(-1,1), zhit, 1));
+        float below = -eye - dot(back.xyz, lf.up_c.xyz) / max(back.w, 1e-6);
+        float2 bed_uv = lerp(uv, hit, smoothstep(0.0, .03, below));
+        float3 dry = lake_scene.SampleLevel(lin, bed_uv, 0).rgb / max(lf.anchor_e.w, 1e-8);
         float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
-        bottom = lerp(local, bottom, smoothstep(.06, 1.4, depth));
+        bottom = lerp(local, bottom, .16 + .84 * smoothstep(.03, .96, depth));
     }
     float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));
     // STW_LAKES_DEBUG=3 / 4 / 5: glint only / sky reflection only / upwelling only.
