@@ -206,3 +206,25 @@ Trial 13 over-widened the cottonwood, whose generator already widens the
 first segment. Follow its existing lean and taper through the added rings.
 Check the split stem at 40.699954,-111.909282 looking west at pitch -20,
 the cottonwood at 40.700043,-111.910651 at -19, and `blanche-roots`.
+
+### 2026-12-12, trees-broadleaf-0009, dynamic snow
+
+Run `blanche-boughs` with the Blanche tree tiles, `--snow`,
+`--utc 2013-02-01T17:40 --clock-rate 1` and `STW_PLANT_SNOW=cycle`
+for a 16 s compressed weather test. See proposed ADR 0047 for fixed
+states and the default age ramp. Both the camera and sun pass droop
+the branch skeleton. Spray coverage follows the tapered twig masks.
+The far patch uses sky access and relief. This models the appearance
+of unloading without simulating mass transport or falling clumps.
+
+Compare [Wasatch fir](https://townlift.com/2022/12/wasatch-wilderness-subalpine-fir-abies-lasiocarpa/)
+for visible dark underlayers and [Snowbasin](https://www.snowbasin.com/discover/your-guide-to-snowbasin/)
+for bright continuous clumps at high load. Early circular deposits
+repeated around each tier in the moving shot. Widening the existing
+spray distance field removed most discs. Some thin trees still show
+the repeated tier spacing and weak ground contact on snow.
+
+Trial 05, `blanche-crowns` frame 1630 at 1280x720. Fix the dry image
+mask at G > max(R,B) + 4, 480441 pixels. The fraction with 8-bit gray
+above 140 is 0.022% dry, 5.706% dusting, 24.739% loaded, 15.334% wind,
+3.756% thaw. A response diagnostic only, not a likeness score.
