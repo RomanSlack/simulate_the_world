@@ -68,6 +68,7 @@ struct LakeFrame {
     /// c1 cross), (c2 up, c2 cross, 0, 0).
     wave_var0: [f32; 4],
     wave_var1: [f32; 4],
+    long_var: [f32; 4],
     ridge_proj: [[f32; 4]; 4],
     ridge: [f32; 4],
     inlet: [[f32; 4]; 5],
@@ -275,7 +276,7 @@ pub struct LakesPass {
 type BodyPoints = ((f64, f64), Vec<(f64, f64)>);
 /// The active body's field: key (body, month, tenth of an hour), field, per-cascade slope
 /// variance (along, across the wind).
-type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 3]);
+type ActiveField = ((u32, u32, i64), WaveField, [[f64; 2]; 5]);
 /// A field built on a worker thread: the active field plus its GPU mode table and the
 /// build time (ms).
 type BuiltField = (ActiveField, Vec<[u32; 4]>, f64);
@@ -1115,7 +1116,7 @@ impl Lakes {
                 let tot = stw_ocean::brdf::slope_variance_total([wind[0], wind[1]], wind[2]);
                 sp_fit.set_budget([tot[0] as f64 * wind[3] as f64, tot[1] as f64 * wind[3] as f64]);
                 let field = WaveField::new(sp_fit);
-                let var = [field.sampled_slope_var(0), field.sampled_slope_var(1), field.sampled_slope_var(2)];
+                let var = [field.sampled_slope_var(0), field.sampled_slope_var(1), field.sampled_slope_var(2), field.lowpass_slope_var(0, 20), field.lowpass_slope_var(0, 8)];
                 let modes = field.gpu_modes();
                 let ms = t0.elapsed().as_secs_f64() * 1e3;
                 eprintln!(
@@ -1124,7 +1125,7 @@ impl Lakes {
                     field.cascades[0].l,
                     field.cascades[1].l,
                     field.cascades[2].l,
-                    var.iter().map(|v| v[0] + v[1]).sum::<f64>(),
+                    var[..3].iter().map(|v| v[0] + v[1]).sum::<f64>(),
                     (tot[0] + tot[1]) as f64 * wind[3] as f64
                 );
                 let _ = tx.send(((key, field, var), modes, ms));
@@ -1160,6 +1161,7 @@ impl Lakes {
         let l = |c: usize| field.cascades[c].l as f32;
         u.wave_tile = [l(0), l(1), l(2), 0.0];
         u.wave_var0 = [var[0][0] as f32, var[0][1] as f32, var[1][0] as f32, var[1][1] as f32];
+        u.long_var = [var[3][0] as f32, var[3][1] as f32, var[4][0] as f32, var[4][1] as f32];
         u.wave_var1 = [var[2][0] as f32, var[2][1] as f32, 0.0, 0.0];
     }
 }

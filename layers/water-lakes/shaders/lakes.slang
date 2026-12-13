@@ -46,6 +46,7 @@ struct LakeFrame
     float4 wave_tile;       // xyz: cascade tile lengths (m)
     float4 wave_var0;       // slope variance (up, cross) of cascades 0 and 1
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
+    float4 long_var; // cumulative slope variance at radial cutoffs 20 and 8
     float4x4 ridge_proj;
     float4 ridge; // pre-exposure, confidence
     float4 inlet[5]; // relative ECEF, body id
@@ -441,6 +442,21 @@ float4 fs_lakes(VsOut i) : SV_Target0
             float shortest = (c == 2 ? 2.0 : 4.0) * tex_m;
             float a_c = sqrt(0.5 * (var_up[c] + var_cr[c])) * kv;
             float wc = (1.0 - smoothstep(0.25 * shortest, 0.5 * shortest, foot_w)) * (1.0 - smoothstep(1.5, 3.0, a_c));
+            // Nested low-pass fields share phases with cascade zero. Weight
+            // disjoint bands by squared amplitude for variance conservation.
+            if (c == 0 && wc < 1.0)
+            {
+                float scale = 1.0 - smoothstep(1.5, 3.0, a_c);
+                float2 cut = foot_w * float2(20.0, 8.0) / lf.wave_tile.x;
+                float2 keep = scale * (1.0 - smoothstep(.25, .5, cut));
+                float2 uv = pw / lf.wave_tile.x;
+                if (keep.x > wc)
+                    slope += (keep.x - wc) * wave_slopes.SampleLevel(wave_lin, float3(uv, 4), 0).xy;
+                if (keep.y > keep.x)
+                    slope += (keep.y - keep.x) * wave_slopes.SampleLevel(wave_lin, float3(uv, 5), 0).xy;
+                res += (keep.x * keep.x - wc * wc) * lf.long_var.xy
+                     + (keep.y * keep.y - keep.x * keep.x) * lf.long_var.zw;
+            }
             if (wc > 0.0)
             {
                 float2 sc = wave_slopes.SampleLevel(wave_lin, float3(pw / lf.wave_tile[c], float(c)), 0.0).xy;

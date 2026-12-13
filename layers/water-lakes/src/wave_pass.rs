@@ -63,10 +63,10 @@ impl WaveGpu {
         let (rows, cols) = (pipe("cs_rows"), pipe("cs_cols"));
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water.waves.frame"), size: std::mem::size_of::<WaveFrame>() as u64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let modes = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water.waves.modes"), size: (3 * N * N * 16) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let scratch = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water.waves.scratch"), size: (4 * N * N * 8) as u64, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
+        let scratch = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water.waves.scratch"), size: (6 * N * N * 8) as u64, usage: wgpu::BufferUsages::STORAGE, mapped_at_creation: false });
         let tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("water.cascades"),
-            size: wgpu::Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 4 },
+            size: wgpu::Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 6 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -109,24 +109,24 @@ impl WaveGpu {
 
 impl WaveGpu {
     /// Runs both dispatches outside the frame graph and reads the slopes back, (sx, sy)
-    /// per texel, cascade-major, followed by paired elevations of bands 0 and 1.
+    /// per texel, cascade-major, followed by paired elevations and two filtered slope fields.
     pub fn run_readback(&self, gpu: &GpuContext) -> Vec<[f32; 2]> {
         let dev = &gpu.device;
         let row = N as u64 * 8;
-        let rb = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water.waves.readback"), size: row * (4 * N) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let rb = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water.waves.readback"), size: row * (6 * N) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
         let mut enc = dev.create_command_encoder(&Default::default());
         {
             let mut c = enc.begin_compute_pass(&Default::default());
             c.set_bind_group(0, &self.bind, &[]);
             c.set_pipeline(&self.rows);
-            c.dispatch_workgroups(N as u32, 4, 1);
+            c.dispatch_workgroups(N as u32, 6, 1);
             c.set_pipeline(&self.cols);
-            c.dispatch_workgroups(N as u32, 4, 1);
+            c.dispatch_workgroups(N as u32, 6, 1);
         }
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture: &self.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             wgpu::TexelCopyBufferInfo { buffer: &rb, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(N as u32) } },
-            wgpu::Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 4 },
+            wgpu::Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 6 },
         );
         gpu.queue.submit([enc.finish()]);
         rb.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("map"));
@@ -165,8 +165,8 @@ impl Pass for WavesPass {
         let mut c = ctx.compute();
         c.set_bind_group(0, &w.bind, &[]);
         c.set_pipeline(&w.rows);
-        c.dispatch_workgroups(N as u32, 4, 1);
+        c.dispatch_workgroups(N as u32, 6, 1);
         c.set_pipeline(&w.cols);
-        c.dispatch_workgroups(N as u32, 4, 1);
+        c.dispatch_workgroups(N as u32, 6, 1);
     }
 }

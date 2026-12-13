@@ -103,8 +103,16 @@ float2 spectrum_z(uint c, int mx, int my)
         float2 b = elevation(1, mx, my);
         return a + float2(-b.y, b.x);
     }
-    float2 hh = elevation(c, mx, my);
-    float dk = 2.0 * PI / wf.tile[c];
+    // Two low-pass copies of the first cascade, identical phases.
+    uint band = c;
+    if (c >= 4)
+    {
+        int radius = c == 4 ? 20 : 8;
+        if (mx*mx + my*my > radius*radius) return float2(0.0,0.0);
+        band = 0;
+    }
+    float2 hh = elevation(band, mx, my);
+    float dk = 2.0 * PI / wf.tile[band];
     float kx = float(mx) * dk;
     float ky = float(my) * dk;
     return cmul(hh, float2(-ky, kx));

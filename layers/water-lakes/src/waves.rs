@@ -539,6 +539,11 @@ impl WaveField {
     /// budget, so the statistical residual makes up what interpolation smooths away
     /// (water-lakes-0005 step C: off-specular glint was 15 to 22% dark without it).
     pub fn sampled_slope_var(&self, c: usize) -> [f64; 2] {
+        self.lowpass_slope_var(c, N)
+    }
+
+    /// Variance of the radial subset retained by the GPU long-wave transforms.
+    pub(crate) fn lowpass_slope_var(&self, c: usize, radius: usize) -> [f64; 2] {
         let cas = &self.cascades[c];
         let dk = 2.0 * std::f64::consts::PI / cas.l;
         let (cw, sw) = (self.spectrum.input.wind_dir.cos(), self.spectrum.input.wind_dir.sin());
@@ -549,6 +554,9 @@ impl WaveField {
             if a2 == 0.0 {
                 continue;
             }
+            let x = (idx % N).min(N - idx % N);
+            let y = (idx / N).min(N - idx / N);
+            if x * x + y * y > radius * radius { continue; }
             let (ix, iy) = ((idx % N) as i32, (idx / N) as i32);
             let kx = (if ix >= N as i32 / 2 { ix - N as i32 } else { ix }) as f64 * dk;
             let ky = (if iy >= N as i32 / 2 { iy - N as i32 } else { iy }) as f64 * dk;
