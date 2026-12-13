@@ -333,6 +333,47 @@ impl Snapshot {
     }
 }
 
+/// Controlled mountain-weather cases for --clouds-snapshot. Uniform macro
+/// forcing leaves the same moving, planet-fixed coverage field at every
+/// location. These are idealized soundings, not climatology or observations.
+pub fn winter_deck(id: &str) -> Option<Snapshot> {
+    // Cover, base and top (ellipsoid m), in-cloud path (g/m²), ice mass
+    // fraction, east and north wind (m/s). Low ragged cap, main deck, ice.
+    let sounding = match id {
+        "winter-overcast" => [
+            (0.57, 2880., 3740., 33., 0.37, 5., 1.),
+            (0.99, 3540., 6260., 229., 0.59, 12., 5.),
+            (0.77, 6130., 8850., 55., 0.96, 24., 7.),
+        ],
+        "winter-broken" => [
+            (0.32, 3190., 4010., 24., 0.32, 5., 1.),
+            (0.55, 4080., 5950., 75., 0.62, 12., 5.),
+            (0.39, 6780., 8910., 26., 0.96, 24., 7.),
+        ],
+        _ => return None,
+    };
+    let n = NLON * NLAT;
+    let layers = sounding.map(|(cover, base, top, path, ice, u, v)| LayerGrid {
+        cover: vec![cover; n],
+        cover_lod0: vec![cover; n],
+        noise_offset: [vec![0.; n], vec![0.; n]],
+        base_m: vec![base; n],
+        top_m: vec![top; n],
+        water_path_g_m2: vec![path; n],
+        ice_fraction: vec![ice; n],
+        wind_u: vec![u; n],
+        wind_v: vec![v; n],
+    });
+    Some(Snapshot {
+        id: id.into(),
+        source: Source::Synthetic,
+        valid_unix_s: 0,
+        attribution: "Idealized mountain winter sounding".into(),
+        layers,
+        land: vec![1.; n],
+    })
+}
+
 /// Grid indices and weights of the 4 bilinear taps at (lat, lon) degrees.
 pub fn bilinear_taps(lat_deg: f64, lon_deg: f64) -> ([usize; 4], [f64; 4]) {
     let y = ((90.0 - lat_deg) / GRID_DEG).clamp(0.0, (NLAT - 1) as f64);
