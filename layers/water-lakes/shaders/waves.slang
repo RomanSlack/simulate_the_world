@@ -28,7 +28,7 @@ struct Mode
 
 [[vk::binding(0, 0)]] ConstantBuffer<WaveFrame> wf;
 [[vk::binding(1, 0)]] StructuredBuffer<Mode> modes;       // 3 x 256 x 256, row-major (my, mx)
-[[vk::binding(2, 0)]] RWStructuredBuffer<float2> scratch; // 3 x 256 x 256
+[[vk::binding(2, 0)]] RWStructuredBuffer<float2> scratch; // 4 x 256 x 256
 [[vk::binding(3, 0)]] [[vk::image_format("rgba16f")]] WTexture2DArray<float4> slopes;   // rg: (sx, sy) east and north
 
 static const uint N = 256;
@@ -79,7 +79,7 @@ uint fft256(uint t)
 }
 
 // Spectrum value Z at grid index (mx, my) of cascade c (signed indices).
-float2 spectrum_z(uint c, int mx, int my)
+float2 elevation(uint c, int mx, int my)
 {
     uint ix = uint(mx) & 255u;
     uint iy = uint(my) & 255u;
@@ -90,6 +90,20 @@ float2 spectrum_z(uint c, int mx, int my)
     float2 ha = cmul(a.h0, rot(a.n));
     float2 hb = cmul(b.h0, rot(b.n));
     float2 hh = 0.5 * (ha + float2(hb.x, -hb.y));
+    return hh;
+}
+
+// Pack two real elevations into the fourth complex transform. The
+// shortest capillary band only contributes to the normal.
+float2 spectrum_z(uint c, int mx, int my)
+{
+    if (c == 3)
+    {
+        float2 a = elevation(0, mx, my);
+        float2 b = elevation(1, mx, my);
+        return a + float2(-b.y, b.x);
+    }
+    float2 hh = elevation(c, mx, my);
     float dk = 2.0 * PI / wf.tile[c];
     float kx = float(mx) * dk;
     float ky = float(my) * dk;

@@ -294,16 +294,19 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float level = (b.level.z > 0.5 ? level_from_grid(lat, lon) : b.level.x) + b.level.y;
 
     // Bed height: camera height plus the offset along the camera's up and the curvature
-    // drop (exact to about 1 cm at 5 km, 0.2 m at 20 km, where coverage takes over).
+    // rise (exact to about 1 cm at 5 km, 0.2 m at 20 km, where coverage takes over).
     float up_off = dot(rel, lf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
-    float bed_h = lf.cam.w + up_off - hor2 / (2.0 * lf.up_c.w);
+    float bed_h = lf.cam.w + up_off + hor2 / (2.0 * lf.up_c.w);
 
     // Water fraction: per-pixel shoreline near data resolution, coverage pyramid beyond.
-    float wet_px = smoothstep(-0.02 - 0.002 * foot, 0.02 + 0.002 * foot, level - bed_h);
+    float still_depth = level - bed_h;
+    float edge = min(.02, max(.002, .6 * fwidth(still_depth))) + .002 * foot;
+    float wet_px = smoothstep(-edge, edge, still_depth);
     float2 cs = cov_tex.SampleLevel(lin, float2(tx, ty) / lf.region_size.xy, lod);
     float a = lerp(wet_px, cs.x, t_fine);
-    if (a <= 0.002)
+    bool waves_here = lf.waves.x > 0.5 && uint(lf.waves.x) == id;
+    if (a <= 0.002 && !(waves_here && still_depth > -.5 && t_fine < 1.0))
         discard;
 
     // Depth belongs to the lakebed. Intersect the view ray with the
@@ -358,10 +361,24 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // sum w_c^2 var_c.
     float2 slope = float2(0.0, 0.0);
     float2 res = float2(0.0, 0.0);
-    if (lf.waves.x > 0.5 && uint(lf.waves.x) == id)
+    if (waves_here)
     {
         float3 qw = lf.wave_rel.xyz + water_rel;
         float2 pw = float2(dot(qw, lf.wave_e.xyz), dot(qw, lf.wave_n.xyz));
+        // Sample elevations at the receiving bed point for the moving
+        // contact. Normals use the free surface intersection instead.
+        if (abs(still_depth) < .5 && t_fine < 1.0)
+        {
+            float3 rb = lf.wave_rel.xyz + rel;
+            float2 bank = float2(dot(rb, lf.wave_e.xyz), dot(rb, lf.wave_n.xyz));
+            float2 keep = 1.0 - smoothstep(.25, .5, foot * 64.0 / lf.wave_tile.xy);
+            float h0 = wave_slopes.SampleLevel(wave_lin, float3(bank / lf.wave_tile.x, 3), 0).x;
+            float h1 = wave_slopes.SampleLevel(wave_lin, float3(bank / lf.wave_tile.y, 3), 0).y;
+            float eta = dot(keep, float2(h0, h1)) * sqrt(m);
+            eta *= 1.0 - smoothstep(.25, .5, abs(still_depth));
+            a = lerp(smoothstep(-edge, edge, still_depth + eta), cs.x, t_fine);
+            if (a <= .002) discard;
+        }
         float var_up[3] = { lf.wave_var0.x, lf.wave_var0.z, lf.wave_var1.x };
         float var_cr[3] = { lf.wave_var0.y, lf.wave_var0.w, lf.wave_var1.y };
         // Two fades beyond the isotropic footprint (eye-height lod-pair, step C). Footprint:
@@ -464,8 +481,17 @@ float4 fs_lakes(VsOut i) : SV_Target0
     UpwellingSample us;
     us.rrs_deep = b.rrs.rgb;
     us.k = b.k.rgb;
-    float3 rrs = water_upwelling_rrs(us, max(depth, 0.01), b.bed.yzw, max(cs_w, 0.05), max(cv_w, 0.05));
     float3 e_d = e_sun * max(l.z, 0.0) + e_sky;
+    // In the shallows recover local sediment contrast from the dry
+    // radiance buffer. Keep the body average for synthetic deep beds.
+    float3 bottom = b.bed.yzw;
+    if (lf.fine.w > .5 && depth < 1.4)
+    {
+        float3 dry = lake_scene.Load(int3(px, 0)).rgb / max(lf.anchor_e.w, 1e-8);
+        float3 local = min(3.141593 * dry / max(e_d, 1e-5), .65);
+        bottom = lerp(local, bottom, smoothstep(.06, 1.4, depth));
+    }
+    float3 rrs = water_upwelling_rrs(us, max(depth, .01), bottom, max(cs_w, .05), max(cv_w, .05));
     // STW_LAKES_DEBUG=3 / 4 / 5: glint only / sky reflection only / upwelling only.
     float3 wt = lf.fine.z > 4.5 ? float3(0, 0, 1) : (lf.fine.z > 3.5 ? float3(0, 1, 0) : (lf.fine.z > 2.5 ? float3(1, 0, 0) : float3(1, 1, 1)));
     // One explicit normal per pixel samples facets by area, but the eye sees them by

@@ -18,7 +18,7 @@ fn ctx() -> GpuContext {
 #[test]
 fn gpu_slopes_match_cpu() {
     let gpu = ctx();
-    for &(u, x) in &[(3.0, 2_000.0), (10.0, 50_000.0)] {
+    for &(u, x) in &[(3.9, 76.0), (3.0, 2_000.0), (10.0, 50_000.0)] {
         let mut sp = Spectrum::fit(WaveInput { u10: u, wind_dir: 0.7, fetch_m: x, depth_m: f64::INFINITY, body: 1 });
         let cm = stw_ocean::brdf::slope_variance_total([u as f32, 0.0], 0.0);
         sp.set_budget([cm[0] as f64, cm[1] as f64]);
@@ -30,6 +30,15 @@ fn gpu_slopes_match_cpu() {
         let got = w.run_readback(&gpu);
         for c in 0..3 {
             let g = field.grid(c, t);
+            if c < 2 {
+                let elevations = &got[3 * N * N..];
+                let err2: f64 = elevations.iter().zip(&g.eta)
+                    .map(|(pair, h)| (pair[c] as f64 - h).powi(2)).sum();
+                let ref2: f64 = g.eta.iter().map(|h| h * h).sum();
+                let relative = (err2 / ref2).sqrt();
+                println!("wind {u} fetch {x} band {c} height rms {:.6} m relative error {relative:.5}", (ref2 / (N * N) as f64).sqrt());
+                assert!(relative < 0.003);
+            }
             let (mut err2, mut ref2, mut worst) = (0.0f64, 0.0f64, 0.0f64);
             for i in 0..N * N {
                 let s = got[c * N * N + i];
