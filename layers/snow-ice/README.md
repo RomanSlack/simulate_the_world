@@ -156,3 +156,12 @@ three paths but missed the clock gate. Full Dive qualification is open.
 particle travel to storm samples. The particle clock runs at playback speed
 while the pack follows the accelerated forcing. The gust path begins after
 snowfall has stopped. See layers/weather for presets and limitations.
+
+### 2026-12-13. Walking snow
+
+The drift grid carries a porous tuft footprint for contact and short
+directional occlusion. The analytic noise derivative already divides
+by octave size. Multiply by 256 lattice units per metre to convert
+to physical slope. Grove 88 uses gain 1.0, replacing the front's 2.1
+compensation. The slope change applies to all relief-enabled snow.
+Verify other events before promotion. Relief remains a shading effect.

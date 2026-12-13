@@ -249,3 +249,12 @@ Shown by `terrain-0002/0005`: the cube-sphere mapping on the GPU, real data with
 ### 2026-12-12, terrain-0043, page feedback during an orbit
 
 In the Olympus descent and circuit after 22 s, a two-frame collapse of visible rock left trees in front of the wrong slope. A counter probe found 14,552 draws falling to 3,753 with zero missing clusters and zero ancestor fallbacks. Requesting horizon siblings did not help. The elevation cache could discard an active page because its last-use stamp was older than one frame. Each of the 16,384 page slots is sampled once in four frames, followed by asynchronous readback. Keep slots through the sweep and eight-entry readback ring. Minimum adjacent-frame draw retention rose from 26.04% to 98.76% at 720p25. At 1080p100 it was 99.48%, with zero capped or near-missing nodes during the flight. These are L40S pilot results. Additional cache-pressure testing is pending.
+
+### 2026-12-13. Winter contact replay
+
+Grove 80 placed a skirt over the dark patch from 77. Start requesting
+one child level before the split on small resident tiles. In 81 the
+mean local fallback count after frame 15 fell from 31.83 in the diagnostic
+to 0.396. Mean generation rose from 148.75 to 165.70 and maximum resident
+count from 63,352 to 68,692. No overflow in that replay. Retest faster
+travel and tight page budgets before promotion.

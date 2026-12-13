@@ -20,3 +20,10 @@ evaluation sheets. The 1080p videos are in the shared gallery.
 Compare 53 and 55 at one second for the blue rim, 59 and 60 at six
 seconds for the stem height. A dark rectangular seam remains at
 3.9 s on the left of 77. See weather-0003.
+
+### Winter contact and wind
+
+Start with 97 for the sunset walk. Compare 91 and 96 at 2.07 and
+3.33 seconds for the mountain shadow test. Use 95 for a lower walk
+through the grass with the new gusts, before the final shadow handoff.
+The panel from 77 is absent from this replay. See terrain-0044.

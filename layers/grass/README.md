@@ -166,3 +166,10 @@ at the cut under gusts, versus 10.26 mm median at bend 0.12 before.
 This checks the curve, not pixel motion. Compare grove-59 and 60
 at six seconds. Thin tips still break up. Depth is the local observer
 estimate, so variable pack depth across the scene remains approximate.
+
+### 2026-12-13. Thin winter stems
+
+Use projected width perpendicular to the stem when preserving subpixel
+coverage. Grove 85 at 4.73 s shows fewer gaps along diagonal heads than
+82. Both pass the panel test. This is a visual comparison, with no
+separate temporal aliasing score yet.

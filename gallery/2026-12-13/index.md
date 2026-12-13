@@ -271,3 +271,32 @@
 - grove/launcher-01-loading.png | Launcher UI evaluation, loading. Offscreen GTK with simulated process events.
 - grove/launcher-01-record.png | Launcher UI evaluation, record. Offscreen GTK with simulated process events.
 - grove/launcher-01-error.png | Launcher UI evaluation, error. Offscreen GTK with simulated process events.
+- grove/grove-80.mp4 | Live apps/stw. Evaluation only. Red terrain skirts, green near fallback and blue detail level. Check 3.9 seconds on left.
+- grove/grove-81.mp4 | Live apps/stw. Evaluation. Preload child geometry as walking LOD approaches, same camera as 77.
+- grove/grove-82.mp4 | Live apps/stw. Close walk with tile prefetch and directional tuft contact in the snow. Compare 77 at 3.9 seconds and 81 at 6 seconds.
+- grove/grove-82-check.jpg | Evaluation only. Four frames from the grass walk, grove-82.
+- grove/grove-83.mp4 | Live apps/stw. Walk to sunset with terrain prefetch and snow contact. Same path as 78.
+- grove/grove-83-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-83.
+- grove/grove-85.mp4 | Live apps/stw. Winter stems with projected coverage and round stalk geometry. Same low camera as 82.
+- grove/grove-85-check.jpg | Evaluation only. Four frames from the grass walk, grove-85.
+- grove/grove-86.mp4 | Live apps/stw. Storm and sunset. Full walk with projected blade coverage, near terrain requests and tuft shadows.
+- grove/grove-86-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-86.
+- grove/grove-88.mp4 | Live apps/stw. Winter walk with snow gradients converted to metres, standard relief gain and stabilized stalks.
+- grove/grove-88-check.jpg | Evaluation only. Four frames from the grass walk, grove-88.
+- grove/grove-89.mp4 | Live apps/stw. Sunset turn with corrected snow slopes and porous grass contact.
+- grove/grove-89-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-89.
+- grove/grove-91.mp4 | Live apps/stw. Static ridge, 4 seconds with weather moving.
+- grove/grove-92.mp4 | Live apps/stw. Static ridge isolation test with local height marching disabled.
+- grove/grove-93.mp4 | Live apps/stw. Static ridge with distinct incoming and outgoing local sun visibility and stable distant march.
+- grove/grove-94.mp4 | Live apps/stw. Test of height page arrival blending on the fixed ridge, including advected gusts.
+- grove/grove-95.mp4 | Live apps/stw. Close walk with shared gust fronts and low hopping grains.
+- grove/grove-95-check.jpg | Evaluation only. Four frames from the grass walk, grove-95.
+- grove/launcher-02-360.png | Native launcher settings with valley and grass start positions, offscreen at 360 px.
+- grove/launcher-02-390.png | Native launcher settings with valley and grass start positions, offscreen at 390 px.
+- grove/launcher-02-430.png | Native launcher settings with valley and grass start positions, offscreen at 430 px.
+- grove/launcher-02-768.png | Native launcher settings with valley and grass start positions, offscreen at 768 px.
+- grove/launcher-02-1024.png | Native launcher settings with valley and grass start positions, offscreen at 1024 px.
+- grove/launcher-02-1280.png | Native launcher settings with valley and grass start positions, offscreen at 1280 px.
+- grove/grove-96.mp4 | Live apps/stw. Static ridge. Blend incoming height and horizon shadows together.
+- grove/grove-97.mp4 | Live apps/stw. Valley sunset, paired shadow transitions and blowing snow following the moving wind field.
+- grove/grove-97-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-97.

@@ -142,3 +142,28 @@ A player started this way hides the window through synchronous startup.
 The first returned presentation marks readiness. Closing a clip waits for
 the encoder. Six queued raw frames bound encoder memory, so a slow encoder
 can drop frames. This does not shorten initialization or guarantee 60 fps.
+
+### Winter walking replay, 2026-12-13
+
+Use the Wasatch launcher settings to select Valley sunset or Grass close-up.
+The latter starts 15 m west, six minutes earlier, pitched down with a
+clearer atmosphere. Both remain walkable. Airborne snow shares the veil's
+three world-space gust modes. Short hopping grains travel more slowly
+than lifted powder. Canopy release stays separate. This is visual
+transport with approximate local slope, without mass routing or collisions
+against downstream obstacles. See ADR 0059.
+
+From the repository root with STW_BIN pointing to a release build, run
+each capture in a fresh output directory. Both checks require Python OpenCV.
+
+```sh
+mkdir -p out/contact
+STW_FRONT_VIEW=contact STW_RECORD_CRF=15 tools/gpu-lock --shared layers/weather/front/play --headless --size 1920x1080 --record-width 1920 --record-fps 30 --pace 30 --input-script layers/weather/front/walk.txt --stats out/contact/walk.jsonl --record out/contact/walk.mp4
+python3 layers/weather/front/check.py out/contact/walk.mp4 --stats out/contact/walk.jsonl
+STW_FRONT_VIEW=valley STW_RECORD_CRF=12 tools/gpu-lock --shared layers/weather/front/play --headless --size 1920x1080 --record-width 1920 --record-fps 30 --pace 30 --input-script layers/weather/front/ridge.txt --record out/contact/ridge.mp4
+python3 layers/weather/front/check_ridge.py out/contact/ridge.mp4
+```
+
+The panel check counts thick dark patches in a fixed snow band. The ridge
+check counts grayscale changes greater than eight in a 700 by 75 pixel
+patch after the first second. Both are shot-specific regression checks.
