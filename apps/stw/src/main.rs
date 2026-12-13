@@ -1784,6 +1784,7 @@ impl ApplicationHandler for App {
                 s.run.present_ms = tp.elapsed().as_secs_f64() * 1e3;
                 if s.run.frames == 1 {
                     eprintln!("stw: first frame presented");
+                    eprintln!("stw: weather {}", s.run.engine.weather.preset);
                     if s.commands.is_some() {
                         s.report_view();
                     }

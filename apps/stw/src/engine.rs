@@ -584,6 +584,7 @@ pub struct FrameInfo {
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
 pub type DrawnKey = (u8, u8, u32, u32);
 
+const RAIN_MM_H: f32 = 6.0;
 pub const WEATHER: [&str; 5] = ["Forecast", "Clear", "Broken clouds", "Snow", "Rain"];
 
 #[derive(Clone, Copy, Default)]
@@ -591,16 +592,26 @@ pub struct LiveWeather {
     pub preset: usize,
     // Forecast weight, deck override, snowfall and rain in mm/h.
     mix: Option<[f32; 4]>,
+    wetness: f32,
 }
 
 impl LiveWeather {
+    // Optical wetness for live weather. Absorption is faster than drying.
+    fn wet_ground(&mut self, dt: f64, rain: f32) -> f32 {
+        let target = (rain / 2.5).clamp(0., 1.);
+        let tau = if target > self.wetness { 3. } else { 38. };
+        self.wetness += (target - self.wetness) * (1. - (-dt / tau).exp() as f32);
+        if self.wetness < 0.001 && target == 0. { self.wetness = 0.; }
+        self.wetness
+    }
+
     fn advance(&mut self, dt: f64) -> [f32; 4] {
         let forecast = [1., 0., 0., 0.];
         let target = match self.preset {
             1 => [0., 0., 0., 0.],
             2 => [0., 0.52, 0., 0.],
             3 => [0., 1., 0.55, 0.],
-            4 => [0., 1., 0., 2.5],
+            4 => [0., 1., 0., RAIN_MM_H],
             _ => forecast,
         };
         if self.preset == 0 && self.mix.is_none() {
@@ -1210,7 +1221,9 @@ impl Engine {
             walk_contact: false,
             snow,
             storm,
-            weather: LiveWeather::default(),
+            weather: if std::env::var("STW_START_RAIN").as_deref() == Ok("1") {
+                LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
+            } else { LiveWeather::default() },
             materials,
             geology,
             rock_debug: 0,
@@ -1464,6 +1477,12 @@ impl Engine {
             });
             fade * f64::from(transmission)
         } else { fade };
+        // Match the rain column extinction in the airborne pass. Cap the
+        // slant path so a distant shower need not cover the whole valley.
+        let fade = if rain > 0. {
+            let path = (900. / sun.dot(up).max(0.15)).min(4000.);
+            fade * (-0.000086 * f64::from(rain).powf(0.84) * path).exp()
+        } else { fade };
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -1600,6 +1619,7 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
+            shower: [self.weather.wet_ground(dt_s, rain), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32, 0.],
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,
@@ -1672,7 +1692,7 @@ impl Engine {
             if adjusting {
                 weather.rate_mm_h = forecast * weather.rate_mm_h + snow;
                 weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
-                weather.temp_c += (5. - weather.temp_c) * rain / 2.5 + (-5. - weather.temp_c) * snow / 0.55;
+                weather.temp_c += (5. - weather.temp_c) * rain / RAIN_MM_H + (-5. - weather.temp_c) * snow / 0.55;
             }
             // Airborne crystals see the cloudy sky plus only the beam
             // surviving the layers above the camera, not the clear Sun.
@@ -2210,6 +2230,22 @@ mod tests {
 #[cfg(test)]
 mod live_weather_tests {
     use super::*;
+
+    #[test]
+    fn wetting_and_drying_are_frame_rate_independent() {
+        let run = |fps| {
+            let mut w = LiveWeather::default();
+            let dt = 1. / f64::from(fps);
+            for _ in 0..6*fps { w.wet_ground(dt, 2.5); }
+            assert!(w.wetness > 0.85 && w.wetness < 0.88);
+            for _ in 0..38*fps { w.wet_ground(dt, 0.); }
+            let damp = w.wetness;
+            assert!(damp > 0.30 && damp < 0.33);
+            assert_eq!(w.wet_ground(300., 0.), 0.);
+            damp
+        };
+        assert!((run(30) - run(120)).abs() < 0.0001);
+    }
 
     #[test]
     fn switch_mid_transition_then_restore_forecast() {

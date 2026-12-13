@@ -12,7 +12,14 @@ stand=40.676,-111.84182,105,1
 utc=2013-02-02T00:19
 aod=.055
 eye=1.7
-if [[ ${STW_FRONT_VIEW:-valley} == backlight ]]; then
+snow=(--snow)
+if [[ ${STW_FRONT_VIEW:-valley} == rain ]]; then
+    stand=40.676,-111.842,105,-12
+    utc=2013-10-10T23:00
+    unset STW_SNOW_EVENT
+    export STW_SNOWFALL=0,9,-2,1 STW_START_RAIN=1
+    snow=()
+elif [[ ${STW_FRONT_VIEW:-valley} == backlight ]]; then
     stand=40.676,-111.84182,233,-7
     eye=.42
 elif [[ ${STW_FRONT_VIEW:-valley} == cloudrise ]]; then
@@ -28,7 +35,7 @@ hud=(--no-hud)
 if [[ ${STW_FRONT_HUD:-0} == 1 ]]; then hud=(); fi
 exec "${STW_BIN:-${CARGO_TARGET_DIR:-target}/release/stw}" \
     --stand "$stand" --eye "$eye" --fov "${STW_FRONT_FOV:-51}" --utc "$utc" --clock-rate 1 \
-    --clouds --clouds-profile valley-view --clouds-snapshot wasatch-east --snow \
+    --clouds --clouds-profile valley-view --clouds-snapshot wasatch-east "${snow[@]}" \
     --shrubs --grass --materials analytic --micro --rock --near-shadows --sky-vis \
     --taa on --aod "$aod" --wb scene --response dorf --no-vignetting --target-px 3.0 \
     --look balanced --look-wb .45 "${hud[@]}" "$@"

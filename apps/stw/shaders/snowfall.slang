@@ -205,6 +205,9 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
     float2 drift = air * (life*8.0 - .31*cos(angle)/.66116 - .115*cos(3.0*angle)/1.98348)
                  + float2(-air.y,air.x)*(.14/.66116)*sin(angle);
     float fall = sf.habit.y * (.58 + .43*sqrt(scale));
+    // Small drops fall more slowly. Vary both length and angle under wind.
+    float terminal = 9.65 - 10.3 * exp(-.6 * sf.habit.x * scale);
+    fall = lerp(fall, max(1.0,terminal), sf.amplitude.w);
     float omega = 4.0 + 3.3 * flake_sample(id+5u);
     float turn = phase + life*8.0*omega;
     float3 flutter = float3(sin(turn),cos(.74*turn),.31*cos(turn)) * sf.habit.z;
@@ -234,6 +237,8 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
     // the extinction contribution of compact particles at fixed flux.
     compensate *= lerp(3.4,1.0,smoothstep(1.5,4.7,sf.habit.x));
     float opacity = saturate(energy*compensate*1.7)*weight*sf.light.w;
+    // Water transmits most of the background, with a narrow sky highlight.
+    opacity = lerp(opacity, min(.36, opacity * (2.0 - 1.4 * smoothstep(6.,23.,range))), sf.amplitude.w);
     float2 offset = axis*(major*o.uv.x) + float2(-axis.y,axis.x)*(minor*o.uv.y);
     o.pos = c;
     o.pos.xy += offset*(2.0*c.w/sf.screen.xy);
@@ -295,6 +300,7 @@ float4 fs_snowfall(Falling i) : SV_Target0
         return float4((sf.light.rgb + i.scatter*sf.direct.rgb)*(.64+.08*eddy),alpha);
     }
     if(i.profile.x>=dist) discard;
+    float contact = lerp(1.0, smoothstep(0.0,.085,dist-i.profile.x), sf.amplitude.w);
     float2 p=i.uv;
     float radius=dot(p,p);
     float feather = (1.0-sf.amplitude.w) * .09 * i.profile.w * sin(6.0*atan2(p.y,p.x)+i.profile.z*8.0);
@@ -303,5 +309,6 @@ float4 fs_snowfall(Falling i) : SV_Target0
     // narrow cross section and smoothly tapered ends.
     float streak = exp(-4.0*p.y*p.y)*(1.0-smoothstep(.52,1.0,abs(p.x)));
     mask = lerp(mask,streak,sf.amplitude.w);
-    return float4(sf.light.rgb*(i.profile.z + .15*mask),mask*i.profile.y);
+    float gain = lerp(i.profile.z + .15*mask, .26 + .48*i.profile.z, sf.amplitude.w);
+    return float4(sf.light.rgb*gain,mask*i.profile.y*contact);
 }

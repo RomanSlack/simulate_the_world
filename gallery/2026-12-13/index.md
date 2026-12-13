@@ -448,3 +448,11 @@
 - [flight-35.mp4](sky/flight-35.mp4) Live apps/stw. Creative flight. Double Space, fast climb, look down while flying level, Ctrl boost, strafe and descent. One dropped capture.
 - [Creative launcher](launcher/creative-03.jpg) GTK layout check with simulated running session.
 - [flight-36.mp4](sky/flight-36.mp4) Live apps/stw. Above the clouds. Plane to Creative, speed changes, Ctrl boost and hover. Two dropped captures.
+- [flight-37.mp4](sky/flight-37.mp4) Live apps/stw. Rain walk baseline. October, bare soil. Wet weather control activated by Y, one dropped capture.
+- [flight-38.mp4](sky/flight-38.mp4) Live apps/stw. Optical wetness trial. First reflective patches, still too bright in grass. Zero dropped captures.
+- [flight-39.mp4](sky/flight-39.mp4) Live apps/stw. Six mm/h, varying drop speed and sheltered wet patches with impact ripples. Walking lift test. One dropped capture.
+- [flight-40.mp4](sky/flight-40.mp4) Live apps/stw. May light test, softer drop highlights. Zero capture drops. Sprint settling outside tolerance, superseded.
+- [Valley rain launcher](launcher/rain-04.jpg) GTK settings evaluation at 360, 390, 430, 768, 1024 and 1280 px.
+- [flight-41.mp4](sky/flight-41.mp4) Live apps/stw. Walk and crouch in October rain. No capture drops. Soil lacks fine detail at 30 cm.
+- [flight-43.mp4](sky/flight-43.mp4) Live apps/stw. Crouch comparison with 41. Fixed 22 mm and 4 mm soil grain scales under blades. Zero dropped captures.
+- [flight-44.mp4](sky/flight-44.mp4) Live apps/stw. Rain, clearing sky, then rain again on the live walking route. One dropped capture.

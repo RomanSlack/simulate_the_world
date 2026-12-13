@@ -218,3 +218,13 @@ Use `--contact` on the 14 second 51 degree drift walk to count large
 dark regions in the lower quarter. Compare 110 with 121, which delays W
 until 4.65 s to approximate the prior approach after restoring crawl speed.
 This is sensitive to dark vegetation. Dim steps remain visible at 5.5 s.
+
+## Valley rain
+
+The autumn walking start uses October 10, 2013 at 23:00 UTC for light and seasonal albedo, with a synthetic 6 mm/h shower and wind east -2, north 1 m/s. This is an interactive weather override. The sky still uses the Wasatch snapshot. Liquid fall speed uses the diameter relation in [Atlas et al., reproduced in Eq. 2](https://amt.copernicus.org/articles/15/503/2022/). The sampled size distribution and brightness are visual approximations. Drops taper at visible depth boundaries.
+
+Live rain attenuates the ground beam and drives a scene-wide wetness state with 3 s wetting and 38 s drying time constants. These are preview times, not hydrological predictions. Soil darkening, sky reflection and impact slope perturbations follow local slope, procedural hollows, exposure and grain height. Blades receive less darkening. Snow is excluded and active runoff retains its own material. The film is optical, adds no stored water volume and has no individual drop collision history. Existing storm and runoff inputs remain separate.
+
+In the crouch replay a 340 by 224 bare-soil crop at (824,668) over 30 frames starting at 4 s gave mean absolute horizontal neighbour differences of 1.258 before and 1.864 after adding the two grain bands. Mean absolute frame differences rose from 0.084 to 0.132. These are 8-bit decoded video values including compression, rain and camera effects. They measure contrast and change, not realism. See gallery runs 41 and 43.
+
+Locked L40S, headless 1920x1080, 68 degree vertical FOV, seven-second rain-walk.txt without recording. The pod did not drive a desktop. Before the extra grains (42) mean 69.06 FPS, wall p99 18.00 ms, GPU p99 11.17 ms. After (45) mean 73.41 FPS, wall p99 16.95 ms, GPU p99 11.25 ms. P0, 68 of the last 70 samples at 2520 MHz, two at 2505. Single runs do not establish a speedup. GPU p99 still exceeds 10 ms. Neither the reference desktop nor The Dive was measured. Use rain-clear.txt to reproduce the two live weather transitions.

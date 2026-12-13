@@ -48,6 +48,7 @@ struct ResolveParams
     float4 runoff_e;
     float4 runoff_n;
     float4 rain;
+    float4 shower; // wetness, active rain, local seconds, reserved
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -648,6 +649,24 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (snow_c.g > 0. && skyCos > .85 && dot(n, up) < .65)
             skyCos = dot(n, up);
         float3 skf = root_access * sky_term_factor(px, skyCos, c / max(den, 1e-6));
+        // The valley has no local stone grid. Keep both grain bands anchored
+        // to integer ECEF metres and fade each before it becomes subpixel.
+        if (gaps && footprint < .009 && gb.r < 1.0)
+        {
+            int3 cell = int3(floor(rp.camera.xyz));
+            float3 q = rp.duff.xyz + p;
+            float w = (1.0 - smoothstep(.002,.009,footprint)) * (1.0 - saturate(gb.r));
+            float fine = 1.0 - smoothstep(.0006,.0025,footprint);
+            float4 clod = chip_plane(q * 46.,cell * 46);
+            float4 sand = chip_plane(q * 251.,cell * 251);
+            float height = clod.w + .42 * fine * sand.w;
+            float pores = smoothstep(.26,.78,-height);
+            float flake = smoothstep(.27,.67,height);
+            float3 slope = clod.xyz + fine * .84 * sand.xyz;
+            nm = normalize(nm - (slope - nm * dot(slope,nm)) * (.28 * w));
+            ratio *= 1.0 + w * (.026 - .54 * pores + flake * float3(.28,.32,.36) + .25 * fine * sand.w);
+            rough = lerp(rough, .84 - .28 * flake - .12 * rp.shower.x, w);
+        }
         if (rp.block_local.w > 1.5 && footprint < .04 && mat_on)
         {
             // Broken grains weather into the surrounding soil. Use the same
@@ -820,6 +839,56 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
         float3 floor_lit = forest_floor(px, p, ns, footprint, litter * exposed, root_access, sunlight, rock_m, outc, bare, snow_out);
         outc = floor_lit;
+    }
+    // Rain collects in shallow, level hollows. Split ECEF into integer
+    // metres and a local residual so the centimetre field stays put.
+    if (rp.shower.x > 0.0 && rp.scale.w < 1.5 && bare > 0.0 && rp.runoff.w <= 0.0)
+    {
+        float3 up = normalize(rp.camera.xyz + p);
+        float3 ns = shading_normal(px, up);
+        float wet = rp.shower.x * bare * root_access;
+        float exposed = 1.0 - saturate(gb.r);
+        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
+        float3 q = rp.duff.xyz + p;
+        int3 origin = int3(floor(rp.camera.xyz));
+        float basin = 0.0;
+        if (footprint < .6)
+            basin = chip_plane(q,origin).w * (1.0 - smoothstep(.18,.6,footprint));
+        float grit = 0.0;
+        if (footprint < .04)
+            grit = chip_plane(q * 13.,origin * 13).w * (1.0 - smoothstep(.008,.04,footprint));
+        float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit));
+        float3 substrate = max(outc - snow_out, 0.0);
+        outc -= substrate * saturation * lerp(.19, .48 - .13 * rock_m, exposed);
+        // Keep grass clumps and proud grains above the reflective film.
+        float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
+        float relief = micro.w * saturate(dot(ns,normalize(-p)));
+        float pool = smoothstep(.24,.61,-basin - .25 * grit + .5 * (wet-1.0) + clamp(12.0 * relief,-.22,.22));
+        float film = (.12 + .88 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
+                   * (1.0 - .86 * grass_cov) * (1.0 - smoothstep(.035,.16,footprint));
+        if (film > .001)
+        {
+            float3 eye = normalize(-p);
+            float3 nf = normalize(lerp(micro.xyz, up, .46 + pool * .5));
+            if (pool > .01 && footprint < .016 && rp.shower.y > 0.)
+            {
+                // Project along the dominant up axis. Keep enough precision
+                // for millimetre waves even at continental ECEF distances.
+                float3 a = abs(up);
+                float3 u = a.z > max(a.x,a.y) ? float3(1,0,0) : float3(0,0,1);
+                float3 v = a.x > a.y ? float3(0,1,0) : float3(1,0,0);
+                if (u.x > .5) v = float3(0,1,0);
+                float3 local = q + float3(origin & 1023);
+                float2 hit = rain_impacts(float2(dot(local,u),dot(local,v)),rp.shower.z,footprint,rp.shower.y);
+                nf = normalize(nf + pool * (u * hit.x + v * hit.y));
+            }
+            float nv = saturate(dot(nf,eye));
+            float fresnel = .0204 + .9796 * pow(1.0-nv,5.0);
+            float3 reflected = slope_sky(nf,up) * root_access
+                             * (.32 + .68 * smoothstep(-.02,.38,dot(reflect(-eye,nf),up)));
+            outc += film * fresnel * (reflected - max(outc - snow_out,0.0));
+        }
     }
     // Meltwater darkens recently uncovered soil. Preserve snow radiance.
     if (rp.snow.z > 0.0)

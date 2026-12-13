@@ -34,3 +34,7 @@ Checked idle and live layouts between 360 and 1280 px. No stacked card decoratio
 ### Live flight actions, 2026-12-13
 
 The second row groups Creative (M), Guide (I) and Clouds (Z). Creative changes to Gravity while hovering. The guide temporarily takes the place of the diagnostic HUD so a pilot can check speed and terrain clearance over the scene.
+
+### Valley rain, 2026-12-13
+
+Launch settings offers Valley rain after the three existing starts. The running session takes its initial weather selection from the engine after the first frame. Selecting Rain in the winter scene keeps its snowpack. Starting in Valley rain opens autumn ground.

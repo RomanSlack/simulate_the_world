@@ -58,6 +58,7 @@ pub struct Body {
     pub vel: DVec3,
     pub grounded: bool,
     crouch: f64,
+    step_phase: f64,
     feet_h: f64,
     eye_h: f64,
     init: bool,
@@ -243,7 +244,15 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             // Ease the observer down without moving the collision feet.
             body.crouch = (body.crouch + if h.down { DT } else { -DT }).clamp(0.0, 1.0);
             let t = body.crouch;
-            let target = body.feet_h + eye - (eye - 0.30).max(0.0) * t * t * (3.0 - 2.0 * t);
+            // Follow distance on foot, independent of render cadence. The
+            // existing eye spring filters the lift and settles it at rest.
+            let pace = if body.grounded { vh.length() } else { 0.0 };
+            let stride = 0.48 + 0.26 * pace;
+            body.step_phase = (body.step_phase + DT * pace / stride).fract();
+            let lift = (body.step_phase * std::f64::consts::TAU).sin()
+                * (0.019 * pace).min(0.042) * (1.0 - t)
+                * if wish == DVec3::ZERO { 0.25 } else { 1.0 };
+            let target = body.feet_h + eye + lift - (eye - 0.30).max(0.0) * t * t * (3.0 - 2.0 * t);
             body.eye_h = if body.grounded {
                 let k = 1.0 - (-DT / EYE_TAU_S).exp();
                 (body.eye_h + (target - body.eye_h) * k).clamp(target - 0.5, target + 0.5).max(g + 0.2)
@@ -818,6 +827,26 @@ fov_y_deg = 60.0
                 let expected = if down { 0.30 } else { EYE_M };
                 assert!((flat.distance(prev).unwrap().0 - expected).abs() < 0.001);
             }
+        }
+    }
+
+    #[test]
+    fn walking_lift_tracks_steps_then_settles() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 120] {
+            let (mut c, _) = walker(&flat, 0.);
+            c.held.forward = true;
+            c.held.slow = true;
+            let mut peak = 0_f64;
+            let dt = 1. / f64::from(fps);
+            for _ in 0..2*fps {
+                let state = c.next(dt, &flat).unwrap().0;
+                peak = peak.max((state.d_raw_m - EYE_M).abs());
+            }
+            assert!((0.012..0.031).contains(&peak), "{peak}");
+            c.held = Held::default();
+            for _ in 0..fps { c.next(dt, &flat); }
+            assert!((c.last.as_ref().unwrap().d_raw_m - EYE_M).abs() < 0.0001);
         }
     }
 

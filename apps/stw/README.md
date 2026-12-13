@@ -565,3 +565,17 @@ Flight 26, 7 s accelerated cruise at 1920x1080, L40S with exclusive access, 2520
 Press M from any live view, or double-tap Space within 300 ms while walking. WASD travels level at any pitch. Space climbs, Shift descends, releasing brakes to a hover. Wheel or +/- adjusts speed by 1.6x per step from 0.5 m/s to 100 km/s, starting at 10 m/s. Hold Ctrl to double it (up to 200 km/s). I shows controls. M or double Space restores gravity, F lands immediately. X switches to plane controls.
 
 Flight 35 held 1692.2484 m ellipsoid height at samples 121 and 211 through a downward pitch and boost. Terrain clearance still takes priority on rising ground.
+
+### Walking in valley rain (valley-view-0024, 2026-12-13)
+
+Choose **Launch settings > Start > Valley rain**, then **Launch world**. Hold Ctrl with WASD for walking pace, release Ctrl to jog, hold Shift to sprint or C to crouch. The eye follows distance travelled, with lift filtered by the existing eye spring. Full crouch and stationary views have no gait lift.
+
+Use the weather selector or Y to clear the storm. Wet patches fade over time. Rain in the original winter scene preserves the snowpack. The autumn start has no snow field, so switching to Snow there changes airborne precipitation only.
+
+Replay the close view from the repository root after a release build.
+
+```sh
+STW_FRONT_VIEW=rain STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/front/play --observer auto --headless --size 1920x1080 --pace 30 --input-script layers/weather/front/rain-crouch.txt
+```
+
+For the seven-second walk use FOV 68 and `rain-walk.txt`. For the modelling assumptions and measurements see [weather](../../layers/weather/README.md#valley-rain).

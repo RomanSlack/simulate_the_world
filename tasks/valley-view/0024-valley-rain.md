@@ -2,7 +2,7 @@
 id: valley-view-0024
 layer: valley-view
 title: Walking in valley rain
-status: claimed
+status: review
 owner: codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13
