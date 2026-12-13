@@ -328,9 +328,9 @@ float3 cobble_light(float2 p, float3 sun, float3 sky, float3 lw, float cl, float
         uint bits = hash3(int2(cell) + corner, 203u);
         float2 off = (float2(bits & 255u, (bits >> 8) & 255u) - 127.5) / 532.0;
         float2 d = f - float2(corner) - off;
-        float r = 0.35 + 0.33 * float((bits >> 16) & 63u) / 63.0;
+        float r = 0.245 + 0.44 * float((bits >> 16) & 63u) / 63.0;
         float2 axis = (bits & 0x400000u) != 0u ? float2(0.8, 0.6) : float2(0.6, -0.8);
-        float2 a = d + axis * dot(axis, d) * 0.35;
+        float2 a = d + axis * dot(axis, d) * (0.18 + 1.8 * abs(off.x - off.y));
         float delta = dot(d, a) / (r * r);
         if (delta < best)
         {
@@ -343,7 +343,7 @@ float3 cobble_light(float2 p, float3 sun, float3 sky, float3 lw, float cl, float
     float coverage = smoothstep(0.0, 0.18 + aa, 1.0 - best);
     float3 m = normalize(float3(0.66 * normal, 0.28 + height));
     float diffuse = lerp(0.8 * cl, saturate(dot(lw, m)), coverage);
-    float3 rock = lerp(float3(0.056,0.048,0.035), float3(0.178,0.154,0.113), value);
+    float3 rock = lerp(float3(0.056,0.048,0.035), float3(0.173,0.145,0.097), value * value);
     float3 albedo = lerp(float3(0.046,0.038,0.025), rock, coverage);
     return albedo * (sun * diffuse + sky * (0.56 + 0.44 * height)) / 3.14159265;
 }
@@ -575,17 +575,17 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float bed_w = lerp(bed_t, 0.0, aer) * ao;
     float coarse = s.bed == 1u || s.bed == 2u ? 1.0 : (s.bed == 3u ? 0.46 : 0.0);
     float show = coarse * (1.0 - chute) * smoothstep(0.02, 0.09, depth)
-        * (1.0 - smoothstep(0.42, 1.1, depth)) * (1.0 - smoothstep(0.018, 0.060, fp.major));
+        * (1.0 - smoothstep(0.42, 1.1, depth)) * (1.0 - smoothstep(0.014, 0.042, fp.major));
     if (!stone && show > 0.0 && bed_w > 0.004)
     {
         float3 ray = refract(-vw, m, 1.0 / n_w) - refract(-vw, n, 1.0 / n_w);
         float2 bend = float2(dot(ray, river_frame.east.xyz), dot(ray, river_frame.north.xyz));
         float2 bed = q + min(depth, 0.45) * bend;
         float2 warp = gnoise(bed * 1.84, 211u).yz;
-        float2 uv_bed = bed / 0.204 + 0.13 * float2(-warp.y, warp.x);
+        float2 uv_bed = bed / 0.137 + 0.235 * float2(-warp.y, warp.x);
         float3 sun_dir = float3(dot(lw, river_frame.east.xyz), dot(lw, river_frame.north.xyz), cl);
-        float3 gravel = cobble_light(uv_bed, e_sun, e_sky, sun_dir, cl, fp.major / 0.204);
-        float blend = 0.75 * show;
+        float3 gravel = cobble_light(uv_bed, e_sun, e_sky, sun_dir, cl, fp.major / 0.137);
+        float blend = 0.53 * show;
         rad += blend * (1.0 - f) * (1.0 - aer) * ao * tr * gravel;
         bed_w *= 1.0 - blend;
     }
