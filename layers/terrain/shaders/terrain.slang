@@ -446,8 +446,8 @@ struct DrawUniforms
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
-    float4 up;
-    float4 bed[2];          // terrain-0020: selection camera up (ECEF radial), stand-in clearance (m)
+    float4 up;          // selection up (ECEF radial) and local stand-in clearance (m)
+    float4 bed[2];      // relative ECEF to local displacement UV
 };
 
 [[vk::binding(7, 0)]] Texture2D<float4> snow_bed;
@@ -597,12 +597,12 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
         // terrain-0020: a tile standing in near the eye (for missing children, or made
         // from coarser data than exists) may lie above the eye: its mean includes higher
         // ground kilometres away. Seen from below it is a ceiling and its skirts are walls.
-        // One clearance plane for all stand-ins, scaled to the selection camera, so
-        // the triangles between its (far apart) vertices stay below too. Never applied to
-        // the final tiles, so the coarse-to-fine agreement holds once they are resident.
+        // Only relax the cap for close ground. Raising distant fallback
+        // vertices to a crouched eye can cut a rectangle into the horizon.
         float vh = dot(vo.rel, du.up.xyz);
-        if (vh > -du.up.w)
-            vo.rel -= (vh + du.up.w) * du.up.xyz;
+        float clearance = lerp(du.up.w,.5,smoothstep(5.,12.,length(vo.rel)));
+        if (vh > -clearance)
+            vo.rel -= (vh + clearance) * du.up.xyz;
     }
     if (du.bed[0].w > 0. && dot(vo.rel,vo.rel) < 100.)
     {

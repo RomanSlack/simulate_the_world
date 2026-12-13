@@ -323,11 +323,11 @@ impl SnowIce {
         SnowIce { shared, field, octaves: Octaves::new(), tracks: Default::default(), bed: [[0.; 4]; 2], weather: [0.; 4] }
     }
 
-    /// Snap the sampling grid to the storm's fixed tangent frame. The
+    /// Snap the sampling grid to a regional tangent frame. The
     /// fractional camera offset is computed before reducing to f32.
     pub fn prepare_bed(&mut self, cam: DVec3, up: DVec3, facing: DVec3, contact: bool, altitude: f64, depth: f32, event: Option<crate::storm::Snapshot>) -> [[f32;4];2] {
         let wet = event.map_or(0., |q| q.shade[1]);
-        let travel = event.map_or(0., |q| q.travel_m);
+        let travel = event.map_or(0., |q| q.transport[2]);
         let feet = (contact && depth > 0.008).then_some(cam - up * altitude);
         self.tracks.advance(feet, up, facing, travel.into(), wet);
         let anchor = (up * 256.).round().normalize();
@@ -346,6 +346,7 @@ impl SnowIce {
         let mut u = SnowFrame::zeroed();
         if let Some((q, domain)) = f.event {
             u.domain = domain;
+            u.track_count[1..].copy_from_slice(&q.transport);
             u.shaded = q.shade;
             u.sunny = q.sunny;
             u.plants = [q.plants[0], q.loading_wind[0], q.loading_wind[1], q.plants[3]];

@@ -63,8 +63,9 @@ pub const DEPTH: ResourceId = ResourceId::Shared("terrain.depth");
 /// that recover albedo from `terrain.color`, or tilt detail off the ground, use it instead
 /// of a normal from depth: at level 32 (2.3 mm cells) the mesh faces are about 100 px
 /// across at 2 cm and differ from the shading normal by up to about 0.1 rad.
-pub const SNOW_BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
 pub const NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+/// Optional metre displacement, compaction, transport and shelter (ADR 0062).
+pub const SNOW_BED: ResourceId = ResourceId::Shared("terrain.snow_bed");
 pub const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// Albedo atlas (terrain-0011): every albedo page as a 68 x 68 tile, `Rgba8UnormSrgb`.
 pub const ALBEDO: ResourceId = ResourceId::Shared("terrain.albedo");

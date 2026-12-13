@@ -91,7 +91,9 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             if (!canopy && sf.bed[0].w > 0. && dot(start,start) < 36.)
             {
                 float2 st = float2(dot(sf.bed[0],float4(start,1.)),dot(sf.bed[1],float4(start,1.)));
-                float4 local = launch_surface.Load(int3(st*512.,0)) * (1.-smoothstep(4.,6.,length(start)));
+                float4 local = launch_surface.Load(int3(st*512.,0));
+                local.w = fmod(local.w,2.);
+                local *= 1.-smoothstep(4.,6.,length(start));
                 start += sf.up.xyz * local.x;
                 // Loose scoured snow lifts more easily than the packed
                 // tread or the sheltered base of a grass tuft.

@@ -100,6 +100,8 @@ pub struct Snapshot {
     pub solar_fraction: f32,
     /// Integrated speed on the particle clock, metres since event start.
     pub travel_m: f32,
+    /// East/north transport potential and total dry drift exposure in metres.
+    pub transport: [f32; 3],
     pub temp_c: f32,
 }
 
@@ -164,6 +166,7 @@ impl Storm {
         }
         let mut samples = Vec::new();
         let mut travel = 0.;
+        let mut transport = [0_f64; 3];
         let mut shade = Pack::default();
         let mut sunny = Pack::default();
         for pair in knots.windows(2) {
@@ -171,14 +174,25 @@ impl Storm {
             let count = ((b[0] - a[0]) * STEPS as f64).round() as usize;
             let at = |t: f64| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t / count as f64);
             for i in 0..count {
-                samples.push(snapshot(shade, sunny, at(i as f64), travel));
+                samples.push(snapshot(shade, sunny, at(i as f64), travel, transport));
                 let forcing = at(i as f64 + 0.5);
                 travel += forcing[3].hypot(forcing[4]) * 3600. / (STEPS as f64 * speed);
+                // Integrate only mobile snow. Calm periods preserve the last
+                // bed, wetting stops transport and thaw eventually erases it.
+                let speed_ms = forcing[3].hypot(forcing[4]);
+                let wet = f64::from(shade.visual()[1]).max(forcing[2] / 2.).clamp(0., 1.);
+                let lift = ((speed_ms - 6.7 - 2.2 * wet) / 6.).clamp(0., 1.).powi(2);
+                let active = lift * (1. - wet) * (shade.depth / 0.025).clamp(0., 1.);
+                let dt = 3600. / STEPS as f64;
+                for (sum, v) in transport.iter_mut().zip([forcing[3], forcing[4], speed_ms]) {
+                    *sum += v * active * dt;
+                }
                 shade.step(forcing, 0.);
+                if shade.depth < 0.001 { transport = [0.; 3]; }
                 sunny.step(forcing, 1.);
             }
         }
-        samples.push(snapshot(shade, sunny, *knots.last().unwrap(), travel));
+        samples.push(snapshot(shade, sunny, *knots.last().unwrap(), travel, transport));
         Ok(Self {
             domain,
             modulate_clouds: doc["modulate_clouds"].as_bool().unwrap_or(false),
@@ -220,13 +234,14 @@ impl Storm {
             rate_mm_h: mix(a.rate_mm_h, b.rate_mm_h),
             rain_mm_h: mix(a.rain_mm_h, b.rain_mm_h),
             travel_m: mix(a.travel_m, b.travel_m),
+            transport: std::array::from_fn(|i| mix(a.transport[i], b.transport[i])),
             solar_fraction: mix(a.solar_fraction, b.solar_fraction),
             temp_c: mix(a.temp_c, b.temp_c),
         })
     }
 }
 
-fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64) -> Snapshot {
+fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64, transport: [f64;3]) -> Snapshot {
     Snapshot {
         shade: shade.visual(),
         loading_wind: shade.loading_wind.map(|v| v as f32),
@@ -240,6 +255,7 @@ fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64) -> Snapshot {
         rate_mm_h: (w[1] * snow_share(w[2])) as f32,
         rain_mm_h: (w[1] * (1. - snow_share(w[2]))) as f32,
         travel_m: travel as f32,
+        transport: transport.map(|x| x as f32),
         solar_fraction: w[5] as f32,
         temp_c: w[2] as f32,
     }
@@ -278,6 +294,7 @@ mod tests {
         )
         .unwrap();
         let gust = event.at(1.).unwrap();
+        assert!(gust.transport[0] > 0. && gust.transport[1] == 0.);
         assert!(event.modulate_clouds && gust.shade[0] > 0.);
         assert_eq!(gust.rate_mm_h + gust.rain_mm_h, 0.);
         let rain = event.at(2.).unwrap();

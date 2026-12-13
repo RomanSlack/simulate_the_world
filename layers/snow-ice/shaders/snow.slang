@@ -231,6 +231,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
 
     float compression = 0.;
     float accumulation = 0.;
+    float tread = 0.;
     if (F.bed[0].w > 0. && dist < 6.)
     {
         float2 uv = float2(dot(F.bed[0],float4(p,1.)),dot(F.bed[1],float4(p,1.)));
@@ -246,6 +247,24 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         if (t.w > .5 && dot(base,up) > .75)
             n = normalize(lerp(n,normalize(base-slope),1.-smoothstep(4.,6.,dist)));
         compression = local.y;
+        if (compression > .06)
+        {
+            uint slot = uint(bed_map.Load(int3(uv*512.,0)).w*.5);
+            if (slot > 0u)
+            {
+                float4 t = F.steps[slot-1u];
+                float2 d = (uv-float2(F.bed[0].w,F.bed[1].w))*12.8 - t.xy;
+                float2 toe = float2(cos(t.z),sin(t.z));
+                float2 side = float2(-toe.y,toe.x);
+                float x = dot(d,toe), y = dot(d,side);
+                float phi = 234.*(x+.42*abs(y));
+                float detail = smoothstep(.18,.75,compression)*(1.-smoothstep(.002,.008,max(length(dx),length(dy))/float(k)));
+                float2 dir = toe+.42*sign(y)*side;
+                float3 axis = 12.8*(dir.x*F.bed[0].xyz+dir.y*F.bed[1].xyz);
+                n = normalize(n+axis*(.19*sin(phi)*detail));
+                tread = detail*cos(phi);
+            }
+        }
         accumulation = local.x;
         depth4 = max(0.,depth4+.25*accumulation);
     }
@@ -408,7 +427,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
 
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
-    alb *= 1. - compression*float3(.17,.14,.10);
+    alb *= (1.+.075*tread) * (1. - compression*float3(.12,.09,.05));
     alb *= 1.0 - eventWet * float3(.095,.078,.062);
     // Packed grains below the drift band. Filter on the longer surface
     // differential so a shallow view cannot resolve across a footprint.
@@ -430,7 +449,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 os.off = F.off[j].xyz;
                 float4 g = gnoise3(lp, w, os);
                 float strength = keep * (1.0 - 0.55 * eventWet);
-                slope += g.yzw * (cell * strength * (.024 + .007 * float(j)));
+                slope += g.yzw * (cell * strength * (.025 + .022 * float(j)));
                 grain += strength * g.x;
                 if (j == 0u) patch = g.x * keep;
             }
@@ -449,7 +468,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             os.off = F.off[3].xyz;
             float4 g = gnoise3(small, 1u, os);
             float strength = fine * (1. - eventWet);
-            slope += g.yzw * (.13 * strength);
+            slope += g.yzw * (.25 * strength);
             grain += 1.4 * strength * g.x;
         }
         n_snow = normalize(n_snow - slope + dot(slope,n_snow)*n_snow);
@@ -465,12 +484,12 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float3 L = sunAccess * F.sun_w.rgb * direct + skyAccess * F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
     // Longer paths through compacted snow preferentially lose red light.
     float pocket = saturate(-accumulation*21.+compression*.35);
-    L *= 1.-pocket*float3(.22,.14,.07);
+    L *= 1.-pocket*float3(.31,.19,.07);
     float3 halfDir = normalize(view+F.sun.xyz);
     float glint = pow(saturate(dot(halfDir,n_snow)),180.+200.*eventWet);
     float sparkle = smoothstep(.45,1.05,grain) * (1.-compression);
     L += F.sun_w.rgb*sunAccess*nlSun*glint*(.12+.55*eventWet+2.6*sparkle);
-    L *= 1.0 + .047 * clamp(grain, -1.5, 1.5);
+    L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
