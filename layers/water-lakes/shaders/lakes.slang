@@ -306,6 +306,18 @@ float4 fs_lakes(VsOut i) : SV_Target0
     if (a <= 0.002)
         discard;
 
+    // Depth belongs to the lakebed. Intersect the view ray with the
+    // water before sampling wave phase, pixel footprint and reflections.
+    // Use the near root of h + up_off*t + curvature*t^2 = 0.
+    float3 water_rel = rel;
+    float eye = lf.cam.w - level;
+    if (eye > 0.0 && up_off < 0.0 && bed_h < level)
+    {
+        float disc = max(up_off * up_off - 2.0 * eye * hor2 / lf.up_c.w, 0.0);
+        water_rel *= saturate(2.0 * eye / (sqrt(disc) - up_off));
+        foot = length(water_rel) * lf.anchor_n.w;
+    }
+
     // Local frame at the pixel (geodetic up).
     float3 n = float3(cos(lat * DEG) * cos(lon * DEG), cos(lat * DEG) * sin(lon * DEG), sin(lat * DEG));
     float3 east = normalize(float3(-p.y, p.x, 0.0));
@@ -321,7 +333,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float4 bw = b.wind;
     float3 s2 = slope_variance_total(bw.xy, bw.z);
     s2.xy *= bw.w;
-    float3 q = lf.anchor_rel.xyz + rel;
+    float3 q = lf.anchor_rel.xyz + water_rel;
     float2 xy = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz)) - bw.xy * lf.anchor_rel.w;
     float g = 0.0;
     float lam = 240.0;
@@ -348,7 +360,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float2 res = float2(0.0, 0.0);
     if (lf.waves.x > 0.5 && uint(lf.waves.x) == id)
     {
-        float3 qw = lf.wave_rel.xyz + rel;
+        float3 qw = lf.wave_rel.xyz + water_rel;
         float2 pw = float2(dot(qw, lf.wave_e.xyz), dot(qw, lf.wave_n.xyz));
         float var_up[3] = { lf.wave_var0.x, lf.wave_var0.z, lf.wave_var1.x };
         float var_cr[3] = { lf.wave_var0.y, lf.wave_var0.w, lf.wave_var1.y };
@@ -441,7 +453,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     {
         float3 facet = normalize(n - slope.x * east - slope.y * north);
         float3 ray = reflect(-vw, facet);
-        float3 reflected = lake_reflection(rel, ray, n, l_sky, float2(w, h));
+        float3 reflected = lake_reflection(water_rel, ray, n, l_sky, float2(w, h));
         l_sky = lerp(reflected, l_sky, smoothstep(1500.0, 3000.0, dist));
     }
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
