@@ -186,5 +186,8 @@ float fs_resolve(VsOut i) : SV_Target
     float tau = 0.0;
     for (uint k = 0u; k < 3u * PARTS; k++)
         tau += partial_tau.Load(int3(int(px.x * PARTS + k % PARTS), int((px.y - sf.rows.x) * 3u + k / PARTS), 0));
-    return exp(-tau);
+    // Fade the last 12 km into the atmosphere outside the finite map.
+    uint2 d = min(px, uint2(n - 1u, n - 1u) - px);
+    float w = smoothstep(0.0, 0.125 * float(n), float(min(d.x, d.y)));
+    return lerp(1.0, exp(-tau), w);
 }

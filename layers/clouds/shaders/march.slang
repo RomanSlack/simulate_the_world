@@ -513,6 +513,13 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         // coarse samples (with the thick-cloud term of the Valley View profile).
         float ws = cf.orbit.y > 0.5 && cf.thick.x < 0.5 ? 1.0 : wi;
         float face = 0.5 - 0.5 * dot(dir, normalize(cl_pf3(0u) + lp));
+        // Near a cloud top the multiple-scattering source remains column-like
+        // until the skin is resolved. Decouple it from independent-column coverage.
+        if (cf.thick.x > 0.5 && do_light) {
+            float top = smoothstep(0.5, 0.9, face);
+            float skin = smoothstep(0.0, 4.0, log2(max(fp, 16.0) / 16.0));
+            ws = max(wi, top * skin);
+        }
         if (do_light && wi <= 0.0)
         {
             float tcn = 0.0;
