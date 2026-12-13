@@ -135,6 +135,9 @@ float4 slope_material(float3 pos, float footprint)
 {
     float2 uv = float2(2000, 1000) + float2(dot(pos, float3(.93007655, -.36528892, .00662825)),
                                -dot(pos, float3(.23332782, .60783973, .75802921)));
+    if (rp.substrate.w < 0.0)
+        uv = float2(2000, 1000) + float2(dot(pos, float3(.93030764,-.36451411,.00592450)),
+                                       -dot(pos, float3(.23212493,.60479070,.76074420)));
     float edge = min(min(uv.x, uv.y), min(3000.0-uv.x, 2000.0-uv.y));
     if (edge <= 0.0) return 0.0;
     float4 weights = substrate_grid.SampleLevel(substrate_sampler, uv / float2(3000, 2000), log2(max(1.0, footprint)));
@@ -341,6 +344,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float slab = cover.y * rp.substrate.w * (1.0 - smoothstep(1.5, 4.0, footprint));
     float bed_gain = 1.0;
     float3 ground = c;
+    float outcrop = 0.0;
+    float loose = 0.0;
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
@@ -362,6 +367,18 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // Keep high frequency variation in lighting, joints and weathering.
             float3 y = float3(.2126, .7152, .0722);
             bed_gain = clamp(.54 * dot(rp.rock_rgb[2].rgb, y) / dot(rho, y), .54, 2.0);
+        }
+        if (rp.substrate.w < 0.0)
+        {
+            // LiDAR weights are loose slope, rough outcrop, tree cover, confidence.
+            float4 site = slope_material(p + rp.substrate.xyz, footprint);
+            float ground_share = site.w * (1.0 - site.z) * smoothstep(35.0, 95.0, length(p));
+            float cliff = 1.0 - smoothstep(.52, .88, dot(nn, up));
+            float steep = max(cliff, max(rk.x, site.y));
+            outcrop = max(steep, site.x) * ground_share;
+            loose = site.x;
+            float pale = smoothstep(.12, .32, dot(rho, float3(.2126,.7152,.0722)));
+            bed_gain = lerp(1.0 - .38 * pale, .24, loose);
         }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
         if (mix.valid)
@@ -457,7 +474,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     bool mineral = rp.sun.w > .5 && mat_on;
     float rough = mineral ? mat_albedo.Load(int3(px, 0)).w : 1.0;
     float3 spec = 0.0;
-    if (mm.w >= 0.0 || mat_on)
+    if (mm.w >= 0.0 || mat_on || outcrop > .001)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -548,6 +565,25 @@ float4 resolve_fs(VsOut i) : SV_Target0
             if (rock_nm.w > .5)
             {
                 rock_nm.xyz = normalize(lerp(rock_nm.xyz, base, replace_weight) + nm - before);
+                c_rock *= chips;
+            }
+        }
+        if (outcrop > .001)
+        {
+            float3 q = p + rp.substrate.xyz;
+            float3 before = nm;
+            float3 chips = broken_face(q, footprint, outcrop * (1.0 + .26 * loose), outcrop * .86, nm);
+            float4 cut = chip_plane(q * .09);
+            float seam = 1.0 - smoothstep(.0, .12 + .09 * footprint, abs(cut.w));
+            float w = outcrop * (1.0 - loose) * (1.0 - smoothstep(2.0, 6.0, footprint));
+            float3 slope = cut.xyz * (w * .28 * clamp(cut.w * 10.0, -1.0, 1.0));
+            nm = normalize(nm - slope + dot(slope, nm) * nm);
+            chips *= 1.0 + w * (.08 + .18 * cut.w - .55 * seam);
+            chips *= lerp(float3(1.0), bed_gain * lerp(float3(1.04,.96,.90), float3(.92,.98,1.06), loose), outcrop);
+            ratio *= chips;
+            if (rock_nm.w > .5)
+            {
+                rock_nm.xyz = normalize(rock_nm.xyz + nm - before);
                 c_rock *= chips;
             }
         }

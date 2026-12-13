@@ -221,8 +221,8 @@ impl SurfaceResolve {
             texture(gpu, "app.surface_resolve.no_materials", 1, 1, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING).create_view(&Default::default())
         });
         use wgpu::util::DeviceExt;
-        let (width, height, levels, data) = if let Some(path) = std::env::var_os("STW_OLYMPUS_SUBSTRATE") {
-            let data = std::fs::read(path).expect("Olympus substrate grid");
+        let (width, height, levels, data) = if let Some(path) = std::env::var_os("STW_OLYMPUS_SUBSTRATE").or_else(|| std::env::var_os("STW_SUNDIAL")) {
+            let data = std::fs::read(path).expect("Study substrate grid");
             assert_eq!(data.len(), (0..4).map(|i| 4 * (3000usize >> i) * (2000usize >> i)).sum::<usize>());
             (3000, 2000, 4, data)
         } else {
@@ -231,7 +231,7 @@ impl SurfaceResolve {
         let substrate = gpu.device.create_texture_with_data(
             &gpu.queue,
             &wgpu::TextureDescriptor {
-                label: Some("Olympus substrate grid"),
+                label: Some("Study substrate grid"),
                 size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
                 mip_level_count: levels,
                 sample_count: 1,

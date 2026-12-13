@@ -1135,7 +1135,9 @@ impl Engine {
             geology,
             rock_debug: 0,
             substrate: if std::env::var_os("STW_OLYMPUS_SUBSTRATE").is_some() {
-                std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0)
+                std::env::var("STW_COLLUVIAL").ok().and_then(|s| s.parse::<f32>().ok()).filter(|x| *x >= 0.0).unwrap_or(1.0)
+            } else if std::env::var_os("STW_SUNDIAL").is_some() {
+                -1.0
             } else { 0.0 },
             rock_lift: std::env::var("STW_OLYMPUS_LIFT").ok()
                 .and_then(|s| s.parse::<f32>().ok()).filter(|x| (0.0..=1.0).contains(x)).unwrap_or(0.0),
@@ -1448,8 +1450,12 @@ impl Engine {
             sun_w: [sw[0], sw[1], sw[2], 0.0],
             sky_w: [light.sky[0], light.sky[1], light.sky[2], 0.0],
             camera: v4(cam.pos),
-            // NAD83 UTM 12N (435000, 4501000), 2500 m ellipsoid height.
-            substrate: (cam.pos - DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)).as_vec3().extend(self.substrate).to_array(),
+            // UTM 12N anchors (442000,4495000) at Blanche and (435000,4501000) at Olympus.
+            substrate: (cam.pos - if self.substrate < 0.0 {
+                DVec3::new(-1792705.4163, -4508175.0420, 4130999.5820)
+            } else {
+                DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)
+            }).as_vec3().extend(self.substrate).to_array(),
             micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
             snow: [self.snow.is_some() as u32 as f32, 0.0, 0.0, 0.0],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],

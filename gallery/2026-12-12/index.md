@@ -360,3 +360,34 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-59-cold.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
 - blanche/blanche-59-probe.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
 - blanche/blanche-59-close.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
+- blanche/blanche-60-base.jpg | Live apps/stw, Sundial morning fixed EV14, regional rock enabled, disabled and coverage diagnostic.
+- blanche/blanche-60-plain.jpg | Live apps/stw, Sundial morning fixed EV14, regional rock enabled, disabled and coverage diagnostic.
+- blanche/blanche-60-lith.jpg | Live apps/stw, Sundial morning fixed EV14, regional rock enabled, disabled and coverage diagnostic.
+- blanche/blanche-61-base.jpg | Live apps/stw, Sundial rock and scree relief using slope, exposed rock and measured brightness.
+- blanche/blanche-61-summit.jpg | Live apps/stw, Sundial rock and scree relief using slope, exposed rock and measured brightness.
+- blanche/blanche-61-wide.jpg | Live apps/stw, Sundial rock and scree relief using slope, exposed rock and measured brightness.
+- blanche/blanche-62-naked.jpg | Live apps/stw, Sundial diagnostic. Remove grass, remove all foliage, disable land albedo.
+- blanche/blanche-62-neutral.jpg | Live apps/stw, Sundial diagnostic. Remove grass, remove all foliage, disable land albedo.
+- blanche/blanche-62-nograss.jpg | Live apps/stw, Sundial diagnostic. Remove grass, remove all foliage, disable land albedo.
+- blanche/blanche-63-base.jpg | Live apps/stw, Sundial. Extend relief beyond material cutoff and test the rising camera path.
+- blanche/blanche-63-summit.jpg | Live apps/stw, Sundial. Extend relief beyond material cutoff and test the rising camera path.
+- blanche/blanche-63-wide.jpg | Live apps/stw, Sundial. Extend relief beyond material cutoff and test the rising camera path.
+- blanche/blanche-64-base.jpg | Live apps/stw, Sundial with added 2020 USGS LiDAR across the eastern treeline.
+- blanche/blanche-64-summit.jpg | Live apps/stw, Sundial with added 2020 USGS LiDAR across the eastern treeline.
+- blanche/blanche-65-base.jpg | Live apps/stw, Measured surface type from 1 m LiDAR across Sundial, lower slope and east ridge.
+- blanche/blanche-65-summit.jpg | Live apps/stw, Measured surface type from 1 m LiDAR across Sundial, lower slope and east ridge.
+- blanche/blanche-65-wide.jpg | Live apps/stw, Measured surface type from 1 m LiDAR across Sundial, lower slope and east ridge.
+- blanche/blanche-67-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, First Sundial rise above the lake with LiDAR slope and rock detail and 17 UTC light.
+- blanche/blanche-73-clear.jpg | Live apps/stw, Clear baseline for measured canopy comparison. Cloud variant timed out.
+- blanche/blanche-74-clear.jpg | Live apps/stw, Evaluation of porous foliage clusters at measured heights.
+- blanche/blanche-76-clear.jpg | Live apps/stw, Longer, wider crown clusters at the measured tree line.
+- blanche/blanche-76-crest.jpg | Live apps/stw, Longer, wider crown clusters at the measured tree line.
+- blanche/blanche-76-lake.jpg | Live apps/stw, Longer, wider crown clusters at the measured tree line.
+- blanche/blanche-74-crest.jpg | Live apps/stw, Short cluster comparison, measured tree line.
+- blanche/blanche-74-lake.jpg | Live apps/stw, Short cluster comparison, measured tree line.
+- blanche/blanche-77-base.jpg | Live apps/stw, Sundial Peak, reduced jointing on loose scree with fuller measured crowns.
+- blanche/blanche-77-summit.jpg | Live apps/stw, Sundial Peak, reduced jointing on loose scree with fuller measured crowns.
+- blanche/blanche-77-wide.jpg | Live apps/stw, Sundial Peak, reduced jointing on loose scree with fuller measured crowns.
+- blanche/blanche-79-base.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
+- blanche/blanche-79-summit.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
+- blanche/blanche-81-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial with porous crowns and survey-weighted scree, clear morning.

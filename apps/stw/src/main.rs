@@ -753,7 +753,7 @@ impl Run {
         let world = world_start(&args);
         let clock = clock::WorldClock::new(world, args.clock_rate);
         let season = season_key(&args, world);
-        let (engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
+        let (mut engine, terrain) = Run::build_engine(gpu, &args, world, target_format, None).unwrap_or_else(|e| panic!("{e}"));
         let surface = TerrainSurface(terrain.clone());
         let path = match args.stand {
             Some(st) => stand_path(st, args.eye_m, args.fov_deg.unwrap_or(40.0), &surface),
@@ -767,6 +767,21 @@ impl Run {
             enter_stand(&mut ctl, args.stand.is_some().then_some(args.eye_m), args.fov_deg, &surface);
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
+        }
+        // Settle the first view before live playback starts. Keep the path,
+        // world and presentation clocks stationary during loading.
+        if ctl.realtime && ctl.mode == Mode::Playback && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+            let start = Instant::now();
+            let (w, h) = args.size;
+            let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
+            let first = ctl.next(0.0, &surface).expect("initial camera").0;
+            let empty = TextGrid::default();
+            for _ in 0..32 {
+                let view = target.create_view(&Default::default());
+                engine.render(gpu, &first, 0.0, &empty, (view, w, h)).expect("initial scene preload");
+            }
+            gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("scene preload");
+            eprintln!("stw: first view preload {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
         }
         let script = args.input_script.as_ref().map(|p| {
             let text = std::fs::read_to_string(p).unwrap_or_else(|e| panic!("--input-script {}: {e}", p.display()));

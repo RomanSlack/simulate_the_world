@@ -402,3 +402,52 @@ At 17 UTC on the morning path, trial 50 measured 9.096 vs 9.408 ms L40S
 GPU p99 without and with the bank study, 748 samples per arm, peaks 39.911
 and 40.192 ms. Clock ramp during startup, no desktop timing. These values
 precede the silhouette tests.
+
+### Sundial Peak from Lake Blanche (valley-view-0017)
+
+The rising camera follows `--path blanche-sundial` for 20 s. Replace the
+bank path in the morning command above. For the detailed slope study,
+bake the 2020 USGS UTM 12N tiles 441_4494, 442_4494 and 441_4495
+from the same 1 m canopy and bare ground measurements as the trees.
+
+```sh
+python apps/stw/tools/sundial_substrate.py "$STW_CHM1M" "$STW_DATA/derived/sundial-v1.bin"
+export STW_SUNDIAL="$STW_DATA/derived/sundial-v1.bin"
+```
+
+The four channels represent likely scree, rough ground, tree cover and
+survey support. These are estimates from geometry. The interpolation
+tapers across missing survey edges. The Olympus and Sundial studies
+share the texture binding, with Olympus taking precedence when both
+paths are set. Use a fresh output filename if changing the bake.
+
+For a normal-speed live replay, use `--step 1 --once` and
+`STW_WARM_START=1` to load the opening view before the clock starts.
+For an offscreen pacing check, use `--headless --input-script FILE --pace 60`
+with a single `25 quit` event. Keep --record off for timing. The frame-locked
+recording uses --step 2 at 50 fps. The same step doubles live playback speed.
+
+Trial 71, exclusive L40S, 1920x1080, clear sky, 1.5 px terrain target.
+The initial 32 frames took 616.8 ms to load before playback. In 1,161
+present intervals the mean was 58.1 fps, p99 33.339 ms and max 33.431 ms.
+30 crossed 1000/30 ms, none crossed 34 ms. This measures emulated
+presentation with GPU waits. The desktop Dive gate remains untested.
+
+For the distant trees, repack the three measured 2 m roof tiles into
+a fresh directory and point the existing loader there.
+
+```sh
+python apps/stw/tools/sundial_crowns.py "$STW_CANOPY_TILES" "$STW_DATA/derived/blanche-crowns-v1"
+export STW_CANOPY_TILES="$STW_DATA/derived/blanche-crowns-v1"
+```
+
+Each supported sample above 2.5 m keeps its surveyed position and horizon.
+A six-sided crown with a porous skirt replaces the triangles stretched
+between disparate heights. This approximates the canopy surface. The file
+retains the original stem list for the handoff to individual nearby trees.
+
+Trial 80 with the fuller crowns and reduced scree jointing, same L40S
+replay as 71. At 1080p after 538.3 ms preload, 1,162 intervals averaged
+58.15 fps. The 99th percentile was 33.352 ms, peak 33.413 ms. 27 exceeded
+1000/30 ms, none exceeded 34 ms. Median P0 clock 2355/2520 MHz. Use as a
+wall pacing check only. This does not certify the reference GPU budget.
