@@ -340,6 +340,13 @@ pub fn winter_deck(id: &str) -> Option<Snapshot> {
     // Cover, base and top (ellipsoid m), in-cloud path (g/m²), ice mass
     // fraction, east and north wind (m/s). Low ragged cap, main deck, ice.
     let sounding = match id {
+        // The low layer bounds the potential saturation zone. The GPU
+        // uses the measured relief and humidity pulse to locate condensate.
+        "wasatch-upslope" => [
+            (0.65, 2000., 5300., 160., 0., 8., 2.),
+            (0., 0., 0., 0., 0., 0., 0.),
+            (0., 0., 0., 0., 0., 0., 0.),
+        ],
         "winter-overcast" => [
             (0.57, 2880., 3740., 33., 0.37, 5., 1.),
             (0.99, 3540., 6260., 229., 0.59, 12., 5.),

@@ -1,0 +1,11 @@
+# Formation along the Wasatch Front
+
+The [IPEX IOP3 radar observations](https://ams.confex.com/ams/10Meso/webprogram/Paper62222.html) distinguish shallow flow along the barrier from cross-barrier flow at mid and upper mountain levels. The latter produced ascent around 2 m/s near the windward slopes in that event. The [synoptic analysis](https://journals.ametsoc.org/view/journals/mwre/134/2/mwr3051.1.xml) reports 5 to 10 m/s cross-barrier winds aloft. These are case measurements, not a typical summer sounding. Valley wind alone is a poor proxy for ridge uplift.
+
+[Salt Lake Valley VTMX observations](https://home.chpc.utah.edu/~u0035056/old_content/field_campaigns/vtmx/doe.pdf) also describe daytime upslope and lake-breeze flow. Separate daytime heating, valley convergence, large-scale forcing and lake moisture in future evaluations. Keep terrain fixed as air flows through the condensation zone. [NWS layer-cloud guidance](https://www.weather.gov/media/zhu/ZHU_Training_Page/clouds/forecast_layer_clouds/Layer_Cloud_Forecasting.pdf) connects cloud onset with the height where ascending moist air saturates.
+
+## Controlled case
+
+The synthetic wasatch-upslope snapshot tests mechanical ascent only. A 20-minute humidity ramp narrows the inflow temperature minus dew point from 26 to 8 K and back. The [approximate lifting condensation level](https://journals.ametsoc.org/view/journals/atsc/74/12/jas-d-17-0102.1.xml) of 125 m/K above a 1300 m parcel origin moves from 4550 to 2300 m. This is a prescribed perturbation, not observed weather. The approximation is less reliable at the dry end.
+
+The terrain input is the pipeline's Copernicus GLO-30 N40 W112 DEM. Average groups of five samples, then filter to about 470 m sigma to remove individual cliffs. The experiment neglects the geoid offset. Estimate ascent by differencing terrain over 480 seconds of incoming flow, bounded to 2.5 m/s in either direction. The scenario uses 8 m/s eastward and 2 m/s northward. Cloud thickness and extinction are diagnostic. Parcel depth, response time, edge width and turbulence amplitudes need validation. This GPU study bypasses ERA5 calibration and CPU density parity for this synthetic snapshot. It does not replace the calibrated global field or ADR 0041's ordered work.

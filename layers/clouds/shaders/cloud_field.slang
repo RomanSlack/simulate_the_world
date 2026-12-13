@@ -89,6 +89,39 @@ ClLayer cl_col_layer(CloudCol c, uint l)
     return c.L[2];
 }
 
+// Terrain stays fixed while moisture and small billows cross the range.
+// A synthetic warm inflow moistens, then dries during a 20 minute event.
+float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
+{
+    hn = 0.0;
+    float2 ll = degrees(cl_lat_lon(o));
+    float2 tile = float2(ll.y - cl_pf(29u), cl_pf(30u) - ll.x);
+    float margin = min(min(tile.x, tile.y), min(1.0 - tile.x, 1.0 - tile.y));
+    if (margin <= 0.0) return 0.0;
+    float2 metres = float2(111320.0 * cos(radians(ll.x)), -111320.0);
+    float2 wind = float2(dot(low.d, cl_pf3(6u)), dot(low.d, cl_pf3(9u))) / max(cl_pf(15u), 0.01);
+    float2 uv = 720.0 / float2(CL_NLON, CL_NLAT);
+    float ground = cl_columns.SampleLevel(cl_column_sampler, float3(tile * uv, 7.0), 0.0).w;
+    float2 upstream = clamp(tile - wind * 480.0 / metres, 0.001, 0.999);
+    float before = cl_columns.SampleLevel(cl_column_sampler, float3(upstream * uv, 7.0), 0.0).w;
+    // Mean vertical velocity over eight minutes. Air descending the lee
+    // warms and loses the excess displacement over a shorter interval.
+    float ascent = clamp((ground - before) / 480.0, -2.5, 2.5);
+    float t = cl_pf(15u);
+    float humid = smoothstep(0.0, 540.0, t) * (1.0 - smoothstep(780.0, 1200.0, t));
+    float lcl = cl_pf(31u) + 125.0 * lerp(26.0, 8.0, humid);
+    float coarse;
+    float billow = cl_billow(0u, o - low.d, fp, coarse);
+    float top = ground + 370.0 + 240.0 * ascent + 0.8 * billow;
+    float base = lcl - 0.22 * coarse;
+    float depth = top - base;
+    if (depth <= 0.0) return 0.0;
+    hn = saturate((h - base) / depth);
+    float edge = smoothstep(0.0, max(90.0, 2.0 * fp), min(h - base, top - h));
+    return edge * smoothstep(0.0, 0.06, margin) * smoothstep(-1.5, 0.6, ascent)
+         * smoothstep(0.0, 500.0, depth) * (0.004 + 0.021 * hn);
+}
+
 float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)
 {
     icef = 0.0;
@@ -100,6 +133,7 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     for (uint l = 0u; l < 3u; l++)
         any = any || (c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1);
     if (!any) return 0.0;
+    if (cl_pf(31u) != 0.0) return cl_upslope(c.L[0], o, h, fp, hn);
     float3 dcov_geom = cl_dcov(o);
     float sigma = 0.0;
     float ice_acc = 0.0;
