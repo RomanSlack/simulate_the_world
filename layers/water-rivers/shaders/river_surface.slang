@@ -209,7 +209,7 @@ float river_coverage_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     RiverFootprint fp = river_footprint_clamp(fp_in);
     float sum = 0.0;
     float cap = 0.0;
-    for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
+    for (uint i = river_cell_start[k] + 16u; i < river_cell_start[k + 1]; i++)
     {
         RiverSegment s = river_segments[river_cell_items[i]];
         sum += river_segment_coverage_fp(s, p, fp);
@@ -249,8 +249,19 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     // stays continuous on the inner side of bends, where the nearest segment switches
     float best2 = 1e30;
     float3 c2 = 0.0; // (chainage, wave cycles, step cycles) of the second nearest segment
-    for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
+    uint start = river_cell_start[k];
+    uint end = river_cell_start[k + 1];
+    if (start == end)
+        return o;
+    uint first = start + 16u;
+    bool near = fp.major <= 0.5 && end - first <= 32u;
+    uint2 tile = uint2(frac((p - river_frame.grid.xy) / river_frame.east.w) * 4.0);
+    uint mask = near ? river_cell_items[start + tile.x + 4u * tile.y] : 0xffffffffu;
+    for (uint j = first; j < end && mask != 0u; j++)
     {
+        uint i = near ? first + uint(firstbitlow(mask)) : j;
+        if (near)
+            mask &= mask - 1u;
         RiverSegment s = river_segments[river_cell_items[i]];
         sum += river_segment_coverage_fp(s, p, fp);
         cap = max(cap, river_capsule_coverage_fp(s, p, fp));
