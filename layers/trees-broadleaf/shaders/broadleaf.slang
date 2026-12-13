@@ -55,6 +55,7 @@ struct VOut
     nointerpolation uint meta : META;
     nointerpolation uint seed : SEED;
     nointerpolation uint arch : ARCH;
+    nointerpolation float scale : TREE_SCALE;
     nointerpolation float3 rot : ROT; // yaw and inverse horizontal stretch
 };
 
@@ -81,6 +82,7 @@ VOut tree_vs(VIn i)
     if (i.iarch == 0xffffffffu) e = w; // canopy patches have camera-relative ECEF bases
     o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.lp = i.pos;
+    o.scale = i.ipos.w;
     o.n = yaw(i.nrm, rot);
     if (spread > 1.001)
         o.n = normalize(float3(o.n.xy / spread, o.n.z));
@@ -516,30 +518,91 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     return pack(direct, sky);
 }
 
+// A continuous field in each tree's own coordinates. No cylinder seam
+// or change in the number of grooves as the branch tapers.
+float wood_noise(float3 p, uint seed)
+{
+    int3 cell = int3(floor(p));
+    float3 t = frac(p);
+    t = t * t * (3.0 - 2.0 * t);
+    float v = 0.0;
+    [unroll] for (int k = 0; k < 8; ++k)
+    {
+        int3 bit = int3(k & 1, (k >> 1) & 1, k >> 2);
+        uint3 c = uint3(cell + bit);
+        float3 w = lerp(1.0-t, t, float3(bit));
+        v += w.x*w.y*w.z * h01(seed ^ (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u));
+    }
+    return 2.0 * v - 1.0;
+}
+
+// Two nearest sites define the bevel and the split between flakes.
+// Wrap cell addresses around the tube, never across its length.
+float2 bark_flake(float2 uv, int count, uint seed, float fp)
+{
+    int2 base = int2(floor(uv));
+    float2 f = frac(uv);
+    float first = 8.0, second = 8.0, tint = 0.0;
+    [unroll] for (int y = -1; y <= 1; ++y)
+    [unroll] for (int x = -1; x <= 1; ++x)
+    {
+        int2 c = base + int2(x,y);
+        uint id = hash(uint((c.x + count) % count) * 73856093u ^ uint(c.y) * 19349663u ^ seed);
+        float2 d = float2(x,y) + .12 + .76 * (float2(id & 1023u, (id >> 10) & 1023u) / 1024.0) - f;
+        float r = dot(d,d);
+        second = min(second, max(r,first));
+        if (r < first)
+            tint = float(id >> 20) / 2048.0 - 1.0;
+        first = min(r,first);
+    }
+    float edge = sqrt(second) - sqrt(first);
+    float width = .105 + fp;
+    float gap = 1.0 - smoothstep(.0, width, edge);
+    return float2((gap - min(.65,width)) * (.105/width), tint * smoothstep(0.0, width, edge));
+}
+
 [shader("fragment")]
 FsOut bark_fs(VOut i)
 {
     Arch a = archs[i.arch];
     Spec s = specs[uint(a.crown_r.w)];
-    float r = max(float(i.meta) * 0.001, 0.002);
-    // Furrows: plates between vertical fissures about 6 cm apart, wandering along the stem.
-    float nr = max(round(6.2831853 * r / 0.06), 3.0);
-    float u = i.uv.x * nr + 0.25 * sin(i.uv.y * 2.1 + i.uv.x * 7.0) + 0.12 * sin(i.uv.y * 5.3);
-    float f = frac(u);
-    float plate = smoothstep(0.0, 0.3, f) * smoothstep(1.0, 0.7, f);
-    float fw = length(fwidth(float2(u, i.uv.y)));
-    float fade = saturate(fw * 2.0 - 0.5);
-    float depth = s.bark.w;
-    float mult = lerp(lerp(1.0 - 0.35 * depth, 1.0 + 0.08 * depth, plate), 1.0 - 0.1 * depth, fade);
-    float3 alb = s.bark.rgb * mult * (0.9 + 0.2 * h01(i.seed + 3u));
-    // Micro-relief: plates tilt the normal across the fissure.
     float3 n = normalize(i.n);
-    // Fresh snow on the upward faces of branches (the snow pass's fresh-snow albedo 0.9 in
-    // the green; the instance frame's z is up). Flat tops hold it, steep stems shed it.
+    float3 dx = ddx(i.wp), dy = ddy(i.wp);
+    float fp = max(length(dx), length(dy));
+    float fw = fp / .4;
+    float3 p = i.lp * i.scale;
+    float weather = 0.0, grain = 0.0;
+    float2 plate = 0.0, chip = 0.0;
+    if (fp < .55)
+        weather = wood_noise(p * float3(4.8,4.8,2.5), i.seed) * (1.0 - smoothstep(.16,.55,fp));
+    float2 uv = float2(i.uv.x, i.uv.y * i.scale);
+    float2 filter = fwidth(uv);
+    float span = max(filter.x * 24.0, filter.y * 4.7);
+    if (span < 1.2)
+    {
+        float fibre = wood_noise(p * float3(61,61,17), i.seed + 3u);
+        float fleck = wood_noise(p * float3(182,182,60), i.seed + 17u);
+        float2 q = uv * float2(24.0, 4.7) + float2(weather*.53 + .10*fibre, .13*fibre) + .046*fleck;
+        plate = bark_flake(q, 24, i.seed, span) * (1.0 - smoothstep(.35,1.2,span));
+        if (span < .38)
+            chip = bark_flake(q*3.0 + .14*fibre, 72, i.seed + 73u, span*3.0) * (1.0 - smoothstep(.11,.38,span));
+        grain = fibre * (1.0 - smoothstep(.006,.021,fp)) + fleck * (1.0 - smoothstep(.002,.009,fp));
+        if (fp < .004)
+            grain += .75 * wood_noise(p * float3(670,670,230), i.seed + 29u) * (1.0 - smoothstep(.001,.004,fp));
+    }
+    float depth = .32 + .68*s.bark.w;
+    float split = plate.x * (.8 + .38 * weather) + .76*chip.x;
+    float relief = depth * (.0017 * plate.y - .004 * split + .00125 * grain);
+    // Screen derivatives of physical height mapped back to a surface gradient.
+    float3 a1 = cross(dy, n), axis_y = cross(n, dx);
+    float det = dot(dx, a1);
+    float3 slope = sign(det) * (ddx(relief) * a1 + ddy(relief) * axis_y) / max(abs(det), 1e-10);
+    n = normalize(n - slope / max(1.0, length(slope)));
+    float wood = .90 + .20 * h01(i.seed + 3u);
+    float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.53,.29,.16);
+    float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
     if (fr.misc.w > 0.0)
-        alb = lerp(alb, float3(0.88, 0.9, 0.92), fr.misc.w * smoothstep(0.35, 0.8, i.n.z));
-    float3 t = normalize(cross(float3(0.0, 0.0, 1.0), n) + 1e-4);
-    n = normalize(n + t * (1.0 - fade) * depth * 0.6 * cos(f * 6.2831853));
+        alb = lerp(alb, float3(.88,.9,.92), fr.misc.w * smoothstep(.35,.8,i.n.z));
     float2 inv = float2(i.rot.x, -i.rot.y);
     // Transform a unit light ray into the unstretched crown. Keep its
     // length so crown_path returns distance in the stretched volume.
@@ -552,7 +615,19 @@ FsOut bark_fs(VOut i)
     float tsun = lerp(lit, tmean, saturate(fw * 4.0));
     // Sky reaches a stem mostly from the side, below the crown.
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
-    float3 direct = fr.sun_w.rgb * alb * max(dot(n, fr.sun.xyz), 0.0) * tsun;
+    // Rough dielectric lobe. Cracks receive less grazing sky and sun.
+    float rough = clamp(.78 + .10 * grain + .12 * split, .58, .96);
+    float nl = saturate(dot(n, fr.sun.xyz));
+    float3 view = -normalize(i.wp);
+    float3 halfv = normalize(view + fr.sun.xyz);
+    float nh = saturate(dot(n, halfv));
+    float nv = saturate(dot(n, view));
+    float a2 = rough * rough * rough * rough;
+    float den = 1.0 + (a2 - 1.0) * nh * nh;
+    float kgeom = .5 * rough;
+    float fresnel = .04 + .96 * pow(1.0 - saturate(dot(view, halfv)), 5.0);
+    float spec = .25 * fresnel * a2 / (den*den * lerp(nv, 1.0, kgeom) * lerp(nl, 1.0, kgeom));
+    float3 direct = fr.sun_w.rgb * ((1.0 - fresnel) * alb + spec * saturate(1.0 - split)) * nl * tsun;
     float3 sky = (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.55 + 0.45 * tup) + ground_bounce(n)) * alb;
     if (fr.misc.x > 0.5)
     {
