@@ -56,3 +56,33 @@
 - duff/duff-08-430x242.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
 - duff/duff-08-768x432.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
 - duff/duff-08-movie.mp4 | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- runoff/runoff-27-clean.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-face.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-natural.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-side.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-wash.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-28-creek.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-28-fall.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-28-visibility.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-28-river.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-29-rapid.mp4 | Live apps/stw. Displaced free surface, Big Cottonwood Creek approach with clast occlusion.
+- runoff/runoff-30-face.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-30-natural.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-30-side.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-30-wash.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-31-rapid.mp4 | Live apps/stw. Rejected evaluation only. Host and shader uniform order diverged so this does not test the displaced river.
+- runoff/runoff-33-rapid.mp4 | Live apps/stw. Channel mesh with coherent displacement and local crest aeration. Same path as 29.
+- runoff/runoff-32-dirt.mp4 | Live apps/stw. Finite soil supply washing through shallow runoff, same spring as 25.
+- runoff/runoff-34-shower.mp4 | Live apps/stw. Lake Blanche shore with a local sediment inlet during a brief shower.
+- runoff/runoff-35-low.jpg | Live apps/stw. Combined crowns, young growth, litter and deadfall before the terrain silhouette correction.
+- runoff/runoff-35-stand.jpg | Live apps/stw. Combined crowns, young growth, litter and deadfall before the terrain silhouette correction.
+- runoff/runoff-35-wide.jpg | Live apps/stw. Combined crowns, young growth, litter and deadfall before the terrain silhouette correction.
+- runoff/runoff-35-movie.mp4 | Live apps/stw. Combined Lake Blanche walking trial with overhead canopy, saplings, litter and deadfall.
+- runoff/runoff-36-face.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-36-natural.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-36-side.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-36-wash.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-37-shower.mp4 | Live apps/stw. Shower at Blanche with protruding terrain grains and a local inlet.
+- runoff/runoff-38-dirt.mp4 | Live apps/stw. First flush on a rough soil bed, corrected for visible microterrain relief.
+- runoff/runoff-39-rapid.mp4 | Live apps/stw. Meter-scale flow coordinates for breaking foam over the displaced channel.
+- runoff/runoff-40-movie.mp4 | Live apps/stw. Combined Lake Blanche walk. Stand-density litter, downed timber, saplings, varied crowns and terrain fix, initialized before frame one.

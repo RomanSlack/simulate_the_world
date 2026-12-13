@@ -2,7 +2,7 @@
 id: water-rivers-0013
 layer: water-rivers
 title: Visible water surface and event sediment
-status: claimed
+status: review
 owner: Codex
 branch: water-rivers/0013-free-surface
 claimed_at: 2026-12-13T08:22:00-07:00

@@ -215,3 +215,29 @@ and median P0 clocks of 2520 MHz, river GPU p99 rose from 0.1805 to
 0.1904 ms. The scene copy cost 0.0272 ms p99 in the enabled arm.
 Both exceed the 0.15 ms river target. Three wall intervals in each
 run exceeded 33.33 ms. These are local experiments only.
+
+### 2026-12-13, 0013 experimental local surface and sediment
+
+See [reference review](../../docs/research/water-motion-0013.md) and
+[ADR 0049](../../docs/decisions/0049-surface-runoff.md). Use
+`--rivers`, `STW_RIVER_BLOCKS=40.622750,-111.75493`,
+`STW_FREE_SURFACE=1` and the existing `tools/bcc-rapid.path.toml`.
+Set `--clock-rate 1` for motion. Debug 4 indicates visible mesh in red,
+hidden mesh in green and fallback in blue before tone mapping. This is
+one static 25.6 m patch with a margin, even when the camera travels.
+The fallback remains active outside the patch. The optional inlet
+takes the first moments of local runoff flux. The downstream mixing strip
+ends at 9 m and does not update the river network.
+
+| L40S, headless 1080p rainy approach | Baseline 130 | Candidate 134 |
+| --- | ---: | ---: |
+| Water group p99 ms | 0.254 | 0.281 |
+| Total GPU p99 ms | 11.233 | 10.542 |
+| Wall p99 ms | 26.010 | 21.000 |
+| Wall intervals over 33.333 ms | 4/798 | 3/861 |
+
+One exclusive run per arm, before the later forest integration. Candidate
+median P0 clock 2520 MHz, one of 123 samples above 20% utilization was
+below 90% clock. The timings are provisional. Both miss the 10 ms gate.
+The grouped water time does not isolate the 0.15 ms river slice. The
+quick run reproduced the three paths but failed its clock check.
