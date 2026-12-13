@@ -1,0 +1,23 @@
+- duff/duff-00-low.jpg | Live apps/stw. Blanche undisturbed baseline, tree stand and down at soil.
+- duff/duff-00-stand.jpg | Live apps/stw. Blanche undisturbed baseline, tree stand and down at soil.
+- duff/duff-01-low.jpg | Live apps/stw. First litter pass. Split camera precision, ground normals, spatial shade, bark chips, needles and moss patches under the same trees.
+- duff/duff-01-stand.jpg | Live apps/stw. First litter pass. Split camera precision, ground normals, spatial shade, bark chips, needles and moss patches under the same trees.
+- duff/duff-02-low.jpg | Live apps/stw. First near plants on the same floor. Mixed rosettes, sedge tufts, multi-stem low thickets.
+- duff/duff-02-stand.jpg | Live apps/stw. First near plants on the same floor. Mixed rosettes, sedge tufts, multi-stem low thickets.
+- duff/duff-03-low.jpg | Live apps/stw. Reduced overgrowth. Folded leaves, vein relief and filtered edges, softer wax, subdued moss and a darker bed of needles.
+- duff/duff-03-stand.jpg | Live apps/stw. Reduced overgrowth. Folded leaves, vein relief and filtered edges, softer wax, subdued moss and a darker bed of needles.
+- duff/duff-04-low.jpg | Live apps/stw. Fix for over-wide inherited grass geometry, brighter shaded leaves and short-range darkening under foliage.
+- duff/duff-04-stand.jpg | Live apps/stw. Fix for over-wide inherited grass geometry, brighter shaded leaves and short-range darkening under foliage.
+- duff/duff-05-movie.mp4 | Live apps/stw. First walk through the mixed understory. Live 1280x720 recording at 30 fps, separate timings run unrecorded.
+- duff/duff-06-low.jpg | Live apps/stw. First downed wood study. Broken lateral branches, decay-dependent bark, splintered ends and terrain slope constraints. Check where support is missing.
+- duff/duff-06-stand.jpg | Live apps/stw. First downed wood study. Broken lateral branches, decay-dependent bark, splintered ends and terrain slope constraints. Check where support is missing.
+- duff/duff-06-wide.jpg | Live apps/stw. First downed wood study. Broken lateral branches, decay-dependent bark, splintered ends and terrain slope constraints. Check where support is missing.
+- duff/duff-07-low.jpg | Live apps/stw. Deeper burial, asymmetric broken wood and retained bark plates, weathered foliage and broader organic ground.
+- duff/duff-07-stand.jpg | Live apps/stw. Deeper burial, asymmetric broken wood and retained bark plates, weathered foliage and broader organic ground.
+- duff/duff-07-wide.jpg | Live apps/stw. Deeper burial, asymmetric broken wood and retained bark plates, weathered foliage and broader organic ground.
+- duff/duff-08-1024x576.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-360x202.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-390x220.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-430x242.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-768x432.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-movie.mp4 | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
