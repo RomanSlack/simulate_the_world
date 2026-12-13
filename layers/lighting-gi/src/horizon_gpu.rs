@@ -206,6 +206,12 @@ impl HorizonGpu {
     /// Uploads the pages of `ids` that are not resident yet, then rewrites the hash
     /// table. Errors when the pool is full.
     pub fn upload(&mut self, gpu: &GpuContext, src: &impl HeightPages, ids: &[PageId]) -> Result<usize, String> {
+        self.upload_at(gpu, src, ids, 0)
+    }
+
+    /// Stamp new pages with the one-based sun frame. Zero is fully resident
+    /// for offline generators and history-free measurements.
+    pub fn upload_at(&mut self, gpu: &GpuContext, src: &impl HeightPages, ids: &[PageId], born: u32) -> Result<usize, String> {
         let mut n = 0;
         for &id in ids {
             if self.slots.contains_key(&id) {
@@ -218,10 +224,10 @@ impl HorizonGpu {
             let p = src.page(id).ok_or_else(|| format!("{id:?} missing"))?;
             let words: Vec<u32> = p.q.chunks(2).map(|c| c[0] as u32 | ((c[1] as u32) << 16)).collect();
             gpu.queue.write_buffer(&self.pages, slot as u64 * PAGE_WORDS as u64 * 4, bytemuck::cast_slice(&words));
-            // (offset, scale, max over every sample incl. the border, 0): the bilinear
+            // (offset, scale, max over every sample incl. the border, birth frame): the bilinear
             // surface inside the page never exceeds it (lighting.sun's near-terrain skip).
             let qmax = p.q.iter().copied().max().unwrap_or(0) as f32;
-            gpu.queue.write_buffer(&self.dir, slot as u64 * 16, bytemuck::cast_slice(&[p.offset, p.scale, p.offset + p.scale * qmax, 0.0]));
+            gpu.queue.write_buffer(&self.dir, slot as u64 * 16, bytemuck::cast_slice(&[p.offset, p.scale, p.offset + p.scale * qmax, born as f32]));
             self.slots.insert(id, slot);
             n += 1;
         }

@@ -85,7 +85,7 @@ struct SunUniform
 [[vk::binding(11, 0)]] StructuredBuffer<uint> blue_noise;
 // Near-terrain march: lighting-gi-0002's data page pool (stand-in for terrain.height_pages).
 [[vk::binding(12, 0)]] StructuredBuffer<uint> hp_pages;  // 68 x 68 u16 samples per slot
-[[vk::binding(13, 0)]] StructuredBuffer<float4> hp_dir;  // (offset, scale, interior max m, 0) per slot
+[[vk::binding(13, 0)]] StructuredBuffer<float4> hp_dir;  // (offset, scale, interior max m, birth frame) per slot
 [[vk::binding(14, 0)]] StructuredBuffer<uint4> hp_table; // (key0, key1, slot, 0)
 
 static const uint PASS_SUN = 2u;
@@ -397,7 +397,15 @@ struct NearSetup
     float s_max;
 };
 
-NearSetup near_setup(HorizonDesc d, float2 tc, float footprint)
+// The height pool also streams pages for unrelated horizon jobs. Their
+// arrival can change a march even when the horizon descriptors are stable.
+float page_weight(float born)
+{
+    if (born == 0.0 || su.size.z != 0u) return 1.0;
+    return smoothstep(0.0, 24.0, float(su.size.w + 1u) - born);
+}
+
+NearSetup near_setup(HorizonDesc d, float2 tc, float footprint, bool settled)
 {
     NearSetup ns;
     ns.ok = false;
@@ -427,6 +435,10 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint)
         int2 ci0 = hpg * (64 << k) + int2(fl);
         int2 pg = ci0 >> 6;
         uint slot = hp_find(lev_h + uint(k), ns.face, uint(pg.x), uint(pg.y));
+        if (slot != HP_EMPTY && settled)
+        {
+            if (page_weight(hp_dir[slot].w) < 1.0) slot = HP_EMPTY;
+        }
         if (slot != HP_EMPTY)
         {
             ns.ok = true;
@@ -453,7 +465,7 @@ NearSetup near_setup(HorizonDesc d, float2 tc, float footprint)
 // where nothing rises above it. Geometric steps (jittered by `jitter`); a step whose ray,
 // at the current best angle (at least `skip_el`), is above its data page's maximum jumps
 // to that page's exit (a two-level max pyramid: exact skip, never a missed occluder).
-float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitter, float floor_el, float skip_el)
+float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitter, float floor_el, float skip_el, bool sunRay)
 {
     float2 dcell = float2(dot(dh, d.axis_u.xyz), dot(dh, d.axis_v.xyz)) * d.origin.w * ns.s2; // cells per metre
     steps = max(steps, 2u);
@@ -487,12 +499,39 @@ float near_march(NearSetup ns, HorizonDesc d, float3 dh, uint steps, float jitte
             else
             {
                 float hh = hp_height(cslot, spg * 64, ci, local - fl);
-                best = max(best, atan2(hh - ns.h0, s));
+                float angle = atan2(hh - ns.h0, s);
+                // Fade arriving blockers in disc space. Sky marches pass
+                // zero skip elevation and retain the geometric angle.
+                if (sunRay && cslot != ns.slot && page_weight(dd.w) < 1.0)
+                    angle = min(angle, skip_el + su.sun.w * (1.0 + 2.0 * page_weight(dd.w)));
+                best = max(best, angle);
             }
         }
         s = next;
     }
     return best;
+}
+
+// A new receiver switches both the ground height and the sample grid.
+// Keep its previous grid until the incoming shadow gains full weight.
+float local_sun(NearSetup ns, HorizonDesc d, float2 tc, float footprint, float3 dir, float jitter, float el)
+{
+    float skip = el - 2.0 * su.sun.w;
+    float h = near_march(ns, d, dir, su.march.y, jitter, -0.5 * PI, skip, true);
+    float vis = disc_fraction((el - h) / su.sun.w);
+    float weight = page_weight(hp_dir[ns.slot].w);
+    if (weight < 1.0)
+    {
+        NearSetup old = near_setup(d, tc, footprint, true);
+        float prev = 1.0;
+        if (old.ok)
+        {
+            float ho = near_march(old, d, dir, su.march.y, jitter, -0.5 * PI, skip, true);
+            prev = disc_fraction((el - ho) / su.sun.w);
+        }
+        vis = lerp(prev, vis, weight);
+    }
+    return vis;
 }
 
 // Cosine-weighted sky visibility of normal n (unit) under horizon elevations h[16]
@@ -682,7 +721,7 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
     NearSetup ns;
     ns.ok = false;
     if (su.march.w != 0u)
-        ns = near_setup(dn, tcn, footprint);
+        ns = near_setup(dn, tcn, footprint, false);
     bool near_on = su.march.w != 0u && ns.ok;
     if (do_sun)
     {
@@ -694,21 +733,24 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         // fading: the coarser page's far horizon, blended as visibility (linear in wf, so a
         // shadow edge fades instead of sweeping across the ground at grazing sun)
         float hc = wf < 1.0 ? far_sector(dc, tcc, k, sx - float(k)) : h;
-        if (near_on)
-        {
-            float3 lh = l - up * dot(l, up);
-            float lhl = length(lh);
-            if (lhl > 1e-4)
-            {
-                float hn = near_march(ns, dn, lh / lhl, su.march.y, jitter, -0.5 * PI, el - 2.0 * su.sun.w);
-                o.vnear = disc_fraction((el - hn) / su.sun.w);
-                h = max(h, hn);
-                hc = max(hc, hn);
-            }
-        }
-        o.vis = disc_fraction((el - h) / su.sun.w);
+        float3 lh = l - up * dot(l, up);
+        float lhl = length(lh);
+        if (near_on && lhl > 1e-4)
+            o.vnear = local_sun(ns, dn, tcn, footprint, lh/lhl, jitter, el);
+        o.vis = min(o.vnear, disc_fraction((el - h) / su.sun.w));
         if (wf < 1.0)
-            o.vis = lerp(disc_fraction((el - hc) / su.sun.w), o.vis, wf);
+        {
+            // Preserve the outgoing shadow while the finer grid fades in.
+            float oldNear = o.vnear;
+            if (su.march.w != 0u && dn.slot.x != dc.slot.x && lhl > 1e-4)
+            {
+                NearSetup coarse = near_setup(dc, tcc, footprint, false);
+                oldNear = 1.0;
+                if (coarse.ok)
+                    oldNear = local_sun(coarse, dc, tcc, footprint, lh/lhl, jitter, el);
+            }
+            o.vis = lerp(min(oldNear, disc_fraction((el - hc) / su.sun.w)), o.vis, wf);
+        }
     }
     if (su.sky.x == 0u || sky_lane > 4u)
         return o;
@@ -722,7 +764,7 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
             if (wf < 1.0)
                 h = lerp(far_sector(dc, tcc, k, 0.0), h, wf);
             if (sky_near)
-                h = max(h, near_march(ns, dn, north * sector_cs(k).x + east * sector_cs(k).y, su.sky.y, jitter, -0.5 * PI, 0.0));
+                h = max(h, near_march(ns, dn, north * sector_cs(k).x + east * sector_cs(k).y, su.sky.y, jitter, -0.5 * PI, 0.0, false));
             o.sky += sky_sector(h, sector_cs(k), n_up, up, north, east, l);
         }
         return o;
@@ -743,8 +785,8 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
         float4 n0, n1;
         [ForceUnroll] for (uint j = 0u; j < 4u; j++)
         {
-            n0[j] = near_march(ns, dn, north * sector_cs(2u * j).x + east * sector_cs(2u * j).y, su.sky.y, jitter, -0.5 * PI, 0.0);
-            n1[j] = near_march(ns, dn, north * sector_cs(2u * j + 8u).x + east * sector_cs(2u * j + 8u).y, su.sky.y, jitter, -0.5 * PI, 0.0);
+            n0[j] = near_march(ns, dn, north * sector_cs(2u * j).x + east * sector_cs(2u * j).y, su.sky.y, jitter, -0.5 * PI, 0.0, false);
+            n1[j] = near_march(ns, dn, north * sector_cs(2u * j + 8u).x + east * sector_cs(2u * j + 8u).y, su.sky.y, jitter, -0.5 * PI, 0.0, false);
         }
         float4 n0r = float4(n0.yzw, n1.x); // the next even sector after each of n0
         float4 n1r = float4(n1.yzw, n0.x);

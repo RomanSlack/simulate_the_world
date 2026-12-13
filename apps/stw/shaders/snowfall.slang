@@ -58,23 +58,29 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float span = src.w;
         float time = sf.up.w;
         float phase = 6.2831853*flake_sample(id);
-        float age = frac(sf.transport.y/(2.7*span) + flake_sample(id+1u));
-        float envelope = sin(3.14159*age);
-        float gust = .64+.36*sin(2.2*time+phase);
+        bool canopy = data.w > .5;
+        bool grain = !canopy && span < 9. && (id & 3u) != 0u;
+        // Different drag and residence times keep the two populations
+        // from sliding together. Phase comes from integrated wind travel.
+        float drag = (grain ? .54 : .84) + .13*flake_sample(id+3u);
+        float age = frac(sf.transport.y*drag/(2.4*span) + flake_sample(id+1u));
+        float envelope = 4.*age*(1.-age);
         float upslope = smoothstep(.03,.4,data.z);
-        float pulse = smoothstep(-.8,.7,sin(3.1*time+6.2831853*flake_sample(uint(data.y))));
-        // Detached canopy tufts descend. Near the ground, saltating grains
-        // follow shallower trajectories than the diffuse suspended plume.
-        bool grain = span < 9. && (id & 3u) != 0u;
-        // A wide source samples more ground, not a taller column of air.
-        // Keep saltation close to the snow. Only exposed slopes loft spindrift.
-        float mixHeight = data.w > .5 ? span : min(span, 3.4 + 17.0*upslope);
-        float height = grain ? (.018 + .095*envelope)*min(span,1.65)
-                             : (.04 + (.23+.26*upslope)*envelope)*mixHeight;
-        float climb = data.w > .5 ? -.65*age*age : max(-.05,data.z)*age;
-        float3 p = src.xyz + wind/speed * (age*span*2.4)
-                 + sf.up.xyz * (height*gust + span*climb)
-                 + side*span*(flake_sample(id+2u)-.5+.18*sin(phase+age*6.28));
+        float along = age*span*2.4;
+        float3 parcel = src.xyz + wind/speed*along + side*span*(flake_sample(id+2u)-.5);
+        // Use the same advected ECEF modes as the suspended veil. Sample
+        // at the moving parcel so adjacent sources share a gust front.
+        float gust = 0.;
+        for (uint m=0u; m<3u; ++m)
+            gust += sf.amplitude[m]*(.54-.14*m)*cos(dot(sf.band[m].xyz,parcel)+sf.band[m].w);
+        float pulse = smoothstep(-.55,.72,gust+.11*sin(phase+age*6.28));
+        float mixHeight = canopy ? span : min(span, 3.4 + 17.0*upslope);
+        float hop = frac(age*max(1.,floor(span*1.8)));
+        float height = grain ? .012 + .115*4.*hop*(1.-hop)
+                             : (.025 + (.19+.26*upslope)*envelope)*mixHeight;
+        float climb = canopy ? -.65*span*age*age : clamp(data.z,-.12,.5)*along;
+        float3 p = parcel + sf.up.xyz * (height*(.46+.73*pulse) + climb)
+                 + side*min(span,4.)*envelope*(.064*gust+.035*sin(phase+age*6.28));
         float4 c = mul(sf.vp,float4(p,1.));
         if (c.w < .2) return o;
         float4 dir = mul(sf.vp,float4(wind/speed,0.));
@@ -82,12 +88,14 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float width = grain ? max(.003*span, 1.1*c.w/sf.screen.w)
                             : min(span, mixHeight + .016*c.w)*(.032+.088*age);
         float viewFade = smoothstep(3.0, 10.0, c.w / width);
-        float stretch = lerp(1.0, 3.2, saturate(length(dir.xy - c.xy*dir.w/c.w)));
+        float projected = saturate(length(dir.xy - c.xy*dir.w/c.w));
+        float stretch = 1. + projected*(grain ? min(5.,speed*drag/(180.*width))
+                                            : (1.4+2.6*pulse)*saturate(speed/10.));
         float2 offset = axis*o.uv.x*width*stretch + float2(-axis.y,axis.x)*o.uv.y*width;
         o.pos = c;
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
         float optical = grain ? .70 : (span < 9. ? .34 : .10) * (1.+2.3*upslope);
-        float depth = viewFade*data.x*envelope*gust*optical*(.36+1.6*pulse);
+        float depth = viewFade*data.x*envelope*optical*(.13+1.65*pulse*pulse);
         o.profile = float4(-c.w,1.-exp(-depth),phase,width);
         return o;
     }
@@ -183,7 +191,9 @@ float4 fs_snowfall(Falling i) : SV_Target0
         float v = i.uv.y + .09 * eddy;
         float fine = 1.0 - smoothstep(.05, .24, fwidth(v));
         eddy += fine * .76 * sin(13.*v + 2.4*i.uv.x - i.profile.z);
-        float alpha = edge*i.profile.y*pow(saturate(1.-dot(i.uv,i.uv)),2.)*(1.+.38*eddy);
+        float2 q = float2(i.uv.x, v + .055*fine*eddy);
+        float rim = saturate(1.-dot(q,q));
+        float alpha = edge*i.profile.y*rim*rim*(1.+.43*eddy);
         return float4(sf.light.rgb*(.64+.08*eddy),alpha);
     }
     if(i.profile.x>=dist) discard;

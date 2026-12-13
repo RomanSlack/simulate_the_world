@@ -235,7 +235,7 @@ impl HorizonFeed {
             let missing: Vec<PageId> = need.iter().copied().filter(|p| !self.hz.has(*p)).collect();
             let batch = &missing[..missing.len().min(MAX_UPLOADS)];
             if !batch.is_empty() {
-                st.uploads = self.hz.upload(gpu, &src, batch).unwrap_or(0) as u32;
+                st.uploads = self.hz.upload_at(gpu, &src, batch, frame as u32).unwrap_or(0) as u32;
             }
             if batch.len() == missing.len()
                 && let Some(slot) = self.free_slot(frame)
@@ -291,7 +291,7 @@ impl HorizonFeed {
             }
             let batch = &missing[..missing.len().min(budget)];
             if !batch.is_empty() {
-                st.uploads += self.hz.upload(gpu, &src, batch).unwrap_or(0) as u32;
+                st.uploads += self.hz.upload_at(gpu, &src, batch, frame as u32).unwrap_or(0) as u32;
             }
             st.near_wanted = self.near.len() as u32;
             st.near_resident = self.near.iter().filter(|p| self.hz.has(**p)).count() as u32;
