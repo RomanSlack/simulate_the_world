@@ -162,6 +162,7 @@ pub struct ResolveParams {
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
     pub roots: [[f32; 4]; 16],
+    pub woodland: stw_grass::Woodland,
     pub duff: [f32; 4],
     pub runoff: [f32; 4],
     pub runoff_e: [f32; 4],

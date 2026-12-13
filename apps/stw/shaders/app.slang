@@ -41,6 +41,8 @@ struct ResolveParams
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
+    float4 woodland_offset;
+    uint4 woodland[256];
     float4 duff; // xyz: ECEF camera residual from the whole metre, w: enable
     float4 runoff;
     float4 runoff_e;
@@ -61,6 +63,9 @@ float3 sun_height_k(float3 p)
 }
 
 [[vk::binding(0, 0)]] ConstantBuffer<ResolveParams> rp;
+#define DUFF_FRAME rp
+#include "../../../layers/ground-litter/shaders/stand_density.slang"
+#undef DUFF_FRAME
 [[vk::binding(1, 0)]] Texture2D<float4> surface_ldr; // Rgba8UnormSrgb: loads as linear
 [[vk::binding(2, 0)]] Texture2D<float> vis_depth;    // reversed Z, 0 = nothing drawn
 [[vk::binding(7, 0)]] Texture2D<float> sun_vis;      // light.sun_vis (lighting-gi-0004)
@@ -359,6 +364,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
         sunlight += incident * (.04 * high_cover);
     float litter;
     float root_access = root_sky(p, litter);
+    if (rp.woodland_offset.w > .0)
+        litter = stand_cover(p);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.

@@ -42,3 +42,14 @@ Reject visible floating stems, wet-channel crossings or appearance
 changes while the camera rotates in place. Require stable coverage over
 a second stand, calibrated log volume by forest type and a reference
 machine timing before enabling by default.
+
+## Candidate amendment, standing forest density
+
+With STW_FLOOR_DENSITY=1 and the study on, observe ADR 0026's public
+HandoverSlot before Stand consumes it. Splat the 4 m conifer crown cells
+onto nearby ECEF lattice vertices. Use a 16 cubed grid of bytes and one
+camera offset vector in the existing resolve and grass frame uniforms.
+Pass the new 4,112 byte Woodland value through GrassFrame. Occupancy
+is independent of the selected stem contacts. Those still ground the
+nearest wood and suppress intersections. Watch the cost of larger
+uniform writes and check overlap when a window changes.

@@ -593,6 +593,7 @@ pub struct Engine {
     blocks: Option<crate::blocks::Blocks>,
     ground_grain: bool,
     forest_floor: bool,
+    floor: Option<crate::duff::Floor>,
     pub width: u32,
     pub height: u32,
     pub graph: FrameGraph,
@@ -1120,6 +1121,7 @@ impl Engine {
             blocks,
             ground_grain: std::env::var("STW_GROUND_GRAIN").as_deref() == Ok("1"),
             forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
+            floor: (std::env::var("STW_FLOOR_DENSITY").as_deref() == Ok("1")).then(|| crate::duff::Floor::new(hand_slot)),
             terrain,
             tg,
             sel_params,
@@ -1470,6 +1472,7 @@ impl Engine {
         }
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
+            woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
@@ -1522,6 +1525,9 @@ impl Engine {
                 },
             );
             rp.roots = t.root_contacts();
+            if self.forest_floor && let Some(floor) = &mut self.floor {
+                rp.woodland = floor.update(cam.pos);
+            }
         }
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
@@ -1574,7 +1580,7 @@ impl Engine {
         if let Some(g) = &self.grass {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
-            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, plant_snow, roots: rp.roots });
+            g.set_frame(gpu, &stw_grass::GrassFrame { cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, plant_snow, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.
