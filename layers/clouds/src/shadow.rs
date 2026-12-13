@@ -175,8 +175,13 @@ fn axes(sun: DVec3) -> (DVec3, DVec3) {
 pub fn mapping(camera: DVec3, sun: DVec3) -> SunMapping {
     let (axis_u, axis_v) = axes(sun);
     let texel = 2.0 * HALF_M / SIZE as f64;
-    let cu = (camera.dot(axis_u) / texel).round() * texel;
-    let cv = (camera.dot(axis_v) / texel).round() * texel;
+    // Rotate the texel lattice about a nearby fixed ECEF point. A changing sun
+    // would otherwise rotate it about Earth's centre, scrambling the subtexel
+    // phase on every atlas refresh, even with a stationary camera.
+    let anchor = (camera / 16_384.0).round() * 16_384.0;
+    let snap = |axis| anchor.dot(axis) + ((camera - anchor).dot(axis) / texel).round() * texel;
+    let cu = snap(axis_u);
+    let cv = snap(axis_v);
     SunMapping { centre: axis_u * cu + axis_v * cv, axis_u, axis_v, half_m: HALF_M }
 }
 
@@ -418,6 +423,26 @@ impl Pass for ShadowPass {
                 st.sun_map = Some(done.map);
                 self.pending = Some(done);
                 break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod mapping_tests {
+    use super::*;
+
+    #[test]
+    fn changing_sun_preserves_local_anchor_phase() {
+        let pivot = DVec3::new(0.0, 0.0, 389.0 * 16384.0);
+        let camera = pivot + DVec3::new(450.0, 1900.0, 3000.0);
+        let texel = 2.0 * HALF_M / SIZE as f64;
+        for x in [0.2, 0.205] {
+            let m = mapping(camera, DVec3::new(x, 0.3, 1.0).normalize());
+            for axis in [m.axis_u, m.axis_v] {
+                let p = (pivot - m.centre).dot(axis) / texel;
+                assert!((p - p.round()).abs() < 1e-8);
+                assert!((camera - m.centre).dot(axis).abs() <= 0.5 * texel);
             }
         }
     }
