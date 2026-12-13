@@ -742,3 +742,61 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - flow/flow-26-1.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
 - flow/flow-26-12.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
 - flow/flow-26-5.mp4 | Live. Fixed tripods for 50 Hz motion comparison against flow-02, without explicit stone geometry.
+- runoff/runoff-01-bank.jpg | Live apps/stw. Prescribed spring rain test, three terrain types, first solver.
+- runoff/runoff-01-cliff.jpg | Live apps/stw. Prescribed spring rain test, three terrain types, first solver.
+- runoff/runoff-01-soil.jpg | Live apps/stw. Prescribed spring rain test, three terrain types, first solver.
+- runoff/runoff-02-bank.jpg | Live apps/stw. Dry control, same light and camera as 01.
+- runoff/runoff-02-cliff.jpg | Live apps/stw. Dry control, same light and camera as 01.
+- runoff/runoff-02-soil.jpg | Live apps/stw. Dry control, same light and camera as 01.
+- runoff/runoff-03-bank.mp4 | Live apps/stw. Initial 14 L/s spring releases for 8 s and drains onto shore. 720p50, diagnostic.
+- runoff/runoff-04-creek.jpg | Live apps/stw. First bank and channel clasts on v2 with object occlusion, three reaches.
+- runoff/runoff-04-fall.jpg | Live apps/stw. Channel clast trial, three reaches, first object occlusion.
+- runoff/runoff-04-river.jpg | Live apps/stw. Channel clast trial, three reaches, first object occlusion.
+- runoff/runoff-05-bank.mp4 | Live apps/stw. Runoff with rough flow, mobilized whitewater and remnant dampness, 14 L/s for 8 s.
+- runoff/runoff-06-creek.jpg | Live apps/stw. Water level dampening on river rocks, revised flow and aeration.
+- runoff/runoff-06-fall.jpg | Live apps/stw. Water level dampening on river rocks, revised flow and aeration.
+- runoff/runoff-06-river.jpg | Live apps/stw. Water level dampening on river rocks, revised flow and aeration.
+- runoff/runoff-07-delta.jpg | Live apps/stw. Regional river mouth control. Jordan and Great Salt Lake, no mixing response.
+- runoff/runoff-07-low.jpg | Live apps/stw. Regional river mouth control. Jordan and Great Salt Lake, no mixing response.
+- runoff/runoff-07-oblique.jpg | Live apps/stw. Regional river mouth control. Jordan and Great Salt Lake, no mixing response.
+- runoff/runoff-08-delta.jpg | Live apps/stw. Test of lake depth taking priority over submerged river segments.
+- runoff/runoff-08-low.jpg | Live apps/stw. Test of lake depth taking priority over submerged river segments.
+- runoff/runoff-08-oblique.jpg | Live apps/stw. Test of lake depth taking priority over submerged river segments.
+- runoff/runoff-09-creek.jpg | Live apps/stw. Channel stones queried at terrain height. Water now turns and builds up on the upstream face.
+- runoff/runoff-09-fall.jpg | Live apps/stw. Channel stones queried at terrain height. Water now turns and builds up on the upstream face.
+- runoff/runoff-09-river.jpg | Live apps/stw. Channel stones queried at terrain height. Water now turns and builds up on the upstream face.
+- runoff/runoff-10-dirt.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-10-face.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-10-shore.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-10-side.jpg | Live apps/stw. Ground-level views of a shore source, dirt and rock runoff in a downpour. Controlled discharges.
+- runoff/runoff-11-inlet.jpg | Live apps/stw. First survey of inland lake and river overlap, before sediment mixing.
+- runoff/runoff-12-north.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-12-pond.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-12-south.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-12-west.jpg | Live apps/stw. Seasonal receiving areas. Survey before applying the optical mixing experiment.
+- runoff/runoff-16-north.jpg | Live apps/stw. Optical mixing at submerged stretches. Bounded unrolled inlet test.
+- runoff/runoff-16-west.jpg | Live apps/stw. Optical mixing at submerged stretches. Bounded unrolled inlet test.
+- runoff/runoff-17-dirt.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-17-face.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-17-shore.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-17-side.jpg | Live apps/stw. Thin films expose individual grains. Compare with 10 under the same rain and spring conditions.
+- runoff/runoff-18-after.jpg | Live apps/stw. Spring running with and without a local downpour. Rain strikes the water surface and thicker films.
+- runoff/runoff-18-before.jpg | Live apps/stw. Spring running with and without a local downpour. Rain strikes the water surface and thicker films.
+- runoff/runoff-18-wider.jpg | Live apps/stw. Spring running with and without a local downpour. Rain strikes the water surface and thicker films.
+- runoff/runoff-19-shower.mp4 | Live apps/stw. Lake Blanche. Rain impacts, an 18 L/s spring and a seven-second pulse, followed by surface drainage. Controlled weather forcing, no airborne rain.
+- runoff/runoff-20-creek.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-20-repeat.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-20-fall.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-20-river.jpg | Live apps/stw. World-clock replay and post-optimization channel test with submerged cobbles, impact spray and stone wakes.
+- runoff/runoff-21-bend.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-21-ford.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-21-glint.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-21-valley.jpg | Live apps/stw. Jordan River. Test on a broad channel with fine sediment and slower flow, June morning.
+- runoff/runoff-22-bend.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-22-ford.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-22-glint.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-22-valley.jpg | Live apps/stw. Broad river using the lake scene copy for on-screen bank reflections with depth rejection.
+- runoff/runoff-23-bend.mp4 | Live apps/stw. Low approach along a 20 m Jordan River bend. Depth-tested bank reflection and cloudy sky enabled.
+- runoff/runoff-24-rock.mp4 | Live apps/stw. Five and a half seconds of imposed rain and local discharge. Watch the mobile film drain away from the wet ground.
+- runoff/runoff-25-dirt.mp4 | Live apps/stw. Five and a half seconds of imposed rain and local discharge. Watch the mobile film drain away from the wet ground.
+- runoff/runoff-26-shower.mp4 | Live apps/stw. Final four-cell rain impact shader with 1.72 m/s wind and an 18 L/s shoreline spring, then shutoff.

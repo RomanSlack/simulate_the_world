@@ -1,5 +1,5 @@
 // water.rivers: river pixels over color.hdr (water-rivers-0004). Temporary own full-screen
-// pass drawn right after water-lakes' water.surface, so the lakes shader is not edited; it
+// pass drawn before water.surface so seasonally flooded channels are submerged. It
 // uses the same river_at module (set 2) that water.surface will call (ADR 0033 review
 // notes), and folds into that pass once both are measured.
 //

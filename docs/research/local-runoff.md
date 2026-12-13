@@ -23,3 +23,24 @@ break the film up below a continuous sheet thickness. See also
 The rain rate, spring discharge, infiltration capacity and roughness in
 these experiments are controlled inputs or estimates. Terrain elevations
 come from the normal world data. This is not local gauge calibration.
+
+## Rain and lake exchange
+
+[Impact photography and radar measurements](https://doi.org/10.1002/2015JC010975)
+show a brief crown and stalk and a longer outward ring packet. Model
+the ring only. The .12 m jittered lattice samples an optically important
+subset of hits, not the complete drop count. The .24 m/s propagation
+speed, 3 cm wavelength and .4 s lifetime are approximations. Transfer
+lost detail into lake slope variance with increasing footprint. The same
+event clock drives the film and lake. Rain in the air is outside this pass.
+
+[NASA's Sentinel-2 view of the Bois Brule](https://science.nasa.gov/earth/earth-observatory/superior-sediment-92319/)
+shows sediment remaining visible past the end of the channel. At the
+Jordan, the river bake ends about 3.52 km inside the m06 shoreline
+distance field. Mask river fragments with the actual seasonal lake
+surface. Search along connected segments for entry below the local
+level and use that point for optical mixing. The model interpolates
+between optical endmembers, bends toward the local wind and dilutes
+with distance in channel widths. It does not conserve transported
+sediment or solve salinity stratification. DEM islands can create
+false re-entries. Compare runoff 07, 08, 12 and 16 in the gallery.

@@ -2,7 +2,7 @@
 id: water-lakes-0017
 layer: water-lakes
 title: Route surface water into streams and lake receivers
-status: claimed
+status: review
 owner: Codex
 branch: water-lakes/0017-runoff
 claimed_at: 2026-12-12T23:02:00-07:00

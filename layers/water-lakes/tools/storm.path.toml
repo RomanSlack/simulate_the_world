@@ -1,0 +1,13 @@
+format = "stw.path/1"
+name = "runoff"
+planet = "wgs84"
+description = "Controlled spring and rain on the Blanche shoreline"
+[[segment]]
+kind = "fly"
+name = "shore"
+key = [
+  { t = 0.0, position = [40.606097,-111.692645,2685.81], heading_deg = 121.0, pitch_deg = -30.0, roll_deg = 0.0, fov_y_deg = 53.0 },
+  { t = 4.0, position = [40.606100,-111.692645,2685.82], heading_deg = 104.0, pitch_deg = -26.0, roll_deg = 0.0, fov_y_deg = 53.0 },
+  { t = 8.0, position = [40.606107,-111.692645,2685.92], heading_deg = 75.0, pitch_deg = -22.0, roll_deg = 0.0, fov_y_deg = 53.0 },
+  { t = 12.0, position = [40.606108,-111.692645,2685.96], heading_deg = 68.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 53.0 },
+]

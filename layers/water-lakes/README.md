@@ -373,3 +373,62 @@ Water p99 exceeded the proposed 0.4 ms slice in the partial run. Recheck
 on the reference GPU and profile the low-angle part of the path at 12 s.
 Always unset STW_WATER_LAKES before region tests. They expect the region
 containing Great Salt Lake, which the Blanche-only raster omits.
+
+## 0017. Surface water and river exchange, experimental
+
+Maturity unchanged. [ADR 0049](../../docs/decisions/0049-surface-runoff.md)
+and [research](../../docs/research/local-runoff.md). The app owns the
+bounded event. The lake consumes impacts and receiving flux. This does
+not update seasonal water levels or the regional river discharge.
+
+Run from the repository root against June data on the pod. Build
+stw-app before taking a shared lock. The storm path uses the local
+Blanche raster. For the second path use the regional v2 raster, remove
+STW_RUNOFF, use tools/river-bend.path.toml from this layer and enable
+--rivers. STW_INLETS=1 enables the optional crossing search at startup.
+
+```sh
+export STW_WATER_LAKES="$STW_DATA/derived/water-lakes/blanche-v1"
+export STW_LAKES_SCENE=1 STW_LAKES_WIND=.48,.18 STW_WARM_START=1
+export STW_RUNOFF=40.606146,-111.692602,64,18,8,7,1340643601
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
+  --headless --no-hud --no-forest --size 1280x720 --utc 2012-06-25T17:00 \
+  --materials analytic --micro --rock --near-shadows --sky-vis --taa on \
+  --path layers/water-lakes/tools/storm.path.toml --clock-rate 1 --once \
+  --step 2 --record-fps 50 --record /tmp/stw-storm.mp4
+unset STW_RUNOFF STW_WATER_LAKES STW_LAKES_SCENE STW_LAKES_WIND STW_WARM_START
+```
+
+STW_RUNOFF fields are latitude and longitude in degrees, rain in mm/h,
+spring in L/s, infiltration capacity in mm/h, duration in seconds
+and start in Unix seconds. At 20 Hz the 97 by 97 grid routes mobile
+water over 25 cm terrain samples using integer columns. A dry rewind
+resets and replays. A large time jump has a catch-up cost. The
+prescribed pulse lasts at most 120 s, followed by 120 s of recession.
+Residual water is counted but the visualization fades in the last five
+seconds. The local budget distinguishes infiltration, stored volume,
+open edges, lakes and channels. Only the first receiving lake gets
+the local ripple. Loose rock instances do not displace grid water.
+STW_RIVER_BLOCKS=lat,lon adds one patch of channel stones with --rivers.
+Use STW_STONE_MATERIAL=3 for the wet mineral response.
+
+### 2026-12-12 log
+
+| Check | Result |
+| --- | --- |
+| Integer volume error, unit ramps and depression | 0 column units |
+| Seven-second storm, 10 s after onset | 175.933 L added, 104.765 L to lake, 8.816 L absorbed, 0.137 L edge, about 62.215 L stored |
+| Creek rain, 130, wall p99 / GPU p99 / water p99 | 26.010 / 11.233 / 0.254 ms |
+| Blanche rain, 131, nine impact candidates | 15.006 / 8.368 / 0.511 ms |
+| Blanche rain, 132, four impact candidates | 16.000 / 9.125 / 0.493 ms |
+
+L40S, exclusive, 1920x1080 offscreen with clouds, forest and
+understory, 12 s, 1 ms presentation quantum. Median P0 clock 2520 MHz.
+The water group includes channels, with FFT waves timed separately.
+The 132 run had no wall interval above 33.33 ms, 130 had four of
+798. Both still miss a budget, total GPU on the creek and water on
+the lake. The 4070 SUPER gate is unverified. A dynamic inlet loop
+stalled three test captures. Fixed unrolling restored rendering.
+Channel and wave motion now follow world time, including when paused.
+Full rendered creek repeats differed by 1.44/255 mean absolute RGB
+in JPEG captures. Only the grid state passed exact replay.

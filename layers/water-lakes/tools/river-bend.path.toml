@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "river-bend"
+planet = "wgs84"
+description = "Broad Jordan River below the Wasatch"
+[[segment]]
+kind = "fly"
+name = "bend"
+key = [
+  { t = 0.0, position = [40.489345,-111.932891,1320.8], heading_deg = 112.0, pitch_deg = -13.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 4.0, position = [40.489327,-111.932819,1319.99], heading_deg = 106.0, pitch_deg = -12.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 8.0, position = [40.489306,-111.932740,1318.7], heading_deg = 97.0, pitch_deg = -10.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+]

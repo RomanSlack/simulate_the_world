@@ -158,7 +158,7 @@ The older calibration table below describes the baseline.
 
 ## Live pass (water-rivers-0004, temporary)
 
-`water.rivers` (`src/pass.rs`, `shaders/rivers.slang`) is a full-screen raster pass of its own, registered right after water-lakes' `water.surface` and before `atmosphere.composite` (timing group `water`), on only with `--rivers`. It reads `vis.depth` and the light sun-visibility image, reconstructs the ground point, asks `river_at` (set 2, `river_surface.slang`) for coverage and channel state, and blends premultiplied over `color.hdr`, so the terrain already drawn there is the bed seen through the water. It is temporary: when both passes are measured, water-lakes folds `river_at` into its fragment (agreed with water-lakes, river body row 31) and this pass goes.
+`water.rivers` (`src/pass.rs`, `shaders/rivers.slang`) is a full-screen raster pass of its own, registered before water-lakes' `water.surface` and `atmosphere.composite` (timing group `water`), on only with `--rivers`. It reads `vis.depth` and the light sun-visibility image, reconstructs the ground point, asks `river_at` (set 2, `river_surface.slang`) for coverage and channel state, and blends premultiplied over `color.hdr`, so the terrain already drawn there is the bed seen through the water. It is temporary: when both passes are measured, water-lakes folds `river_at` into its fragment (agreed with water-lakes, river body row 31) and this pass goes.
 
 What it draws: Cox-Munk glint and mean Fresnel sky reflection (shared `water_surface`), standing waves bed-locked at l0 = 2 pi D F^2 / (1 + F^2 / 3) (none below 0.23 m/s), two flow-map short-wave octaves, whitewater from the dissipation rate g S U, upwelling from the late-June creek optics, wet bed at 0.6 of its dry radiance (Twomey, Bohren and Mergenthaler 1986). A height test keeps water off grass, trees and anything standing more than 0.3 m + 1 footprint above the water surface.
 
@@ -201,3 +201,17 @@ Known gaps seen live: grass grows in the channel and hides the creek from the ba
   and flow-21-tributary. Near-mask optimization improved the three p99
   comparisons against the v2 baseline. The rapid remains over budget.
   Quick bench determinism passed, clock check invalid. Retain as prototype.
+
+### Shared reflection test, 0017
+
+With STW_LAKES_SCENE and the lake raster loaded, low-agitation reaches
+wider than 3 m start to reflect visible banks, with full weight at 8 m.
+Four depth projections, a horizon fallback and edge fading keep this
+local. Geometry outside the screen is missing. The lake owns the HDR
+copy. See ADR 0049 and water-lakes/tools/river-bend.path.toml.
+
+On the 8 s Jordan path at 1080p with clouds, L40S, per-pass profiling
+and median P0 clocks of 2520 MHz, river GPU p99 rose from 0.1805 to
+0.1904 ms. The scene copy cost 0.0272 ms p99 in the enabled arm.
+Both exceed the 0.15 ms river target. Three wall intervals in each
+run exceeded 33.33 ms. These are local experiments only.
