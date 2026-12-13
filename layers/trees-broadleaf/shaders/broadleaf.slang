@@ -13,7 +13,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K
-    float4 misc;        // x: 1 = debug flat colour; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
+    float4 misc;        // x: 1 = measured canopy, camera pass; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST); w: snow on the branches' upward faces (ADR 0038)
 };
 
 struct Arch
@@ -55,7 +55,7 @@ struct VOut
     nointerpolation uint meta : META;
     nointerpolation uint seed : SEED;
     nointerpolation uint arch : ARCH;
-    nointerpolation float2 rot : ROT;
+    nointerpolation float3 rot : ROT; // yaw and inverse horizontal stretch
 };
 
 float3 yaw(float3 v, float2 r)
@@ -97,7 +97,7 @@ VOut tree_vs(VIn i)
     o.meta = i.meta;
     o.seed = i.iseed;
     o.arch = i.iarch;
-    o.rot = rot;
+    o.rot = float3(rot, 1.0 / max(1.0, spread));
     return o;
 }
 
@@ -365,11 +365,15 @@ FsOut canopy_fs(VOut i)
     float roughness = 0.65 + 0.18 * detail;
     float3 n = normalize(float3(i.n.xy * 0.84 + float2(detail,-detail) * roughness + tilt*1.6, 1.0));
     float light = saturate(dot(n, fr.sun.xyz));
-    float3 rho = lerp(float3(0.066,0.073,0.038), float3(0.034,0.043,0.024),
+    float3 rho = lerp(float3(0.056,0.073,0.032), float3(0.031,0.046,0.018),
                       smoothstep(3.0, 13.0, i.uv.x));
     rho *= (0.7 + 0.48 * openness + 0.46 * detail + 0.65 * tufts);
-    return pack(rho * fr.sun_w.rgb * light * (0.18 + 0.82 * i.uv.y),
-                rho * fr.sky_w.rgb * (0.28 + 0.72 * openness));
+    // The lower tiers are nested under other sprays. Attenuate both
+    // the direct path and the visible sky using measured sky access.
+    float access = saturate(openness + 0.38 * tufts + 0.18 * detail);
+    float sun_path = exp(-1.3 * (1.0 - access) / max(fr.sun.z, .25));
+    return pack(rho * fr.sun_w.rgb * light * i.uv.y * sun_path,
+                rho * fr.sky_w.rgb * (0.16 + 0.84 * access));
 }
 
 [shader("fragment")]
@@ -422,11 +426,13 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float3 nl = normalize(nc + jit * 0.9 * (1.0 - fade));
     // Crown normal (ellipsoid gradient), so the crown shades as a volume.
     float3 g = (i.lp - a.crown_c.xyz) / (a.crown_r.xyz * a.crown_r.xyz);
-    float3 ncr = yaw(normalize(g), i.rot);
+    float3 ncr = yaw(normalize(g * float3(i.rot.zz, 1.0)), i.rot.xy);
     float3 n = normalize(lerp(nl, ncr, 0.5));
     // Sun and up in archetype space for the crown path.
     float2 inv = float2(i.rot.x, -i.rot.y);
-    float3 sl = yaw(fr.sun.xyz, inv);
+    // Transform a unit light ray into the unstretched crown. Keep its
+    // length so crown_path returns distance in the stretched volume.
+    float3 sl = yaw(fr.sun.xyz, inv) * float3(i.rot.zz, 1.0);
     float k = a.crown_c.w;
     float tmean = exp(-k * crown_path(a, i.lp, sl));
     // Sunflecks: the crown is clumped, so a shoot (card) is either in a gap of the
@@ -437,6 +443,15 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float tsun = lerp(lit, tmean, fade);
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     float ao = 0.45 + 0.55 * tup;
+
+    // A measured conifer is a shoot volume. Diffuse light and the
+    // rough sky lobe both travel through the same overlying foliage.
+    bool needles = spray && fr.misc.x > 0.5;
+    if (needles)
+    {
+        float below = saturate((a.crown_c.z + a.crown_r.z - i.lp.z) / (2.0 * a.crown_r.z));
+        ao = (0.23 + 0.77 * tup) * exp(-0.85 * below);
+    }
 
     // Colour: per tree, per card and per leaf variation; a lighter midrib.
     float vt = 0.85 + 0.3 * h01(i.seed);
@@ -466,6 +481,11 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float G = (nl_s / (nl_s * (1.0 - kg) + kg)) * (nv / (nv * (1.0 - kg) + kg));
     float spec = 3.14159265 * D * F * G / (4.0 * nv + 1e-4) * (1.0 - 0.6 * fade) * (spray ? 1.0 - 0.47 : 1.0);
     float fsky = 0.05 + 0.95 * pow(1.0 - nv, 5.0);
+    // The smooth grazing term belongs to planar leaves. An unresolved
+    // cylinder sees the cosine-weighted hemisphere (Schlick average
+    // F0 + (1-F0)/21), reduced by shoot recollision and sky view.
+    if (needles)
+        fsky = (0.04 + 0.96 / 21.0) * (1.0 - 0.47) * (0.73 + 0.27 * n.z);
     float t_spec = 1.0, t_sheen = 1.0, t_tr = 1.0, t_ref = 1.0, t_sky = 1.0;
     if (spray)
     {
@@ -478,7 +498,10 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
         t_sky = (off & 32u) != 0u ? 0.0 : 1.0;
     }
     float3 direct = fr.sun_w.rgb * tsun * (t_ref * refl * max(dot(n, l), 0.0) + t_tr * trans * max(-dot(nc, l), 0.0) + t_spec * spec);
-    float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * ground_bounce(n) * (refl + 0.5 * trans)) * ao;
+    // The dry, fully sunlit ground estimate overlights downward-facing
+    // shoots in a forest. Attenuate the indirect path under the crown.
+    float3 bounce = ground_bounce(n) * (needles ? (0.08 + 0.32 * tmean) : 1.0);
+    float3 sky = (fr.sky_w.rgb * (t_sky * (refl + 0.5 * trans) * (0.6 + 0.4 * n.z) + t_sheen * 0.6 * fsky) + t_sky * bounce * (refl + 0.5 * trans)) * ao;
     return pack(direct, sky);
 }
 
@@ -507,7 +530,9 @@ FsOut bark_fs(VOut i)
     float3 t = normalize(cross(float3(0.0, 0.0, 1.0), n) + 1e-4);
     n = normalize(n + t * (1.0 - fade) * depth * 0.6 * cos(f * 6.2831853));
     float2 inv = float2(i.rot.x, -i.rot.y);
-    float3 sl = yaw(fr.sun.xyz, inv);
+    // Transform a unit light ray into the unstretched crown. Keep its
+    // length so crown_path returns distance in the stretched volume.
+    float3 sl = yaw(fr.sun.xyz, inv) * float3(i.rot.zz, 1.0);
     float k = a.crown_c.w;
     float tmean = exp(-k * crown_path(a, i.lp, sl));
     // Sunflecks on the wood, as on the leaves: 0.4 m patches lit with probability tmean.
@@ -523,7 +548,9 @@ FsOut bark_fs(VOut i)
         // Optical depth of neighbouring foliage rises below the canopy top.
         float depth = saturate((a.crown_c.z + a.crown_r.z - i.lp.z) / (2.0 * a.crown_r.z));
         direct *= exp(-1.12 * depth / max(fr.sun.z, .25));
-        sky *= exp(-0.7 * depth);
+        // A bole below the live crown sees little sunlit ground.
+        sky = alb * (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.35 + 0.65 * tup)
+                     + ground_bounce(n) * (0.08 + 0.32 * tmean)) * exp(-1.05 * depth);
     }
     return pack(direct, sky);
 }
