@@ -54,7 +54,7 @@ struct SnowFrame
     float4 domain; // unit storm centre and inverse chord radius
     float4 shaded; // depth (m), liquid saturation, age (days), recent drainage
     float4 sunny;
-    float4 plants; // canopy fraction, east/north wind m/s, thaw
+    float4 plants; // canopy fraction, loading east/north wind m/s, thaw
 
 };
 
@@ -208,26 +208,8 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
-    float eventWet = 0.0;
-    float caught = 0.0;
-    if (F.domain.w > 0.0)
-    {
-        float extent = 1.0 - smoothstep(0.6, 1.0, length(up-F.domain.xyz)*F.domain.w);
-        float3 east = float3(-sin(lon),cos(lon),0.0);
-        float3 north = cross(up,east);
-        // Equator-facing ground receives more of the prescribed daily
-        // shortwave dose. No dependency on the current viewing direction.
-        float exposure = saturate(0.52 - sign(lat)*dot(n,north));
-        float4 pack = lerp(F.shaded,F.sunny,exposure);
-        float h = pack.x * extent;
-        float share = 1.0 - exp(-h / 0.028);
-        eventWet = pack.y * share;
-        caught = F.plants.x * extent;
-        f_ground += (1.0 - f_ground) * share;
-        age = lerp(age,pack.z,share);
-        depth4 += h * 0.25;
-    }
-
+    float originalLoad = saturate(1.0 - age / F.relief.w) * float(f_ground > 0.0);
+    float pockets = 0.0;
     // Planet-fixed lattice point of the pixel (2^-8 m units).
     float3 u = p * 256.0 + F.cam_frac.xyz;
     float3 ui = floor(u);
@@ -258,12 +240,36 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 os.s = F.oct[o].xyz;
                 os.off = F.off[o].xyz;
                 float4 g = gnoise3(lr, w, os);
+                if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
                 grad += (F.relief.x * pow(lambda, F.relief.y) * m / lambda) * g.yzw;
             }
         }
         grad -= dot(grad, up) * up;
         n_snow = normalize(n - grad);
     }
+    float eventWet = 0.0;
+    float caught = 0.0;
+    if (F.domain.w > 0.0)
+    {
+        float extent = 1.0 - smoothstep(0.6, 1.0, length(up-F.domain.xyz)*F.domain.w);
+        float3 east = float3(-sin(lon),cos(lon),0.0);
+        float3 north = cross(up,east);
+        // Equator-facing ground receives more of the prescribed daily
+        // shortwave dose. No dependency on the current viewing direction.
+        float exposure = saturate(0.52 - sign(lat)*dot(n,north));
+        float4 pack = lerp(F.shaded,F.sunny,exposure);
+        // Ground facing downwind is sheltered. Reuse the filtered height field
+        // for local pockets, so cover edges stay attached during melt.
+        float lee = clamp(dot(n,east*F.plants.y+north*F.plants.z)*0.095,-0.38,0.38);
+        float h = pack.x * extent * clamp(1.0 + lee + pockets,0.25,1.75);
+        float share = 1.0 - exp(-h / 0.028);
+        eventWet = pack.y * share;
+        caught = F.plants.x * extent;
+        f_ground += (1.0 - f_ground) * share;
+        age = lerp(age,pack.z,share);
+        depth4 += h * 0.25;
+    }
+
     // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
     // height map, central differences one cell apart, faded with distance like the drawn tufts.
     if (F.egrid.x > 0.5 && f_ground > 0.0)
@@ -349,6 +355,6 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float load = saturate(1.0 - age / F.relief.w);
     float canopy = load * float(s_ground > 0.0);
     if (F.domain.w > 0.0)
-        canopy = caught + (1.0 - caught) * canopy * exp(-F.shaded.x * 120.0);
+        canopy = caught + (1.0 - caught) * originalLoad;
     out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, canopy));
 }

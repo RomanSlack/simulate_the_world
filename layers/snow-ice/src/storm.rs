@@ -16,6 +16,7 @@ struct Pack {
     age_h: f64,
     drained: f64,
     damp: f64,
+    loading_wind: [f64; 2],
 }
 
 impl Pack {
@@ -34,6 +35,12 @@ impl Pack {
         let fresh = solid - caught + release;
         let density = (62. + 7. * (temp + 9.).max(0.) + wind * 3.).clamp(62., 200.);
         self.depth += fresh / density;
+        // A gust over a settled pack cannot rotate its existing drifts.
+        if fresh > 0. {
+            for (v, incoming) in self.loading_wind.iter_mut().zip([east, north]) {
+                *v += (incoming - *v) * (fresh / (self.ice + fresh));
+            }
+        }
         self.ice += fresh;
         self.water += drip + rain;
         self.age_h = (self.age_h + dt) * (-fresh / 3.).exp();
@@ -86,6 +93,7 @@ pub struct Snapshot {
     pub sunny: [f32; 4],
     /// Intercepted share, east/north wind (m/s), thaw share.
     pub plants: [f32; 4],
+    pub loading_wind: [f32; 2],
     pub rate_mm_h: f32,
     pub temp_c: f32,
 }
@@ -194,6 +202,7 @@ impl Storm {
             shade: blend(a.shade, b.shade),
             sunny: blend(a.sunny, b.sunny),
             plants: blend(a.plants, b.plants),
+            loading_wind: std::array::from_fn(|i| mix(a.loading_wind[i], b.loading_wind[i])),
             rate_mm_h: mix(a.rate_mm_h, b.rate_mm_h),
             temp_c: mix(a.temp_c, b.temp_c),
         })
@@ -203,6 +212,7 @@ impl Storm {
 fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6]) -> Snapshot {
     Snapshot {
         shade: shade.visual(),
+        loading_wind: shade.loading_wind.map(|v| v as f32),
         sunny: sunny.visual(),
         plants: [
             (shade.canopy / CAPACITY) as f32,
@@ -257,6 +267,15 @@ mod tests {
         assert_eq!(at(6.), peak);
         assert_eq!(at(45.).rate_mm_h, 0.);
     }
+    #[test]
+    fn settled_drifts_ignore_dry_wind() {
+        let mut p = Pack::default();
+        p.step([0., 2., -5., 4., 0., 0.], 0.);
+        p.canopy = 0.;
+        p.step([0., 0., -4., -8., 2., 0.], 0.);
+        assert_eq!(p.loading_wind, [4., 0.]);
+    }
+
     #[test]
     fn wind_unloads_and_invalid_data_fails() {
         let mut calm = Pack::default();

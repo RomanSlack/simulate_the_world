@@ -314,7 +314,7 @@ impl SnowIce {
             u.domain = domain;
             u.shaded = q.shade;
             u.sunny = q.sunny;
-            u.plants = q.plants;
+            u.plants = [q.plants[0], q.loading_wind[0], q.loading_wind[1], q.plants[3]];
         }
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;
