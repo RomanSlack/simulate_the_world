@@ -29,6 +29,7 @@ struct LakeFrame
     float4 anchor_n;        // xyz: anchor north; w: px angle (rad)
     float4 region;          // (north deg, west deg, texels per deg, texel N-S size m)
     float4 region_size;     // (cols, rows, coverage mips, shore unit m)
+    float4 local_grid;      // camera texel xy, east and north texels per metre
     float4 grid;            // level grid: (north deg, west deg, cells per deg, cols)
     float4 grid_size;       // (rows, debug 2 reference Rrs R, G, B)
     float4 wind;            // (0, 0, 0, gust amplitude): the wind is per body (LakeGpu.wind)
@@ -272,6 +273,12 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float lat = atan2(p.z, rxy * (1.0 - 0.00669437999014)) / DEG;
     float tx = (lon - lf.region.y) * lf.region.z;
     float ty = (lf.region.x - lat) * lf.region.z;
+    if (lf.local_grid.z > 0.0 && dot(rel, rel) < 4000000.0)
+    {
+        float3 e = normalize(float3(-lf.up_c.y, lf.up_c.x, 0.0));
+        tx = lf.local_grid.x + dot(rel, e) * lf.local_grid.z;
+        ty = lf.local_grid.y - dot(rel, cross(lf.up_c.xyz, e)) * lf.local_grid.w;
+    }
     if (tx < 0.0 || ty < 0.0 || tx >= lf.region_size.x || ty >= lf.region_size.y)
         discard;
     float dist = length(rel);
