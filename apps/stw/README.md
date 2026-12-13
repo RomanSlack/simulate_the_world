@@ -479,3 +479,25 @@ With STW_WARM_START=1, recordings also preload frame zero. The camera
 meter settles separately during the last 22 of 32 loading frames. The
 largest adjacent change of mean 8-bit luma across the opening 40 frames
 fell from 22.36 in 92 to 0.83 in 95 (160x90 decode).
+
+### Temporal checks on the Blanche bank
+
+Run the live preset with `--path blanche-flicker` in place of
+`blanche-sundial`, `--step 2 --frames 0:160` and 50 fps recording.
+Use identical video settings across arms (1080p, CRF 15 here).
+After 14 warm frames, measure adjacent 8-bit gray differences in the
+720 by 165 patch at (815,765). With fixed caster LOD and default TAA,
+the app used to flip the terrain normal when an adjacent depth sample
+landed on a foreground branch. Keeping the orientation from terrain
+(ADR 0028) reduced the fraction over 10 levels from 2.509% to 1.424%.
+Mean fell from 1.200 to .853 and p99 from 20 to 13. The cliff control
+at (680,90), 370 by 240, rose from .221 to .248 with p99 unchanged at 3.
+
+For a moving check, record `blanche-sundial` frames 1810:2000 and
+inspect the 1060 by 156 grass and soil patch at (680,914). Track an
+8-pixel grid with 17-pixel Lucas-Kanade windows over three pyramid levels.
+Reject tracks with at least half a pixel of forward-backward error.
+From frame 16, absolute luma differences along accepted tracks fell
+from 2.735 to 2.499, with jumps over 15 down from 1.01% to .81%.
+Spatial high-pass RMS (Gaussian sigma 2) fell from 10.74 to 10.54.
+These diagnostics include motion estimation and codec error.
