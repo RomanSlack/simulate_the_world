@@ -36,6 +36,7 @@ pub const GUST_AMPLITUDE: f32 = 0.6;
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct LakeFrame {
     inv_view_proj: [[f32; 4]; 4],
+    view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
     up_c: [f32; 4],
     anchor_rel: [f32; 4],
@@ -166,6 +167,7 @@ const VIS_RULE: [[f32; 4]; 66] = [
 ];
 
 struct Shared {
+    scene: bool,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     atmo_layout: wgpu::BindGroupLayout,
@@ -182,6 +184,20 @@ struct Shared {
     /// Per-term dump (`STW_LAKES_TERMS=WxH,DIR`): 2 x float4 per pixel, or 32 bytes when off.
     terms: wgpu::Buffer,
     vis_rule: wgpu::Buffer,
+}
+
+const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
+
+struct LakeScene;
+impl Pass for LakeScene {
+    fn desc(&self) -> PassDesc {
+        PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let res = ctx.resources;
+        let src = res.texture(COLOR_HDR);
+        ctx.encoder().copy_texture_to_texture(src.as_image_copy(), res.texture(SCENE).as_image_copy(), src.size());
+    }
 }
 
 pub struct LakesPass {
@@ -635,6 +651,7 @@ impl Lakes {
                 tex(2, T::Float { filterable: false }),
                 tex(3, T::Uint),
                 tex(4, T::Float { filterable: true }),
+                tex(13, T::Float { filterable: true }),
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(6, T::Float { filterable: false }),
                 wgpu::BindGroupLayoutEntry {
@@ -779,8 +796,19 @@ impl Lakes {
         });
         let vis_rule = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water_lakes.vis_rule"), size: std::mem::size_of_val(&VIS_RULE) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         gpu.queue.write_buffer(&vis_rule, 0, bytemuck::cast_slice(&VIS_RULE));
-        let shared = Rc::new(Shared { pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
+        let scene = std::env::var_os("STW_LAKES_SCENE").is_some();
+        let shared = Rc::new(Shared { scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        if scene {
+            let hdr = graph.resources().texture(COLOR_HDR);
+            let desc = stw_render_core::TransientDesc::Texture {
+                size: hdr.size(), format: hdr.format(),
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            };
+            graph.declare_transient(SCENE, desc);
+            graph.add_pass(Box::new(LakeScene));
+            reads.push(SCENE);
+        }
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
         Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
@@ -790,6 +818,7 @@ impl Lakes {
     pub fn set_frame(&self, gpu: &GpuContext, f: &LakeFrameInput) {
         let r = &self.region;
         let mut u = LakeFrame::zeroed();
+        u.view_proj = f.view_proj.as_mat4().to_cols_array_2d();
         u.inv_view_proj = f.view_proj.inverse().as_mat4().to_cols_array_2d();
         let c = f.camera_ecef;
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
@@ -824,7 +853,7 @@ impl Lakes {
         let debug: f32 = std::env::var("STW_LAKES_DEBUG").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let refv: Vec<f32> = std::env::var("STW_LAKES_REF").ok().map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
         let scale = refv.get(3).copied().unwrap_or(1.0);
-        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], debug, 0.0];
+        u.fine = [FINE_FOOTPRINT_M[0], FINE_FOOTPRINT_M[1], debug, self.shared.scene as u32 as f32];
         if refv.len() >= 3 {
             u.grid_size[1..4].copy_from_slice(&[refv[0] * scale, refv[1] * scale, refv[2] * scale]);
         }
@@ -1009,6 +1038,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.repeat) },
                     wgpu::BindGroupEntry { binding: 10, resource: tv(&sh.fetch_view) },
                     wgpu::BindGroupEntry { binding: 11, resource: sh.terms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
             });

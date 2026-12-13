@@ -21,6 +21,7 @@ import water_surface;
 struct LakeFrame
 {
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
+    float4x4 view_proj;
     float4 cam;             // xyz: camera ECEF (f32); w: camera ellipsoidal height (m)
     float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature (m)
     float4 anchor_rel;      // xyz: camera minus the noise anchor (m, ECEF axes); w: time (s, mod 2048)
@@ -63,6 +64,40 @@ struct LakeGpu
 [[vk::binding(9, 0)]] SamplerState wave_lin;              // repeat
 [[vk::binding(11, 0)]] RWStructuredBuffer<float4> terms;  // STW_LAKES_TERMS: per pixel (glint, sky, upwelling, tag), (alpha, vis ratio, resolved var, v.z)
 [[vk::binding(10, 0)]] Texture2D<float> fetch_ratio;      // per-pixel fetch: slope variance factor over the body's, x 1/2 (half resolution)
+
+[[vk::binding(13, 0)]] Texture2D<float4> lake_scene;
+
+// Iterate the reflected ray against the dry scene. For distant relief the
+// projected direction is already close. Correct parallax using depth and
+// converge towards the far shore. Outside the view retain the sky integral.
+float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 size)
+{
+    float4 start = mul(lf.view_proj, float4(pos, 1.0));
+    float4 step = mul(lf.view_proj, float4(ray, 0.0));
+    if (step.w <= .01 || dot(ray, up) <= 0.0) return sky;
+    float t = 4000.0;
+    float2 uv = 0.0;
+    float error = 0.0;
+    [unroll] for (int j = 0; j < 3; ++j)
+    {
+        float4 clip = start + t * step;
+        uv = clip.xy / clip.w * float2(.5, -.5) + .5;
+        // Keep visible edge samples. Beyond the frame, let the nearest
+        // valid radiance taper to the atmosphere over a small guard band.
+        if (any(uv <= -.035) || any(uv >= 1.035)) return sky;
+        float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
+        if (z <= 0.0) return sky;
+        float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
+        float t_next = dot(hit.xyz / hit.w - pos, ray);
+        if (t_next < 0.2) return sky;
+        error = abs(t_next - t) / t_next;
+        t = t_next;
+    }
+    float2 edge = min(uv, 1.0 - uv);
+    float weight = smoothstep(-.035, .0, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
+    float3 reflected = lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w);
+    return lerp(sky, reflected, weight);
+}
 
 static const float DEG = 0.0174532925199433;
 
@@ -371,6 +406,13 @@ float4 fs_lakes(VsOut i) : SV_Target0
         }
         l_sky = f > 0.0 ? l_sky / f : l_sky;
         f = min(f / max(e_r, 1e-6), 1.0);
+    }
+    if (lf.fine.w > .5 && dist < 3000.0)
+    {
+        float3 facet = normalize(n - slope.x * east - slope.y * north);
+        float3 ray = reflect(-vw, facet);
+        float3 reflected = lake_reflection(rel, ray, n, l_sky, float2(w, h));
+        l_sky = lerp(reflected, l_sky, smoothstep(1500.0, 3000.0, dist));
     }
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
