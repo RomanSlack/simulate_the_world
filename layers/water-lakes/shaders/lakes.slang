@@ -441,10 +441,10 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // shadows and ice still respond through the normal lake path.
     float plume = 0.0;
     float3 suspended = 0.0;
+    [ForceUnroll]
     for (uint j = 0; j < 5; j++)
     {
         float4 source = lf.inlet[j];
-        if (source.w == 0.0) break;
         if (source.w != float(id)) continue;
         float4 flow = lf.inlet_flow[j];
         float3 delta = water_rel - source.xyz;

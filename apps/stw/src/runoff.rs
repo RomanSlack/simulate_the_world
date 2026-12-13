@@ -63,7 +63,7 @@ struct Grid {
     budget: Budget,
     // Low-pass the visible response over 0.5 s. Track the first moment
     // of discharge, so a dry cell cannot move the inflow centre.
-    jet: glam::Vec4,
+    jet: glam::Vec3,
     lake: u8,
 }
 
@@ -90,7 +90,7 @@ impl Grid {
             change: vec![0; N * N],
             tick: 0,
             budget: Budget::default(),
-            jet: glam::Vec4::ZERO,
+            jet: glam::Vec3::ZERO,
             lake: 0,
         }
     }
@@ -99,7 +99,7 @@ impl Grid {
         self.water.fill(Cell::default());
         self.budget = Budget::default();
         self.tick = 0;
-        self.jet = glam::Vec4::ZERO;
+        self.jet = glam::Vec3::ZERO;
         self.lake = 0;
     }
 
@@ -119,6 +119,7 @@ impl Grid {
         for i in N + 1..N * N - N - 1 {
             let h = self.water[i].h;
             if h == 0 {
+                self.water[i].velocity = Vec2::ZERO;
                 continue;
             }
             let mut drops = [0i64; 8];
@@ -176,7 +177,7 @@ impl Grid {
                     }
                     if id == self.lake {
                         let p = xy(i);
-                        self.jet += glam::vec4(p.x, p.y, 1.0, 0.0)
+                        self.jet += glam::vec3(p.x, p.y, 1.0)
                             * (delta as f64 * LITRES * HZ as f64 * 0.1) as f32;
                     }
                 }
