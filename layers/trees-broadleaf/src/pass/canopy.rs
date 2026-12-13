@@ -1,0 +1,68 @@
+//! Bounded CHM replay. The surface shares depth and lighting with individual trees.
+use super::{DVec3, ExtTree, Range, Vertex};
+use std::io::{Cursor, Read};
+use std::path::Path;
+
+pub(super) struct Patch {
+    pub center: DVec3,
+    pub radius: f64,
+    pub range: Range,
+}
+
+fn read<const N: usize>(src: &mut impl Read) -> [u8; N] {
+    let mut b = [0; N];
+    src.read_exact(&mut b).expect("truncated canopy tile");
+    b
+}
+
+/// Little-endian records from tools/canopy.py. The zero patch separates the
+/// exterior mesh from the measured maxima used for nearby stems.
+pub(super) fn load(dir: &Path, verts: &mut Vec<Vertex>, indices: &mut Vec<u32>, variants: u32) -> (Vec<Patch>, Vec<ExtTree>) {
+    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "roof")).collect();
+    files.sort();
+    assert!(!files.is_empty(), "no canopy tiles");
+    let mut patches = Vec::new();
+    let mut stems = Vec::new();
+    for file in files {
+        let mut src = Cursor::new(std::fs::read(file).unwrap());
+        loop {
+            let center = DVec3::from_array(std::array::from_fn(|_| f64::from_le_bytes(read(&mut src))));
+            let radius = f32::from_le_bytes(read(&mut src)) as f64;
+            let n = u32::from_le_bytes(read(&mut src));
+            let count = u32::from_le_bytes(read(&mut src));
+            if n == 0 {
+                break;
+            }
+            let range = Range { first: indices.len() as u32, count, base_vertex: verts.len() as i32 };
+            for _ in 0..n {
+                let mut value = || f32::from_le_bytes(read(&mut src));
+                verts.push(Vertex {
+                    pos: std::array::from_fn(|_| value()),
+                    nrm: std::array::from_fn(|_| value()),
+                    uv: [value(), value()],
+                    meta: 0,
+                });
+            }
+            for v in &mut verts[range.base_vertex as usize..] {
+                v.meta = u32::from_le_bytes(read(&mut src));
+            }
+            indices.extend((0..count).map(|_| u32::from_le_bytes(read(&mut src))));
+            patches.push(Patch { center, radius, range });
+        }
+        while src.position() < src.get_ref().len() as u64 {
+            let base = DVec3::from_array(std::array::from_fn(|_| f64::from_le_bytes(read(&mut src))));
+            let height_m = f32::from_le_bytes(read(&mut src));
+            let seed = u32::from_le_bytes(read(&mut src));
+            let h = stw_procgen_core::noise::pcg3d([seed, 7, 19]);
+            stems.push(ExtTree {
+                base, height_m, seed,
+                archetype: h[0] % variants,
+                yaw: stw_procgen_core::rand01(h[1]) * std::f32::consts::TAU,
+                fade_u: stw_procgen_core::rand01(h[2]),
+            });
+        }
+    }
+    eprintln!("canopy: {} patches, {} maxima", patches.len(), stems.len());
+    (patches, stems)
+}

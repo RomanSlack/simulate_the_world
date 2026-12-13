@@ -69,10 +69,19 @@ VOut tree_vs(VIn i)
     VOut o;
     float3 w = yaw(i.pos * i.ipos.w, i.irot) + i.ipos.xyz;
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
+    if (i.iarch == 0xffffffffu) e = w; // canopy patches have camera-relative ECEF bases
     o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.lp = i.pos;
     o.n = yaw(i.nrm, i.irot);
     o.uv = i.uv;
+    if (i.iarch == 0xffffffffu)
+    {
+        float4 horizon = float4(i.meta & 255u, (i.meta >> 8) & 255u, (i.meta >> 16) & 255u, i.meta >> 24) * (1.5707963 / 255.0);
+        float2 angle = float2(fr.sun.x >= 0 ? horizon.x : horizon.z, fr.sun.y >= 0 ? horizon.y : horizon.w);
+        float elevation = atan2(fr.sun.z, length(fr.sun.xy));
+        float obstruction = dot(angle, fr.sun.xy * fr.sun.xy) / max(dot(fr.sun.xy, fr.sun.xy), 1e-5);
+        o.uv.y = smoothstep(-0.12, 0.12, elevation - obstruction);
+    }
     o.wp = w;
     o.meta = i.meta;
     o.seed = i.iseed;
@@ -308,9 +317,54 @@ FsOut pack(float3 direct, float3 sky)
     return o;
 }
 
+// Outer envelope only. Crevices receive less skylight and the existing
+// depth and visibility passes see the actual projected canopy silhouette.
+FsOut canopy_fs(VOut i)
+{
+    float d = length(i.wp);
+    float fp = max(d * fr.sun.w, 0.01);
+    float3 local = i.lp;
+    uint3 q = uint3(int3(floor(local * 2.0)));
+    float fleck = h01(q.x * 73856093u ^ q.y * 19349663u ^ q.z * 83492791u);
+    float coverage = smoothstep(1.35, 3.2, i.uv.x) * smoothstep(190.0, 360.0, d);
+    coverage *= 1.0 - smoothstep(2350.0, 3200.0, d);
+    if (fleck >= coverage) discard;
+    float detail = (fleck - 0.5) * (1.0 - smoothstep(0.2, 1.0, fp));
+    float openness = saturate(i.n.z);
+    // Stagger the clusters vertically. Carry leaf-level roughness only
+    // while it is resolved, with density and sky access varying more slowly.
+    float tufts = 0.0;
+    float2 tilt = 0.0;
+    if (fp < 2.4)
+    {
+        float3 cell = local * float3(.65, .65, .46);
+        float3 f = frac(cell);
+        f = f*f*(3.0-2.0*f);
+        [unroll] for (uint k = 0; k < 8; k++)
+        {
+            int3 bit = int3(k & 1, (k >> 1) & 1, k >> 2);
+            uint3 t = uint3(int3(floor(cell)) + bit);
+            uint key = t.x * 73856093u ^ t.y * 19349663u ^ t.z * 83492791u;
+            float3 w = lerp(1.0-f, f, float3(bit));
+            float weight = w.x*w.y*w.z * (1.0-smoothstep(.55, 2.4, fp));
+            tufts += weight * (h01(key) - .5);
+            tilt += weight * (float2(h01(key+1), h01(key+2)) - .5);
+        }
+    }
+    float roughness = 0.65 + 0.18 * detail;
+    float3 n = normalize(float3(i.n.xy * 0.84 + float2(detail,-detail) * roughness + tilt*1.6, 1.0));
+    float light = saturate(dot(n, fr.sun.xyz));
+    float3 rho = lerp(float3(0.066,0.073,0.038), float3(0.034,0.043,0.024),
+                      smoothstep(3.0, 13.0, i.uv.x));
+    rho *= (0.7 + 0.48 * openness + 0.46 * detail + 0.65 * tufts);
+    return pack(rho * fr.sun_w.rgb * light * (0.18 + 0.82 * i.uv.y),
+                rho * fr.sky_w.rgb * (0.28 + 0.72 * openness));
+}
+
 [shader("fragment")]
 FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
 {
+    if (i.arch == 0xffffffffu) return canopy_fs(i);
     Arch a = archs[i.arch];
     Spec s = specs[uint(a.crown_r.w)];
     uint shape = uint(s.refl.w);

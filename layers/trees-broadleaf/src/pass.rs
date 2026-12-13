@@ -10,6 +10,8 @@
 //! tree). Placement runs once around the first camera (synchronous) and again on a
 //! thread when the camera enters another `ANCHOR_LEVEL` cell.
 
+mod canopy;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -225,6 +227,7 @@ struct Draw {
 }
 
 struct State {
+    canopy: Vec<canopy::Patch>,
     lib: Vec<Archetype>,
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
@@ -357,6 +360,24 @@ impl TreesBroadleaf {
             }
             ranges.push(r);
         }
+        let mut canopy = Vec::new();
+        if let Some(dir) = std::env::var_os("STW_CANOPY_TILES").filter(|_| extra_place.is_some()) {
+            let variants = lib.len() as u32 - ext_base;
+            assert!(variants > 0, "measured canopy requires --trees --forest");
+            let (patches, stems) = canopy::load(dir.as_ref(), &mut verts, &mut idx, variants);
+            canopy = patches;
+            // Enough overlap for anchor changes. Draw full tree archetypes
+            // only within the near transition, never across the whole flight.
+            extra_place = Some((Arc::new(move |lat: f64, lon: f64, radius: f64| {
+                let origin = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0);
+                let up = origin.normalize();
+                stems.iter().copied().filter(|t| {
+                    let v = t.base - origin;
+                    (v - up * v.dot(up)).length_squared() < radius * radius
+                }).collect()
+            }), 900.0));
+            fade_m = [410.0, 220.0];
+        }
         let archs: Vec<ArchU> = lib
             .iter()
             .map(|a| ArchU { crown_c: [a.crown_c.x, a.crown_c.y, a.crown_c.z, a.k_ext], crown_r: [a.crown_r.x, a.crown_r.y, a.crown_r.z, a.species as f32] })
@@ -407,7 +428,7 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let state = RefCell::new(State { canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
         let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
         graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
         TreesBroadleaf { shared }
@@ -458,11 +479,14 @@ impl TreesBroadleaf {
             let ground = st.ground.clone();
             let first = st.placed.is_none();
             let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
+            // A measured replay supplies its own stems. Do not also place
+            // the independent ecology sample over the same flight.
+            let measured = !st.canopy.is_empty();
             let extra = st.extra_place.clone();
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = place(&field, lat, lon, radius, &g);
+                let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees, ext)
@@ -537,6 +561,20 @@ impl TreesBroadleaf {
             if !(f.leaf_off && (arch as u32) < st.ext_base) {
                 st.draws.push(Draw { bark: false, range: r[1], instances: inst });
             }
+        }
+        for index in 0..st.canopy.len() {
+            let patch = &st.canopy[index];
+            let pos = patch.center - f.camera_ecef;
+            if pos.length() > 3200.0 + patch.radius || planes.iter().any(|pl| pl.truncate().dot(pos) + pl.w < -patch.radius) {
+                continue;
+            }
+            let start = all.len() as u32;
+            if all.len() == MAX_INSTANCES {
+                break;
+            }
+            let range = patch.range;
+            all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [1.0, 0.0], seed: 0, arch: u32::MAX });
+            st.draws.push(Draw { bark: false, range, instances: start..start+1 });
         }
         // Bark first (opaque, early depth), then the alpha-tested leaves.
         st.draws.sort_by_key(|d| !d.bark);
