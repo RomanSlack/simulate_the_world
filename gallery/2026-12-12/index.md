@@ -357,3 +357,6 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-57-after.jpg | Live apps/stw, Reflection boundary at 8.75, 9 and 9.25 seconds with moving lake clock.
 - blanche/blanche-58-origin.jpg | Live apps/stw, Same lake at 9 seconds after first seeing the mountain. Origin is frame zero.
 - blanche/blanche-58-prior.jpg | Live apps/stw, Same lake at 9 seconds after first seeing the mountain. Origin is frame zero.
+- blanche/blanche-59-cold.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
+- blanche/blanche-59-probe.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
+- blanche/blanche-59-close.jpg | Live apps/stw, Cold camera vs same-eye horizon prefill at 9 seconds and the downward 7 second view.
