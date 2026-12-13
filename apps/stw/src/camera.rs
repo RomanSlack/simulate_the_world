@@ -54,6 +54,7 @@ pub struct Held {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Body {
     pub plane: Option<Plane>,
+    pub creative: bool,
     pub vel: DVec3,
     pub grounded: bool,
     crouch: f64,
@@ -107,6 +108,8 @@ pub struct Controller {
     pub body: Body,
     /// Flying speed setting (m/s; mouse wheel x 1.5 per notch).
     pub fly_speed: f64,
+    pub creative_speed: f64,
+    space_tap: Option<f64>,
     /// Flying speed grows with height above ground (at least half the height per second).
     pub fly_auto: bool,
     /// Mouse look: degrees per raw mouse count.
@@ -250,6 +253,28 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, body.eye_h);
             body.vel = vh + u * vz;
         }
+        None if body.creative => {
+            // Use heading alone. Space and Shift control the vertical axis even
+            // when looking straight down. Release brakes faster at travel speeds.
+            let horizontal = (fwd * f + right * r).normalize_or_zero();
+            let vertical = axis(h.jump || h.up, h.run || h.down);
+            let speed = fly.0;
+            let old_vz = body.vel.dot(u);
+            let old_xy = body.vel - u * old_vz;
+            let brake = (3.0 / speed.max(old_xy.length())).clamp(0.015, 0.12);
+            let tau = if horizontal == DVec3::ZERO { brake } else { 0.10 };
+            let xy = old_xy.lerp(horizontal * speed, 1.0 - (-DT / tau).exp());
+            let vz = old_vz + (vertical * speed - old_vz) * (1.0 - (-DT / 0.045).exp());
+            // Parallel transport the velocity onto the next local tangent plane.
+            // Otherwise crossing the curved Earth at high speed gains altitude.
+            let (_, _, height) = stw_planet_shape::ecef_to_geodetic(cam.position);
+            let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.position + xy * DT);
+            let p = stw_planet_shape::geodetic_to_ecef(lat, lon, height + vz * DT);
+            let up = cam.planet.enu_basis(p).z_axis;
+            let lift = surface.distance(p).map_or(0., |(d, _)| (EYE_M - d).max(0.));
+            cam.position = p + up * lift;
+            body.vel = xy - up * xy.dot(up) + up * if lift > 0. { vz.max(0.) } else { vz };
+        }
         None if body.plane.is_some() => {
             let plane = body.plane.as_mut().unwrap();
             let bank = axis(h.right || h.turn_right, h.left || h.turn_left);
@@ -358,6 +383,8 @@ impl Controller {
             walk: None,
             body: Body::default(),
             fly_speed: 10.0,
+            creative_speed: 10.,
+            space_tap: None,
             fly_auto: false,
             sens: MOUSE_DEG_PER_COUNT,
         }
@@ -375,7 +402,45 @@ impl Controller {
         cs
     }
 
+    pub fn creative_target(&self) -> f64 {
+        self.creative_speed * if self.held.slow { 2. } else { 1. }
+    }
+
+    pub fn toggle_creative(&mut self) {
+        if self.mode == Mode::Playback {
+            self.toggle_mode();
+        }
+        let Some(cam) = &mut self.fly else { return };
+        if self.body.plane.is_some() && let Some(cs) = &self.last {
+            (cam.heading, cam.pitch) = heading_pitch(cs);
+        }
+        let active = !self.body.creative;
+        self.walk = (!active).then_some(EYE_M);
+        self.body = Body { creative: active, ..Body::default() };
+        self.space_tap = None;
+        self.held.jump = false;
+        self.scroll = 0;
+        self.acc = 0.;
+        self.steps = None;
+    }
+
+    pub fn space(&mut self, down: bool, time: f64) {
+        if down && !self.held.jump && (self.walk.is_some() || self.body.creative) {
+            if self.space_tap.replace(time).is_some_and(|last| time - last <= 0.30) {
+                self.toggle_creative();
+                self.held.jump = self.body.creative;
+                return;
+            }
+        }
+        self.held.jump = down;
+    }
+
+    pub fn clear_tap(&mut self) {
+        self.space_tap = None;
+    }
+
     pub fn toggle_plane(&mut self, surface: &dyn SurfaceQuery) {
+        self.clear_tap();
         if self.mode == Mode::Playback {
             self.toggle_mode();
         }
@@ -417,6 +482,7 @@ impl Controller {
     }
 
     pub fn land(&mut self, surface: &dyn SurfaceQuery, eye: f64) {
+        self.clear_tap();
         if self.body.plane.is_some() {
             self.toggle_plane(surface);
         }
@@ -431,6 +497,7 @@ impl Controller {
 
     /// Switches to interactive flight from the current pose (or back to playback).
     pub fn toggle_mode(&mut self) {
+        self.clear_tap();
         match self.mode {
             Mode::Playback => {
                 if let Some(cs) = &self.last {
@@ -488,9 +555,18 @@ impl Controller {
                 (cs, dt)
             }
             Mode::Fly => {
+                let sc = std::mem::take(&mut self.scroll);
+                let fly = if self.body.creative {
+                    self.creative_speed = (self.creative_speed * 1.6f64.powi(sc)).clamp(0.5, 8192.);
+                    (self.creative_target(), false)
+                } else {
+                    if self.body.plane.is_none() && sc != 0 {
+                        self.fly_speed = (self.fly_speed * 1.5f64.powi(sc)).clamp(FLY_SPEED_RANGE.0, FLY_SPEED_RANGE.1);
+                    }
+                    (self.fly_speed, self.fly_auto)
+                };
                 let cam = self.fly.as_mut().expect("fly camera");
                 let (dx, dy) = std::mem::take(&mut self.mouse);
-                let sc = std::mem::take(&mut self.scroll);
                 if let Some(plane) = &mut self.body.plane {
                     plane.gaze.0 = (plane.gaze.0 + (dx * self.sens).to_radians()).clamp(-2.8, 2.8);
                     plane.gaze.1 = (plane.gaze.1 - (dy * self.sens).to_radians()).clamp(-1.5, 1.5);
@@ -501,9 +577,6 @@ impl Controller {
                 } else {
                     cam.heading = (cam.heading + (dx * self.sens).to_radians()).rem_euclid(std::f64::consts::TAU);
                     cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-89.0f64.to_radians(), 89.0f64.to_radians());
-                    if sc != 0 {
-                        self.fly_speed = (self.fly_speed * 1.5f64.powi(sc)).clamp(FLY_SPEED_RANGE.0, FLY_SPEED_RANGE.1);
-                    }
                 }
                 let h = self.held;
                 let axis = |a: bool, b: bool| (a as i32 - b as i32) as f64;
@@ -512,7 +585,6 @@ impl Controller {
                 // the last two steps by the time left over (Fiedler, "Fix your timestep").
                 let dt = wall_dt_s.min(0.25);
                 self.acc += dt;
-                let fly = (self.fly_speed, self.fly_auto);
                 let (mut prev, mut cur) = match self.steps.take() {
                     Some(p) => p,
                     None => {
@@ -629,6 +701,46 @@ fov_y_deg = 60.0
         c.walk = Some(EYE_M);
         c.next(0.0, surface);
         (c, p)
+    }
+
+    #[test]
+    fn creative_taps_pitch_independence_and_speed_limits() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        let (mut c, _) = walker(&flat, 0.);
+        c.space(true, 0.);
+        c.space(true, 0.1);
+        assert!(!c.body.creative);
+        c.space(false, 0.11);
+        c.space(true, 0.5);
+        assert!(!c.body.creative);
+        c.space(false, 0.55);
+        c.space(true, 0.7);
+        assert!(c.body.creative);
+        for _ in 0..60 { c.next(1. / 60., &flat); }
+        c.space(false, 1.7);
+        c.fly.as_mut().unwrap().pitch = -85f64.to_radians();
+        c.held.forward = true;
+        c.scroll = 20;
+        for _ in 0..120 { c.next(1. / 60., &flat); }
+        let a = c.last.as_ref().unwrap().clone();
+        assert!((a.speed() - 8192.).abs() < 0.1);
+        assert!((a.d_raw_m - EYE_M - 10.).abs() < 0.2);
+        c.held.slow = true;
+        assert_eq!(c.creative_target(), 16384.);
+        c.held.forward = false;
+        for _ in 0..60 { c.next(1. / 60., &flat); }
+        assert!(c.last.as_ref().unwrap().speed() < 0.001);
+        c.scroll = -100;
+        c.next(0.1, &flat);
+        assert_eq!(c.creative_speed, 0.5);
+        assert_eq!(c.fly_speed, 10.);
+        c.held.run = true;
+        for _ in 0..60 { c.next(1. / 60., &flat); }
+        assert!(c.last.as_ref().unwrap().d_raw_m < a.d_raw_m - 0.8);
+        c.space(true, 6.);
+        c.space(false, 6.1);
+        c.space(true, 6.2);
+        assert!(!c.body.creative && c.walk.is_some() && !c.held.jump);
     }
 
     #[test]

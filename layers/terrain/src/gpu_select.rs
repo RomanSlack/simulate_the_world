@@ -1137,7 +1137,14 @@ impl TerrainGpu {
                     };
                     let (face, i0, j0, size) = key.footprint();
                     let (ic, jc) = (i0 + size / 2, j0 + size / 2);
-                    let want = PageStore::key_at(p_req, face, ic, jc);
+                    // The request was produced before this frame's page uploads.
+                    // Use newly resident levels up to the cluster vertex grid.
+                    let mut want = PageStore::key_at(p_req, face, ic, jc);
+                    for level in p_req + 1..=(key.level + 3).min(MAX_PAGE_LEVEL) {
+                        let child = PageStore::key_at(level, face, ic, jc);
+                        if !self.page_map.contains_key(&child) { break; }
+                        want = child;
+                    }
                     let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
                     let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
                     // terrain-0026: the resident shading pages (levels V + 1, V + 2) for the normal tile

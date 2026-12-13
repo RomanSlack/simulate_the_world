@@ -444,6 +444,8 @@ struct Run {
     surface: TerrainSurface,
     hud: TextGrid,
     flight_guide: bool,
+    creative_hint_until: f64,
+    wheel_remainder: f64,
     last_info: FrameInfo,
     last_cs: Option<CameraState>,
     stats_out: Option<std::io::BufWriter<std::fs::File>>,
@@ -480,7 +482,7 @@ struct Run {
 }
 
 /// One-line key help for the clock (ADR 0039), printed at startup and in the HUD.
-const KEY_HELP: &str = "I GUIDE  Z ABOVE CLOUDS  X PLANE  Y WEATHER  TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
+const KEY_HELP: &str = "I GUIDE  M CREATIVE  Z ABOVE CLOUDS  X PLANE  Y WEATHER  TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
@@ -825,6 +827,8 @@ impl Run {
             surface,
             hud: TextGrid::default(),
             flight_guide: false,
+            creative_hint_until: 0.,
+            wheel_remainder: 0.,
             last_info: FrameInfo::default(),
             last_cs: None,
             stats_out,
@@ -1008,6 +1012,9 @@ impl Run {
         }
         let tc = Instant::now();
         // pop measurement: the repeated frame replays the last camera exactly, no exposure change
+        if self.ctl.body.creative && self.ctl.scroll != 0 {
+            self.creative_hint_until = self.t_last + 1.5;
+        }
         let next = if self.dt_zero { self.last_cs.clone().map(|c| (c, 0.0)) } else { self.ctl.next(wall_dt, &self.surface) };
         let Some((cs, sim_dt)) = next else { return false };
         self.camera_ms = tc.elapsed().as_secs_f64() * 1e3;
@@ -1039,7 +1046,7 @@ impl Run {
         self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
         let hud = self.engine.overlay_on.get();
-        self.engine.overlay_on.set(hud || self.flight_guide);
+        self.engine.overlay_on.set(hud || self.flight_guide || self.creative_hint());
         let frame = self.engine.render(gpu, &cs, sim_dt, &self.hud, target);
         self.engine.overlay_on.set(hud);
         let info = match frame {
@@ -1114,14 +1121,32 @@ impl Run {
         let _ = out.flush();
     }
 
+    fn creative_hint(&self) -> bool {
+        self.ctl.body.creative && self.t_last < self.creative_hint_until && !self.engine.overlay_on.get()
+    }
+
     fn build_hud(&mut self, cs: &CameraState) {
+        let hint = self.creative_hint();
         let h = &mut self.hud;
         h.clear();
-        if self.flight_guide {
+        if self.flight_guide || hint {
             let line = |grid: &mut TextGrid, key: &str, action: &str| {
                 grid.spans(&[(Tone::Yellow, &format!(" {key:<13}")), (Tone::White, &format!("{action:<24}"))]);
             };
+            if self.ctl.body.creative {
+                line(h, "CREATIVE", &format!("{}   I HELP", fmt_speed(self.ctl.creative_target())));
+                if self.flight_guide {
+                    for (key, action) in [
+                        ("WASD", "MOVE LEVEL"), ("SPACE", "RISE"), ("SHIFT", "DESCEND"),
+                        ("WHEEL OR +/-", "CHANGE SPEED"), ("CTRL", "DOUBLE SPEED"),
+                        ("M / 2X SPACE", "RESUME GRAVITY"), ("F", "LAND NOW"),
+                        ("X", "PLANE"), ("Z", "ABOVE CLOUDS"), ("I", "CLOSE GUIDE"),
+                    ] { line(h, key, action); }
+                }
+                return;
+            }
             line(h, "FLIGHT", "I  CLOSE GUIDE");
+            line(h, "M", "CREATIVE FLIGHT");
             if let Some(p) = self.ctl.body.plane {
                 line(h, &format!("{:.0} M/S", p.speed), &format!("SET {:.0}   {:.0} M AGL", p.target_speed(self.ctl.held.run), cs.d_raw_m));
             }
@@ -1181,6 +1206,10 @@ impl Run {
                     (None, Some(p)) => format!(
                         "PLANE {:.0} M/S SET {:.0}  A/D BANK  W/S CLIMB/DIVE  E/Q SPEED  SHIFT BOOST  I HELP  X HOVER  F LAND",
                         p.speed, p.target_speed(self.ctl.held.run)
+                    ),
+                    (None, None) if self.ctl.body.creative => format!(
+                        "CREATIVE {}  WASD MOVE  SPACE UP  SHIFT DOWN  CTRL X2  WHEEL SPEED  M GRAVITY  F LAND  I HELP",
+                        fmt_speed(self.ctl.creative_target())
                     ),
                     (None, None) => format!(
                         "FLY {} (SET {}{})  WASD  SPACE/E UP  C/Q DOWN  WHEEL SPEED  SHIFT X5  CTRL X0.2  B HEIGHT-SPEED  F WALK  {look}{esc}",
@@ -1366,6 +1395,10 @@ impl Run {
         for a in due {
             let go = match a {
                 script::Action::Key(k, d) => self.key(k, d),
+                script::Action::Wheel(n) => {
+                    self.ctl.scroll += n;
+                    true
+                }
                 script::Action::Button(r, d) => {
                     self.mouse_button(r, d);
                     true
@@ -1392,8 +1425,15 @@ impl Run {
             KeyCode::KeyE => h.up = down,
             KeyCode::KeyQ | KeyCode::KeyC => h.down = down,
             KeyCode::ShiftLeft | KeyCode::ShiftRight => h.run = down,
-            KeyCode::ControlLeft | KeyCode::ControlRight => h.slow = down,
-            KeyCode::Space if fly => h.jump = down,
+            KeyCode::ControlLeft | KeyCode::ControlRight => {
+                h.slow = down;
+                if self.ctl.body.creative { self.creative_hint_until = self.t_last + 1.5; }
+            }
+            KeyCode::Space if fly => {
+                let before = self.ctl.body.creative;
+                self.ctl.space(down, self.t_last);
+                if before != self.ctl.body.creative { self.creative_hint_until = self.t_last + 2.; }
+            }
             KeyCode::ArrowLeft => h.turn_left = down,
             KeyCode::ArrowRight => h.turn_right = down,
             KeyCode::ArrowUp => h.turn_up = down,
@@ -1413,6 +1453,11 @@ impl Run {
             }
             // A standpoint has no path to play back (Tab used to freeze the view there).
             KeyCode::Tab if self.args.stand.is_none() => self.ctl.toggle_mode(),
+            KeyCode::KeyM => {
+                self.ctl.toggle_creative();
+                self.creative_hint_until = self.t_last + 2.;
+                self.engine.taa_reset = true;
+            }
             KeyCode::KeyI => self.flight_guide = !self.flight_guide,
             KeyCode::KeyZ => {
                 if let Some(cs) = &self.ctl.last {
@@ -1431,6 +1476,7 @@ impl Run {
                 eprintln!("stw: weather {}", w.preset);
             }
             KeyCode::KeyV | KeyCode::KeyF if fly => {
+                self.ctl.clear_tap();
                 if self.ctl.walk.is_some() {
                     self.ctl.walk = None;
                 } else {
@@ -1530,7 +1576,7 @@ impl Windowed {
     }
 
     fn report_view(&self) {
-        let view = if self.run.ctl.body.plane.is_some() { "plane" } else if self.run.ctl.walk.is_some() { "walk" } else { "fly" };
+        let view = if self.run.ctl.body.creative { "creative" } else if self.run.ctl.body.plane.is_some() { "plane" } else if self.run.ctl.walk.is_some() { "walk" } else { "fly" };
         eprintln!("stw: view {view} {}", self.run.engine.overlay_on.get());
     }
 
@@ -1638,7 +1684,7 @@ impl ApplicationHandler for App {
                 s.surface.surface.configure(&s.gpu.device, &s.surface.config);
             }
             WindowEvent::KeyboardInput { event, .. } if !scripted => {
-                if event.repeat && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyI | KeyCode::KeyZ | KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyF | KeyCode::KeyV)) {
+                if event.repeat && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyM | KeyCode::Space | KeyCode::KeyI | KeyCode::KeyZ | KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyF | KeyCode::KeyV)) {
                     return;
                 }
                 if s.commands.is_some() && event.physical_key == PhysicalKey::Code(KeyCode::F9) {
@@ -1666,13 +1712,18 @@ impl ApplicationHandler for App {
                 s.run.captured = false;
                 s.run.look = false;
                 s.run.ctl.held = camera::Held::default();
+                s.run.ctl.clear_tap();
+                s.run.wheel_remainder = 0.;
                 s.sync_cursor();
             }
             WindowEvent::MouseWheel { delta, .. } if !scripted => {
-                let steps = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
-                    MouseScrollDelta::PixelDelta(p) => (p.y / 40.0).round() as i32,
+                // Preserve fractional wheel events from high-resolution mice and trackpads.
+                s.run.wheel_remainder += match delta {
+                    MouseScrollDelta::LineDelta(_, y) => f64::from(y),
+                    MouseScrollDelta::PixelDelta(p) => p.y / 40.0,
                 };
+                let steps = s.run.wheel_remainder.trunc() as i32;
+                s.run.wheel_remainder -= f64::from(steps);
                 s.run.ctl.scroll += steps;
             }
             WindowEvent::RedrawRequested => {
@@ -1685,6 +1736,7 @@ impl ApplicationHandler for App {
                         }
                         "record" => s.toggle_clip(),
                         "hud" => { s.run.key(KeyCode::KeyH, true); }
+                        "creative" => { s.run.key(KeyCode::KeyM, true); }
                         "guide" => { s.run.key(KeyCode::KeyI, true); }
                         "cloudtop" => { s.run.key(KeyCode::KeyZ, true); }
                         "plane" => { s.run.key(KeyCode::KeyX, true); }

@@ -105,9 +105,12 @@ class Launcher(Gtk.ApplicationWindow):
         self.hud = button("Show HUD", lambda: self.send("hud"))
         self.session = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.session.add(row(self.view, self.hud, self.clip))
-        self.guide = button("Flight guide  ·  I", lambda: self.send("guide"))
-        self.cloudtop = button("Above clouds  ·  Z", lambda: self.send("cloudtop"))
-        self.session.add(row(self.guide, self.cloudtop))
+        self.creative = button("Creative · M", lambda: self.send("creative"))
+        self.guide = button("Guide · I", lambda: self.send("guide"))
+        self.cloudtop = button("Clouds · Z", lambda: self.send("cloudtop"))
+        self.cloudtop.set_tooltip_text("Fly above the cloud deck")
+        self.creative.set_tooltip_text("Creative flight. Space rises, Shift descends, Ctrl doubles speed. Scroll to adjust.")
+        self.session.add(row(self.creative, self.guide, self.cloudtop))
         self.moment = choice(["Jump to...", "Sunrise", "Noon", "Golden hour", "Sunset", "Civil twilight", "Nautical twilight", "Night"])
         self.weather = choice(["Forecast", "Clear", "Broken clouds", "Snow", "Rain"])
         self.moment.get_accessible().set_name("Time of day")
@@ -154,7 +157,10 @@ class Launcher(Gtk.ApplicationWindow):
         for i, (key, action) in enumerate([
             ("Click / Esc", "Capture / release mouse"),
             ("I", "Flight guide"), ("Z", "Fly above clouds"),
-            ("Shift", "Hold to boost"),
+            ("M / 2× Space", "Creative / gravity"),
+            ("Space / Shift", "Creative rise / descend"),
+            ("Wheel / Ctrl", "Set speed / double speed"),
+            ("Shift", "Plane boost"),
             ("X", "Plane / hover"), ("F", "Walk / free camera"),
             ("A D", "Bank left / right"), ("W S", "Climb / dive"),
             ("E Q", "Increase / reduce speed"), ("Space", "Center flight view"),
@@ -195,6 +201,7 @@ class Launcher(Gtk.ApplicationWindow):
         self.status.set_name("alert" if self.error or self.recording else "status")
         self.start.set_name("stop" if self.live else "cancel" if self.proc else "launch")
         self.plane.set_sensitive(active or not self.proc)
+        self.creative.set_sensitive(active)
         self.guide.set_sensitive(active)
         self.cloudtop.set_sensitive(active)
         self.moment.set_sensitive(active)
@@ -298,6 +305,7 @@ class Launcher(Gtk.ApplicationWindow):
     def event(self, line):
         if line.startswith("stw: view "):
             _, _, mode, hud = line.split()
+            self.creative.set_label("Gravity · M" if mode == "creative" else "Creative · M")
             self.view.set_label("Free camera" if mode == "walk" else "Walk")
             self.plane.set_label("Hover" if mode == "plane" else "Fly plane")
             self.hud.set_label("Hide HUD" if hud == "true" else "Show HUD")

@@ -442,3 +442,9 @@
 - [flight-29.mp4](sky/flight-29.mp4) Live apps/stw. Sunrise cloud flight, 137 degrees southeast at 14:55 UTC. Shift boost over the Wasatch front. One dropped capture.
 - [flight-30.mp4](sky/flight-30.mp4) Live apps/stw. Walking beneath the revised cloud deck. No dropped captures.
 - [flight-31.mp4](sky/flight-31.mp4) Live apps/stw. Cloud sunrise shortcut, direct launch with boost and a right bank. One dropped capture.
+- [flight-32.mp4](sky/flight-32.mp4) Live apps/stw. Creative movement test. Double Space, climb, scroll, level flight and hover. Transient airborne tile artifacts on climb, under investigation.
+- [flight-33.mp4](sky/flight-33.mp4) Live apps/stw. Diagnostic. Synchronous page loading did not remove the floating patches. One dropped capture.
+- [flight-34.mp4](sky/flight-34.mp4) Live apps/stw. Creative climb with refreshed terrain pages. Clean at 1.7 s.
+- [flight-35.mp4](sky/flight-35.mp4) Live apps/stw. Creative flight. Double Space, fast climb, look down while flying level, Ctrl boost, strafe and descent. One dropped capture.
+- [Creative launcher](launcher/creative-03.jpg) GTK layout check with simulated running session.
+- [flight-36.mp4](sky/flight-36.mp4) Live apps/stw. Above the clouds. Plane to Creative, speed changes, Ctrl boost and hover. Two dropped captures.

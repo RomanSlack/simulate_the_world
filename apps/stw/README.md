@@ -559,3 +559,9 @@ The Wasatch launcher shows the window size and clip frame rate before launch. Li
 For the sunrise pass use `STW_FRONT_VIEW=cloudrise STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The preset starts facing southeast at about 6090 m ellipsoidal height. Z resets to the local cloud deck with a slightly steeper downward view. Flight 25 shows the guide and boost. Flight 29 uses Z at sunrise.
 
 Flight 26, 7 s accelerated cruise at 1920x1080, L40S with exclusive access, 2520 MHz warm, no desktop. Mean 42.73 fps, wall p99 31.03 ms, warm GPU p99 17.99 ms. Flight 27 averaged 62.28 fps with four-way far interleaving, rejected for visible lines in flight 28. The 10 ms gate remains open.
+
+### Creative flight (valley-view-0023, 2026-12-13)
+
+Press M from any live view, or double-tap Space within 300 ms while walking. WASD travels level at any pitch. Space climbs, Shift descends, releasing brakes to a hover. Wheel or +/- adjusts speed by 1.6x per step from 0.5 to 8192 m/s, starting at 10. Hold Ctrl to double it. I shows controls. M or double Space restores gravity, F lands immediately. X switches to plane controls.
+
+Flight 35 held 1692.2484 m ellipsoid height at samples 121 and 211 through a downward pitch and boost. Terrain clearance still takes priority on rising ground.

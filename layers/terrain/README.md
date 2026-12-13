@@ -284,3 +284,6 @@ fallback tiles retain the 0.50 m safety cap. Detailed stand-ins only apply
 the near clearance within 2 m. Compare 123 at 5.5 s with 140. The sampled
 640 by 360 S1 crack check (144, every 60 frames) reported zero uncovered
 pixels on both strict and standard counts.
+
+### 2026-12-13, rapid climb (ADR 0067 proposed)
+Cluster requests can name an older, coarser page after finer data arrives. On generation follow resident children to the vertex grid, stopping at the first gap. Flight 32 showed airborne tiles at 1.7 s. Synchronous loading in 33 did not fix it. The same view was clear in 34 and 35. Performance gate pending.

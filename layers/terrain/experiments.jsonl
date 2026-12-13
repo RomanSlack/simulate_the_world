@@ -131,3 +131,5 @@
 {"date":"2026-12-13","task":"terrain-0045","commit":"710e78d6","run":126,"hypothesis":"lower clearance for crouched eye","result":"steps cleared at 5.5 s, rectangle at skyline","verdict":"iterate"}
 {"date":"2026-12-13","task":"terrain-0045","commit":"6ecdadf3","run":"132,136","hypothesis":"restore distant clearance gradually","result":"rectangle still present on second walk","verdict":"iterate"}
 {"date":"2026-12-13","task":"terrain-0045","commit":"81ac03ed","run":"140,144","hypothesis":"limit fine tile cap to 2 m","result":"no steps or rectangle at 5.5 s. S1 every 60 frames at 640x360, max strict uncovered pixels 0","verdict":"review"}
+{"date":"2026-12-13","task":"valley-view-0023","commit":"d0a4713f","run":"32/33","hypothesis":"sync page loads prevent detached tiles on climb","result":"visible in both","verdict":"reject sync"}
+{"date":"2026-12-13","task":"valley-view-0023","commit":"d0a4713f+working","run":"34/35","hypothesis":"refresh page at cluster generation","result":"no airborne blocks at 1.7 s in either replay, 17 terrain tests passed","verdict":"review"}

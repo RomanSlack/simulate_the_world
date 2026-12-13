@@ -33,4 +33,4 @@ Checked idle and live layouts between 360 and 1280 px. No stacked card decoratio
 
 ### Live flight actions, 2026-12-13
 
-The second row pairs Flight guide and Above clouds with their I and Z shortcuts. The guide temporarily takes the place of the diagnostic HUD so a pilot can check speed and terrain clearance over the scene.
+The second row groups Creative (M), Guide (I) and Clouds (Z). Creative changes to Gravity while hovering. The guide temporarily takes the place of the diagnostic HUD so a pilot can check speed and terrain clearance over the scene.
