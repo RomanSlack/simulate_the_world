@@ -277,12 +277,14 @@ float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, f
     // Lift only inside the macro outline (density.rs): edge lifts pinched off spiky islands.
     if (bv > 0.0) bv *= cl_smoothstep(0.0, CL_CU_TOP_LIFT_IN, s0);
     float top = min(top0 + CL_CU_TOP_BILLOW * wv * max(bv, -0.4 * top0), thick);
-    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
-    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + 0.06 * max(billow_m, 0.0);
+    // Use the same filtered billows as the side wall. Entrained air
+    // lifts the margin between lobes. Limit erosion in shallow columns.
+    float lift = cl_smoothstep(-510.0, 650.0, -billow_coarse - 2.6 * (billow_m - billow_coarse));
+    float base = 0.5 * max(CL_CU_BASE_ROUND - s, 0.0) + min(460.0, 0.42 * top0) * lift;
     float m = min(top - hz, hz - base);
     float edge = cl_smoothstep(0.0, max(1.5 * fp, 8.0), m);
     if (edge <= 0.0) return 0.0;
-    return sig1 * pow(max(hz, 20.0) / 1000.0, 2.0 / 3.0) * edge;
+    return sig1 * pow(max(hz - base, 20.0) / 1000.0, 2.0 / 3.0) * edge;
 }
 
 // density.rs sheet_sigma (high layer).

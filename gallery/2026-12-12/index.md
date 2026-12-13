@@ -193,3 +193,4 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-17-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Earlier handover, cloud shadows, measured canopy.
 - olympus-24-west.mp4 | Live apps/stw, L40S. Measured treetops over a statistical forest background, June cumulus, rock meshes. 720p25 replay with two second lead. No timing claim.
 - olympus-24-approach.mp4 | Live L40S handover diagnostic descending from 410 to 15 m horizontal distance to the stand. Broader measured crowns, paired sprays, attenuated sun on trunks. Ground shadowing remains incomplete.
+- olympus-28-cloudbase.mp4 | Live apps/stw, L40S. Lifted cloud bases, projected sunlight, seven sun samples. 720p25 replay with two second lead. No timing claim.

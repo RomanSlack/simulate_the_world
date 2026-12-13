@@ -424,3 +424,9 @@ The engine wiring belongs to render-core-0010 (owner of `apps/stw`); clouds does
   - **Rejected / diagnostic.** `thick=1` at orbit is darker, not brighter (Nubis density probability is tiny at coarse density). The square at 300 km over Colorado and the blurry eastern Uintas are terrain outside the Dive data region (present with clouds off), not clouds-0014; the scorecard spot moved to the Dive target.
   - **Still wrong.** No organisation between 28 and 8 km (uniform 8 km blobs where MODIS has ridge-aligned cumulus): ADR 0041. Soft blob edges at 60 and 10 km. The 60 vs 10 km cross-scale term is unreliable (49 cells, parallax of clouds at 6 km projected at 4 km). The scorecard's red channel still sees the engine's haze; MODIS true colour is Rayleigh-corrected.
 
+
+### 2026-12-12, clouds-0025, Olympus west evaluation
+
+Fine cumulus bases lift between lobes using the existing filtered 3D billow field. Keep lift below 42% of the dome and measure water growth above the local base. Trial 28 also projects incident solar flux by the cosine of the zenith angle near the base. The height blend is a hypothesis. Review still required outside this weather regime.
+
+June 25 21 UTC snapshot, June 26 00:15 UTC sun, Valley View profile, STW_CLOUDS_SETTINGS=thick=1,sun=7,vbase=0.38,diffk=0.18. Run tools/cloud_edges.py on the oblique reference directory and six-shot directories. On the 854 px sky bands the longest nearly horizontal edge averaged 272.5 px before, 155.5 px after and 160 px in the preview. This is sensitive to brightness and the window boundary. Top strip luma SD 43.8 to 29.5 vs 14.5 target. West flight intermediate mountain MAE 29.458 to 29.548, slightly worse. No promotion.

@@ -159,7 +159,7 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
 /// Cumulus extinction at height `hz` above the layer base, for a column with coverage excess
 /// `e` and billow displacement `billow_m`, layer thickness `thick`, footprint `fp`, droplet
 /// radius `r_liq` (m). Distance from the edge s = e / CU_GRAD + billows (weaker near the base,
-/// so bases stay flat); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
+/// limiting lateral flare); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
 pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick: f64, fp: f64, r_liq: f64) -> f64 {
     // Inward billow pushes reach at most half the coverage depth plus 60 m (clouds-0012): the
     // ridged octaves can sum to -1 to -2 km where several troughs coincide, which bored
@@ -179,15 +179,16 @@ pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick
     // spiky islands beside the big clouds (gallery 1194).
     let bv = if bv > 0.0 { bv * smoothstep(0.0, CU_TOP_LIFT_IN_M, s0) } else { bv };
     let top = (top0 + CU_TOP_BILLOW * wv * bv.max(-0.4 * top0)).min(thick);
-    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
-    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 0.06 * billow_m.max(0.0);
+    // As in clouds_common.slang, only lift inside the weather layer.
+    let lift = smoothstep(-510.0, 650.0, -billow_coarse_m - 2.6 * (billow_m - billow_coarse_m));
+    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 460.0_f64.min(0.42 * top0) * lift;
     let m = (top - hz).min(hz - base);
     let edge = smoothstep(0.0, (1.5 * fp).max(8.0), m);
     if edge <= 0.0 {
         return 0.0;
     }
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
-    sig1 * (hz.max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
+    sig1 * ((hz - base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
 }
 
 /// Nominal geometric thickness of a high-layer sheet (m), over which its column optical depth
@@ -343,4 +344,19 @@ pub fn column_cover(
         c.noise_offset,
         footprint_m,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cumulus_sigma;
+
+    #[test]
+    fn valleys_between_billow_lobes_lift_the_cloud_base() {
+        let sigma = |billow, height| cumulus_sigma(0.55, billow, billow, height, 2000.0, 2.0, 1e-5);
+        assert_eq!(sigma(350.0, -1.0), 0.0);
+        assert!(sigma(350.0, 70.0) > 0.0);
+        assert_eq!(sigma(-350.0, 70.0), 0.0);
+        assert!(sigma(-350.0, 440.0) > 0.0);
+        assert_eq!(sigma(350.0, 2001.0), 0.0);
+    }
 }
