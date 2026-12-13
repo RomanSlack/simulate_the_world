@@ -223,6 +223,7 @@ struct Range {
 struct Draw {
     bark: bool,
     range: Range,
+    caster: Range,
     instances: std::ops::Range<u32>,
 }
 
@@ -609,9 +610,12 @@ impl TreesBroadleaf {
             st.drawn[lod] += list.len();
             all.extend_from_slice(list);
             let r = st.ranges[arch][lod];
-            st.draws.push(Draw { bark: true, range: r[0], instances: inst.clone() });
+            // The sun map covers a fixed 25 cm per texel. A camera zoom must
+            // not swap out all the branches and holes casting each shadow.
+            let caster = st.ranges[arch][1];
+            st.draws.push(Draw { bark: true, range: r[0], caster: caster[0], instances: inst.clone() });
             if !(f.leaf_off && (arch as u32) < st.ext_base) {
-                st.draws.push(Draw { bark: false, range: r[1], instances: inst });
+                st.draws.push(Draw { bark: false, range: r[1], caster: caster[1], instances: inst });
             }
         }
         for index in 0..st.canopy.len() {
@@ -629,7 +633,7 @@ impl TreesBroadleaf {
             // words can carry the patch vertical for the canopy shader.
             let up = patch.center.normalize().as_vec3();
             all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [up.x, up.y], seed: up.z.to_bits(), arch: u32::MAX });
-            st.draws.push(Draw { bark: false, range, instances: start..start+1 });
+            st.draws.push(Draw { bark: false, range, caster: range, instances: start..start+1 });
         }
         // Bark first (opaque, early depth), then the alpha-tested leaves.
         st.draws.sort_by_key(|d| !d.bark);
@@ -718,7 +722,8 @@ impl Pass for TreePass {
         e.set_index_buffer(sh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let mut cur: Option<bool> = None;
         for d in &st.draws {
-            if d.range.count == 0 {
+            let r = if self.shadow { d.caster } else { d.range };
+            if r.count == 0 {
                 continue;
             }
             if cur != Some(d.bark) {
@@ -731,7 +736,7 @@ impl Pass for TreePass {
                 }
                 cur = Some(d.bark);
             }
-            e.draw_indexed(d.range.first..d.range.first + d.range.count, d.range.base_vertex, d.instances.clone());
+            e.draw_indexed(r.first..r.first + r.count, r.base_vertex, d.instances.clone());
         }
     }
 }
