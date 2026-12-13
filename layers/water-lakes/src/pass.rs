@@ -222,7 +222,7 @@ type PendingField = ((u32, u32, i64), std::sync::mpsc::Receiver<BuiltField>);
 /// The handle the app keeps (per-frame inputs).
 pub struct Lakes {
     shared: Rc<Shared>,
-    pub region: Region,
+    pub region: Arc<Region>,
     cov_mips: u32,
     fetch_med: Vec<[f32; crate::FETCH_DIRS]>,
     /// (month, tenth of an hour) the body table was last written for.
@@ -811,7 +811,7 @@ impl Lakes {
         }
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(LakesPass { shared: shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
-        Ok(Lakes { shared, region, cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
+        Ok(Lakes { shared, region: Arc::new(region), cov_mips, fetch_med, rows_key: std::cell::Cell::new((0, -1)), body_pts, field: std::cell::RefCell::new(None), pending: std::cell::RefCell::new(None), frames: std::cell::Cell::new(0), body_half, fetch_pending: std::cell::RefCell::new(None), terms_dump: std::cell::RefCell::new(terms_cfg) })
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).

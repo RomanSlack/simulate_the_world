@@ -1003,6 +1003,9 @@ impl Engine {
         }
         // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
         let rivers = if d.rivers { open_rivers(gpu, &mut graph) } else { None };
+        if let (Some(g), Some(l)) = (&grass, &lakes) {
+            g.set_lakes(l.region.clone());
+        }
         // grass-0003 (ADR 0033 point 2, draft for the grass owner): no grass roots in the
         // wetted channel, only with --rivers
         if let (Some(g), Some(r)) = (&grass, &rivers) {

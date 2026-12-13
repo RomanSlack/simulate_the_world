@@ -42,6 +42,7 @@ use stw_procgen_core::noise::LatticePoint;
 use stw_procgen_core::seed::LayerSeed;
 use stw_render_core::{ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets, ResourceId};
 use stw_terrain::Terrain;
+use stw_water_lakes::Region;
 use stw_water_rivers::Rivers;
 
 pub use species::{NUM_PROFILES, PROFILES, SPECIES};
@@ -189,6 +190,7 @@ struct Shared {
     /// Wetted-channel mask on the height grid (R8Unorm, 1 = water); zero without rivers.
     wet: wgpu::Texture,
     rivers: Option<Arc<Rivers>>,
+    lakes: Option<Arc<Region>>,
     norm: wgpu::Texture,
     /// (face, first texel i, first texel j) of the normal window, level NORM_LEVEL texels.
     norm_at: Option<(u8, i64, i64)>,
@@ -372,6 +374,7 @@ impl Grass {
             eco_far: tex(gpu, "grass.eco_far", ECO, wgpu::TextureFormat::Rgba8Unorm),
             wet: tex(gpu, "grass.wet", GRID, wgpu::TextureFormat::R8Unorm),
             rivers: None,
+            lakes: None,
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
@@ -417,6 +420,11 @@ impl Grass {
         self.shared.borrow_mut().deterministic = on;
     }
 
+    /// Share the active lake map for root exclusion on subsequent anchor builds.
+    pub fn set_lakes(&self, lakes: Arc<Region>) {
+        self.shared.borrow_mut().lakes = Some(lakes);
+    }
+
     /// Rivers (grass-0003, ADR 0033 point 2, behind the app's `--rivers`): clumps whose root
     /// is in a wetted channel are not placed. Takes effect at the next anchor build.
     pub fn set_rivers(&self, rivers: Option<Arc<Rivers>>) {
@@ -453,7 +461,7 @@ impl Grass {
         let want_norm = (k.face, nci, ncj);
         if s.anchor.is_none() {
             // first frame: synchronous
-            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, want);
+            let d = build_anchor(&s.terrain, &s.field, &s.comm_profile, &s.rivers, s.lakes.as_deref(), want);
             s.apply_anchor(gpu, d);
             let px = build_norm(&s.terrain, want_norm);
             s.apply_norm(gpu, want_norm, &px);
@@ -473,9 +481,10 @@ impl Grass {
         let cur = s.anchor.as_ref().map(|a| (a.face, a.i0, a.j0));
         if cur != Some(want) && s.pending_anchor.is_none() {
             let (tx, rx) = mpsc::channel();
+            let lakes = s.lakes.clone();
             let (t, fd, cp, rv) = (s.terrain.clone(), s.field.clone(), s.comm_profile.clone(), s.rivers.clone());
             s.worker.send(Box::new(move || {
-                let _ = tx.send(build_anchor(&t, &fd, &cp, &rv, want));
+                let _ = tx.send(build_anchor(&t, &fd, &cp, &rv, lakes.as_deref(), want));
             }));
             s.pending_anchor = Some((want, frame, rx));
         }
@@ -572,7 +581,7 @@ fn ready<T>(det: bool, frame: u64, started: u64, rx: &mpsc::Receiver<T>) -> Opti
 }
 
 /// The height grid and the two ecology windows of an anchor (pure; runs on a worker).
-fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], rivers: &Option<Arc<Rivers>>, (face, i0, j0): (u8, u64, u64)) -> AnchorData {
+fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize, u8)>], rivers: &Option<Arc<Rivers>>, lakes: Option<&Region>, (face, i0, j0): (u8, u64, u64)) -> AnchorData {
     // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
@@ -608,7 +617,24 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             })
             .collect()
     });
-    let wet = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0);
+    let mut wet = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0);
+    if let Some(region) = lakes {
+        // The body raster is padded. Test root height against the same water
+        // level as the renderer so dry banks in padded texels stay vegetated.
+        wet.par_iter_mut().enumerate().for_each(|(k, mask)| {
+            let i = (i0 as i64 + grid0 + (k as u32 % GRID * GRID_UNITS) as i64) as u64;
+            let j = (j0 as i64 + grid0 + (k as u32 / GRID * GRID_UNITS) as i64) as u64;
+            let n = stw_planet_shape::finest_to_normal(face, i, j);
+            let (lat, lon) = stw_planet_shape::geodetic_from_normal(n);
+            let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
+            if let Some((x, y)) = region.texel(lat, lon)
+                && let Some(body) = region.body(region.body[y * region.cols + x])
+                && h_ref + (heights[k] as f64) < body.surface_h(lat, lon, region.month)
+            {
+                *mask = 255;
+            }
+        });
+    }
     AnchorData { face, i0, j0, h_ref, heights, eco, wet }
 }
 
