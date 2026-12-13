@@ -138,8 +138,9 @@ float ww_albedo_weight(float mean_a)
 
 // x: aeration (foam cover, 0 to 1); y: weight w for the foam albedo 0.5 x (0.5 + 0.5 w), the
 // pixel's own aeration where resolved and ww_albedo_weight of the mean where prefiltered.
-float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset)
+float2 river_aeration(RiverSample s, float speed, float t, float foot, float onset, float2 drift, out float2 froth)
 {
+    froth = 0.0;
     if (s.bed == 5u)
         return float2(0.0, 0.0);
     float e_diss = G * s.slope * speed;
@@ -178,21 +179,30 @@ float2 river_aeration(RiverSample s, float speed, float t, float foot, float ons
     float p_tail = saturate(I * WW_TAIL * exp(-x / Lt) * lat);
     float p = 1.0 - (1.0 - p_core) * (1.0 - p_tail);
     // Whitewater is a mix of foam and clear water at every scale, so the surface is drawn as
-    // soft foam over a three-octave streak noise (3.6 x 0.6, 1.2 x 0.2 and 0.4 x 0.07 m, along
+    // soft foam over a three-octave streak noise (0.94 x 0.45, 0.27 x 0.14 and 0.08 x 0.045 m, along
     // x across), each octave faded below 2 px and the sum normalised; the transfer keeps the
     // mean at p (ww_soft_th), and past the coarse octave's footprint the result is p itself.
     // Advected along the chain with the reach's section velocity: shear-free, no flow-map
     // reset; the texture has a seam where the velocity changes between reaches.
-    float k_C = saturate((0.6 / max(foot, 1e-3) - 2.0) * 0.5);
-    float k_c = saturate((0.2 / max(foot, 1e-3) - 2.0) * 0.5);
-    float k_f = saturate((0.07 / max(foot, 1e-3) - 2.0) * 0.5);
+    float k_C = saturate((0.45 / max(foot, 1e-3) - 2.0) * 0.5);
+    float k_c = saturate((0.14 / max(foot, 1e-3) - 2.0) * 0.5);
+    float k_f = saturate((0.045 / max(foot, 1e-3) - 2.0) * 0.5);
     float2 streak = float2(p, ww_albedo_weight(p));
     if (k_C > 0.0)
     {
         float2 sc = float2(s.chain_s - s.u_mean * t, s.across_m);
-        float n_C = gnoise(sc / float2(3.6, 0.6), 61u).x;
-        float n_c = k_c > 0.0 ? k_c * gnoise(sc / float2(1.2, 0.2), 63u).x : 0.0;
-        float n_f = k_f > 0.0 ? k_f * gnoise(sc / float2(0.4, 0.07), 65u).x : 0.0;
+        // Foam is stretched by the current and folded by local eddies.
+        // Deflect fine structure more at the edge of the large packets.
+        sc += drift;
+        float3 coarse = gnoise(sc / float2(0.94, 0.45), 61u);
+        sc += 0.063 * float2(-coarse.z, coarse.y);
+        float3 mid = k_c > 0.0 ? k_c * gnoise(sc / float2(0.27, 0.14), 63u) : 0.0;
+        sc += 0.018 * float2(-mid.z, mid.y);
+        float3 fine = k_f > 0.0 ? k_f * gnoise(sc / float2(0.08, 0.045), 65u) : 0.0;
+        float n_C = coarse.x;
+        float n_c = mid.x;
+        float n_f = fine.x;
+        froth = k_C * (0.16 * coarse.yz + 0.20 * mid.yz + 0.23 * fine.yz);
         // Soft, translucent foam: aer = 1 - exp(-(v - th) / WW_EDGE) past a threshold th that
         // keeps the mean at p (tables below). Dense cores: patches with holes on the full
         // three-octave sum. Thin foam in the tails: lace lines on the middle octave, broken by
@@ -345,6 +355,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float2 fdir = speed > 1e-4 ? vel / speed : float2(cos(s.azimuth), sin(s.azimuth));
     float2 fcross = float2(-fdir.y, fdir.x);
     float t = pf.misc.y;
+    float agitation = smoothstep(0.02, 0.9, G * s.slope * speed);
 
     // Slope budget: total from river_at (placeholder until fitted), resolved parts subtracted.
     float sv_total = s.s_up + s.s_cross;
@@ -364,24 +375,33 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float keep = saturate((lam / max(foot, 1e-3) - 2.0) * 0.5);
         float amp = sqrt(2.0 * max(s.s_up - RIVER_SHORT_WAVE_MSS, 0.0)); // cos amplitude of the rms slope
         float3 mod = gnoise(sn / 4.0, 7u); // crest bending and patchiness, bed-fixed
-        float ph = TAU * s.wave_cyc + 2.0 * mod.x;
+        float ph = TAU * s.wave_cyc + 4.0 * mod.x + 1.7 * gnoise(sn / 0.81, 29u).x;
         float env = saturate(0.6 + mod.x);
         slope += keep * amp * env * cos(ph) * fdir;
         resolved += keep * 0.5 * amp * amp * env * env;
     }
     // 2. Short waves and boils advected with the flow, two octaves (0.6 m and 0.18 m) sharing
     // the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.7 / 0.3.
+    float2 eddy = 0.0;
     float lam_t = 0.6;
     [ForceUnroll]
     for (uint o = 0; o < 2; o++)
     {
         float keep = saturate((lam_t / max(foot, 1e-3) - 2.0) * 0.5);
         float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.7 : 0.3)) * saturate(speed / 0.5);
-        slope += keep * amp * flow_slopes(q, vel, lam_t, t, 11u + 2u * o);
+        // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
+        float2 wave = keep > 0.0 ? keep * flow_slopes(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
+        eddy += (o == 0u ? 0.073 : 0.019) * wave;
+        slope += amp * wave * (1.0 + 1.25 * agitation);
         resolved += keep * 0.25 * amp * amp;
         lam_t *= 0.3;
     }
-    float sv = max(sv_total - resolved, 1e-3);
+    float2 drift = float2(dot(eddy, fcross), -dot(eddy, fdir));
+    float2 froth;
+    float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w, drift, froth);
+    float aer = ww.x;
+    slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
+    float sv = max(sv_total - resolved, 1e-3) + 0.004 * agitation;
     float3 s2 = float3(0.5 * sv, 0.5 * sv, 0.0);
 
     // Normal from the resolved slopes (plane axes -> local east/north).
@@ -409,18 +429,25 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
     float depth = max(s.depth_m, 0.01);
     float3 path = depth * (1.0 / max(cs_w, 0.05) + 1.0 / max(cv_w, 0.05));
-    float3 tr = exp(-pf.k.rgb * path);
+    // Approximate dye-free water types by bed regime. Values interpolate the
+    // three measured turbidity scenarios in creek-surface-optics.md.
+    float clear = (1.0 - smoothstep(1.0, 4.0, 2.0 * s.half_width)) * float(s.bed == 1u || s.bed == 2u);
+    float silt = max(s.bed == 5u ? 1.0 : 0.0, smoothstep(10.0, 19.0, 2.0 * s.half_width));
+    float3 k = lerp(lerp(pf.k.rgb, float3(.409,.165,.331), clear), float3(1.218,1.131,1.914), silt);
+    float3 rrs = lerp(lerp(pf.rrs.rgb, float3(.00157,.00475,.00209), clear), float3(.0211,.0253,.0102), silt);
+    float3 tr = exp(-k * path);
     float3 e_d = e_sun * cl + e_sky;
-    float3 up_deep = pf.rrs.rgb * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr
+    float3 up_deep = rrs * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr
 
     // Whitewater as a prefiltered aeration field (water-rivers-0010; see river_aeration).
-    float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w);
-    float aer = ww.x;
+    float2 foam_sl = froth.x * fdir + froth.y * fcross;
+    float3 foam_n = normalize(m - foam_sl.x * river_frame.east.xyz - foam_sl.y * river_frame.north.xyz);
+    float3 foam_light = e_sun * saturate(dot(lw, foam_n)) + e_sky * (0.6 + 0.4 * dot(n, foam_n));
     // Dense whitewater albedo 0.5 (fresh multi-layer foam 0.4 to 0.55: Dierssen 2019; red a
     // little lower, UNVERIFIED); partial aeration is a lerp toward it, so water and bed show through.
     // Thin foam (soft edges, lace) is darker than a dense mat: thin foam about 0.18 (Dierssen
     // 2019), so the albedo rises from 0.25 at trace cover to 0.5 at full (linear: UNVERIFIED).
-    float3 foam_rad = float3(0.47, 0.5, 0.5) * (0.5 + 0.5 * ww.y) / 3.14159265 * e_d;
+    float3 foam_rad = float3(0.47, 0.5, 0.5) * (0.5 + 0.5 * ww.y) / 3.14159265 * foam_light;
 
     float3 water = glint * e_sun + f * l_sky + (1.0 - f) * up_deep;
     // Bed radiance is already in color.hdr (dry terrain shading): attenuated by the surface
