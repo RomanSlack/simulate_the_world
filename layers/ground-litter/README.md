@@ -112,3 +112,65 @@ not certify the Dive or the reference desktop. App library tests passed
 26/26. Grass has no library tests. The 360, 390, 430, 768 and 1024 px
 stills are much darker with only 32 warmup frames than the 1280 px
 100-frame view. Use equal warmup for future comparisons.
+
+## Persistent stand support, 09 to 11
+
+Use STW_FLOOR_DENSITY=1 with STW_FOREST_FLOOR=1, --trees and --forest.
+Observe [ADR 0026](../../docs/decisions/0026-extra-trees-in-the-broadleaf-pass.md)'s applied crown cells in the
+public HandoverSlot before Stand consumes them. No second inventory is
+parsed. Cells stay in an absolute 3D ECEF grid. The 09 experiment used
+8 m spacing with a 48 m support radius. The 10 and 11 candidate uses
+16 m spacing and a 96 m radius. Weight deposition is integer and
+order-independent. Each consumer gets the same 4,112 byte field through
+its frame uniform. The nearest 16 roots still block intersections and
+darken collar contact. They no longer determine overall habitat cover.
+When the handover is absent, the existing root-local study still runs.
+
+The wide-view crop x [426,893), y [207,350) contains the pale slope
+behind the first trunks. Pixels over 200 in 8-bit luma fell from 30.0%
+in 09 to 23.6% in 10. Over 230 fell from 2.0% to 0.2%. The slope remains
+brighter than nearby shade. These measurements track clipped-looking
+ground, they do not establish the true albedo of the real slope.
+
+**Rotation**. In duff-10-turn.mp4, the right mouse button is held while
+yaw sweeps at 36 degrees/s for three seconds, pauses and reverses.
+Render resolution 1280 by 720, recorded at the recorder default 960 by
+540, 30 fps. A local evaluation used contrast-normalized Shi-Tomasi
+corners and Lucas-Kanade flow followed by a 1.5 px RANSAC homography.
+Ground here means lower-half features. At 1.9 versus 5.9 seconds 98.7%
+of 477 tracks agreed with the rotation, median residual 0.16 px. At
+2.8 versus 5.0 seconds 99.3% of 421 agreed, median residual 0.14 px.
+The cold 0.63 versus 8.33 pair had 84.0% support and 0.51 px median,
+with a 2.39 exposure ratio estimated from the aligned foreground.
+No obvious ground jumps on the reviewed frames. The test does not rule
+out momentary flicker or small contact shifts. Exact grid tests cover
+moving the window by one cell and reversing deposition order. App
+library tests 28/28 passed, grass has no library tests.
+
+### 11 walk, code 38c21a09
+
+Exclusive pod L40S. Same route and flags as 08. The field is on with
+both study switches, off with STW_FOREST_FLOOR=0. No desktop. The
+recording is a separate shared-lock run. The first column of timings
+includes startup stalls, excluding only frame zero. Clocks were sampled
+every 100 ms. Warm values exclude the first 60 frames. Steady-state P0 was 2,520 MHz.
+
+| Case | Frames | FPS | Wall p99 ms | Frames over 33.33 ms | FPS after 60 frames | Warm GPU p99 ms | Warm wall p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Off | 669 | 92.9 | 20.997 | 3 | 99.0 | 6.471 | 12.002 |
+| On | 573 | 79.6 | 22.998 | 2 | 84.6 | 8.036 | 13.992 |
+
+Median warm grass.draw rose from 0.001 to 0.826 ms, place 0.172 to
+0.176 ms and resolve 0.188 to 0.311 ms. The separate terrain_micro.detail
+also rose from 1.614 to 2.173 ms. Profile how much of that pass can be
+culled under dense vegetation. The new detail meets the 30 fps p99
+target on this particular route and pod. The 10 ms reference desktop
+Dive gate has not been measured. Early cold stalls in 08 still warrant
+investigation. A single run per arm does not establish a robust speedup.
+
+Reviewed native 360, 390, 430, 768 and 1024 px output in 11 alongside
+1280 px in 10, all after 100 warmup frames. The earlier exposure mismatch
+cleared. Fine bark and leaf patches soften at phone widths, where faceted
+edges and the broad green leaf shapes remain evident. The live 11 walk
+recorded at 960 by 540 without dropped captures. Bright open ground and
+the similarity of adjacent tufts still stand out in direct sun.
