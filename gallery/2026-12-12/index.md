@@ -527,3 +527,7 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-bark-22-upper.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
 - blanche/blanche-bark-22-400.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
 - blanche/blanche-bark-22-cotton.jpg | Live apps/stw, Occlusion and damp bark in the bottom 12 cm, broken along furrows.
+- blanche/blanche-bark-23.mp4 | Live Lake Blanche, 1080p50, measured canopy, Shared stem contacts and tapered wood entering the bank, reduced dampness after 22.
+- blanche/blanche-106-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Canopy approach from 360 m to the near stand, shared contact and shadow changes.
+- blanche/blanche-bark-24.mp4 | Live Lake Blanche, 1080p50, measured canopy, Testing reduced contact contrast in shade.
+- blanche/blanche-110-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, View-aware contact selection across the approach, 64 m reach.
