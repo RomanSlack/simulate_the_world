@@ -625,7 +625,10 @@ impl TreesBroadleaf {
                 break;
             }
             let range = patch.range;
-            all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [1.0, 0.0], seed: 0, arch: u32::MAX });
+            // Patch vertices are ECEF offsets, so the three yaw and seed
+            // words can carry the patch vertical for the canopy shader.
+            let up = patch.center.normalize().as_vec3();
+            all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [up.x, up.y], seed: up.z.to_bits(), arch: u32::MAX });
             st.draws.push(Draw { bark: false, range, instances: start..start+1 });
         }
         // Bark first (opaque, early depth), then the alpha-tested leaves.

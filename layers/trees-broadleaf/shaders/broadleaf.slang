@@ -67,7 +67,7 @@ float3 yaw(float3 v, float2 r)
 VOut tree_vs(VIn i)
 {
     VOut o;
-    float2 rot = i.irot;
+    float2 rot = i.iarch == 0xffffffffu ? float2(1.0, 0.0) : i.irot;
     float3 local = i.pos;
     float spread = length(rot);
     if (spread > 1.001)
@@ -97,7 +97,10 @@ VOut tree_vs(VIn i)
     o.meta = i.meta;
     o.seed = i.iseed;
     o.arch = i.iarch;
-    o.rot = float3(rot, 1.0 / max(1.0, spread));
+    // Canopy patches do not rotate. Their instance passes the local
+    // vertical instead, so branch gaps do not move when the ENU anchor shifts.
+    o.rot = i.iarch == 0xffffffffu ? float3(i.irot, asfloat(i.iseed))
+                                   : float3(rot, 1.0 / max(1.0, spread));
     return o;
 }
 
@@ -339,8 +342,16 @@ FsOut canopy_fs(VOut i)
     float fleck = h01(q.x * 73856093u ^ q.y * 19349663u ^ q.z * 83492791u);
     float coverage = smoothstep(1.35, 3.2, i.uv.x) * smoothstep(190.0, 360.0, d);
     coverage *= 1.0 - smoothstep(2350.0, 3200.0, d);
+    // Look through gaps between drooping boughs on the exposed faces.
+    // Keep the field in patch coordinates and filter below the pixel.
+    float rim = saturate(dot(i.n.xy, i.n.xy) + 0.24);
+    float crown = 1.0 - smoothstep(0.5, 1.4, fp);
+    float3 layer = local * 0.94 + dot(local, i.rot) * 2.3 * i.rot;
+    uint3 branch = uint3(int3(floor(layer)));
+    float twig = h01(branch.x * 73856093u ^ branch.y * 19349663u ^ branch.z * 83492791u);
+    coverage *= 1.0 - crown * rim * (0.10 + 0.32 * twig);
     if (fleck >= coverage) discard;
-    float detail = (fleck - 0.5) * (1.0 - smoothstep(0.2, 1.0, fp));
+    float detail = (twig - 0.5) * (1.0 - smoothstep(0.2, 1.0, fp));
     float openness = saturate(i.n.z);
     // Stagger the clusters vertically. Carry leaf-level roughness only
     // while it is resolved, with density and sky access varying more slowly.
@@ -363,15 +374,15 @@ FsOut canopy_fs(VOut i)
         }
     }
     float roughness = 0.65 + 0.18 * detail;
-    float3 n = normalize(float3(i.n.xy * 0.84 + float2(detail,-detail) * roughness + tilt*1.6, 1.0));
+    float3 n = normalize(float3(i.n.xy * 0.69 + float2(detail,-detail) * roughness * 1.8 + tilt*2.4, 1.0));
     float light = saturate(dot(n, fr.sun.xyz));
     float3 rho = lerp(float3(0.056,0.073,0.032), float3(0.031,0.046,0.018),
                       smoothstep(3.0, 13.0, i.uv.x));
-    rho *= (0.7 + 0.48 * openness + 0.46 * detail + 0.65 * tufts);
+    rho *= (0.61 + 0.44 * openness + 0.54 * detail + 0.67 * tufts);
     // The lower tiers are nested under other sprays. Attenuate both
     // the direct path and the visible sky using measured sky access.
     float access = saturate(openness + 0.38 * tufts + 0.18 * detail);
-    float sun_path = exp(-1.3 * (1.0 - access) / max(fr.sun.z, .25));
+    float sun_path = exp(-1.58 * (1.0 - access) / max(fr.sun.z, .25));
     return pack(rho * fr.sun_w.rgb * light * i.uv.y * sun_path,
                 rho * fr.sky_w.rgb * (0.16 + 0.84 * access));
 }
