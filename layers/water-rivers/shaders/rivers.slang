@@ -32,12 +32,13 @@ struct RiverPassFrame
     float4 rrs;             // rgb: deep band Rrs (1/sr); w: n_water
     float4 k;               // rgb: band a + bb (1/m); w: whitewater onset, dissipation g S U (W/kg)
     float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature + camera height (m)
-    float4 cam_h;           // x: camera ellipsoidal height (m); yzw: 0
+    float4 cam_h;           // x: camera ellipsoidal height (m); y: stone mask present
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
+[[vk::binding(3, 0)]] Texture2D<float4> stone_material;
 
 static const float G = 9.80665;
 static const float TAU = 6.28318530718;
@@ -313,7 +314,17 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off - hor2 / (2.0 * pf.up_c.w);
     float tol = 0.3 + 1.0 * foot;
-    s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, h_px - s.surface_h);
+    bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
+    float clearance = s.surface_h - h_px;
+    if (stone)
+    {
+        // Unlike the DEM, explicit boulders are visible above this waterline.
+        float edge = max(0.005, 0.5 * foot);
+        s.coverage *= smoothstep(-edge, edge, clearance);
+        s.depth_m = min(s.depth_m, max(clearance, 0.0));
+    }
+    else
+        s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, -clearance);
     if (s.coverage <= 0.002)
         discard;
     if (pf.misc.z > 0.5 && pf.misc.z < 1.5)
