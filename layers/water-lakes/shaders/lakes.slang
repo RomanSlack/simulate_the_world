@@ -41,6 +41,8 @@ struct LakeFrame
     float4 wave_tile;       // xyz: cascade tile lengths (m)
     float4 wave_var0;       // slope variance (up, cross) of cascades 0 and 1
     float4 wave_var1;       // xy: of cascade 2; z: per-term dump width in px (0: off); w: dump frame tag
+    float4x4 ridge_proj;
+    float4 ridge; // pre-exposure, confidence
 };
 
 struct LakeGpu
@@ -66,6 +68,7 @@ struct LakeGpu
 [[vk::binding(10, 0)]] Texture2D<float> fetch_ratio;      // per-pixel fetch: slope variance factor over the body's, x 1/2 (half resolution)
 
 [[vk::binding(13, 0)]] Texture2D<float4> lake_scene;
+[[vk::binding(14, 0)]] Texture2D<float4> lake_ridge;
 
 // Iterate the reflected ray against the dry scene. For distant relief the
 // projected direction is already close. Correct parallax using depth and
@@ -75,6 +78,13 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
     float4 start = mul(lf.view_proj, float4(pos, 1.0));
     float4 step = mul(lf.view_proj, float4(ray, 0.0));
     if (step.w <= .01 || dot(ray, up) <= 0.0) return sky;
+    float4 prior = mul(lf.ridge_proj, float4(ray, 0.0));
+    float2 prev = prior.xy / max(prior.w, .001) * float2(.5, -.5) + .5;
+    float2 border = min(prev, 1.0 - prev);
+    float valid = smoothstep(-.075, .0, min(border.x, border.y)) * lf.ridge.y;
+    float3 fallback = sky;
+    if (valid > 0.0 && prior.w > .01)
+        fallback = lerp(sky, lake_ridge.SampleLevel(lin, saturate(prev), 0).rgb / max(lf.ridge.x, 1e-8), valid);
     float t = 4000.0;
     float2 uv = 0.0;
     float error = 0.0;
@@ -84,7 +94,7 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
         uv = clip.xy / clip.w * float2(.5, -.5) + .5;
         // Keep visible edge samples. Beyond the frame, let the nearest
         // valid radiance taper to the atmosphere over a small guard band.
-        if (any(uv <= -.035) || any(uv >= 1.035)) return sky;
+        if (any(uv <= -.035) || any(uv >= 1.035)) return fallback;
         float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
         if (z <= 0.0) return sky;
         float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
@@ -96,7 +106,7 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
     float2 edge = min(uv, 1.0 - uv);
     float weight = smoothstep(-.035, .0, min(edge.x, edge.y)) * (1.0 - smoothstep(.15, .8, error));
     float3 reflected = lake_scene.SampleLevel(lin, saturate(uv), 0).rgb / max(1e-8, lf.anchor_e.w);
-    return lerp(sky, reflected, weight);
+    return lerp(fallback, reflected, weight);
 }
 
 static const float DEG = 0.0174532925199433;

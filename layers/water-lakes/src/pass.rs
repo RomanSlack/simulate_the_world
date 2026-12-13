@@ -61,6 +61,9 @@ struct LakeFrame {
     /// c1 cross), (c2 up, c2 cross, 0, 0).
     wave_var0: [f32; 4],
     wave_var1: [f32; 4],
+    ridge_proj: [[f32; 4]; 4],
+    ridge: [f32; 4],
+
 }
 
 #[repr(C)]
@@ -166,7 +169,20 @@ const VIS_RULE: [[f32; 4]; 66] = [
     [0.045641, 0.453265, 0.454917, 0.046177],
 ];
 
+#[derive(Clone, Copy)]
+struct Ridge {
+    camera: DVec3,
+    forward: DVec3,
+    sun: DVec3,
+    proj: DMat4,
+    exposure: f64,
+    time: f64,
+}
+
 struct Shared {
+    ridge: Option<wgpu::Texture>,
+    capture: std::cell::Cell<bool>,
+    last: std::cell::Cell<Option<Ridge>>,
     scene: bool,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -188,7 +204,7 @@ struct Shared {
 
 const SCENE: ResourceId = ResourceId::Transient("water_lakes.before_surface");
 
-struct LakeScene;
+struct LakeScene(Rc<Shared>);
 impl Pass for LakeScene {
     fn desc(&self) -> PassDesc {
         PassDesc { name: "water_lakes.scene", kind: PassKind::Copy, reads: &[COLOR_HDR], writes: &[COLOR_HDR, SCENE], max_dispatches: 1 }
@@ -196,6 +212,11 @@ impl Pass for LakeScene {
     fn record(&mut self, ctx: &mut PassContext) {
         let res = ctx.resources;
         let src = res.texture(COLOR_HDR);
+        if self.0.capture.replace(false) {
+            if let Some(ridge) = &self.0.ridge {
+                ctx.encoder().copy_texture_to_texture(src.as_image_copy(), ridge.as_image_copy(), src.size());
+            }
+        }
         ctx.encoder().copy_texture_to_texture(src.as_image_copy(), res.texture(SCENE).as_image_copy(), src.size());
     }
 }
@@ -652,6 +673,7 @@ impl Lakes {
                 tex(3, T::Uint),
                 tex(4, T::Float { filterable: true }),
                 tex(13, T::Float { filterable: true }),
+                tex(14, T::Float { filterable: true }),
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(6, T::Float { filterable: false }),
                 wgpu::BindGroupLayoutEntry {
@@ -797,7 +819,15 @@ impl Lakes {
         let vis_rule = dev.create_buffer(&wgpu::BufferDescriptor { label: Some("water_lakes.vis_rule"), size: std::mem::size_of_val(&VIS_RULE) as u64, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         gpu.queue.write_buffer(&vis_rule, 0, bytemuck::cast_slice(&VIS_RULE));
         let scene = std::env::var_os("STW_LAKES_SCENE").is_some();
-        let shared = Rc::new(Shared { scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
+        let ridge = scene.then(|| {
+            let hdr = graph.resources().texture(COLOR_HDR);
+            dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water_lakes.ridge"), size: hdr.size(), format: hdr.format(),
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, view_formats: &[], texture_binding_view_dimension: None,
+            })
+        });
+        let shared = Rc::new(Shared { ridge, capture: Default::default(), last: Default::default(), scene, pipeline, layout, atmo_layout, uniforms, bodies, body_tex, cov_tex, grid_tex, sampler, waves, repeat, fetch_tex, fetch_view, terms, vis_rule });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         if scene {
             let hdr = graph.resources().texture(COLOR_HDR);
@@ -806,7 +836,7 @@ impl Lakes {
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             };
             graph.declare_transient(SCENE, desc);
-            graph.add_pass(Box::new(LakeScene));
+            graph.add_pass(Box::new(LakeScene(shared.clone())));
             reads.push(SCENE);
         }
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
@@ -823,6 +853,23 @@ impl Lakes {
         let c = f.camera_ecef;
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);
+        // A downward tilt can remove the entire reflected ridge from the live view.
+        // Keep the higher view for distant directions only, in its own exposure.
+        if self.shared.scene {
+            let forward = (f.view_proj.inverse() * glam::DVec4::new(0., 0., 1., 1.)).truncate().normalize();
+            let now = Ridge { camera: c, forward, sun: f.sun_dir, proj: f.view_proj, exposure: f.pre_exposure, time: f.time_s };
+            let mut old = self.shared.last.get().unwrap_or(now);
+            let age = (old.time - now.time).abs();
+            let travel = old.camera.distance(c);
+            let quality = (1.0 - age / 30.0).min(1.0 - travel / 40.0).min(1.0 - old.sun.distance(now.sun) / 0.02);
+            if quality <= 0.0 || old.forward.dot(forward) < 0.5 || forward.dot(up) >= old.forward.dot(up).min(0.0) {
+                old = now;
+                self.shared.last.set(Some(now));
+                self.shared.capture.set(true);
+            }
+            u.ridge_proj = old.proj.as_mat4().to_cols_array_2d();
+            u.ridge = [old.exposure as f32, (quality * 2.0).clamp(0.0, 1.0) as f32, 0., 0.];
+        }
         // Radius of curvature: prime vertical N at the camera's latitude (WGS84).
         let e2 = 0.006_694_379_990_14;
         let rn = 6_378_137.0 / (1.0 - e2 * lat.sin().powi(2)).sqrt();
@@ -1022,6 +1069,7 @@ impl Pass for LakesPass {
         if self.bind.as_ref().is_none_or(|b| b.0 != ctx.generation) {
             let tv = wgpu::BindingResource::TextureView;
             let depth = res.texture(VIS_DEPTH).create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+            let ridge = sh.ridge.as_ref().map(|t| t.create_view(&Default::default()));
             let own = ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(PASS_NAME),
                 layout: &sh.layout,
@@ -1038,6 +1086,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.repeat) },
                     wgpu::BindGroupEntry { binding: 10, resource: tv(&sh.fetch_view) },
                     wgpu::BindGroupEntry { binding: 11, resource: sh.terms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 14, resource: tv(ridge.as_ref().unwrap_or(&sh.cov_tex)) },
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
                 ],
