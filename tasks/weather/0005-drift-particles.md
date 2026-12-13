@@ -11,4 +11,4 @@ metric: weather.snowfall/p99
 ---
 Replace broad drifting patches near the viewer with independently moving
 grains. Preserve distant representations. Test matched low backlight,
-moving camera, performance and repeatability. Scope weather and apps/stw.
+moving camera, performance and repeatability. Scope weather, apps/stw and the snow-ice contact fix in ADR 0061.

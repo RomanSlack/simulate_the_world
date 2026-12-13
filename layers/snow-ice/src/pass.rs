@@ -390,9 +390,11 @@ struct SnowPass {
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
+const TERRAIN_NORMAL: ResourceId = ResourceId::Shared("terrain.normal");
+
 impl Pass for SnowPass {
     fn desc(&self) -> PassDesc {
-        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.grass { &[VIS_DEPTH, GRASS_EMERGENT] } else { &[VIS_DEPTH] }, writes: &[SURFACE, GROUND], max_dispatches: 2 }
+        PassDesc { name: PASS_NAME, kind: PassKind::Compute, reads: if self.shared.grass { &[VIS_DEPTH, TERRAIN_NORMAL, GRASS_EMERGENT] } else { &[VIS_DEPTH, TERRAIN_NORMAL] }, writes: &[SURFACE, GROUND], max_dispatches: 2 }
     }
 
     fn record(&mut self, ctx: &mut PassContext) {
@@ -411,6 +413,7 @@ impl Pass for SnowPass {
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&sh.sampler) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(r.view(SURFACE)) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(r.view(GROUND)) },
+                    wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(r.view(TERRAIN_NORMAL)) },
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(&sh.drift_view) },
                 ],
             });

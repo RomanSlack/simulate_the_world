@@ -190,7 +190,10 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             if body.grounded {
                 let s = vh.length();
                 if s > 0.0 {
-                    let drop = s.max(STOP_SPEED) * FRICTION * DT;
+                    // At crawl speed the normal stop impulse exceeds the
+                    // acceleration per tick. Scale it only under active input.
+                    let brake = if wish == DVec3::ZERO { STOP_SPEED } else { STOP_SPEED.min(speed) };
+                    let drop = s.max(brake) * FRICTION * DT;
                     vh *= (s - drop).max(0.0) / s;
                 }
                 vh = accelerate(vh, wish, speed, ACCEL);
@@ -519,6 +522,21 @@ fov_y_deg = 60.0
         c.walk = Some(EYE_M);
         c.next(0.0, surface);
         (c, p)
+    }
+
+    #[test]
+    fn crouched_walk_reaches_target_speed() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 100] {
+            let (mut c, _) = walker(&flat, 0.0);
+            c.held.down = true;
+            c.held.forward = true;
+            for _ in 0..fps {
+                c.next(1.0 / f64::from(fps), &flat);
+            }
+            let state = c.next(1.0 / f64::from(fps), &flat).unwrap().0;
+            assert!((state.speed() - 0.38).abs() < 0.001);
+        }
     }
 
     #[test]

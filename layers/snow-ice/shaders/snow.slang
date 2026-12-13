@@ -73,6 +73,7 @@ struct SnowFrame
 
 [[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> drift_out; // r: height (rgba16f: filterable, write-only storage is core)
 [[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
+[[vk::binding(11, 0)]] Texture2D<float4> terrain_normal;
 [[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
 
 // Snow surface height (m) at anchor-local x from the emergent tufts that can reach it: per
@@ -187,6 +188,15 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float lon = atan2(a.y, a.x);
     float lat = atan2(a.z, (1.0 - E2) * length(a.xy));
     float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    // A depth step at a tile skirt can look like a cliff even on a
+    // meadow. Use the underlying slope for both exposure and shading.
+    if (dot(n, up) < 0.65)
+    {
+        float4 t = terrain_normal.Load(int3(px, 0));
+        float3 terrain = t.xyz * 2.0 - 1.0;
+        if (t.w > 0.5 && dot(terrain, up) > 0.85)
+            n = normalize(terrain);
+    }
     float latd = lat / RAD, lond = lon / RAD;
     float dist = length(p);
     float foot = max(dist * F.camera.w, 1e-3);
