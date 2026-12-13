@@ -326,3 +326,42 @@
 - grove/grove-105-check.jpg | Evaluation only. Six samples of the observer walk, grove-105.
 - grove/grove-106.mp4 | Live apps/stw. Windborne snow with directional solar scattering, same camera as 105.
 - grove/grove-106-check.jpg | Evaluation only. Six samples of the observer walk, grove-106.
+- grove/grove-108-focus.jpg | Evaluation only. Live frame at 4 s from grove-108.
+- grove/grove-108.mp4 | Live apps/stw. Trial A. Independent hopping and suspended grains with velocity-based shutter. Compare 106.
+- grove/grove-108-check.jpg | Evaluation only. Six samples of the observer walk, grove-108.
+- grove/grove-109-focus.jpg | Evaluation only. Live frame at 4 s from grove-109.
+- grove/grove-110-focus.jpg | Evaluation only. Live frame at 4 s from grove-110.
+- grove/grove-109.mp4 | Live apps/stw. Trial B, new release positions per hop with gusts crossing terrain cells. Compare 106 and 108.
+- grove/grove-109-check.jpg | Evaluation only. Six samples of the observer walk, grove-109.
+- grove/grove-110.mp4 | Live apps/stw. Diagnostic, dark ground artifacts at 5 and 8 s. Low moving camera through gusts and across emitter boundaries at 51 degrees.
+- grove/grove-110-check.jpg | Evaluation only. Six samples of the observer walk, grove-110.
+- grove/grove-112-focus.jpg | Evaluation only. Live frame at 4 s from grove-112.
+- grove/grove-112.mp4 | Live apps/stw. Trial C. Flight bounds reject hidden sources before vertex expansion. Compare 109.
+- grove/grove-112-check.jpg | Evaluation only. Six samples of the observer walk, grove-112.
+- grove/grove-114.mp4 | Live apps/stw. Diagnostic only. Shrubs off, dark patches persist.
+- grove/grove-114-check.jpg | Evaluation only. Six samples of the observer walk, grove-114.
+- grove/grove-115.mp4 | Live apps/stw. Diagnostic only. Rock off, dark patches persist.
+- grove/grove-115-check.jpg | Evaluation only. Six samples of the observer walk, grove-115.
+- grove/grove-119.mp4 | Evaluation only. Grass coverage red, snow green, vertical component of depth normal blue within 3 m. Watch 5.5 s.
+- grove/grove-120-focus.jpg | Evaluation only. Live frame at 4 s from grove-120.
+- grove/grove-116-focus.jpg | Evaluation only. Live frame at 4 s from grove-116.
+- grove/grove-117-focus.jpg | Evaluation only. Live frame at 4 s from grove-117.
+- grove/grove-120.mp4 | Live apps/stw. Low camera with delayed forward input to revisit the contact artifact. Compare 110 at 5.5 seconds.
+- grove/grove-120-check.jpg | Evaluation only. Six samples of the observer walk, grove-120.
+- grove/grove-116.mp4 | Live apps/stw. Windblown grains in low backlight, 32 degrees. Compare the original 106.
+- grove/grove-116-check.jpg | Evaluation only. Six samples of the observer walk, grove-116.
+- grove/grove-117.mp4 | Live apps/stw. Low pass through windblown grains at 51 degrees, corrected crawl speed, then jogging.
+- grove/grove-117-check.jpg | Evaluation only. Six samples of the observer walk, grove-117.
+- grove/grove-121-focus.jpg | Evaluation only. Live frame at 4 s from grove-121.
+- grove/grove-121.mp4 | Live apps/stw. Contact replay. Check the lower edge around 5.5 and 8 seconds against 110 and 120.
+- grove/grove-121-check.jpg | Evaluation only. Six samples of the observer walk, grove-121.
+- grove/grove-122-focus.jpg | Evaluation only. Live frame at 4 s from grove-122.
+- grove/grove-122.mp4 | Diagnostic, 122 had nine dropped captures. Live apps/stw. Near-field wind transport, low backlight at 32 degrees. Compare original 106.
+- grove/grove-122-check.jpg | Evaluation only. Six samples of the observer walk, grove-122.
+- grove/grove-123-focus.jpg | Evaluation only. Live frame at 4 s from grove-123.
+- grove/grove-123.mp4 | Live apps/stw. Moving through saltating snow and suspended grains. Low 51 degree lens and distant plumes.
+- grove/grove-123-check.jpg | Evaluation only. Six samples of the observer walk, grove-123.
+- grove/grove-106-122-eval.mp4 | Diagnostic, 122 had nine dropped captures. Evaluation only. Native pixel crops, old 106 on left, new 122 on right. Both live engine at 30 fps.
+- grove/grove-125.mp4 | Live apps/stw. Windblown grains, low backlight at 32 degrees, clean recapture of 122.
+- grove/grove-125-check.jpg | Evaluation only. Six samples of the observer walk, grove-125.
+- grove/grove-106-125-eval.mp4 | Evaluation only. Native pixel crops, old 106 on left, new 125 on right. Live engine at 30 fps.

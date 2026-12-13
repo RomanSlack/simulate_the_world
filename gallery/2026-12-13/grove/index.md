@@ -36,3 +36,19 @@ Watch grove 103 for a continuous valley walk, crouch and turn, then
 Footage comes from the live app. Check sheets are evaluation only.
 The launcher offers Auto depth and All sharp. Hold C to inspect the
 snow on foot. See weather-0004.
+- grove-108.mp4 | Live apps/stw. Trial A. Independent hopping and suspended grains with velocity-based shutter. Compare 106.
+- grove-109.mp4 | Live apps/stw. Trial B, new release positions per hop with gusts crossing terrain cells. Compare 106 and 108.
+- grove-110.mp4 | Live apps/stw. Diagnostic, dark ground artifacts at 5 and 8 s. Low moving camera through gusts and across emitter boundaries at 51 degrees.
+- grove-112.mp4 | Live apps/stw. Trial C. Flight bounds reject hidden sources before vertex expansion. Compare 109.
+- grove-114.mp4 | Live apps/stw. Diagnostic only. Shrubs off, dark patches persist.
+- grove-115.mp4 | Live apps/stw. Diagnostic only. Rock off, dark patches persist.
+- grove-119.mp4 | Evaluation only. Contact diagnostic, grass red, snow green and depth normal alignment blue.
+- grove-120.mp4 | Live apps/stw. Low camera with delayed forward input to revisit the contact artifact. Compare 110 at 5.5 seconds.
+- grove-116.mp4 | Live apps/stw. Windblown grains in low backlight, 32 degrees. Compare the original 106.
+- grove-117.mp4 | Live apps/stw. Low pass through windblown grains at 51 degrees, corrected crawl speed, then jogging.
+- grove-121.mp4 | Live apps/stw. Contact replay. Check the lower edge around 5.5 and 8 seconds against 110 and 120.
+- grove-122.mp4 | Diagnostic, 122 had nine dropped captures. Live apps/stw. Near-field wind transport, low backlight at 32 degrees. Compare original 106.
+- grove-123.mp4 | Live apps/stw. Moving through saltating snow and suspended grains. Low 51 degree lens and distant plumes.
+- grove-106-122-eval.mp4 | Diagnostic, 122 had nine dropped captures. Evaluation only. Old 106 left, new 122 right. Synchronized native crops.
+- grove-125.mp4 | Live apps/stw. Windblown grains, low backlight at 32 degrees, clean recapture of 122.
+- grove-106-125-eval.mp4 | Evaluation only. Old 106 left, new 125 right. Native crops.

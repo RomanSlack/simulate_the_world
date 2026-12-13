@@ -3,7 +3,7 @@ id: weather-0005
 layer: weather
 title: Near-field wind particles and distant plume handoff
 owner: Codex
-status: claimed
+status: review
 branch: weather/0005-drift-particles
 claimed_at: 2026-12-13T13:58:41-07:00
 depends: [weather-0004]
