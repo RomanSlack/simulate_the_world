@@ -80,6 +80,7 @@ struct LakeGpu {
     bed: [f32; 4],
     /// (east, north m/s: the 10 m wind vector, toward), surfactant 0..1, slope variance factor
     wind: [f32; 4],
+    ice: [f32; 4],
 }
 
 /// Per-frame inputs.
@@ -633,7 +634,24 @@ fn body_wind([e, n]: [f64; 2], fetch: &[f32; crate::FETCH_DIRS]) -> [f32; 4] {
     [e as f32, n as f32, envf("STW_LAKES_SURFACTANT").unwrap_or(0.0) as f32, factor as f32]
 }
 
+// Manual freshwater comparison, independent of the land snow field.
+// Progress is a morphological control, not an observed freeze date.
+fn ice_state(raw: &str) -> Result<[f32; 4], String> {
+    let bad = "STW_LAKES_ICE expects progress (0..1), ice metres, snow metres".to_string();
+    let mut fields = raw.split(',').map(|v| v.trim().parse::<f32>().ok().filter(|x| x.is_finite()));
+    let (Some(Some(stage)), Some(Some(ice)), Some(Some(snow)), None) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err(bad);
+    };
+    if !(0.0..=1.0).contains(&stage) || ice < 0.0 || snow < 0.0 {
+        return Err(bad);
+    }
+    Ok([stage, ice, snow, 0.0])
+}
+
 fn body_rows(bodies: &[LakeBody], month: u32, utc_hour: f64, fetch: &[[f32; crate::FETCH_DIRS]]) -> Result<Vec<LakeGpu>, String> {
+    let ice = std::env::var("STW_LAKES_ICE").ok().map(|v| ice_state(&v)).transpose()?.unwrap_or_default();
     let mut rows = vec![LakeGpu::zeroed(); MAX_BODIES];
     for b in bodies {
         let (rrs, k) = crate::band_optics(&b.iop_set)?;
@@ -646,6 +664,7 @@ fn body_rows(bodies: &[LakeBody], month: u32, utc_hour: f64, fetch: &[[f32; crat
             k: [k[0], k[1], k[2], b.max_depth_m],
             bed: [b.bed_slope, alb[0], alb[1], alb[2]],
             wind: body_wind(wind_vector(b, utc_hour), &fetch[b.id as usize]),
+            ice: if matches!(b.kind, crate::WaterKind::FreshLake | crate::WaterKind::Pond) { ice } else { [0.0; 4] },
         };
     }
     Ok(rows)
@@ -1123,6 +1142,15 @@ impl Pass for LakesPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freeze_controls_are_finite_and_nonnegative() {
+        assert_eq!(ice_state("0,0,0").unwrap(), [0.0; 4]);
+        assert_eq!(ice_state(".53,0.11,.002").unwrap(), [0.53_f32, 0.11, 0.002, 0.0]);
+        for bad in ["", "1,1", "0.1,-1,0", "1,1,-0.1", "1.1,0,0", "0,NaN,0", "1,1,0,0"] {
+            assert!(ice_state(bad).is_err());
+        }
+    }
 
     #[test]
     fn one_wet_fetch_sample_survives_the_dry_shore_padding() {
