@@ -41,6 +41,7 @@ struct ResolveParams
     float4 sky_lobe[9];
     float4 sky_rest;
     float4 roots[16];
+    float4 duff; // xyz: ECEF camera residual from the whole metre, w: enable
     float4 runoff;
     float4 runoff_e;
     float4 runoff_n;
@@ -163,9 +164,9 @@ float chip_corner(int3 cell)
     return float(h >> 8) / 8388608.0 - 1.0;
 }
 
-float4 chip_plane(float3 x)
+float4 chip_plane(float3 x, int3 origin)
 {
-    int3 k = int3(floor(x));
+    int3 k = int3(floor(x)) + origin;
     float3 f = frac(x);
     float3 order = step(f.yzx, f);
     float3 first = order * (1.0 - order.zxy);
@@ -176,6 +177,11 @@ float4 chip_plane(float3 x)
     float d = chip_corner(k + 1);
     float3 g = first * (b-a) + (1.0-first-last) * (c-b) + last * (d-c);
     return float4(g, a + dot(g, f));
+}
+
+float4 chip_plane(float3 x)
+{
+    return chip_plane(x, int3(0));
 }
 
 // A second, fixed scale for persistent joints. The long axes run up the
@@ -275,8 +281,9 @@ float3 slope_sky(float3 n, float3 up)
 // A vertical cylinder blocks asin(radius / distance) / pi of the sky
 // above flat ground. Restrict the estimate to the neighbourhood of the
 // root, where the broad terrain visibility field cannot see the wood.
-float root_sky(float3 p)
+float root_sky(float3 p, out float litter)
 {
+    litter = 0.0;
     if (rp.roots[0].w <= 0.0 || dot(p,p) > 67.0*67.0) return 1.0;
     float access = 1.0;
     [loop] for (int i = 0; i < 16; ++i)
@@ -285,6 +292,12 @@ float root_sky(float3 p)
 
         float3 q = root.xyz - p;
         float d2 = dot(q,q);
+        if (rp.duff.w > .5 && d2 < 121.0)
+        {
+            float spread = min(11.0, 2.0 + 26.0 * root.w);
+            float weight = smoothstep(.0, .135, root.w) * (1.0 - smoothstep(.11, 1.0, d2 / (spread * spread)));
+            litter += (1.0 - litter) * weight;
+        }
         if (d2 < 25.0*root.w*root.w)
         {
             float d = sqrt(d2) / root.w;
@@ -307,6 +320,7 @@ float3 sky_term_factor(int2 px, float nu, float3 rho)
     return clamp((v + max(v0 - v, 0.0) * b) / v0, 0.0, 1.25);
 }
 
+#include "../../../layers/ground-litter/shaders/duff.slang"
 [shader("fragment")]
 float4 resolve_fs(VsOut i) : SV_Target0
 {
@@ -343,7 +357,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
         sunlight += incident * (.04 * high_cover);
-    float root_access = root_sky(p);
+    float litter;
+    float root_access = root_sky(p, litter);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
@@ -740,6 +755,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         gain *= lerp(float3(1.0), float3(.30, .32, .33), cover.z);
         gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w * (1.0 - saturate(cover.y + cover.z + rock_m)));
         outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
+    }
+    if (litter > .001 && bare > .0 && gb.r < 1.0 && rp.scale.w < 1.5)
+    {
+        float3 ns = normalize(terrain_normal.Load(int3(px,0)).xyz * 2.0 - 1.0);
+        if (dot(ns,p) > 0.0) ns = -ns;
+        float exposed = 1.0 - saturate(gb.r);
+        if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
+        if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
+        float3 floor_lit = forest_floor(px, p, ns, footprint, litter * exposed, root_access, sunlight, rock_m, outc, bare, snow_out);
+        outc = floor_lit;
     }
     if (rp.runoff.w > 0.0 && rp.scale.w < 1.5)
     {

@@ -592,6 +592,7 @@ pub type DrawnKey = (u8, u8, u32, u32);
 pub struct Engine {
     blocks: Option<crate::blocks::Blocks>,
     ground_grain: bool,
+    forest_floor: bool,
     pub width: u32,
     pub height: u32,
     pub graph: FrameGraph,
@@ -1120,6 +1121,7 @@ impl Engine {
             graph,
             blocks,
             ground_grain: std::env::var("STW_GROUND_GRAIN").as_deref() == Ok("1"),
+            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
             terrain,
             tg,
             sel_params,
@@ -1470,6 +1472,7 @@ impl Engine {
         }
         let mut rp = glue::ResolveParams {
             roots: [[0.0; 4]; 16],
+            duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,

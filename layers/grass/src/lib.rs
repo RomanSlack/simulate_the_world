@@ -206,6 +206,7 @@ struct Shared {
     /// and analytic coverage, v12 work in progress: not yet the default); STW_GRASS_PPR_SCALE scales the pixels per radian grass
     /// sees (0.5 at 3840x2160 keeps 1920x1080 geometry for a supersampled reference).
     legacy_aa: bool,
+    forest_floor: bool,
     ppr_scale: f32,
     sampler: wgpu::Sampler,
     species: wgpu::Buffer,
@@ -384,6 +385,7 @@ impl Grass {
             norm: tex(gpu, "grass.norm", NORM, wgpu::TextureFormat::Rgba8Snorm),
             norm_at: None,
             debug_mode: 0.0,
+            forest_floor: std::env::var("STW_FOREST_FLOOR").as_deref() == Ok("1"),
             legacy_aa: !std::env::var("STW_GRASS_AA").is_ok_and(|v| v == "1"),
             ppr_scale: std::env::var("STW_GRASS_PPR_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0),
             sampler: d.create_sampler(&wgpu::SamplerDescriptor {
@@ -555,7 +557,7 @@ impl Grass {
             // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
             // wind layer exists), gust amplitude 0.12 rad.
             wind: [0.6, -0.8, 0.12, 0.0],
-            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, 0.0, 0.0],
+            debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, 0.0],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
                 // finest-unit steps in anchor ENU metres; the lattice axes are not east and north
