@@ -271,7 +271,7 @@ float3 slope_sky(float3 n, float3 up)
 // root, where the broad terrain visibility field cannot see the wood.
 float root_sky(float3 p)
 {
-    if (rp.roots[0].w <= 0.0 || dot(p,p) > 27.0*27.0) return 1.0;
+    if (rp.roots[0].w <= 0.0 || dot(p,p) > 67.0*67.0) return 1.0;
     float access = 1.0;
     [loop] for (int i = 0; i < 16; ++i)
     {

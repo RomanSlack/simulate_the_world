@@ -711,12 +711,17 @@ impl TreesBroadleaf {
             for i in list {
                 let [x, y, z, scale] = i.pos;
                 let base = DVec3::new(x as f64, y as f64, z as f64);
-                if base.length_squared() < 30.0 * 30.0 {
+                if base.length_squared() < 70.0 * 70.0 {
                     let [cos, sin] = glam::Vec2::from_array(i.rot).normalize().to_array();
                     for &[u, v, r] in &st.collars[arch] {
                         let stem = base + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
-                        if stem.length_squared() < 24.0 * 24.0 {
-                            roots.push((stem.length() as f32, (p.enu * stem).as_vec3().extend(r * scale)));
+                        if stem.length_squared() < 64.0 * 64.0 {
+                            // Nearby trunks behind the eye should not crowd visible
+                            // contacts out of the fixed list. Keep the score continuous.
+                            let pos = p.enu * stem;
+                            let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
+                            let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
+                            roots.push((score as f32, pos.as_vec3().extend(r * scale)));
                         }
                     }
                 }
@@ -733,7 +738,7 @@ impl TreesBroadleaf {
         }
         roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
         // Fade against the first omitted stem so selection changes do not pop.
-        let limit = roots.get(st.roots.len()).map_or(24.0, |r| r.0);
+        let limit = roots.get(st.roots.len()).map_or(64.0, |r| r.0.min(64.0));
         st.roots.fill([0.0; 4]);
         for (out, (d, mut root)) in st.roots.iter_mut().zip(roots) {
             root.w *= ((limit - d) / (0.2 * limit).max(0.1)).clamp(0.0, 1.0);
