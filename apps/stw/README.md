@@ -451,3 +451,17 @@ replay as 71. At 1080p after 538.3 ms preload, 1,162 intervals averaged
 58.15 fps. The 99th percentile was 33.352 ms, peak 33.413 ms. 27 exceeded
 1000/30 ms, none exceeded 34 ms. Median P0 clock 2355/2520 MHz. Use as a
 wall pacing check only. This does not certify the reference GPU budget.
+
+Use `tools/gpu-lock --shared apps/stw/tools/blanche-live` for windowed
+playback from the repository root. The pod has the versioned derived
+inputs under STW_DATA. Set STW_TERRAIN_PAGES to the v4n page directory.
+For a repeatable offscreen measurement use an exclusive lock, append
+`--headless --pace 60 --input-script FILE --stats out/sundial.jsonl`
+and supply a file containing `25 quit`. Count wall_ms after the first
+frame, which has no prior presentation.
+
+The launcher uses 2.25 px. Trial 85 at 60 Hz had no terrain request
+overflow, down from 777 frames in 80. Median fallback draws fell from
+9,859 to 21. At 1080p on L40S, 594.7 ms preload, 58.35 fps, 33.339 ms p99,
+33.363 ms peak. 23 of 1,166 intervals exceeded 1000/30 ms. Trial 87 at
+120 Hz saw two overflows. Check both pacing and residency on replay.

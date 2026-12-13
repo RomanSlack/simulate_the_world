@@ -391,3 +391,8 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-79-base.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
 - blanche/blanche-79-summit.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
 - blanche/blanche-81-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial with porous crowns and survey-weighted scree, clear morning.
+- blanche/blanche-82-crest.jpg | Live apps/stw, Two overlapping foliage whorls per sample, eight triangles instead of six.
+- blanche/blanche-82-summit.jpg | Live apps/stw, Two overlapping foliage whorls per sample, eight triangles instead of six.
+- blanche/blanche-86-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial at 2.25 px with measured scree and crown clusters.
+- blanche/blanche-88-1900.jpg | Live apps/stw, Reproducible live preset, bank shadows and mid-distance pines before filtering.
+- blanche/blanche-88-800.jpg | Live apps/stw, Reproducible live preset, bank shadows and mid-distance pines before filtering.
