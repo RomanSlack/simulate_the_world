@@ -109,17 +109,23 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
     float ascent = clamp((ground - before) / 480.0, -2.5, 2.5);
     float t = cl_pf(15u);
     float humid = smoothstep(0.0, 540.0, t) * (1.0 - smoothstep(780.0, 1200.0, t));
-    float lcl = cl_pf(31u) + 125.0 * lerp(26.0, 8.0, humid);
+    // Adjacent parcels have different dew points. Carry the anomaly with
+    // the flow, using the same filtered coverage field seen from above.
+    float3 air = cl_dcov(o) - low.d;
+    float moisture = cl_octave(CL_OCT, air) + cl_octave(CL_OCT + CL_OCT_WORDS, air)
+                   + cl_octave(CL_OCT + 2u * CL_OCT_WORDS, air) * cl_weight(2000.0, fp);
+    float depression = lerp(26.0, 8.0, humid) + humid * clamp(2.8 - 8.0 * moisture, -1.0, 9.0);
+    float lcl = cl_pf(31u) + 125.0 * depression;
     float coarse;
     float billow = cl_billow(0u, o - low.d, fp, coarse);
-    float top = ground + 370.0 + 240.0 * ascent + 0.8 * billow;
-    float base = lcl - 0.22 * coarse;
+    float top = ground + 280.0 + 265.0 * ascent + billow;
+    float base = lcl - 0.36 * coarse;
     float depth = top - base;
     if (depth <= 0.0) return 0.0;
     hn = saturate((h - base) / depth);
     float edge = smoothstep(0.0, max(90.0, 2.0 * fp), min(h - base, top - h));
-    return edge * smoothstep(0.0, 0.06, margin) * smoothstep(-1.5, 0.6, ascent)
-         * smoothstep(0.0, 500.0, depth) * (0.004 + 0.021 * hn);
+    return edge * smoothstep(0.0, 0.06, margin) * smoothstep(-0.45, 0.9, ascent)
+         * smoothstep(0.0, 650.0, depth) * (0.004 + 0.021 * hn);
 }
 
 float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)

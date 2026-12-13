@@ -130,7 +130,10 @@ float layer_tau(float3 b, float3 s, uint2 px, uint l, uint part)
             fetched = k / every;
         }
         float icl;
-        tau += cl_layer_sigma(cl_col_layer(col, l), l, cl_height(o), o, cl_dcov(o), fp, icl) * dt;
+        if (cl_pf(31u) != 0.0)
+            tau += cl_upslope(col.L[0], o, cl_height(o), fp, icl) * dt;
+        else
+            tau += cl_layer_sigma(cl_col_layer(col, l), l, cl_height(o), o, cl_dcov(o), fp, icl) * dt;
     }
     return tau;
 }
