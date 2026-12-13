@@ -227,6 +227,7 @@ struct Draw {
 }
 
 struct State {
+    roots: [[f32; 4]; 16],
     canopy: Vec<canopy::Patch>,
     lib: Vec<Archetype>,
     /// Index ranges per (archetype, lod): bark, leaves.
@@ -261,6 +262,11 @@ struct State {
 
 pub const SUN_DEPTH: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
 const SHADOW_N: u32 = 2048;
+
+/// Use the same switch for shadow production and the app's depth binding.
+pub fn tree_shadows() -> bool {
+    std::env::var("STW_TREE_SUN").as_deref() != Ok("0")
+}
 
 struct Shadow {
     frame: wgpu::Buffer,
@@ -340,6 +346,18 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
     })
 }
 
+// Extend only the starting ring of basal wood, including leaning and
+// multi-stem trees. One radius covers a 45 degree slope. The extra depth
+// allows for the terrain triangle crossing above or below its sample.
+fn embed_root(v: &mut Vertex) {
+    let radius = v.meta as f32 * 0.001;
+    if v.uv[1] == 0.0 && v.pos[2] <= radius {
+        let drop = 1.6 * radius + 0.16;
+        v.pos[2] -= drop;
+        v.uv[1] -= drop;
+    }
+}
+
 impl TreesBroadleaf {
     /// Grows the archetype library, uploads it, imports `trees_broadleaf.surface` and adds
     /// the pass. `field`: ecology's community field covering the view; `ground`: terrain
@@ -360,7 +378,7 @@ impl TreesBroadleaf {
         if let Some(x) = extra {
             extra_applied = x.applied;
             for mut a in x.archetypes {
-                if measured.is_some() && x.optics[a.species as usize].leaf == LeafShape::Needles {
+                if x.optics[a.species as usize].leaf == LeafShape::Needles {
                     canopy::fork_sprays(&mut a.leaves[0]);
                 }
                 a.species += SPECIES.len() as u8;
@@ -379,6 +397,11 @@ impl TreesBroadleaf {
                 for (k, m) in [&a.bark[l], &a.leaves[l]].into_iter().enumerate() {
                     rl[k] = Range { first: idx.len() as u32, count: m.indices.len() as u32, base_vertex: verts.len() as i32 };
                     verts.extend_from_slice(&m.vertices);
+                    if k == 0 {
+                        for v in &mut verts[rl[k].base_vertex as usize..] {
+                            embed_root(v);
+                        }
+                    }
                     idx.extend_from_slice(&m.indices);
                 }
             }
@@ -388,8 +411,19 @@ impl TreesBroadleaf {
         if let Some(dir) = measured.filter(|_| extra_place.is_some()) {
             let variants = lib.len() as u32 - ext_base;
             assert!(variants > 0, "measured canopy requires --trees --forest");
-            let (patches, stems) = canopy::load(dir.as_ref(), &mut verts, &mut idx, variants);
+            let (patches, mut stems) = canopy::load(dir.as_ref(), &mut verts, &mut idx, variants);
             canopy = patches;
+            // Survey and runtime terrain can differ substantially on slopes.
+            // Use the same ellipsoidal surface as the procedural placement.
+            let start = std::time::Instant::now();
+            let mut max_delta = 0.0f64;
+            for stem in &mut stems {
+                let (lat, lon, old) = stw_planet_shape::ecef_to_geodetic(stem.base);
+                let h = ground(lat.to_degrees(), lon.to_degrees());
+                max_delta = max_delta.max((h - old).abs());
+                stem.base = stw_planet_shape::geodetic_to_ecef(lat, lon, h);
+            }
+            eprintln!("canopy: grounded {} stems in {:?}, maximum shift {max_delta:.2} m", stems.len(), start.elapsed());
             // Enough overlap for anchor changes. Draw full tree archetypes
             // only within the near transition, never across the whole flight.
             extra_place = Some((Arc::new(move |lat: f64, lon: f64, radius: f64| {
@@ -452,8 +486,8 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
-        let shadow = std::env::var_os("STW_TREE_SUN").map(|_| {
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let shadow = tree_shadows().then(|| {
             graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
                 label: Some(SUN_DEPTH.name()),
                 size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
@@ -492,6 +526,12 @@ impl TreesBroadleaf {
     pub fn stats(&self) -> TreeStats {
         let s = self.shared.state.borrow();
         TreeStats { placed: s.placed_count, drawn: s.drawn }
+    }
+
+    /// Nearby ground contacts after set_frame, camera-relative ECEF
+    /// metres and basal radius. Zero radius terminates the list.
+    pub fn root_contacts(&self) -> [[f32; 4]; 16] {
+        self.shared.state.borrow().roots
     }
 
     /// Culls, picks LODs and uploads this frame's instances and uniforms.
@@ -601,6 +641,7 @@ impl TreesBroadleaf {
             let lod = if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
             buckets[arch as usize * LODS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch });
         }
+        let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
         st.draws.clear();
         st.drawn = [0; LODS];
@@ -611,12 +652,28 @@ impl TreesBroadleaf {
             let (arch, lod) = (b / LODS, b % LODS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
             st.drawn[lod] += list.len();
+            for i in list {
+                let [x, y, z, scale] = i.pos;
+                let base = DVec3::new(x as f64, y as f64, z as f64);
+                if base.length_squared() < 24.0 * 24.0 {
+                    let r = st.lib[arch].bark[0].vertices[0].meta as f32 * 0.001 * scale;
+                    roots.push((base.length() as f32, (p.enu * base).as_vec3().extend(r)));
+                }
+            }
             all.extend_from_slice(list);
             let r = st.ranges[arch][lod];
             st.draws.push(Draw { bark: true, range: r[0], instances: inst.clone() });
             if !(f.leaf_off && (arch as u32) < st.ext_base) {
                 st.draws.push(Draw { bark: false, range: r[1], instances: inst });
             }
+        }
+        roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
+        // Fade against the first omitted stem so selection changes do not pop.
+        let limit = roots.get(st.roots.len()).map_or(24.0, |r| r.0);
+        st.roots.fill([0.0; 4]);
+        for (out, (d, mut root)) in st.roots.iter_mut().zip(roots) {
+            root.w *= ((limit - d) / (0.2 * limit).max(0.1)).clamp(0.0, 1.0);
+            *out = root.to_array();
         }
         for index in 0..st.canopy.len() {
             let patch = &st.canopy[index];
@@ -737,5 +794,26 @@ impl Pass for TreePass {
             }
             e.draw_indexed(d.range.first..d.range.first + d.range.count, d.range.base_vertex, d.instances.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::*;
+
+    #[test]
+    fn only_extend_starts_at_the_ground() {
+        let mut base = Vertex { pos: [0.2, 0.0, 0.0], nrm: [1.0, 0.0, 0.0], uv: [0.0, 0.0], meta: 200 };
+        let mut limb = base;
+        limb.pos[2] = 1.5;
+        let mut next = base;
+        next.uv[1] = 0.4;
+        embed_root(&mut base);
+        embed_root(&mut limb);
+        embed_root(&mut next);
+        assert!(base.pos[2] < -0.2);
+        assert_eq!(base.pos[2], base.uv[1]);
+        assert_eq!(limb.pos[2], 1.5);
+        assert_eq!(next.pos[2], 0.0);
     }
 }

@@ -1447,7 +1447,8 @@ impl Engine {
             }
             sky_rest[3] = 1.0;
         }
-        let rp = glue::ResolveParams {
+        let mut rp = glue::ResolveParams {
+            roots: [[0.0; 4]; 16],
             sky_lobe,
             sky_rest,
             scale: [k[0], k[1], k[2], if self.sky_vis_debug { 3.0 } else if self.sun_vis_debug.is_some() { 2.0 } else { self.sun_vis as u32 as f32 }],
@@ -1479,7 +1480,6 @@ impl Engine {
             tree_sun: self.trees.as_ref().map_or([[0.0; 4]; 4], |t| t.sun_projection(cam.pos, sun).as_mat4().to_cols_array_2d()),
             sun_h: self.sun_cache.map(|c| c.5).unwrap_or([[1.0, 1.0, 1.0, 0.0]; glue::SUN_H_N]),
         };
-        gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(m) = &self.micro {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
@@ -1501,7 +1501,9 @@ impl Engine {
                     }),
                 },
             );
+            rp.roots = t.root_contacts();
         }
+        gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(s) = &mut self.forest {
             s.set_frame(
                 gpu,

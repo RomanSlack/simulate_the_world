@@ -161,6 +161,7 @@ pub struct ResolveParams {
     pub tree_sun: [[f32; 4]; 4],
     pub sky_lobe: [[f32; 4]; 9],
     pub sky_rest: [f32; 4],
+    pub roots: [[f32; 4]; 16],
 }
 
 /// Entries of `ResolveParams::sun_h` (0 to 3.75 km in 250 m steps).
@@ -285,7 +286,7 @@ fn resolve_reads(micro: bool, snow: bool, materials: bool, trees: bool, grass: b
     if crate::blocks::enabled() { v.extend([crate::blocks::SUN_DEPTH, crate::blocks::STONE]); }
     if trees {
         v.push(stw_trees_broadleaf::SURFACE);
-        if std::env::var_os("STW_TREE_SUN").is_some() {
+        if stw_trees_broadleaf::pass::tree_shadows() {
             v.push(stw_trees_broadleaf::pass::SUN_DEPTH);
         }
     }

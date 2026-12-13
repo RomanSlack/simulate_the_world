@@ -40,6 +40,7 @@ struct ResolveParams
     float4x4 tree_sun;
     float4 sky_lobe[9];
     float4 sky_rest;
+    float4 roots[16];
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -111,7 +112,7 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
 
-float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, out float high_cover)
+float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, bool contact, out float high_cover)
 {
     high_cover = 0.0;
     if (projection[3][3] == 0.0) return 1.0;
@@ -127,7 +128,7 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, out
     {
         float z = map.Load(int3(base + int2(x,y), 0));
         float blocked = (x == 0 ? 1.0 - t.x : t.x) * (y == 0 ? 1.0 - t.y : t.y)
-                * smoothstep(.00035, .0009, z - q.z);
+                * (contact ? smoothstep(.025, .13, (z - q.z) * 1024.0) : smoothstep(.00035, .0009, z - q.z));
         shadow += blocked;
         // Tree projection spans 1024 m along the sun ray. Separate the
         // overhead canopy from contact at the receiver.
@@ -268,6 +269,28 @@ float3 slope_sky(float3 n, float3 up)
     return max(E, 0.0) + rp.sky_rest.rgb * hemi;
 }
 
+// A vertical cylinder blocks asin(radius / distance) / pi of the sky
+// above flat ground. Restrict the estimate to the neighbourhood of the
+// root, where the broad terrain visibility field cannot see the wood.
+float root_sky(float3 p)
+{
+    if (rp.roots[0].w <= 0.0 || dot(p,p) > 27.0*27.0) return 1.0;
+    float access = 1.0;
+    [loop] for (int i = 0; i < 16; ++i)
+    {
+        float4 root = rp.roots[i];
+
+        float3 q = root.xyz - p;
+        float d2 = dot(q,q);
+        if (d2 < 25.0*root.w*root.w)
+        {
+            float d = sqrt(d2) / root.w;
+            access *= 1.0 - asin(1.0 / max(d, 1.0)) * (1.0 - smoothstep(2.0,5.0,d)) / 3.141593;
+        }
+    }
+    return access;
+}
+
 float3 sky_term_factor(int2 px, float nu, float3 rho)
 {
     if (rp.micro.z < 0.5)
@@ -297,14 +320,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
+    // Wood needs the original self-shadow bias. At a terrain receiver
+    // the tree is a separate surface, so we can keep short blockers.
+    float4 tr = rp.trees.x > 0.5 ? trees_surface.Load(int3(px, 0)) : float4(0.0);
     float high_cover, unused;
-    float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, unused);
-    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, high_cover);
+    float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, false, unused);
+    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, tr.a < 1.0, high_cover);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
         // scales its direct share.
-        float4 tr = trees_surface.Load(int3(px, 0));
         if (tr.a >= 1.0)
         {
             float v = rp.scale.w > 0.5 ? sunlight : 1.0;
@@ -315,6 +340,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // 4% umbra term as the leaf shader. Keep local occluders opaque.
     if (rp.substrate.w < 0.0)
         sunlight += incident * (.04 * high_cover);
+    float root_access = root_sky(p);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
@@ -332,7 +358,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 direct = stone.rgb * saturate(dot(ns, rp.sun.xyz));
             if (rp.sun.w > .5)
                 direct += mineral_sun(ns, normalize(-p), stone.w, stone.rgb);
-            float3 sky = slope_sky(ns, up) * sky_term_factor(px, dot(ns,up), stone.rgb);
+            float3 sky = slope_sky(ns, up) * root_access * sky_term_factor(px, dot(ns,up), stone.rgb);
             float vis = rp.scale.w > .5 ? sunlight : 1.0;
             return float4((direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky) * rp.scale.rgb, 1.0);
         }
@@ -546,7 +572,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio *= mat_ratio;
         }
         float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
-        float3 skf = sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
+        float3 skf = root_access * sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
         if (rp.block_local.w > 1.5 && footprint < .04 && mat_on)
         {
             // Broken grains weather into the surrounding soil. Use the same
@@ -631,7 +657,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 k = rp.sky_w.rgb * (0.6 + 0.4 * dot(n, up));
         float3 v = sunlight * sun_height_k(p);
         float3 den = s + k;
-        float3 skf = sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
+        float3 skf = root_access * sky_term_factor(px, dot(n, up), c / max(den, 1e-6));
         f = select(den > 1e-6, (s * v + slope_sky(n, up) * skf) / max(den, 1e-6), float3(1.0, 1.0, 1.0));
         f_snow = f;
     }
@@ -678,7 +704,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
             float3 den = max(rp.sun_w.rgb * max(dot(n0, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(n0, up)), 0.25 * flat);
             float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
-            float3 skf = sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
+            float3 skf = root_access * sky_term_factor(px, dot(n0, up), c_rock / max(den, 1e-6));
             float3 nr = rock_nm.xyz;
             if (rp.micro.x > 1.5 && mm.w >= 0.0)
                 v *= mm.w;

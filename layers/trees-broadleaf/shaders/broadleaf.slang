@@ -405,7 +405,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     // about a pixel the card's coverage becomes a soft round clump of the same mean,
     // instead of aliasing leaf by leaf.
     float fade = smoothstep(0.35, 1.2, fw / (spray ? 0.1 : s.trans.w));
-    bool needles = spray && fr.misc.x > 0.5;
+    bool needles = spray;
     float fan = needles ? 1.0 - smoothstep(0.02, 0.085, fw) : 0.0;
     // Fully prefiltered sprays skip the mask (their alpha is the mean coverage below).
     float4 m = float4(0.0, 0.0, 0.0, 0.0);
@@ -470,7 +470,7 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     float ao = 0.45 + 0.55 * tup;
 
-    // A measured conifer is a shoot volume. Diffuse light and the
+    // A conifer is a shoot volume. Diffuse light and the
     // rough sky lobe both travel through the same overlying foliage.
     if (needles)
     {
@@ -582,7 +582,6 @@ FsOut bark_fs(VOut i)
     float3 n = normalize(i.n);
     float3 dx = ddx(i.wp), dy = ddy(i.wp);
     float fp = max(length(dx), length(dy));
-    float fw = fp / .4;
     float3 p = i.lp * i.scale;
     float weather = 0.0, grain = 0.0;
     float2 plate = 0.0, chip = 0.0;
@@ -622,10 +621,8 @@ FsOut bark_fs(VOut i)
     float3 sl = yaw(fr.sun.xyz, inv) * float3(i.rot.zz, 1.0);
     float k = a.crown_c.w;
     float tmean = exp(-k * crown_path(a, i.lp, sl));
-    // Sunflecks on the wood, as on the leaves: 0.4 m patches lit with probability tmean.
-    int3 cell = int3(floor(i.lp / 0.4));
-    float lit = h01(hash(uint(cell.x * 73856093) ^ uint(cell.y * 19349663) ^ uint(cell.z * 83492791) ^ i.seed)) < tmean ? 1.0 : 0.04;
-    float tsun = lerp(lit, tmean, saturate(fw * 4.0));
+    // The shadow atlas resolves gaps. Keep only the continuous attenuation
+    // within the crown instead of thresholding independent cubes on the trunk.
     // Sky reaches a stem mostly from the side, below the crown.
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     // Rough dielectric lobe. Cracks receive less grazing sky and sun.
@@ -640,9 +637,9 @@ FsOut bark_fs(VOut i)
     float kgeom = .5 * rough;
     float fresnel = .04 + .96 * pow(1.0 - saturate(dot(view, halfv)), 5.0);
     float spec = .25 * fresnel * a2 / (den*den * lerp(nv, 1.0, kgeom) * lerp(nl, 1.0, kgeom));
-    float3 direct = fr.sun_w.rgb * ((1.0 - fresnel) * alb + spec * saturate(1.0 - split)) * nl * tsun;
+    float3 direct = fr.sun_w.rgb * ((1.0 - fresnel) * alb + spec * saturate(1.0 - split)) * nl * tmean;
     float3 sky = (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.55 + 0.45 * tup) + ground_bounce(n)) * alb;
-    if (fr.misc.x > 0.5)
+    if (uint(s.refl.w) == 4u)
     {
         // Optical depth of neighbouring foliage rises below the canopy top.
         float depth = saturate((a.crown_c.z + a.crown_r.z - i.lp.z) / (2.0 * a.crown_r.z));
@@ -651,5 +648,13 @@ FsOut bark_fs(VOut i)
         sky = alb * (fr.sky_w.rgb * (0.6 + 0.4 * n.z) * (0.35 + 0.65 * tup)
                      + ground_bounce(n) * (0.08 + 0.32 * tmean)) * exp(-1.05 * depth);
     }
+    // Ground occludes the lower hemisphere at the root collar.
+    float base_height = max(0.0, i.lp.z * i.scale);
+    float collar = 1.0 - smoothstep(.0, .18 + i.meta * .0015 * i.scale, base_height);
+    sky *= 1.0 - .56 * collar;
+    // Bark at the soil line receives splash and holds moisture.
+    float wet = collar * (.55 + .24 * weather + .13 * plate.y);
+    direct *= 1.0 - wet;
+    sky *= 1.0 - wet;
     return pack(direct, sky);
 }
