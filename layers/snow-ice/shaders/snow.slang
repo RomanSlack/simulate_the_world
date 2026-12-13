@@ -79,12 +79,13 @@ struct SnowFrame
 // tuft a mound round its base and, per storm wind, a tail downwind that rises to its peak at a
 // third of its length and tapers (the fence-drift profile shape), widening downwind. Summed
 // (drifts merge) and soft-capped.
-float drift_height(float2 x)
+float3 drift_profile(float2 x)
 {
     float cell = F.egrid.y;
     float N = F.egrid.z;
     int2 c0 = int2(floor(x / cell + 0.5 * N));
     float sum = 0.0;
+    float2 cover = 0.0;
     uint n = uint(F.drift.z);
     for (uint i = 0u; i < n; i++)
     {
@@ -99,7 +100,12 @@ float drift_height(float2 x)
                 float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * cell;
                 float2 d = x - tc;
                 float sm = 0.5 * rb + 0.05;
-                sum += F.e_basis_n.w * h_e * exp(-dot(d, d) / (2.0 * sm * sm));
+                float mound = exp(-dot(d, d) / (2.0 * sm * sm));
+                sum += F.e_basis_n.w * h_e * mound;
+                // Filter the narrower, porous tuft footprint onto the drift grid.
+                // Store obstruction and its height moment so sun direction stays live.
+                float density = mound * mound * h_e / (h_e + sm);
+                cover += density * float2(1.0, h_e);
                 float L = min(F.egrid.w * h_e, F.e_anchor.w);
                 for (uint m = 0u; m < 2u; m++)
                 {
@@ -116,7 +122,7 @@ float drift_height(float2 x)
             }
         }
     }
-    return 0.3 * (1.0 - exp(-sum / 0.3));
+    return float3(0.3 * (1.0 - exp(-sum / 0.3)), cover);
 }
 
 // Bakes the drift height map once per grass anchor (src/pass.rs): DRIFT_N^2 cells of
@@ -129,7 +135,7 @@ void drift_bake_cs(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= uint2(dn, dn)))
         return;
     float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
-    drift_out.Store(id.xy, float4(drift_height(x), 0.0, 0.0, 0.0));
+    drift_out.Store(id.xy, float4(drift_profile(x), 0.0));
 }
 
 float3 rel_at(int2 px, uint2 size)
@@ -270,6 +276,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         depth4 += h * 0.25;
     }
 
+    float skyAccess = 1.0, sunAccess = 1.0;
     // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
     // height map, central differences one cell apart, faded with distance like the drawn tufts.
     if (F.egrid.x > 0.5 && f_ground > 0.0)
@@ -287,6 +294,24 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
             g3 -= dot(g3, up) * up;
             n_snow = normalize(n_snow - g3);
+            // Short contact shadow only. Longer shadows belong to lighting.
+            float contact = fade * (1.0 - smoothstep(10., 18., dist));
+            if (contact > 0.0)
+            {
+                float cover = drift_map.SampleLevel(lin, uv, 0.0).g;
+                skyAccess -= .32 * contact * saturate(cover);
+                float2 sun = float2(dot(F.sun.xyz,F.e_basis_e.xyz),dot(F.sun.xyz,F.e_basis_n.xyz));
+                float rise = max(0.,dot(F.sun.xyz,n));
+                float obstruction = 0.;
+                for (uint k = 0u; k < 4u; k++)
+                {
+                    float t = float(k) + .5;
+                    float2 tuft = drift_map.SampleLevel(lin, uv + sun * (t/dn), 0.0).gb;
+                    float height = tuft.y / max(tuft.x, .001);
+                    obstruction += tuft.x * saturate(1.0 - t * dc * rise / max(height, .001));
+                }
+                sunAccess = exp(-.55 * contact * obstruction);
+            }
         }
     }
 
@@ -347,7 +372,7 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
     alb *= 1.0 - eventWet * float3(.095,.078,.062);
-    float3 L = F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
+    float3 L = sunAccess * F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + skyAccess * F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:

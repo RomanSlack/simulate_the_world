@@ -865,13 +865,28 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // pixel wider on each side so the fragment shader can fade both edges by distance.
     float fp = length(pc) / fr.anchor_rel.w; // metres per pixel here
     bool legacy = !forest && fr.debug.y > 0.5; // v11 with STW_GRASS_AA=0 (no floor, no margin, opaque)
+    bool round = forest ? twig : culm || S.count.z != 0u;
+    float3 rasterSide = side;
+    if (!legacy && !forest)
+    {
+        // Keep the antialiasing margin perpendicular to the projected stem.
+        // Rolled leaves keep their diameter. Flat leaves keep only their
+        // projected width, but still use the twisted normal for lighting.
+        float3 across = cross(tg, pc);
+        float len2 = dot(across, across);
+        if (len2 > 1e-10)
+        {
+            rasterSide = across * rsqrt(len2);
+            if (!round) width *= abs(dot(side, rasterSide));
+        }
+    }
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : width / wg;
     if (!legacy && !forest)
         o.aa *= explicit_weight(length(to_local(c.pos.xyz).xy));
     float sgn = float(cs.x) * 2.0 - 1.0;
     float wd = legacy ? wg : wg + fp;
-    float3 p = pc + side * (0.5 * wd * sgn);
+    float3 p = pc + rasterSide * (0.5 * wd * sgn);
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.n = normalize(cross(tg, side));
     o.rel = p;
@@ -896,7 +911,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.refl = refl;
     // culms and involute (rolled, thread-like) leaves are round: cylinder shading
     // z: across the strip, +-1 at the geometric edges (beyond 1 in the AA margin)
-    o.misc = float4(hfrac, trans, sgn * wd / wg, (forest ? twig : culm || S.count.z != 0u) ? 1.0 : 0.0);
+    o.misc = float4(hfrac, trans, sgn * wd / wg, round ? 1.0 : 0.0);
     o.t = tg;
     return o;
 }
