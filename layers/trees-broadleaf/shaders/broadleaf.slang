@@ -75,7 +75,7 @@ VOut tree_vs(VIn i)
     {
         // Grow the outer branches while keeping the bole at its original diameter.
         rot /= spread;
-        local.xy *= lerp(1.0, spread, smoothstep(0.15, 0.53, length(local.xy)));
+        local.xy *= lerp(1.0, spread, smoothstep(0.15, 0.53, length(local.xy)) * smoothstep(.5,1.5,local.z));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
@@ -611,7 +611,7 @@ FsOut bark_fs(VOut i)
     float3 slope = sign(det) * (ddx(relief) * a1 + ddy(relief) * axis_y) / max(abs(det), 1e-10);
     n = normalize(n - slope / max(1.0, length(slope)));
     float wood = .90 + .20 * h01(i.seed + 3u);
-    float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.53,.29,.16);
+    float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
     if (fr.misc.w > 0.0)
         alb = lerp(alb, float3(.88,.9,.92), fr.misc.w * smoothstep(.35,.8,i.n.z));
@@ -651,9 +651,9 @@ FsOut bark_fs(VOut i)
     // Ground occludes the lower hemisphere at the root collar.
     float base_height = max(0.0, i.lp.z * i.scale);
     float collar = 1.0 - smoothstep(.0, .18 + i.meta * .0015 * i.scale, base_height);
-    sky *= 1.0 - .56 * collar;
+    sky *= 1.0 - .22 * collar;
     // Bark at the soil line receives splash and holds moisture.
-    float wet = collar * (.55 + .24 * weather + .13 * plate.y);
+    float wet = collar * (.21 + .11 * weather + .08 * plate.y);
     direct *= 1.0 - wet;
     sky *= 1.0 - wet;
     return pack(direct, sky);

@@ -347,15 +347,47 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
     })
 }
 
-// Extend only the starting ring of basal wood, including leaning and
-// multi-stem trees. One radius covers a 45 degree slope. The extra depth
-// allows for the terrain triangle crossing above or below its sample.
-fn embed_root(v: &mut Vertex) {
-    let radius = v.meta as f32 * 0.001;
-    if v.uv[1] == 0.0 && v.pos[2] <= radius {
-        let drop = 1.6 * radius + 0.16;
-        v.pos[2] -= drop;
-        v.uv[1] -= drop;
+// Tubes start with a closed ring at axial coordinate zero. Carry the
+// same seam, grain direction and taper into an irregular root flare.
+fn flare_roots(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, base: usize) {
+    let end = verts.len();
+    let mut start = base;
+    while start < end {
+        let first = verts[start];
+        let r = first.meta as f32 * 0.001;
+        if first.uv != [0.0, 0.0] || first.pos[2] > r {
+            start += 1;
+            continue;
+        }
+        let n = verts[start..end].iter().take_while(|v| v.uv[1] == 0.0).count();
+        let lift = (1.4 * r).min(0.55 * verts[start + n].uv[1]);
+        let mut prev = (start - base) as u32;
+        for (z, flare) in [(0.45 * lift, 0.23), (0.0, 1.0), (-1.6 * r - 0.16, 1.45)] {
+            let offset = (verts.len() - base) as u32;
+            for j in 0..n {
+                let mut v = verts[start + j];
+                let angle = std::f32::consts::TAU * v.uv[0];
+                let rib = 0.5 + 0.5 * (4.0 * angle + (3.0 * angle).sin()).cos();
+                let extra = flare * r * (0.06 + 0.42 * rib * rib);
+                v.pos[0] += v.nrm[0] * extra;
+                v.pos[1] += v.nrm[1] * extra;
+                v.pos[2] += z;
+                v.uv[1] = z;
+                v.nrm[2] += extra / (r + lift);
+                verts.push(v);
+                if j > 0 {
+                    let a = offset + j as u32 - 1;
+                    let c = prev + j as u32 - 1;
+                    idx.extend_from_slice(&[a, a+1, c+1, a, c+1, c]);
+                }
+            }
+            prev = offset;
+        }
+        for v in &mut verts[start..start+n] {
+            v.pos[2] += lift;
+            v.uv[1] = lift;
+        }
+        start += n;
     }
 }
 
@@ -398,12 +430,11 @@ impl TreesBroadleaf {
                 for (k, m) in [&a.bark[l], &a.leaves[l]].into_iter().enumerate() {
                     rl[k] = Range { first: idx.len() as u32, count: m.indices.len() as u32, base_vertex: verts.len() as i32 };
                     verts.extend_from_slice(&m.vertices);
-                    if k == 0 {
-                        for v in &mut verts[rl[k].base_vertex as usize..] {
-                            embed_root(v);
-                        }
-                    }
                     idx.extend_from_slice(&m.indices);
+                    if k == 0 {
+                        flare_roots(&mut verts, &mut idx, rl[k].base_vertex as usize);
+                        rl[k].count = idx.len() as u32 - rl[k].first;
+                    }
                 }
             }
             ranges.push(r);
@@ -807,18 +838,19 @@ mod root_tests {
     use super::*;
 
     #[test]
-    fn only_extend_starts_at_the_ground() {
-        let mut base = Vertex { pos: [0.2, 0.0, 0.0], nrm: [1.0, 0.0, 0.0], uv: [0.0, 0.0], meta: 200 };
-        let mut limb = base;
-        limb.pos[2] = 1.5;
-        let mut next = base;
-        next.uv[1] = 0.4;
-        embed_root(&mut base);
-        embed_root(&mut limb);
-        embed_root(&mut next);
-        assert!(base.pos[2] < -0.2);
-        assert_eq!(base.pos[2], base.uv[1]);
-        assert_eq!(limb.pos[2], 1.5);
-        assert_eq!(next.pos[2], 0.0);
+    fn root_rings_keep_indices_local_and_extend_below_ground() {
+        for tree in library() {
+            for mesh in tree.bark {
+                let mut v = vec![Vertex::default(); 7];
+                v.extend_from_slice(&mesh.vertices);
+                let mut idx = Vec::new();
+                flare_roots(&mut v, &mut idx, 7);
+                assert!(idx.iter().all(|&i| (i as usize) < v.len() - 7));
+                if !mesh.vertices.is_empty() && mesh.vertices[0].uv[1] == 0.0 && mesh.vertices[0].pos[2] <= 0.0 {
+                    assert!(!idx.is_empty());
+                    assert!(v.iter().any(|v| v.uv[1] < 0.0));
+                }
+            }
+        }
     }
 }

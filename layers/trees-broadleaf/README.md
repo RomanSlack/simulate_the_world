@@ -92,7 +92,7 @@ Use a fresh directory after a recipe change. For the live west replay use `--pat
 
 ### Outputs under proposed ADR 0045, 2026-12-12
 
-STW_TREE_SUN=1 adds trees_broadleaf.sun_depth, 2048 square D32 reversed
+Tree shadows (disable with STW_TREE_SUN=0) add trees_broadleaf.sun_depth, 2048 square D32 reversed
 depth covering 512 m. Use sun_projection for its camera-relative matrix.
 The app applies the shadow to direct illumination of resolved receivers.
 The explicit tree and ground paths participate. Separate stand and shrub
@@ -119,3 +119,66 @@ the caster used LOD1 for all camera mesh buckets. Mean occupied texels
 fell 1.5%, from 773,496 to 761,953. This removes camera LOD changes
 in cast shadows, while moving between distance bands still changes
 which individual trees are drawn.
+
+### 2026-12-12, trees-broadleaf-0007, Lake Blanche conifers
+
+Measured crowns use the inverse horizontal stretch on rays in the original
+crown volume. The rough needle sky lobe uses the cosine average of Schlick
+Fresnel and the existing 0.47 shoot recollision estimate. Dry-ground bounce
+is attenuated below the crown. The depth factors are approximations.
+Distant patches carry their own local vertical for stable oblate gaps.
+In measured LOD0 the two half-area sprays share the original attachment.
+At close range the shader varies normal and transmission inside each shoot.
+
+The study uses the app's `blanche-sundial` path, 1080p, target 2.25 px,
+17 UTC, June 25, balanced look, D65, clear sky, `STW_TREE_SUN=1`,
+the three measured tiles repacked by `apps/stw/tools/sundial_crowns.py`,
+and the existing `STW_NEEDLE_SCALE=1.3,0.66,1.13` override from trial 04.
+The override is study-specific. Evidence comes from the owner's gallery
+`blanche-trees-*` and evaluation photos 00 and 08 under `refs/blanche`.
+These are image diagnostics, not physical calibration targets.
+
+| Trial | Check | Before | After |
+|---|---|---:|---:|
+| 01 to 03 | Luma p90/p10 at 8, 15, 19 s | 2.32, 1.70, 1.87 | 9.04, 3.46, 6.44 |
+| 03 to 04 | Crown saturation p90 at 8 and 19 s | 0.86, 0.82 | 0.72, 0.68 |
+| 04 to 06 | Far canopy 3 px structure tensor coherence at 8 s | 0.468 | 0.276 |
+| 08 to 13 | Interior of bright patches at 16.8 s on the approach | 4.19% | 2.32% |
+| 08 to 13 | Full geometry library | 51.9 MB | 54.3 MB |
+
+Crop rectangles (x, y, width, height) in 1920x1080 images. The first
+three use Rec.709 weights on JPEG codes at (1560,458,79,199),
+(1120,875,305,155) and (1110,480,349,196). Saturation uses pixels
+with G between 80 and 160, more than 6 above R and B. Photo crop
+p90 was 0.53 and 0.71. The far crop (60,540,232,83) tests long
+coherent edges. Its average luma increased from 63.9 to 68.5.
+A few isolated tips still read as cones. The last two trials use
+the `blanche-crowns` approach. Average the fractions of pixels whose
+whole 5x5 neighborhood is brighter than 165 in (690,270,171,155)
+and (873,172,159,115). At sigma 1.5 px, average high-pass RMS moved
+from 14.74 to 14.57 levels. The shader alone reduced the bright
+fraction further but retained the large planar silhouettes.
+
+### 2026-12-12, trees-broadleaf-0008, shared bark and contact
+
+Bark shading uses periodic circumferential cell addresses, axial distance,
+instance-local fibres, species colour and furrow depth. Reconstruct normals
+from the height gradient. In the 0.8 m view (blanche-bark frame 1000,
+x=652..1169, y=150..919) the standard deviation after subtracting a
+Gaussian blur with sigma 3 px rose from 0.36 to 2.06 grey levels, mean
+28.17 to 27.79. This measures detail only. It does not score realism.
+
+Under proposed ADR 0046, root_contacts() after set_frame returns up to 16
+bases as camera-relative ECEF xyz with radius w, in metres. The nearest
+omitted base or 24 m bounds the fade. This supplements the directional
+shadow with a local estimate of sky occlusion. The depth pass now defaults
+on for trees, with STW_TREE_SUN=0 for comparison. The lower ring extends
+below the terrain at every wood LOD. Measured bases use the same terrain
+height callback as broadleaf and near conifer placement. The contact
+estimate approximates multiple stems by one base. Ground at the interface
+is sensitive to terrain mesh error, especially on banks steeper than 45°.
+
+On the bare cottonwood crop (x=690..1199, y=764..849), mean grey level
+fell from 94.81 to 89.48 in trials 10/11. Box elder (x=745..1099,
+y=584..739) went from 81.09 to 78.14. At Lake Blanche frame 400
+(x=846..1079, y=740..897) the mean fell from 75.04 to 73.15.

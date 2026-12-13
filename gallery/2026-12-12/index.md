@@ -409,3 +409,71 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-97-1200.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
 - blanche/blanche-97-400.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
 - blanche/blanche-97-control.jpg | Live apps/stw, Highlight-aware meter on approach. Control uses original exposure at frame 1700.
+- blanche/blanche-trees-01-1500.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-800.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-1900.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-400.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-02-800.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-02-1500.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-02-1900.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-03-800.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-03-1500.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-03-1900.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-04-800.jpg | Live apps/stw, Lake Blanche. Needle optical calibration using the two summer photo crops.
+- blanche/blanche-trees-04-1900.jpg | Live apps/stw, Lake Blanche. Needle optical calibration using the two summer photo crops.
+- blanche/blanche-trees-05-800.jpg | Live apps/stw, Lake Blanche. Distant bough gaps on the flanks of the measured canopy.
+- blanche/blanche-trees-05-1500.jpg | Live apps/stw, Lake Blanche. Distant bough gaps on the flanks of the measured canopy.
+- blanche/blanche-trees-06-800.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-06-1500.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-06-late.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-08-1680-v2.jpg | Live apps/stw, Lake Blanche. Close crown approach baseline with the same needle optical calibration.
+- blanche/blanche-trees-08-1450-v2.jpg | Live apps/stw, Lake Blanche. Close crown approach baseline with the same needle optical calibration.
+- blanche/blanche-trees-09-1680.jpg | Live apps/stw, Lake Blanche. Porous spray bands, varying twig normals, longer bark ridges.
+- blanche/blanche-trees-09-1450.jpg | Live apps/stw, Lake Blanche. Porous spray bands, varying twig normals, longer bark ridges.
+- blanche/blanche-trees-10-1680.jpg | Live apps/stw, Lake Blanche. Narrow needle groups with oriented tilt and perforated edges.
+- blanche/blanche-trees-10-1450.jpg | Live apps/stw, Lake Blanche. Narrow needle groups with oriented tilt and perforated edges.
+- blanche/blanche-trees-11-1680.jpg | Live apps/stw, Lake Blanche. Forked near sprays attaching two smaller, tilted shoots to each origin.
+- blanche/blanche-trees-11-1450.jpg | Live apps/stw, Lake Blanche. Forked near sprays attaching two smaller, tilted shoots to each origin.
+- blanche/blanche-trees-12-nospec.jpg | Live apps/stw, Lake Blanche. Diagnostics at 16.8 s. Isolate direct glints and fully blended light through the crown.
+- blanche/blanche-trees-12-smooth.jpg | Live apps/stw, Lake Blanche. Diagnostics at 16.8 s. Isolate direct glints and fully blended light through the crown.
+- blanche/blanche-trees-13-1680.jpg | Live apps/stw, Lake Blanche. Porous cylinder model inside forked sprays, attenuating light through the core.
+- blanche/blanche-trees-13-1450.jpg | Live apps/stw, Lake Blanche. Porous cylinder model inside forked sprays, attenuating light through the core.
+- blanche/blanche-trees-14-1680.jpg | Live apps/stw, Lake Blanche. Porous needle shading without added geometry.
+- blanche/blanche-trees-14-1450.jpg | Live apps/stw, Lake Blanche. Porous needle shading without added geometry.
+- blanche/blanche-98-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Crown handoff evaluation with broken branch silhouettes and highlight protection.
+- blanche/blanche-bark-01-1000.jpg | Live apps/stw, Baseline on the Lake Blanche bark path before shared procedural relief.
+- blanche/blanche-bark-01-200.jpg | Live apps/stw, Baseline on the Lake Blanche bark path before shared procedural relief.
+- blanche/blanche-bark-01-600.jpg | Live apps/stw, Baseline on the Lake Blanche bark path before shared procedural relief.
+- blanche/blanche-bark-02-600.jpg | Live apps/stw, Shared material trial, seeded bark plates, weathering and gradient normals.
+- blanche/blanche-bark-02-1000.jpg | Live apps/stw, Shared material trial, seeded bark plates, weathering and gradient normals.
+- blanche/blanche-bark-02-200.jpg | Live apps/stw, Shared material trial, seeded bark plates, weathering and gradient normals.
+- blanche/blanche-bark-03-1000.jpg | Live apps/stw, Wrapped bark flakes, seeded fissures and fine grain at the actual tree scale.
+- blanche/blanche-bark-03-600.jpg | Live apps/stw, Wrapped bark flakes, seeded fissures and fine grain at the actual tree scale.
+- blanche/blanche-bark-03-200.jpg | Live apps/stw, Wrapped bark flakes, seeded fissures and fine grain at the actual tree scale.
+- blanche/blanche-bark-04-1000.jpg | Live apps/stw, Longer bark plates, fine fibres and rough dielectric response in sun.
+- blanche/blanche-bark-04-600.jpg | Live apps/stw, Longer bark plates, fine fibres and rough dielectric response in sun.
+- blanche/blanche-bark-04-200.jpg | Live apps/stw, Longer bark plates, fine fibres and rough dielectric response in sun.
+- blanche/blanche-bark-06-400.jpg | Live apps/stw, Root contact baseline. Same tree viewed from its downhill side.
+- blanche/blanche-bark-06-600.jpg | Live apps/stw, Root contact baseline. Same tree viewed from its downhill side.
+- blanche/blanche-bark-07-400.jpg | Live apps/stw, Measured stems seated on runtime terrain, embedded base rings at every wood LOD.
+- blanche/blanche-bark-07-600.jpg | Live apps/stw, Measured stems seated on runtime terrain, embedded base rings at every wood LOD.
+- blanche/blanche-bark-08-400.jpg | Live apps/stw, Short ground blockers and sky occlusion around embedded root collars.
+- blanche/blanche-bark-08-300.jpg | Live apps/stw, Short ground blockers and sky occlusion around embedded root collars.
+- blanche/blanche-bark-09-cotton.jpg | Live apps/stw, Valley procedural trees with the shared bark and grounding change. Control disables tree shadows.
+- blanche/blanche-bark-09-elder.jpg | Live apps/stw, Valley procedural trees with the shared bark and grounding change. Control disables tree shadows.
+- blanche/blanche-bark-09-control.jpg | Live apps/stw, Valley procedural trees with the shared bark and grounding change. Control disables tree shadows.
+- blanche/blanche-bark-10-cotton.jpg | Live apps/stw, Crown attenuation without cubic light patches. Grass disabled in valley views to expose the soil contact.
+- blanche/blanche-bark-10-elder.jpg | Live apps/stw, Crown attenuation without cubic light patches. Grass disabled in valley views to expose the soil contact.
+- blanche/blanche-bark-10-400.jpg | Live apps/stw, Crown attenuation without cubic light patches. Grass disabled in valley views to expose the soil contact.
+- blanche/blanche-bark-11-cotton.jpg | Live apps/stw, Analytic sky occlusion around the closest trunk bases, bare valley ground and grassy slope.
+- blanche/blanche-bark-11-400.jpg | Live apps/stw, Analytic sky occlusion around the closest trunk bases, bare valley ground and grassy slope.
+- blanche/blanche-bark-11-elder.jpg | Live apps/stw, Analytic sky occlusion around the closest trunk bases, bare valley ground and grassy slope.
+- blanche/blanche-bark-12.mp4 | Live Lake Blanche, 1080p50, measured canopy, Moving toward the embedded roots. Shared bark, nearby sky occlusion and independent shadow geometry.
+- blanche/blanche-102-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Grounded trunks, unified bark and stable shadow mesh, 2.25 px.
+- blanche/blanche-bark-13-cotton.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-13-elder.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-13-300.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-13-400.jpg | Live apps/stw, Flared basal geometry and less absorption near the ground with the same camera.
+- blanche/blanche-bark-14-400.jpg | Live apps/stw, Narrower root flare with a shoulder and gentler attenuation at the soil line.
+- blanche/blanche-bark-14-cotton.jpg | Live apps/stw, Narrower root flare with a shoulder and gentler attenuation at the soil line.
+- blanche/blanche-bark-14-1000.jpg | Live apps/stw, Narrower root flare with a shoulder and gentler attenuation at the soil line.
