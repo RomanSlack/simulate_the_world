@@ -176,6 +176,21 @@ fn below_eye_cloud(column: &stw_clouds::CloudColumn, params: &stw_clouds::CloudP
     diffuse
 }
 
+/// Project the current sunlight ray onto the published atlas via its cloud
+/// plane. At the representative cloud height this leaves the sample fixed.
+/// On the ground the shadow travels with the sun between atlas refreshes.
+fn project_cloud_map(m: stw_clouds::shadow::SunMapping, up: DVec3, sun: DVec3, anchor: DVec3) -> CloudMapping {
+    let old_sun = m.axis_u.cross(m.axis_v);
+    let mu = sun.dot(up);
+    let old_mu = old_sun.dot(up);
+    if mu.min(old_mu) < 0.05 {
+        return CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m };
+    }
+    let project = |axis: DVec3| axis - up * (sun.dot(axis) / mu);
+    let centre = m.centre + old_sun * ((anchor - m.centre).dot(up) / old_mu);
+    CloudMapping { centre, axis_u: project(m.axis_u), axis_v: project(m.axis_v), half_m: m.half_m }
+}
+
 #[derive(Clone, Debug)]
 pub struct EngineDesc {
     pub width: u32,
@@ -1300,10 +1315,10 @@ impl Engine {
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
-        let (sky_ratio, td) = if let Some((clouds, snapshot)) = self.clouds.as_ref().zip(self.cloud_columns.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()) {
-            let col = stw_clouds::cloud_column(cam.pos, snapshot);
+        let column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
+        let (sky_ratio, td) = if let Some((clouds, col)) = self.clouds.as_ref().zip(column.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()) {
             let st = clouds.lock().unwrap();
-            (st.sky_ratio.unwrap_or([1.0; 3]), below_eye_cloud(&col, &st.params, h, info.ground_m, sun.dot(up)))
+            (st.sky_ratio.unwrap_or([1.0; 3]), below_eye_cloud(col, &st.params, h, info.ground_m, sun.dot(up)))
         } else { ([1.0; 3], 0.0) };
         let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
         let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
@@ -1377,7 +1392,19 @@ impl Engine {
                 caster_count: 0,
                 horizon_pages: &descs,
                 // ADR 0037: the published cloud sun-transmittance map's placement (`STW_NO_CLOUD_SHADOW` for A/B).
-                cloud: self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|c| c.lock().unwrap().sun_map).map(|m| CloudMapping { centre: m.centre, axis_u: m.axis_u, axis_v: m.axis_v, half_m: m.half_m }),
+                cloud: self.clouds.as_ref().zip(column.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SHADOW").is_none()).and_then(|(clouds, col)| {
+                    let st = clouds.lock().unwrap();
+                    let map = st.sun_map?;
+                    let mut depth = 0.0;
+                    let mut weight = 0.0;
+                    for l in &col.layers {
+                        let opacity = l.cover * (1.0 - (-stw_clouds::density::layer_tau(l, col.land, &st.params)).exp());
+                        depth += opacity * 0.5 * (l.top_m + l.base_m);
+                        weight += opacity;
+                    }
+                    let plane = cam.pos + up * (depth / weight.max(1e-6) - h);
+                    Some(project_cloud_map(map, up, sun, plane))
+                }),
                 frame_index: frame as u32,
                 debug: self.sun_vis_debug.unwrap_or(SunDebugTerm::Combined),
             },
@@ -1749,6 +1776,22 @@ mod tests {
             let lit = albedo[c] * (l.sun_intensity as f64 * TERRAIN_SUN_TINT[c] * ndl + l.sky[c] as f64 * (0.6 + 0.4 * n_up));
             enc(lit) * l.scale[c]
         })
+    }
+
+    #[test]
+    fn reprojected_shadow_tracks_sun_through_cloud() {
+        let up = DVec3::Z;
+        let terrain = up * 6_371_000.0;
+        let cloud = terrain + up * 5000.0;
+        let old = DVec3::new(0.3, 0.1, 1.0).normalize();
+        let new = DVec3::new(0.32, 0.1, 1.0).normalize();
+        let m = stw_clouds::shadow::mapping(terrain, old);
+        let live = project_cloud_map(m, up, new, cloud);
+        let caster = terrain + new * (5000.0 / new.z);
+        for (a, b) in [(m.axis_u, live.axis_u), (m.axis_v, live.axis_v)] {
+            assert!(((terrain - live.centre).dot(b) - (caster - m.centre).dot(a)).abs() < 1e-6);
+            assert!(((cloud - live.centre).dot(b) - (cloud - m.centre).dot(a)).abs() < 1e-6);
+        }
     }
 
     #[test]
