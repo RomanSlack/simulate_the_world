@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-13
-**Affects:** grass, trees-broadleaf
+**Affects:** grass, trees-broadleaf, apps/stw
 
 ## Context
 
@@ -35,3 +35,12 @@ for excess projected coverage, especially over mixed communities.
 
 Reject if the moving grass front persists, silhouettes flash, or the frame
 budget regresses. Check both shore.path.toml and ripple-descent.path.toml.
+
+### Review notes
+
+A foreground branch can share a derivative quad with the ground behind
+it. Use the stored terrain normal when evaluating ground light ratios
+through foliage. At a stone, the blade coverage must blend continuously
+instead of triggering terrain shading on the whole stone. Grove-21 also
+tried moving this correction after every material. That overlit the meadow,
+so keep it specific to the explicit stone branch in apps/stw.

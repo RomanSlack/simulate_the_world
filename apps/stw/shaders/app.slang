@@ -372,7 +372,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
-    if (rp.block_sun[3][3] != 0.0 && gb.r == 0.0 && rp.scale.w < 1.5)
+    if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5)
     {
         float4 stone = stone_material.Load(int3(px, 0));
         if (stone.w > 0.0 && (rp.snow.x < .5 || snow_surface.Load(int3(px,0)).a == 0.0))
@@ -388,6 +388,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float3 lit = direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky;
             if (rp.runoff.w > 0.0)
                 lit = surface_runoff(lit, p, ns, footprint, 1.0, vis, 1.0, 0.0);
+            // A fractional blade must not switch the whole stone pixel
+            // to terrain shading. Preserve the material in the gaps.
+            if (gb.r > 0.0)
+            {
+                float share = saturate(gb.g / gb.r);
+                float3 blades = surface_ldr.Load(int3(px, 0)).rgb * lerp(root_access, vis, share);
+                lit = lerp(lit, blades, gb.r);
+            }
             return float4(lit * rp.scale.rgb, 1.0);
         }
     }
