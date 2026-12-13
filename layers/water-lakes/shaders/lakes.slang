@@ -340,6 +340,23 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 s2 = slope_variance_total(bw.xy, bw.z);
     s2.xy *= bw.w;
     float3 q = lf.anchor_rel.xyz + water_rel;
+    float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
+    float3 e_sun = sun_radiance(rel) * vis;
+    float3 e_sky = sky_irradiance(n);
+    float shore_m = cs.y * 255.0 * lf.region_size.w;
+    float depth = max(level - bed_h, min(shore_m * b.bed.x, b.k.w));
+    // Keep rigid ice at the still shoreline. Do not advance waves
+    // or integrate the open-water BRDF under an opaque sheet.
+    float4 frozen = 0.0;
+    if (b.ice.x > 0.0 && b.ice.y > 0.0 && lf.fine.z == 0.0 && lf.wave_var1.z == 0.0)
+    {
+        frozen = freeze_lake(b,q,water_rel,n,east,north,v,l,foot,shore_m,depth,e_sun,e_sky,float2(w,h));
+        if (frozen.a >= 1.0)
+        {
+            if (a <= .002) discard;
+            return float4(frozen.rgb * lf.anchor_e.w, a);
+        }
+    }
     float2 xy = float2(dot(q, lf.anchor_e.xyz), dot(q, lf.anchor_n.xyz)) - bw.xy * lf.anchor_rel.w;
     float g = 0.0;
     float lam = 240.0;
@@ -379,7 +396,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
             float h1 = wave_slopes.SampleLevel(wave_lin, float3(bank / lf.wave_tile.y, 3), 0).y;
             float eta = dot(keep, float2(h0, h1)) * sqrt(m);
             eta *= 1.0 - smoothstep(.25, .5, abs(still_depth));
-            a = lerp(smoothstep(-edge, edge, still_depth + eta), cs.x, t_fine);
+            a = lerp(smoothstep(-edge, edge, still_depth + eta * (1.0 - frozen.a)), cs.x, t_fine);
             if (a <= .002) discard;
         }
         float var_up[3] = { lf.wave_var0.x, lf.wave_var0.z, lf.wave_var1.x };
@@ -418,9 +435,6 @@ float4 fs_lakes(VsOut i) : SV_Target0
     s2.xy = max(s2.xy * m - res, float2(1e-3, 1e-3));
 
     // Light.
-    float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-    float3 e_sun = sun_radiance(rel) * vis;
-    float3 e_sky = sky_irradiance(n);
     float n_w = b.rrs.w;
     float glint = glint_shifted(n_w, float3(res + s2.xy, s2.z), s2, slope, l, v) * max(l.z, 0.0);
     // Sky reflection over the unresolved slopes: quadrature of facet Fresnel x sky radiance
@@ -479,8 +493,6 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // Upwelling: Rrs x downwelling irradiance (Rrs = Lw / Ed); in-water cosines by Snell.
     float cs_w = sqrt(max(1.0 - (1.0 - l.z * l.z) / (n_w * n_w), 0.0));
     float cv_w = sqrt(max(1.0 - (1.0 - v.z * v.z) / (n_w * n_w), 0.0));
-    float shore_m = cs.y * 255.0 * lf.region_size.w;
-    float depth = max(level - bed_h, min(shore_m * b.bed.x, b.k.w));
     UpwellingSample us;
     us.rrs_deep = b.rrs.rgb;
     us.k = b.k.rgb;
@@ -518,8 +530,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     // already carries the projected area (glint_shifted).
     float vr = res.x + res.y > 0.0 ? e_r / vis_mean(v, float3(res + s2.xy, s2.z)) : 1.0;
     float3 rad = wt.x * glint * e_sun + (wt.y * f * l_sky + wt.z * (1.0 - f) * rrs * e_d) * vr;
-    if (b.ice.x > 0.0 && b.ice.y > 0.0 && lf.fine.z == 0.0)
-        rad = freeze_lake(rad, b.ice.xyz, bw.xy, q, water_rel, n, east, north, v, l, foot, shore_m, rrs, e_sun, e_sky, float2(w,h));
+    rad = frozen.rgb + (1.0 - frozen.a) * rad;
     if (lf.wave_var1.z > 0.5)
     {
         // Per-term dump (linear radiance, before exposure), read back by Lakes::set_frame.

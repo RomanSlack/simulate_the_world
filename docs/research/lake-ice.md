@@ -19,3 +19,23 @@ Land snow in these comparisons comes from the 2013-02-01 15:00 UTC field,
 sampled at 17:40 UTC. The lake raster is the June hydro-flattened
 comparison surface, with synthesized depths. Never infer a measured
 freeze date from the gallery filename.
+
+## Freeboard and a visible rim
+
+[West Twin Lake field study, equations 2 and 3 and table 1](https://www.frontiersin.org/journals/remote-sensing/articles/10.3389/frsen.2021.675846/full)
+relates the exposed height of floating ice to the water, slab and overlying
+snow densities. Use a freshwater approximation of 1,000 kg/m³, replacing
+the study's 1,030. Take 917 for ice and 300 for deposited snow. With slab
+thickness H and snow depth S in metres, the exposed slab is approximately
+0.083 H minus 0.30 S. At 110 mm of ice and 2 mm of snow that leaves 8.53 mm
+of slab above the waterline. The additional snow makes the top 10.53 mm
+above the water. The shader clamps negative slab heights to zero, deferring
+flooded slush formation. It projects the nearby plate edge toward the
+viewer within this rise. This shades a narrow exposed wall in the lake
+pass without changing the depth buffer or colliding pieces.
+
+A clipping guard bounds the projected shift inside each inter-plate gap.
+The drift is a bounded periodic offset in wind coordinates, with a period
+of 256 s. Its amplitude and phase have no field calibration. It reverses
+over long time intervals. A mass-conserving transport model with wind
+history is a separate task.
