@@ -259,8 +259,8 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in, bool optica
         return o;
     uint first = start + 16u;
     bool near = fp.major <= 0.5 && end - first <= 32u;
-    uint2 tile = uint2(frac((p - river_frame.grid.xy) / river_frame.east.w) * 4.0);
-    uint mask = near ? river_cell_items[start + tile.x + 4u * tile.y] : 0xffffffffu;
+    uint2 tile = uint2(frac((p - river_frame.grid.xy) / river_frame.east.w) * 8.0);
+    uint mask = near ? (river_cell_items[start + tile.x] & river_cell_items[start + 8u + tile.y]) : 0xffffffffu;
     for (uint j = first; j < end && mask != 0u; j++)
     {
         uint i = near ? first + uint(firstbitlow(mask)) : j;
