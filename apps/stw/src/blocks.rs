@@ -27,6 +27,13 @@ fn shore_weight(height: f64) -> f64 {
     (1.0 - dh.max(0.0) / 4.0).clamp(0.0, 1.0) * (dh / 0.10).clamp(0.0, 1.0)
 }
 
+// Flattened water contains no bottom survey. A nearby dry sample
+// supports a short extension of the bank, tapering with immersion.
+fn shallow_support(depth: f64, rise: f64, diameter: f64) -> f64 {
+    let grounded = ((rise - 0.04) / 0.20).clamp(0.0, 1.0);
+    grounded * (1.0 - depth.max(0.0) / (0.12 + diameter * 0.42)).clamp(0.0, 1.0)
+}
+
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
     let mut rocks = Vec::new();
     let scales: &[(u8, u32, f64)] = if river.is_some() {
@@ -64,6 +71,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 // release plane keeps adjacent ribs from spinning separately.
                 let parent = hash(hash((x >> 13) as u32) ^ hash((y >> 13) as u32).rotate_left(13));
                 let joint = parent as f64 / 4294967296.0;
+                let mut sink = 0.0;
                 let (weight, angle, thickness) = if let Some(r) = river {
                     // Abrupt reaches expose larger clasts. Taper the largest
                     // blocks on deep, low-gradient beds and into the bank.
@@ -85,7 +93,21 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     // Hydroflattened lidar is the surface of open water. Use the
                     // source scale before micro-relief to select dry roots.
                     let base = if level == 23 { h } else { terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, 23).0 };
-                    let apron = shore_weight(base);
+                    let mut apron = shore_weight(base);
+                    let depth = BLANCHE.2 - base;
+                    if depth > -0.10 && depth < 0.12 + diameter * 0.42 {
+                        // One deterministic probe per candidate. Interior water
+                        // never grows rocks from a flat sample alone.
+                        let (dy, dx) = (u(15) * std::f64::consts::TAU).sin_cos();
+                        let reach = (0.85 + diameter) * (0.6 + 0.7 * u(16)) / 6_371_000.;
+                        let bank_h = terrain.height_at((lat + reach * dy).to_degrees(),
+                            (lon + reach * dx / lat.cos()).to_degrees(), 23).0;
+                        let support = shallow_support(depth, bank_h - BLANCHE.2, diameter);
+                        if support > apron {
+                            apron = support;
+                            sink = (0.06 + 0.23 * u(17)) * diameter * support;
+                        }
+                    }
                     (apron, std::f64::consts::PI * u(4), 0.35 + 0.54 * u(9))
                 } else {
                     (steep * (0.8 + 0.50 * joint), 0.60 * (joint - 0.5) + 0.19 * (u(4) - 0.5), 0.41 + 0.43 * u(9))
@@ -115,10 +137,10 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     let slope = r.segments[ch.segment as usize].c[3].min(2.0) as f64;
                     axis(up + down * slope, (h - ch.surface_h).clamp(-0.1, 0.45))
                 } else if bank && river.is_none() {
-                    axis(up, h - BLANCHE.2)
+                    axis(up, h - sink - BLANCHE.2)
                 } else { [0.0, 0.0, 0.0, 1.0] };
                 rocks.push([
-                    axis(p, u(5)),
+                    axis(p - up * sink, u(5)),
                     axis((strike * c + dip * s) * radius * (0.29 + 0.31 * u(6)), u(7)),
                     axis((dip * c - strike * s) * radius, u(8)),
                     axis(n * radius * thickness, u(10)),
@@ -377,6 +399,16 @@ mod tests {
         }
         assert!(super::shore_weight(lake + 0.1) > 0.97);
         assert_eq!(super::shore_weight(lake + 2.0), 0.5);
+    }
+
+    #[test]
+    fn flat_water_cannot_support_blocks() {
+        for diameter in [0.10, 0.48, 1.05] {
+            assert_eq!(super::shallow_support(0.05, 0., diameter), 0.);
+            assert_eq!(super::shallow_support(1., 0.6, diameter), 0.);
+            let rim = super::shallow_support(0.05, 0.4, diameter);
+            assert!(rim > 0. && rim < 1.);
+        }
     }
 
     #[test]
