@@ -516,6 +516,7 @@ pub struct FrameInfo {
 pub type DrawnKey = (u8, u8, u32, u32);
 
 pub struct Engine {
+    blocks: Option<crate::blocks::Blocks>,
     pub width: u32,
     pub height: u32,
     pub graph: FrameGraph,
@@ -677,6 +678,7 @@ impl Engine {
         for p in ["terrain.page_bounds", "terrain.select", "terrain.sel_readback", "terrain.generate", "terrain.draw_forward"] {
             graph.set_timing_group(p, "terrain");
         }
+        let blocks = std::env::var_os("STW_OLYMPUS_BLOCKS").map(|_| crate::blocks::Blocks::new(gpu, &mut graph, &module, &terrain));
         graph.add_pass(Box::new(TerrainBridge));
 
         let slot = |name: &str| SLOTS.iter().find(|s| s.name == name).unwrap();
@@ -1012,6 +1014,7 @@ impl Engine {
             width: w,
             height: h,
             graph,
+            blocks,
             terrain,
             tg,
             sel_params,
@@ -1291,6 +1294,9 @@ impl Engine {
         info.horizon = self.horizon.borrow().stats;
         let kb = key_body(&self.celestial, cam.pos);
         let vp = view_proj_rte_f64(&cam);
+        if let Some(blocks) = &self.blocks {
+            blocks.update(gpu, vp.as_mat4(), cam.pos, &look);
+        }
         self.last_view = (cam.pos, vp, kb.key.dir);
         self.lighting.write_sun(
             gpu,

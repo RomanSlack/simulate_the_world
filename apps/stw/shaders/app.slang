@@ -464,3 +464,5 @@ float4 present_fs(VsOut i) : SV_Target0
         c = float3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
     return float4(c, 1.0);
 }
+
+#include "blocks.slang"
