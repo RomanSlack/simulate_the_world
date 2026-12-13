@@ -298,10 +298,23 @@ pub fn density_at(
         }
         let mut cu = 0.0;
         if wcu > 0.0 {
-            let ex = noise.coverage_excess(l, x_cov.to_array(), c.cover, c.noise_offset);
+            let shift = if l == 2 {
+                let lower = &col.layers[1];
+                let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
+                let span = (c.top_m - c.base_m).min(2000.0);
+                let z = ((h - c.base_m) / span).clamp(0.0, 1.0) - 0.5;
+                let travel = shear * (3000.0 * z);
+                let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (3800.0 * 3800.0)).sqrt();
+                let oct = noise.billow_octave(l, 0);
+                let bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
+                drift + 0.32 * bend * dir.cross(drift)
+            } else {
+                DVec3::ZERO
+            };
+            let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, c.noise_offset);
             // Below the largest billow push (652 m = 0.222 in e; clouds_common.slang).
             if ex > -0.25 {
-                let (b, bc) = noise.billow_split(l, (pos - d).to_array(), footprint_m);
+                let (b, bc) = noise.billow_split(l, (pos - d - shift).to_array(), footprint_m);
                 cu = if l == 2 {
                     sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)
                 } else {

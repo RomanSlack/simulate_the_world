@@ -61,6 +61,7 @@ CloudCol cl_column(float3 o)
     c.land = s[7].z;
     float r_liq = lerp(cl_pf(21u), cl_pf(20u), c.land);
     float r_ice = cl_pf(22u);
+    float3 wind_below = 0.0;
     float2 wind[3] = { s[6].xy, s[6].zw, s[7].xy };
     [ForceUnroll]
     for (uint l = 0u; l < 3u; l++)
@@ -68,7 +69,7 @@ CloudCol cl_column(float3 o)
         float4 a = s[2u * l];
         float4 b = s[2u * l + 1u];
         float v[10] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, wind[l].x, wind[l].y };
-        c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, c.land);
+        c.L[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, c.land, wind_below);
     }
     return c;
 }

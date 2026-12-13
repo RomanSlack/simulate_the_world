@@ -85,6 +85,7 @@ struct ClLayer
     float z1;      // top
     float sigma_l; // extinction of a fully cloudy column at profile 1 (0: layer empty)
     float icef;    // ice fraction
+    float3 shear;  // relative to the layer below (ECEF m/s)
     float3 d;      // advection displacement (m, ECEF), wind x time since the snapshot
     float cu;      // clouds-0012: cumulus weight before the footprint fade (0: stratiform)
     float sig1;    // clouds-0012: cumulus extinction 1 km above the base (1/m)
@@ -192,7 +193,7 @@ float cl_profile(float hn)
 // Layer state from its 10 interpolated fields (cover_lod0, cover, offset1, offset2, base,
 // top, water path, ice, wind_u, wind_v), the droplet radii, local east and north and the
 // time since the snapshot.
-ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, float3 nn, float dt, uint l, float land)
+ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, float3 nn, float dt, uint l, float land, inout float3 wind_below)
 {
     ClLayer L;
     L.tau = 0.0;
@@ -205,7 +206,10 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     L.z0 = v[4];
     L.z1 = v[5];
     L.icef = v[7];
-    L.d = (e * v[8] + nn * v[9]) * dt;
+    float3 wind = e * v[8] + nn * v[9];
+    L.shear = l == 0u ? float3(0.0) : wind - wind_below;
+    wind_below = wind;
+    L.d = wind * dt;
     L.sigma_l = 0.0;
     if ((L.cc <= 0.0 && L.c0 <= 0.0) || L.z1 <= L.z0) return L;
     float w = v[6] * 1e-3;
@@ -320,13 +324,25 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float cu = 0.0;
     if (wcu > 0.0)
     {
-        float ex = cl_cover_excess(l, dcov_geom - L.d, L.cc, L.off);
+        // Tilt the ice lens by the wind difference. Bound the excursion
+        // below the short axis of a mid-latitude weather cell.
+        float3 shift = L.d;
+        if (l == 2u)
+        {
+            float z = saturate((h - L.z0) / min(L.z1 - L.z0, 2000.0)) - 0.5;
+            float3 travel = L.shear * (3000.0 * z);
+            float3 drift = travel * rsqrt(1.0 + 24.0 * z * z + dot(travel, travel) / (3800.0 * 3800.0));
+            uint oct = CL_OCT + (21u + l * 8u) * CL_OCT_WORDS;
+            float bend = cl_octave_raw(oct, o - L.d);
+            shift += drift + 0.32 * bend * cross(normalize(cl_pf3(0u) + o), drift);
+        }
+        float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
         // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m = 0.222 in e):
         // a gate the billows can cross cuts clouds along a coverage contour.
         if (ex > -0.25)
         {
             float bc;
-            float b = cl_billow(l, o - L.d, fp, bc);
+            float b = cl_billow(l, o - shift, fp, bc);
             cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
                          : cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
         }
