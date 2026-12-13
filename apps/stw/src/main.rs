@@ -768,9 +768,10 @@ impl Run {
             // Scripted check of interactive flight without injecting input on the desktop.
             ctl.held.forward = std::env::args().any(|a| a == "--fly-forward");
         }
-        // Settle the first view before live playback starts. Keep the path,
+        // Settle the first view before playback or a live walk. Both start
+        // at the first path pose, before input advances the camera. Keep the path,
         // world and presentation clocks stationary during loading.
-        if (ctl.realtime || args.record.is_some()) && ctl.mode == Mode::Playback && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+        if (ctl.realtime || args.record.is_some()) && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
             let start = Instant::now();
             let (w, h) = args.size;
             let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
