@@ -64,13 +64,76 @@ pub(super) fn load(dir: &Path, verts: &mut Vec<Vertex>, indices: &mut Vec<u32>, 
         }
     }
     eprintln!("canopy: {} patches, {} maxima", patches.len(), stems.len());
+    for (i, patch) in patches.iter().enumerate() {
+        let end = patches.get(i + 1).map_or(verts.len(), |p| p.range.base_vertex as usize);
+        match_pigment(patch, &mut verts[patch.range.base_vertex as usize..end], &stems);
+    }
+    recruit(&mut stems, variants);
     (patches, stems)
+}
+
+// Match each canopy sample to a measured stem in plan view. Carry the
+// low 24 seed bits exactly in UV.y, otherwise unused by the canopy pass.
+fn match_pigment(patch: &Patch, verts: &mut [Vertex], stems: &[ExtTree]) {
+    let up = patch.center.normalize();
+    let east = DVec3::Z.cross(up).normalize();
+    let north = up.cross(east);
+    let xy = |p: DVec3| glam::Vec2::new(p.dot(east) as f32, p.dot(north) as f32);
+    let nearby: Vec<_> = stems.iter()
+        .filter(|s| s.base.distance_squared(patch.center) < (patch.radius + 50.0).powi(2))
+        .map(|s| (xy(s.base - patch.center), s.seed))
+        .collect();
+    for v in verts {
+        let pos = xy(glam::Vec3::from_array(v.pos).as_dvec3());
+        let mut best = f32::INFINITY;
+        for &(base, seed) in &nearby {
+            let d = base.distance_squared(pos);
+            if d < best {
+                best = d;
+                v.uv[1] = (seed & 0xffffff) as f32;
+            }
+        }
+    }
+}
+
+// Top-return maxima omit regeneration under a taller neighbour. Infer
+// irregular cohorts along chords between measured adults in the same
+// 16 m cell. Skip isolated crowns and keep recruitment off open ground.
+fn recruit(stems: &mut Vec<ExtTree>, variants: u32) {
+    use stw_procgen_core::{noise::pcg3d, rand01};
+    let mut adults = std::collections::BTreeMap::new();
+    for i in 0..stems.len() {
+        let tree = stems[i];
+        if tree.height_m < 10.0 {
+            continue;
+        }
+        let cell = (tree.base / 16.0).floor().as_ivec3().to_array();
+        let Some(prev) = adults.insert(cell, tree) else { continue };
+        let pair = pcg3d([tree.seed, prev.seed, 9173]);
+        let count = pair[0] % 5;
+        let side = tree.base.cross(prev.base).normalize_or_zero();
+        for j in 0..count {
+            let [seed, size, offset] = pcg3d([pair[1], pair[2], j]);
+            let h = pcg3d([seed, 7, 19]);
+            let t = 0.5 + 0.4 * (rand01(offset) as f64 - 0.5);
+            let across = 1.4 * (j as f64 - (count - 1) as f64 * 0.5);
+            stems.push(ExtTree {
+                base: tree.base.lerp(prev.base, t) + side * across,
+                height_m: 1.5 + 5.8 * rand01(size).powi(2),
+                seed,
+                archetype: h[0] % variants,
+                yaw: rand01(h[1]) * std::f32::consts::TAU,
+                fade_u: rand01(h[2]),
+            });
+        }
+    }
 }
 
 /// Approximate the effective radius of canopy per local maximum on
 /// Wasatch tiles 434_4500, 434_4501 and 435_4500. Includes unresolved stems.
-pub(super) fn width(height: f32, radius: f32) -> f32 {
-    (0.92 * height.sqrt() / radius).clamp(1.0, 2.8)
+pub(super) fn width(height: f32, radius: f32, seed: u32) -> f32 {
+    let aspect = 0.69 + 0.45 * stw_procgen_core::rand01(seed.rotate_left(9));
+    (aspect * height.sqrt().min(0.31 * height) / radius).clamp(1.0, 3.1)
 }
 
 /// Split each close spray into a pair of smaller shoots from the same
@@ -107,6 +170,30 @@ pub(super) fn fork_sprays(mesh: &mut crate::grow::Mesh) {
 mod tests {
     use super::*;
     use glam::Vec3;
+
+    #[test]
+    fn regeneration_is_local_and_repeatable() {
+        let tree = ExtTree {
+            base: DVec3::new(6_400_000.0, 1.0, 1.0),
+            archetype: 0, height_m: 18.0, yaw: 0.0, seed: 1, fade_u: 0.0,
+        };
+        let mut stems = vec![tree];
+        recruit(&mut stems, 4);
+        assert_eq!(stems.len(), 1);
+        for k in 2..=6 {
+            stems.push(ExtTree { seed: k, base: tree.base + 2.0 * k as f64 * DVec3::Y, ..tree });
+        }
+        let mut replay = stems.clone();
+        recruit(&mut stems, 4);
+        recruit(&mut replay, 4);
+        assert!(stems.len() > 6);
+        assert_eq!(stems.len(), replay.len());
+        for (a, b) in stems.iter().zip(&replay).skip(6) {
+            assert_eq!((a.base, a.seed, a.height_m), (b.base, b.seed, b.height_m));
+            assert!((1.5..=7.3).contains(&a.height_m) && a.archetype < 4);
+            assert!((1.0..13.0).contains(&a.base.y));
+        }
+    }
 
     #[test]
     fn fork_preserves_attachment_and_area() {

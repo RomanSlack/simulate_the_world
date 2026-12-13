@@ -13,7 +13,7 @@ struct Frame
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
     float4 sun_w;       // rgb: terrain's direct weight S
     float4 sky_w;       // rgb: terrain's sky weight K
-    float4 misc;        // x: 1 = measured canopy, camera pass; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
+    float4 misc;        // x: 1 = measured camera, -1 = measured caster; y: needle-spray terms off (pass.rs STW_SPRAY_OFF); z: spray cost experiments (STW_SPRAY_COST)
     float4 plant_snow;  // load, east/north wind in m/s, thaw
 };
 
@@ -89,6 +89,18 @@ VOut tree_vs(VIn i)
         rot /= spread;
         local.xy *= lerp(1.0, spread, smoothstep(0.15, 0.53, length(local.xy)) * smoothstep(.5,1.5,local.z));
     }
+    // Each crown favours one open side. Vary the pitch of its limbs and
+    // the lean of the bole together across mesh levels and shadow casters.
+    if (spread > 1.001)
+    {
+        float2 bias = float2(i.iseed & 255u, (i.iseed >> 8) & 255u) / 255.0 - .5;
+        float pitch = float((i.iseed >> 16) & 255u) / 255.0;
+        float r = length(local.xy);
+        float branch = smoothstep(.22, .7, r) * smoothstep(.35, 1.4, local.z);
+        local.xy *= 1.0 + .39 * branch * dot(bias, local.xy) / max(.01, r);
+        local.z += branch * r * (.44 * pitch - .32);
+        local.xy += .086 * bias * local.z;
+    }
     if (fr.plant_snow.x > 0.0 && i.iarch != 0xffffffffu)
     {
         // Both needles and wood bend with distance from the stem. Keep
@@ -118,7 +130,7 @@ VOut tree_vs(VIn i)
     }
     o.wp = w;
     o.meta = i.meta;
-    o.seed = i.iseed;
+    o.seed = i.iarch == 0xffffffffu ? uint(i.uv.y) : i.iseed;
     o.arch = i.iarch;
     // Canopy patches do not rotate. Their instance passes the local
     // vertical instead, so branch gaps do not move when the ENU anchor shifts.
@@ -361,6 +373,23 @@ FsOut pack(float3 direct, float3 sky)
     return o;
 }
 
+// A small standing-dead cohort loses all sprays, including in the sun
+// atlas. Coarse lobes over these stems leave a gap for neighbouring crowns.
+bool snag(uint seed)
+{
+    return fr.misc.x != 0.0 && (hash(seed & 0xffffffu) & 31u) == 0u;
+}
+
+// The same stem's wax and pigment drive both the envelope and its shoots.
+float3 needle_tint(uint seed, float old)
+{
+    uint id = seed & 0xffffffu;
+    float wax = h01(id ^ 0x10f7ce3u);
+    float loss = smoothstep(.69, .99, h01(id ^ 0x5fc92au)) * old;
+    float3 tint = lerp(float3(1.16,1.08,.74), float3(.85,.96,1.47), wax);
+    return lerp(tint, float3(1.74,.81,.64), loss);
+}
+
 // Outer envelope only. Crevices receive less skylight and the existing
 // depth and visibility passes see the actual projected canopy silhouette.
 FsOut canopy_fs(VOut i)
@@ -408,6 +437,7 @@ FsOut canopy_fs(VOut i)
     float light = saturate(dot(n, fr.sun.xyz));
     float3 rho = lerp(float3(0.056,0.073,0.032), float3(0.031,0.046,0.018),
                       smoothstep(3.0, 13.0, i.uv.x));
+    rho *= needle_tint(i.seed, 1.0 - openness);
     rho *= (0.61 + 0.44 * openness + 0.54 * detail + 0.67 * tufts);
     // The lower tiers are nested under other sprays. Attenuate both
     // the direct path and the visible sky using measured sky access.
@@ -425,6 +455,7 @@ FsOut canopy_fs(VOut i)
 [shader("fragment")]
 FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
 {
+    if (snag(i.seed)) discard;
     if (i.arch == 0xffffffffu) return canopy_fs(i);
     Arch a = archs[i.arch];
     Spec s = specs[uint(a.crown_r.w)];
@@ -541,6 +572,14 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float rib = spray ? 0.0 : (1.0 - fade) * (1.0 - smoothstep(0.03, 0.09, abs(m.w))) * step(0.08, m.z);
     refl *= 1.0 + 0.25 * rib;
     float3 trans = s.trans.rgb * vt * vl;
+    if (needles && fr.misc.x > .5)
+    {
+        // Cool glaucous wax through warm, depleted lower needle cohorts.
+        float old = saturate(.5 - .5 * (i.lp.z - a.crown_c.z) / a.crown_r.z);
+        float3 tint = needle_tint(i.seed, old);
+        refl *= tint;
+        trans *= tint;
+    }
     float3 l = fr.sun.xyz;
     float3 v = -normalize(i.wp);
     // Cuticle specular (GGX, alpha 0.25, F0 0.04): the sheen of sunlit leaves. In
@@ -681,6 +720,12 @@ FsOut bark_fs(VOut i)
     float wood = .90 + .20 * h01(i.seed + 3u);
     float3 tone = 1.0 + weather * float3(.20,.36,.49) + plate.y * float3(.45,.35,.29);
     float3 alb = s.bark.rgb * wood * max(.09, tone + depth * (.48 * grain + .33 * chip.y - .88 * split));
+    bool bare = snag(i.seed);
+    if (bare)
+    {
+        float grey = dot(alb, float3(.34,.51,.15));
+        alb = lerp(alb, grey * float3(2.2,2.1,1.91), saturate(.83 + .3 * weather));
+    }
     if (fr.plant_snow.x > 0.0)
     {
         float mantle = retention(normalize(i.n)) * smoothstep(.2,.75,i.n.z + .16 * weather);
@@ -690,7 +735,7 @@ FsOut bark_fs(VOut i)
     // Transform a unit light ray into the unstretched crown. Keep its
     // length so crown_path returns distance in the stretched volume.
     float3 sl = yaw(fr.sun.xyz, inv) * float3(i.rot.zz, 1.0);
-    float k = a.crown_c.w;
+    float k = bare ? 0.0 : a.crown_c.w;
     float tmean = exp(-k * crown_path(a, i.lp, sl));
     // The shadow atlas resolves gaps. Keep only the continuous attenuation
     // within the crown instead of thresholding independent cubes on the trunk.
