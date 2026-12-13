@@ -67,7 +67,7 @@ struct SunUniform
     float4 disc[16]; // 64 entries of the limb-darkened disc fraction at y = -1 + 2 i / 63
     uint4 layer_state;
     uint4 march;     // near terrain: x: hash mask of the data pool, y: steps, z: max levels below the page level, w: on
-    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells
+    float4 march2;   // x: data cell >= x * footprint, y: range in page texels (r_h), z: first step in data cells, w: eye altitude (m)
     uint4 sky;       // x: write light.sky_vis from the horizons, y: near-terrain steps per sky azimuth (0: far only)
 };
 
@@ -684,6 +684,17 @@ HorizonOut horizon_eval(HorizonDesc d, float2 tc, HorizonDesc dn, float2 tcn, Ho
     if (su.march.w != 0u)
         ns = near_setup(dn, tcn, footprint);
     bool near_on = su.march.w != 0u && ns.ok;
+    if (near_on)
+    {
+        // The height map represents the ground under a receiver. A protruding
+        // rock can see over a ridge that blocks sunlight at its footprint.
+        // With up evaluated at the receiver, subtract the curvature term.
+        float vertical = dot(p, up);
+        float horizontal2 = max(0.0, dot(p, p) - vertical * vertical);
+        float receiver = su.march2.w + vertical - 0.5 * horizontal2 * d.up.w;
+        float lift = max(0.0, receiver - ns.h0 - footprint * .5);
+        ns.h0 += lift * (1.0 - smoothstep(1500.0, 3000.0, length(p)));
+    }
     if (do_sun)
     {
         float el = asin(clamp(dot(l, up), -1.0, 1.0));

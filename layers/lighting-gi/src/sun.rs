@@ -1433,7 +1433,7 @@ impl SunShared {
                 p.near_max_levels,
                 (self.height_pool.is_some() && p.near_steps > 0) as u32,
             ],
-            march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, 0.0],
+            march2: [p.near_footprint, p.near_range_texels, p.near_start_cells, stw_planet_shape::ecef_to_geodetic(f.camera).2 as f32],
             sky: [p.sky_from_horizon as u32, p.sky_near_steps, 0, 0],
         };
         q.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
