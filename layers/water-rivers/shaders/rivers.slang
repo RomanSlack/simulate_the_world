@@ -25,6 +25,8 @@ import water_surface;
 
 struct RiverPassFrame
 {
+    float4 sky_ratio;
+    float4 water_sky[256];
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
     float4 cam;             // xyz: camera ECEF (f32); w: pre_exposure
     float4 sun;             // xyz: unit direction to the sun; w: 1 applies light.sun_vis
@@ -40,6 +42,8 @@ struct RiverPassFrame
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
+#define WATER_FRAME pf
+#include "water_sky.slang"
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
 [[vk::binding(3, 0)]] Texture2D<float4> stone_material;
@@ -604,13 +608,13 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // Light.
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
-    float3 e_sky = sky_irradiance(n);
+    float3 e_sky = sky_irradiance(n) * pf.sky_ratio.rgb;
     float n_w = pf.rrs.w;
     float glint = l.z > 0.0 ? water_brdf_glint(n_w, s2, l, v) * l.z : 0.0;
     float3 rw = reflect(-vw, m);
     rw = normalize(rw + n * max(0.02 - dot(rw, n), 0.0)); // keep the mirror ray above the horizon
     float f = mean_fresnel(v.z, sv);
-    float3 l_sky = sky_radiance(rw);
+    float3 l_sky = water_sky_light(rw, sky_radiance(rw));
     float reflectivity = smoothstep(1.5,4.0,s.half_width) * (1.0 - smoothstep(.2,.6,agitation));
     if (pf.cam_h.z > .5 && reflectivity > 0.0 && dot(rw,n) < .55)
     {

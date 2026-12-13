@@ -813,5 +813,5 @@ void sky_main(uint3 id: SV_DispatchThreadID)
     uint base = i * (SKY_PARTS + 1u);
     sky_out[base + part] = float4(s.L, s.T);
     if (part == 0u)
-        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), 0.0);
+        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), phi);
 }

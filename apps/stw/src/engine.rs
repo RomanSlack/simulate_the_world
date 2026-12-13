@@ -1366,8 +1366,12 @@ impl Engine {
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
         let column = self.cloud_columns.as_ref().map(|snapshot| stw_clouds::cloud_column(cam.pos, snapshot));
+        let mut water_sky = None;
         let (sky_ratio, td) = if let Some((clouds, col)) = self.clouds.as_ref().zip(column.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()) {
             let st = clouds.lock().unwrap();
+            if (self.lakes.is_some() || self.rivers.is_some()) && std::env::var_os("STW_CLEAR_WATER_SKY").is_none() {
+                water_sky = st.sky_directions.as_deref().copied();
+            }
             (st.sky_ratio.unwrap_or([1.0; 3]), below_eye_cloud(col, &st.params, h, info.ground_m, sun.dot(up)))
         } else { ([1.0; 3], 0.0) };
         let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
@@ -1651,6 +1655,8 @@ impl Engine {
             l.set_frame(
                 gpu,
                 &stw_water_lakes::pass::LakeFrameInput {
+                    water_sky,
+                    sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
                     inflow,
                     entrances: &self.entrances,
                     rain: rp.rain,
@@ -1672,6 +1678,8 @@ impl Engine {
             r.set_frame(
                 gpu,
                 &stw_water_rivers::pass::RiverFrameInput {
+                    water_sky,
+                    sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
                     inlet: self.runoff.as_ref().and_then(|r| r.stream_inlet(rp.runoff[3])),
                     camera_ecef: cam.pos,
                     view_proj: vp,

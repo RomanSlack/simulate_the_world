@@ -39,6 +39,8 @@ pub const GUST_AMPLITUDE: f32 = 0.6;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct LakeFrame {
+    sky_ratio: [f32; 4],
+    water_sky: [[f32; 4]; 256],
     inv_view_proj: [[f32; 4]; 4],
     view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
@@ -102,6 +104,8 @@ pub struct Inflow {
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct LakeFrameInput<'a> {
+    pub water_sky: Option<[[f32; 4]; 256]>,
+    pub sky_ratio: [f32; 3],
     pub entrances: &'a [Inflow],
     pub inflow: Option<Inflow>,
     /// Strength, seconds from onset, inverse tile width and padding.
@@ -915,6 +919,8 @@ impl Lakes {
         let c = f.camera_ecef;
         u.rain = f.rain;
         u.rain_origin = f.rain_origin;
+        u.sky_ratio = [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32];
+        if let Some(grid) = f.water_sky { u.water_sky = grid; }
         // Keep four mapped channels and one transient event. Fade against
         // the fifth distance so changing rank cannot pop a source in.
         let mut near = [(100.0_f64, None); 5];

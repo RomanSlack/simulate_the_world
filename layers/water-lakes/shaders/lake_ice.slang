@@ -108,7 +108,7 @@ float4 freeze_lake(LakeGpu lake, float3 q, float3 pos,
     float tau = exp(-optical*path);
     float3 normal = normalize(n + east*(.004*rough+.008*frost+.012*grit) + north*(.004*bank-.007*frost+.01*grit));
     float3 ray = reflect(normalize(pos), normal);
-    float3 mirror = sky_radiance(ray);
+    float3 mirror = water_sky_light(ray, sky_radiance(ray));
     if (lf.fine.w > .5 && length(pos) < 3000.0)
         mirror = lake_reflection(pos,ray,n,mirror,size);
     float F = water_fresnel(saturate(dot(-normalize(pos),normal)), 1.31);

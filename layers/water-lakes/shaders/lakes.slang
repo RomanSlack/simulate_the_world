@@ -22,6 +22,8 @@ import water_surface;
 
 struct LakeFrame
 {
+    float4 sky_ratio;
+    float4 water_sky[256];
     float4x4 inv_view_proj; // camera-relative clip -> position (m)
     float4x4 view_proj;
     float4 cam;             // xyz: camera ECEF (f32); w: camera ellipsoidal height (m)
@@ -63,6 +65,8 @@ struct LakeGpu
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<LakeFrame> lf;
+#define WATER_FRAME lf
+#include "water_sky.slang"
 [[vk::binding(1, 0)]] Texture2D<float> depth_tex;
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
 [[vk::binding(3, 0)]] Texture2D<uint> body_tex;
@@ -348,7 +352,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
     float3 q = lf.anchor_rel.xyz + water_rel;
     float vis = lf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     float3 e_sun = sun_radiance(rel) * vis;
-    float3 e_sky = sky_irradiance(n);
+    float3 e_sky = sky_irradiance(n) * lf.sky_ratio.rgb;
     float shore_m = cs.y * 255.0 * lf.region_size.w;
     float depth = max(level - bed_h, min(shore_m * b.bed.x, b.k.w));
     // Keep rigid ice at the still shoreline. Do not advance waves
@@ -567,6 +571,7 @@ float4 fs_lakes(VsOut i) : SV_Target0
         f = min(f / max(e_r, 1e-6), 1.0);
     }
     float3 facet = normalize(n - slope.x * east - slope.y * north);
+    l_sky = water_sky_light(reflect(-vw, facet), l_sky);
     if (lf.fine.w > .5 && dist < 3000.0)
     {
         float3 ray = reflect(-vw, facet);

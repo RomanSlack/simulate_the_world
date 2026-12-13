@@ -110,7 +110,7 @@ float4 fs_fall(FallOut i) : SV_Target0
         float fluff = gnoise(i.sheet * 3.7, uint(i.flow.w)).x;
         float weight = i.flow.z * i.spray * saturate(0.56 - 0.66 * r2 + 0.45 * fluff);
         float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
-        float3 light = sky_irradiance(up) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
+        float3 light = (sky_irradiance(up) * pf.sky_ratio.rgb) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
         float3 rad = float3(0.43, 0.48, 0.50) * light / 3.14159265;
         return float4(rad * pf.cam.w * weight, weight);
     }
@@ -142,7 +142,7 @@ float4 fs_fall(FallOut i) : SV_Target0
         - along * (0.27 * burst.y + 0.35 * beads.y));
     float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     float3 sun = sun_radiance(i.rel) * vis;
-    float3 sky = sky_irradiance(up);
+    float3 sky = (sky_irradiance(up) * pf.sky_ratio.rgb);
     float aer = saturate(0.24 + 0.61 * dispersed + 0.36 * impact + 0.24 * material);
     float3 diffuse = sky * (0.58 + 0.32 * dot(up, m))
         + sun * (0.20 * saturate(dot(up, pf.sun.xyz)) + 0.72 * saturate(dot(m, pf.sun.xyz)));

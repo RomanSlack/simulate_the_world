@@ -308,6 +308,8 @@ pub struct CloudState {
     /// `sky::SMOOTH_S` (clouds.sky, clouds-0016; None until the first readback). Multiply the
     /// clear-sky irradiance by it.
     pub sky_ratio: Option<[f32; 3]>,
+    /// Cloud radiance and transmittance, 16 cosine rings by 16 fixed azimuths.
+    pub sky_directions: Option<Box<[[f32; 4]; 256]>>,
     /// Bumped by `set_field`: passes that cache bind groups over the field's resources key
     /// them on it (`bind_key`).
     pub(crate) field_gen: u64,
@@ -398,6 +400,7 @@ pub fn shared_state(field: CloudField, noise: Arc<CloudNoise>, mut params: Cloud
         region_m: [None; 2],
         sun_map: None,
         sky_ratio: None,
+        sky_directions: None,
         field_gen: 0,
         swap_reset: false,
     }))
