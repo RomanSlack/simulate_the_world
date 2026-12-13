@@ -175,3 +175,10 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - olympus-09-west.mp4 | Live NW to west pass, approximately fitted to two summit landmarks. The separate watermarked comparison is local evaluation only.
 - olympus-09-ribs.mp4 | Live synthetic inspection pass across the gully. Exposed fragments, fixed exposure, 720p25.
 - olympus-09-four-views.mp4 | Live summer valley, foothills, aerial ridge, summit and return with forest hidden. Local 720p25 playback. Diagnostic only. Terrain glitches near 29.40 and 96.90 s. Use 09-ribs and 09-west for review.
+- [olympus-solid1.jpg](olympus/olympus-solid1.jpg) Live mesh test 1, rejected. Original left, 3D geometry right. New blocks project beyond the ridge but are far too bright and scattered.
+- [olympus-solid2.jpg](olympus/olympus-solid2.jpg) Live mesh test 2. Original left, depth-writing blocks with measured albedo right. Top ridge, bottom chute.
+- [olympus-solid3.jpg](olympus/olympus-solid3.jpg) Live mesh test 3. Earlier shader left, closed tapered meshes right. Above, approach at frame 4700. Below, the ribs at frame 3000.
+- olympus-10-ledge.mp4 and olympus-10-control.mp4 | Local live geometry on and off, slow close pass, fixed exposure, forest hidden.
+- olympus-10-compare.mp4 | Local evaluation of identical flights. Baseline above, meshes below.
+- olympus-10-ribs.mp4 | Local live 36 s ridge traversal with solid blocks.
+- olympus-10-west.mp4 | Local live aerial reference path. The separate watermarked comparison is evaluation only.
