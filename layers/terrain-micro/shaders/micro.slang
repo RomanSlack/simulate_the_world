@@ -541,6 +541,15 @@ float3 tangent(int2 p, float4 c, int2 step) {
     float zc = -c.z;
     bool okA = a.w > 0.0 && abs(-a.z - zc) < 0.5 * zc;
     bool okB = b.w > 0.0 && abs(-b.z - zc) < 0.5 * zc;
+    // Nearby trunks share the depth buffer. A distant ground point can
+    // still pass the relative depth check against one of those trunks.
+    // Prefer the continuous side when one step is much longer.
+    if (okA && okB) {
+        float da = dot(a.xyz - c.xyz, a.xyz - c.xyz);
+        float db = dot(c.xyz - b.xyz, c.xyz - b.xyz);
+        if (da > 4.0 * db) return c.xyz - b.xyz;
+        if (db > 4.0 * da) return a.xyz - c.xyz;
+    }
     if (okA && okB) return a.xyz - b.xyz;
     if (okA) return a.xyz - c.xyz;
     if (okB) return c.xyz - b.xyz;
