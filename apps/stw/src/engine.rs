@@ -1005,6 +1005,9 @@ impl Engine {
         let resolve = SurfaceResolve::new(gpu, &module, runoff_map.as_ref(), d.micro, snow.is_some(), materials.is_some(), trees.is_some(), grass.is_some(), forest.is_some(), geology.is_some(), shrubs.is_some());
         let resolve_params = resolve.params.clone();
         graph.add_pass(Box::new(resolve));
+        // ADR 0049. Flooded channels lie below the receiving lake. Its
+        // monthly, depth-tested shoreline determines the overlap per pixel.
+        let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some()));
         // Lakes (water-lakes-0003, ocean-0005): `water.surface` blended over the resolve,
         // before `atmosphere.composite`; registered here so it runs before the composite
         // (both load `color.hdr`; ties keep registration order).
@@ -1012,8 +1015,6 @@ impl Engine {
         if lakes.is_none() {
             add_slot(&mut graph, "water.surface");
         }
-        // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
-        let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some()));
         let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(r), Some(b)) = (&rivers, &blocks) {

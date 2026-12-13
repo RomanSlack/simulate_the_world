@@ -33,7 +33,7 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float b = frac(u + .5);
     float2 p0 = q - velocity * (.5 * (u - .5));
     float2 p1 = q - velocity * (.5 * (b - .5));
-    float4 crest = lerp(chip_plane(float3(p1 * 9.0, 13.7)), chip_plane(float3(p0 * 9.0, 2.3)), 1.0 - abs(2.0*u-1.0));
+    float4 crest = lerp(chip_plane(float3(p1 * 9.0, 13.7 + floor(2.0*t + .5))), chip_plane(float3(p0 * 9.0, 2.3 + floor(2.0*t))), 1.0 - abs(2.0*u-1.0));
     float speed = saturate(length(velocity));
     float keep = 1.0 - smoothstep(.025,.055,foot);
     float deep = smoothstep(.7,6.0,mm);
