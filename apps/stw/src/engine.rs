@@ -155,6 +155,27 @@ fn below_eye_sky(p: &AtmosphereParams, height_m: f64, ground_m: f64, direct: [f6
     })
 }
 
+/// The eye sky probe misses cloud layers between it and the ground. Use the
+/// measured in-cloud water path with the cloud march's two-stream slab source
+/// for those layers. Random overlap, with upper layers intercepting the beam
+/// before lower ones. Only diffuse transmission enters the sky term.
+fn below_eye_cloud(column: &stw_clouds::CloudColumn, params: &stw_clouds::CloudParams, eye: f64, ground: f64, mu: f64) -> f64 {
+    let mut beam = mu.max(0.0);
+    let mut diffuse = 0.0;
+    for l in column.layers.iter().rev() {
+        let overlap = eye.min(l.top_m) - ground.max(l.base_m);
+        if overlap <= 0.0 || l.cover <= 0.0 { continue; }
+        let cover = l.cover * overlap / (l.top_m - l.base_m);
+        let tau = stw_clouds::density::layer_tau(l, column.land, params);
+        let m = mu.max(0.02);
+        let tr = (-tau / m).exp();
+        let r = ((0.15 * tau + (2.0 / 3.0 - m) * (1.0 - tr)) / (4.0 / 3.0 + 0.15 * tau)).clamp(0.0, 1.0);
+        diffuse = diffuse * (1.0 - cover * r) + beam * cover * (1.0 - r - tr).max(0.0);
+        beam *= 1.0 - cover * (1.0 - tr);
+    }
+    diffuse
+}
+
 #[derive(Clone, Debug)]
 pub struct EngineDesc {
     pub width: u32,
@@ -590,6 +611,7 @@ pub struct Engine {
     /// clouds-0006 state when `--clouds`; seconds since the weather snapshot (advects
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
+    cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
     pub clock_rate: f64,
@@ -1006,7 +1028,13 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        let clouds = if d.clouds { Some(add_clouds(&mut graph, gpu, w, h, d.clouds_snapshot.as_deref(), d.clouds_preloaded.as_deref())?) } else { None };
+        let (clouds, cloud_columns) = if d.clouds {
+            let snapshot = match &d.clouds_preloaded {
+                Some(s) => s.clone(),
+                None => Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?),
+            };
+            (Some(add_clouds(&mut graph, gpu, w, h, &snapshot)?), Some(snapshot))
+        } else { (None, None) };
         if clouds.is_none() {
             add_slot(&mut graph, "clouds.march");
         }
@@ -1073,6 +1101,7 @@ impl Engine {
             sky_vis_debug: false,
             sun_vis_debug: None,
             clouds,
+            cloud_columns,
             cloud_time_s: 0.0,
             clock_rate: 0.0,
             moonlight: true,
@@ -1271,9 +1300,13 @@ impl Engine {
         let e_sky_clear = self.sky_sh.map_or([0.0; 3], |sh| stw_atmosphere::sh9::irradiance(&sh, up.to_array()));
         // clouds-0016: the sky as it is, clouds included (clouds.sky's cloudy over clear ratio;
         // the sun term alone carries the cloud shadow). STW_NO_CLOUD_SKY: clear sky, for A/B.
-        let sky_ratio = self.clouds.as_ref().filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()).and_then(|c| c.lock().unwrap().sky_ratio).unwrap_or([1.0; 3]);
+        let (sky_ratio, td) = if let Some((clouds, snapshot)) = self.clouds.as_ref().zip(self.cloud_columns.as_ref()).filter(|_| std::env::var_os("STW_NO_CLOUD_SKY").is_none()) {
+            let col = stw_clouds::cloud_column(cam.pos, snapshot);
+            let st = clouds.lock().unwrap();
+            (st.sky_ratio.unwrap_or([1.0; 3]), below_eye_cloud(&col, &st.params, h, info.ground_m, sun.dot(up)))
+        } else { ([1.0; 3], 0.0) };
         let below = below_eye_sky(&self.frame_params, ns.height_m, ns.height_m - cs.d_raw_m, e_ref.map(|e| e * fade));
-        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + NIGHT_FLOOR);
+        let e_sky: [f64; 3] = std::array::from_fn(|c| e_sky_clear[c] * sky_ratio[c] as f64 + below[c] + e_ref[c] * fade * td + NIGHT_FLOOR);
         let light = Lighting::new(e_ref, fade, e_sky);
         info.e_sun_g = e_ref[1] * fade;
         info.e_sky_g = e_sky[1];
@@ -1666,20 +1699,12 @@ pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapsho
     Ok(snap)
 }
 
-fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snapshot: Option<&str>, preloaded: Option<&stw_clouds::Snapshot>) -> Result<SharedCloudState, String> {
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snap: &stw_clouds::Snapshot) -> Result<SharedCloudState, String> {
     use stw_clouds::{CloudParams, field::CloudField};
     let t0 = Instant::now();
-    let loaded;
-    let snap = match preloaded {
-        Some(s) => s,
-        None => {
-            loaded = load_cloud_snapshot(snapshot)?;
-            &loaded
-        }
-    };
     let noise = cloud_noise();
     let field = CloudField::new(gpu, snap, &noise);
-    eprintln!("stw: clouds {} loaded in {:.1} s{}", snap.id, t0.elapsed().as_secs_f64(), if preloaded.is_some() { " (read on a worker)" } else { "" });
+    eprintln!("stw: clouds {} uploaded in {:.1} s", snap.id, t0.elapsed().as_secs_f64());
     clouds_pass::import_clouds(graph, gpu, w, h);
     let state = clouds_pass::shared_state(field, noise, CloudParams::default());
     {
@@ -1724,6 +1749,27 @@ mod tests {
             let lit = albedo[c] * (l.sun_intensity as f64 * TERRAIN_SUN_TINT[c] * ndl + l.sky[c] as f64 * (0.6 + 0.4 * n_up));
             enc(lit) * l.scale[c]
         })
+    }
+
+    #[test]
+    fn cloudy_sky_fill_only_uses_intervening_layers() {
+        let mut col = stw_clouds::CloudColumn::default();
+        let params = stw_clouds::CloudParams::default();
+        let fill = |c: &_, h, z, mu| below_eye_cloud(c, &params, h, z, mu);
+        assert_eq!(fill(&col, 12000.0, 0.0, 0.5), 0.0);
+        col.layers[0] = stw_clouds::snapshot::LayerColumn {
+            base_m: 2000.0,
+            top_m: 4000.0,
+            water_path_g_m2: 60.0,
+            cover: 0.6,
+            ..Default::default()
+        };
+        assert_eq!(fill(&col, 1500.0, 0.0, 0.5), 0.0);
+        assert_eq!(fill(&col, 12000.0, 4400.0, 0.5), 0.0);
+        assert_eq!(fill(&col, 12000.0, 0.0, -0.1), 0.0);
+        let full = fill(&col, 12000.0, 0.0, 0.5);
+        assert!(full > 0.0 && full < 0.5 * col.layers[0].cover);
+        assert_eq!(fill(&col, 3000.0, 0.0, 0.5), 0.5 * full);
     }
 
     #[test]
