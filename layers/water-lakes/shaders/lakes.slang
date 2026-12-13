@@ -80,6 +80,7 @@ struct LakeGpu
 [[vk::binding(10, 0)]] Texture2D<float> fetch_ratio;      // per-pixel fetch: slope variance factor over the body's, x 1/2 (half resolution)
 
 [[vk::binding(13, 0)]] Texture2D<float4> lake_scene;
+[[vk::binding(15, 0)]] Texture2D<float4> sky_cloud;
 [[vk::binding(14, 0)]] Texture2D<float4> lake_ridge;
 
 // Iterate the reflected ray against the dry scene. For distant relief the
@@ -121,7 +122,19 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
         // valid radiance taper to the atmosphere over a small guard band.
         if (any(uv <= -.035) || any(uv >= 1.035)) return fallback;
         float z = depth_tex.Load(int3(int2(clamp(uv * size, 0.0, size - 1.0)), 0));
-        if (z <= 0.0) return sky;
+        if (z <= 0.0)
+        {
+            if (lf.sky_ratio.w == 0.0) return sky;
+            // Only use the current hemisphere image if the mirror direction
+            // actually sees sky. Fade to the directional field off screen.
+            float2 sky_uv = step.xy / step.w * float2(.5,-.5) + .5;
+            float2 edge = min(sky_uv, 1.0 - sky_uv);
+            float weight = smoothstep(.0, .05, min(edge.x, edge.y));
+            if (weight == 0.0 || depth_tex.Load(int3(int2(sky_uv * size), 0)) > 0.0) return sky;
+            float4 c = sky_cloud.SampleLevel(lin, sky_uv, 0);
+            float3 view = c.rgb / max(lf.anchor_e.w, 1e-8) + c.a * sky_radiance(ray);
+            return lerp(sky, view, weight);
+        }
         float4 hit = mul(lf.inv_view_proj, float4(clip.xy / clip.w, z, 1.0));
         float t_next = dot(hit.xyz / hit.w - pos, ray);
         if (t_next < 0.2) return sky;

@@ -1021,8 +1021,18 @@ impl Engine {
         let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
         let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some(), dry));
+        // Reconstruct cloud radiance before water for same-frame sky reflections.
+        // Composite the visible sky after atmospheric perspective as before.
+        let (clouds, cloud_columns, cloud_composite) = if d.clouds {
+            let snapshot = match &d.clouds_preloaded {
+                Some(s) => s.clone(),
+                None => Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?),
+            };
+            let (state, composite) = add_clouds(&mut graph, gpu, w, h, &snapshot)?;
+            (Some(state), Some(snapshot), Some(composite))
+        } else { (None, None, None) };
         if let Some(l) = &lakes {
-            l.register_surface(&mut graph);
+            l.register_surface(&mut graph, d.clouds.then_some(clouds_pass::RADIANCE));
         } else {
             add_slot(&mut graph, "water.surface");
         }
@@ -1080,14 +1090,9 @@ impl Engine {
         let celestial_pass = celestial_pass::add_sky_pass(&mut graph, gpu, &star_data, link);
         drop(star_data);
         graph.set_timing_group(celestial_pass::SKY_PASS, "celestial");
-        let (clouds, cloud_columns) = if d.clouds {
-            let snapshot = match &d.clouds_preloaded {
-                Some(s) => s.clone(),
-                None => Arc::new(load_cloud_snapshot(d.clouds_snapshot.as_deref())?),
-            };
-            (Some(add_clouds(&mut graph, gpu, w, h, &snapshot)?), Some(snapshot))
-        } else { (None, None) };
-        if clouds.is_none() {
+        if let Some(composite) = cloud_composite {
+            graph.add_pass(composite);
+        } else {
             add_slot(&mut graph, "clouds.march");
         }
         let taa = if d.taa {
@@ -1881,7 +1886,7 @@ pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapsho
     Ok(snap)
 }
 
-fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snap: &stw_clouds::Snapshot) -> Result<SharedCloudState, String> {
+fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snap: &stw_clouds::Snapshot) -> Result<(SharedCloudState, Box<dyn stw_render_core::Pass>), String> {
     use stw_clouds::{CloudParams, field::CloudField};
     let t0 = Instant::now();
     let noise = cloud_noise();
@@ -1894,11 +1899,16 @@ fn add_clouds(graph: &mut FrameGraph, gpu: &GpuContext, w: u32, h: u32, snap: &s
         st.frame.width = w;
         st.frame.height = h;
     }
-    for (p, name) in clouds_pass::cloud_passes(gpu, state.clone()).into_iter().zip(clouds_pass::PASSES) {
-        graph.add_pass(p);
+    let mut passes = clouds_pass::cloud_passes(gpu, state.clone());
+    let composite = passes.pop().unwrap();
+    debug_assert_eq!(composite.desc().name, clouds_pass::COMPOSITE_PASS);
+    for pass in passes {
+        graph.add_pass(pass);
+    }
+    for name in clouds_pass::PASSES {
         graph.set_timing_group(name, clouds_pass::TIMING_GROUP);
     }
-    Ok(state)
+    Ok((state, composite))
 }
 
 fn sky_at(utc: (i32, u32, u32, u32, u32, f64)) -> Result<SkyState, String> {

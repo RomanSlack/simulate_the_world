@@ -254,6 +254,7 @@ impl Pass for LakeScene {
 }
 
 pub struct LakesPass {
+    cloud: Option<ResourceId>,
     shared: Rc<Shared>,
     reads: &'static [ResourceId],
     bind: Option<(u64, wgpu::BindGroup, wgpu::BindGroup)>,
@@ -701,7 +702,7 @@ impl Lakes {
     /// with area-mean mips, the level grid, the body table) and adds the pass.
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, region: Region) -> Result<Self, String> {
         let lakes = Self::prepare(gpu, graph, region)?;
-        lakes.register_surface(graph);
+        lakes.register_surface(graph, None);
         Ok(lakes)
     }
 
@@ -732,6 +733,7 @@ impl Lakes {
                 tex(4, T::Float { filterable: true }),
                 tex(13, T::Float { filterable: true }),
                 tex(14, T::Float { filterable: true }),
+                tex(15, T::Float { filterable: true }),
                 wgpu::BindGroupLayoutEntry { binding: 5, visibility: vis, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
                 tex(6, T::Float { filterable: false }),
                 wgpu::BindGroupLayoutEntry {
@@ -903,11 +905,12 @@ impl Lakes {
         self.shared.scene.then_some(SCENE)
     }
 
-    pub fn register_surface(&self, graph: &mut FrameGraph) {
+    pub fn register_surface(&self, graph: &mut FrameGraph, cloud: Option<ResourceId>) {
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
         reads.extend(self.dry_scene());
+        reads.extend(cloud);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
-        graph.add_pass(Box::new(LakesPass { shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
+        graph.add_pass(Box::new(LakesPass { cloud, shared: self.shared.clone(), reads: Box::leak(reads.into_boxed_slice()), bind: None }));
     }
 
     /// Per-frame uniforms (and the body table when the month changes the anomaly).
@@ -1189,6 +1192,7 @@ impl Pass for LakesPass {
                     wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::Sampler(&sh.repeat) },
                     wgpu::BindGroupEntry { binding: 10, resource: tv(&sh.fetch_view) },
                     wgpu::BindGroupEntry { binding: 11, resource: sh.terms.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 15, resource: tv(self.cloud.map_or(&sh.cov_tex, |id| res.view(id))) },
                     wgpu::BindGroupEntry { binding: 14, resource: tv(ridge.as_ref().unwrap_or(&sh.cov_tex)) },
                     wgpu::BindGroupEntry { binding: 13, resource: tv(if sh.scene { res.view(SCENE) } else { &sh.cov_tex }) },
                     wgpu::BindGroupEntry { binding: 12, resource: sh.vis_rule.as_entire_binding() },
