@@ -7,6 +7,7 @@ use stw_terrain::{
     gpu::{COLOR, COLOR_FORMAT, DEPTH, Look, NORMAL, NORMAL_FORMAT},
 };
 use wgpu::util::DeviceExt;
+use stw_water_rivers::Rivers;
 
 // Site coordinates select a finite working set. Individual stones are
 // addressed by the planet lattice, independently of the camera.
@@ -26,9 +27,11 @@ fn shore_weight(height: f64) -> f64 {
     (1.0 - dh.max(0.0) / 4.0).clamp(0.0, 1.0) * (dh / 0.10).clamp(0.0, 1.0)
 }
 
-fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool) -> Vec<[[f32; 4]; 5]> {
+fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 5]> {
     let mut rocks = Vec::new();
-    let scales: &[(u8, u32, f64)] = if bank {
+    let scales: &[(u8, u32, f64)] = if river.is_some() {
+        &[(22, 35, 2.0), (23, 52, 1.05), (24, 68, 0.50), (25, 88, 0.24), (26, 94, 0.115)]
+    } else if bank {
         &[(23, 112, 1.05), (24, 104, 0.48), (25, 90, 0.22), (26, 84, 0.10)]
     } else {
         &[(20, 102, 9.0), (21, 105, 4.2), (22, 120, 2.0)]
@@ -47,6 +50,13 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool) -> Vec
                 let y = j as u64 * step + hash(seed ^ 2) as u64 % step;
                 let up = finest_to_normal(key.face, x, y);
                 let (lat, lon) = geodetic_from_normal(up);
+                // Cull on the static channel mask before querying terrain.
+                let channel = if let Some(r) = river {
+                    let pt = geodetic_to_ecef(lat, lon, 0.0);
+                    let at = r.channel_at(pt);
+                    if at.is_none() && r.distance_to_water_m(pt, 1.25) > 1.25 { continue; }
+                    at
+                } else { None };
                 let (h, n) = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, level.max(23));
                 let p = geodetic_to_ecef(lat, lon, h) - origin;
                 let steep = ((0.80 - n.dot(up)) * 4.2).clamp(0.0, 1.0);
@@ -55,7 +65,21 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool) -> Vec
                 // release plane keeps adjacent ribs from spinning separately.
                 let parent = hash(hash((x >> 13) as u32) ^ hash((y >> 13) as u32).rotate_left(13));
                 let joint = parent as f64 / 4294967296.0;
-                let (weight, angle, thickness) = if bank {
+                let (weight, angle, thickness) = if let Some(r) = river {
+                    // Abrupt reaches expose larger clasts. Taper the largest
+                    // blocks on deep, low-gradient beds and into the bank.
+                    let apron = if let Some(ch) = channel {
+                        let slope = r.segments[ch.segment as usize].c[3] as f64;
+                        let energy = (slope / 0.09).sqrt().min(1.0);
+                        let exposure = 0.45 + 0.55 * (ch.across.abs() as f64).powi(2);
+                        let size = (0.18 + 1.35 * energy) / diameter;
+                        exposure * size.min(1.0) * (0.58 + 0.68 * joint)
+                    } else {
+                        let d = r.distance_to_water_m(p + origin, 1.25).max(0.0) as f64;
+                        (1.0 - d / 1.25).max(0.0) * (0.55 / diameter).min(1.0)
+                    };
+                    (apron, std::f64::consts::PI * u(4), 0.43 + 0.47 * u(9))
+                } else if bank {
                     // Hydroflattened lidar is the surface of open water. Use the
                     // source scale before micro-relief to select dry roots.
                     let base = if level == 23 { h } else { terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, 23).0 };
@@ -120,7 +144,7 @@ const STONE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const SUN_DEPTH: stw_render_core::ResourceId = stw_render_core::ResourceId::Shared("app.joint_depth");
 
 pub fn enabled() -> bool {
-    std::env::var_os("STW_OLYMPUS_BLOCKS").is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some()
+    std::env::var_os("STW_RIVER_BLOCKS").is_some() || std::env::var_os("STW_OLYMPUS_BLOCKS").is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some()
 }
 
 pub struct Blocks {
@@ -142,13 +166,23 @@ struct BlockPass {
 }
 
 impl Blocks {
-    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, m: &wgpu::ShaderModule, terrain: &Terrain) -> Self {
+    pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, m: &wgpu::ShaderModule, terrain: &Terrain, rivers: Option<&Rivers>) -> Result<Self, String> {
         let d = &gpu.device;
-        let bank = std::env::var_os("STW_BANK_BLOCKS").is_some();
-        let (lat, lon, h) = if bank { BLANCHE } else { OLYMPUS };
+        let location = std::env::var("STW_RIVER_BLOCKS").ok();
+        let bank = location.is_some() || std::env::var_os("STW_BANK_BLOCKS").is_some();
+        let mut river = None;
+        let (lat, lon, h) = if let Some(coords) = location {
+            let usage = "STW_RIVER_BLOCKS needs latitude,longitude and --rivers";
+            let (a,b) = coords.split_once(',').ok_or(usage)?;
+            let lat = a.parse::<f64>().map_err(|_| usage)?;
+            let lon = b.parse::<f64>().map_err(|_| usage)?;
+            if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) { return Err(usage.into()); }
+            river = Some(rivers.ok_or(usage)?);
+            (lat, lon, terrain.height_at(lat, lon, 23).0)
+        } else if bank { BLANCHE } else { OLYMPUS };
         let center = normal_from_geodetic(lat.to_radians(), lon.to_radians());
         let origin = geodetic_to_ecef(lat.to_radians(), lon.to_radians(), h);
-        let mut data = instances(terrain, origin, center, bank);
+        let mut data = instances(terrain, origin, center, bank, river);
         // Compact the draw list only. The persistent candidates keep their original seeds.
         let length = |a: [f32; 4]| glam::Vec3::new(a[0], a[1], a[2]).length();
         data.retain(|b| length(b[2]) > 0.0);
@@ -163,6 +197,7 @@ impl Blocks {
                 usage,
             })
         };
+        if data.is_empty() { data.push([[0.0; 4]; 5]); }
         let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE);
         let frame_buffer = || buffer(
             "joint frame",
@@ -243,8 +278,8 @@ impl Blocks {
         let material = std::env::var("STW_STONE_MATERIAL")
             .ok()
             .and_then(|s| s.parse::<u8>().ok())
-            .unwrap_or(0) as f32;
-        Self { origin, frame, radius, extents, light_frame, material, span: if bank { 56.0 } else { 500.0 } }
+            .unwrap_or(if river.is_some() { 3 } else { 0 }) as f32;
+        Ok(Self { origin, frame, radius, extents, light_frame, material, span: if bank { 56.0 } else { 500.0 } })
     }
 
     // The study volume is fixed in ECEF. Only the translation depends
