@@ -132,7 +132,7 @@ impl Snowfall {
         let d = &gpu.device;
         let params = d.create_buffer(&wgpu::BufferDescriptor {
             label: Some(NAME),
-            size: 16 * 13,
+            size: 16 * 17,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -193,7 +193,7 @@ impl Snowfall {
             self.count.set(0);
             return;
         }
-        let mut u = [[0f32; 4]; 13];
+        let mut u = [[0f32; 4]; 17];
         u[..4].copy_from_slice(&vp.as_mat4().to_cols_array_2d());
         let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
         let north = up.cross(east);
@@ -225,6 +225,28 @@ impl Snowfall {
                 .as_vec3()
                 .extend(span as f32)
                 .to_array();
+        }
+        // Three Fourier modes with integral periods over the outer ECEF
+        // cell. Blend bounded displacements from two eight-second windows
+        // so changes of wind do not integrate over the entire epoch.
+        let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
+        let t = w.time_s.rem_euclid(4096.);
+        let a = (t / 8.).fract();
+        let b = (t / 8. + 0.5).fract();
+        let f = 2. * (a - 0.5).abs();
+        let f = f * f * (3. - 2. * f);
+        let origin = cam.pos.rem_euclid(DVec3::splat(CUBES[2]));
+        for (i, wave) in [[2., -1., 3.], [-2., 5., 1.], [7., 5., -4.]]
+            .into_iter()
+            .enumerate()
+        {
+            let k = DVec3::from_array(wave) * (std::f64::consts::TAU / CUBES[2]);
+            let pa = k.dot(origin - wind * (8. * (a - 0.5)));
+            let pb = k.dot(origin - wind * (8. * (b - 0.5))) + 1.37;
+            let x = pa.cos() * (1. - f) + pb.cos() * f;
+            let y = pa.sin() * (1. - f) + pb.sin() * f;
+            u[13 + i] = k.as_vec3().extend(y.atan2(x) as f32).to_array();
+            u[16][i] = x.hypot(y) as f32;
         }
         self.count.set(1 + (COUNT as f32 * fraction).ceil() as u32);
         gpu.queue

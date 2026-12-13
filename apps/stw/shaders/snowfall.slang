@@ -8,6 +8,8 @@ struct Flurry
     float4 habit; // diameter mm, terminal speed, flutter m, extinction per metre
     float4 light; // pre-exposed scatter and density
     float4 origin[3]; // ECEF metres modulo side, then side
+    float4 band[3];
+    float4 amplitude;
 };
 [[vk::binding(0,0)]] ConstantBuffer<Flurry> sf;
 [[vk::binding(1,0)]] Texture2D<float> snow_depth_test;
@@ -106,7 +108,22 @@ float4 fs_snowfall(Falling i) : SV_Target0
     {
         float2 xy = i.uv * (.5*sf.screen.xy/sf.screen.w);
         float path = min(10000.0,dist*sqrt(1.0+dot(xy,xy)));
-        float mist = 1.0-exp(-path*sf.habit.w);
+        float density = 1.0;
+        float gust = smoothstep(1.8,10.0,length(float2(sf.east.w,sf.north.w)));
+        if (gust > 0.0)
+        {
+            // Analytic path average of the wind-advected field. Each
+            // harmonic falls toward its mean over long view distances.
+            float3 ray = normalize(sf.vp[3].xyz + xy.x * normalize(sf.vp[0].xyz) + xy.y * normalize(sf.vp[1].xyz));
+            [unroll] for (int m=0;m<3;++m)
+            {
+                float4 wave = sf.band[m];
+                float halfPhase = .5 * path * dot(ray,wave.xyz);
+                float sinc = abs(halfPhase)<.001 ? 1.0 : sin(halfPhase)/halfPhase;
+                density += gust * sf.amplitude[m] * (.37 - .075*m) * cos(wave.w + halfPhase) * sinc;
+            }
+        }
+        float mist = 1.0-exp(-path*sf.habit.w*density);
         return float4(sf.light.rgb*.32, mist);
     }
     if(i.profile.x>=dist) discard;
