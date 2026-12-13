@@ -52,6 +52,17 @@ def compare(reference, live):
             np.mean(abs(energy - local))]
 
 
+def color_error(reference, live):
+    """Mean CIE76 and chroma-plane distances on broad foreground features."""
+    def lab(frame):
+        bgr = cv2.resize(frame, (854, 480), interpolation=cv2.INTER_AREA)
+        color = cv2.cvtColor(bgr.astype(np.float32) / 255, cv2.COLOR_BGR2Lab)
+        return cv2.GaussianBlur(color, (25, 25), 5)[MASK]
+
+    diff = lab(live) - lab(reference)
+    return np.mean(np.linalg.norm(diff, axis=1)), np.mean(np.linalg.norm(diff[:, 1:], axis=1))
+
+
 def motion(previous, current):
     # Displacement in a fixed grid of windows avoids weighting busy faces more.
     grid = np.mgrid[160:440:24, 120:552:24].reshape(2, -1).T
@@ -75,7 +86,7 @@ def main():
         scores, drift = [], []
         previous = None
         for a, b in frames:
-            scores.append(compare(a, b))
+            scores.append([*compare(a, b), *color_error(a, b)])
             if not path.is_dir():
                 pair = [cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (854, 480))
                         for im in (a, b)]
@@ -85,7 +96,7 @@ def main():
                 previous = pair
         scores = np.array(scores)
         fit = np.isin(times, KEYS)
-        result = dict(run=path.name, metrics=["luma_mae", "blur_mae", "detail_gap", "local_detail_mae"],
+        result = dict(run=path.name, metrics=["luma_mae", "blur_mae", "detail_gap", "local_detail_mae", "lab76", "ab_distance"],
                       fit=scores[fit].mean(0).round(3).tolist(),
                       key_mae=scores[fit, 0].round(2).tolist())
         if (~fit).any():

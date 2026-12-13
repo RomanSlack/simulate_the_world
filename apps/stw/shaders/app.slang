@@ -26,6 +26,7 @@ struct ResolveParams
     float4 sun_w;           // rgb: terrain's direct weight S (sun_intensity x tint)
     float4 sky_w;           // rgb: terrain's sky weight K
     float4 camera;          // xyz: camera ECEF (f32)
+    float4 substrate;       // local camera ECEF, study strength
     float4 micro;           // x: 2 coarse talus, 1 applies terrain_micro's outputs (--micro); y: 1 applies materials' (--materials);
                             // z: 1 applies light.sky_vis to the sky term (lighting-gi-0010), w: 1 adds terrain bounce
     float4 snow;            // x: 1 mixes snow_ice.surface over terrain's shade (--snow)
@@ -98,6 +99,19 @@ float3 shading_normal(int2 px, float3 n_face)
     return dot(ns, n_face) < 0.0 ? -ns : ns;
 }
 
+[[vk::binding(27, 0)]] Texture2D<float4> substrate_grid;
+[[vk::binding(28, 0)]] SamplerState substrate_sampler;
+
+float4 slope_material(float3 pos, float footprint)
+{
+    float2 uv = float2(2000, 1000) + float2(dot(pos, float3(.93007655, -.36528892, .00662825)),
+                               -dot(pos, float3(.23332782, .60783973, .75802921)));
+    float edge = min(min(uv.x, uv.y), min(3000.0-uv.x, 2000.0-uv.y));
+    if (edge <= 0.0) return 0.0;
+    float4 weights = substrate_grid.SampleLevel(substrate_sampler, uv / float2(3000, 2000), log2(max(1.0, footprint)));
+    return smoothstep(0.0, 80.0, edge) * weights;
+}
+
 // lighting-gi-0010: factor on terrain's sky term from light.sky_vis. The terrain shade
 // assumes a flat horizon, whose cosine-weighted visibility is V0 = (1 + n.up) / 2; the
 // occluded part V0 - V sees terrain instead, of radiance albedo x (its sun + half the sky)
@@ -127,6 +141,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float2 ndc = float2((float(px.x) + 0.5) / float(size.x) * 2.0 - 1.0, 1.0 - (float(px.y) + 0.5) / float(size.y) * 2.0);
     float4 wp = mul(rp.inv_view_proj, float4(ndc, max(depth, 1e-30), 1.0));
     float3 p = wp.xyz / wp.w;
+    float footprint = max(length(ddx(p)), length(ddy(p)));
     float3 n = cross(ddx(p), ddy(p));
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
@@ -155,6 +170,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // c_rock the rock's (A_r); the stand covers only the rest, composited at the end as
     // e T_rock + (1 - e) lerp(T_rest, S, w) (ADR 0025 decision 4).
     float talus = 0.0;
+    float bed_gain = 1.0;
     float3 ground = c;
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
@@ -171,6 +187,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
         float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
         float3 rho = max(c / max(den, 1e-6), 1e-4);
+        if (rp.substrate.w > 0.0)
+        {
+            // Blend toward the local quartzite end member in reflectance space.
+            // Keep high frequency variation in lighting, joints and weathering.
+            float3 y = float3(.2126, .7152, .0722);
+            bed_gain = clamp(.54 * dot(rp.rock_rgb[2].rgb, y) / dot(rho, y), .54, 2.0);
+        }
         RockMix mix = rock_unmix(rk, rho, rp.rock_rgb);
         if (mix.valid)
         {
@@ -403,6 +426,16 @@ float4 resolve_fs(VsOut i) : SV_Target0
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out) + (1.0 - rock_m) * outc;
+    }
+    if (rp.substrate.w > 0.0)
+    {
+        float4 cover = slope_material(p + rp.substrate.xyz, footprint);
+        float3 gain = float3(1.0);
+        gain *= lerp(float3(1.0), float3(.91, .88, .88), cover.x);
+        gain *= lerp(1.0, bed_gain, .78 * cover.y);
+        gain *= lerp(float3(1.0), float3(.30, .32, .33), cover.z);
+        gain *= lerp(float3(1.0), float3(1.09, .95, .98), cover.w);
+        outc += max(outc - snow_out, 0.0) * (gain - 1.0) * rp.substrate.w;
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }

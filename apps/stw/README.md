@@ -300,3 +300,30 @@ L40S 1080p close pass, frames 200:3400 step 3, exclusive locks, frame p99 10.369
 ### Olympus video comparison (valley-view-0011)
 
 See [the Axiom study](../../docs/research/olympus-axiom.md) for recording and scoring. The optional STW_OLYMPUS_LIFT=0.65 diagnostic tests residual darkening on exposed quartzite in the mean-cover, no-forest coarse fragment experiment. It changes reflectance on slopes and leaves the existing procedural relief intact. Omit it for normal operation. The June 26 00:15 trial improved intermediate-frame luma MAE from 28.784 to 28.537 at fixed light, with regressions near both ends. No maturity or performance gate change.
+
+### Olympus substrate pilot (valley-view-0012)
+
+The west flight exposed a hole in the canopy dataset. Tile 433_4501 was absent, and the study material window ended at easting 434000. Three rays through the apparent grass strip at reference second 9 hit west of that boundary. Rebuild the missing USGS tile with the existing geology tool and regenerate the measured canopy in a fresh directory. Run from the root with the pipeline Python environment.
+
+```sh
+export STW_CHM1M="$STW_DATA/derived/geology/lidar_canopy/v2/chm1m"
+python layers/geology/tools/subcell_labels.py nodes 433_4501
+python layers/geology/tools/subcell_labels.py run 433_4501
+python layers/trees-broadleaf/tools/canopy.py "$STW_CHM1M" /tmp/oly-canopy47
+python apps/stw/tools/olympus_substrate.py "$STW_CHM1M" /tmp/substrate47.bin
+export STW_CANOPY_TILES=/tmp/oly-canopy47 STW_OLYMPUS_SUBSTRATE=/tmp/substrate47.bin
+```
+
+Check for 16 roof files covering 433..436 and 4499..4502. The 3 by 2 km material study uses six of those input tiles, with 40 m aprons. Its four channels estimate sheltered sediment, coherent slabs, broken faces and dry open ground. The dominant slab normal is a terrain measurement. Its geological interpretation and all tint factors remain hypotheses. Linear coverage mips at 1, 2, 4 and 8 m share one local UTM approximation anchored at (435000, 4501000). The shader blends out over the outer 80 m. Keep this local experiment opt-in. Reference video is evaluation only.
+
+Trial 50, 720p25 west video, 83 intermediate samples on the foreground mask. Baseline is flight 28 with the incomplete canopy. The result includes both changes. Lower is better.
+
+| measure | 28 | 48 | 50 |
+|---|---:|---:|---:|
+| luma MAE | 29.548 | 29.359 | 29.068 |
+| blurred MAE | 18.002 | 17.230 | 16.869 |
+| local detail error | 3.213 | 3.149 | 3.131 |
+| CIE76 | 8.160 | 7.966 | 7.742 |
+| distance in a,b | 3.441 | 3.662 | 3.465 |
+
+Normalize only the brightness of measured exposed slabs. Matching the three channels independently gave violet streaks (trial 49). A bright slab at 22 s remains too contrasty and the dark tower is still too light. No claim of a global solution.
