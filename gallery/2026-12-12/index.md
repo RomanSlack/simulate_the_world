@@ -396,3 +396,9 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-86-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial at 2.25 px with measured scree and crown clusters.
 - blanche/blanche-88-1900.jpg | Live apps/stw, Reproducible live preset, bank shadows and mid-distance pines before filtering.
 - blanche/blanche-88-800.jpg | Live apps/stw, Reproducible live preset, bank shadows and mid-distance pines before filtering.
+- blanche/blanche-89-1900.jpg | Live apps/stw, Quadratic filter for canopy shadows on the bank. Same two views as 88.
+- blanche/blanche-89-800.jpg | Live apps/stw, Quadratic filter for canopy shadows on the bank. Same two views as 88.
+- blanche/blanche-90-1900.jpg | Live apps/stw, High-canopy diffuse transmission trial, keeping trunk contacts dense.
+- blanche/blanche-90-800.jpg | Live apps/stw, High-canopy diffuse transmission trial, keeping trunk contacts dense.
+- blanche/blanche-91-1900.jpg | Live apps/stw, Forward transmission through high foliage using the original four shadow samples.
+- blanche/blanche-91-800.jpg | Live apps/stw, Forward transmission through high foliage using the original four shadow samples.

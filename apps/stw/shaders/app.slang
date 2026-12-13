@@ -111,8 +111,9 @@ float3 shading_normal(int2 px, float3 n_face)
 [[vk::binding(33, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(32, 0)]] Texture2D<float> block_depth;
 
-float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map)
+float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map, out float high_cover)
 {
+    high_cover = 0.0;
     if (projection[3][3] == 0.0) return 1.0;
     float3 q = mul(projection, float4(p, 1.0)).xyz;
     float edge = max(abs(q.x), abs(q.y));
@@ -125,10 +126,16 @@ float direct_visibility(float3 p, float4x4 projection, Texture2D<float> map)
     [unroll] for (int x = 0; x <= 1; ++x)
     {
         float z = map.Load(int3(base + int2(x,y), 0));
-        shadow += (x == 0 ? 1.0 - t.x : t.x) * (y == 0 ? 1.0 - t.y : t.y)
+        float blocked = (x == 0 ? 1.0 - t.x : t.x) * (y == 0 ? 1.0 - t.y : t.y)
                 * smoothstep(.00035, .0009, z - q.z);
+        shadow += blocked;
+        // Tree projection spans 1024 m along the sun ray. Separate the
+        // overhead canopy from contact at the receiver.
+        high_cover += blocked * smoothstep(1.5, 5.0, (z - q.z) * 1024.0);
     }
-    return 1.0 - shadow * (1.0 - smoothstep(.84, .998, edge));
+    float weight = 1.0 - smoothstep(.84, .998, edge);
+    high_cover *= weight;
+    return 1.0 - shadow * weight;
 }
 
 float4 slope_material(float3 pos, float footprint)
@@ -290,8 +297,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 n_dd = n; // the depth-derivative normal (n is normalised in place below)
     if (depth <= 0.0)
         return float4(0.0, 0.0, 0.0, 1.0);
-    float sunlight = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.tree_sun, tree_depth)
-                    * direct_visibility(p, rp.block_sun, block_depth);
+    float high_cover, unused;
+    float incident = saturate(sun_vis.Load(int3(px, 0))) * direct_visibility(p, rp.block_sun, block_depth, unused);
+    float sunlight = incident * direct_visibility(p, rp.tree_sun, tree_depth, high_cover);
     if (rp.trees.x > 0.5)
     {
         // trees-broadleaf-0001: the tree's own shade (terrain's units); light.sun_vis
@@ -303,6 +311,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
             return float4(tr.rgb * (1.0 - (tr.a - 1.0) * (1.0 - v)) * rp.scale.rgb, 1.0);
         }
     }
+    // Approximate forward transmission below a crown with the same
+    // 4% umbra term as the leaf shader. Keep local occluders opaque.
+    if (rp.substrate.w < 0.0)
+        sunlight += incident * (.04 * high_cover);
     // grass-0002: blades are shaded by grass itself and cover gb.r of the pixel (their
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
