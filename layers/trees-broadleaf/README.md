@@ -107,3 +107,42 @@ after that change. No reference desktop score or merge gate claimed.
 Combined run 22 including the two trial surface light changes measured
 7.998 ms GPU p99 on this path. Peak 37.340 ms, 1098 records, P0 median
 2325 of 2520 MHz. The 512 m study cannot establish the whole Dive budget.
+
+### 2026-12-12, trees-broadleaf-0007, Lake Blanche conifers
+
+Measured crowns use the inverse horizontal stretch on rays in the original
+crown volume. The rough needle sky lobe uses the cosine average of Schlick
+Fresnel and the existing 0.47 shoot recollision estimate. Dry-ground bounce
+is attenuated below the crown. The depth factors are approximations.
+Distant patches carry their own local vertical for stable oblate gaps.
+In measured LOD0 the two half-area sprays share the original attachment.
+At close range the shader varies normal and transmission inside each shoot.
+
+The study uses the app's `blanche-sundial` path, 1080p, target 2.25 px,
+17 UTC, June 25, balanced look, D65, clear sky, `STW_TREE_SUN=1`,
+the three measured tiles repacked by `apps/stw/tools/sundial_crowns.py`,
+and the existing `STW_NEEDLE_SCALE=1.3,0.66,1.13` override from trial 04.
+The override is study-specific. Evidence comes from the owner's gallery
+`blanche-trees-*` and evaluation photos 00 and 08 under `refs/blanche`.
+These are image diagnostics, not physical calibration targets.
+
+| Trial | Check | Before | After |
+|---|---|---:|---:|
+| 01 to 03 | Luma p90/p10 at 8, 15, 19 s | 2.32, 1.70, 1.87 | 9.04, 3.46, 6.44 |
+| 03 to 04 | Crown saturation p90 at 8 and 19 s | 0.86, 0.82 | 0.72, 0.68 |
+| 04 to 06 | Far canopy 3 px structure tensor coherence at 8 s | 0.468 | 0.276 |
+| 08 to 13 | Interior of bright patches at 16.8 s on the approach | 4.19% | 2.32% |
+| 08 to 13 | Full geometry library | 51.9 MB | 54.3 MB |
+
+Crop rectangles (x, y, width, height) in 1920x1080 images. The first
+three use Rec.709 weights on JPEG codes at (1560,458,79,199),
+(1120,875,305,155) and (1110,480,349,196). Saturation uses pixels
+with G between 80 and 160, more than 6 above R and B. Photo crop
+p90 was 0.53 and 0.71. The far crop (60,540,232,83) tests long
+coherent edges. Its average luma increased from 63.9 to 68.5.
+A few isolated tips still read as cones. The last two trials use
+the `blanche-crowns` approach. Average the fractions of pixels whose
+whole 5x5 neighborhood is brighter than 165 in (690,270,171,155)
+and (873,172,159,115). At sigma 1.5 px, average high-pass RMS moved
+from 14.74 to 14.57 levels. The shader alone reduced the bright
+fraction further but retained the large planar silhouettes.

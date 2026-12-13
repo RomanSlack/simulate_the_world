@@ -391,3 +391,34 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-79-base.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
 - blanche/blanche-79-summit.jpg | Live apps/stw, Measured scree response independent of individual terrain facets.
 - blanche/blanche-81-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Sundial with porous crowns and survey-weighted scree, clear morning.
+- blanche/blanche-trees-01-1500.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-800.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-1900.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-01-400.jpg | Live apps/stw, Lake Blanche. Baseline at 2.25 px with the measured crown study.
+- blanche/blanche-trees-02-800.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-02-1500.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-02-1900.jpg | Live apps/stw, Lake Blanche. Measured crown optical depth, needle sheen and attenuated ground bounce.
+- blanche/blanche-trees-03-800.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-03-1500.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-03-1900.jpg | Live apps/stw, Lake Blanche. Attenuated sky and bounce below crown, self-occlusion on distant clusters.
+- blanche/blanche-trees-04-800.jpg | Live apps/stw, Lake Blanche. Needle optical calibration using the two summer photo crops.
+- blanche/blanche-trees-04-1900.jpg | Live apps/stw, Lake Blanche. Needle optical calibration using the two summer photo crops.
+- blanche/blanche-trees-05-800.jpg | Live apps/stw, Lake Blanche. Distant bough gaps on the flanks of the measured canopy.
+- blanche/blanche-trees-05-1500.jpg | Live apps/stw, Lake Blanche. Distant bough gaps on the flanks of the measured canopy.
+- blanche/blanche-trees-06-800.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-06-1500.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-06-late.jpg | Live apps/stw, Lake Blanche. Patch-fixed bough gaps, reduced transparency, 17 and 22 UTC.
+- blanche/blanche-trees-08-1680-v2.jpg | Live apps/stw, Lake Blanche. Close crown approach baseline with the same needle optical calibration.
+- blanche/blanche-trees-08-1450-v2.jpg | Live apps/stw, Lake Blanche. Close crown approach baseline with the same needle optical calibration.
+- blanche/blanche-trees-09-1680.jpg | Live apps/stw, Lake Blanche. Porous spray bands, varying twig normals, longer bark ridges.
+- blanche/blanche-trees-09-1450.jpg | Live apps/stw, Lake Blanche. Porous spray bands, varying twig normals, longer bark ridges.
+- blanche/blanche-trees-10-1680.jpg | Live apps/stw, Lake Blanche. Narrow needle groups with oriented tilt and perforated edges.
+- blanche/blanche-trees-10-1450.jpg | Live apps/stw, Lake Blanche. Narrow needle groups with oriented tilt and perforated edges.
+- blanche/blanche-trees-11-1680.jpg | Live apps/stw, Lake Blanche. Forked near sprays attaching two smaller, tilted shoots to each origin.
+- blanche/blanche-trees-11-1450.jpg | Live apps/stw, Lake Blanche. Forked near sprays attaching two smaller, tilted shoots to each origin.
+- blanche/blanche-trees-12-nospec.jpg | Live apps/stw, Lake Blanche. Diagnostics at 16.8 s. Isolate direct glints and fully blended light through the crown.
+- blanche/blanche-trees-12-smooth.jpg | Live apps/stw, Lake Blanche. Diagnostics at 16.8 s. Isolate direct glints and fully blended light through the crown.
+- blanche/blanche-trees-13-1680.jpg | Live apps/stw, Lake Blanche. Porous cylinder model inside forked sprays, attenuating light through the core.
+- blanche/blanche-trees-13-1450.jpg | Live apps/stw, Lake Blanche. Porous cylinder model inside forked sprays, attenuating light through the core.
+- blanche/blanche-trees-14-1680.jpg | Live apps/stw, Lake Blanche. Porous needle shading without added geometry.
+- blanche/blanche-trees-14-1450.jpg | Live apps/stw, Lake Blanche. Porous needle shading without added geometry.
