@@ -402,3 +402,6 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-90-800.jpg | Live apps/stw, High-canopy diffuse transmission trial, keeping trunk contacts dense.
 - blanche/blanche-91-1900.jpg | Live apps/stw, Forward transmission through high foliage using the original four shadow samples.
 - blanche/blanche-91-800.jpg | Live apps/stw, Forward transmission through high foliage using the original four shadow samples.
+- blanche/blanche-92-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Measured crown light paths, layered canopy shading and overhead transmission at Sundial.
+- blanche/blanche-94-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Crown approach from 465 to 23 m, needle color study with first view preloaded.
+- blanche/blanche-95-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Calibrated needle color, shaded crowns, ground transmission, settled opening exposure.

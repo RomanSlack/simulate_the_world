@@ -770,15 +770,19 @@ impl Run {
         }
         // Settle the first view before live playback starts. Keep the path,
         // world and presentation clocks stationary during loading.
-        if ctl.realtime && ctl.mode == Mode::Playback && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
+        if (ctl.realtime || args.record.is_some()) && ctl.mode == Mode::Playback && std::env::var("STW_WARM_START").as_deref() == Ok("1") {
             let start = Instant::now();
             let (w, h) = args.size;
             let target = glue::texture(gpu, "stw.preload", w, h, target_format, wgpu::TextureUsages::RENDER_ATTACHMENT);
-            let first = ctl.next(0.0, &surface).expect("initial camera").0;
+            let first = stw_flight_camera::evaluate_path_with(&ctl.path, first, &surface);
             let empty = TextGrid::default();
-            for _ in 0..32 {
+            for i in 0..32 {
                 let view = target.create_view(&Default::default());
                 engine.render(gpu, &first, 0.0, &empty, (view, w, h)).expect("initial scene preload");
+                // Once the first pages arrive, settle the meter without advancing scene time.
+                if i >= 10 {
+                    engine.exposure.update(None, 0.1);
+                }
             }
             gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("scene preload");
             eprintln!("stw: first view preload {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);

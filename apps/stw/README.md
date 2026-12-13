@@ -465,3 +465,17 @@ overflow, down from 777 frames in 80. Median fallback draws fell from
 9,859 to 21. At 1080p on L40S, 594.7 ms preload, 58.35 fps, 33.339 ms p99,
 33.363 ms peak. 23 of 1,166 intervals exceeded 1000/30 ms. Trial 87 at
 120 Hz saw two overflows. Check both pacing and residency on replay.
+
+The follow-up path `blanche-crowns` tracks the 32.4 m return near
+40.6034665 N, 111.6909005 W. It crosses 360 m and 190 m horizontal
+range at roughly 4 and 9 s, approaching to 23 m. The live preset uses
+the study's needle reflectance calibration (1.30, 0.66, 1.13).
+Trees use a ray transformed into crown space. For the bank, four shadow
+samples also estimate high cover, letting through 4% of direct light
+where the blocker is more than 5 m along the light ray. This is a
+proxy for transmission. The depth map cannot identify foliage or bark.
+
+With STW_WARM_START=1, recordings also preload frame zero. The camera
+meter settles separately during the last 22 of 32 loading frames. The
+largest adjacent change of mean 8-bit luma across the opening 40 frames
+fell from 22.36 in 92 to 0.83 in 95 (160x90 decode).

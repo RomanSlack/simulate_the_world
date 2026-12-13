@@ -5,6 +5,7 @@ derived=${STW_DATA:-/data/stw}/derived
 export STW_WATER_LAKES="$derived/water-lakes/blanche-v1"
 export STW_CANOPY_TILES="$derived/blanche-crowns-v1"
 export STW_SUNDIAL="$derived/sundial-v1.bin"
+export STW_NEEDLE_SCALE=1.3,0.66,1.13
 unset STW_OLYMPUS_SUBSTRATE
 export STW_GROUND_GRAIN=1 STW_STONE_MATERIAL=3 STW_BANK_BLOCKS=1
 export STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MINERAL_BRDF=1 STW_STAND_CROWNS=0
