@@ -305,3 +305,13 @@ the upper patch lost 29 percent of fine contrast, the centre lost 9 percent.
 These are image statistics, not a lens calibration. The original five
 software Vulkan observer tests passed with Mesa on the desktop after
 the L40S image had no fallback adapter. The new path ran live on L40S.
+
+### 2026-12-13 | Dark-adapted point response (celestial-0012)
+
+Trial 04 split each blur axis independently and introduced cross-shaped
+streaks. In 05 the eye reserves up to 22% of high-luminance samples
+before the first blur, then restores that same signal once after both
+axes. This is a display heuristic, not a measured retinal PSF. Camera
+mode keeps its existing sensor and blur. The upper 430 rows of the
+1280 by 720 moonless JPEG peaked at 92 in 03, 149 in 04 and 129 in 05.
+The sky background also changed in 05. See proposed ADR 0063.

@@ -2,7 +2,7 @@
 id: celestial-0012
 layer: celestial
 title: Give the moonless sky a finite emitting layer and improve stellar point response
-status: claimed
+status: review
 owner: Codex
 branch: celestial/0012-night-sky
 claimed_at: 2026-12-13T14:51:00-07:00

@@ -28,3 +28,5 @@
 {"date":"2026-12-12","task":"celestial-0011","commit":"7581a5b2","hypothesis":"02-03 visible lunar flux through separate optical profiles","scores":{"eye_gray_1deg":[85.7,190.8],"camera_gray_1deg":[27.9,46.6],"tests":87},"verdict":"keep for review, 04-05 detected a residual glow even with optics off"}
 {"date": "2026-12-13", "task": "weather-0004", "commit": "f7dfdfee", "run": "grove-101", "result": "Walk 2.13 m farther to the tuft, 900 frames without finite aperture", "verdict": "control"}
 {"date": "2026-12-13", "task": "weather-0004", "commit": "f7dfdfee", "run": "grove-102", "result": "Finite aperture. Top detail SD 3.708 to 2.617, centre 4.236 to 3.841. One 66.7 ms stall, 899 rendered frames in 900 encoded", "verdict": "cadence failed, retest"}
+{"date":"2026-12-13","run":"sky-04","hypothesis":"Retain high luminance core in each blur axis","scores":{"upper430_max_y8":149},"verdict":"reject, cross shaped spikes"}
+{"date":"2026-12-13","run":"sky-05","commit":"6e8174c4","hypothesis":"Bypass both blur axes once with 22 percent bright core","scores":{"upper430_max_y8":129},"verdict":"review, round cores"}

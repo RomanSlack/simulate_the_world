@@ -306,3 +306,28 @@ ISO 100 the 8-bit gray >195 diameter was 0.534° vs PyEphem 0.543°.
 Direct horizontal light proxy 683 times green times sin(elevation)
 was 0.072 lx. See [Kyba et al.](https://doi.org/10.1093/astrogeo/atx025)
 for field variability. The disc lacks lunar albedo data (0006).
+
+### 2026-12-13 | Natural night background (0012, proposed ADR 0063)
+
+The diffuse pass now evaluates a finite 85 to 95 km shell on the same
+apparent ray as stellar extinction. The forward chord difference divided
+by 10 km approaches the van Rhijn factor for thin layers. Radii and
+camera altitude in the atmosphere uniforms are already in km. Trial 02
+scaled them twice and lost the horizon gradient. See [optical night sky brightness,
+stratospheric measurements](https://doi.org/10.3847/1538-3881/abbffb)
+and [the multiband natural sky model](https://academic.oup.com/mnras/article/501/4/5443/6056493)
+for the underlying geometry.
+
+The 115 microcd/m² emission, RGB approximation and half-hemisphere
+scattering weight are trial parameters. They are not a site-specific
+measurement. This pass does not yet model solar activity, chemistry,
+zodiacal light, spatial airglow waves or the full limb seen from orbit.
+The separate ground lighting floor is unchanged. The Milky Way draw
+flag now includes the diffuse emission even without a catalogue.
+
+To repeat the motion check use the live player with these arguments
+and the research catalogue installed under STW_DATA.
+
+```
+--stand 40.676,-111.84182,182,27 --fov 66 --utc 2026-08-12T04:10 --clock-rate 540 --observer eye --taa on --wb scene
+```

@@ -390,3 +390,22 @@
 - grove-155.mp4 | Live apps/stw. Control for 153 with the earlier player. One capture dropped.
 - grove-156.mp4 | Live apps/stw. New contact at 67 degrees. Watch stems fold aside and recover from seconds 5 to 9. Compare 157.
 - grove-157.mp4 | Live apps/stw. Before plant contact, same wide walk as 156. Blades intersect the camera. Both wide captures have zero drops.
+- [sky-01-camera.jpg](sky/sky-01-camera.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-01-dark.jpg](sky/sky-01-dark.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-01-dusk.jpg](sky/sky-01-dusk.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-01-moon.jpg](sky/sky-01-moon.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-02-camera.jpg](sky/sky-02-camera.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-02-dark.jpg](sky/sky-02-dark.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-02-dusk.jpg](sky/sky-02-dusk.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-02-moon.jpg](sky/sky-02-moon.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-03-camera.jpg](sky/sky-03-camera.jpg) Live apps/stw. Corrected shell in kilometres, original eye response. Camera uses tripod exposure.
+- [sky-03-dark.jpg](sky/sky-03-dark.jpg) Live apps/stw. Corrected shell in kilometres, original eye response. Camera uses tripod exposure.
+- [sky-04-camera.jpg](sky/sky-04-camera.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-04-dark.jpg](sky/sky-04-dark.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-04-dusk.jpg](sky/sky-04-dusk.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-04-moon.jpg](sky/sky-04-moon.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-05-camera.jpg](sky/sky-05-camera.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [sky-05-dark.jpg](sky/sky-05-dark.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [sky-05-dusk.jpg](sky/sky-05-dusk.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [sky-05-moon.jpg](sky/sky-05-moon.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [Milky Way over the valley](sky/sky-05.mp4) Live apps/stw, 1080p eye mode, 108 simulation minutes in 12 seconds, 540x, no dropped captures.
