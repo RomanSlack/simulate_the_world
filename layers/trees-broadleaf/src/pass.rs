@@ -356,9 +356,13 @@ impl TreesBroadleaf {
         let mut extra_place = None;
         let mut fade_m = [0.0; 2];
         let mut extra_applied = None;
+        let measured = std::env::var_os("STW_CANOPY_TILES");
         if let Some(x) = extra {
             extra_applied = x.applied;
             for mut a in x.archetypes {
+                if measured.is_some() && x.optics[a.species as usize].leaf == LeafShape::Needles {
+                    canopy::fork_sprays(&mut a.leaves[0]);
+                }
                 a.species += SPECIES.len() as u8;
                 lib.push(a);
             }
@@ -381,7 +385,7 @@ impl TreesBroadleaf {
             ranges.push(r);
         }
         let mut canopy = Vec::new();
-        if let Some(dir) = std::env::var_os("STW_CANOPY_TILES").filter(|_| extra_place.is_some()) {
+        if let Some(dir) = measured.filter(|_| extra_place.is_some()) {
             let variants = lib.len() as u32 - ext_base;
             assert!(variants > 0, "measured canopy requires --trees --forest");
             let (patches, stems) = canopy::load(dir.as_ref(), &mut verts, &mut idx, variants);
