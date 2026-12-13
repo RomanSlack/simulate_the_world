@@ -259,6 +259,11 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
     {
         float hgt = clamp(hn, 0.0, 1.0);
         float dprob = 0.05 + pow(saturate(sig / 0.08), lerp(0.5, 2.0, saturate((hgt - 0.3) / 0.55)));
+        // The upslope parcel model has much lower peak extinction than
+        // the adiabatic cumulus profile. Use the probability of scattering
+        // within a 120 m parcel instead of normalizing by that profile.
+        if (cl_pf(31u) != 0.0)
+            dprob = 1.0 - exp(-120.0 * sig);
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         // The lower deck receives the projected solar flux. At grazing
         // incidence the illuminated side of a tower still faces the sun.
