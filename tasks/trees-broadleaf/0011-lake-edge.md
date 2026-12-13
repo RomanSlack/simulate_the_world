@@ -2,7 +2,7 @@
 id: trees-broadleaf-0011
 layer: trees-broadleaf
 title: Measured canopy handoff and lake shore environment
-status: claimed
+status: review
 owner: Codex
 branch: trees-broadleaf/0011-lake-edge
 claimed_at: 2026-12-13T10:57:00-07:00

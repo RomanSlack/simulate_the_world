@@ -160,3 +160,27 @@
 - water-sky/water-sky-09.mp4 | Live apps/stw. Filtered long waves under a 5 m/s breeze, tilt and return.
 - water-sky/water-sky-11.mp4 | Live apps/stw. Lake Blanche, 15 m to 1.5 m above lake level with a 3.6 m/s breeze and synthetic broken clouds.
 - water-sky/water-sky-12.mp4 | Live apps/stw. Matched descent. Partly immersed bank stones from local land support, with a 3.6 m/s breeze.
+- grove/grove-01.mp4 | Live apps/stw. Control before tree changes, approach across Lake Blanche. Same weather and lighting as water-sky 12.
+- grove/grove-02.mp4 | Live apps/stw. Short trees retained through canopy handoff, south shore.
+- grove/grove-03.mp4 | Live apps/stw. Same test on the original lake descent.
+- grove/grove-04.mp4 | Live apps/stw. Diagnostic. Filter blade edges and disable transmitted light on needle sprays.
+- grove/grove-05.mp4 | Live apps/stw. Diagnostic. Grass ecology share in greyscale under the blade geometry. Accelerated.
+- grove/grove-06.mp4 | Live apps/stw. Filtered blades, fixed soil coordinates, projected grass coverage and shoot self-shading. Shore approach.
+- grove/grove-07.mp4 | Live apps/stw. Same vegetation trial on the lake descent.
+- grove/grove-08.mp4 | Live apps/stw. Shore with terrain normals behind branches and filtered tussock cover.
+- grove/grove-09.mp4 | Live apps/stw. Lake descent with ground-normal correction and filtered grass.
+- grove/grove-11.mp4 | Live apps/stw. Airborne valley timelapse. 42 hours of synthetic forcing in 21 seconds under a fixed daytime sun. First liquid precipitation test.
+- grove/grove-12.mp4 | Live apps/stw. Sundial weather cycle. Fixed daylight and storm-driven cloud cover. Wind gust after snow, then thaw and rain.
+- grove/grove-13.mp4 | Live apps/stw. Forest gust test. No new snowfall, wind rises to 15 m/s across accumulated snow then drops.
+- grove/grove-14.mp4 | Live apps/stw. June mountain meadow study. Delayed curing, stable culm identities, filtered grass highlight.
+- grove/grove-15.mp4 | Live apps/stw. Lake descent. Fracture-aligned slabs, reduced iron staining and shorter moist-bank grass.
+- grove/grove-16.mp4 | Live apps/stw. Sundial wind-only test. Existing snow and gusts, no new precipitation.
+- grove/grove-17.mp4 | Live apps/stw. Olympus summit gust over a settled pack. No active snowfall.
+- grove/grove-18.mp4 | Live apps/stw. Blanche canopy wind test. Integrated gusts and low grains without new snowfall.
+- grove/grove-19.mp4 | Live apps/stw. Airborne Blanche. Clear, storm, snow, wind, melt, rain and clearing. 42 synthetic hours in 21 seconds, fixed daylight.
+- grove/grove-21.mp4 | Live apps/stw. Check blade lighting separately from exposed rock. South slope approach.
+- grove/grove-22.mp4 | Live apps/stw. Bank with blended blade coverage over stones. Matched descent.
+- grove/grove-23.mp4 | Live apps/stw. Olympus summit. Extra near-surface transport and stronger windward lift, dry gust, no fresh snow.
+- grove/grove-24.mp4 | Live apps/stw. Lake Blanche forest. Same gust with drifting grains and suspended plumes. Existing snow only.
+- grove/grove-26.mp4 | Live apps/stw. South slope regression check. Limit the blade correction to explicit stone.
+- grove/grove-27.mp4 | Live apps/stw. Lake Blanche descent. Mixed stone and grass edges with independent meadow illumination.

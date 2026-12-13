@@ -279,3 +279,8 @@ the apparent bright needle edges were ground pixels lit with depth quads
 spanning both tree and hillside. Use the stored ground normal in those gaps.
 Remaining issues include bright foreground stalks and discrete mesh switches.
 See gallery/2026-12-13/grove and journal/2026-12-13.md for timings.
+
+Grove-26 and 27 restrict the blade lighting correction to exposed stone.
+Compared with 21 and 22 the meadow median returned from 149.5 to 133.6
+while shore p95 stayed near 156. The approach had 27 warm pixels and a
+1.0304 peak snap ratio. Pale grass still forms a band on approach.
