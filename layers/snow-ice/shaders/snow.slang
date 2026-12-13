@@ -247,7 +247,9 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 os.off = F.off[o].xyz;
                 float4 g = gnoise3(lr, w, os);
                 if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
-                grad += (F.relief.x * pow(lambda, F.relief.y) * m / lambda) * g.yzw;
+                // gnoise3 includes the reciprocal octave size. Its gradient
+                // is per lattice unit, and the lattice has 256 units per metre.
+                grad += (F.relief.x * pow(lambda, F.relief.y) * m * 256.0) * g.yzw;
             }
         }
         grad -= dot(grad, up) * up;

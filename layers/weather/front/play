@@ -5,13 +5,21 @@ cd "$(dirname "$0")/../../.."
 export STW_DATA="${STW_DATA:-/data/stw}"
 export STW_TERRAIN_PAGES="${STW_TERRAIN_PAGES:-$STW_DATA/derived/terrain/v4}"
 export STW_WARM_START=1 STW_GROUND_GRAIN=1 STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MINERAL_BRDF=1 STW_STONE_MATERIAL=3
-export STW_SNOW_EVENT=layers/weather/front/snow.json STW_TAA=0.10,0.4,1.75,24.0 STW_PROTECT_HIGHLIGHTS=1 STW_SNOW_RELIEF=2.1
+export STW_SNOW_EVENT=layers/weather/front/snow.json STW_TAA=0.10,0.4,1.75,24.0 STW_PROTECT_HIGHLIGHTS=1 STW_SNOW_RELIEF=1
 export STW_CLOUDS_SETTINGS=thick=1,clip=0,sun=7,vbase=0.38,diffk=0.18,far=72
+stand=40.676,-111.84182,105,1
+utc=2013-02-02T00:19
+aod=.055
+if [[ ${STW_FRONT_VIEW:-valley} == contact ]]; then
+    stand=40.676,-111.842,105,-12
+    utc=2013-02-02T00:13
+    aod=.035
+fi
 hud=(--no-hud)
 if [[ ${STW_FRONT_HUD:-0} == 1 ]]; then hud=(); fi
 exec "${STW_BIN:-${CARGO_TARGET_DIR:-target}/release/stw}" \
-    --stand 40.676,-111.84182,105,1 --eye 1.7 --fov "${STW_FRONT_FOV:-51}" --utc 2013-02-02T00:19 --clock-rate 1 \
+    --stand "$stand" --eye 1.7 --fov "${STW_FRONT_FOV:-51}" --utc "$utc" --clock-rate 1 \
     --clouds --clouds-profile valley-view --clouds-snapshot wasatch-east --snow \
     --shrubs --grass --materials analytic --micro --rock --near-shadows --sky-vis \
-    --taa on --aod .055 --wb scene --response dorf --no-vignetting --target-px 3.0 \
+    --taa on --aod "$aod" --wb scene --response dorf --no-vignetting --target-px 3.0 \
     --look balanced --look-wb .45 "${hud[@]}" "$@"
