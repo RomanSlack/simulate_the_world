@@ -55,6 +55,7 @@ pub struct Held {
 pub struct Body {
     pub vel: DVec3,
     pub grounded: bool,
+    crouch: f64,
     feet_h: f64,
     eye_h: f64,
     init: bool,
@@ -161,6 +162,7 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
         Some(eye) => {
             let (lat, lon, h0) = stw_planet_shape::ecef_to_geodetic(cam.position);
             if !body.init {
+                body.crouch = 0.0;
                 // start on the ground, or falling when more than half a metre above it
                 let g = ground_h(cam.position, surface);
                 let air = h0 - eye > g + 0.5;
@@ -174,7 +176,9 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
                 body.grounded = false;
             }
             let wish = (fwd * f + right * r).normalize_or_zero();
-            let speed = if h.run {
+            let speed = if h.down {
+                0.38
+            } else if h.run {
                 SPRINT_M_S
             } else if h.slow {
                 WALK_M_S
@@ -215,7 +219,10 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
                     (body.feet_h, body.grounded, vz) = (g, true, 0.0);
                 }
             }
-            let target = body.feet_h + eye;
+            // Ease the observer down without moving the collision feet.
+            body.crouch = (body.crouch + if h.down { DT } else { -DT }).clamp(0.0, 1.0);
+            let t = body.crouch;
+            let target = body.feet_h + eye - (eye - 0.30).max(0.0) * t * t * (3.0 - 2.0 * t);
             body.eye_h = if body.grounded {
                 let k = 1.0 - (-DT / EYE_TAU_S).exp();
                 (body.eye_h + (target - body.eye_h) * k).clamp(target - 0.5, target + 0.5).max(g + 0.2)
@@ -512,6 +519,25 @@ fov_y_deg = 60.0
         c.walk = Some(EYE_M);
         c.next(0.0, surface);
         (c, p)
+    }
+
+    #[test]
+    fn crouch_reaches_snow_and_stands_without_a_step() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        for fps in [30, 100] {
+            let (mut c, start) = walker(&flat, 0.0);
+            let mut prev = start;
+            for down in [true, false] {
+                c.held.down = down;
+                for _ in 0..2 * fps {
+                    let p = c.next(1.0 / f64::from(fps), &flat).unwrap().0.position;
+                    assert!(p.distance(prev) < 2.5 / f64::from(fps));
+                    prev = p;
+                }
+                let expected = if down { 0.30 } else { EYE_M };
+                assert!((flat.distance(prev).unwrap().0 - expected).abs() < 0.001);
+            }
+        }
     }
 
     /// On foot: a jog in under 0.3 s, a sprint with Shift, a stop from a sprint within 0.5 s;
