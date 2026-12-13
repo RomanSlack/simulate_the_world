@@ -327,3 +327,12 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
 ### 2026-12-12, trees-conifer-0037, Olympus gaps
 
 The gap solve sometimes left a trough in green after subtracting the crowns. Fade that residual toward the cell hue at the solved luminance before applying the common RGB mean correction. Ground only, outside class 1. Path olympus, 4700, June 25 23:30 UTC, 720p. Bright pink pixel count 837 to zero. Median Y moved by at most 0.0001 across vv001, vv009 and vv014. Regression screen in task 0036. The scalar CPU model still tests individual channels and cannot check this RGB correction.
+
+### 2026-12-12, trees-broadleaf-0009, crown interception
+
+The distant stand normally uses the existing spatial snow field. With
+`--snow` and an explicit `STW_PLANT_SNOW` evaluation driver, ADR 0047
+uses load, thaw and mean wind speed for unresolved crowns. Keep each
+crown brighter under fresh load and retain dark understory gaps. Test the stand separately
+from the measured Blanche tree tiles, where stand crowns are disabled.
+Trial 07, far stand only, frame 370. 9.65% of pixels brighten by more than five gray levels at full load. Removing explicit trees leaves the foreground bare. Use 05 far for the whole forest.
