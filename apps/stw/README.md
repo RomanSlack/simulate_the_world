@@ -519,3 +519,14 @@ Trial 107 on the approach averaged 55.44 fps, p99 33.341 ms and 60 of
 997 late, with two terrain request overflows. Neither exceeded 34 ms.
 These were intermediate builds. Median P0 clocks were 2205 and 2115 of
 2520 MHz. The reference budget remains open.
+
+### Windblown grains
+
+The snowfall pass evaluates short flights from emitter addresses and
+integrated wind travel. See `shaders/particles.slang` for the trajectory,
+velocity and projected shutter footprint. Snow supplies release sites,
+gust amplitude, lighting and life cycles in `shaders/snowfall.slang`.
+There is no particle history buffer or respawn queue. Keep the swept bounds
+in `src/snowfall.rs` conservative when changing the flight parameters.
+The current trajectories approximate local slope and have no obstacle
+collision or deposition feedback. Dust and spray have no emitters yet.

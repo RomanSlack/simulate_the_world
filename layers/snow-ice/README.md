@@ -2,7 +2,7 @@
 
 **Maturity:** M1 (Specced), with a first measured cover in `apps/stw --snow` (path to M2; over its proposed budget, see Budgets)
 **Bands:** B0-B5
-**Depends on:** `core-coords` (world date, `SimTime`; ADR 0020 proposed), `procgen-core` (seeds, `gnoise3`, ADR 0009), `render-core` (`vis.depth`), `pipeline/snow` (measured fields), `ecology` (canopy gap fraction; placeholder table today), `terrain` (heights, slope; through `vis.depth` today), `materials` (surface detail and BRDF, ADR 0018, not yet)
+**Depends on:** `core-coords` (world date, `SimTime`; ADR 0020 proposed), `procgen-core` (seeds, `gnoise3`, ADR 0009), `render-core` (`vis.depth`), `pipeline/snow` (measured fields), `ecology` (canopy gap fraction; placeholder table today), `terrain` (heights, slope; through `vis.depth` and `terrain.normal`), `materials` (surface detail and BRDF, ADR 0018, not yet)
 **Depended on by:** `ecology` (land composite `s_vis`), `atmosphere` (regional ground albedo, ADR 0016), `terrain` / material resolve (snow over the land albedo), later `trees-conifer` (snow on branches), `water-lakes` (lake ice), `lighting-gi`
 
 ## Purpose
@@ -173,3 +173,13 @@ standard deviation increased from 0.722 to 2.106 gray levels while mean
 luma went from 118.90 to 119.28. Three filtered bands and a broad direct
 term. Grove 103 adds a 1.95 mm band near the observer. The smallest
 band cannot substitute for actual individual crystal geometry.
+
+### 2026-12-13, winter contact (proposed ADR 0061)
+
+The ground pass reads terrain.normal as well as vis.depth. Where the
+depth normal has up component below 0.65 but the terrain slope gives
+above 0.85, use terrain.normal for shedding and lighting. In the low
+backlight walk this reduced dark components larger than 3000 pixels from
+90 frames to 5 out of 420. This diagnostic includes blades and follows a
+slightly different track after the crouch speed correction. Compare
+grove-110 and 120. The vertical faces still affect sky visibility.

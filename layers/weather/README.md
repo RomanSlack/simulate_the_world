@@ -193,3 +193,28 @@ The checker expects OpenCV and NumPy. It fails on incomplete cadence,
 hold at 14 s it measures high-pass contrast of the 24-frame mean and RMS
 frame changes in three 640 by 200 crops. These proxies include motion,
 compression and lighting. Compare identical paths and encoding settings.
+
+### 2026-12-13, windblown grains (weather-0005)
+
+At 6 to 21 m from the source, individual grains fade into the existing
+aggregate transport. Camera distance controls density through opacity,
+leaving the integer lane identities stable. Each nearby source has 384
+lanes before visibility rejection. The outer grids keep 24 samples per
+source. Large packets crossing the camera fade between 16 and 5 m.
+
+Use `front/backlight.txt` at 32 degrees with the backlight preset and
+`front/drift.txt` at 51 degrees for the low moving check. Run
+`python3 layers/weather/front/check_drift.py path/to/forest.mp4` on the
+nine second 1080p30 backlight recording. The connected components measure
+transient bright regions, including codec and exposure changes. They are
+neither a physical grain count nor a realism score.
+
+Exclusive L40S 1080p tuft walk, warm samples after 61 frames, per-pass
+profiling enabled. Baseline 107 vs 124, 76.52 vs 77.06 fps, GPU p99
+9.274 vs 9.277 ms, weather.snowfall p99 0.0312 vs 0.0492 ms. This
+is a scene measurement only. The reference Dive gate is untested.
+
+Use `--contact` on the 14 second 51 degree drift walk to count large
+dark regions in the lower quarter. Compare 110 with 121, which delays W
+until 4.65 s to approximate the prior approach after restoring crawl speed.
+This is sensitive to dark vegetation. Dim steps remain visible at 5.5 s.
