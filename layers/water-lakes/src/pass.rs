@@ -415,20 +415,30 @@ fn bottom_albedo(set: &str) -> [f32; 3] {
     }
 }
 
+// water-build casts from the odd corner of each 2x2 cell. Body IDs extend
+// onto dry land for shoreline shading, so test the fetch sample itself.
+fn fetch_body(r: &Region, i: usize) -> u8 {
+    let x = 2 * (i % r.fetch_cols) + 1;
+    let y = 2 * (i / r.fetch_cols) + 1;
+    r.body[y * r.cols + x]
+}
+
 /// Median fetch (m) per body and fetch direction (wind blowing toward azimuth 22.5 deg x d),
 /// over the body's half-resolution fetch texels: the fetch the body's slope variance uses.
 fn fetch_medians(r: &Region) -> Vec<[f32; crate::FETCH_DIRS]> {
     let mut per: Vec<Vec<[u16; crate::FETCH_DIRS]>> = vec![Vec::new(); MAX_BODIES];
     for y in 0..r.fetch_rows {
         for x in 0..r.fetch_cols {
-            let id = r.body[(2 * y).min(r.rows - 1) * r.cols + (2 * x).min(r.cols - 1)] as usize;
+            let id = fetch_body(r, y * r.fetch_cols + x) as usize;
             if id == 0 || id >= MAX_BODIES {
                 continue;
             }
             let base = (y * r.fetch_cols + x) * crate::FETCH_DIRS;
             let mut f = [0u16; crate::FETCH_DIRS];
             f.copy_from_slice(&r.fetch[base..base + crate::FETCH_DIRS]);
-            per[id].push(f);
+            if f.iter().any(|&v| v != 0) {
+                per[id].push(f);
+            }
         }
     }
     per.into_iter()
@@ -745,7 +755,7 @@ impl Lakes {
         // Per-pixel fetch map: body id per half-resolution texel, the map for the hour-18
         // winds now (load time), rebuilt on a worker thread when the body table's wind changes.
         let (fc, fr) = (region.fetch_cols, region.fetch_rows);
-        let body_half: Arc<Vec<u8>> = Arc::new((0..fc * fr).map(|i| region.body[(2 * (i / fc)).min(region.rows - 1) * region.cols + (2 * (i % fc)).min(region.cols - 1)]).collect());
+        let body_half: Arc<Vec<u8>> = Arc::new((0..fc * fr).map(|i| fetch_body(&region, i)).collect());
         let fetch_levels = fetch_ratio_map(&region.fetch, &body_half, fc, fr, &fetch_winds(&region.bodies, 18.0));
         let fetch_tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: Some("water_lakes.fetch_ratio"),
@@ -1018,6 +1028,19 @@ impl Pass for LakesPass {
 mod tests {
     use super::*;
 
+    #[test]
+    fn one_wet_fetch_sample_survives_the_dry_shore_padding() {
+        let mut body = vec![3; 12];
+        body[0] = 0;
+        let mut fetch = vec![0; 3 * crate::FETCH_DIRS];
+        fetch[..crate::FETCH_DIRS].fill(18);
+        let r = Region {
+            north: 41.0, west: -112.0, step_deg: 1.0 / 1200.0, rows: 2, cols: 6, month: 6,
+            body, coverage: vec![], shore: vec![], fetch: Arc::new(fetch), fetch_rows: 1, fetch_cols: 3, bodies: vec![],
+        };
+        assert_eq!(fetch_medians(&r)[3], [72.0; crate::FETCH_DIRS]);
+    }
+
     /// The per-pixel fetch map over the June region (skipped without `$STW_DATA`): per body
     /// the median ratio is about 1 (the body factor is the median fetch's) and the spread is
     /// printed. Run with `--nocapture` for the table.
@@ -1027,7 +1050,7 @@ mod tests {
         let Ok(r) = Region::open(&data.join("derived/water-lakes/v1/m06")) else { return };
         let med = fetch_medians(&r);
         let (fc, fr) = (r.fetch_cols, r.fetch_rows);
-        let body_half: Vec<u8> = (0..fc * fr).map(|i| r.body[(2 * (i / fc)).min(r.rows - 1) * r.cols + (2 * (i % fc)).min(r.cols - 1)]).collect();
+        let body_half: Vec<u8> = (0..fc * fr).map(|i| fetch_body(&r, i)).collect();
         for hour in [12.0, 18.0, 23.0] {
             let winds = fetch_winds(&r.bodies, hour);
             let rows = body_rows(&r.bodies, r.month, hour, &med).unwrap();
