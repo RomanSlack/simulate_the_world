@@ -127,3 +127,12 @@ with STW_PLANT_SNOW=cycle and --snow. In the 1280 x 720 winter grass crop
 7.63 luma units in the control, 9.81 in the dark first trial, 8.61 loaded,
 7.76 scoured and 8.35 thawing after relighting. This measures contrast
 only. Clip 123 shows tilt variation and recovery, with breakup on fine stems.
+
+## Forest study, 2026-12-13
+
+[ADR 0052](../../docs/decisions/0052-forest-floor.md) uses unused profile
+addresses 128 and 129 in the private clump buffer for forest plants and
+fallen wood when STW_FOREST_FLOOR=1. These use bucket 1 at all near
+distances, with their own widths. Reusing the grass leaf count correction
+made broad leaves several times too wide. See the [floor trial](../ground-litter/README.md)
+for the cameras, L40S costs and remaining limits.

@@ -2,7 +2,7 @@
 id: ground-litter-0002
 layer: ground-litter
 title: Forest floor at walking distance
-status: claimed
+status: review
 owner: codex-duff
 branch: ground-litter/0002-forest-floor
 claimed_at: 2026-12-13
