@@ -310,6 +310,7 @@ struct OpticsParams {
     lens: [f32; 4],
     look: [f32; 4],
     look_hl: [f32; 4],
+    moon: [f32; 4],
 }
 
 fn v4(v: [f64; 3], w: f64) -> [f32; 4] {
@@ -410,6 +411,9 @@ struct Shared {
 
 /// Owns the observer passes and the CPU side of metering.
 pub struct CameraOptics {
+    /// Apparent unit direction and angular radius (radians) of the Moon when
+    /// lighting the scene. Measure its visible flux in HDR after occlusion.
+    pub moon: Option<([f64; 3], f64)>,
     shared: Arc<Shared>,
     frame: u64,
 }
@@ -442,7 +446,7 @@ impl CameraOptics {
             HIST,
             dev.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(HIST.name()),
-                size: hist_size,
+                size: hist_size + 3 * 4, // GPU-only visible lunar flux after the bins
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -484,14 +488,17 @@ impl CameraOptics {
         for stage in [Stage::MeterClear, Stage::Meter, Stage::MeterReadback, Stage::Observe, Stage::BlurH, Stage::Finish] {
             graph.add_pass(Box::new(OpticsPass { stage, shared: shared.clone(), bind: None }));
         }
-        Self { shared, frame: 0 }
+        Self { shared, frame: 0, moon: None }
     }
 
     /// Writes this frame's observer parameters. Call before `FrameGraph::run_frame`,
     /// with the same `pre_exposure` the scene passes multiplied into `color.hdr`.
     pub fn set_frame(&mut self, gpu: &GpuContext, obs: &Observer, view: &ViewParams, pre_exposure: f64, frame: u64) {
         self.frame = frame;
-        let p = params(obs, view, pre_exposure, self.shared.width, self.shared.height, frame);
+        let mut p = params(obs, view, pre_exposure, self.shared.width, self.shared.height, frame);
+        if let Some((dir, radius)) = self.moon {
+            p.moon = v4(dir, radius);
+        }
         gpu.queue.write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&p));
     }
 
@@ -553,7 +560,7 @@ impl Pass for OpticsPass {
             Stage::MeterClear => ("camera_optics.meter_clear", PassKind::Copy, &[], &[HIST]),
             Stage::Meter => ("camera_optics.meter", PassKind::Compute, &[COLOR_HDR, HIST], &[HIST]),
             Stage::MeterReadback => ("camera_optics.meter_readback", PassKind::Copy, &[HIST], &[]),
-            Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR], &[LINEAR]),
+            Stage::Observe => ("camera_optics.observe", PassKind::Compute, &[COLOR_HDR, HIST], &[LINEAR]),
             Stage::BlurH => ("camera_optics.blur_h", PassKind::Compute, &[LINEAR], &[BLUR_TMP]),
             Stage::Finish => ("camera_optics.finish", PassKind::Compute, &[BLUR_TMP], &[COLOR_DISPLAY]),
         };
@@ -587,7 +594,7 @@ impl Pass for OpticsPass {
             let tv = |binding, id| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(r.view(id)) };
             let (pipe, entries) = match self.stage {
                 Stage::Meter => (0, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }]),
-                Stage::Observe => (1, vec![u, tv(1, COLOR_HDR), tv(3, LINEAR)]),
+                Stage::Observe => (1, vec![u, tv(1, COLOR_HDR), wgpu::BindGroupEntry { binding: 2, resource: r.binding(HIST) }, tv(3, LINEAR)]),
                 Stage::BlurH => (2, vec![u, tv(4, LINEAR), tv(5, BLUR_TMP)]),
                 _ => (3, vec![u, tv(4, BLUR_TMP), tv(6, COLOR_DISPLAY)]),
             };

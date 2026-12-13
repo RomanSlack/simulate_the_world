@@ -20,6 +20,7 @@ struct OpticsParams
     float4 lens;     // camera: xyz lensfun pa vignetting k1 k2 k3 (r = 1 at the half-diagonal), w on (1/0)
     float4 look;     // camera look (misc.w = 1): x grade power, y grade saturation, z display dither on (1/0), w exposure offset, stops
     float4 look_hl;  // camera look highlight shoulder: x start, y end (stops over grey after the look's exposure), z strength (0 = off), w unused
+    float4 moon; // apparent unit direction, angular radius (radians), zero disables
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<OpticsParams> P;
@@ -197,6 +198,9 @@ float3 highlight_shoulder(float3 y, float3 scene)
 [[vk::binding(1, 0)]] Texture2D<float4> hdr_in;
 [[vk::binding(2, 0)]] RWStructuredBuffer<uint> hist;
 
+// Fixed point 2^36 counts per W/m^2. One lux is about 100 million counts.
+// The extra three words never enter CPU histogram readback.
+static const float FLUX_SCALE = 68719476736.0;
 groupshared uint local_hist[HIST_BINS];
 
 [shader("compute")]
@@ -213,6 +217,22 @@ void meter(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
         int b = int(floor((log2(l) - HIST_LOG2_MIN) / HIST_LOG2_STEP));
         uint bin = uint(clamp(b, 0, int(HIST_BINS) - 1));
         InterlockedAdd(local_hist[bin], 1u);
+        if (P.moon.w > 0.0 && l > 1.0)
+        {
+            // Pixel solid angle of a rectilinear camera. Include the final
+            // partial edge pixel of the supersampled refracted disc.
+            float3 d = view_dir(id.xy);
+            float pitch = 2.0 * P.view.x / float(P.dims.y);
+            if (length(d - P.moon.xyz) < P.moon.w + pitch)
+            {
+                float z = dot(d, P.cam_fwd.xyz);
+                float omega = pitch * pitch * z * z * z;
+                uint3 flux = uint3(round(max(rad, 0.0) * (omega * FLUX_SCALE)));
+                InterlockedAdd(hist[HIST_BINS], flux.x);
+                InterlockedAdd(hist[HIST_BINS+1], flux.y);
+                InterlockedAdd(hist[HIST_BINS+2], flux.z);
+            }
+        }
     }
     GroupMemoryBarrierWithGroupSync();
     if (gi < HIST_BINS && local_hist[gi] != 0u)
@@ -232,6 +252,25 @@ void observe(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= P.dims.xy))
         return;
     float3 rad = hdr_in.Load(int3(id.xy, 0)).rgb * P.scale.x;
+    if (P.moon.w > 0.0)
+    {
+        float3 flux = float3(hist[HIST_BINS], hist[HIST_BINS+1], hist[HIST_BINS+2]) / FLUX_SCALE;
+        if (any(flux > 0.0))
+        {
+            float3 delta = view_dir(id.xy) - P.moon.xyz;
+            float r = P.moon.w;
+            float t2 = dot(delta, delta) + r * r;
+            // Finite-disc regularisation. Ocular CIE veil integrates to
+            // ~14% for a 0.54-degree disc. Camera uses a much weaker
+            // normalised beta=1.5 Moffat wing (provisional, ADR 0048).
+            bool eye = P.dims.z != 0u;
+            float wing = eye ? glare_psf(degrees(2.0 * asin(min(1.0, .5 * sqrt(t2)))), P.sensor.w, P.view.z)
+                             : .005 * r / (6.2831853 * t2 * sqrt(t2));
+            if (dot(delta,delta) < r*r && KM * dot(rad, REC709_Y) > 1.0)
+                rad *= eye ? .86 : .995;
+            rad += flux * wing;
+        }
+    }
     float3 c;
     if (P.dims.z == 0u)
     {

@@ -1679,6 +1679,10 @@ impl Engine {
             up: (r * DVec3::Y).to_array(),
             fov_y_deg: cam.fov_y.to_degrees(),
         };
+        // The HDR meter sees the refracted disc through clouds, terrain and foliage.
+        self.optics.moon = (self.moon_key && kb.key.kind == stw_lighting_gi::sun::KeyBodyKind::Moon
+            && std::env::var_os("STW_NO_DISC_GLARE").is_none())
+            .then_some((kb.key.dir.to_array(), kb.key.angular_radius));
         self.optics.set_frame(gpu, &self.exposure.observer, &view, pre, frame);
 
         if let Some(buf) = &self.taa {

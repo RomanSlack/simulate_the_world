@@ -143,3 +143,38 @@ fn eye_loses_colour_at_night() {
     assert!(b > r, "scotopic tint is bluish");
     assert!(g > 0.001, "moonlit scene must stay visible, got {g}");
 }
+
+/// Disc flux lives only on the GPU. A blocked source cannot contribute
+/// glare, and the extra counters must never leak into the histogram.
+#[test]
+fn lunar_veil_tracks_visible_flux() {
+    let pre = 64.0;
+    let (gpu, mut graph, mut optics) = uniform_scene(0.02, pre);
+    let obs = Observer::Eye(EyeObserver::new(EyeState::steady(0.02)));
+    let base = render(&gpu, &mut graph, &mut optics, &obs, pre, 0);
+    let moon = Some((view().forward, 0.27_f64.to_radians()));
+    optics.moon = moon;
+    let blocked = render(&gpu, &mut graph, &mut optics, &obs, pre, 1);
+    assert_eq!(base, blocked);
+
+    // Two by two central pixels, ~0.14 lx in total at 45 degrees vertical FOV.
+    let v = f16_bits(265.0 * pre as f32 / 683.0);
+    let mut target = graph.resources().texture(COLOR_HDR).as_image_copy();
+    target.origin = wgpu::Origin3d { x: W / 2 - 1, y: H / 2 - 1, z: 0 };
+    gpu.queue.write_texture(
+        target,
+        bytemuck::cast_slice(&[[v, v, v, f16_bits(1.0)]; 4]),
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(16), rows_per_image: Some(2) },
+        wgpu::Extent3d { width: 2, height: 2, depth_or_array_layers: 1 },
+    );
+    let visible = render(&gpu, &mut graph, &mut optics, &obs, pre, 2);
+    let (_, hist) = optics.read_histogram_blocking(&gpu).expect("histogram");
+    assert_eq!(hist.iter().sum::<u32>(), W * H);
+    optics.moon = None;
+    let direct = render(&gpu, &mut graph, &mut optics, &obs, pre, 3);
+    let uplift = |dx: u32| {
+        let i = (((H / 2) * W + W / 2 + dx) * 4 + 1) as usize;
+        i32::from(visible[i]) - i32::from(direct[i])
+    };
+    assert!(uplift(3) > uplift(8) && uplift(8) > 0);
+}
