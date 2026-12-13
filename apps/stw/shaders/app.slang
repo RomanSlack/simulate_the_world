@@ -641,7 +641,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
             ratio *= mat_ratio;
         }
         float3 v = (rp.scale.w > 0.5 ? sunlight : 1.0) * sun_height_k(p);
-        float3 skf = root_access * sky_term_factor(px, dot(ns, up), c / max(den, 1e-6));
+        // The horizon pass integrates sky over the depth face. Divide
+        // by that face's open sky fraction at vertical terrain seams
+        // before applying the result to the snow's gentle shading normal.
+        float skyCos = dot(ns, up);
+        if (snow_c.g > 0. && skyCos > .85 && dot(n, up) < .65)
+            skyCos = dot(n, up);
+        float3 skf = root_access * sky_term_factor(px, skyCos, c / max(den, 1e-6));
         if (rp.block_local.w > 1.5 && footprint < .04 && mat_on)
         {
             // Broken grains weather into the surrounding soil. Use the same
