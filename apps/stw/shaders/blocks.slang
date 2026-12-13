@@ -40,6 +40,7 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     h += 0.86 * dot(q, tilt);
     q += h * 0.54 * tilt.yx;
     float3 local = b.x.xyz * q.x + b.y.xyz * q.y + b.z.xyz * h;
+    local *= 1.0 - smoothstep(0.4 * extent, extent, bf.offset.w);
     BlockOut o;
     o.pos = mul(bf.vp, float4(center + local, 1.0));
     o.local = local;
