@@ -1490,7 +1490,13 @@ impl Engine {
                 },
                 None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
             };
-            let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32));
+            // Airborne crystals see the cloudy sky plus only the beam
+            // surviving the layers above the camera, not the clear Sun.
+            let beam = self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
+                let st = clouds.lock().unwrap();
+                crate::snowfall::sun_beam(col, &st.params, h, sun.dot(up))
+            });
+            let scatter = std::array::from_fn(|i| k[i] * (light.sky[i] + sw[i] * 0.32 * beam));
             snowfall.set_frame(gpu, weather, &cam, vp_unjit, up, scatter);
         }
         // Preserve the horizontal match to Lighting::new. Only the
