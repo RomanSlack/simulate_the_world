@@ -649,6 +649,25 @@ float4 fs_rivers(VsOut i) : SV_Target0
         rrs = lerp(rrs, float3(.088,.054,.026), added / (added + k));
         k += added;
     }
+    // Suspended air scatters light under the interface, even between
+    // patches of surface foam. Follow the recent upstream obstacle wake
+    // for a fraction of a second, with faster escape in shallow water.
+    float entrained = .42 * wake.z + .24 * wake.x + .54 * breaker;
+    if (pf.obstacles.z > 0.0 && agitation > 0.0 && all(uj > 0.0) && all(uj < 1.0))
+    {
+        float2 upflow = vel * min(.64, depth * 2.2) * pf.obstacles.z;
+        float2 origin = uj - eddy * pf.obstacles.z;
+        float lee = wake_map.SampleLevel(atmo_sampler, origin - upflow * .36, 0).z;
+        float tail = wake_map.SampleLevel(atmo_sampler, origin - upflow, 0).z;
+        entrained += (.51 * lee + .24 * tail) * (1.0 - smoothstep(.85, 3.0, fp.major * pf.obstacles.w));
+    }
+    float air = agitation * (1.0 - chute) * saturate(entrained + .28 * ww.x);
+    float extinction = 5.0 * air * clamp(1.0 + 1.4 * boil, .25, 1.8);
+    // Mix scattering sources by optical depth, limiting the bubble layer
+    // to the top of the flow. The bed and the gravel share the same loss.
+    float air_k = extinction * min(1.0, .32 / depth);
+    rrs = (rrs * k + air_k * float3(.079, .094, .092)) / (k + air_k);
+    k += air_k;
     float3 tr = exp(-k * path);
     float3 e_d = e_sun * cl + e_sky;
     float3 up_deep = rrs * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr
