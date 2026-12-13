@@ -233,3 +233,10 @@ Realism (from M3): `sky.patch_kid_far` on photo-matched views (research 04 secti
 ### 2026-12-12, atmosphere-0019, accelerated sunlight
 
 The Olympus dawn replay repeatedly integrated the 2,000-sample Mie forward fraction twice per receiver. Reuse one atmospheric model across all 16 receivers. The 4,000-interval path integration and spectral weighting are unchanged. All 80 receiver samples at five solar elevations matched independent calls exactly. On the same 5,801-frame descent at 1080p, L40S p99 frame time moved from 12.902 to 10.392 ms, GPU 9.761 to 9.693 ms. Busy median clocks were 93.5% and 92.9% of maximum, so these runs are diagnostic.
+
+### 2026-12-12, celestial-0011, projected key occultation
+
+The direct aerosol peak persisted over rock with observer scatter disabled.
+Trial 06 estimates column shadow in reversed depth. In the 27 by 27
+patch at x523 y472 the 8-bit gray mean fell from 78.1 to 32.7. Screen
+edges and very close foreground branches need moving checks. See ADR 0048.

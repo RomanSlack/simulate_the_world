@@ -2,7 +2,7 @@
 id: celestial-0011
 layer: celestial
 title: Moonlight, eye and camera visibility in the live sky
-status: claimed
+status: review
 owner: Codex moon
 branch: celestial/0011-moon-observers
 claimed_at: 2026-12-12T22:48:00-07:00

@@ -286,3 +286,12 @@ Measured in this slice (demo frame, no DOF or convolution glare yet): 0.11 to 0.
   - Cost: `camera_optics.finish` +0.007 ms p50 at 1080p on the L40S (0.0218 to 0.0290 ms). Look off is still byte-identical to main (observer hashes 8/8, llvmpipe). Gallery 1210 to 1213. `tools/valley-view-live` now lets a passed `--utc` replace its 15:00 default (stw takes the first occurrence of a flag); `--look` was already passed through.
 - 2026-12-12: render-core-0013 (claude-agent-clouds15). `curve_at` reads `PHONE_CURVE` and `CAMERA_CURVE` through a select tree instead of runtime-indexed static const arrays (12 function-scope arrays before, 0 after). No measurable time change (camera_optics group 0.098 ms); the image is bit-identical. The GPU tests (`tests/gpu.rs`) need the llvmpipe software adapter, which the pod does not have, so they were not run.
 
+
+### 2026-12-12, celestial-0011, visible lunar flux
+
+See ADR 0048. STW_NO_DISC_GLARE=1 disables the app connection for
+comparison. At one degree from the Moon, matched 26° field and 50
+warm frames, 8-bit gray went from 85.7 to 190.8 for the eye and
+27.9 to 46.6 on a camera. A tripod needs longer meter settling.
+Trial 03 uses 320 frames, scene white balance and --shutter-max 12.
+The cloudy ridge uses the fallback 2012-06-25T18 snapshot.
