@@ -91,13 +91,13 @@ pub struct RiverBuffers {
 }
 
 // A 64 m cell includes a 32 m apron for distant pixels. Precede each short
-// list by 4 x 4 masks so near pixels walk just the relevant segments. This
+// list by 8 row and 8 column masks. Their intersection culls to 8 m. This
 // is an upload-time index only. Keep the original list and order for far
 // queries, crowded cells and the independent coverage probe.
 fn near_lists(rivers: &Rivers) -> (Vec<u32>, Vec<u32>) {
     let mut starts = Vec::with_capacity(rivers.cell_start.len());
     let mut items = Vec::with_capacity(rivers.cell_items.len() * 3);
-    let step = 4.0 / rivers.cell_m;
+    let step = 8.0 / rivers.cell_m;
     for (k, span) in rivers.cell_start.windows(2).enumerate() {
         starts.push(items.len() as u32);
         let ids = &rivers.cell_items[span[0] as usize..span[1] as usize];
@@ -118,14 +118,15 @@ fn near_lists(rivers: &Rivers) -> (Vec<u32>, Vec<u32>) {
                 let [x, y, u, v] = seg.a.map(f64::from);
                 let pad = seg.half_width() as f64 * scale + 0.05;
                 let range = |a: f64, b: f64, origin: f64| {
-                    let lo = ((a.min(b) - pad - origin) * step).floor().clamp(0.0, 4.0) as usize;
-                    let hi = ((a.max(b) + pad - origin) * step).ceil().clamp(0.0, 4.0) as usize;
+                    let lo = ((a.min(b) - pad - origin) * step).floor().clamp(0.0, 8.0) as usize;
+                    let hi = ((a.max(b) + pad - origin) * step).ceil().clamp(0.0, 8.0) as usize;
                     lo..hi
                 };
+                for col in range(x, u, x0) {
+                    masks[col] |= 1 << bit;
+                }
                 for row in range(y, v, y0) {
-                    for col in range(x, u, x0) {
-                        masks[4 * row + col] |= 1 << bit;
-                    }
+                    masks[8 + row] |= 1 << bit;
                 }
             }
         }
