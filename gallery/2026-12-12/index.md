@@ -543,3 +543,32 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-117-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, 6.7 m/s wind at the same rocks as 116 and 119.
 - blanche/blanche-120-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, 6.7 m/s, same rocks. Fast unresolved waves go into the reflection roughness.
 - blanche/blanche-121-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Lake rim, 2.4 m/s summer wind with surface phase, moving waterline and refraction.
+- blanche/blanche-ice-01-control.jpg | Live apps/stw. Winter control with measured land snow and no lake ice. Lake surface state is a comparison setting.
+- blanche/blanche-ice-01-low.jpg | Live apps/stw. Winter control with measured land snow and no lake ice. Lake surface state is a comparison setting.
+- blanche/blanche-ice-02-pans.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-rim.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-clear.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-snow.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-02-low.jpg | Live apps/stw. Blanche, prescribed ice research states over measured land snow. First ice, drift, compact ice, snow. Frame 100 except low 1200.
+- blanche/blanche-ice-03-clear.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-pans.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-rim.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-snow.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-03-low.jpg | Live apps/stw. Blanche winter, revised reflected ray and glint, more fragmented ice. Prescribed lake state, measured land snow.
+- blanche/blanche-ice-05.mp4 | Live apps/stw. Lake Blanche, partial cover with loose drifting plates and open wind lanes, 720p50. Prescribed 11 cm ice and 2 mm snow, measured SNODAS land snow.
+- blanche/blanche-ice-04-clear.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-pans.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-deep.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-off.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-04-snow.jpg | Live apps/stw. Lake Blanche winter. Prescribed first-ice experiment with locally broken plates, clear areas, snow drifts and an open control at fixed lighting.
+- blanche/blanche-ice-07-clear.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-07-low.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-07-pans.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-07-rim.jpg | Live apps/stw. Winter freeboard test. Simulated visible ice wall from buoyancy and snow loading, with wave-resolved shore.
+- blanche/blanche-ice-08-clear.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-low.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-pans.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-rim.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-08-rimoff.jpg | Live apps/stw. Winter test. Hydrostatic edges, static attached ice and a separate under-ice transmission path. Compare rim to rimoff.
+- blanche/blanche-ice-10.mp4 | Live apps/stw. Lake Blanche, 1080p50, buoyant 11 cm plates, patchy 2 mm snow and wind in the leads. Prescribed surface, 2013-02-01 19:40 UTC light.
+- blanche/blanche-ice-11.mp4 | Live apps/stw. Locked 1080p50, snow scouring test over clear ice under 7.55 m/s wind. Moving snow film only, prescribed 31 cm slab and 24 mm snow.
