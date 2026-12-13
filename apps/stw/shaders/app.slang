@@ -517,6 +517,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float s0 = saturate(snow_ground.Load(int3(px, 0)).r);
             sn = float4(sn.rgb * (s0 / sn.a), s0);
         }
+        // Intercepted snow leaves a thin skirt near trunks. Open this up
+        // during ablation, preserving measured cover beneath an event.
+        if (rp.snow.w > 0.0 && root_access < 1.0)
+        {
+            float shelter = smoothstep(.025, .38, 1.0 - root_access);
+            float depth = rp.snow.y * (1.0 - .72 * shelter);
+            float eventShare = rp.snow.w / max(.003, rp.snow.y);
+            sn *= 1.0 - shelter * eventShare * (1.0 - smoothstep(.003, .055, depth));
+        }
         float sa = sn.a * (1.0 - gb.r);
         c *= 1.0 - sa;
         c_rock *= 1.0 - sa;

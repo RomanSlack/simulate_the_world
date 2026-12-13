@@ -1463,7 +1463,8 @@ impl Engine {
         let local_snow = self.snow.as_ref().map(|s| s.field.sample(lat.to_degrees(), lon.to_degrees()));
         let event = self.storm.as_ref().and_then(|storm| storm.at(self.world_t).map(|q| (q, storm.domain)));
         let storm_weight = self.storm.as_ref().map_or(0., |s| s.weight(up));
-        let mut snow_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let base_depth_m = local_snow.as_ref().map_or(0.0, |s| s.depth_m);
+        let mut snow_depth_m = base_depth_m;
         let mut plant_snow = crate::plant_snow::state(local_snow, self.world_t);
         let mut damp = 0.;
         if let Some((q, _)) = event {
@@ -1534,7 +1535,7 @@ impl Engine {
                 DVec3::new(-1797713.8678, -4501689.5935, 4135255.9664)
             }).as_vec3().extend(self.substrate).to_array(),
             micro: [(self.micro.is_some() as u32 + self.coarse_talus as u32) as f32, self.materials.is_some() as u32 as f32, self.sky_vis as u32 as f32, self.sky_bounce as u32 as f32],
-            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, damp, 0.0],
+            snow: [self.snow.is_some() as u32 as f32, snow_depth_m, damp, snow_depth_m - base_depth_m],
             trees: [self.trees.is_some() as u32 as f32, self.grass.is_some() as u32 as f32, self.forest.is_some() as u32 as f32, self.shrubs.is_some() as u32 as f32],
             rock: [self.geology.is_some() as u32 as f32, self.rock_debug as f32, self.geology.as_ref().is_some_and(|g| g.flat) as u32 as f32, self.rock_lift],
             rock_rgb: self.geology.as_ref().map(|g| g.end_members).unwrap_or([[0.0; 4]; 9]),

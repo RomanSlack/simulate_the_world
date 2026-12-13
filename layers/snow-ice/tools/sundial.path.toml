@@ -1,0 +1,11 @@
+format = "stw.path/1"
+name = "Sundial storm"
+planet = "wgs84"
+description = "Fixed view for accumulation and exposure checks"
+[[segment]]
+kind = "fly"
+name = "ridge"
+key = [
+  { t = 0.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+  { t = 15.0, position = [40.6061,-111.692645,2699.56], heading_deg = 148.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 67.0 },
+]
