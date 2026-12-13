@@ -2,7 +2,7 @@
 id: valley-view-0019
 layer: valley-view
 title: Stabilize terrain and shadow detail under camera motion
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0019-flicker
 claimed_at: 2026-12-12T21:45:00-07:00

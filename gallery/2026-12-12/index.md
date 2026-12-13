@@ -405,3 +405,36 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-92-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Measured crown light paths, layered canopy shading and overhead transmission at Sundial.
 - blanche/blanche-94-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Crown approach from 465 to 23 m, needle color study with first view preloaded.
 - blanche/blanche-95-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, Calibrated needle color, shaded crowns, ground transmission, settled opening exposure.
+- blanche-flicker-01-freeze.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-01-move.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-01-still.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-01-near.mp4 | Live engine evaluation at 1080p50. Before shadow stabilization. Freeze stops world clock, still holds the camera, move crosses the bank and near descends into the forest.
+- blanche-flicker-02-noaa.mp4 | Live engine evaluation at 1080p50. Stationary bank isolation. Noaa disables jitter and temporal resolve, nomicro disables survey detailing, notrees disables tree shadows and survey detailing.
+- blanche-flicker-02-nomicro.mp4 | Live engine evaluation at 1080p50. Stationary bank isolation. Noaa disables jitter and temporal resolve, nomicro disables survey detailing, notrees disables tree shadows and survey detailing.
+- blanche-flicker-02-notrees.mp4 | Live engine evaluation at 1080p50. Stationary bank isolation. Noaa disables jitter and temporal resolve, nomicro disables survey detailing, notrees disables tree shadows and survey detailing.
+- blanche-flicker-03-no_contact.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-03-no_mat.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-03-no_rock.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-03-no_sun.mp4 | Live engine evaluation at 1080p50. Ablations on a fixed bank view. Toggle contact shadows, sun occlusion, materials and rock independently.
+- blanche-flicker-04-nograin.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-04-nomarch.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-04-noshrubs.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-04-stable.mp4 | Live engine evaluation at 1080p50. Bank controls. Remove terrain micro, shrubs and grass, or the near terrain march. Stable tests a wider TAA clip region.
+- blanche-flicker-05-base.mp4 | Live engine evaluation at 1080p25. Shadow caster diagnostic during a fixed-eye zoom from 70 to 18 degrees, base vs fixed physical LOD.
+- blanche-flicker-05-fixed.mp4 | Live engine evaluation at 1080p25. Shadow caster diagnostic during a fixed-eye zoom from 70 to 18 degrees, base vs fixed physical LOD.
+- blanche-flicker-07-move.mp4 | Live engine evaluation at 1080p50. Fixed shadow caster detail. Move crosses the bank, near descends to treetops.
+- blanche-flicker-07-near.mp4 | Live engine evaluation at 1080p50. Fixed shadow caster detail. Move crosses the bank, near descends to treetops.
+- blanche-flicker-08-move.mp4 | Live engine evaluation at 1080p50. Hold the 1.75 sigma TAA clip region during bank crossing and forest approach.
+- blanche-flicker-08-near.mp4 | Live engine evaluation at 1080p50. Hold the 1.75 sigma TAA clip region during bank crossing and forest approach.
+- blanche-flicker-08-still.mp4 | Live engine evaluation at 1080p50. Hold the 1.75 sigma TAA clip region during bank crossing and forest approach.
+- blanche-flicker-09-gritty.mp4 | Live engine evaluation at 1080p50. Baseline at the final held forest frame and the moving bank edge to isolate ground shimmer.
+- blanche-flicker-09-soil.mp4 | Live engine evaluation at 1080p50. Baseline at the final held forest frame and the moving bank edge to isolate ground shimmer.
+- blanche-flicker-10-gritty.mp4 | Live engine evaluation at 1080p50. Use the exact terrain normal without orienting it to screen-space depth edges.
+- blanche-flicker-10-soil.mp4 | Live engine evaluation at 1080p50. Use the exact terrain normal without orienting it to screen-space depth edges.
+- blanche-flicker-10-still.mp4 | Live engine evaluation at 1080p50. Use the exact terrain normal without orienting it to screen-space depth edges.
+- blanche-flicker-11-gritty.mp4 | Live engine evaluation at 1080p50. Use the material pixel cone for procedural grain at foreground silhouettes.
+- blanche-flicker-11-soil.mp4 | Live engine evaluation at 1080p50. Use the material pixel cone for procedural grain at foreground silhouettes.
+- blanche-flicker-11-still.mp4 | Live engine evaluation at 1080p50. Use the material pixel cone for procedural grain at foreground silhouettes.
+- blanche-flicker-12-still.mp4 | Live engine evaluation at 1080p50. Control for terrain normal test 10 with matching LOD1 caster mesh.
+- blanche-flicker-13-move.mp4 | Live engine evaluation at 1080p50. Exact terrain shading normal and 1.75 sigma TAA clip on bank crossing and forest approach.
+- blanche-flicker-13-near.mp4 | Live engine evaluation at 1080p50. Exact terrain shading normal and 1.75 sigma TAA clip on bank crossing and forest approach.
