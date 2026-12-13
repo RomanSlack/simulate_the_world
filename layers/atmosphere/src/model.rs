@@ -175,7 +175,10 @@ pub fn transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams) -> [f32
 /// irradiance per channel (from `celestial`) times the band-integrated transmittance towards
 /// the sun ([`sun_band_transmittance`]), zero when the ground blocks the sun.
 pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams) -> [f32; 3] {
-    let m = Model::new(p);
+    irradiance(&Model::new(p), pos, sun_dir, solar_toa, p)
+}
+
+fn irradiance(m: &Model, pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams) -> [f32; 3] {
     let (r, mu) = r_mu(pos, sun_dir);
     if r <= m.top && m.distance_to_ground(r, mu).is_some() {
         return [0.0; 3];
@@ -185,7 +188,7 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
         let t = transmittance(pos, sun_dir, p);
         return [t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]];
     }
-    let t = sun_band_transmittance(pos, sun_dir, p);
+    let t = band_transmittance(m, pos, sun_dir, p);
     gamut_floor([t[0] * solar_toa[0], t[1] * solar_toa[1], t[2] * solar_toa[2]])
 }
 
@@ -194,11 +197,13 @@ pub fn sun_irradiance_at(pos: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], 
 /// (atmosphere-0017): a per-frame table for lighting surfaces by their own altitude instead
 /// of the valley floor's.
 pub fn sun_by_height(up: [f64; 3], sun_dir: [f64; 3], solar_toa: [f32; 3], p: &AtmosphereParams, step_m: f64, n: usize) -> Vec<[f32; 3]> {
+    // The density nodes and integrated forward peak are shared at every height.
+    let m = Model::new(p);
     let r0 = p.bottom_radius_m as f64 + 1.0;
     (0..n)
         .map(|i| {
             let r = r0 + step_m * i as f64;
-            sun_irradiance_at([up[0] * r, up[1] * r, up[2] * r], sun_dir, solar_toa, p)
+            irradiance(&m, [up[0] * r, up[1] * r, up[2] * r], sun_dir, solar_toa, p)
         })
         .collect()
 }
@@ -257,8 +262,11 @@ pub fn refraction_deg(el_deg: f64, h_m: f64) -> f64 {
 /// (apparent) elevation as a straight ray ([`refraction_deg`]); the lighting direction itself
 /// stays celestial's geometric one.
 pub fn sun_band_transmittance(pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams) -> [f32; 3] {
+    band_transmittance(&Model::new(p), pos, dir, p)
+}
+
+fn band_transmittance(m: &Model, pos: [f64; 3], dir: [f64; 3], p: &AtmosphereParams) -> [f32; 3] {
     use crate::sun_band_table::{BAND_NM, BAND_NO2, BAND_OZ, BAND_RAY, BAND_W};
-    let m = Model::new(p);
     let (r0, mu0) = r_mu(pos, dir);
     if r0 > m.top {
         return transmittance(pos, dir, p); // from space: the monochromatic path (not the low-sun case)
@@ -698,4 +706,19 @@ pub fn sky_radiance_parts(m: &Model, luts: &Luts, pos: [f64; 3], view: [f64; 3],
         }
     }
     SkyParts { rest: lum, mie }
+}
+
+#[test]
+fn solar_table_matches_independent_samples() {
+    let p = AtmosphereParams::natural_present_slc_clean_summer();
+    for elevation in [-2.0_f64, 0.0, 3.0, 40.0, 89.0] {
+        let (s, c) = elevation.to_radians().sin_cos();
+        let sun = [c, 0.0, s];
+        let toa = [1.5, 1.8, 1.7];
+        let tab = sun_by_height([0.0, 0.0, 1.0], sun, toa, &p, 250.0, 16);
+        for (i, v) in tab.iter().enumerate() {
+            let r = p.bottom_radius_m as f64 + 1.0 + 250.0 * i as f64;
+            assert_eq!(*v, sun_irradiance_at([0.0, 0.0, r], sun, toa, &p));
+        }
+    }
 }

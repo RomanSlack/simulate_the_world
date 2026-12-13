@@ -229,3 +229,7 @@ Realism (from M3): `sky.patch_kid_far` on photo-matched views (research 04 secti
   - Pixel height is taken relative to the camera's. The atmosphere's sphere uses the nadir's Gaussian radius, which is kilometres off the ellipsoid at 40 N. The first, absolute version put every pixel below ground, so nothing changed.
   - F3: lit summit pixels r x1.20, g x1.16, b x1.01. Owner view 0 pixels over 4 DN; snow alpenglow 0.8%; vv014 3.4%; orbit_shots_check 6/6.
   - The generalisation to the stand, grass and trees, and the per-pixel sunset, are ADR 0040 (Proposed).
+
+### 2026-12-12, atmosphere-0019, accelerated sunlight
+
+The Olympus dawn replay repeatedly integrated the 2,000-sample Mie forward fraction twice per receiver. Reuse one atmospheric model across all 16 receivers. The 4,000-interval path integration and spectral weighting are unchanged. All 80 receiver samples at five solar elevations matched independent calls exactly. On the same 5,801-frame descent at 1080p, L40S p99 frame time moved from 12.902 to 10.392 ms, GPU 9.761 to 9.693 ms. Busy median clocks were 93.5% and 92.9% of maximum, so these runs are diagnostic.
