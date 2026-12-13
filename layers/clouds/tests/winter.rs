@@ -61,3 +61,42 @@ fn west_sun_reaches_valley_before_east_front() {
     assert_eq!(cover(up, 0.), 0.);
     assert_eq!(cover(up, 700.), 0.96);
 }
+
+#[test]
+fn mixed_phase_has_relief_and_preserves_mean_optical_depth() {
+    let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
+    let noise = common::noise();
+    let snap = winter_deck("wasatch-east").unwrap();
+    let mut tops = Vec::new();
+    let mut total = 0.;
+    let mut expected = 0.;
+    for y in 0..24 {
+        for x in 0..24 {
+            let lat = 40.5 + f64::from(y) * 0.01;
+            let lon = -111.7 + f64::from(x) * 0.01;
+            let mut col = snap.column(lat, lon);
+            // Isolate the middle layer before the regional front mask.
+            col.layers[0] = Default::default();
+            col.layers[2] = Default::default();
+            let l = col.layers[1];
+            expected += l.cover * stw_clouds::density::layer_tau(&l, col.land, &p);
+            let dz = (l.top_m - l.base_m) / 60.;
+            let mut top = 0.;
+            for i in 0..60 {
+                let h = l.base_m + (f64::from(i) + 0.5) * dz;
+                let s = stw_clouds::density::density_at(
+                    common::ecef(lat, lon, h), lat.to_radians(), lon.to_radians(), h, &col, 0., 20., &p, noise,
+                ).sigma_t_per_m;
+                total += f64::from(s) * dz;
+                if s > 0.001 { top = h; }
+            }
+            if top > 0. { tops.push(top); }
+        }
+    }
+    tops.sort_by(f64::total_cmp);
+    let relief = tops[tops.len() * 9 / 10] - tops[tops.len() / 10];
+    let ratio = total / expected;
+    println!("Mixed deck P90-P10 {relief:.0} m, optical depth ratio {ratio:.3}");
+    assert!(relief > 400.);
+    assert!((ratio - 1.).abs() < 0.15);
+}

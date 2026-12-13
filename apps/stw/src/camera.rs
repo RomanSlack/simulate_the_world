@@ -70,6 +70,12 @@ pub struct Plane {
     gaze: (f64, f64),
 }
 
+impl Plane {
+    pub fn target_speed(self, boost: bool) -> f64 {
+        if boost { (self.throttle * 4.).min(600.) } else { self.throttle }
+    }
+}
+
 pub struct Controller {
     pub mode: Mode,
     pub path: PathFile,
@@ -249,8 +255,8 @@ fn step_once(cam: &mut InteractiveCamera, body: &mut Body, h: &Held, walk: Optio
             let bank = axis(h.right || h.turn_right, h.left || h.turn_left);
             let climb = axis(h.forward || h.turn_up, h.back || h.turn_down);
             let response = 1.0 - (-DT / 0.55).exp();
-            plane.throttle = (plane.throttle + axis(h.up, h.down) * 40.0 * DT).clamp(25.0, 240.0);
-            plane.speed += (plane.throttle - plane.speed) * (1.0 - (-DT).exp());
+            plane.throttle = (plane.throttle + axis(h.up, h.down) * 75.0 * DT).clamp(25.0, 360.0);
+            plane.speed += (plane.target_speed(h.run) - plane.speed) * (1.0 - (-DT / 0.65).exp());
             plane.bank += (bank * 48f64.to_radians() - plane.bank) * response;
             cam.pitch += (climb * 28f64.to_radians() - cam.pitch) * response;
             // Coordinated turn, with positive bank to starboard.
@@ -393,6 +399,23 @@ impl Controller {
         }
     }
 
+    /// Start a level pass above the densest deck without changing heading.
+    pub fn over_clouds(&mut self, surface: &dyn SurfaceQuery, height: f64) {
+        if self.body.plane.is_none() {
+            self.toggle_plane(surface);
+        }
+        let (Some(cam), Some(plane)) = (&mut self.fly, &mut self.body.plane) else { return };
+        let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(cam.position);
+        let safe = height.max(ground_h(cam.position, surface) + 600.);
+        cam.position = stw_planet_shape::geodetic_to_ecef(lat, lon, safe);
+        cam.pitch = 0.;
+        plane.bank = 0.;
+        plane.gaze = (0., -17f64.to_radians());
+        self.steps = None;
+        self.acc = 0.;
+        self.mouse = (0., 0.);
+    }
+
     pub fn land(&mut self, surface: &dyn SurfaceQuery, eye: f64) {
         if self.body.plane.is_some() {
             self.toggle_plane(surface);
@@ -474,7 +497,7 @@ impl Controller {
                     if self.held.jump {
                         plane.gaze = (0., -10f64.to_radians());
                     }
-                    plane.throttle = (plane.throttle + f64::from(sc) * 10.).clamp(25., 240.);
+                    plane.throttle = (plane.throttle + f64::from(sc) * 15.).clamp(25., 360.);
                 } else {
                     cam.heading = (cam.heading + (dx * self.sens).to_radians()).rem_euclid(std::f64::consts::TAU);
                     cam.pitch = (cam.pitch - (dy * self.sens).to_radians()).clamp(-89.0f64.to_radians(), 89.0f64.to_radians());
@@ -606,6 +629,25 @@ fov_y_deg = 60.0
         c.walk = Some(EYE_M);
         c.next(0.0, surface);
         (c, p)
+    }
+
+    #[test]
+    fn cloud_jump_boost_and_recovery() {
+        let flat = Steps(DVec3::ZERO, DVec3::ZERO);
+        let (mut c, _) = walker(&flat, 0.);
+        c.over_clouds(&flat, 6100.);
+        assert!((c.next(0., &flat).unwrap().0.d_raw_m - 4100.).abs() < 0.1);
+        c.held.run = true;
+        for _ in 0..120 { c.next(1. / 30., &flat); }
+        assert!((c.body.plane.unwrap().speed - 340.).abs() < 1.);
+        c.held.run = false;
+        for _ in 0..120 { c.next(1. / 30., &flat); }
+        assert!((c.body.plane.unwrap().speed - 85.).abs() < 1.);
+        c.scroll = 99;
+        c.next(0.1, &flat);
+        assert_eq!(c.body.plane.unwrap().target_speed(true), 600.);
+        c.over_clouds(&flat, 1200.);
+        assert!(c.next(0., &flat).unwrap().0.d_raw_m > 599.);
     }
 
     #[test]

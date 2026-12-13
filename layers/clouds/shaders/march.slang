@@ -272,6 +272,9 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
         // within a 120 m parcel instead of normalizing by that profile.
         if (cl_pf(31u) != 0.0)
             dprob = 1.0 - exp(-120.0 * sig);
+        // A thin mixed-phase surface scatters well below the liquid peak.
+        float parcel = (1.0 - exp(-210.0 * sig)) * smoothstep(0.12, 0.45, icef);
+        dprob = max(dprob, parcel * smoothstep(0.35, 0.7, hgt));
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
         // The lower deck receives the projected solar flux. At grazing
         // incidence the illuminated side of a tower still faces the sun.

@@ -117,7 +117,7 @@ impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
             deck_fraction: 1.,
-            version: 2, // clouds-0012: cumulus shape and high-layer sheets at fine footprints
+            version: 3, // Mixed-phase cloud crowns at fine footprints.
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],
             r_eff_ice_um: 30.0,
@@ -315,9 +315,14 @@ pub fn density_at(
             let ex = noise.coverage_excess(l, (dir * R_COV - adv).to_array(), c.cover, c.noise_offset);
             let b = noise.erosion(l, (pos - adv).to_array(), footprint_m) - 1.0;
             let mask = smoothstep(-0.12, 0.12, ex + 0.6 * b);
+            let (billow, coarse) = noise.billow_split(l, (pos - adv).to_array(), footprint_m);
+            let relief = (coarse + 0.55 * (billow - coarse)) / (c.top_m - c.base_m).max(1200.);
+            let depth = smoothstep(0.08, 1.18, ex);
+            let cap = (0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief).clamp(0.38, 1.);
             let lift = (-0.6 * b).clamp(-0.19, 0.19);
-            let rim = smoothstep(0.0, 0.3 + lift, hn) * (1.0 - smoothstep(0.7 + lift, 1.0, hn));
-            strat += cold * (sigma_l * mask * rim * (1.0 + 2.0 * b).max(0.05) - strat);
+            let rim = smoothstep(0., 0.3 + lift, hn) * (1. - smoothstep(cap - 0.085, cap, hn));
+            let gain = 0.7 / (cap - 0.1925 - 0.5 * lift).max(0.38);
+            strat += cold * (sigma_l * mask * rim * gain * (1.0 + 2.0 * b).max(0.05) - strat);
         }
         let mut cu = 0.0;
         if wcu > 0.0 {

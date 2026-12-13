@@ -539,7 +539,10 @@ In the Wasatch launcher, **Start in sky** starts 1200 m above the terrain at 85 
 |---|---|
 | X | Enter plane mode or stop in a hovering free camera. Launches below 100 m rise to 1200 m. |
 | A/D, W/S or arrows | Bank left/right, climb/dive. Release to level. |
-| E/Q or wheel | Set speed from 25 to 240 m/s. |
+| E/Q, wheel or +/- | Raise or lower cruise speed from 25 to 360 m/s. |
+| Hold Shift | Boost to four times the set speed, capped at 600 m/s. Release to return to cruise. |
+| I | Toggle the flight guide with speed, target and height above terrain. Closing restores the prior HUD. |
+| Z | Enter flight above the main local cloud deck. Hold the same heading. A thin upper layer may still be overhead. |
 | Click and move mouse, Space | Look around, recenter. Esc releases the pointer for launcher controls. |
 | F | Land at walking height, or switch from walking to free camera. |
 | Y | Cycle forecast, clear, broken clouds, snow, rain. |
@@ -547,8 +550,12 @@ In the Wasatch launcher, **Start in sky** starts 1200 m above the terrain at 85 
 | T/G, Shift+T/G, R | Forward/back 30 minutes, 5 minutes with Shift, cycle clock rate. |
 | H, F9 | HUD, record clip in launcher sessions. |
 
-The live weather control changes cloud cover and airborne precipitation on the Wasatch preset. It uses existing cloud and snowfall passes. Ground snowpack and wind still follow the dated simulation. Returning to Forecast releases the overrides. Launcher stdin commands are `plane`, `time 0` through `time 6`, and `weather 0` through `weather 4` in the order above.
+The live weather control changes cloud cover and airborne precipitation on the Wasatch preset. It uses existing cloud and snowfall passes. Ground snowpack and wind still follow the dated simulation. Returning to Forecast releases the overrides. Launcher stdin commands are `plane`, `guide`, `cloudtop`, `time 0` through `time 6`, and `weather 0` through `weather 4` in the order above.
 
 Flight 18, 6 s unpaced headless Wasatch cruise at 1920x1080 on the L40S, exclusive GPU, no desktop. Mean 59.76 fps, wall p99 33.00 ms, 2 of 358 frames over 33.33 ms. Warm GPU p99 8.48 ms at 2520 MHz. This does not clear the reference Dive gate. Flight 17 exercises the controls and exposure in the gallery.
 
 The Wasatch launcher shows the window size and clip frame rate before launch. Live controls appear on the first presented frame. Open Shortcuts in the footer for keyboard help. The visual system is documented in [DESIGN.md](../../DESIGN.md).
+
+For the sunrise pass use `STW_FRONT_VIEW=cloudrise STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The preset starts facing southeast at about 6090 m ellipsoidal height. Z resets to the local cloud deck with a slightly steeper downward view. Flight 25 shows the guide and boost. Flight 29 uses Z at sunrise.
+
+Flight 26, 7 s accelerated cruise at 1920x1080, L40S with exclusive access, 2520 MHz warm, no desktop. Mean 42.73 fps, wall p99 31.03 ms, warm GPU p99 17.99 ms. Flight 27 averaged 62.28 fps with four-way far interleaving, rejected for visible lines in flight 28. The 10 ms gate remains open.

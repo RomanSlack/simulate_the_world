@@ -2,7 +2,7 @@
 id: valley-view-0022
 layer: valley-view
 title: Plane guide, fast cruise and cloud top flight
-status: claimed
+status: review
 owner: codex
 branch: valley-view/0022-cloud-flight
 claimed_at: 2026-12-13

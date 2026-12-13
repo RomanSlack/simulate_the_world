@@ -30,3 +30,7 @@ Use text labels and a visible keyboard focus indicator. Updating a choice from a
 Use 32 px bold for the scene, 14 px for controls, 13 px for secondary labels and data, and 11 px tracked capitals for the product name. Use 20 px side insets, 6 to 10 px gaps and 4 px corner radii. Coral #ff998f marks failures, stopping and active recording. Controls use standard GTK arrows and check marks. The shortcuts popover uses a two-column key reference.
 
 Checked idle and live layouts between 360 and 1280 px. No stacked card decoration, glow or decorative icons. Secondary text on raised surfaces measures 7.1:1 and the primary button 10.4:1. Only the launch action carries the full accent. The opening view is 386 px tall at 520 px wide.
+
+### Live flight actions, 2026-12-13
+
+The second row pairs Flight guide and Above clouds with their I and Z shortcuts. The guide temporarily takes the place of the diagnostic HUD so a pilot can check speed and terrain clearance over the scene.

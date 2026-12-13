@@ -330,10 +330,17 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         float ex = cl_cover_excess(l, dcov_geom - adv, L.cc, L.off);
         float b = cl_erosion(l, o - adv, fp) - 1.0;
         float mask = cl_smoothstep(-0.12, 0.12, ex + 0.6 * b);
-        // Move both shoulders together to keep the nominal profile integral 0.7.
+        // A local, wind-sheared cloud top inside the sounding's upper bound.
+        // Compress the profile and compensate the shorter optical path.
+        float coarse;
+        float billow = cl_billow(l, o - adv, fp, coarse);
+        float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
+        float depth = cl_smoothstep(0.08, 1.18, ex);
+        float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
         float lift = clamp(-0.6 * b, -0.19, 0.19);
-        float rim = cl_smoothstep(0.0, 0.3 + lift, hn) * (1.0 - cl_smoothstep(0.7 + lift, 1.0, hn));
-        strat = lerp(strat, L.sigma_l * mask * rim * max(0.05, 1.0 + 2.0 * b), cold);
+        float rim = cl_smoothstep(0.0, 0.3 + lift, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
+        float gain = 0.7 / max(0.38, cap - 0.1925 - 0.5 * lift);
+        strat = lerp(strat, L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b), cold);
     }
     float cu = 0.0;
     if (wcu > 0.0)

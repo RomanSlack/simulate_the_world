@@ -15,6 +15,10 @@ eye=1.7
 if [[ ${STW_FRONT_VIEW:-valley} == backlight ]]; then
     stand=40.676,-111.84182,233,-7
     eye=.42
+elif [[ ${STW_FRONT_VIEW:-valley} == cloudrise ]]; then
+    stand=40.676,-111.84182,137,-10
+    utc=2013-02-01T14:55
+    eye=4771
 elif [[ ${STW_FRONT_VIEW:-valley} == contact ]]; then
     stand=40.676,-111.842,105,-12
     utc=2013-02-02T00:13

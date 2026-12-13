@@ -443,6 +443,7 @@ struct Run {
     ctl: Controller,
     surface: TerrainSurface,
     hud: TextGrid,
+    flight_guide: bool,
     last_info: FrameInfo,
     last_cs: Option<CameraState>,
     stats_out: Option<std::io::BufWriter<std::fs::File>>,
@@ -479,7 +480,7 @@ struct Run {
 }
 
 /// One-line key help for the clock (ADR 0039), printed at startup and in the HUD.
-const KEY_HELP: &str = "X PLANE  Y WEATHER  TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
+const KEY_HELP: &str = "I GUIDE  Z ABOVE CLOUDS  X PLANE  Y WEATHER  TIME: T/G +-30 MIN (SHIFT 5)  ./, +-1 DAY (SHIFT MONTH)  R CLOCK SPEED  1 SUNRISE 2 NOON 3 GOLDEN 4 SUNSET 5 CIVIL 6 NAUTICAL 7 NIGHT  F1-F8 SCENES  H HUD";
 
 /// Quiet time after the last date key before the season's data is reloaded (s).
 const SEASON_SETTLE_S: f64 = 0.8;
@@ -823,6 +824,7 @@ impl Run {
             ctl,
             surface,
             hud: TextGrid::default(),
+            flight_guide: false,
             last_info: FrameInfo::default(),
             last_cs: None,
             stats_out,
@@ -1036,7 +1038,11 @@ impl Run {
         }
         self.build_hud(&cs);
         self.engine.walk_contact = self.ctl.mode == Mode::Fly && self.ctl.walk.is_some() && self.ctl.body.grounded;
-        let info = match self.engine.render(gpu, &cs, sim_dt, &self.hud, target) {
+        let hud = self.engine.overlay_on.get();
+        self.engine.overlay_on.set(hud || self.flight_guide);
+        let frame = self.engine.render(gpu, &cs, sim_dt, &self.hud, target);
+        self.engine.overlay_on.set(hud);
+        let info = match frame {
             Ok(i) => i,
             Err(e) => {
                 eprintln!("stw: frame failed: {e}");
@@ -1111,6 +1117,23 @@ impl Run {
     fn build_hud(&mut self, cs: &CameraState) {
         let h = &mut self.hud;
         h.clear();
+        if self.flight_guide {
+            let line = |grid: &mut TextGrid, key: &str, action: &str| {
+                grid.spans(&[(Tone::Yellow, &format!(" {key:<13}")), (Tone::White, &format!("{action:<24}"))]);
+            };
+            line(h, "FLIGHT", "I  CLOSE GUIDE");
+            if let Some(p) = self.ctl.body.plane {
+                line(h, &format!("{:.0} M/S", p.speed), &format!("SET {:.0}   {:.0} M AGL", p.target_speed(self.ctl.held.run), cs.d_raw_m));
+            }
+            for (key, action) in [
+                ("X", "PLANE / HOVER"), ("Z", "ABOVE CLOUDS"), ("F", "LAND / FREE CAMERA"),
+                ("W / S", "CLIMB / DIVE"), ("A / D", "BANK LEFT / RIGHT"),
+                ("E / Q", "FASTER / SLOWER"), ("WHEEL OR +/-", "ADJUST CRUISE SPEED"),
+                ("HOLD SHIFT", "BOOST UP TO 600 M/S"), ("CLICK + MOVE", "LOOK AROUND"),
+                ("SPACE", "CENTER VIEW"), ("Y", "WEATHER"), ("1 - 7", "TIME OF DAY"),
+            ] { line(h, key, action); }
+            return;
+        }
         let s = &self.engine.stats;
         let i = &self.last_info;
         let fps = 1e3 / s.frame_ms.mean();
@@ -1156,8 +1179,8 @@ impl Run {
                         camera::WALK_M_S
                     ),
                     (None, Some(p)) => format!(
-                        "PLANE {:.0} M/S SET {:.0}  A/D BANK  W/S CLIMB/DIVE  E/Q OR WHEEL SPEED  SPACE CENTER  X HOVER  F LAND",
-                        p.speed, p.throttle
+                        "PLANE {:.0} M/S SET {:.0}  A/D BANK  W/S CLIMB/DIVE  E/Q SPEED  SHIFT BOOST  I HELP  X HOVER  F LAND",
+                        p.speed, p.target_speed(self.ctl.held.run)
                     ),
                     (None, None) => format!(
                         "FLY {} (SET {}{})  WASD  SPACE/E UP  C/Q DOWN  WHEEL SPEED  SHIFT X5  CTRL X0.2  B HEIGHT-SPEED  F WALK  {look}{esc}",
@@ -1390,6 +1413,14 @@ impl Run {
             }
             // A standpoint has no path to play back (Tab used to freeze the view there).
             KeyCode::Tab if self.args.stand.is_none() => self.ctl.toggle_mode(),
+            KeyCode::KeyI => self.flight_guide = !self.flight_guide,
+            KeyCode::KeyZ => {
+                if let Some(cs) = &self.ctl.last {
+                    let height = self.engine.cruise_height(cs.position);
+                    self.ctl.over_clouds(&self.surface, height);
+                    self.engine.reset_light_history();
+                }
+            }
             KeyCode::KeyX => {
                 self.ctl.toggle_plane(&self.surface);
                 self.engine.taa_reset = true;
@@ -1607,7 +1638,7 @@ impl ApplicationHandler for App {
                 s.surface.surface.configure(&s.gpu.device, &s.surface.config);
             }
             WindowEvent::KeyboardInput { event, .. } if !scripted => {
-                if event.repeat && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyF | KeyCode::KeyV)) {
+                if event.repeat && matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyI | KeyCode::KeyZ | KeyCode::KeyX | KeyCode::KeyY | KeyCode::KeyF | KeyCode::KeyV)) {
                     return;
                 }
                 if s.commands.is_some() && event.physical_key == PhysicalKey::Code(KeyCode::F9) {
@@ -1654,6 +1685,8 @@ impl ApplicationHandler for App {
                         }
                         "record" => s.toggle_clip(),
                         "hud" => { s.run.key(KeyCode::KeyH, true); }
+                        "guide" => { s.run.key(KeyCode::KeyI, true); }
+                        "cloudtop" => { s.run.key(KeyCode::KeyZ, true); }
                         "plane" => { s.run.key(KeyCode::KeyX, true); }
                         cmd if cmd.starts_with("weather ") => {
                             if let Ok(i) = cmd[8..].parse::<usize>() && i < engine::WEATHER.len() {

@@ -1331,6 +1331,15 @@ impl Engine {
         Some(v)
     }
 
+    /// Height above the optically dominant deck, allowing thin cirrus overhead.
+    pub fn cruise_height(&self, pos: DVec3) -> f64 {
+        let Some(snapshot) = &self.cloud_columns else { return 6000. };
+        stw_clouds::cloud_column(pos, snapshot).layers.into_iter()
+            .filter(|l| l.cover > 0. && l.water_path_g_m2 > 0.)
+            .max_by(|a, b| (a.cover * a.water_path_g_m2).total_cmp(&(b.cover * b.water_path_g_m2)))
+            .map_or(6000., |l| l.top_m + 250.)
+    }
+
     /// Reject delayed meter samples from before a time jump.
     pub fn reset_light_history(&mut self) {
         self.meter_after = Some(self.frame);

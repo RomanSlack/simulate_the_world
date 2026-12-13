@@ -430,3 +430,15 @@
 - [Live controls](launcher/dark-01-live520.png) GTK desktop preview with simulated flight, time and weather events.
 - [Launch sizes](launcher/dark-01-idle.jpg) Offscreen layout QA from 360 to 1280 px.
 - [Live sizes](launcher/dark-01-live.jpg) Offscreen session QA from 360 to 1280 px.
+- [flight-19.mp4](sky/flight-19.mp4) Live apps/stw. Baseline. Looking east from 5050 m above the valley at winter sunset. Main cloud deck lacks visible relief.
+- [flight-20.mp4](sky/flight-20.mp4) Live apps/stw. Diagnostic. Clear western valley and sun from the front edge, one dropped capture.
+- [flight-21.mp4](sky/flight-21.mp4) Live apps/stw. Diagnostic. Broken winter sounding before cloud relief changes, two dropped captures.
+- [flight-22.mp4](sky/flight-22.mp4) Live apps/stw. Mixed-phase cloud crowns and sunlight, same camera as flight 19.
+- [flight-23.mp4](sky/flight-23.mp4) Live apps/stw. Low over the deck looking south into grazing light. One dropped capture.
+- [flight-24.mp4](sky/flight-24.mp4) Live apps/stw. Press Z for the cloud deck and I for the guide. E increases cruise speed. Shift boosts to 600 m/s here. No dropped captures.
+- [Flight buttons](launcher/flight-02.jpg) Launcher QA with simulated live events from 360 to 1280 px.
+- [flight-25.mp4](sky/flight-25.mp4) Live apps/stw. Fast cruise. Coverage-driven crowns and deep gaps over the Wasatch. Guide opens at 0.4 s. No dropped captures.
+- [flight-28.mp4](sky/flight-28.mp4) Live apps/stw. Four-way interleaving test on the same boosted flight. Two recording captures dropped.
+- [flight-29.mp4](sky/flight-29.mp4) Live apps/stw. Sunrise cloud flight, 137 degrees southeast at 14:55 UTC. Shift boost over the Wasatch front. One dropped capture.
+- [flight-30.mp4](sky/flight-30.mp4) Live apps/stw. Walking beneath the revised cloud deck. No dropped captures.
+- [flight-31.mp4](sky/flight-31.mp4) Live apps/stw. Cloud sunrise shortcut, direct launch with boost and a right bank. One dropped capture.

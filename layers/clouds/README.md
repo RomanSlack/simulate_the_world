@@ -527,3 +527,9 @@ averaged 77.72 FPS with GPU p99 10.77 ms. Both exceeded 10 ms.
 Kept the regular profile. In a 960 by 460 sky crop the 95th percentile
 of mean absolute temporal second differences grew from 3.90 to 4.15
 in encoded luma units. This includes motion and encoder noise.
+
+### 2026-12-13, valley-view-0022
+
+CloudParams v3 changes the mixed-phase profile in the fine path. Wind-sheared coverage excess sets the broad cap. The filtered billow field perturbs it within the sounding, and the layer gain compensates for shortening the profile. A 210 m optical path estimates scattering probability for mixed-phase crests. This is a rendering approximation. The upper ice sheet is separate.
+
+The winter regression samples the middle layer alone in 576 columns with 60 heights each. The P90 to P10 height spread was 1296 m at the 0.001/m extinction threshold. Mean column optical depth was 93.7% of the sounding target. CPU/GPU comparison passed at 30,000 points per case. See ADR 0066 and the flight log in apps/stw. The first pass raised spatial standard deviation from 2.46 to 25.03 gray levels between flights 19 and 22, averaging frames 30 to 149 over x 60 to 259 and y 88 to 153 at 320x180. This measures visible structure only. Review flight 25 for the subsequent cap adjustment.
