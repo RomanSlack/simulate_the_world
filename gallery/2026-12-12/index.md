@@ -169,3 +169,9 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - [olympus-relief-shot-06500.jpg](olympus/olympus-relief-shot-06500.jpg) L40S live control above, relief below. 1280 x 720 per frame. Reduced large and small bed steps, filtered rock relief.
 - [olympus-03-review.mp4](olympus/olympus-03-review.mp4) Live engine L40S, 720p, 25 fps capture. Revised rock shading. First 1.2 s of stationary streaming warm-up omitted. Same terrain and distant forest profile as 2161.
 - [olympus-canopy-final.jpg](olympus/olympus-canopy-final.jpg) Live 250 m tests, control and selected canopy correction above, two other candidates below.
+- [olympus-chute09.jpg](olympus/olympus-chute09.jpg) Live engine. Rows show 19 and 26 seconds of the close pass. Left earlier automatic exposure, right revised material, coverage and fixed exposure.
+- [olympus-surface09.jpg](olympus/olympus-surface09.jpg) Live 09. Valley floor and foothills above. Ridge and summit below. Measured rock cover limits fragment shading. Forest hidden.
+- [olympus-fleck-04700.jpg](olympus/olympus-fleck-04700.jpg) Live 04700. Original lichen upper left, smaller speckles upper right. Below, mid-size patches and fine crust variants.
+- olympus-09-west.mp4 | Live NW to west pass, approximately fitted to two summit landmarks. The separate watermarked comparison is local evaluation only.
+- olympus-09-ribs.mp4 | Live synthetic inspection pass across the gully. Exposed fragments, fixed exposure, 720p25.
+- olympus-09-four-views.mp4 | Live summer valley, foothills, aerial ridge, summit and return with forest hidden. Local 720p25 playback. Diagnostic only. Terrain glitches near 29.40 and 96.90 s. Use 09-ribs and 09-west for review.
