@@ -2,7 +2,7 @@
 id: snow-ice-0007
 layer: snow-ice
 title: Replayable event accumulation, interception, thaw and refreeze
-status: claimed
+status: review
 owner: Codex
 branch: snow-ice/0007-storm-cycle
 claimed_at: 2026-12-13T09:02:00-07:00

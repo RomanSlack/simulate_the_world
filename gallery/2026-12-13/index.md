@@ -116,3 +116,33 @@
 - sfall/snowfall-04-clear.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
 - sfall/snowfall-04-squall.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
 - sfall/snowfall-05-movie.mp4 | apps/stw. Gusting wind with drifting extinction bands under winter-overcast, 8 mm per hour powder.
+- winter/winter-01-forest.mp4 | Live apps/stw. Ground and canopy only. Synthetic 44-hour storm over bare summer field, compressed to 15 seconds.
+- winter/winter-02-forest.mp4 | Live apps/stw. Coupled airborne and ground storm, overcast. Time compressed for snowpack, moving flakes in real seconds.
+- winter/winter-03-forest.mp4 | Live apps/stw. Same storm history with a synthetic broken winter deck.
+- winter/winter-04-forest.mp4 | Live apps/stw. Storm cycle with snow bounce on bark, a snow mantle on fallen timber and reduced airborne haze.
+- winter/winter-05-forest.mp4 | Live apps/stw. Clear sky lighting control for vegetation and snow response, same synthetic storm.
+- winter/winter-06-forest.mp4 | Live apps/stw. 44 hours in 15 seconds. Wind-loaded pockets, snow bounce, mixed phase deck and cloud attenuation.
+- winter/winter-07-forest.mp4 | Live apps/stw. Walking in a windy snowfall five hours into the event. Normal storm clock, broken skies.
+- winter/winter-09-forest.mp4 | Live apps/stw. Forest cycle, trunk shelter, upper canopy interception, wind streamers, mixed phase overcast. Synthetic 44 hours in 15 s.
+- winter/winter-10-forest.mp4 | Live apps/stw. Real-time walk through hour five under a broken deck. Wind-driven flakes with tree wells.
+- winter/winter-11-forest.mp4 | Live apps/stw. Sundial from Lake Blanche, same 44-hour deposition and melt experiment. Fixed lighting with a synthetic broken deck.
+- wintercloud/wintercloud-01-broken.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-clear.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-deck.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-overcast.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-gaps.jpg | Live apps/stw. Synthetic controls. Existing warm cumulus implementation, including bright disc under heavy deck.
+- wintercloud/wintercloud-01-valley.jpg | Live apps/stw. Synthetic controls. Existing warm cumulus implementation, including bright disc under heavy deck.
+- wintercloud/wintercloud-02-deck.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-02-gaps.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-02-valley.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-03-broken.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-deck.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-gaps.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-overcast.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-valley.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-04-gaps.mp4 | Live apps/stw. Fixed winter camera, 15x weather, broken cover.
+- wintercloud/wintercloud-05-deck.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-05-gaps.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-05-valley.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-06-deck.jpg | Live apps/stw. Direct density with 48 far steps and four solar taps, compare 03.
+- wintercloud/wintercloud-07-deck.jpg | Live apps/stw. Direct density with 48 far steps and restored seven solar taps.

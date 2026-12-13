@@ -4,6 +4,8 @@ Airborne snow is an opt-in apps/stw prototype under proposed
 [ADR 0054](../../docs/decisions/0054-airborne-snow.md). No new crate
 or assigned reference-machine budget. [Study](../../docs/research/airborne-snow.md).
 
+The near field spans walking and treetop views. The atmosphere and cloud layers supply the larger scales.
+
 ## Inputs
 
 STW_SNOWFALL=3,-5,1,.45,aggregate supplies solid precipitation in

@@ -130,3 +130,24 @@ Proposed contract per planet-fixed cell (for `ecology`, `trees-conifer`, `materi
 - 2026-12-11: `snow-ice-0001` (claude-agent-snow1). M0 to M1. World date ADR 0020 (Proposed). `pipeline/snow` (SNODAS, MODIS, IMS fetchers, field builder with fit and scores). Crate `stw-snow-ice`: field, `snow_ice.cover` pass, CPU twins, tests (footprint mean 0.016, gnoise3 RMS 0.3046). `apps/stw --snow`. Fields for 2026-12-07T20:30 (fresh-snow scene) and 2012-06-25T21:00 (Valley View). Cover MAE 0.180 vs MODIS held out; 4070 SUPER 0.23 / 0.51 ms p50 / p99 at the ground (over the proposed 0.15). Gallery 910 to 913.
 - 2026-12-12 (snow-ice-0003): the conifer stand reads `snow_ice.ground` (ADR 0038 point 2): it solves and pins snow-free as before, then lerps every ground term to the snow albedo by the cover before canopy and loads crowns by 0.5 x the interception share. Deciduous stand communities and the explicit broadleaf trees are leaf-off from the world date (point 4; trees-broadleaf-0003). Grass under snow: leaves shorter than 2 depths lodge, 30% of culms stand, explicit stems fade 5 to 40 m (assumptions, to climb against references). Alpenglow range band dark_share 0.238 to 0.046, sun_shade 5.29 to 3.10 (photos 1.9 to 2.7), shade_blue 1.10 to 1.87 (photos 1.3 to 2.1). Summer frames unchanged within noise at --warm 400. Low-sun sun colour vs libRadtran: filed as atmosphere-0016 and 0017.
 - 2026-12-12 (snow-ice-0006): drift tails and mounds behind emergent grass tufts (ADR 0038 amendment 1). grass publishes `grass.emergent`; snow-ice bakes a 1024^2 x 0.08 m drift height map once per grass anchor. Tails are 12 H long (sourced range 0 to 35 H), capped at 3 m, 0.4 H deep, along the storm's two drift winds (KSLC, pipeline/snow/storm_wind.py). L40S timing (exclusive, clocks checked): per-pixel cost within noise (+0.008 ms p50 on snow_ice.cover); the bake is about 0.8 to 1.3 ms in the one frame after each re-anchor, which is a hitch for fast flight. Next if it shows in p99: bake in row slices over 4 frames.
+
+### 2026-12-13. Event accumulation and melt (snow-ice-0007, experimental)
+
+[ADR 0053](../../docs/decisions/0053-storm-cycle.md) proposes a shared event
+for the ground, vegetation and [airborne snow](../weather/README.md). Use
+--snow with STW_SNOW_EVENT=layers/snow-ice/tools/thaw.json at 2012-06-25T17:00
+for the accelerated example. See the [model, units and controls](../../docs/research/snow-storm-0007.md).
+Storm::at returns a Snapshot of two columns, canopy load, current and
+deposition wind, solid rate and temperature. The measured survey remains
+independent. No change to the reference budget or maturity.
+
+| Test | Result |
+|---|---:|
+| Water residual per step in thaw and refreeze fixture | below 1e-9 mm |
+| Peak test depth at hour 9 | 124 mm |
+| Shaded vs exposed depth at hour 36 | 9 vs 0 mm |
+| L40S 1080p forest trial 08, warm p99 cover off vs event | 0.258 vs 0.527 ms |
+| Same trial, warm p99 airborne pass | 0.049 ms |
+
+The opt-in path costs more at partial cover. The quick replay matched all
+three paths but missed the clock gate. Full Dive qualification is open.
