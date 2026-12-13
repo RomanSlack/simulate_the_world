@@ -81,10 +81,23 @@ float3 lake_reflection(float3 pos, float3 ray, float3 up, float3 sky, float2 siz
     float4 prior = mul(lf.ridge_proj, float4(ray, 0.0));
     float2 prev = prior.xy / max(prior.w, .001) * float2(.5, -.5) + .5;
     float2 border = min(prev, 1.0 - prev);
-    float valid = smoothstep(-.075, .0, min(border.x, border.y)) * lf.ridge.y;
+    float valid = smoothstep(-.075, .0, border.y) * smoothstep(-.35, -.15, border.x) * lf.ridge.y;
     float3 fallback = sky;
     if (valid > 0.0 && prior.w > .01)
-        fallback = lerp(sky, lake_ridge.SampleLevel(lin, saturate(prev), 0).rgb / max(lf.ridge.x, 1e-8), valid);
+    {
+        float2 uv0 = saturate(prev);
+        float3 radiance = lake_ridge.SampleLevel(lin, uv0, 0).rgb;
+        // Beyond the captured azimuth estimate diffuse surroundings from
+        // nearby directions at this elevation. Broaden as support drops.
+        if (border.x < 0.0)
+        {
+            float span = min(-border.x, .15) * (prev.x < .5 ? 1.0 : -1.0);
+            [unroll] for (int k = 1; k <= 5; ++k)
+                radiance += lake_ridge.SampleLevel(lin, uv0 + float2(span * (k * .2), 0), 0).rgb;
+            radiance *= 1.0 / 6.0;
+        }
+        fallback = lerp(sky, radiance / max(lf.ridge.x, 1e-8), valid);
+    }
     float t = 4000.0;
     float2 uv = 0.0;
     float error = 0.0;
