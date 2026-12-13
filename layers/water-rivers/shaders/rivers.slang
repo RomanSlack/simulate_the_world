@@ -34,6 +34,7 @@ struct RiverPassFrame
     float4 up_c;            // xyz: geodetic up at the camera; w: radius of curvature + camera height (m)
     float4 cam_h;           // x: camera ellipsoidal height (m); y: stone mask present
     float4 obstacles;       // xy: tangent-plane origin, z: inverse span, w: texels/m
+    float4x4 view_proj;     // camera-relative position to clip
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
@@ -331,7 +332,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // terrain levels stand off the lidar surface by more at a distance.
     float up_off = dot(rel, pf.up_c.xyz);
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
-    float h_px = pf.cam_h.x + up_off - hor2 / (2.0 * pf.up_c.w);
+    float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
     float tol = 0.3 + 1.0 * foot;
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
     float2 q = river_plane(rel); // plane position (m), planet-fixed
@@ -424,7 +425,11 @@ float4 fs_rivers(VsOut i) : SV_Target0
     slope += agitation * (0.28 * wake.x * fdir - 0.28 * wake.w * fcross);
     float2 froth;
     float2 ww = river_aeration(s, speed, t, max(fp.major, foot), pf.k.w, drift, churn, froth);
-    float aer = ww.x;
+    // A steep sheet separates from the surveyed slope. Keep a thinner
+    // dark film over rock underneath the airborne strands.
+    float chute = smoothstep(0.48, 1.15, s.grade);
+    float aer = ww.x * (1.0 - 0.71 * chute);
+    s.coverage *= 1.0 - 0.30 * chute;
     // Tilt the local plane toward the bed on chutes.
     slope -= fdir * clamp(s.grade, 0.0, 2.5);
     slope += (0.12 * agitation + 0.42 * aer) * (froth.x * fdir + froth.y * fcross);
@@ -491,3 +496,5 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // premultiplied: dst = src.rgb + dst x (1 - a)
     return float4(rad * pf.cam.w * s.coverage, a);
 }
+
+#include "falls.slang"
