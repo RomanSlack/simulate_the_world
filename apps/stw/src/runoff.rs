@@ -42,6 +42,10 @@ struct Cell {
     h: i64,
     wet: f32,
     velocity: Vec2,
+    // Both in 0.1 mg/m². Negative net erosion means deposition.
+    suspended: i64,
+    eroded: i64,
+    carry: i64, // Q24 fractional transport across links and ticks
 }
 
 #[derive(Default)]
@@ -50,6 +54,7 @@ struct Budget {
     absorbed: i64,
     edge: i64,
     channel: i64,
+    exported_fines: i64,
     lake: i64,
 }
 
@@ -58,12 +63,15 @@ struct Grid {
     sink: Vec<Sink>,
     water: Vec<Cell>,
     change: Vec<i64>,
+    fines: Vec<i64>,
+    transport: Vec<i64>,
     speed: Vec<i64>,
     tick: u32,
     budget: Budget,
     // Low-pass the visible response over 0.5 s. Track the first moment
     // of discharge, so a dry cell cannot move the inflow centre.
-    jet: glam::Vec3,
+    jet: glam::Vec4,
+    stream: glam::Vec4,
     lake: u8,
 }
 
@@ -88,9 +96,12 @@ impl Grid {
             speed,
             water: vec![Cell::default(); N * N],
             change: vec![0; N * N],
+            fines: vec![0; N * N],
+            transport: vec![0; N * N],
             tick: 0,
             budget: Budget::default(),
-            jet: glam::Vec3::ZERO,
+            jet: glam::Vec4::ZERO,
+            stream: glam::Vec4::ZERO,
             lake: 0,
         }
     }
@@ -99,12 +110,14 @@ impl Grid {
         self.water.fill(Cell::default());
         self.budget = Budget::default();
         self.tick = 0;
-        self.jet = glam::Vec3::ZERO;
+        self.jet = glam::Vec4::ZERO;
+        self.stream = glam::Vec4::ZERO;
         self.lake = 0;
     }
 
     fn step(&mut self, rain: i64, source: i64, loss: i64) {
         self.change.fill(0);
+        self.transport.fill(0);
         for (i, c) in self.water.iter_mut().enumerate() {
             if self.sink[i] != Sink::Ground {
                 continue;
@@ -119,7 +132,10 @@ impl Grid {
         for i in N + 1..N * N - N - 1 {
             let h = self.water[i].h;
             if h == 0 {
-                self.water[i].velocity = Vec2::ZERO;
+                let c = &mut self.water[i];
+                c.velocity = Vec2::ZERO;
+                c.eroded -= c.suspended;
+                c.suspended = 0;
                 continue;
             }
             let mut drops = [0i64; 8];
@@ -138,9 +154,23 @@ impl Grid {
                 sum += drops[k];
             }
             let mut flux = Vec2::ZERO;
+            let base = self.speed[((h + 500) / 1000).min(5000) as usize];
+            let speed = (base * (max_drop * 4).isqrt() / 1000).min(3000);
+            // A ratio suspended / h of one means 1 g/L. The mobile
+            // load relaxes toward a speed-dependent capacity. Settling
+            // returns solids to the bed even in a closed depression.
+            let c = &mut self.water[i];
+            let capacity = h * (speed.min(2400) + rain.min(120) * 2) / 400;
+            let exchange = if capacity > c.suspended {
+                ((capacity - c.suspended + 11) / 12).min(self.fines[i] - c.eroded)
+            } else {
+                -((c.suspended - capacity + 119) / 120)
+            };
+            c.eroded += exchange;
+            c.suspended += exchange;
+            let suspended = c.suspended;
+            let mut carry = c.carry;
             if sum > 0 {
-                let base = self.speed[((h + 500) / 1000).min(5000) as usize];
-                let speed = (base * (max_drop * 4).isqrt() / 1000).min(3000);
                 // dt/dx = 1/5. Limit each transfer by the head difference
                 // shared among the eight possible donors into a hollow.
                 let out = h * speed / 5000;
@@ -152,36 +182,61 @@ impl Grid {
                     let head = self.bed[i] + h - self.bed[j] - self.water[j].h;
                     let transfer =
                         ((out as i128 * drops[k] as i128 / sum as i128) as i64).min(head / 8);
+                    let mass =
+                        ((suspended as i128 * transfer as i128) << 24) / h as i128 + carry as i128;
+                    let solids = (mass >> 24) as i64;
+                    carry = mass as i64 & 0xffffff;
+                    self.transport[i] -= solids;
+                    self.transport[j] += solids;
                     self.change[i] -= transfer;
                     self.change[j] += transfer;
                     flux += Vec2::new(x as f32, y as f32) * (transfer as f32 / h as f32);
                 }
             }
             let c = &mut self.water[i];
+            c.carry = carry;
             c.velocity = c.velocity.lerp(flux * 5.0, 0.35);
             c.wet = c.wet.max((h as f32 / 2500.0).min(1.0));
         }
         self.jet *= 0.9;
+        self.stream *= 0.9;
         for (i, &delta) in self.change.iter().enumerate() {
+            let solids = self.transport[i];
+            if self.sink[i] == Sink::Ground {
+                self.water[i].suspended += solids;
+            } else {
+                self.budget.exported_fines += solids;
+            }
             if delta == 0 {
                 continue;
             }
-            match self.sink[i] {
-                Sink::Ground => self.water[i].h += delta,
-                Sink::Edge => self.budget.edge += delta,
-                Sink::Channel => self.budget.channel += delta,
+            let inlet = match self.sink[i] {
+                Sink::Ground => {
+                    self.water[i].h += delta;
+                    continue;
+                }
+                Sink::Edge => {
+                    self.budget.edge += delta;
+                    continue;
+                }
+                Sink::Channel => {
+                    self.budget.channel += delta;
+                    &mut self.stream
+                }
                 Sink::Lake(id) => {
                     self.budget.lake += delta;
                     if self.lake == 0 {
                         self.lake = id;
                     }
-                    if id == self.lake {
-                        let p = xy(i);
-                        self.jet += glam::vec3(p.x, p.y, 1.0)
-                            * (delta as f64 * LITRES * HZ as f64 * 0.1) as f32;
+                    if id != self.lake {
+                        continue;
                     }
+                    &mut self.jet
                 }
-            }
+            };
+            let p = xy(i);
+            *inlet += glam::vec4(p.x, p.y, 1.0, solids as f32 / delta as f32)
+                * (delta as f64 * LITRES * HZ as f64 * 0.1) as f32;
         }
         self.tick += 1;
     }
@@ -209,7 +264,7 @@ impl Runoff {
             gpu,
             "runoff",
             N as u32,
-            N as u32,
+            (N * 2) as u32,
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
@@ -219,6 +274,7 @@ impl Runoff {
     pub fn new(
         texture: Option<wgpu::Texture>,
         terrain: &Terrain,
+        field: Option<&stw_geology::RockField>,
         lakes: Option<&Region>,
         rivers: Option<&Rivers>,
         month: u32,
@@ -251,6 +307,16 @@ impl Runoff {
         let origin = geodetic_to_ecef(la, lo, h);
         let east = DVec3::new(-lo.sin(), lo.cos(), 0.0);
         let north = normal_from_geodetic(la, lo).cross(east);
+        let stock = std::env::var("STW_FINES_G_M2")
+            .ok()
+            .map(|s| {
+                s.parse::<f64>()
+                    .ok()
+                    .filter(|x| (0.0..=1000.).contains(x))
+                    .ok_or("STW_FINES_G_M2 must be 0 to 1000")
+            })
+            .transpose()?;
+        let mut fines = Vec::with_capacity(N * N);
         let mut bed = Vec::with_capacity(N * N);
         let mut sink = Vec::with_capacity(N * N);
         for i in 0..N * N {
@@ -258,7 +324,24 @@ impl Runoff {
             let p = origin + east * offset.x + north * offset.y;
             let (lat, lon, _) = ecef_to_geodetic(p);
             let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
-            let mut z = terrain.height_at(lat, lon, 24).0;
+            let (mut z, normal) = terrain.height_at(lat, lon, 24);
+            // Exposure is a proxy for availability, not a soil survey.
+            let exposed = field
+                .and_then(|r| {
+                    let (face, u, v) = stw_geology::cube_key_f64(p);
+                    (0..r.levels.len()).rev().find_map(|level| {
+                        r.word(
+                            level,
+                            face,
+                            (u as u64 >> (32 - level)) as u32,
+                            (v as u64 >> (32 - level)) as u32,
+                        )
+                    })
+                })
+                .map_or(0., |w| stw_geology::decode(w).f as f64);
+            let support = ((normal.dot(p.normalize()) - 0.5) * 2.0).clamp(0., 1.);
+            let available = stock.unwrap_or(0.12 + 14. * support.powi(2) * (1. - exposed).powi(2));
+            fines.push((available * 10000.).round() as i64);
             let mut kind = if i % N == 0 || i % N == N - 1 || i / N == 0 || i / N == N - 1 {
                 Sink::Edge
             } else {
@@ -285,7 +368,12 @@ impl Runoff {
         }
         let roughness = (15.0 + 20.0 * (loss / 20.0).min(1.0)).round() as i64;
         let rate = |mm: f64| (mm * UNITS / 3_600_000.0).round() as i64;
-        let grid = Grid::new(bed, sink, roughness);
+        let mut grid = Grid::new(bed, sink, roughness);
+        grid.fines = fines;
+        eprintln!(
+            "runoff: available at source {:.2} g/m²",
+            grid.fines[MID] as f64 / 10000.
+        );
         eprintln!(
             "runoff: source {lat},{lon} at {h:.3} m, n={:.3}, rain {rain} mm/h, spring {spring} L/s",
             roughness as f64 * 0.001
@@ -301,8 +389,18 @@ impl Runoff {
             loss: rate(loss),
             spring: (spring / LITRES / HZ as f64).round() as i64,
             texture: texture.unwrap(),
-            pixels: vec![[0; 4]; N * N],
+            pixels: vec![[0; 4]; 2 * N * N],
         }))
+    }
+
+    /// Position, flow in litres/s and suspended mass flux in grams/s.
+    pub fn stream_inlet(&self, fade: f32) -> Option<(DVec3, f32, f32)> {
+        let q = self.grid.stream;
+        if fade <= 0. || q.z < 0.001 || q.w <= 0. {
+            return None;
+        }
+        let sink = self.origin + (self.east * q.x as f64 + self.north * q.y as f64) / q.z as f64;
+        Some((sink, q.z * fade, q.w * fade))
     }
 
     pub fn update(
@@ -339,6 +437,11 @@ impl Runoff {
                 g.step(rain, spring, portion(self.loss));
                 if g.tick % (HZ * 5) == 0 {
                     let b = &g.budget;
+                    eprintln!(
+                        "runoff: exported {:.3} g, lake concentration {:.3} g/L",
+                        b.exported_fines as f64 * DX * DX / 10000.,
+                        g.jet.w / g.jet.z.max(1e-6)
+                    );
                     let litres = |v: i64| v as f64 * LITRES;
                     eprintln!(
                         "runoff: t={}s in={:.3} L, infiltration={:.3}, perimeter={:.3}, channels={:.3}, lakes={:.3}, lake rate={:.3} L/s",
@@ -352,7 +455,11 @@ impl Runoff {
                     );
                 }
             }
-            for (px, c) in self.pixels.iter_mut().zip(&g.water) {
+            let (film, load) = self.pixels.split_at_mut(N * N);
+            for ((px, mass), c) in film.iter_mut().zip(load).zip(&g.water) {
+                let optical = c.suspended as f32 / 10000.;
+                mass[0] = (255. * (optical / 64.).sqrt()).round() as u8;
+                mass[1] = (255. * (-c.eroded).max(0) as f32 / 80000.).round() as u8;
                 let v = c.velocity * 32.0 + 128.0;
                 *px = [
                     v.x.round() as u8,
@@ -392,6 +499,7 @@ impl Runoff {
         Some(stw_water_lakes::pass::Inflow {
             position: sink,
             dir: [0.; 2],
+            fines_g_l: g.jet.w / g.jet.z,
             width: 0.,
             body: g.lake,
             discharge: g.jet.z * fade * 0.001,
@@ -446,6 +554,7 @@ pub fn entrances(
                         discharge,
                         body: body.id,
                         dir: dir.to_array(),
+                        fines_g_l: 0.,
                         width: 2. * half,
                     });
                 }
@@ -479,6 +588,16 @@ mod tests {
     fn balance(g: &Grid) {
         assert!(g.water.iter().all(|c| c.h >= 0));
         let b = &g.budget;
+        assert!(
+            g.water
+                .iter()
+                .zip(&g.fines)
+                .all(|(c, &s)| c.suspended >= 0 && c.eroded <= s)
+        );
+        assert_eq!(
+            g.water.iter().map(|c| c.eroded - c.suspended).sum::<i64>(),
+            b.exported_fines
+        );
         assert_eq!(
             b.added,
             b.absorbed + b.edge + b.channel + b.lake + g.water.iter().map(|c| c.h).sum::<i64>()
@@ -494,6 +613,36 @@ mod tests {
         assert_eq!(g.budget.added, g.budget.absorbed);
         assert!(g.water[MID].wet > 0.0);
         balance(&g);
+    }
+
+    #[test]
+    fn finite_stock_washes_out_and_replays() {
+        let mut g = ramp(Sink::Lake(2));
+        g.fines[MID] = 120_000;
+        for _ in 0..2 {
+            g.reset();
+            for _ in 0..120 {
+                g.step(0, 100_000, 0);
+                balance(&g);
+            }
+            assert!(g.budget.exported_fines > 0);
+            assert_eq!(g.water[MID].eroded, 120_000);
+            assert_eq!(g.water[MID].suspended, 0);
+        }
+    }
+
+    #[test]
+    fn channel_receives_sediment_and_reset_clears_it() {
+        let mut g = ramp(Sink::Channel);
+        g.fines.fill(120_000);
+        for _ in 0..80 {
+            g.step(0, 100_000, 0);
+            balance(&g);
+        }
+        assert!(g.stream.z > 0. && g.stream.w > 0.);
+        assert_eq!(g.jet, glam::Vec4::ZERO);
+        g.reset();
+        assert_eq!(g.stream, glam::Vec4::ZERO);
     }
 
     #[test]

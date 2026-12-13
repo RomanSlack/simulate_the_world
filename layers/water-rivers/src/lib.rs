@@ -15,6 +15,7 @@
 
 mod falls;
 mod obstacles;
+mod surface;
 pub mod pass;
 
 use std::path::{Path, PathBuf};

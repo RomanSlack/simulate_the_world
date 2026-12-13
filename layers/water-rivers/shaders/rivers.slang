@@ -35,6 +35,8 @@ struct RiverPassFrame
     float4 cam_h;           // x: camera ellipsoidal height (m); y: stone mask present
     float4 obstacles;       // xy: tangent-plane origin, z: inverse span, w: texels/m
     float4x4 view_proj;     // camera-relative position to clip
+    float4 sheet; // camera-relative mesh origin, w enables the patch
+    float4 inlet; // plane xy, discharge (L/s), suspended fines (g/s)
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
@@ -42,6 +44,7 @@ struct RiverPassFrame
 [[vk::binding(2, 0)]] Texture2D<float> sun_vis;
 [[vk::binding(3, 0)]] Texture2D<float4> stone_material;
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
+[[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
 
 static const float G = 9.80665;
@@ -289,10 +292,10 @@ float mean_fresnel(float cos_v, float sigma2)
 // Turbulence slopes (plane axes) advected with velocity vel through a two-phase flow map:
 // two copies of the noise displaced by vel x t_k, offset by half a period and cross-faded,
 // so the pattern moves with the water and never stretches. lam: wavelength (m).
-float2 flow_slopes(float2 p, float2 vel, float lam, float t, uint seed)
+float3 flow_wave(float2 p, float2 vel, float lam, float t, uint seed)
 {
     const float PERIOD = 2.0; // s
-    float2 s = 0.0;
+    float3 s = 0.0;
     [ForceUnroll]
     for (uint k = 0; k < 2; k++)
     {
@@ -304,7 +307,7 @@ float2 flow_slopes(float2 p, float2 vel, float lam, float t, uint seed)
         float2 q = (p - vel * (ph * PERIOD)) / lam;
         uint cyc = uint(floor(t / PERIOD + 0.5 * float(k)));
         float3 n = gnoise(q, seed + k + (cyc & 1023u) * 31u);
-        s += w * n.yz;
+        s += w * n;
     }
     return s; // per unit amplitude per wavelength (d(noise)/d(q))
 }
@@ -384,6 +387,8 @@ float3 bank_light(float3 surface, float3 ray, float3 up, float3 sky, float2 size
     return lerp(sky,bank,confidence);
 }
 
+#include "sheet.slang"
+
 [shader("fragment")]
 float4 fs_rivers(VsOut i) : SV_Target0
 {
@@ -397,6 +402,14 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float4 c = mul(pf.inv_view_proj, float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0));
     float3 rel = c.xyz / c.w;
     float dist = length(rel);
+    float4 geom = 0.0;
+    if (pf.sheet.w > 0.0)
+        geom = free_map.Load(int3(px,0));
+    float front = smoothstep(-0.015,0.015,dist-geom.x);
+    float hit = geom.w * front;
+    float bedDist = dist;
+    dist = lerp(dist, geom.x, hit);
+    rel *= dist / bedDist;
     float foot = dist * pf.misc.x;
     // At grazing views a pixel covers 1 / sin(elevation) more ground along the view than
     // across it; an isotropic footprint point-samples thin creeks along the view and they
@@ -428,6 +441,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float clearance = s.surface_h - h_px;
     // Stagnation at the upstream face converts some velocity head to rise.
     clearance += wake.x * min(0.62 * dot(s.velocity, s.velocity) / (2.0 * G), 0.4 * s.d_mean);
+    if (pf.misc.z == 4.0)
+        return float4(float3(hit,geom.w-hit,1.0-geom.w)*pf.cam.w*800.0,1.0);
+    float originalCoverage = s.coverage;
     if (stone)
     {
         // Unlike the DEM, explicit boulders are visible above this waterline.
@@ -437,6 +453,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     else
         s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, -clearance);
+    s.coverage = lerp(s.coverage, originalCoverage * front, geom.w);
+    if (stone)
+        s.depth_m = lerp(s.depth_m,min(s.d_mean,max(bedDist-dist,0.0)),hit);
     if (s.coverage <= 0.002)
         discard;
     if (pf.misc.z > 0.5 && pf.misc.z < 1.5)
@@ -461,7 +480,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float3 flow_axis = fdir.x * river_frame.east.xyz + fdir.y * river_frame.north.xyz;
     float3 normal = n + s.grade * flow_axis;
     float incidence = -dot(rel / dist, normal);
-    float ds = min(max(clearance, 0.0), s.d_mean) / max(0.2, incidence);
+    float ds = (1.0-hit) * min(max(clearance, 0.0), s.d_mean) / max(0.2, incidence);
     float2 delta = -float2(dot(rel, river_frame.east.xyz), dot(rel, river_frame.north.xyz))
         * (min(ds, 0.48) / dist) * smoothstep(0.03, 0.2, incidence);
     float along = dot(delta, fdir);
@@ -514,6 +533,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // 2. Short waves and boils advected with the flow, two octaves (0.6 m and 0.18 m) sharing
     // the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.7 / 0.3.
     float2 eddy = 0.0;
+    float boil = 0.0;
     float lam_t = 0.6;
     [ForceUnroll]
     for (uint o = 0; o < 2; o++)
@@ -521,16 +541,23 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float keep = saturate((lam_t / max(foot, 1e-3) - 2.0) * 0.5);
         float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.7 : 0.3)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
-        float2 wave = keep > 0.0 ? keep * flow_slopes(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
+        float3 packet = keep > 0.0 ? keep * flow_wave(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
+        float2 wave = packet.yz;
+        boil += packet.x * (o == 0u ? 1.0 : 0.48);
         eddy += (o == 0u ? 0.073 : 0.019) * wave;
         slope += amp * wave * (1.0 + 1.25 * agitation);
         resolved += keep * 0.25 * amp * amp;
         lam_t *= 0.3;
     }
     float2 drift = float2(dot(eddy, fcross), -dot(eddy, fdir));
-    float churn = agitation * saturate(0.58 * wake.x + 0.29 * wake.z);
+    // Steep downstream faces and converging wakes break locally.
+    // Retain darker, unbroken tongues between rollers.
+    float breaker = smoothstep(0.09,0.36,-dot(geom.yz,fdir)) * hit;
+    float churn = agitation * saturate(0.37*wake.x + 0.16*wake.z + 0.49*breaker);
+    churn *= saturate(0.74 + 1.4 * boil);
     drift.y -= wake.w * (0.16 + 0.25 * wake.z);
     drift.x += wake.x * 0.12;
+    slope = slope * (1.0 - 0.37 * hit) + hit * geom.yz;
     slope += agitation * (0.28 * wake.x * fdir - 0.28 * wake.w * fcross);
     float2 froth;
     // The channel search projects onto the horizontal survey plane,
@@ -543,6 +570,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
     float aer = ww.x * (1.0 - 0.71 * chute);
+    float pores = smoothstep(-0.44,0.18,boil + 0.17 * froth.y);
+    aer *= lerp(1.0,0.37 + 0.70 * pores,hit);
     // A wet dark chute behind the jet should not show through as
     // dry vegetation. Thin, incompletely aerated areas retain the
     // underlying rock texture at reduced brightness.
@@ -591,6 +620,22 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float silt = max(s.bed == 5u ? 1.0 : 0.0, smoothstep(10.0, 19.0, 2.0 * s.half_width));
     float3 k = lerp(lerp(pf.k.rgb, float3(.409,.165,.331), clear), float3(1.218,1.131,1.914), silt);
     float3 rrs = lerp(lerp(pf.rrs.rgb, float3(.00157,.00475,.00209), clear), float3(.0211,.0253,.0102), silt);
+    // Dilute local runoff into a widening strip of the receiving current.
+    // Limit this tangent-plane approximation to the immediate mixing zone.
+    if (pf.inlet.w > 0.0)
+    {
+        float2 offset = q - pf.inlet.xy;
+        float downstream = dot(offset, fdir);
+        float sigma = 0.24 + 0.11 * max(0.0,downstream);
+        float crossflow = dot(offset, fcross) / sigma + 0.32 * eddy.x;
+        float receiving = 1000.0 * speed * depth * sigma * 2.5066;
+        float concentration = pf.inlet.w / max(0.01, pf.inlet.z + receiving);
+        concentration *= exp(-0.5 * crossflow * crossflow) * smoothstep(-0.35,0.15,downstream)
+                       * (1.0 - smoothstep(4.0,9.0,downstream));
+        float3 added = float3(74.,96.,145.) * concentration;
+        rrs = lerp(rrs, float3(.088,.054,.026), added / (added + k));
+        k += added;
+    }
     float3 tr = exp(-k * path);
     float3 e_d = e_sun * cl + e_sky;
     float3 up_deep = rrs * e_d * (1.0 - tr); // water column only; the bed comes from color.hdr

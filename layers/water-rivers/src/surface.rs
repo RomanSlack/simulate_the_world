@@ -1,0 +1,192 @@
+//! Local free surface for the loaded clast patch. The mesh is immutable.
+//! Vertex displacement, visibility and normals run on the GPU each frame.
+use crate::Rivers;
+use glam::DVec3;
+use stw_render_core::{
+    ColorTarget, DepthTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind,
+    RasterTargets, ResourceId, TransientDesc, vis::VIS_DEPTH,
+};
+use wgpu::util::DeviceExt;
+
+pub const MAP: ResourceId = ResourceId::Transient("water.rivers.surface");
+const DEPTH: ResourceId = ResourceId::Transient("water.rivers.surface_z");
+const NAME: &str = "water.rivers.mesh";
+const N: u32 = 321;
+const DX: f64 = 0.08;
+
+struct Sheet {
+    pipeline: wgpu::RenderPipeline,
+    bind: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+}
+
+pub fn register(
+    gpu: &GpuContext,
+    graph: &mut FrameGraph,
+    rivers: &Rivers,
+    frame: &wgpu::Buffer,
+    wake: &wgpu::Texture,
+    module: &wgpu::ShaderModule,
+) -> Option<DVec3> {
+    if std::env::var("STW_FREE_SURFACE").as_deref() != Ok("1") {
+        return None;
+    }
+    let loc = std::env::var("STW_RIVER_BLOCKS").ok()?;
+    let (lat, lon) = loc.split_once(',')?;
+    let (e0, n0) = rivers.plane_geodetic(lat.trim().parse().ok()?, lon.trim().parse().ok()?, 1800.);
+    let (anchor, east, north) = rivers.plane_frame();
+    let up = east.cross(north);
+    let centre = anchor + east * e0 + north * n0;
+    let origin = centre + up * (1800. - stw_planet_shape::ecef_to_geodetic(centre).2);
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let mut heights = Vec::new();
+    for y in 0..N {
+        for x in 0..N {
+            let e = e0 + DX * (x as f64 - (N / 2) as f64);
+            let n = n0 + DX * (y as f64 - (N / 2) as f64);
+            let Some(c) = rivers.channel_at_plane(e, n) else {
+                vertices.push([[0f32; 4]; 3]);
+                heights.push(f64::NAN);
+                continue;
+            };
+            let p = anchor + east * e + north * n;
+            let dh = c.surface_h - stw_planet_shape::ecef_to_geodetic(p).2;
+            let pos = p + up * (dh / up.dot(p.normalize())) - origin;
+            let rim = x.min(y).min(N - 1 - x).min(N - 1 - y) as f32 * DX as f32;
+            let bank = (1. - c.across.abs()) * c.half_width_m;
+            vertices.push([
+                [
+                    pos.x as f32,
+                    pos.y as f32,
+                    pos.z as f32,
+                    (rim * 0.4).min(bank * 2.).min(1.),
+                ],
+                [e as f32, n as f32, c.dir[0], c.dir[1]],
+                [c.velocity_ms, c.depth_m, 0., 0.],
+            ]);
+            heights.push(c.surface_h);
+            let i = y * N + x;
+            if x > 0
+                && y > 0
+                && [i - 1, i - N, i - N - 1]
+                    .iter()
+                    .all(|&j| (heights[j as usize] - c.surface_h).abs() < DX)
+            {
+                indices.extend([i - N - 1, i - N, i, i, i - 1, i - N - 1]);
+            }
+        }
+    }
+    if indices.is_empty() {
+        return None;
+    }
+    let size = graph.resources().texture(VIS_DEPTH).size();
+    let color = wgpu::TextureFormat::Rgba16Float;
+    let depth = wgpu::TextureFormat::Depth32Float;
+    for (id, format) in [(MAP, color), (DEPTH, depth)] {
+        graph.declare_transient(
+            id,
+            TransientDesc::Texture {
+                size,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+            },
+        );
+    }
+    let d = &gpu.device;
+    let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(NAME),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_sheet"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 48,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4],
+            })],
+        },
+        primitive: Default::default(),
+        multisample: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_sheet"),
+            compilation_options: Default::default(),
+            targets: &[Some(color.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    let bind = d.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(NAME),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: frame.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(
+                    &wake.create_view(&Default::default()),
+                ),
+            },
+        ],
+    });
+    let buffer = |contents: &[u8], usage| {
+        d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(NAME),
+            contents,
+            usage,
+        })
+    };
+    graph.add_pass(Box::new(Sheet {
+        pipeline,
+        bind,
+        vertices: buffer(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
+        indices: buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
+        count: indices.len() as u32,
+    }));
+    graph.set_timing_group(NAME, "water");
+    Some(origin)
+}
+
+impl Pass for Sheet {
+    fn desc(&self) -> PassDesc {
+        PassDesc {
+            name: NAME,
+            kind: PassKind::Raster(RasterTargets {
+                color: &[ColorTarget {
+                    id: MAP,
+                    clear: Some(wgpu::Color::TRANSPARENT),
+                }],
+                depth: Some(DepthTarget {
+                    id: DEPTH,
+                    clear: Some(0.),
+                }),
+            }),
+            reads: &[],
+            writes: &[],
+            max_dispatches: 1,
+        }
+    }
+    fn record(&mut self, ctx: &mut PassContext) {
+        let mut r = ctx.raster();
+        r.set_pipeline(&self.pipeline);
+        r.set_bind_group(0, &self.bind, &[]);
+        r.set_vertex_buffer(0, self.vertices.slice(..));
+        r.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        r.draw_indexed(0..self.count, 0, 0..1);
+    }
+}

@@ -953,6 +953,7 @@ impl Engine {
             m
         });
         // Rock exposure (geology-0001): reads only the depth, written before the resolve.
+        let mut runoff_field = None;
         let geology = if d.rock {
             let dir = stw_geology::RockField::default_dir();
             match stw_geology::RockField::open(&dir) {
@@ -960,6 +961,7 @@ impl Engine {
                     let g = stw_geology::Geology::new(gpu, &mut graph, w, h, &field);
                     graph.set_timing_group(stw_geology::ROCK_PASS, "geology");
                     graph.set_timing_group(stw_geology::MATERIAL_PASS, "geology.material");
+                    if std::env::var_os("STW_RUNOFF").is_some() { runoff_field = Some(field); }
                     Some(g)
                 }
                 Err(e) => {
@@ -1020,7 +1022,7 @@ impl Engine {
                 crate::runoff::entrances(&terrain, &l.region, &r.rivers, d.lakes.unwrap_or(6)),
             _ => Vec::new(),
         };
-        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, lakes.as_ref().map(|l| l.region.as_ref()),
+        let runoff = crate::runoff::Runoff::new(runoff_map, &terrain, runoff_field.as_ref(), lakes.as_ref().map(|l| l.region.as_ref()),
             rivers.as_ref().map(|r| r.rivers.as_ref()), d.lakes.unwrap_or(6))?;
         if let (Some(r), Some(b)) = (&rivers, &blocks) {
             r.set_obstacles(gpu, b.obstacles());
@@ -1616,6 +1618,7 @@ impl Engine {
             r.set_frame(
                 gpu,
                 &stw_water_rivers::pass::RiverFrameInput {
+                    inlet: self.runoff.as_ref().and_then(|r| r.stream_inlet(rp.runoff[3])),
                     camera_ecef: cam.pos,
                     view_proj: vp,
                     px_angle: cam.fov_y / self.height as f64,

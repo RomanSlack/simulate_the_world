@@ -93,6 +93,7 @@ pub struct Inflow {
     pub body: u8,
     /// Cubic metres per second.
     pub discharge: f32,
+    pub fines_g_l: f32,
     /// Downstream east/north and channel width in metres. Zero for sheet runoff.
     pub dir: [f32; 2],
     pub width: f32,
@@ -932,7 +933,8 @@ impl Lakes {
         });
         for (i, source) in f.inflow.into_iter().chain(mapped).enumerate() {
             u.inlet[i] = (source.position - c).as_vec3().extend(source.body as f32).to_array();
-            u.inlet_flow[i] = [source.discharge, source.dir[0], source.dir[1], source.width];
+            let axis = if source.width == 0. { [source.fines_g_l, 0.] } else { source.dir };
+            u.inlet_flow[i] = [source.discharge, axis[0], axis[1], source.width];
         }
         let (lat, lon, hc) = stw_planet_shape::ecef_to_geodetic(c);
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);

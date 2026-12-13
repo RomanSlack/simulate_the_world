@@ -14,7 +14,10 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float edge = min(min(uv.x,uv.y), min(1.0-uv.x,1.0-uv.y));
     float weight = exposed * rp.runoff.w * smoothstep(.01,.12,edge) * (1.0 - smoothstep(.09,.26,foot));
     if (weight < .001) return dry;
+    // Two stacked planes share a sampler. Edge fades before the seam.
+    uv.y *= .5;
     float4 data = runoff_map.SampleLevel(substrate_sampler, uv, 0);
+    float2 fines = runoff_map.SampleLevel(substrate_sampler, uv + float2(0,.5), 0).xy;
     float2 velocity = (data.xy * 255.0 - 128.0) / 32.0;
     float mm = data.z * data.z * 100.0;
     if (mm < .001 && data.w < .001) return dry;
@@ -25,6 +28,7 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float micro = coarse * .65 + grain * .35;
     float damp = saturate(data.w * (1.0 + micro * .45));
     float3 base = dry * (1.0 - damp * lerp(.53,.38,rock));
+    base *= lerp(float3(1.0),float3(1.13,.89,.68), fines.y * (.68+.21*micro));
     // Water first fills roughness valleys. Exposed mineral grains
     // retain their diffuse response until a continuous film forms.
     float fill = mm * (1.0 + micro * .83);
@@ -67,6 +71,13 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float packet = smoothstep(.32,.83,crest.w + .22 * coarse);
     float aeration = energy * lerp(.055,packet,keep);
     float3 light = rp.sun_w.rgb * sun_height_k(p) * sun * nl + sky;
-    float3 wet = lerp(lerp(base, reflected, f) + glint, .47 * light, aeration);
+    // Area load in g/m² already integrates concentration through
+    // the water column. Only the refracted path takes sediment loss.
+    float load = 64.0 * fines.x * fines.x;
+    float path = rsqrt(.4375 + .5625*nv*nv) + rsqrt(.4375 + .5625*nl*nl);
+    float3 through = exp(-float3(.074,.096,.145) * load * path);
+    float3 scatter = light * float3(.088,.054,.026) * (1.0 + .16*micro + .13*crest.w*keep);
+    float3 column = lerp(scatter, base, through);
+    float3 wet = lerp(lerp(column, reflected, f) + glint, .47 * light, aeration);
     return lerp(dry, lerp(base,wet,film), weight);
 }

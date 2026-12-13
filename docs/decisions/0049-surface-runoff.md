@@ -56,3 +56,27 @@ follows the channel. Existing standalone clients can still use
 Lakes::new. Wide, calm reaches iterate the reflected ray against
 visible scene depth, rejecting hits below water, inconsistent depths
 and rays outside the frame. Reuse the sky integral on failure.
+
+## Proposed amendment, 2026-12-13, water-rivers-0013
+
+Carry an integer mass budget for mobilizable, suspended, redeposited
+and exported mineral fines alongside the local water budget. The optional
+STW_FINES_G_M2 sets the initial erodible mass per square metre (0 to
+1000). Otherwise use an uncalibrated slope and rock-exposure proxy.
+Material resolve reads a second plane of the local film map, with
+suspended mass per area and net deposit. Keep Fresnel reflection outside
+the sediment transmission term.
+
+An event can report a flow-weighted centroid for each receiver class.
+The channel frame takes ECEF position, litres/s and grams/s. The
+zero-width lake inflow takes concentration in g/L with its discharge in
+m³/s. A mapped lake mouth keeps its existing width and direction.
+Receiver optics approximate immediate dilution, with no feedback to the
+baked hydrograph or claim of downstream sediment storage. A single
+centroid can misplace separate tributaries. Use receiver-specific queues
+before extending to a catchment.
+
+For the channel clast experiment STW_FREE_SURFACE=1 adds a local
+visibility buffer over the STW_RIVER_BLOCKS coordinate. Keep this opt-in
+pending independent motion and budget checks. Other layers still see the
+opaque depth. No change to the global depth contract.

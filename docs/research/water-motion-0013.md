@@ -1,0 +1,32 @@
+# Reading motion across water regimes
+
+2026-12-13, water-rivers-0013. Evaluation clips are in $STW_DATA/eval/water-motion with download URLs in manifest.jsonl. These are external Pexels and National Park Service references for viewing only. No pixels or motion fields go into the engine.
+
+## What the clips show
+
+I reviewed several frames 0.15, 0.5 and 1.3 seconds apart, with a second time window on the longer examples. Values below use the central 60% in each dimension, including any rocks or plants. At 320 by 180 I sampled the nearest frame at 12 Hz from 0.4 to 2.4 seconds. Columns give mean absolute adjacent change in 8-bit grayscale and the percent of pixels whose temporal standard deviation stays below 3. The crops, shutter, camera movement, contrast and magnification vary. These are cues to inspect, never a ranking of realism.
+
+| Reference and review time in seconds | Change | Quiet % | Structure to preserve |
+| --- | ---: | ---: | --- |
+| [Lily pond](https://www.pexels.com/video/close-up-of-a-water-lily-in-a-pond-17318296/) 0.4, 3 | 0.51 | 95.02 | Coherent blue reflections with little motion outside local disturbances. Thin interfaces around floating leaves. |
+| [Wind on a lake](https://www.pexels.com/video/footage-of-a-lake-with-tiny-waves-3751771/) 1, 4 | 5.82 | 44.92 | Skew parallel crests, clear shallows and moving shore contact. |
+| [Rocky stream](https://www.pexels.com/video/small-stream-of-water-flowing-between-rocks-10972801/) 1, 4 | 5.77 | 64.58 | Stationary rocks separate dark clear throats. White tongues form where flow squeezes. |
+| [Step and pool](https://www.pexels.com/video/stream-flowing-over-rocks-6754982/) 2, 8 | 4.73 | 67.57 | Thin bright ropes around a spilling lip. Bubbles replace each other in one footprint. Ochre bed shows through nearby. |
+| [Waterfall](https://www.pexels.com/video/a-waterfall-cascading-through-rocks-4173994/) 2, 10 | 25.46 | 0.22 | Veils tear into strands, holes expose dark rock. Spray leaves the main flow. |
+| [Colorado rapids](https://www.nps.gov/grca/learn/photosmultimedia/b-roll_hd12.htm) 3, 9 | 17.14 | 0 | Green mounds obscure the far side. The crest breathes in place while foam clears downstream. |
+| [Colorado glide](https://www.nps.gov/grca/learn/photosmultimedia/b-roll_hd11.htm) 4 | 1.44 | 46.78 | Broad canyon reflections survive the small ripples. |
+| [Turbid river](https://www.pexels.com/video/a-flowing-muddy-river-5050119/) 0.8 | 2.42 | 42.91 | Warm opaque column still reflects cooler sky. Sparse tracers. |
+| [Rain runoff](https://www.pexels.com/video/ground-level-shot-of-water-flowing-on-the-road-4494974/) 0.3 | 11.27 | 29.10 | Thin packets of air in moving sheets. Paved substrate, unsuitable for fitting soil release. |
+| Engine flow-26-1 | 16.31 | 3.14 | Nearly the entire crop is moving. Check for missing still islands before adding detail. |
+| Engine flow-26-5 | 2.85 | 80.96 | A narrow curtain framed by static terrain. Inspect the sheet itself, especially breakup. |
+
+## Decision
+
+Keep separate drivers. Compare pond shelter and discrete impacts, lake fetch and shore runup, channel discharge and obstacles, and unsupported ballistic sheets at drops. Share time, receiver positions, transmitted bed light and the distinction between surface reflection and suspended matter. The current experiments address two gaps. They do not reproduce all four regimes.
+
+1. A projected water normal cannot occlude the bed. Try a local depth-tested grid over the surveyed channel, with static hydraulic rise near stones, advected vertical motion, crest breakup and short normal waves. [GPU Gems chapter 1](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) discusses separate geometry and normal scales. The local 8 cm grid covers 25.6 m. It requires an explicit channel patch, uses the existing wake field, and blends to the full-screen pass at the edges. Occlusion is resolved in the river composite only. The wave field is kinematic. No conservation of momentum or crest shadow map is implied.
+2. [USGS](https://www.usgs.gov/water-science-school/science/sediment-and-suspended-sediment) and [HEC-HMS](https://www.hec.usace.army.mil/confluence/hmsdocs/hmsum/4.9/erosion-and-sediment-transport) motivate separate supply, transport and settling. Compare the same event on clean stone, a terrain proxy and a prescribed loose stock. Track solids as well as water. Exposure and slope are proxies for availability. The transport coefficients, spectral attenuation and brown mineral color are illustrative and need site measurements. One concentration cannot distinguish glacial flour, organics and clay. A local mixing approximation at an inlet cannot account for long downstream travel or lake residence.
+
+## Review
+
+Runoff 27 showed too much brown on steep rock. Run 30 reduces that stock and keeps the bed visible longer. Bare rock and loose earth now diverge under identical forcing. The edge still lacks rivulets around individual grains. Rapid 29 shows improved contact at stones but too much smooth cream-colored foam and little relief from above. Run 31 is an invalid mesh comparison because the host and shader disagreed about the last two uniform fields. Recheck with 33. Next measure crest occlusion from a grazing tripod, and track foam birth and decay inside a registered crop. For falls, prioritize exposed gaps in the curtain and a landing zone related to the jet trajectory. For still water, collect a second sheltered pond and a matched wind-onset sequence before extrapolating lake settings.

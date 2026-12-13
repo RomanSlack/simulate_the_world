@@ -262,11 +262,15 @@ struct PassFrameGpu {
     cam_h: [f32; 4],
     obstacles: [f32; 4],
     view_proj: [[f32; 4]; 4],
+    sheet: [f32; 4],
+    inlet: [f32; 4],
 }
 
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct RiverFrameInput {
+    /// Runoff centroid (ECEF), discharge (L/s), suspended load (g/s).
+    pub inlet: Option<(DVec3, f32, f32)>,
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection.
     pub view_proj: DMat4,
@@ -280,6 +284,7 @@ pub struct RiverFrameInput {
 }
 
 struct Shared {
+    origin: Option<DVec3>,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     atmo_layout: wgpu::BindGroupLayout,
@@ -361,6 +366,7 @@ impl RiversGpu {
                 tex(1), // vis.depth (depth-only view read as float)
                 tex(2), // light.sun_vis
                 tex(3), // optional stone material
+                tex(6), // local free surface
                 tex(5), // optional dry bank radiance
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
@@ -452,7 +458,9 @@ impl RiversGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        let origin = crate::surface::register(gpu, graph, &rivers, &uniforms, &wake, &module);
         let shared = Rc::new(Shared {
+            origin,
             wake,
             wake_transform: Cell::new([0.0; 4]),
             falls,
@@ -468,6 +476,7 @@ impl RiversGpu {
             scene,
         });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend(origin.map(|_| crate::surface::MAP));
         reads.extend(stones);
         reads.extend(scene);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
@@ -534,6 +543,11 @@ impl RiversGpu {
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
             up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
+            inlet: f.inlet.map_or([0.; 4], |(p, flow, load)| {
+                let (e, n) = self.rivers.plane(p);
+                [e as f32, n as f32, flow, load]
+            }),
+            sheet: self.shared.origin.map_or([0.; 4], |o| (o - c).as_vec3().extend(1.).to_array()),
             obstacles: self.shared.wake_transform.get(),
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
             cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, self.shared.scene.is_some() as u32 as f32, 0.0],
@@ -615,6 +629,10 @@ impl Pass for RiversPass {
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: tv(res.view(sh.stones.unwrap_or(LIGHT_SUN_VIS))),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: tv(res.view(sh.origin.map_or(LIGHT_SUN_VIS, |_| crate::surface::MAP))),
                         },
                         wgpu::BindGroupEntry {
                             binding: 5,

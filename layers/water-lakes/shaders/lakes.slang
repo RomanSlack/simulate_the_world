@@ -472,6 +472,18 @@ float4 fs_lakes(VsOut i) : SV_Target0
             float scatter = value_noise(offset * 3.6, 250u);
             slope += offset / max(r, .06) * (.135 * band * cos(phase + 1.6 * scatter) * (1.0 - smoothstep(.05,.13,foot)));
             s2.xy += .004 * band * band;
+            // A sheet source carries g/L in y. Spread the observed
+            // arrival flux locally, retaining the lake reflection.
+            if (flow.y > 0.0 && r < 8.0)
+            {
+                float shear = value_noise(offset * 1.7, 331u);
+                float mass = flow.x * 1000.0 * flow.y;
+                float extent = .22 + .22 * sqrt(mass);
+                float opacity = (1.0 - exp(-mass * .11)) * exp(-r * (1.35 + .42 * shear) / extent);
+                opacity *= 1.0 - smoothstep(5.0,8.0,r);
+                plume += opacity;
+                suspended += opacity * float3(.050,.032,.015);
+            }
             continue;
         }
         float2 axis = flow.yz;
