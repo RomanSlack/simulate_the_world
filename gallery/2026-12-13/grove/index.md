@@ -69,3 +69,10 @@ snow on foot. See weather-0004.
 - grove-143.mp4 | Live apps/stw. Sixty-five metres above the valley. Check the far-field surface.
 - grove-126.mp4 | Live apps/stw. Crouch clearance replay, terrain only. Compare with 123 near 5.5 s.
 - grove-145.mp4 | Live apps/stw. Final pressure and powder walk with hardware recording, 51 degrees.
+- grove-149.mp4 | Live apps/stw. Evaluation control before plant contact. Low crawl over a single stalk. Capture log unavailable.
+- grove-150.mp4 | Live apps/stw. Evaluation of a single stalk springing back after a low crawl.
+- grove-152.mp4 | Live apps/stw. Evaluation of contact at the edge of a tuft. Watch seconds 5 to 6.
+- grove-153.mp4 | Live apps/stw. Close replay of the new brush response, 51 degrees. One capture dropped.
+- grove-155.mp4 | Live apps/stw. Control for 153 with the earlier player. One capture dropped.
+- grove-156.mp4 | Live apps/stw. New contact at 67 degrees. Watch stems fold aside and recover from seconds 5 to 9. Compare 157.
+- grove-157.mp4 | Live apps/stw. Before plant contact, same wide walk as 156. Blades intersect the camera. Both wide captures have zero drops.

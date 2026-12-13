@@ -1,0 +1,12 @@
+# Step left, back through the tuft, then watch the stems recover. Use a 67 degree field of view.
+0.2 button left down
+0.3 key Ctrl down
+0.4 look 0 -36
+0.5 key A down
+0.9 key A up
+1.3 look 0 0
+1.4 key S down
+3.65 key Ctrl up
+3.65 key C down
+5.85 key S up
+11 quit

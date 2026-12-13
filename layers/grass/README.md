@@ -189,3 +189,21 @@ the buried fraction. Compression lays the exposed span down and reduces
 its response to gusts. The placement pass still writes grass.emergent
 before snow displacement. L40S grass.draw p99 increased from 0.0231 ms
 in 124 to 0.0242 ms in 138 on the winter walk. See proposed ADR 0062.
+
+### 2026-12-13 | Walk contact (grass-0007, ADR 0062 proposed)
+
+GrassFrame.foot supplies a grounded point even with snow disabled. Recent
+positions stay in ECEF. Only stems within six metres check up to 32 contacts.
+The exposed stem projects into the walk path, with strongest bending in
+the inner 85 mm and a smooth release by 265 mm. Pressure fades over four
+seconds or the end of the trail. Packed snow holds directly stamped blades
+down longer. Seed stalks resist more than leaves. Young woody plants move
+together at the base. This is a lower-leg approximation, without individual
+leg animation or large shrub and tree collision.
+
+Replay layers/weather/front/brush-wide.txt at 67 degrees and 30 FPS.
+Compare control 157 and 156 at seconds 5 to 9. On a separate, unpaced
+1080p L40S walk (148 to 154), grass.draw p99 grew from 0.0242 to
+0.0378 ms, total GPU p99 was 9.321 to 9.287 ms, average warmed FPS
+79.94 to 76.31, wall p99 15.999 to 16.002 ms. One 35 ms frame.
+These are single runs, not a reference-machine Dive result.

@@ -2,7 +2,7 @@
 id: grass-0007
 layer: grass
 title: Bend low vegetation along the grounded walk path
-status: claimed
+status: review
 owner: Codex
 branch: snow-ice/0008-surface
 claimed_at: 2026-12-13T14:37:00-07:00
