@@ -1012,6 +1012,9 @@ impl Engine {
         }
         // Rivers (water-rivers-0004): after the lakes, before the composite (registration order).
         let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some()));
+        if let (Some(r), Some(b)) = (&rivers, &blocks) {
+            r.set_obstacles(gpu, b.obstacles());
+        }
         if let (Some(g), Some(l)) = (&grass, &lakes) {
             g.set_lakes(l.region.clone());
         }
