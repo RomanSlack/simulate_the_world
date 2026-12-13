@@ -265,3 +265,11 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-20-base.jpg | Live apps/stw, Directional sky plus GGX direct response from material roughness.
 - blanche/blanche-20-side.jpg | Live apps/stw, Directional sky plus GGX direct response from material roughness.
 - blanche/blanche-21-shore.mp4 | Live Lake Blanche, 720p50, measured canopy, June 25, combined tree shadow, directional sky and material roughness study. Opt-in live renderer.
+- blanche/blanche-23-olympus-control.jpg | Live apps/stw, Shared lighting test. Olympus control uses original shading. Shared uses tree shadows, slope sky and roughness. Wide adds the existing wide camera response.
+- blanche/blanche-23-olympus-shared.jpg | Live apps/stw, Shared lighting test. Olympus control uses original shading. Shared uses tree shadows, slope sky and roughness. Wide adds the existing wide camera response.
+- blanche/blanche-23-lake-wide.jpg | Live apps/stw, Shared shading plus existing wide camera response, compare Olympus shared and lake 20 base.
+- blanche/blanche-23-olympus-wide.jpg | Live apps/stw, Shared shading plus existing wide camera response, compare Olympus shared and lake 20 base.
+- blanche/blanche-24-lake-agx.jpg | Live apps/stw, Neutral AgX with experimental shared lighting. Compare 23 wide and 20 base.
+- blanche/blanche-24-olympus-agx.jpg | Live apps/stw, Neutral AgX with experimental shared lighting. Compare 23 wide and 20 base.
+- blanche/blanche-25-olympus-balanced.jpg | Live apps/stw, Balanced AgX trial with shared slope light, tree shadows and roughness.
+- blanche/blanche-25-lake-balanced.jpg | Live apps/stw, Balanced AgX trial with shared slope light, tree shadows and roughness.
