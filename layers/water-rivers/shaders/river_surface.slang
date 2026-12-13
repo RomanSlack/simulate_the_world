@@ -59,6 +59,7 @@ struct RiverSample
     float slope;      // water surface slope of the segment (m/m)
     float u_mean;     // section mean velocity of the segment (m/s)
     float d_mean;     // section mean depth of the segment (m)
+    float inset;      // distance inward from edge of nearest capsule (m)
     float grade;      // local drop / horizontal length
     float transit_s;  // travel time from the start of the chain, modulo 2048 s
     float chain_s;    // chainage (m along the chain, downstream positive; blended across joints)
@@ -234,7 +235,7 @@ float river_coverage(float3 pos_rel_camera, float footprint_m)
 // F 0.68, Dolcetti et al. 2016): UNVERIFIED for cobble beds. F clamped to the flume range
 // 0.3 to 1. Across the flow 0.75 of that (0.5 to 1, estimate), plus 0.001 per axis for
 // short waves and boils the flume probes do not resolve (UNVERIFIED).
-RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
+RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in, bool optical = false)
 {
     RiverSample o = (RiverSample)0;
     o.body_row = uint(river_frame.misc.x);
@@ -275,20 +276,27 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
         float along = dot(r, t);
         float ac = clamp(along, 0.0, len);
         float x = length(r - t * ac) / s.b.z;
+        // A narrow tributary can be traced inside the larger receiving
+        // channel for many metres. Let the channel containing the widest
+        // neighbourhood of the hit own the optical surface there. Keep
+        // the hydraulic query and the union coverage unchanged.
+        float inset = (1.0 - x) * s.b.z;
+        float rank = optical ? -inset : x;
         float transit = float(asuint(s.d.y) >> 3) / 4096.0 + ac / max(0.05, s.c.x);
         float4 c_here = float4(s.d.x + ac, s.d.z + ac / river_wave_length(s), s.d.w + ac / river_step_spacing(s), transit);
-        if (x >= best && x < best2)
+        if (rank >= best && rank < best2)
         {
-            best2 = x;
+            best2 = rank;
             c2 = c_here;
             grade2 = (s.b.x - s.b.y) / len;
         }
-        if (x < best)
+        if (rank < best)
         {
             best2 = best;
             grade2 = o.grade;
             c2 = float4(o.chain_s, o.wave_cyc, o.step_cyc, o.transit_s);
-            best = x;
+            best = rank;
+            o.inset = inset;
             o.chain_s = c_here.x;
             o.wave_cyc = c_here.y;
             o.step_cyc = c_here.z;
@@ -319,7 +327,8 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     // symmetric blend: weight 0.5 on the bisector of the two segments, 0 once the second is
     // 0.15 half widths farther; only neighbours along one line (chainages within 2 half widths;
     // confluences keep their seam). Cycles blend through their wrapped difference.
-    float wb = 0.5 * saturate(1.0 - (best2 - best) / 0.15);
+    float tol = optical ? 0.15 * max(o.half_width, 0.1) : 0.15;
+    float wb = 0.5 * saturate(1.0 - (best2 - best) / tol);
     if (best2 < 1e29 && abs(c2.x - o.chain_s) < 2.0 * o.half_width && wb > 0.0)
     {
         float2 dc = c2.yz - float2(o.wave_cyc, o.step_cyc);
