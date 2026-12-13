@@ -570,8 +570,17 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
     float aer = ww.x * (1.0 - 0.71 * chute);
-    float pores = smoothstep(-0.44,0.18,boil + 0.17 * froth.y);
-    aer *= lerp(1.0,0.37 + 0.70 * pores,hit);
+    // Short-lived near-surface bubbles move in metres, so fast reaches
+    // cannot stretch a narrow strand across the entire face of a wave.
+    float grains = hit * (1.0 - smoothstep(.009,.028,face_foot));
+    if (grains > .001 && aer > .001)
+    {
+        float3 bubbles = flow_wave(q,vel,.059,t,341u);
+        float holes = smoothstep(-.44,.18,boil + bubbles.x + .17*froth.y);
+        float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
+        aer = lerp(aer,coverage * (.26 + .74*holes),grains);
+        slope += grains * aer * .23 * bubbles.yz;
+    }
     // A wet dark chute behind the jet should not show through as
     // dry vegetation. Thin, incompletely aerated areas retain the
     // underlying rock texture at reduced brightness.

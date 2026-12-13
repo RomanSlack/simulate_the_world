@@ -3,7 +3,7 @@
 // existing local illumination and rock normals even under the film.
 [[vk::binding(34, 0)]] Texture2D<float4> runoff_map;
 
-float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, float sun, float exposed)
+float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, float sun, float exposed, float relief)
 {
     float3 local = p + rp.runoff.xyz;
     float3 east = rp.runoff_e.xyz;
@@ -31,8 +31,15 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     base *= lerp(float3(1.0),float3(1.13,.89,.68), fines.y * (.68+.21*micro));
     // Water first fills roughness valleys. Exposed mineral grains
     // retain their diffuse response until a continuous film forms.
+    // A shallow sheet parts around exposed cobbles. Keep residual
+    // dampness on their faces and the grid's mass budget unchanged.
+    float column_mm = mm;
+    float edge_mm = clamp(foot * 220.0, 0.15, 3.0);
+    float clearance = mm - max(0.0, relief * 1000.0);
+    mm = max(0.0, clearance);
     float fill = mm * (1.0 + micro * .83);
     float film = smoothstep(.045,.90,fill) * lerp(.58,1.0,smoothstep(.45,2.5,fill));
+    film *= smoothstep(0.0, edge_mm, clearance);
     if (film < .001) return lerp(dry, base, weight);
 
     // Local advection with overlapping windows, so changing velocity
@@ -73,7 +80,7 @@ float3 surface_runoff(float3 dry, float3 p, float3 n, float foot, float rock, fl
     float3 light = rp.sun_w.rgb * sun_height_k(p) * sun * nl + sky;
     // Area load in g/m² already integrates concentration through
     // the water column. Only the refracted path takes sediment loss.
-    float load = 64.0 * fines.x * fines.x;
+    float load = 64.0 * fines.x * fines.x * mm / max(column_mm,.001);
     float path = rsqrt(.4375 + .5625*nv*nv) + rsqrt(.4375 + .5625*nl*nl);
     float3 through = exp(-float3(.074,.096,.145) * load * path);
     float3 scatter = light * float3(.088,.054,.026) * (1.0 + .16*micro + .13*crest.w*keep);

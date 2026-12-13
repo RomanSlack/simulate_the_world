@@ -380,7 +380,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float vis = rp.scale.w > .5 ? sunlight : 1.0;
             float3 lit = direct * rp.sun_w.rgb * sun_height_k(p) * vis + stone.rgb * sky;
             if (rp.runoff.w > 0.0)
-                lit = surface_runoff(lit, p, ns, footprint, 1.0, vis, 1.0);
+                lit = surface_runoff(lit, p, ns, footprint, 1.0, vis, 1.0, 0.0);
             return float4(lit * rp.scale.rgb, 1.0);
         }
     }
@@ -774,7 +774,10 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float exposed = bare * (1.0 - saturate(gb.r));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
         if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
-        outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed);
+        // terrain_micro reports the ray offset in metres, negative for
+        // protruding grains. Project onto the bed normal for film depth.
+        float relief = mm.w >= 0.0 ? -micro_surface.Load(int3(px,0)).w * saturate(dot(ns, normalize(-p))) : 0.0;
+        outc = surface_runoff(outc, p, ns, footprint, saturate(rock_m), sunlight, exposed, relief);
     }
     return float4(outc * rp.scale.rgb, 1.0);
 }
