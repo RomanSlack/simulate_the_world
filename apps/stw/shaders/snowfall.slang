@@ -11,7 +11,7 @@ struct Flurry
     float4 band[3];
     float4 amplitude;
     float4 transport;
-    float4 source[758];
+    float4 source[1000];
 };
 [[vk::binding(0,0)]] ConstantBuffer<Flurry> sf;
 [[vk::binding(1,0)]] Texture2D<float> snow_depth_test;
@@ -61,10 +61,12 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float age = frac(sf.transport.y/(2.7*span) + flake_sample(id+1u));
         float envelope = sin(3.14159*age);
         float gust = .64+.36*sin(2.2*time+phase);
+        float upslope = smoothstep(.03,.4,data.z);
+        float pulse = smoothstep(-.8,.7,sin(3.1*time+6.2831853*flake_sample(uint(data.y))));
         // Detached canopy tufts descend. Near the ground, saltating grains
         // follow shallower trajectories than the diffuse suspended plume.
         bool grain = span < 9. && (id & 3u) != 0u;
-        float height = (grain ? .018+.073*envelope : .04+.18*envelope)*span;
+        float height = (grain ? .025+.12*envelope : .04+(.23+.26*upslope)*envelope)*span;
         float climb = data.w > .5 ? -.65*age*age : max(-.05,data.z)*age;
         float3 p = src.xyz + wind/speed * (age*span*2.4)
                  + sf.up.xyz * (height*gust + span*climb)
@@ -73,11 +75,13 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         if (c.w < .2) return o;
         float4 dir = mul(sf.vp,float4(wind/speed,0.));
         float2 axis = normalize((dir.xy - c.xy*dir.w/c.w)*sf.screen.xy + 1e-5);
-        float width = grain ? max(.004*span, c.w/sf.screen.w) : span*(.046+.119*age);
+        float width = grain ? max(.005*span, 1.4*c.w/sf.screen.w) : span*(.046+.119*age);
         float2 offset = axis*o.uv.x*width*2.6 + float2(-axis.y,axis.x)*o.uv.y*width;
         o.pos = c;
         o.pos.xy += offset * (2.*sf.screen.w/sf.screen.xy);
-        o.profile = float4(-c.w,data.x*envelope*gust*(grain ? .82 : span < 9. ? .34 : .12),phase,width);
+        float optical = grain ? .86 : (span < 9. ? .42 : .13) * (1.+2.3*upslope);
+        float depth = data.x*envelope*gust*optical*(.36+1.6*pulse);
+        o.profile = float4(-c.w,1.-exp(-depth),phase,width);
         return o;
     }
 

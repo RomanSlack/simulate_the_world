@@ -106,8 +106,8 @@ const NAME: &str = "weather.snowfall";
 const CUBES: [f64; 3] = [6., 18., 54.];
 const COUNT: u32 = 65536;
 
-// Three 11 by 11 terrain windows and up to 16 nearby tree contacts.
-const SOURCES: usize = 379;
+// Four 11 by 11 terrain windows and up to 16 nearby tree contacts.
+const SOURCES: usize = 4 * 121 + 16;
 const WORDS: usize = 18 + SOURCES * 2;
 
 pub struct Sources<'a> {
@@ -135,7 +135,7 @@ impl Sources<'_> {
         let loose = (self.pack[0] / 0.025).clamp(0., 1.) * (-self.pack[2]).exp();
         let mut count = 0;
         if loose > 0. && lift(speed * 1.4, wet) > 0. {
-            for level in [21, 18, 15] {
+            for level in [23, 21, 18, 15] {
                 let (center, _) = normal_to_key(up, level);
                 for dy in -5..=5 {
                     for dx in -5..=5 {
@@ -154,8 +154,10 @@ impl Sources<'_> {
                         let span = cell_metrics(key).0 as f32;
                         let r = pos.length() as f32 / span;
                         let edge = (4.5 - r).clamp(0., 1.)
-                            * if level == 21 {
+                            * if level == 23 {
                                 1.
+                            } else if level == 21 {
+                                (r * 4. - 3.5).clamp(0., 1.)
                             } else {
                                 (r * 8. - 3.5).clamp(0., 1.)
                             };
@@ -169,8 +171,10 @@ impl Sources<'_> {
                         {
                             continue;
                         }
-                        let id =
-                            i.wrapping_mul(73856093) ^ j.wrapping_mul(19349663) ^ u32::from(level);
+                        let id = i.wrapping_mul(73856093)
+                            ^ j.wrapping_mul(19349663)
+                            ^ (u32::from(center.face) << 20)
+                            ^ u32::from(level);
                         u[2 * count] = pos.as_vec3().extend(span).to_array();
                         u[2 * count + 1] = [amount, (id & 0xffffff) as f32, exposure, 0.];
                         count += 1;
