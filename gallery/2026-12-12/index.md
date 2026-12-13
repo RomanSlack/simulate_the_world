@@ -532,3 +532,18 @@ Live engine, L40S, v4n, 2012-06-25 23:30 UTC. [Replay and findings](../../docs/g
 - blanche/blanche-bark-24.mp4 | Live Lake Blanche, 1080p50, measured canopy, Testing reduced contact contrast in shade.
 - blanche/blanche-110-shore.mp4 | Live Lake Blanche, 1080p50, measured canopy, View-aware contact selection across the approach, 64 m reach.
 - blanche/blanche-bark-25.mp4 | Live Lake Blanche, 1080p50, measured canopy, Grass responds to each visible root footprint.
+- blanche/blanche-trees-snow-01-far.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-loaded.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-dust.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-thaw.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-01-wind.jpg | Live apps/stw. Branch and canopy interception with exposed bough loading and unloading, 2013 SNODAS.
+- blanche/blanche-trees-snow-02.mp4 | Live apps/stw. Plant interception cycle. Bare through fresh load, scouring, thaw and release in 16 s over Blanche.
+- blanche/blanche-trees-snow-04.mp4 | Live apps/stw. 16 s accelerated interception. Coverage follows individual twigs, sunlight and wind.
+- blanche/blanche-trees-snow-00-control.jpg | Live apps/stw. Ground snow and dry tree control near Lake Blanche.
+- blanche/blanche-trees-snow-05-far.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-loaded.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-dust.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-thaw.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-05-wind.jpg | Live apps/stw. Interception constrained by tapered branch masks with cool sky fill.
+- blanche/blanche-trees-snow-07-dry.jpg | Live apps/stw. Far stand isolation over the Blanche basin, with explicit mesh trees disabled.
+- blanche/blanche-trees-snow-07-loaded.jpg | Live apps/stw. Far stand isolation over the Blanche basin, with explicit mesh trees disabled.
