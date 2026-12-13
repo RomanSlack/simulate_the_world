@@ -135,6 +135,30 @@ fn near_lists(rivers: &Rivers) -> (Vec<u32>, Vec<u32>) {
     (starts, items)
 }
 
+// Integrate downstream travel time once on upload. The v2 bake stores
+// downstream-ordered chains. A change of section velocity should stretch
+// advected material, not reset the animation at each reach boundary.
+// Pack fixed point seconds in the spare bits above the three-bit bed code.
+// This leaves the bake, probe inputs and segment bandwidth unchanged.
+fn transport(segments: &[crate::SegmentGpu]) -> Vec<crate::SegmentGpu> {
+    let mut elapsed = 0.0f64;
+    let mut chainage = 0.0f64;
+    segments.iter().copied().map(|mut seg| {
+        let [x, y, u, v] = seg.a.map(f64::from);
+        let len = (u - x).hypot(v - y);
+        let along = f64::from(seg.d[0]);
+        let speed = f64::from(seg.c[0]).max(0.05);
+        if along == 0.0 || (along - chainage).abs() > 0.05 {
+            elapsed = along / speed;
+        }
+        let ticks = ((elapsed * 4096.0).round() as u32) & 0x7f_ffff;
+        seg.d[1] = f32::from_bits((ticks << 3) | (seg.d[1].to_bits() & 7));
+        elapsed += len / speed;
+        chainage = along + len;
+        seg
+    }).collect()
+}
+
 impl RiverBuffers {
     pub fn new(gpu: &GpuContext, rivers: &Rivers, visibility: wgpu::ShaderStages) -> Self {
         use wgpu::util::DeviceExt;
@@ -182,7 +206,7 @@ impl RiverBuffers {
         };
         let segments = mk(
             "water_rivers.segments",
-            bytemuck::cast_slice(&rivers.segments),
+            bytemuck::cast_slice(&transport(&rivers.segments)),
         );
         let (starts, indices) = near_lists(rivers);
         let start = mk(
@@ -602,4 +626,31 @@ pub fn probe(
     .expect("poll");
     let v: Vec<[f32; 4]> = bytemuck::cast_slice(&slice.get_mapped_range().expect("map")).to_vec();
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transport_integrates_speed_and_preserves_bed_across_wrap() {
+        let segment = |start: f32, length: f32, speed: f32| {
+            let mut s = crate::SegmentGpu::zeroed();
+            s.a = [start, 0.0, start + length, 0.0];
+            s.c[0] = speed;
+            s.d = [start, f32::from_bits(5), 0.0, 0.0];
+            s
+        };
+        let data = transport(&[
+            segment(0.0, 1023.5, 0.5),
+            segment(1023.5, 4.0, 2.0),
+            segment(1027.5, 5.0, 1.0),
+            segment(0.0, 1.0, 0.0),
+        ]);
+        for (s, expected) in data.iter().zip([0, 2047, 1, 0]) {
+            let bits = s.d[1].to_bits();
+            assert_eq!(bits & 7, 5);
+            assert_eq!(bits >> 3, expected * 4096);
+        }
+    }
 }
