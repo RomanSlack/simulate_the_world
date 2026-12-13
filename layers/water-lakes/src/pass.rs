@@ -23,6 +23,10 @@ pub const LIGHT_SUN_VIS: ResourceId = ResourceId::Transient("light.sun_vis");
 pub const MAX_BODIES: usize = 32;
 /// Shore distance unit in the GPU coverage texture's second channel (m per step).
 pub const GPU_SHORE_UNIT_M: f32 = 50.0;
+
+fn shore_unit(r: &Region) -> f32 {
+    if r.shore_unit_m < crate::SHORE_UNIT_M { r.shore_unit_m as f32 } else { GPU_SHORE_UNIT_M }
+}
 /// Footprints (m) over which the per-pixel shoreline hands over to the coverage pyramid:
 /// terrain's data under the lakes is Copernicus at about 19 m (v4 level 19).
 pub const FINE_FOOTPRINT_M: [f32; 2] = [20.0, 80.0];
@@ -44,6 +48,7 @@ struct LakeFrame {
     anchor_n: [f32; 4],
     region: [f32; 4],
     region_size: [f32; 4],
+    local_grid: [f32; 4],
     grid: [f32; 4],
     grid_size: [f32; 4],
     wind: [f32; 4],
@@ -758,8 +763,8 @@ impl Lakes {
             .iter()
             .zip(&region.shore)
             .flat_map(|(&c, &s)| {
-                let d = (-(s as f32) * crate::SHORE_UNIT_M as f32).max(0.0);
-                [c, (d / GPU_SHORE_UNIT_M).round().min(255.0) as u8]
+                let d = (-(s as f32) * region.shore_unit_m as f32).max(0.0);
+                [c, (d / shore_unit(&region)).round().min(255.0) as u8]
             })
             .collect();
         let cov_levels = mean_mips(w, h, 2, &rg);
@@ -886,7 +891,19 @@ impl Lakes {
         u.anchor_n = [an.x as f32, an.y as f32, an.z as f32, f.px_angle as f32];
         let texel_m = (r.step_deg * 111_195.0) as f32;
         u.region = [r.north as f32, r.west as f32, (1.0 / r.step_deg) as f32, texel_m];
-        u.region_size = [r.cols as f32, r.rows as f32, self.cov_mips as f32, GPU_SHORE_UNIT_M];
+        u.region_size = [r.cols as f32, r.rows as f32, self.cov_mips as f32, shore_unit(r)];
+        // Subtract the map origin in f64. At 2 m spacing absolute ECEF
+        // and degree rounding otherwise move the shore by a whole cell.
+        if r.shore_unit_m < crate::SHORE_UNIT_M {
+            let rm = rn * (1.0 - e2) / (1.0 - e2 * lat.sin().powi(2));
+            let scale = r.step_deg.to_radians().recip();
+            u.local_grid = [
+                ((lon.to_degrees() - r.west) / r.step_deg) as f32,
+                ((r.north - lat.to_degrees()) / r.step_deg) as f32,
+                (scale / ((rn + hc) * lat.cos())) as f32,
+                (scale / (rm + hc)) as f32,
+            ];
+        }
         if let Some(g) = r.bodies.iter().find_map(|b| b.grid.as_ref()) {
             u.grid = [g.north as f32, g.west as f32, (1.0 / g.step_deg) as f32, g.cols as f32];
             u.grid_size = [g.rows as f32, 0.0, 0.0, 0.0];
@@ -1115,7 +1132,7 @@ mod tests {
         fetch[..crate::FETCH_DIRS].fill(18);
         let r = Region {
             north: 41.0, west: -112.0, step_deg: 1.0 / 1200.0, rows: 2, cols: 6, month: 6,
-            body, coverage: vec![], shore: vec![], fetch: Arc::new(fetch), fetch_rows: 1, fetch_cols: 3, bodies: vec![],
+            body, coverage: vec![], shore_unit_m: crate::SHORE_UNIT_M, shore: vec![], fetch: Arc::new(fetch), fetch_rows: 1, fetch_cols: 3, bodies: vec![],
         };
         assert_eq!(fetch_medians(&r)[3], [72.0; crate::FETCH_DIRS]);
     }
