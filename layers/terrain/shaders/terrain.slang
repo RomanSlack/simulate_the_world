@@ -592,7 +592,7 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.auv = float4(si.alb0.xy + float2(ab) * si.alb0.z, si.alb1.xy + float2(ab) * si.alb1.z);
     vo.ahave = float2(si.alb0.w, si.alb1.w);
     vo.rel = to_ecef(face, lb + lh * h) + inst.xyz;
-    if (fallback)
+    if (fallback && (si.lat.z < 22u || dot(vo.rel,vo.rel) < 4.))
     {
         // terrain-0020: a tile standing in near the eye (for missing children, or made
         // from coarser data than exists) may lie above the eye: its mean includes higher
@@ -600,7 +600,7 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
         // Only relax the cap for close ground. Raising distant fallback
         // vertices to a crouched eye can cut a rectangle into the horizon.
         float vh = dot(vo.rel, du.up.xyz);
-        float clearance = lerp(du.up.w,.5,smoothstep(5.,12.,length(vo.rel)));
+        float clearance = si.lat.z < 22u ? .5 : du.up.w;
         if (vh > -clearance)
             vo.rel -= (vh + clearance) * du.up.xyz;
     }
