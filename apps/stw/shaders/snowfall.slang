@@ -72,27 +72,36 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             if (nearWeight <= 0. || speed < .001) return o;
             float3 forward = wind/speed;
             bool suspended = canopy || (id & 3u) == 0u;
-            float3 start = src.xyz + span*(side*(flake_sample(id+1u)-.5)
-                          + forward*(flake_sample(id+2u)-.5));
+            float drag = (suspended ? .66 : .33) + .24*flake_sample(id+4u);
+            float run = (suspended ? 3.2 : 1.15) * (.68+.65*flake_sample(id+6u));
+            float clock = sf.transport.y*(drag/run) + flake_sample(id+7u);
+            // The cycle wraps at zero coverage. Vary release positions
+            // and arc heights so a lane cannot retrace the same hop.
+            uint birth = flake_key(id ^ flake_key(asuint(int(floor(clock)))));
+            float3 start = src.xyz + span*(side*(flake_sample(birth+1u)-.5)
+                          + forward*(flake_sample(birth+2u)-.5));
             float slope = canopy ? 0. : clamp(data.z,-.18,.18);
             start += sf.up.xyz*(.004 + slope*dot(start-src.xyz,forward));
-            float gust = 0.;
-            [unroll] for (uint m=0u; m<3u; ++m)
-                gust += sf.amplitude[m]*(.54-.14*m)*cos(dot(sf.band[m].xyz,start)+sf.band[m].w);
-            float pulse = smoothstep(-.65,.8,gust+.13*sin(phase));
-            float drag = (suspended ? .66 : .33) + .24*flake_sample(id+4u);
-            float rise = suspended ? .11+.52*flake_sample(id+5u) : .009+.108*pow(flake_sample(id+5u),2.);
-            float run = (suspended ? 3.2 : 1.15) * (.68+.65*flake_sample(id+6u));
+            float rise = suspended ? .09+.51*flake_sample(birth+5u) : .008+.128*pow(flake_sample(birth+5u),2.);
             float fall = canopy ? span*2.8 : 0.;
             ParticleFlight grain = particle_flight(start,forward,side,sf.up.xyz,
-                sf.transport.y,speed,run,flake_sample(id+7u),drag,rise*(.6+.7*pulse),
-                fall,slope,suspended ? .18 : .046,phase);
+                frac(clock),speed,run,drag,rise,fall,slope,suspended ? .23 : .054,phase);
+            // Advected pressure modes sampled along the trajectory.
+            // Extra harmonics break the front into streamers which roll
+            // across multiple emitters without a screen-space texture.
+            float gust = 0.;
+            [unroll] for (uint m=0u; m<3u; ++m)
+            {
+                float angle = dot(sf.band[m].xyz,grain.position)+sf.band[m].w;
+                gust += sf.amplitude[m]*((.49-.12*m)*cos(angle)+.15*cos(3.*angle));
+            }
+            float pulse = smoothstep(-.32,.72,gust+.09*sin(phase));
             float4 c = mul(sf.vp,float4(grain.position,1.));
             if (c.w <= .04 || any(abs(c.xy) > 1.08*c.w)) return o;
             float4 rate = mul(sf.vp,float4(grain.velocity,0.));
             float4 trail = particle_extent(c, rate, sf.screen.xy, .0012);
-            float radius = (.00014+.00052*flake_sample(id+8u))*sf.screen.w/c.w;
-            float support = clamp(sqrt(1.32 + radius*radius),1.15,3.5);
+            float radius = (.00014+.00056*flake_sample(birth+8u))*sf.screen.w/c.w;
+            float support = clamp(sqrt(1.65 + radius*radius),1.28,3.5);
             float2 offset = trail.xy*o.uv.x*(support+trail.z) + float2(-trail.y,trail.x)*o.uv.y*support;
             o.pos = c;
             o.pos.xy += offset*(2.*c.w/sf.screen.xy);
@@ -100,8 +109,8 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
             float g = suspended ? .68 : .79;
             float den = 1.+g*g-2.*g*mu;
             o.scatter = .67*((1.-g*g)*rsqrt(den)/den-1.);
-            float energy = min(1., (radius*radius + .14)/(support*(support+trail.w)));
-            float opacity = data.x*grain.weight*nearWeight*(.19+1.81*pulse*pulse);
+            float energy = min(1., (radius*radius + .095)/(support*(support+trail.w)));
+            float opacity = data.x*grain.weight*nearWeight*(.10+2.55*pulse*pulse);
             opacity *= smoothstep(.04,.24,c.w);
             o.profile = float4(-c.w,1.-exp(-energy*opacity*1.65),-1.-trail.z,support);
             return o;
@@ -138,6 +147,8 @@ Falling vs_snowfall(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanIn
         float width = grain ? max(.003*span, 1.1*c.w/sf.screen.w)
                             : min(span, mixHeight + .016*c.w)*(.032+.088*age);
         float viewFade = smoothstep(3.0, 10.0, c.w / width);
+        // A distant source can advect a broad plume past the eye.
+        viewFade *= smoothstep(5.,16.,length(p));
         float projected = saturate(length(dir.xy - c.xy*dir.w/c.w));
         float stretch = 1. + projected*(grain ? min(5.,speed*drag/(180.*width))
                                             : (1.4+2.6*pulse)*saturate(speed/10.));

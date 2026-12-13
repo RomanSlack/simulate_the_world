@@ -4,17 +4,15 @@ struct ParticleFlight
 {
     float3 position;
     float3 velocity;
-    float age;
     float weight;
 };
 
 ParticleFlight particle_flight(float3 start, float3 direction, float3 side, float3 up,
-                              float distance, float speed, float cycle, float offset,
+                              float a, float speed, float cycle,
                               float drag, float rise, float fall, float slope,
                               float sway, float phase)
 {
     ParticleFlight p;
-    float a = frac(distance * (drag / cycle) + offset);
     float arc = 4.*a*(1.-a);
     float angle = phase + 6.2831853*a;
     float lateral = sway * sin(angle);
@@ -27,7 +25,6 @@ ParticleFlight particle_flight(float3 start, float3 direction, float3 side, floa
     float dy = lateral*4.*(1.-2.*a) + arc*sway*6.2831853*cos(angle);
     p.position = start + direction*x + side*(arc*lateral) + up*h;
     p.velocity = (direction*dx + side*dy + up*dh) * (speed * drag / cycle);
-    p.age = a;
     p.weight = smoothstep(0.,.12,min(a,1.-a));
     return p;
 }
