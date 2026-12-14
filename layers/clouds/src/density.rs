@@ -319,7 +319,7 @@ pub fn density_at(
             // Keep both ramps inside the cap. Each removes half its width from the integral.
             let base = (0.16 * (1. - depth) - 0.55 * relief - 0.20 * b).clamp(0., (cap - 0.235).min(0.22));
             let rim = smoothstep(base, base + 0.15, hn) * (1. - smoothstep(cap - 0.085, cap, hn));
-            let gain = 0.7 / (cap - base - 0.1175).max(0.30);
+            let gain = PROFILE_INTEGRAL / (cap - base - 0.1175);
             strat += cold * (sigma_l * mask * rim * gain * (1.0 + 2.0 * b).max(0.05) - strat);
         }
         let mut cu = 0.0;
