@@ -85,3 +85,22 @@ fn stationary_low_deck_changes_shape_only_under_shear() {
     println!("Stationary deck under shear, {changed}/64 samples changed");
     assert!(changed > 16);
 }
+
+#[test]
+fn ice_sheet_preserves_path_through_layer_depth_and_lift() {
+    use stw_clouds::density::sheet_sigma;
+    for thickness in [80.0, 600.0, 2000.0, 9000.0] {
+        for e in [0.05, 0.25, 1.0] {
+            for lift in [-450.0, 0.0, 450.0] {
+                for fp in [20.0, 250.0, 490.0] {
+                    let step = thickness / 4096.0;
+                    let tau: f64 = (0..4096).map(|i| {
+                        let h = (f64::from(i) + 0.5) * step;
+                        sheet_sigma(e, lift, h, 0.0, thickness, fp, 1.0) * step
+                    }).sum();
+                    assert!((tau - 1.0).abs() < 1e-4, "{thickness} m, lift {lift}, fp {fp}: {tau}");
+                }
+            }
+        }
+    }
+}
