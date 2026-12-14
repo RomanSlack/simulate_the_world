@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-13
-**Affects:** apps/stw, grass, weather
+**Affects:** apps/stw, grass, shrubs, weather
 
 ## Context
 
@@ -10,7 +10,7 @@ Local slope misses a ridge blocking airflow above flat ground. Scaling the entir
 
 ## Decision
 
-Use a bounded S2 height window around the viewer. Estimate shelter from the largest positive upwind grade at several fetches. Interpolate the same speed fraction at grass clumps and loose material sources. Pass two camera-relative ECEF projection rows followed by 64 row-major samples to grass. Taper shelter before the window ends. Keep the shared velocity integral for airborne travel so shelter changes cannot jump existing particles.
+Use a bounded S2 height window around the viewer. Estimate shelter from the largest positive upwind grade at several fetches. Interpolate the same speed fraction at grass clumps, shrub rays, tree shedding sites and loose material sources. Pass two camera-relative ECEF projection rows followed by 64 row-major samples to grass and shrubs. Taper shelter before the window ends. Keep the shared velocity integral for airborne travel so shelter changes cannot jump existing particles.
 
 ## Alternatives considered
 

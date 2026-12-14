@@ -51,6 +51,7 @@ struct ShrubFrame
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
     uint4 off[MAX_OCT];
+    float4 shelter[18];
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<ShrubFrame> F;
@@ -62,6 +63,10 @@ struct ShrubFrame
 [[vk::binding(6, 0)]] Texture2D<float4> sky_vis;
 [[vk::binding(7, 0)]] StructuredBuffer<uint> cover_grid;
 [[vk::binding(8, 0)]] Texture2D<float4> geology_rock;
+
+#define WIND_GRID F.shelter
+#include "../../weather/shaders/shelter.slang"
+#undef WIND_GRID
 
 // As the stand (lighting-gi-0010): factor on the sky terms from light.sky_vis.
 float3 sky_factor(int2 px, float nu, float3 rho)
@@ -236,6 +241,7 @@ Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, floa
     // fixes the ground plane and keeps each crown on its original cell.
     float3 east = normalize(float3(-F.camera.y, F.camera.x, 0.) + float3(1e-8,0.,0.));
     float3 air = F.rock.z * east + F.rock.w * cross(normalize(F.camera.xyz), east);
+    air *= wind_fraction(x);
     float3 shear = (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
     float3 ray = d - shear * dn;
     float3 dt = ray - n * dn;

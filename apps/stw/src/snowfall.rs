@@ -299,10 +299,14 @@ impl Sources<'_> {
                 }
             }
         }
-        let shed = self.canopy * lift(speed * 1.18, wet);
-        if shed > 0. {
+        if self.canopy > 0. && lift(speed * 1.18, wet) > 0. {
             for &[x, y, z, r] in self.roots {
                 if r <= 0. {
+                    continue;
+                }
+                let flow = crate::wind::local_speed(self.shelter, glam::Vec3::new(x, y, z));
+                let shed = self.canopy * lift(speed * 1.18 * flow, wet);
+                if shed <= 0. {
                     continue;
                 }
                 let height = (60. * r).clamp(1.5, 18.);

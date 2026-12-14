@@ -142,22 +142,9 @@ float2 grid_wet(float di, float dj)
     return lerp(lerp(w00, w10, f.x), lerp(w01, w11, f.x), f.y);
 }
 
-float wind_sample(uint2 p)
-{
-    return fr.shelter[2u + 2u*p.y + p.x/4u][p.x & 3u];
-}
-
-float wind_fraction(float3 root)
-{
-    float2 d = float2(dot(fr.shelter[0].xyz,root),dot(fr.shelter[1].xyz,root));
-    float weight = saturate(2.5 - max(abs(d.x),abs(d.y)));
-    float2 p = clamp(d + float2(fr.shelter[0].w,fr.shelter[1].w),0.,6.9999);
-    uint2 a = uint2(p);
-    float2 f = frac(p);
-    float lo = lerp(wind_sample(a), wind_sample(a + uint2(1,0)), f.x);
-    float hi = lerp(wind_sample(a + uint2(0,1)), wind_sample(a + uint2(1,1)), f.x);
-    return lerp(1.,lerp(lo,hi,f.y),weight);
-}
+#define WIND_GRID fr.shelter
+#include "../../weather/shaders/shelter.slang"
+#undef WIND_GRID
 
 float grid_height(float di, float dj)
 {

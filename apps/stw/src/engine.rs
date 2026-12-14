@@ -1594,7 +1594,7 @@ impl Engine {
             (wind_time_s * f64::from(wind[0].hypot(wind[1])), delta, initial_up)
         };
         let wind_east = DVec3::Z.cross(wind_up).try_normalize().unwrap_or(DVec3::Y);
-        let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.snowfall.is_some()) {
+        let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.shrubs.is_some() || self.snowfall.is_some()) {
             self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0)
         } else {
             crate::wind::OPEN
@@ -1849,6 +1849,7 @@ impl Engine {
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
                     wind_response: crate::wind::response(wind, self.world_t, 0.38),
+                    shelter,
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
