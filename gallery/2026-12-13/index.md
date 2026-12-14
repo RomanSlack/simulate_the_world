@@ -716,3 +716,13 @@
 - [storm-236.jpg](storm-236.jpg) Live apps/stw still. Terrain shelter test. wind field [-13.0, -4.0] centre 0.5049 min 0.2800 max 0.9895. Values are speed fractions at the camera and on the local grid.
 - [storm-237.jpg](storm-237.jpg) Live apps/stw still. Western shelf, sheltered slope, shrub and grass shelter. Compare 236.
 - [storm-240.jpg](storm-240.jpg) Live apps/stw still. Dry field after reusing terrain wind samples. Same pose as 230.
+- [storm-245.jpg](storm-245.jpg) Live apps/stw still. Lake Blanche crown inspection at standing height, calm.
+- [storm-246.jpg](storm-246.jpg) Live apps/stw still. Lake Blanche crown inspection at standing height, east 12 south 5 m/s.
+- [storm-247.jpg](storm-247.jpg) Live apps/stw still. Lake Blanche crown inspection at standing height, west 12 north 5 m/s.
+- [storm-248.jpg](storm-248.jpg) Live apps/stw still. Lake Blanche at 3.4 m, east-southeast.
+- [storm-249.jpg](storm-249.jpg) Live apps/stw still. Same slope from 1.7 m eye height.
+- [storm-250.jpg](storm-250.jpg) Live apps/stw still. Shrubs disabled, grass retained. Diagnostic for 249.
+- [storm-251.jpg](storm-251.jpg) Live apps/stw still. Standing grass-off diagnostic matching 249.
+- [storm-252.jpg](storm-252.jpg) Live apps/stw still. Standing forest wind inspection.
+- [storm-253.jpg](storm-253.jpg) Live apps/stw still. Standing forest wind inspection.
+- [storm-254.jpg](storm-254.jpg) Live apps/stw still. Standing field with ecology community logging, matching 249.
