@@ -336,3 +336,7 @@ uses load, thaw and mean wind speed for unresolved crowns. Keep each
 crown brighter under fresh load and retain dark understory gaps. Test the stand separately
 from the measured Blanche tree tiles, where stand crowns are disabled.
 Trial 07, far stand only, frame 370. 9.65% of pixels brighten by more than five gray levels at full load. Removing explicit trees leaves the foreground bare. Use 05 far for the whole forest.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Explicit stand queries offset the projected crown centre for both view and sun rays. The lattice and handover still address the same base cells. Close meshes vary flexibility by seed. Measured canopy tiles and explicit distant crowns use the mean. Unresolved cover stays statistical. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).

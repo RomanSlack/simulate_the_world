@@ -71,7 +71,7 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 
 - ecology-0006 `class_t24` (herb stratum density) is not published yet; clump density per profile is a stand-in from the species table.
 - Self-shading inside a tuft is a height-fraction stand-in, not derived.
-- Wind is a constant stand-in direction and amplitude (no `wind` layer yet).
+- Wind uses the shared surface response in ADR 0074. The growth lean stays fixed.
 - Integrate cured and green grass albedo from USGS splib07 / ECOSTRESS files (current values are hand band-averages).
 - Shrubs (basin big sagebrush, rabbitbrush) and Gambel oak are missing: the owner's spot is part oak shrubland.
 
@@ -221,3 +221,7 @@ Leaf diffuse response now converges on the mean of the two sides edge-on. Broad 
 ### 2026-12-13, roots on slopes and in snow
 
 Nearby grass now samples the clump height grid at each blade foot through vertex binding 1. The correction fades from 8 to 12 m. The first snow crossing extends 3 cm deeper. Woody stems and fallen wood descend by pack depth with the grass. Terrain depth clips them instead of a second height discard that cut stems in midair. Compare [before](../../gallery/2026-12-13/roots-122.jpg) and [after](../../gallery/2026-12-13/roots-124.jpg). The grid still approximates finer relief. West walk L40S grass p99 moved from 1.198 to 1.202 ms.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Separate the static growth lean from the filtered wind and keep roots fixed. Signed wind displacement replaces incremental integration in the moving anchor basis. Compare [calm](../../gallery/2026-12-13/storm-207.jpg), [east](../../gallery/2026-12-13/storm-208.jpg) and [west](../../gallery/2026-12-13/storm-209.jpg). The initial response build measured 1.203, 1.207 and 1.211 ms grass p99 on L40S at 1080p in calm, dry (13,4) and rain trials. Full GPU p99 was 10.229, 10.339 and 12.575 ms, above the 10 ms target. These trials predate the signed displacement change. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).

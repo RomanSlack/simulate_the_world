@@ -7,3 +7,4 @@
 {"date": "2026-12-12", "run": "plants-02", "commit": "dad97a1f trial", "hypothesis": "Separate snow interception from ground", "scores": {"crop_mean": 110.43}, "verdict": "Revise. Dark thickets and wire stems"}
 {"date": "2026-12-12", "run": "plants-03", "commit": "dad97a1f", "hypothesis": "Open winter crown gaps and light snow caps separately", "scores": {"crop_mean": 121.39}, "verdict": "Keep for review. Appearance metric only"}
 {"date": "2026-12-12", "run": "blanche122", "commit": "e2a136f0", "hypothesis": "Combine plant response and broken ice", "scores": {"seconds": 22}, "verdict": "Review. Distant crowns respond but bright green patches persist."}
+{"date": "2026-12-13", "task": "weather-0006", "commit": "1fa62142", "hypothesis": "Ground-fixed shear for view and shadow rays", "scores": {"response_time_s": 0.38, "isolated_timing": null}, "verdict": "review"}

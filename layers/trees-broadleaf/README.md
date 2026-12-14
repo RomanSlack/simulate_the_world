@@ -284,3 +284,7 @@ Grove-26 and 27 restrict the blade lighting correction to exposed stone.
 Compared with 21 and 22 the meadow median returned from 149.5 to 133.6
 while shore p95 stayed near 156. The approach had 27 warm pixels and a
 1.0304 peak snap ratio. Pale grass still forms a band on approach.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Mesh trees, including near conifers, share one height-dependent bend for camera and shadow draws. Height and slope displacement vanish at the root. Measured canopy meshes use height in uv.x and mean flexibility so overlapping tiles agree. The 1.15 s response time is provisional. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).

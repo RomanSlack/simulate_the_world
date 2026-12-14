@@ -47,3 +47,6 @@
 {"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":76,"hypothesis":"late morning","result":"1622 m, obstructed","verdict":"keep for diagnostic"}
 {"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":77,"hypothesis":"higher northern shoulder","result":"1710 m, visible valley floor","verdict":"retain"}
 {"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":"78/79","hypothesis":"cross west, turn back","result":"one dropped capture, L40S 60.14 FPS wall p99 20.001 GPU p99 12.895","verdict":"review"}
+{"date": "2026-12-13", "task": "weather-0006", "commit": "47cf88b8", "hypothesis": "Resolve one mean in precipitation and explicit vegetation", "scores": {"old_rain_direction_error_deg": 153.435, "initial_captures": "202-206"}, "verdict": "correct first-frame epoch in follow-up"}
+{"date": "2026-12-13", "task": "weather-0006", "commit": "1fa62142", "hypothesis": "Lag response without feeding gusts into snow retention", "scores": {"equation_samples": 4096, "max_deviation_from_mean_deg": [9.434, 8.945, 6.897], "reversals": 0}, "verdict": "review"}
+{"date": "2026-12-13", "task": "weather-0006", "commit": "96f2ad34", "hypothesis": "Differentiate standalone cycle travel against prescribed wind", "scores": {"samples": 768, "max_error_m_s": 8.34e-07}, "verdict": "review"}
