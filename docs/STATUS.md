@@ -14,6 +14,8 @@ The current target is [Valley View](goals/valley-view.md). See the [spring repla
 
 ## Build and run
 
+For a fresh project briefing, run `$amnesia` in Codex with the personal skill installed, or `/amnesia` in Claude. Both follow the [same checklist](../.claude/commands/amnesia.md). In a fresh Codex installation, ask it to read and follow that file directly.
+
 With the L40S already running and bootstrapped, use a dedicated worktree. [tools/remote](../tools/remote) builds on the pod and syncs results back. The remote executable stays in the pod's per-worktree target directory.
 
 ```sh

@@ -91,3 +91,4 @@ Every attempt is in `experiments.jsonl`.
   - (a) The near-black specks with TAA off are lighting-gi's one-ray contact shadow (light.sun_vis 0 on 91% of them; documented as noisy per frame, for TAA to accumulate). They are not grass coverage and not NaN. --no-sun-vis cuts them from 2,793 to 582 px.
   - (b) STW_GRASS_AA=1's wide blades are the v12 count prefilter's 1.5 px floor (area-preserving thinning), not a doubled floor. Leaves narrower than 1.5 px draw at 1.5 px: 1.7x to 17x their species width at 5 to 20 m.
   - Next: WMIN_PX 0.75 trial with flicker.sh before v12 can be the default. Details in the task.
+- 2026-12-14, valley-view-0032. [Live spring comparison](../../docs/research/natural-valley.md#what-the-images-show) on v4n. Fixed-date native leaf trial raised the green pixel share from 21.3% to 40.6% in the lower 45% under May clouds. Similar tuft heights and smooth soil still stand out. Trial only, seed head seasonality unresolved. M2 unchanged.
