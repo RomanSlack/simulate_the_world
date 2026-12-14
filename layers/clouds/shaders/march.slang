@@ -215,11 +215,16 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
 // Lambertian face (x mu0 / pi), spread over the cloud's own view opacity so that a march through
 // the slab returns it. Coarse cloud samples are such slabs (independent columns): the octaves
 // keep only a few percent of this at backscatter (phase about 0.004 /sr at 150 deg for g 0.85).
+float slab_reflectance(float tc, float m, float e)
+{
+    return saturate((0.15 * tc + (0.6666667 - m) * (1.0 - e)) / (1.3333333 + 0.15 * tc));
+}
+
 float slab_source(float tc, float mu0, float face)
 {
     float m = max(mu0, 0.02);
     float e = exp(-tc / m);
-    float r = saturate((0.15 * tc + (0.6666667 - m) * (1.0 - e)) / (1.3333333 + 0.15 * tc));
+    float r = slab_reflectance(tc, m, e);
     float td = max(1.0 - r - e, 0.0);
     return lerp(td, r, face) * max(mu0, 0.0) / CL_PI / max(1.0 - exp(-tc), 0.1);
 }
@@ -316,6 +321,27 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         float ms_slab = dot(float3(1.0, 0.0, 0.0) * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau))
                       + diffuse;
         ms = lerp(ms, ms_slab, slab_w);
+    }
+    // A thin ice layer also returns diffuse light from the deck below.
+    // Its two-way transmission is (1-R)^2 in the single-return slab
+    // approximation. Remove the direct path the view march already carries.
+    if (face > 0.5 && lc.mu0 > 0.0 && c.L[1].tau > 0.0 &&
+        h >= c.L[1].z1 && h > c.L[2].z0 && h < c.L[2].z1)
+    {
+        ClLayer deck = c.L[1];
+        float cover = deck.cc;
+        if (c.front > 0.0)
+        {
+            float edge = cl_front(deck, deck, 1u, p, 0.5 * (deck.z0 + deck.z1), fp, cl_dcov(p));
+            cover *= lerp(1.0, edge, c.front);
+        }
+        float m = max(lc.mu0, 0.02);
+        float path = lerp(c.L[2].tau, slab_tc, slab_w);
+        float trans = 1.0 - slab_reflectance(path, m, exp(-path / m));
+        float direct = exp(-path);
+        float returned = saturate((trans * trans - direct) / max(1.0 - direct, 0.1));
+        float lower = slab_reflectance(deck.tau, m, exp(-deck.tau / m));
+        ms += smoothstep(0.5, 0.85, face) * cover * lower * returned * max(0.0, lc.mu0 / CL_PI - ms);
     }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
     // The directly exposed edge sees more of the sky hemisphere than
