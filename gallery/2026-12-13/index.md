@@ -690,3 +690,22 @@
 - [storm-200.jpg](storm-200.jpg) Live apps/stw still. Evening over the rain shelf.
 - [storm-201.jpg](storm-201.jpg) Live apps/stw still. Evening under the rain shelf.
 - [storm-202.jpg](storm-202.jpg) Live apps/stw still. Calm dry control. First wind wiring check, motion clock pending.
+- [storm-203.jpg](storm-203.jpg) Live apps/stw still. East 13 north 4 m/s over dry soil. First wind wiring check, motion clock pending.
+- [storm-204.jpg](storm-204.jpg) Live apps/stw still. East 13 north 4 m/s in rain. First wind wiring check, motion clock pending.
+- [storm-205.jpg](storm-205.jpg) Live apps/stw still. Reversed wind on dry soil. First wind wiring check, motion clock pending.
+- [storm-206.jpg](storm-206.jpg) Live apps/stw still. Reversed wind over snow. First wind wiring check, motion clock pending.
+- [storm-207.jpg](storm-207.jpg) Live apps/stw still. Calm field. Filtered plant response and gust travel.
+- [storm-208.jpg](storm-208.jpg) Live apps/stw still. East 10 south 2 m/s. Filtered plant response and gust travel.
+- [storm-209.jpg](storm-209.jpg) Live apps/stw still. West 10 north 2 m/s. Filtered plant response and gust travel.
+- [storm-210.jpg](storm-210.jpg) Live apps/stw still. West 10 north 2 m/s with rain. Filtered plant response and gust travel.
+- [storm-211.jpg](storm-211.jpg) Live apps/stw still. Exposed soil diagnostic, vegetation off, calm. Filtered plant response and gust travel.
+- [storm-212.jpg](storm-212.jpg) Live apps/stw still. Exposed soil diagnostic, vegetation off, east 13 north 4 m/s. Filtered plant response and gust travel.
+- [storm-213.jpg](storm-213.jpg) Live apps/stw still. Wind over the snowpack, east 13 north 4 m/s. Filtered plant response and gust travel.
+- [storm-217.jpg](storm-217.jpg) Live apps/stw still. Exposed soil with vegetation hidden. East 13 north 4 m/s and cross-slope correction.
+- [storm-218.jpg](storm-218.jpg) Live apps/stw still. Exposed soil with vegetation hidden. West 4 north 14 m/s.
+- [storm-219.jpg](storm-219.jpg) Live apps/stw still. Snowpack with a crosswind from the south.
+- [storm-220.jpg](storm-220.jpg) Live apps/stw still. Lake Blanche canopy calm.
+- [storm-221.jpg](storm-221.jpg) Live apps/stw still. Lake Blanche canopy east 12 south 5 m/s.
+- [storm-222.jpg](storm-222.jpg) Live apps/stw still. Dry wind walking preset, east 10 south 2 m/s with gusts. Before terrain sample reuse.
+- [storm-226.jpg](storm-226.jpg) Live apps/stw still. Dry wind preset after terrain sample reuse. Matched view for 222.
+- [storm-229.jpg](storm-229.jpg) Live apps/stw still. Repeat of 226 with identical wind, executable and camera, checking capture variation.

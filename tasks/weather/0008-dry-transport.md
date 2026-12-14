@@ -2,7 +2,7 @@
 id: weather-0008
 layer: weather
 title: Dry soil entrainment and tumbling litter
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

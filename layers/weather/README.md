@@ -250,3 +250,23 @@ Cloud history now consumes reset once per frame even with temporal AA disabled. 
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Set `STW_WIND=east,north` in m/s, positive toward east and north. Use `0,0` for calm. Otherwise the event or standalone precipitation supplies the surface wind. The rain walk previously moved drops toward (-2,1) while the fallback grass leaned dynamically toward (0.6,-0.8), a 153.43 degree disagreement. The new response kept both component signs in 4096 samples at 32 Hz. Maximum angular deviations from the mean were 9.43, 8.95 and 6.90 degrees for grass, shrubs and trees. These are equation checks. Cloud-layer winds and lake spectra remain separate. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-13, dry soil and litter (weather-0008, review)
+
+The terrain source windows also transport fines and short-lived fragments on exposed field soil. Windward slopes lift more material. Dry launches follow the grade across the wind as well as along it. A bounded periodic displacement accelerates flights during the same gust that bends the plants. Fragments tumble through a changing projected width. Nearby individual grains fade to the existing distant plumes. No active precipitation means the fullscreen precipitation veil is skipped.
+
+The dry source requires the field-soil recipe, no local snowpack and low surface moisture. Precipitation of 0.1 mm/h or more or wetness of 0.25 closes it. Lake masks and steep slopes reduce the available area. These are visual thresholds. Ground type and wetness use the current scene and local weather. There is no per-cell soil inventory, debris collision or persistent deposition yet. Under vegetation the effect is subtle.
+
+Compare [calm](../../gallery/2026-12-13/storm-207.jpg), [forward](../../gallery/2026-12-13/storm-208.jpg), [reverse](../../gallery/2026-12-13/storm-209.jpg) and [rain](../../gallery/2026-12-13/storm-210.jpg). The bare-slope diagnostic hides vegetation. Against [211](../../gallery/2026-12-13/storm-211.jpg), the number of pixels changing by more than five luma levels increased from 977 in [212](../../gallery/2026-12-13/storm-212.jpg) to 4860 in [217](../../gallery/2026-12-13/storm-217.jpg) at 1600 by 900. This measures visibility, not physical accuracy. [219](../../gallery/2026-12-13/storm-219.jpg) checks snow. [220](../../gallery/2026-12-13/storm-220.jpg) and [221](../../gallery/2026-12-13/storm-221.jpg) check Lake Blanche crowns.
+
+The rolling cache stores terrain height and normal for 484 addresses per player. A one-cell step on one axis across all four grids retains 440 of 484 samples. Source strength, water exclusion, wind, slope exposure and particle positions are evaluated afresh. After caching, 83 tests passed across stw-app, grass, shrubs, snow-ice, trees-broadleaf and trees-conifer-stand. One coverage print diagnostic was ignored.
+
+| West walk, L40S 1080p | Mean FPS | Median engine CPU ms | GPU p99 ms | weather.snowfall p99 ms |
+|---|---:|---:|---:|---:|
+| Calm 223 | 79.90 | 2.846 | 10.269 | 0.0002 |
+| Dry 13,4 before 224 | 68.68 | 4.029 | 10.482 | 0.0723 |
+| Dry 13,4 after 227 | 81.87 | 2.312 | 10.333 | 0.0708 |
+| Rain before 225 | 59.91 | 3.091 | 12.635 | 0.0625 |
+| Rain after 228 | 60.38 | 3.029 | 12.651 | 0.0627 |
+
+One 13 s walk each. GPU at P0 and 2520 MHz for the last 70 samples of each run. CPU recording also varied, so the entire FPS change cannot be attributed to the cache. Wet GPU p99 rose by 0.016 ms. No desktop Dive gate.
