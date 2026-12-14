@@ -459,3 +459,16 @@ ripple-descent went from 22,668 to 23,051 clasts, with all 37 app tests
 passing. Estimated support is not surveyed bathymetry. This study is
 still scoped to the local Blanche bank. The post-change capture was a
 visual run only. Some shore stretches are still straight.
+
+### 2026-12-13, neighbouring tarns (0020)
+
+The terrain retained the colour of the two neighbouring lakes when the old local product only drew water for body 3. See [295](../../gallery/2026-12-13/storm-295.jpg) and [306](../../gallery/2026-12-13/storm-306.jpg). Build a separate grouped raster for the live Blanche script with the existing June regional source.
+
+```sh
+root="${STW_DATA:-/data/stw}/derived/water-lakes"
+water-build --month 6 --tarn-source "$root/v1" --body 3,4,5 --out "$root/blanche-three-v1"
+```
+
+The 512 by 512 window moves by whole fetch cells from the first centroid. Each lake fills independently from its own measured level. Nearest water assigns the 12 m fringe. A shore touching the window edge rejects the build. The single-body invocation reproduced the four original raster files byte for byte. The grouped raster had 7,481, 2,665 and 2,636 wet cells with the correct body at each centroid. Only the nearest gets explicit waves. Bathymetry remains synthetic.
+
+L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 to 0.128 ms. Total GPU p99 was 15.094 and 15.081 ms. Mean FPS was 47.90 and 47.62. Clocks were at maximum for 100 and 97 of the last 100 samples. These diagnostic runs do not clear the desktop Dive gate.

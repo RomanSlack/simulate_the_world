@@ -3,6 +3,9 @@
 set -eu
 derived=${STW_DATA:-/data/stw}/derived
 export STW_WATER_LAKES="$derived/water-lakes/blanche-v1"
+if [[ -f "$derived/water-lakes/blanche-three-v1/m06/region.json" ]]; then
+  export STW_WATER_LAKES="$derived/water-lakes/blanche-three-v1"
+fi
 export STW_CANOPY_TILES="$derived/blanche-crowns-v1"
 export STW_SUNDIAL="$derived/sundial-v1.bin"
 export STW_NEEDLE_SCALE=1.3,0.66,1.13

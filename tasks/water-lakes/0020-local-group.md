@@ -2,7 +2,7 @@
 id: water-lakes-0020
 layer: water-lakes
 title: Preserve neighbouring lakes in a local terrain raster
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! water-build [--month M] [--out DIR] [--sub N]
+//! water-build --tarn-source REGION --body 3,4,5 --out DIR [--month M]
 //! ```
 //! Writes `DIR/m{MM}/` (default `$STW_DATA/derived/water-lakes/v1/m06`): `region.json`
 //! (box, body table, report), `body.u8`, `coverage.u8`, `shore.i16`, `fetch.u16`, and
@@ -246,13 +247,15 @@ fn main() -> Result<(), String> {
     let t0 = Instant::now();
     let terrain = Terrain::open_default()?;
     if let Some(src) = val("--tarn-source") {
-        let id: u8 = val("--body").ok_or("missing --body")?.parse().map_err(|_| "invalid body")?;
+        let ids = val("--body").ok_or("missing --body")?.split(',')
+            .map(|s| s.trim().parse::<u8>().map_err(|_| "invalid body"))
+            .collect::<Result<Vec<_>, _>>()?;
         let source = PathBuf::from(src).join(format!("m{month:02}"));
         if source.canonicalize().map_err(|e| e.to_string())? == out.canonicalize().map_err(|e| e.to_string())? {
             return Err("use a separate --out for the local raster".into());
         }
         let j = std::fs::read_to_string(source.join("region.json")).map_err(|e| e.to_string())?;
-        return local_tarn(&terrain, &out, &serde_json::from_str(&j).map_err(|e| e.to_string())?, id);
+        return local_tarn(&terrain, &out, &serde_json::from_str(&j).map_err(|e| e.to_string())?, &ids);
     }
     let level_json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("gsl_level_grid.json")).map_err(|e| format!("gsl_level_grid.json (run tools/level_grid.py first): {e}"))?).map_err(|e| e.to_string())?;
     let gsl_grid = LevelGrid::from_json(&level_json)?;
@@ -506,39 +509,72 @@ fn fetch_map(tex: &Grid, wet: &[bool]) -> (usize, usize, Vec<u16>) {
 
 // Standalone inspection region. Reuse the detected level and optics, then
 // flood only the connected basin so adjacent valleys cannot become lakes.
-fn local_tarn(t: &Terrain, out: &std::path::Path, src: &serde_json::Value, id: u8) -> Result<(), String> {
-    let find = |a: &serde_json::Value| a.as_array().and_then(|v| v.iter().find(|b| b["id"] == id)).cloned().ok_or("unknown tarn");
-    let tn = find(&src["report"]["tarns"])?;
-    let body = find(&src["bodies"])?;
+fn local_tarn(t: &Terrain, out: &std::path::Path, src: &serde_json::Value, ids: &[u8]) -> Result<(), String> {
+    let find = |a: &serde_json::Value, id| a.as_array().and_then(|v| v.iter().find(|b| b["id"] == id)).cloned().ok_or("unknown tarn");
+    let mut tarns = Vec::new();
+    let mut bodies = Vec::new();
+    let mut seeds = Vec::new();
+    for &id in ids {
+        let tn = find(&src["report"]["tarns"], id)?;
+        let body = find(&src["bodies"], id)?;
+        let lat = tn["lat"].as_f64().ok_or("no latitude")?;
+        let lon = tn["lon"].as_f64().ok_or("no longitude")?;
+        let level = body["level_m"].as_f64().ok_or("no level")?;
+        seeds.push((id, lat, lon, level));
+        tarns.push(tn);
+        bodies.push(body);
+    }
     let step = 2.0 / M_PER_DEG;
-    let lat = tn["lat"].as_f64().ok_or("no latitude")?;
-    let lon = tn["lon"].as_f64().ok_or("no longitude")?;
-    let level = body["level_m"].as_f64().ok_or("no level")?;
+    // Keep the first lake's sample and half-resolution fetch lattices.
+    let centre = |values: Vec<f64>| {
+        let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        values[0] + ((0.5 * (lo + hi) - values[0]) / (2.0 * step)).round() * (2.0 * step)
+    };
+    let lat = centre(seeds.iter().map(|s| s.1).collect());
+    let lon = centre(seeds.iter().map(|s| s.2).collect());
     let g = Grid { rows: 512, cols: 512, north: lat + 256.0 * step, west: lon - 256.0 * step, step };
     let h = sample(t, &g, LEVEL_TARN);
     let mut owner = vec![0; h.len()];
-    let ok = |x, y| (h[y * g.cols + x] as f64 - level + 0.05).abs() < 0.051;
-    let count = fill(&g, &ok, &[(256, 256)], &mut owner, id);
-    if count == 0 { return Err("tarn centroid outside flattened surface".into()); }
-    let wet: Vec<_> = owner.iter().map(|&v| v == id).collect();
-    let water = chamfer(&g, &wet);
+    let mut count = 0;
+    for (id, lat, lon, level) in seeds {
+        let seed = g.at(lat, lon).ok_or("tarns too far apart for local raster")?;
+        let ok = |x, y| (h[y * g.cols + x] as f64 - level + 0.05).abs() < 0.051;
+        let cells = fill(&g, &ok, &[seed], &mut owner, id);
+        if cells == 0 { return Err(format!("tarn {id} centroid outside unclaimed flattened surface")); }
+        eprintln!("local tarn {id}: {cells} water cells");
+        count += cells;
+    }
+    let wet: Vec<_> = owner.iter().map(|&v| v != 0).collect();
+    // Extend each body's level into its own shoreline fringe. A closer
+    // shoreline wins when the 12 m margins overlap.
+    let mut water = vec![f32::MAX; h.len()];
+    for &id in ids {
+        let mask: Vec<_> = owner.iter().zip(&wet).map(|(&b, &w)| w && b == id).collect();
+        for (i, d) in chamfer(&g, &mask).into_iter().enumerate() {
+            if d < water[i] {
+                water[i] = d;
+                if d <= 12.0 && !wet[i] { owner[i] = id; }
+            }
+        }
+    }
+    if water.iter().enumerate().any(|(i, &d)| d <= 12.0 && (i % g.cols == 0 || i % g.cols == g.cols - 1 || i < g.cols || i >= h.len() - g.cols)) {
+        return Err("shoreline clipped by local raster".into());
+    }
     let land = chamfer(&g, &wet.iter().map(|v| !v).collect::<Vec<_>>());
     let (fr, fc, fetch) = fetch_map(&g, &wet);
     let unit = 0.25;
     let shore: Vec<_> = water.iter().zip(&land).flat_map(|(a,b)| (((a - b) / unit).round() as i16).to_le_bytes()).collect();
-    for (b, d) in owner.iter_mut().zip(water) {
-        if d <= 12.0 { *b = id; }
-    }
     let header = serde_json::json!({
         "format": FORMAT, "month": src["month"], "north": g.north, "west": g.west, "step_deg": step,
         "rows": g.rows, "cols": g.cols, "fetch_rows": fr, "fetch_cols": fc, "shore_unit_m": unit,
-        "bodies": [body], "report": {"tarns": [tn], "water_cells": count},
+        "bodies": bodies, "report": {"tarns": tarns, "water_cells": count},
     });
     let wr = |name: &str, b: &[u8]| std::fs::write(out.join(name), b).map_err(|e| e.to_string());
     wr("body.u8", &owner)?;
     wr("coverage.u8", &wet.iter().map(|v| if *v {255} else {0}).collect::<Vec<_>>())?;
     wr("shore.i16", &shore)?;
     wr("fetch.u16", &fetch.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>())?;
-    eprintln!("local tarn {id}: {count} water cells, {} wet fetch samples", fetch.chunks_exact(FETCH_DIRS).filter(|v| v[0] > 0).count());
+    eprintln!("local region: {count} water cells, {} wet fetch samples", fetch.chunks_exact(FETCH_DIRS).filter(|v| v[0] > 0).count());
     wr("region.json", serde_json::to_string_pretty(&header).unwrap().as_bytes())
 }
