@@ -79,6 +79,14 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
         float chip = frac(r * 17.31 + b.x.w);
         local = mid * (1. + (.085 - .23 * chip) * min(1., length(end - local) / (.42 * extent)));
     }
+    if (wall)
+    {
+        // Erosion cuts the overhanging part of a rib back towards the
+        // bank, leaving its centre and its landward edge fixed.
+        float across = dot(b.water.xyz, local);
+        float intrusion = max(0., -across - max(0., b.water.w - .12));
+        local += .72 * intrusion * b.water.xyz;
+    }
     local *= 1.0 - smoothstep(0.4 * extent, extent, bf.offset.w);
     BlockOut o;
     o.pos = mul(bf.vp, float4(center + local, 1.0));
