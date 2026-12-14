@@ -43,12 +43,21 @@ fn sheet(u: f64, v: f64, footprint: f64) -> (f64, f64, f64) {
 
 #[test]
 fn ice_structure_follows_vertical_shear() {
+    let mut fine = [0.0; 3];
     for footprint in [60.0, 600.0] {
         let calm = sheet(0.0, 0.0, footprint);
         let east = sheet(8.0, 0.0, footprint);
         let north = sheet(0.0, 8.0, footprint);
         println!("{footprint} m optical depth, east and north differences: calm {calm:?}, east {east:?}, north {north:?}");
         assert!(east.1 < east.2 && north.2 < north.1);
+        let means = [calm.0, east.0, north.0];
+        if footprint == 60.0 {
+            fine = means;
+        } else {
+            for (near, far) in fine.into_iter().zip(means) {
+                assert!((near / far - 1.0).abs() < 0.08, "ice path {near} vs {far}");
+            }
+        }
     }
 }
 
