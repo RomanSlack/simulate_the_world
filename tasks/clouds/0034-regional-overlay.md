@@ -2,7 +2,7 @@
 id: clouds-0034
 layer: clouds
 title: Bound the Wasatch event within a calibrated global cloud field
-status: claimed
+status: review
 owner: Codex
 branch: clouds/0034-regional-overlay
 claimed_at: 2026-12-13T18:10:10-07:00
