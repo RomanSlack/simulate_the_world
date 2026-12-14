@@ -7,7 +7,7 @@
 struct Frame
 {
     float4x4 view_proj; // camera-relative ECEF -> clip (rotation + reversed-Z projection)
-    float4 enu_e;       // anchor ENU axes in ECEF
+    float4 enu_e;       // xyz anchor ENU axes in ECEF, e.w/n.w filtered wind (m/s)
     float4 enu_n;
     float4 enu_u;
     float4 sun;         // xyz: sun direction (ENU); w: radians per pixel
@@ -111,6 +111,15 @@ VOut tree_vs(VIn i)
         local.z -= .12 * overhang * smoothstep(.4, 1.8, local.z) * retention(float3(radial.xy, 0.0));
     }
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
+    // One bend field for wood, sprays and shadow casters. The squared
+    // height term pins both position and slope at each rooted base.
+    if (i.iarch != 0xffffffffu)
+    {
+        float2 air = float2(fr.enu_e.w, fr.enu_n.w);
+        float height = max(0., local.z * i.ipos.w);
+        float flex = .0012 + .0008 * (float(i.iseed & 255u) / 255.);
+        w.xy += air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
+    }
     float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
     if (i.iarch == 0xffffffffu) e = w; // canopy patches have camera-relative ECEF bases
     o.pos = mul(fr.view_proj, float4(e, 1.0));

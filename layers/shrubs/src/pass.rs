@@ -60,6 +60,8 @@ struct ShrubFrame {
 pub struct ShrubFrameInput {
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
+    /// Filtered wind response (east and north m/s, proposed ADR 0074).
+    pub wind_response: [f32; 2],
     pub snow_depth_m: f32,
     pub camera_ecef: DVec3,
     /// Camera-relative clip to position (the resolve's matrix).
@@ -179,6 +181,7 @@ impl Shrubs {
     pub fn set_frame(&mut self, gpu: &GpuContext, f: &ShrubFrameInput) {
         let mut u = ShrubFrame::zeroed();
         u.plant_snow = f.plant_snow;
+        u.rock[2..4].copy_from_slice(&f.wind_response);
         u.rock[1] = f.snow_depth_m;
         u.inv_view_proj = f.inv_view_proj.to_cols_array_2d();
         let c = f.camera_ecef;

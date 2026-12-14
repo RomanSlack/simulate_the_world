@@ -700,7 +700,7 @@ pub struct Engine {
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
     wind_override: Option<[f32; 2]>,
-    wind_epoch_s: f64,
+    wind_epoch_s: Option<f64>,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
@@ -1240,7 +1240,7 @@ impl Engine {
             clouds,
             snowfall,
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
-            wind_epoch_s: crate::clock::to_seconds(utc),
+            wind_epoch_s: None,
             cloud_columns,
             cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
@@ -1572,6 +1572,8 @@ impl Engine {
             }
         });
         plant_snow[1..3].copy_from_slice(&wind);
+        // The launcher selects its UTC after constructing the engine.
+        let wind_time_s = self.world_t - *self.wind_epoch_s.get_or_insert(self.world_t);
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
             self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
@@ -1718,6 +1720,7 @@ impl Engine {
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     plant_snow,
+                    wind_response: crate::wind::response(wind, self.world_t, 1.15),
                     snow_depth_m,
                 },
             );
@@ -1744,7 +1747,7 @@ impl Engine {
             if self.wind_override.is_some() || event.is_none() {
                 // Constant mean only. Keep the launch clock continuous when
                 // the shorter, periodic gust clock wraps.
-                weather.travel_m = Some(((self.world_t - self.wind_epoch_s) * f64::from(wind[0].hypot(wind[1]))) as f32);
+                weather.travel_m = Some((wind_time_s * f64::from(wind[0].hypot(wind[1]))) as f32);
             }
             if adjusting {
                 weather.rate_mm_h = forecast * weather.rate_mm_h + snow;
@@ -1818,6 +1821,7 @@ impl Engine {
                 gpu,
                 &stw_shrubs::ShrubFrameInput {
                     plant_snow, snow_depth_m,
+                    wind_response: crate::wind::response(wind, self.world_t, 0.38),
                     camera_ecef: cam.pos,
                     inv_view_proj: vp.inverse().as_mat4(),
                     px_angle: cam.fov_y / self.height as f64,
@@ -1845,7 +1849,10 @@ impl Engine {
             self.grass_time_s += dt_s;
             let tg = std::time::Instant::now();
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
-            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s, snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
+            g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
+                wind_response: crate::wind::response(wind, self.world_t, 0.12),
+                wind_time_s,
+                snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
         // After grass: the snow pass reads this frame's grass.emergent placement.

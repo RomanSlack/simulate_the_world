@@ -46,7 +46,7 @@ struct ShrubFrame
     float4 clump;           // x edge half width, y 1 / RMS of gnoise3, z thicket inside cover, w crown radius (cells) at z
     float4 topo;            // x concavity weight (per m), y aspect weight, z concavity spacing (m), w 1 = draw nothing (A/B)
     float4 limits;          // gap ratio min, max; canopy ratio min, max
-    float4 rock;            // x 1 reads geology.rock
+    float4 rock;            // x 1 reads geology.rock, y snow depth, zw filtered east/north wind (m/s)
     float4 plant_snow;
     float4 rock_ends[9];
     uint4 oct[MAX_OCT];
@@ -232,7 +232,13 @@ Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, floa
     h.tint = 1.0;
     // search centre: where the ray is at the crowns' centre height
     float dn = dot(d, n);
-    float3 dt = d - n * dn;
+    // Inverse shear of the camera or sun ray. The affine transform
+    // fixes the ground plane and keeps each crown on its original cell.
+    float3 east = normalize(float3(-F.camera.y, F.camera.x, 0.) + float3(1e-8,0.,0.));
+    float3 air = F.rock.z * east + F.rock.w * cross(normalize(F.camera.xyz), east);
+    float3 shear = (air - n * dot(n,air)) * (.012 / (1. + .06 * length(air)));
+    float3 ray = d - shear * dn;
+    float3 dt = ray - n * dn;
     float3 cs = x - dt * clamp(0.6 * bmax / max(abs(dn), 0.05), 0.0, search);
     int sh = int(F.crown.y);
     float cell = F.crown.x;
@@ -263,7 +269,7 @@ Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, floa
         float3 rel = x - (base + n * b);
         float rn = dot(rel, n);
         float3 rs = rel + n * (rn * (s - 1.0));
-        float3 ds = d + n * (dn * (s - 1.0));
+        float3 ds = ray + n * (dn * (s - 1.0));
         float aa = dot(ds, ds);
         float bq = dot(rs, ds);
         float cq = dot(rs, rs) - rk * rk;
@@ -276,7 +282,7 @@ Hit crowns_along(int3 P, float3 sub, float3 x, float3 d, float3 n, float r, floa
             float pn = dot(ps, n);
             h.hit = 1.0;
             h.t = t;
-            h.nrm = normalize(ps + n * (pn * (s - 1.0)));
+            h.nrm = normalize(ps + n * (pn * (s - 1.0) - dot(ps, shear)));
             h.tint = 0.85 + 0.3 * float(hs.y >> 8u) * (1.0 / 16777216.0);
         }
     }

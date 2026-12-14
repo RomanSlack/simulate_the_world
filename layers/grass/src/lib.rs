@@ -170,13 +170,17 @@ pub struct GrassFrame<'a> {
     /// Terrain's forward-shade weights: direct `sun_intensity x tint` and sky `Look::sky`.
     pub sun_w: [f32; 3],
     pub sky_w: [f32; 3],
-    /// Seconds (wind); any continuous clock.
+    /// Seconds for walker contact recovery.
     pub time_s: f64,
     /// Snow depth at the camera (m; 0 without snow). Blade parts below it are not drawn
     /// (ADR 0038; the field is 1 km, the grass domain 50 m).
     pub snow_depth_m: f32,
     /// Interception, wind east/north and thaw (ADR 0047).
     pub plant_snow: [f32; 4],
+    /// Filtered wind response (east and north m/s, proposed ADR 0074).
+    pub wind_response: [f32; 2],
+    /// Elapsed simulation seconds, independent of the walker's trail.
+    pub wind_time_s: f64,
     /// Grounded walker position in ECEF metres. None in flight.
     pub foot: Option<DVec3>,
     /// Relative ECEF to local snow UV, zero when inactive.
@@ -546,8 +550,8 @@ impl Grass {
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
         // Reduce the advected ECEF wave phases before casting to shader precision.
         let wind = basis * DVec3::new(f.plant_snow[1] as f64, f.plant_snow[2] as f64, 0.);
-        let elapsed = f.time_s - s.wind_time_s;
-        s.wind_time_s = f.time_s;
+        let elapsed = f.wind_time_s - s.wind_time_s;
+        s.wind_time_s = f.wind_time_s;
         s.wind_travel += wind * elapsed;
         let wave = (origin - s.wind_travel * 0.65) * DVec3::new(0.31, 0.47, 0.63);
         let phase = |r: f64| r.rem_euclid(std::f64::consts::TAU) as f32;
@@ -582,7 +586,7 @@ impl Grass {
             basis_e: col(basis.x_axis),
             basis_n: col(basis.y_axis),
             basis_u: col(basis.z_axis),
-            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, f.time_s as f32],
+            cam_local: [cam_local.x as f32, cam_local.y as f32, cam_local.z as f32, phase(f.wind_time_s * 8.)],
             window: [cam_cell_i as i32, cam_cell_j as i32, half, 6],
             sun: col(f.sun),
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 1.0],
@@ -593,13 +597,8 @@ impl Grass {
             eco: [ECO as i32, ECO_NEAR_SHIFT as i32, eco_origin(ECO_NEAR_SHIFT, a.i0), eco_origin(ECO_NEAR_SHIFT, a.j0)],
             eco_far: [ECO as i32, ECO_FAR_SHIFT as i32, eco_origin(ECO_FAR_SHIFT, a.i0), eco_origin(ECO_FAR_SHIFT, a.j0)],
             cell0: [a.face as u32, anchor_cell_i as u32, anchor_cell_j as u32, CLUMP_LAYER as u32],
-            // Wind: a steady afternoon up-valley breeze from the north-west (stand-in until a
-            // wind layer exists), gust amplitude 0.12 rad.
-            wind: [0.6, -0.8, 0.12, {
-                // Fixed lattice phase. Both harmonics (1 and 2.3) repeat after 20 pi.
-                let phase = (0.6 * a.i0 as f64 - 0.8 * a.j0 as f64) * (0.35 / 512.0);
-                phase.rem_euclid(20.0 * std::f64::consts::PI) as f32
-            }],
+            // Fixed growth lean and the current filtered pressure response.
+            wind: [0.6, -0.8, f.wind_response[0], f.wind_response[1]],
             debug: [if s.opts.debug_profiles { s.debug_mode.max(1.0) } else { 0.0 }, s.legacy_aa as u32 as f32, s.forest_floor as u32 as f32, stw_planet_shape::ecef_to_geodetic(origin).2 as f32],
             norm: [NORM as i32, NORM_SHIFT as i32, ((nci << NORM_SHIFT) - a.i0 as i64) as i32, ((ncj << NORM_SHIFT) - a.j0 as i64) as i32],
             l2f: {
