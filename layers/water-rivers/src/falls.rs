@@ -8,7 +8,7 @@ use crate::Rivers;
 
 const G: f64 = 9.80665;
 pub const RANGE_M: f64 = 180.0;
-pub const VERTICES: u32 = (12 * 16 + 128) * 6; // sheet cells + impact packets
+pub const VERTICES: u32 = (12 * 16 + 128 + 192) * 6; // sheet cells + impact packets + airborne fragments
 
 pub type Instance = [[f32; 4]; 4];
 

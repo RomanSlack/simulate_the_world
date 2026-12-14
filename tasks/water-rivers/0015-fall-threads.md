@@ -2,7 +2,7 @@
 id: water-rivers-0015
 layer: water-rivers
 title: Spread airborne strands and couple spray to their landing
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

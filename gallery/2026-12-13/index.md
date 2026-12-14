@@ -835,3 +835,24 @@
 - [falls-328-shot-00600.jpg](falls-328-shot-00600.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
 - [falls-328-shot-00700.jpg](falls-328-shot-00700.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
 - [falls-328-shot-00800.jpg](falls-328-shot-00800.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-329-shot-00000.jpg](falls-329-shot-00000.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00100.jpg](falls-329-shot-00100.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00200.jpg](falls-329-shot-00200.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00300.jpg](falls-329-shot-00300.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00400.jpg](falls-329-shot-00400.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00500.jpg](falls-329-shot-00500.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00600.jpg](falls-329-shot-00600.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00700.jpg](falls-329-shot-00700.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00800.jpg](falls-329-shot-00800.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-332-shot-00000.jpg](falls-332-shot-00000.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00100.jpg](falls-332-shot-00100.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00200.jpg](falls-332-shot-00200.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00300.jpg](falls-332-shot-00300.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00400.jpg](falls-332-shot-00400.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00500.jpg](falls-332-shot-00500.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00600.jpg](falls-332-shot-00600.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00700.jpg](falls-332-shot-00700.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00800.jpg](falls-332-shot-00800.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-335-shot-00300.jpg](falls-335-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
+- [falls-335-shot-00500.jpg](falls-335-shot-00500.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
+- [falls-335-shot-00800.jpg](falls-335-shot-00800.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.

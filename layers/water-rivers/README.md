@@ -252,3 +252,5 @@ and bed transmission. The initial overly broad trial raised the foreground
 bright fraction from 7.9% to 16.4%. Stronger wake selection reduced it to
 8.2%. [Reference review and limitations](../../docs/research/water-sky-0018.md).
 Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
+
+2026-12-13, water-rivers-0015. Shared launch offsets for travelling sheet and rebounding spray, plus secondary airborne fragments. At pose 300 of the steep reach, x 530..759 and 55 rows from y 620, the 5th to 95th percentile x span of bright neutral pixels increased from 109 to 167 px. Blue above 155 and RGB range below 20. This includes rock, not a measurement of discharge. L40S cloudy 1080p 333/334 had variable clocks, 69.66/70.12 FPS, GPU p99 11.67/11.44 ms and worst frame 83/89 ms. Ten unit tests passed. The reference gate remains open.

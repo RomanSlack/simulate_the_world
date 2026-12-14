@@ -21,6 +21,22 @@ struct FallOut
     nointerpolation float spray : SPRAY;
 };
 
+// A parcel keeps its launch velocity until impact. Displace along
+// the landing slope and across it so the toe stays on the same plane.
+// Reconstruct the same parcel at spray birth, including the clock wrap.
+float3 fall_offset(FallVertex v, float3 side, float across, float release, out float rib)
+{
+    uint key = uint(v.flow.w);
+    float y = across * v.lip.w;
+    rib = gnoise(float2(0.43, y / 0.37), key).x;
+    float pulse = gnoise(float2(-release * 2., across * 3.), key + 59u, 4095).x;
+    float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
+    float run = min(0.16 * length(path), 0.85 * v.flow.x);
+    float spread = min(0.36 * v.lip.w, 0.46 * v.flow.x);
+    return normalize(path) * (run * (rib + 0.55 * pulse))
+        + side * (spread * (across + 0.8 * pulse));
+}
+
 [shader("vertex")]
 FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
 {
@@ -36,6 +52,41 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     o.spray = 0.0;
     float T = v.flow.x;
     float3 side = cross(v.up.xyz, v.dir.xyz);
+    if (cell >= 12u * 16u + 128u)
+    {
+        // Sparse fragments leave individual streamlines with a small
+        // lateral impulse. Integer cycles keep positions periodic at 2048 s.
+        uint key = uint(v.flow.w);
+        uint seed = hash3(int2(cell, 1), key);
+        float cycles = max(1., round(2048. / T));
+        float phase = pf.misc.y * (cycles / 2048.) + float(seed & 65535u) / 65536.;
+        float f = frac(phase);
+        float across = (float(seed >> 16) / 32768. - 1.) * .92;
+        float rib;
+        float3 offset = fall_offset(v, side, across, pf.misc.y - f * T, rib);
+        float2 r = float2(hash3(int2(cell, 2), key) & 65535u,
+                          hash3(int2(cell, 3), key) & 65535u) / 32768. - 1.;
+        float3 scatter = side * r.x + v.dir.xyz * (.5 + .65 * r.y);
+        float3 travel = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w + offset
+            + side * (.14 * across * v.lip.w) + scatter * min(.7 * T, .6 * v.lip.w);
+        float3 center = v.lip.xyz + side * (.91 * across * v.lip.w) + f * travel
+            + v.up.xyz * (.5 * G * T * T * f * (1. - f));
+        float3 view = normalize(-center);
+        float3 velocity = travel / T + v.up.xyz * (G * T * (.5 - f));
+        float3 transverse = cross(view, velocity);
+        float projected = length(transverse);
+        float3 axis = transverse / max(projected, .001);
+        float2 st = float2(corner) * 2. - 1.;
+        float radius = (.009 + .034 * r.y * r.y) * min(1., v.lip.w);
+        o.rel = center + st.x * axis * radius
+            + st.y * cross(axis, view) * (radius + min(.045, .0025 * projected));
+        o.pos = mul(pf.view_proj, float4(o.rel, 1.));
+        o.sheet = st;
+        o.spray = .00001 + smoothstep(.08, .44, f) * (1. - smoothstep(.88, 1., f))
+            * (1. - smoothstep(25., 65., length(center))) * saturate(.84 + rib);
+        o.flow.w = float(seed & 65535u);
+        return o;
+    }
     if (cell >= 12u * 16u)
     {
         // At re-entry the slope-normal component of velocity is
@@ -56,12 +107,13 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float3 launch = kick * (v.dir.xyz * (0.22 + 0.54 * j.y) + v.up.xyz + side * r.y);
         // Fan out the impacts along the slope. Breakup at the brink
         // produces clusters of jets, rather than a straight spray line.
-        float rib = gnoise(float2(0.43, r.x * v.lip.w / 0.37), key).x;
-        float shift = (0.98 * rib + 0.41 * (j.y - 0.5)) * min(1.0, v.up.w / 2.0);
-        float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
-        float3 origin = v.lip.xyz + path + normalize(path) * shift
-            + side * (r.x * v.lip.w * 0.87) + v.up.xyz * 0.045;
         float dt = age * 0.5;
+        float rib;
+        float across = 0.85 * r.x;
+        float3 offset = fall_offset(v, side, across, pf.misc.y - dt - T, rib);
+        float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
+        float3 origin = v.lip.xyz + path + offset + side * (across * v.lip.w * 1.05)
+            + v.up.xyz * 0.045;
         float3 center = origin + dt * (launch - v.up.xyz * (0.5 * G * dt));
         float3 view = normalize(-center);
         float3 axis = normalize(cross(view, abs(dot(view, v.up.xyz)) < 0.99 ? v.up.xyz : side));
@@ -80,11 +132,12 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     float across = uv.x * 2.0 - 1.0;
     float f = uv.y;
     float down = f * v.up.w - 0.5 * G * T * T * f * (1.0 - f);
-    float rib = gnoise(float2(0.5, across * 4.0), uint(v.flow.w)).x;
+    float rib;
+    float3 offset = fall_offset(v, side, across, pf.misc.y - f * T, rib);
     float fold = (4.0 * f * (1.0 - f)) * min(0.36, 0.15 * v.dir.w) * rib;
     float3 rel = v.lip.xyz + v.dir.xyz * (f * v.dir.w + fold) - v.up.xyz * down
         + side * (v.lip.w * across * (0.91 + 0.14 * f) + 0.34 * fold);
-    o.rel = rel;
+    o.rel = rel + f * offset;
     o.pos = mul(pf.view_proj, float4(rel, 1.0));
     o.sheet = float2(f, across);
     return o;
@@ -132,8 +185,10 @@ float4 fs_fall(FallOut i) : SV_Target0
     float3 beads = fine * gnoise(float2(t * 64.0, (y + 0.035 * thread.x) / 0.026), key + 37u, 131071);
     float material = 0.47 + 1.30 * lip.x + 0.60 * burst.x + 0.75 * thread.x + 0.74 * beads.x;
     float edge = 1.0 - smoothstep(0.52, 1.0, abs(i.sheet.y) + 0.22 * burst.x);
-    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16, f) * (1.0 - smoothstep(0.76, 1.0, f + 0.10 * lip.x));
-    alpha *= smoothstep(-0.02, 0.7, material + 0.16 * impact);
+    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16, f) * (1.0 - smoothstep(0.87, 1.0, f + 0.035 * lip.x));
+    float breakup = dispersed * smoothstep(0.12, 0.85, f);
+    alpha *= smoothstep(-0.02, 0.7, material + 0.16 * impact
+        + breakup * (0.54 * burst.x + 0.46 * thread.x - 0.13));
     if (pf.misc.z == 3.0)
         return float4(float3(0.9, 0.08, 0.35) * 1e3 * pf.cam.w * alpha, alpha);
     float3 base = (up * vx + i.dir.xyz * vz) / speed;
