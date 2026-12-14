@@ -32,7 +32,7 @@ struct Frame
     float4 basis_e;       // anchor ENU basis columns in ECEF (w unused)
     float4 basis_n;
     float4 basis_u;
-    float4 cam_local;     // camera in the anchor basis (m); w: time (s)
+    float4 cam_local;     // camera in the anchor basis (m); w: flutter phase (rad)
     int4 window;          // (camera cell i - anchor cell i, same j, half window in cells, cell units log2)
     float4 sun;           // xyz: unit sun (ECEF); w: 1 if blades get the sun
     float4 sun_w;         // rgb: terrain's direct weight S (sun_intensity x tint)
@@ -43,7 +43,7 @@ struct Frame
     int4 eco;             // near ecology window: (texels, finest units per texel log2, first dI, first dJ)
     int4 eco_far;         // far ecology window: same layout
     uint4 cell0;          // (face, anchor cell i at level 26, anchor cell j, layer id of the class)
-    float4 wind;          // xy: wind direction (east, north); z: gust amplitude rad; w: gust phase at grid origin
+    float4 wind;          // xy: growth lean, zw: filtered east/north wind in m/s
     float4 debug; // xy: debug and legacy AA, z: forest floor study, w: anchor altitude
     int4 norm;            // terrain-normal window: (texels, shift, first dI, first dJ)
     float4 l2f;           // anchor-local (east, north) metres -> finest units: row-major 2x2
@@ -843,9 +843,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (!forest) w *= partial * min(1.,hs);
     // wind: planet-fixed travelling gusts (continuous in time), bending in the wind direction
     // Keep the growing lean fixed. Only the exposed span follows the storm.
-    float speed = length(storm);
-    float3 flow = (ea * storm.x + no * storm.y) / max(speed, .01);
-    float3 wdir = lerp(wdir0, flow, smoothstep(.0, 2., speed));
+    float speed = length(fr.wind.zw);
+    float3 wdir = (ea * fr.wind.z + no * fr.wind.w) / max(speed, .01);
     float3 localRoot = to_local(c.pos.xyz - fr.anchor_rel.xyz);
     float2 wp = localRoot.xy; // anchor-local position (planet-fixed)
     float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));
@@ -859,12 +858,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         dz = (grid_height(foot.x, foot.y) - localRoot.z) * (1. - smoothstep(8.,12.,length(c.pos.xyz)));
         base += up * dz;
     }
-    float phase = fr.wind.w + dot(units, fr.wind.xy) * (0.35 / 512.0) - fr.cam_local.w * 1.9;
-    float gust = fr.wind.z * (0.6 + 0.4 * sin(phase) + 0.25 * sin(phase * 2.3 + 1.7 + r1 * 6.0) + 0.15 * sin(fr.cam_local.w * 5.0 + r3 * 40.0));
-    // A common pressure pulse across the tuft plus individual tip flutter.
+    // The gust is already filtered. Add travelling tuft-scale variation
+    // and blade flutter, both vanishing at calm.
     float3 wave = fr.snow.yzw + (c.pos.xyz - fr.anchor_rel.xyz) * float3(.31,.47,.63);
-    float pulse = .65 + dot(sin(wave), float3(.21,.18,.12)) + .08*sin(fr.cam_local.w*8. + r3*40.);
-    gust = lerp(gust, (.12 + .42*scour)*pulse, smoothstep(.0, 3., speed));
+    float pressure = speed / (7. + speed) * (.69 + dot(sin(wave), float3(.15,.12,.09)));
+    float gust = pressure * (1. + .11*sin(fr.cam_local.w + r3*40.));
     float bend = gust * (culm ? 1.3 : 0.8);
     bend *= 1.0 - .7 * held;
     if (forest) bend *= twig ? .0 : .43;
@@ -899,6 +897,15 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 drift = wdir * bend * len;
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
+    if (shrub)
+    {
+        // Attached leaves and twigs share one shear, independent of blade
+        // seed. Wind cannot move the base or the part buried under snow.
+        float exposed = dot(pc - c.pos.xyz, up) - fr.snow.x;
+        float3 sway = wdir * (.37 * pressure);
+        pc += sway * max(0., exposed);
+        if (exposed > 0.) tg = normalize(tg + sway * dot(tg, up));
+    }
     float sink = fr.snow.x;
     // Test the exposed stem, including blades leaning into the walker.
     // Use one transform for a woody plant so its leaves stay on the twig.

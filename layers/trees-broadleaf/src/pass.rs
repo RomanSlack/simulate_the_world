@@ -109,6 +109,8 @@ pub struct TreeFrameInput {
     pub leaf_off: bool,
     /// Intercepted load, east and north wind (m/s), thaw fraction.
     pub plant_snow: [f32; 4],
+    /// Filtered wind response (east and north m/s, proposed ADR 0074).
+    pub wind_response: [f32; 2],
     /// Ground snow depth for indirect illumination, independent of branch load.
     pub snow_depth_m: f32,
 }
@@ -783,13 +785,13 @@ impl TreesBroadleaf {
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
-        let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+        let v4 = |v: DVec3, w| [v.x as f32, v.y as f32, v.z as f32, w];
         let sun = p.enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(p.enu.x_axis),
-            enu_n: v4(p.enu.y_axis),
-            enu_u: v4(p.enu.z_axis),
+            enu_e: v4(p.enu.x_axis, f.wind_response[0]),
+            enu_n: v4(p.enu.y_axis, f.wind_response[1]),
+            enu_u: v4(p.enu.z_axis, 0.),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
             sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
