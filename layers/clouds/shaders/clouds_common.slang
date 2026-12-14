@@ -337,9 +337,11 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         float relief = (coarse + 0.55 * (billow - coarse)) / max(L.z1 - L.z0, 1200.0);
         float depth = cl_smoothstep(0.08, 1.18, ex);
         float cap = clamp(0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief, 0.38, 1.0);
-        float lift = clamp(-0.6 * b, -0.19, 0.19);
-        float rim = cl_smoothstep(0.0, 0.3 + lift, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
-        float gain = 0.7 / max(0.38, cap - 0.1925 - 0.5 * lift);
+        // Thick cores condense lower. Filtered 3D billows leave ragged shreds
+        // below the main deck. Bound the base so the two ramps cannot overlap.
+        float base = clamp(0.16 * (1.0 - depth) - 0.55 * relief - 0.20 * b, 0.0, min(0.22, cap - 0.235));
+        float rim = cl_smoothstep(base, base + 0.15, hn) * (1.0 - cl_smoothstep(cap - 0.085, cap, hn));
+        float gain = 0.7 / max(0.30, cap - base - 0.1175);
         strat = lerp(strat, L.sigma_l * mask * rim * gain * max(0.05, 1.0 + 2.0 * b), cold);
     }
     float cu = 0.0;
