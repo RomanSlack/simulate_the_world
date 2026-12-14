@@ -2,7 +2,7 @@
 id: water-rivers-0026
 layer: water-rivers
 title: Terrain shadow continuity for airborne jets
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

@@ -1312,3 +1312,41 @@
 - [falls-457-390x844-shot-00000.jpg](falls-457-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
 - [falls-457-430x932-shot-00000.jpg](falls-457-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
 - [falls-457-768x1024-shot-00000.jpg](falls-457-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-458-shot-00100.jpg](falls-458-shot-00100.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-458-shot-00300.jpg](falls-458-shot-00300.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-458-shot-00400.jpg](falls-458-shot-00400.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-458-shot-00500.jpg](falls-458-shot-00500.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-459-shot-00100.jpg](falls-459-shot-00100.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-459-shot-00300.jpg](falls-459-shot-00300.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-459-shot-00400.jpg](falls-459-shot-00400.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-459-shot-00500.jpg](falls-459-shot-00500.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-463-shot-00100.jpg](falls-463-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-463-shot-00300.jpg](falls-463-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-463-shot-00400.jpg](falls-463-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-463-shot-00500.jpg](falls-463-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-464-shot-00100.jpg](falls-464-shot-00100.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-464-shot-00300.jpg](falls-464-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-464-shot-00400.jpg](falls-464-shot-00400.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-464-shot-00500.jpg](falls-464-shot-00500.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-465-shot-00100.jpg](falls-465-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-465-shot-00300.jpg](falls-465-shot-00300.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-465-shot-00400.jpg](falls-465-shot-00400.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-465-shot-00500.jpg](falls-465-shot-00500.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-466-shot-00100.jpg](falls-466-shot-00100.jpg) Live apps/stw daylight, waterfall study. Direct sunlight diagnostic at 768 px. Evening high flow.
+- [falls-466-shot-00400.jpg](falls-466-shot-00400.jpg) Live apps/stw daylight, waterfall study. Direct sunlight diagnostic at 768 px. Evening high flow.
+- [falls-467-shot-00100.jpg](falls-467-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening sunlight diagnostic, 260 warm frames to test shadow residency.
+- [falls-467-shot-00400.jpg](falls-467-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening sunlight diagnostic, 260 warm frames to test shadow residency.
+- [falls-468-shot-00100.jpg](falls-468-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-468-shot-00300.jpg](falls-468-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-468-shot-00400.jpg](falls-468-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-468-shot-00500.jpg](falls-468-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-469-shot-00100.jpg](falls-469-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-469-shot-00300.jpg](falls-469-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-469-shot-00400.jpg](falls-469-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-469-shot-00500.jpg](falls-469-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-462-1280x720-shot-00100.jpg](falls-462-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-1024x768-shot-00100.jpg](falls-462-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-360x640-shot-00100.jpg](falls-462-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-390x844-shot-00100.jpg](falls-462-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-430x932-shot-00100.jpg](falls-462-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-768x1024-shot-00100.jpg](falls-462-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.

@@ -358,7 +358,9 @@ float4 fs_fall(FallOut i) : SV_Target0
     // The opaque visibility sample belongs to the cliff behind us.
     // Only use that shadow while the water is close to its receiver.
     float gap = length(i.rel) * (i.pos.z / max(depth, 1e-9) - 1.);
-    float contact = 1. - smoothstep(.08, .65, gap);
+    // Rough receivers can sit metres below a cliff-scale jet.
+    float reach = clamp(1.5 * i.up.w, .65, 12.);
+    float contact = 1. - smoothstep(.2 * reach, reach, gap);
     // A sun behind the brink cannot light the underside of the
     // trajectory. Smooth the grazing transition over the fan.
     float3 face = normalize(i.dir.xyz * i.up.w + up * i.dir.w);

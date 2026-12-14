@@ -274,3 +274,5 @@ Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
 2026-12-13, water-rivers-0024. Reuse the depth projection of the splash film to darken the cliff beneath resolved drops. Gravity streaks fade by screen footprint. At 14.59 EV a side patch dropped from 94.0 to 64.2 mean RGB. A dry control stayed 113.1. The film estimates present wetness only.
 
 2026-12-13, water-rivers-0025. Scale launch by lateral discharge, then stretch detached packets on the velocity axis and allow scatter to both sides. Same vertex count. Mean horizontal intensity difference in the fixed side profile rose from 2.50 to 3.23 per pixel. Evening views reveal an unresolved mismatch between the sunlit jet and the shaded channel.
+
+2026-12-13, water-rivers-0026. Extend the weight of light.sun_vis behind a jet over 1.5 times its drop, capped at 12 m. This is a terrain-proximity approximation. At long gaps the projected background cannot reliably predict the jet's illumination. Compare 468 to 469 after shadow warmup. The fixed-exposure vertical brightness jump at two angles fell from 51.5 and 38.9 to 6.9 and 5.4.
