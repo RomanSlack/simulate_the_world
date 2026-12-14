@@ -378,12 +378,33 @@ float to_linear(float c)
     return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
 }
 
+float3 display_linear(uint2 p)
+{
+    float3 c = display.Load(int3(int2(p), 0)).rgb;
+    return float3(to_linear(c.r), to_linear(c.g), to_linear(c.b));
+}
+
+float to_srgb(float c)
+{
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
 [shader("fragment")]
 float4 present_fs(VsOut i) : SV_Target0
 {
     uint2 p = uint2(i.pos.xy);
     uint2 src = min(uint2(float2(p) * float2(pp.dims.xy) / float2(pp.dims.zw)), pp.dims.xy - 1u);
-    float3 c = display.Load(int3(int2(src), 0)).rgb;
+    float3 c;
+    if (all(pp.dims.xy == 2u * pp.dims.zw))
+    {
+        // Resolve the entire 2x2 footprint in linear light before drawing the HUD.
+        uint2 q = 2u * p;
+        float3 mean = 0.25 * (display_linear(q) + display_linear(q + uint2(1, 0))
+                            + display_linear(q + uint2(0, 1)) + display_linear(q + uint2(1, 1)));
+        c = float3(to_srgb(mean.r), to_srgb(mean.g), to_srgb(mean.b));
+    }
+    else
+        c = display.Load(int3(int2(src), 0)).rgb;
     uint scale = pp.text.z;
     if (scale > 0u)
     {
