@@ -595,3 +595,7 @@ Choose **Launch settings > Start > West overlook** for the uphill start. To repl
 ```sh
 STW_FRONT_VIEW=west STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/front/play --observer auto --headless --size 1920x1080 --pace 30 --input-script layers/weather/front/rain-west.txt
 ```
+
+### Understory overlap regression
+
+When changing plant shading, check the left slope at West overlook with both grass and shrubs, then remove each individually. The projected shrub layer includes ground between crowns. The material resolve now fades that estimate where local grass covers the ground, then restores it over 15 to 36 m. Partially covered blades retain their share in front of projected shrubs and conifer stands. Use the same shrub cover for wet soil, litter and runoff. See the [comparison and replay](../../docs/research/valley-rain-camera.md#overlap-between-explicit-plants-and-the-thicket-pass).

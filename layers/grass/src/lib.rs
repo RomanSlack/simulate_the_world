@@ -1028,7 +1028,7 @@ impl Pass for DrawPass {
             let bgs = self
                 .pipelines
                 .iter()
-                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 4, 7, 9, 14]) }))
+                .map(|p| ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(PASS_DRAW), layout: &p.get_bind_group_layout(0), entries: &entries(&s, ctx, &v, &[0, 1, 4, 7, 9, 14]) }))
                 .collect();
             self.bind = Some((ctx.generation, bgs));
         }

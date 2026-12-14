@@ -802,15 +802,21 @@ float4 resolve_fs(VsOut i) : SV_Target0
     }
     float3 snow_out = snow_c * f_snow; // added to the ground and rock parts alike (both were scaled by 1 - sa)
     float3 outc = c * f + snow_out + spec;
+    float shrubCover = 0.;
     if (rp.trees.w > 0.5)
     {
         // shrubs-0002: shrubs and the ground between them over the rest, before the stand
         // In snow the shrub pass supplies exposed crowns only.
         float4 sb = shrubs_surface.Load(int3(px, 0));
-        if (sb.a > 0.0 && !on_rock1)
+        // The thicket estimate includes the soil between crowns. Transfer
+        // it to the local ground only where the grass layer has coverage.
+        // Match the explicit woody sprays disappearing over 15 to 36 m.
+        float local = smoothstep(.0, .25, gb.a) * (1. - smoothstep(15., 36., length(p)));
+        shrubCover = on_rock1 ? 0. : saturate(sb.a) * (1. - local);
+        if (shrubCover > 0.)
         {
             float3 shrub = sb.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k + snow_out;
-            outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), sb.a);
+            outc = lerp(outc, lerp(shrub, sb.rgb, smoothstep(0.0, .03, rp.snow.y)), shrubCover * (1. - saturate(gb.r)));
         }
     }
     if (rp.trees.z > 0.5)
@@ -821,7 +827,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (st.a > 0.0 && !on_rock1)
             // ADR 0025: the stand reads geology.rock itself, so st.a is its share of the non-rock
             // part; the rock part (below) is e of the pixel however dense the stand.
-            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a);
+            outc = lerp(outc, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, st.a * (1. - saturate(gb.r)));
     }
     if (rock_m > 0.0 || on_rock1) // geology-0001: the rock part of the pixel
     {
@@ -854,7 +860,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // filling the pixel (the stand solved them for the whole pixel's albedo):
             // lerp(T_rock, S, a). No rest part: on class 1 the rest is that canopy.
             float4 st = stand_surface.Load(int3(px, 0));
-            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a));
+            outc = lerp(c_rock * f_rock + snow_out + rock_spec, st.rgb * (mat_on ? mat_ratio : float3(1.0, 1.0, 1.0)) * stand_k, saturate(-1.0 - st.a) * (1. - saturate(gb.r)));
         }
         else
             outc = rock_m * (c_rock * f_rock + snow_out + rock_spec) + (1.0 - rock_m) * outc;
@@ -874,7 +880,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (dot(ns,p) > 0.0) ns = -ns;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
-        if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - shrubCover;
         float3 floor_lit = forest_floor(px, p, ns, footprint, litter * exposed, root_access, sunlight, rock_m, outc, bare, snow_out);
         outc = floor_lit;
     }
@@ -887,7 +893,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float wet = rp.shower.x * bare * root_access;
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
-        if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - shrubCover;
         float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
         float basin = 0.0;
@@ -951,7 +957,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (rock_nm.w > .5) ns = normalize(lerp(ns,rock_nm.xyz,saturate(rock_m)));
         float exposed = bare * (1.0 - saturate(gb.r));
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
-        if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
+        exposed *= 1.0 - shrubCover;
         // terrain_micro reports the ray offset in metres, negative for
         // protruding grains. Project onto the bed normal for film depth.
         float relief = mm.w >= 0.0 ? -micro_surface.Load(int3(px,0)).w * saturate(dot(ns, normalize(-p))) : 0.0;

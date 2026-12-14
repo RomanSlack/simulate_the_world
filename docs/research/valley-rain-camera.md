@@ -67,3 +67,20 @@ The initial AA comparison was confounded. Disabling AA held the cloud reset flag
 At 2.80 seconds a 172 by 180 crop starting at (1300,680) contains the dark broad leaves. The fraction below 12 went from 18.682% in 80 to 4.964% in 94 and 0.497% in 97. Crops include nearby grass and are not segmented leaf masks. In the static wind crop, mean 20 by 20 block RGB divided by the sum of the three channels changed by .001771 per frame in 80 and .001054 in 97 (mean absolute change across channels and blocks). Normalisation makes dark, compressed blocks noisy. Absolute luma variation rose and raw chroma change was almost unchanged. Do not claim flicker is solved.
 
 West overlook starts at 40.696 N 111.7825 W, 1710 m ellipsoidal eye height. Replay rain-west.txt at 51 degrees, 1080p. L40S exclusive unpaced results, final 70 clock samples P0 2520 MHz. Run 79 to 99 mean FPS fell 60.14 to 58.74, frame p99 20.001 to 20.003 ms and GPU p99 12.895 to 13.076 ms. Grass p99 1.143 to 1.195 ms. The 10 ms gate remains open. Clips 97 and 98 recorded at 30 FPS with zero dropped captures.
+
+## Overlap between explicit plants and the thicket pass
+
+A single leaf crop missed a second failure. In the default west start frame, removing either grass or shrubs removed the near-black outlines. In combination, the thicket pass replaced partially covered blades and the ground behind them with a projected canopy and gap estimate. Fully covered blades had a separate path. That discontinuity was visible at the edges of moving plants.
+
+Replay at 1920 by 1080, 51 degree vertical FOV. Press left at 0.1 s, W from 1.8 to 3.4 s and quit at 4 s. Decode 36 frames from 0.40 s before walking. Crop the left slope at (0,648), size 768 by 432, then resize to 384 by 216 before taking the measures above.
+
+| Run | Treatment | Under 12 (%) | Under 24 (%) | Mean absolute Y' change |
+|---|---|---:|---:|---:|
+| 100 | Both layers | 1.696 | 7.249 | 1.371 |
+| 101 | No projected shrubs | .428 | 4.366 | 1.024 |
+| 102 | No grass geometry | .496 | 4.282 | 1.043 |
+| 104 | Distance fade only, wetness still blocked | .006 | .235 | .763 |
+| 107 | Blade mask only | .415 | 2.889 | 1.265 |
+| 108 | Local ground coverage plus blade mask | .434 | 4.360 | 1.027 |
+
+Run 104 lost wet ground shading where invisible shrub cover still blocked rain. Run 107 retained flat green patches. Run 108 uses one cover value for shading, litter, wetness and runoff. At the second shoulder the original wind crop from 97 to 109 fell from .457% to 0% below 12 and mean absolute Y' change from 2.549 to 1.083. Mean absolute RGB minus Y' change increased from .495 to .549. This is a coverage fix. There is still a vegetation density difference where grass replaces the projected understory.

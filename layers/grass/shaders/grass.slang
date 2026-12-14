@@ -668,9 +668,10 @@ BladeOut fallen_vertex(Clump c, uint strip, uint seg, uint2 cs)
     // vanishes into the pack. Broken ends retain less than the crown.
     float top = smoothstep(.08,.92,dot(radial,up));
     p += up * (min(fr.snow.x*.58,radius*.52)*top*shape*(cap ? .52 : 1.));
+    o.hab = dot(p-c.pos.xyz-u*span,up);
+    p -= up * fr.snow.x;
     o.pos = mul(fr.view_proj,float4(p,1.0));
     o.rel = p;
-    o.hab = dot(p-c.pos.xyz-u*span,up);
     o.n = cap ? (u < .5 ? -axis : axis) : radial;
     o.t = cap ? side : dir;
     o.misc = float4(saturate(o.hab/max(.03,1.5*r)),.0,0.0,.0);
@@ -845,8 +846,19 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float speed = length(storm);
     float3 flow = (ea * storm.x + no * storm.y) / max(speed, .01);
     float3 wdir = lerp(wdir0, flow, smoothstep(.0, 2., speed));
-    float2 wp = to_local(c.pos.xyz - fr.anchor_rel.xyz).xy; // anchor-local position (planet-fixed)
+    float3 localRoot = to_local(c.pos.xyz - fr.anchor_rel.xyz);
+    float2 wp = localRoot.xy; // anchor-local position (planet-fixed)
     float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));
+    // The leaves of a tuft are spread across the slope. Place each
+    // foot on the same height field used for its parent clump.
+    float dz = 0.;
+    if (!forest && dot(c.pos.xyz,c.pos.xyz) < 144.)
+    {
+        float2 offset = float2(cos(ang), sin(ang)) * rad;
+        float2 foot = units + float2(dot(fr.l2f.xy,offset), dot(fr.l2f.zw,offset));
+        dz = (grid_height(foot.x, foot.y) - localRoot.z) * (1. - smoothstep(8.,12.,length(c.pos.xyz)));
+        base += up * dz;
+    }
     float phase = fr.wind.w + dot(units, fr.wind.xy) * (0.35 / 512.0) - fr.cam_local.w * 1.9;
     float gust = fr.wind.z * (0.6 + 0.4 * sin(phase) + 0.25 * sin(phase * 2.3 + 1.7 + r1 * 6.0) + 0.15 * sin(fr.cam_local.w * 5.0 + r3 * 40.0));
     // A common pressure pulse across the tuft plus individual tip flutter.
@@ -876,7 +888,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float buried = 0.;
     if (fr.snow.x > 0. && !forest)
     {
-        float z = (fr.snow.x + relief.x + .02) / max(len, .001);
+        float z = max(0., fr.snow.x + relief.x - .01) / max(len, .001);
         float disc = cl0*cl0 + 2.*(cl1-cl0)*z;
         buried = disc < 0. ? 1. : saturate(2.*z / max(.001, cl0 + sqrt(max(0.,disc))));
     }
@@ -887,7 +899,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     float3 drift = wdir * bend * len;
     float3 pc = bez(p0, p1, p2, t) + drift * (span * (.3*(1.-buried) + .2*span));
     float3 tg = normalize(bez_d(p0, p1, p2, t) + drift * (.3*(1.-buried) + .4*span) + up * 1e-4);
-    float sink = forest ? 0. : fr.snow.x;
+    float sink = fr.snow.x;
     // Test the exposed stem, including blades leaning into the walker.
     // Use one transform for a woody plant so its leaves stay on the twig.
     float brush = 0.;
@@ -995,7 +1007,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.pos = mul(fr.view_proj, float4(p, 1.0));
     o.n = normalize(cross(tg, side));
     o.rel = p;
-    o.hab = dot(p - c.pos.xyz, up) + sink - relief.x;
+    o.hab = dot(p - c.pos.xyz, up) + sink - relief.x - dz;
     float height = forest ? (shrub ? .56 : .24) : S.shape.x;
     float hfrac = saturate(o.hab / max(height * hs, 0.05));
     // Keep pigmentation independent of canopy occlusion. The fragment
@@ -1135,10 +1147,8 @@ float weather(float2 q)
 [shader("fragment")]
 GrassTargets blade_fs(BladeOut i)
 {
-    // ADR 0038: under snow only what stands above its surface shows (culms and seed heads
-    // of the taller bunchgrasses through 30 cm; the leaves of short ones are buried).
-    if (fr.snow.x > 0.0 && i.hab < fr.snow.x)
-        discard;
+    // The terrain depth test clips the buried geometry. A second
+    // horizontal cut here leaves detached stems on the downhill side.
     float3 v = -normalize(i.rel);
     float hf = i.misc.x;
     float3 refl = i.refl;

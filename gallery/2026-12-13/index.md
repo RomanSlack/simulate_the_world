@@ -501,3 +501,33 @@
 - [flight-95.mp4](sky/flight-95.mp4) Live apps/stw. West overlook, gentler field response and corrected rain mask. No drops.
 - [flight-97.mp4](sky/flight-97.mp4) Live apps/stw. Wind study with plant pixels separated from rock and wet soil. Zero drops.
 - [flight-98.mp4](sky/flight-98.mp4) Live apps/stw. West overlook from 1710 m. Ground and plant shading separated, 13 seconds, zero drops.
+- [flight-100.mp4](sky/flight-100.mp4) Live apps/stw. Shadow regression control. West overlook, one dropped capture.
+- [flight-101.mp4](sky/flight-101.mp4) Live apps/stw. Diagnostic with projected shrubs disabled. Same slope, zero drops.
+- [flight-102.mp4](sky/flight-102.mp4) Live apps/stw. Diagnostic with explicit grass disabled, projected shrubs only. No dropped captures.
+- [flight-103.mp4](sky/flight-103.mp4) Live apps/stw. Snowy valley control with both vegetation layers active. No drops.
+- [flight-104.mp4](sky/flight-104.mp4) Live apps/stw. West trial, projected cover fades to explicit plants at 36 to 15 m. One drop.
+- [flight-105.mp4](sky/flight-105.mp4) Live apps/stw. Rain trial with understory handoff. No drops.
+- [flight-106.mp4](sky/flight-106.mp4) Live apps/stw. Snow trial with understory handoff. No drops.
+- [flight-107.mp4](sky/flight-107.mp4) Live apps/stw. Per-pixel blade coverage protects silhouettes. Ground between blades still turns green.
+- [flight-108.mp4](sky/flight-108.mp4) Live apps/stw. West overlap fixed using grass coverage in the foreground. Zero drops.
+- [flight-109.mp4](sky/flight-109.mp4) Live apps/stw. Second west shoulder at 1622 m, matching cover on wet ground. Zero drops.
+- [flight-110.mp4](sky/flight-110.mp4) Live apps/stw. Rain05 regression check, West overlook, 13 second walk. Dropped captures 1.
+- [flight-111.mp4](sky/flight-111.mp4) Live apps/stw. Rain05 regression check, Valley rain. Dropped captures 1.
+- [flight-112.mp4](sky/flight-112.mp4) Live apps/stw. Rain05 regression check, Valley sunset. Dropped captures 0.
+- [flight-113.mp4](sky/flight-113.mp4) Live apps/stw. Rain05 regression check, Grass close-up. Dropped captures 0.
+- [flight-114.mp4](sky/flight-114.mp4) Live apps/stw. Rain05 regression check, Low backlight. Dropped captures 0.
+- [roots-116.jpg](roots-116.jpg) Live apps/stw still. West slope baseline from 48 cm.
+- [roots-117.jpg](roots-117.jpg) Live apps/stw still. Low rain baseline.
+- [roots-118.jpg](roots-118.jpg) Live apps/stw still. Rain baseline looking down from standing height.
+- [roots-119.jpg](roots-119.jpg) Live apps/stw still. Snow plant bases before correcting snow depth.
+- [roots-120.jpg](roots-120.jpg) Live apps/stw still. Standing over grass on the steep western slope.
+- [roots-121.jpg](roots-121.jpg) Live apps/stw still. Rain close crop at 80 cm.
+- [roots-122.jpg](roots-122.jpg) Live apps/stw still. Winter contact baseline, woody stems truncated by snow depth.
+- [roots-123.jpg](roots-123.jpg) Live apps/stw still. Winter baseline, low side angle.
+- [roots-124.jpg](roots-124.jpg) Live apps/stw still. Winter contact trial. Stems sink with the snow, ground depth controls clipping.
+- [roots-125.jpg](roots-125.jpg) Live apps/stw still. Snowy valley looking across the stem bases from 70 cm.
+- [roots-126.jpg](roots-126.jpg) Live apps/stw still. West slope grass samples height per blade at close range.
+- [roots-127.jpg](roots-127.jpg) Live apps/stw still. Close rain. Roots follow the sampled slope.
+- [roots-129.jpg](roots-129.jpg) Live apps/stw still, reverted shading trial. Snow contact with slope-aware roots and local sky occlusion.
+- [roots-130.jpg](roots-130.jpg) Live apps/stw still, reverted shading trial. West slope, standing view with stem contact on soil.
+- [roots-131.jpg](roots-131.jpg) Live apps/stw still, reverted shading trial. Rain at 80 cm, close inspection of roots on wet ground.

@@ -217,3 +217,7 @@ The same growth field changes grass stature and curing in explicit tufts and res
 ### 2026-12-13, moving plant colour
 
 Leaf diffuse response now converges on the mean of the two sides edge-on. Broad leaves receive sky on the reverse face, with lower-canopy attenuation applied once. Keep wet substrate, geology and foreground pigment separate during app resolve. See the [west wind crop](../../docs/research/valley-rain-camera.md). Compare the same frame before changing camera exposure. Disabling temporal AA used to reset the cloud field and invalidate lighting comparisons.
+
+### 2026-12-13, roots on slopes and in snow
+
+Nearby grass now samples the clump height grid at each blade foot through vertex binding 1. The correction fades from 8 to 12 m. The first snow crossing extends 3 cm deeper. Woody stems and fallen wood descend by pack depth with the grass. Terrain depth clips them instead of a second height discard that cut stems in midair. Compare [before](../../gallery/2026-12-13/roots-122.jpg) and [after](../../gallery/2026-12-13/roots-124.jpg). The grid still approximates finer relief. West walk L40S grass p99 moved from 1.198 to 1.202 ms.
