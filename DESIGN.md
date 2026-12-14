@@ -1,40 +1,36 @@
-# Wasatch desktop launcher
+# Orbit desktop launcher
 
-This guide covers the GTK launcher in `tools/wasatch-launcher`. It is a desktop control surface for exploring the simulation and recording clips. The first decision is whether to walk or fly. Once the world is running, the controls switch to managing the session.
+The first frame has one target. Earth rotates in black space. Leave the title,
+controls and locations hidden until the user interacts. The edge is an 18 px
+radius hairline, square when maximized. Hover the top 48 px to reveal a single
+glass capsule with minimize, maximize and close. Drag the unused part of this
+band to move the window. Drag a 6 px edge to resize. F11 toggles fullscreen.
 
-## Direction
+## Location
 
-Quiet, precise, cinematic. A dark instrument panel takes its warmth from the winter light on the Wasatch. The signature is a wide strip of the real engine scene anchoring the window above the controls. Keep the mountain silhouette legible and use a charcoal fallback when the preview is missing.
+Drag Earth or use the arrow keys. A click selects the geographic point under
+the pointer. Enter selects the center. The camera moves the chosen point to
+the center of the window. Keep the ring at 50% on both axes throughout.
+Projecting it through two differently eased camera motions caused an outward
+bounce near the limb. Drag again to place a different point under the ring.
+Escape or a click in space returns to orbit. Respect reduced motion.
 
-## Type and palette
+Only selection reveals the two translucent panels. At narrow portrait widths
+they sit above and below the globe. Use the local system sans, tabular numbers,
+a light edge and a soft highlight that follows the pointer. Leave the center
+open. The left panel shows coordinates and bookmarks. The right panel sets
+solar time and weather, opens launch settings and starts Walk or Fly. Approach
+is a closer orbital view. The globe is a map, with illustrative clouds and
+lighting. The simulation supplies its own atmospheric and surface data.
 
-Lato carries the location and controls. Ubuntu Mono aligns changing numerical readouts. Use installed fonts with local fallbacks. GTK 3 uses named sRGB colors in `tools/wasatch.css`.
+## Desktop integration
 
-| Role | Value |
-|---|---|
-| Window | #121416 |
-| Control surface | #202326 |
-| Edge | #35393d |
-| Text | #ecefed |
-| Secondary | #a7afb5 |
-| Primary action | #e6bb86 |
+GTK 3 owns the window and player lifecycle. WebKitGTK 4.1 draws the globe
+from local data and sends a limited set of commands to the launcher. The
+session panel waits for the player's first frame before it enables live
+controls. Use Stop world to finish a clip and return to the selection.
+Closing the launcher during a live run minimizes it so the recording continues.
 
-## Layout and interaction
-
-Align the title, status, controls and footer to the same inset. Group compactly inside each row and use larger gaps between functions. Use a fine edge for separation, with no floating shadows or decorative cards. Let the normal 520 px window narrow to 360 px. Preserve a direct path to both launch modes. Keep optional settings and keyboard help out of the default reading path.
-
-Use text labels and a visible keyboard focus indicator. Updating a choice from an engine event must never send a duplicate command. Loading, recording, failure and cancellation each need explicit wording. Keep the progress indicator for pending work. Avoid decorative animation.
-
-## Implementation and audit, 2026-12-13
-
-Use 32 px bold for the scene, 14 px for controls, 13 px for secondary labels and data, and 11 px tracked capitals for the product name. Use 20 px side insets, 6 to 10 px gaps and 4 px corner radii. Coral #ff998f marks failures, stopping and active recording. Controls use standard GTK arrows and check marks. The shortcuts popover uses a two-column key reference.
-
-Checked idle and live layouts between 360 and 1280 px. No stacked card decoration, glow or decorative icons. Secondary text on raised surfaces measures 7.1:1 and the primary button 10.4:1. Only the launch action carries the full accent. The opening view is 386 px tall at 520 px wide.
-
-### Live flight actions, 2026-12-13
-
-The second row groups Creative (M), Guide (I) and Clouds (Z). Creative changes to Gravity while hovering. The guide temporarily takes the place of the diagnostic HUD so a pilot can check speed and terrain clearance over the scene.
-
-### Valley rain, 2026-12-13
-
-Launch settings offers Valley rain after the three existing starts. The running session takes its initial weather selection from the engine after the first frame. Selecting Rain in the winter scene keeps its snowpack. Starting in Valley rain opens autumn ground.
+The app icon uses the same shader with a transparent background, centered
+at 38° N, 99° W. Keep the limb inside the icon bounds. See the
+[launcher notes](apps/stw/README.md#orbit-desktop-launcher) for setup.

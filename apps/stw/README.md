@@ -533,7 +533,7 @@ collision or deposition feedback. Dust and spray have no emitters yet.
 
 ### Plane and live controls (valley-view-0020, 2026-12-13)
 
-In the Wasatch launcher, **Start in sky** starts 1200 m above the terrain at 85 m/s. For a direct start run `STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The camera cruises automatically. This is assisted sightseeing flight with bank-driven turns, independent gaze and a 35 m terrain floor. It does not model stalls, collisions with buildings or a cockpit.
+In the Wasatch launcher, **Fly** starts 1200 m above the terrain at 85 m/s. For a direct start run `STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The camera cruises automatically. This is assisted sightseeing flight with bank-driven turns, independent gaze and a 35 m terrain floor. It does not model stalls, collisions with buildings or a cockpit.
 
 | Control | Effect |
 |---|---|
@@ -554,7 +554,40 @@ The live weather control changes cloud cover and airborne precipitation on the W
 
 Flight 18, 6 s unpaced headless Wasatch cruise at 1920x1080 on the L40S, exclusive GPU, no desktop. Mean 59.76 fps, wall p99 33.00 ms, 2 of 358 frames over 33.33 ms. Warm GPU p99 8.48 ms at 2520 MHz. This does not clear the reference Dive gate. Flight 17 exercises the controls and exposure in the gallery.
 
-The Wasatch launcher shows the window size and clip frame rate before launch. Live controls appear on the first presented frame. Open Shortcuts in the footer for keyboard help. The visual system is documented in [DESIGN.md](../../DESIGN.md).
+### Orbit desktop launcher
+
+Run `tools/wasatch-launcher` with system Python 3, PyGObject, GTK 3 and
+WebKitGTK 4.1 with WebGL 2. Set `STW_BIN` to an existing live player if it is
+outside `target/release/stw`. For an installed copy, keep the tools and
+`layers/weather/front/play` in the same relative layout and set `STW_ROOT` to
+the engine checkout. The player runs through the shared GPU lock. FFmpeg is
+optional for recording. See [DESIGN.md](../../DESIGN.md) for gestures.
+
+Keep these three files under `$STW_DATA/derived/launcher-preview/` (default
+data root `/data/stw`). The launcher reads them offline. Never commit the data.
+
+| File | Source |
+|---|---|
+| may.jpg | [NASA Blue Marble May 2004](https://svs.gsfc.nasa.gov/12564/), equirectangular, 4096 × 2048 |
+| clouds.jpg | [NASA Blue Marble cloud mosaic](https://science.nasa.gov/resource/blue-marble/), Reto Stöckli and Robert Simmon, 4096 × 2048 |
+| countries.geojson | [Natural Earth 1:110m countries](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/), NAME_EN, WGS84 |
+
+Select Millcreek or click a point to launch on May 10, 2012. The clock follows
+the selected solar time. Clouds use the installed ERA5 21 UTC snapshot.
+Regional vegetation and snow are enabled from 39 to 42° N, 113 to 110° W.
+Elsewhere terrain detail depends on installed coverage. The five older Wasatch
+views keep their original dates, lighting and weather until overridden.
+Use the sliders button next to Fly to choose window size, lens, focus, HUD or
+recording. The default window and render size are 1920 × 1080. Display
+preferences and session logs live under `$XDG_STATE_HOME/stw` (usually
+`~/.local/state/stw`). Live controls appear on the first presented frame.
+
+For a software WebGL check, run `python3 tools/wasatch-check.py` with
+Playwright Chromium installed. Pass a fresh PNG path to export the 512 px
+icon instead. Install it under the user icon theme as
+`hicolor/512x512/apps/world.simulate.Wasatch-earth-v1.png` and set the
+desktop entry's Icon to the basename without the extension. Use
+`world.simulate.Wasatch` for StartupWMClass.
 
 For the sunrise pass use `STW_FRONT_VIEW=cloudrise STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The preset starts facing southeast at about 6090 m ellipsoidal height. Z resets to the local cloud deck with a slightly steeper downward view. Flight 25 shows the guide and boost. Flight 29 uses Z at sunrise.
 
