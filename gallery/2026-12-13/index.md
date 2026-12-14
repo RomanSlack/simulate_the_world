@@ -1144,3 +1144,44 @@
 - [falls-402-390x844-shot-00000.jpg](falls-402-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
 - [falls-402-430x932-shot-00000.jpg](falls-402-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
 - [falls-402-768x1024-shot-00000.jpg](falls-402-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-405-shot-00000.jpg](falls-405-shot-00000.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00100.jpg](falls-405-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00200.jpg](falls-405-shot-00200.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00300.jpg](falls-405-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00400.jpg](falls-405-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00500.jpg](falls-405-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-406-shot-00000.jpg](falls-406-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00100.jpg](falls-406-shot-00100.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00200.jpg](falls-406-shot-00200.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00300.jpg](falls-406-shot-00300.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00400.jpg](falls-406-shot-00400.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00500.jpg](falls-406-shot-00500.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00600.jpg](falls-406-shot-00600.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-407-shot-00000.jpg](falls-407-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00100.jpg](falls-407-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00200.jpg](falls-407-shot-00200.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00300.jpg](falls-407-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00400.jpg](falls-407-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00500.jpg](falls-407-shot-00500.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00600.jpg](falls-407-shot-00600.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-408-shot-00000.jpg](falls-408-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00100.jpg](falls-408-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00200.jpg](falls-408-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00300.jpg](falls-408-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00400.jpg](falls-408-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00500.jpg](falls-408-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00600.jpg](falls-408-shot-00600.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-409-1024x768-shot-00000.jpg](falls-409-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-1280x720-shot-00000.jpg](falls-409-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-360x640-shot-00000.jpg](falls-409-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-390x844-shot-00000.jpg](falls-409-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-430x932-shot-00000.jpg](falls-409-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-768x1024-shot-00000.jpg](falls-409-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-413-shot-00100.jpg](falls-413-shot-00100.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-413-shot-00300.jpg](falls-413-shot-00300.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-413-shot-00400.jpg](falls-413-shot-00400.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-413-shot-00500.jpg](falls-413-shot-00500.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-412-shot-00100.jpg](falls-412-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-412-shot-00300.jpg](falls-412-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-412-shot-00400.jpg](falls-412-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-412-shot-00500.jpg](falls-412-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.

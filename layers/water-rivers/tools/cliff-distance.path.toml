@@ -1,0 +1,18 @@
+format = "stw.path/1"
+name = "distance"
+planet = "wgs84"
+description = "Long lens waterfall visibility"
+
+[[segment]]
+kind = "fly"
+name = "channel"
+key = [
+  { t = 0.000, position = [40.74990466, -111.72199029, 1659.50], heading_deg = 31.23, pitch_deg = -10.46, roll_deg = 0.0, fov_y_deg = 46.00 },
+  { t = 1.000, position = [40.74950406, -111.72229858, 1668.50], heading_deg = 30.85, pitch_deg = -10.25, roll_deg = 0.0, fov_y_deg = 33.00 },
+  { t = 2.000, position = [40.74918357, -111.72254522, 1675.70], heading_deg = 30.71, pitch_deg = -10.17, roll_deg = 0.0, fov_y_deg = 26.00 },
+  { t = 3.000, position = [40.74906338, -111.72263771, 1678.40], heading_deg = 30.67, pitch_deg = -10.14, roll_deg = 0.0, fov_y_deg = 24.00 },
+  { t = 4.000, position = [40.74850253, -111.72306931, 1691.00], heading_deg = 30.55, pitch_deg = -10.08, roll_deg = 0.0, fov_y_deg = 17.00 },
+  { t = 5.000, position = [40.74690008, -111.72430240, 1727.00], heading_deg = 30.42, pitch_deg = -10.00, roll_deg = 0.0, fov_y_deg = 10.00 },
+  { t = 6.000, position = [40.74449640, -111.72615190, 1781.00], heading_deg = 30.35, pitch_deg = -9.96, roll_deg = 0.0, fov_y_deg = 7.00 },
+  { t = 7.000, position = [40.74449640, -111.72615190, 1781.00], heading_deg = 30.35, pitch_deg = -9.96, roll_deg = 0.0, fov_y_deg = 7.00 },
+]

@@ -7,9 +7,19 @@ use glam::DVec3;
 use crate::Rivers;
 
 const G: f64 = 9.80665;
-pub const RANGE_M: f64 = 180.0;
-pub const FAR_VERTICES: u32 = (1 + 12 * 16 + 128) * 6; // wet receiver, sheet and splash
+pub const SHEET_VERTICES: u32 = (1 + 12 * 16) * 6;
+
+pub const FAR_VERTICES: u32 = SHEET_VERTICES + 128 * 6; // wet receiver, sheet and splash
 pub const VERTICES: u32 = FAR_VERTICES + (192 + 48) * 6; // fragments and mist
+
+// Keep the historical near fade as a lower bound. A cliff seen
+// through a long lens can still span many pixels beyond 180 m.
+fn visibility(distance: f64, px_angle: f64, span: f64) -> f32 {
+    let end = (span / px_angle).max(180.);
+    let start = (end * 0.25).max(95.);
+    let t = ((distance - start) / (end - start)).clamp(0., 1.);
+    (1. - t * t * (3. - 2. * t)) as f32
+}
 
 pub type Instance = [[f32; 4]; 10];
 
@@ -48,10 +58,26 @@ impl Fall {
         }
     }
 
-    pub fn relative(&self, offset: DVec3) -> Instance {
+    pub fn visible(&self, offset: DVec3, px_angle: f64, planes: &[glam::DVec4; 4]) -> Option<Instance> {
+        let span = self.instance[2][3].min(2. * self.instance[0][3]);
+        let distance = offset.length();
+        let fade = visibility(distance, px_angle, f64::from(span));
+        if fade <= 0. {
+            return None;
+        }
+        // Beyond spray range only the ribbon and wet receiver remain.
+        // Bound the entire throw, fall, lateral spread and splash margin.
+        if distance >= 180. {
+            let extent = self.instance[0][3] + self.instance[1][3] + self.instance[2][3];
+            let radius = 2. * f64::from(extent) + 6.;
+            if planes.iter().any(|p| p.dot(offset.extend(1.)) < -radius) {
+                return None;
+            }
+        }
         let mut data = self.instance;
         data[0][..3].copy_from_slice(&offset.as_vec3().to_array());
-        data
+        data[3][2] *= fade;
+        Some(data)
     }
 }
 
@@ -221,6 +247,15 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cliff_survives_zoom_and_fades_by_projected_span() {
+        assert_eq!(visibility(180., 0.001, 6.), 1.);
+        assert_eq!(visibility(800., 0.0002, 6.), 1.);
+        assert_eq!(visibility(6000., 0.001, 6.), 0.);
+        assert_eq!(visibility(180., 0.002, 0.25), 0.);
+        assert!((0.0..1.).contains(&visibility(3000., 0.001, 6.)));
+    }
 
     #[test]
     fn raised_brink_redirects_discharge_without_losing_it() {

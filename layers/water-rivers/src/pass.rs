@@ -307,6 +307,7 @@ struct Shared {
     fall_instances: wgpu::Buffer,
     fall_count: Cell<u32>,
     far_count: Cell<u32>,
+    sheet_count: Cell<u32>,
 }
 
 pub struct RiversPass {
@@ -508,6 +509,7 @@ impl RiversGpu {
             fall_instances,
             fall_count: Cell::new(0),
             far_count: Cell::new(0),
+            sheet_count: Cell::new(0),
             pipeline,
             layout,
             atmo_layout,
@@ -601,15 +603,17 @@ impl RiversGpu {
         };
         gpu.queue
             .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
-        // Only nearby drops get an extra rasterized sheet. The normal
-        // channel pass supplies the terrain-following flow below them.
+        // A resolved drop keeps its airborne sheet beyond the particle range.
         let mut visible = Vec::new();
         if debug == 0.0 || debug == 3.0 {
+            let r = |i| f.view_proj.row(i);
+            let planes = [r(3) + r(0), r(3) - r(0), r(3) + r(1), r(3) - r(1)]
+                .map(|p| p / p.truncate().length());
             for fall in self.shared.falls.borrow().iter() {
                 let delta = fall.lip - c;
                 let d2 = delta.length_squared();
-                if d2 < crate::falls::RANGE_M.powi(2) {
-                    visible.push((d2, fall.relative(delta)));
+                if let Some(data) = fall.visible(delta, f.px_angle, &planes) {
+                    visible.push((d2, data));
                 }
             }
         }
@@ -619,6 +623,8 @@ impl RiversGpu {
             // Keep back-to-front order. Beyond the fade only submit the sheet and impact.
             let far = visible.partition_point(|v| v.0 >= 65.0 * 65.0);
             self.shared.far_count.set(far as u32);
+            let sheets = visible.partition_point(|v| v.0 >= 180.0 * 180.0);
+            self.shared.sheet_count.set(sheets as u32);
             let instances: Vec<_> = visible.into_iter().map(|(_, data)| data).collect();
             gpu.queue.write_buffer(&self.shared.fall_instances, 0, bytemuck::cast_slice(&instances));
         }
@@ -712,8 +718,12 @@ impl Pass for RiversPass {
             r.set_pipeline(&sh.fall_pipeline);
             r.set_vertex_buffer(0, sh.fall_instances.slice(..));
             let far = sh.far_count.get();
-            if far > 0 {
-                r.draw(0..crate::falls::FAR_VERTICES, 0..far);
+            let sheets = sh.sheet_count.get();
+            if sheets > 0 {
+                r.draw(0..crate::falls::SHEET_VERTICES, 0..sheets);
+            }
+            if far > sheets {
+                r.draw(0..crate::falls::FAR_VERTICES, sheets..far);
             }
             if far < sh.fall_count.get() {
                 r.draw(0..crate::falls::VERTICES, far..sh.fall_count.get());

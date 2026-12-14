@@ -71,7 +71,6 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     uint2 corner = uint2(k == 1u || k == 2u || k == 4u, k == 2u || k >= 4u);
     FallOut o;
     o.flow = v.flow;
-    o.flow.z *= 1.0 - smoothstep(95.0, 180.0, length(v.lip.xyz));
     o.dir = v.dir;
     o.up = v.up;
     o.width = v.lip.w;
@@ -162,6 +161,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     }
     if (cell >= 12u * 16u)
     {
+        o.flow.z *= 1. - smoothstep(95., 180., length(v.lip.xyz));
         // At re-entry the slope-normal component of velocity is
         // gT/2 / sqrt(1 + grade^2). Divert a fraction into the spray.
         // Packet lifetime is capped at 0.5 s. Rebirth is hidden at
@@ -343,7 +343,8 @@ float4 fs_fall(FallOut i) : SV_Target0
     float3 lip = gnoise(float2(0.43, y / 0.37), key);
     float3 burst = gnoise(float2(t * 4.0, y / 0.25), key + 19u, 8191);
     y += 0.074 * burst.x + 0.058 * lip.x;
-    float3 thread = gnoise(float2(t * 16.0, y / 0.082), key + 27u, 32767);
+    float strands = 1. - smoothstep(.024, .065, footprint);
+    float3 thread = strands * gnoise(float2(t * 16.0, y / 0.082), key + 27u, 32767);
     float fine = 1.0 - smoothstep(0.006, 0.018, footprint);
     float3 beads = fine * gnoise(float2(t * 64.0, (y + 0.035 * thread.x) / 0.026), key + 37u, 131071);
     // Longer falls mix across streamlines. Break the initially
