@@ -120,3 +120,44 @@ fn mixed_phase_has_relief_and_preserves_mean_optical_depth() {
         assert!(ratios.iter().all(|r| (r - 1.).abs() < 0.15));
     }
 }
+
+#[test]
+fn regional_front_preserves_global_weather_and_area_paths() {
+    use glam::DVec3;
+    use stw_clouds::snapshot::{front_sun_column, front_weight, overlay_east_front};
+
+    let up = |lat: f64, lon: f64| {
+        let (s, c) = lat.to_radians().sin_cos();
+        let (y, x) = lon.to_radians().sin_cos();
+        DVec3::new(c * x, c * y, s)
+    };
+    let fallback = winter_deck("wasatch-east").unwrap();
+    let core = fallback.column(40.75, -111.75).layers;
+    assert_eq!(core[1].cover, f64::from(0.96_f32));
+    assert_eq!(fallback.column(40., 180.).layers[1].cover, 0.);
+    drop(fallback);
+
+    let mut s = winter_deck("winter-broken").unwrap();
+    let original = s.column(40.75, -110.).layers;
+    overlay_east_front(&mut s);
+    let local = s.column(40.75, -111.75);
+    assert_eq!(local.layers[1].cover, core[1].cover);
+    for lon in [-180., -179.99, 179.99, 180., 0., -75.] {
+        let normal = up(40.75, lon);
+        let col = s.column(40.75, lon);
+        assert_eq!(front_weight(normal), 0.);
+        let sun = front_sun_column(col, normal, 0., normal, 0.);
+        assert!((sun.layers[1].cover - original[1].cover).abs() < 1e-12);
+        assert!((col.layers[0].wind_u - original[0].wind_u).abs() < 1e-12);
+    }
+    let w = front_weight(up(40.75, -110.));
+    assert!(w > 0. && w < 1.);
+    let taper = s.column(40.75, -110.);
+    for ((a, b), c) in original.iter().zip(core).zip(taper.layers) {
+        let wa = (1. - w) * a.cover * a.water_path_g_m2;
+        let wb = w * b.cover * b.water_path_g_m2;
+        let water = c.cover * c.water_path_g_m2;
+        assert!((water - wa - wb).abs() < 1e-4);
+        assert!((water * c.ice_fraction - wa * a.ice_fraction - wb * b.ice_fraction).abs() < 1e-4);
+    }
+}

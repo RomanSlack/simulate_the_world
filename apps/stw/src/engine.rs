@@ -1480,6 +1480,9 @@ impl Engine {
                 // A static density cache cannot follow changing coverage.
                 st.settings.clip.enabled = false;
                 st.params.deck_fraction = deck;
+                let deck = if self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east") {
+                    1. + (deck - 1.) * stw_clouds::snapshot::front_weight(up) as f32
+                } else { deck };
                 for layer in &mut col.layers {
                     layer.cover *= f64::from(deck);
                     layer.cover_lod0 *= f64::from(deck);
@@ -2057,13 +2060,25 @@ pub fn cloud_noise() -> Arc<stw_clouds::CloudNoise> {
 /// `None` is the default snapshot.
 pub fn load_cloud_snapshot(snapshot: Option<&str>) -> Result<stw_clouds::Snapshot, String> {
     use stw_clouds::{Snapshot, calibrate};
+    const BACKGROUND: &str = "era5-2012-06-25T18";
+    let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
+    let cal = data.join("derived/clouds/calibration");
+    if snapshot == Some("wasatch-east") {
+        let path = data.join(format!("derived/clouds/snapshots/{BACKGROUND}.stwc"));
+        if let Ok(mut snap) = Snapshot::read_file(&path)
+            && calibrate::load_cached(&mut snap, &cloud_noise(), &cal, 4)
+        {
+            eprintln!("stw: wasatch-east over calibrated {BACKGROUND}");
+            stw_clouds::snapshot::overlay_east_front(&mut snap);
+            return Ok(snap);
+        }
+        eprintln!("stw: {BACKGROUND} or matching calibration unavailable, clear outside Wasatch");
+    }
     if let Some(deck) = snapshot.and_then(stw_clouds::snapshot::winter_deck) {
         return Ok(deck);
     }
-    let data = std::env::var_os("STW_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "/data/stw".into());
-    let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or("era5-2012-06-25T18")));
+    let path = data.join(format!("derived/clouds/snapshots/{}.stwc", snapshot.unwrap_or(BACKGROUND)));
     let mut snap = Snapshot::read_file(&path).map_err(|e| format!("clouds snapshot {}: {e:?}", path.display()))?;
-    let cal = data.join("derived/clouds/calibration");
     let has_cache = std::fs::read_dir(&cal).is_ok_and(|mut d| d.next().is_some());
     if !has_cache {
         return Err(format!("clouds: no calibration cache in {} (run `clouds_bench calibrate` first)", cal.display()));

@@ -5,7 +5,7 @@
 //   3 cl_columns  1440 x 721 x 8 Rgba16Float array, every snapshot node, bilinear,
 //                 longitude repeats, latitude clamps. Slices: per layer l, 2l = (cover_lod0,
 //                 cover, offset1, offset2), 2l + 1 = (base, top, water path, ice); 6 = (wind
-//                 u, v of layers 0 and 1); 7 = (wind u, v of layer 2, land, 0)
+//                 u, v of layers 0 and 1); 7 = (wind u, v of layer 2, land, regional front weight or upslope DEM)
 //   4 cl_noise_sampler, 5 cl_column_sampler
 // Filtering weights have 8 bits of sub-texel precision on current GPUs (1/256 of a
 // 28 km cell, 25 m texel of the finest octave); the CPU parity of this backend is
@@ -38,6 +38,7 @@ struct CloudCol
 {
     ClLayer L[3];
     float land;
+    float front;
 };
 
 // Snapshot column at the point at offset o from the anchor (bilinear on the 0.25 deg grid).
@@ -59,6 +60,9 @@ CloudCol cl_column(float3 o)
     float dt = cl_pf(15u);
     CloudCol c;
     c.land = s[7].z;
+    bool regional = cl_pf(29u) != 0.0 && cl_pf(31u) == 0.0;
+    c.front = regional ? s[7].w : 0.0;
+    float deck = regional ? lerp(1.0, cl_pf(28u), c.front) : cl_pf(28u);
     float r_liq = lerp(cl_pf(21u), cl_pf(20u), c.land);
     float r_ice = cl_pf(22u);
     float3 wind_below = 0.0;
@@ -69,7 +73,6 @@ CloudCol cl_column(float3 o)
         float4 a = s[2u * l];
         float4 b = s[2u * l + 1u];
         // Keep the same wind and noise phase as the deck builds or clears.
-        float deck = cl_pf(28u);
         a.xy *= deck;
         b.z *= deck;
         float v[10] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, wind[l].x, wind[l].y };
@@ -129,8 +132,8 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
          * smoothstep(0.0, 650.0, depth) * (0.004 + 0.021 * hn);
 }
 
-// Distance inside the advancing storm. The upper ice shield precedes
-// the core. Ice crystals trail west below the shelf in the crosswind.
+// Return precipitation extinction for the low layer, or an edge mask
+// for the shelf and the leading ice shield.
 float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, float3 dcov)
 {
     float2 ll = cl_lat_lon(o);
@@ -164,9 +167,24 @@ float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, fl
     }
     float edge = l == 1u ? smoothstep(-3800.0, 1600.0, inside + 0.8 * (h - L.z0))
                          : smoothstep(-15000.0, -3500.0, inside);
-    if (edge <= 0.0) return 0.0;
-    float ice;
-    return edge * cl_layer_sigma(L, l, h, o, dcov, fp, ice);
+    return edge;
+}
+
+// View, bake and shadow rays all resolve the same regional transition.
+// Only the low layer in the taper needs both a cloud and a rain sample.
+float cl_weather_sigma(CloudCol c, uint l, float h, float3 o, float3 dcov, float fp, out float ice)
+{
+    ClLayer L = cl_col_layer(c, l);
+    ice = L.icef;
+    if (h <= L.z0 || h >= L.z1 || L.sigma_l <= 0.0) return 0.0;
+    float front = 1.0;
+    if (c.front > 0.0)
+    {
+        front = cl_front(L, c.L[1], l, o, h, fp, dcov);
+        if (c.front >= 1.0 && (l == 0u || front <= 0.0)) return front;
+    }
+    float sigma = cl_layer_sigma(L, l, h, o, dcov, fp, ice);
+    return l == 0u ? lerp(sigma, front, c.front) : sigma * lerp(1.0, front, c.front);
 }
 
 float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)
@@ -189,13 +207,7 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     {
         float icl;
         ClLayer L = cl_col_layer(c, l);
-        float val;
-        if (cl_pf(29u) != 0.0)
-        {
-            val = h > L.z0 && h < L.z1 ? cl_front(L, c.L[1], l, o, h, fp, dcov_geom) : 0.0;
-            icl = L.icef;
-        }
-        else val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);
+        float val = cl_weather_sigma(c, l, h, o, dcov_geom, fp, icl);
         sigma += val;
         ice_acc += val * icl;
         if (val > best)

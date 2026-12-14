@@ -126,6 +126,11 @@ impl CloudField {
         // adding a binding or changing the global meteorological grid.
         let upslope = s.id == "wasatch-upslope";
         let mut z = vec![0f32; nn];
+        if s.id == "wasatch-east" {
+            for (k, weight) in z.iter_mut().enumerate() {
+                *weight = crate::snapshot::front_node(k);
+            }
+        }
         if upslope {
             let root = std::env::var_os("STW_DATA").unwrap_or_else(|| "/data/stw".into());
             let file = std::path::PathBuf::from(root).join("derived/clouds/upslope/n40w112.f32");
