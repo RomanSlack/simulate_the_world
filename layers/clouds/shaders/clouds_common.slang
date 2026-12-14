@@ -316,8 +316,10 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     if (prof <= 0.0) return 0.0;
     // Mixed-phase decks retain the column water path and ice fraction.
     // Blend out before coverage octaves alias, including on the sun ray.
-    float cold = l < 2u ? cl_pf(27u) * cl_weight(500.0, fp) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
-    float wcu = L.cu * cl_weight(1000.0, fp) * (1.0 - cold);
+    // Losing billow detail must not turn mixed-phase decks into liquid cumulus.
+    float mixed = l < 2u ? cl_pf(27u) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
+    float cold = mixed * cl_weight(500.0, fp);
+    float wcu = L.cu * cl_weight(1000.0, fp) * (1.0 - mixed);
     float strat = 0.0;
     if (wcu < 1.0 && cold < 1.0)
     {
