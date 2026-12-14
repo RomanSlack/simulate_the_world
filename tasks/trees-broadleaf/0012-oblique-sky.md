@@ -2,7 +2,7 @@
 id: trees-broadleaf-0012
 layer: trees-broadleaf
 title: Measure oblique skylight for shaded conifer sprays
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

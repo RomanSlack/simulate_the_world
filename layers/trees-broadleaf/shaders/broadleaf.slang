@@ -575,12 +575,15 @@ FsOut leaf_fs(VOut i, bool front : SV_IsFrontFace)
     float tup = exp(-k * 0.7 * crown_path(a, i.lp, float3(0.0, 0.0, 1.0)));
     float ao = 0.45 + 0.55 * tup;
 
-    // A conifer is a shoot volume. Diffuse light and the
-    // rough sky lobe both travel through the same overlying foliage.
+    // A vertical ray alone misses the open sky beside a low whorl.
+    // Sample the outward sky too, in the stretched crown's coordinates.
     if (needles)
     {
-        float below = saturate((a.crown_c.z + a.crown_r.z - i.lp.z) / (2.0 * a.crown_r.z));
-        ao = (0.23 + 0.77 * tup) * exp(-0.85 * below);
+        float2 side = g.xy / max(length(g.xy), 1e-5);
+        float3 oblique = float3(side * (.8 * i.rot.z), .6);
+        float sideSky = exp(-k * .7 * crown_path(a, i.lp, oblique));
+        float openSky = lerp(tup, sideSky, .48 * saturate(.8 - .4 * ncr.z));
+        ao = .23 + .77 * openSky;
     }
 
     // Colour: per tree, per card and per leaf variation; a lighter midrib.

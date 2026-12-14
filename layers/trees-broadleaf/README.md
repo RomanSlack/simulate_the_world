@@ -292,3 +292,18 @@ Mesh trees, including near conifers, share one height-dependent bend for camera 
 ### 2026-12-13, crown gusts (weather-0010)
 
 [ADR 0076](../../docs/decisions/0076-crown-gusts.md) adds 32 bytes to the frame for advected pressure. Each stem, its foliage and shadow draw use the same base. The measured canopy estimates the root vertically below each vertex. [Lake Blanche comparison](../weather/README.md) covers still air, replay and wind.
+
+### 2026-12-13, skylight through the crown (0012)
+
+The old needle shader sampled straight up through a tall ellipsoid and applied a second height penalty. Mix that vertical transmittance with a second ray at 0.6 vertical cosine, pointing away from the stem. Use the local crown gradient to weight it toward the lower and outer shoots. The two directions approximate sky access. Other trees and terrain can still block that side of the sky.
+
+In 1600 by 900 shots, the lower spray crop (x 735 to 999, y 475 to 624) had the following median luma values out of 255. The sky control (x 0 to 539, y 0 to 219) stayed fixed in each pair.
+
+| Look or response | Runs | Vertical | Two rays | Sky |
+|---|---|---:|---:|---:|
+| Balanced | 279, 291 | 1 | 16 | 173 |
+| DoRF | 298, 301 | 3 | 12 | 195 |
+| Camera | 299, 302 | 4 | 13 | 174 |
+| Phone | 300, 303 | 1 | 4 | 147 |
+
+Balanced replaces the response curve. Runs 289 and 290 repeated 279, and 292 and 293 repeated 291. Use `--look off` to isolate response. With phone response 65% of the crop still sits at luma 5 or below. This is a clipping diagnostic, not a calibrated radiance target.
