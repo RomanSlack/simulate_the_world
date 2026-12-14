@@ -58,6 +58,7 @@ struct StandFrame
     float4 hand;            // x, y: handover to the near conifer instances, outer and inner (m); z: 1 instances on; w: debug cell table mask
     float4 rock;            // x: 1 reads geology.rock (ADR 0025); y: 1 class 1 drawn the old way (split composite, clumps; STW_ROCK1_SPLIT=1); z: 1 lidar crown shape on measured class 1 (STW_CROWN_SHAPE=0 off); w: 1 reads snow_ice.ground (ADR 0038)
     float4 plant_snow;
+    float4 crown_sway;    // xyz filtered ECEF bend per metre before height taper
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<StandFrame> F;
@@ -841,14 +842,17 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                     if (wc > 0.0 && (occ > 0.0 || uint(F.dbg.x) >= 16u))
                     {
                         float cv = dot(v, n), cl = dot(l, n);
-                        float un = dot(up, n);
+                        // Project the same bent crown centre into both rays.
+                        // The search point moves, the hashed base cells stay put.
+                        float3 crownCenter = form.z * (up + F.crown_sway.xyz * (form.z / (3. + form.z)));
+                        float centerHeight = dot(crownCenter, n);
                         float lam = min(-log(1.0 - min(c_s, 0.999)) / (PI * form.x * form.x), 1.0 / (F.crowns.x * F.crowns.x));
                         float pe = lam * F.crowns.x * F.crowns.x;
                         float tm = member_threshold(occ, c_s, form.x);
                         float3 av = normalize(v - n * cv + up * 1e-4);
                         float cva = max(cv, 0.05);
                         float rv = min(sqrt(lattice_m(-log(max(fr.gv, 1e-4)), pe) * cva / (PI * lam)), F.crowns.x * cva);
-                        float3 tvv = -form.z * (up - v * (un / cva));
+                        float3 tvv = v * (centerHeight / cva) - crownCenter;
                         float3 uu = p * 256.0 + F.cam_frac.xyz;
                         float3 ufl = floor(uu);
                         int3 P = F.cam_units.xyz + int3(ufl);
@@ -885,7 +889,7 @@ void stand_main(uint3 id : SV_DispatchThreadID)
                             {
                                 float rl = min(sqrt(lattice_m(-log(clamp(fr.kg / max(fr.gv, 1e-4), 1e-4, 1.0)), pe) * cl / (PI * lam)), F.crowns.x * cl);
                                 float3 al = normalize(l - n * cl + up * 1e-4);
-                                float3 tl = -form.z * (up - l * (un / cl));
+                                float3 tl = l * (centerHeight / cl) - crownCenter;
                                 CrownHit hl = crown_test(P, sub, tl, n, al, cl, rl, pe, 1.0, p + tl, 0.0);
                                 lit = 1.0 - hl.hit;
                             }
