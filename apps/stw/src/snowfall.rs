@@ -3,6 +3,7 @@
 use crate::glue::COLOR_HDR;
 use glam::{DMat4, DVec3};
 use stw_core_coords::CameraState;
+use stw_planet_shape::CellKey;
 use stw_render_core::{
     ColorTarget, FrameGraph, GpuContext, Pass, PassContext, PassDesc, PassKind, RasterTargets,
     vis::VIS_DEPTH,
@@ -185,20 +186,47 @@ fn gust_offset_s(time: f64) -> f32 {
     (-(0.31 * a.cos() + (0.115 / 3.) * (3. * a).cos()) / omega) as f32
 }
 
+// A sliding 11 by 11 window per level. Modulo indexing reuses the
+// overlap after a step. Match the full address even across cube faces.
+// Cache only the immutable terrain query, never snow, moisture or wind.
+#[derive(Clone, Copy)]
+struct Bedrock {
+    key: CellKey,
+    height: f64,
+    normal: DVec3,
+}
+
+fn bed_slot(band: usize, key: CellKey) -> usize {
+    band * 121 + ((key.j % 11) * 11 + key.i % 11) as usize
+}
+
 impl Sources<'_> {
-    fn write(&self, u: &mut [[f32; 4]], cam: DVec3, up: DVec3, wind: DVec3, temp: f32, dry: f32) -> (usize, usize) {
+    fn write(
+        &self,
+        u: &mut [[f32; 4]],
+        cam: DVec3,
+        up: DVec3,
+        wind: DVec3,
+        w: Weather,
+        bedrock: &mut [Option<Bedrock>],
+    ) -> (usize, usize) {
         use stw_planet_shape::{
-            CellKey, cell_metrics, geodetic_from_normal, geodetic_to_ecef, key_center_normal,
+            cell_metrics, geodetic_from_normal, geodetic_to_ecef, key_center_normal,
             normal_to_key,
         };
-        let wet = if dry > 0. { self.wetness } else { self.pack[1].max(temp / 2.).clamp(0., 1.) };
+        let dry = dry_supply(self.soil, self.pack[0], self.wetness, w.rate_mm_h + w.rain_mm_h);
+        let wet = if dry > 0. {
+            self.wetness
+        } else {
+            self.pack[1].max(w.temp_c / 2.).clamp(0., 1.)
+        };
         let speed = wind.length() as f32;
         let loose = dry + (self.pack[0] / 0.025).clamp(0., 1.) * (-self.pack[2]).exp();
         let across = up.cross(wind.normalize_or_zero());
         let mut count = 0;
         let mut near = 0;
         if loose > 0. && lift(speed * 1.4, wet) > 0. {
-            for level in [23, 21, 18, 15] {
+            for (band, level) in [23, 21, 18, 15].into_iter().enumerate() {
                 let (center, _) = normal_to_key(up, level);
                 for dy in -5..=5 {
                     for dx in -5..=5 {
@@ -211,7 +239,15 @@ impl Sources<'_> {
                         let n = key_center_normal(key);
                         let (lat, lon) = geodetic_from_normal(n);
                         let (a, b) = (lat.to_degrees(), lon.to_degrees());
-                        let (h, normal) = self.terrain.height_at(a, b, level + 2);
+                        let slot = &mut bedrock[bed_slot(band, key)];
+                        let (h, normal) = match *slot {
+                            Some(hit) if hit.key == key => (hit.height, hit.normal),
+                            _ => {
+                                let (height, normal) = self.terrain.height_at(a, b, level + 2);
+                                *slot = Some(Bedrock { key, height, normal });
+                                (height, normal)
+                            }
+                        };
                         let exposure = (-normal.dot(wind.normalize())).clamp(-0.5, 0.5) as f32;
                         let pos = geodetic_to_ecef(lat, lon, h) - cam;
                         let span = cell_metrics(key).0 as f32;
@@ -287,6 +323,7 @@ impl Sources<'_> {
 
 pub struct Snowfall {
     pub standalone: Weather,
+    bedrock: Vec<Option<Bedrock>>,
     habit: Habit,
     params: wgpu::Buffer,
     count: std::rc::Rc<std::cell::Cell<u32>>,
@@ -356,6 +393,7 @@ impl Snowfall {
         }));
         Ok(Some(Self {
             standalone,
+            bedrock: vec![None; 4 * 121],
             habit,
             params,
             count,
@@ -363,7 +401,7 @@ impl Snowfall {
     }
 
     pub fn set_frame(
-        &self,
+        &mut self,
         gpu: &GpuContext,
         w: Weather,
         cam: &CameraState,
@@ -379,8 +417,7 @@ impl Snowfall {
         let north = up.cross(east);
         let wind = east * w.wind_east_ms as f64 + north * w.wind_north_ms as f64;
         let mut u = [[0f32; 4]; WORDS];
-        let dry = dry_supply(sources.soil, sources.pack[0], sources.wetness, rate);
-        let (plumes, near) = sources.write(&mut u[HEADER..], cam.pos, up, wind, w.temp_c, dry);
+        let (plumes, near) = sources.write(&mut u[HEADER..], cam.pos, up, wind, w, &mut self.bedrock);
         if rate <= 0. && plumes == 0 {
             self.count.set(0);
             return;
@@ -542,6 +579,24 @@ mod tests {
         }
         assert_eq!(visible_sources(&mut u, 4, vp, -DVec3::Z, DVec3::Y), 2);
         assert_eq!(&u[SOURCE_IDS][..2], &[1., 2.]);
+    }
+
+    #[test]
+    fn terrain_windows_keep_overlapping_addresses() {
+        let mut slots = [None; 4 * 121];
+        for start in [9, 10] {
+            let mut reused = 0;
+            for (band, level) in [23, 21, 18, 15].into_iter().enumerate() {
+                for j in 9..20 {
+                    for i in start..start + 11 {
+                        let key = CellKey::new(1, level, i, j);
+                        let old = slots[bed_slot(band, key)].replace(key);
+                        reused += usize::from(old == Some(key));
+                    }
+                }
+            }
+            assert_eq!(reused, if start == 9 { 0 } else { 440 });
+        }
     }
 
     #[test]

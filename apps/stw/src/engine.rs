@@ -1749,7 +1749,7 @@ impl Engine {
                 rp.woodland = floor.update(cam.pos);
             }
         }
-        if let Some(snowfall) = &self.snowfall {
+        if let Some(snowfall) = &mut self.snowfall {
             let mut weather = match event {
                 Some((q, _)) => crate::snowfall::Weather {
                     rate_mm_h: q.rate_mm_h * storm_weight,
