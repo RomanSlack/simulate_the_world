@@ -108,7 +108,7 @@ const COUNT: u32 = 65536;
 
 // Four 11 by 11 terrain windows and up to 16 nearby tree contacts.
 const SOURCES: usize = 4 * 121 + 16;
-const SOURCE_IDS: usize = 22;
+const SOURCE_IDS: usize = 25;
 const HEADER: usize = SOURCE_IDS + (2usize * 121 + 16).div_ceil(4);
 const PLUME_SAMPLES: u32 = 24;
 const PARTICLES: u32 = 384;
@@ -418,6 +418,17 @@ impl Snowfall {
         u[17][2] = (plumes as u32 * PLUME_SAMPLES) as f32;
         u[17][3] = PARTICLES as f32;
         u[20..22].copy_from_slice(&sources.bed);
+        // Rain shafts on kilometre scales. Keep the large ECEF phase on
+        // the CPU. Assume steady drift aloft, independent of local gusts.
+        // Whole cycles prevent a jump when the 4096 second clock wraps.
+        if liquid > 0. {
+            let bands = [([2., -1., 1.], -2.), ([-3., 5., 2.], 6.), ([8., 3., -5.], -5.)];
+            for (i, (wave, cycles)) in bands.into_iter().enumerate() {
+                let k = DVec3::from_array(wave) * (std::f64::consts::TAU / 9600.);
+                let phase = k.dot(cam.pos) - cycles * t * (std::f64::consts::TAU / 4096.);
+                u[22 + i] = k.as_vec3().extend(phase.rem_euclid(std::f64::consts::TAU) as f32).to_array();
+            }
+        }
         let visible = visible_sources(&mut u, near, vp, wind, up);
         self.count.set(first + plumes as u32 * PLUME_SAMPLES + visible as u32 * PARTICLES);
         gpu.queue

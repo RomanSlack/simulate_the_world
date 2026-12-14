@@ -13,12 +13,14 @@ utc=2013-02-02T00:19
 aod=.055
 eye=1.7
 snow=(--snow)
+look=(--look balanced --look-wb .45)
 if [[ ${STW_FRONT_VIEW:-valley} == rain ]]; then
     stand=40.676,-111.842,105,-12
     utc=2013-10-10T23:00
     unset STW_SNOW_EVENT
     export STW_SNOWFALL=0,9,-2,1 STW_START_RAIN=1 STW_FIELD_SOIL=1
     snow=()
+    look=(--look field --look-wb .79)
 elif [[ ${STW_FRONT_VIEW:-valley} == backlight ]]; then
     stand=40.676,-111.84182,233,-7
     eye=.42
@@ -38,4 +40,4 @@ exec "${STW_BIN:-${CARGO_TARGET_DIR:-target}/release/stw}" \
     --clouds --clouds-profile valley-view --clouds-snapshot wasatch-east "${snow[@]}" \
     --shrubs --grass --materials analytic --micro --rock --near-shadows --sky-vis \
     --taa on --aod "$aod" --wb scene --response dorf --no-vignetting --target-px 3.0 \
-    --look balanced --look-wb .45 "${hud[@]}" "$@"
+    "${look[@]}" "${hud[@]}" "$@"

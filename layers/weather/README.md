@@ -236,3 +236,7 @@ The Valley rain start uses a grassland study mix for the whole session. The mate
 Same seven-second walking benchmark on the L40S without recording or pose logging, run 45 to 53. Terrain micro p99 fell from 3.587 to 1.031 ms. GPU p99 fell from 11.255 to 9.010 ms. Mean frame rate rose from 73.41 to 81.27 FPS and wall p99 fell from 16.95 to 15.07 ms. P0, 67 of the final 70 readings at 2520 MHz and three at 2505. The full frame remains over the 10 ms gate. Not a reference-machine Dive result.
 
 On the original crouch crop, run 43 to 50, neighbour differences rose from 1.864 to 3.272 and temporal differences from 0.132 to 0.199. This improves grain separation but also increases temporal variation. Fine rain response is subtle and some grass shadows still look striped.
+
+### 2026-12-13, walking camera in showers
+
+[Field study](../../docs/research/valley-rain-camera.md) compares the west Wasatch foothills against the valley rain walk. Through the ridge crop, varying the integrated shower increased the P90 to P10 span from 23.9 to 27.1 at unchanged exposure. The phase runs independently of gusts near the observer. In a CPU check of 45 phase and path combinations against 8192 midpoint samples per ray the largest absolute difference was below 1e-6.

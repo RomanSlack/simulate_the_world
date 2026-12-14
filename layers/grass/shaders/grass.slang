@@ -349,7 +349,16 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                    water.x < .5 && length(dc) < 21.0 && idx == 0u;
         bool fallen = gap && (s.w & 1023u) == 127u;
         bool forest = gap && (fallen || (s.x >> 24u) < min(191u, 5u * (max(pd,104u) - 104u)));
-        if (alive || forest)
+        // Shrub-steppe crowns in openings. Profile, root and patch are
+        // selected on the same integer grid as their distant coverage.
+        bool sage = false;
+        if (!alive && idx == 0u && (prof == 0u || prof == 3u) && water.x < .5 && length(dc) < 43.)
+        {
+            uint ps = patch8(absu, 0x5b77u);
+            uint chance = (ps * ps * (prof == 0u ? 14u : 18u)) >> 10u;
+            sage = (s.x >> 16u) < chance;
+        }
+        if (alive || forest || sage)
         {
             float h_rel = grid_height(float(dI), float(dJ));
             float3 loc = rel_offset(fr.anchor, dI, dJ, float2(0.0, 0.0), h_rel);
@@ -397,6 +406,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                 wood *= room * (1.0 - smoothstep(10.0,18.0,length(dl)));
                 b *= wood > .02 ? 1.0 : 0.0;
             }
+            if (sage) b = 1.0 - smoothstep(15.,36.,d);
             bool rooted = alive; // before the explicit fade: grass.emergent holds every tuft
             // Filtered tufts lose opacity continuously as their projected area
             // moves to the residual canopy. Legacy opaque blades still thin by hash.
@@ -407,11 +417,20 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
             uint sp = P.ids[slot];
             Species S = species[sp];
             float hs = (0.75 + 0.5 * hashf(a.z)) * (1.0 - 0.69 * water.y); // plant size
-            if (forest) hs *= wood * (.42 + .79 * hashf(a.y));
+            if (sage) hs = 1.10 + hashf(a.z) * 1.57;
+            else if (forest) hs *= wood * (.42 + .79 * hashf(a.y));
+            else
+            {
+                // Neighbouring tussocks share growing conditions over about
+                // two metres. A taller patch also keeps more green leaves.
+                int growth = int(inoise8(absu, 10u, 0x713bu)) - 127;
+                hs *= 1.0 + float(growth) * (.72 / 128.);
+                pc = uint(clamp(int(pc) - 3 * growth / 4, 0, 255));
+            }
             // Under snow whole clumps emerge or not (ADR 0038): a tuft whose leaves reach past
             // SNOW_EMERGE depths stands out with all its parts above the surface; smaller
             // ones are buried whole, so the field is clumps and open snow, not even stubble.
-            alive = alive && !(fr.snow.x > 0.0 && S.shape.x * hs < SNOW_EMERGE * fr.snow.x);
+            alive = alive && !(fr.snow.x > 0.0 && (sage ? .47 : S.shape.x) * hs < SNOW_EMERGE * fr.snow.x);
             // The tallest emergent tuft per grid cell, for snow-ice's mounds and drift tails
             // (atomic max of a packed key: deterministic whatever the thread order).
             // The grid holds every emergent tuft near the anchor whatever the camera distance, so
@@ -430,7 +449,7 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     InterlockedMax(emergent[gc.y * EMERGENT_N + gc.x], key, old);
                 }
             }
-            float reach = fallen ? length(span) + .4 : forest ? .74 * hs : (max(S.shape.x, S.shape.y) * hs + S.lean.w);
+            float reach = sage ? .78 * hs : fallen ? length(span) + .4 : forest ? .74 * hs : (max(S.shape.x, S.shape.y) * hs + S.lean.w);
             float3 c = to_ecef(loc + float3(0.0, 0.0, 0.5 * reach) - fr.cam_local.xyz);
             // frustum: sphere of radius `reach` against the clip planes
             float4 cp = mul(fr.view_proj, float4(c, 1.0));
@@ -484,6 +503,16 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     dc_n = 0u;
                     fl = float(dl_n);
                     fcn = 0.0;
+                }
+                if (sage)
+                {
+                    // Keep the first four stems stable across the bucket change.
+                    bucket = d < 14. ? 0u : 1u;
+                    sp = 130u;
+                    dl_n = d < 14. ? 126u : 56u;
+                    dc_n = 0u;
+                    fl = float(dl_n);
+                    fcn = 0.;
                 }
                 uint slot_i;
                 InterlockedAdd(args[bucket * 4u + 1u], 1u, slot_i);
@@ -669,7 +698,8 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     uint nl = (c.info.x >> 8u) & 0xffu;
     uint nc = (c.info.x >> 16u) & 0xffu;
     if (sp == 129u) return fallen_vertex(c,blade,seg,cs);
-    bool forest = sp == 128u;
+    bool sage = sp == 130u;
+    bool forest = sp == 128u || sage;
     Species S = species[forest ? 0u : sp];
     float hs = float(c.info.w & 0xffffu) / 16384.0;
     float fcn = float(c.info.w >> 16u) / 256.0;
@@ -733,7 +763,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     // Young multi-stem shrubs, basal rosettes and fine sedge clumps.
     // A branch and its leaves use exactly the same bent stem centreline.
-    bool shrub = forest && nl == 42u;
+    bool shrub = forest && (sage || nl == 42u);
     bool twig = shrub && blade % 14u == 0u;
     bool broad = forest && (shrub || nl == 14u);
     if (forest)
@@ -755,12 +785,19 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
             float3 axis = ea * cos(az) + no * sin(az);
             float3 stem = (up * (.18 + .24*hashf(h0.y)) + axis * (.09 + .20*hashf(h0.z))) * hs;
             float joint = .29 + .052 * float(blade % 14u);
+            if (sage)
+            {
+                // A common woody base fans out into upright silver sprays.
+                float radius = sqrt(hashf(h0.z));
+                stem = (up * (.34 - .19*radius*radius + .14*hashf(h0.y)) + axis * (.38*radius)) * hs;
+                joint = .09 + .070 * float(blade % 14u);
+            }
             if (twig)
             {
                 len = length(stem);
                 dir = axis;
                 lean0 = acos(saturate(dot(up,stem)/len));
-                w = .009 * hs;
+                w = (sage ? .012 : .009) * hs;
                 refl = (.45 + .49*r8) * float3(.115,.073,.035);
                 trans = 0.0;
             }
@@ -770,6 +807,14 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
                 lean0 = .78 + .72 * r5;
                 len *= .37;
                 w *= .74;
+                if (sage)
+                {
+                    refl = SHRUB_REFL * (1.12 + 1.57*r8) * lerp(float3(.86,.98,1.14),float3(1.23,1.14,.90),age);
+                    len = (.10 + .13*r4) * hs;
+                    w = (.025 + .029*r6) * hs;
+                    lean0 = .07 + .68*r5;
+                    dir = normalize(outw + .54*axis);
+                }
             }
         }
     }
@@ -906,7 +951,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         width = w * max(1.0 - t * t * t, 0.08);
     }
     if (broad) width = w * (twig ? 1.0 - .77*t : .08 + 1.16*sin(PI*t)*(.48+.96*t));
-    if (forest) o.leaf = float4(t, r4, width / max(.00001,w), twig ? 3.0 : broad ? 2.0 : 1.0);
+    if (forest) o.leaf = float4(t, r4, width / max(.00001,w), twig ? 3.0 : sage ? 2.5 : broad ? 2.0 : 1.0);
     else o.leaf = float4(t, r4, culm ? 1.0 : 0.0, 0.0);
     float cap = 0.0;
     if (held > 0.0)
@@ -937,6 +982,11 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     }
     float wg = legacy ? width : max(width, WMIN_TIP_PX * fp);
     o.aa = legacy ? 2.0 : width / wg;
+    if (sage)
+    {
+        float d = length(to_local(c.pos.xyz).xy);
+        o.aa *= 1.0 - (blade < 56u ? smoothstep(15.,36.,d) : smoothstep(7.,14.,d));
+    }
     if (!legacy && !forest)
         o.aa *= explicit_weight(length(to_local(c.pos.xyz).xy));
     float sgn = float(cs.x) * 2.0 - 1.0;
@@ -952,7 +1002,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
     if (culm && t > 0.82)
-        refl = head * 1.1;
+        refl = head * lerp(float3(1.34,1.32,1.48),float3(1.1),delay);
     if (!forest && fr.snow.x > .0)
     {
         // Winter straw varies between weathered grey and intact seed heads.
@@ -1047,8 +1097,8 @@ float3 leaf_shade2(float3 n, float3 t, float3 v, float3 R, float T, float vis_su
 
 // Self-shading inside a tuft by height fraction (stand-in for a derived visibility; ADR
 // 0010 rule 9 path in the README).
-float tuft_vis_sun(float hf) { return lerp(0.55, 1.0, smoothstep(0.0, 0.6, hf)); }
-float tuft_vis_sky(float hf) { return lerp(0.60, 1.0, smoothstep(0.0, 0.8, hf)); }
+float tuft_vis_sun(float hf) { return lerp(0.23, 1.0, smoothstep(0.0, 0.72, hf)); }
+float tuft_vis_sky(float hf) { return lerp(0.32, 1.0, smoothstep(0.0, 0.78, hf)); }
 
 // Two targets: app.surface_ldr (terrain's forward-shade convention, blades alpha-blended by
 // their coverage) and grass.surface, the contract with the material resolve: r = blade
@@ -1128,7 +1178,7 @@ GrassTargets blade_fs(BladeOut i)
         dp = (rho + .022*pow(nh,10.0+6.0*cut)) * mu * fr.sun_w.rgb;
         lit = dp + rho*fr.sky_w.rgb*(.54+.43*dot(n,fr.basis_u.xyz))*(.14+.76*hf);
     }
-    else if (i.leaf.w > .5 && i.leaf.w < 2.5)
+    else if (i.leaf.w > .5 && i.leaf.w < 2.75)
     {
         // A subpixel vein tends to the surrounding leaf. Use continuous
         // strip coordinates so pigment and folded normals bend in the wind.
@@ -1149,6 +1199,16 @@ GrassTargets blade_fs(BladeOut i)
         {
             float edge = .97 + fade*.033*fold + .13*fleck;
             float shape = (.018 + sin(PI*t) * (.48+.96*t)) * edge / max(.05,i.leaf.z);
+            if (i.leaf.w > 2.25)
+            {
+                // Uneven clusters along a narrow twig. Use the filtered
+                // leaf fields so fine gaps close as the spray recedes.
+                float tuft = 1.42*fleck + .91*grain;
+                shape *= clamp(.80 + tuft + .32*z, .10, 1.42);
+                tint *= 1.0 + .53*tuft;
+                vein = 0.;
+                ridge *= .38;
+            }
             margin = saturate((shape - abs(z))/max(.001,fwidth(z)) + .5);
             z /= max(.15, shape);
         }
@@ -1354,6 +1414,7 @@ float4 canopy_main(FsIn i)
     float cure_bias;
     float shrub_f;
     float bank = 0.0;
+    float growth = 0.0;
     {
         // Anisotropic footprint (v13): a pixel at a grazing view covers foot across the view
         // and foot / sin(elevation) along it. Four taps spread along the view direction over
@@ -1375,9 +1436,14 @@ float4 canopy_main(FsIn i)
             pd += patch_f(ft, foot_u, 0x7a11u);
             pc += patch_f(ft, foot_u, 0x3c5eu);
             ps += patch_f(ft, foot_u, 0x5b77u);
+            // Same clump height field, averaged over the grazing footprint.
+            int2 cell = int2(floor(ft));
+            growth += fnoise(int2(fr.cell0.yz) * 64 + cell, frac(ft), 10u, 0x713bu) - 127.5;
         }
         pd *= 0.25;
         pc *= 0.25;
+        growth *= .25 * (1.0 - smoothstep(256.,512.,foot_u));
+        pc = clamp(pc - .75 * growth, 0.,255.);
         ps *= 0.25;
         patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
         // cured vs green patches: the blades' per-clump bias (placement), linear in the share
@@ -1419,7 +1485,7 @@ float4 canopy_main(FsIn i)
         // cylinder (radius r, height h) at view zenith theta: pi r^2 + 2 r h tan per unit
         // ground, times the fill factor; coverage of the ground pixel = 1 - exp(-lambda A).
         float lam = grass_share * P.ground.w * (1.0 - b) * (1.0 + patch) * max(.08, 1.0 + .64 * tuft);
-        float size_scale = 1.0 - 0.69 * bank;
+        float size_scale = (1.0 - 0.69 * bank) * (1.0 + growth * (.72 / 128.));
         float r = P.geom.x * size_scale, hh = P.geom.y * size_scale;
         float A = (PI * r * r + 2.0 * r * hh * tan_v) * P.canopy.w;
         float cq = 1.0 - exp(-lam * A);
@@ -1501,9 +1567,10 @@ float4 canopy_main(FsIn i)
         float sc = 0.0;
         for (uint q2 = 0u; q2 < NUM_PROFILES; q2++)
             sc += sh[q2] / grass_share * SHRUB_COVER[q2];
-        // ramped in from the blade range over 90 to 360 m: no explicit shrubs exist near the
-        // camera yet, so a step at the blade edge would break rule 4 there
-        float cs = grass_share * min(sc * shrub_f, 0.6) * smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
+        // Sparse twig crowns give way to the same steppe mix at distance.
+        float far = smoothstep(fr.lod.y, 4.0 * fr.lod.y, dh);
+        float near = .20 * (sh.x * SHRUB_COVER[0] + sh.w * SHRUB_COVER[3]) / grass_share;
+        float cs = grass_share * min(lerp(near * smoothstep(15.,36.,dh),sc,far) * shrub_f, 0.6);
         float rs = 0.4, hs = 0.7;
         float lam_s = -log(1.0 - cs) / (PI * rs * rs);
         float mu_s = max(dot(gn, L), 0.05);

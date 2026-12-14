@@ -207,3 +207,9 @@ Compare control 157 and 156 at seconds 5 to 9. On a separate, unpaced
 0.0378 ms, total GPU p99 was 9.321 to 9.287 ms, average warmed FPS
 79.94 to 76.31, wall p99 15.999 to 16.002 ms. One 35 ms frame.
 These are single runs, not a reference-machine Dive result.
+
+### 2026-12-13, valley-view-0024 (review)
+
+The same growth field changes grass stature and curing in explicit tufts and residual coverage. In profiles 0 and 3, empty samples can carry low woody sprays. The first four stems persist across the 14 m bucket boundary. The remaining five fade from 7 to 14 m. The last stems fade to approximate canopy cover from 15 to 36 m. This is an understory approximation. The separate shrubs layer does not share individual root addresses. Check overlap before expanding coverage.
+
+[Walking-height comparisons](../../docs/research/valley-rain-camera.md) measure patch variation. In run 65 the foreground block spread was 14.0 versus 8.5 in run 54. The repeated sawtooth edges on the sprays still read as fern leaves. Snow replay 66 lost one capture.

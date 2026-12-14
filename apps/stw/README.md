@@ -585,3 +585,7 @@ For the seven-second walk use FOV 68 and `rain-walk.txt`. For the modelling assu
 Valley rain sets `STW_FIELD_SOIL=1` at launch. The ground mix persists if the weather clears. It selects the existing ray-intersected terrain-micro grains with a maximum size of 62.5 mm, retaining the soil crumbs and sand. The summit study `STW_COARSE_TALUS` takes priority. This is a scene-wide evaluation recipe, so flying out of the valley in this session still uses that mix. Choosing Rain from another start changes precipitation without replacing that start's geology.
 
 The close camera samples grain and rain detail at the micro-surface ray hit. Short impact highlights on wet grains fade above 5 mm per pixel. Broader ripple slopes contribute in the pools. The impacts have deterministic ground addresses and time phases. They are statistical, with no one-to-one matching to airborne drops.
+
+### Valley shower camera trial (2026-12-13)
+
+Run `STW_FRONT_VIEW=rain layers/weather/front/play`. The preset selects `--look field --look-wb .79` with the AgX base, +1.25 stops, power 1.34 and saturation 1.12. Other starts still select balanced. [Camera comparisons](../../docs/research/valley-rain-camera.md) include the neutral and underexposed trials. The rain veil averages three raised cosine lobes squared along each view ray. Upper-level drift repeats every 4096 seconds. Surface gusts still affect nearby drops. There is no cloud-to-rain mass coupling in this trial.

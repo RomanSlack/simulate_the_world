@@ -14,6 +14,7 @@ struct Flurry
     float4 transport;
     float4 sun, direct; // sun.w is precipitation depth in metres
     float4 bed[2];
+    float4 shower[3];
     float4 particle_sources[65];
     float4 source[1000];
 };
@@ -270,6 +271,21 @@ float4 fs_snowfall(Falling i) : SV_Target0
                 float sinc = abs(halfPhase)<.001 ? 1.0 : sin(halfPhase)/halfPhase;
                 density += gust * sf.amplitude[m] * (.37 - .075*m) * cos(wave.w + halfPhase) * sinc;
             }
+        }
+        if (sf.amplitude.w > 0.0)
+        {
+            // Integrate three squared cosine lobes analytically. Nearby drops
+            // follow the local forcing, distant sightlines cross gaps in rain.
+            float cover = 0.;
+            [unroll] for (int m=0;m<3;++m)
+            {
+                float4 wave = sf.shower[m];
+                float a = .5 * path * dot(ray,wave.xyz);
+                float s = abs(a)<.001 ? 1.0 : sin(a)/a;
+                float c = cos(wave.w + a);
+                cover += (.375 + .5*s*c + .125*s*cos(a)*(2.*c*c-1.)) / 3.;
+            }
+            density *= lerp(1., .12 + .88*cover, sf.amplitude.w * smoothstep(0.,1800.,path));
         }
         float mist = 1.0-exp(-path*sf.habit.w*density);
         // Low sunlight is filtered by the precipitation before reaching
