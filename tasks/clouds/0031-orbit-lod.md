@@ -2,7 +2,7 @@
 id: clouds-0031
 layer: clouds
 title: Bound cloud surface refinement during orbital descent
-status: claimed
+status: review
 owner: Codex orbitcontinuity
 branch: clouds/0031-orbit-lod
 claimed_at: 2026-12-13
