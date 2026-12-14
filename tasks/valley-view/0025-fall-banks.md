@@ -2,7 +2,7 @@
 id: valley-view-0025
 layer: valley-view
 title: Resolve steep mineral faces along waterfall channels
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

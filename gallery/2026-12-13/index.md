@@ -1185,3 +1185,32 @@
 - [falls-412-shot-00300.jpg](falls-412-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
 - [falls-412-shot-00400.jpg](falls-412-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
 - [falls-412-shot-00500.jpg](falls-412-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-414-shot-00000.jpg](falls-414-shot-00000.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-414-shot-00200.jpg](falls-414-shot-00200.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-414-shot-00400.jpg](falls-414-shot-00400.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-415-shot-00000.jpg](falls-415-shot-00000.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-415-shot-00400.jpg](falls-415-shot-00400.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-416-shot-00000.jpg](falls-416-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Disable grass to isolate the steep green bank layer.
+- [falls-416-shot-00200.jpg](falls-416-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Disable grass to isolate the steep green bank layer.
+- [falls-416-shot-00400.jpg](falls-416-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Disable grass to isolate the steep green bank layer.
+- [falls-417-shot-00000.jpg](falls-417-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-417-shot-00200.jpg](falls-417-shot-00200.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-417-shot-00400.jpg](falls-417-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-418-shot-00000.jpg](falls-418-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-418-shot-00400.jpg](falls-418-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-419-shot-00000.jpg](falls-419-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-419-shot-00200.jpg](falls-419-shot-00200.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-419-shot-00400.jpg](falls-419-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-420-shot-00000.jpg](falls-420-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-420-shot-00400.jpg](falls-420-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-421-shot-00000.jpg](falls-421-shot-00000.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-421-shot-00400.jpg](falls-421-shot-00400.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-422-shot-00000.jpg](falls-422-shot-00000.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-422-shot-00200.jpg](falls-422-shot-00200.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-422-shot-00400.jpg](falls-422-shot-00400.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-425-1024x768-shot-00000.jpg](falls-425-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-1280x720-shot-00000.jpg](falls-425-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-360x640-shot-00000.jpg](falls-425-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-390x844-shot-00000.jpg](falls-425-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-430x932-shot-00000.jpg](falls-425-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-768x1024-shot-00000.jpg](falls-425-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.

@@ -613,3 +613,6 @@ With the wasatch-east snapshot, the wet launcher starts 900 seconds into the adv
 Use `STW_FRONT_VIEW=wind STW_FRONT_FOV=55 tools/gpu-lock --shared layers/weather/front/play --observer auto` for the autumn field at 1.3 m. Its initial easterly movement is 10 m/s east and 2 m/s south. Set `STW_WIND=0,0` to inspect calm, or `STW_WIND=-10,2` to reverse the mean before starting. The first value is eastward speed, the second northward. The other presets keep their forecast wind unless overridden.
 
 Grass, shrubs and trees filter the airborne gust over 0.12, 0.38 and 1.15 seconds. Snow and loose soil use the integral of the along-wind gust for flight distance. Changing the mean never changes the procedural plant identities. This is a prescribed surface wind. It does not override upper-level cloud winds or lake spectra. See [ADR 0074](../../docs/decisions/0074-surface-wind.md) and the [weather log](../../layers/weather/README.md).
+
+### 2026-12-13 | Steep banks
+With STW_GROUND_GRAIN=1 and --rock, generic steep faces retain actual grass blades while reducing aggregate cover in the gaps. Earth-fixed fracture relief and rock chroma use existing material inputs. See water-motion-0013 for comparisons and timing limits.

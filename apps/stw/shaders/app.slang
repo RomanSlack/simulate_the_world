@@ -453,6 +453,8 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float3 ground = c;
     float outcrop = 0.0;
     float loose = 0.0;
+    float bank_face = 0.;
+    float4 bedding = 0.;
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
     float3 c_rock = float3(0.0, 0.0, 0.0);
@@ -468,6 +470,20 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float3 flat = rp.sun_w.rgb * max(dot(up, rp.sun.xyz), 0.0) + rp.sky_w.rgb;
         float3 den = max(rp.sun_w.rgb * max(dot(nn, rp.sun.xyz), 0.0) + rp.sky_w.rgb * (0.6 + 0.4 * dot(nn, up)), 0.25 * flat);
         float3 rho = max(c / max(den, 1e-6), 1e-4);
+        if (rp.block_local.w > 0. && rp.substrate.w == 0.)
+        {
+            // Canopy alpha includes the ground between blades. Actual
+            // blades have separate coverage and receive their own light.
+            bank_face = (1. - smoothstep(.48, .84, dot(nn, up)))
+                * (1. - saturate(gb.r)) * (1. - smoothstep(.28, .84, footprint));
+            if (bank_face > .001)
+            {
+                int3 cell = int3(floor(rp.camera.xyz));
+                bedding = chip_plane((rp.duff.xyz + p + float3(cell & 3)) * .25, cell >> 2);
+                bank_face = saturate(bank_face * (1. + .47 * bedding.w));
+                grass_cov *= 1. - bank_face;
+            }
+        }
         if (rp.substrate.w > 0.0)
         {
             // Blend toward the local quartzite end member in reflectance space.
@@ -539,6 +555,17 @@ float4 resolve_fs(VsOut i) : SV_Target0
             }
             if (rp.rock.y > 0.5)
                 return float4(float3(rock_m, f, 0.2 * float(lith == 2u)) * 0.3 * rp.scale.rgb, 1.0);
+        }
+        if (bank_face > .001)
+        {
+            // A coarse canopy colour can spill over the whole wall.
+            // Recover local mineral chroma at the shaded ground luminance.
+            float3 y = float3(.2126, .7152, .0722);
+            uint id = min(uint(round(rk.z * 255.)) & 15u, 8u);
+            float4 parent = rp.rock_rgb[id];
+            float3 tint = id > 0u && parent.w > .5 ? parent.rgb : float3(1.);
+            float3 lit = tint * den;
+            c = lerp(c, lit * (dot(c, y) / max(dot(lit, y), 1e-6)), .69 * bank_face);
         }
     }
     // snow-ice-0002: the snow part of the pixel is kept apart from the ground's. It carries its
@@ -617,7 +644,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float field_offset = 0.0;
     if (rp.shower.w > .5 && mm.w >= 0.0)
         field_offset = micro_surface.Load(int3(px,0)).w;
-    if (mm.w >= 0.0 || mat_on || outcrop > .001)
+    if (mm.w >= 0.0 || mat_on || outcrop > .001 || bank_face > .001)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
         // the depth-derivative normal) times the ground's albedo ratio, shaded with the
@@ -737,6 +764,25 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 rock_nm.xyz = normalize(lerp(rock_nm.xyz, base, replace_weight) + nm - before);
                 c_rock *= chips;
             }
+        }
+        if (bank_face > .001)
+        {
+            // Resolve metre-scale fractures in 3D on steep faces where
+            // a horizontal colour sample can span many metres of wall.
+            int3 cell = int3(floor(rp.camera.xyz));
+            float3 q = rp.duff.xyz + p;
+            float4 block = chip_plane(q, cell);
+            float4 joint = chip_plane(q * 4., cell * 4);
+            float fine = 1. - smoothstep(.035, .13, footprint);
+            float gap = bedding.w + .08 * block.w;
+            float width = .035 + .3 * footprint;
+            float seam = (1. - smoothstep(0., width, abs(gap))) * (.035 / width);
+            float3 g = (bedding.xyz + .32 * block.xyz) * (.15 + .49 * seam * clamp(gap / width, -1., 1.))
+                + block.xyz * (.06 + .07 * bedding.w) + fine * .047 * joint.xyz;
+            nm = normalize(nm - bank_face * (g - nm * dot(nm, g)));
+            float value = .031 + .24 * bedding.w + .13 * block.w - .58 * seam + fine * .12 * joint.w;
+            ratio *= 1. + bank_face * value;
+            rough = lerp(rough, .72 + .17 * seam, bank_face);
         }
         if (outcrop > .001)
         {
