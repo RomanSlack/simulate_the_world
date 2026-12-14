@@ -2,7 +2,7 @@
 id: water-rivers-0023
 layer: water-rivers
 title: Match large waterfall impact to the receiving surface
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

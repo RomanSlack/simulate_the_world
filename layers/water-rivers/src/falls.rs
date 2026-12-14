@@ -1,6 +1,6 @@
 //! Ballistic sheets thrown from steep breaks of the surveyed channel.
-//! The lidar gives us a smoothed slope, not the true rock edge. Use the
-//! slope as the impact plane. A short throw rejoins it before the toe.
+//! Use the local receiving plane at resolved impacts and the reach
+//! slope where the terrain profile cannot resolve a ledge.
 
 use glam::DVec3;
 
@@ -9,8 +9,8 @@ use crate::Rivers;
 const G: f64 = 9.80665;
 pub const SHEET_VERTICES: u32 = (1 + 12 * 16) * 6;
 
-pub const FAR_VERTICES: u32 = SHEET_VERTICES + 128 * 6; // wet receiver, sheet and splash
-pub const VERTICES: u32 = FAR_VERTICES + (192 + 48) * 6; // fragments and mist
+pub const FAR_VERTICES: u32 = SHEET_VERTICES + 48 * 6; // wet receiver, sheet and mist
+pub const VERTICES: u32 = FAR_VERTICES + (192 + 128) * 6; // fragments and splash
 
 // Keep the historical near fade as a lower bound. A cliff seen
 // through a long lens can still span many pixels beyond 180 m.
@@ -21,7 +21,7 @@ fn visibility(distance: f64, px_angle: f64, span: f64) -> f32 {
     (1. - t * t * (3. - 2. * t)) as f32
 }
 
-pub type Instance = [[f32; 4]; 10];
+pub type Instance = [[f32; 4]; 11];
 
 pub struct Fall {
     pub lip: DVec3,
@@ -154,6 +154,12 @@ fn crossing(run: f64, speed: f64, surface_drop: impl Fn(f64) -> f64) -> Option<(
     None
 }
 
+// Project the terminal velocity onto the receiver normal. A capped
+// throw can start with downward speed to still reach the given height.
+fn impact_speed(throw: f64, height: f64, time: f64, grade: f64) -> f64 {
+    ((height - grade * throw) / time + 0.5 * G * time).max(0.) / grade.hypot(1.)
+}
+
 pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<Fall>, Vec<[f32; 4]>) {
     let mut sources = vec![[0.; 4]; rivers.segments.len()];
     let (anchor, east, north) = rivers.plane_frame();
@@ -185,6 +191,7 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
             0.0
         };
         let (mut throw, mut height, mut time) = flight(run, drop, q, approach);
+        let mut grade = drop / run;
         if drop >= 4. && let Some(sample) = ground {
             let terrain = |x: f64| {
                 let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(lip + down * x);
@@ -192,7 +199,10 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
             };
             let bed = terrain(0.);
             let start = bed + f64::from(s.b[3]);
-            let pool = f64::from(s.b[1]).max(terrain(run));
+            // The visible channel follows the resolved bed. A coarse
+            // endpoint above it otherwise suspends the entire fan in air.
+            let bottom = terrain(run);
+            let pool = f64::from(s.b[1]).clamp(bottom, bottom + f64::from(s.b[3]));
             let relief = start - pool;
             // Require an actual steep headwall. Coarse channels can also
             // cross a hillside far above or below the surveyed endpoints.
@@ -205,6 +215,14 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
                     && (hit.1 > height || (!cliff && hit.1 > 0.5 * height))
                 {
                     (throw, height, time) = hit;
+                    // Average across the landing footprint. Do not tilt
+                    // a level pool just because its upstream bank is steep.
+                    grade = if terrain(throw) <= pool + 0.05 {
+                        0.
+                    } else {
+                        let r = f64::from(s.b[2]).clamp(0.35, 1.);
+                        (terrain(throw - r).max(pool) - terrain(throw + r).max(pool)) / (2. * r)
+                    };
                     lip += up * (start - f64::from(s.b[0]));
                 }
             }
@@ -213,7 +231,7 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
             continue;
         }
         let strength = ((drop / run - 0.55) * 2.0).min(1.0);
-        let normal_speed = 0.5 * G * time * run / run.hypot(drop);
+        let normal_speed = impact_speed(throw, height, time, grade);
         let energy = q * normal_speed * normal_speed;
         sources[i][2] = s.d[0] + throw as f32;
         sources[i][3] = (strength * energy / (energy + 0.12)) as f32;
@@ -237,6 +255,7 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
                 [0.; 4], [0.; 4], [0.; 4], [0.; 4],
                 [lanes[0], lanes[1], lanes[2], lanes[3]],
                 [lanes[4], lanes[5], lanes[6], lanes[7]],
+                (down - up * grade).normalize().as_vec3().extend(normal_speed as f32).to_array(),
             ],
         });
     }
@@ -247,6 +266,15 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receiver_speed_matches_pool_ramp_and_grazing_contact() {
+        let h = 2. * G;
+        assert!((impact_speed(8., h, 2., 0.) - 2. * G).abs() < 1e-6);
+        let ramp = G * 8. / h.hypot(8.);
+        assert!((impact_speed(8., h, 2., h / 8.) - ramp).abs() < 1e-6);
+        assert_eq!(impact_speed(8., h, 2., 6.), 0.);
+    }
 
     #[test]
     fn cliff_survives_zoom_and_fades_by_projected_span() {
@@ -296,7 +324,7 @@ mod tests {
 
     #[test]
     fn rock_contacts_follow_the_toe_and_reset() {
-        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 10] };
+        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 11] };
         f.instance[0][3] = 1.;
         f.instance[1] = [0., 1., 0., 3.];
         f.instance[2] = [1., 0., 0., 5.];

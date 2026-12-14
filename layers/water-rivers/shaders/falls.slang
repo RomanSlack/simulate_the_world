@@ -8,6 +8,7 @@ struct FallVertex
     [[vk::location(2)]] float4 up;     // geodetic up and fall height
     [[vk::location(8)]] float4 leftFlow;
     [[vk::location(9)]] float4 rightFlow;
+    [[vk::location(10)]] float4 receiver; // downslope tangent, normal impact speed
     [[vk::location(4)]] float4 rock0;
     [[vk::location(5)]] float4 rock1;
     [[vk::location(6)]] float4 rock2;
@@ -59,7 +60,7 @@ float3 fall_offset(FallVertex v, float3 side, float across, float release, out f
     float run = min(0.16 * length(path), 0.85 * v.flow.x);
     float spread = min(0.36 * v.lip.w, 0.46 * v.flow.x);
     spread *= 1. + .9 * smoothstep(7., 20., v.up.w);
-    return normalize(path) * (run * (rib + 0.55 * pulse))
+    return v.receiver.xyz * (run * (rib + 0.55 * pulse))
         + side * (spread * (across + 0.8 * pulse));
 }
 
@@ -104,6 +105,10 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         return o;
     }
     cell--;
+    // The broad cloud remains legible after individual spray is
+    // subpixel. Submit it first, preserving the original particle IDs.
+    if (cell >= 12u * 16u)
+        cell = cell < 12u * 16u + 48u ? cell + 128u + 192u : cell - 48u;
     bool mist = cell >= 12u * 16u + 128u + 192u;
     if (!mist && cell >= 12u * 16u + 128u)
     {
@@ -161,10 +166,9 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     }
     if (cell >= 12u * 16u)
     {
-        o.flow.z *= 1. - smoothstep(95., 180., length(v.lip.xyz));
-        // At re-entry the slope-normal component of velocity is
-        // gT/2 / sqrt(1 + grade^2). Divert a fraction into the spray.
-        // Packet lifetime is capped at 0.5 s. Rebirth is hidden at
+        o.flow.z *= 1. - smoothstep(mist ? 95. : 28., mist ? 180. : 65., length(v.lip.xyz));
+        // Divert part of the receiver-normal speed into spray.
+        // Mist lives twice as long as splash. Rebirth is hidden at
         // zero opacity and the integer seed wraps with the world clock.
         uint key = uint(v.flow.w);
         float birth = float(hash3(int2(cell, 0), key) & 65535u) / 65536.0;
@@ -175,8 +179,8 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         uint b = hash3(address, key + 89u);
         float2 r = float2(a & 65535u, a >> 16) / 32768.0 - 1.0;
         float2 j = float2(b & 65535u, b >> 16) / 65536.0;
-        float vn = 0.5 * G * T * v.dir.w / length(float2(v.dir.w, v.up.w));
-        float kick = min(2.7 + tall * 2.4, (0.36 + 0.51 * j.x) * vn);
+        float vn = v.receiver.w;
+        float kick = min(2.7 + tall * 2.4, .78 * vn) * (.30 + .70 * j.x * j.x);
         float3 launch = kick * (v.dir.xyz * (0.22 + 0.54 * j.y) + v.up.xyz + side * r.y);
         // Fan out the impacts along the slope. Breakup at the brink
         // produces clusters of jets, rather than a straight spray line.
@@ -223,7 +227,14 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         {
             float response = .15 + .19 * j.y;
             float3 drift = pf.air_velocity.xyz - .23 * v.up.xyz;
+            // Air is turned out along the receiver at the stagnation
+            // line. Keep the rebound direction on exposed rocks.
             float3 jet = launch * 1.6 + v.up.xyz * (1. + j.x);
+            if (first <= 0.)
+            {
+                float3 outflow = v.receiver.xyz * (.32 + .49 * j.y) + side * r.y;
+                jet = lerp(jet, min(vn * .52, 9.) * outflow + v.up.xyz * (.5 + 3. * j.x * j.x), tall);
+            }
             center = origin + dt * drift + (jet - drift) * (response * (1. - exp(-dt / response)));
         }
         float3 view = normalize(-center);
@@ -242,8 +253,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         if (mist)
         {
             float energy = smoothstep(.55, 2.4, vn) * smoothstep(.025, .22, v.flow.y);
-            float fade = 1. - smoothstep(28., 65., length(v.lip.xyz));
-            o.spray = -.00001 - (.10 + .105 * tall) * energy * fade * o.spray;
+            o.spray = -.00001 - (.10 + .23 * tall) * energy * o.spray;
             o.flow.y = radius;
         }
         o.flow.w = float(a & 65535u);

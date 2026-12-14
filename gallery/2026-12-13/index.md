@@ -1214,3 +1214,35 @@
 - [falls-425-390x844-shot-00000.jpg](falls-425-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
 - [falls-425-430x932-shot-00000.jpg](falls-425-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
 - [falls-425-768x1024-shot-00000.jpg](falls-425-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-426-shot-00000.jpg](falls-426-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00100.jpg](falls-426-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00200.jpg](falls-426-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00300.jpg](falls-426-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00400.jpg](falls-426-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-427-shot-00000.jpg](falls-427-shot-00000.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00100.jpg](falls-427-shot-00100.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00200.jpg](falls-427-shot-00200.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00300.jpg](falls-427-shot-00300.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00400.jpg](falls-427-shot-00400.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00500.jpg](falls-427-shot-00500.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-428-shot-00000.jpg](falls-428-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test impact height bounded by terrain and channel depth.
+- [falls-428-shot-00200.jpg](falls-428-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test impact height bounded by terrain and channel depth.
+- [falls-428-shot-00400.jpg](falls-428-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test impact height bounded by terrain and channel depth.
+- [falls-429-shot-00000.jpg](falls-429-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-429-shot-00100.jpg](falls-429-shot-00100.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-429-shot-00300.jpg](falls-429-shot-00300.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-429-shot-00400.jpg](falls-429-shot-00400.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-430-shot-00000.jpg](falls-430-shot-00000.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-430-shot-00100.jpg](falls-430-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-430-shot-00200.jpg](falls-430-shot-00200.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-430-shot-00300.jpg](falls-430-shot-00300.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-431-shot-00100.jpg](falls-431-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-431-shot-00300.jpg](falls-431-shot-00300.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-431-shot-00400.jpg](falls-431-shot-00400.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-431-shot-00500.jpg](falls-431-shot-00500.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-432-1024x768-shot-00000.jpg](falls-432-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-1280x720-shot-00000.jpg](falls-432-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-360x640-shot-00000.jpg](falls-432-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-390x844-shot-00000.jpg](falls-432-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-430x932-shot-00000.jpg](falls-432-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-768x1024-shot-00000.jpg](falls-432-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
