@@ -392,8 +392,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
     float prev_sig = 0.0;
     float t_prev = ta;
-    // End of the stretch already integrated by fine steps behind a cloud surface (clouds-0012).
-    float t_done = ta;
+    float refine = 0.0;
     // clouds-0011: one loop iteration = at most one density sample and one lit sample, so
     // lanes in a warp stay in step. A step that enters a dense cloud runs its surface
     // bisection (6 probes), skin sub-steps (up to 8) and remainder as further iterations
@@ -421,7 +420,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float ts = 0.0;
         if (state == 0u)
         {
-            float t0 = max(tmap(float(i) / float(n), ta, len, k, ek), t_done);
+            float t0 = tmap(float(i) / float(n), ta, len, k, ek);
             t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
             if (t1 > t0)
             {
@@ -450,9 +449,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         }
         else if (state == 2u)
         {
-            l2 = min(ls, tb - tt);
+            l2 = min(ls, t1 - tt);
             do_sample = true;
             ts = tt + 0.5 * l2;
+            if (kk == 0u) ts = lerp(t, ts, refine);
         }
         // 2. the sample
         float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
@@ -482,7 +482,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 hn = nm;
                 h_sig = hs;
                 sig_next = sig;
-                if (sig > 0.0 && (cf.thick.x > 0.5 || (du < -0.1 && fp < 500.0)) && prev_sig <= 0.0 && sig * dt > 0.25)
+                // A surface sample can be tens of km wide from orbit. Refine
+                // only when it is actually finer than this primary interval.
+                if (sig > 0.0 && (cf.thick.x > 0.5 || (du < -0.1 && fp < 500.0))
+                    && prev_sig <= 0.0 && sig * dt > 0.25 && dt > max(6.0, 2.0 * fp))
                 {
                     // Entering a dense cloud within a long step, the visible part is the
                     // first 1 / sigma behind the surface, not the jittered sample deep
@@ -610,32 +613,30 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         bool skin_end = false;
         if (state == 1u && b >= 6u)
         {
-            // Resolve the skin behind the surface with short steps (the idea of Schneider
-            // 2023, Nubis Cubed: fine steps inside the cloud shell, long ones outside):
-            // max(6 m, 2 footprints) growing 1.6x, at most 8 (about 70 first steps deep),
-            // across step boundaries until the ray is opaque. Their samples sit at the
-            // sub-step midpoints, so the visible skin no longer depends on the step jitter
-            // (which wove the IGN pattern into the cloud faces at 64 steps).
+            // Blend from the original jittered sample to the bisected
+            // surface. Stop at the primary boundary so the growing steps
+            // cannot jump through another layer or reuse its predecessor's column.
             state = 2u;
-            tt = lo;
-            ls = max(6.0, 2.0 * fp);
+            float skin = max(6.0, 2.0 * fp);
+            refine = smoothstep(skin, 2.0 * skin, dt);
+            tt = lerp(t1 - dt, lo, refine);
+            ls = lerp(dt, skin, refine);
             kk = 0u;
-            skin_end = !(tt < tb && s.T >= stop_t);
+            skin_end = !(tt < t1 && s.T >= stop_t);
         }
         else if (state == 2u)
         {
-            skin_end = kk >= 8u || !(tt < tb && s.T >= stop_t);
+            skin_end = kk >= 8u || !(tt < t1 && s.T >= stop_t);
         }
         if (skin_end)
         {
-            t_done = tt;
             if (tt < t1 && s.T >= stop_t) state = 3u;
             else step_done = true;
         }
         if (step_done)
         {
             prev_sig = sig_next;
-            t_prev = max(t, t_done);
+            t_prev = max(t, tt);
             state = 0u;
             i++;
             if (s.T < stop_t) break;
