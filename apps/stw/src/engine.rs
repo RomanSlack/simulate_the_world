@@ -599,6 +599,13 @@ fn grassland_soil() -> GroundRecipe {
 }
 
 const RAIN_MM_H: f32 = 6.0;
+
+// The low front layer is already falling water. The middle layer
+// supplies it. Fade the local drops inside that shelf during ascent.
+fn below_shelf(h: f64, base: f64, top: f64) -> f32 {
+    let t = ((h - base) / (top - base).clamp(1., 650.)).clamp(0., 1.) as f32;
+    1. - t * t * (3. - 2. * t)
+}
 pub const WEATHER: [&str; 5] = ["Forecast", "Clear", "Broken clouds", "Snow", "Rain"];
 
 #[derive(Clone, Copy, Default)]
@@ -1190,6 +1197,10 @@ impl Engine {
         let sel_params = SelectParams { target_px: d.target_px, ..Default::default() };
         let utc = (2026, 10, 1, 22, 30, 0.0);
         let celestial = sky_at(utc)?;
+        let start_rain = std::env::var("STW_START_RAIN").as_deref() == Ok("1");
+        // A wet start places the advancing shelf over the valley, while
+        // the forecast walk still begins ahead of the front.
+        let wet_front = start_rain && cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
         Ok(Self {
             width: w,
             height: h,
@@ -1227,7 +1238,7 @@ impl Engine {
             clouds,
             snowfall,
             cloud_columns,
-            cloud_time_s: 0.0,
+            cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
             moonlight: true,
             moon_key: false,
@@ -1238,7 +1249,7 @@ impl Engine {
             walk_contact: false,
             snow,
             storm,
-            weather: if std::env::var("STW_START_RAIN").as_deref() == Ok("1") {
+            weather: if start_rain {
                 LiveWeather { preset: 4, mix: Some([0., 1., 0., RAIN_MM_H]), wetness: 1. }
             } else { LiveWeather::default() },
             materials,
@@ -1712,11 +1723,18 @@ impl Engine {
                 weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
                 weather.temp_c += (5. - weather.temp_c) * rain / RAIN_MM_H + (-5. - weather.temp_c) * snow / 0.55;
             }
+            let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
+            if front && let Some(col) = &column {
+                let shelf = &col.layers[1];
+                let exposure = below_shelf(h, shelf.base_m, shelf.top_m);
+                weather.rain_mm_h *= exposure;
+                weather.rate_mm_h *= exposure;
+            }
             // Airborne crystals see the cloudy sky plus only the beam
             // surviving the layers above the camera, not the clear Sun.
             let beam = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
                 let st = clouds.lock().unwrap();
-                let incident = if self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east") {
+                let incident = if front {
                     stw_clouds::snapshot::front_sun_column(*col, up, h, sun, self.cloud_time_s)
                 } else {
                     *col
@@ -1733,6 +1751,7 @@ impl Engine {
             let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
             let sources = crate::snowfall::Sources {
                 depth,
+                front,
                 terrain: &self.terrain,
                 lakes: self.lakes.as_ref().map(|l| l.region.as_ref()),
                 month: self.utc.1,
@@ -2262,6 +2281,13 @@ mod live_weather_tests {
             .map(|o| 1. - o.cover).product::<f64>();
         assert!((0.25..0.32).contains(&stone_area));
         assert!(recipe.matrix_rgb().iter().all(|x| (0.0..1.0).contains(x)));
+    }
+
+    #[test]
+    fn local_drops_end_inside_the_cloud() {
+        assert_eq!(below_shelf(1600., 2850., 5840.), 1.);
+        assert_eq!(below_shelf(3175., 2850., 5840.), 0.5);
+        assert_eq!(below_shelf(9000., 2850., 5840.), 0.);
     }
 
     #[test]

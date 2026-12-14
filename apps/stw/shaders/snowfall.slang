@@ -287,7 +287,10 @@ float4 fs_snowfall(Falling i) : SV_Target0
             }
             density *= lerp(1., .12 + .88*cover, sf.amplitude.w * smoothstep(0.,1800.,path));
         }
-        float mist = 1.0-exp(-path*sf.habit.w*density);
+        // The storm volume already integrates distant shafts. Taper
+        // local extinction with distance to avoid a second valley-wide fog.
+        float localPath = path / (1. + sf.direct.w * path / 1200.);
+        float mist = 1.0-exp(-localPath*sf.habit.w*density);
         // Low sunlight is filtered by the precipitation before reaching
         // the scatterers. Diffuse skylight still illuminates the column.
         float beam = exp(-.5 * sf.sun.w * sf.habit.w / max(.05, dot(sf.up.xyz, sf.sun.xyz)));

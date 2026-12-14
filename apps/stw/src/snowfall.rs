@@ -152,6 +152,7 @@ fn visible_sources(u: &mut [[f32; 4]], near: usize, vp: DMat4, wind: DVec3, up: 
 
 pub struct Sources<'a> {
     pub depth: f32,
+    pub front: bool,
     pub terrain: &'a stw_terrain::Terrain,
     pub lakes: Option<&'a stw_water_lakes::Region>,
     pub month: u32,
@@ -414,7 +415,7 @@ impl Snowfall {
         u[17][0] = first as f32;
         u[17][1] = w.travel_m.unwrap_or((t * wind.length()) as f32);
         u[18] = sun.as_vec3().extend(sources.depth).to_array();
-        u[19] = [direct[0], direct[1], direct[2], 0.];
+        u[19] = [direct[0], direct[1], direct[2], if sources.front { liquid } else { 0. }];
         u[17][2] = (plumes as u32 * PLUME_SAMPLES) as f32;
         u[17][3] = PARTICLES as f32;
         u[20..22].copy_from_slice(&sources.bed);
