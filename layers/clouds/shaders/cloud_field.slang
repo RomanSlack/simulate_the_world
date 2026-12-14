@@ -130,22 +130,36 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
 
 // Distance inside the advancing storm. The upper ice shield precedes
 // the core. Ice crystals trail west below the shelf in the crosswind.
-float cl_front(ClLayer L, uint l, float3 o, float h, float fp, float3 dcov)
+float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, float3 dcov)
 {
     float2 ll = cl_lat_lon(o);
     float east = (degrees(ll.y) - cl_pf(29u)) * (111320.0 * cos(ll.x));
+    // Sample the parent shelf at the source of the falling water.
+    // In its moving frame the drops drift with the wind difference,
+    // growing from zero at cloud base to the full shear below.
+    float fall = saturate((L.z1 - h) / (L.z1 - L.z0));
     float3 air = dcov - L.d;
+    if (l == 0u)
+    {
+        float seconds = (L.z1 - h) / 5.8;
+        air = dcov - shelf.d + shelf.shear * (.5 * seconds * fall);
+    }
     float fold = cl_octave(CL_OCT, air) + cl_octave(CL_OCT + CL_OCT_WORDS, air);
     float inside = east + 13.0 * cl_pf(15u) + 3700.0 * fold;
     if (l == 0u)
     {
-        float fall = saturate((L.z1 - h) / (L.z1 - L.z0));
-        float3 trail = air + cl_pf3(6u) * (2200.0 * fall);
-        float streak = cl_octave(CL_OCT + 2u * CL_OCT_WORDS, trail)
-                     + cl_weight(1000.0, fp) * cl_octave(CL_OCT + 3u * CL_OCT_WORDS, trail);
-        float curtain = smoothstep(0.0, 3500.0, inside - 1400.0 + 2200.0 * fall + 3400.0 * streak);
-        return curtain * smoothstep(-0.32, 0.4, fold + streak)
-             * smoothstep(0.0, 0.12, fall) * (1.0 - smoothstep(0.62, 1.0, fall)) * 0.00065;
+        if (inside < -1800.0 || shelf.sigma_l <= 0.0) return 0.0;
+        uint source = CL_OCT + 4u * CL_OCT_WORDS;
+        float cell = cl_octave(source, air) + cl_octave(source + CL_OCT_WORDS, air);
+        float strand = cl_octave(source + 2u * CL_OCT_WORDS, air)
+                     + cl_weight(1000.0, fp) * cl_octave(source + 3u * CL_OCT_WORDS, air);
+        // Weak shafts evaporate aloft. Dense cores retain narrower
+        // streamers down to the valley. Shadow rays use the same field.
+        float core = smoothstep(-.16, .44, cell + strand);
+        float edge = smoothstep(-1800., 1600., inside);
+        float reach = lerp(.42, 1.05, core);
+        float shaft = smoothstep(.0, .18, fall) * (1. - smoothstep(reach - .29, reach, fall));
+        return edge * shaft * core * core * .00115 * cl_pf(28u);
     }
     float edge = l == 1u ? smoothstep(-3800.0, 1600.0, inside + 0.8 * (h - L.z0))
                          : smoothstep(-15000.0, -3500.0, inside);
@@ -177,7 +191,7 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
         float val;
         if (cl_pf(29u) != 0.0)
         {
-            val = h > L.z0 && h < L.z1 ? cl_front(L, l, o, h, fp, dcov_geom) : 0.0;
+            val = h > L.z0 && h < L.z1 ? cl_front(L, c.L[1], l, o, h, fp, dcov_geom) : 0.0;
             icl = L.icef;
         }
         else val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);

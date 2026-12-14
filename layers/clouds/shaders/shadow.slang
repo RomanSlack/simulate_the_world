@@ -133,7 +133,7 @@ float layer_tau(float3 b, float3 s, uint2 px, uint l, uint part)
         if (cl_pf(31u) != 0.0)
             tau += cl_upslope(col.L[0], o, cl_height(o), fp, icl) * dt;
         else if (cl_pf(29u) != 0.0)
-            tau += cl_front(cl_col_layer(col, l), l, o, cl_height(o), fp, cl_dcov(o)) * dt;
+            tau += cl_front(cl_col_layer(col, l), col.L[1], l, o, cl_height(o), fp, cl_dcov(o)) * dt;
         else
             tau += cl_layer_sigma(cl_col_layer(col, l), l, cl_height(o), o, cl_dcov(o), fp, icl) * dt;
     }
