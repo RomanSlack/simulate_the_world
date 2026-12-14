@@ -187,6 +187,15 @@ float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, fl
     return edge;
 }
 
+float cl_front_share(CloudCol c, ClLayer L, uint l)
+{
+    // In a clear background every occupied column came from the
+    // injected sounding, even halfway through the regional taper.
+    float localCover = l == 0u ? .82 : (l == 1u ? .96 : .45);
+    float deck = lerp(1.0, cl_pf(28u), c.front);
+    return saturate(c.front * localCover * deck / max(L.cc, .0001));
+}
+
 // View, bake and shadow rays all resolve the same regional transition.
 // Only the low layer in the taper needs both a cloud and a rain sample.
 float cl_weather_sigma(CloudCol c, uint l, float h, float3 o, float3 dcov, float fp, out float ice)
@@ -202,11 +211,7 @@ float cl_weather_sigma(CloudCol c, uint l, float h, float3 o, float3 dcov, float
     }
     float sigma = cl_layer_sigma(L, l, h, o, dcov, fp, ice);
     if (c.front == 0.0) return sigma;
-    // In a clear background every occupied column came from the
-    // injected sounding, even halfway through the regional taper.
-    float localCover = l == 0u ? .82 : (l == 1u ? .96 : .45);
-    float deck = lerp(1.0, cl_pf(28u), c.front);
-    float share = saturate(c.front * localCover * deck / max(L.cc, .0001));
+    float share = cl_front_share(c, L, l);
     if (l == 0u) return sigma * (1.0 - share) + c.front * front;
     return sigma * lerp(1.0, front, share);
 }

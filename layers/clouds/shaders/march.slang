@@ -333,7 +333,7 @@ float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, f
         if (c.front > 0.0)
         {
             float edge = cl_front(deck, deck, 1u, p, 0.5 * (deck.z0 + deck.z1), fp, cl_dcov(p));
-            cover *= lerp(1.0, edge, c.front);
+            cover *= lerp(1.0, edge, cl_front_share(c, deck, 1u));
         }
         float m = max(lc.mu0, 0.02);
         float path = lerp(c.L[2].tau, slab_tc, slab_w);
