@@ -118,20 +118,37 @@ fn propagate(segments: &[crate::SegmentGpu], sources: &mut [[f32; 4]]) {
     }
 }
 
-// Section velocity varies with depth to the 2/3 power, so each
-// equal-width strip carries depth to the 5/3 power. Limit sensitivity
-// to terrain error and preserve the supplied total discharge.
-fn shares(depth: f64, bed: [f64; 8]) -> [f32; 8] {
-    let center = (bed[3] + bed[4]) * 0.5;
-    let mut flow = [0.; 8];
-    for (k, h) in bed.iter().enumerate() {
+// At the brink, critical flow per unit width is proportional to
+// head above the local sill to the 3/2 power (USBR WMM, eq. 2-38).
+// Solve for one head across the section in units of the head that
+// would carry q over a level rectangular sill. Run once at load.
+fn shares(q: f64, bed: [f64; 8]) -> [f32; 8] {
+    let head = 1.5 * (q * q / G).cbrt();
+    // Limit the draw of an incised bank. A raised central pair
+    // must not set the reference for its own obstruction.
+    let center = 0.5 * (bed[3] + bed[4]).min(bed[2] + bed[5]);
+    let sill: [f64; 8] = std::array::from_fn(|k| {
         let x = (k as f64 - 3.5) / 4.;
-        let section = 1. - 0.65 * x * x;
-        let relief = ((center - h) / depth.max(0.05)).clamp(-1., 1.);
-        flow[k] = (section + 0.65 * relief).max(0.).powf(5. / 3.);
+        0.65 * x * x + ((bed[k] - center) / head).max(-1.)
+    });
+    let mut lo = sill.into_iter().fold(f64::INFINITY, f64::min);
+    // Four head units over the lowest lane alone carry 4^(3/2) = 8.
+    let mut hi = lo + 4.;
+    let mut flow = [0.; 8];
+    for _ in 0..14 {
+        let mid = 0.5 * (lo + hi);
+        flow = sill.map(|z| {
+            let h = (mid - z).max(0.);
+            h * h.sqrt()
+        });
+        if flow.iter().sum::<f64>() < 8. {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
     }
     let mean = flow.iter().sum::<f64>() / 8.;
-    flow.map(|q| (q / mean) as f32)
+    flow.map(|lane| (lane / mean) as f32)
 }
 
 // Solve the first crossing of a horizontal launch with the sampled
@@ -252,7 +269,7 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
         sources[i][3] = (strength * energy / (energy + 0.12)) as f32;
         let lanes = if let Some(sample) = ground {
             let side = up.cross(down);
-            shares(f64::from(s.b[3]), std::array::from_fn(|k| {
+            shares(q, std::array::from_fn(|k| {
                 let offset = (k as f64 - 3.5) * f64::from(s.b[2]) / 4.;
                 let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(lip + side * offset);
                 sample(lat.to_degrees(), lon.to_degrees())
@@ -324,10 +341,28 @@ mod tests {
     }
 
     #[test]
+    fn central_outcrop_splits_shallow_flow_and_submerges_at_high_water() {
+        let bed = [0., 0., 0., 0.6, 0.6, 0., 0., 0.];
+        let low = shares(0.2, bed);
+        let high = shares(1., bed);
+        assert_eq!(low[3], 0.);
+        assert!(low[2] > high[2]);
+        assert!(high[3] > shares(0.5, bed)[3]);
+        for q in [low, high, shares(0.2, [0.; 8])] {
+            assert!(q.iter().eq(q.iter().rev()));
+            assert!((q.iter().sum::<f32>() - 8.).abs() < 1e-5);
+        }
+        let slope = std::array::from_fn(|k| k as f64 * 0.01);
+        let tilted = shares(0.2, slope);
+        assert!(tilted[3] > tilted[4] && tilted[4] > 1.);
+        assert!((tilted.iter().sum::<f32>() - 8.).abs() < 1e-5);
+    }
+
+    #[test]
     fn raised_brink_redirects_discharge_without_losing_it() {
         let bed = [0., 0.4, 0., 0., 0., 0., 0., 0.];
-        for depth in [0.05, 0.25, 1.] {
-            let q = shares(depth, bed);
+        for discharge in [0.05, 0.25, 1.] {
+            let q = shares(discharge, bed);
             assert!(q[1] < q[6]);
             assert!((q.iter().sum::<f32>() - 8.).abs() < 1e-5);
         }

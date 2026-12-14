@@ -2,7 +2,7 @@
 id: water-rivers-0033
 layer: water-rivers
 title: Split the falling curtain around raised rock in the center of the brink
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

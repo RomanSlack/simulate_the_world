@@ -1588,3 +1588,42 @@
 - [falls-577-390x844-shot-00200.jpg](falls-577-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
 - [falls-577-430x932-shot-00200.jpg](falls-577-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
 - [falls-577-768x1024-shot-00200.jpg](falls-577-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-580-shot-00000.jpg](falls-580-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-580-shot-00100.jpg](falls-580-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-580-shot-00200.jpg](falls-580-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-580-shot-00300.jpg](falls-580-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00000.jpg](falls-581-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00100.jpg](falls-581-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00200.jpg](falls-581-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00300.jpg](falls-581-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-582-shot-00000.jpg](falls-582-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-582-shot-00100.jpg](falls-582-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-582-shot-00200.jpg](falls-582-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-582-shot-00300.jpg](falls-582-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-583-shot-00000.jpg](falls-583-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-583-shot-00100.jpg](falls-583-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-583-shot-00200.jpg](falls-583-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-583-shot-00300.jpg](falls-583-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-584-shot-00000.jpg](falls-584-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-584-shot-00200.jpg](falls-584-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-585-shot-00200.jpg](falls-585-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-585-shot-00400.jpg](falls-585-shot-00400.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-586-shot-00000.jpg](falls-586-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-586-shot-00100.jpg](falls-586-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-586-shot-00200.jpg](falls-586-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-586-shot-00300.jpg](falls-586-shot-00300.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00000.jpg](falls-587-shot-00000.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00100.jpg](falls-587-shot-00100.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00200.jpg](falls-587-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00300.jpg](falls-587-shot-00300.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-588-shot-00000.jpg](falls-588-shot-00000.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-588-shot-00200.jpg](falls-588-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-589-shot-00200.jpg](falls-589-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-589-shot-00400.jpg](falls-589-shot-00400.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- falls-593-10-front-settled.mp4 (local) Live apps/stw 720p50, fixed front view of the high cascade. Hypothetical flood, loading trimmed. Critical flow over a surveyed rise. The camera holds still to show the split and spray.
+- [falls-590-1024x768-shot-00000.jpg](falls-590-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-1280x720-shot-00000.jpg](falls-590-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-360x640-shot-00000.jpg](falls-590-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-390x844-shot-00000.jpg](falls-590-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-430x932-shot-00000.jpg](falls-590-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-768x1024-shot-00000.jpg](falls-590-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
