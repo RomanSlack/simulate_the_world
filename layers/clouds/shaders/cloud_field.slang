@@ -210,18 +210,20 @@ float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float h
     icef = 0.0;
     hn = 0.0;
     float h = cl_height(o);
-    // Cheap reject: no layer spans h.
-    bool any = false;
-    [ForceUnroll]
-    for (uint l = 0u; l < 3u; l++)
-        any = any || (c.L[l].sigma_l > 0.0 && h > c.L[l].z0 && h < c.L[l].z1);
-    if (!any) return 0.0;
+    // Most primary and sun probes cross just one layer. Keep a
+    // single density call site, but skip empty leading and trailing layers.
+    bool low = c.L[0].sigma_l > 0.0 && h > c.L[0].z0 && h < c.L[0].z1;
+    bool mid = c.L[1].sigma_l > 0.0 && h > c.L[1].z0 && h < c.L[1].z1;
+    bool high = c.L[2].sigma_l > 0.0 && h > c.L[2].z0 && h < c.L[2].z1;
+    if (!(low || mid || high)) return 0.0;
+    uint first = low ? 0u : (mid ? 1u : 2u);
+    uint end = high ? 3u : (mid ? 2u : 1u);
     if (cl_pf(31u) != 0.0) return cl_upslope(c.L[0], o, h, fp, hn);
     float3 dcov_geom = cl_dcov(o);
     float sigma = 0.0;
     float ice_acc = 0.0;
     float best = 0.0;
-    for (uint l = 0u; l < 3u; l++)
+    for (uint l = first; l < end; l++)
     {
         float icl;
         ClLayer L = cl_col_layer(c, l);

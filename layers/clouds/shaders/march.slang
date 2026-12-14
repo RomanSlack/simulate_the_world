@@ -224,7 +224,7 @@ float slab_source(float tc, float mu0, float face)
     return lerp(td, r, face) * max(mu0, 0.0) / CL_PI / max(1.0 - exp(-tc), 0.1);
 }
 
-float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
+float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
                 float slab_w, float slab_tc, float face)
 {
     float3 sun = atmo_frame.sun.xyz;
@@ -232,19 +232,27 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
     float tau = 0.0;
     float dist = 0.0;
     float ds = max(30.0, fp);
+    // Rain has no billows and the shortest horizontal mode is 1 km.
+    // Integrate the first 30 + 60 + 120 m as one midpoint tap only
+    // if the entire interval stays inside rain, clear of the source deck.
+    bool rain = c.front >= 1.0 && nl >= 3u && ds == 30.0 && h > c.L[0].z0 + 210.0
+             && h + 210.0 < min(c.L[0].z1, min(c.L[1].z0, c.L[2].z0));
+    uint start = rain ? 2u : 0u;
+    if (rain) ds = 120.0;
     // Retain the two coarse sun taps. Fade each additional octave
     // before its stride exceeds 4 km instead of switching all extra
     // taps on together at a 1 km footprint.
-    for (uint k = 0u; k < nl && (k < 2u || ds < 4000.0); k++)
+    for (uint k = start; k < nl && (k < 2u || ds < 4000.0); k++)
     {
-        float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds));
+        float span = rain && k == start ? 210.0 : ds;
+        float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * span), max(fp, cf.light2.x * ds));
         // At a backlit boundary a long midpoint step can land completely
         // outside the cloud. Include the illuminated skin at the origin.
-        if (k == 0u)
+        if (k == start)
             extinction = lerp(extinction, sig, .25 * lc.forwardWeight);
         if (k >= 2u) extinction *= 1.0 - smoothstep(2000.0, 4000.0, ds);
-        tau += extinction * ds;
-        dist += ds;
+        tau += extinction * span;
+        dist += span;
         ds *= 2.0;
     }
     // clouds-0021: a coarse sample composited as its cloudy fraction p is lit through the cloud's
@@ -569,7 +577,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         {
             float tcn = 0.0;
             if (ws > 0.0) col_full_sigma(c, lh, tcn);
-            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -598,7 +606,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;
