@@ -2,7 +2,7 @@
 id: clouds-0030
 layer: clouds
 title: Resolve varied bases within mixed-phase storm decks
-status: claimed
+status: review
 owner: codex-stormshape
 branch: clouds/0030-storm-shape
 claimed_at: 2026-12-13T18:05:58-07:00
