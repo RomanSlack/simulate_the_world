@@ -212,6 +212,20 @@ float bed_joints(float3 pos, float fp, float strength, inout float3 nm)
     return 1.0 + w * (.047 + .125 * fault.w) - .64 * depth * cut;
 }
 
+float wall_fracture(float3 p, int3 cell, float fp, float amount, inout float3 n)
+{
+    // One fracture volume spans adjacent faces, even across mesh seams.
+    float4 joint = chip_plane(p * 2., cell * 2);
+    float4 plate = chip_plane(p * 6., cell * 6);
+    float keep = 1. - smoothstep(.025,.09,fp);
+    float gap = joint.w + .16 * keep * plate.w;
+    float width = .09 + 2. * fp;
+    float cut = (1. - smoothstep(0., width, abs(gap))) * (.09 / width);
+    float3 g = joint.xyz + .48 * keep * plate.xyz;
+    n = normalize(n - (g - n * dot(n,g)) * amount * (.22 + .83 * cut * clamp(gap / width, -1., 1.)));
+    return lerp(1., (1. + .34 * gap + .25 * keep * plate.w) * (1. - .75 * cut), amount);
+}
+
 // Keep a moving band of resolvable stone scales. Only weights vary with
 // distance. Each octave has a fixed position and orientation in world space.
 float3 broken_face(float3 pos, float fp, float w, float slab, inout float3 nm)
@@ -454,6 +468,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
     float outcrop = 0.0;
     float loose = 0.0;
     float bank_face = 0.;
+    float exposed_bed = 0.;
     float4 bedding = 0.;
     float rock_m = 0.0;
     bool on_rock1 = false; // rest class 1 under the stand: crowns over rock filling the pixel (ADR 0025 amendment)
@@ -476,6 +491,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // blades have separate coverage and receive their own light.
             bank_face = (1. - smoothstep(.48, .84, dot(nn, up)))
                 * (1. - saturate(gb.r)) * (1. - smoothstep(.28, .84, footprint));
+            // Match the supporting wall to the outcrop slope range.
+            if (rp.block_local.w > 1.5)
+            {
+                exposed_bed = (1. - smoothstep(.66, .93, dot(nn, up))) * (1. - saturate(gb.r))
+                    * (1. - smoothstep(18., 32., length(p + rp.block_local.xyz)));
+                bank_face = max(bank_face, exposed_bed);
+            }
             if (bank_face > .001)
             {
                 int3 cell = int3(floor(rp.camera.xyz));
@@ -565,6 +587,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float4 parent = rp.rock_rgb[id];
             float3 tint = id > 0u && parent.w > .5 ? parent.rgb : float3(1.);
             float3 lit = tint * den;
+            if (exposed_bed > .001)
+            {
+                float3 mineral = tint / max(dot(tint,y), .01);
+                float albedo = clamp(dot(rho,y), .085, .22);
+                float3 bed = mineral * albedo * den * (.61 + .21 * bedding.w);
+                c = lerp(c, bed, exposed_bed);
+                c_rock = lerp(c_rock, bed, exposed_bed);
+            }
             c = lerp(c, lit * (dot(c, y) / max(dot(lit, y), 1e-6)), .69 * bank_face);
         }
     }
@@ -783,6 +813,13 @@ float4 resolve_fs(VsOut i) : SV_Target0
             float value = .031 + .24 * bedding.w + .13 * block.w - .58 * seam + fine * .12 * joint.w;
             ratio *= 1. + bank_face * value;
             rough = lerp(rough, .72 + .17 * seam, bank_face);
+            if (exposed_bed > .001)
+            {
+                float joint_gain = wall_fracture(q, cell, footprint, exposed_bed, nm);
+                ratio *= joint_gain;
+                c_rock *= joint_gain;
+                if (rock_nm.w > .5) rock_nm.xyz = normalize(lerp(rock_nm.xyz, nm, exposed_bed));
+            }
         }
         if (outcrop > .001)
         {

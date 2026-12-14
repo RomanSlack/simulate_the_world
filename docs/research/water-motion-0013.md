@@ -236,3 +236,13 @@ At 1280 by 720 in the fixed front view use x [40,339), y [155,595) on the left a
 Compare 614 with 618 (grass off) and 619 (micro and rock off). In x [924,1074), y [25,204), 7268 pixels in 614 and 7708 pixels in 619 differ from 618 by over 32 levels, averaged over absolute RGB differences. Root-grid suitability plus canopy masking in 624 reduces this to 16. This comparison uses the same geometry. 628 changes the rocks too, so a difference against 618 now includes geometry changes. A 35 m normal sample cannot resolve this wall. Use the finer height-window normal already returned with the sampled height. Local detail still ends at the window fade.
 
 628 omits the smallest exposed wall pieces at level 25, while retaining loose clasts. The count at the wide cliff is 15090 instead of 24212. In 637 the bank crossing spans 486 frames after loading. At 320 by 180 the largest change in whole-frame mean grayscale was 0.456 levels. There are still light gaps between dark fragments on the left bank. Compare 629 pose 2 against the next iteration. The lower pool wall is a geometry stress test, not a reference for natural vertical rock.
+
+## Rock contact, 638 to 655
+
+The pale ground that showed between darker pieces in 629 broke the bank into visually disconnected bits. In 639 the terrain and outcrops use the same metre coordinates for fracture shading, with exposure fading out from 18 to 32 m around the local study. In 643 a shallow dip and a 1.72 m repeat organize the protrusions. This is a procedural hypothesis, not surveyed bedding. It cast excessively deep shadows. In 647 the extra projection tapers toward vertical faces.
+
+In pose 2 at 1280 by 720, take mean RGB in x 95 to 357, y 205 to 395. For 629, 639, 643 and 647 the 90th percentile fell from 184.33 to 160.33, 157.67 and 159.00. Standard deviation of the difference between Gaussian blurs at sigma 1 and 4.5 px was 13.63, 11.60, 14.38 and 13.58. The last pass reduces bright gaps while retaining most of the original fine contrast. The right bank median in the front view is still 35 against 51 before. The straight underside on the ledge of 648 remains conspicuous.
+
+651 and 652, L40S exclusive 1080p pool, before and after. Total GPU p99 9.2107 to 9.1094 ms, blocks 0.0714 to 0.0705, block shadows 0.0635 to 0.0625, resolve 0.2704 to 0.2712. No busy samples at maximum clock. Quick bench reported clock_never_warm and clock_not_ok with CPU loaded. All three determinism paths repeated. No speed or reference gate claim.
+
+Lake Blanche controls 632 to 654 and 633 to 655 changed by mean absolute RGB 1.00 and 4.06 in the lower 40%. The second shoreline darkened by 2.2 levels. The local exposed bed mask can affect steep lake banks even though the ledge geometry only runs at rivers.

@@ -2,7 +2,7 @@
 id: valley-view-0029
 layer: valley-view
 title: Connect visible outcrops to the supporting rock wall
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

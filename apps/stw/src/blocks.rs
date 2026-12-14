@@ -100,11 +100,20 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let parent = hash(hash((x >> 13) as u32) ^ hash((y >> 13) as u32).rotate_left(13));
                 let joint = parent as f64 / 4294967296.0;
                 let mut sink = 0.0;
+                let mut shelf = 0.;
                 let (weight, angle, thickness) = if wall {
                     // Follow a common strike along the wall. Project less
                     // into the flowing core than out of the bordering ribs.
                     let edge = channel.map_or(1., |ch| 0.22 + 0.78 * f64::from(ch.across.abs()).powi(2));
-                    let reach = if level == 22 { 0.68 } else { 1.65 };
+                    // A common height interval breaks the smooth incline into
+                    // ledges. Keep the lip on its terrain root and let the
+                    // upper face dip back into the hillside.
+                    // Approximate 1.7 m bedding with a shallow northward dip.
+                    // Ease back near vertical to keep the slab embedded.
+                    let course = (h + up.z * 6_371_000. * 0.104) * 0.58;
+                    let support = ((n.dot(up) - 0.24) / 0.39).clamp(0., 1.);
+                    shelf = (1. - (course - course.round()).abs() * 3.5).max(0.) * edge * (0.18 + 0.82 * support);
+                    let reach = if level == 22 { 0.62 + 0.56 * shelf } else { 1.62 + 0.63 * shelf };
                     (face * edge * reach * (0.86 + 0.48 * joint), 1.57 + 0.67 * (joint - 0.5) + 0.32 * (u(4) - 0.5), 0.32 + 0.17 * u(9))
                 } else if let Some(r) = river {
                     // Abrupt reaches expose larger clasts. Taper the largest
@@ -153,7 +162,8 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let radius = diameter * (0.42 + 0.39 * u(3)) * weight * ((1.0 - rim) * 5.0).min(1.0);
                 if radius <= 0.0 { continue; }
                 let strike = if bank && !wall { DVec3::Z.cross(n) } else { up.cross(n) }.normalize_or_zero();
-                let dip = n.cross(strike);
+                let outward = if wall { (n + up * (0.70 * shelf)).normalize() } else { n };
+                let dip = outward.cross(strike);
                 let (s, c) = angle.sin_cos();
                 let axis = |v: DVec3, w: f64| v.as_vec3().extend(w as f32).to_array();
                 let mut rgb = terrain
@@ -169,7 +179,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     rgb = [mean * value * (1.055 + iron * 0.44), mean * value, mean * value * (0.945 - iron * 0.32)];
                 }
                 // Height over a sloping water surface at each point on a clast.
-                let root = p - up * sink - n * if wall { radius * thickness * 0.48 } else { 0. };
+                let root = p - up * sink - n * if wall { radius * thickness * (0.48 - 0.31 * shelf) } else { 0. };
                 let water = if wall {
                     // Supply the fractional part of the ECEF origin with
                     // the local centre. The draw uniform carries whole metres.
@@ -186,7 +196,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     axis(root, u(5)),
                     axis((strike * c + dip * s) * radius * (if wall { 0.55 + 0.28 * u(6) } else { 0.29 + 0.31 * u(6) }), u(7)),
                     axis((dip * c - strike * s) * radius, u(8)),
-                    axis(n * radius * thickness, u(10)),
+                    axis(outward * radius * thickness, u(10)),
                     [rgb[0], rgb[1], rgb[2], if wall { -1. - u(11) as f32 } else { u(11) as f32 }],
                     water,
                 ]);

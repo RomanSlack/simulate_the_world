@@ -1708,3 +1708,42 @@
 - [falls-634-390x844-shot-00000.jpg](falls-634-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
 - [falls-634-430x932-shot-00000.jpg](falls-634-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
 - [falls-634-768x1024-shot-00000.jpg](falls-634-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-638-shot-00000.jpg](falls-638-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-638-shot-00100.jpg](falls-638-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-638-shot-00200.jpg](falls-638-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-638-shot-00300.jpg](falls-638-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-639-shot-00200.jpg](falls-639-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-639-shot-00400.jpg](falls-639-shot-00400.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-640-shot-00000.jpg](falls-640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-640-shot-00200.jpg](falls-640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-641-shot-00000.jpg](falls-641-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-641-shot-00100.jpg](falls-641-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-642-shot-00000.jpg](falls-642-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-642-shot-00100.jpg](falls-642-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-642-shot-00200.jpg](falls-642-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-642-shot-00300.jpg](falls-642-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-643-shot-00200.jpg](falls-643-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-643-shot-00400.jpg](falls-643-shot-00400.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-644-shot-00000.jpg](falls-644-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-644-shot-00200.jpg](falls-644-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-645-shot-00000.jpg](falls-645-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-645-shot-00100.jpg](falls-645-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-646-shot-00000.jpg](falls-646-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-646-shot-00100.jpg](falls-646-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-646-shot-00200.jpg](falls-646-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-646-shot-00300.jpg](falls-646-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-647-shot-00200.jpg](falls-647-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-647-shot-00400.jpg](falls-647-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-648-shot-00000.jpg](falls-648-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-648-shot-00200.jpg](falls-648-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-649-shot-00000.jpg](falls-649-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-649-shot-00100.jpg](falls-649-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-650-1024x768-shot-00000.jpg](falls-650-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-1280x720-shot-00000.jpg](falls-650-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-360x640-shot-00000.jpg](falls-650-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-390x844-shot-00000.jpg](falls-650-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-430x932-shot-00000.jpg](falls-650-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-768x1024-shot-00000.jpg](falls-650-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- falls-653-12-ledge-settled.mp4 (local) Live apps/stw 720p50, camera moving across the rock ledge and high cascade. Hypothetical flood, loading trimmed. Connected bedrock, shared bedding direction and reduced projection on steep walls. Same flood scenario as 637.
+- [falls-654-shot-00000.jpg](falls-654-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche control, testing steep material response away from the falls.
+- [falls-655-shot-00000.jpg](falls-655-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche control, testing steep material response away from the falls.

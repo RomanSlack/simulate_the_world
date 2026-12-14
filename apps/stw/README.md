@@ -626,3 +626,7 @@ For STW_RIVER_BLOCKS, the segment grade limits loose stone support at a fall and
 ### 2026-12-13, valley-view-0028
 
 The river study now samples embedded bedrock separately from loose stones. Their candidates occupy disjoint hash ranges at levels 22 to 24. Keep the loose stone slope limit. The added faces run along the contour, lose height toward the center of the current and use a joint field evaluated from ECEF metres. A negative fourth reflectance component identifies wall geometry. For those faces the unused water plane stores the center relative to the integer origin, stored in the three spare words after the indirect draw arguments. The working set still requires STW_RIVER_BLOCKS. The same implementation applies at any selected river. See docs/research/water-motion-0013.md for 600 to 637. Main cliff count 9502 before, 24212 with the small fragments, 15090 after pruning. Sparse fragments on a near-vertical wall remain a weakness.
+
+### Local cliff continuity, valley-view-0029
+
+The local ground material and outcrops now share wall_fracture. River ribs use a dipping course with slope-dependent projection. The left bank p90 fell from 184 to 159 with fine contrast 13.63 to 13.58. This reduces the pale flecks. Large foreground edges still read as straight slabs. L40S measurements and masks are in docs/research/water-motion-0013.md. Reference timing is open.

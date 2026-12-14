@@ -118,17 +118,7 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     }
     if (wall)
     {
-        // One fracture volume spans adjacent faces, even across mesh seams.
-        int3 cell = int3(bf.anchor.yzw);
-        float4 joint = chip_plane(p * 2., cell * 2);
-        float4 plate = chip_plane(p * 6., cell * 6);
-        float keep = 1. - smoothstep(.025,.09,fp);
-        float gap = joint.w + .16 * keep * plate.w;
-        float width = .09 + 2. * fp;
-        float cut = (1. - smoothstep(0., width, abs(gap))) * (.09 / width);
-        float3 g = joint.xyz + .48 * keep * plate.xyz;
-        n = normalize(n - (g - n * dot(n,g)) * (.22 + .83 * cut * clamp(gap / width, -1., 1.)));
-        rho *= (1. + .34 * gap + .25 * keep * plate.w) * (1. - .75 * cut);
+        rho *= wall_fracture(p, int3(bf.anchor.yzw), fp, 1., n);
     }
     if (i.height < .35)
     {
