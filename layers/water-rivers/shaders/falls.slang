@@ -200,7 +200,10 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float2 j = float2(b & 65535u, b >> 16) / 65536.0;
         float vn = v.receiver.w;
         float kick = min(2.7 + tall * 2.4, .78 * vn) * (.30 + .70 * j.x * j.x);
-        float3 launch = kick * (v.dir.xyz * (0.22 + 0.54 * j.y) + v.up.xyz + side * r.y);
+        // Resolve the rebound in the receiver frame. A sloping
+        // shelf turns part of the jet downstream instead of skyward.
+        float3 bedNormal = cross(v.receiver.xyz, side);
+        float3 launch = kick * (v.receiver.xyz * (0.22 + 0.54 * j.y) + bedNormal + side * r.y);
         // Fan out the impacts along the slope. Breakup at the brink
         // produces clusters of jets, rather than a straight spray line.
         float dt = age * (mist ? 1. : .5);
@@ -239,6 +242,10 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
             launch = .35 * launch + .24 * tangent + normal * min(3.5, impulse * (.18 + .23 * j.y));
             vn = max(vn, .6 * impulse);
         }
+        // Scale the fine spray by normal kinetic power per unit width.
+        // A fast river hitting a ledge can atomize well before the pool.
+        float power = v.flow.y * vn * vn * o.share;
+        float plume = smoothstep(2., 24., power);
         float3 center = origin + dt * (launch - v.up.xyz * (0.5 * G * dt));
         // Fine droplets entrain with the surrounding air. Integrate
         // linear drag analytically with a small settling velocity.
@@ -257,22 +264,35 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
             center = origin + dt * drift + (jet - drift) * (response * (1. - exp(-dt / response)));
         }
         float3 view = normalize(-center);
-        float3 axis = normalize(cross(view, abs(dot(view, v.up.xyz)) < 0.99 ? v.up.xyz : side));
+        float3 velocity = launch - v.up.xyz * (G * dt);
+        float3 transverse = cross(view, velocity);
+        float speed = length(transverse);
+        float3 axis = !mist && speed > .001 ? transverse / speed
+            : normalize(cross(view, abs(dot(view, v.up.xyz)) < 0.99 ? v.up.xyz : side));
         float3 vertical = cross(axis, view);
         float radius = (0.012 + 0.041 * j.x * j.x + 0.025 * age) * min(1.0, v.lip.w);
         if (mist)
             radius = (.16 + .36 * age + .21 * j.y) * min(1., v.lip.w);
-        radius *= 1. + tall * (mist ? 1.9 : 1.15);
+        radius *= 1. + (mist ? max(1.9 * tall, .68 * plume) : 1.15 * tall);
         float2 st = float2(corner) * 2.0 - 1.0;
-        o.rel = center + (st.x * axis + st.y * vertical) * radius;
+        // Narrow airborne splashes stretch along their flight path.
+        float lengthAlong = radius + (mist ? 0. : min(.15, speed * .027));
+        o.rel = center + st.x * axis * radius + st.y * vertical * lengthAlong;
         o.pos = mul(pf.view_proj, float4(o.rel, 1.0));
         o.sheet = st;
         o.spray = 0.00001 + smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.35, 1.0, age))
             * saturate(0.60 + 1.5 * rib);
+        if (!mist)
+        {
+            // Fade as a parcel re-enters water, including the initial
+            // clearance gained by hitting a rock above the surface.
+            float separation = dot(center - v.lip.xyz - path, bedNormal);
+            o.spray = max(.00001, o.spray * smoothstep(-radius, radius, separation));
+        }
         if (mist)
         {
             float energy = smoothstep(.55, 2.4, vn) * smoothstep(.025, .22, v.flow.y);
-            o.spray = -.00001 - (.10 + .23 * tall) * energy * o.spray;
+            o.spray = -.00001 - (.10 + max(.23 * tall, .14 * plume)) * energy * o.spray;
             o.flow.y = radius;
         }
         o.flow.w = float(a & 65535u);

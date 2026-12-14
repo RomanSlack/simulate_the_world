@@ -2,7 +2,7 @@
 id: water-rivers-0027
 layer: water-rivers
 title: Splash deflection and re-entry at the intermediate ledge
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

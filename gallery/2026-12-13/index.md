@@ -1394,3 +1394,37 @@
 - [falls-488-390x844-shot-00000.jpg](falls-488-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
 - [falls-488-430x932-shot-00000.jpg](falls-488-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
 - [falls-488-768x1024-shot-00000.jpg](falls-488-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-480-shot-00000.jpg](falls-480-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00100.jpg](falls-480-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00200.jpg](falls-480-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00300.jpg](falls-480-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00400.jpg](falls-480-shot-00400.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00500.jpg](falls-480-shot-00500.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-481-shot-00000.jpg](falls-481-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-481-shot-00100.jpg](falls-481-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-481-shot-00300.jpg](falls-481-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-481-shot-00400.jpg](falls-481-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-483-shot-00100.jpg](falls-483-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed lighting check on two-tier cascade. Triple flow.
+- [falls-483-shot-00400.jpg](falls-483-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed lighting check on two-tier cascade. Triple flow.
+- [falls-496-shot-00000.jpg](falls-496-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00100.jpg](falls-496-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00200.jpg](falls-496-shot-00200.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00300.jpg](falls-496-shot-00300.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00400.jpg](falls-496-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00500.jpg](falls-496-shot-00500.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-497-shot-00000.jpg](falls-497-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-497-shot-00100.jpg](falls-497-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-497-shot-00300.jpg](falls-497-shot-00300.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-497-shot-00400.jpg](falls-497-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-499-shot-00100.jpg](falls-499-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact power mist mixed lighting check on two-tier cascade. Triple flow.
+- [falls-499-shot-00400.jpg](falls-499-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact power mist mixed lighting check on two-tier cascade. Triple flow.
+- [falls-500-shot-00100.jpg](falls-500-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without river boulders. Triple flow.
+- [falls-500-shot-00400.jpg](falls-500-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without river boulders. Triple flow.
+- [falls-501-shot-00100.jpg](falls-501-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without near terrain shadows. Triple flow.
+- [falls-501-shot-00400.jpg](falls-501-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without near terrain shadows. Triple flow.
+- [falls-495-1024x768-shot-00000.jpg](falls-495-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-1280x720-shot-00000.jpg](falls-495-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-360x640-shot-00000.jpg](falls-495-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-390x844-shot-00000.jpg](falls-495-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-430x932-shot-00000.jpg](falls-495-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-768x1024-shot-00000.jpg](falls-495-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
