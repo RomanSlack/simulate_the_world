@@ -2,7 +2,7 @@
 id: valley-view-0032
 layer: valley-view
 title: Establish a natural Millcreek to Wasatch baseline for vegetation, snow and clouds
-status: claimed
+status: review
 owner: codex
 branch: valley-view/0032-natural-valley
 claimed_at: 2026-12-14
