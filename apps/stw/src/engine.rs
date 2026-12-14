@@ -699,6 +699,8 @@ pub struct Engine {
     /// the noise; runs with the frames' `dt`), and the last camera for history resets.
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
+    wind_override: Option<[f32; 2]>,
+    wind_epoch_s: f64,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
@@ -1237,6 +1239,8 @@ impl Engine {
             sun_vis_debug: None,
             clouds,
             snowfall,
+            wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
+            wind_epoch_s: crate::clock::to_seconds(utc),
             cloud_columns,
             cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
@@ -1551,10 +1555,23 @@ impl Engine {
             snow_depth_m += storm_weight * (q.shade[0] + q.sunny[0]) * 0.5;
             damp = storm_weight * (q.shade[3] + q.sunny[3]) * 0.5;
             plant_snow[0] += storm_weight * q.plants[0] * (1. - plant_snow[0]);
-            for (out, value) in plant_snow[1..].iter_mut().zip(&q.plants[1..]) {
-                *out += storm_weight * (*value - *out);
-            }
+            plant_snow[3] += storm_weight * (q.plants[3] - plant_snow[3]);
         }
+        // A front can blow ahead of the precipitation footprint. Match the
+        // event's integrated transport even when the viewer crosses its edge.
+        let explicit_load = self.snow.is_some() && std::env::var_os("STW_PLANT_SNOW").is_some();
+        let wind = self.wind_override.unwrap_or_else(|| {
+            if let Some((q, _)) = event {
+                [q.plants[1], q.plants[2]]
+            } else if let Some(s) = &self.snowfall {
+                [s.standalone.wind_east_ms, s.standalone.wind_north_ms]
+            } else if explicit_load {
+                [plant_snow[1], plant_snow[2]]
+            } else {
+                [0.6, -0.8] // background breeze
+            }
+        });
+        plant_snow[1..3].copy_from_slice(&wind);
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
             self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
@@ -1722,6 +1739,13 @@ impl Engine {
                 },
                 None => crate::snowfall::Weather { time_s: self.world_t, ..snowfall.standalone },
             };
+            weather.wind_east_ms = wind[0];
+            weather.wind_north_ms = wind[1];
+            if self.wind_override.is_some() || event.is_none() {
+                // Constant mean only. Keep the launch clock continuous when
+                // the shorter, periodic gust clock wraps.
+                weather.travel_m = Some(((self.world_t - self.wind_epoch_s) * f64::from(wind[0].hypot(wind[1]))) as f32);
+            }
             if adjusting {
                 weather.rate_mm_h = forecast * weather.rate_mm_h + snow;
                 weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
@@ -1753,6 +1777,8 @@ impl Engine {
             let direct = std::array::from_fn(|i| k[i] * sw[i] * 0.32 * beam);
             let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
             let sources = crate::snowfall::Sources {
+                soil: self.field_soil,
+                wetness: rp.shower[0].max(damp),
                 depth,
                 front,
                 terrain: &self.terrain,
@@ -1782,7 +1808,7 @@ impl Engine {
                     sun_vis: self.sun_vis,
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
-                    plant_snow: (event.is_some() || (self.snow.is_some() && std::env::var_os("STW_PLANT_SNOW").is_some())).then_some(plant_snow),
+                    plant_snow: (event.is_some() || explicit_load).then_some(plant_snow),
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );
