@@ -8,9 +8,10 @@ use crate::Rivers;
 
 const G: f64 = 9.80665;
 pub const RANGE_M: f64 = 180.0;
-pub const VERTICES: u32 = (12 * 16 + 128 + 192) * 6; // sheet cells + impact packets + airborne fragments
+pub const FAR_VERTICES: u32 = (12 * 16 + 128) * 6; // sheet and splash
+pub const VERTICES: u32 = FAR_VERTICES + (192 + 48) * 6; // fragments and mist
 
-pub type Instance = [[f32; 4]; 4];
+pub type Instance = [[f32; 4]; 8];
 
 pub struct Fall {
     pub lip: DVec3,
@@ -18,6 +19,35 @@ pub struct Fall {
 }
 
 impl Fall {
+    /// Cache the largest exposed stone per quarter of the jet at the toe.
+    /// Centres are relative to the lip to preserve centimetre precision.
+    pub fn contacts(&mut self, stones: &[(DVec3, f32)]) {
+        let data = &mut self.instance;
+        data[4..].fill([0.; 4]);
+        let axis = |a: [f32; 4]| glam::Vec4::from_array(a).truncate().as_dvec3();
+        let down = axis(data[1]);
+        let up = axis(data[2]);
+        let side = up.cross(down);
+        let toe = down * f64::from(data[1][3]) - up * f64::from(data[2][3]);
+        let width = f64::from(data[0][3]);
+        for &(center, radius) in stones {
+            let offset = center - self.lip;
+            let d = offset - toe;
+            let across = d.dot(side);
+            let r = 0.71 * radius;
+            if across.abs() > width + f64::from(r)
+                || (d - side * across).length_squared() > (0.65 + f64::from(r)).powi(2)
+                || d.dot(up) < -f64::from(r)
+            {
+                continue;
+            }
+            let slot = 4 + ((2. + 2. * across / width) as usize).min(3);
+            if r > data[slot][3] {
+                data[slot] = offset.as_vec3().extend(r).to_array();
+            }
+        }
+    }
+
     pub fn relative(&self, offset: DVec3) -> Instance {
         let mut data = self.instance;
         data[0][..3].copy_from_slice(&offset.as_vec3().to_array());
@@ -37,7 +67,33 @@ fn flight(run: f64, drop: f64, q: f64, approach_drop: f64) -> (f64, f64, f64) {
     (throw, throw * grade, time)
 }
 
-pub fn build(rivers: &Rivers) -> Vec<Fall> {
+// Per segment, carry a decaying bubble concentration from the prior
+// impact. Reset at breaks in chainage. A second source can enter on the
+// same segment, located at the ballistic landing, not the surveyed toe.
+fn propagate(segments: &[crate::SegmentGpu], sources: &mut [[f32; 4]]) {
+    let mut tail = 0.;
+    let mut end = 0.;
+    for (s, source) in segments.iter().zip(sources) {
+        let start = s.d[0];
+        if start == 0. || (start - end).abs() > 0.05 {
+            tail = 0.;
+        }
+        let length = (s.a[2] - s.a[0]).hypot(s.a[3] - s.a[1]);
+        end = start + length;
+        let scale = (1.6 * s.c[0] + 0.5 * s.b[2]).clamp(0.35, 6.);
+        source[0] = tail;
+        source[1] = 1. / scale;
+        let old = tail * (-length / scale).exp();
+        let new = source[3] * (-(end - source[2]).max(0.) / scale).exp();
+        tail = old + (1. - old) * new;
+        if tail < 0.001 {
+            tail = 0.;
+        }
+    }
+}
+
+pub fn build(rivers: &Rivers) -> (Vec<Fall>, Vec<[f32; 4]>) {
+    let mut sources = vec![[0.; 4]; rivers.segments.len()];
     let (anchor, east, north) = rivers.plane_frame();
     let vertical = east.cross(north);
     let mut falls = Vec::new();
@@ -71,6 +127,10 @@ pub fn build(rivers: &Rivers) -> Vec<Fall> {
             continue;
         }
         let strength = ((drop / run - 0.55) * 2.0).min(1.0);
+        let normal_speed = 0.5 * G * time * run / run.hypot(drop);
+        let energy = q * normal_speed * normal_speed;
+        sources[i][2] = s.d[0] + throw as f32;
+        sources[i][3] = (strength * energy / (energy + 0.12)) as f32;
         falls.push(Fall {
             lip,
             instance: [
@@ -78,15 +138,48 @@ pub fn build(rivers: &Rivers) -> Vec<Fall> {
                 down.as_vec3().extend(throw as f32).to_array(),
                 up.as_vec3().extend(height as f32).to_array(),
                 [time as f32, q as f32, strength as f32, (i & 65535) as f32],
+                [0.; 4], [0.; 4], [0.; 4], [0.; 4],
             ],
         });
     }
-    falls
+    propagate(&rivers.segments, &mut sources);
+    (falls, sources)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entrained_air_decays_downstream_and_resets_between_chains() {
+        use bytemuck::Zeroable;
+        let mut segments = [crate::SegmentGpu::zeroed(); 4];
+        for (s, start) in segments.iter_mut().zip([0., 1., 2., 0.]) {
+            s.d[0] = start;
+            s.a[2] = 1.;
+            s.c[0] = 1.;
+        }
+        let mut sources = [[0.; 4]; 4];
+        sources[0] = [0., 0., 1., 0.8];
+        propagate(&segments, &mut sources);
+        assert_eq!(sources[1][0], 0.8);
+        assert!((0.1..0.8).contains(&sources[2][0]));
+        assert_eq!(sources[3][0], 0.);
+    }
+
+    #[test]
+    fn rock_contacts_follow_the_toe_and_reset() {
+        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 8] };
+        f.instance[0][3] = 1.;
+        f.instance[1] = [0., 1., 0., 3.];
+        f.instance[2] = [1., 0., 0., 5.];
+        let toe = f.lip + DVec3::new(-5., 3., 0.);
+        f.contacts(&[(toe, 0.4), (toe, 0.2), (toe - DVec3::X, 0.6), (toe + DVec3::Z * 4., 1.)]);
+        assert_eq!(f.instance[6], [-5., 3., 0., 0.71 * 0.4]);
+        assert_eq!(f.instance[7], [0.; 4]);
+        f.contacts(&[]);
+        assert_eq!(f.instance[6], [0.; 4]);
+    }
 
     #[test]
     fn jet_intersects_slope_with_nonnegative_initial_descent() {

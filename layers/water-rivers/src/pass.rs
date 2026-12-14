@@ -4,7 +4,7 @@
 //! Temporary own pass: the same `river_at` module and set-2 buffers ([`RiverBuffers`]) are
 //! what `water.surface` will bind when the river branch moves into it (ADR 0033 review notes).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -266,11 +266,14 @@ struct PassFrameGpu {
     view_proj: [[f32; 4]; 4],
     sheet: [f32; 4],
     inlet: [f32; 4],
+    air_velocity: [f32; 4],
 }
 
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct RiverFrameInput {
+    /// Shared ECEF wind in metres per second.
+    pub air_velocity: DVec3,
     pub water_sky: Option<[[f32; 4]; 256]>,
     pub sky_ratio: [f32; 3],
     /// Runoff centroid (ECEF), discharge (L/s), suspended load (g/s).
@@ -298,10 +301,12 @@ struct Shared {
     scene: Option<ResourceId>,
     wake: wgpu::Texture,
     wake_transform: Cell<[f32; 4]>,
-    falls: Vec<crate::falls::Fall>,
+    falls: RefCell<Vec<crate::falls::Fall>>,
+    plume: wgpu::Buffer,
     fall_pipeline: wgpu::RenderPipeline,
     fall_instances: wgpu::Buffer,
     fall_count: Cell<u32>,
+    far_count: Cell<u32>,
 }
 
 pub struct RiversPass {
@@ -371,6 +376,16 @@ impl RiversGpu {
                 tex(2), // light.sun_vis
                 tex(3), // optional stone material
                 tex(6), // local free surface
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
                 tex(5), // optional dry bank radiance
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
@@ -435,9 +450,16 @@ impl RiversGpu {
         let fall_pipeline = make_pipeline("vs_fall", "fs_fall", &[Some(wgpu::VertexBufferLayout {
             array_stride: stride,
             step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4],
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+                4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4],
         })]);
-        let falls = crate::falls::build(&rivers);
+        let (falls, sources) = crate::falls::build(&rivers);
+        use wgpu::util::DeviceExt;
+        let plume = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("water.rivers.entrainment"),
+            contents: bytemuck::cast_slice(&sources),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         let fall_instances = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water.rivers.falls"),
             size: falls.len().max(1) as u64 * stride,
@@ -462,15 +484,17 @@ impl RiversGpu {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let origin = crate::surface::register(gpu, graph, &rivers, &uniforms, &wake, &module);
+        let origin = crate::surface::register(gpu, graph, &rivers, &uniforms, &wake, &module, &sources);
         let shared = Rc::new(Shared {
             origin,
             wake,
             wake_transform: Cell::new([0.0; 4]),
-            falls,
+            falls: RefCell::new(falls),
+            plume,
             fall_pipeline,
             fall_instances,
             fall_count: Cell::new(0),
+            far_count: Cell::new(0),
             pipeline,
             layout,
             atmo_layout,
@@ -497,6 +521,9 @@ impl RiversGpu {
     pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)]) {
         if self.shared.stones.is_none() {
             return;
+        }
+        for fall in self.shared.falls.borrow_mut().iter_mut() {
+            fall.contacts(stones);
         }
         let (map, transform) = crate::obstacles::map(&self.rivers, stones);
         self.shared.wake_transform.set(transform);
@@ -554,6 +581,7 @@ impl RiversGpu {
                 [e as f32, n as f32, flow, load]
             }),
             sheet: self.shared.origin.map_or([0.; 4], |o| (o - c).as_vec3().extend(1.).to_array()),
+            air_velocity: f.air_velocity.as_vec3().extend(0.).to_array(),
             obstacles: self.shared.wake_transform.get(),
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
             cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, self.shared.scene.is_some() as u32 as f32, 0.0],
@@ -564,7 +592,7 @@ impl RiversGpu {
         // channel pass supplies the terrain-following flow below them.
         let mut visible = Vec::new();
         if debug == 0.0 || debug == 3.0 {
-            for fall in &self.shared.falls {
+            for fall in self.shared.falls.borrow().iter() {
                 let delta = fall.lip - c;
                 let d2 = delta.length_squared();
                 if d2 < crate::falls::RANGE_M.powi(2) {
@@ -575,6 +603,9 @@ impl RiversGpu {
         self.shared.fall_count.set(visible.len() as u32);
         if !visible.is_empty() {
             visible.sort_by(|a, b| b.0.total_cmp(&a.0));
+            // Keep back-to-front order. Beyond the fade only submit the sheet and impact.
+            let far = visible.partition_point(|v| v.0 >= 65.0 * 65.0);
+            self.shared.far_count.set(far as u32);
             let instances: Vec<_> = visible.into_iter().map(|(_, data)| data).collect();
             gpu.queue.write_buffer(&self.shared.fall_instances, 0, bytemuck::cast_slice(&instances));
         }
@@ -625,6 +656,10 @@ impl Pass for RiversPass {
                             resource: sh.uniforms.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
+                            binding: 7,
+                            resource: sh.plume.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
                             binding: 1,
                             resource: tv(&depth),
                         },
@@ -663,7 +698,13 @@ impl Pass for RiversPass {
         if sh.fall_count.get() != 0 {
             r.set_pipeline(&sh.fall_pipeline);
             r.set_vertex_buffer(0, sh.fall_instances.slice(..));
-            r.draw(0..crate::falls::VERTICES, 0..sh.fall_count.get());
+            let far = sh.far_count.get();
+            if far > 0 {
+                r.draw(0..crate::falls::FAR_VERTICES, 0..far);
+            }
+            if far < sh.fall_count.get() {
+                r.draw(0..crate::falls::VERTICES, far..sh.fall_count.get());
+            }
         }
     }
 }

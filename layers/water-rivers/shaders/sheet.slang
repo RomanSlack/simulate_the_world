@@ -29,11 +29,19 @@ SheetOut vs_sheet(float4 pos : POSITION, float4 flow : TEXCOORD0, float4 state :
     // Sharpen positive crests, retaining the derivative for lighting.
     float shape = packet.x + 0.57 * (packet.x * packet.x - 0.047);
     float z = head * (wake.x - 0.25 * wake.z) + amp * (fixedWave.x + 0.78 * shape);
+    // Even a slow receiving pool has energetic upwellings below a jet.
+    float2 breakingSlope = 0.;
+    if (state.z > .001)
+    {
+        float height = min(.17, .65 * state.y) * state.z;
+        z += height * (1.4 * shape - .34 * fixedWave.x);
+        breakingSlope = height * (1.4 * (1. + 1.14 * packet.x) * packet.yz / .6 - .32 * fixedWave.yz);
+    }
     rel += pf.up_c.xyz * (fade * z);
     SheetOut o;
     o.pos = mul(pf.view_proj, float4(rel,1.0));
     o.rel = rel;
-    o.grad_weight = float3(amp * (0.94 * fixedWave.yz + 1.3 * (1.0 + 1.14 * packet.x) * packet.yz),fade);
+    o.grad_weight = float3(breakingSlope + amp * (0.94 * fixedWave.yz + 1.3 * (1.0 + 1.14 * packet.x) * packet.yz),fade);
     return o;
 }
 

@@ -1936,6 +1936,7 @@ impl Engine {
             r.set_frame(
                 gpu,
                 &stw_water_rivers::pass::RiverFrameInput {
+                    air_velocity: velocity,
                     water_sky,
                     sky_ratio: if water_sky.is_some() { sky_ratio } else { [1.; 3] },
                     inlet: self.runoff.as_ref().and_then(|r| r.stream_inlet(rp.runoff[3])),

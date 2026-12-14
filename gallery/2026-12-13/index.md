@@ -856,3 +856,57 @@
 - [falls-335-shot-00300.jpg](falls-335-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
 - [falls-335-shot-00500.jpg](falls-335-shot-00500.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
 - [falls-335-shot-00800.jpg](falls-335-shot-00800.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
+- [falls-336-shot-00000.jpg](falls-336-shot-00000.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00100.jpg](falls-336-shot-00100.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00300.jpg](falls-336-shot-00300.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00400.jpg](falls-336-shot-00400.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00500.jpg](falls-336-shot-00500.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00800.jpg](falls-336-shot-00800.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-337-shot-00000.jpg](falls-337-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00100.jpg](falls-337-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00300.jpg](falls-337-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00400.jpg](falls-337-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00500.jpg](falls-337-shot-00500.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00800.jpg](falls-337-shot-00800.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-338-shot-00000.jpg](falls-338-shot-00000.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00100.jpg](falls-338-shot-00100.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00200.jpg](falls-338-shot-00200.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00300.jpg](falls-338-shot-00300.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00400.jpg](falls-338-shot-00400.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00500.jpg](falls-338-shot-00500.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00600.jpg](falls-338-shot-00600.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each. Invalid camera below the surface. Exclude from comparison.
+- [falls-338-shot-00700.jpg](falls-338-shot-00700.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each. Invalid camera below the surface. Exclude from comparison.
+- [falls-338-shot-00800.jpg](falls-338-shot-00800.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00900.jpg](falls-338-shot-00900.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-339-shot-00000.jpg](falls-339-shot-00000.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-339-shot-00100.jpg](falls-339-shot-00100.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-339-shot-00400.jpg](falls-339-shot-00400.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-339-shot-00800.jpg](falls-339-shot-00800.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-340-shot-00100.jpg](falls-340-shot-00100.jpg) Live apps/stw daylight, waterfall study. Five metres per second north wind, smaller splash and rock contacts.
+- [falls-340-shot-00300.jpg](falls-340-shot-00300.jpg) Live apps/stw daylight, waterfall study. Five metres per second north wind, smaller splash and rock contacts.
+- [falls-340-shot-00400.jpg](falls-340-shot-00400.jpg) Live apps/stw daylight, waterfall study. Five metres per second north wind, smaller splash and rock contacts.
+- [falls-341-shot-00000.jpg](falls-341-shot-00000.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-341-shot-00100.jpg](falls-341-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-341-shot-00400.jpg](falls-341-shot-00400.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-341-shot-00800.jpg](falls-341-shot-00800.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-342-shot-00000.jpg](falls-342-shot-00000.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00100.jpg](falls-342-shot-00100.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00200.jpg](falls-342-shot-00200.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00300.jpg](falls-342-shot-00300.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00400.jpg](falls-342-shot-00400.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00500.jpg](falls-342-shot-00500.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-343-shot-00000.jpg](falls-343-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00100.jpg](falls-343-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00200.jpg](falls-343-shot-00200.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00300.jpg](falls-343-shot-00300.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00400.jpg](falls-343-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00500.jpg](falls-343-shot-00500.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-346-shot-00100.jpg](falls-346-shot-00100.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Red foam, green sun glint, blue sky reflection over the bed.
+- [falls-346-shot-00200.jpg](falls-346-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Red foam, green sun glint, blue sky reflection over the bed.
+- [falls-346-shot-00400.jpg](falls-346-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Red foam, green sun glint, blue sky reflection over the bed.
+- [falls-347-shot-00000.jpg](falls-347-shot-00000.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00100.jpg](falls-347-shot-00100.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00200.jpg](falls-347-shot-00200.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00300.jpg](falls-347-shot-00300.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00400.jpg](falls-347-shot-00400.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00500.jpg](falls-347-shot-00500.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.

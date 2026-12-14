@@ -73,6 +73,7 @@ struct RiverSample
     float azimuth;    // flow direction (rad from east, counter-clockwise)
     uint body_row;    // row in the shared body table (WaterBody.kind 5)
     uint reach;
+    uint segment;
 };
 
 [[vk::binding(0, RIVER_SET)]] ConstantBuffer<RiverFrame> river_frame;
@@ -322,6 +323,7 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in, bool optica
             o.d_mean = depth;
             o.azimuth = atan2(t.y, t.x);
             o.reach = asuint(s.c.z);
+            o.segment = river_cell_items[i];
         }
     }
     // symmetric blend: weight 0.5 on the bisector of the two segments, 0 once the second is

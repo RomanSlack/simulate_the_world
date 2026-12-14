@@ -2,7 +2,7 @@
 id: water-rivers-0016
 layer: water-rivers
 title: Resolve waterfall impact, spray, mist and downstream foam
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

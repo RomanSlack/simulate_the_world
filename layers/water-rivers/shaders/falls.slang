@@ -6,6 +6,10 @@ struct FallVertex
     [[vk::location(0)]] float4 lip;    // xyz camera-relative, w half width
     [[vk::location(1)]] float4 dir;    // horizontal direction and throw
     [[vk::location(2)]] float4 up;     // geodetic up and fall height
+    [[vk::location(4)]] float4 rock0;
+    [[vk::location(5)]] float4 rock1;
+    [[vk::location(6)]] float4 rock2;
+    [[vk::location(7)]] float4 rock3;
     [[vk::location(3)]] float4 flow;   // flight s, q per metre, confidence, id
 };
 
@@ -52,7 +56,8 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     o.spray = 0.0;
     float T = v.flow.x;
     float3 side = cross(v.up.xyz, v.dir.xyz);
-    if (cell >= 12u * 16u + 128u)
+    bool mist = cell >= 12u * 16u + 128u + 192u;
+    if (!mist && cell >= 12u * 16u + 128u)
     {
         // Sparse fragments leave individual streamlines with a small
         // lateral impulse. Integer cycles keep positions periodic at 2048 s.
@@ -83,7 +88,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         o.pos = mul(pf.view_proj, float4(o.rel, 1.));
         o.sheet = st;
         o.spray = .00001 + smoothstep(.08, .44, f) * (1. - smoothstep(.88, 1., f))
-            * (1. - smoothstep(25., 65., length(center))) * saturate(.84 + rib);
+            * (1. - smoothstep(25., 65., length(v.lip.xyz))) * saturate(.84 + rib);
         o.flow.w = float(seed & 65535u);
         return o;
     }
@@ -95,9 +100,9 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         // zero opacity and the integer seed wraps with the world clock.
         uint key = uint(v.flow.w);
         float birth = float(hash3(int2(cell, 0), key) & 65535u) / 65536.0;
-        float cycle = pf.misc.y * 2.0 + birth;
+        float cycle = pf.misc.y * (mist ? 1. : 2.) + birth;
         float age = frac(cycle);
-        int2 address = int2(cell, int(cycle) & 4095);
+        int2 address = int2(cell, int(cycle) & (mist ? 2047 : 4095));
         uint a = hash3(address, key + 83u);
         uint b = hash3(address, key + 89u);
         float2 r = float2(a & 65535u, a >> 16) / 32768.0 - 1.0;
@@ -107,24 +112,70 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float3 launch = kick * (v.dir.xyz * (0.22 + 0.54 * j.y) + v.up.xyz + side * r.y);
         // Fan out the impacts along the slope. Breakup at the brink
         // produces clusters of jets, rather than a straight spray line.
-        float dt = age * 0.5;
+        float dt = age * (mist ? 1. : .5);
         float rib;
         float across = 0.85 * r.x;
         float3 offset = fall_offset(v, side, across, pf.misc.y - dt - T, rib);
         float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
         float3 origin = v.lip.xyz + path + offset + side * (across * v.lip.w * 1.05)
             + v.up.xyz * 0.045;
+        // Trace the last metre back from the receiving plane. Rocks
+        // divert only those parcels whose trajectory meets their proxy.
+        float3 incoming = (path + offset) / T - v.up.xyz * (.5 * G * T);
+        float3 back = -normalize(incoming);
+        float4 rocks[4] = { v.rock0, v.rock1, v.rock2, v.rock3 };
+        float first = 0.;
+        float3 normal = v.up.xyz;
+        [unroll] for (int n = 0; n < 4; n++)
+        {
+            float4 rock = rocks[n];
+            float3 d = origin - v.lip.xyz - rock.xyz;
+            float b = dot(back, d);
+            float disc = b*b - dot(d,d) + rock.w*rock.w;
+            float hit = sqrt(max(0., disc)) - b;
+            if (rock.w > 0. && disc > 0. && hit > first && hit < min(1.5, length(path)))
+            {
+                first = hit;
+                normal = normalize(d + back * hit);
+            }
+        }
+        if (first > 0.)
+        {
+            origin += first * back + .02 * normal;
+            float impulse = max(0., -dot(incoming, normal));
+            float3 tangent = incoming + normal * impulse;
+            launch = .35 * launch + .24 * tangent + normal * min(3.5, impulse * (.18 + .23 * j.y));
+            vn = max(vn, .6 * impulse);
+        }
         float3 center = origin + dt * (launch - v.up.xyz * (0.5 * G * dt));
+        // Fine droplets entrain with the surrounding air. Integrate
+        // linear drag analytically with a small settling velocity.
+        if (mist)
+        {
+            float response = .15 + .19 * j.y;
+            float3 drift = pf.air_velocity.xyz - .23 * v.up.xyz;
+            float3 jet = launch * 1.6 + v.up.xyz * (1. + j.x);
+            center = origin + dt * drift + (jet - drift) * (response * (1. - exp(-dt / response)));
+        }
         float3 view = normalize(-center);
         float3 axis = normalize(cross(view, abs(dot(view, v.up.xyz)) < 0.99 ? v.up.xyz : side));
         float3 vertical = cross(axis, view);
-        float radius = (0.021 + 0.098 * j.x * j.x + 0.072 * age) * min(1.0, v.lip.w);
+        float radius = (0.014 + 0.067 * j.x * j.x + 0.043 * age) * min(1.0, v.lip.w);
+        if (mist)
+            radius = (.16 + .36 * age + .21 * j.y) * min(1., v.lip.w);
         float2 st = float2(corner) * 2.0 - 1.0;
         o.rel = center + (st.x * axis + st.y * vertical) * radius;
         o.pos = mul(pf.view_proj, float4(o.rel, 1.0));
         o.sheet = st;
         o.spray = 0.00001 + smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.35, 1.0, age))
             * saturate(0.60 + 1.5 * rib);
+        if (mist)
+        {
+            float energy = smoothstep(.55, 2.4, vn) * smoothstep(.025, .22, v.flow.y);
+            float fade = 1. - smoothstep(28., 65., length(v.lip.xyz));
+            o.spray = -.00001 - .14 * energy * fade * o.spray;
+            o.flow.y = radius;
+        }
         o.flow.w = float(a & 65535u);
         return o;
     }
@@ -157,11 +208,20 @@ float4 fs_fall(FallOut i) : SV_Target0
     if (i.pos.z <= depth)
         discard;
     float3 up = i.up.xyz;
-    if (i.spray > 0.0)
+    if (i.spray != 0.0)
     {
         float r2 = dot(i.sheet, i.sheet);
+        if (r2 >= 1.4 || abs(i.spray) < .0001) discard;
         float fluff = gnoise(i.sheet * 3.7, uint(i.flow.w)).x;
         float weight = i.flow.z * i.spray * saturate(0.56 - 0.66 * r2 + 0.45 * fluff);
+        if (i.spray < 0.)
+        {
+            // Soft intersection with the receiving rocks in reverse Z.
+            float gap = length(i.rel) * (i.pos.z / max(depth, 1e-9) - 1.);
+            float cloud = saturate(1. - r2 + .42 * fluff);
+            weight = -i.flow.z * i.spray * cloud * cloud * smoothstep(0., i.flow.y, gap);
+        }
+        if (weight < .0001) discard;
         float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
         float3 light = (sky_irradiance(up) * pf.sky_ratio.rgb) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
         float3 rad = float3(0.43, 0.48, 0.50) * light / 3.14159265;

@@ -39,6 +39,7 @@ struct RiverPassFrame
     float4x4 view_proj;     // camera-relative position to clip
     float4 sheet; // camera-relative mesh origin, w enables the patch
     float4 inlet; // plane xy, discharge (L/s), suspended fines (g/s)
+    float4 air_velocity; // ECEF m/s
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<RiverPassFrame> pf;
@@ -50,6 +51,8 @@ struct RiverPassFrame
 [[vk::binding(4, 0)]] Texture2D<float4> wake_map;
 [[vk::binding(6, 0)]] Texture2D<float4> free_map;
 [[vk::binding(5, 0)]] Texture2D<float4> bank_scene;
+
+[[vk::binding(7, 0)]] StructuredBuffer<float4> river_plumes;
 
 static const float G = 9.80665;
 static const float TAU = 6.28318530718;
@@ -538,6 +541,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // the short-wave variance of river_at (2 x RIVER_SHORT_WAVE_MSS) 0.7 / 0.3.
     float2 eddy = 0.0;
     float boil = 0.0;
+    float smallPacket = 0.;
     float lam_t = 0.6;
     [ForceUnroll]
     for (uint o = 0; o < 2; o++)
@@ -546,6 +550,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         float amp = sqrt(4.0 * 2.0 * RIVER_SHORT_WAVE_MSS * (o == 0u ? 0.7 : 0.3)) * saturate(speed / 0.5);
         // Spatial detail fades into the BRDF. Keep bounded distortion at the banks.
         float3 packet = keep > 0.0 ? keep * flow_wave(q, vel, lam_t, t, 11u + 2u * o) : 0.0;
+        if (o == 1u) smallPacket = packet.x;
         float2 wave = packet.yz;
         boil += packet.x * (o == 0u ? 1.0 : 0.48);
         eddy += (o == 0u ? 0.073 : 0.019) * wave;
@@ -574,15 +579,37 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // dark film over rock underneath the airborne strands.
     float chute = smoothstep(0.40, 1.1, s.grade);
     float aer = ww.x * (1.0 - 0.71 * chute);
+    float4 source = river_plumes[s.segment];
+    float plume = 0.;
+    if (source.x + source.w > 0.)
+    {
+        float run = max(0., s.chain_s - river_segments[s.segment].d.x);
+        float trail = source.x * exp(-run * source.y);
+        float dx = s.chain_s - source.z;
+        float pool = source.w * smoothstep(-.38, 0., dx) * exp(-max(0.,dx) * source.y);
+        float crossflow = abs(s.across_m + .21 * eddy.x) / max(.1, s.half_width);
+        plume = (trail + (1. - trail) * pool) * (1. - smoothstep(.43, 1., crossflow))
+            * smoothstep(.005, .07, s.depth_m);
+        // Resolve gaps between packets. The submerged plume is broader
+        // than the bright foam and lets the bed show through its margins.
+        float frothiness = smoothstep(.04, .53, .10 + .64 * boil + .75 * smallPacket + .22 * froth.y);
+        plume *= saturate(.58 + .74 * smallPacket + .38 * boil);
+        aer += (1. - aer) * plume * frothiness;
+        slope += .26 * plume * (froth.x * fdir + froth.y * fcross);
+    }
     // Short-lived near-surface bubbles move in metres, so fast reaches
     // cannot stretch a narrow strand across the entire face of a wave.
-    float grains = hit * (1.0 - smoothstep(.009,.028,face_foot));
+    // Outside the local mesh the analytic water can still resolve
+    // bubbles. In particular the falling sheet loses mesh coverage on
+    // steep breaks, right where the roller is most active.
+    float impactZone = saturate(2. * plume + smoothstep(.15, .65, s.grade));
+    float grains = max(hit, impactZone) * (1.0 - smoothstep(.009,.028,face_foot));
     if (grains > .001 && aer > .001)
     {
         float3 bubbles = flow_wave(q,vel,.059,t,341u);
-        float holes = smoothstep(-.44,.18,boil + bubbles.x + .17*froth.y);
+        float holes = smoothstep(-.35,.24,.65 * boil + bubbles.x + .17*froth.y);
         float coverage = saturate(aer + 2.3 * aer * (1.0-aer) * bubbles.x);
-        aer = lerp(aer,coverage * (.26 + .74*holes),grains);
+        aer = lerp(aer,coverage * (.12 + .88*holes),grains);
         slope += grains * aer * .23 * bubbles.yz;
     }
     // A wet dark chute behind the jet should not show through as
@@ -662,6 +689,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
         entrained += (.38 * lee + .14 * tail) * (1.0 - smoothstep(.85, 3.0, fp.major * pf.obstacles.w));
     }
     float air = agitation * (1.0 - chute) * smoothstep(.14, 1.05, entrained + .26 * ww.x);
+    air += (1. - air) * plume * .58;
     float extinction = 3.4 * air * clamp(.88 + 1.7 * boil, .16, 1.75);
     // Mix scattering sources by optical depth, limiting the bubble layer
     // to the top of the flow. The bed and the gravel share the same loss.

@@ -29,6 +29,7 @@ pub fn register(
     frame: &wgpu::Buffer,
     wake: &wgpu::Texture,
     module: &wgpu::ShaderModule,
+    sources: &[[f32; 4]],
 ) -> Option<DVec3> {
     if std::env::var("STW_FREE_SURFACE").as_deref() != Ok("1") {
         return None;
@@ -57,6 +58,16 @@ pub fn register(
             let pos = p + up * (dh / up.dot(p.normalize())) - origin;
             let rim = x.min(y).min(N - 1 - x).min(N - 1 - y) as f32 * DX as f32;
             let bank = (1. - c.across.abs()) * c.half_width_m;
+            // The mesh has two spare state channels. Evaluate landing
+            // energy once here, leaving only displacement to the vertex shader.
+            let [incoming, rate, landing, strength] = sources[c.segment as usize];
+            let seg = rivers.segments[c.segment as usize];
+            let along = ((e - f64::from(seg.a[0])) * f64::from(c.dir[0])
+                + (n - f64::from(seg.a[1])) * f64::from(c.dir[1])) as f32;
+            let dx = seg.d[0] + along - landing;
+            let trail = incoming * (-rate * along.max(0.)).exp();
+            let core = strength * (-rate * dx.max(0.)).exp() * (1. + dx / 0.38).clamp(0., 1.);
+            let energy = (trail + (1. - trail) * core) * (1. - c.across * c.across).max(0.);
             vertices.push([
                 [
                     pos.x as f32,
@@ -65,7 +76,7 @@ pub fn register(
                     (rim * 0.4).min(bank * 2.).min(1.),
                 ],
                 [e as f32, n as f32, c.dir[0], c.dir[1]],
-                [c.velocity_ms, c.depth_m, 0., 0.],
+                [c.velocity_ms, c.depth_m, energy, 0.],
             ]);
             heights.push(c.surface_h);
             let i = y * N + x;
