@@ -774,7 +774,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
         w = (broad ? .047 : .0062) * (.64 + .71*r6) * hs;
         lean0 = .32 + .95*r5;
         float age = hashf(c.info.y);
-        refl = lerp(float3(.032,.060,.016),float3(.093,.143,.037),.7*age + .3*r2) * (.62+.68*r8);
+        refl = lerp(float3(.056,.102,.029),float3(.099,.163,.047),.7*age + .3*r2) * (.78+.48*r8);
         if (r7 < .046) refl = lerp(refl, float3(.13,.078,.032), .56 + .4*r8);
         trans = .39;
         tip_cure = 0.0;
@@ -998,7 +998,9 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     o.hab = dot(p - c.pos.xyz, up) + sink - relief.x;
     float height = forest ? (shrub ? .56 : .24) : S.shape.x;
     float hfrac = saturate(o.hab / max(height * hs, 0.05));
-    if (forest) refl *= (.74 + .35*t) * (.55 + .45*hfrac);
+    // Keep pigmentation independent of canopy occlusion. The fragment
+    // shader already applies separate sun and sky visibility by height.
+    if (forest) refl *= .86 + .24*t;
     if (!culm && tip_cure > 0.0)
         refl = lerp(refl, S.cured.rgb, smoothstep(1.0 - tip_cure * 0.6, 1.0, t));
     if (culm && t > 0.82)
@@ -1080,8 +1082,13 @@ float3 leaf_shade(float3 n, float3 t, float3 v, float3 R, float T, float vis_sun
         if (dot(n, v) < 0.0)
             n = -n;
         float ndl = dot(n, L);
-        direct = ndl > 0.0 ? R * ndl + cuticle_spec(n, v, L) : Tc * (-ndl);
-        float nu = dot(n, up);
+        // At grazing angles a folded blade exposes both sides within
+        // the pixel. Approach the same response from either side.
+        float face = smoothstep(.0,.28,abs(dot(n,v)));
+        float3 diffuse = ndl > 0.0 ? R : Tc;
+        direct = lerp(.5*(R + Tc), diffuse, face) * abs(ndl);
+        if (ndl > 0.0) direct += face * cuticle_spec(n, v, L);
+        float nu = dot(n, up) * face;
         sky = R * (0.6 + 0.4 * nu) + Tc * 0.3 * (1.0 - nu);
     }
     return fr.sun_w.rgb * vis_sun * direct + fr.sky_w.rgb * vis_sky * sky;
@@ -1221,10 +1228,18 @@ GrassTargets blade_fs(BladeOut i)
         float nl = dot(n,fr.sun.xyz);
         float nh = saturate(dot(n,normalize(v + fr.sun.xyz)));
         float wax = (.034 + .014*seed) * pow(nh, 14.0+14.0*seed);
-        float3 sun = (refl+wax)*max(nl,.0) + refl*float3(.34,.52,.19)*max(-nl,.0);
+        float face = smoothstep(.0,.28,abs(dot(n,v)));
+        float3 through = refl * float3(.34,.52,.19);
+        float3 sun = lerp(.5*(refl+through)*abs(nl),
+                          (refl+wax)*max(nl,.0) + through*max(-nl,.0), face);
         dp = sun * fr.sun_w.rgb * lerp(.13,1.0,smoothstep(.08,.88,hf));
-        float sky = (.74+.22*dot(n,fr.basis_u.xyz)) * lerp(.43,1.0,sqrt(hf));
-        lit = dp + refl * fr.sky_w.rgb * sky;
+        // Thin foliage receives sky through the reverse face as well.
+        // Integrate both projected hemispheres before shadowing the beam.
+        float upper = .5 + .5*dot(n,fr.basis_u.xyz)*face;
+        float3 transmitted = refl * float3(.48,.67,.31);
+        float3 sky = lerp(transmitted, refl, upper);
+        sky += .16 * lerp(refl, transmitted, upper);
+        lit = dp + sky * fr.sky_w.rgb * lerp(.58,1.0,sqrt(hf));
     }
     else
     {

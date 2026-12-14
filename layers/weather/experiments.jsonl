@@ -38,3 +38,12 @@
 {"date":"2026-12-13","task":"weather-0005","commit":"e24338c0","run":"grove-125","hypothesis":"repeat clean 32 degree recording","result":"270 frames, zero capture drops, 410.15 components/frame, p95 span 8 px, area 14 px squared, mean step p99 0.179","verdict":"keep for review"}
 {"date":"2026-12-13","task":"valley-view-0024","commit":"576a8257+working","run":"37 to 45","hypothesis":"live rain can drive the airborne and ground response together","result":"see apps/stw/experiments.jsonl per attempt, 6 mm/h, wet and dry test at 30 and 120 Hz, L40S GPU p99 11.255 ms","verdict":"review"}
 {"date":"2026-12-13","task":"valley-view-0024","commit":"bf2bae18+working","run":"46 to 53","hypothesis":"terrain-micro displacement and short rain strikes improve wet ground","result":"see apps/stw/experiments.jsonl per trial. 49 tests passed. GPU p99 9.010 ms and frame p99 15.074 ms on L40S","verdict":"review"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":70,"hypothesis":"west lower bench","result":"1426 m, one drop","verdict":"reject blocked"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":71,"hypothesis":"west higher bench","result":"1621 m, no drops","verdict":"revise backlight"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":72,"hypothesis":"morning shoulder","result":"1621 m, no drops","verdict":"compare noon"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":73,"hypothesis":"higher outcrop","result":"1881 m, no drops","verdict":"reject steep face"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":74,"hypothesis":"noon west","result":"1621 m, shadowed plants","verdict":"revise"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":75,"hypothesis":"northern shoulder","result":"1479 m, low horizon","verdict":"revise"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":76,"hypothesis":"late morning","result":"1622 m, obstructed","verdict":"keep for diagnostic"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":77,"hypothesis":"higher northern shoulder","result":"1710 m, visible valley floor","verdict":"retain"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":"78/79","hypothesis":"cross west, turn back","result":"one dropped capture, L40S 60.14 FPS wall p99 20.001 GPU p99 12.895","verdict":"review"}

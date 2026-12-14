@@ -273,3 +273,16 @@
 {"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":56,"hypothesis":"integrate variable shower","result":"ridge span 23.9 to 27.1","verdict":"retain"}
 {"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":57,"hypothesis":"field contrast","result":"C 47.2, ridge span 18.0","verdict":"reject dark exposure"}
 {"date":"2026-12-13","task":"valley-view-0024","commit":"0029146b+working","run":58,"hypothesis":"raise field exposure","result":"C 50.6, ridge span 27.9","verdict":"retain for rain"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":80,"hypothesis":"wind baseline","result":"9.806 percent below 12, deltaY 2.446, deltaC .491","verdict":"baseline"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":81,"hypothesis":"no AA","result":"deltaY 10.776, sky irradiance changes","verdict":"reject confounded"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":82,"hypothesis":"no focus","result":"9.824 percent below 12","verdict":"reject"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":83,"hypothesis":"soil coverage and grazing incidence","result":"5.382 percent below 12, deltaY 2.515","verdict":"keep"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":84,"hypothesis":"disable temporal history","result":"deltaY 9.136, mean 47.35","verdict":"reject"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":85,"hypothesis":"no AA with soil change","result":"mean 115.05, deltaY 10.969","verdict":"reject confounded"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":86,"hypothesis":"no jitter","result":"mean 45.84, deltaY 2.427","verdict":"reject"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":87,"hypothesis":"identity temporal shader","result":"mean 42.18, deltaY 10.748","verdict":"reject"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":"88/89","hypothesis":"direct visibility debug","result":"AA off forces lit hillside, 0 and 3 drops","verdict":"fix cloud reset"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":"90/91","hypothesis":"clear cloud reset and scatter rain","result":"green sky 7.364 in both cases, scatter gain 0.185","verdict":"keep reset only"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":92,"hypothesis":"reduce grade power","result":"0.987 percent below 12, deltaY 2.563, deltaC .468","verdict":"keep"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":93,"hypothesis":"check original low walk","result":"two drops, pale straw over grey green","verdict":"review"}
+{"date":"2026-12-13","task":"valley-view-0024","commit":"0eca4bdc+working","run":"94/95/96","hypothesis":"remove duplicate canopy darkening and light both sides","result":"0.742 percent dark, deltaY 2.561, deltaC .468, L40S west 59.53 FPS GPU p99 12.786 ms, frame p99 19.008 ms","verdict":"retain, isolate rock material next"}

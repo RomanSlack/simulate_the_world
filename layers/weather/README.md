@@ -240,3 +240,9 @@ On the original crouch crop, run 43 to 50, neighbour differences rose from 1.864
 ### 2026-12-13, walking camera in showers
 
 [Field study](../../docs/research/valley-rain-camera.md) compares the west Wasatch foothills against the valley rain walk. Through the ridge crop, varying the integrated shower increased the P90 to P10 span from 23.9 to 27.1 at unchanged exposure. The phase runs independently of gusts near the observer. In a CPU check of 45 phase and path combinations against 8192 midpoint samples per ray the largest absolute difference was below 1e-6.
+
+### West overlook
+
+Select **Launch settings > Start > West overlook** or use `STW_FRONT_VIEW=west`. The 1.7 m eye at 40.696 N, 111.7825 W starts facing southwest. For a repeatable 13 second walk use `layers/weather/front/rain-west.txt` and FOV 51. The route follows the downhill shoulder, crosses west and turns back toward the Oquirrhs. The afternoon trial was strongly backlit. The chosen start uses 17:45 UTC and AOD .035. Keep the old low view as **Valley rain**.
+
+Cloud history now consumes reset once per frame even with temporal AA disabled. Compare the sky irradiance in the matched wind studies in [the diagnostic log](../../docs/research/valley-rain-camera.md).

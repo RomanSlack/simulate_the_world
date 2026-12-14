@@ -588,4 +588,10 @@ The close camera samples grain and rain detail at the micro-surface ray hit. Sho
 
 ### Valley shower camera trial (2026-12-13)
 
-Run `STW_FRONT_VIEW=rain layers/weather/front/play`. The preset selects `--look field --look-wb .79` with the AgX base, +1.25 stops, power 1.34 and saturation 1.12. Other starts still select balanced. [Camera comparisons](../../docs/research/valley-rain-camera.md) include the neutral and underexposed trials. The rain veil averages three raised cosine lobes squared along each view ray. Upper-level drift repeats every 4096 seconds. Surface gusts still affect nearby drops. There is no cloud-to-rain mass coupling in this trial.
+Run `STW_FRONT_VIEW=rain layers/weather/front/play`. The preset selects `--look field --look-wb .79` with the AgX base, +0.95 stops, power 1.12 and saturation 1.06. West overlook uses the same look. Winter starts still select balanced. [Camera comparisons](../../docs/research/valley-rain-camera.md) include the neutral and underexposed trials. The rain veil averages three raised cosine lobes squared along each view ray. Upper-level drift repeats every 4096 seconds. Surface gusts still affect nearby drops. There is no cloud-to-rain mass coupling in this trial.
+
+Choose **Launch settings > Start > West overlook** for the uphill start. To replay the downhill turn use the following command.
+
+```sh
+STW_FRONT_VIEW=west STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/front/play --observer auto --headless --size 1920x1080 --pace 30 --input-script layers/weather/front/rain-west.txt
+```

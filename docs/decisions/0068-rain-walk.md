@@ -22,3 +22,9 @@ Reject detached roots, a visible distance boundary, excessive rain flicker or a 
 ## Trial details
 
 Use the same patch field as the existing distant shrub mix in profiles 0 and 3. Test woody crowns in unoccupied grid samples, fading five of nine stems between 7 and 14 m and handing the remaining four to residual cover between 15 and 36 m. Use steady upper-level drift for three integrated shower bands so adjusting local wind cannot instantly move the entire rain field. See [measurements](../research/valley-rain-camera.md).
+
+## Follow-up on the western shoulder
+
+Keep an independent walk with a westward sightline. Compare the same windy foliage with and without the temporal filter. Consume cloud reset once per frame even when temporal AA is disabled. Restrict soil moisture to the exposed substrate and average both leaf faces at grazing incidence. These changes use the existing grass coverage channel. No new buffer or pass.
+
+Fully covered blades resolve from their own sky and direct contributions before terrain unmixing. Reduce rock contribution on partially covered pixels in proportion to the exposed background. This avoids running foreground foliage through the rock model and keeps the existing G-buffer. It still approximates mixed pixels, since the two layers already share one colour sample.

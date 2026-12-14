@@ -712,9 +712,9 @@ impl Run {
                 ..stw_camera_optics::Look::AGX
             }),
             Some("field") => engine.exposure.look = Some(stw_camera_optics::Look {
-                exposure_stops: 1.25,
-                grade_power: 1.34,
-                grade_saturation: 1.12,
+                exposure_stops: 0.95,
+                grade_power: 1.12,
+                grade_saturation: 1.06,
                 highlight: [1.5, 5.5, 0.72],
                 ..stw_camera_optics::Look::AGX
             }),

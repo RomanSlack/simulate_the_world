@@ -461,3 +461,43 @@
 - [flight-48.mp4](sky/flight-48.mp4) Live apps/stw. Gravel normals and wetness at the displaced surface hit. Compare with 43. One dropped capture.
 - [flight-50.mp4](sky/flight-50.mp4) Live apps/stw. Short soil impacts, puddle ripples and buried field gravel under rain. Zero dropped captures.
 - [flight-52.mp4](sky/flight-52.mp4) Live apps/stw. Valley rain, crouch and look down at partially buried gravel and rain strikes, then lift back to the Wasatch. 345 frames, zero drops.
+- [flight-54.mp4](sky/flight-54.mp4) Live apps/stw. Walking height camera baseline, facing the Wasatch then turning right. Zero dropped captures.
+- [flight-55.mp4](sky/flight-55.mp4) Live apps/stw. Neutral AgX and 85% scene white balance. Less yellow, still little sky separation. Two dropped captures.
+- [flight-56.mp4](sky/flight-56.mp4) Live apps/stw. Rain density integrated through regional gaps. Original camera response. Zero dropped captures.
+- [flight-57.mp4](sky/flight-57.mp4) Live apps/stw. Intermediate field response, scene white balance 79 percent. Too dark under the shower. Two dropped captures.
+- [flight-58.mp4](sky/flight-58.mp4) Live apps/stw. Brighter field response, 1.25 stops and 79 percent scene white balance. Zero dropped captures.
+- [flight-59.mp4](sky/flight-59.mp4) Live apps/stw. Taller, greener bunches and shorter openings share the canopy field. Zero dropped captures.
+- [flight-60.mp4](sky/flight-60.mp4) Live apps/stw. Darker grass bases and taller lighter seed heads. Zero dropped captures.
+- [flight-61.mp4](sky/flight-61.mp4) Live apps/stw. First sparse shrubs at meadow scale. Spindly single shoots. Zero dropped captures.
+- [flight-62.mp4](sky/flight-62.mp4) Live apps/stw. Wider sprays, still using grass shading on the tips. Live rain study.
+- [flight-64.mp4](sky/flight-64.mp4) Live apps/stw. Silver shoot material restored. One capture dropped.
+- [flight-65.mp4](sky/flight-65.mp4) Live apps/stw. Lower crowns, gradual reduction to four stems with distance. 10.8 second walk, no dropped captures.
+- [flight-66.mp4](sky/flight-66.mp4) Live apps/stw. Snow regression check for steppe crown emergence, one dropped capture.
+- [flight-68.mp4](sky/flight-68.mp4) Live apps/stw. Irregular silver shoots without the periodic edges. No dropped captures.
+- [flight-70.mp4](sky/flight-70.mp4) Live apps/stw. West trial from 1426 m. Grass screens the valley, one dropped capture.
+- [flight-71.mp4](sky/flight-71.mp4) Live apps/stw. West trial from 1621 m. Backlit slope and valley, zero drops.
+- [flight-72.mp4](sky/flight-72.mp4) Live apps/stw. Morning west from 1621 m, opposite ridge visible. Zero drops.
+- [flight-73.mp4](sky/flight-73.mp4) Live apps/stw. Rejected 1881 m position on steep face. Zero drops.
+- [flight-74.mp4](sky/flight-74.mp4) Live apps/stw. Noon west from 1621 m. Foreground deep in shadow, zero drops.
+- [flight-75.mp4](sky/flight-75.mp4) Live apps/stw. Noon west from 1479 m. More open grass, low horizon. Zero drops.
+- [flight-76.mp4](sky/flight-76.mp4) Live apps/stw. Morning west, 1622 m. Grassy shoulder still blocks lower slopes, zero drops.
+- [flight-77.mp4](sky/flight-77.mp4) Live apps/stw. Open valley floor and Oquirrhs from 1710 m, zero dropped captures.
+- [flight-78.mp4](sky/flight-78.mp4) Live apps/stw. West overlook, 13 seconds from the shoulder into the open valley. One dropped capture.
+- [flight-80.mp4](sky/flight-80.mp4) Live apps/stw. Wind baseline, one drop.
+- [flight-81.mp4](sky/flight-81.mp4) Live apps/stw. Temporal AA disabled diagnostic, one drop.
+- [flight-82.mp4](sky/flight-82.mp4) Live apps/stw. Focus disabled diagnostic, one drop.
+- [flight-83.mp4](sky/flight-83.mp4) Live apps/stw. Grazing angle blend and soil mask, one dropped capture.
+- [flight-84.mp4](sky/flight-84.mp4) Live apps/stw. Current frame only with subpixel jitter. One dropped capture.
+- [flight-85.mp4](sky/flight-85.mp4) Live apps/stw. No temporal AA, grazing correction. One drop.
+- [flight-86.mp4](sky/flight-86.mp4) Live apps/stw. Temporal resolve without projection jitter. Zero dropped captures.
+- [flight-87.mp4](sky/flight-87.mp4) Live apps/stw. Temporal shader identity diagnostic, one dropped capture.
+- [flight-88.mp4](sky/flight-88.mp4) Live apps/stw. Debug direct sun visibility with temporal AA, shadowed foreground, zero drops.
+- [flight-89.mp4](sky/flight-89.mp4) Live apps/stw. Debug direct sun visibility with temporal AA off, cloud reset bug, three drops.
+- [flight-90.mp4](sky/flight-90.mp4) Live apps/stw. Rain redistribution with corrected cloud reset. One drop.
+- [flight-91.mp4](sky/flight-91.mp4) Live apps/stw. Temporal AA off, corrected cloud reset. One drop.
+- [flight-92.mp4](sky/flight-92.mp4) Live apps/stw. Lifted shadow response in the wet shoulder vegetation. Zero drops.
+- [flight-93.mp4](sky/flight-93.mp4) Live apps/stw. Original rain walk, gentler response. Two drops.
+- [flight-94.mp4](sky/flight-94.mp4) Live apps/stw. Two-sided leafy sky transmission. No capture drops.
+- [flight-95.mp4](sky/flight-95.mp4) Live apps/stw. West overlook, gentler field response and corrected rain mask. No drops.
+- [flight-97.mp4](sky/flight-97.mp4) Live apps/stw. Wind study with plant pixels separated from rock and wet soil. Zero drops.
+- [flight-98.mp4](sky/flight-98.mp4) Live apps/stw. West overlook from 1710 m. Ground and plant shading separated, 13 seconds, zero drops.

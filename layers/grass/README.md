@@ -213,3 +213,7 @@ These are single runs, not a reference-machine Dive result.
 The same growth field changes grass stature and curing in explicit tufts and residual coverage. In profiles 0 and 3, empty samples can carry low woody sprays. The first four stems persist across the 14 m bucket boundary. The remaining five fade from 7 to 14 m. The last stems fade to approximate canopy cover from 15 to 36 m. This is an understory approximation. The separate shrubs layer does not share individual root addresses. Check overlap before expanding coverage.
 
 [Walking-height comparisons](../../docs/research/valley-rain-camera.md) measure patch variation. In run 65 the foreground block spread was 14.0 versus 8.5 in run 54. The repeated sawtooth edges on the sprays still read as fern leaves. Snow replay 66 lost one capture.
+
+### 2026-12-13, moving plant colour
+
+Leaf diffuse response now converges on the mean of the two sides edge-on. Broad leaves receive sky on the reverse face, with lower-canopy attenuation applied once. Keep wet substrate, geology and foreground pigment separate during app resolve. See the [west wind crop](../../docs/research/valley-rain-camera.md). Compare the same frame before changing camera exposure. Disabling temporal AA used to reset the cloud field and invalidate lighting comparisons.

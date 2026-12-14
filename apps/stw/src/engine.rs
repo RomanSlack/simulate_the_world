@@ -1974,8 +1974,9 @@ impl Engine {
             };
             gpu.queue.write_buffer(buf, 0, bytemuck::bytes_of(&tp));
             self.taa_prev = Some((vp_unjit, cam.pos));
-            self.taa_reset = false;
         }
+        // Clouds also consume this flag, even when temporal AA is off.
+        self.taa_reset = false;
         gpu.queue.write_buffer(self.graph.resources().buffer(glue::OVERLAY_TEXT), 0, bytemuck::cast_slice(&hud.cells));
         *self.present_target.borrow_mut() = Some(target);
         info.cpu_parts[5] = ts.elapsed().as_secs_f64() * 1e3;

@@ -41,3 +41,29 @@ L40S, 1080p, unpaced rain-walk.txt, vertical FOV 68, no recorder or pose log. Ex
 | 69 irregular | 82.92 | 15.002 | 22.723 | 9.012 |
 
 In run 69 all GPU samples over 10 ms were frames 0 through 11. The startup regression needs investigation. The 10 ms frame gate is open. No desktop Dive measurement.
+
+## West-facing shadow diagnostics
+
+The repeatable wind crop uses 40.678 N, 111.782 W, heading 252, pitch -4, FOV 51, 17:45 UTC and AOD .035 on the same day. Keep the camera still until 1.8 s. Decode 36 frames from 0.45 s, crop x 320 y 680 w 1280 h 360 and resize to 640 by 180. Count Y' under 12 as a proxy for crushed shadows. This includes genuine occlusion. Mean absolute frame differences include wind and compression, so distinguish them from flicker.
+
+The initial AA comparison was confounded. Disabling AA held the cloud reset flag high every frame. Debug views 88 and 89 showed the same hillside in shadow and then direct light. In 80 and 81 green sky irradiance was 7.179 versus 11.883. After moving the reset out of the optional AA block, 90 and 91 both gave 7.364. This pair includes an experimental diffuse return from rain which barely changed the shaded hillside and was dropped. Keep temporal AA. Focus off did not fix the dark plants.
+
+| Run | Variation | Under 12 (%) | Mean absolute Y' change | Mean absolute RGB minus Y' change |
+|---|---|---:|---:|---:|
+| 80 | Original | 9.806 | 2.446 | .491 |
+| 81 | AA off, cloud reset bug | .548 | 10.776 | .532 |
+| 82 | No focus | 9.824 | 2.450 | .483 |
+| 83 | Ground mask, grazing blend | 5.382 | 2.515 | .500 |
+| 84 | Current frame, jittered | 6.576 | 9.136 | .633 |
+| 85 | AA off, cloud reset bug | .472 | 10.969 | .524 |
+| 86 | No jitter | 5.593 | 2.427 | .502 |
+| 87 | Identity temporal pass | 8.890 | 10.748 | .611 |
+| 90 | Fixed reset, rain return | 4.851 | 2.542 | .505 |
+| 91 | Same, AA off | 8.595 | 6.113 | .490 |
+| 92 | Gentler camera, no rain return | .987 | 2.563 | .468 |
+| 94 | Two-sided foliage sky | .742 | 2.561 | .468 |
+| 97 | Ground isolation and pigment | .457 | 2.549 | .495 |
+
+At 2.80 seconds a 172 by 180 crop starting at (1300,680) contains the dark broad leaves. The fraction below 12 went from 18.682% in 80 to 4.964% in 94 and 0.497% in 97. Crops include nearby grass and are not segmented leaf masks. In the static wind crop, mean 20 by 20 block RGB divided by the sum of the three channels changed by .001771 per frame in 80 and .001054 in 97 (mean absolute change across channels and blocks). Normalisation makes dark, compressed blocks noisy. Absolute luma variation rose and raw chroma change was almost unchanged. Do not claim flicker is solved.
+
+West overlook starts at 40.696 N 111.7825 W, 1710 m ellipsoidal eye height. Replay rain-west.txt at 51 degrees, 1080p. L40S exclusive unpaced results, final 70 clock samples P0 2520 MHz. Run 79 to 99 mean FPS fell 60.14 to 58.74, frame p99 20.001 to 20.003 ms and GPU p99 12.895 to 13.076 ms. Grass p99 1.143 to 1.195 ms. The 10 ms gate remains open. Clips 97 and 98 recorded at 30 FPS with zero dropped captures.

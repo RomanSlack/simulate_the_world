@@ -395,6 +395,14 @@ float4 resolve_fs(VsOut i) : SV_Target0
     // direct share is gb.g / gb.r); the canopy covers gb.a of the ground, and ground detail
     // applies only to the rest.
     float4 gb = rp.trees.y > 0.5 ? grass_surface.Load(int3(px, 0)) : float4(0.0, 0.0, 0.0, 0.0);
+    // A covered pixel belongs to the blade. Do not run its pigment
+    // through the rock unmix or relight it with a ground normal.
+    if (gb.r >= 1.0 && rp.scale.w < 1.5)
+    {
+        float vis = rp.scale.w > .5 ? sunlight : 1.0;
+        float3 blade = surface_ldr.Load(int3(px, 0)).rgb;
+        return float4(blade * lerp(root_access, vis, saturate(gb.g)) * rp.scale.rgb, 1.0);
+    }
     // Stone has its own reflectance and oriented facets. Skip the remote
     // terrain unmix and broad grass canopy on top of explicit stone.
     if (rp.block_sun[3][3] != 0.0 && rp.scale.w < 1.5)
@@ -485,7 +493,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
             // With cell-mean exposure and no crowns, both components share
             // the measured luminance. A binary stand class would show a 38 m seam.
             bool mean_cover = rp.rock.z > 0.5 && rp.trees.z < 0.5;
-            rock_m = mix.e;
+            rock_m = mix.e * (1.0 - saturate(gb.r));
             // Loose fragments on shallow, rock-rich ground. Across the mixed
             // cell use the measured ground mean under the grain albedo ratio.
             if (rp.micro.x > 1.5 && mix.lith == 2u && (mean_cover || mix.stand_on_rock))
@@ -520,7 +528,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 rock_nm = float4(rock_normal.Load(int3(px, 0)).xyz, 1.0);
             }
             if (!mean_cover)
-                c *= clamp(mix.a_rest / rho, 0.0, 4.0);
+                c *= lerp(clamp(mix.a_rest / rho, 0.0, 4.0), float3(1.0), saturate(gb.r));
             if (rp.rock.y > 1.5) // --rock-debug coverage: dithered cover (r) and fraction (g), counted offline
             {
                 uint hsh = (uint(px.x) * 73856093u) ^ (uint(px.y) * 19349663u);
@@ -890,7 +898,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
             grit = chip_plane(q * 13.,origin * 13).w * (1.0 - smoothstep(.008,.04,footprint));
         float saturation = saturate(wet * (.91 - .32 * basin - .2 * grit));
         float3 substrate = max(outc - snow_out, 0.0);
-        outc -= substrate * saturation * lerp(.19, .48 - .13 * rock_m, exposed);
+        // Soil saturation follows the bed. A moving blade must not
+        // inherit the moisture pattern of whichever patch is behind it.
+        outc -= substrate * saturation * (.48 - .13 * rock_m) * exposed;
         // Keep grass clumps and proud grains above the reflective film.
         float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
         float relief = micro.w * saturate(dot(ns,normalize(-p)));

@@ -14,9 +14,14 @@ aod=.055
 eye=1.7
 snow=(--snow)
 look=(--look balanced --look-wb .45)
-if [[ ${STW_FRONT_VIEW:-valley} == rain ]]; then
+if [[ ${STW_FRONT_VIEW:-valley} == rain || ${STW_FRONT_VIEW:-valley} == west ]]; then
     stand=40.676,-111.842,105,-12
     utc=2013-10-10T23:00
+    if [[ $STW_FRONT_VIEW == west ]]; then
+        stand=40.696,-111.7825,222,-5
+        utc=2013-10-10T17:45
+        aod=.035
+    fi
     unset STW_SNOW_EVENT
     export STW_SNOWFALL=0,9,-2,1 STW_START_RAIN=1 STW_FIELD_SOIL=1
     snow=()
