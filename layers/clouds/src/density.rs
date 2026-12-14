@@ -265,6 +265,31 @@ fn deck_shear(col: &CloudColumn, l: usize, e: DVec3, n: DVec3) -> DVec3 {
     dv * ((c.top_m - c.base_m) / dz.max(1.0)).min(1.0)
 }
 
+/// Leading edge of the Wasatch rain override at the observer (ADR 0077).
+/// Matches cl_front for layer zero at full detail, before shaft extinction.
+pub fn front_rain_edge(pos: DVec3, col: &CloudColumn, elapsed: f64, noise: &CloudNoise) -> f32 {
+    use crate::snapshot::{EAST_FRONT_LAT, EAST_FRONT_LON};
+    let (lat, lon, h) = WGS84.ecef_to_geodetic(pos);
+    let (e, n) = east_north(lat, lon);
+    let (lat0, lon0) = (EAST_FRONT_LAT.to_radians(), f64::from(EAST_FRONT_LON).to_radians());
+    let (east, north) = east_north(lat0, lon0);
+    let origin = WGS84.geodetic_to_ecef(lat0, lon0, 0.);
+    let along = (pos - origin).dot(north).abs();
+    let flank = smoothstep(10000., 36000., along);
+    let [low, shelf, _] = &col.layers;
+    if low.top_m <= low.base_m || shelf.water_path_g_m2 <= 0. { return 0.; }
+    let drift = (e * shelf.wind_u + n * shelf.wind_v) * elapsed;
+    let sample = |ch, metres: f64| noise.sample(ch, ((pos - drift) / (16. * metres)).to_array());
+    let mut center = pos.dot(east) + 13. * elapsed;
+    center += (26000. + 12000. * flank) * sample(0, 56000.) * smoothstep(0., 54000., along);
+    center += 14000. * sample(1, 26000.) * flank;
+    let drop = (low.top_m - h).max(0.);
+    let fall = (drop / (low.top_m - low.base_m)).min(1.);
+    let air = pos.normalize() * R_COV - drift + deck_shear(col, 1, e, n) * (0.5 * drop / 5.8 * fall);
+    let fold: f64 = noise.cover[0][..2].iter().map(|o| o.amp * noise.sample(o.channel, o.apply(air.to_array()))).sum();
+    smoothstep(-1800., 1600., center + (3700. + 3100. * flank) * fold) as f32
+}
+
 /// Density given the geodetic position and column (shared by `cloud_density` and callers that
 /// evaluate many heights of one column).
 #[allow(clippy::too_many_arguments)]

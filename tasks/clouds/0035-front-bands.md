@@ -2,7 +2,7 @@
 id: clouds-0035
 layer: clouds
 title: Break up the ruler-straight regional storm edge
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

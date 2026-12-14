@@ -1480,7 +1480,11 @@ impl Engine {
         let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
         let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
         let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
-        let (rain, snow) = (rain * region, snow * region);
+        let cloud_time = self.cloud_time_s + dt_s * self.clock_rate.max(1.);
+        let rain_edge = if front && region > 0. && (rain > 0. || self.weather.wetness > 0.) {
+            column.as_ref().map_or(1., |col| stw_clouds::density::front_rain_edge(cam.pos, col, cloud_time, &cloud_noise()))
+        } else { 1. };
+        let (rain, snow) = (rain * region * rain_edge, snow * region);
         if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
             if timed_deck || adjusting {
                 let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
@@ -1696,7 +1700,7 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
-            shower: [self.weather.wet_ground(dt_s, rain) * region, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+            shower: [self.weather.wet_ground(dt_s, rain) * region * rain_edge, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
@@ -1791,7 +1795,7 @@ impl Engine {
             let beam = if timed_deck { 1.0 } else { self.clouds.as_ref().zip(column.as_ref()).map_or(1.0, |(clouds, col)| {
                 let st = clouds.lock().unwrap();
                 let incident = if front {
-                    stw_clouds::snapshot::front_sun_column(*col, up, h, sun, self.cloud_time_s)
+                    stw_clouds::snapshot::front_sun_column(*col, up, h, sun, cloud_time)
                 } else {
                     *col
                 };
@@ -2000,7 +2004,7 @@ impl Engine {
         if let Some(c) = &self.clouds {
             // ADR 0039: with the world clock running faster than real time the clouds drift
             // at the clock's rate; paused or real time they keep drifting in real time.
-            self.cloud_time_s += dt_s * self.clock_rate.max(1.0);
+            self.cloud_time_s = cloud_time;
             let reset = self.taa_reset || self.cloud_last_pos.is_none_or(|p| (p - cam.pos).length() > 50_000.0);
             self.cloud_last_pos = Some(cam.pos);
             let mut st = c.lock().unwrap();

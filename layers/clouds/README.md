@@ -578,3 +578,5 @@ The front's lowest layer samples the advecting middle shelf and its wind shear. 
 See [the still comparisons and costs](../../docs/research/wasatch-storm-descent.md). The cloud shader uses an approximate fall velocity. The shaft shape does not predict surface rainfall.
 
 At high ice, the shortest light step now reuses the local extinction and blends to the midpoint from 30 to 60 m. Comparing runs 190 and 193 at 14 matched poses, the worst mean luma change was 0.151/255. The 9 to 12 km median cloud time went from 14.63 to 13.79 ms on L40S with variable clocks. Treat that as diagnostic. Compare [broken](../../gallery/2026-12-13/storm-198.jpg), [overcast](../../gallery/2026-12-13/storm-199.jpg) and [evening](../../gallery/2026-12-13/storm-200.jpg). Overcast still loses relief.
+
+2026-12-13, clouds-0035/36. The Wasatch shelf has wind-driven flanks. The proposed front_rain_edge observer query follows its leading folds at the cloud frame time. See ADR 0077 and docs/research/wasatch-storm-descent.md. L40S west walk 327 at 1080p measured clouds median 5.54 ms and p99 7.94 ms. Reference gate outstanding.

@@ -168,3 +168,24 @@ fn regional_front_preserves_global_weather_and_area_paths() {
         assert!((water * c.ice_fraction - wa * a.ice_fraction - wb * b.ice_fraction).abs() < 1e-4);
     }
 }
+
+#[test]
+fn rain_reaches_the_valley_before_the_western_shore() {
+    let snap = winter_deck("wasatch-east").unwrap();
+    let noise = common::noise();
+    let edge = |lon: f64, t| {
+        let pos = geodetic_to_ecef(40.67_f64.to_radians(), lon.to_radians(), 1320.);
+        stw_clouds::density::front_rain_edge(pos, &snap.column(40.67, lon), t, noise)
+    };
+    assert_eq!(edge(-112.1, 900.), 0.);
+    assert_eq!(edge(-111.79, 900.), 1.);
+    let mut last = edge(-111.842, 0.);
+    assert_eq!(last, 0.);
+    for t in 1..=1200 {
+        let next = edge(-111.842, f64::from(t));
+        assert!((next - last).abs() < 0.08);
+        last = next;
+    }
+    assert_eq!(last, 1.);
+    assert_eq!(edge(-111.842, 0.), 0.);
+}

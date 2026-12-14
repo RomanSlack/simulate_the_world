@@ -2,7 +2,7 @@
 id: clouds-0036
 layer: clouds
 title: Tie local rain onset to the visibly moving Wasatch front
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

@@ -161,12 +161,26 @@ float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, fl
     float sl = sin(lat0), cl = cos(lat0);
     float3 north = float3(-cos(lon0) * sl, -sin(lon0) * sl, cl);
     float along = dot(world, north) + CL_A * CL_E2 * sl * cl * rsqrt(1.0 - CL_E2 * sl * sl);
-    center += 26000.0 * bend * smoothstep(0., 54000., abs(along));
-    if (center < -23000.0) return 0.0;
-    if (l > 0u && center > 9000.0) return 1.0;
+    // Intermediate lobes share the shelf's travel. Keep the sounding
+    // neighbourhood fixed and discard the shorter mode before it aliases.
+    float flank = smoothstep(10000., 36000., abs(along));
+    center += (26000. + 12000. * flank) * bend * smoothstep(0., 54000., abs(along));
+    // Decoded noise is bounded by 128/106. Bound both fold octaves
+    // and the intermediate lobe before sampling them. The shelf tilts
+    // forward with height, while ice leads by several kilometres.
+    float amp = 3700. + 3100. * flank;
+    float lower = l == 0u ? -1800. : (l == 1u ? -3800. - .8 * (h - L.z0) : -15000.);
+    float upper = l == 2u ? -3500. : 1600.;
+    float range = 1.94 * amp;
+    float lobeAmp = 14000. * flank * cl_weight(26000., fp);
+    if (center < lower - range - 1.21 * lobeAmp) return 0.;
+    if (l > 0u && center > upper + range + 1.21 * lobeAmp) return 1.;
+    if (lobeAmp > 0.)
+        center += lobeAmp * cl_sample(1u, (world - shelf.d) / (16.0 * 26000.0));
     float fold = cl_weight(8000., fp) * cl_octave(CL_OCT, air)
                + cl_weight(4000., fp) * cl_octave(CL_OCT + CL_OCT_WORDS, air);
-    float inside = center + 3700.0 * fold;
+    // Resolve detached wisps at the flanks without moving local onset.
+    float inside = center + amp * fold;
     if (l == 0u)
     {
         if (inside < -1800.0 || shelf.sigma_l <= 0.0) return 0.0;
