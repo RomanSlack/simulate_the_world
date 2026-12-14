@@ -303,12 +303,9 @@ pub fn density_at(
         }
         let d = (e * c.wind_u + n * c.wind_v) * dt_s;
         let x_cov = dir * R_COV - d;
-        let cold = if l < 2 && p.fine_shapes {
-            crate::noise::octave_weight(500.0, footprint_m) * smoothstep(0.08, 0.32, c.ice_fraction)
-        } else {
-            0.0
-        };
-        let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine * (1.0 - cold) };
+        let mixed = if l < 2 && p.fine_shapes { smoothstep(0.08, 0.32, c.ice_fraction) } else { 0.0 };
+        let cold = mixed * crate::noise::octave_weight(500.0, footprint_m);
+        let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine * (1.0 - mixed) };
         let mut strat = 0.0;
         let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
         if wcu < 1.0 && cold < 1.0 {
