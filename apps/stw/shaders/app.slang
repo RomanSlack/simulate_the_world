@@ -48,7 +48,7 @@ struct ResolveParams
     float4 runoff_e;
     float4 runoff_n;
     float4 rain;
-    float4 shower; // wetness, active rain, local seconds, reserved
+    float4 shower; // wetness, active rain, local seconds, field soil
 };
 
 // atmosphere-0017: the direct sun at the pixel's own height over the sun terrain shades with
@@ -283,6 +283,30 @@ float3 slope_sky(float3 n, float3 up)
 }
 
 #include "runoff.slang"
+
+// The first recoil on wet soil is shorter and steeper than a travelling
+// wave on pooled water. One potential impact per decimetre cell per half
+// second. Its envelope dies before the nearest cell boundary.
+float3 soil_strike(float2 q, int2 origin, float time, float footprint, float rain)
+{
+    float2 grid = q * 10.0;
+    int2 id = origin * 10 + int2(floor(grid));
+    float tick = time * 2.0 + .5 * chip_corner(int3(id,-1));
+    float age = frac(tick);
+    if (age >= .30) return 0.0;
+    int epoch = int(floor(tick)) & 8191;
+    float size = .5 + .5 * chip_corner(int3(id,epoch));
+    float strength = saturate(2.0 * rain - size);
+    float2 offset = float2(chip_corner(int3(id,epoch+8192)),chip_corner(int3(id,epoch+16384)));
+    float2 d = (frac(grid) - .5 - .29 * offset) * .1;
+    float r = length(d);
+    float fade = strength * smoothstep(.0,.038,age) * (1.0-smoothstep(.06,.30,age))
+               * (1.0-smoothstep(.014,.020,r)) * (1.0-smoothstep(.0015,.005,footprint));
+    float width = .0016 + .55 * footprint;
+    float x = (r - (.002 + .046 * age) * (.62 + .38 * size)) / width;
+    float rim = exp(-x*x) * fade * (.0016 / width);
+    return float3(d * (rim * x / max(r,.0004)),rim);
+}
 
 // A vertical cylinder blocks asin(radius / distance) / pi of the sky
 // above flat ground. Restrict the estimate to the neighbourhood of the
@@ -582,6 +606,9 @@ float4 resolve_fs(VsOut i) : SV_Target0
     bool mineral = rp.sun.w > .5 && mat_on;
     float rough = mineral ? mat_albedo.Load(int3(px, 0)).w : 1.0;
     float3 spec = 0.0;
+    float field_offset = 0.0;
+    if (rp.shower.w > .5 && mm.w >= 0.0)
+        field_offset = micro_surface.Load(int3(px,0)).w;
     if (mm.w >= 0.0 || mat_on || outcrop > .001)
     {
         // terrain-micro: terrain's albedo (its shade over its own sun and sky weights at
@@ -627,7 +654,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 // Only apply this to the exposed gaps between near blades.
                 float level = smoothstep(.90, .997, saturate(dot(ns, up)));
                 float gap = gb.a - grass_cov;
-                weight = 1.0 - gap * level * .72 * (1.0 - weight);
+                weight = 1.0 - gap * level * .72 * (1.0 - weight) * (1.0 - rp.shower.w);
             }
             float3 detail = mat_on ? mat_n - nm : float3(0.0, 0.0, 0.0);
             float3 base = normalize(ns + detail - ns * dot(detail, ns));
@@ -654,12 +681,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         if (gaps && footprint < .009 && gb.r < 1.0)
         {
             int3 cell = int3(floor(rp.camera.xyz));
-            float3 q = rp.duff.xyz + p;
+            // Sample fines on the displaced ray hit instead of sliding under gravel.
+            float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
             float w = (1.0 - smoothstep(.002,.009,footprint)) * (1.0 - saturate(gb.r));
             float fine = 1.0 - smoothstep(.0006,.0025,footprint);
             float4 clod = chip_plane(q * 46.,cell * 46);
             float4 sand = chip_plane(q * 251.,cell * 251);
             float height = clod.w + .42 * fine * sand.w;
+            float proud = smoothstep(.0003,.003,-field_offset * saturate(dot(ns,normalize(-p))));
+            w *= 1.0 - .8 * proud;
             float pores = smoothstep(.26,.78,-height);
             float flake = smoothstep(.27,.67,height);
             float3 slope = clod.xyz + fine * .84 * sand.xyz;
@@ -850,7 +880,7 @@ float4 resolve_fs(VsOut i) : SV_Target0
         float exposed = 1.0 - saturate(gb.r);
         if (rp.trees.z > .5) exposed *= 1.0 - saturate(stand_surface.Load(int3(px,0)).a);
         if (rp.trees.w > .5) exposed *= 1.0 - saturate(shrubs_surface.Load(int3(px,0)).a);
-        float3 q = rp.duff.xyz + p;
+        float3 q = rp.duff.xyz + p + normalize(p) * field_offset;
         int3 origin = int3(floor(rp.camera.xyz));
         float basin = 0.0;
         if (footprint < .6)
@@ -864,14 +894,15 @@ float4 resolve_fs(VsOut i) : SV_Target0
         // Keep grass clumps and proud grains above the reflective film.
         float4 micro = mm.w >= 0.0 ? micro_surface.Load(int3(px,0)) : float4(ns,0.);
         float relief = micro.w * saturate(dot(ns,normalize(-p)));
-        float pool = smoothstep(.24,.61,-basin - .25 * grit + .5 * (wet-1.0) + clamp(12.0 * relief,-.22,.22));
-        float film = (.12 + .88 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
+        float pool = smoothstep(.18,.50,-basin - .28 * grit + .6 * (wet-1.0) + clamp(44.0 * relief,-.38,.22));
+        float film = (.24 + .76 * pool) * smoothstep(.97,.999,dot(ns,up)) * wet * exposed
                    * (1.0 - .86 * grass_cov) * (1.0 - smoothstep(.035,.16,footprint));
         if (film > .001)
         {
             float3 eye = normalize(-p);
-            float3 nf = normalize(lerp(micro.xyz, up, .46 + pool * .5));
-            if (pool > .01 && footprint < .016 && rp.shower.y > 0.)
+            float3 nf = normalize(lerp(micro.xyz, up, .1 + pool * .88));
+            float crown = 0.0;
+            if (footprint < .016 && rp.shower.y > 0.)
             {
                 // Project along the dominant up axis. Keep enough precision
                 // for millimetre waves even at continental ECEF distances.
@@ -880,14 +911,24 @@ float4 resolve_fs(VsOut i) : SV_Target0
                 float3 v = a.x > a.y ? float3(0,1,0) : float3(1,0,0);
                 if (u.x > .5) v = float3(0,1,0);
                 float3 local = q + float3(origin & 1023);
-                float2 hit = rain_impacts(float2(dot(local,u),dot(local,v)),rp.shower.z,footprint,rp.shower.y);
-                nf = normalize(nf + pool * (u * hit.x + v * hit.y));
+                float2 hit = 0.0;
+                if (pool > .01)
+                    hit = pool * rain_impacts(float2(dot(local,u),dot(local,v)),rp.shower.z,footprint,rp.shower.y);
+                if (footprint < .005)
+                {
+                    int2 base = int2(u.x > .5 ? origin.x : origin.z, v.x > .5 ? origin.x : origin.y);
+                    float3 splash = soil_strike(float2(dot(q,u),dot(q,v)),base,rp.shower.z,footprint,rp.shower.y);
+                    hit += splash.xy;
+                    crown = splash.z;
+                }
+                float3 slope = u * hit.x + v * hit.y;
+                nf = normalize(nf + slope - up * dot(up,slope));
             }
             float nv = saturate(dot(nf,eye));
             float fresnel = .0204 + .9796 * pow(1.0-nv,5.0);
             float3 reflected = slope_sky(nf,up) * root_access
                              * (.32 + .68 * smoothstep(-.02,.38,dot(reflect(-eye,nf),up)));
-            outc += film * fresnel * (reflected - max(outc - snow_out,0.0));
+            outc += film * (fresnel + .42 * crown * (1.0 - fresnel)) * (reflected - max(outc - snow_out,0.0));
         }
     }
     // Meltwater darkens recently uncovered soil. Preserve snow radiance.

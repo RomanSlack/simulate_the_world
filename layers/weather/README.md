@@ -228,3 +228,11 @@ Live rain attenuates the ground beam and drives a scene-wide wetness state with 
 In the crouch replay a 340 by 224 bare-soil crop at (824,668) over 30 frames starting at 4 s gave mean absolute horizontal neighbour differences of 1.258 before and 1.864 after adding the two grain bands. Mean absolute frame differences rose from 0.084 to 0.132. These are 8-bit decoded video values including compression, rain and camera effects. They measure contrast and change, not realism. See gallery runs 41 and 43.
 
 Locked L40S, headless 1920x1080, 68 degree vertical FOV, seven-second rain-walk.txt without recording. The pod did not drive a desktop. Before the extra grains (42) mean 69.06 FPS, wall p99 18.00 ms, GPU p99 11.17 ms. After (45) mean 73.41 FPS, wall p99 16.95 ms, GPU p99 11.25 ms. P0, 68 of the last 70 samples at 2520 MHz, two at 2505. Single runs do not establish a speedup. GPU p99 still exceeds 10 ms. Neither the reference desktop nor The Dive was measured. Use rain-clear.txt to reproduce the two live weather transitions.
+
+### Field gravel and wet impacts, 2026-12-13
+
+The Valley rain start uses a grassland study mix for the whole session. The material resolve keeps the underlying displaced normal and samples the wet pattern and fine grains at the same ray hit. The new short recoil lasts up to 150 ms in a fixed decimetre cell. It complements the longer pool ripples. `rain-gravel.txt` shows this at a 51 degree FOV. These are procedural estimates, pending mapped soil distributions. Reopening in a different start can change the soil at the same location.
+
+Same seven-second walking benchmark on the L40S without recording or pose logging, run 45 to 53. Terrain micro p99 fell from 3.587 to 1.031 ms. GPU p99 fell from 11.255 to 9.010 ms. Mean frame rate rose from 73.41 to 81.27 FPS and wall p99 fell from 16.95 to 15.07 ms. P0, 67 of the final 70 readings at 2520 MHz and three at 2505. The full frame remains over the 10 ms gate. Not a reference-machine Dive result.
+
+On the original crouch crop, run 43 to 50, neighbour differences rose from 1.864 to 3.272 and temporal differences from 0.132 to 0.199. This improves grain separation but also increases temporal variation. Fine rain response is subtle and some grass shadows still look striped.

@@ -584,6 +584,20 @@ pub struct FrameInfo {
 /// A drawn terrain cluster by stable identity: (face, level, i, j).
 pub type DrawnKey = (u8, u8, u32, u32);
 
+// Evaluation mix for valley grassland. Keep the fine earth distribution
+// and replace the summit blocks with sparse, partially buried gravel.
+fn grassland_soil() -> GroundRecipe {
+    let mut recipe = GroundRecipe::talus_broads_fork();
+    recipe.name = "field_soil";
+    recipe.octaves.retain(|o| o.d <= 0.0625);
+    for (o, cover) in recipe.octaves.iter_mut().zip([0.014, 0.055, 0.10, 0.16]) {
+        o.cover = cover;
+        o.bury = [0.25, 0.64];
+    }
+    recipe.lichen = 0.;
+    recipe
+}
+
 const RAIN_MM_H: f32 = 6.0;
 pub const WEATHER: [&str; 5] = ["Forecast", "Clear", "Broken clouds", "Snow", "Rain"];
 
@@ -690,6 +704,7 @@ pub struct Engine {
     /// terrain-micro-0003 ground detail when `--micro`.
     micro: Option<TerrainMicro>,
     coarse_talus: bool,
+    field_soil: bool,
     /// snow-ice-0001 snow cover when `--snow`.
     pub walk_contact: bool,
     snow: Option<SnowIce>,
@@ -898,10 +913,11 @@ impl Engine {
         }
         // Ground detail (terrain-micro-0003, layer README integration note): reads
         // `vis.depth`, writes `terrain_micro.surface` and `terrain_micro.material`, which
-        // the resolve applies. Talus everywhere until `soil` publishes recipes.
+        // the resolve applies. Use the selected study mix until soil maps supply recipes.
         let coarse_talus = d.micro && std::env::var_os("STW_COARSE_TALUS").is_some();
+        let field_soil = d.micro && !coarse_talus && std::env::var("STW_FIELD_SOIL").as_deref() == Ok("1");
         let micro = if d.micro {
-            let mut recipe = GroundRecipe::talus_broads_fork();
+            let mut recipe = if field_soil { grassland_soil() } else { GroundRecipe::talus_broads_fork() };
             if coarse_talus {
                 recipe.lichen = 0.06;
                 recipe.rock_var = 0.26;
@@ -1218,6 +1234,7 @@ impl Engine {
             cloud_last_pos: None,
             micro,
             coarse_talus,
+            field_soil,
             walk_contact: false,
             snow,
             storm,
@@ -1619,7 +1636,8 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
-            shower: [self.weather.wet_ground(dt_s, rain), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32, 0.],
+            shower: [self.weather.wet_ground(dt_s, rain), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+                self.field_soil as u32 as f32],
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
             sky_rest,
@@ -2230,6 +2248,20 @@ mod tests {
 #[cfg(test)]
 mod live_weather_tests {
     use super::*;
+
+    #[test]
+    fn field_recipe_keeps_fines_and_limits_stone_cover() {
+        let recipe = grassland_soil();
+        let summit = GroundRecipe::talus_broads_fork();
+        let fines = |r: &GroundRecipe| r.octaves.iter().filter(|o| o.kind != stw_terrain_micro::recipe::Kind::Rock)
+            .map(|o| (o.d, o.cover, o.bury)).collect::<Vec<_>>();
+        assert_eq!(fines(&recipe), fines(&summit));
+        assert!(recipe.octaves.iter().all(|o| o.d <= 0.0625));
+        let stone_area = 1. - recipe.octaves.iter().filter(|o| o.kind == stw_terrain_micro::recipe::Kind::Rock)
+            .map(|o| 1. - o.cover).product::<f64>();
+        assert!((0.25..0.32).contains(&stone_area));
+        assert!(recipe.matrix_rgb().iter().all(|x| (0.0..1.0).contains(x)));
+    }
 
     #[test]
     fn wetting_and_drying_are_frame_rate_independent() {

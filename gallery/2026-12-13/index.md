@@ -456,3 +456,8 @@
 - [flight-41.mp4](sky/flight-41.mp4) Live apps/stw. Walk and crouch in October rain. No capture drops. Soil lacks fine detail at 30 cm.
 - [flight-43.mp4](sky/flight-43.mp4) Live apps/stw. Crouch comparison with 41. Fixed 22 mm and 4 mm soil grain scales under blades. Zero dropped captures.
 - [flight-44.mp4](sky/flight-44.mp4) Live apps/stw. Rain, clearing sky, then rain again on the live walking route. One dropped capture.
+- [flight-46.mp4](sky/flight-46.mp4) Live apps/stw. Focus diagnostic with depth blur disabled. Grain still looks smeared. One dropped capture.
+- [flight-47.mp4](sky/flight-47.mp4) Live apps/stw. Test sparse gravel and soil crumbs instead of summit talus under the grass. Zero dropped captures.
+- [flight-48.mp4](sky/flight-48.mp4) Live apps/stw. Gravel normals and wetness at the displaced surface hit. Compare with 43. One dropped capture.
+- [flight-50.mp4](sky/flight-50.mp4) Live apps/stw. Short soil impacts, puddle ripples and buried field gravel under rain. Zero dropped captures.
+- [flight-52.mp4](sky/flight-52.mp4) Live apps/stw. Valley rain, crouch and look down at partially buried gravel and rain strikes, then lift back to the Wasatch. 345 frames, zero drops.

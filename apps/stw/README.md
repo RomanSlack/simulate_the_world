@@ -579,3 +579,9 @@ STW_FRONT_VIEW=rain STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/fron
 ```
 
 For the seven-second walk use FOV 68 and `rain-walk.txt`. For the modelling assumptions and measurements see [weather](../../layers/weather/README.md#valley-rain).
+
+#### Valley soil and impact follow-up
+
+Valley rain sets `STW_FIELD_SOIL=1` at launch. The ground mix persists if the weather clears. It selects the existing ray-intersected terrain-micro grains with a maximum size of 62.5 mm, retaining the soil crumbs and sand. The summit study `STW_COARSE_TALUS` takes priority. This is a scene-wide evaluation recipe, so flying out of the valley in this session still uses that mix. Choosing Rain from another start changes precipitation without replacing that start's geology.
+
+The close camera samples grain and rain detail at the micro-surface ray hit. Short impact highlights on wet grains fade above 5 mm per pixel. Broader ripple slopes contribute in the pools. The impacts have deterministic ground addresses and time phases. They are statistical, with no one-to-one matching to airborne drops.

@@ -17,7 +17,7 @@ if [[ ${STW_FRONT_VIEW:-valley} == rain ]]; then
     stand=40.676,-111.842,105,-12
     utc=2013-10-10T23:00
     unset STW_SNOW_EVENT
-    export STW_SNOWFALL=0,9,-2,1 STW_START_RAIN=1
+    export STW_SNOWFALL=0,9,-2,1 STW_START_RAIN=1 STW_FIELD_SOIL=1
     snow=()
 elif [[ ${STW_FRONT_VIEW:-valley} == backlight ]]; then
     stand=40.676,-111.84182,233,-7
