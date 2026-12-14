@@ -1724,6 +1724,7 @@ impl Engine {
             m.set_frame(gpu, &cam, sun, &FrameOpts::default());
         }
         let tt = Instant::now();
+        let tree_wind = crate::wind::response(wind, self.world_t, 1.15);
         if let Some(t) = &self.trees {
             t.set_frame(
                 gpu,
@@ -1736,7 +1737,7 @@ impl Engine {
                     sky_w: light.sky,
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                     plant_snow,
-                    wind_response: crate::wind::response(wind, self.world_t, 1.15),
+                    wind_response: tree_wind,
                     snow_depth_m,
                 },
             );
@@ -1811,6 +1812,8 @@ impl Engine {
         let inflow = self.runoff.as_mut().and_then(|r| r.update(gpu, cam.pos, self.world_t, &mut rp));
         gpu.queue.write_buffer(&self.resolve_params, 0, bytemuck::bytes_of(&rp));
         if let Some(s) = &mut self.forest {
+            let east = DVec3::Z.cross(up).try_normalize().unwrap_or(DVec3::Y);
+            let flow = east * f64::from(tree_wind[0]) + up.cross(east) * f64::from(tree_wind[1]);
             s.set_frame(
                 gpu,
                 &stw_trees_conifer_stand::StandFrameInput {
@@ -1824,6 +1827,7 @@ impl Engine {
                     sky_vis: self.sky_vis,
                     sky_bounce: self.sky_bounce,
                     plant_snow: (event.is_some() || explicit_load).then_some(plant_snow),
+                    wind_response: flow.as_vec3().to_array(),
                     leaf_off: stw_trees_broadleaf::pass::leaf_off(day_of_year(self.utc.0, self.utc.1, self.utc.2)),
                 },
             );

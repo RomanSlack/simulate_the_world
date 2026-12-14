@@ -62,6 +62,7 @@ struct StandFrame {
     hand: [f32; 4],
     rock: [f32; 4],
     plant_snow: [f32; 4],
+    crown_sway: [f32; 4],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -86,6 +87,8 @@ pub struct StandFrameInput {
     pub leaf_off: bool,
     /// Explicit interception trial. None uses the spatial snow field.
     pub plant_snow: Option<[f32; 4]>,
+    /// Filtered wind response in ECEF m/s (ADR 0074).
+    pub wind_response: [f32; 3],
 }
 
 struct Shared {
@@ -416,6 +419,13 @@ impl Stand {
         u.rock[2] = (std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 as f32;
         // w: 1 reads snow_ice.ground (ADR 0038)
         u.plant_snow = f.plant_snow.unwrap_or([-1.0, 0.0, 0.0, 0.0]);
+        // Mean flexibility of the near tree mesh. Keep diagnostic searches
+        // at rest so the handover comparisons use the original coordinates.
+        if self.debug[0] < 16. {
+            let air = glam::Vec3::from_array(f.wind_response);
+            let sway = air * (0.0016 / (1. + 0.035 * air.length()));
+            u.crown_sway = sway.extend(0.).to_array();
+        }
         u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];

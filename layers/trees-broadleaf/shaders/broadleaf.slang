@@ -113,15 +113,18 @@ VOut tree_vs(VIn i)
     float3 w = yaw(local * i.ipos.w, rot) + i.ipos.xyz;
     // One bend field for wood, sprays and shadow casters. The squared
     // height term pins both position and slope at each rooted base.
-    if (i.iarch != 0xffffffffu)
-    {
-        float2 air = float2(fr.enu_e.w, fr.enu_n.w);
-        float height = max(0., local.z * i.ipos.w);
-        float flex = .0012 + .0008 * (float(i.iseed & 255u) / 255.);
-        w.xy += air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
-    }
-    float3 e = w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
-    if (i.iarch == 0xffffffffu) e = w; // canopy patches have camera-relative ECEF bases
+    // Canopy tiles store measured height above ground in uv.x, and their
+    // positions are already ECEF. Use mean compliance at shared tile edges.
+    bool patchVertex = i.iarch == 0xffffffffu;
+    float2 air = float2(fr.enu_e.w, fr.enu_n.w);
+    float height = max(0., patchVertex ? i.uv.x : local.z * i.ipos.w);
+    float flex = patchVertex ? .0016 : .0012 + .0008 * (float(i.iseed & 255u) / 255.);
+    float2 bend = air * (flex * height * height / ((3. + height) * (1. + .035 * length(air))));
+    if (patchVertex)
+        w += bend.x * fr.enu_e.xyz + bend.y * fr.enu_n.xyz;
+    else
+        w.xy += bend;
+    float3 e = patchVertex ? w : w.x * fr.enu_e.xyz + w.y * fr.enu_n.xyz + w.z * fr.enu_u.xyz;
     o.pos = mul(fr.view_proj, float4(e, 1.0));
     o.lp = i.pos;
     o.scale = i.ipos.w;
