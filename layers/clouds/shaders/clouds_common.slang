@@ -331,11 +331,27 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     // Losing billow detail must not turn mixed-phase decks into liquid cumulus.
     float cold = l < 2u ? cl_pf(27u) * cl_weight(500.0, fp) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
     float wcu = L.cu * cl_weight(1000.0, fp);
+    // Keep the broad ice tilt while the coverage octaves resolve.
+    // Only the small bend disappears with the detailed sheet.
+    float3 shift = L.d;
+    if (l == 2u && L.cu > 0.0 && fp < 4000.0)
+    {
+        float z = saturate((h - L.z0) / min(L.z1 - L.z0, 2000.0)) - 0.5;
+        float3 travel = L.shear * (3000.0 * z);
+        float3 drift = travel * rsqrt(1.0 + 24.0 * z * z + dot(travel, travel) / (3800.0 * 3800.0));
+        shift += drift;
+        if (wcu > 0.0)
+        {
+            uint oct = CL_OCT + (21u + l * 8u) * CL_OCT_WORDS;
+            float bend = cl_octave_raw(oct, o - L.d);
+            shift += 0.32 * wcu * bend * cross(normalize(cl_pf3(0u) + o), drift);
+        }
+    }
     float strat = 0.0;
     if (wcu < 1.0 && cold < 1.0)
     {
-        float cov = cl_coverage(l, dcov_geom - L.d, L.c0 * prof, L.cc * prof, L.off, fp);
-        if (cov > 0.0) strat = L.sigma_l * cov * cl_erosion(l, o - L.d, fp);
+        float cov = cl_coverage(l, dcov_geom - shift, L.c0 * prof, L.cc * prof, L.off, fp);
+        if (cov > 0.0) strat = L.sigma_l * cov * cl_erosion(l, o - shift, fp);
     }
     if (cold > 0.0)
     {
@@ -363,18 +379,6 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     float cu = 0.0;
     if (wcu > 0.0)
     {
-        // Tilt the ice lens by the wind difference. Bound the excursion
-        // below the short axis of a mid-latitude weather cell.
-        float3 shift = L.d;
-        if (l == 2u)
-        {
-            float z = saturate((h - L.z0) / min(L.z1 - L.z0, 2000.0)) - 0.5;
-            float3 travel = L.shear * (3000.0 * z);
-            float3 drift = travel * rsqrt(1.0 + 24.0 * z * z + dot(travel, travel) / (3800.0 * 3800.0));
-            uint oct = CL_OCT + (21u + l * 8u) * CL_OCT_WORDS;
-            float bend = cl_octave_raw(oct, o - L.d);
-            shift += drift + 0.32 * bend * cross(normalize(cl_pf3(0u) + o), drift);
-        }
         float ex = cl_cover_excess(l, dcov_geom - shift, L.cc, L.off);
         // Gate below the largest billow push (0.8 x sum of amplitudes = 652 m = 0.222 in e):
         // a gate the billows can cross cuts clouds along a coverage contour.
