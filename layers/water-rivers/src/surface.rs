@@ -41,6 +41,17 @@ fn upstream_impacts(sources: &[[f32; 4]]) -> Vec<f32> {
         .collect()
 }
 
+// Compare the vertical drop over a half-width to channel depth.
+// Where the drop dominates, use the rock-following film and airborne
+// jet instead of bridging uneven terrain with the surveyed pool plane.
+// vs_sheet smooths this weight together with the patch and bank fades.
+fn mesh_support(seg: &crate::SegmentGpu) -> f32 {
+    let run = (seg.a[2] - seg.a[0]).hypot(seg.a[3] - seg.a[1]);
+    let grade = (seg.b[0] - seg.b[1]) / run.max(0.001);
+    let relief = grade * seg.half_width() / seg.b[3].max(0.01);
+    (2. - relief).clamp(0., 1.)
+}
+
 pub fn register(
     gpu: &GpuContext,
     graph: &mut FrameGraph,
@@ -100,7 +111,7 @@ pub fn register(
                     pos.x as f32,
                     pos.y as f32,
                     pos.z as f32,
-                    (rim * 0.4).min(bank * 2.).min(1.),
+                    (rim * 0.4).min(bank * 2.).min(mesh_support(&seg)),
                 ],
                 [e as f32, n as f32, c.dir[0], c.dir[1]],
                 [c.velocity_ms, c.depth_m, energy, distance],
@@ -232,6 +243,18 @@ impl Pass for Sheet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shallow_chutes_yield_to_the_bed_while_pools_retain_waves() {
+        let mut seg = crate::SegmentGpu { a: [0., 0., 4., 0.], b: [9., 9., 2., 0.5], ..Default::default() };
+        assert_eq!(mesh_support(&seg), 1.);
+        seg.b[1] = 7.5;
+        assert_eq!(mesh_support(&seg), 0.5);
+        seg.b[3] = 0.25;
+        assert_eq!(mesh_support(&seg), 0.);
+        seg.b[3] = 1.;
+        assert_eq!(mesh_support(&seg), 1.);
+    }
 
     #[test]
     fn new_jet_replaces_old_and_dry_break_resets() {

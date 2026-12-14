@@ -2,7 +2,7 @@
 id: water-rivers-0031
 layer: water-rivers
 title: Continuity of mountain river whitewater over the brink
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

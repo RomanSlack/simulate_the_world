@@ -1503,3 +1503,32 @@
 - [falls-534-shot-00400.jpg](falls-534-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Surface aeration overlay darkens the pre-water scene, before the falling sheet.
 - [falls-535-shot-00200.jpg](falls-535-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning control of the wide flood and the river above the lip.
 - [falls-535-shot-00400.jpg](falls-535-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning control of the wide flood and the river above the lip.
+- [falls-536-shot-00200.jpg](falls-536-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood without the local free surface mesh.
+- [falls-536-shot-00400.jpg](falls-536-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood without the local free surface mesh.
+- [falls-537-shot-00200.jpg](falls-537-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood mesh coverage and visibility mask.
+- [falls-537-shot-00400.jpg](falls-537-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood mesh coverage and visibility mask.
+- [falls-538-shot-00200.jpg](falls-538-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Nearest geometry at the mesh edge, sixfold flood.
+- [falls-538-shot-00400.jpg](falls-538-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Nearest geometry at the mesh edge, sixfold flood.
+- [falls-539-shot-00000.jpg](falls-539-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Standard pool, nearest geometry at the mesh edge.
+- [falls-539-shot-00100.jpg](falls-539-shot-00100.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Standard pool, nearest geometry at the mesh edge.
+- [falls-541-shot-00200.jpg](falls-541-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed pool mesh support fades on steep chutes, wide flood.
+- [falls-541-shot-00400.jpg](falls-541-shot-00400.jpg) Live apps/stw daylight, waterfall study. Surveyed pool mesh support fades on steep chutes, wide flood.
+- [falls-542-shot-00000.jpg](falls-542-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool control with slope-weighted local mesh.
+- [falls-542-shot-00100.jpg](falls-542-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool control with slope-weighted local mesh.
+- [falls-543-shot-00200.jpg](falls-543-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning view with slope-weighted local mesh.
+- [falls-543-shot-00400.jpg](falls-543-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning view with slope-weighted local mesh.
+- [falls-544-shot-00200.jpg](falls-544-shot-00200.jpg) Live apps/stw daylight, waterfall study. Half-width and depth conditioned mesh support. Sixfold flood.
+- [falls-544-shot-00400.jpg](falls-544-shot-00400.jpg) Live apps/stw daylight, waterfall study. Half-width and depth conditioned mesh support. Sixfold flood.
+- [falls-545-shot-00000.jpg](falls-545-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool check with channel depth and width controlling free surface support.
+- [falls-545-shot-00100.jpg](falls-545-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool check with channel depth and width controlling free surface support.
+- [falls-546-shot-00200.jpg](falls-546-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning check for upstream projection. Sixfold flood.
+- [falls-546-shot-00400.jpg](falls-546-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning check for upstream projection. Sixfold flood.
+- [falls-547-1024x768-shot-00200.jpg](falls-547-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-1280x720-shot-00200.jpg](falls-547-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-360x640-shot-00200.jpg](falls-547-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-390x844-shot-00200.jpg](falls-547-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-430x932-shot-00200.jpg](falls-547-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-768x1024-shot-00200.jpg](falls-547-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- falls-540-07-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Flow at six times June discharge and double width. Reduced support for the surveyed pool plane on steep channels.
+- [falls-550-shot-00200.jpg](falls-550-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning control at sixfold discharge, free surface mesh disabled for diagnosis only.
+- [falls-550-shot-00400.jpg](falls-550-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning control at sixfold discharge, free surface mesh disabled for diagnosis only.
