@@ -636,3 +636,7 @@ The local ground material and outcrops now share wall_fracture. River ribs use a
 In the river study, stones over 42 cm long semi-axis use 184 triangles instead of 46. The closed mesh has 94 distinct vertex IDs including one per undirected edge. The two indirect draws read disjoint slices of the sorted array. Both eye and sun passes use the same vertices. Size determines the split at load so crossing a camera distance cannot switch a nearby silhouette. No additional per-stone storage.
 
 Wall instances now store a bank distance in metres and an ECEF gradient in the water plane slot. Compute the gradient at load with two 25 cm offsets. The frame carries the fractional ECEF origin in the padding after the second indirect draw. Loose clasts retain their original plane. The film follows a local tangent to the bank. Near a tight bend or an aerial jet the approximation may miss the actual edge.
+
+### Intermediate impact, valley-view-0031
+
+The last retained waterfall geometry is 0a2b52ff. Trial eee8d509 pulled projecting edges toward the bank, increasing the largest dark wedge at the upper impact from 272 to 687 pixels. The branch restores the prior geometry. See [the diagnostic views and measurement](../../docs/research/water-motion-0013.md#intermediate-impact-680-to-685). The contact artifact remains open.

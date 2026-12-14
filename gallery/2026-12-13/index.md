@@ -1799,3 +1799,17 @@
 - [falls-668-390x844-shot-00000.jpg](falls-668-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
 - [falls-668-430x932-shot-00000.jpg](falls-668-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
 - [falls-668-768x1024-shot-00000.jpg](falls-668-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-680-shot-00000.jpg](falls-680-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, water with river rocks disabled.
+- [falls-680-shot-00200.jpg](falls-680-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic, water with river rocks disabled.
+- [falls-681-shot-00000.jpg](falls-681-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, same rock working set with river draw disabled.
+- [falls-681-shot-00200.jpg](falls-681-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic, same rock working set with river draw disabled.
+- [falls-684-shot-00000.jpg](falls-684-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lateral erosion of exposed channel-facing ledges, retaining landward support.
+- [falls-684-shot-00200.jpg](falls-684-shot-00200.jpg) Live apps/stw daylight, waterfall study. Lateral erosion of exposed channel-facing ledges, retaining landward support.
+- [falls-682-shot-00000.jpg](falls-682-shot-00000.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-682-shot-00100.jpg](falls-682-shot-00100.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-682-shot-00200.jpg](falls-682-shot-00200.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-682-shot-00300.jpg](falls-682-shot-00300.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-683-shot-00200.jpg](falls-683-shot-00200.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-683-shot-00400.jpg](falls-683-shot-00400.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-685-shot-00000.jpg](falls-685-shot-00000.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-685-shot-00100.jpg](falls-685-shot-00100.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.

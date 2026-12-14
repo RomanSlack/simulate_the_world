@@ -257,3 +257,16 @@ Changing the perimeter before splitting (673) shortened the longest detected lin
 
 669 to 670, L40S 1080p pool, before and after, exclusive. Total p99 9.1712 to 9.1255 ms. Blocks 0.0754 to 0.0750, shadow 0.0634 to 0.0677, resolve 0.2992 to 0.2746. Both had zero of 50 busy samples at maximum clock. The small shadow regression is worth watching. These measurements do not certify the target. The pond pose does not cover the worst case of a frame filled by a large close rock.
 All three quick determinism paths repeated. The quick run exited 2 with clock_never_warm and clock_not_ok and a cpu_loaded warning.
+
+## Intermediate impact, 680 to 685
+
+The dark triangles appear where the upper jet hits the shelf. For frame zero at 1280 by 720, read the original PPM, crop x [466,684), y [130,249), and select pixels with blue minus red above 9 and green below 72 on an 8-bit scale. Count the largest eight-connected component. This measures the visible dark patch and cannot identify which rendering pass caused it. JPEG previews are for inspection only.
+
+| View | Selected pixels | Largest component (px) |
+| --- | ---: | ---: |
+| [673, retained geometry](../../gallery/2026-12-13/falls-673-shot-00000.jpg) | 732 | 272 |
+| [680, river rocks disabled](../../gallery/2026-12-13/falls-680-shot-00000.jpg) | 0 | 0 |
+| [681, river draw disabled](../../gallery/2026-12-13/falls-681-shot-00000.jpg) | 73 | 69 |
+| [684, lateral erosion](../../gallery/2026-12-13/falls-684-shot-00000.jpg) | 704 | 687 |
+
+Trial eee8d509 pulled protruding vertices back by 72% of their intrusion along the estimated bank gradient. The total dark area decreased slightly, but the largest patch more than doubled. Reverted. The target is at most 190 px with the surrounding bank preserved. The controls implicate the interaction between the two draws. Disabling rocks also removes their flow obstacles, so these images alone cannot distinguish depth clipping, wet shading and obstacle response. Isolate those paths individually if work resumes. No new timing claim.
