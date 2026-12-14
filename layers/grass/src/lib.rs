@@ -181,6 +181,8 @@ pub struct GrassFrame<'a> {
     pub wind_response: [f32; 2],
     /// Elapsed simulation seconds, independent of the walker's trail.
     pub wind_time_s: f64,
+    /// Signed wind displacement in a fixed ECEF frame, metres.
+    pub wind_offset: DVec3,
     /// Grounded walker position in ECEF metres. None in flight.
     pub foot: Option<DVec3>,
     /// Relative ECEF to local snow UV, zero when inactive.
@@ -252,8 +254,6 @@ struct Shared {
     snow: bool,
     pending_norm: Option<Pending<(u8, i64, i64), NormData>>,
     frame: u64,
-    wind_time_s: f64,
-    wind_travel: DVec3,
     /// One long-lived thread runs the builds (spawning a thread per build cost up to 57 ms
     /// on the render thread on the pod).
     worker: Worker,
@@ -436,8 +436,6 @@ impl Grass {
             snow: false,
             pending_norm: None,
             frame: 0,
-            wind_time_s: 0.,
-            wind_travel: DVec3::ZERO,
             worker: Worker::new(),
             deterministic: true,
         }));
@@ -549,11 +547,7 @@ impl Grass {
         let origin = a.off.origin();
         let basis: DMat3 = a.off.basis; // columns: east, north, up (ECEF)
         // Reduce the advected ECEF wave phases before casting to shader precision.
-        let wind = basis * DVec3::new(f.plant_snow[1] as f64, f.plant_snow[2] as f64, 0.);
-        let elapsed = f.wind_time_s - s.wind_time_s;
-        s.wind_time_s = f.wind_time_s;
-        s.wind_travel += wind * elapsed;
-        let wave = (origin - s.wind_travel * 0.65) * DVec3::new(0.31, 0.47, 0.63);
+        let wave = (origin - f.wind_offset * 0.65) * DVec3::new(0.31, 0.47, 0.63);
         let phase = |r: f64| r.rem_euclid(std::f64::consts::TAU) as f32;
         let cam_local = basis.transpose() * (cam.pos - origin);
         let vp = stw_core_coords::view_proj_rte_f64(cam);

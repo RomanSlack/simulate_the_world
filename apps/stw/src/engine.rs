@@ -700,7 +700,7 @@ pub struct Engine {
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
     wind_override: Option<[f32; 2]>,
-    wind_epoch_s: Option<f64>,
+    wind_epoch: Option<(f64, DVec3)>,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
     /// World clock rate (world s per real s), set by the app each frame (ADR 0039).
@@ -1240,7 +1240,7 @@ impl Engine {
             clouds,
             snowfall,
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
-            wind_epoch_s: None,
+            wind_epoch: None,
             cloud_columns,
             cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
@@ -1573,7 +1573,23 @@ impl Engine {
         });
         plant_snow[1..3].copy_from_slice(&wind);
         // The launcher selects its UTC after constructing the engine.
-        let wind_time_s = self.world_t - *self.wind_epoch_s.get_or_insert(self.world_t);
+        let (epoch, initial_up) = *self.wind_epoch.get_or_insert((self.world_t, up));
+        let wind_time_s = self.world_t - epoch;
+        // Project the signed integral in a fixed frame. Using the current
+        // camera basis would jump at every anchor change after a long walk.
+        let (travel_m, offset, wind_up) = if self.wind_override.is_none()
+            && let Some((q, domain)) = event
+        {
+            let start = self.storm.as_ref().and_then(|s| s.at(epoch));
+            let travel = q.travel_m - start.map_or(0., |a| a.travel_m);
+            let delta = std::array::from_fn(|i| q.wind_offset_m[i] - start.map_or(0., |a| a.wind_offset_m[i]));
+            (travel, delta, glam::Vec4::from_array(domain).truncate().as_dvec3().normalize())
+        } else {
+            let delta = wind.map(|v| f64::from(v) * wind_time_s);
+            (wind_time_s * f64::from(wind[0].hypot(wind[1])), delta, initial_up)
+        };
+        let wind_east = DVec3::Z.cross(wind_up).try_normalize().unwrap_or(DVec3::Y);
+        let wind_offset = wind_east * offset[0] + wind_up.cross(wind_east) * offset[1];
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
             self.tg.bed = s.prepare_bed(cam.pos, up, facing, self.walk_contact, cs.d_raw_m, snow_depth_m, event.map(|e| e.0));
@@ -1734,7 +1750,7 @@ impl Engine {
                 Some((q, _)) => crate::snowfall::Weather {
                     rate_mm_h: q.rate_mm_h * storm_weight,
                     rain_mm_h: q.rain_mm_h * storm_weight,
-                    travel_m: Some(q.travel_m),
+                    travel_m: None,
                     temp_c: q.temp_c,
                     wind_east_ms: q.plants[1],
                     wind_north_ms: q.plants[2],
@@ -1744,11 +1760,7 @@ impl Engine {
             };
             weather.wind_east_ms = wind[0];
             weather.wind_north_ms = wind[1];
-            if self.wind_override.is_some() || event.is_none() {
-                // Constant mean only. Keep the launch clock continuous when
-                // the shorter, periodic gust clock wraps.
-                weather.travel_m = Some((wind_time_s * f64::from(wind[0].hypot(wind[1]))) as f32);
-            }
+            weather.travel_m = Some(travel_m as f32);
             if adjusting {
                 weather.rate_mm_h = forecast * weather.rate_mm_h + snow;
                 weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
@@ -1851,7 +1863,7 @@ impl Engine {
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
                 wind_response: crate::wind::response(wind, self.world_t, 0.12),
-                wind_time_s,
+                wind_time_s, wind_offset,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }

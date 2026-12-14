@@ -99,7 +99,9 @@ pub struct Snapshot {
     pub rain_mm_h: f32,
     pub solar_fraction: f32,
     /// Integrated speed on the particle clock, metres since event start.
-    pub travel_m: f32,
+    pub travel_m: f64,
+    /// Signed integral of east and north wind on the same clock.
+    pub wind_offset_m: [f64; 2],
     /// East/north transport potential and total dry drift exposure in metres.
     pub transport: [f32; 3],
     pub temp_c: f32,
@@ -166,6 +168,8 @@ impl Storm {
         }
         let mut samples = Vec::new();
         let mut travel = 0.;
+        let mut offset = [0.; 2];
+        let step_s = 3600. / (STEPS as f64 * speed);
         let mut transport = [0_f64; 3];
         let mut shade = Pack::default();
         let mut sunny = Pack::default();
@@ -174,9 +178,16 @@ impl Storm {
             let count = ((b[0] - a[0]) * STEPS as f64).round() as usize;
             let at = |t: f64| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t / count as f64);
             for i in 0..count {
-                samples.push(snapshot(shade, sunny, at(i as f64), travel, transport));
+                samples.push(snapshot(shade, sunny, at(i as f64), travel, offset, transport));
                 let forcing = at(i as f64 + 0.5);
-                travel += forcing[3].hypot(forcing[4]) * 3600. / (STEPS as f64 * speed);
+                offset[0] += forcing[3] * step_s;
+                offset[1] += forcing[4] * step_s;
+                // Sample both halves so a reversal with a calm midpoint
+                // still advances the particle clock.
+                for phase in [0.25, 0.75] {
+                    let q = at(i as f64 + phase);
+                    travel += q[3].hypot(q[4]) * step_s * 0.5;
+                }
                 // Integrate only mobile snow. Calm periods preserve the last
                 // bed, wetting stops transport and thaw eventually erases it.
                 let speed_ms = forcing[3].hypot(forcing[4]);
@@ -192,7 +203,7 @@ impl Storm {
                 sunny.step(forcing, 1.);
             }
         }
-        samples.push(snapshot(shade, sunny, *knots.last().unwrap(), travel, transport));
+        samples.push(snapshot(shade, sunny, *knots.last().unwrap(), travel, offset, transport));
         Ok(Self {
             domain,
             modulate_clouds: doc["modulate_clouds"].as_bool().unwrap_or(false),
@@ -217,7 +228,12 @@ impl Storm {
         let i = t as usize;
         let a = self.samples[i];
         if i == end {
+            // Precipitation ends but the last wind persists. Keep its
+            // transport running without advancing the stored snowpack.
+            let elapsed = ((time - self.start) - end as f64 * 3600. / (STEPS as f64 * self.speed)).max(0.);
             return Some(Snapshot {
+                travel_m: a.travel_m + elapsed * f64::from(a.plants[1].hypot(a.plants[2])),
+                wind_offset_m: std::array::from_fn(|j| a.wind_offset_m[j] + elapsed * f64::from(a.plants[j + 1])),
                 rate_mm_h: 0.,
                 rain_mm_h: 0.,
                 ..a
@@ -233,7 +249,14 @@ impl Storm {
             loading_wind: std::array::from_fn(|i| mix(a.loading_wind[i], b.loading_wind[i])),
             rate_mm_h: mix(a.rate_mm_h, b.rate_mm_h),
             rain_mm_h: mix(a.rain_mm_h, b.rain_mm_h),
-            travel_m: mix(a.travel_m, b.travel_m),
+            travel_m: a.travel_m + (b.travel_m - a.travel_m) * t.fract(),
+            // Integrate the linearly varying vector over the partial step.
+            wind_offset_m: std::array::from_fn(|j| {
+                let f = t.fract();
+                let dt = 3600. / (STEPS as f64 * self.speed);
+                let initial = f64::from(a.plants[j + 1]) * dt;
+                a.wind_offset_m[j] + f * (initial + f * (b.wind_offset_m[j] - a.wind_offset_m[j] - initial))
+            }),
             transport: std::array::from_fn(|i| mix(a.transport[i], b.transport[i])),
             solar_fraction: mix(a.solar_fraction, b.solar_fraction),
             temp_c: mix(a.temp_c, b.temp_c),
@@ -241,7 +264,7 @@ impl Storm {
     }
 }
 
-fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64, transport: [f64;3]) -> Snapshot {
+fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64, wind_offset_m: [f64; 2], transport: [f64;3]) -> Snapshot {
     Snapshot {
         shade: shade.visual(),
         loading_wind: shade.loading_wind.map(|v| v as f32),
@@ -254,7 +277,8 @@ fn snapshot(shade: Pack, sunny: Pack, w: [f64; 6], travel: f64, transport: [f64;
         ],
         rate_mm_h: (w[1] * snow_share(w[2])) as f32,
         rain_mm_h: (w[1] * (1. - snow_share(w[2]))) as f32,
-        travel_m: travel as f32,
+        travel_m: travel,
+        wind_offset_m,
         transport: transport.map(|x| x as f32),
         solar_fraction: w[5] as f32,
         temp_c: w[2] as f32,
@@ -302,6 +326,26 @@ mod tests {
         assert!((rain.travel_m - 16.).abs() < 1e-4);
         assert_eq!(event.at(3.).unwrap().solar_fraction, 1.);
         assert_eq!(event.at(1.).unwrap(), gust);
+    }
+
+    #[test]
+    fn wind_transport_reverses_and_outlasts_precipitation() {
+        let event = Storm::parse(
+            br#"{"start_utc_s":0,"seconds_per_second":3600,
+            "center_deg":[40,-111],"radius_km":10,
+            "hours":[[0,1,-5,4,0,0],[1,1,-5,-4,0,0]]}"#,
+        ).unwrap();
+        let mid = event.at(0.5).unwrap();
+        let end = event.at(1.).unwrap();
+        let after = event.at(1.25).unwrap();
+        assert!((mid.wind_offset_m[0] - 1.).abs() < 1e-6);
+        assert!(end.wind_offset_m[0].abs() < 1e-6);
+        assert!((end.travel_m - 2.).abs() < 1e-6);
+        assert!((after.travel_m - 3.).abs() < 1e-6);
+        assert!((after.wind_offset_m[0] + 1.).abs() < 1e-6);
+        assert_eq!(after.rate_mm_h, 0.);
+        assert_eq!(after.shade, end.shade);
+        assert_eq!(event.at(0.5).unwrap(), mid);
     }
 
     #[test]
