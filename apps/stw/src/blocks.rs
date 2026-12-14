@@ -45,6 +45,12 @@ fn channel_grade(segment: &stw_water_rivers::SegmentGpu) -> f64 {
     ((segment.b[0] - segment.b[1]) / run).max(0.) as f64
 }
 
+// Exposed bedrock can continue through a cliff where loose stones
+// cannot lodge. Fade it toward flat ground and away from the channel.
+fn outcrop_exposure(up_dot: f64, bank_m: f64) -> f64 {
+    ((0.96 - up_dot) / 0.18).clamp(0., 1.) * ((10. - bank_m) / 4.).clamp(0., 1.)
+}
+
 fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river: Option<&Rivers>) -> Vec<[[f32; 4]; 6]> {
     let mut rocks = Vec::new();
     let scales: &[(u8, u32, f64)] = if river.is_some() {
@@ -60,7 +66,10 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
         for i in key.i.saturating_sub(half)..(key.i + half).min(1 << level) {
             for j in key.j.saturating_sub(half)..(key.j + half).min(1 << level) {
                 let seed = hash(hash(i) ^ hash(j).rotate_left(13) ^ hash(level as u32) ^ 0x734621b9);
-                if seed & 255 > 124 {
+                // Use a disjoint portion of the same planet lattice,
+                // preserving all previously sampled clast locations.
+                let wall = river.is_some() && level <= 24 && seed & 255 > 124;
+                if !wall && seed & 255 > 124 {
                     continue;
                 }
                 let u = |k| hash(seed ^ k) as f64 / 4294967296.0;
@@ -70,10 +79,18 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let (lat, lon) = geodetic_from_normal(up);
                 let (h, n) = terrain.height_at_key(key.face, x, y, glam::DVec2::ZERO, level.max(23));
                 let p = geodetic_to_ecef(lat, lon, h) - origin;
+                let mut face = 0.;
+                let mut bank_m = 0.;
                 let channel = if let Some(r) = river {
                     let pt = p + origin;
+                    if wall {
+                        if n.dot(up) >= 0.96 { continue; }
+                        bank_m = r.distance_to_water_m(pt, 10.) as f64;
+                        face = outcrop_exposure(n.dot(up), bank_m);
+                        if face <= 0. { continue; }
+                    }
                     let at = r.channel_at(pt);
-                    if at.is_none() && r.distance_to_water_m(pt, 1.25) > 1.25 { continue; }
+                    if !wall && at.is_none() && r.distance_to_water_m(pt, 1.25) > 1.25 { continue; }
                     at
                 } else { None };
                 let steep = ((0.80 - n.dot(up)) * 4.2).clamp(0.0, 1.0);
@@ -83,7 +100,13 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 let parent = hash(hash((x >> 13) as u32) ^ hash((y >> 13) as u32).rotate_left(13));
                 let joint = parent as f64 / 4294967296.0;
                 let mut sink = 0.0;
-                let (weight, angle, thickness) = if let Some(r) = river {
+                let (weight, angle, thickness) = if wall {
+                    // Follow a common strike along the wall. Project less
+                    // into the flowing core than out of the bordering ribs.
+                    let edge = channel.map_or(1., |ch| 0.22 + 0.78 * f64::from(ch.across.abs()).powi(2));
+                    let reach = if level == 22 { 0.68 } else { 1.65 };
+                    (face * edge * reach * (0.86 + 0.48 * joint), 1.57 + 0.67 * (joint - 0.5) + 0.32 * (u(4) - 0.5), 0.32 + 0.17 * u(9))
+                } else if let Some(r) = river {
                     // Abrupt reaches expose larger clasts. Taper the largest
                     // blocks on deep, low-gradient beds and into the bank.
                     let apron = if let Some(ch) = channel {
@@ -129,7 +152,7 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 };
                 let radius = diameter * (0.42 + 0.39 * u(3)) * weight * ((1.0 - rim) * 5.0).min(1.0);
                 if radius <= 0.0 { continue; }
-                let strike = if bank { DVec3::Z.cross(n) } else { up.cross(n) }.normalize_or_zero();
+                let strike = if bank && !wall { DVec3::Z.cross(n) } else { up.cross(n) }.normalize_or_zero();
                 let dip = n.cross(strike);
                 let (s, c) = angle.sin_cos();
                 let axis = |v: DVec3, w: f64| v.as_vec3().extend(w as f32).to_array();
@@ -141,12 +164,17 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 if bank {
                     // Vary grain brightness and oxidation across adjacent clasts.
                     let iron = (u(12) - 0.5) as f32 * if river.is_some() { 0.58 } else { 0.42 };
-                    let value = (0.5 + 0.83 * u(13)) as f32;
+                    let value = if wall { 0.49 + 0.28 * u(13) } else { 0.5 + 0.83 * u(13) } as f32;
                     let mean = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
                     rgb = [mean * value * (1.055 + iron * 0.44), mean * value, mean * value * (0.945 - iron * 0.32)];
                 }
                 // Height over a sloping water surface at each point on a clast.
-                let water = if let (Some(ch), Some(r)) = (channel, river) {
+                let root = p - up * sink - n * if wall { radius * thickness * 0.48 } else { 0. };
+                let water = if wall {
+                    // Supply the fractional part of the ECEF origin with
+                    // the local centre. The draw uniform carries whole metres.
+                    axis(root + (origin - origin.floor()), (bank_m * 0.09 + 0.07 * u(19)).clamp(-0.1, 0.45))
+                } else if let (Some(ch), Some(r)) = (channel, river) {
                     let e = DVec3::new(-lon.sin(), lon.cos(), 0.0);
                     let down = e * ch.dir[0] as f64 + up.cross(e) * ch.dir[1] as f64;
                     let slope = channel_grade(&r.segments[ch.segment as usize]).min(2.0);
@@ -155,11 +183,11 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                     axis(up, h - sink - BLANCHE.2)
                 } else { [0.0, 0.0, 0.0, 1.0] };
                 rocks.push([
-                    axis(p - up * sink, u(5)),
-                    axis((strike * c + dip * s) * radius * (0.29 + 0.31 * u(6)), u(7)),
+                    axis(root, u(5)),
+                    axis((strike * c + dip * s) * radius * (if wall { 0.55 + 0.28 * u(6) } else { 0.29 + 0.31 * u(6) }), u(7)),
                     axis((dip * c - strike * s) * radius, u(8)),
                     axis(n * radius * thickness, u(10)),
-                    [rgb[0], rgb[1], rgb[2], u(11) as f32],
+                    [rgb[0], rgb[1], rgb[2], if wall { -1. - u(11) as f32 } else { u(11) as f32 }],
                     water,
                 ]);
             }
@@ -367,6 +395,8 @@ impl Blocks {
         data[7] = self.origin.normalize().as_vec3().extend(self.material).to_array();
         // DrawIndexedIndirectArgs at byte 128. Base vertex and first instance are zero.
         data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count), 0.0, 0.0];
+        // Leave the first instance at zero in data[9][0].
+        data[9][1..].copy_from_slice(&self.origin.floor().as_vec3().to_array());
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
         data[..4].copy_from_slice(&self.projection(eye, look.sun).to_cols_array_2d());
         gpu.queue.write_buffer(&self.light_frame, 0, bytemuck::cast_slice(&data));
@@ -405,6 +435,14 @@ impl Pass for BlockPass {
 mod tests {
     use super::indices;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn steep_banks_expose_rock_but_flat_beds_and_distant_slopes_do_not() {
+        assert_eq!(super::outcrop_exposure(1., 0.), 0.);
+        assert_eq!(super::outcrop_exposure(0.4, 11.), 0.);
+        assert_eq!(super::outcrop_exposure(0.4, 1.), 1.);
+        assert!(super::outcrop_exposure(0.7, 1.) > super::outcrop_exposure(0.7, 8.));
+    }
 
     #[test]
     fn local_drop_controls_whether_a_stone_can_lodge() {

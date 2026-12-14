@@ -2,7 +2,7 @@
 id: valley-view-0028
 layer: valley-view
 title: Embedded cliff outcrops around mountain cascades
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

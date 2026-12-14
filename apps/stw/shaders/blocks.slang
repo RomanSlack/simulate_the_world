@@ -1,5 +1,5 @@
 // Study mesh. Load terrain depth, then write the same forward color and normal.
-struct BlockFrame { float4x4 vp; float4 offset; float4 sun; float4 sky; float4 up; };
+struct BlockFrame { float4x4 vp; float4 offset; float4 sun; float4 sky; float4 up; float4 draw; float4 anchor; };
 struct Block { float4 p; float4 x; float4 y; float4 z; float4 rho; float4 water; };
 [[vk::binding(30, 0)]] ConstantBuffer<BlockFrame> bf;
 [[vk::binding(31, 0)]] StructuredBuffer<Block> blocks;
@@ -31,7 +31,9 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     float2 q = float2(a, 1.0);
     if ((k & 1u) == 1u) q = float2(-a, 1.0);
     for (uint j = 0; j < k / 2u; j++) q = float2(-q.y, q.x);
+    bool wall = b.rho.w < 0.;
     float2 tilt = float2(b.y.w, b.z.w) - 0.5;
+    if (wall) tilt *= .52;
     // Pinch one end and shear the fracture planes along the dip. The lower
     // ring is sunk into the slope so the mesh has a root below the surface.
     q.x *= 1.0 + 0.82 * tilt.x * q.y;
@@ -48,7 +50,7 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     if (ring == 3u)
     {
         q = .31 * tilt;
-        h = .76 + .29 * b.rho.w;
+        h = .76 + .29 * (wall ? -1. - b.rho.w : b.rho.w);
     }
     h += 0.86 * dot(q, tilt);
     q += h * 0.54 * tilt.yx;
@@ -56,8 +58,8 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     local *= 1.0 - smoothstep(0.4 * extent, extent, bf.offset.w);
     BlockOut o;
     o.pos = mul(bf.vp, float4(center + local, 1.0));
-    o.local = local;
-    o.height = dot(b.water.xyz,local) + b.water.w;
+    o.local = wall ? local + b.water.xyz : local;
+    o.height = wall ? b.water.w : dot(b.water.xyz,local) + b.water.w;
     o.rho = b.rho;
     return o;
 }
@@ -90,12 +92,14 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     float3 n = normalize(cross(ddy(i.local), ddx(i.local)));
     if (!front) n = -n;
     float3 up = bf.up.xyz;
-    float3 p = i.local + i.rho.w * 17.0;
+    bool wall = i.rho.w < 0.;
+    float seed = wall ? -1. - i.rho.w : i.rho.w;
+    float3 p = wall ? i.local : i.local + seed * 17.0;
     float fp = max(length(ddx(p)), length(ddy(p)));
     float stain = mineral(p * 1.6, fp * 1.6);
     float grain = mineral(p * 12.0, fp * 12.0);
     float roughness = 0.74 + 0.12 * stain;
-    float3 rho = i.rho.rgb * (0.82 + 0.28 * i.rho.w + 0.21 * stain + 0.16 * grain);
+    float3 rho = i.rho.rgb * (0.82 + 0.28 * seed + 0.21 * stain + 0.16 * grain);
     float3 perturb = float3(stain, grain, -stain) * (0.17 * roughness);
     if (bf.up.w < 1.5)
         n = normalize(n + perturb - dot(perturb, n) * n);
@@ -111,6 +115,20 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
         rho *= lerp(float3(.99, 1.04, 1.09), float3(1.16, .93, .79), iron)
              * chips * (1.0 - .68 * seam + .12 * bed.w);
         roughness = clamp(.62 + .16 * iron - .22 * (chips.g - 1.0) + .12 * smoothstep(.001, .022, fp), .41, .93);
+    }
+    if (wall)
+    {
+        // One fracture volume spans adjacent faces, even across mesh seams.
+        int3 cell = int3(bf.anchor.yzw);
+        float4 joint = chip_plane(p * 2., cell * 2);
+        float4 plate = chip_plane(p * 6., cell * 6);
+        float keep = 1. - smoothstep(.025,.09,fp);
+        float gap = joint.w + .16 * keep * plate.w;
+        float width = .09 + 2. * fp;
+        float cut = (1. - smoothstep(0., width, abs(gap))) * (.09 / width);
+        float3 g = joint.xyz + .48 * keep * plate.xyz;
+        n = normalize(n - (g - n * dot(n,g)) * (.22 + .83 * cut * clamp(gap / width, -1., 1.)));
+        rho *= (1. + .34 * gap + .25 * keep * plate.w) * (1. - .75 * cut);
     }
     if (i.height < .35)
     {

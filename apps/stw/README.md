@@ -622,3 +622,7 @@ The horizon feed fills the camera column from coarse to fine before the surround
 
 ### 2026-12-13 | River block placement
 For STW_RIVER_BLOCKS, the segment grade limits loose stone support at a fall and determines the local wet line. The transport estimate still uses reach slope. At the upper landing the count of large dark blue silhouettes in the comparison crop fell from three to zero. See water-motion-0013.
+
+### 2026-12-13, valley-view-0028
+
+The river study now samples embedded bedrock separately from loose stones. Their candidates occupy disjoint hash ranges at levels 22 to 24. Keep the loose stone slope limit. The added faces run along the contour, lose height toward the center of the current and use a joint field evaluated from ECEF metres. A negative fourth reflectance component identifies wall geometry. For those faces the unused water plane stores the center relative to the integer origin, stored in the three spare words after the indirect draw arguments. The working set still requires STW_RIVER_BLOCKS. The same implementation applies at any selected river. See docs/research/water-motion-0013.md for 600 to 637. Main cliff count 9502 before, 24212 with the small fragments, 15090 after pruning. Sparse fragments on a near-vertical wall remain a weakness.
