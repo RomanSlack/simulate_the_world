@@ -2,15 +2,21 @@
 
 **Owner goal (2026-12-11):** stand in the middle of the Salt Lake Valley, look south down the valley with a human field of view, and hill-climb that view until it cannot be told from reality. Walk and look around freely, live, at no less than 24 FPS.
 
-## The scene
+## Focus for 2026-12-14
+
+Stand at Millcreek with spring growth in front, snow in the high Wasatch and clouds moving above the ridge. Keep the June view as a control. The [evidence and replay instructions](../research/natural-valley.md) separate the vegetation reconstruction from the weather on each date.
+
+The 1700s describe the desired landscape before intensive irrigation, grazing and urban development. Indigenous communities already used the valley. The available observations constrain broad habitats and leave the exact position of individual plants, fires and channels uncertain.
+
+## Summer control
 
 | | Value | Why |
 |---|---|---|
 | Standpoint | 40.701214 N, 111.858794 W (about 3300 S and 1300 E, Millcreek), eye 1.70 m above the ground | Owner's choice (2026-12-11): a view they see every day. Replaces the first spot (40.7036 N, 111.8910 W), where a graded rise blocked the view south |
 | Look | heading 156 deg (from the owner's Google Maps compass, about +-3 deg), pitch 2 deg | Toward the Wasatch: Twin Peaks about 136 deg, Lone Peak about 155 deg (centre), the valley opening south to Point of the Mountain on the right |
-| Date and time | 2012-06-25 21:00 UTC (15:00 MDT) | Clear summer afternoon with scattered clouds. The ERA5 clouds already come from this day (SLC cloud fraction 0.21 at 18 UTC); the 21 UTC hour is to be ingested |
-| World | Natural Present (ADR 0004): no city | Valley floor east of the Jordan: grass dominated with basin big sagebrush on drained flats, basin wildrye on moist bottoms, cottonwoods, box elder and willows along Mill Creek and the Jordan (layers/ecology/README.md) |
-| Air | Clean natural summer air: no human pollution (owner, 2026-12-11), natural dust and biogenic aerosol only, AOD at 550 nm roughly 0.04 to 0.08 | Natural Present has no humans; deep blue zenith, Lone Peak (21 km) crisp with a slight blue veil. Haze and sky references must be from very clean, high-visibility days |
+| Date and time | 2012-06-25 21:00 UTC (15:00 MDT) | Clear summer afternoon with scattered clouds. The [21 UTC variant](../../pipeline/clouds/bl_cumulus.py) derives low cumulus from boundary-layer conditions and removes the middle deck by default |
+| World | Natural Present ([proposed baseline](../decisions/0004-baseline-epoch.md)), no city | Valley floor east of the Jordan: grass dominated with basin big sagebrush on drained flats, basin wildrye on moist bottoms, cottonwoods, box elder and willows along Mill Creek and the Jordan (layers/ecology/README.md) |
+| Air | Clean natural summer air: no human pollution (owner, 2026-12-11), natural dust and biogenic aerosol only, AOD at 550 nm roughly 0.04 to 0.08 | Look for a deep blue zenith and a crisp Lone Peak (21 km) with a slight blue veil. Haze and sky references must be from very clean, high-visibility days |
 | Grass look | Native bunchgrass (bluebunch wheatgrass, needle-and-thread, basin wildrye on moist ground), not today's cheatgrass; near-continuous cover from a standing eye, 30 to 90 cm, grey-green with golden-tan heads (owner, 2026-12-11) | References: `$STW_DATA/refs/valley-view/grass/targets/` (44 CC photos, East Butte ID series as the primary analog). Grass v1 was rejected as far too sparse |
 | Field of view | 40 deg vertical (66 deg horizontal at 16:9) by default, adjustable | Matches a phone main camera (about 26 mm equivalent), which is what reference photos are taken with |
 
@@ -29,6 +35,7 @@
 | Haze | contrast of each range vs distance (Oquirrhs 15 km, Wasatch 8 to 12 km, Traverse 25 km) vs reference photos at known visibility | atmosphere |
 | Clouds | cover fraction and base height vs ERA5 at 21 UTC; cumulus shape and lighting from the ground scored by the realism judge | clouds |
 | Grass and ground | realism judge set metrics (bench/judges, research 06) vs natural-analog grassland photos; blade height and cover vs ecology data | grass, ecology, materials |
+| Snow | Compare high cirques, exposed ridges and bare valley separately. Check modeled cover against clear MODIS cells and the range band against [winter references](../../bench/references/snow-manifest.json) | snow-ice |
 | Trees | judge set metrics vs riparian cottonwood photos; crown size, gap fraction vs measured | trees-broadleaf |
 | Camera | exposure and tone curve vs photos (camera-optics-0003) | camera-optics |
 | Whole view | judge set metrics on 30 or more stills along a walk vs a reference set of Salt Lake Valley and natural-analog photos (`$STW_DATA/refs/valley-view/`) | lead |
@@ -39,11 +46,11 @@
 
 1. Every iteration renders the same views from the **live engine** (`apps/stw --stand ...`) and posts a side-by-side contact sheet (render vs reference) to the gallery with the scores.
 2. One component per agent, one metric per change, every attempt logged in the layer's `experiments.jsonl`.
-3. The weakest component gets the next agent. Today that is the near field: there is no grass, no tree and no near-ground detail in the engine.
+3. Walk from open bunchgrass toward the nearest mapped creek strip and return. Track gaps between tufts, shrub silhouettes, the width of the tree line and parallax against the mountains. Repeat at a second drainage before changing the default.
 
-## Known problems (2026-12-11)
+## Gaps to resolve
 
-- The 1 m lidar bare earth under the valley floor (South Salt Lake, Millcreek) still has graded house pads, streets and freeway embankments (S15 gap 6). The foreground must be un-humaned before ground realism can be judged (terrain task).
-- Grass, trees and shrubs exist only as spikes (S12, S13, S14), not in the engine.
-- Clouds look like flat slabs with vertical walls from the ground (S15 finding).
-- Real photos from this spot today contain a city and, in December, snow. Grass and trees are judged against natural-analog photos; mountains, sky and haze against valley photos with the city masked.
+- The [30 m census](../research/natural-valley.md) puts the viewpoint in steppe. Test whether grasses, sagebrush and soil gaps hold their character through the blade transition at 60 to 90 m. The raw map placed oak at the viewpoint.
+- [Creek tree cover](../../tasks/ecology/0010-riparian-gallery-cover.md) uses a landscape average. Verify the channel against early surveys and compare the continuity of cottonwoods and willows to natural reaches before increasing density.
+- The main terrain can retain streets and graded pads. Mask buildings, railway ballast, landscaping and roads when using modern photos. Check the nearer vegetation with natural analogs, then score the skyline separately.
+- Use [one world instant](../decisions/0020-world-date.md) for snow, clouds and sun. Check the loaded snapshot ID. The stand fallback can substitute a June sky on another date.

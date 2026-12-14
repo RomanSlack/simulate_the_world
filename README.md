@@ -67,7 +67,9 @@ Reality is built in layers, and each layer is its own hill to climb. The full ch
 
 ## Status
 
-**Building the Dive.** `apps/stw` is a live, flyable engine: real terrain from 1 m lidar to the whole globe, measured land colour, atmosphere, sun, moon and stars, exposure and mountain shadows, from 10,000 km to the ground. Clouds and ground detail run behind flags while they climb into budget. Not yet in: vegetation, water surfaces, snow, and everything below the ground detail. The 10 ms gate has not had its first full reference run yet. The current snapshot is [docs/STATUS.md](docs/STATUS.md).
+**Building the Dive.** The live Rust app in `apps/stw` flies from orbit to lidar terrain. Atmosphere, mountain shadows, lakes and the world clock run in the engine. Optional passes include clouds, trees, shrubs, grass, rivers, snow and ground detail. Plant cells and a verified 10 ms p99 across the complete Dive remain ahead.
+
+The current focus is [Valley View](docs/goals/valley-view.md). From Millcreek, look across native grass and shrub communities toward the Wasatch. Match creek vegetation, mountain snow and clouds to the evidence for each scene. This walkable profile has a separate 41.7 ms p99 limit. See [status and run commands](docs/STATUS.md) for the distinction between main and review work.
 
 - Mission and principles: this file
 - How agents work here: [AGENTS.md](AGENTS.md)
