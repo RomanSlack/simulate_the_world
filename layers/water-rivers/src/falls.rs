@@ -21,7 +21,7 @@ fn visibility(distance: f64, px_angle: f64, span: f64) -> f32 {
     (1. - t * t * (3. - 2. * t)) as f32
 }
 
-pub type Instance = [[f32; 4]; 11];
+pub type Instance = [[f32; 4]; 12];
 
 pub struct Fall {
     pub lip: DVec3,
@@ -154,6 +154,21 @@ fn crossing(run: f64, speed: f64, surface_drop: impl Fn(f64) -> f64) -> Option<(
     None
 }
 
+// Fraction of the flight before a rising bank intercepts the water.
+// Only adjust the terminal quarter. A blocked upper channel belongs
+// to brink selection, not to the splash at the foot of the fall.
+fn bank_hit(clearance: impl Fn(f64) -> f64) -> f32 {
+    if clearance(1.) >= 0. || clearance(0.75) <= 0. {
+        return 1.;
+    }
+    let (mut lo, mut hi) = (0.75, 1.);
+    for _ in 0..6 {
+        let mid = (lo + hi) * 0.5;
+        if clearance(mid) > 0. { lo = mid; } else { hi = mid; }
+    }
+    lo as f32
+}
+
 // Project the terminal velocity onto the receiver normal. A capped
 // throw can start with downward speed to still reach the given height.
 fn impact_speed(throw: f64, height: f64, time: f64, grade: f64) -> f64 {
@@ -245,6 +260,20 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
         } else {
             [1.; 8]
         };
+        let mut bank = [1.; 4];
+        if height >= 4. && let Some(sample) = ground {
+            let side = up.cross(down);
+            let start = stw_planet_shape::ecef_to_geodetic(lip).2;
+            for (hit, lane) in bank.iter_mut().zip([-1., -0.5, 0.5, 1.]) {
+                *hit = bank_hit(|f| {
+                    let y = lane * f64::from(s.b[2]) * (0.91 + 0.14 * f);
+                    let pos = lip + down * (throw * f) + side * y;
+                    let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(pos);
+                    let drop = f * (height - 0.5 * G * time * time * (1. - f));
+                    start - drop - sample(lat.to_degrees(), lon.to_degrees())
+                });
+            }
+        }
         falls.push(Fall {
             lip,
             instance: [
@@ -256,6 +285,7 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
                 [lanes[0], lanes[1], lanes[2], lanes[3]],
                 [lanes[4], lanes[5], lanes[6], lanes[7]],
                 (down - up * grade).normalize().as_vec3().extend(normal_speed as f32).to_array(),
+                bank,
             ],
         });
     }
@@ -266,6 +296,14 @@ pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bank_advances_splash_only_for_a_terminal_intersection() {
+        assert_eq!(bank_hit(|f| 1. - f * f), 1.);
+        assert_eq!(bank_hit(|_| -1.), 1.);
+        let hit = bank_hit(|f| 0.81 - f * f);
+        assert!((0.896..=0.9).contains(&hit));
+    }
 
     #[test]
     fn receiver_speed_matches_pool_ramp_and_grazing_contact() {
@@ -324,7 +362,7 @@ mod tests {
 
     #[test]
     fn rock_contacts_follow_the_toe_and_reset() {
-        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 11] };
+        let mut f = Fall { lip: DVec3::X * 6_378_137., instance: [[0.; 4]; 12] };
         f.instance[0][3] = 1.;
         f.instance[1] = [0., 1., 0., 3.];
         f.instance[2] = [1., 0., 0., 5.];

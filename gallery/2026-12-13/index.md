@@ -1471,3 +1471,35 @@
 - [falls-518-390x844-shot-00200.jpg](falls-518-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
 - [falls-518-430x932-shot-00200.jpg](falls-518-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
 - [falls-518-768x1024-shot-00200.jpg](falls-518-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-521-shot-00000.jpg](falls-521-shot-00000.jpg) Live apps/stw daylight, waterfall study. Spray moved to rising banks on the sixfold discharge test.
+- [falls-521-shot-00200.jpg](falls-521-shot-00200.jpg) Live apps/stw daylight, waterfall study. Spray moved to rising banks on the sixfold discharge test.
+- [falls-521-shot-00400.jpg](falls-521-shot-00400.jpg) Live apps/stw daylight, waterfall study. Spray moved to rising banks on the sixfold discharge test.
+- [falls-522-shot-00000.jpg](falls-522-shot-00000.jpg) Live apps/stw daylight, waterfall study. Sloping bank contact on the narrow two-tier site. Triple flow.
+- [falls-522-shot-00200.jpg](falls-522-shot-00200.jpg) Live apps/stw daylight, waterfall study. Sloping bank contact on the narrow two-tier site. Triple flow.
+- [falls-523-shot-00000.jpg](falls-523-shot-00000.jpg) Live apps/stw daylight, waterfall study. Standard discharge pool control. Dam-area stress case.
+- [falls-523-shot-00100.jpg](falls-523-shot-00100.jpg) Live apps/stw daylight, waterfall study. Standard discharge pool control. Dam-area stress case.
+- [falls-524-shot-00000.jpg](falls-524-shot-00000.jpg) Live apps/stw daylight, waterfall study. Deflection off the high bank at six times June flow.
+- [falls-524-shot-00200.jpg](falls-524-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deflection off the high bank at six times June flow.
+- [falls-524-shot-00400.jpg](falls-524-shot-00400.jpg) Live apps/stw daylight, waterfall study. Deflection off the high bank at six times June flow.
+- [falls-525-shot-00000.jpg](falls-525-shot-00000.jpg) Live apps/stw daylight, waterfall study. Deflection in triple flow at the upper shelf.
+- [falls-525-shot-00200.jpg](falls-525-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deflection in triple flow at the upper shelf.
+- [falls-526-shot-00000.jpg](falls-526-shot-00000.jpg) Live apps/stw daylight, waterfall study. Plunge pool control at normal June discharge.
+- [falls-526-shot-00100.jpg](falls-526-shot-00100.jpg) Live apps/stw daylight, waterfall study. Plunge pool control at normal June discharge.
+- [falls-527-shot-00000.jpg](falls-527-shot-00000.jpg) Live apps/stw daylight, waterfall study. Re-entry measured from the local leaning bank. Sixfold flood.
+- [falls-527-shot-00200.jpg](falls-527-shot-00200.jpg) Live apps/stw daylight, waterfall study. Re-entry measured from the local leaning bank. Sixfold flood.
+- [falls-527-shot-00400.jpg](falls-527-shot-00400.jpg) Live apps/stw daylight, waterfall study. Re-entry measured from the local leaning bank. Sixfold flood.
+- [falls-528-shot-00000.jpg](falls-528-shot-00000.jpg) Live apps/stw daylight, waterfall study. Ledge spray with local re-entry. Triple flow.
+- [falls-528-shot-00200.jpg](falls-528-shot-00200.jpg) Live apps/stw daylight, waterfall study. Ledge spray with local re-entry. Triple flow.
+- [falls-529-shot-00000.jpg](falls-529-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool control with local re-entry. Normal June discharge.
+- [falls-529-shot-00100.jpg](falls-529-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool control with local re-entry. Normal June discharge.
+- falls-533-06-bank-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Wasatch cascade at twice channel width and six times June flow. Hypothetical flood, early spray at bank contact.
+- [falls-530-1024x768-shot-00200.jpg](falls-530-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-1280x720-shot-00200.jpg](falls-530-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-360x640-shot-00200.jpg](falls-530-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-390x844-shot-00200.jpg](falls-530-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-430x932-shot-00200.jpg](falls-530-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-768x1024-shot-00200.jpg](falls-530-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-534-shot-00200.jpg](falls-534-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Surface aeration overlay darkens the pre-water scene, before the falling sheet.
+- [falls-534-shot-00400.jpg](falls-534-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Surface aeration overlay darkens the pre-water scene, before the falling sheet.
+- [falls-535-shot-00200.jpg](falls-535-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning control of the wide flood and the river above the lip.
+- [falls-535-shot-00400.jpg](falls-535-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning control of the wide flood and the river above the lip.

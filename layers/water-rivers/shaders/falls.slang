@@ -8,6 +8,7 @@ struct FallVertex
     [[vk::location(2)]] float4 up;     // geodetic up and fall height
     [[vk::location(8)]] float4 leftFlow;
     [[vk::location(9)]] float4 rightFlow;
+    [[vk::location(11)]] float4 bank; // contact fractions at -1, -.5, .5, 1
     [[vk::location(10)]] float4 receiver; // downslope tangent, normal impact speed
     [[vk::location(4)]] float4 rock0;
     [[vk::location(5)]] float4 rock1;
@@ -198,25 +199,38 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         uint b = hash3(address, key + 89u);
         float2 r = float2(a & 65535u, a >> 16) / 32768.0 - 1.0;
         float2 j = float2(b & 65535u, b >> 16) / 65536.0;
-        float vn = v.receiver.w;
-        float kick = min(2.7 + tall * 2.4, .78 * vn) * (.30 + .70 * j.x * j.x);
-        // Resolve the rebound in the receiver frame. A sloping
-        // shelf turns part of the jet downstream instead of skyward.
-        float3 bedNormal = cross(v.receiver.xyz, side);
-        float3 launch = kick * (v.receiver.xyz * (0.22 + 0.54 * j.y) + bedNormal + side * r.y);
         // Fan out the impacts along the slope. Breakup at the brink
         // produces clusters of jets, rather than a straight spray line.
         float dt = age * (mist ? 1. : .5);
         float rib;
         float across = 0.85 * r.x;
         o.share = brink_share(v, across);
-        float3 offset = fall_offset(v, side, across, o.share, pf.misc.y - dt - T, rib);
-        float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
-        float3 origin = v.lip.xyz + path + offset + side * (across * v.lip.w * 1.05)
-            + v.up.xyz * 0.045;
-        // Trace the last metre back from the receiving plane. Rocks
-        // divert only those parcels whose trajectory meets their proxy.
-        float3 incoming = (path + offset - crest(v, o.share, rib)) / T - v.up.xyz * (.5 * G * T);
+        // Interpolate the two bank samples on this side of the jet.
+        // The centre lane retains its original surveyed landing.
+        float2 bank = across < 0. ? v.bank.yx : v.bank.zw;
+        float u = 2. * abs(across);
+        float hitTime = u < 1. ? lerp(1., bank.x, u) : lerp(bank.x, bank.y, u - 1.);
+        float3 offset = fall_offset(v, side, across, o.share, pf.misc.y - dt - hitTime * T, rib);
+        float3 lift = crest(v, o.share, rib);
+        float3 travel = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
+        float3 path = hitTime * travel + v.up.xyz * (.5 * G * T * T * hitTime * (1. - hitTime));
+        float3 landing = v.lip.xyz + path + lerp(lift, offset, hitTime)
+            + side * (across * v.lip.w * (.91 + .14 * hitTime));
+        float3 origin = landing + v.up.xyz * .045;
+        // Trace back from this contact, using the velocity at impact.
+        float3 incoming = (travel + offset - lift) / T + v.up.xyz * (G * T * (.5 - hitTime));
+        float vn = v.receiver.w;
+        float kick = min(2.7 + tall * 2.4, .78 * vn) * (.30 + .70 * j.x * j.x);
+        // Resolve the rebound in the receiver frame. A sloping
+        // shelf turns part of the jet downstream instead of skyward.
+        float3 bedNormal = cross(v.receiver.xyz, side);
+        // Earlier contact on one side implies a rising bank. Turn the
+        // splash toward the channel along the local cross-stream slope.
+        float slope = lerp(bank.x - 1., bank.y - bank.x, smoothstep(.5, 1.5, u));
+        float tilt = sign(across) * 2. * slope * T * vn / max(.1, v.lip.w);
+        bedNormal = normalize(bedNormal + side * clamp(tilt, -1., 1.) * smoothstep(0., .4, u));
+        float3 launch = kick * (v.receiver.xyz * (0.22 + 0.54 * j.y)
+            + bedNormal + cross(bedNormal, v.receiver.xyz) * r.y);
         float3 back = -normalize(incoming);
         float4 rocks[4] = { v.rock0, v.rock1, v.rock2, v.rock3 };
         float first = 0.;
@@ -286,7 +300,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         {
             // Fade as a parcel re-enters water, including the initial
             // clearance gained by hitting a rock above the surface.
-            float separation = dot(center - v.lip.xyz - path, bedNormal);
+            float separation = dot(center - landing, bedNormal);
             o.spray = max(.00001, o.spray * smoothstep(-radius, radius, separation));
         }
         if (mist)
