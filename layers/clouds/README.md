@@ -552,3 +552,7 @@ The winter regression checks 576 columns times 60 heights of the middle deck, be
 | winter-broken | 312 | 623 | 1.026 | 1.026 | 1.031 | 1.030 | 1.016 | 1.000 |
 
 Original east base spread was 199 m. Initial geometry alone changed little at range. In rows 315 through 431 of the 1600 by 900 live stills, mean absolute gray change was 0.454 of 255 for 143 to 145 and 0.447 for 144 to 146. Inspect a nearer transect before judging visual relief. These numbers precede the integral correction. The combined L40S parity run passed 30,000 points per case, with maximum absolute CPU/GPU extinction difference at most 0.301% of each case's peak. Reference Dive timing is pending.
+
+### 2026-12-13, regional east front
+
+The local sounding previously extended to a longitude discontinuity at the date line. [ADR 0070](../../docs/decisions/0070-regional-front.md) uses one distance weight per 0.25 degree node. Full local cover occupies 35 nodes. Another 387 taper to the background, leaving 1,037,818 nodes unchanged. These counts refer to the grid, not area. In the transition, blend mean water and ice mass before dividing by cover. The visible and shadow passes use the same function and weight in slice 7.w. CPU particle sunlight samples the same mask without local folds. The nominal radii of 80 and 280 km apply at nodes. Between them the hardware interpolates. The standalone wasatch-east sounding is clear outside its region. Use overlay_east_front on a calibrated background for global coverage.

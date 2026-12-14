@@ -599,3 +599,7 @@ STW_FRONT_VIEW=west STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/fron
 ### Understory overlap regression
 
 When changing plant shading, check the left slope at West overlook with both grass and shrubs, then remove each individually. The projected shrub layer includes ground between crowns. The material resolve now fades that estimate where local grass covers the ground, then restores it over 15 to 36 m. Partially covered blades retain their share in front of projected shrubs and conifer stands. Use the same shrub cover for wet soil, litter and runoff. See the [comparison and replay](../../docs/research/valley-rain-camera.md#overlap-between-explicit-plants-and-the-thicket-pass).
+
+### Regional Wasatch front
+
+With `--clouds --clouds-snapshot wasatch-east` the observer loads the cached era5-2012-06-25T18 background, then inserts the idealized storm locally. The log reports the selected background. A missing snapshot or mismatched calibration yields clear skies outside the study area and a warning. The loader skips a global calibration solve in that case. The June analysis supplies spatial variety outside the event, independent of the observer date. See [ADR 0070](../../docs/decisions/0070-regional-front.md).
