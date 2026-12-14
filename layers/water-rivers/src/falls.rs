@@ -8,7 +8,7 @@ use crate::Rivers;
 
 const G: f64 = 9.80665;
 pub const RANGE_M: f64 = 180.0;
-pub const FAR_VERTICES: u32 = (12 * 16 + 128) * 6; // sheet and splash
+pub const FAR_VERTICES: u32 = (1 + 12 * 16 + 128) * 6; // wet receiver, sheet and splash
 pub const VERTICES: u32 = FAR_VERTICES + (192 + 48) * 6; // fragments and mist
 
 pub type Instance = [[f32; 4]; 10];

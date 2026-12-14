@@ -85,3 +85,9 @@ Run 393 adds a depression and an outward moving wave in the opt-in mesh, using t
 394 scattered too much light downstream. The mean RGB in the [650,690) strip changed from 91.44 in 393 to 106.31. The stricter threshold in 395 measured 91.25 but weakened the near strip too. Check native frame 396 against both.
 
 In 396 the [490,530) strip reached 55.6% bright neutral pixels versus 28.8% for 393. The [650,690) mean RGB was 91.12. Compare at the same camera and time of day. Other camera angles and light can change both measures.
+
+## Wet margins, 399 to 404
+
+Project one bounding quad per energized fall. Reconstruct the opaque hit in 3D, relative to the toe. Only shade hits in the spray volume. A stable noise field varies coverage over stone. The wet film attenuates diffuse light and adds a grazing sky reflection estimated from the depth gradient. This is a steady wetting model. There is no accumulation history and it cannot distinguish a leaf in spray from the rock beneath it.
+
+The first 399 pass rejected all hits below nominal water level, including much of the visible shore. 401 and 402 allow up to 75 cm of survey tolerance outside the channel. Compare 396 and 402, 1280 x 720, frame 0. Mean RGB left bank (x 370, y 420, 76 x 80) 99.78 to 86.61 and standard deviation 25.37 to 27.14. Right bank (816,418,102,82) 143.41 to 138.85. Dry control (120,388,112,107) 109.97 to 109.66. Open water (580,585,135,105) 95.17 to 96.44. Automatic exposure means a change to one patch can move other values. The performance comparison uses a rebuilt b7772724 before wetting.

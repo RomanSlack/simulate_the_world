@@ -80,6 +80,31 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     float T = v.flow.x;
     float tall = smoothstep(7., 20., v.up.w);
     float3 side = cross(v.up.xyz, v.dir.xyz);
+    // Bound the spray-wetted receiver by a projected sphere. Only
+    // solid scene hits inside the volume receive the film.
+    if (cell == 0u)
+    {
+        float3 toe = v.lip.xyz + v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
+        float energy = smoothstep(2., 10., v.up.w) * smoothstep(.025, .19, v.flow.y);
+        float radius = v.lip.w + min(5., .21 * v.up.w) * energy;
+        float2 st = float2(corner) * 2. - 1.;
+        float d = length(toe);
+        o.rel = toe;
+        o.sheet = float2(radius, energy);
+        o.spray = -2.;
+        o.pos = float4(st, .5, 1.);
+        if (d > 1.25 * radius)
+        {
+            float3 eye = -toe / d;
+            float3 axis = normalize(cross(eye, abs(dot(eye, v.up.xyz)) < .99 ? v.up.xyz : side));
+            float span = radius * d * rsqrt(d * d - radius * radius);
+            float3 rel = toe + span * (axis * st.x + cross(axis, eye) * st.y);
+            o.pos = mul(pf.view_proj, float4(rel, 1.));
+        }
+        if (energy < .001) o.pos = float4(0., 0., 0., 1.);
+        return o;
+    }
+    cell--;
     bool mist = cell >= 12u * 16u + 128u + 192u;
     if (!mist && cell >= 12u * 16u + 128u)
     {
@@ -251,6 +276,29 @@ float4 fs_fall(FallOut i) : SV_Target0
     float t = tau - pf.misc.y;
     float footprint = max(fwidth(y), fwidth(tau) * 1.5);
     float depth = depth_tex.Load(int3(px, 0));
+    if (i.spray == -2.)
+    {
+        uint w, h;
+        depth_tex.GetDimensions(w, h);
+        float2 ndc = i.pos.xy / float2(w,h) * float2(2.,-2.) + float2(-1.,1.);
+        float4 world = mul(pf.inv_view_proj, float4(ndc,depth,1.));
+        float3 rel = world.xyz / max(1e-8, world.w);
+        float3 delta = rel - i.rel;
+        float z = dot(delta, i.up.xyz);
+        float3 grad = cross(ddx(rel), ddy(rel));
+        if (depth <= 0. || z < -.75 || z >= 3.8 || dot(delta,delta) >= i.sheet.x * i.sheet.x) discard;
+        float2 rock = float2(dot(delta, cross(i.up.xyz, i.dir.xyz)), dot(delta, i.dir.xyz) + .8 * z);
+        float3 band = gnoise(rock * 1.7, uint(i.flow.w));
+        float bank = smoothstep(.95, 1.16, abs(rock.x) / i.width);
+        float radial = length(delta) / i.sheet.x;
+        float wet = (1. - smoothstep(.54, 1., radial + .22 * band.x))
+            * smoothstep(-.75 * bank, .09, z) * (1. - smoothstep(.65, 3.8, z));
+        wet *= i.sheet.y * i.flow.z * (1. - smoothstep(.86, 1., radial));
+        float grazing = 1. - saturate(abs(dot(grad, normalize(rel))) / max(1e-9, length(grad)));
+        float spec = (.006 + .032 * pow(grazing, 4.)) * saturate(.75 + .48 * band.x);
+        float3 sky = sky_irradiance(i.up.xyz) * pf.sky_ratio.rgb;
+        return float4(sky * (spec * wet * pf.cam.w / 3.14159265), .57 * wet);
+    }
     if (i.pos.z <= depth)
         discard;
     float3 up = i.up.xyz;

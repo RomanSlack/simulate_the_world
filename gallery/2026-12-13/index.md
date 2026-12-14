@@ -1124,3 +1124,23 @@
 - [falls-396-390x844-shot-00000.jpg](falls-396-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
 - [falls-396-430x932-shot-00000.jpg](falls-396-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
 - [falls-396-768x1024-shot-00000.jpg](falls-396-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-399-shot-00000.jpg](falls-399-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00100.jpg](falls-399-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00200.jpg](falls-399-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00300.jpg](falls-399-shot-00300.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00400.jpg](falls-399-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-400-shot-00100.jpg](falls-400-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-400-shot-00300.jpg](falls-400-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-400-shot-00400.jpg](falls-400-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-400-shot-00500.jpg](falls-400-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-401-shot-00000.jpg](falls-401-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00100.jpg](falls-401-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00200.jpg](falls-401-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00300.jpg](falls-401-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00400.jpg](falls-401-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-402-1280x720-shot-00000.jpg](falls-402-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-1024x768-shot-00000.jpg](falls-402-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-360x640-shot-00000.jpg](falls-402-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-390x844-shot-00000.jpg](falls-402-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-430x932-shot-00000.jpg](falls-402-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-768x1024-shot-00000.jpg](falls-402-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
