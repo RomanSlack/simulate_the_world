@@ -270,3 +270,5 @@ Cloudy sky inputs follow [ADR 0055](../../docs/decisions/0055-water-sky.md).
 2026-12-13, water-rivers-0022. Keep a distant curtain proportional to projected span. Distant spray ends at 180 m. At 260 m along channel, 0 to 140 visible rows on the cliff-distance path. Rebuilt b7772724 vs current L40S 410/411 averaged 109.40/108.57 FPS. GPU p99 7.52/7.47 ms, water p99 0.181/0.177 ms, variable clocks. The 16 river and 55 app tests passed.
 
 2026-12-13, water-rivers-0023. Resolved cliffs now carry the local landing tangent and normal speed in a 176 byte instance. Mist rolls along the pool while rocks redirect intercepted parcels. Medium range (65 to 180 m) keeps the 48 mist quads in place of 128 small splashes, 1926 to 1446 vertices per instance. See water-motion-0013 for limits and reference comparisons.
+
+2026-12-13, water-rivers-0024. Reuse the depth projection of the splash film to darken the cliff beneath resolved drops. Gravity streaks fade by screen footprint. At 14.59 EV a side patch dropped from 94.0 to 64.2 mean RGB. A dry control stayed 113.1. The film estimates present wetness only.

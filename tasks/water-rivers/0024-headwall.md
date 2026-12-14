@@ -2,7 +2,7 @@
 id: water-rivers-0024
 layer: water-rivers
 title: Moisture streaks on the cliff under the spill
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

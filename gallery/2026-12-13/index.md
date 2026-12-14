@@ -1246,3 +1246,28 @@
 - [falls-432-390x844-shot-00000.jpg](falls-432-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
 - [falls-432-430x932-shot-00000.jpg](falls-432-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
 - [falls-432-768x1024-shot-00000.jpg](falls-432-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-435-shot-00000.jpg](falls-435-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress drop at the new spray checkpoint, three camera positions.
+- [falls-435-shot-00100.jpg](falls-435-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress drop at the new spray checkpoint, three camera positions.
+- [falls-435-shot-00200.jpg](falls-435-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress drop at the new spray checkpoint, three camera positions.
+- [falls-436-shot-00000.jpg](falls-436-shot-00000.jpg) Live apps/stw daylight, waterfall study. Headwall moisture, initial streak and wet-film extent trial.
+- [falls-436-shot-00100.jpg](falls-436-shot-00100.jpg) Live apps/stw daylight, waterfall study. Headwall moisture, initial streak and wet-film extent trial.
+- [falls-436-shot-00200.jpg](falls-436-shot-00200.jpg) Live apps/stw daylight, waterfall study. Headwall moisture, initial streak and wet-film extent trial.
+- [falls-437-shot-00000.jpg](falls-437-shot-00000.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-437-shot-00100.jpg](falls-437-shot-00100.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-437-shot-00200.jpg](falls-437-shot-00200.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-437-shot-00300.jpg](falls-437-shot-00300.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-438-shot-00000.jpg](falls-438-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV dry headwall, matched control.
+- [falls-438-shot-00100.jpg](falls-438-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV dry headwall, matched control.
+- [falls-438-shot-00200.jpg](falls-438-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV dry headwall, matched control.
+- [falls-439-shot-00000.jpg](falls-439-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV wet headwall, runnels down the flanks.
+- [falls-439-shot-00100.jpg](falls-439-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV wet headwall, runnels down the flanks.
+- [falls-439-shot-00200.jpg](falls-439-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV wet headwall, runnels down the flanks.
+- [falls-443-shot-00000.jpg](falls-443-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fixed exposure, filtering and bounded spray footprint on the cliff.
+- [falls-443-shot-00100.jpg](falls-443-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fixed exposure, filtering and bounded spray footprint on the cliff.
+- [falls-443-shot-00200.jpg](falls-443-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fixed exposure, filtering and bounded spray footprint on the cliff.
+- [falls-440-1024x768-shot-00000.jpg](falls-440-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-1280x720-shot-00000.jpg](falls-440-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-360x640-shot-00000.jpg](falls-440-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-390x844-shot-00000.jpg](falls-440-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-430x932-shot-00000.jpg](falls-440-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-768x1024-shot-00000.jpg](falls-440-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.

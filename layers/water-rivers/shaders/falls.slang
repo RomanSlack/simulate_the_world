@@ -88,9 +88,13 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float energy = smoothstep(2., 10., v.up.w) * smoothstep(.025, .19, v.flow.y);
         float radius = v.lip.w + min(5., .21 * v.up.w) * energy;
         float2 st = float2(corner) * 2. - 1.;
-        float d = length(toe);
         o.rel = toe;
         o.sheet = float2(radius, energy);
+        // Enclose the original plunge volume and the damp headwall.
+        float3 halfPath = v.up.w > 3. ? .5 * (v.lip.xyz - toe) : float3(0.);
+        toe += halfPath;
+        radius += length(halfPath);
+        float d = length(toe);
         o.spray = -2.;
         o.pos = float4(st, .5, 1.);
         if (d > 1.25 * radius)
@@ -296,14 +300,38 @@ float4 fs_fall(FallOut i) : SV_Target0
         float3 delta = rel - i.rel;
         float z = dot(delta, i.up.xyz);
         float3 grad = cross(ddx(rel), ddy(rel));
-        if (depth <= 0. || z < -.75 || z >= 3.8 || dot(delta,delta) >= i.sheet.x * i.sheet.x) discard;
-        float2 rock = float2(dot(delta, cross(i.up.xyz, i.dir.xyz)), dot(delta, i.dir.xyz) + .8 * z);
+        float2 lateral = float2(dot(delta, cross(i.up.xyz, i.dir.xyz)), dot(delta, i.dir.xyz));
+        float fp = max(fwidth(lateral.x), .19 * fwidth(z));
+        float height = i.up.w;
+        float u = saturate(z / height);
+        float bend = lateral.y + u * i.dir.w;
+        float radius = i.sheet.x;
+        float wall = smoothstep(3., 5., height) * smoothstep(.4, 2., z)
+            * (1. - smoothstep(.96, 1., u)) * (1. - smoothstep(.38, 1., (bend * bend + lateral.x * lateral.x) / (radius * radius)));
+        if (depth <= 0. || z < -.75 || abs(lateral.x) >= radius
+            || (wall <= 0. && (z >= 3.8 || dot(delta,delta) >= radius * radius))) discard;
+        float2 rock = lateral + float2(0., .8 * z);
         float3 band = gnoise(rock * 1.7, uint(i.flow.w));
         float bank = smoothstep(.95, 1.16, abs(rock.x) / i.width);
         float radial = length(delta) / i.sheet.x;
         float wet = (1. - smoothstep(.54, 1., radial + .22 * band.x))
             * smoothstep(-.75 * bank, .09, z) * (1. - smoothstep(.65, 3.8, z));
-        wet *= i.sheet.y * i.flow.z * (1. - smoothstep(.86, 1., radial));
+        wet *= 1. - smoothstep(.86, 1., radial);
+        if (wall > 0.)
+        {
+            // Gravity streaks above the pool. The coarser damp zone
+            // survives after individual runnels become subpixel.
+            uint seed = uint(i.flow.w);
+            float2 p = float2(lateral.x, z);
+            float stain = gnoise(p * float2(.67, .125), seed + 43u).x * (1. - smoothstep(.32, 1.2, fp));
+            float runnel = gnoise(p * float2(3.7, .29), seed + 47u).x
+                * (1. - smoothstep(.06, .23, fp));
+            float extent = abs(lateral.x) / radius;
+            float fringe = extent + .32 * stain + .23 * runnel;
+            wall *= (1. - smoothstep(.39, .89, fringe)) * (1. - smoothstep(.8, 1., extent));
+            wet = max(wet, wall * saturate(.92 + .46 * stain + .88 * runnel));
+        }
+        wet *= i.sheet.y * i.flow.z;
         float grazing = 1. - saturate(abs(dot(grad, normalize(rel))) / max(1e-9, length(grad)));
         float spec = (.006 + .032 * pow(grazing, 4.)) * saturate(.75 + .48 * band.x);
         float3 sky = sky_irradiance(i.up.xyz) * pf.sky_ratio.rgb;
