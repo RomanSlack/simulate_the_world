@@ -539,3 +539,16 @@ The winter regression samples the middle layer alone in 576 columns with 60 heig
 The earlier 90 s tilt displaced the middle deck with height but translated its entire shape rigidly. In density v4, use the low and middle wind difference divided by layer centre spacing. Scale by each layer depth, capped at the full difference where layers overlap. Empty or inverted intervals give no differential motion. Sample the erosion field at the inferred quarter-height velocity and the crown field at three-quarter height. The coverage field retains its central wind and finite tilt. Keeping a single velocity per detail field avoids stretching individual noise octaves indefinitely.
 
 This is a two-speed approximation. The fields both affect extinction and can overlap vertically. It does not solve storm dynamics. For the wasatch-east shelf, the prescribed eastward speeds in m/s are -13.5 at the base, -14 at the centre and -14.5 at the crown. Check stills 120 simulation seconds apart for 120 m of relative displacement. No extra noise fetches. See `tests/shear.rs` for the isolated stationary low deck test.
+
+### 2026-12-13, mixed-phase cloud bases and phase through distance (clouds-0030)
+
+[WMO on Nimbostratus](https://cloudatlas.wmo.int/en/explanatory-remarks-nimbostratus.html) describes turbulent fragments in moist air below the deck. As a visual approximation, lower the condensation level where filtered billows and coverage excess are high. Keep the ramps apart and divide by the full profile integral. Its minimum is 0.1175, half the sum of the ramp widths. A 0.30 floor lost water in thin portions. Keep the mixed-phase type independent of the detail fade. Otherwise the broken deck becomes liquid cumulus near a 250 m footprint.
+
+The winter regression checks 576 columns times 60 heights of the middle deck, before the regional front mask. The first and last 0.001/m crossings define the base and top at a 20 m footprint. Ratios are integrated extinction divided by the sounding target. Across the six footprints the largest absolute ice fraction error stayed below 0.000001. The earlier broken profile reached 0.620 error and 3.840 times the target at 250 m.
+
+| Sounding | Base P90-P10 m | Top P90-P10 m | 20 m | 125 m | 187.5 m | 250 m | 500 m | 4000 m |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| wasatch-east | 448 | 1296 | .993 | .989 | .989 | .991 | .989 | 1.000 |
+| winter-broken | 312 | 623 | 1.026 | 1.026 | 1.031 | 1.030 | 1.016 | 1.000 |
+
+Original east base spread was 199 m. Initial geometry alone changed little at range. In rows 315 through 431 of the 1600 by 900 live stills, mean absolute gray change was 0.454 of 255 for 143 to 145 and 0.447 for 144 to 146. Inspect a nearer transect before judging visual relief. These numbers precede the integral correction. The combined L40S parity run passed 30,000 points per case, with maximum absolute CPU/GPU extinction difference at most 0.301% of each case's peak. Reference Dive timing is pending.
