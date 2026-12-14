@@ -2,7 +2,7 @@
 id: clouds-0033
 layer: clouds
 title: Attach falling precipitation to the advecting shelf
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

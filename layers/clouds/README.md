@@ -570,3 +570,9 @@ Above the middle deck the 1 km detail octave no longer controls the large-scale 
 | 600 m, either | 0.528 | 0.533 | 0.521 |
 
 See the [storm and descent study](../../docs/research/wasatch-storm-descent.md). The L40S parity test passed 30,000 points per case. Still frames cannot establish absence of transient aliasing. Check oblique views through the ice and count transitions during descent. Reference desktop timing is pending.
+
+### 2026-12-13, clouds-0033, precipitation under the moving shelf
+
+The front's lowest layer samples the advecting middle shelf and its wind shear. The stronger cores continue below the weaker streamers. View and shadow marches evaluate the same fall path. The western edge must clip only the part of the column supplied by this storm. Weighting the edge by distance alone created a ring over otherwise clear ground, visible in [160](../../gallery/2026-12-13/orbit-160-shot-01030.jpg). Compare [170](../../gallery/2026-12-13/orbit-170-shot-01030.jpg). The test in winter.rs checks a clear background west of the front. The CPU solar estimate still omits the procedural folds and bends.
+
+See [the still comparisons and costs](../../docs/research/wasatch-storm-descent.md). The cloud shader uses an approximate fall velocity. The shaft shape does not predict surface rainfall.

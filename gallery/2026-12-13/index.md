@@ -531,3 +531,141 @@
 - [roots-129.jpg](roots-129.jpg) Live apps/stw still, reverted shading trial. Snow contact with slope-aware roots and local sky occlusion.
 - [roots-130.jpg](roots-130.jpg) Live apps/stw still, reverted shading trial. West slope, standing view with stem contact on soil.
 - [roots-131.jpg](roots-131.jpg) Live apps/stw still, reverted shading trial. Rain at 80 cm, close inspection of roots on wet ground.
+- [storm-140.jpg](storm-140.jpg) Live apps/stw still. Original storm, west valley from the slope.
+- [storm-141.jpg](storm-141.jpg) Live apps/stw still. Original storm, looking east toward the Wasatch.
+- [storm-142.jpg](storm-142.jpg) Live apps/stw still. Original storm looking west from 1250 m above the ground.
+- [storm-143.jpg](storm-143.jpg) Live apps/stw still. Outer edge looking toward the range, 540 m above the valley.
+- [storm-144.jpg](storm-144.jpg) Live apps/stw still. Outer edge, 1850 m above the valley.
+- [storm-145.jpg](storm-145.jpg) Live apps/stw still. Condensation height follows the mixed-phase billows.
+- [storm-146.jpg](storm-146.jpg) Live apps/stw still. Variable base, high transect.
+- [orbit-150-shot-00100.jpg](orbit-150-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-00600.jpg](orbit-150-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-00900.jpg](orbit-150-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01030.jpg](orbit-150-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01100.jpg](orbit-150-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01200.jpg](orbit-150-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01300.jpg](orbit-150-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01500.jpg](orbit-150-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01800.jpg](orbit-150-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [storm-147.jpg](storm-147.jpg) Live apps/stw still. Shelf-driven precipitation and shear, valley side.
+- [storm-148.jpg](storm-148.jpg) Live apps/stw still. Shelf-driven precipitation and shear, higher view.
+- [orbit-151-shot-00100.jpg](orbit-151-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-00600.jpg](orbit-151-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-00900.jpg](orbit-151-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01030.jpg](orbit-151-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01100.jpg](orbit-151-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01200.jpg](orbit-151-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01300.jpg](orbit-151-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01500.jpg](orbit-151-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01800.jpg](orbit-151-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-152-shot-00600.jpg](orbit-152-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. No clouds control for terrain striping.
+- [orbit-153-shot-00100.jpg](orbit-153-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-00600.jpg](orbit-153-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-00900.jpg](orbit-153-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01030.jpg](orbit-153-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01100.jpg](orbit-153-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01200.jpg](orbit-153-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01300.jpg](orbit-153-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01500.jpg](orbit-153-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01800.jpg](orbit-153-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [storm-154.jpg](storm-154.jpg) Live apps/stw still. Wet start, local mist taper and advected shelf.
+- [storm-155.jpg](storm-155.jpg) Live apps/stw still. Wet start, local mist taper and advected shelf.
+- [storm-156.jpg](storm-156.jpg) Live apps/stw still. Wet start, local mist taper and advected shelf.
+- [orbit-157-shot-00900.jpg](orbit-157-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01030.jpg](orbit-157-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01100.jpg](orbit-157-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01200.jpg](orbit-157-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01300.jpg](orbit-157-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01500.jpg](orbit-157-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-160-shot-00100.jpg](orbit-160-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-00600.jpg](orbit-160-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-00900.jpg](orbit-160-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01030.jpg](orbit-160-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01100.jpg](orbit-160-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01200.jpg](orbit-160-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01300.jpg](orbit-160-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01500.jpg](orbit-160-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01800.jpg](orbit-160-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [storm-161.jpg](storm-161.jpg) Live apps/stw still. Regional front, global background retained.
+- [storm-162.jpg](storm-162.jpg) Live apps/stw still. Regional front, global background retained.
+- [storm-163.jpg](storm-163.jpg) Live apps/stw still. Regional front, global background retained.
+- [orbit-165-shot-00100.jpg](orbit-165-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-00600.jpg](orbit-165-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-00900.jpg](orbit-165-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01030.jpg](orbit-165-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01100.jpg](orbit-165-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01200.jpg](orbit-165-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01300.jpg](orbit-165-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01500.jpg](orbit-165-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01800.jpg](orbit-165-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [storm-166.jpg](storm-166.jpg) Live apps/stw still. Four sun samples, 56 primary steps.
+- [storm-167.jpg](storm-167.jpg) Live apps/stw still. Four sun samples, 56 primary steps.
+- [storm-168.jpg](storm-168.jpg) Live apps/stw still. Four sun samples, 56 primary steps.
+- [orbit-170-shot-00100.jpg](orbit-170-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-00600.jpg](orbit-170-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-00900.jpg](orbit-170-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01030.jpg](orbit-170-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01100.jpg](orbit-170-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01200.jpg](orbit-170-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01300.jpg](orbit-170-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01500.jpg](orbit-170-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01800.jpg](orbit-170-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [storm-171.jpg](storm-171.jpg) Live apps/stw still. Storm bend and rain lighting optimization.
+- [storm-172.jpg](storm-172.jpg) Live apps/stw still. Storm bend and rain lighting optimization.
+- [storm-173.jpg](storm-173.jpg) Live apps/stw still. Storm bend and rain lighting optimization.
+- [orbit-175-shot-00100.jpg](orbit-175-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-00600.jpg](orbit-175-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-00900.jpg](orbit-175-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01030.jpg](orbit-175-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01100.jpg](orbit-175-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01200.jpg](orbit-175-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01300.jpg](orbit-175-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01500.jpg](orbit-175-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01800.jpg](orbit-175-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [storm-176.jpg](storm-176.jpg) Live apps/stw still. Storm anchored at the sounding latitude.
+- [storm-177.jpg](storm-177.jpg) Live apps/stw still. Storm anchored at the sounding latitude.
+- [storm-178.jpg](storm-178.jpg) Live apps/stw still. Storm anchored at the sounding latitude.
+- [orbit-180-shot-00100.jpg](orbit-180-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-00600.jpg](orbit-180-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-00900.jpg](orbit-180-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01030.jpg](orbit-180-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01100.jpg](orbit-180-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01200.jpg](orbit-180-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01300.jpg](orbit-180-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01500.jpg](orbit-180-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01800.jpg](orbit-180-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [storm-181.jpg](storm-181.jpg) Live apps/stw still. Upper ice with wind-aligned detail.
+- [storm-182.jpg](storm-182.jpg) Live apps/stw still. Upper ice with wind-aligned detail.
+- [storm-183.jpg](storm-183.jpg) Live apps/stw still. Upper ice with wind-aligned detail.
+- [orbit-185-shot-00100.jpg](orbit-185-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-00600.jpg](orbit-185-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-00900.jpg](orbit-185-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-00901.jpg](orbit-185-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01030.jpg](orbit-185-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01031.jpg](orbit-185-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01100.jpg](orbit-185-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01101.jpg](orbit-185-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01200.jpg](orbit-185-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01201.jpg](orbit-185-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01300.jpg](orbit-185-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01301.jpg](orbit-185-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01500.jpg](orbit-185-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01501.jpg](orbit-185-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01800.jpg](orbit-185-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [storm-186.jpg](storm-186.jpg) Live apps/stw still. Adaptive sample spacing in local rain.
+- [storm-187.jpg](storm-187.jpg) Live apps/stw still. Adaptive sample spacing in local rain.
+- [storm-188.jpg](storm-188.jpg) Live apps/stw still. Adaptive sample spacing in local rain.
+- [orbit-190-shot-00900.jpg](orbit-190-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-00901.jpg](orbit-190-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01030.jpg](orbit-190-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01031.jpg](orbit-190-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01100.jpg](orbit-190-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01101.jpg](orbit-190-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01200.jpg](orbit-190-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01201.jpg](orbit-190-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01300.jpg](orbit-190-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01301.jpg](orbit-190-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01500.jpg](orbit-190-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01501.jpg](orbit-190-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01800.jpg](orbit-190-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01801.jpg](orbit-190-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.

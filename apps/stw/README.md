@@ -603,3 +603,7 @@ When changing plant shading, check the left slope at West overlook with both gra
 ### Regional Wasatch front
 
 With `--clouds --clouds-snapshot wasatch-east` the observer loads the cached era5-2012-06-25T18 background, then inserts the idealized storm locally. The log reports the selected background. A missing snapshot or mismatched calibration yields clear skies outside the study area and a warning. The loader skips a global calibration solve in that case. The June analysis supplies spatial variety outside the event, independent of the observer date. See [ADR 0070](../../docs/decisions/0070-regional-front.md).
+
+### 2026-12-13, rain beneath the Wasatch shelf
+
+With the wasatch-east snapshot, the wet launcher starts 900 seconds into the advancing storm, independent of the sun clock. The dry forecast still starts before its arrival. Local precipitation fades as the eye climbs into the source deck. The fly-in uses a geographic transition to the background data, so the cloud field does not switch at a camera altitude. See the [rain and orbit measurements](../../docs/research/wasatch-storm-descent.md).
