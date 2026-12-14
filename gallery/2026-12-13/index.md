@@ -1059,3 +1059,36 @@
 - [falls-377-390x844-shot-00100.jpg](falls-377-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
 - [falls-377-430x932-shot-00100.jpg](falls-377-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
 - [falls-377-768x1024-shot-00100.jpg](falls-377-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-380-shot-00000.jpg](falls-380-shot-00000.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00100.jpg](falls-380-shot-00100.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00200.jpg](falls-380-shot-00200.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00300.jpg](falls-380-shot-00300.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00400.jpg](falls-380-shot-00400.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00500.jpg](falls-380-shot-00500.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-381-shot-00000.jpg](falls-381-shot-00000.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00100.jpg](falls-381-shot-00100.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00200.jpg](falls-381-shot-00200.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00300.jpg](falls-381-shot-00300.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00400.jpg](falls-381-shot-00400.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00500.jpg](falls-381-shot-00500.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-382-shot-00000.jpg](falls-382-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test a distance-based blend around the lower lip.
+- [falls-382-shot-00100.jpg](falls-382-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test a distance-based blend around the lower lip.
+- [falls-382-shot-00500.jpg](falls-382-shot-00500.jpg) Live apps/stw daylight, waterfall study. Test a distance-based blend around the lower lip.
+- [falls-383-shot-00000.jpg](falls-383-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shallow receiver control. Compare 347 for impact and near-bank interaction.
+- [falls-383-shot-00100.jpg](falls-383-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shallow receiver control. Compare 347 for impact and near-bank interaction.
+- [falls-383-shot-00500.jpg](falls-383-shot-00500.jpg) Live apps/stw daylight, waterfall study. Shallow receiver control. Compare 347 for impact and near-bank interaction.
+- [falls-384-shot-00000.jpg](falls-384-shot-00000.jpg) Live apps/stw daylight, waterfall study. Displace the crest vertically using depth and rib structure while preserving landing.
+- [falls-384-shot-00100.jpg](falls-384-shot-00100.jpg) Live apps/stw daylight, waterfall study. Displace the crest vertically using depth and rib structure while preserving landing.
+- [falls-384-shot-00500.jpg](falls-384-shot-00500.jpg) Live apps/stw daylight, waterfall study. Displace the crest vertically using depth and rib structure while preserving landing.
+- [falls-385-shot-00000.jpg](falls-385-shot-00000.jpg) Live apps/stw daylight, waterfall study. Weight bubbles by unit discharge and thin low-flow strands over exposed stones.
+- [falls-385-shot-00100.jpg](falls-385-shot-00100.jpg) Live apps/stw daylight, waterfall study. Weight bubbles by unit discharge and thin low-flow strands over exposed stones.
+- [falls-385-shot-00500.jpg](falls-385-shot-00500.jpg) Live apps/stw daylight, waterfall study. Weight bubbles by unit discharge and thin low-flow strands over exposed stones.
+- [falls-387-shot-00000.jpg](falls-387-shot-00000.jpg) Live apps/stw daylight, waterfall study. Scale dispersed airborne water with the available flow over a rocky receiver.
+- [falls-387-shot-00100.jpg](falls-387-shot-00100.jpg) Live apps/stw daylight, waterfall study. Scale dispersed airborne water with the available flow over a rocky receiver.
+- [falls-387-shot-00500.jpg](falls-387-shot-00500.jpg) Live apps/stw daylight, waterfall study. Scale dispersed airborne water with the available flow over a rocky receiver.
+- [falls-388-1024x768-shot-00100.jpg](falls-388-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-1280x720-shot-00100.jpg](falls-388-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-360x640-shot-00100.jpg](falls-388-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-390x844-shot-00100.jpg](falls-388-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-430x932-shot-00100.jpg](falls-388-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-768x1024-shot-00100.jpg](falls-388-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.

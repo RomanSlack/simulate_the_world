@@ -590,6 +590,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float aer = ww.x * (1.0 - 0.71 * chute);
     float4 source = river_plumes[s.segment];
     float plume = 0.;
+    float roller = 0.;
     if (source.x + source.w > 0.)
     {
         float run = max(0., s.chain_s - river_segments[s.segment].d.x);
@@ -602,6 +603,9 @@ float4 fs_rivers(VsOut i) : SV_Target0
         // Resolve gaps between packets. The submerged plume is broader
         // than the bright foam and lets the bed show through its margins.
         float frothiness = smoothstep(.04, .53, .10 + .64 * boil + .75 * smallPacket + .22 * froth.y);
+        // Submerged bubbles survive between visible foam packets.
+        // Carry that scattering down the shelf to the next free jet.
+        roller = plume * cascade * smoothstep(.04, .19, s.u_mean * s.d_mean);
         plume *= saturate(.58 + .74 * smallPacket + .38 * boil);
         aer += (1. - aer) * plume * frothiness;
         slope += .26 * plume * (froth.x * fdir + froth.y * fcross);
@@ -617,6 +621,8 @@ float4 fs_rivers(VsOut i) : SV_Target0
     // impact above. Its turbulence travels down the rock face.
     float film = cascade * coreWidth * (1. - headwall) * (1. - hit);
     aer += (1. - aer) * film * saturate(.44 + .68 * smallPacket + .37 * boil);
+    roller *= 1. - headwall;
+    aer += (1. - aer) * roller * saturate(.73 + .38 * boil + .25 * smallPacket);
     // Short-lived near-surface bubbles move in metres, so fast reaches
     // cannot stretch a narrow strand across the entire face of a wave.
     // Outside the local mesh the analytic water can still resolve
@@ -738,7 +744,7 @@ float4 fs_rivers(VsOut i) : SV_Target0
     if (pf.misc.z > 1.5 && pf.misc.z < 2.5) // STW_RIVERS_DEBUG=2: aeration darkens what is below (black = 1)
         return float4(0.0, 0.0, 0.0, aer * s.coverage);
     float bed_t = (1.0 - f) * tr.g * 0.6;
-    float ao = (1.0 - 0.61 * wake.y) * (1.0 - 0.45 * chute);
+    float ao = (1.0 - 0.61 * wake.y) * (1.0 - 0.45 * chute * (1. - roller));
     float3 rad = lerp(water, foam_rad, aer) * ao;
     float bed_w = lerp(bed_t, 0.0, aer) * ao;
     float coarse = s.bed == 1u || s.bed == 2u ? 1.0 : (s.bed == 3u ? 0.46 : 0.0);

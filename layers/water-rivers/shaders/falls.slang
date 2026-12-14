@@ -38,6 +38,14 @@ float brink_share(FallVertex v, float across)
     return lerp(qa, qb, frac(x));
 }
 
+// A thicker tongue crosses the crest higher. Taper the difference
+// linearly over the flight to keep the original landing position.
+float3 crest(FallVertex v, float share, float rib)
+{
+    float depth = min(.24, v.flow.y * v.flow.x / max(.1, v.dir.w));
+    return v.up.xyz * depth * clamp(.6 * (share - 1.) + 1.6 * rib, -1., 1.);
+}
+
 // A parcel keeps its launch velocity until impact. Displace along
 // the landing slope and across it so the toe stays on the same plane.
 // Reconstruct the same parcel at spray birth, including the clock wrap.
@@ -89,9 +97,10 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float2 r = float2(hash3(int2(cell, 2), key) & 65535u,
                           hash3(int2(cell, 3), key) & 65535u) / 32768. - 1.;
         float3 scatter = side * r.x + v.dir.xyz * (.5 + .65 * r.y);
-        float3 travel = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w + offset
+        float3 lift = crest(v, o.share, rib);
+        float3 travel = -lift + v.dir.xyz * v.dir.w - v.up.xyz * v.up.w + offset
             + side * (.14 * across * v.lip.w) + scatter * min(.7 * T, .6 * v.lip.w);
-        float3 center = v.lip.xyz + side * (.91 * across * v.lip.w) + f * travel
+        float3 center = v.lip.xyz + lift + side * (.91 * across * v.lip.w) + f * travel
             + v.up.xyz * (.5 * G * T * T * f * (1. - f));
         float3 velocity = travel / T + v.up.xyz * (G * T * (.5 - f));
         // A fraction of the fragments atomize in flight. Rewind to
@@ -156,7 +165,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
             + v.up.xyz * 0.045;
         // Trace the last metre back from the receiving plane. Rocks
         // divert only those parcels whose trajectory meets their proxy.
-        float3 incoming = (path + offset) / T - v.up.xyz * (.5 * G * T);
+        float3 incoming = (path + offset - crest(v, o.share, rib)) / T - v.up.xyz * (.5 * G * T);
         float3 back = -normalize(incoming);
         float4 rocks[4] = { v.rock0, v.rock1, v.rock2, v.rock3 };
         float first = 0.;
@@ -225,7 +234,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     float fold = (4.0 * f * (1.0 - f)) * min(0.36, 0.15 * v.dir.w) * rib;
     float3 rel = v.lip.xyz + v.dir.xyz * (f * v.dir.w + fold) - v.up.xyz * down
         + side * (v.lip.w * across * (0.91 + 0.14 * f) + 0.34 * fold);
-    o.rel = rel + f * offset;
+    o.rel = rel + f * offset + (1. - f) * crest(v, o.share, rib);
     o.pos = mul(pf.view_proj, float4(o.rel, 1.0));
     o.sheet = float2(f, across);
     return o;
@@ -300,6 +309,9 @@ float4 fs_fall(FallOut i) : SV_Target0
     float breakup = dispersed * smoothstep(0.12, 0.85, f);
     alpha *= smoothstep(-0.02, 0.7, material + 0.16 * impact
         + breakup * (0.54 * burst.x + 0.46 * thread.x - 0.13));
+    // Low discharge exposes gaps between strands as the core thins.
+    float optical = 1. - exp(-core / .007);
+    alpha *= lerp(1., optical, dispersed);
     if (pf.misc.z == 3.0)
         return float4(float3(0.9, 0.08, 0.35) * 1e3 * pf.cam.w * alpha, alpha);
     // Unresolved fine droplets fill some of the gaps between broken
