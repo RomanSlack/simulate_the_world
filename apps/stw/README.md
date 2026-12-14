@@ -673,3 +673,23 @@ Wall instances now store a bank distance in metres and an ECEF gradient in the w
 ### Intermediate impact, valley-view-0031
 
 The last retained waterfall geometry is 0a2b52ff. Trial eee8d509 pulled projecting edges toward the bank, increasing the largest dark wedge at the upper impact from 272 to 687 pixels. The branch restores the prior geometry. See [the diagnostic views and measurement](../../docs/research/water-motion-0013.md#intermediate-impact-680-to-685). The contact artifact remains open.
+
+### Orbit launcher checks, 2026-12-14
+
+The local WebKit view uses an in-memory document and two separate JPEG
+resources under `orbit://earth/`. Only the standalone check and icon export
+embed the JPEGs. Keep the image files under the data root. The launcher
+requires no server.
+
+| Launcher check | Before | After |
+|---|---:|---:|
+| Initial HTML bytes, excluding separate image requests | 4,193,520 | 277,414 |
+| HTML preparation, median of 15 alternating local calls per version | 45.0 ms | 23.8 ms |
+| Animation callbacks requested in 2 seconds after selection settled | 120 | 0 |
+| Opening shader pixel bounds at 1920 × 1080 | 2,073,600 | 633,616 |
+
+The HTML measurement times Python markup and encoding only. The callback
+and pixel counts use software WebGL with reduced motion. Validation included
+the installed shortcut, a 1080p Millcreek first frame and a clean stop. These
+measurements do not establish a change in player startup time or FPS.
+See the [launcher gallery](../../gallery/2026-12-14/orbit-polish/index.md).

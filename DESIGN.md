@@ -34,3 +34,22 @@ Closing the launcher during a live run minimizes it so the recording continues.
 The app icon uses the same shader with a transparent background, centered
 at 38° N, 99° W. Keep the limb inside the icon bounds. See the
 [launcher notes](apps/stw/README.md#orbit-desktop-launcher) for setup.
+
+## Menus and launch progress
+
+Use the same glass listbox for saved views, weather, display, capture and live
+time choices. Arrow keys move the highlight. Home and End jump to the ends.
+Enter or Space commits. Escape dismisses the list before the enclosing dialog.
+Labels and check marks distinguish the current choice from the highlighted one.
+The time slider follows the light from sunrise through dusk.
+
+When the player starts, frame the chosen hemisphere in a ten-stage orbit. The
+arc follows the most recent startup event, with the final segment reserved for
+the first presented frame. Some scenes skip stages. Never estimate a percentage
+from elapsed time. The clock and a pulsing marker keep a slow stage legible.
+Reduced motion keeps the arc and removes the pulse and easing.
+
+Keep the globe still under a fixed selection. Schedule draws only for movement,
+input, layout or resize. Redraw on the frame following a change of loading
+layout as well. WebKitGTK can otherwise show the previous globe size under
+the new progress arc.
