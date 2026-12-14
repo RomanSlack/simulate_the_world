@@ -1472,6 +1472,9 @@ impl Engine {
         let timed_deck = self.storm.as_ref().is_some_and(|s| s.modulate_clouds);
         let adjusting = self.weather.preset != 0 || self.weather.mix.is_some();
         let [forecast, coverage, snow, rain] = self.weather.advance(dt_s);
+        let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
+        let region = if front { stw_clouds::snapshot::front_weight(up) as f32 } else { 1. };
+        let (rain, snow) = (rain * region, snow * region);
         if let (Some(state), Some(col)) = (&self.clouds, &mut column) {
             if timed_deck || adjusting {
                 let base = if timed_deck { event.map_or(1., |(q, _)| 1. - storm_weight * q.solar_fraction) } else { 1. };
@@ -1480,9 +1483,7 @@ impl Engine {
                 // A static density cache cannot follow changing coverage.
                 st.settings.clip.enabled = false;
                 st.params.deck_fraction = deck;
-                let deck = if self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east") {
-                    1. + (deck - 1.) * stw_clouds::snapshot::front_weight(up) as f32
-                } else { deck };
+                let deck = 1. + (deck - 1.) * region;
                 for layer in &mut col.layers {
                     layer.cover *= f64::from(deck);
                     layer.cover_lod0 *= f64::from(deck);
@@ -1650,7 +1651,7 @@ impl Engine {
             roots: [[0.0; 4]; 16],
             woodland: stw_grass::Woodland::default(),
             duff: (cam.pos - cam.pos.as_vec3().floor().as_dvec3()).as_vec3().extend(self.forest_floor as u32 as f32).to_array(),
-            shower: [self.weather.wet_ground(dt_s, rain), rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
+            shower: [self.weather.wet_ground(dt_s, rain) * region, rain / RAIN_MM_H, self.world_t.rem_euclid(4096.) as f32,
                 self.field_soil as u32 as f32],
             runoff: [0.; 4], runoff_e: [0.; 4], runoff_n: [0.; 4], rain: [0.; 4],
             sky_lobe,
@@ -1726,7 +1727,6 @@ impl Engine {
                 weather.rain_mm_h = forecast * weather.rain_mm_h + rain;
                 weather.temp_c += (5. - weather.temp_c) * rain / RAIN_MM_H + (-5. - weather.temp_c) * snow / 0.55;
             }
-            let front = self.cloud_columns.as_ref().is_some_and(|s| s.id == "wasatch-east");
             if front && let Some(col) = &column {
                 let shelf = &col.layers[1];
                 let exposure = below_shelf(h, shelf.base_m, shelf.top_m);
