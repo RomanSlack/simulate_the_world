@@ -669,3 +669,24 @@
 - [orbit-190-shot-01501.jpg](orbit-190-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
 - [orbit-190-shot-01800.jpg](orbit-190-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
 - [orbit-190-shot-01801.jpg](orbit-190-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-193-shot-00900.jpg](orbit-193-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-00901.jpg](orbit-193-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01030.jpg](orbit-193-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01031.jpg](orbit-193-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01100.jpg](orbit-193-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01101.jpg](orbit-193-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01200.jpg](orbit-193-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01201.jpg](orbit-193-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01300.jpg](orbit-193-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01301.jpg](orbit-193-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01500.jpg](orbit-193-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01501.jpg](orbit-193-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01800.jpg](orbit-193-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01801.jpg](orbit-193-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [storm-196.jpg](storm-196.jpg) Live apps/stw still. Sunlight reuse in high ice, 8200 m above the terrain.
+- [storm-197.jpg](storm-197.jpg) Live apps/stw still. Rain front, cruising above the main shelf.
+- [storm-198.jpg](storm-198.jpg) Live apps/stw still. Broken winter cloud, same direction above its main shelf.
+- [storm-199.jpg](storm-199.jpg) Live apps/stw still. Winter overcast over the valley.
+- [storm-200.jpg](storm-200.jpg) Live apps/stw still. Evening over the rain shelf.
+- [storm-201.jpg](storm-201.jpg) Live apps/stw still. Evening under the rain shelf.
+- [storm-202.jpg](storm-202.jpg) Live apps/stw still. Calm dry control. First wind wiring check, motion clock pending.
