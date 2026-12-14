@@ -84,7 +84,7 @@ CloudSample cloud_density(float3 o, float fp)
     float r_ice = cl_pf(22u);
     float sigma = 0.0;
     float3 wind_below = 0.0;
-    float ice_acc = 0.0;
+    ClLayer layers[3];
     for (uint l = 0u; l < 3u; l++)
     {
         float v[10];
@@ -95,7 +95,13 @@ CloudSample cloud_density(float3 o, float fp)
                 acc += wts[k] * cl_node(i0 + (k >> 1u), j0 + (k & 1u), l * CL_LAYER_FIELDS + fi);
             v[fi] = acc;
         }
-        ClLayer L = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, land, wind_below);
+        layers[l] = cl_layer_from_fields(v, r_liq, r_ice, e, nn, dt, l, land, wind_below);
+    }
+    cl_deck_shear(layers[0], layers[1]);
+    float ice_acc = 0.0;
+    for (uint l = 0u; l < 3u; l++)
+    {
+        ClLayer L = layers[l];
         float icl;
         float val = cl_layer_sigma(L, l, h, o, dcov_geom, fp, icl);
         sigma += val;

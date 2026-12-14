@@ -49,3 +49,37 @@ fn ice_structure_follows_vertical_shear() {
     println!("mean optical depth, east and north differences: calm {calm:?}, east {east:?}, north {north:?}");
     assert!(east.1 < east.2 && north.2 < north.1);
 }
+
+#[test]
+fn stationary_low_deck_changes_shape_only_under_shear() {
+    let noise = common::noise();
+    let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
+    let mut col = CloudColumn::default();
+    col.layers[0] = LayerColumn {
+        cover: 0.92, cover_lod0: 0.92, base_m: 2800.0, top_m: 3800.0,
+        water_path_g_m2: 70.0, ice_fraction: 0.5, ..Default::default()
+    };
+    col.layers[1].base_m = 3800.0;
+    col.layers[1].top_m = 5800.0;
+    let mut changed = 0;
+    for i in 0..64 {
+        let lat = 0.71;
+        let lon = -1.95 + f64::from(i) * 0.0001;
+        let pos = geodetic_to_ecef(lat, lon, 3250.0);
+        let sample = |wind, time| {
+            let mut c = col;
+            c.layers[1].wind_u = wind;
+            density_at(pos, lat, lon, 3250.0, &c, time, 20.0, &p, noise)
+        };
+        let start = sample(0., 0.);
+        assert_eq!(start, sample(0., 120.));
+        assert_eq!(start, sample(8., 0.));
+        let moved = sample(8., 120.);
+        assert_eq!(moved, sample(-8., -120.));
+        if (moved.sigma_t_per_m - start.sigma_t_per_m).abs() > 1e-5 {
+            changed += 1;
+        }
+    }
+    println!("Stationary deck under shear, {changed}/64 samples changed");
+    assert!(changed > 16);
+}

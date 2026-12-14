@@ -117,7 +117,7 @@ impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
             deck_fraction: 1.,
-            version: 3, // Mixed-phase cloud crowns at fine footprints.
+            version: 4, // Mixed-phase bases and crowns with differential advection.
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],
             r_eff_ice_um: 30.0,
@@ -254,6 +254,19 @@ pub fn cloud_density(
     density_at(pos, lat, lon, h, &col, dt_s, footprint_m, p, noise)
 }
 
+// Match cl_deck_shear. The low and middle samples describe wind at
+// layer centres. Limit the inferred difference for overlapping layers.
+fn deck_shear(col: &CloudColumn, l: usize, e: DVec3, n: DVec3) -> DVec3 {
+    let [low, mid, _] = &col.layers;
+    let dz = 0.5 * ((mid.base_m - low.base_m) + (mid.top_m - low.top_m));
+    if low.top_m <= low.base_m || mid.top_m <= mid.base_m || dz <= 0.0 {
+        return DVec3::ZERO;
+    }
+    let c = &col.layers[l];
+    let dv = e * (mid.wind_u - low.wind_u) + n * (mid.wind_v - low.wind_v);
+    dv * ((c.top_m - c.base_m) / dz.max(1.0)).min(1.0)
+}
+
 /// Density given the geodetic position and column (shared by `cloud_density` and callers that
 /// evaluate many heights of one column).
 #[allow(clippy::too_many_arguments)]
@@ -305,17 +318,13 @@ pub fn density_at(
             }
         }
         if cold > 0.0 {
-            let shear = if l == 0 {
-                DVec3::ZERO
-            } else {
-                let lower = &col.layers[l - 1];
-                e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v)
-            };
-            let adv = d + shear * (90.0 * (hn - 0.5));
+            let shear = deck_shear(col, l, e, n);
+            let adv = d + shear * if l == 0 { 0.0 } else { 90.0 * (hn - 0.5) };
+            let slip = shear * (0.25 * dt_s);
             let ex = noise.coverage_excess(l, (dir * R_COV - adv).to_array(), c.cover, c.noise_offset);
-            let b = noise.erosion(l, (pos - adv).to_array(), footprint_m) - 1.0;
+            let b = noise.erosion(l, (pos - adv + slip).to_array(), footprint_m) - 1.0;
             let mask = smoothstep(-0.12, 0.12, ex + 0.6 * b);
-            let (billow, coarse) = noise.billow_split(l, (pos - adv).to_array(), footprint_m);
+            let (billow, coarse) = noise.billow_split(l, (pos - adv - slip).to_array(), footprint_m);
             let relief = (coarse + 0.55 * (billow - coarse)) / (c.top_m - c.base_m).max(1200.);
             let depth = smoothstep(0.08, 1.18, ex);
             let cap = (0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief).clamp(0.38, 1.);
