@@ -209,9 +209,15 @@ impl HorizonFeed {
                 p.1 = frame;
             }
         }
-        // One missing page, the clipmap coarsest first, then the targets nearest first:
-        // upload its data, then generate it.
-        let next = wanted[..clip].iter().rev().chain(wanted[clip..].iter()).find(|id| !self.pages.contains_key(id)).copied();
+        // Fill the camera column from coarse to fine before the outer
+        // ring. A stationary observer should not wait for the whole
+        // valley to load before a nearby ridge blocks the sun.
+        let pages = wanted[..clip].iter().rev();
+        let centers = pages.clone().filter(|id| {
+            id.pi == (key.i >> (38 - id.level)) as u32 && id.pj == (key.j >> (38 - id.level)) as u32
+        });
+        let next = centers.chain(pages).chain(&wanted[clip..])
+            .find(|id| !self.pages.contains_key(id)).copied();
         if let Some(g) = self.in_gen.as_mut() {
             // continue the page in progress (its data stays resident: the pool is only
             // cleared by this branch's start, and a near-plan clear below restarts it)

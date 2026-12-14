@@ -1350,3 +1350,31 @@
 - [falls-462-390x844-shot-00100.jpg](falls-462-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
 - [falls-462-430x932-shot-00100.jpg](falls-462-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
 - [falls-462-768x1024-shot-00100.jpg](falls-462-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-470-shot-00100.jpg](falls-470-shot-00100.jpg) Live apps/stw daylight, waterfall study. Prioritize ridge shadow under the camera. 72 frames, evening high flow.
+- [falls-470-shot-00400.jpg](falls-470-shot-00400.jpg) Live apps/stw daylight, waterfall study. Prioritize ridge shadow under the camera. 72 frames, evening high flow.
+- [falls-471-shot-00100.jpg](falls-471-shot-00100.jpg) Live apps/stw daylight, waterfall study. Same camera-first shadow order at 260 warm frames. Evening high flow.
+- [falls-471-shot-00400.jpg](falls-471-shot-00400.jpg) Live apps/stw daylight, waterfall study. Same camera-first shadow order at 260 warm frames. Evening high flow.
+- [falls-475-shot-00000.jpg](falls-475-shot-00000.jpg) Live apps/stw daylight, waterfall study. Broad cliff-distance control after scheduling nearby ridge shadows first.
+- [falls-475-shot-00200.jpg](falls-475-shot-00200.jpg) Live apps/stw daylight, waterfall study. Broad cliff-distance control after scheduling nearby ridge shadows first.
+- [falls-474-1280x720-shot-00100.jpg](falls-474-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-360x640-shot-00100.jpg](falls-474-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-390x844-shot-00100.jpg](falls-474-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-1024x768-shot-00100.jpg](falls-474-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-430x932-shot-00100.jpg](falls-474-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-768x1024-shot-00100.jpg](falls-474-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-477-shot-00100.jpg](falls-477-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light, original order, 72 frames. Three times June discharge.
+- [falls-477-shot-00400.jpg](falls-477-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light, original order, 72 frames. Three times June discharge.
+- [falls-478-shot-00100.jpg](falls-478-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 72 frames. Three times June discharge.
+- [falls-478-shot-00400.jpg](falls-478-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 72 frames. Three times June discharge.
+- [falls-479-shot-00100.jpg](falls-479-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 260 frames. Three times June discharge.
+- [falls-479-shot-00400.jpg](falls-479-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 260 frames. Three times June discharge.
+- [falls-476-shot-00000.jpg](falls-476-shot-00000.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00100.jpg](falls-476-shot-00100.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00200.jpg](falls-476-shot-00200.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00300.jpg](falls-476-shot-00300.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00400.jpg](falls-476-shot-00400.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00500.jpg](falls-476-shot-00500.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-484-shot-00100.jpg](falls-484-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test early visible-ground priority in mixed morning light. Triple flow.
+- [falls-484-shot-00400.jpg](falls-484-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test early visible-ground priority in mixed morning light. Triple flow.
+- [falls-485-shot-00100.jpg](falls-485-shot-00100.jpg) Live apps/stw daylight, waterfall study. Early visible-ground priority in the evening gorge. Triple flow.
+- [falls-485-shot-00400.jpg](falls-485-shot-00400.jpg) Live apps/stw daylight, waterfall study. Early visible-ground priority in the evening gorge. Triple flow.

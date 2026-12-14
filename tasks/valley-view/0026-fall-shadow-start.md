@@ -2,7 +2,7 @@
 id: valley-view-0026
 layer: valley-view
 title: Bring surrounding ridge shadows to the camera early in the waterfall gorge
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

@@ -616,3 +616,6 @@ Grass, shrubs and trees filter the airborne gust over 0.12, 0.38 and 1.15 second
 
 ### 2026-12-13 | Steep banks
 With STW_GROUND_GRAIN=1 and --rock, generic steep faces retain actual grass blades while reducing aggregate cover in the gaps. Earth-fixed fracture relief and rock chroma use existing material inputs. See water-motion-0013 for comparisons and timing limits.
+
+### 2026-12-13 | Nearby ridge shadow scheduling
+The horizon feed fills the camera column from coarse to fine before the surrounding ring, with the same upload and generation caps. The early mixed-light close view moved from 0.3314 to 0.0071 mean absolute sun visibility error. The wider view was unchanged at 0.3437. See water-motion-0013 for warmup, exposure lag and timing limitations.
