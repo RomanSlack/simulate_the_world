@@ -371,8 +371,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float stop_t = cl_stop(cos_s);
     float len = tb - ta;
     float pa = cf.cam.z;
-    // Steps about one footprint long, at least 4 and at most nmax.
-    uint n = uint(clamp(ceil(len / max(max(ta, 1.0) * pa, 1.0)), 4.0, nmax));
+    // Keep the primary sample grid continuous through orbital descent.
+    // Only the last interval grows from zero as another step comes in.
+    float steps = clamp(len / max(max(ta, 1.0) * pa, 1.0), 4.0, nmax);
+    uint n = uint(ceil(steps));
     float base = max(ta, 50.0);
     float k = log(1.0 + len / base);
     float ek = len / base;
@@ -420,8 +422,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float ts = 0.0;
         if (state == 0u)
         {
-            float t0 = tmap(float(i) / float(n), ta, len, k, ek);
-            t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
+            float t0 = tmap(float(i) / steps, ta, len, k, ek);
+            t1 = tmap(min(1.0, float(i + 1u) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
                 t = lerp(t0, t1, j);
