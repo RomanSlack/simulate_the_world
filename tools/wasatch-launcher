@@ -24,17 +24,18 @@ DATA = Path(os.getenv("STW_DATA", "/data/stw"))
 BIN = Path(os.getenv("STW_BIN", ROOT / "target/release/stw"))
 STATE = Path(GLib.get_user_state_dir()) / "stw"
 VIDEOS = Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS) or Path.home() / "Videos") / "Simulate the World"
-STAGES = {
-    "stw: present modes": "Configuring graphics",
-    "stw: terrain pages": "Loading terrain",
-    "stw: land albedo": "Preparing the landscape",
-    "stw: snow field": "Loading snow and water",
-    "stw: lakes from": "Building the storm",
-    "stw: clouds ": "Preparing shaders",
-    "stw: frame graph order": "Setting up the scene",
-    "stw: stand at": "Warming up the first view",
-    "stw: keys:": "Opening the game window",
-}
+# Milestones, not time estimates. Some terrain and weather packs skip steps.
+STAGES = (
+    ("stw: present modes", "Connecting to graphics"),
+    ("stw: terrain pages", "Reading terrain"),
+    ("stw: land albedo", "Building the landscape"),
+    ("stw: snow field", "Settling snow"),
+    ("stw: lakes from", "Filling lakes"),
+    ("stw: clouds ", "Preparing the atmosphere"),
+    ("stw: frame graph order", "Setting up the scene"),
+    ("stw: stand at", "Positioning the camera"),
+    ("stw: keys:", "Drawing the first frame"),
+)
 
 
 def markup(icon=False):
@@ -228,6 +229,7 @@ class Launcher(Gtk.ApplicationWindow):
         stop = ("Force quit" if force else "Stopping" if self.stopping else
                 "Stop world" if self.live else "Cancel" if self.proc else "")
         self.notify(status=status, note=note, stop=stop, live=self.live and not self.stopping,
+                    step=self.step if stop == "Cancel" else None, total=len(STAGES),
                     canRecord=self.can_record, recording=self.recording)
 
     def send(self, command):
@@ -239,6 +241,7 @@ class Launcher(Gtk.ApplicationWindow):
                 self.error = "The engine connection closed. Check the session log."
 
     def start(self, options):
+        self.step = 0
         self.error = ""
         self.can_record = bool(shutil.which("ffmpeg"))
         self.auto = options["auto"]
@@ -272,7 +275,7 @@ class Launcher(Gtk.ApplicationWindow):
             return
         self.started = time.monotonic()
         self.elapsed = -1
-        self.status("Waiting for graphics", "The first load can take 30 seconds or longer.")
+        self.status("Starting the player")
         GLib.timeout_add(180, self.poll)
 
     def terminate(self, sig):
@@ -306,9 +309,11 @@ class Launcher(Gtk.ApplicationWindow):
                     self.send(f"weather {self.weather}")
                 if self.auto:
                     self.send("record")
-            for prefix, stage in STAGES.items():
-                if line.startswith(prefix):
+            for index, (prefix, stage) in enumerate(STAGES, 1):
+                if index > self.step and line.startswith(prefix):
+                    self.step = index
                     self.status(stage)
+                    break
 
     def poll(self):
         result = self.proc.poll()
