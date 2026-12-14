@@ -92,7 +92,27 @@ fn propagate(segments: &[crate::SegmentGpu], sources: &mut [[f32; 4]]) {
     }
 }
 
-pub fn build(rivers: &Rivers) -> (Vec<Fall>, Vec<[f32; 4]>) {
+// Solve the first crossing of a horizontal launch with the sampled
+// rock or receiving water. Stop at the first ledge, even above the toe.
+fn crossing(run: f64, speed: f64, surface_drop: impl Fn(f64) -> f64) -> Option<(f64, f64, f64)> {
+    let gap = |x: f64| surface_drop(x) - 0.5 * G * (x / speed).powi(2);
+    let mut lo = 0.;
+    for step in 1..=16 {
+        let mut hi = run * f64::from(step) / 16.;
+        if gap(hi) <= 1e-6 {
+            for _ in 0..7 {
+                let mid = (lo + hi) * 0.5;
+                if gap(mid) > 0. { lo = mid; } else { hi = mid; }
+            }
+            let time = hi / speed;
+            return Some((hi, 0.5 * G * time * time, time));
+        }
+        lo = hi;
+    }
+    None
+}
+
+pub fn build(rivers: &Rivers, ground: Option<&dyn Fn(f64, f64) -> f64>) -> (Vec<Fall>, Vec<[f32; 4]>) {
     let mut sources = vec![[0.; 4]; rivers.segments.len()];
     let (anchor, east, north) = rivers.plane_frame();
     let vertical = east.cross(north);
@@ -122,7 +142,31 @@ pub fn build(rivers: &Rivers) -> (Vec<Fall>, Vec<[f32; 4]>) {
         } else {
             0.0
         };
-        let (throw, height, time) = flight(run, drop, q, approach);
+        let (mut throw, mut height, mut time) = flight(run, drop, q, approach);
+        if drop >= 4. && let Some(sample) = ground {
+            let terrain = |x: f64| {
+                let (lat, lon, _) = stw_planet_shape::ecef_to_geodetic(lip + down * x);
+                sample(lat.to_degrees(), lon.to_degrees())
+            };
+            let bed = terrain(0.);
+            let start = bed + f64::from(s.b[3]);
+            let pool = f64::from(s.b[1]).max(terrain(run));
+            let relief = start - pool;
+            // Require an actual steep headwall. Coarse channels can also
+            // cross a hillside far above or below the surveyed endpoints.
+            if relief > 3. && relief > 0.65 * run && (bed - f64::from(s.b[0])).abs() < 4. {
+                let cliff = bed - terrain(0.25 * run) > 0.40 * relief;
+                let head = (terrain(-1.) - bed).clamp(0., 3.).max(approach);
+                let speed = ((G * q).cbrt().powi(2) / 0.71_f64.powi(2) + 0.64 * G * head)
+                    .sqrt().min(run * (0.5 * G / relief).sqrt());
+                if let Some(hit) = crossing(run, speed, |x| start - pool.max(terrain(x)))
+                    && (hit.1 > height || (!cliff && hit.1 > 0.5 * height))
+                {
+                    (throw, height, time) = hit;
+                    lip += up * (start - f64::from(s.b[0]));
+                }
+            }
+        }
         if height < 0.25 {
             continue;
         }
@@ -149,6 +193,15 @@ pub fn build(rivers: &Rivers) -> (Vec<Fall>, Vec<[f32; 4]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cliff_lands_on_the_first_ledge_or_pool() {
+        for level in [8., 22.] {
+            let (x, h, t) = crossing(12., 4., |x| (6. * x).min(level)).unwrap();
+            assert!((h - level).abs() < 0.05);
+            assert!((x - 4. * t).abs() < 1e-6);
+        }
+    }
 
     #[test]
     fn entrained_air_decays_downstream_and_resets_between_chains() {

@@ -2,7 +2,7 @@
 id: water-rivers-0017
 layer: water-rivers
 title: Full-height cliff falls on mountain rivers
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

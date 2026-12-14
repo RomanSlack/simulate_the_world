@@ -910,3 +910,98 @@
 - [falls-347-shot-00300.jpg](falls-347-shot-00300.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
 - [falls-347-shot-00400.jpg](falls-347-shot-00400.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
 - [falls-347-shot-00500.jpg](falls-347-shot-00500.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-350-shot-00000.jpg](falls-350-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00100.jpg](falls-350-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00200.jpg](falls-350-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00300.jpg](falls-350-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00400.jpg](falls-350-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00500.jpg](falls-350-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00600.jpg](falls-350-shot-00600.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00700.jpg](falls-350-shot-00700.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00800.jpg](falls-350-shot-00800.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00900.jpg](falls-350-shot-00900.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-01000.jpg](falls-350-shot-01000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-01100.jpg](falls-350-shot-01100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-352-shot-00000.jpg](falls-352-shot-00000.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-352-shot-00100.jpg](falls-352-shot-00100.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-352-shot-00400.jpg](falls-352-shot-00400.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-352-shot-00600.jpg](falls-352-shot-00600.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-353-shot-00000.jpg](falls-353-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00100.jpg](falls-353-shot-00100.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00200.jpg](falls-353-shot-00200.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00300.jpg](falls-353-shot-00300.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00400.jpg](falls-353-shot-00400.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00500.jpg](falls-353-shot-00500.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00600.jpg](falls-353-shot-00600.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00700.jpg](falls-353-shot-00700.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00800.jpg](falls-353-shot-00800.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00900.jpg](falls-353-shot-00900.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-354-shot-00000.jpg](falls-354-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00100.jpg](falls-354-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00200.jpg](falls-354-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00300.jpg](falls-354-shot-00300.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00400.jpg](falls-354-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00500.jpg](falls-354-shot-00500.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-355-shot-00000.jpg](falls-355-shot-00000.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00100.jpg](falls-355-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00200.jpg](falls-355-shot-00200.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00300.jpg](falls-355-shot-00300.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00400.jpg](falls-355-shot-00400.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00500.jpg](falls-355-shot-00500.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-356-shot-00000.jpg](falls-356-shot-00000.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00100.jpg](falls-356-shot-00100.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00200.jpg](falls-356-shot-00200.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00300.jpg](falls-356-shot-00300.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00400.jpg](falls-356-shot-00400.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00500.jpg](falls-356-shot-00500.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-358-shot-00000.jpg](falls-358-shot-00000.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00100.jpg](falls-358-shot-00100.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00200.jpg](falls-358-shot-00200.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00300.jpg](falls-358-shot-00300.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00400.jpg](falls-358-shot-00400.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00500.jpg](falls-358-shot-00500.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-359-shot-00000.jpg](falls-359-shot-00000.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00100.jpg](falls-359-shot-00100.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00200.jpg](falls-359-shot-00200.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00300.jpg](falls-359-shot-00300.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile. Invalid camera below terrain.
+- [falls-359-shot-00400.jpg](falls-359-shot-00400.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00500.jpg](falls-359-shot-00500.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00600.jpg](falls-359-shot-00600.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00700.jpg](falls-359-shot-00700.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00800.jpg](falls-359-shot-00800.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-360-shot-00000.jpg](falls-360-shot-00000.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00100.jpg](falls-360-shot-00100.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00200.jpg](falls-360-shot-00200.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00600.jpg](falls-360-shot-00600.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00700.jpg](falls-360-shot-00700.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00800.jpg](falls-360-shot-00800.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-361-shot-00000.jpg](falls-361-shot-00000.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00100.jpg](falls-361-shot-00100.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00200.jpg](falls-361-shot-00200.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00600.jpg](falls-361-shot-00600.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00700.jpg](falls-361-shot-00700.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00800.jpg](falls-361-shot-00800.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-362-shot-00000.jpg](falls-362-shot-00000.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model. Exclude, camera below terrain.
+- [falls-362-shot-00100.jpg](falls-362-shot-00100.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-362-shot-00200.jpg](falls-362-shot-00200.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model. Exclude, camera below terrain.
+- [falls-362-shot-00300.jpg](falls-362-shot-00300.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-362-shot-00400.jpg](falls-362-shot-00400.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-362-shot-00500.jpg](falls-362-shot-00500.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-363-shot-00000.jpg](falls-363-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff. Exclude, camera below terrain.
+- [falls-363-shot-00100.jpg](falls-363-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-363-shot-00200.jpg](falls-363-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff. Exclude, camera below terrain.
+- [falls-363-shot-00300.jpg](falls-363-shot-00300.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-363-shot-00400.jpg](falls-363-shot-00400.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-363-shot-00500.jpg](falls-363-shot-00500.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-364-shot-00100.jpg](falls-364-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-364-shot-00300.jpg](falls-364-shot-00300.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-364-shot-00400.jpg](falls-364-shot-00400.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-364-shot-00500.jpg](falls-364-shot-00500.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-365-shot-00100.jpg](falls-365-shot-00100.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-365-shot-00300.jpg](falls-365-shot-00300.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-365-shot-00400.jpg](falls-365-shot-00400.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-365-shot-00500.jpg](falls-365-shot-00500.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-368-shot-00100.jpg](falls-368-shot-00100.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-368-shot-00300.jpg](falls-368-shot-00300.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-368-shot-00400.jpg](falls-368-shot-00400.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-368-shot-00500.jpg](falls-368-shot-00500.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.

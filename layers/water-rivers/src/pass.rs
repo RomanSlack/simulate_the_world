@@ -347,6 +347,18 @@ impl RiversGpu {
         stones: Option<ResourceId>,
         scene: Option<ResourceId>,
     ) -> Result<Self, String> {
+        Self::new_with_profile(gpu, graph, rivers, stones, scene, None)
+    }
+
+    /// Optional ellipsoidal elevation in metres at latitude and longitude in degrees.
+    pub fn new_with_profile(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        rivers: Rivers,
+        stones: Option<ResourceId>,
+        scene: Option<ResourceId>,
+        ground: Option<&dyn Fn(f64, f64) -> f64>,
+    ) -> Result<Self, String> {
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::FRAGMENT;
         let tex = |binding| wgpu::BindGroupLayoutEntry {
@@ -453,7 +465,7 @@ impl RiversGpu {
             attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
                 4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4],
         })]);
-        let (falls, sources) = crate::falls::build(&rivers);
+        let (falls, sources) = crate::falls::build(&rivers, ground);
         use wgpu::util::DeviceExt;
         let plume = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("water.rivers.entrainment"),

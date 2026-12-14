@@ -245,9 +245,9 @@ pub struct EngineDesc {
 
 /// The river product and its pass (`water.rivers`, timing group `water`); `None` with a
 /// notice when the product is missing (`tools/bake_segments.py`).
-fn open_rivers(gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool, scene: Option<stw_render_core::ResourceId>) -> Option<stw_water_rivers::pass::RiversGpu> {
+fn open_rivers(terrain: &Terrain, gpu: &GpuContext, graph: &mut FrameGraph, data: Result<stw_water_rivers::Rivers, String>, stones: bool, scene: Option<stw_render_core::ResourceId>) -> Option<stw_water_rivers::pass::RiversGpu> {
     let mask = stones.then_some(crate::blocks::STONE);
-    match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_scene(gpu, graph, r, mask, scene)) {
+    match data.and_then(|r| stw_water_rivers::pass::RiversGpu::new_with_profile(gpu, graph, r, mask, scene, Some(&|lat, lon| terrain.height_at(lat, lon, 22).0))) {
         Ok(r) => {
             graph.set_timing_group(stw_water_rivers::pass::PASS_NAME, "water");
             eprintln!("stw: rivers from {} ({} segments)", stw_water_rivers::default_dir().display(), r.rivers.segments.len());
@@ -1085,7 +1085,7 @@ impl Engine {
         // covers channels flooded by the seasonal water level.
         let lakes = d.lakes.and_then(|m| open_lakes(gpu, &mut graph, m));
         let dry = lakes.as_ref().and_then(|l| l.dry_scene());
-        let rivers = river_data.and_then(|r| open_rivers(gpu, &mut graph, r, blocks.is_some(), dry));
+        let rivers = river_data.and_then(|r| open_rivers(&terrain, gpu, &mut graph, r, blocks.is_some(), dry));
         // Reconstruct cloud radiance before water for same-frame sky reflections.
         // Composite the visible sky after atmospheric perspective as before.
         let (clouds, cloud_columns, cloud_composite) = if d.clouds {

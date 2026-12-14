@@ -435,6 +435,12 @@ float4 fs_rivers(VsOut i) : SV_Target0
     float hor2 = max(dot(rel, rel) - up_off * up_off, 0.0);
     float h_px = pf.cam_h.x + up_off + hor2 / (2.0 * pf.up_c.w);
     float tol = 0.3 + 1.0 * foot;
+    // On steep reaches the horizontal survey uncertainty becomes
+    // a vertical error proportional to grade. Follow the rock within
+    // the channel core, while retaining the hard test for boulders.
+    float cascade = smoothstep(.45, 1.1, s.grade);
+    float coreWidth = 1. - smoothstep(.54, .97, abs(s.across_m) / max(.1, s.half_width));
+    tol += cascade * coreWidth * min(1.35, .72 * s.half_width * s.grade);
     bool stone = pf.cam_h.y > 0.5 && stone_material.Load(int3(px, 0)).a > 0.0;
     float2 q = river_plane(rel); // plane position (m), planet-fixed
     float4 wake = 0.0;
@@ -460,7 +466,10 @@ float4 fs_rivers(VsOut i) : SV_Target0
     }
     else
         s.coverage *= 1.0 - smoothstep(tol, 2.0 * tol, -clearance);
-    s.coverage = lerp(s.coverage, originalCoverage * front, geom.w);
+    // Where a smoothed mesh ducks into a steep rock face, retain
+    // the adhering water film. Explicit stone masks still occlude it.
+    float receiver = stone ? 0. : cascade * coreWidth;
+    s.coverage = lerp(s.coverage, originalCoverage * front, geom.w * (1. - receiver * (1. - front)));
     if (stone)
         s.depth_m = lerp(s.depth_m,min(s.d_mean,max(bedDist-dist,0.0)),hit);
     if (s.coverage <= 0.002)
@@ -597,6 +606,15 @@ float4 fs_rivers(VsOut i) : SV_Target0
         aer += (1. - aer) * plume * frothiness;
         slope += .26 * plume * (froth.x * fdir + froth.y * fcross);
     }
+    // Behind a detached jet only a thin film wets the rock. Restore
+    // the turbulent receiving water toward the actual landing.
+    float headwall = smoothstep(1.1, 1.75, s.grade) * smoothstep(6., 12., source.z - s.chain_s);
+    aer *= 1. - .95 * headwall;
+    s.coverage *= 1. - .78 * headwall;
+    // The thin adhering flow reconnects the lower lip to the
+    // impact above. Its turbulence travels down the rock face.
+    float film = cascade * coreWidth * (1. - headwall) * (1. - hit);
+    aer += (1. - aer) * film * saturate(.44 + .68 * smallPacket + .37 * boil);
     // Short-lived near-surface bubbles move in metres, so fast reaches
     // cannot stretch a narrow strand across the entire face of a wave.
     // Outside the local mesh the analytic water can still resolve

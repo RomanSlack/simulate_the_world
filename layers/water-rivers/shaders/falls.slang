@@ -37,6 +37,7 @@ float3 fall_offset(FallVertex v, float3 side, float across, float release, out f
     float3 path = v.dir.xyz * v.dir.w - v.up.xyz * v.up.w;
     float run = min(0.16 * length(path), 0.85 * v.flow.x);
     float spread = min(0.36 * v.lip.w, 0.46 * v.flow.x);
+    spread *= 1. + .9 * smoothstep(7., 20., v.up.w);
     return normalize(path) * (run * (rib + 0.55 * pulse))
         + side * (spread * (across + 0.8 * pulse));
 }
@@ -55,6 +56,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
     o.width = v.lip.w;
     o.spray = 0.0;
     float T = v.flow.x;
+    float tall = smoothstep(7., 20., v.up.w);
     float3 side = cross(v.up.xyz, v.dir.xyz);
     bool mist = cell >= 12u * 16u + 128u + 192u;
     if (!mist && cell >= 12u * 16u + 128u)
@@ -108,7 +110,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float2 r = float2(a & 65535u, a >> 16) / 32768.0 - 1.0;
         float2 j = float2(b & 65535u, b >> 16) / 65536.0;
         float vn = 0.5 * G * T * v.dir.w / length(float2(v.dir.w, v.up.w));
-        float kick = min(2.7, (0.36 + 0.51 * j.x) * vn);
+        float kick = min(2.7 + tall * 2.4, (0.36 + 0.51 * j.x) * vn);
         float3 launch = kick * (v.dir.xyz * (0.22 + 0.54 * j.y) + v.up.xyz + side * r.y);
         // Fan out the impacts along the slope. Breakup at the brink
         // produces clusters of jets, rather than a straight spray line.
@@ -160,9 +162,10 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         float3 view = normalize(-center);
         float3 axis = normalize(cross(view, abs(dot(view, v.up.xyz)) < 0.99 ? v.up.xyz : side));
         float3 vertical = cross(axis, view);
-        float radius = (0.014 + 0.067 * j.x * j.x + 0.043 * age) * min(1.0, v.lip.w);
+        float radius = (0.012 + 0.041 * j.x * j.x + 0.025 * age) * min(1.0, v.lip.w);
         if (mist)
             radius = (.16 + .36 * age + .21 * j.y) * min(1., v.lip.w);
+        radius *= 1. + tall * (mist ? 1.9 : 1.15);
         float2 st = float2(corner) * 2.0 - 1.0;
         o.rel = center + (st.x * axis + st.y * vertical) * radius;
         o.pos = mul(pf.view_proj, float4(o.rel, 1.0));
@@ -173,7 +176,7 @@ FallOut vs_fall(FallVertex v, uint vid : SV_VulkanVertexID)
         {
             float energy = smoothstep(.55, 2.4, vn) * smoothstep(.025, .22, v.flow.y);
             float fade = 1. - smoothstep(28., 65., length(v.lip.xyz));
-            o.spray = -.00001 - .14 * energy * fade * o.spray;
+            o.spray = -.00001 - (.10 + .105 * tall) * energy * fade * o.spray;
             o.flow.y = radius;
         }
         o.flow.w = float(a & 65535u);
@@ -208,6 +211,15 @@ float4 fs_fall(FallOut i) : SV_Target0
     if (i.pos.z <= depth)
         discard;
     float3 up = i.up.xyz;
+    // The opaque visibility sample belongs to the cliff behind us.
+    // Only use that shadow while the water is close to its receiver.
+    float gap = length(i.rel) * (i.pos.z / max(depth, 1e-9) - 1.);
+    float contact = 1. - smoothstep(.08, .65, gap);
+    // A sun behind the brink cannot light the underside of the
+    // trajectory. Smooth the grazing transition over the fan.
+    float3 face = normalize(i.dir.xyz * i.up.w + up * i.dir.w);
+    float exposed = smoothstep(-.16, .23, dot(face, pf.sun.xyz));
+    float vis = pf.sun.w > .5 ? lerp(exposed, saturate(sun_vis.Load(int3(px, 0))), contact) : 1.;
     if (i.spray != 0.0)
     {
         float r2 = dot(i.sheet, i.sheet);
@@ -217,12 +229,11 @@ float4 fs_fall(FallOut i) : SV_Target0
         if (i.spray < 0.)
         {
             // Soft intersection with the receiving rocks in reverse Z.
-            float gap = length(i.rel) * (i.pos.z / max(depth, 1e-9) - 1.);
-            float cloud = saturate(1. - r2 + .42 * fluff);
+            float cloud = saturate(.91 - r2 + .61 * fluff);
+            cloud *= saturate(.86 + .58 * gnoise(i.sheet * 8.2, uint(i.flow.w) + 1u).x);
             weight = -i.flow.z * i.spray * cloud * cloud * smoothstep(0., i.flow.y, gap);
         }
         if (weight < .0001) discard;
-        float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
         float3 light = (sky_irradiance(up) * pf.sky_ratio.rgb) + sun_radiance(i.rel) * (vis * saturate(dot(up, pf.sun.xyz)));
         float3 rad = float3(0.43, 0.48, 0.50) * light / 3.14159265;
         return float4(rad * pf.cam.w * weight, weight);
@@ -243,19 +254,24 @@ float4 fs_fall(FallOut i) : SV_Target0
     float3 thread = gnoise(float2(t * 16.0, y / 0.082), key + 27u, 32767);
     float fine = 1.0 - smoothstep(0.006, 0.018, footprint);
     float3 beads = fine * gnoise(float2(t * 64.0, (y + 0.035 * thread.x) / 0.026), key + 37u, 131071);
-    float material = 0.47 + 1.30 * lip.x + 0.60 * burst.x + 0.75 * thread.x + 0.74 * beads.x;
+    // Longer falls mix across streamlines. Break the initially
+    // coherent lip pattern into groups of packets with age.
+    float mixing = smoothstep(.08, .95, tau);
+    float packet = gnoise(float2(t * 8. + .35 * burst.x, y / .53 + .20 * thread.x), key + 71u, 16383).x;
+    float material = 0.55 + 1.05 * lip.x + 0.60 * burst.x + 0.75 * thread.x + 0.74 * beads.x;
+    material += mixing * (.79 * packet - .89 * lip.x + .36 * burst.x);
     float edge = 1.0 - smoothstep(0.52, 1.0, abs(i.sheet.y) + 0.22 * burst.x);
-    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16, f) * (1.0 - smoothstep(0.87, 1.0, f + 0.035 * lip.x));
+    float alpha = i.flow.z * edge * smoothstep(0.0, 0.16 - .13 * smoothstep(2.,8.,i.up.w), f) * (1.0 - smoothstep(0.94, 1.0, f + 0.018 * lip.x));
     float breakup = dispersed * smoothstep(0.12, 0.85, f);
     alpha *= smoothstep(-0.02, 0.7, material + 0.16 * impact
         + breakup * (0.54 * burst.x + 0.46 * thread.x - 0.13));
     if (pf.misc.z == 3.0)
         return float4(float3(0.9, 0.08, 0.35) * 1e3 * pf.cam.w * alpha, alpha);
+    alpha *= 1. - .18 * mixing;
     float3 base = (up * vx + i.dir.xyz * vz) / speed;
     float3 along = (i.dir.xyz * vx - up * vz) / speed;
     float3 m = normalize(base - side * (0.46 * thread.z + 0.33 * beads.z + 0.18 * lip.z)
         - along * (0.27 * burst.y + 0.35 * beads.y));
-    float vis = pf.sun.w > 0.5 ? saturate(sun_vis.Load(int3(px, 0))) : 1.0;
     float3 sun = sun_radiance(i.rel) * vis;
     float3 sky = (sky_irradiance(up) * pf.sky_ratio.rgb);
     float aer = saturate(0.24 + 0.61 * dispersed + 0.36 * impact + 0.24 * material);
