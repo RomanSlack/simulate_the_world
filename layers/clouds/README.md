@@ -556,3 +556,17 @@ Original east base spread was 199 m. Initial geometry alone changed little at ra
 ### 2026-12-13, regional east front
 
 The local sounding previously extended to a longitude discontinuity at the date line. [ADR 0070](../../docs/decisions/0070-regional-front.md) uses one distance weight per 0.25 degree node. Full local cover occupies 35 nodes. Another 387 taper to the background, leaving 1,037,818 nodes unchanged. These counts refer to the grid, not area. In the transition, blend mean water and ice mass before dividing by cover. The visible and shadow passes use the same function and weight in slice 7.w. CPU particle sunlight samples the same mask without local folds. The nominal radii of 80 and 280 km apply at nodes. Between them the hardware interpolates. The standalone wasatch-east sounding is clear outside its region. Use overlay_east_front on a calibrated background for global coverage.
+
+### 2026-12-13, clouds-0031, orbital descent and ice sheets
+
+The thick profile used two pixel footprints as its first cloud surface step. At orbital distances this could span several layers. The march now refines only when finer than its primary interval, stops refinement at that boundary and fades the additional sun samples by their stride. A fractional last step keeps earlier samples in place as the count changes. In a scalar 12 km shell test at 48 degree vertical FOV and 720p, changing the desired count from 7.99999 to 8.00001 shifted existing jitter-free midpoints by up to 1259.55 m before and 0.0284 m after, relative to shell entry. This tests sampling geometry only.
+
+Above the middle deck the 1 km detail octave no longer controls the large-scale shear. The ice sheet's former fixed 500 m denominator over-weighted deep cores and lost water at thin edges. Normalize by the support minus one ramp width and sample three filtered erosion bands on a common plane displaced by shear. The isolated 2 km layer in `tests/shear.rs` produced these mean vertical optical depths over a 144 by 144 grid.
+
+| Footprint and model | Calm | East shear | North shear |
+|---|---:|---:|---:|
+| 60 m, fixed path | 0.239 | 0.255 | 0.238 |
+| 60 m, integrated path | 0.537 | 0.556 | 0.533 |
+| 600 m, either | 0.528 | 0.533 | 0.521 |
+
+See the [storm and descent study](../../docs/research/wasatch-storm-descent.md). The L40S parity test passed 30,000 points per case. Still frames cannot establish absence of transient aliasing. Check oblique views through the ice and count transitions during descent. Reference desktop timing is pending.
