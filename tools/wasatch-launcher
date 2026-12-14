@@ -14,7 +14,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, GLib, Gtk, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = Path(os.getenv("STW_ROOT", TOOLS.parent))
@@ -38,12 +38,14 @@ STAGES = (
 )
 
 
-def markup(icon=False):
-    data = DATA / "derived/launcher-preview"
+MAP = DATA / "derived/launcher-preview"
+
+
+def markup(icon=False, *, inline=False):
     html = (TOOLS / "wasatch.html").read_text().replace("@CSS@", (TOOLS / "wasatch.css").read_text())
     countries = []
     if not icon:
-        for feature in json.loads((data / "countries.geojson").read_text())["features"]:
+        for feature in json.loads((MAP / "countries.geojson").read_text())["features"]:
             geometry = feature["geometry"]
             polygons = geometry["coordinates"]
             if geometry["type"] == "Polygon":
@@ -51,8 +53,10 @@ def markup(icon=False):
             countries.append([feature["properties"]["NAME_EN"], polygons])
     html = html.replace("@PLACES@", json.dumps(countries, separators=(",", ":")).replace("<", "\\u003c"))
     for key in ("may", "clouds"):
-        jpg = (data / (key + ".jpg")).read_bytes()
-        html = html.replace("@" + key + "@", base64.b64encode(jpg).decode())
+        src = key + ".jpg"
+        if inline:
+            src = "data:image/jpeg;base64," + base64.b64encode((MAP / src).read_bytes()).decode()
+        html = html.replace("@" + key + "@", src)
     return html.replace("@ICON@", json.dumps(icon))
 
 
@@ -112,7 +116,9 @@ class Launcher(Gtk.ApplicationWindow):
         self.connect("delete-event", self.close_requested)
         self.connect("window-state-event", self.window_state)
         self.connect("key-press-event", self.key)
-        self.web = WebKit2.WebView()
+        context = WebKit2.WebContext.new_ephemeral()
+        context.register_uri_scheme("orbit", self.resource)
+        self.web = WebKit2.WebView.new_with_context(context)
         self.web.set_background_color(Gdk.RGBA(0, 0, 0, 0))
         settings = self.web.get_settings()
         settings.set_enable_webgl(True)
@@ -127,7 +133,10 @@ class Launcher(Gtk.ApplicationWindow):
         self.add(self.web)
         self.show_all()
         try:
-            self.web.load_html(markup(), None)
+            self.html = markup().encode()
+            for file in ("may.jpg", "clouds.jpg"):
+                (MAP / file).stat()
+            self.web.load_uri("orbit://earth/")
         except (OSError, ValueError) as error:
             dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.ERROR,
                                        buttons=Gtk.ButtonsType.CLOSE, text="Cannot load Earth")
@@ -136,10 +145,22 @@ class Launcher(Gtk.ApplicationWindow):
             dialog.destroy()
             self.destroy()
 
+    def resource(self, request):
+        # Serve only the document and the two measured textures, without base64 copies.
+        path = request.get_path()
+        if path == "/":
+            content, mime = self.html, "text/html"
+        elif path in ("/may.jpg", "/clouds.jpg"):
+            content, mime = (MAP / path[1:]).read_bytes(), "image/jpeg"
+        else:
+            request.finish_error(GLib.Error("Unknown map resource"))
+            return
+        request.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(content)), len(content), mime)
+
     def policy(self, web, decision, kind):
         # Keep the native command bridge confined to the in-memory document.
         if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
-            if decision.get_navigation_action().get_request().get_uri() != "about:blank":
+            if decision.get_navigation_action().get_request().get_uri() != "orbit://earth/":
                 decision.ignore()
                 return True
         return False

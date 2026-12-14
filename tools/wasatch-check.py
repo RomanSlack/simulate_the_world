@@ -11,7 +11,7 @@ def page_source(icon):
     # System Python has GTK bindings. Keep Playwright out of the installed app.
     script = """import runpy, sys
 app = runpy.run_path(sys.argv[1], run_name="orbit")
-print(app["markup"](sys.argv[2] == "icon"))"""
+print(app["markup"](sys.argv[2] == "icon", inline=True))"""
     launcher = Path(__file__).with_name("wasatch-launcher")
     return subprocess.check_output(["/usr/bin/python3", "-c", script, launcher,
                                     "icon" if icon else "app"], text=True)
@@ -65,6 +65,37 @@ def check(page):
     assert page.evaluate("!command.scene && command.point[0]===aimLat && command.point[1]===aimLon")
     assert page.evaluate("errors.length>1 && Math.max(...errors)===0")
     print("Marker stayed centered over", page.evaluate("errors.length"), "frames")
+    page.click("#options")
+    for name in ("size", "lens", "depth", "fps"):
+        button = page.locator("#" + name)
+        original = button.inner_text()
+        button.click()
+        page.keyboard.press("End")
+        page.keyboard.press("Escape")
+        assert button.inner_text() == original and not page.is_visible("#menu")
+        assert page.is_visible("#settings")
+    page.click("#done")
+    page.evaluate("notify({step:3,total:9,status:'Reading terrain',stop:'Cancel'})")
+    settle(page, "Math.abs(cy-innerHeight*.36)<.01")
+    assert page.get_attribute("#orbit", "aria-valuenow") == "3"
+    page.keyboard.press("Escape")
+    page.click("#stop")
+    assert page.evaluate("command.action==='stop'")
+    page.evaluate("$('session').close()")
+    settle(page, "cy===innerHeight/2")
+    page.evaluate("notify({step:6,total:9,status:'Preparing the atmosphere',stop:'Cancel'})")
+    page.evaluate("notify({live:true,total:9,status:'World running',stop:'Stop world',canRecord:true})")
+    page.wait_for_selector("#live")
+    page.click("#moment")
+    page.keyboard.press("End")
+    page.keyboard.press("Enter")
+    assert page.evaluate("command.action==='time 6'")
+    page.click("#weather")
+    page.click("#option-1")
+    assert page.evaluate("command.action==='weather 1'")
+    page.evaluate("notify({live:true,status:'Recording',recording:true,canRecord:true,stop:'Stop world'})")
+    assert page.inner_text('[data-action="record"]') == "Stop clip"
+    page.evaluate("$('session').close()")
     page.click("#approach")
     page.click("#back")
     page.wait_for_selector("aside", state="hidden")
