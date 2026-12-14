@@ -2,7 +2,7 @@
 id: valley-view-0030
 layer: valley-view
 title: Break the straight exposed edges on large waterfall ledges
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

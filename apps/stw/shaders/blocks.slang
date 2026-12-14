@@ -1,5 +1,5 @@
 // Study mesh. Load terrain depth, then write the same forward color and normal.
-struct BlockFrame { float4x4 vp; float4 offset; float4 sun; float4 sky; float4 up; float4 draw; float4 anchor; };
+struct BlockFrame { float4x4 vp; float4 offset; float4 sun; float4 sky; float4 up; float4 draw; float4 anchor; uint4 detail; float4 origin; };
 struct Block { float4 p; float4 x; float4 y; float4 z; float4 rho; float4 water; };
 [[vk::binding(30, 0)]] ConstantBuffer<BlockFrame> bf;
 [[vk::binding(31, 0)]] StructuredBuffer<Block> blocks;
@@ -10,20 +10,8 @@ struct BlockOut {
     nointerpolation float4 rho : RHO;
 };
 
-[shader("vertex")]
-BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
+float3 rock_vertex(Block b, uint vid)
 {
-    Block b = blocks[iid];
-    // Skip zero-area blocks and geometry outside the study view.
-    float3 center = b.p.xyz + bf.offset.xyz;
-    float4 clip = mul(bf.vp, float4(center, 1.0));
-    float extent = length(b.y.xyz);
-    if (extent == 0.0 || clip.w < -3.0 * extent)
-    {
-        BlockOut empty = (BlockOut)0;
-        empty.pos = float4(0.0, 0.0, -1.0, 1.0);
-        return empty;
-    }
     uint ring = vid / 8u;
     uint k = vid % 8u;
     float cut = 0.06 + 0.80 * frac(b.p.w + float(k) * b.x.w);
@@ -33,7 +21,14 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     for (uint j = 0; j < k / 2u; j++) q = float2(-q.y, q.x);
     bool wall = b.rho.w < 0.;
     float2 tilt = float2(b.y.w, b.z.w) - 0.5;
-    if (wall) tilt *= .52;
+    if (wall)
+    {
+        tilt *= .52;
+        // Spall the shoulder back unevenly so a cut across the rim also
+        // breaks the shadow line. Keep the buried ring close to its root.
+        float bite = frac(b.x.w * 7.83 + float(k) * (b.y.w + .32));
+        q *= ring == 0u ? .83 : .69 + .34 * bite;
+    }
     // Pinch one end and shear the fracture planes along the dip. The lower
     // ring is sunk into the slope so the mesh has a root below the surface.
     q.x *= 1.0 + 0.82 * tilt.x * q.y;
@@ -54,12 +49,41 @@ BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     }
     h += 0.86 * dot(q, tilt);
     q += h * 0.54 * tilt.yx;
-    float3 local = b.x.xyz * q.x + b.y.xyz * q.y + b.z.xyz * h;
+    return b.x.xyz * q.x + b.y.xyz * q.y + b.z.xyz * h;
+}
+
+[shader("vertex")]
+BlockOut vs_block(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
+{
+    bool split = vid >= 32u;
+    Block b = blocks[iid + (split ? 0u : bf.detail.y)];
+    // Skip zero-area blocks and geometry outside the study view.
+    float3 center = b.p.xyz + bf.offset.xyz;
+    float4 clip = mul(bf.vp, float4(center, 1.0));
+    float extent = length(b.y.xyz);
+    if (extent == 0.0 || clip.w < -3.0 * extent)
+    {
+        BlockOut empty = (BlockOut)0;
+        empty.pos = float4(0.0, 0.0, -1.0, 1.0);
+        return empty;
+    }
+    bool wall = b.rho.w < 0.;
+    uint a = split ? (vid - 32u) / 25u : vid;
+    uint z = split ? (vid - 32u) % 25u : vid;
+    float3 local = rock_vertex(b, a);
+    if (a != z)
+    {
+        float3 end = rock_vertex(b, z);
+        float r = frac(b.p.w * 23.7 + float(vid) * .618034);
+        float3 mid = lerp(local, end, .35 + .3 * r);
+        float chip = frac(r * 17.31 + b.x.w);
+        local = mid * (1. + (.085 - .23 * chip) * min(1., length(end - local) / (.42 * extent)));
+    }
     local *= 1.0 - smoothstep(0.4 * extent, extent, bf.offset.w);
     BlockOut o;
     o.pos = mul(bf.vp, float4(center + local, 1.0));
-    o.local = wall ? local + b.water.xyz : local;
-    o.height = wall ? b.water.w : dot(b.water.xyz,local) + b.water.w;
+    o.local = wall ? local + (b.p.xyz + bf.origin.yzw) : local;
+    o.height = dot(b.water.xyz,local) + b.water.w;
     o.rho = b.rho;
     return o;
 }
@@ -120,7 +144,19 @@ BlockPixel fs_block(BlockOut i, bool front : SV_IsFrontFace)
     {
         rho *= wall_fracture(p, int3(bf.anchor.yzw), fp, 1., n);
     }
-    if (i.height < .35)
+    if (wall)
+    {
+        // Lateral spray reaches beyond the continuous wet film. Stretch
+        // the breakup vertically where runoff drains down the wall.
+        float3 lateral = p - up * dot(p, up);
+        float streak = mineral(lateral * 4.7 + p * .48, fp * 5.);
+        float edge = i.height + .43 * stain + .26 * streak + .07 * grain;
+        float damp = 1. - smoothstep(.18 - fp, 2.25 + fp, edge);
+        float film = 1. - smoothstep(-.15 - fp, .72 + fp, edge);
+        rho *= 1. - .34 * damp - .10 * film;
+        roughness = lerp(roughness, .31 + .07 * grain, film);
+    }
+    else if (i.height < .35)
     {
         float level = i.height + .038 * stain + .018 * grain;
         float damp = 1.0 - smoothstep(.04 - fp,.23 + fp,level);

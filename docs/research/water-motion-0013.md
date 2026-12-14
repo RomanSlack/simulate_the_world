@@ -246,3 +246,14 @@ In pose 2 at 1280 by 720, take mean RGB in x 95 to 357, y 205 to 395. For 629, 6
 651 and 652, L40S exclusive 1080p pool, before and after. Total GPU p99 9.2107 to 9.1094 ms, blocks 0.0714 to 0.0705, block shadows 0.0635 to 0.0625, resolve 0.2704 to 0.2712. No busy samples at maximum clock. Quick bench reported clock_never_warm and clock_not_ok with CPU loaded. All three determinism paths repeated. No speed or reference gate claim.
 
 Lake Blanche controls 632 to 654 and 633 to 655 changed by mean absolute RGB 1.00 and 4.06 in the lower 40%. The second shoreline darkened by 2.2 levels. The local exposed bed mask can affect steep lake banks even though the ledge geometry only runs at rivers.
+
+## Exposed ledge detail
+
+For the wet shelf under the second cascade, compare the first pose of 648 at 1280 by 720. Use grayscale in x [760,1160), y [305,565), Gaussian blur 7 by 7 sigma 1.7, Canny 120 and 240, probabilistic Hough at 1 pixel and half a degree, threshold 20, minimum length 20 and maximum gap 5. Keep positive slopes between 0.14 and 0.65. This finds the high contrast straight edge under the specular patch. It is sensitive to highlights, so inspect geometry as well.
+
+In 658, radial chipping of shared edge points preserved the mesh but left the long line intact. In 662, projecting signed distance to the channel across the rock surface made the wet film recede from the dry edge as in the [Adams Canyon photo](https://www.roadtripryan.com/go/resources/content/utah/wasatch/adams-canyon/user-submitted/ryancornia-1536613781959.jpg). In 666, moving the same points along the surface normal produced sharp triangles in grazing light. Reject that variant. The damp fringe uses the surveyed channel footprint. It does not yet track the instantaneous center of a falling jet.
+
+Changing the perimeter before splitting (673) shortened the longest detected line to 29.2 px from 68.7 in 648. With the new perimeter alone (677) the longest was 63.2 px. The 671 right median is 38 compared with 25 in 660. Shared split points keep neighbours closed. At 673 there are still dark wedges in the upper impact zone. A geometric check is needed to separate interpenetrating rocks from the moving sheet.
+
+669 to 670, L40S 1080p pool, before and after, exclusive. Total p99 9.1712 to 9.1255 ms. Blocks 0.0754 to 0.0750, shadow 0.0634 to 0.0677, resolve 0.2992 to 0.2746. Both had zero of 50 busy samples at maximum clock. The small shadow regression is worth watching. These measurements do not certify the target. The pond pose does not cover the worst case of a frame filled by a large close rock.
+All three quick determinism paths repeated. The quick run exited 2 with clock_never_warm and clock_not_ok and a cpu_loaded warning.

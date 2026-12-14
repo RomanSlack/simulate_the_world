@@ -630,3 +630,9 @@ The river study now samples embedded bedrock separately from loose stones. Their
 ### Local cliff continuity, valley-view-0029
 
 The local ground material and outcrops now share wall_fracture. River ribs use a dipping course with slope-dependent projection. The left bank p90 fell from 184 to 159 with fine contrast 13.63 to 13.58. This reduces the pale flecks. Large foreground edges still read as straight slabs. L40S measurements and masks are in docs/research/water-motion-0013.md. Reference timing is open.
+
+### Chipped river outcrops, valley-view-0030
+
+In the river study, stones over 42 cm long semi-axis use 184 triangles instead of 46. The closed mesh has 94 distinct vertex IDs including one per undirected edge. The two indirect draws read disjoint slices of the sorted array. Both eye and sun passes use the same vertices. Size determines the split at load so crossing a camera distance cannot switch a nearby silhouette. No additional per-stone storage.
+
+Wall instances now store a bank distance in metres and an ECEF gradient in the water plane slot. Compute the gradient at load with two 25 cm offsets. The frame carries the fractional ECEF origin in the padding after the second indirect draw. Loose clasts retain their original plane. The film follows a local tangent to the bank. Near a tight bend or an aerial jet the approximation may miss the actual edge.

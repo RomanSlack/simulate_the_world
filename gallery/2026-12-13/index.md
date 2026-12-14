@@ -1747,3 +1747,55 @@
 - falls-653-12-ledge-settled.mp4 (local) Live apps/stw 720p50, camera moving across the rock ledge and high cascade. Hypothetical flood, loading trimmed. Connected bedrock, shared bedding direction and reduced projection on steep walls. Same flood scenario as 637.
 - [falls-654-shot-00000.jpg](falls-654-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche control, testing steep material response away from the falls.
 - [falls-655-shot-00000.jpg](falls-655-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche control, testing steep material response away from the falls.
+- [falls-656-shot-00000.jpg](falls-656-shot-00000.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-656-shot-00100.jpg](falls-656-shot-00100.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-656-shot-00200.jpg](falls-656-shot-00200.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-656-shot-00300.jpg](falls-656-shot-00300.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-658-shot-00000.jpg](falls-658-shot-00000.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-658-shot-00200.jpg](falls-658-shot-00200.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-657-shot-00200.jpg](falls-657-shot-00200.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-657-shot-00400.jpg](falls-657-shot-00400.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-659-shot-00000.jpg](falls-659-shot-00000.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-659-shot-00100.jpg](falls-659-shot-00100.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-660-shot-00000.jpg](falls-660-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-660-shot-00100.jpg](falls-660-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-660-shot-00200.jpg](falls-660-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-660-shot-00300.jpg](falls-660-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-662-shot-00000.jpg](falls-662-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-662-shot-00200.jpg](falls-662-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-661-shot-00200.jpg](falls-661-shot-00200.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-661-shot-00400.jpg](falls-661-shot-00400.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-663-shot-00000.jpg](falls-663-shot-00000.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-663-shot-00100.jpg](falls-663-shot-00100.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-666-shot-00000.jpg](falls-666-shot-00000.jpg) Live apps/stw daylight, waterfall study. Second large rock silhouette test. Split edges displaced along the face normal.
+- [falls-666-shot-00200.jpg](falls-666-shot-00200.jpg) Live apps/stw daylight, waterfall study. Second large rock silhouette test. Split edges displaced along the face normal.
+- [falls-664-shot-00000.jpg](falls-664-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-664-shot-00100.jpg](falls-664-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-664-shot-00200.jpg](falls-664-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-664-shot-00300.jpg](falls-664-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-665-shot-00200.jpg](falls-665-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-665-shot-00400.jpg](falls-665-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-667-shot-00000.jpg](falls-667-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-667-shot-00100.jpg](falls-667-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-673-shot-00000.jpg](falls-673-shot-00000.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-673-shot-00200.jpg](falls-673-shot-00200.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00000.jpg](falls-671-shot-00000.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00100.jpg](falls-671-shot-00100.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00200.jpg](falls-671-shot-00200.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00300.jpg](falls-671-shot-00300.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-672-shot-00200.jpg](falls-672-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-672-shot-00400.jpg](falls-672-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-674-shot-00000.jpg](falls-674-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-674-shot-00100.jpg](falls-674-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-677-shot-00000.jpg](falls-677-shot-00000.jpg) Live apps/stw daylight, waterfall study. Ablation, revised perimeter with original 25 vertices.
+- [falls-677-shot-00200.jpg](falls-677-shot-00200.jpg) Live apps/stw daylight, waterfall study. Ablation, revised perimeter with original 25 vertices.
+- [falls-675-shot-00000.jpg](falls-675-shot-00000.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-675-shot-00100.jpg](falls-675-shot-00100.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-675-shot-00200.jpg](falls-675-shot-00200.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-675-shot-00300.jpg](falls-675-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-668-1024x768-shot-00000.jpg](falls-668-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-1280x720-shot-00000.jpg](falls-668-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-360x640-shot-00000.jpg](falls-668-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-390x844-shot-00000.jpg](falls-668-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-430x932-shot-00000.jpg](falls-668-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-768x1024-shot-00000.jpg](falls-668-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.

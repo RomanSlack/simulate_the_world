@@ -180,10 +180,20 @@ fn instances(terrain: &Terrain, origin: DVec3, center: DVec3, bank: bool, river:
                 }
                 // Height over a sloping water surface at each point on a clast.
                 let root = p - up * sink - n * if wall { radius * thickness * (0.48 - 0.31 * shelf) } else { 0. };
-                let water = if wall {
-                    // Supply the fractional part of the ECEF origin with
-                    // the local centre. The draw uniform carries whole metres.
-                    axis(root + (origin - origin.floor()), (bank_m * 0.09 + 0.07 * u(19)).clamp(-0.1, 0.45))
+                let water = if let (true, Some(r)) = (wall, river) {
+                    // Project the signed bank distance across the whole face.
+                    // Sample once at load, even when the exposed edge crosses
+                    // the channel and the rock centre lies on dry ground.
+                    let east = DVec3::new(-lon.sin(), lon.cos(), 0.);
+                    let north = up.cross(east);
+                    let gradient = if bank_m < 4. + 1.5 * radius {
+                        let slope = |v: DVec3| {
+                            let d = r.distance_to_water_m(p + origin + v * 0.25, 11.);
+                            ((f64::from(d) - bank_m) * 4.).clamp(-1., 1.)
+                        };
+                        (east * slope(east) + north * slope(north)).clamp_length_max(1.)
+                    } else { DVec3::ZERO };
+                    axis(gradient, bank_m + gradient.dot(root - p))
                 } else if let (Some(ch), Some(r)) = (channel, river) {
                     let e = DVec3::new(-lon.sin(), lon.cos(), 0.0);
                     let down = e * ch.dir[0] as f64 + up.cross(e) * ch.dir[1] as f64;
@@ -226,6 +236,19 @@ fn indices() -> Vec<u16> {
     ix
 }
 
+// Encode the two endpoints in the vertex ID. Both neighbours use the
+// same ordered pair, so a chipped edge stays closed in both depth passes.
+fn split_indices(base: &[u16]) -> Vec<u16> {
+    let edge = |a: u16, b: u16| 32 + a.min(b) * 25 + a.max(b);
+    let mut out = Vec::with_capacity(4 * base.len());
+    for t in base.chunks_exact(3) {
+        let (a, b, c) = (t[0], t[1], t[2]);
+        let (ab, bc, ca) = (edge(a, b), edge(b, c), edge(c, a));
+        out.extend([edge(a, a), ab, ca, ab, edge(b, b), bc, ca, bc, edge(c, c), ab, bc, ca]);
+    }
+    out
+}
+
 pub const STONE: stw_render_core::ResourceId = stw_render_core::ResourceId::Shared("app.stone_material");
 const STONE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub const SUN_DEPTH: stw_render_core::ResourceId = stw_render_core::ResourceId::Shared("app.joint_depth");
@@ -242,6 +265,7 @@ pub struct Blocks {
     frame: wgpu::Buffer,
     radius: f64,
     extents: Vec<f32>,
+    split_count: u32,
     obstacles: Vec<(DVec3, f32)>,
 }
 
@@ -275,6 +299,9 @@ impl Blocks {
         let length = |a: [f32; 4]| glam::Vec3::new(a[0], a[1], a[2]).length();
         data.retain(|b| length(b[2]) > 0.0);
         data.sort_by(|a, b| length(b[2]).total_cmp(&length(a[2])));
+        let split_count = if river.is_some() {
+            data.partition_point(|b| length(b[2]) > 0.42) as u32
+        } else { 0 };
         let extents = data.iter().map(|b| length(b[2])).collect();
         // The nominal long semi-axis is also the LOD sorting key.
         // Keep only stones large enough to deflect visible surface flow.
@@ -297,10 +324,12 @@ impl Blocks {
         let rocks = buffer("joint blocks", bytemuck::cast_slice(&data), wgpu::BufferUsages::STORAGE);
         let frame_buffer = || buffer(
             "joint frame",
-            &[0; 160],
+            &[0; 192],
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::INDIRECT,
         );
-        let index = buffer("joint topology", bytemuck::cast_slice(&indices()), wgpu::BufferUsages::INDEX);
+        let mut ix = indices();
+        ix.extend(split_indices(&ix));
+        let index = buffer("joint topology", bytemuck::cast_slice(&ix), wgpu::BufferUsages::INDEX);
         let target = |format| {
             Some(wgpu::ColorTargetState {
                 format,
@@ -375,7 +404,7 @@ impl Blocks {
             .ok()
             .and_then(|s| s.parse::<u8>().ok())
             .unwrap_or(if river.is_some() { 3 } else { 0 }) as f32;
-        Ok(Self { origin, frame, radius, extents, obstacles, light_frame, material, span: if bank { 56.0 } else { 500.0 } })
+        Ok(Self { origin, frame, radius, extents, split_count, obstacles, light_frame, material, span: if bank { 56.0 } else { 500.0 } })
     }
 
     pub fn obstacles(&self) -> &[(DVec3, f32)] {
@@ -397,15 +426,19 @@ impl Blocks {
         // the shader has already reduced the stone to zero area.
         let cutoff = ((self.origin.distance(eye) - self.radius).max(0.0) * px_angle * 0.1) as f32;
         let count = self.extents.partition_point(|&v| v > cutoff) as u32;
-        let mut data = [[0.0; 4]; 10];
+        let mut data = [[0.0; 4]; 12];
         data[..4].copy_from_slice(&vp.to_cols_array_2d());
         data[4] = (self.origin - eye).as_vec3().extend(cutoff).to_array();
         data[5] = look.sun.as_vec3().extend(look.sun_intensity).to_array();
         data[6] = glam::Vec3::from(look.sky).extend(look.ambient).to_array();
         data[7] = self.origin.normalize().as_vec3().extend(self.material).to_array();
         // DrawIndexedIndirectArgs at byte 128. Base vertex and first instance are zero.
-        data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count), 0.0, 0.0];
+        // The close mesh has a fixed size threshold, independent of camera motion.
+        let large = count.min(self.split_count);
+        data[8] = [f32::from_bits(INDEX_COUNT), f32::from_bits(count - large), 0., 0.];
+        data[10] = [f32::from_bits(4 * INDEX_COUNT), f32::from_bits(large), f32::from_bits(INDEX_COUNT), 0.];
         // Leave the first instance at zero in data[9][0].
+        data[11][1..].copy_from_slice(&(self.origin - self.origin.floor()).as_vec3().to_array());
         data[9][1..].copy_from_slice(&self.origin.floor().as_vec3().to_array());
         gpu.queue.write_buffer(&self.frame, 0, bytemuck::cast_slice(&data));
         data[..4].copy_from_slice(&self.projection(eye, look.sun).to_cols_array_2d());
@@ -437,6 +470,7 @@ impl Pass for BlockPass {
         r.set_pipeline(&self.pipeline);
         r.set_bind_group(0, &self.bind, &[]);
         r.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint16);
+        r.draw_indexed_indirect(&self.frame, 160);
         r.draw_indexed_indirect(&self.frame, 128);
     }
 }
@@ -489,17 +523,26 @@ mod tests {
 
     #[test]
     fn closed_block() {
-        let mut edges = BTreeMap::new();
-        let ix = indices();
-        assert_eq!(ix.len(), super::INDEX_COUNT as usize);
-        for tri in ix.chunks_exact(3) {
-            for i in 0..3 {
-                let a = tri[i];
-                let b = tri[(i + 1) % 3];
-                assert!(a < 25 && a != b);
-                assert!(edges.insert((a, b), ()).is_none());
-            }
+        let base = indices();
+        assert_eq!(base.len(), super::INDEX_COUNT as usize);
+        assert!(base.iter().all(|&id| id < 25));
+        let split = super::split_indices(&base);
+        assert_eq!(split.len(), 4 * base.len());
+        for &id in &split {
+            assert!((32..657).contains(&id));
+            assert!((id - 32) / 25 <= (id - 32) % 25);
         }
-        assert!(edges.keys().all(|&(a, b)| edges.contains_key(&(b, a))));
+        for ix in [base, split] {
+            let mut edges = BTreeMap::new();
+            for tri in ix.chunks_exact(3) {
+                for i in 0..3 {
+                    let a = tri[i];
+                    let b = tri[(i + 1) % 3];
+                    assert_ne!(a, b);
+                    assert!(edges.insert((a, b), ()).is_none());
+                }
+            }
+            assert!(edges.keys().all(|&(a, b)| edges.contains_key(&(b, a))));
+        }
     }
 }
