@@ -66,43 +66,57 @@ fn west_sun_reaches_valley_before_east_front() {
 fn mixed_phase_has_relief_and_preserves_mean_optical_depth() {
     let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
     let noise = common::noise();
-    let snap = winter_deck("wasatch-east").unwrap();
-    let mut bases = Vec::new();
-    let mut tops = Vec::new();
-    let mut total = 0.;
-    let mut expected = 0.;
-    for y in 0..24 {
-        for x in 0..24 {
-            let lat = 40.5 + f64::from(y) * 0.01;
-            let lon = -111.7 + f64::from(x) * 0.01;
-            let mut col = snap.column(lat, lon);
-            // Isolate the middle layer before the regional front mask.
-            col.layers[0] = Default::default();
-            col.layers[2] = Default::default();
-            let l = col.layers[1];
-            expected += l.cover * stw_clouds::density::layer_tau(&l, col.land, &p);
-            let dz = (l.top_m - l.base_m) / 60.;
-            let mut top = 0.;
-            for i in 0..60 {
-                let h = l.base_m + (f64::from(i) + 0.5) * dz;
-                let s = stw_clouds::density::density_at(
-                    common::ecef(lat, lon, h), lat.to_radians(), lon.to_radians(), h, &col, 0., 20., &p, noise,
-                ).sigma_t_per_m;
-                total += f64::from(s) * dz;
-                if s > 0.001 {
-                    if top == 0. { bases.push(h); }
-                    top = h;
+    for id in ["wasatch-east", "winter-broken"] {
+        let snap = winter_deck(id).unwrap();
+        let mut total = [0.; 6];
+        let mut max_phase_error = 0.0_f64;
+        let footprints = [20., 125., 187.5, 250., 500., 4000.];
+        let mut bases = Vec::new();
+        let mut tops = Vec::new();
+        let mut expected = 0.;
+        for y in 0..24 {
+            for x in 0..24 {
+                let lat = 40.5 + f64::from(y) * 0.01;
+                let lon = -111.7 + f64::from(x) * 0.01;
+                let mut col = snap.column(lat, lon);
+                // Isolate the middle layer before the regional front mask.
+                col.layers[0] = Default::default();
+                col.layers[2] = Default::default();
+                let l = col.layers[1];
+                expected += l.cover * stw_clouds::density::layer_tau(&l, col.land, &p);
+                let dz = (l.top_m - l.base_m) / 60.;
+                let mut top = 0.;
+                for i in 0..60 {
+                    let h = l.base_m + (f64::from(i) + 0.5) * dz;
+                    let pos = common::ecef(lat, lon, h);
+                    for (j, fp) in footprints.into_iter().enumerate() {
+                        let s = stw_clouds::density::density_at(
+                            pos, lat.to_radians(), lon.to_radians(), h, &col, 0., fp, &p, noise,
+                        );
+                        total[j] += f64::from(s.sigma_t_per_m) * dz;
+                        if s.sigma_t_per_m > 0.0 {
+                            max_phase_error = max_phase_error.max((f64::from(s.ice_fraction) - l.ice_fraction).abs());
+                        }
+                        if j == 0 && s.sigma_t_per_m > 0.001 {
+                            if top == 0. { bases.push(h); }
+                            top = h;
+                        }
+                    }
                 }
+                if top > 0. { tops.push(top); }
             }
-            if top > 0. { tops.push(top); }
         }
+        bases.sort_by(f64::total_cmp);
+        let underside = bases[bases.len() * 9 / 10] - bases[bases.len() / 10];
+        tops.sort_by(f64::total_cmp);
+        let relief = tops[tops.len() * 9 / 10] - tops[tops.len() / 10];
+        let ratios = total.map(|v| v / expected);
+        println!("{id} P90-P10 base {underside:.0} m, top {relief:.0} m, optical depth ratios {ratios:.3?}, phase error {max_phase_error:.3}");
+        if id == "wasatch-east" {
+            assert!(underside > 300.);
+            assert!(relief > 400.);
+        }
+        assert!(max_phase_error < 1e-6);
+        assert!(ratios.iter().all(|r| (r - 1.).abs() < 0.15));
     }
-    bases.sort_by(f64::total_cmp);
-    let underside = bases[bases.len() * 9 / 10] - bases[bases.len() / 10];
-    tops.sort_by(f64::total_cmp);
-    let relief = tops[tops.len() * 9 / 10] - tops[tops.len() / 10];
-    let ratio = total / expected;
-    println!("Mixed deck P90-P10 base {underside:.0} m, top {relief:.0} m, optical depth ratio {ratio:.3}");
-    assert!(relief > 400.);
-    assert!((ratio - 1.).abs() < 0.15);
 }
