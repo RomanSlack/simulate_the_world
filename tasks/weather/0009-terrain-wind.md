@@ -2,7 +2,7 @@
 id: weather-0009
 layer: weather
 title: Resolve local terrain shelter at vegetation and transport sources
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

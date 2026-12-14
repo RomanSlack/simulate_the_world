@@ -270,3 +270,13 @@ The rolling cache stores terrain height and normal for 484 addresses per player.
 | Rain after 228 | 60.38 | 3.029 | 12.651 | 0.0627 |
 
 One 13 s walk each. GPU at P0 and 2520 MHz for the last 70 samples of each run. CPU recording also varied, so the entire FPS change cannot be attributed to the cache. Wet GPU p99 rose by 0.016 ms. No desktop Dive gate.
+
+### 2026-12-13, terrain wind (weather-0009, review)
+
+[ADR 0075](../../docs/decisions/0075-terrain-wind.md) defines the two projection rows and 64 speed samples. The weather layer publishes `shaders/shelter.slang` for the GPU consumers. Set WIND_GRID to that uniform before including the shader. Feed `wind_fraction` a camera-relative ECEF point in metres. The result tapers to 1 between 1.5 and 2.5 cells from the camera.
+
+The CPU samples upwind terrain at 1, 2 and 3.9 grid intervals on S2 level 19, using a rolling 16 by 16 height cache. Maximum upwind grade controls the speed fraction, with provisional endpoints of 1 at 2.5% grade and 0.28 at 42.5%. This estimates local shelter. It does not resolve airflow separation, downhill jets or tree wakes. Particle launch strength changes locally. Existing airborne trajectories keep their original phase and direction.
+
+At the lower field the centre fraction was 1.0000 in [233](../../gallery/2026-12-13/storm-233.jpg) and 0.9607 in [234](../../gallery/2026-12-13/storm-234.jpg). On the steep slope it was 1.0000 in [235](../../gallery/2026-12-13/storm-235.jpg) and 0.5049 in [236](../../gallery/2026-12-13/storm-236.jpg). These numbers measure the model, not real wind speeds. The synthetic test moves the grid by one cell and checks three stationary roots with a 0.001 tolerance. The terrain lookup fades out near cube seams.
+
+The release walk with shrub shading and canopy snow release ([237](../../gallery/2026-12-13/storm-237.jpg)) reached 72.73 FPS dry and 60.00 FPS wet in runs 238 and 239. GPU p99 was 10.630 and 12.604 ms. Repeating the dry walk with and without extra grid reuse produced 73.08 and 71.92 FPS for the control vs 73.44 and 72.62 for the candidate. Rejected the extra cache because the difference is within run variation. The original rolling height cache stays. L40S at 1080p, last 100 clock samples at 2520 MHz. No reference desktop Dive gate.

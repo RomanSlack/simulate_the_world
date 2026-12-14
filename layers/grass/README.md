@@ -225,3 +225,7 @@ Nearby grass now samples the clump height grid at each blade foot through vertex
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Separate the static growth lean from the filtered wind and keep roots fixed. Signed wind displacement replaces incremental integration in the moving anchor basis. Compare [calm](../../gallery/2026-12-13/storm-207.jpg), [east](../../gallery/2026-12-13/storm-208.jpg) and [west](../../gallery/2026-12-13/storm-209.jpg). The initial response build measured 1.203, 1.207 and 1.211 ms grass p99 on L40S at 1080p in calm, dry (13,4) and rain trials. Full GPU p99 was 10.229, 10.339 and 12.575 ms, above the 10 ms target. These trials predate the signed displacement change. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-13, terrain wind (weather-0009)
+
+GrassFrame.shelter supplies the projected surface grid from [ADR 0075](../../docs/decisions/0075-terrain-wind.md). Sample once at placement. Store the speed fraction in the low byte of the floating leaf count for moving plants. Fallen stems keep the original radius. The speed fraction affects pressure and flutter amplitude, leaving travel phase and plant identity unchanged. The first western walk measured grass p99 1.211 ms dry and 1.211 ms rainy on L40S.

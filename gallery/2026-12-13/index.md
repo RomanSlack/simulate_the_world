@@ -709,3 +709,10 @@
 - [storm-222.jpg](storm-222.jpg) Live apps/stw still. Dry wind walking preset, east 10 south 2 m/s with gusts. Before terrain sample reuse.
 - [storm-226.jpg](storm-226.jpg) Live apps/stw still. Dry wind preset after terrain sample reuse. Matched view for 222.
 - [storm-229.jpg](storm-229.jpg) Live apps/stw still. Repeat of 226 with identical wind, executable and camera, checking capture variation.
+- [storm-230.jpg](storm-230.jpg) Live apps/stw still. First terrain shelter pass, dry wind toward east and south, same camera as 226.
+- [storm-233.jpg](storm-233.jpg) Live apps/stw still. Terrain shelter test. wind field [10.0, -2.0] centre 1.0000 min 1.0000 max 1.0000. Values are speed fractions at the camera and on the local grid.
+- [storm-234.jpg](storm-234.jpg) Live apps/stw still. Terrain shelter test. wind field [-10.0, 2.0] centre 0.9607 min 0.9466 max 1.0000. Values are speed fractions at the camera and on the local grid.
+- [storm-235.jpg](storm-235.jpg) Live apps/stw still. Terrain shelter test. wind field [13.0, 4.0] centre 1.0000 min 1.0000 max 1.0000. Values are speed fractions at the camera and on the local grid.
+- [storm-236.jpg](storm-236.jpg) Live apps/stw still. Terrain shelter test. wind field [-13.0, -4.0] centre 0.5049 min 0.2800 max 0.9895. Values are speed fractions at the camera and on the local grid.
+- [storm-237.jpg](storm-237.jpg) Live apps/stw still. Western shelf, sheltered slope, shrub and grass shelter. Compare 236.
+- [storm-240.jpg](storm-240.jpg) Live apps/stw still. Dry field after reusing terrain wind samples. Same pose as 230.

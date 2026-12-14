@@ -135,3 +135,7 @@ resolved winter twigs. No claim of a measured local snow history.
 ### 2026-12-13, shared surface wind (weather-0006, review)
 
 Resolved crowns inverse-shear the camera and sun rays above the ground plane with a 0.38 s filtered response. The normal uses the inverse transpose. Static retention reads the mean wind. Coarse cover retains the statistical average. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-13, terrain wind (weather-0009)
+
+ShrubFrameInput.shelter takes the same 8 by 8 terrain speed grid as grass. Camera and sunlight rays use the same local shear evaluated at the ground sample. Shadow alignment is approximate across a crown because each ground sample has a slightly different wind. See [ADR 0075](../../docs/decisions/0075-terrain-wind.md).
