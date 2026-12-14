@@ -233,6 +233,7 @@ impl CloudField {
         }
         if self.east_front {
             w[29] = crate::snapshot::EAST_FRONT_LON.to_bits();
+            w[30] = (crate::snapshot::EAST_FRONT_LAT as f32).to_bits();
         }
         gpu.queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&w));
     }

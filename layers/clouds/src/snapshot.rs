@@ -333,6 +333,7 @@ impl Snapshot {
     }
 }
 
+pub(crate) const EAST_FRONT_LAT: f64 = 40.67;
 pub const EAST_FRONT_LON: f32 = -111.773;
 type Sounding = [(f32, f32, f32, f32, f32, f32, f32); N_LAYERS];
 const EAST_FRONT: Sounding = [
@@ -345,12 +346,12 @@ const EAST_FRONT: Sounding = [
 // CPU sunlight estimate and the spare channel on the GPU.
 pub(crate) fn front_node(k: usize) -> f32 {
     let lat = 90. - (k / NLON) as f64 * GRID_DEG;
-    let dy = lat - 40.67;
+    let dy = lat - EAST_FRONT_LAT;
     if dy.abs() > 3. { return 0.; }
     let dx = (k % NLON) as f64 * GRID_DEG - (360. + f64::from(EAST_FRONT_LON));
     if dx.abs() > 4. { return 0.; }
     let hav = (0.5 * dy.to_radians()).sin().powi(2)
-        + lat.to_radians().cos() * 40.67_f64.to_radians().cos() * (0.5 * dx.to_radians()).sin().powi(2);
+        + lat.to_radians().cos() * EAST_FRONT_LAT.to_radians().cos() * (0.5 * dx.to_radians()).sin().powi(2);
     let km = 12742. * hav.sqrt().asin();
     let t = ((280. - km) / 200.).clamp(0., 1.);
     (t * t * (3. - 2. * t)) as f32

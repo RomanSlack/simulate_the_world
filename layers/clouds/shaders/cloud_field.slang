@@ -155,7 +155,13 @@ float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, fl
     // Broader bends follow the shelf rather than the camera. Suppress
     // subpixel folds on long paths from space.
     float bend = cl_sample(0u, (world - shelf.d) / (16.0 * 56000.0));
-    center += 26000.0 * bend;
+    // Anchor the broad bend to the sounding latitude where the
+    // initial front position is prescribed. Retain local folds there.
+    float lat0 = radians(cl_pf(30u));
+    float sl = sin(lat0), cl = cos(lat0);
+    float3 north = float3(-cos(lon0) * sl, -sin(lon0) * sl, cl);
+    float along = dot(world, north) + CL_A * CL_E2 * sl * cl * rsqrt(1.0 - CL_E2 * sl * sl);
+    center += 26000.0 * bend * smoothstep(0., 54000., abs(along));
     if (center < -23000.0) return 0.0;
     if (l > 0u && center > 9000.0) return 1.0;
     float fold = cl_weight(8000., fp) * cl_octave(CL_OCT, air)
