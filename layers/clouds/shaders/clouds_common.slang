@@ -198,7 +198,9 @@ ClLayer cl_layer_from_fields(float v[10], float r_liq, float r_ice, float3 e, fl
     ClLayer L;
     L.tau = 0.0;
     // params word 27: CloudParams::fine_shapes (0 or 1)
-    L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1])));
+    // The baked path also reads L.cu when estimating ice fraction.
+    float convective = cl_smoothstep(0.3, 0.6, land) * (1.0 - cl_smoothstep(0.6, 0.9, v[1]));
+    L.cu = cl_pf(27u) * (l >= 2u ? 1.0 : convective * (1.0 - cl_smoothstep(0.08, 0.32, v[7])));
     L.sig1 = 1.5 * CL_CU_LWC1 / (1000.0 * r_liq);
     L.c0 = v[0];
     L.cc = v[1];
@@ -327,9 +329,8 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
     // Mixed-phase decks retain the column water path and ice fraction.
     // Blend out before coverage octaves alias, including on the sun ray.
     // Losing billow detail must not turn mixed-phase decks into liquid cumulus.
-    float mixed = l < 2u ? cl_pf(27u) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
-    float cold = mixed * cl_weight(500.0, fp);
-    float wcu = L.cu * cl_weight(1000.0, fp) * (1.0 - mixed);
+    float cold = l < 2u ? cl_pf(27u) * cl_weight(500.0, fp) * cl_smoothstep(0.08, 0.32, L.icef) : 0.0;
+    float wcu = L.cu * cl_weight(1000.0, fp);
     float strat = 0.0;
     if (wcu < 1.0 && cold < 1.0)
     {
