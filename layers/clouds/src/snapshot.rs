@@ -403,10 +403,12 @@ pub fn front_sun_column(mut col: CloudColumn, up: glam::DVec3, eye: f64, sun: gl
     let lon = up.y.atan2(up.x).to_degrees();
     let x = (lon - f64::from(EAST_FRONT_LON)) * 111320. * up.x.hypot(up.y) + 13. * elapsed;
     let slope = sun.dot(east) / sun.dot(up).max(0.02);
-    for (layer, lead) in col.layers.iter_mut().zip([0., 2300., 9200.]) {
+    for ((layer, lead), local) in col.layers.iter_mut().zip([0., 2300., 9200.]).zip(EAST_FRONT) {
         let z = (layer.base_m + layer.top_m) * 0.5;
         let t = (0.5 + (x + lead + (z - eye).max(0.) * slope) / 6000.).clamp(0., 1.);
-        layer.cover *= 1. - weight * (1. - t * t * (3. - 2. * t));
+        // Only the region's contribution is masked by the leading edge.
+        let local_cover = if weight == 1. { layer.cover } else { (weight * f64::from(local.0)).min(layer.cover) };
+        layer.cover -= local_cover * (1. - t * t * (3. - 2. * t));
     }
     col
 }

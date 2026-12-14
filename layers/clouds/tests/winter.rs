@@ -135,6 +135,13 @@ fn regional_front_preserves_global_weather_and_area_paths() {
     let core = fallback.column(40.75, -111.75).layers;
     assert_eq!(core[1].cover, f64::from(0.96_f32));
     assert_eq!(fallback.column(40., 180.).layers[1].cover, 0.);
+    // The tapered edge over a clear background must stay clear
+    // ahead of the front, without an annulus of spurious cloud.
+    let west = fallback.column(40.75, -113.5);
+    assert!(west.layers[1].cover > 0.);
+    let normal = up(40.75, -113.5);
+    let clear = front_sun_column(west, normal, 1400., normal, 0.);
+    assert!(clear.layers[1].cover < 1e-6);
     drop(fallback);
 
     let mut s = winter_deck("winter-broken").unwrap();

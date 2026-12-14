@@ -136,8 +136,11 @@ float cl_upslope(ClLayer low, float3 o, float h, float fp, out float hn)
 // for the shelf and the leading ice shield.
 float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, float3 dcov)
 {
-    float2 ll = cl_lat_lon(o);
-    float east = (degrees(ll.y) - cl_pf(29u)) * (111320.0 * cos(ll.x));
+    // Signed distance to the reference meridian. Only evaluated
+    // inside the regional storm, so no longitude wrap or polar seam.
+    float lon0 = radians(cl_pf(29u));
+    float3 world = cl_pf3(0u) + o;
+    float east = dot(world.xy, float2(-sin(lon0), cos(lon0)));
     // Sample the parent shelf at the source of the falling water.
     // In its moving frame the drops drift with the wind difference,
     // growing from zero at cloud base to the full shear below.
@@ -148,8 +151,16 @@ float cl_front(ClLayer L, ClLayer shelf, uint l, float3 o, float h, float fp, fl
         float seconds = (L.z1 - h) / 5.8;
         air = dcov - shelf.d + shelf.shear * (.5 * seconds * fall);
     }
-    float fold = cl_octave(CL_OCT, air) + cl_octave(CL_OCT + CL_OCT_WORDS, air);
-    float inside = east + 13.0 * cl_pf(15u) + 3700.0 * fold;
+    float center = east + 13.0 * cl_pf(15u);
+    // Broader bends follow the shelf rather than the camera. Suppress
+    // subpixel folds on long paths from space.
+    float bend = cl_sample(0u, (world - shelf.d) / (16.0 * 56000.0));
+    center += 26000.0 * bend;
+    if (center < -23000.0) return 0.0;
+    if (l > 0u && center > 9000.0) return 1.0;
+    float fold = cl_weight(8000., fp) * cl_octave(CL_OCT, air)
+               + cl_weight(4000., fp) * cl_octave(CL_OCT + CL_OCT_WORDS, air);
+    float inside = center + 3700.0 * fold;
     if (l == 0u)
     {
         if (inside < -1800.0 || shelf.sigma_l <= 0.0) return 0.0;
@@ -184,7 +195,14 @@ float cl_weather_sigma(CloudCol c, uint l, float h, float3 o, float3 dcov, float
         if (c.front >= 1.0 && (l == 0u || front <= 0.0)) return front;
     }
     float sigma = cl_layer_sigma(L, l, h, o, dcov, fp, ice);
-    return l == 0u ? lerp(sigma, front, c.front) : sigma * lerp(1.0, front, c.front);
+    if (c.front == 0.0) return sigma;
+    // In a clear background every occupied column came from the
+    // injected sounding, even halfway through the regional taper.
+    float localCover = l == 0u ? .82 : (l == 1u ? .96 : .45);
+    float deck = lerp(1.0, cl_pf(28u), c.front);
+    float share = saturate(c.front * localCover * deck / max(L.cc, .0001));
+    if (l == 0u) return sigma * (1.0 - share) + c.front * front;
+    return sigma * lerp(1.0, front, share);
 }
 
 float cl_density_col(CloudCol c, float3 o, float fp, out float icef, out float hn)
