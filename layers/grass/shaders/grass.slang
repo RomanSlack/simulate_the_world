@@ -92,7 +92,7 @@ struct Clump
 [[vk::binding(2, 0)]] Texture2D<float4> eco_near;  // stacked RGBA8 planes, profiles 0..3 above montane share
 [[vk::binding(3, 0)]] Texture2D<float4> eco_far;
 [[vk::binding(11, 0)]] Texture2D<float4> norm_tex; // terrain normals (east, north, up), RGBA8Snorm
-[[vk::binding(12, 0)]] Texture2D<float2> wet_tex;    // wetted channel on the height grid (grass-0003), RG8Unorm
+[[vk::binding(12, 0)]] Texture2D<float2> wet_tex;    // root exclusion on the height grid (grass-0003), RG8Unorm
 [[vk::binding(4, 0)]] SamplerState lin;
 [[vk::binding(5, 0)]] RWStructuredBuffer<Clump> clumps;   // BUCKETS x capacity
 [[vk::binding(6, 0)]] RWStructuredBuffer<uint> args;      // BUCKETS x (vertex count, instances, 0, 0)
@@ -127,8 +127,8 @@ float3 to_local(float3 v)
 }
 
 // Height relative to the anchor at finest-unit offset (dI, dJ), bilinear in the grid.
-// Wetted-channel mask (grass-0003, water-rivers distance_to_water_m < 0), bilinear on the
-// height grid: >= 0.5 is in the channel. Second channel is dry-bank influence near mountain lakes.
+// Channel and cliff mask (grass-0003, water-rivers distance_to_water_m < 0), bilinear on the
+// height grid: >= 0.5 excludes roots. Second channel is dry-bank influence near mountain lakes.
 float2 grid_wet(float di, float dj)
 {
     float sx = clamp((di - float(fr.grid.z)) / float(fr.grid.y), 0.0, float(fr.grid.x - 1) - 0.001);
@@ -1464,6 +1464,7 @@ float4 canopy_main(FsIn i)
     float cure_bias;
     float shrub_f;
     float bank = 0.0;
+    float support = 1.;
     float growth = 0.0;
     {
         // Anisotropic footprint (v13): a pixel at a grazing view covers foot across the view
@@ -1498,7 +1499,16 @@ float4 canopy_main(FsIn i)
         patch = (13.0 + pd * 486.0 / 255.0) / 256.0 - 1.0; // density factor minus 1, mean 0
         // cured vs green patches: the blades' per-clump bias (placement), linear in the share
         // Match blade height and curing across the handoff to canopy.
-        bank = grid_wet(fl.x, fl.y).y * (1.0 - smoothstep(38.0, 58.0, d));
+        // The broad ecology window alone stretches the ground colour
+        // over a cliff. Match roots locally, fading before the grid edge.
+        float2 mask = grid_wet(fl.x, fl.y);
+        // Measure the fade from the camera rather than its snapped
+        // anchor. Leave one full 16-texel anchor shift as guard space.
+        float2 offset = abs(float2(dot(fr.l2f.xy, rel_l.xy), dot(fr.l2f.zw, rel_l.xy)));
+        float extent = max(offset.x, offset.y) / float(fr.grid.y);
+        float local = 1. - smoothstep(.30, .43, extent / float(fr.grid.x));
+        support = 1. - smoothstep(.08, .64, mask.x) * local;
+        bank = mask.y * (1.0 - smoothstep(38.0, 58.0, d));
         cure_bias = (max(pc - 125.0 * bank, 0.0) / 255.0 - 0.5) * 1.2;
         // swales: greener and denser (canopy only; see README)
         cure_bias -= 0.45 * wet;
@@ -1664,7 +1674,7 @@ float4 canopy_main(FsIn i)
     // Fade out by distance 6.5 to 8.5 km (inside the normal window): beyond, terrain's own
     // colour remains (v1-v6 lit everything with a level normal and flattened the Wasatch).
     float fade = (1.0 - smoothstep(6500.0, 8500.0, d)) * nw;
-    return float4(c, opacity * fade);
+    return float4(c, opacity * fade * support);
 }
 
 [shader("fragment")]

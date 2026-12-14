@@ -2,7 +2,7 @@
 id: grass-0009
 layer: grass
 title: Exclude the background herb layer and roots on exposed cliffs
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13

@@ -638,15 +638,20 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
     // height grid: texel (x, y) at finest offset grid0 + (x, y) * GRID_UNITS
     let h_ref = t.height_at_key(face, i0, j0, DVec2::ZERO, 26).0;
     let grid0 = -((GRID / 2 * GRID_UNITS) as i64);
-    let heights: Vec<f32> = (0..GRID * GRID)
+    let (heights, cliff): (Vec<f32>, Vec<u8>) = (0..GRID * GRID)
         .into_par_iter()
         .map(|n| {
             let (x, y) = ((n % GRID) as i64, (n / GRID) as i64);
             let i = (i0 as i64 + grid0 + x * GRID_UNITS as i64) as u64;
             let j = (j0 as i64 + grid0 + y * GRID_UNITS as i64) as u64;
-            (t.height_at_key(face, i, j, DVec2::ZERO, 26).0 - h_ref) as f32
+            let (height, normal) = t.height_at_key(face, i, j, DVec2::ZERO, 26);
+            let up = stw_planet_shape::finest_to_normal(face, i, j);
+            // Ramp from vegetated slopes to exposed cliffs. Retain
+            // continuous coverage between adjacent root-grid samples.
+            let bare = ((0.79 - normal.dot(up)) / 0.22).clamp(0., 1.);
+            ((height - h_ref) as f32, (bare * 255.).round() as u8)
         })
-        .collect();
+        .unzip();
     let eco = [ECO_NEAR_SHIFT, ECO_FAR_SHIFT].map(|shift| {
         let level = (32 - shift) as u8;
         let ci = (i0 >> shift) as i64 - (ECO / 2) as i64;
@@ -676,7 +681,8 @@ fn build_anchor(t: &Terrain, field: &Option<CommunityField>, cp: &[Option<(usize
             });
         planes
     });
-    let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0).into_iter().map(|w| [w, 0]).collect();
+    let mut wet: Vec<_> = build_wet(rivers.as_deref(), &heights, (face, i0, j0), h_ref, grid0)
+        .into_iter().zip(cliff).map(|(water, rock)| [water.max(rock), 0]).collect();
     if let Some(region) = lakes {
         // The body raster is padded. Test root height against the same water
         // level as the renderer so dry banks in padded texels stay vegetated.

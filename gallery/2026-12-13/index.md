@@ -1627,3 +1627,84 @@
 - [falls-590-390x844-shot-00000.jpg](falls-590-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
 - [falls-590-430x932-shot-00000.jpg](falls-590-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
 - [falls-590-768x1024-shot-00000.jpg](falls-590-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-600-shot-00000.jpg](falls-600-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-600-shot-00100.jpg](falls-600-shot-00100.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-600-shot-00200.jpg](falls-600-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-600-shot-00300.jpg](falls-600-shot-00300.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-601-shot-00200.jpg](falls-601-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and the river stone patch disabled to expose the terrain.
+- [falls-601-shot-00400.jpg](falls-601-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and the river stone patch disabled to expose the terrain.
+- [falls-602-shot-00000.jpg](falls-602-shot-00000.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-602-shot-00100.jpg](falls-602-shot-00100.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-602-shot-00200.jpg](falls-602-shot-00200.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-602-shot-00300.jpg](falls-602-shot-00300.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-603-shot-00200.jpg](falls-603-shot-00200.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-603-shot-00400.jpg](falls-603-shot-00400.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-604-shot-00000.jpg](falls-604-shot-00000.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-604-shot-00200.jpg](falls-604-shot-00200.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-605-shot-00000.jpg](falls-605-shot-00000.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-605-shot-00100.jpg](falls-605-shot-00100.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-606-shot-00000.jpg](falls-606-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-606-shot-00100.jpg](falls-606-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-606-shot-00200.jpg](falls-606-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-606-shot-00300.jpg](falls-606-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-607-shot-00200.jpg](falls-607-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-607-shot-00400.jpg](falls-607-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-608-shot-00000.jpg](falls-608-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-608-shot-00200.jpg](falls-608-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-609-shot-00000.jpg](falls-609-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-609-shot-00100.jpg](falls-609-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00000.jpg](falls-610-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00100.jpg](falls-610-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00200.jpg](falls-610-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00300.jpg](falls-610-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-611-shot-00200.jpg](falls-611-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-611-shot-00400.jpg](falls-611-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-612-shot-00000.jpg](falls-612-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-612-shot-00200.jpg](falls-612-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00000.jpg](falls-614-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00100.jpg](falls-614-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00200.jpg](falls-614-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00300.jpg](falls-614-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-615-shot-00200.jpg](falls-615-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-615-shot-00400.jpg](falls-615-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-616-shot-00000.jpg](falls-616-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-616-shot-00200.jpg](falls-616-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-617-shot-00000.jpg](falls-617-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-617-shot-00100.jpg](falls-617-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-618-shot-00000.jpg](falls-618-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, grass disabled on the cliff.
+- [falls-619-shot-00000.jpg](falls-619-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, terrain micro and geology rock options off.
+- [falls-620-1024x768-shot-00000.jpg](falls-620-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-1280x720-shot-00000.jpg](falls-620-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-360x640-shot-00000.jpg](falls-620-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-390x844-shot-00000.jpg](falls-620-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-430x932-shot-00000.jpg](falls-620-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-768x1024-shot-00000.jpg](falls-620-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-624-shot-00000.jpg](falls-624-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-624-shot-00100.jpg](falls-624-shot-00100.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-624-shot-00200.jpg](falls-624-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-624-shot-00300.jpg](falls-624-shot-00300.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-625-shot-00200.jpg](falls-625-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-625-shot-00400.jpg](falls-625-shot-00400.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-626-shot-00000.jpg](falls-626-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-626-shot-00200.jpg](falls-626-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-627-shot-00000.jpg](falls-627-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-627-shot-00100.jpg](falls-627-shot-00100.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-628-shot-00000.jpg](falls-628-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-628-shot-00100.jpg](falls-628-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-628-shot-00200.jpg](falls-628-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-628-shot-00300.jpg](falls-628-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-629-shot-00200.jpg](falls-629-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-629-shot-00400.jpg](falls-629-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-630-shot-00000.jpg](falls-630-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-630-shot-00200.jpg](falls-630-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-631-shot-00000.jpg](falls-631-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-631-shot-00100.jpg](falls-631-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-632-shot-00000.jpg](falls-632-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche shoreline, June. Vegetation check for the cliff root exclusion.
+- [falls-633-shot-00000.jpg](falls-633-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche shoreline, June. Vegetation check for the cliff root exclusion.
+- falls-637-11-ledge-settled.mp4 (local) Live apps/stw 720p50, camera moving across the rock ledge and high cascade. Hypothetical flood, loading trimmed. Reduced mesh count, connected rock fractures and local slope exclusion for grass.
+- [falls-634-1024x768-shot-00000.jpg](falls-634-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-1280x720-shot-00000.jpg](falls-634-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-360x640-shot-00000.jpg](falls-634-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-390x844-shot-00000.jpg](falls-634-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-430x932-shot-00000.jpg](falls-634-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-768x1024-shot-00000.jpg](falls-634-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
