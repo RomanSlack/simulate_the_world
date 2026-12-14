@@ -118,3 +118,27 @@ fn band_limiting_preserves_mean_extinction() {
         }
     }
 }
+
+#[test]
+fn high_sheet_interior_uses_filtered_erosion() {
+    use stw_clouds::CloudColumn;
+    use stw_clouds::density::{SHEET_T_M, density_at, layer_tau};
+
+    // Full cover and the midplane remove the sheet boundary from the measurement.
+    let mut col = CloudColumn::default();
+    let high = &mut col.layers[2];
+    high.cover = 1.0;
+    high.cover_lod0 = 1.0;
+    high.base_m = 8000.0;
+    high.top_m = 10000.0;
+    high.water_path_g_m2 = 30.0;
+    high.ice_fraction = 1.0;
+    let p = CloudParams { fine_shapes: true, ..CloudParams::default() };
+    let mean = layer_tau(high, col.land, &p) / SHEET_T_M;
+    let pos = ecef(40.7, -111.85, 9000.0);
+    let sample = density_at(pos, 40.7_f64.to_radians(), -111.85_f64.to_radians(), 9000.0, &col, 0.0, 25.0, &p, noise());
+    let expected = mean * (2.0 * noise().erosion(2, pos.to_array(), 25.0) - 1.0).max(0.0);
+    assert!((expected - mean).abs() > 1e-6 * mean);
+    assert!((f64::from(sample.sigma_t_per_m) - expected).abs() < 1e-6 * mean);
+    assert_eq!(sample.ice_fraction, 1.0);
+}

@@ -240,9 +240,10 @@ float cl_cover_excess(uint l, float3 dcov, float fc, float2 off)
 }
 
 // Billow displacement in metres (noise.rs billow).
-float cl_billow(uint l, float3 d, float fp, out float coarse)
+float cl_billow(uint l, float3 d, float fp, out float coarse, out float erosion)
 {
     coarse = 0.0;
+    erosion = 1.0;
     // Billow octaves follow the 12 cover and 9 erosion octaves (gpu.rs param_words).
     uint base = CL_OCT + 21u * CL_OCT_WORDS + l * 8u * CL_OCT_WORDS;
     float acc = 0.0;
@@ -252,6 +253,10 @@ float cl_billow(uint l, float3 d, float fp, out float coarse)
         float w = cl_weight(lam, fp);
         float n = w > 0.0 ? cl_octave_raw(base + j * CL_OCT_WORDS, d) : 0.0;
         float v = w * CL_CU_BILLOW_AMP * lam * pow(1600.0 / lam, 0.3) * (0.8 - abs(n) / 0.3);
+        // Billow octaves 1 to 3 reuse the 800, 400 and 200 m erosion transforms.
+        // Keep their signed samples for the sheet interior without extra texture reads.
+        if (l == 2u && j >= 1u && j <= 3u)
+            erosion += w * cl_pf(base + j * CL_OCT_WORDS + 13u) * n;
         acc += v;
         if (lam >= 200.0) coarse += v;
     }
@@ -288,7 +293,7 @@ float cl_cumulus_sigma(float e, float billow_m, float billow_coarse, float hz, f
 // density.rs sheet_sigma (high layer).
 float cl_sheet_sigma(float e, float billow_m, float h, float z0, float z1, float fp, float tau)
 {
-    float s = e / CL_CU_GRAD + 0.5 * billow_m;
+    float s = e / CL_CU_GRAD + billow_m;
     if (s <= 0.0) return 0.0;
     float hh = 0.5 * min(z1 - z0, 2000.0);
     float half_t = min(hh, 0.25 * s);
@@ -323,10 +328,13 @@ float cl_layer_sigma(ClLayer L, uint l, float h, float3 o, float3 dcov_geom, flo
         // a gate the billows can cross cuts clouds along a coverage contour.
         if (ex > -0.25)
         {
-            float bc;
-            float b = cl_billow(l, o - L.d, fp, bc);
+            float bc, erosion;
+            float b = cl_billow(l, o - L.d, fp, bc, erosion);
             cu = l == 2u ? cl_sheet_sigma(ex, b, h, L.z0, L.z1, fp, L.tau)
                          : cl_cumulus_sigma(ex, b, bc, h - L.z0, L.z1 - L.z0, fp, L.sig1);
+            // Double the signed variation about unit density in the sheet, clipping at clear air.
+            if (l == 2u && cu > 0.0)
+                cu *= max(0.0, 2.0 * erosion - 1.0);
         }
     }
     float vs = strat * (1.0 - wcu);

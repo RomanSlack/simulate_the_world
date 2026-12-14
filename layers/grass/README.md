@@ -56,6 +56,7 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 
 | Metric | Scene | Target | Current |
 |---|---|---|---|
+| Distant floor contrast, mean row CV | Millcreek May hold, 1080p | more structure at similar brightness | 0.0384 to 0.0616 |
 | grass GPU ms p50 | Valley View stand view, 1920x1080 | < 2.75 (ADR 0017) | 1.66 RTX 4070 SUPER (exclusive, desktop in use); 0.82 L40S |
 | frame GPU total p50, grass off / on | same | profile 41.7 ms p99 (ADR 0019) | 3.01 / 4.55 ms (4070 SUPER) |
 | ground-band CIELAB at matched exposure vs wide-native-field (L 52.9, a -0.8, b 27.6) | stand, south, w1-w4, lower 45 % (tools/ground_lab.py) | within 3 in a*, b*, L* | v10: L 46.7, a -4.7, b 26.3 (v9: L 47.5, a -4.2, b 26.1; v8: L 47.2, a -3.9, b 28.2; v7: L 48.4, a -3.1, b 14.9) |
@@ -96,3 +97,4 @@ Every attempt is in `experiments.jsonl`.
   - Kept opaque grass. A one-pixel projected-width filter raised lower-band luma bias to +27.14 levels on the hold. Even a 0.15 px filter gave +9.85. Longer TAA history reduced raw frame differences while increasing walking error.
   - The app previously picked one of four pixels at exactly 2:1. With a [linear-light average](../../apps/stw/README.md#1080p-with-four-samples-per-displayed-pixel), ground MAE fell from 13.33 to 11.61 on the hold and 14.29 to 11.92 on the turn. Moving bias changed from -4.89 to -4.12. Blade counts use the same 1080p footprint throughout.
   - Moving ridge / sky band tflick fell from 7.33 / 1.97 to 6.29 / 1.63 versus point sampling. Native 1080p was better there at 4.99 / 1.31. The fixed bands (30-45% and 4-23% of frame height) do not isolate individual surfaces. Terrain detail selection can also change with internal resolution. Keep the default native and recheck against a high-resolution reference before changing it.
+- 2026-12-14, valley-view-0033, [proposed ADR 0044 and metrics](../../docs/decisions/0044-millcreek-distance.md). Increase grazing-angle shading variation beyond explicit blades, using the existing filtered placement field and its 17.6 m octave. Density alone gave CV 0.0555. Adding shrub shade changed mean brightness and barely helped. Emphasizing tuft groups kept the mean within 0.42 luma levels. Mean frame change rose from 0.642 to 0.714 in this small crop. The thin dark band still reads flat in places.

@@ -233,7 +233,7 @@ float fnoise(int2 ci, float2 fr2, uint shift, uint salt)
     float e = float(hash4(c.x + 1u, c.y + 1u, salt, 0x51edu).x & 0xffu);
     return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y);
 }
-float patch_f(float2 f, float foot_units, uint salt)
+float patch_f(float2 f, float foot_units, uint salt, out float groups)
 {
     int2 fi = int2(floor(f));
     float2 fr2 = f - float2(fi);
@@ -246,6 +246,7 @@ float patch_f(float2 f, float foot_units, uint salt)
     float n15 = lerp(127.5, fnoise(absu, fr2, 15u, salt + 3u), k15);
     float n13 = lerp(127.5, fnoise(absu, fr2, 13u, salt), k13);
     float n11 = lerp(127.5, fnoise(absu, fr2, 11u, salt + 1u), k11);
+    groups = n13 / 255.0 - 0.5; // 17.6 m density octave, filtered with the placement field
     return (2.0 * n17 + 2.0 * n15 + 2.0 * n13 + n11) / 7.0;
 }
 
@@ -866,6 +867,7 @@ float4 canopy_main(FsIn i)
     float patch;
     float cure_bias;
     float shrub_f;
+    float tussocks = 0.0;
     {
         // Anisotropic footprint (v13): a pixel at a grazing view covers foot across the view
         // and foot / sin(elevation) along it. Four taps spread along the view direction over
@@ -884,9 +886,11 @@ float4 canopy_main(FsIn i)
         for (uint t = 0u; t < 4u; t++)
         {
             float2 ft = fl + vdu * (along_m * ((float(t) + 0.5) / 4.0 - 0.5));
-            pd += patch_f(ft, foot_u, 0x7a11u);
-            pc += patch_f(ft, foot_u, 0x3c5eu);
-            ps += patch_f(ft, foot_u, 0x5b77u);
+            float groups, unused;
+            pd += patch_f(ft, foot_u, 0x7a11u, groups);
+            tussocks += 0.5 * groups; // four taps, each remapped to [-1, 1]
+            pc += patch_f(ft, foot_u, 0x3c5eu, unused);
+            ps += patch_f(ft, foot_u, 0x5b77u, unused);
         }
         pd *= 0.25;
         pc *= 0.25;
@@ -903,7 +907,10 @@ float4 canopy_main(FsIn i)
     // Mutual shadowing of the visible tops by density (v13): at grazing views the cover
     // saturates and density patches would vanish; denser stands shade more of what is seen
     // (mean about 1 over the patch field), so the far field keeps the clump pattern.
-    float shade_sun = exp(-0.35 * patch);
+    // At grazing incidence, the visible tuft tops hide most ground gaps.
+    // Keep the filtered density field in their light, beyond the blade handoff.
+    float relief = smoothstep(fr.lod.y, 3.0 * fr.lod.y, dh) * smoothstep(2.0, 8.0, tan_v);
+    float shade_sun = exp(-0.35 * patch) * (1.0 - 0.70 * relief * clamp(patch + tussocks, -1.0, 1.0));
     float3 ground = float3(0.0, 0.0, 0.0);
     float cover = 0.0;
     float3 canopy_lit = float3(0.0, 0.0, 0.0);
