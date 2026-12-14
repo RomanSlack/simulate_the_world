@@ -31,7 +31,7 @@
 //! e        = sum_k a_k n_k(x_cov - d) - thr(f)      resolved coverage excess (> 0 in cloudy columns)
 //! s        = e / CU_GRAD + B(x - d)                   ~ distance from the cloud's edge (m), plus billows
 //! cumulus: inside where base(s) < h - z0 < min(sqrt(s S0), z1 - z0); sigma = sigma_1 ((h - z0) / 1 km)^(2/3)
-//! sheet:   inside where |h - zc| < min(hh, s / 4);   sigma = tau_L / 500 m
+//! sheet:   inside where |h - zc| < min(hh, s / 4);   sigma = tau_L / 500 m times filtered erosion
 //! ```
 //!
 //! The column cloud fraction (s > 0 without billows) stays f; the cumulus optical depth comes
@@ -199,7 +199,7 @@ pub const SHEET_T_M: f64 = 500.0;
 /// 1 km inside its edge is 500 m thick. Replaces the 2D extrusion through the whole layer,
 /// which drew 8 to 20 km tall pillars where ERA5's high layer is thick.
 pub fn sheet_sigma(e: f64, billow_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
-    let s = e / CU_GRAD + 0.5 * billow_m;
+    let s = e / CU_GRAD + billow_m;
     if s <= 0.0 {
         return 0.0;
     }
@@ -302,7 +302,13 @@ pub fn density_at(
             if ex > -0.25 {
                 let (b, bc) = noise.billow_split(l, (pos - d).to_array(), footprint_m);
                 cu = if l == 2 {
-                    sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)
+                    let sheet = sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau);
+                    if sheet > 0.0 {
+                        let erosion = noise.erosion(l, (pos - d).to_array(), footprint_m);
+                        sheet * (2.0 * erosion - 1.0).max(0.0)
+                    } else {
+                        0.0
+                    }
                 } else {
                     cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq)
                 };
