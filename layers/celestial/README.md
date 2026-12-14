@@ -297,3 +297,49 @@ Licence audit `celestial-0008`, all rows checked 2026-12-11 unless dated otherwi
   let celestial = stw_celestial::sky_pass::add_sky_pass(&mut graph, &gpu, &data, link);
   ```
   then `set_timing_group(SKY_PASS, "celestial")` with budget `sky_pass::BUDGET_MS` (0.08), and remove `celestial.sky` from `glue::SLOTS`. In `Engine::render`, after the atmosphere feed: `celestial.lock().unwrap().frame = CelestialFrame { sky: Some(sky_state), camera_ecef: cam.pos, view_proj: view_proj_rte_f64(&cam), pre_exposure: pre, width, height }`, with `sky_state = SkyState::compute(sim_time, EarthOrientation::assume_ut1_eq_utc(sim_time.into()))` once per frame (12 us). `view_proj` must be the same camera-relative matrix the atmosphere gets; the pass reads `vis.depth` (0 = sky) and the atmosphere's transmittance LUT, so it must be registered after `atmosphere.lut` and `atmosphere.composite`. Read `celestial.lock().unwrap().drawn` for what was drawn. Star data stays under `$STW_DATA/derived/celestial/`; without it the pass draws the Sun and Moon only.
+
+### 2026-12-12, celestial-0011, lunar observers
+
+2026-10-26T02:00 UTC, 40.701214 -111.858794 looking at azimuth
+86.897°, pitch 20.82°, 4° vertical field, 1280x720. At f/8, 1/125 s,
+ISO 100 the 8-bit gray >195 diameter was 0.534° vs PyEphem 0.543°.
+Direct horizontal light proxy 683 times green times sin(elevation)
+was 0.072 lx. See [Kyba et al.](https://doi.org/10.1093/astrogeo/atx025)
+for field variability. The disc lacks lunar albedo data (0006).
+
+### 2026-12-13 | Natural night background (0012, proposed ADR 0063)
+
+The diffuse pass now evaluates a finite 85 to 95 km shell on the same
+apparent ray as stellar extinction. The forward chord difference divided
+by 10 km approaches the van Rhijn factor for thin layers. Radii and
+camera altitude in the atmosphere uniforms are already in km. Trial 02
+scaled them twice and lost the horizon gradient. See [optical night sky brightness,
+stratospheric measurements](https://doi.org/10.3847/1538-3881/abbffb)
+and [the multiband natural sky model](https://academic.oup.com/mnras/article/501/4/5443/6056493)
+for the underlying geometry.
+
+The 115 microcd/m² emission, RGB approximation and half-hemisphere
+scattering weight are trial parameters. They are not a site-specific
+measurement. This pass does not yet model solar activity, chemistry,
+zodiacal light, spatial airglow waves or the full limb seen from orbit.
+The separate ground lighting floor is unchanged. The Milky Way draw
+flag now includes the diffuse emission even without a catalogue.
+
+To repeat the motion check use the live player with these arguments
+and the research catalogue installed under STW_DATA.
+
+```
+--stand 40.676,-111.84182,182,27 --fov 66 --utc 2026-08-12T04:10 --clock-rate 540 --observer eye --taa on --wb scene
+```
+
+### 2026-12-13 | Stellar motion and scintillation (0013)
+
+The observer now samples the ephemeris at every changing world instant.
+The old minute increments moved a star by up to a quarter degree.
+The point shader uses four temporal bands with phases hashed from the
+catalogue index. Exposure duration and accelerated frame intervals
+suppress fast variations. The effect diminishes at high elevation angles
+and vanishes at 16 km observer altitude. The catalogue probe disables
+the modulation. This is a visual approximation, without a measured
+turbulence profile. See [Principles of Stellar Interferometry](https://ecommons.cornell.edu/bitstream/1813/41240/3/Principles-of-Stellar-Interferometry.pdf)
+for physical context. Replay sky-09 in real time to inspect it.

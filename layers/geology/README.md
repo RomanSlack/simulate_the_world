@@ -117,3 +117,7 @@ ADR 0025 (Proposed): `geology.rock` (Rgba8Unorm, pixel grid): x rock cover e (fo
   - **Within-rock albedo** is about 1% log-Y std per octave on NAIP (forest1). The remaining vv001 texture gap (about 0.5 in every class) is rock/vegetation mixing at 3 to 12 m.
   - **The vv001 squares** are class-1 cells (per-cell rest class in `rock_unmix`), not the rock cover. The anchor removes most of the level step; faint cell outlines remain.
 
+
+### 2026-12-12, geology-0012, Olympus candidate
+
+Breaking both scales of quartzite steps removed the long stripes on shot 4700. Big Cottonwood repeat peak fell from 0.372 to 0.013 (geology/tools/bed_stripes.py), but crop display luma rose from 118 to 144. Unverified mean reflectance, shimmer, bed distribution and performance. See journal before adoption.

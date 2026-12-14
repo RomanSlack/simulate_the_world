@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "blanche-bark"
+planet = "wgs84"
+description = "Inspect the same lakeside trunk from the bank through to arm's length."
+
+[[segment]]
+kind = "fly"
+name = "bark"
+key = [
+  { t = 0.0, position = [40.60544598, -111.69331940, 2690.07], heading_deg = 210.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 2.0, position = [40.60541141, -111.69333608, 2689.47], heading_deg = 215.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 4.0, position = [40.60537555, -111.69335409, 2688.97], heading_deg = 230.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 6.0, position = [40.60535915, -111.69336839, 2688.57], heading_deg = 248.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 8.0, position = [40.60535326, -111.69337735, 2688.17], heading_deg = 265.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 10.0, position = [40.60535054, -111.69338117, 2688.07], heading_deg = 285.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+  { t = 12.0, position = [40.60534699, -111.69338320, 2687.97], heading_deg = 315.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 45.0 },
+]

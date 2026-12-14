@@ -141,9 +141,11 @@ pub struct Spectrum {
     /// 1 + r(k) (du cos^2 theta + dc sin^2 theta), r ramping from 0 at 1.5 k_p to 1 at
     /// 3 k_p (smoothstep in ln k), with (du, dc) solved so that the spectrum's mean
     /// square slopes along and across the wind equal the lake's total (`set_budget`).
-    /// Zero until set. The peak (energy, Hs, Tp) is untouched.
+    /// Zero until set. Feasible fits leave the peak energy untouched.
     pub du: f64,
     pub dc: f64,
+    /// Energy retained if even the long waves alone exceed the slope budget.
+    pub budget_scale: f64,
 }
 
 fn log_integral(f: impl Fn(f64) -> f64, k_lo: f64, k_hi: f64, n: usize) -> f64 {
@@ -165,6 +167,7 @@ impl Spectrum {
             wp,
             du: 0.0,
             dc: 0.0,
+            budget_scale: 1.0,
         };
         // Solve kp so that the frequency spectrum S(omega) of B_l peaks at wp (deep water).
         // The k-spectrum peak sits slightly above the frequency peak; a fixed-point
@@ -217,6 +220,11 @@ impl Spectrum {
         x * x * (3.0 - 2.0 * x)
     }
 
+    // At the joint bound cos² + sin² can exceed one by one ulp.
+    fn weight(&self, ramp: f64, c: f64, s: f64) -> f64 {
+        self.budget_scale * (1.0 + ramp * (self.du * c * c + self.dc * s * s)).max(0.0)
+    }
+
     /// Unscaled angular slope moments between k_lo and k_hi: (up, cross, ramp-weighted
     /// cos^4, cos^2 sin^2, sin^4) of k^2 S(k) D(theta).
     fn slope_moments(&self, k_lo: f64, k_hi: f64) -> [f64; 5] {
@@ -245,7 +253,9 @@ impl Spectrum {
 
     /// Solve the slope-budget reweighting so the whole spectrum's mean square slopes
     /// (along, across the wind) equal `total` (Cox-Munk times the fetch factor). Returns
-    /// false (and leaves the weights at a clamped solution) if a weight would go negative.
+    /// false if a weight would go negative. Then constrain the weights and
+    /// reduce total energy if necessary. Peak frequency stays fixed, but
+    /// significant wave height can fall below the fetch-law target.
     pub fn set_budget(&mut self, total: [f64; 2]) -> bool {
         let m = self.slope_moments(1e-4, 1e5);
         let (ru, rc) = (total[0] - m[0], total[1] - m[1]);
@@ -262,8 +272,18 @@ impl Spectrum {
                 du = (ru + m[3]) / m[2];
             }
         }
-        self.du = du;
-        self.dc = dc;
+        // A short fetch can exhaust both components. The refit above may
+        // itself require negative energy, so constrain the second weight too.
+        self.du = du.max(-1.0);
+        self.dc = dc.max(-1.0);
+        self.budget_scale = 1.0;
+        if !ok {
+            // Preserve the peak frequency. Reduce energy only as far as
+            // required for both resolved components to fit the total.
+            let up = m[0] + self.du * m[2] + self.dc * m[3];
+            let cross = m[1] + self.du * m[3] + self.dc * m[4];
+            self.budget_scale = (total[0] / up).min(total[1] / cross).clamp(0.0, 1.0);
+        }
         ok
     }
 
@@ -318,7 +338,7 @@ impl Spectrum {
             for j in 0..nt {
                 let th = -std::f64::consts::PI + (j as f64 + 0.5) * dt;
                 let (c, sn) = (th.cos(), th.sin());
-                let d = self.spreading(k, th) * (1.0 + r * (self.du * c * c + self.dc * sn * sn));
+                let d = self.spreading(k, th) * self.weight(r, c, sn);
                 cu += d * th.cos() * th.cos();
                 cc += d * th.sin() * th.sin();
             }
@@ -356,7 +376,7 @@ impl Spectrum {
         }
         let theta = ky.atan2(kx) - self.input.wind_dir;
         let (c, sn) = (theta.cos(), theta.sin());
-        let w = 1.0 + self.ramp(k) * (self.du * c * c + self.dc * sn * sn);
+        let w = self.weight(self.ramp(k), c, sn);
         self.s_k(k) * self.spreading(k, theta) / k * w
     }
 
@@ -519,6 +539,11 @@ impl WaveField {
     /// budget, so the statistical residual makes up what interpolation smooths away
     /// (water-lakes-0005 step C: off-specular glint was 15 to 22% dark without it).
     pub fn sampled_slope_var(&self, c: usize) -> [f64; 2] {
+        self.lowpass_slope_var(c, N)
+    }
+
+    /// Variance of the radial subset retained by the GPU long-wave transforms.
+    pub(crate) fn lowpass_slope_var(&self, c: usize, radius: usize) -> [f64; 2] {
         let cas = &self.cascades[c];
         let dk = 2.0 * std::f64::consts::PI / cas.l;
         let (cw, sw) = (self.spectrum.input.wind_dir.cos(), self.spectrum.input.wind_dir.sin());
@@ -529,6 +554,9 @@ impl WaveField {
             if a2 == 0.0 {
                 continue;
             }
+            let x = (idx % N).min(N - idx % N);
+            let y = (idx / N).min(N - idx / N);
+            if x * x + y * y > radius * radius { continue; }
             let (ix, iy) = ((idx % N) as i32, (idx / N) as i32);
             let kx = (if ix >= N as i32 / 2 { ix - N as i32 } else { ix }) as f64 * dk;
             let ky = (if iy >= N as i32 / 2 { iy - N as i32 } else { iy }) as f64 * dk;
@@ -674,6 +702,23 @@ mod tests {
                 s.im += x.re * ph.sin() + x.im * ph.cos();
             }
             assert!((s.re - z.re).abs() < 1e-9 && (s.im - z.im).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn short_fetch_tarn_produces_finite_modes() {
+        // Twin Peaks cirques. The body table clamps missing fetch to 1 m,
+        // explicit wave fitting to 10 m. The ramp budget can be infeasible.
+        let u = 2.7;
+        let mut s = Spectrum::fit(WaveInput { depth_m: 10.0, ..deep(u, 10.0) });
+        let cm = stw_ocean::brdf::slope_variance_total([u as f32, 0.0], 0.0);
+        let factor = crate::wind::fetch_factor(u, 1.0);
+        assert!(!s.set_budget([cm[0] as f64 * factor, cm[1] as f64 * factor]));
+        assert_eq!([s.du, s.dc], [-1.0; 2]);
+        let field = WaveField::new(s);
+        for (i, total) in cm[..2].iter().enumerate() {
+            let resolved: f64 = (0..3).map(|c| field.sampled_slope_var(c)[i]).sum();
+            assert!(resolved > 0.0 && resolved <= *total as f64 * factor, "component {i} variance {resolved}");
         }
     }
 

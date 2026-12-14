@@ -1,0 +1,1815 @@
+- forest/forest-01-walk.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-01-900.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-01-1680.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-01-0.jpg | Live apps/stw, Lake Blanche. Four camera distances, existing measured canopy and summer exposure.
+- forest/forest-03-walk.jpg | Live apps/stw, Lake Blanche. Separate offscreen shadow-only instances from camera rendering.
+- forest/forest-03-900.jpg | Live apps/stw, Lake Blanche. Separate offscreen shadow-only instances from camera rendering.
+- forest/forest-05-walk.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-05-900.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-05-1680.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-05-0.jpg | Live apps/stw, Lake Blanche. Mature crown asymmetry, branch pitch, lean, pigment and wax by stem.
+- forest/forest-06-walk.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-06-900.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-06-1680.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-06-0.jpg | Live apps/stw, Lake Blanche. Test inferred young cohorts between measured mature trees. Mature crown variation from 05.
+- forest/forest-07-walk.jpg | Live apps/stw, Lake Blanche. Shared pigment from measured stem to aerial canopy. Second trial of clustered conifer recruitment.
+- forest/forest-07-900.jpg | Live apps/stw, Lake Blanche. Shared pigment from measured stem to aerial canopy. Second trial of clustered conifer recruitment.
+- forest/forest-07-1680.jpg | Live apps/stw, Lake Blanche. Shared pigment from measured stem to aerial canopy. Second trial of clustered conifer recruitment.
+- forest/forest-09-wood.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-09-trees.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-09-shadows.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-09-notaa.jpg | Live apps/stw, Lake Blanche. Diagnostic series with temporal AA off. Add needles, shadow maps and ground plants in succession from wood to trees to shadows to notaa.
+- forest/forest-10-dry.jpg | Live apps/stw, Lake Blanche. Trunk artifact diagnostic. Wood with lake disabled followed by bare terrain.
+- forest/forest-10-bare.jpg | Live apps/stw, Lake Blanche. Trunk artifact diagnostic. Wood with lake disabled followed by bare terrain.
+- forest/forest-11-isolate.jpg | Live apps/stw, Lake Blanche. Debug empty distant canopy and unoccluded terrain. Investigating rectangular patches beside trunks.
+- forest/forest-12-walk.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-12-900.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-12-1680.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-12-0.jpg | Live apps/stw, Lake Blanche. One inferred snag in 32, aerial gaps over bare stems and separate caster visibility.
+- forest/forest-14-nolake.jpg | Live apps/stw, Lake Blanche. No water pass or micro terrain. Trunk edge diagnostic without needles or ground plants.
+- forest/forest-16-fullmat.jpg | Live apps/stw, Lake Blanche. Trunk diagnostic. Water explicitly off. Compare analytic materials with micro terrain, analytic alone and micro alone.
+- forest/forest-16-mat.jpg | Live apps/stw, Lake Blanche. Trunk diagnostic. Water explicitly off. Compare analytic materials with micro terrain, analytic alone and micro alone.
+- forest/forest-16-micro.jpg | Live apps/stw, Lake Blanche. Trunk diagnostic. Water explicitly off. Compare analytic materials with micro terrain, analytic alone and micro alone.
+- forest/forest-17-walk.jpg | Live apps/stw, Lake Blanche. Robust terrain tangents at trunk silhouettes. Full walking view and wood-only diagnostic.
+- forest/forest-17-micro.jpg | Live apps/stw, Lake Blanche. Robust terrain tangents at trunk silhouettes. Full walking view and wood-only diagnostic.
+
+- runoff/runoff-27-clean.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-face.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-natural.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-side.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-27-wash.jpg | Live apps/stw. Sediment under the same event. Clean 0, natural terrain estimate, wash 250 g/m², face on cliff and side entering lake.
+- runoff/runoff-28-creek.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-28-fall.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-28-visibility.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-28-river.jpg | Live apps/stw. Experimental local free surface. Visibility diagnostic only, red visible water, green behind ground, blue outside mesh.
+- runoff/runoff-29-rapid.mp4 | Live apps/stw. Displaced free surface, Big Cottonwood Creek approach with clast occlusion.
+- runoff/runoff-30-face.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-30-natural.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-30-side.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-30-wash.jpg | Live apps/stw. Terrain-sensitive supply, reduced erosion on exposed slopes. Same cameras as 27.
+- runoff/runoff-31-rapid.mp4 | Live apps/stw. Rejected evaluation only. Host and shader uniform order diverged so this does not test the displaced river.
+- runoff/runoff-33-rapid.mp4 | Live apps/stw. Channel mesh with coherent displacement and local crest aeration. Same path as 29.
+- runoff/runoff-32-dirt.mp4 | Live apps/stw. Finite soil supply washing through shallow runoff, same spring as 25.
+- runoff/runoff-34-shower.mp4 | Live apps/stw. Lake Blanche shore with a local sediment inlet during a brief shower.
+- runoff/runoff-35-low.jpg | Live apps/stw. Combined crowns, young growth, litter and deadfall before the terrain silhouette correction.
+- runoff/runoff-35-stand.jpg | Live apps/stw. Combined crowns, young growth, litter and deadfall before the terrain silhouette correction.
+- runoff/runoff-35-wide.jpg | Live apps/stw. Combined crowns, young growth, litter and deadfall before the terrain silhouette correction.
+- runoff/runoff-35-movie.mp4 | Live apps/stw. Combined Lake Blanche walking trial with overhead canopy, saplings, litter and deadfall.
+- runoff/runoff-36-face.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-36-natural.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-36-side.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-36-wash.jpg | Live apps/stw. Visible microterrain grains emerge through thin runoff. Same camera as 30.
+- runoff/runoff-37-shower.mp4 | Live apps/stw. Shower at Blanche with protruding terrain grains and a local inlet.
+- runoff/runoff-38-dirt.mp4 | Live apps/stw. First flush on a rough soil bed, corrected for visible microterrain relief.
+- runoff/runoff-39-rapid.mp4 | Live apps/stw. Meter-scale flow coordinates for breaking foam over the displaced channel.
+- runoff/runoff-40-movie.mp4 | Live apps/stw. Combined Lake Blanche walk. Stand-density litter, downed timber, saplings, varied crowns and terrain fix, initialized before frame one.
+- duff/duff-00-low.jpg | Live apps/stw. Blanche undisturbed baseline, tree stand and down at soil.
+- duff/duff-00-stand.jpg | Live apps/stw. Blanche undisturbed baseline, tree stand and down at soil.
+- duff/duff-01-low.jpg | Live apps/stw. First litter pass. Split camera precision, ground normals, spatial shade, bark chips, needles and moss patches under the same trees.
+- duff/duff-01-stand.jpg | Live apps/stw. First litter pass. Split camera precision, ground normals, spatial shade, bark chips, needles and moss patches under the same trees.
+- duff/duff-02-low.jpg | Live apps/stw. First near plants on the same floor. Mixed rosettes, sedge tufts, multi-stem low thickets.
+- duff/duff-02-stand.jpg | Live apps/stw. First near plants on the same floor. Mixed rosettes, sedge tufts, multi-stem low thickets.
+- duff/duff-03-low.jpg | Live apps/stw. Reduced overgrowth. Folded leaves, vein relief and filtered edges, softer wax, subdued moss and a darker bed of needles.
+- duff/duff-03-stand.jpg | Live apps/stw. Reduced overgrowth. Folded leaves, vein relief and filtered edges, softer wax, subdued moss and a darker bed of needles.
+- duff/duff-04-low.jpg | Live apps/stw. Fix for over-wide inherited grass geometry, brighter shaded leaves and short-range darkening under foliage.
+- duff/duff-04-stand.jpg | Live apps/stw. Fix for over-wide inherited grass geometry, brighter shaded leaves and short-range darkening under foliage.
+- duff/duff-05-movie.mp4 | Live apps/stw. First walk through the mixed understory. Live 1280x720 render recorded at 960x540 at 30 fps, separate timings run unrecorded.
+- duff/duff-06-low.jpg | Live apps/stw. First downed wood study. Broken lateral branches, decay-dependent bark, splintered ends and terrain slope constraints. Check where support is missing.
+- duff/duff-06-stand.jpg | Live apps/stw. First downed wood study. Broken lateral branches, decay-dependent bark, splintered ends and terrain slope constraints. Check where support is missing.
+- duff/duff-06-wide.jpg | Live apps/stw. First downed wood study. Broken lateral branches, decay-dependent bark, splintered ends and terrain slope constraints. Check where support is missing.
+- duff/duff-07-low.jpg | Live apps/stw. Deeper burial, asymmetric broken wood and retained bark plates, weathered foliage and broader organic ground.
+- duff/duff-07-stand.jpg | Live apps/stw. Deeper burial, asymmetric broken wood and retained bark plates, weathered foliage and broader organic ground.
+- duff/duff-07-wide.jpg | Live apps/stw. Deeper burial, asymmetric broken wood and retained bark plates, weathered foliage and broader organic ground.
+- duff/duff-08-1024x576.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-360x202.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-390x220.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-430x242.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-768x432.jpg | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-08-movie.mp4 | Live apps/stw. Understory and weathered deadfall, 7.2 s live walk and native low-camera output size checks.
+- duff/duff-09-low.jpg | Live apps/stw. Persistent stand density from public crown handover in a fixed 8 m ECEF grid. Same study cameras as 07.
+- duff/duff-09-stand.jpg | Live apps/stw. Persistent stand density from public crown handover in a fixed 8 m ECEF grid. Same study cameras as 07.
+- duff/duff-09-wide.jpg | Live apps/stw. Persistent stand density from public crown handover in a fixed 8 m ECEF grid. Same study cameras as 07.
+- duff/duff-10-low.jpg | Live apps/stw. Coarser 16 m woodland field with longer reach, 108 degree out-and-back yaw to check a rotating stem selection.
+- duff/duff-10-stand.jpg | Live apps/stw. Coarser 16 m woodland field with longer reach, 108 degree out-and-back yaw to check a rotating stem selection.
+- duff/duff-10-wide.jpg | Live apps/stw. Coarser 16 m woodland field with longer reach, 108 degree out-and-back yaw to check a rotating stem selection.
+- duff/duff-10-turn.mp4 | Live apps/stw. Coarser 16 m woodland field with longer reach, 108 degree out-and-back yaw to check a rotating stem selection.
+- duff/duff-11-1024x576.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- duff/duff-11-360x202.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- duff/duff-11-390x220.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- duff/duff-11-430x242.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- duff/duff-11-768x432.jpg | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- duff/duff-11-movie.mp4 | Live apps/stw. Persistent 16 m stand support, 7.2 s walking replay and close-up at 100 warmup frames per native output size.
+- sfall/snowfall-01-aggregate.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-clear.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-powder.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-graupel.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-squall.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-01-wet.jpg | apps/stw. Snowfall over a bare summer control at Lake Blanche. First weather profiles, vegetation and soil kept fixed.
+- sfall/snowfall-02-aggregate.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-clear.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-powder.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-graupel.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-squall.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-02-wet.jpg | apps/stw. Winter control and five profiles with adjusted haze and shorter shutter. Constant plant snow for comparison.
+- sfall/snowfall-03-movie.mp4 | apps/stw. Lake Blanche walking through aggregates under a 1 m/s east wind. February snowpack, stand-density vegetation.
+- sfall/snowfall-04-aggregate.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
+- sfall/snowfall-04-clear.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
+- sfall/snowfall-04-squall.jpg | apps/stw. Overcast light with cloud beam extinction and moving streaks of blowing snow.
+- sfall/snowfall-05-movie.mp4 | apps/stw. Gusting wind with drifting extinction bands under winter-overcast, 8 mm per hour powder.
+- winter/winter-01-forest.mp4 | Live apps/stw. Ground and canopy only. Synthetic 44-hour storm over bare summer field, compressed to 15 seconds.
+- winter/winter-02-forest.mp4 | Live apps/stw. Coupled airborne and ground storm, overcast. Time compressed for snowpack, moving flakes in real seconds.
+- winter/winter-03-forest.mp4 | Live apps/stw. Same storm history with a synthetic broken winter deck.
+- winter/winter-04-forest.mp4 | Live apps/stw. Storm cycle with snow bounce on bark, a snow mantle on fallen timber and reduced airborne haze.
+- winter/winter-05-forest.mp4 | Live apps/stw. Clear sky lighting control for vegetation and snow response, same synthetic storm.
+- winter/winter-06-forest.mp4 | Live apps/stw. 44 hours in 15 seconds. Wind-loaded pockets, snow bounce, mixed phase deck and cloud attenuation.
+- winter/winter-07-forest.mp4 | Live apps/stw. Walking in a windy snowfall five hours into the event. Normal storm clock, broken skies.
+- winter/winter-09-forest.mp4 | Live apps/stw. Forest cycle, trunk shelter, upper canopy interception, wind streamers, mixed phase overcast. Synthetic 44 hours in 15 s.
+- winter/winter-10-forest.mp4 | Live apps/stw. Real-time walk through hour five under a broken deck. Wind-driven flakes with tree wells.
+- winter/winter-11-forest.mp4 | Live apps/stw. Sundial from Lake Blanche, same 44-hour deposition and melt experiment. Fixed lighting with a synthetic broken deck.
+- wintercloud/wintercloud-01-broken.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-clear.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-deck.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-overcast.jpg | Live apps/stw. Control and synthetic winter profiles before mixed-phase correction. Forest in June, mountain views in February.
+- wintercloud/wintercloud-01-gaps.jpg | Live apps/stw. Synthetic controls. Existing warm cumulus implementation, including bright disc under heavy deck.
+- wintercloud/wintercloud-01-valley.jpg | Live apps/stw. Synthetic controls. Existing warm cumulus implementation, including bright disc under heavy deck.
+- wintercloud/wintercloud-02-deck.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-02-gaps.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-02-valley.jpg | Live apps/stw. Continue through the final optical depths near the Sun. Compare cloud edges and peak against 01.
+- wintercloud/wintercloud-03-broken.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-deck.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-gaps.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-overcast.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-03-valley.jpg | Live apps/stw. Wind shear and diffuse mixed phase margins for winter decks.
+- wintercloud/wintercloud-04-gaps.mp4 | Live apps/stw. Fixed winter camera, 15x weather, broken cover.
+- wintercloud/wintercloud-05-deck.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-05-gaps.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-05-valley.jpg | Live apps/stw. 40 far samples, four sun taps and clipmap on. Compare 03 for quality.
+- wintercloud/wintercloud-06-deck.jpg | Live apps/stw. Direct density with 48 far steps and four solar taps, compare 03.
+- wintercloud/wintercloud-07-deck.jpg | Live apps/stw. Direct density with 48 far steps and restored seven solar taps.
+- water-sky/water-sky-01.mp4 | Live apps/stw. Sundial, broken deck, directional reflections with the same weather sequence as winter 11.
+- water-sky/water-sky-02.mp4 | Live apps/stw. Full winter overcast reflection control, 44-hour event compressed into 15 s.
+- runoff/runoff-41-rapid.mp4 | Live apps/stw. Entrained air below the foam in Big Cottonwood Creek. Same path as 39.
+- runoff/runoff-42-rapid.mp4 | Live apps/stw. Big Cottonwood Creek under synthetic overcast. Cloud irradiance, reflection and entrained air.
+- water-sky/water-sky-03.mp4 | Live apps/stw. Same-frame cloud radiance over Lake Blanche, broken deck.
+- water-sky/water-sky-04.mp4 | Live apps/stw. Same-frame cloud radiance over Lake Blanche, overcast.
+- runoff/runoff-43-rapid.mp4 | Live apps/stw. Narrowed the air plume and let quiet lanes show the bed, same rapid path as 39 and 41.
+- runoff/runoff-44-rapid.mp4 | Live apps/stw. Overcast control for the narrower air plume, same path as 42.
+- water-sky/water-sky-06.mp4 | Live apps/stw. Tilt from Sundial down to the reflected sky over a summer surface and back. Synthetic broken cloud and a light breeze.
+- water-sky/water-sky-07.mp4 | Live apps/stw. Tilt test after capturing the lit sky and ridge together for the offscreen reflection.
+- water-sky/water-sky-08.mp4 | Live apps/stw. Filtered long waves. Same light breeze and camera as 07.
+- water-sky/water-sky-09.mp4 | Live apps/stw. Filtered long waves under a 5 m/s breeze, tilt and return.
+- water-sky/water-sky-11.mp4 | Live apps/stw. Lake Blanche, 15 m to 1.5 m above lake level with a 3.6 m/s breeze and synthetic broken clouds.
+- water-sky/water-sky-12.mp4 | Live apps/stw. Matched descent. Partly immersed bank stones from local land support, with a 3.6 m/s breeze.
+- grove/grove-01.mp4 | Live apps/stw. Control before tree changes, approach across Lake Blanche. Same weather and lighting as water-sky 12.
+- grove/grove-02.mp4 | Live apps/stw. Short trees retained through canopy handoff, south shore.
+- grove/grove-03.mp4 | Live apps/stw. Same test on the original lake descent.
+- grove/grove-04.mp4 | Live apps/stw. Diagnostic. Filter blade edges and disable transmitted light on needle sprays.
+- grove/grove-05.mp4 | Live apps/stw. Diagnostic. Grass ecology share in greyscale under the blade geometry. Accelerated.
+- grove/grove-06.mp4 | Live apps/stw. Filtered blades, fixed soil coordinates, projected grass coverage and shoot self-shading. Shore approach.
+- grove/grove-07.mp4 | Live apps/stw. Same vegetation trial on the lake descent.
+- grove/grove-08.mp4 | Live apps/stw. Shore with terrain normals behind branches and filtered tussock cover.
+- grove/grove-09.mp4 | Live apps/stw. Lake descent with ground-normal correction and filtered grass.
+- grove/grove-11.mp4 | Live apps/stw. Airborne valley timelapse. 42 hours of synthetic forcing in 21 seconds under a fixed daytime sun. First liquid precipitation test.
+- grove/grove-12.mp4 | Live apps/stw. Sundial weather cycle. Fixed daylight and storm-driven cloud cover. Wind gust after snow, then thaw and rain.
+- grove/grove-13.mp4 | Live apps/stw. Forest gust test. No new snowfall, wind rises to 15 m/s across accumulated snow then drops.
+- grove/grove-14.mp4 | Live apps/stw. June mountain meadow study. Delayed curing, stable culm identities, filtered grass highlight.
+- grove/grove-15.mp4 | Live apps/stw. Lake descent. Fracture-aligned slabs, reduced iron staining and shorter moist-bank grass.
+- grove/grove-16.mp4 | Live apps/stw. Sundial wind-only test. Existing snow and gusts, no new precipitation.
+- grove/grove-17.mp4 | Live apps/stw. Olympus summit gust over a settled pack. No active snowfall.
+- grove/grove-18.mp4 | Live apps/stw. Blanche canopy wind test. Integrated gusts and low grains without new snowfall.
+- grove/grove-19.mp4 | Live apps/stw. Airborne Blanche. Clear, storm, snow, wind, melt, rain and clearing. 42 synthetic hours in 21 seconds, fixed daylight.
+- grove/grove-21.mp4 | Live apps/stw. Check blade lighting separately from exposed rock. South slope approach.
+- grove/grove-22.mp4 | Live apps/stw. Bank with blended blade coverage over stones. Matched descent.
+- grove/grove-23.mp4 | Live apps/stw. Olympus summit. Extra near-surface transport and stronger windward lift, dry gust, no fresh snow.
+- grove/grove-24.mp4 | Live apps/stw. Lake Blanche forest. Same gust with drifting grains and suspended plumes. Existing snow only.
+- grove/grove-26.mp4 | Live apps/stw. South slope regression check. Limit the blade correction to explicit stone.
+- grove/grove-27.mp4 | Live apps/stw. Lake Blanche descent. Mixed stone and grass edges with independent meadow illumination.
+- grove/grove-28.mp4 | Live apps/stw. Above the Wasatch. Flying northwest over the Cottonwoods and turning west toward the Salt Lake Valley above the main broken cloud deck.
+- grove/grove-28-check.jpg | Evaluation contact sheet. The first pass loses sight of the valley in grey cloud.
+- grove/grove-29-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-29.
+- grove/grove-30-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-30.
+- grove/grove-29.mp4 | Live apps/stw. High crossing above the Wasatch at 10 km, synthetic broken winter layers.
+- grove/grove-30.mp4 | Live apps/stw. High crossing from the Cottonwoods to the Salt Lake Valley at 10 km, June 25 ERA5 weather.
+- grove/grove-31-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-31.
+- grove/grove-32-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-32.
+- grove/grove-31.mp4 | Live apps/stw. Wasatch cloud tops. Northwest at 13 km looking toward the valley and Great Salt Lake, June 25 21 UTC.
+- grove/grove-32.mp4 | Live apps/stw. Wasatch cloud tops. Earlier ERA5 cloud cover at 18 UTC with the same 21 UTC sun.
+- grove/grove-33-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-33.
+- grove/grove-33.mp4 | Live apps/stw. Cloud tops at 13 km. Solar depth in the diffuse term and finer integration at first contact. Compare to 32.
+- grove/grove-34-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-34.
+- grove/grove-34.mp4 | Live apps/stw. Wasatch upslope from the valley. Synthetic 20-minute moisture pulse over measured terrain, 60x.
+- grove/grove-35-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-35.
+- grove/grove-35.mp4 | Live apps/stw. Valley. A synthetic pulse of moist air crosses the measured Wasatch terrain at 60x. Local cloud shadows and variable saturation.
+- grove/grove-36-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-36.
+- grove/grove-36.mp4 | Live apps/stw. Above the crest. A synthetic pulse of moist air crosses the measured Wasatch terrain at 60x. Local cloud shadows and variable saturation.
+- grove/grove-37-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-37.
+- grove/grove-38-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-38.
+- grove/grove-37.mp4 | Live apps/stw. Valley. Windward formation and clearing at 60x with parcel-scale scattering.
+- grove/grove-38.mp4 | Live apps/stw. Above the crest. Windward formation and clearing at 60x with parcel-scale scattering.
+- grove/grove-40-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-40.
+- grove/grove-40.mp4 | Live apps/stw. Valley. Continuous cloud shadows at 60x, full coverage every frame on a 256-square grid.
+- grove/grove-41-check.jpg | Evaluation only. Four frames from the high Wasatch flight, grove-41.
+- grove/grove-41.mp4 | Live apps/stw. Above the crest. Continuous cloud shadows at 60x, full coverage every frame on a 256-square grid.
+- grove/grove-42-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-42.
+- grove/grove-42.mp4 | Live apps/stw. Valley storm study. First walking control at sunset, winter-broken placeholder sky, 1.7 m eye.
+- grove/grove-43-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-43.
+- grove/grove-44-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-44.
+- grove/grove-43.mp4 | Live apps/stw. East-facing walk about 5 pm in the Salt Lake Valley. The storm bank is over the range.
+- grove/grove-44.mp4 | Live apps/stw. Winter sunset from farther south with wind off the Wasatch.
+- grove/grove-45-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-45.
+- grove/grove-45.mp4 | Live apps/stw. Sunlit airborne powder at 5:13 pm. Eastbound walking comparison at a lower sun angle.
+- grove/grove-46-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-46.
+- grove/grove-46.mp4 | Live apps/stw. First full turn from the storm to the western sun. Rejected for oversized blowing snow.
+- grove/grove-49-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-49.
+- grove/grove-49.mp4 | Live apps/stw. Same spot as 45, powder height limited by wind exposure. Compare sky for streaks.
+- grove/grove-50-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-50.
+- grove/grove-50.mp4 | Live apps/stw. Valley walk and turn toward the Oquirrhs at 5:10 pm. Updated powder.
+- grove/grove-51-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-51.
+- grove/grove-51.mp4 | Live apps/stw. Walking ahead of a Wasatch snowstorm, westward turn to the Oquirrhs at 5:10 pm. Live inputs at 1x.
+- grove/grove-53-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-53.
+- grove/grove-53.mp4 | Live apps/stw. Native 1080p walking reference looking from the Wasatch to the sunset.
+- grove/grove-54-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-54.
+- grove/grove-54.mp4 | Live apps/stw. Alternate snowy valley at 17:14 MST, turn toward the Oquirrhs.
+- grove/grove-59.mp4 | Live apps/stw. Grass trial, gusts above a fixed snow crossing, lower camera angle.
+- grove/grove-59-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-59.
+- grove/grove-55.mp4 | Live apps/stw. Skyline sample separation, 17:10 MST, same track as 53.
+- grove/grove-55-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-55.
+- grove/grove-56.mp4 | Live apps/stw. Sun lower over the Oquirrhs at 17:19 MST with aerosol optical depth 0.065.
+- grove/grove-56-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-56.
+- grove/grove-60.mp4 | Live apps/stw. Grass grounded on the shaded snow surface, gusts travelling with storm wind. Same camera as 59.
+- grove/grove-60-check.jpg | Evaluation only. Four frames from the grass walk, grove-60.
+- grove/grove-61.mp4 | Live apps/stw. Walk and turn through winter grass, 17:19 MST, warm western haze and eastern storm. 1080p.
+- grove/grove-61-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-61.
+- grove/grove-62.mp4 | Live apps/stw. Evaluation only. Stationary patch control, all passes.
+- grove/grove-63.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no grass.
+- grove/grove-64.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no shrubs.
+- grove/grove-66.mp4 | Live apps/stw. Evaluation only. First-frame isolation, all passes.
+- grove/grove-67.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no grass.
+- grove/grove-68.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no shrubs.
+- grove/grove-69.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no micro, lakes or stand.
+- grove/grove-70.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no rock.
+- grove/grove-71.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no near shadows.
+- grove/grove-72.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no clouds.
+- grove/grove-73.mp4 | Live apps/stw. Evaluation only. First-frame isolation, no snow.
+- grove/grove-74.mp4 | Live apps/stw. Evaluation only. Terrain selection at 4.5 px.
+- grove/grove-75.mp4 | Live apps/stw. Evaluation only. Terrain selection at 3 px.
+- grove/grove-76.mp4 | Live apps/stw. Evaluation only. Terrain selection at 24 m preload ring.
+- grove/grove-77.mp4 | Live apps/stw. Snow contact walk with 3 px terrain target. Same input as 60.
+- grove/grove-77-check.jpg | Evaluation only. Four frames from the grass walk, grove-77.
+- grove/grove-78.mp4 | Live apps/stw. Storm to sunset, full turn over windblown winter grasses at 17:19 MST. 3 px terrain target.
+- grove/grove-78-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-78.
+- grove/launcher-valley-01.jpg | Launcher preview. Live player frame from grove-78 at 1.2 s.
+- grove/launcher-clip-001.mp4 | Live player desktop test. 001 walks with HUD off, 002 flies with HUD on.
+- grove/launcher-clip-002.mp4 | Live player desktop test. 001 walks with HUD off, 002 flies with HUD on.
+- grove/launcher-01-360.png | Launcher UI evaluation, 360. Offscreen GTK with simulated process events.
+- grove/launcher-01-390.png | Launcher UI evaluation, 390. Offscreen GTK with simulated process events.
+- grove/launcher-01-430.png | Launcher UI evaluation, 430. Offscreen GTK with simulated process events.
+- grove/launcher-01-768.png | Launcher UI evaluation, 768. Offscreen GTK with simulated process events.
+- grove/launcher-01-1024.png | Launcher UI evaluation, 1024. Offscreen GTK with simulated process events.
+- grove/launcher-01-1280.png | Launcher UI evaluation, 1280. Offscreen GTK with simulated process events.
+- grove/launcher-01-idle.png | Launcher UI evaluation, idle. Offscreen GTK with simulated process events.
+- grove/launcher-01-loading.png | Launcher UI evaluation, loading. Offscreen GTK with simulated process events.
+- grove/launcher-01-record.png | Launcher UI evaluation, record. Offscreen GTK with simulated process events.
+- grove/launcher-01-error.png | Launcher UI evaluation, error. Offscreen GTK with simulated process events.
+- grove/grove-80.mp4 | Live apps/stw. Evaluation only. Red terrain skirts, green near fallback and blue detail level. Check 3.9 seconds on left.
+- grove/grove-81.mp4 | Live apps/stw. Evaluation. Preload child geometry as walking LOD approaches, same camera as 77.
+- grove/grove-82.mp4 | Live apps/stw. Close walk with tile prefetch and directional tuft contact in the snow. Compare 77 at 3.9 seconds and 81 at 6 seconds.
+- grove/grove-82-check.jpg | Evaluation only. Four frames from the grass walk, grove-82.
+- grove/grove-83.mp4 | Live apps/stw. Walk to sunset with terrain prefetch and snow contact. Same path as 78.
+- grove/grove-83-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-83.
+- grove/grove-85.mp4 | Live apps/stw. Winter stems with projected coverage and round stalk geometry. Same low camera as 82.
+- grove/grove-85-check.jpg | Evaluation only. Four frames from the grass walk, grove-85.
+- grove/grove-86.mp4 | Live apps/stw. Storm and sunset. Full walk with projected blade coverage, near terrain requests and tuft shadows.
+- grove/grove-86-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-86.
+- grove/grove-88.mp4 | Live apps/stw. Winter walk with snow gradients converted to metres, standard relief gain and stabilized stalks.
+- grove/grove-88-check.jpg | Evaluation only. Four frames from the grass walk, grove-88.
+- grove/grove-89.mp4 | Live apps/stw. Sunset turn with corrected snow slopes and porous grass contact.
+- grove/grove-89-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-89.
+- grove/grove-91.mp4 | Live apps/stw. Static ridge, 4 seconds with weather moving.
+- grove/grove-92.mp4 | Live apps/stw. Static ridge isolation test with local height marching disabled.
+- grove/grove-93.mp4 | Live apps/stw. Static ridge with distinct incoming and outgoing local sun visibility and stable distant march.
+- grove/grove-94.mp4 | Live apps/stw. Test of height page arrival blending on the fixed ridge, including advected gusts.
+- grove/grove-95.mp4 | Live apps/stw. Close walk with shared gust fronts and low hopping grains.
+- grove/grove-95-check.jpg | Evaluation only. Four frames from the grass walk, grove-95.
+- grove/launcher-02-360.png | Native launcher settings with valley and grass start positions, offscreen at 360 px.
+- grove/launcher-02-390.png | Native launcher settings with valley and grass start positions, offscreen at 390 px.
+- grove/launcher-02-430.png | Native launcher settings with valley and grass start positions, offscreen at 430 px.
+- grove/launcher-02-768.png | Native launcher settings with valley and grass start positions, offscreen at 768 px.
+- grove/launcher-02-1024.png | Native launcher settings with valley and grass start positions, offscreen at 1024 px.
+- grove/launcher-02-1280.png | Native launcher settings with valley and grass start positions, offscreen at 1280 px.
+- grove/grove-96.mp4 | Live apps/stw. Static ridge. Blend incoming height and horizon shadows together.
+- grove/grove-97.mp4 | Live apps/stw. Valley sunset, paired shadow transitions and blowing snow following the moving wind field.
+- grove/grove-97-check.jpg | Evaluation only. Four frames from the winter valley walk, grove-97.
+- grove/grove-99.mp4 | Live apps/stw. Control. 30 seconds from the Wasatch to a 30 cm observer and back toward sunset.
+- grove/grove-99-preview.jpg | Evaluation only. Live pod preview of grove-99.
+- grove/grove-99-check.jpg | Evaluation only. Six samples of the observer walk, grove-99.
+- grove/grove-100.mp4 | Live apps/stw. Lighting trial with three filtered snow bands and a broad forward scattering term. Same observer path as 99.
+- grove/grove-100-check.jpg | Evaluation only. Six samples of the observer walk, grove-100.
+- grove/grove-101-focus.jpg | Evaluation only. Live frame at 14 s from grove-101.
+- grove/grove-102-focus.jpg | Evaluation only. Live frame at 14 s from grove-102.
+- grove/grove-101.mp4 | Live apps/stw. Adjusted approach to grass. Control with pinhole focus.
+- grove/grove-101-check.jpg | Evaluation only. Six samples of the observer walk, grove-101.
+- grove/grove-102.mp4 | Live apps/stw. Matched walk. Finite aperture camera tracking the snow near the centre of view.
+- grove/grove-102-check.jpg | Evaluation only. Six samples of the observer walk, grove-102.
+- grove/grove-103-focus.jpg | Evaluation only. Live frame at 14 s from grove-103.
+- grove/grove-103.mp4 | Live apps/stw. Snow bounce on straw, resolved stem lighting, contact occlusion and fine grain, tracking lens.
+- grove/grove-103-check.jpg | Evaluation only. Six samples of the observer walk, grove-103.
+- grove/grove-105-focus.jpg | Evaluation only. Live frame at 4 s from grove-105.
+- grove/launcher-03-360.png | Native launcher settings with focus choice and low backlight, offscreen at 360 px.
+- grove/launcher-03-390.png | Native launcher settings with focus choice and low backlight, offscreen at 390 px.
+- grove/launcher-03-430.png | Native launcher settings with focus choice and low backlight, offscreen at 430 px.
+- grove/launcher-03-768.png | Native launcher settings with focus choice and low backlight, offscreen at 768 px.
+- grove/launcher-03-1024.png | Native launcher settings with focus choice and low backlight, offscreen at 1024 px.
+- grove/launcher-03-1280.png | Native launcher settings with focus choice and low backlight, offscreen at 1280 px.
+- grove/grove-106-focus.jpg | Evaluation only. Live frame at 4 s from grove-106.
+- grove/grove-105.mp4 | Live apps/stw. Backlight control at 42 cm, low view facing the west hills.
+- grove/grove-105-check.jpg | Evaluation only. Six samples of the observer walk, grove-105.
+- grove/grove-106.mp4 | Live apps/stw. Windborne snow with directional solar scattering, same camera as 105.
+- grove/grove-106-check.jpg | Evaluation only. Six samples of the observer walk, grove-106.
+- grove/grove-108-focus.jpg | Evaluation only. Live frame at 4 s from grove-108.
+- grove/grove-108.mp4 | Live apps/stw. Trial A. Independent hopping and suspended grains with velocity-based shutter. Compare 106.
+- grove/grove-108-check.jpg | Evaluation only. Six samples of the observer walk, grove-108.
+- grove/grove-109-focus.jpg | Evaluation only. Live frame at 4 s from grove-109.
+- grove/grove-110-focus.jpg | Evaluation only. Live frame at 4 s from grove-110.
+- grove/grove-109.mp4 | Live apps/stw. Trial B, new release positions per hop with gusts crossing terrain cells. Compare 106 and 108.
+- grove/grove-109-check.jpg | Evaluation only. Six samples of the observer walk, grove-109.
+- grove/grove-110.mp4 | Live apps/stw. Diagnostic, dark ground artifacts at 5 and 8 s. Low moving camera through gusts and across emitter boundaries at 51 degrees.
+- grove/grove-110-check.jpg | Evaluation only. Six samples of the observer walk, grove-110.
+- grove/grove-112-focus.jpg | Evaluation only. Live frame at 4 s from grove-112.
+- grove/grove-112.mp4 | Live apps/stw. Trial C. Flight bounds reject hidden sources before vertex expansion. Compare 109.
+- grove/grove-112-check.jpg | Evaluation only. Six samples of the observer walk, grove-112.
+- grove/grove-114.mp4 | Live apps/stw. Diagnostic only. Shrubs off, dark patches persist.
+- grove/grove-114-check.jpg | Evaluation only. Six samples of the observer walk, grove-114.
+- grove/grove-115.mp4 | Live apps/stw. Diagnostic only. Rock off, dark patches persist.
+- grove/grove-115-check.jpg | Evaluation only. Six samples of the observer walk, grove-115.
+- grove/grove-119.mp4 | Evaluation only. Grass coverage red, snow green, vertical component of depth normal blue within 3 m. Watch 5.5 s.
+- grove/grove-120-focus.jpg | Evaluation only. Live frame at 4 s from grove-120.
+- grove/grove-116-focus.jpg | Evaluation only. Live frame at 4 s from grove-116.
+- grove/grove-117-focus.jpg | Evaluation only. Live frame at 4 s from grove-117.
+- grove/grove-120.mp4 | Live apps/stw. Low camera with delayed forward input to revisit the contact artifact. Compare 110 at 5.5 seconds.
+- grove/grove-120-check.jpg | Evaluation only. Six samples of the observer walk, grove-120.
+- grove/grove-116.mp4 | Live apps/stw. Windblown grains in low backlight, 32 degrees. Compare the original 106.
+- grove/grove-116-check.jpg | Evaluation only. Six samples of the observer walk, grove-116.
+- grove/grove-117.mp4 | Live apps/stw. Low pass through windblown grains at 51 degrees, corrected crawl speed, then jogging.
+- grove/grove-117-check.jpg | Evaluation only. Six samples of the observer walk, grove-117.
+- grove/grove-121-focus.jpg | Evaluation only. Live frame at 4 s from grove-121.
+- grove/grove-121.mp4 | Live apps/stw. Contact replay. Check the lower edge around 5.5 and 8 seconds against 110 and 120.
+- grove/grove-121-check.jpg | Evaluation only. Six samples of the observer walk, grove-121.
+- grove/grove-122-focus.jpg | Evaluation only. Live frame at 4 s from grove-122.
+- grove/grove-122.mp4 | Diagnostic, 122 had nine dropped captures. Live apps/stw. Near-field wind transport, low backlight at 32 degrees. Compare original 106.
+- grove/grove-122-check.jpg | Evaluation only. Six samples of the observer walk, grove-122.
+- grove/grove-123-focus.jpg | Evaluation only. Live frame at 4 s from grove-123.
+- grove/grove-123.mp4 | Live apps/stw. Moving through saltating snow and suspended grains. Low 51 degree lens and distant plumes.
+- grove/grove-123-check.jpg | Evaluation only. Six samples of the observer walk, grove-123.
+- grove/grove-106-122-eval.mp4 | Diagnostic, 122 had nine dropped captures. Evaluation only. Native pixel crops, old 106 on left, new 122 on right. Both live engine at 30 fps.
+- grove/grove-125.mp4 | Live apps/stw. Windblown grains, low backlight at 32 degrees, clean recapture of 122.
+- grove/grove-125-check.jpg | Evaluation only. Six samples of the observer walk, grove-125.
+- grove/grove-106-125-eval.mp4 | Evaluation only. Native pixel crops, old 106 on left, new 125 on right. Live engine at 30 fps.
+- grove/grove-127.mp4 | Live apps/stw. First displacement and boot contact test. Walking backwards then crouching.
+- grove/grove-128.mp4 | Live apps/stw. Second track pass. Stable toe heading and softer normals.
+- grove/grove-129.mp4 | Live apps/stw. Backlit crossing, particles read surface displacement, compression and tuft shelter.
+- grove/grove-130.mp4 | Live apps/stw. Low lens check against 125 with geometry and coupled launch.
+- grove/grove-131.mp4 | Live apps/stw. Third pass. Pressure ridges, granular snow, wind history and filtered tread.
+- grove/grove-132.mp4 | Diagnostic, 135 dropped captures. Live apps/stw. Crouch replay. Limit clearance change to near field, check horizon.
+- grove/grove-133.mp4 | Live apps/stw. Telephoto comparison under the original lighting.
+- grove/grove-135.mp4 | Diagnostic, 126 dropped captures. Live apps/stw. Varied pressure, broken rims, loose powder and compressed stems. Compare 131.
+- grove/grove-136.mp4 | Diagnostic, 24 dropped captures. Live apps/stw. Wind patches around exposed stalks at 51 degrees.
+- grove/grove-137.mp4 | Diagnostic, 161 dropped captures. Live apps/stw. Loose snow on the lee side and harder scour, low backlight.
+- grove/grove-139.mp4 | Diagnostic, nine dropped captures. Live apps/stw. Snow surface review, varied prints under an alternating gait and bent grass.
+- grove/grove-140.mp4 | Live apps/stw. Walking through drifts from a 30 cm lens height. Recheck skyline at 5.5 s.
+- grove/grove-141.mp4 | Live apps/stw. Close backlight and saltation over wind scour.
+- grove/grove-142.mp4 | Live apps/stw. Nine metres above the valley. Check the transition to the existing slope and grass pass.
+- grove/grove-143.mp4 | Live apps/stw. Sixty-five metres above the valley. Check the far-field surface.
+- grove/grove-126.mp4 | Live apps/stw. Crouch clearance replay, terrain only. Compare with 123 near 5.5 s.
+- grove/grove-126-check.jpg | Evaluation only. Six samples of the observer walk, grove-126.
+- grove/grove-145.mp4 | Live apps/stw. Final pressure and powder walk with hardware recording, 51 degrees.
+- grove-149.mp4 | Live apps/stw. Evaluation control before plant contact. Low crawl over a single stalk. Capture log unavailable.
+- grove-150.mp4 | Live apps/stw. Evaluation of a single stalk springing back after a low crawl.
+- grove-152.mp4 | Live apps/stw. Evaluation of contact at the edge of a tuft. Watch seconds 5 to 6.
+- grove-153.mp4 | Live apps/stw. Close replay of the new brush response, 51 degrees. One capture dropped.
+- grove-155.mp4 | Live apps/stw. Control for 153 with the earlier player. One capture dropped.
+- grove-156.mp4 | Live apps/stw. New contact at 67 degrees. Watch stems fold aside and recover from seconds 5 to 9. Compare 157.
+- grove-157.mp4 | Live apps/stw. Before plant contact, same wide walk as 156. Blades intersect the camera. Both wide captures have zero drops.
+- [sky-01-camera.jpg](sky/sky-01-camera.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-01-dark.jpg](sky/sky-01-dark.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-01-dusk.jpg](sky/sky-01-dusk.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-01-moon.jpg](sky/sky-01-moon.jpg) Live apps/stw. Clear valley reference before airglow. Eye except camera.
+- [sky-02-camera.jpg](sky/sky-02-camera.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-02-dark.jpg](sky/sky-02-dark.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-02-dusk.jpg](sky/sky-02-dusk.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-02-moon.jpg](sky/sky-02-moon.jpg) Live apps/stw. Rejected shell unit conversion. Camera uses tripod exposure.
+- [sky-03-camera.jpg](sky/sky-03-camera.jpg) Live apps/stw. Corrected shell in kilometres, original eye response. Camera uses tripod exposure.
+- [sky-03-dark.jpg](sky/sky-03-dark.jpg) Live apps/stw. Corrected shell in kilometres, original eye response. Camera uses tripod exposure.
+- [sky-04-camera.jpg](sky/sky-04-camera.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-04-dark.jpg](sky/sky-04-dark.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-04-dusk.jpg](sky/sky-04-dusk.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-04-moon.jpg](sky/sky-04-moon.jpg) Live apps/stw. Airglow plus compact bright-source response. Tripod camera and adapted eye controls.
+- [sky-05-camera.jpg](sky/sky-05-camera.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [sky-05-dark.jpg](sky/sky-05-dark.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [sky-05-dusk.jpg](sky/sky-05-dusk.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [sky-05-moon.jpg](sky/sky-05-moon.jpg) Live apps/stw. Finite airglow, scattered background and round stellar cores. Camera uses tripod mode.
+- [Milky Way over the valley](sky/sky-05.mp4) Live apps/stw, 1080p eye mode, 108 simulation minutes in 12 seconds, 540x, no dropped captures.
+- [sky-06-first.jpg](sky/sky-06-first.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-06-last.jpg](sky/sky-06-last.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-06-rim.jpg](sky/sky-06-rim.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-06-slope.jpg](sky/sky-06-slope.jpg) Live apps/stw. Control. October valley with winter-broken cloud preset, slope clear.
+- [sky-07-first.jpg](sky/sky-07-first.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-07-last.jpg](sky/sky-07-last.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-07-rim.jpg](sky/sky-07-rim.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-07-slope.jpg](sky/sky-07-slope.jpg) Live apps/stw. Twilight overlap and eye adaptation, first trial.
+- [sky-08-first.jpg](sky/sky-08-first.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [sky-08-last.jpg](sky/sky-08-last.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [sky-08-rim.jpg](sky/sky-08-rim.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [sky-08-slope.jpg](sky/sky-08-slope.jpg) Live apps/stw. Directional slope lighting, cloud boundary and overlap trial. Clear sky for slope.
+- [flight-13.mp4](sky/flight-13.mp4) Live apps/stw. Plane launch above Salt Lake Valley, right and left banks, clearing front and golden hour. One dropped capture.
+- [flight-14.mp4](sky/flight-14.mp4) Live apps/stw. Diagnostic. Ground switch, snow, rain, night and dawn. Poor exposure and seasonal reload stall, superseded below.
+- [Launcher QA](sky/flight-qa1.jpg) GTK offscreen controls at 360, 390, 430, 768, 1024 and 1280 px. Simulated session events.
+- [flight-16.mp4](sky/flight-16.mp4) Live apps/stw. Diagnostic. No seasonal reload or recording drops. Night still needs a second meter reading after the sky updates.
+- [flight-17.mp4](sky/flight-17.mp4) Live apps/stw. Live controls. Land, switch to snow and rain, jump to night then sunrise, return to forecast and climb back into flight. 1080p, zero dropped captures.
+- [Dark launcher](launcher/dark-01-idle520.png) GTK desktop preview at 520 px. Walk or fly with capture settings shown.
+- [Live controls](launcher/dark-01-live520.png) GTK desktop preview with simulated flight, time and weather events.
+- [Launch sizes](launcher/dark-01-idle.jpg) Offscreen layout QA from 360 to 1280 px.
+- [Live sizes](launcher/dark-01-live.jpg) Offscreen session QA from 360 to 1280 px.
+- [flight-19.mp4](sky/flight-19.mp4) Live apps/stw. Baseline. Looking east from 5050 m above the valley at winter sunset. Main cloud deck lacks visible relief.
+- [flight-20.mp4](sky/flight-20.mp4) Live apps/stw. Diagnostic. Clear western valley and sun from the front edge, one dropped capture.
+- [flight-21.mp4](sky/flight-21.mp4) Live apps/stw. Diagnostic. Broken winter sounding before cloud relief changes, two dropped captures.
+- [flight-22.mp4](sky/flight-22.mp4) Live apps/stw. Mixed-phase cloud crowns and sunlight, same camera as flight 19.
+- [flight-23.mp4](sky/flight-23.mp4) Live apps/stw. Low over the deck looking south into grazing light. One dropped capture.
+- [flight-24.mp4](sky/flight-24.mp4) Live apps/stw. Press Z for the cloud deck and I for the guide. E increases cruise speed. Shift boosts to 600 m/s here. No dropped captures.
+- [Flight buttons](launcher/flight-02.jpg) Launcher QA with simulated live events from 360 to 1280 px.
+- [flight-25.mp4](sky/flight-25.mp4) Live apps/stw. Fast cruise. Coverage-driven crowns and deep gaps over the Wasatch. Guide opens at 0.4 s. No dropped captures.
+- [flight-28.mp4](sky/flight-28.mp4) Live apps/stw. Four-way interleaving test on the same boosted flight. Two recording captures dropped.
+- [flight-29.mp4](sky/flight-29.mp4) Live apps/stw. Sunrise cloud flight, 137 degrees southeast at 14:55 UTC. Shift boost over the Wasatch front. One dropped capture.
+- [flight-30.mp4](sky/flight-30.mp4) Live apps/stw. Walking beneath the revised cloud deck. No dropped captures.
+- [flight-31.mp4](sky/flight-31.mp4) Live apps/stw. Cloud sunrise shortcut, direct launch with boost and a right bank. One dropped capture.
+- [flight-32.mp4](sky/flight-32.mp4) Live apps/stw. Creative movement test. Double Space, climb, scroll, level flight and hover. Transient airborne tile artifacts on climb, under investigation.
+- [flight-33.mp4](sky/flight-33.mp4) Live apps/stw. Diagnostic. Synchronous page loading did not remove the floating patches. One dropped capture.
+- [flight-34.mp4](sky/flight-34.mp4) Live apps/stw. Creative climb with refreshed terrain pages. Clean at 1.7 s.
+- [flight-35.mp4](sky/flight-35.mp4) Live apps/stw. Creative flight. Double Space, fast climb, look down while flying level, Ctrl boost, strafe and descent. One dropped capture.
+- [Creative launcher](launcher/creative-03.jpg) GTK layout check with simulated running session.
+- [flight-36.mp4](sky/flight-36.mp4) Live apps/stw. Above the clouds. Plane to Creative, speed changes, Ctrl boost and hover. Two dropped captures.
+- [flight-37.mp4](sky/flight-37.mp4) Live apps/stw. Rain walk baseline. October, bare soil. Wet weather control activated by Y, one dropped capture.
+- [flight-38.mp4](sky/flight-38.mp4) Live apps/stw. Optical wetness trial. First reflective patches, still too bright in grass. Zero dropped captures.
+- [flight-39.mp4](sky/flight-39.mp4) Live apps/stw. Six mm/h, varying drop speed and sheltered wet patches with impact ripples. Walking lift test. One dropped capture.
+- [flight-40.mp4](sky/flight-40.mp4) Live apps/stw. May light test, softer drop highlights. Zero capture drops. Sprint settling outside tolerance, superseded.
+- [Valley rain launcher](launcher/rain-04.jpg) GTK settings evaluation at 360, 390, 430, 768, 1024 and 1280 px.
+- [flight-41.mp4](sky/flight-41.mp4) Live apps/stw. Walk and crouch in October rain. No capture drops. Soil lacks fine detail at 30 cm.
+- [flight-43.mp4](sky/flight-43.mp4) Live apps/stw. Crouch comparison with 41. Fixed 22 mm and 4 mm soil grain scales under blades. Zero dropped captures.
+- [flight-44.mp4](sky/flight-44.mp4) Live apps/stw. Rain, clearing sky, then rain again on the live walking route. One dropped capture.
+- [flight-46.mp4](sky/flight-46.mp4) Live apps/stw. Focus diagnostic with depth blur disabled. Grain still looks smeared. One dropped capture.
+- [flight-47.mp4](sky/flight-47.mp4) Live apps/stw. Test sparse gravel and soil crumbs instead of summit talus under the grass. Zero dropped captures.
+- [flight-48.mp4](sky/flight-48.mp4) Live apps/stw. Gravel normals and wetness at the displaced surface hit. Compare with 43. One dropped capture.
+- [flight-50.mp4](sky/flight-50.mp4) Live apps/stw. Short soil impacts, puddle ripples and buried field gravel under rain. Zero dropped captures.
+- [flight-52.mp4](sky/flight-52.mp4) Live apps/stw. Valley rain, crouch and look down at partially buried gravel and rain strikes, then lift back to the Wasatch. 345 frames, zero drops.
+- [flight-54.mp4](sky/flight-54.mp4) Live apps/stw. Walking height camera baseline, facing the Wasatch then turning right. Zero dropped captures.
+- [flight-55.mp4](sky/flight-55.mp4) Live apps/stw. Neutral AgX and 85% scene white balance. Less yellow, still little sky separation. Two dropped captures.
+- [flight-56.mp4](sky/flight-56.mp4) Live apps/stw. Rain density integrated through regional gaps. Original camera response. Zero dropped captures.
+- [flight-57.mp4](sky/flight-57.mp4) Live apps/stw. Intermediate field response, scene white balance 79 percent. Too dark under the shower. Two dropped captures.
+- [flight-58.mp4](sky/flight-58.mp4) Live apps/stw. Brighter field response, 1.25 stops and 79 percent scene white balance. Zero dropped captures.
+- [flight-59.mp4](sky/flight-59.mp4) Live apps/stw. Taller, greener bunches and shorter openings share the canopy field. Zero dropped captures.
+- [flight-60.mp4](sky/flight-60.mp4) Live apps/stw. Darker grass bases and taller lighter seed heads. Zero dropped captures.
+- [flight-61.mp4](sky/flight-61.mp4) Live apps/stw. First sparse shrubs at meadow scale. Spindly single shoots. Zero dropped captures.
+- [flight-62.mp4](sky/flight-62.mp4) Live apps/stw. Wider sprays, still using grass shading on the tips. Live rain study.
+- [flight-64.mp4](sky/flight-64.mp4) Live apps/stw. Silver shoot material restored. One capture dropped.
+- [flight-65.mp4](sky/flight-65.mp4) Live apps/stw. Lower crowns, gradual reduction to four stems with distance. 10.8 second walk, no dropped captures.
+- [flight-66.mp4](sky/flight-66.mp4) Live apps/stw. Snow regression check for steppe crown emergence, one dropped capture.
+- [flight-68.mp4](sky/flight-68.mp4) Live apps/stw. Irregular silver shoots without the periodic edges. No dropped captures.
+- [flight-70.mp4](sky/flight-70.mp4) Live apps/stw. West trial from 1426 m. Grass screens the valley, one dropped capture.
+- [flight-71.mp4](sky/flight-71.mp4) Live apps/stw. West trial from 1621 m. Backlit slope and valley, zero drops.
+- [flight-72.mp4](sky/flight-72.mp4) Live apps/stw. Morning west from 1621 m, opposite ridge visible. Zero drops.
+- [flight-73.mp4](sky/flight-73.mp4) Live apps/stw. Rejected 1881 m position on steep face. Zero drops.
+- [flight-74.mp4](sky/flight-74.mp4) Live apps/stw. Noon west from 1621 m. Foreground deep in shadow, zero drops.
+- [flight-75.mp4](sky/flight-75.mp4) Live apps/stw. Noon west from 1479 m. More open grass, low horizon. Zero drops.
+- [flight-76.mp4](sky/flight-76.mp4) Live apps/stw. Morning west, 1622 m. Grassy shoulder still blocks lower slopes, zero drops.
+- [flight-77.mp4](sky/flight-77.mp4) Live apps/stw. Open valley floor and Oquirrhs from 1710 m, zero dropped captures.
+- [flight-78.mp4](sky/flight-78.mp4) Live apps/stw. West overlook, 13 seconds from the shoulder into the open valley. One dropped capture.
+- [flight-80.mp4](sky/flight-80.mp4) Live apps/stw. Wind baseline, one drop.
+- [flight-81.mp4](sky/flight-81.mp4) Live apps/stw. Temporal AA disabled diagnostic, one drop.
+- [flight-82.mp4](sky/flight-82.mp4) Live apps/stw. Focus disabled diagnostic, one drop.
+- [flight-83.mp4](sky/flight-83.mp4) Live apps/stw. Grazing angle blend and soil mask, one dropped capture.
+- [flight-84.mp4](sky/flight-84.mp4) Live apps/stw. Current frame only with subpixel jitter. One dropped capture.
+- [flight-85.mp4](sky/flight-85.mp4) Live apps/stw. No temporal AA, grazing correction. One drop.
+- [flight-86.mp4](sky/flight-86.mp4) Live apps/stw. Temporal resolve without projection jitter. Zero dropped captures.
+- [flight-87.mp4](sky/flight-87.mp4) Live apps/stw. Temporal shader identity diagnostic, one dropped capture.
+- [flight-88.mp4](sky/flight-88.mp4) Live apps/stw. Debug direct sun visibility with temporal AA, shadowed foreground, zero drops.
+- [flight-89.mp4](sky/flight-89.mp4) Live apps/stw. Debug direct sun visibility with temporal AA off, cloud reset bug, three drops.
+- [flight-90.mp4](sky/flight-90.mp4) Live apps/stw. Rain redistribution with corrected cloud reset. One drop.
+- [flight-91.mp4](sky/flight-91.mp4) Live apps/stw. Temporal AA off, corrected cloud reset. One drop.
+- [flight-92.mp4](sky/flight-92.mp4) Live apps/stw. Lifted shadow response in the wet shoulder vegetation. Zero drops.
+- [flight-93.mp4](sky/flight-93.mp4) Live apps/stw. Original rain walk, gentler response. Two drops.
+- [flight-94.mp4](sky/flight-94.mp4) Live apps/stw. Two-sided leafy sky transmission. No capture drops.
+- [flight-95.mp4](sky/flight-95.mp4) Live apps/stw. West overlook, gentler field response and corrected rain mask. No drops.
+- [flight-97.mp4](sky/flight-97.mp4) Live apps/stw. Wind study with plant pixels separated from rock and wet soil. Zero drops.
+- [flight-98.mp4](sky/flight-98.mp4) Live apps/stw. West overlook from 1710 m. Ground and plant shading separated, 13 seconds, zero drops.
+- [flight-100.mp4](sky/flight-100.mp4) Live apps/stw. Shadow regression control. West overlook, one dropped capture.
+- [flight-101.mp4](sky/flight-101.mp4) Live apps/stw. Diagnostic with projected shrubs disabled. Same slope, zero drops.
+- [flight-102.mp4](sky/flight-102.mp4) Live apps/stw. Diagnostic with explicit grass disabled, projected shrubs only. No dropped captures.
+- [flight-103.mp4](sky/flight-103.mp4) Live apps/stw. Snowy valley control with both vegetation layers active. No drops.
+- [flight-104.mp4](sky/flight-104.mp4) Live apps/stw. West trial, projected cover fades to explicit plants at 36 to 15 m. One drop.
+- [flight-105.mp4](sky/flight-105.mp4) Live apps/stw. Rain trial with understory handoff. No drops.
+- [flight-106.mp4](sky/flight-106.mp4) Live apps/stw. Snow trial with understory handoff. No drops.
+- [flight-107.mp4](sky/flight-107.mp4) Live apps/stw. Per-pixel blade coverage protects silhouettes. Ground between blades still turns green.
+- [flight-108.mp4](sky/flight-108.mp4) Live apps/stw. West overlap fixed using grass coverage in the foreground. Zero drops.
+- [flight-109.mp4](sky/flight-109.mp4) Live apps/stw. Second west shoulder at 1622 m, matching cover on wet ground. Zero drops.
+- [flight-110.mp4](sky/flight-110.mp4) Live apps/stw. Rain05 regression check, West overlook, 13 second walk. Dropped captures 1.
+- [flight-111.mp4](sky/flight-111.mp4) Live apps/stw. Rain05 regression check, Valley rain. Dropped captures 1.
+- [flight-112.mp4](sky/flight-112.mp4) Live apps/stw. Rain05 regression check, Valley sunset. Dropped captures 0.
+- [flight-113.mp4](sky/flight-113.mp4) Live apps/stw. Rain05 regression check, Grass close-up. Dropped captures 0.
+- [flight-114.mp4](sky/flight-114.mp4) Live apps/stw. Rain05 regression check, Low backlight. Dropped captures 0.
+- [roots-116.jpg](roots-116.jpg) Live apps/stw still. West slope baseline from 48 cm.
+- [roots-117.jpg](roots-117.jpg) Live apps/stw still. Low rain baseline.
+- [roots-118.jpg](roots-118.jpg) Live apps/stw still. Rain baseline looking down from standing height.
+- [roots-119.jpg](roots-119.jpg) Live apps/stw still. Snow plant bases before correcting snow depth.
+- [roots-120.jpg](roots-120.jpg) Live apps/stw still. Standing over grass on the steep western slope.
+- [roots-121.jpg](roots-121.jpg) Live apps/stw still. Rain close crop at 80 cm.
+- [roots-122.jpg](roots-122.jpg) Live apps/stw still. Winter contact baseline, woody stems truncated by snow depth.
+- [roots-123.jpg](roots-123.jpg) Live apps/stw still. Winter baseline, low side angle.
+- [roots-124.jpg](roots-124.jpg) Live apps/stw still. Winter contact trial. Stems sink with the snow, ground depth controls clipping.
+- [roots-125.jpg](roots-125.jpg) Live apps/stw still. Snowy valley looking across the stem bases from 70 cm.
+- [roots-126.jpg](roots-126.jpg) Live apps/stw still. West slope grass samples height per blade at close range.
+- [roots-127.jpg](roots-127.jpg) Live apps/stw still. Close rain. Roots follow the sampled slope.
+- [roots-129.jpg](roots-129.jpg) Live apps/stw still, reverted shading trial. Snow contact with slope-aware roots and local sky occlusion.
+- [roots-130.jpg](roots-130.jpg) Live apps/stw still, reverted shading trial. West slope, standing view with stem contact on soil.
+- [roots-131.jpg](roots-131.jpg) Live apps/stw still, reverted shading trial. Rain at 80 cm, close inspection of roots on wet ground.
+- [storm-140.jpg](storm-140.jpg) Live apps/stw still. Original storm, west valley from the slope.
+- [storm-141.jpg](storm-141.jpg) Live apps/stw still. Original storm, looking east toward the Wasatch.
+- [storm-142.jpg](storm-142.jpg) Live apps/stw still. Original storm looking west from 1250 m above the ground.
+- [storm-143.jpg](storm-143.jpg) Live apps/stw still. Outer edge looking toward the range, 540 m above the valley.
+- [storm-144.jpg](storm-144.jpg) Live apps/stw still. Outer edge, 1850 m above the valley.
+- [storm-145.jpg](storm-145.jpg) Live apps/stw still. Condensation height follows the mixed-phase billows.
+- [storm-146.jpg](storm-146.jpg) Live apps/stw still. Variable base, high transect.
+- [orbit-150-shot-00100.jpg](orbit-150-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-00600.jpg](orbit-150-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-00900.jpg](orbit-150-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01030.jpg](orbit-150-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01100.jpg](orbit-150-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01200.jpg](orbit-150-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01300.jpg](orbit-150-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01500.jpg](orbit-150-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [orbit-150-shot-01800.jpg](orbit-150-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Orbit baseline, fixed solar time.
+- [storm-147.jpg](storm-147.jpg) Live apps/stw still. Shelf-driven precipitation and shear, valley side.
+- [storm-148.jpg](storm-148.jpg) Live apps/stw still. Shelf-driven precipitation and shear, higher view.
+- [orbit-151-shot-00100.jpg](orbit-151-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-00600.jpg](orbit-151-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-00900.jpg](orbit-151-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01030.jpg](orbit-151-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01100.jpg](orbit-151-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01200.jpg](orbit-151-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01300.jpg](orbit-151-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01500.jpg](orbit-151-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-151-shot-01800.jpg](orbit-151-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. First pass, bounded cloud surface sampling and mixed-phase correction.
+- [orbit-152-shot-00600.jpg](orbit-152-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. No clouds control for terrain striping.
+- [orbit-153-shot-00100.jpg](orbit-153-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-00600.jpg](orbit-153-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-00900.jpg](orbit-153-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01030.jpg](orbit-153-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01100.jpg](orbit-153-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01200.jpg](orbit-153-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01300.jpg](orbit-153-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01500.jpg](orbit-153-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [orbit-153-shot-01800.jpg](orbit-153-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Continuous step spacing and smoother shadow sampling.
+- [storm-154.jpg](storm-154.jpg) Live apps/stw still. Wet start, local mist taper and advected shelf.
+- [storm-155.jpg](storm-155.jpg) Live apps/stw still. Wet start, local mist taper and advected shelf.
+- [storm-156.jpg](storm-156.jpg) Live apps/stw still. Wet start, local mist taper and advected shelf.
+- [orbit-157-shot-00900.jpg](orbit-157-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01030.jpg](orbit-157-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01100.jpg](orbit-157-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01200.jpg](orbit-157-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01300.jpg](orbit-157-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-157-shot-01500.jpg](orbit-157-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Coverage isolation at 500 m footprint.
+- [orbit-160-shot-00100.jpg](orbit-160-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-00600.jpg](orbit-160-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-00900.jpg](orbit-160-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01030.jpg](orbit-160-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01100.jpg](orbit-160-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01200.jpg](orbit-160-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01300.jpg](orbit-160-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01500.jpg](orbit-160-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [orbit-160-shot-01800.jpg](orbit-160-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Regional front over calibrated June global cloud data.
+- [storm-161.jpg](storm-161.jpg) Live apps/stw still. Regional front, global background retained.
+- [storm-162.jpg](storm-162.jpg) Live apps/stw still. Regional front, global background retained.
+- [storm-163.jpg](storm-163.jpg) Live apps/stw still. Regional front, global background retained.
+- [orbit-165-shot-00100.jpg](orbit-165-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-00600.jpg](orbit-165-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-00900.jpg](orbit-165-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01030.jpg](orbit-165-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01100.jpg](orbit-165-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01200.jpg](orbit-165-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01300.jpg](orbit-165-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01500.jpg](orbit-165-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [orbit-165-shot-01800.jpg](orbit-165-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. High ice drift through coarse levels.
+- [storm-166.jpg](storm-166.jpg) Live apps/stw still. Four sun samples, 56 primary steps.
+- [storm-167.jpg](storm-167.jpg) Live apps/stw still. Four sun samples, 56 primary steps.
+- [storm-168.jpg](storm-168.jpg) Live apps/stw still. Four sun samples, 56 primary steps.
+- [orbit-170-shot-00100.jpg](orbit-170-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-00600.jpg](orbit-170-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-00900.jpg](orbit-170-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01030.jpg](orbit-170-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01100.jpg](orbit-170-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01200.jpg](orbit-170-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01300.jpg](orbit-170-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01500.jpg](orbit-170-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [orbit-170-shot-01800.jpg](orbit-170-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Regional front with precipitation and coverage share at taper.
+- [storm-171.jpg](storm-171.jpg) Live apps/stw still. Storm bend and rain lighting optimization.
+- [storm-172.jpg](storm-172.jpg) Live apps/stw still. Storm bend and rain lighting optimization.
+- [storm-173.jpg](storm-173.jpg) Live apps/stw still. Storm bend and rain lighting optimization.
+- [orbit-175-shot-00100.jpg](orbit-175-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-00600.jpg](orbit-175-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-00900.jpg](orbit-175-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01030.jpg](orbit-175-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01100.jpg](orbit-175-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01200.jpg](orbit-175-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01300.jpg](orbit-175-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01500.jpg](orbit-175-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [orbit-175-shot-01800.jpg](orbit-175-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Diffuse path weighted by local cloud fraction.
+- [storm-176.jpg](storm-176.jpg) Live apps/stw still. Storm anchored at the sounding latitude.
+- [storm-177.jpg](storm-177.jpg) Live apps/stw still. Storm anchored at the sounding latitude.
+- [storm-178.jpg](storm-178.jpg) Live apps/stw still. Storm anchored at the sounding latitude.
+- [orbit-180-shot-00100.jpg](orbit-180-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-00600.jpg](orbit-180-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-00900.jpg](orbit-180-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01030.jpg](orbit-180-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01100.jpg](orbit-180-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01200.jpg](orbit-180-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01300.jpg](orbit-180-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01500.jpg](orbit-180-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [orbit-180-shot-01800.jpg](orbit-180-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Sheared upper ice with integrated optical depth.
+- [storm-181.jpg](storm-181.jpg) Live apps/stw still. Upper ice with wind-aligned detail.
+- [storm-182.jpg](storm-182.jpg) Live apps/stw still. Upper ice with wind-aligned detail.
+- [storm-183.jpg](storm-183.jpg) Live apps/stw still. Upper ice with wind-aligned detail.
+- [orbit-185-shot-00100.jpg](orbit-185-shot-00100.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-00600.jpg](orbit-185-shot-00600.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-00900.jpg](orbit-185-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-00901.jpg](orbit-185-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01030.jpg](orbit-185-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01031.jpg](orbit-185-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01100.jpg](orbit-185-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01101.jpg](orbit-185-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01200.jpg](orbit-185-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01201.jpg](orbit-185-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01300.jpg](orbit-185-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01301.jpg](orbit-185-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01500.jpg](orbit-185-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01501.jpg](orbit-185-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [orbit-185-shot-01800.jpg](orbit-185-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Regional deck with diffuse transmission and selected adjacent poses.
+- [storm-186.jpg](storm-186.jpg) Live apps/stw still. Adaptive sample spacing in local rain.
+- [storm-187.jpg](storm-187.jpg) Live apps/stw still. Adaptive sample spacing in local rain.
+- [storm-188.jpg](storm-188.jpg) Live apps/stw still. Adaptive sample spacing in local rain.
+- [orbit-190-shot-00900.jpg](orbit-190-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-00901.jpg](orbit-190-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01030.jpg](orbit-190-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01031.jpg](orbit-190-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01100.jpg](orbit-190-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01101.jpg](orbit-190-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01200.jpg](orbit-190-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01201.jpg](orbit-190-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01300.jpg](orbit-190-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01301.jpg](orbit-190-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01500.jpg](orbit-190-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01501.jpg](orbit-190-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01800.jpg](orbit-190-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-190-shot-01801.jpg](orbit-190-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Adjacent camera positions, locked f/8, 1/1000 s, ISO 100.
+- [orbit-193-shot-00900.jpg](orbit-193-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-00901.jpg](orbit-193-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01030.jpg](orbit-193-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01031.jpg](orbit-193-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01100.jpg](orbit-193-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01101.jpg](orbit-193-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01200.jpg](orbit-193-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01201.jpg](orbit-193-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01300.jpg](orbit-193-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01301.jpg](orbit-193-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01500.jpg](orbit-193-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01501.jpg](orbit-193-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01800.jpg](orbit-193-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [orbit-193-shot-01801.jpg](orbit-193-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Comparison of sunlight reuse in ice, fixed exposure.
+- [storm-196.jpg](storm-196.jpg) Live apps/stw still. Sunlight reuse in high ice, 8200 m above the terrain.
+- [storm-197.jpg](storm-197.jpg) Live apps/stw still. Rain front, cruising above the main shelf.
+- [storm-198.jpg](storm-198.jpg) Live apps/stw still. Broken winter cloud, same direction above its main shelf.
+- [storm-199.jpg](storm-199.jpg) Live apps/stw still. Winter overcast over the valley.
+- [storm-200.jpg](storm-200.jpg) Live apps/stw still. Evening over the rain shelf.
+- [storm-201.jpg](storm-201.jpg) Live apps/stw still. Evening under the rain shelf.
+- [storm-202.jpg](storm-202.jpg) Live apps/stw still. Calm dry control. First wind wiring check, motion clock pending.
+- [storm-203.jpg](storm-203.jpg) Live apps/stw still. East 13 north 4 m/s over dry soil. First wind wiring check, motion clock pending.
+- [storm-204.jpg](storm-204.jpg) Live apps/stw still. East 13 north 4 m/s in rain. First wind wiring check, motion clock pending.
+- [storm-205.jpg](storm-205.jpg) Live apps/stw still. Reversed wind on dry soil. First wind wiring check, motion clock pending.
+- [storm-206.jpg](storm-206.jpg) Live apps/stw still. Reversed wind over snow. First wind wiring check, motion clock pending.
+- [storm-207.jpg](storm-207.jpg) Live apps/stw still. Calm field. Filtered plant response and gust travel.
+- [storm-208.jpg](storm-208.jpg) Live apps/stw still. East 10 south 2 m/s. Filtered plant response and gust travel.
+- [storm-209.jpg](storm-209.jpg) Live apps/stw still. West 10 north 2 m/s. Filtered plant response and gust travel.
+- [storm-210.jpg](storm-210.jpg) Live apps/stw still. West 10 north 2 m/s with rain. Filtered plant response and gust travel.
+- [storm-211.jpg](storm-211.jpg) Live apps/stw still. Exposed soil diagnostic, vegetation off, calm. Filtered plant response and gust travel.
+- [storm-212.jpg](storm-212.jpg) Live apps/stw still. Exposed soil diagnostic, vegetation off, east 13 north 4 m/s. Filtered plant response and gust travel.
+- [storm-213.jpg](storm-213.jpg) Live apps/stw still. Wind over the snowpack, east 13 north 4 m/s. Filtered plant response and gust travel.
+- [storm-217.jpg](storm-217.jpg) Live apps/stw still. Exposed soil with vegetation hidden. East 13 north 4 m/s and cross-slope correction.
+- [storm-218.jpg](storm-218.jpg) Live apps/stw still. Exposed soil with vegetation hidden. West 4 north 14 m/s.
+- [storm-219.jpg](storm-219.jpg) Live apps/stw still. Snowpack with a crosswind from the south.
+- [storm-220.jpg](storm-220.jpg) Live apps/stw still. Lake Blanche canopy calm.
+- [storm-221.jpg](storm-221.jpg) Live apps/stw still. Lake Blanche canopy east 12 south 5 m/s.
+- [storm-222.jpg](storm-222.jpg) Live apps/stw still. Dry wind walking preset, east 10 south 2 m/s with gusts. Before terrain sample reuse.
+- [storm-226.jpg](storm-226.jpg) Live apps/stw still. Dry wind preset after terrain sample reuse. Matched view for 222.
+- [storm-229.jpg](storm-229.jpg) Live apps/stw still. Repeat of 226 with identical wind, executable and camera, checking capture variation.
+- [storm-230.jpg](storm-230.jpg) Live apps/stw still. First terrain shelter pass, dry wind toward east and south, same camera as 226.
+- [storm-233.jpg](storm-233.jpg) Live apps/stw still. Terrain shelter test. wind field [10.0, -2.0] centre 1.0000 min 1.0000 max 1.0000. Values are speed fractions at the camera and on the local grid.
+- [storm-234.jpg](storm-234.jpg) Live apps/stw still. Terrain shelter test. wind field [-10.0, 2.0] centre 0.9607 min 0.9466 max 1.0000. Values are speed fractions at the camera and on the local grid.
+- [storm-235.jpg](storm-235.jpg) Live apps/stw still. Terrain shelter test. wind field [13.0, 4.0] centre 1.0000 min 1.0000 max 1.0000. Values are speed fractions at the camera and on the local grid.
+- [storm-236.jpg](storm-236.jpg) Live apps/stw still. Terrain shelter test. wind field [-13.0, -4.0] centre 0.5049 min 0.2800 max 0.9895. Values are speed fractions at the camera and on the local grid.
+- [storm-237.jpg](storm-237.jpg) Live apps/stw still. Western shelf, sheltered slope, shrub and grass shelter. Compare 236.
+- [storm-240.jpg](storm-240.jpg) Live apps/stw still. Dry field after reusing terrain wind samples. Same pose as 230.
+- [storm-245.jpg](storm-245.jpg) Live apps/stw still. Lake Blanche crown inspection at standing height, calm.
+- [storm-246.jpg](storm-246.jpg) Live apps/stw still. Lake Blanche crown inspection at standing height, east 12 south 5 m/s.
+- [storm-247.jpg](storm-247.jpg) Live apps/stw still. Lake Blanche crown inspection at standing height, west 12 north 5 m/s.
+- [storm-248.jpg](storm-248.jpg) Live apps/stw still. Lake Blanche at 3.4 m, east-southeast.
+- [storm-249.jpg](storm-249.jpg) Live apps/stw still. Same slope from 1.7 m eye height.
+- [storm-250.jpg](storm-250.jpg) Live apps/stw still. Shrubs disabled, grass retained. Diagnostic for 249.
+- [storm-251.jpg](storm-251.jpg) Live apps/stw still. Standing grass-off diagnostic matching 249.
+- [storm-252.jpg](storm-252.jpg) Live apps/stw still. Standing forest wind inspection.
+- [storm-253.jpg](storm-253.jpg) Live apps/stw still. Standing forest wind inspection.
+- [storm-254.jpg](storm-254.jpg) Live apps/stw still. Standing field with ecology community logging, matching 249.
+- [storm-255.jpg](storm-255.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 246 at the same pose and wind.
+- [storm-256.jpg](storm-256.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 249 at the same pose and wind.
+- [storm-257.jpg](storm-257.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 252 at the same pose and wind.
+- [storm-258.jpg](storm-258.jpg) Live apps/stw still. Lake Blanche montane sedge test. Compare 253 at the same pose and wind.
+- [storm-261.jpg](storm-261.jpg) Live apps/stw still. Diagnostic, TAA disabled, full tree at 256 camera.
+- [storm-262.jpg](storm-262.jpg) Live apps/stw still. Diagnostic, TAA disabled, wood only at 256 camera.
+- [storm-263.jpg](storm-263.jpg) Live apps/stw still. Diagnostic, TAA disabled, foliage only at 256 camera.
+- [storm-264.jpg](storm-264.jpg) Live apps/stw still. Diagnostic, TAA disabled, full tree calm at 256 camera.
+- [storm-265.jpg](storm-265.jpg) Live apps/stw still. Montane profile final replay with inactive profile fallback preserved.
+- [storm-266.jpg](storm-266.jpg) Live apps/stw still. Diagnostic, standing-dead filter disabled at camera 261.
+- [storm-267.jpg](storm-267.jpg) Live apps/stw still. Live branch distribution test, TAA off. 267 full, 268 foliage, 269 alternate view.
+- [storm-268.jpg](storm-268.jpg) Live apps/stw still. Live branch distribution test, TAA off. 267 full, 268 foliage, 269 alternate view.
+- [storm-269.jpg](storm-269.jpg) Live apps/stw still. Live branch distribution test, TAA off. 267 full, 268 foliage, 269 alternate view.
+- [storm-270.jpg](storm-270.jpg) Live apps/stw still. Stratified live length, original branch skeleton. TAA off. 270 full, 271 foliage, 272 alternate.
+- [storm-271.jpg](storm-271.jpg) Live apps/stw still. Stratified live length, original branch skeleton. TAA off. 270 full, 271 foliage, 272 alternate.
+- [storm-272.jpg](storm-272.jpg) Live apps/stw still. Stratified live length, original branch skeleton. TAA off. 270 full, 271 foliage, 272 alternate.
+- [storm-273.jpg](storm-273.jpg) Live apps/stw still. Primary limb weight 2.1, TAA off. 273 full, 274 foliage, 275 alternate.
+- [storm-274.jpg](storm-274.jpg) Live apps/stw still. Primary limb weight 2.1, TAA off. 273 full, 274 foliage, 275 alternate.
+- [storm-275.jpg](storm-275.jpg) Live apps/stw still. Primary limb weight 2.1, TAA off. 273 full, 274 foliage, 275 alternate.
+- [storm-276.jpg](storm-276.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
+- [storm-277.jpg](storm-277.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
+- [storm-278.jpg](storm-278.jpg) Live apps/stw still. Original skeleton with redistributed foliage. Baseline for gusts, 276 windy, 277 calm, 278 from shore.
+- [storm-279.jpg](storm-279.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-280.jpg](storm-280.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-281.jpg](storm-281.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-282.jpg](storm-282.jpg) Live apps/stw still. Moving crown gusts. 279 wind, 280 calm, 281 alternate, 282 wind replay.
+- [storm-285.jpg](storm-285.jpg) Live apps/stw still. Procedural stand, 285 uniform wind, 286 travelling wind, 287 reverse, 288 above handover.
+- [storm-286.jpg](storm-286.jpg) Live apps/stw still. Procedural stand, 285 uniform wind, 286 travelling wind, 287 reverse, 288 above handover.
+- [storm-287.jpg](storm-287.jpg) Live apps/stw still. Procedural stand, 285 uniform wind, 286 travelling wind, 287 reverse, 288 above handover.
+- [storm-288.jpg](storm-288.jpg) Live apps/stw still. Procedural stand, 285 uniform wind, 286 travelling wind, 287 reverse, 288 above handover.
+- [storm-289.jpg](storm-289.jpg) Live apps/stw still. Overhead sky only, balanced look overrides the requested response curve. Repeat of 279.
+- [storm-290.jpg](storm-290.jpg) Live apps/stw still. Overhead sky only, balanced look overrides the requested response curve. Repeat of 279.
+- [storm-291.jpg](storm-291.jpg) Live apps/stw still. Oblique skylight, balanced look overrides response curves. Compare with 279.
+- [storm-292.jpg](storm-292.jpg) Live apps/stw still. Oblique skylight, balanced look overrides response curves. Compare with 279.
+- [storm-293.jpg](storm-293.jpg) Live apps/stw still. Oblique skylight, balanced look overrides response curves. Compare with 279.
+- [storm-294.jpg](storm-294.jpg) Live apps/stw still. Oblique skylight, balanced look, alternate view. Compare with 281.
+- [storm-295.jpg](storm-295.jpg) Live apps/stw still. Aerial isolation at 880 m. 295 clear, 296 clear without lakes, 297 clouds without lakes. Compare 286.
+- [storm-296.jpg](storm-296.jpg) Live apps/stw still. Aerial isolation at 880 m. 295 clear, 296 clear without lakes, 297 clouds without lakes. Compare 286.
+- [storm-297.jpg](storm-297.jpg) Live apps/stw still. Aerial isolation at 880 m. 295 clear, 296 clear without lakes, 297 clouds without lakes. Compare 286.
+- [storm-298.jpg](storm-298.jpg) Live apps/stw still. Look off, DoRF 298/301, camera 299/302, phone 300/303. First overhead only, second includes side sky.
+- [storm-299.jpg](storm-299.jpg) Live apps/stw still. Look off, DoRF 298/301, camera 299/302, phone 300/303. First overhead only, second includes side sky.
+- [storm-300.jpg](storm-300.jpg) Live apps/stw still. Look off, DoRF 298/301, camera 299/302, phone 300/303. First overhead only, second includes side sky.
+- [storm-301.jpg](storm-301.jpg) Live apps/stw still. Look off, DoRF 298/301, camera 299/302, phone 300/303. First overhead only, second includes side sky.
+- [storm-302.jpg](storm-302.jpg) Live apps/stw still. Look off, DoRF 298/301, camera 299/302, phone 300/303. First overhead only, second includes side sky.
+- [storm-303.jpg](storm-303.jpg) Live apps/stw still. Look off, DoRF 298/301, camera 299/302, phone 300/303. First overhead only, second includes side sky.
+- [storm-306.jpg](storm-306.jpg) Live apps/stw still. Three-lake local raster. 306 clear, 307 broken cloud, 308 shoreline control.
+- [storm-307.jpg](storm-307.jpg) Live apps/stw still. Three-lake local raster. 306 clear, 307 broken cloud, 308 shoreline control.
+- [storm-308.jpg](storm-308.jpg) Live apps/stw still. Three-lake local raster. 306 clear, 307 broken cloud, 308 shoreline control.
+- [orbit-311-shot-00900.jpg](orbit-311-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-00901.jpg](orbit-311-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01030.jpg](orbit-311-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01031.jpg](orbit-311-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01100.jpg](orbit-311-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01101.jpg](orbit-311-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01200.jpg](orbit-311-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01201.jpg](orbit-311-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01300.jpg](orbit-311-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01301.jpg](orbit-311-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01500.jpg](orbit-311-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01501.jpg](orbit-311-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01800.jpg](orbit-311-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [orbit-311-shot-01801.jpg](orbit-311-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Wasatch front with wind-driven intermediate bends, fixed exposure.
+- [storm-312.jpg](storm-312.jpg) Live apps/stw still. Wet start. West 312/313 and east 314/315, original then extra bend.
+- [storm-313.jpg](storm-313.jpg) Live apps/stw still. Wet start. West 312/313 and east 314/315, original then extra bend.
+- [storm-314.jpg](storm-314.jpg) Live apps/stw still. Wet start. West 312/313 and east 314/315, original then extra bend.
+- [storm-315.jpg](storm-315.jpg) Live apps/stw still. Wet start. West 312/313 and east 314/315, original then extra bend.
+- [orbit-316-shot-00900.jpg](orbit-316-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-00901.jpg](orbit-316-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01030.jpg](orbit-316-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01031.jpg](orbit-316-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01100.jpg](orbit-316-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01101.jpg](orbit-316-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01200.jpg](orbit-316-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01201.jpg](orbit-316-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01300.jpg](orbit-316-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01301.jpg](orbit-316-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01500.jpg](orbit-316-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01501.jpg](orbit-316-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01800.jpg](orbit-316-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [orbit-316-shot-01801.jpg](orbit-316-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Front folds with local timing anchored, fixed exposure.
+- [storm-319.jpg](storm-319.jpg) Live apps/stw still. Rain arrival. 319/320 ahead of storm, 321/322 valley, 323/324 near edge. Original then coupled.
+- [storm-320.jpg](storm-320.jpg) Live apps/stw still. Rain arrival. 319/320 ahead of storm, 321/322 valley, 323/324 near edge. Original then coupled.
+- [storm-321.jpg](storm-321.jpg) Live apps/stw still. Rain arrival. 319/320 ahead of storm, 321/322 valley, 323/324 near edge. Original then coupled.
+- [storm-322.jpg](storm-322.jpg) Live apps/stw still. Rain arrival. 319/320 ahead of storm, 321/322 valley, 323/324 near edge. Original then coupled.
+- [storm-323.jpg](storm-323.jpg) Live apps/stw still. Rain arrival. 319/320 ahead of storm, 321/322 valley, 323/324 near edge. Original then coupled.
+- [storm-324.jpg](storm-324.jpg) Live apps/stw still. Rain arrival. 319/320 ahead of storm, 321/322 valley, 323/324 near edge. Original then coupled.
+- [orbit-325-shot-00900.jpg](orbit-325-shot-00900.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-00901.jpg](orbit-325-shot-00901.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01030.jpg](orbit-325-shot-01030.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01031.jpg](orbit-325-shot-01031.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01100.jpg](orbit-325-shot-01100.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01101.jpg](orbit-325-shot-01101.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01200.jpg](orbit-325-shot-01200.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01201.jpg](orbit-325-shot-01201.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01300.jpg](orbit-325-shot-01300.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01301.jpg](orbit-325-shot-01301.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01500.jpg](orbit-325-shot-01500.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01501.jpg](orbit-325-shot-01501.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01800.jpg](orbit-325-shot-01800.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [orbit-325-shot-01801.jpg](orbit-325-shot-01801.jpg) Live apps/stw daylight, ERA5 descent. Bounded storm edge sampling, same camera as 316.
+- [falls-328-shot-00000.jpg](falls-328-shot-00000.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00100.jpg](falls-328-shot-00100.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00200.jpg](falls-328-shot-00200.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00300.jpg](falls-328-shot-00300.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00400.jpg](falls-328-shot-00400.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00500.jpg](falls-328-shot-00500.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00600.jpg](falls-328-shot-00600.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00700.jpg](falls-328-shot-00700.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-328-shot-00800.jpg](falls-328-shot-00800.jpg) Live apps/stw daylight, waterfall study. Current engine baseline from the surveyed breaks.
+- [falls-329-shot-00000.jpg](falls-329-shot-00000.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00100.jpg](falls-329-shot-00100.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00200.jpg](falls-329-shot-00200.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00300.jpg](falls-329-shot-00300.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00400.jpg](falls-329-shot-00400.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00500.jpg](falls-329-shot-00500.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00600.jpg](falls-329-shot-00600.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00700.jpg](falls-329-shot-00700.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-329-shot-00800.jpg](falls-329-shot-00800.jpg) Live apps/stw daylight, waterfall study. Parcel spread, shared landing positions and increasing breakup.
+- [falls-332-shot-00000.jpg](falls-332-shot-00000.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00100.jpg](falls-332-shot-00100.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00200.jpg](falls-332-shot-00200.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00300.jpg](falls-332-shot-00300.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00400.jpg](falls-332-shot-00400.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00500.jpg](falls-332-shot-00500.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00600.jpg](falls-332-shot-00600.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00700.jpg](falls-332-shot-00700.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-332-shot-00800.jpg](falls-332-shot-00800.jpg) Live apps/stw daylight, waterfall study. Airborne fragments follow separate launch paths, velocity-aligned spray.
+- [falls-335-shot-00300.jpg](falls-335-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
+- [falls-335-shot-00500.jpg](falls-335-shot-00500.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
+- [falls-335-shot-00800.jpg](falls-335-shot-00800.jpg) Live apps/stw daylight, waterfall study. Control with river rendering and associated rock blocks disabled to locate cliff seams.
+- [falls-336-shot-00000.jpg](falls-336-shot-00000.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00100.jpg](falls-336-shot-00100.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00300.jpg](falls-336-shot-00300.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00400.jpg](falls-336-shot-00400.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00500.jpg](falls-336-shot-00500.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-336-shot-00800.jpg](falls-336-shot-00800.jpg) Live apps/stw daylight, waterfall study. Looking down at the toe. Before impact foam and wind drift.
+- [falls-337-shot-00000.jpg](falls-337-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00100.jpg](falls-337-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00300.jpg](falls-337-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00400.jpg](falls-337-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00500.jpg](falls-337-shot-00500.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-337-shot-00800.jpg](falls-337-shot-00800.jpg) Live apps/stw daylight, waterfall study. Wind-borne impact mist with gravity, drag and depth fade.
+- [falls-338-shot-00000.jpg](falls-338-shot-00000.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00100.jpg](falls-338-shot-00100.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00200.jpg](falls-338-shot-00200.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00300.jpg](falls-338-shot-00300.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00400.jpg](falls-338-shot-00400.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00500.jpg](falls-338-shot-00500.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00600.jpg](falls-338-shot-00600.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each. Invalid camera below the surface. Exclude from comparison.
+- [falls-338-shot-00700.jpg](falls-338-shot-00700.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each. Invalid camera below the surface. Exclude from comparison.
+- [falls-338-shot-00800.jpg](falls-338-shot-00800.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-338-shot-00900.jpg](falls-338-shot-00900.jpg) Live apps/stw daylight, waterfall study. Five candidate transitions to lower gradients, two viewpoints each.
+- [falls-339-shot-00000.jpg](falls-339-shot-00000.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-339-shot-00100.jpg](falls-339-shot-00100.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-339-shot-00400.jpg](falls-339-shot-00400.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-339-shot-00800.jpg](falls-339-shot-00800.jpg) Live apps/stw daylight, waterfall study. Stone-contact trial at the receiving channel, reduced spray size.
+- [falls-340-shot-00100.jpg](falls-340-shot-00100.jpg) Live apps/stw daylight, waterfall study. Five metres per second north wind, smaller splash and rock contacts.
+- [falls-340-shot-00300.jpg](falls-340-shot-00300.jpg) Live apps/stw daylight, waterfall study. Five metres per second north wind, smaller splash and rock contacts.
+- [falls-340-shot-00400.jpg](falls-340-shot-00400.jpg) Live apps/stw daylight, waterfall study. Five metres per second north wind, smaller splash and rock contacts.
+- [falls-341-shot-00000.jpg](falls-341-shot-00000.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-341-shot-00100.jpg](falls-341-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-341-shot-00400.jpg](falls-341-shot-00400.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-341-shot-00800.jpg](falls-341-shot-00800.jpg) Live apps/stw daylight, waterfall study. Ballistic impact entrains air carried by the receiving channel.
+- [falls-342-shot-00000.jpg](falls-342-shot-00000.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00100.jpg](falls-342-shot-00100.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00200.jpg](falls-342-shot-00200.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00300.jpg](falls-342-shot-00300.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00400.jpg](falls-342-shot-00400.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-342-shot-00500.jpg](falls-342-shot-00500.jpg) Live apps/stw daylight, waterfall study. Close pool views at a short drop. Free surface with transported bubbles.
+- [falls-343-shot-00000.jpg](falls-343-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00100.jpg](falls-343-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00200.jpg](falls-343-shot-00200.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00300.jpg](falls-343-shot-00300.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00400.jpg](falls-343-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-343-shot-00500.jpg](falls-343-shot-00500.jpg) Live apps/stw daylight, waterfall study. Impact lifts the free surface. Smaller aerated patches with bed visible between them.
+- [falls-346-shot-00100.jpg](falls-346-shot-00100.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Red foam, green sun glint, blue sky reflection over the bed.
+- [falls-346-shot-00200.jpg](falls-346-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Red foam, green sun glint, blue sky reflection over the bed.
+- [falls-346-shot-00400.jpg](falls-346-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Red foam, green sun glint, blue sky reflection over the bed.
+- [falls-347-shot-00000.jpg](falls-347-shot-00000.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00100.jpg](falls-347-shot-00100.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00200.jpg](falls-347-shot-00200.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00300.jpg](falls-347-shot-00300.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00400.jpg](falls-347-shot-00400.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-347-shot-00500.jpg](falls-347-shot-00500.jpg) Live apps/stw daylight, waterfall study. Break foam where the mesh ends on steep faces. Share the wave field with bubbles.
+- [falls-350-shot-00000.jpg](falls-350-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00100.jpg](falls-350-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00200.jpg](falls-350-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00300.jpg](falls-350-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00400.jpg](falls-350-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00500.jpg](falls-350-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00600.jpg](falls-350-shot-00600.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00700.jpg](falls-350-shot-00700.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00800.jpg](falls-350-shot-00800.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-00900.jpg](falls-350-shot-00900.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-01000.jpg](falls-350-shot-01000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-350-shot-01100.jpg](falls-350-shot-01100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale river survey. Unverified channel and terrain alignment.
+- [falls-352-shot-00000.jpg](falls-352-shot-00000.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-352-shot-00100.jpg](falls-352-shot-00100.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-352-shot-00400.jpg](falls-352-shot-00400.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-352-shot-00600.jpg](falls-352-shot-00600.jpg) Live apps/stw daylight, waterfall study. Actual terrain profile versus the straight grade. Inspect full-length airborne jet.
+- [falls-353-shot-00000.jpg](falls-353-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00100.jpg](falls-353-shot-00100.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00200.jpg](falls-353-shot-00200.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00300.jpg](falls-353-shot-00300.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00400.jpg](falls-353-shot-00400.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00500.jpg](falls-353-shot-00500.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00600.jpg](falls-353-shot-00600.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00700.jpg](falls-353-shot-00700.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00800.jpg](falls-353-shot-00800.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-353-shot-00900.jpg](falls-353-shot-00900.jpg) Live apps/stw daylight, waterfall study. Long-drop breakup and broad impact spray from the rim, face and receiving river.
+- [falls-354-shot-00000.jpg](falls-354-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00100.jpg](falls-354-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00200.jpg](falls-354-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00300.jpg](falls-354-shot-00300.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00400.jpg](falls-354-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-354-shot-00500.jpg](falls-354-shot-00500.jpg) Live apps/stw daylight, waterfall study. Test attached bedrock at active river cliffs. Same six cameras as 353.
+- [falls-355-shot-00000.jpg](falls-355-shot-00000.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00100.jpg](falls-355-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00200.jpg](falls-355-shot-00200.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00300.jpg](falls-355-shot-00300.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00400.jpg](falls-355-shot-00400.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-355-shot-00500.jpg](falls-355-shot-00500.jpg) Live apps/stw daylight, waterfall study. Upper river, brink and outlet survey. Inspect the approach for missing water.
+- [falls-356-shot-00000.jpg](falls-356-shot-00000.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00100.jpg](falls-356-shot-00100.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00200.jpg](falls-356-shot-00200.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00300.jpg](falls-356-shot-00300.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00400.jpg](falls-356-shot-00400.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-356-shot-00500.jpg](falls-356-shot-00500.jpg) Live apps/stw daylight, waterfall study. Overlapping shallow slabs in the headwall. Check brink continuity.
+- [falls-358-shot-00000.jpg](falls-358-shot-00000.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00100.jpg](falls-358-shot-00100.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00200.jpg](falls-358-shot-00200.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00300.jpg](falls-358-shot-00300.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00400.jpg](falls-358-shot-00400.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-358-shot-00500.jpg](falls-358-shot-00500.jpg) Live apps/stw daylight, waterfall study. Narrower rock beds at the headwall. Elevation conflict at the crest still under investigation.
+- [falls-359-shot-00000.jpg](falls-359-shot-00000.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00100.jpg](falls-359-shot-00100.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00200.jpg](falls-359-shot-00200.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00300.jpg](falls-359-shot-00300.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile. Invalid camera below terrain.
+- [falls-359-shot-00400.jpg](falls-359-shot-00400.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00500.jpg](falls-359-shot-00500.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00600.jpg](falls-359-shot-00600.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00700.jpg](falls-359-shot-00700.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-359-shot-00800.jpg](falls-359-shot-00800.jpg) Live apps/stw daylight, waterfall study. Three steeper LiDAR reaches with successive drops, comparing full profile.
+- [falls-360-shot-00000.jpg](falls-360-shot-00000.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00100.jpg](falls-360-shot-00100.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00200.jpg](falls-360-shot-00200.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00600.jpg](falls-360-shot-00600.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00700.jpg](falls-360-shot-00700.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-360-shot-00800.jpg](falls-360-shot-00800.jpg) Live apps/stw daylight, waterfall study. Resolve intermediate shelves, remove detached rocks and reject background shadow on free jets.
+- [falls-361-shot-00000.jpg](falls-361-shot-00000.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00100.jpg](falls-361-shot-00100.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00200.jpg](falls-361-shot-00200.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00600.jpg](falls-361-shot-00600.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00700.jpg](falls-361-shot-00700.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-361-shot-00800.jpg](falls-361-shot-00800.jpg) Live apps/stw daylight, waterfall study. Follow steep rock through the gap between two airborne drops.
+- [falls-362-shot-00000.jpg](falls-362-shot-00000.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model. Exclude, camera below terrain.
+- [falls-362-shot-00100.jpg](falls-362-shot-00100.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-362-shot-00200.jpg](falls-362-shot-00200.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model. Exclude, camera below terrain.
+- [falls-362-shot-00300.jpg](falls-362-shot-00300.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-362-shot-00400.jpg](falls-362-shot-00400.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-362-shot-00500.jpg](falls-362-shot-00500.jpg) Live apps/stw daylight, waterfall study. Early daylight. Survey of the full cascade, late June discharge model.
+- [falls-363-shot-00000.jpg](falls-363-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff. Exclude, camera below terrain.
+- [falls-363-shot-00100.jpg](falls-363-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-363-shot-00200.jpg](falls-363-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff. Exclude, camera below terrain.
+- [falls-363-shot-00300.jpg](falls-363-shot-00300.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-363-shot-00400.jpg](falls-363-shot-00400.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-363-shot-00500.jpg](falls-363-shot-00500.jpg) Live apps/stw daylight, waterfall study. Fivefold flow sensitivity test. Same camera and clock as 362. Hypothetical runoff.
+- [falls-364-shot-00100.jpg](falls-364-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-364-shot-00300.jpg](falls-364-shot-00300.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-364-shot-00400.jpg](falls-364-shot-00400.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-364-shot-00500.jpg](falls-364-shot-00500.jpg) Live apps/stw daylight, waterfall study. Fivefold discharge study. Broken cloud light and moving water geometry, tested camera clearances.
+- [falls-365-shot-00100.jpg](falls-365-shot-00100.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-365-shot-00300.jpg](falls-365-shot-00300.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-365-shot-00400.jpg](falls-365-shot-00400.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-365-shot-00500.jpg](falls-365-shot-00500.jpg) Live apps/stw daylight, waterfall study. Experimental fivefold discharge, failed coverage check. Check spray, cliff shade and contact.
+- [falls-368-shot-00100.jpg](falls-368-shot-00100.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-368-shot-00300.jpg](falls-368-shot-00300.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-368-shot-00400.jpg](falls-368-shot-00400.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-368-shot-00500.jpg](falls-368-shot-00500.jpg) Live apps/stw daylight, waterfall study. June model, fixed exposure, connected cascade with revised shadowing.
+- [falls-369-shot-00000.jpg](falls-369-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00100.jpg](falls-369-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00200.jpg](falls-369-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00300.jpg](falls-369-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00400.jpg](falls-369-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00500.jpg](falls-369-shot-00500.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00600.jpg](falls-369-shot-00600.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00700.jpg](falls-369-shot-00700.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00800.jpg](falls-369-shot-00800.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-00900.jpg](falls-369-shot-00900.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-01000.jpg](falls-369-shot-01000.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-369-shot-01100.jpg](falls-369-shot-01100.jpg) Live apps/stw daylight, waterfall study. Wide river lip survey at four LiDAR sites for comparison with the tall cascade.
+- [falls-370-shot-00100.jpg](falls-370-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-370-shot-00300.jpg](falls-370-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-370-shot-00400.jpg](falls-370-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-370-shot-00500.jpg](falls-370-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cross-channel discharge at the brink, same light and camera as 368.
+- [falls-371-shot-00100.jpg](falls-371-shot-00100.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-371-shot-00300.jpg](falls-371-shot-00300.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-371-shot-00400.jpg](falls-371-shot-00400.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-371-shot-00500.jpg](falls-371-shot-00500.jpg) Live apps/stw daylight, waterfall study. Project displaced sheet vertices alongside the detached spray. Same cascade as 370.
+- [falls-372-shot-00000.jpg](falls-372-shot-00000.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00100.jpg](falls-372-shot-00100.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00200.jpg](falls-372-shot-00200.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00300.jpg](falls-372-shot-00300.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00400.jpg](falls-372-shot-00400.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-372-shot-00500.jpg](falls-372-shot-00500.jpg) Live apps/stw daylight, waterfall study. 21.7 m drop geometry test near Mountain Dell Dam. Inspect flow split and toe only, upstream terrain unresolved.
+- [falls-373-shot-00000.jpg](falls-373-shot-00000.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00100.jpg](falls-373-shot-00100.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00200.jpg](falls-373-shot-00200.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00300.jpg](falls-373-shot-00300.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00400.jpg](falls-373-shot-00400.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-373-shot-00500.jpg](falls-373-shot-00500.jpg) Live apps/stw daylight, waterfall study. In-flight wind drag trial at the 21.7 m stress site. Compare 372.
+- [falls-374-shot-00300.jpg](falls-374-shot-00300.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-374-shot-00400.jpg](falls-374-shot-00400.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-374-shot-00500.jpg](falls-374-shot-00500.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-374-shot-00800.jpg](falls-374-shot-00800.jpg) Live apps/stw daylight, waterfall study. Short wide control reaches with surveyed flow distribution. Compare 369.
+- [falls-375-shot-00000.jpg](falls-375-shot-00000.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00100.jpg](falls-375-shot-00100.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00200.jpg](falls-375-shot-00200.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00300.jpg](falls-375-shot-00300.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00400.jpg](falls-375-shot-00400.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-375-shot-00500.jpg](falls-375-shot-00500.jpg) Live apps/stw daylight, waterfall study. Later separation and aerated core at the steep stress site. Compare 373.
+- [falls-376-shot-00000.jpg](falls-376-shot-00000.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00100.jpg](falls-376-shot-00100.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00200.jpg](falls-376-shot-00200.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00300.jpg](falls-376-shot-00300.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00400.jpg](falls-376-shot-00400.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-376-shot-00500.jpg](falls-376-shot-00500.jpg) Live apps/stw daylight, waterfall study. Thin the second curtain on the headwall while the jet is detached. Geometry stress site.
+- [falls-377-1024x768-shot-00100.jpg](falls-377-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-1280x720-shot-00100.jpg](falls-377-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-360x640-shot-00100.jpg](falls-377-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-390x844-shot-00100.jpg](falls-377-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-430x932-shot-00100.jpg](falls-377-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-377-768x1024-shot-00100.jpg](falls-377-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-stage cascade at native viewport size.
+- [falls-380-shot-00000.jpg](falls-380-shot-00000.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00100.jpg](falls-380-shot-00100.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00200.jpg](falls-380-shot-00200.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00300.jpg](falls-380-shot-00300.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00400.jpg](falls-380-shot-00400.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-380-shot-00500.jpg](falls-380-shot-00500.jpg) Live apps/stw daylight, waterfall study. Close views of the intermediate receiving ledge, checking the gap between jets.
+- [falls-381-shot-00000.jpg](falls-381-shot-00000.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00100.jpg](falls-381-shot-00100.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00200.jpg](falls-381-shot-00200.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00300.jpg](falls-381-shot-00300.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00400.jpg](falls-381-shot-00400.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-381-shot-00500.jpg](falls-381-shot-00500.jpg) Live apps/stw daylight, waterfall study. Carry bubbles between foam clusters on the sloping ledge. Compare 380.
+- [falls-382-shot-00000.jpg](falls-382-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test a distance-based blend around the lower lip.
+- [falls-382-shot-00100.jpg](falls-382-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test a distance-based blend around the lower lip.
+- [falls-382-shot-00500.jpg](falls-382-shot-00500.jpg) Live apps/stw daylight, waterfall study. Test a distance-based blend around the lower lip.
+- [falls-383-shot-00000.jpg](falls-383-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shallow receiver control. Compare 347 for impact and near-bank interaction.
+- [falls-383-shot-00100.jpg](falls-383-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shallow receiver control. Compare 347 for impact and near-bank interaction.
+- [falls-383-shot-00500.jpg](falls-383-shot-00500.jpg) Live apps/stw daylight, waterfall study. Shallow receiver control. Compare 347 for impact and near-bank interaction.
+- [falls-384-shot-00000.jpg](falls-384-shot-00000.jpg) Live apps/stw daylight, waterfall study. Displace the crest vertically using depth and rib structure while preserving landing.
+- [falls-384-shot-00100.jpg](falls-384-shot-00100.jpg) Live apps/stw daylight, waterfall study. Displace the crest vertically using depth and rib structure while preserving landing.
+- [falls-384-shot-00500.jpg](falls-384-shot-00500.jpg) Live apps/stw daylight, waterfall study. Displace the crest vertically using depth and rib structure while preserving landing.
+- [falls-385-shot-00000.jpg](falls-385-shot-00000.jpg) Live apps/stw daylight, waterfall study. Weight bubbles by unit discharge and thin low-flow strands over exposed stones.
+- [falls-385-shot-00100.jpg](falls-385-shot-00100.jpg) Live apps/stw daylight, waterfall study. Weight bubbles by unit discharge and thin low-flow strands over exposed stones.
+- [falls-385-shot-00500.jpg](falls-385-shot-00500.jpg) Live apps/stw daylight, waterfall study. Weight bubbles by unit discharge and thin low-flow strands over exposed stones.
+- [falls-387-shot-00000.jpg](falls-387-shot-00000.jpg) Live apps/stw daylight, waterfall study. Scale dispersed airborne water with the available flow over a rocky receiver.
+- [falls-387-shot-00100.jpg](falls-387-shot-00100.jpg) Live apps/stw daylight, waterfall study. Scale dispersed airborne water with the available flow over a rocky receiver.
+- [falls-387-shot-00500.jpg](falls-387-shot-00500.jpg) Live apps/stw daylight, waterfall study. Scale dispersed airborne water with the available flow over a rocky receiver.
+- [falls-388-1024x768-shot-00100.jpg](falls-388-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-1280x720-shot-00100.jpg](falls-388-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-360x640-shot-00100.jpg](falls-388-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-390x844-shot-00100.jpg](falls-388-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-430x932-shot-00100.jpg](falls-388-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-388-768x1024-shot-00100.jpg](falls-388-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upper fall landing on the next cliff lip at native viewport size.
+- [falls-391-shot-00000.jpg](falls-391-shot-00000.jpg) Live apps/stw daylight, waterfall study. 21.7 m cliff stress test. Inspect the receiver at water level and from above with local mesh.
+- [falls-391-shot-00100.jpg](falls-391-shot-00100.jpg) Live apps/stw daylight, waterfall study. 21.7 m cliff stress test. Inspect the receiver at water level and from above with local mesh.
+- [falls-391-shot-00200.jpg](falls-391-shot-00200.jpg) Live apps/stw daylight, waterfall study. 21.7 m cliff stress test. Inspect the receiver at water level and from above with local mesh.
+- [falls-391-shot-00300.jpg](falls-391-shot-00300.jpg) Live apps/stw daylight, waterfall study. 21.7 m cliff stress test. Inspect the receiver at water level and from above with local mesh.
+- [falls-391-shot-00400.jpg](falls-391-shot-00400.jpg) Live apps/stw daylight, waterfall study. 21.7 m cliff stress test. Inspect the receiver at water level and from above with local mesh.
+- [falls-391-shot-00500.jpg](falls-391-shot-00500.jpg) Live apps/stw daylight, waterfall study. 21.7 m cliff stress test. Inspect the receiver at water level and from above with local mesh.
+- [falls-392-shot-00000.jpg](falls-392-shot-00000.jpg) Live apps/stw daylight, waterfall study. Tie the end of the falling sheet to remaining drop in metres. Compare 391 at the cliff pool.
+- [falls-392-shot-00100.jpg](falls-392-shot-00100.jpg) Live apps/stw daylight, waterfall study. Tie the end of the falling sheet to remaining drop in metres. Compare 391 at the cliff pool.
+- [falls-392-shot-00200.jpg](falls-392-shot-00200.jpg) Live apps/stw daylight, waterfall study. Tie the end of the falling sheet to remaining drop in metres. Compare 391 at the cliff pool.
+- [falls-392-shot-00300.jpg](falls-392-shot-00300.jpg) Live apps/stw daylight, waterfall study. Tie the end of the falling sheet to remaining drop in metres. Compare 391 at the cliff pool.
+- [falls-392-shot-00400.jpg](falls-392-shot-00400.jpg) Live apps/stw daylight, waterfall study. Tie the end of the falling sheet to remaining drop in metres. Compare 391 at the cliff pool.
+- [falls-393-shot-00000.jpg](falls-393-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool depression, rebound and traveling wave response from impact chainage. Local free surface.
+- [falls-393-shot-00100.jpg](falls-393-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool depression, rebound and traveling wave response from impact chainage. Local free surface.
+- [falls-393-shot-00200.jpg](falls-393-shot-00200.jpg) Live apps/stw daylight, waterfall study. Pool depression, rebound and traveling wave response from impact chainage. Local free surface.
+- [falls-393-shot-00300.jpg](falls-393-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pool depression, rebound and traveling wave response from impact chainage. Local free surface.
+- [falls-393-shot-00400.jpg](falls-393-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pool depression, rebound and traveling wave response from impact chainage. Local free surface.
+- [falls-394-shot-00000.jpg](falls-394-shot-00000.jpg) Live apps/stw daylight, waterfall study. Dense submerged air under gaps in foam, fading downstream from impact.
+- [falls-394-shot-00100.jpg](falls-394-shot-00100.jpg) Live apps/stw daylight, waterfall study. Dense submerged air under gaps in foam, fading downstream from impact.
+- [falls-394-shot-00200.jpg](falls-394-shot-00200.jpg) Live apps/stw daylight, waterfall study. Dense submerged air under gaps in foam, fading downstream from impact.
+- [falls-394-shot-00300.jpg](falls-394-shot-00300.jpg) Live apps/stw daylight, waterfall study. Dense submerged air under gaps in foam, fading downstream from impact.
+- [falls-394-shot-00400.jpg](falls-394-shot-00400.jpg) Live apps/stw daylight, waterfall study. Dense submerged air under gaps in foam, fading downstream from impact.
+- [falls-395-shot-00000.jpg](falls-395-shot-00000.jpg) Live apps/stw daylight, waterfall study. Limit overlapping foam to the concentrated jet, opening gaps over the pool bed farther downstream.
+- [falls-395-shot-00100.jpg](falls-395-shot-00100.jpg) Live apps/stw daylight, waterfall study. Limit overlapping foam to the concentrated jet, opening gaps over the pool bed farther downstream.
+- [falls-395-shot-00200.jpg](falls-395-shot-00200.jpg) Live apps/stw daylight, waterfall study. Limit overlapping foam to the concentrated jet, opening gaps over the pool bed farther downstream.
+- [falls-395-shot-00300.jpg](falls-395-shot-00300.jpg) Live apps/stw daylight, waterfall study. Limit overlapping foam to the concentrated jet, opening gaps over the pool bed farther downstream.
+- [falls-395-shot-00400.jpg](falls-395-shot-00400.jpg) Live apps/stw daylight, waterfall study. Limit overlapping foam to the concentrated jet, opening gaps over the pool bed farther downstream.
+- [falls-396-1280x720-shot-00000.jpg](falls-396-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-396-1024x768-shot-00000.jpg](falls-396-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-396-360x640-shot-00000.jpg](falls-396-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-396-390x844-shot-00000.jpg](falls-396-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-396-430x932-shot-00000.jpg](falls-396-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-396-768x1024-shot-00000.jpg](falls-396-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact and downstream recovery under the cliff at native viewport size.
+- [falls-399-shot-00000.jpg](falls-399-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00100.jpg](falls-399-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00200.jpg](falls-399-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00300.jpg](falls-399-shot-00300.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-399-shot-00400.jpg](falls-399-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test spray wetting on exposed stone at the cliff toe.
+- [falls-400-shot-00100.jpg](falls-400-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-400-shot-00300.jpg](falls-400-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-400-shot-00400.jpg](falls-400-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-400-shot-00500.jpg](falls-400-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cascade with broken crest, impact foam transfer and wet ledges. Check sunlit and shaded sides.
+- [falls-401-shot-00000.jpg](falls-401-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00100.jpg](falls-401-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00200.jpg](falls-401-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00300.jpg](falls-401-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-401-shot-00400.jpg](falls-401-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wider splash on large drops, allow for uneven bank heights outside the channel.
+- [falls-402-1280x720-shot-00000.jpg](falls-402-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-1024x768-shot-00000.jpg](falls-402-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-360x640-shot-00000.jpg](falls-402-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-390x844-shot-00000.jpg](falls-402-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-430x932-shot-00000.jpg](falls-402-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-402-768x1024-shot-00000.jpg](falls-402-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wetted stone at the cliff pool. Native viewport size, softened outer margin.
+- [falls-405-shot-00000.jpg](falls-405-shot-00000.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00100.jpg](falls-405-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00200.jpg](falls-405-shot-00200.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00300.jpg](falls-405-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00400.jpg](falls-405-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-405-shot-00500.jpg](falls-405-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening views of the 25 m chain of surveyed drops. Inspect lower channel and upper cliff.
+- [falls-406-shot-00000.jpg](falls-406-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00100.jpg](falls-406-shot-00100.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00200.jpg](falls-406-shot-00200.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00300.jpg](falls-406-shot-00300.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00400.jpg](falls-406-shot-00400.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00500.jpg](falls-406-shot-00500.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-406-shot-00600.jpg](falls-406-shot-00600.jpg) Live apps/stw daylight, waterfall study. Long lens before distance adjustment, 85 to 760 m along channel. Look for the 180 m cutoff.
+- [falls-407-shot-00000.jpg](falls-407-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00100.jpg](falls-407-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00200.jpg](falls-407-shot-00200.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00300.jpg](falls-407-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00400.jpg](falls-407-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00500.jpg](falls-407-shot-00500.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-407-shot-00600.jpg](falls-407-shot-00600.jpg) Live apps/stw daylight, waterfall study. Pixel-driven curtain visibility. Same seven cliff views as 406, distant particles culled.
+- [falls-408-shot-00000.jpg](falls-408-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00100.jpg](falls-408-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00200.jpg](falls-408-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00300.jpg](falls-408-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00400.jpg](falls-408-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00500.jpg](falls-408-shot-00500.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-408-shot-00600.jpg](falls-408-shot-00600.jpg) Live apps/stw daylight, waterfall study. Cull off-camera distant curtains and filter subpixel strands. Compare 406 and 407.
+- [falls-409-1024x768-shot-00000.jpg](falls-409-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-1280x720-shot-00000.jpg](falls-409-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-360x640-shot-00000.jpg](falls-409-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-390x844-shot-00000.jpg](falls-409-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-430x932-shot-00000.jpg](falls-409-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-409-768x1024-shot-00000.jpg](falls-409-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Long lens from 260 m downstream. Native viewport, old cutoff exceeded.
+- [falls-413-shot-00100.jpg](falls-413-shot-00100.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-413-shot-00300.jpg](falls-413-shot-00300.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-413-shot-00400.jpg](falls-413-shot-00400.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-413-shot-00500.jpg](falls-413-shot-00500.jpg) Live apps/stw daylight, waterfall study. Natural two-stage drop with the updated distance filter, regular June network.
+- [falls-412-shot-00100.jpg](falls-412-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-412-shot-00300.jpg](falls-412-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-412-shot-00400.jpg](falls-412-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-412-shot-00500.jpg](falls-412-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evaluation only. Three times June flow with fixed banks. Match 413, same light and time.
+- [falls-414-shot-00000.jpg](falls-414-shot-00000.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-414-shot-00200.jpg](falls-414-shot-00200.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-414-shot-00400.jpg](falls-414-shot-00400.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-415-shot-00000.jpg](falls-415-shot-00000.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-415-shot-00400.jpg](falls-415-shot-00400.jpg) Live apps/stw daylight, waterfall study. World-fixed fracture test on steep banks beside the waterfall.
+- [falls-416-shot-00000.jpg](falls-416-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Disable grass to isolate the steep green bank layer.
+- [falls-416-shot-00200.jpg](falls-416-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Disable grass to isolate the steep green bank layer.
+- [falls-416-shot-00400.jpg](falls-416-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Disable grass to isolate the steep green bank layer.
+- [falls-417-shot-00000.jpg](falls-417-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-417-shot-00200.jpg](falls-417-shot-00200.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-417-shot-00400.jpg](falls-417-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-418-shot-00000.jpg](falls-418-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-418-shot-00400.jpg](falls-418-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use real blade coverage when resolving steep bank detail. Retain the canopy on flatter ground.
+- [falls-419-shot-00000.jpg](falls-419-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-419-shot-00200.jpg](falls-419-shot-00200.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-419-shot-00400.jpg](falls-419-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-420-shot-00000.jpg](falls-420-shot-00000.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-420-shot-00400.jpg](falls-420-shot-00400.jpg) Live apps/stw daylight, waterfall study. Use local mineral chroma where coarse canopy reaches the steep face. Compare 417 and 418.
+- [falls-421-shot-00000.jpg](falls-421-shot-00000.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-421-shot-00400.jpg](falls-421-shot-00400.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-422-shot-00000.jpg](falls-422-shot-00000.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-422-shot-00200.jpg](falls-422-shot-00200.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-422-shot-00400.jpg](falls-422-shot-00400.jpg) Live apps/stw daylight, waterfall study. Four metre blocks with fine joint breakup on the steep banks.
+- [falls-425-1024x768-shot-00000.jpg](falls-425-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-1280x720-shot-00000.jpg](falls-425-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-360x640-shot-00000.jpg](falls-425-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-390x844-shot-00000.jpg](falls-425-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-430x932-shot-00000.jpg](falls-425-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-425-768x1024-shot-00000.jpg](falls-425-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Native steep-bank material test, evening cascade from downstream.
+- [falls-426-shot-00000.jpg](falls-426-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00100.jpg](falls-426-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00200.jpg](falls-426-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00300.jpg](falls-426-shot-00300.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-426-shot-00400.jpg](falls-426-shot-00400.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress test, baseline landing on the reach slope.
+- [falls-427-shot-00000.jpg](falls-427-shot-00000.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00100.jpg](falls-427-shot-00100.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00200.jpg](falls-427-shot-00200.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00300.jpg](falls-427-shot-00300.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00400.jpg](falls-427-shot-00400.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-427-shot-00500.jpg](falls-427-shot-00500.jpg) Live apps/stw daylight, waterfall study. First local receiver tangent and impact speed on the tall stress drop.
+- [falls-428-shot-00000.jpg](falls-428-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test impact height bounded by terrain and channel depth.
+- [falls-428-shot-00200.jpg](falls-428-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test impact height bounded by terrain and channel depth.
+- [falls-428-shot-00400.jpg](falls-428-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test impact height bounded by terrain and channel depth.
+- [falls-429-shot-00000.jpg](falls-429-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-429-shot-00100.jpg](falls-429-shot-00100.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-429-shot-00300.jpg](falls-429-shot-00300.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-429-shot-00400.jpg](falls-429-shot-00400.jpg) Live apps/stw daylight, waterfall study. Lower wind-dragged mist along the pool surface and a range of rebound heights.
+- [falls-430-shot-00000.jpg](falls-430-shot-00000.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-430-shot-00100.jpg](falls-430-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-430-shot-00200.jpg](falls-430-shot-00200.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-430-shot-00300.jpg](falls-430-shot-00300.jpg) Live apps/stw daylight, waterfall study. Mist retained across the medium range, Mountain Dell geometry test.
+- [falls-431-shot-00100.jpg](falls-431-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-431-shot-00300.jpg](falls-431-shot-00300.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-431-shot-00400.jpg](falls-431-shot-00400.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-431-shot-00500.jpg](falls-431-shot-00500.jpg) Live apps/stw daylight, waterfall study. Two-tier Wasatch reach with terrain-aligned splash.
+- [falls-432-1024x768-shot-00000.jpg](falls-432-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-1280x720-shot-00000.jpg](falls-432-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-360x640-shot-00000.jpg](falls-432-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-390x844-shot-00000.jpg](falls-432-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-430x932-shot-00000.jpg](falls-432-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-432-768x1024-shot-00000.jpg](falls-432-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Low rolling spray across the plunge, viewport check.
+- [falls-435-shot-00000.jpg](falls-435-shot-00000.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress drop at the new spray checkpoint, three camera positions.
+- [falls-435-shot-00100.jpg](falls-435-shot-00100.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress drop at the new spray checkpoint, three camera positions.
+- [falls-435-shot-00200.jpg](falls-435-shot-00200.jpg) Live apps/stw daylight, waterfall study. Cliff-scale stress drop at the new spray checkpoint, three camera positions.
+- [falls-436-shot-00000.jpg](falls-436-shot-00000.jpg) Live apps/stw daylight, waterfall study. Headwall moisture, initial streak and wet-film extent trial.
+- [falls-436-shot-00100.jpg](falls-436-shot-00100.jpg) Live apps/stw daylight, waterfall study. Headwall moisture, initial streak and wet-film extent trial.
+- [falls-436-shot-00200.jpg](falls-436-shot-00200.jpg) Live apps/stw daylight, waterfall study. Headwall moisture, initial streak and wet-film extent trial.
+- [falls-437-shot-00000.jpg](falls-437-shot-00000.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-437-shot-00100.jpg](falls-437-shot-00100.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-437-shot-00200.jpg](falls-437-shot-00200.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-437-shot-00300.jpg](falls-437-shot-00300.jpg) Live apps/stw daylight, waterfall study. Headwall moisture at distance, first pass.
+- [falls-438-shot-00000.jpg](falls-438-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV dry headwall, matched control.
+- [falls-438-shot-00100.jpg](falls-438-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV dry headwall, matched control.
+- [falls-438-shot-00200.jpg](falls-438-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV dry headwall, matched control.
+- [falls-439-shot-00000.jpg](falls-439-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV wet headwall, runnels down the flanks.
+- [falls-439-shot-00100.jpg](falls-439-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV wet headwall, runnels down the flanks.
+- [falls-439-shot-00200.jpg](falls-439-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fixed 14.59 EV wet headwall, runnels down the flanks.
+- [falls-443-shot-00000.jpg](falls-443-shot-00000.jpg) Live apps/stw daylight, waterfall study. Fixed exposure, filtering and bounded spray footprint on the cliff.
+- [falls-443-shot-00100.jpg](falls-443-shot-00100.jpg) Live apps/stw daylight, waterfall study. Fixed exposure, filtering and bounded spray footprint on the cliff.
+- [falls-443-shot-00200.jpg](falls-443-shot-00200.jpg) Live apps/stw daylight, waterfall study. Fixed exposure, filtering and bounded spray footprint on the cliff.
+- [falls-440-1024x768-shot-00000.jpg](falls-440-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-1280x720-shot-00000.jpg](falls-440-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-360x640-shot-00000.jpg](falls-440-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-390x844-shot-00000.jpg](falls-440-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-430x932-shot-00000.jpg](falls-440-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-440-768x1024-shot-00000.jpg](falls-440-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Full cliff and plunge viewport check.
+- [falls-444-shot-00000.jpg](falls-444-shot-00000.jpg) Live apps/stw daylight, waterfall study. Depth-dependent brink speeds from three matched cliff cameras.
+- [falls-444-shot-00100.jpg](falls-444-shot-00100.jpg) Live apps/stw daylight, waterfall study. Depth-dependent brink speeds from three matched cliff cameras.
+- [falls-444-shot-00200.jpg](falls-444-shot-00200.jpg) Live apps/stw daylight, waterfall study. Depth-dependent brink speeds from three matched cliff cameras.
+- [falls-445-shot-00100.jpg](falls-445-shot-00100.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-445-shot-00300.jpg](falls-445-shot-00300.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-445-shot-00400.jpg](falls-445-shot-00400.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-445-shot-00500.jpg](falls-445-shot-00500.jpg) Live apps/stw daylight, waterfall study. Discharge-dependent throw on a two-tier surveyed reach.
+- [falls-446-shot-00000.jpg](falls-446-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-446-shot-00100.jpg](falls-446-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-446-shot-00300.jpg](falls-446-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-446-shot-00400.jpg](falls-446-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pool and rock contact after jet separation.
+- [falls-451-shot-00000.jpg](falls-451-shot-00000.jpg) Live apps/stw daylight, waterfall study. Allow the falling core to thin across the expanding fan.
+- [falls-451-shot-00100.jpg](falls-451-shot-00100.jpg) Live apps/stw daylight, waterfall study. Allow the falling core to thin across the expanding fan.
+- [falls-451-shot-00200.jpg](falls-451-shot-00200.jpg) Live apps/stw daylight, waterfall study. Allow the falling core to thin across the expanding fan.
+- [falls-452-shot-00000.jpg](falls-452-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test velocity-aligned torn packets leaving both faces of the jet.
+- [falls-452-shot-00100.jpg](falls-452-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test velocity-aligned torn packets leaving both faces of the jet.
+- [falls-452-shot-00200.jpg](falls-452-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test velocity-aligned torn packets leaving both faces of the jet.
+- [falls-453-shot-00000.jpg](falls-453-shot-00000.jpg) Live apps/stw daylight, waterfall study. Release-time pulse test for the thickness of the falling sheet.
+- [falls-453-shot-00100.jpg](falls-453-shot-00100.jpg) Live apps/stw daylight, waterfall study. Release-time pulse test for the thickness of the falling sheet.
+- [falls-453-shot-00200.jpg](falls-453-shot-00200.jpg) Live apps/stw daylight, waterfall study. Release-time pulse test for the thickness of the falling sheet.
+- [falls-454-shot-00000.jpg](falls-454-shot-00000.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-454-shot-00100.jpg](falls-454-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-454-shot-00200.jpg](falls-454-shot-00200.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-454-shot-00300.jpg](falls-454-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening at Mountain Dell. Stress geometry, experimental triple June flow, unchanged width.
+- [falls-455-shot-00000.jpg](falls-455-shot-00000.jpg) Rejected camera, 3.17 m below terrain. Live apps/stw diagnostic. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00100.jpg](falls-455-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00300.jpg](falls-455-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00400.jpg](falls-455-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-455-shot-00500.jpg](falls-455-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening on the Wasatch two-tier cascade. Experimental triple June flow at fixed width.
+- [falls-456-shot-00000.jpg](falls-456-shot-00000.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00100.jpg](falls-456-shot-00100.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00200.jpg](falls-456-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00300.jpg](falls-456-shot-00300.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00400.jpg](falls-456-shot-00400.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-456-shot-00500.jpg](falls-456-shot-00500.jpg) Live apps/stw daylight, waterfall study. Surveyed river bend and broken descent below 40.561139, -111.770297, camera scout.
+- [falls-457-1024x768-shot-00000.jpg](falls-457-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-1280x720-shot-00000.jpg](falls-457-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-360x640-shot-00000.jpg](falls-457-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-390x844-shot-00000.jpg](falls-457-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-430x932-shot-00000.jpg](falls-457-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-457-768x1024-shot-00000.jpg](falls-457-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink speed and detached packet viewport test.
+- [falls-458-shot-00100.jpg](falls-458-shot-00100.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-458-shot-00300.jpg](falls-458-shot-00300.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-458-shot-00400.jpg](falls-458-shot-00400.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-458-shot-00500.jpg](falls-458-shot-00500.jpg) Live apps/stw daylight, waterfall study. First terrain horizon test. Evening high flow, three times June discharge in the two-tier gorge.
+- [falls-459-shot-00100.jpg](falls-459-shot-00100.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-459-shot-00300.jpg](falls-459-shot-00300.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-459-shot-00400.jpg](falls-459-shot-00400.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-459-shot-00500.jpg](falls-459-shot-00500.jpg) Live apps/stw daylight, waterfall study. Daytime control for terrain horizon lookup.
+- [falls-463-shot-00100.jpg](falls-463-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-463-shot-00300.jpg](falls-463-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-463-shot-00400.jpg](falls-463-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-463-shot-00500.jpg](falls-463-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening, wider contact shadow transition with ridge horizon. Triple discharge.
+- [falls-464-shot-00100.jpg](falls-464-shot-00100.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-464-shot-00300.jpg](falls-464-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-464-shot-00400.jpg](falls-464-shot-00400.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-464-shot-00500.jpg](falls-464-shot-00500.jpg) Live apps/stw daylight, waterfall study. Control without horizon, identical evening camera sequence. Triple discharge.
+- [falls-465-shot-00100.jpg](falls-465-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-465-shot-00300.jpg](falls-465-shot-00300.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-465-shot-00400.jpg](falls-465-shot-00400.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-465-shot-00500.jpg](falls-465-shot-00500.jpg) Live apps/stw daylight, waterfall study. Ablation, local shadow transition without extra terrain sampling. Triple discharge.
+- [falls-466-shot-00100.jpg](falls-466-shot-00100.jpg) Live apps/stw daylight, waterfall study. Direct sunlight diagnostic at 768 px. Evening high flow.
+- [falls-466-shot-00400.jpg](falls-466-shot-00400.jpg) Live apps/stw daylight, waterfall study. Direct sunlight diagnostic at 768 px. Evening high flow.
+- [falls-467-shot-00100.jpg](falls-467-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening sunlight diagnostic, 260 warm frames to test shadow residency.
+- [falls-467-shot-00400.jpg](falls-467-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening sunlight diagnostic, 260 warm frames to test shadow residency.
+- [falls-468-shot-00100.jpg](falls-468-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-468-shot-00300.jpg](falls-468-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-468-shot-00400.jpg](falls-468-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-468-shot-00500.jpg](falls-468-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening reference build, 260 frames of shadow warmup. Triple discharge.
+- [falls-469-shot-00100.jpg](falls-469-shot-00100.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-469-shot-00300.jpg](falls-469-shot-00300.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-469-shot-00400.jpg](falls-469-shot-00400.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-469-shot-00500.jpg](falls-469-shot-00500.jpg) Live apps/stw daylight, waterfall study. Evening, height-scaled transfer of shadow to jet. Same 260 frames and triple discharge.
+- [falls-462-1280x720-shot-00100.jpg](falls-462-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-1024x768-shot-00100.jpg](falls-462-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-360x640-shot-00100.jpg](falls-462-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-390x844-shot-00100.jpg](falls-462-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-430x932-shot-00100.jpg](falls-462-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-462-768x1024-shot-00100.jpg](falls-462-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Two-tier cascade in shade, auto exposure, three times June discharge.
+- [falls-470-shot-00100.jpg](falls-470-shot-00100.jpg) Live apps/stw daylight, waterfall study. Prioritize ridge shadow under the camera. 72 frames, evening high flow.
+- [falls-470-shot-00400.jpg](falls-470-shot-00400.jpg) Live apps/stw daylight, waterfall study. Prioritize ridge shadow under the camera. 72 frames, evening high flow.
+- [falls-471-shot-00100.jpg](falls-471-shot-00100.jpg) Live apps/stw daylight, waterfall study. Same camera-first shadow order at 260 warm frames. Evening high flow.
+- [falls-471-shot-00400.jpg](falls-471-shot-00400.jpg) Live apps/stw daylight, waterfall study. Same camera-first shadow order at 260 warm frames. Evening high flow.
+- [falls-475-shot-00000.jpg](falls-475-shot-00000.jpg) Live apps/stw daylight, waterfall study. Broad cliff-distance control after scheduling nearby ridge shadows first.
+- [falls-475-shot-00200.jpg](falls-475-shot-00200.jpg) Live apps/stw daylight, waterfall study. Broad cliff-distance control after scheduling nearby ridge shadows first.
+- [falls-474-1280x720-shot-00100.jpg](falls-474-1280x720-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-360x640-shot-00100.jpg](falls-474-360x640-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-390x844-shot-00100.jpg](falls-474-390x844-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-1024x768-shot-00100.jpg](falls-474-1024x768-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-430x932-shot-00100.jpg](falls-474-430x932-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-474-768x1024-shot-00100.jpg](falls-474-768x1024-shot-00100.jpg) Live apps/stw daylight, waterfall study. Ridge shade at 72 warm frames. Evening auto exposure, three times June discharge.
+- [falls-477-shot-00100.jpg](falls-477-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light, original order, 72 frames. Three times June discharge.
+- [falls-477-shot-00400.jpg](falls-477-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light, original order, 72 frames. Three times June discharge.
+- [falls-478-shot-00100.jpg](falls-478-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 72 frames. Three times June discharge.
+- [falls-478-shot-00400.jpg](falls-478-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 72 frames. Three times June discharge.
+- [falls-479-shot-00100.jpg](falls-479-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 260 frames. Three times June discharge.
+- [falls-479-shot-00400.jpg](falls-479-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light, camera first, 260 frames. Three times June discharge.
+- [falls-476-shot-00000.jpg](falls-476-shot-00000.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00100.jpg](falls-476-shot-00100.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00200.jpg](falls-476-shot-00200.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00300.jpg](falls-476-shot-00300.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00400.jpg](falls-476-shot-00400.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-476-shot-00500.jpg](falls-476-shot-00500.jpg) Live apps/stw daylight, waterfall study. Camera survey of rock contact at the upper landing. Three times June discharge.
+- [falls-484-shot-00100.jpg](falls-484-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test early visible-ground priority in mixed morning light. Triple flow.
+- [falls-484-shot-00400.jpg](falls-484-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test early visible-ground priority in mixed morning light. Triple flow.
+- [falls-485-shot-00100.jpg](falls-485-shot-00100.jpg) Live apps/stw daylight, waterfall study. Early visible-ground priority in the evening gorge. Triple flow.
+- [falls-485-shot-00400.jpg](falls-485-shot-00400.jpg) Live apps/stw daylight, waterfall study. Early visible-ground priority in the evening gorge. Triple flow.
+- [falls-486-shot-00000.jpg](falls-486-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00100.jpg](falls-486-shot-00100.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00200.jpg](falls-486-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00300.jpg](falls-486-shot-00300.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00400.jpg](falls-486-shot-00400.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-486-shot-00500.jpg](falls-486-shot-00500.jpg) Live apps/stw daylight, waterfall study. Local steepness for stone support on the rocky step. Triple June discharge.
+- [falls-487-shot-00000.jpg](falls-487-shot-00000.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-487-shot-00100.jpg](falls-487-shot-00100.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-487-shot-00300.jpg](falls-487-shot-00300.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-487-shot-00400.jpg](falls-487-shot-00400.jpg) Live apps/stw daylight, waterfall study. Check pool stone retention under the steep bed change. June flow.
+- [falls-488-1024x768-shot-00000.jpg](falls-488-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-1280x720-shot-00000.jpg](falls-488-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-360x640-shot-00000.jpg](falls-488-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-390x844-shot-00000.jpg](falls-488-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-430x932-shot-00000.jpg](falls-488-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-488-768x1024-shot-00000.jpg](falls-488-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Site of first impact after filtering loose stones by local slope. Triple flow.
+- [falls-480-shot-00000.jpg](falls-480-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00100.jpg](falls-480-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00200.jpg](falls-480-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00300.jpg](falls-480-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00400.jpg](falls-480-shot-00400.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-480-shot-00500.jpg](falls-480-shot-00500.jpg) Live apps/stw daylight, waterfall study. Shelf deflection and return of droplets to the sloping bed. Triple flow.
+- [falls-481-shot-00000.jpg](falls-481-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-481-shot-00100.jpg](falls-481-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-481-shot-00300.jpg](falls-481-shot-00300.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-481-shot-00400.jpg](falls-481-shot-00400.jpg) Live apps/stw daylight, waterfall study. Pool control at June discharge.
+- [falls-483-shot-00100.jpg](falls-483-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed lighting check on two-tier cascade. Triple flow.
+- [falls-483-shot-00400.jpg](falls-483-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed lighting check on two-tier cascade. Triple flow.
+- [falls-496-shot-00000.jpg](falls-496-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00100.jpg](falls-496-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00200.jpg](falls-496-shot-00200.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00300.jpg](falls-496-shot-00300.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00400.jpg](falls-496-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-496-shot-00500.jpg](falls-496-shot-00500.jpg) Live apps/stw daylight, waterfall study. Impact power mist experiment at the ledge. Triple flow.
+- [falls-497-shot-00000.jpg](falls-497-shot-00000.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-497-shot-00100.jpg](falls-497-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-497-shot-00300.jpg](falls-497-shot-00300.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-497-shot-00400.jpg](falls-497-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact power mist pool control at June discharge.
+- [falls-499-shot-00100.jpg](falls-499-shot-00100.jpg) Live apps/stw daylight, waterfall study. Impact power mist mixed lighting check on two-tier cascade. Triple flow.
+- [falls-499-shot-00400.jpg](falls-499-shot-00400.jpg) Live apps/stw daylight, waterfall study. Impact power mist mixed lighting check on two-tier cascade. Triple flow.
+- [falls-500-shot-00100.jpg](falls-500-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without river boulders. Triple flow.
+- [falls-500-shot-00400.jpg](falls-500-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without river boulders. Triple flow.
+- [falls-501-shot-00100.jpg](falls-501-shot-00100.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without near terrain shadows. Triple flow.
+- [falls-501-shot-00400.jpg](falls-501-shot-00400.jpg) Live apps/stw daylight, waterfall study. Mixed light diagnostic without near terrain shadows. Triple flow.
+- [falls-495-1024x768-shot-00000.jpg](falls-495-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-1280x720-shot-00000.jpg](falls-495-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-360x640-shot-00000.jpg](falls-495-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-390x844-shot-00000.jpg](falls-495-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-430x932-shot-00000.jpg](falls-495-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-495-768x1024-shot-00000.jpg](falls-495-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Splash over the ledge. Triple flow.
+- [falls-502-shot-00100.jpg](falls-502-shot-00100.jpg) Live apps/stw daylight, waterfall study. Clearance-weighted shadow test on the upper jet. Triple flow.
+- [falls-502-shot-00400.jpg](falls-502-shot-00400.jpg) Live apps/stw daylight, waterfall study. Clearance-weighted shadow test on the upper jet. Triple flow.
+- [falls-503-shot-00000.jpg](falls-503-shot-00000.jpg) Live apps/stw daylight, waterfall study. Sunlit shelf control with filtered shadows. Triple flow.
+- [falls-503-shot-00200.jpg](falls-503-shot-00200.jpg) Live apps/stw daylight, waterfall study. Sunlit shelf control with filtered shadows. Triple flow.
+- [falls-505-shot-00000.jpg](falls-505-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade. June flow control.
+- [falls-505-shot-00200.jpg](falls-505-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade. June flow control.
+- [falls-505-shot-00400.jpg](falls-505-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade. June flow control.
+- [falls-504-shot-00000.jpg](falls-504-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade stress experiment, twice the channel width and six times June discharge. Hypothetical flood.
+- [falls-504-shot-00200.jpg](falls-504-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade stress experiment, twice the channel width and six times June discharge. Hypothetical flood.
+- [falls-504-shot-00400.jpg](falls-504-shot-00400.jpg) Live apps/stw daylight, waterfall study. Wasatch cascade stress experiment, twice the channel width and six times June discharge. Hypothetical flood.
+- [falls-509-shot-00100.jpg](falls-509-shot-00100.jpg) Live apps/stw daylight, waterfall study. Rebalanced filter on the upper jet. Triple flow.
+- [falls-509-shot-00400.jpg](falls-509-shot-00400.jpg) Live apps/stw daylight, waterfall study. Rebalanced filter on the upper jet. Triple flow.
+- [falls-510-shot-00000.jpg](falls-510-shot-00000.jpg) Live apps/stw daylight, waterfall study. Control at the shelf with rebalanced filter. Triple flow.
+- [falls-510-shot-00200.jpg](falls-510-shot-00200.jpg) Live apps/stw daylight, waterfall study. Control at the shelf with rebalanced filter. Triple flow.
+- falls-511-01-cliff-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Full two-tier Wasatch fall, side light, three times June discharge.
+- falls-511-02-ledge.mp4 (local) Live apps/stw 720p50. Spray rebounding from the intermediate shelf, three times June discharge.
+- falls-511-03-pool.mp4 (local) Live apps/stw 720p50. Plunge pool and rock splash. Standard June discharge, dam-area geometry stress test.
+- falls-511-04-flood-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Wasatch cascade at twice channel width and six times June flow. Hypothetical flood.
+- [falls-508-1024x768-shot-00400.jpg](falls-508-1024x768-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-1280x720-shot-00400.jpg](falls-508-1280x720-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-360x640-shot-00400.jpg](falls-508-360x640-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-390x844-shot-00400.jpg](falls-508-390x844-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-430x932-shot-00400.jpg](falls-508-430x932-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- [falls-508-768x1024-shot-00400.jpg](falls-508-768x1024-shot-00400.jpg) Live apps/stw daylight, waterfall study. Side-lit cliff shadow check at three times June flow.
+- falls-511-review.mp4 (local) Live apps/stw 720p50. Four views, 23.48 s. Triple June flow at the cliff and step, standard pool stress test, hypothetical wide flood.
+- [falls-512-shot-00200.jpg](falls-512-shot-00200.jpg) Live apps/stw daylight, waterfall study. Depth check on the right bank of the hypothetical flood.
+- [falls-513-shot-00000.jpg](falls-513-shot-00000.jpg) Live apps/stw daylight, waterfall study. Flood test of water coverage as a sheet intersects the sloping bank.
+- [falls-513-shot-00200.jpg](falls-513-shot-00200.jpg) Live apps/stw daylight, waterfall study. Flood test of water coverage as a sheet intersects the sloping bank.
+- [falls-513-shot-00400.jpg](falls-513-shot-00400.jpg) Live apps/stw daylight, waterfall study. Flood test of water coverage as a sheet intersects the sloping bank.
+- [falls-514-shot-00000.jpg](falls-514-shot-00000.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control with soft intersection.
+- [falls-514-shot-00200.jpg](falls-514-shot-00200.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control with soft intersection.
+- [falls-515-shot-00000.jpg](falls-515-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, packet breakup ahead of landing.
+- [falls-515-shot-00200.jpg](falls-515-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, packet breakup ahead of landing.
+- [falls-515-shot-00400.jpg](falls-515-shot-00400.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, packet breakup ahead of landing.
+- [falls-516-shot-00000.jpg](falls-516-shot-00000.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control, packet breakup ahead of landing.
+- [falls-516-shot-00200.jpg](falls-516-shot-00200.jpg) Live apps/stw daylight, waterfall study. Triple flow shelf control, packet breakup ahead of landing.
+- falls-517-05-landing-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Wasatch cascade at twice channel width and six times June flow. Hypothetical flood, spray arrival and depth test.
+- [falls-518-1024x768-shot-00200.jpg](falls-518-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-1280x720-shot-00200.jpg](falls-518-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-360x640-shot-00200.jpg](falls-518-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-390x844-shot-00200.jpg](falls-518-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-430x932-shot-00200.jpg](falls-518-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-518-768x1024-shot-00200.jpg](falls-518-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, bank and landing check.
+- [falls-521-shot-00000.jpg](falls-521-shot-00000.jpg) Live apps/stw daylight, waterfall study. Spray moved to rising banks on the sixfold discharge test.
+- [falls-521-shot-00200.jpg](falls-521-shot-00200.jpg) Live apps/stw daylight, waterfall study. Spray moved to rising banks on the sixfold discharge test.
+- [falls-521-shot-00400.jpg](falls-521-shot-00400.jpg) Live apps/stw daylight, waterfall study. Spray moved to rising banks on the sixfold discharge test.
+- [falls-522-shot-00000.jpg](falls-522-shot-00000.jpg) Live apps/stw daylight, waterfall study. Sloping bank contact on the narrow two-tier site. Triple flow.
+- [falls-522-shot-00200.jpg](falls-522-shot-00200.jpg) Live apps/stw daylight, waterfall study. Sloping bank contact on the narrow two-tier site. Triple flow.
+- [falls-523-shot-00000.jpg](falls-523-shot-00000.jpg) Live apps/stw daylight, waterfall study. Standard discharge pool control. Dam-area stress case.
+- [falls-523-shot-00100.jpg](falls-523-shot-00100.jpg) Live apps/stw daylight, waterfall study. Standard discharge pool control. Dam-area stress case.
+- [falls-524-shot-00000.jpg](falls-524-shot-00000.jpg) Live apps/stw daylight, waterfall study. Deflection off the high bank at six times June flow.
+- [falls-524-shot-00200.jpg](falls-524-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deflection off the high bank at six times June flow.
+- [falls-524-shot-00400.jpg](falls-524-shot-00400.jpg) Live apps/stw daylight, waterfall study. Deflection off the high bank at six times June flow.
+- [falls-525-shot-00000.jpg](falls-525-shot-00000.jpg) Live apps/stw daylight, waterfall study. Deflection in triple flow at the upper shelf.
+- [falls-525-shot-00200.jpg](falls-525-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deflection in triple flow at the upper shelf.
+- [falls-526-shot-00000.jpg](falls-526-shot-00000.jpg) Live apps/stw daylight, waterfall study. Plunge pool control at normal June discharge.
+- [falls-526-shot-00100.jpg](falls-526-shot-00100.jpg) Live apps/stw daylight, waterfall study. Plunge pool control at normal June discharge.
+- [falls-527-shot-00000.jpg](falls-527-shot-00000.jpg) Live apps/stw daylight, waterfall study. Re-entry measured from the local leaning bank. Sixfold flood.
+- [falls-527-shot-00200.jpg](falls-527-shot-00200.jpg) Live apps/stw daylight, waterfall study. Re-entry measured from the local leaning bank. Sixfold flood.
+- [falls-527-shot-00400.jpg](falls-527-shot-00400.jpg) Live apps/stw daylight, waterfall study. Re-entry measured from the local leaning bank. Sixfold flood.
+- [falls-528-shot-00000.jpg](falls-528-shot-00000.jpg) Live apps/stw daylight, waterfall study. Ledge spray with local re-entry. Triple flow.
+- [falls-528-shot-00200.jpg](falls-528-shot-00200.jpg) Live apps/stw daylight, waterfall study. Ledge spray with local re-entry. Triple flow.
+- [falls-529-shot-00000.jpg](falls-529-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool control with local re-entry. Normal June discharge.
+- [falls-529-shot-00100.jpg](falls-529-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool control with local re-entry. Normal June discharge.
+- falls-533-06-bank-settled.mp4 (local) Live apps/stw 720p50, loading trimmed. Wasatch cascade at twice channel width and six times June flow. Hypothetical flood, early spray at bank contact.
+- [falls-530-1024x768-shot-00200.jpg](falls-530-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-1280x720-shot-00200.jpg](falls-530-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-360x640-shot-00200.jpg](falls-530-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-390x844-shot-00200.jpg](falls-530-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-430x932-shot-00200.jpg](falls-530-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-530-768x1024-shot-00200.jpg](falls-530-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, sidewall impact timing check.
+- [falls-534-shot-00200.jpg](falls-534-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Surface aeration overlay darkens the pre-water scene, before the falling sheet.
+- [falls-534-shot-00400.jpg](falls-534-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Surface aeration overlay darkens the pre-water scene, before the falling sheet.
+- [falls-535-shot-00200.jpg](falls-535-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning control of the wide flood and the river above the lip.
+- [falls-535-shot-00400.jpg](falls-535-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning control of the wide flood and the river above the lip.
+- [falls-536-shot-00200.jpg](falls-536-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood without the local free surface mesh.
+- [falls-536-shot-00400.jpg](falls-536-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood without the local free surface mesh.
+- [falls-537-shot-00200.jpg](falls-537-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood mesh coverage and visibility mask.
+- [falls-537-shot-00400.jpg](falls-537-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Flood mesh coverage and visibility mask.
+- [falls-538-shot-00200.jpg](falls-538-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Nearest geometry at the mesh edge, sixfold flood.
+- [falls-538-shot-00400.jpg](falls-538-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Nearest geometry at the mesh edge, sixfold flood.
+- [falls-539-shot-00000.jpg](falls-539-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Standard pool, nearest geometry at the mesh edge.
+- [falls-539-shot-00100.jpg](falls-539-shot-00100.jpg) Live apps/stw daylight, waterfall study. Diagnostic only. Standard pool, nearest geometry at the mesh edge.
+- [falls-541-shot-00200.jpg](falls-541-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed pool mesh support fades on steep chutes, wide flood.
+- [falls-541-shot-00400.jpg](falls-541-shot-00400.jpg) Live apps/stw daylight, waterfall study. Surveyed pool mesh support fades on steep chutes, wide flood.
+- [falls-542-shot-00000.jpg](falls-542-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool control with slope-weighted local mesh.
+- [falls-542-shot-00100.jpg](falls-542-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool control with slope-weighted local mesh.
+- [falls-543-shot-00200.jpg](falls-543-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning view with slope-weighted local mesh.
+- [falls-543-shot-00400.jpg](falls-543-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning view with slope-weighted local mesh.
+- [falls-544-shot-00200.jpg](falls-544-shot-00200.jpg) Live apps/stw daylight, waterfall study. Half-width and depth conditioned mesh support. Sixfold flood.
+- [falls-544-shot-00400.jpg](falls-544-shot-00400.jpg) Live apps/stw daylight, waterfall study. Half-width and depth conditioned mesh support. Sixfold flood.
+- [falls-545-shot-00000.jpg](falls-545-shot-00000.jpg) Live apps/stw daylight, waterfall study. Pool check with channel depth and width controlling free surface support.
+- [falls-545-shot-00100.jpg](falls-545-shot-00100.jpg) Live apps/stw daylight, waterfall study. Pool check with channel depth and width controlling free surface support.
+- [falls-546-shot-00200.jpg](falls-546-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning check for upstream projection. Sixfold flood.
+- [falls-546-shot-00400.jpg](falls-546-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning check for upstream projection. Sixfold flood.
+- [falls-547-1024x768-shot-00200.jpg](falls-547-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-1280x720-shot-00200.jpg](falls-547-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-360x640-shot-00200.jpg](falls-547-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-390x844-shot-00200.jpg](falls-547-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-430x932-shot-00200.jpg](falls-547-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- [falls-547-768x1024-shot-00200.jpg](falls-547-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, continuity of the river over the lip.
+- falls-540-07-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Flow at six times June discharge and double width. Reduced support for the surveyed pool plane on steep channels.
+- [falls-550-shot-00200.jpg](falls-550-shot-00200.jpg) Live apps/stw daylight, waterfall study. Morning control at sixfold discharge, free surface mesh disabled for diagnosis only.
+- [falls-550-shot-00400.jpg](falls-550-shot-00400.jpg) Live apps/stw daylight, waterfall study. Morning control at sixfold discharge, free surface mesh disabled for diagnosis only.
+- [falls-551-shot-00200.jpg](falls-551-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-551-shot-00400.jpg](falls-551-shot-00400.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-552-shot-00000.jpg](falls-552-shot-00000.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-552-shot-00100.jpg](falls-552-shot-00100.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-553-shot-00200.jpg](falls-553-shot-00200.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-553-shot-00400.jpg](falls-553-shot-00400.jpg) Live apps/stw daylight, waterfall study. Deep rapid foam, first test of mixing toward local mean coverage.
+- [falls-554-shot-00200.jpg](falls-554-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-554-shot-00400.jpg](falls-554-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-555-shot-00000.jpg](falls-555-shot-00000.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-555-shot-00100.jpg](falls-555-shot-00100.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-556-shot-00200.jpg](falls-556-shot-00200.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-556-shot-00400.jpg](falls-556-shot-00400.jpg) Live apps/stw daylight, waterfall study. Test of underwater air scattering in fast, steep reaches.
+- [falls-557-shot-00200.jpg](falls-557-shot-00200.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-557-shot-00400.jpg](falls-557-shot-00400.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-558-shot-00000.jpg](falls-558-shot-00000.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-558-shot-00100.jpg](falls-558-shot-00100.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-559-shot-00200.jpg](falls-559-shot-00200.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-559-shot-00400.jpg](falls-559-shot-00400.jpg) Live apps/stw daylight, waterfall study. Filtered foam energy and submerged air over the approach.
+- [falls-564-shot-00200.jpg](falls-564-shot-00200.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-564-shot-00400.jpg](falls-564-shot-00400.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-565-shot-00000.jpg](falls-565-shot-00000.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-565-shot-00100.jpg](falls-565-shot-00100.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-566-shot-00200.jpg](falls-566-shot-00200.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-566-shot-00400.jpg](falls-566-shot-00400.jpg) Live apps/stw daylight, waterfall study. Compare foam folded by 18 cm eddies with the long streaks of the fast current.
+- [falls-567-shot-00200.jpg](falls-567-shot-00200.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-567-shot-00400.jpg](falls-567-shot-00400.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-568-shot-00000.jpg](falls-568-shot-00000.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-568-shot-00100.jpg](falls-568-shot-00100.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-569-shot-00200.jpg](falls-569-shot-00200.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-569-shot-00400.jpg](falls-569-shot-00400.jpg) Live apps/stw daylight, waterfall study. Retain more bright crests among the smaller eddies.
+- [falls-561-1024x768-shot-00200.jpg](falls-561-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-1280x720-shot-00200.jpg](falls-561-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-360x640-shot-00200.jpg](falls-561-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-390x844-shot-00200.jpg](falls-561-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-430x932-shot-00200.jpg](falls-561-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- [falls-561-768x1024-shot-00200.jpg](falls-561-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, steep rapid foam from below.
+- falls-560-08-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Rapid mixing and suspended bubbles, same flow and camera path as 540.
+- [falls-570-shot-00200.jpg](falls-570-shot-00200.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-570-shot-00400.jpg](falls-570-shot-00400.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-571-shot-00000.jpg](falls-571-shot-00000.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-571-shot-00100.jpg](falls-571-shot-00100.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-572-shot-00200.jpg](falls-572-shot-00200.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- [falls-572-shot-00400.jpg](falls-572-shot-00400.jpg) Live apps/stw daylight, waterfall study. Upwelling selectively aerates the flow. Check clear gaps around the ledge.
+- falls-573-09-ascent-settled.mp4 (local) Live apps/stw 720p50, rising toward the brink. Hypothetical flood, loading trimmed. Upwelling controls local aeration, same survey and camera path as 540 and 560.
+- [falls-574-shot-00000.jpg](falls-574-shot-00000.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-574-shot-00200.jpg](falls-574-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-575-shot-00000.jpg](falls-575-shot-00000.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-575-shot-00200.jpg](falls-575-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-576-shot-00200.jpg](falls-576-shot-00200.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-576-shot-00400.jpg](falls-576-shot-00400.jpg) Live apps/stw daylight, waterfall study. Surveyed brink control. River profile sampled at eight lateral positions.
+- [falls-577-1024x768-shot-00200.jpg](falls-577-1024x768-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-1280x720-shot-00200.jpg](falls-577-1280x720-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-360x640-shot-00200.jpg](falls-577-360x640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-390x844-shot-00200.jpg](falls-577-390x844-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-430x932-shot-00200.jpg](falls-577-430x932-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-577-768x1024-shot-00200.jpg](falls-577-768x1024-shot-00200.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, variable air coverage over the brink.
+- [falls-580-shot-00000.jpg](falls-580-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-580-shot-00100.jpg](falls-580-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-580-shot-00200.jpg](falls-580-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-580-shot-00300.jpg](falls-580-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00000.jpg](falls-581-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00100.jpg](falls-581-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00200.jpg](falls-581-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-581-shot-00300.jpg](falls-581-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink cross section control, sixfold flow, double width. Closer views of the lip.
+- [falls-582-shot-00000.jpg](falls-582-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-582-shot-00100.jpg](falls-582-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-582-shot-00200.jpg](falls-582-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-582-shot-00300.jpg](falls-582-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-583-shot-00000.jpg](falls-583-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-583-shot-00100.jpg](falls-583-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-583-shot-00200.jpg](falls-583-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-583-shot-00300.jpg](falls-583-shot-00300.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-584-shot-00000.jpg](falls-584-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-584-shot-00200.jpg](falls-584-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-585-shot-00200.jpg](falls-585-shot-00200.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-585-shot-00400.jpg](falls-585-shot-00400.jpg) Live apps/stw daylight, waterfall study. Brink blockage from the second pair of surveyed lanes. Hypothetical flood.
+- [falls-586-shot-00000.jpg](falls-586-shot-00000.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-586-shot-00100.jpg](falls-586-shot-00100.jpg) Live apps/stw daylight, waterfall study. Brink cross section from surveyed lanes, wider flood scenario.
+- [falls-586-shot-00200.jpg](falls-586-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-586-shot-00300.jpg](falls-586-shot-00300.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00000.jpg](falls-587-shot-00000.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00100.jpg](falls-587-shot-00100.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00200.jpg](falls-587-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-587-shot-00300.jpg](falls-587-shot-00300.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-588-shot-00000.jpg](falls-588-shot-00000.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-588-shot-00200.jpg](falls-588-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-589-shot-00200.jpg](falls-589-shot-00200.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- [falls-589-shot-00400.jpg](falls-589-shot-00400.jpg) Live apps/stw daylight, waterfall study. Solve critical flow over the surveyed section. Hypothetical flood.
+- falls-593-10-front-settled.mp4 (local) Live apps/stw 720p50, fixed front view of the high cascade. Hypothetical flood, loading trimmed. Critical flow over a surveyed rise. The camera holds still to show the split and spray.
+- [falls-590-1024x768-shot-00000.jpg](falls-590-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-1280x720-shot-00000.jpg](falls-590-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-360x640-shot-00000.jpg](falls-590-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-390x844-shot-00000.jpg](falls-590-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-430x932-shot-00000.jpg](falls-590-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-590-768x1024-shot-00000.jpg](falls-590-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, flow around the surveyed central rise.
+- [falls-600-shot-00000.jpg](falls-600-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-600-shot-00100.jpg](falls-600-shot-00100.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-600-shot-00200.jpg](falls-600-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-600-shot-00300.jpg](falls-600-shot-00300.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and river stone patch disabled to expose the terrain.
+- [falls-601-shot-00200.jpg](falls-601-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and the river stone patch disabled to expose the terrain.
+- [falls-601-shot-00400.jpg](falls-601-shot-00400.jpg) Live apps/stw daylight, waterfall study. Diagnostic dry cliff. River and the river stone patch disabled to expose the terrain.
+- [falls-602-shot-00000.jpg](falls-602-shot-00000.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-602-shot-00100.jpg](falls-602-shot-00100.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-602-shot-00200.jpg](falls-602-shot-00200.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-602-shot-00300.jpg](falls-602-shot-00300.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-603-shot-00200.jpg](falls-603-shot-00200.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-603-shot-00400.jpg](falls-603-shot-00400.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-604-shot-00000.jpg](falls-604-shot-00000.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-604-shot-00200.jpg](falls-604-shot-00200.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-605-shot-00000.jpg](falls-605-shot-00000.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-605-shot-00100.jpg](falls-605-shot-00100.jpg) Live apps/stw daylight, waterfall study. First bedrock exposure pass. Fractured cliff faces embedded in the surveyed slope.
+- [falls-606-shot-00000.jpg](falls-606-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-606-shot-00100.jpg](falls-606-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-606-shot-00200.jpg](falls-606-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-606-shot-00300.jpg](falls-606-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-607-shot-00200.jpg](falls-607-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-607-shot-00400.jpg](falls-607-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-608-shot-00000.jpg](falls-608-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-608-shot-00200.jpg](falls-608-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-609-shot-00000.jpg](falls-609-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-609-shot-00100.jpg](falls-609-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00000.jpg](falls-610-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00100.jpg](falls-610-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00200.jpg](falls-610-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-610-shot-00300.jpg](falls-610-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-611-shot-00200.jpg](falls-611-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-611-shot-00400.jpg](falls-611-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-612-shot-00000.jpg](falls-612-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-612-shot-00200.jpg](falls-612-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00000.jpg](falls-614-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00100.jpg](falls-614-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00200.jpg](falls-614-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-614-shot-00300.jpg](falls-614-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-615-shot-00200.jpg](falls-615-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-615-shot-00400.jpg](falls-615-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-616-shot-00000.jpg](falls-616-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-616-shot-00200.jpg](falls-616-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-617-shot-00000.jpg](falls-617-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-617-shot-00100.jpg](falls-617-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-618-shot-00000.jpg](falls-618-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, grass disabled on the cliff.
+- [falls-619-shot-00000.jpg](falls-619-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, terrain micro and geology rock options off.
+- [falls-620-1024x768-shot-00000.jpg](falls-620-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-1280x720-shot-00000.jpg](falls-620-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-360x640-shot-00000.jpg](falls-620-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-390x844-shot-00000.jpg](falls-620-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-430x932-shot-00000.jpg](falls-620-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-620-768x1024-shot-00000.jpg](falls-620-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, embedded bank rock and wet material.
+- [falls-624-shot-00000.jpg](falls-624-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-624-shot-00100.jpg](falls-624-shot-00100.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-624-shot-00200.jpg](falls-624-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-624-shot-00300.jpg](falls-624-shot-00300.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-625-shot-00200.jpg](falls-625-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-625-shot-00400.jpg](falls-625-shot-00400.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-626-shot-00000.jpg](falls-626-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-626-shot-00200.jpg](falls-626-shot-00200.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-627-shot-00000.jpg](falls-627-shot-00000.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-627-shot-00100.jpg](falls-627-shot-00100.jpg) Live apps/stw daylight, waterfall study. Local slope and wet-channel exclusion for grass roots and ground cover.
+- [falls-628-shot-00000.jpg](falls-628-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-628-shot-00100.jpg](falls-628-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-628-shot-00200.jpg](falls-628-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-628-shot-00300.jpg](falls-628-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-629-shot-00200.jpg](falls-629-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-629-shot-00400.jpg](falls-629-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-630-shot-00000.jpg](falls-630-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-630-shot-00200.jpg](falls-630-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-631-shot-00000.jpg](falls-631-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-631-shot-00100.jpg](falls-631-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-632-shot-00000.jpg](falls-632-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche shoreline, June. Vegetation check for the cliff root exclusion.
+- [falls-633-shot-00000.jpg](falls-633-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche shoreline, June. Vegetation check for the cliff root exclusion.
+- falls-637-11-ledge-settled.mp4 (local) Live apps/stw 720p50, camera moving across the rock ledge and high cascade. Hypothetical flood, loading trimmed. Reduced mesh count, connected rock fractures and local slope exclusion for grass.
+- [falls-634-1024x768-shot-00000.jpg](falls-634-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-1280x720-shot-00000.jpg](falls-634-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-360x640-shot-00000.jpg](falls-634-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-390x844-shot-00000.jpg](falls-634-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-430x932-shot-00000.jpg](falls-634-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-634-768x1024-shot-00000.jpg](falls-634-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock walls with local grass support.
+- [falls-638-shot-00000.jpg](falls-638-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-638-shot-00100.jpg](falls-638-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-638-shot-00200.jpg](falls-638-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-638-shot-00300.jpg](falls-638-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-639-shot-00200.jpg](falls-639-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-639-shot-00400.jpg](falls-639-shot-00400.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-640-shot-00000.jpg](falls-640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-640-shot-00200.jpg](falls-640-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-641-shot-00000.jpg](falls-641-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-641-shot-00100.jpg](falls-641-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-642-shot-00000.jpg](falls-642-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-642-shot-00100.jpg](falls-642-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-642-shot-00200.jpg](falls-642-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-642-shot-00300.jpg](falls-642-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-643-shot-00200.jpg](falls-643-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-643-shot-00400.jpg](falls-643-shot-00400.jpg) Live apps/stw daylight, waterfall study. Shared bedrock field between exposed rock pieces and supporting terrain.
+- [falls-644-shot-00000.jpg](falls-644-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-644-shot-00200.jpg](falls-644-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-645-shot-00000.jpg](falls-645-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-645-shot-00100.jpg](falls-645-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-646-shot-00000.jpg](falls-646-shot-00000.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-646-shot-00100.jpg](falls-646-shot-00100.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-646-shot-00200.jpg](falls-646-shot-00200.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-646-shot-00300.jpg](falls-646-shot-00300.jpg) Live apps/stw daylight, waterfall study. Shallower overhangs on steep faces, with continuous mineral structure.
+- [falls-647-shot-00200.jpg](falls-647-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-647-shot-00400.jpg](falls-647-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-648-shot-00000.jpg](falls-648-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-648-shot-00200.jpg](falls-648-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-649-shot-00000.jpg](falls-649-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-649-shot-00100.jpg](falls-649-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-650-1024x768-shot-00000.jpg](falls-650-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-1280x720-shot-00000.jpg](falls-650-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-360x640-shot-00000.jpg](falls-650-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-390x844-shot-00000.jpg](falls-650-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-430x932-shot-00000.jpg](falls-650-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- [falls-650-768x1024-shot-00000.jpg](falls-650-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, fractures through the supporting wall.
+- falls-653-12-ledge-settled.mp4 (local) Live apps/stw 720p50, camera moving across the rock ledge and high cascade. Hypothetical flood, loading trimmed. Connected bedrock, shared bedding direction and reduced projection on steep walls. Same flood scenario as 637.
+- [falls-654-shot-00000.jpg](falls-654-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche control, testing steep material response away from the falls.
+- [falls-655-shot-00000.jpg](falls-655-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lake Blanche control, testing steep material response away from the falls.
+- [falls-656-shot-00000.jpg](falls-656-shot-00000.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-656-shot-00100.jpg](falls-656-shot-00100.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-656-shot-00200.jpg](falls-656-shot-00200.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-656-shot-00300.jpg](falls-656-shot-00300.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-658-shot-00000.jpg](falls-658-shot-00000.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-658-shot-00200.jpg](falls-658-shot-00200.jpg) Live apps/stw daylight, waterfall study. Large rock silhouette test with shared midpoint chips.
+- [falls-657-shot-00200.jpg](falls-657-shot-00200.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-657-shot-00400.jpg](falls-657-shot-00400.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-659-shot-00000.jpg](falls-659-shot-00000.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-659-shot-00100.jpg](falls-659-shot-00100.jpg) Live apps/stw daylight, waterfall study. First shared-edge subdivision on large river rocks, with local chipping.
+- [falls-660-shot-00000.jpg](falls-660-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-660-shot-00100.jpg](falls-660-shot-00100.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-660-shot-00200.jpg](falls-660-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-660-shot-00300.jpg](falls-660-shot-00300.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-662-shot-00000.jpg](falls-662-shot-00000.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-662-shot-00200.jpg](falls-662-shot-00200.jpg) Live apps/stw daylight, waterfall study. Wet contact test with distance across the whole face.
+- [falls-661-shot-00200.jpg](falls-661-shot-00200.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-661-shot-00400.jpg](falls-661-shot-00400.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-663-shot-00000.jpg](falls-663-shot-00000.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-663-shot-00100.jpg](falls-663-shot-00100.jpg) Live apps/stw daylight, waterfall study. Signed distance wetting across large rock faces, with runoff and mist fringe.
+- [falls-666-shot-00000.jpg](falls-666-shot-00000.jpg) Live apps/stw daylight, waterfall study. Second large rock silhouette test. Split edges displaced along the face normal.
+- [falls-666-shot-00200.jpg](falls-666-shot-00200.jpg) Live apps/stw daylight, waterfall study. Second large rock silhouette test. Split edges displaced along the face normal.
+- [falls-664-shot-00000.jpg](falls-664-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-664-shot-00100.jpg](falls-664-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-664-shot-00200.jpg](falls-664-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-664-shot-00300.jpg](falls-664-shot-00300.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-665-shot-00200.jpg](falls-665-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-665-shot-00400.jpg](falls-665-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-667-shot-00000.jpg](falls-667-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-667-shot-00100.jpg](falls-667-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-673-shot-00000.jpg](falls-673-shot-00000.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-673-shot-00200.jpg](falls-673-shot-00200.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00000.jpg](falls-671-shot-00000.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00100.jpg](falls-671-shot-00100.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00200.jpg](falls-671-shot-00200.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-671-shot-00300.jpg](falls-671-shot-00300.jpg) Live apps/stw daylight, waterfall study. Reduced wet darkening and chipped rock outline before subdivision.
+- [falls-672-shot-00200.jpg](falls-672-shot-00200.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-672-shot-00400.jpg](falls-672-shot-00400.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-674-shot-00000.jpg](falls-674-shot-00000.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-674-shot-00100.jpg](falls-674-shot-00100.jpg) Live apps/stw daylight, waterfall study. Revised cliff outcrops, comparing the bank, ledge and water contact.
+- [falls-677-shot-00000.jpg](falls-677-shot-00000.jpg) Live apps/stw daylight, waterfall study. Ablation, revised perimeter with original 25 vertices.
+- [falls-677-shot-00200.jpg](falls-677-shot-00200.jpg) Live apps/stw daylight, waterfall study. Ablation, revised perimeter with original 25 vertices.
+- [falls-675-shot-00000.jpg](falls-675-shot-00000.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-675-shot-00100.jpg](falls-675-shot-00100.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-675-shot-00200.jpg](falls-675-shot-00200.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-675-shot-00300.jpg](falls-675-shot-00300.jpg) Live apps/stw daylight, waterfall study. Control with chipped outline and no additional vertices.
+- [falls-668-1024x768-shot-00000.jpg](falls-668-1024x768-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-1280x720-shot-00000.jpg](falls-668-1280x720-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-360x640-shot-00000.jpg](falls-668-360x640-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-390x844-shot-00000.jpg](falls-668-390x844-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-430x932-shot-00000.jpg](falls-668-430x932-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-668-768x1024-shot-00000.jpg](falls-668-768x1024-shot-00000.jpg) Live apps/stw daylight, waterfall study. Hypothetical flood, rock edge and wet contact check.
+- [falls-680-shot-00000.jpg](falls-680-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, water with river rocks disabled.
+- [falls-680-shot-00200.jpg](falls-680-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic, water with river rocks disabled.
+- [falls-681-shot-00000.jpg](falls-681-shot-00000.jpg) Live apps/stw daylight, waterfall study. Diagnostic, same rock working set with river draw disabled.
+- [falls-681-shot-00200.jpg](falls-681-shot-00200.jpg) Live apps/stw daylight, waterfall study. Diagnostic, same rock working set with river draw disabled.
+- [falls-684-shot-00000.jpg](falls-684-shot-00000.jpg) Live apps/stw daylight, waterfall study. Lateral erosion of exposed channel-facing ledges, retaining landward support.
+- [falls-684-shot-00200.jpg](falls-684-shot-00200.jpg) Live apps/stw daylight, waterfall study. Lateral erosion of exposed channel-facing ledges, retaining landward support.
+- [falls-682-shot-00000.jpg](falls-682-shot-00000.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-682-shot-00100.jpg](falls-682-shot-00100.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-682-shot-00200.jpg](falls-682-shot-00200.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-682-shot-00300.jpg](falls-682-shot-00300.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-683-shot-00200.jpg](falls-683-shot-00200.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-683-shot-00400.jpg](falls-683-shot-00400.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-685-shot-00000.jpg](falls-685-shot-00000.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.
+- [falls-685-shot-00100.jpg](falls-685-shot-00100.jpg) Live apps/stw daylight, waterfall study. Rejected lateral erosion trial. The largest dark wedge at the intermediate impact grew in 684.

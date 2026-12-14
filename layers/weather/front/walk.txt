@@ -1,0 +1,11 @@
+0.4 button left down
+0.5 key Ctrl down
+0.6 key W down
+1.0 look 4 -3
+3.0 look 4 0
+4.5 look -5 3
+6.5 look -4 0
+8.5 look 0 0
+9.0 key W up
+9.1 key Ctrl up
+10 quit

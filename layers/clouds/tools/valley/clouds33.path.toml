@@ -1,0 +1,35 @@
+format = "stw.path/1"
+name = "cloud-structure"
+planet = "wgs84"
+description = "Cloud columns viewed from below, within, above and at altitude."
+
+[[segment]]
+kind = "fly"
+name = "cloud0"
+velocity_break = true
+key = [
+ { t = 0.00, position = [40.7012140, -111.8587940, 1400.00], heading_deg = 148.0, pitch_deg = 22.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 0.15, position = [40.7012140, -111.8587940, 1400.00], heading_deg = 148.0, pitch_deg = 22.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 0.90, position = [40.7012140, -111.8587940, 1400.00], heading_deg = 148.0, pitch_deg = 22.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 1.00, position = [40.7012140, -111.8587940, 1400.00], heading_deg = 148.0, pitch_deg = 22.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 2.00, position = [40.7012140, -111.8587940, 3600.00], heading_deg = 60.0, pitch_deg = 12.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 2.15, position = [40.7012140, -111.8587940, 3600.00], heading_deg = 60.0, pitch_deg = 12.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 2.90, position = [40.7012140, -111.8587940, 3600.00], heading_deg = 60.0, pitch_deg = 12.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 3.00, position = [40.7012140, -111.8587940, 3600.00], heading_deg = 60.0, pitch_deg = 12.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 4.00, position = [40.7012140, -111.8587940, 5750.00], heading_deg = 115.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 4.15, position = [40.7012140, -111.8587940, 5750.00], heading_deg = 115.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 4.90, position = [40.7012140, -111.8587940, 5750.00], heading_deg = 115.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 5.00, position = [40.7012140, -111.8587940, 5750.00], heading_deg = 115.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 6.00, position = [40.7012140, -111.8587940, 7700.00], heading_deg = 155.0, pitch_deg = -18.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 6.15, position = [40.7012140, -111.8587940, 7700.00], heading_deg = 155.0, pitch_deg = -18.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 6.90, position = [40.7012140, -111.8587940, 7700.00], heading_deg = 155.0, pitch_deg = -18.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 7.00, position = [40.7012140, -111.8587940, 7700.00], heading_deg = 155.0, pitch_deg = -18.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 8.00, position = [40.7012140, -111.8587940, 10500.00], heading_deg = 125.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 8.15, position = [40.7012140, -111.8587940, 10500.00], heading_deg = 125.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 8.90, position = [40.7012140, -111.8587940, 10500.00], heading_deg = 125.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 9.00, position = [40.7012140, -111.8587940, 10500.00], heading_deg = 125.0, pitch_deg = -21.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 10.00, position = [40.7012140, -111.8587940, 26000.00], heading_deg = 145.0, pitch_deg = -53.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 10.15, position = [40.7012140, -111.8587940, 26000.00], heading_deg = 145.0, pitch_deg = -53.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 10.90, position = [40.7012140, -111.8587940, 26000.00], heading_deg = 145.0, pitch_deg = -53.0, roll_deg = 0.0, fov_y_deg = 52 },
+ { t = 11.00, position = [40.7012140, -111.8587940, 26000.00], heading_deg = 145.0, pitch_deg = -53.0, roll_deg = 0.0, fov_y_deg = 52 },
+]

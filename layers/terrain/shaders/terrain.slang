@@ -446,9 +446,11 @@ struct DrawUniforms
     float4 tint;        // (0 data colours, 1 level debug colours, 2 normals; skirt depth scale; 1 = vertex normals only (terrain-0026); shading cell target px (terrain-0026))
     float4 morph;       // (px per radian / target px, S0, S1, 1 = morph on)
     float4 eye;         // selection camera minus projection camera (ECEF m; 0 except metrics)
-    float4 up;          // terrain-0020: selection camera up (ECEF radial)
+    float4 up;          // selection up (ECEF radial) and local stand-in clearance (m)
+    float4 bed[2];      // relative ECEF to local displacement UV
 };
 
+[[vk::binding(7, 0)]] Texture2D<float4> snow_bed;
 [[vk::binding(0, 0)]] ConstantBuffer<DrawUniforms> du;
 [[vk::binding(1, 0)]] StructuredBuffer<SlotInfo> slots;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> instances; // (anchor - camera in ECEF, slot as bits)
@@ -590,17 +592,24 @@ VsOut vs_main(uint vid : SV_VulkanVertexID, uint iid : SV_VulkanInstanceID)
     vo.auv = float4(si.alb0.xy + float2(ab) * si.alb0.z, si.alb1.xy + float2(ab) * si.alb1.z);
     vo.ahave = float2(si.alb0.w, si.alb1.w);
     vo.rel = to_ecef(face, lb + lh * h) + inst.xyz;
-    if (fallback)
+    if (fallback && (si.lat.z < 22u || dot(vo.rel,vo.rel) < 4.))
     {
         // terrain-0020: a tile standing in near the eye (for missing children, or made
         // from coarser data than exists) may lie above the eye: its mean includes higher
         // ground kilometres away. Seen from below it is a ceiling and its skirts are walls.
-        // It is flattened to 0.5 m below the eye until the right tiles arrive; a plane, so
-        // the triangles between its (far apart) vertices stay below too. Never applied to
-        // the final tiles, so the coarse-to-fine agreement holds once they are resident.
+        // Only relax the cap for close ground. Raising distant fallback
+        // vertices to a crouched eye can cut a rectangle into the horizon.
         float vh = dot(vo.rel, du.up.xyz);
-        if (vh > -0.5)
-            vo.rel -= (vh + 0.5) * du.up.xyz;
+        float clearance = si.lat.z < 22u ? .5 : du.up.w;
+        if (vh > -clearance)
+            vo.rel -= (vh + clearance) * du.up.xyz;
+    }
+    if (du.bed[0].w > 0. && dot(vo.rel,vo.rel) < 100.)
+    {
+        float4 p = float4(vo.rel,1.);
+        float2 uv = float2(dot(du.bed[0],p),dot(du.bed[1],p));
+        float fade = 1.-smoothstep(4.,6.,length(vo.rel));
+        vo.rel += du.up.xyz * (snow_bed.SampleLevel(albedo_sampler,uv,0.).r * fade);
     }
     vo.pos = mul(du.view_proj, float4(vo.rel + du.eye.xyz, 1.0));
     vo.n = to_ecef(face, n);

@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "blanche-rim"
+planet = "wgs84"
+description = "Locked camera for lake surface motion against the north bank."
+
+[[segment]]
+kind = "fly"
+name = "rim"
+key = [
+  { t = 0.0, position = [40.606105, -111.692552, 2686.33], heading_deg = 119.0, pitch_deg = -36.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+  { t = 6.0, position = [40.606105, -111.692552, 2686.33], heading_deg = 119.0, pitch_deg = -36.0, roll_deg = 0.0, fov_y_deg = 48.0 },
+]

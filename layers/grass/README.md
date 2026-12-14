@@ -71,7 +71,7 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 
 - ecology-0006 `class_t24` (herb stratum density) is not published yet; clump density per profile is a stand-in from the species table.
 - Self-shading inside a tuft is a height-fraction stand-in, not derived.
-- Wind is a constant stand-in direction and amplitude (no `wind` layer yet).
+- Wind uses the shared surface response in ADR 0074. The growth lean stays fixed.
 - Integrate cured and green grass albedo from USGS splib07 / ECOSTRESS files (current values are hand band-averages).
 - Shrubs (basin big sagebrush, rabbitbrush) and Gambel oak are missing: the owner's spot is part oak shrubland.
 
@@ -91,3 +91,153 @@ Every attempt is in `experiments.jsonl`.
   - (a) The near-black specks with TAA off are lighting-gi's one-ray contact shadow (light.sun_vis 0 on 91% of them; documented as noisy per frame, for TAA to accumulate). They are not grass coverage and not NaN. --no-sun-vis cuts them from 2,793 to 582 px.
   - (b) STW_GRASS_AA=1's wide blades are the v12 count prefilter's 1.5 px floor (area-preserving thinning), not a doubled floor. Leaves narrower than 1.5 px draw at 1.5 px: 1.7x to 17x their species width at 5 to 20 m.
   - Next: WMIN_PX 0.75 trial with flicker.sh before v12 can be the default. Details in the task.
+
+### Lake Blanche trial, 2026-12-12
+
+Proposed ADR 0044. RG8 carries water exclusion and a bank influence.
+The latter fades over 4 m of bank elevation and scales up between lake
+levels of 1600 and 2400 m. These are June trial assumptions. Blades and
+the nearby canopy use the same reduction of height and dry leaf share.
+The open-bank camera at 40.606146, -111.692602 shows the change between
+runs 07 and 11. Valley grass species still make poor alpine proxies.
+
+### Stem contacts, 2026-12-12
+
+Proposed ADR 0046. GrassFrame receives the same 16 camera-relative stem
+contacts as the ground pass. Nearby explicit tufts shrink continuously
+as the root approaches wood. The snow field, species and clump count
+stay unchanged. Contact fades with the stem list. Blades outside the
+footprint can still blow across a trunk.
+
+In the live 1080p blanche-roots clip, the two dark blade tips across
+the bark at 10 s in 23 are gone in 25. At frame 499, x 1020..1149 and
+y 600..714, the fraction of gray pixels over 30 levels darker than
+their Gaussian neighbourhood (sigma 5) fell from 3.66% to 0.58%.
+This crop also includes bark relief. Across frames 320..439, tracked
+mean absolute difference dropped from 1.371 to 1.349, but jumps over
+15 rose from .518% to .524% and p99 remained 11. This fixes visible
+intrusion in the test, with no clear improvement to temporal stability.
+
+### 2026-12-12 | Intercepted snow, ADR 0047 (proposed)
+
+Burial still uses local snow depth. The shared plant load bends emerged
+culms, broadens caps and changes the light on the top of each stem. Test
+with STW_PLANT_SNOW=cycle and --snow. In the 1280 x 720 winter grass crop
+(x 90 to 1189, y 300 to 609), RMS residual after a 3 px Gaussian blur was
+7.63 luma units in the control, 9.81 in the dark first trial, 8.61 loaded,
+7.76 scoured and 8.35 thawing after relighting. This measures contrast
+only. Clip 123 shows tilt variation and recovery, with breakup on fine stems.
+
+## Forest study, 2026-12-13
+
+[ADR 0052](../../docs/decisions/0052-forest-floor.md) uses unused profile
+addresses 128 and 129 in the private clump buffer for forest plants and
+fallen wood when STW_FOREST_FLOOR=1. These use bucket 1 at all near
+distances, with their own widths. Reusing the grass leaf count correction
+made broad leaves several times too wide. See the [floor trial](../ground-litter/README.md)
+for the cameras, L40S costs and remaining limits.
+
+### 2026-12-13. Meadow and bank handoff
+
+ADR 0056 prototype. The old 90 m placement radius extended past the
+256-square terrain grid on this slope. Filter blade coverage from 22 to
+54 m and compensate with projected residual cover. Anchor soil variation
+and wind to the integer lattice. STW_GRASS_AA=0 restores the opaque
+diagnostic path. See trees-broadleaf/tools/shore_score.py. The June
+altitude response is a regional proxy for delayed curing. Validate it
+against other biomes before using it for other seasons.
+[Lake Blanche bank reference](https://www.parkcityhikes.com/post/lake-blanche).
+
+### 2026-12-13. Winter contact and gusts
+
+In grove-59 the apparent base still floated. Terrain snow changes the
+normal and reflectance without raising the mesh. Solve the first
+intersection of the resting quadratic blade with the pack, start the
+strip at that parameter, then lower the visible strip by the pack depth.
+Keep height in plant space for shading. Bend only the exposed span.
+This also anchors one-segment strips. The strongly curved return side
+of a drooping leaf still uses the fragment clip.
+
+The existing plant snow wind advects three ECEF waves at 65 percent
+of wind speed. Integrate displacement in double precision and reduce
+phase at the anchor. Keep the old breeze without storm forcing.
+A mathematical sweep of 10,812 crossings gave zero centreline travel
+at the cut under gusts, versus 10.26 mm median at bend 0.12 before.
+This checks the curve, not pixel motion. Compare grove-59 and 60
+at six seconds. Thin tips still break up. Depth is the local observer
+estimate, so variable pack depth across the scene remains approximate.
+
+### 2026-12-13. Thin winter stems
+
+Use projected width perpendicular to the stem when preserving subpixel
+coverage. Grove 85 at 4.73 s shows fewer gaps along diagonal heads than
+82. Both pass the panel test. This is a visual comparison, with no
+separate temporal aliasing score yet.
+
+### 2026-12-13. Winter inspection
+
+Grove 103 resolves the sunny and shaded sides of wide culms, with stem
+coordinates for weathering and nodes, plus approximate reflected light
+from adjacent snow. The near-field resolve checks eight visible samples
+for contact. Thin stalks still use integrated cylinder shading. Remaining
+problems include straight silhouettes and clean cuts at the surface.
+
+### 2026-12-13. Snow-bed contact
+
+The blade draw samples terrain.snow_bed at the rooted base. Relief changes
+the buried fraction. Compression lays the exposed span down and reduces
+its response to gusts. The placement pass still writes grass.emergent
+before snow displacement. L40S grass.draw p99 increased from 0.0231 ms
+in 124 to 0.0242 ms in 138 on the winter walk. See proposed ADR 0062.
+
+### 2026-12-13 | Walk contact (grass-0007, ADR 0062 proposed)
+
+GrassFrame.foot supplies a grounded point even with snow disabled. Recent
+positions stay in ECEF. Only stems within six metres check up to 32 contacts.
+The exposed stem projects into the walk path, with strongest bending in
+the inner 85 mm and a smooth release by 265 mm. Pressure fades over four
+seconds or the end of the trail. Packed snow holds directly stamped blades
+down longer. Seed stalks resist more than leaves. Young woody plants move
+together at the base. This is a lower-leg approximation, without individual
+leg animation or large shrub and tree collision.
+
+Replay layers/weather/front/brush-wide.txt at 67 degrees and 30 FPS.
+Compare control 157 and 156 at seconds 5 to 9. On a separate, unpaced
+1080p L40S walk (148 to 154), grass.draw p99 grew from 0.0242 to
+0.0378 ms, total GPU p99 was 9.321 to 9.287 ms, average warmed FPS
+79.94 to 76.31, wall p99 15.999 to 16.002 ms. One 35 ms frame.
+These are single runs, not a reference-machine Dive result.
+
+### 2026-12-13, valley-view-0024 (review)
+
+The same growth field changes grass stature and curing in explicit tufts and residual coverage. In profiles 0 and 3, empty samples can carry low woody sprays. The first four stems persist across the 14 m bucket boundary. The remaining five fade from 7 to 14 m. The last stems fade to approximate canopy cover from 15 to 36 m. This is an understory approximation. The separate shrubs layer does not share individual root addresses. Check overlap before expanding coverage.
+
+[Walking-height comparisons](../../docs/research/valley-rain-camera.md) measure patch variation. In run 65 the foreground block spread was 14.0 versus 8.5 in run 54. The repeated sawtooth edges on the sprays still read as fern leaves. Snow replay 66 lost one capture.
+
+### 2026-12-13, moving plant colour
+
+Leaf diffuse response now converges on the mean of the two sides edge-on. Broad leaves receive sky on the reverse face, with lower-canopy attenuation applied once. Keep wet substrate, geology and foreground pigment separate during app resolve. See the [west wind crop](../../docs/research/valley-rain-camera.md). Compare the same frame before changing camera exposure. Disabling temporal AA used to reset the cloud field and invalidate lighting comparisons.
+
+### 2026-12-13, roots on slopes and in snow
+
+Nearby grass now samples the clump height grid at each blade foot through vertex binding 1. The correction fades from 8 to 12 m. The first snow crossing extends 3 cm deeper. Woody stems and fallen wood descend by pack depth with the grass. Terrain depth clips them instead of a second height discard that cut stems in midair. Compare [before](../../gallery/2026-12-13/roots-122.jpg) and [after](../../gallery/2026-12-13/roots-124.jpg). The grid still approximates finer relief. West walk L40S grass p99 moved from 1.198 to 1.202 ms.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Separate the static growth lean from the filtered wind and keep roots fixed. Signed wind displacement replaces incremental integration in the moving anchor basis. Compare [calm](../../gallery/2026-12-13/storm-207.jpg), [east](../../gallery/2026-12-13/storm-208.jpg) and [west](../../gallery/2026-12-13/storm-209.jpg). The initial response build measured 1.203, 1.207 and 1.211 ms grass p99 on L40S at 1080p in calm, dry (13,4) and rain trials. Full GPU p99 was 10.229, 10.339 and 12.575 ms, above the 10 ms target. These trials predate the signed displacement change. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-13, terrain wind (weather-0009)
+
+GrassFrame.shelter supplies the projected surface grid from [ADR 0075](../../docs/decisions/0075-terrain-wind.md). Sample once at placement. Store the speed fraction in the low byte of the floating leaf count for moving plants. Fallen stems keep the original radius. The speed fraction affects pressure and flutter amplitude, leaving travel phase and plant identity unchanged. The first western walk measured grass p99 1.211 ms dry and 1.211 ms rainy on L40S.
+
+### 2026-12-13, montane riparian understory (grass-0008)
+
+The near ecology sample at Lake Blanche (40.60505, -111.69223) mixed spruce-fir forest and Rocky Mountain Montane Riparian Systems. The old name match sent every riparian community to basin wildrye. Both Rocky Mountain montane classes now have a distinct ground layer. The [ecology composition table](../ecology/data/composition.csv) lists Carex among the dominant taxa for 11590 and includes CAGE2, PSSP6 and POSE in the production data. [USDA FEIS](https://research.fs.usda.gov/feis/species-reviews/cargey) describes Geyer's sedge understory and evergreen blades. The 55/25/20 mix, 10 clumps per square metre and 0.29 m sedge leaves are visual estimates, not measured plot composition. Basin riparian and saline profiles retain their existing mapping.
+
+The fifth channel sits in the lower half of each ecology texture. This costs 512 KiB across both windows. The near selection and filtered residual canopy read the same profile. At eye height 1.7 m with the wind toward east 12 and south 5 m/s, compare [246](../../gallery/2026-12-13/storm-246.jpg) with [255](../../gallery/2026-12-13/storm-255.jpg). In the second orientation, the fraction of pixels in the upper 540 rows differing from [grass off](../../gallery/2026-12-13/storm-251.jpg) by over 20 luma levels fell from 4.615% in [249](../../gallery/2026-12-13/storm-249.jpg) to 0.015% in [256](../../gallery/2026-12-13/storm-256.jpg). This checks obstruction at this pose only.
+
+The 1080p L40S standing walk in 259 and 260 measured 48.53 and 51.16 FPS. Grass GPU p99 was 1.760 and 1.540 ms. Total GPU p99 was 16.017 and 16.004 ms. One pair on the pod does not establish a speedup or clear the reference gate. The final fallback cleanup in 265 retained 0.015% upper obstruction.
+
+### 2026-12-13, grass-0009
+
+The height window now carries exposed cliff exclusion in the first wet mask channel alongside water. Ramp between up cosines 0.79 and 0.57, using the height sample's own normal. The existing root filter sees the same mask as canopy opacity. The latter fades in camera-relative lattice distance before the edge of the snapped grid. Outside it, the existing ecology and coarse normals still drive background cover. This prevents the ground tint from extending up a steep cliff even where clumps are absent. In the waterfall crop 614 to 624 the count of pixels differing from the no-grass control by more than 32 fell from 7268 to 16. Lake Blanche 632 and 633 retain vegetation, but the earlier tree lighting differs, so this is only a qualitative check.

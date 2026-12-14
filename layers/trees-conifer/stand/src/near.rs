@@ -447,13 +447,13 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
             let len = (radius_at(t) * rng.range(0.8, 1.05) / a.cos().max(0.3)).max(0.15);
             // Basal diameter about 1.4 cm per metre of branch (estimate, PLACEHOLDER until a
             // branch allometry is cited), tapering to 15% at the tip; the sprays clothe the
-            // outer two thirds (lead 2026-12-12: bare inner branch only near the trunk).
+            // live length beyond the shaded inner stem.
             let r0 = (0.006 + 0.007 * len).min(0.6 * r_stem);
             let droop = sp.droop * (1.0 - t) * 2.0;
             let b = bend(stem_at(z) + dir * r_stem, dir, len, r0, r0 * 0.15, droop, sp.upturn * (1.0 - t), &mut rng);
             branches.push(b);
             let bi = branches.len() - 1;
-            shoots.push((bi, 0.33));
+            shoots.push((bi, 0.16));
             // Side shoots, alternating, in the branch's plane or hanging below it.
             let m = ((len / 0.3) as u32).clamp(1, 10);
             for j in 0..m {
@@ -481,23 +481,28 @@ pub fn grow_conifer(species: u8, variant: u32) -> Archetype {
     let card = sp.card_m;
     let shoot_index = std::env::var("STW_SHOOT_INDEX").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(CROWN_SHOOT_INDEX);
     let n_cards = (shoot_index * crown_area / (2.0 * spray_coverage(sp.needle_m / card) * card * card)).round() as usize;
-    let lens: Vec<f32> = shoots.iter().map(|&(bi, t0)| (1.0 - t0) * branches[bi].pts.windows(2).map(|w| (w[1] - w[0]).length()).sum::<f32>()).collect();
+    // Give the main limb (positive start fraction) more of the fixed
+    // spray budget than its laterals, which otherwise hide only the tips.
+    let lens: Vec<f32> = shoots.iter().map(|&(bi, t0)| {
+        let length: f32 = branches[bi].pts.windows(2).map(|w| (w[1] - w[0]).length()).sum();
+        let weight = if t0 > 0.0 { 2.1 } else { 1.0 };
+        weight * (1.0 - t0) * length
+    }).collect();
     let total: f32 = lens.iter().sum();
     let mut cards: Vec<(Vec3, Vec3, Vec3, u32)> = Vec::with_capacity(n_cards);
-    for _ in 0..n_cards {
-        let mut x = rng.f() * total;
-        let mut pick = 0;
-        for (i, l) in lens.iter().enumerate() {
-            if x < *l {
-                pick = i;
-                break;
-            }
-            x -= l;
+    // Stratify by live length so a long limb cannot lose all its sprays
+    // to another limb. The ordered samples need just one pass over the shoots.
+    let mut pick = 0;
+    let mut start = 0.;
+    for j in 0..n_cards {
+        let x = (j as f32 + rng.f()) * total / n_cards as f32;
+        while pick + 1 < lens.len() && x >= start + lens[pick] {
+            start += lens[pick];
+            pick += 1;
         }
         let (bi, t0) = shoots[pick];
-        // Toward the shoot's tip (density rising linearly along it): foliage lives in the
-        // crown's outer shell, the inner shaded part is shed.
-        let (p, d) = point_at(&branches[bi], t0 + (1.0 - t0) * rng.f().sqrt());
+        let t = ((x - start) / lens[pick]).clamp(0., 1.);
+        let (p, d) = point_at(&branches[bi], t0 + (1.0 - t0) * t);
         // Sprays lie roughly flat (shade shoots spread to catch light), tilted with the
         // shoot and hanging with it on pendent species.
         let mut n = (Vec3::Z + rng.unit() * 0.45 - d * d.z).normalize();

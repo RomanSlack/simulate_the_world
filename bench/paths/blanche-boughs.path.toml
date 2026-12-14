@@ -1,0 +1,16 @@
+format = "stw.path/1"
+name = "blanche-boughs"
+planet = "wgs84"
+description = "Approach the sunward side of a conifer while the 16 s plant interception cycle loads and unloads."
+
+[[segment]]
+kind = "fly"
+name = "boughs"
+key = [
+  { t = 0.0, position = [40.60392244, -111.69128091, 2759.28], heading_deg = 147.55, pitch_deg = -16.07, roll_deg = 0.0, fov_y_deg = 37.0 },
+  { t = 4.0, position = [40.60372111, -111.69111200, 2757.22], heading_deg = 147.55, pitch_deg = -24.00, roll_deg = 0.0, fov_y_deg = 36.0 },
+  { t = 7.0, position = [40.60364128, -111.69104632, 2756.02], heading_deg = 147.55, pitch_deg = -31.37, roll_deg = 0.0, fov_y_deg = 32.0 },
+  { t = 10.0, position = [40.60358700, -111.69100713, 2753.51], heading_deg = 147.55, pitch_deg = -33.50, roll_deg = 0.0, fov_y_deg = 30.0 },
+  { t = 14.0, position = [40.60356200, -111.69098100, 2752.55], heading_deg = 147.55, pitch_deg = -35.00, roll_deg = 0.0, fov_y_deg = 27.0 },
+  { t = 16.0, position = [40.60356200, -111.69098100, 2752.55], heading_deg = 147.55, pitch_deg = -35.00, roll_deg = 0.0, fov_y_deg = 27.0 },
+]

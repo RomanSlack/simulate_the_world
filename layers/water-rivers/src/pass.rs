@@ -1,9 +1,10 @@
-//! `water.rivers` (water-rivers-0004): river pixels over `color.hdr`, one full-screen raster
-//! draw right after water-lakes' `water.surface` and before `atmosphere.composite`
+//! `water.rivers` (water-rivers-0004): river pixels over `color.hdr`, a full-screen raster
+//! draw and optional instanced ballistic sheets before water-lakes' `water.surface` and `atmosphere.composite`
 //! (shaders/rivers.slang). Reads `vis.depth`, `light.sun_vis` and the atmosphere consumer set.
 //! Temporary own pass: the same `river_at` module and set-2 buffers ([`RiverBuffers`]) are
 //! what `water.surface` will bind when the river branch moves into it (ADR 0033 review notes).
 
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -89,6 +90,77 @@ pub struct RiverBuffers {
     pub bind: wgpu::BindGroup,
 }
 
+// A 64 m cell includes a 32 m apron for distant pixels. Precede each short
+// list by 8 row and 8 column masks. Their intersection culls to 8 m. This
+// is an upload-time index only. Keep the original list and order for far
+// queries, crowded cells and the independent coverage probe.
+fn near_lists(rivers: &Rivers) -> (Vec<u32>, Vec<u32>) {
+    let mut starts = Vec::with_capacity(rivers.cell_start.len());
+    let mut items = Vec::with_capacity(rivers.cell_items.len() * 3);
+    let step = 8.0 / rivers.cell_m;
+    for (k, span) in rivers.cell_start.windows(2).enumerate() {
+        starts.push(items.len() as u32);
+        let ids = &rivers.cell_items[span[0] as usize..span[1] as usize];
+        if ids.is_empty() {
+            continue;
+        }
+        let mut masks = [0u32; 16];
+        if ids.len() <= 32 {
+            let x0 = rivers.e0 + (k % rivers.cols) as f64 * rivers.cell_m;
+            let y0 = rivers.n0 + (k / rivers.cols) as f64 * rivers.cell_m;
+            // A 0.5 m footprint reaches at most sqrt(2)/4 m past the
+            // capsule. Preserve the second nearest up to 0.15 more radii
+            // away as well. Leave 5 cm for f32 projection and indexing.
+            let min_r = ids.iter().map(|&i| rivers.segments[i as usize].half_width()).fold(f32::MAX, f32::min);
+            let scale = 1.15 + std::f64::consts::FRAC_1_SQRT_2 * 0.5 / min_r as f64;
+            for (bit, &id) in ids.iter().enumerate() {
+                let seg = rivers.segments[id as usize];
+                let [x, y, u, v] = seg.a.map(f64::from);
+                let pad = seg.half_width() as f64 * scale + 0.05;
+                let range = |a: f64, b: f64, origin: f64| {
+                    let lo = ((a.min(b) - pad - origin) * step).floor().clamp(0.0, 8.0) as usize;
+                    let hi = ((a.max(b) + pad - origin) * step).ceil().clamp(0.0, 8.0) as usize;
+                    lo..hi
+                };
+                for col in range(x, u, x0) {
+                    masks[col] |= 1 << bit;
+                }
+                for row in range(y, v, y0) {
+                    masks[8 + row] |= 1 << bit;
+                }
+            }
+        }
+        items.extend(masks);
+        items.extend_from_slice(ids);
+    }
+    starts.push(items.len() as u32);
+    (starts, items)
+}
+
+// Integrate downstream travel time once on upload. The v2 bake stores
+// downstream-ordered chains. A change of section velocity should stretch
+// advected material, not reset the animation at each reach boundary.
+// Pack fixed point seconds in the spare bits above the three-bit bed code.
+// This leaves the bake, probe inputs and segment bandwidth unchanged.
+fn transport(segments: &[crate::SegmentGpu]) -> Vec<crate::SegmentGpu> {
+    let mut elapsed = 0.0f64;
+    let mut chainage = 0.0f64;
+    segments.iter().copied().map(|mut seg| {
+        let [x, y, u, v] = seg.a.map(f64::from);
+        let len = (u - x).hypot(v - y);
+        let along = f64::from(seg.d[0]);
+        let speed = f64::from(seg.c[0]).max(0.05);
+        if along == 0.0 || (along - chainage).abs() > 0.05 {
+            elapsed = along / speed;
+        }
+        let ticks = ((elapsed * 4096.0).round() as u32) & 0x7f_ffff;
+        seg.d[1] = f32::from_bits((ticks << 3) | (seg.d[1].to_bits() & 7));
+        elapsed += len / speed;
+        chainage = along + len;
+        seg
+    }).collect()
+}
+
 impl RiverBuffers {
     pub fn new(gpu: &GpuContext, rivers: &Rivers, visibility: wgpu::ShaderStages) -> Self {
         use wgpu::util::DeviceExt;
@@ -136,15 +208,16 @@ impl RiverBuffers {
         };
         let segments = mk(
             "water_rivers.segments",
-            bytemuck::cast_slice(&rivers.segments),
+            bytemuck::cast_slice(&transport(&rivers.segments)),
         );
+        let (starts, indices) = near_lists(rivers);
         let start = mk(
             "water_rivers.cell_start",
-            bytemuck::cast_slice(&rivers.cell_start),
+            bytemuck::cast_slice(&starts),
         );
         let items = mk(
             "water_rivers.cell_items",
-            bytemuck::cast_slice(&rivers.cell_items),
+            bytemuck::cast_slice(&indices),
         );
         let bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water_rivers.set2"),
@@ -179,6 +252,8 @@ impl RiverBuffers {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct PassFrameGpu {
+    sky_ratio: [f32; 4],
+    water_sky: [[f32; 4]; 256],
     inv_view_proj: [[f32; 4]; 4],
     cam: [f32; 4],
     sun: [f32; 4],
@@ -187,11 +262,22 @@ struct PassFrameGpu {
     k: [f32; 4],
     up_c: [f32; 4],
     cam_h: [f32; 4],
+    obstacles: [f32; 4],
+    view_proj: [[f32; 4]; 4],
+    sheet: [f32; 4],
+    inlet: [f32; 4],
+    air_velocity: [f32; 4],
 }
 
 /// Per-frame inputs.
 #[derive(Clone, Copy, Debug)]
 pub struct RiverFrameInput {
+    /// Shared ECEF wind in metres per second.
+    pub air_velocity: DVec3,
+    pub water_sky: Option<[[f32; 4]; 256]>,
+    pub sky_ratio: [f32; 3],
+    /// Runoff centroid (ECEF), discharge (L/s), suspended load (g/s).
+    pub inlet: Option<(DVec3, f32, f32)>,
     pub camera_ecef: DVec3,
     /// Camera-relative view-projection.
     pub view_proj: DMat4,
@@ -205,11 +291,23 @@ pub struct RiverFrameInput {
 }
 
 struct Shared {
+    origin: Option<DVec3>,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     atmo_layout: wgpu::BindGroupLayout,
     uniforms: wgpu::Buffer,
     river: RiverBuffers,
+    stones: Option<ResourceId>,
+    scene: Option<ResourceId>,
+    wake: wgpu::Texture,
+    wake_transform: Cell<[f32; 4]>,
+    falls: RefCell<Vec<crate::falls::Fall>>,
+    plume: wgpu::Buffer,
+    fall_pipeline: wgpu::RenderPipeline,
+    fall_instances: wgpu::Buffer,
+    fall_count: Cell<u32>,
+    far_count: Cell<u32>,
+    sheet_count: Cell<u32>,
 }
 
 pub struct RiversPass {
@@ -227,6 +325,41 @@ pub struct RiversGpu {
 
 impl RiversGpu {
     pub fn new(gpu: &GpuContext, graph: &mut FrameGraph, rivers: Rivers) -> Result<Self, String> {
+        Self::new_with_stones(gpu, graph, rivers, None)
+    }
+
+    /// The optional material texture must identify explicit stones with positive alpha
+    /// and share the visibility depth. These use the physical waterline, without a
+    /// tolerance for the mismatch between lidar and the smoothed channel model.
+    pub fn new_with_stones(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        rivers: Rivers,
+        stones: Option<ResourceId>,
+    ) -> Result<Self, String> {
+        Self::new_with_scene(gpu, graph, rivers, stones, None)
+    }
+
+    /// Optional pre-water HDR scene, with the same camera and exposure.
+    pub fn new_with_scene(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        rivers: Rivers,
+        stones: Option<ResourceId>,
+        scene: Option<ResourceId>,
+    ) -> Result<Self, String> {
+        Self::new_with_profile(gpu, graph, rivers, stones, scene, None)
+    }
+
+    /// Optional ellipsoidal elevation in metres at latitude and longitude in degrees.
+    pub fn new_with_profile(
+        gpu: &GpuContext,
+        graph: &mut FrameGraph,
+        rivers: Rivers,
+        stones: Option<ResourceId>,
+        scene: Option<ResourceId>,
+        ground: Option<&dyn Fn(f64, f64) -> f64>,
+    ) -> Result<Self, String> {
         let dev = &gpu.device;
         let vis = wgpu::ShaderStages::FRAGMENT;
         let tex = |binding| wgpu::BindGroupLayoutEntry {
@@ -244,7 +377,7 @@ impl RiversGpu {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: vis,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -254,6 +387,29 @@ impl RiversGpu {
                 },
                 tex(1), // vis.depth (depth-only view read as float)
                 tex(2), // light.sun_vis
+                tex(3), // optional stone material
+                tex(6), // local free surface
+                wgpu::BindGroupLayoutEntry {
+                    binding: 7,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                tex(5), // optional dry bank radiance
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: vis,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let atmo_layout = stw_atmosphere::sky_pass::consumer_layout(dev);
@@ -264,21 +420,21 @@ impl RiversGpu {
             ..Default::default()
         });
         let module = gpu.shader_module(PASS_NAME, SPIRV);
-        let pipeline = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_pipeline = |vs, fs, buffers: &[Option<wgpu::VertexBufferLayout<'_>>]| dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(PASS_NAME),
             layout: Some(&pl),
             vertex: wgpu::VertexState {
                 module: &module,
-                entry_point: Some("vs_full"),
+                entry_point: Some(vs),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers,
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs_rivers"),
+                entry_point: Some(fs),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba16Float,
@@ -302,20 +458,70 @@ impl RiversGpu {
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = make_pipeline("vs_full", "fs_rivers", &[]);
+        let stride = std::mem::size_of::<crate::falls::Instance>() as u64;
+        let fall_pipeline = make_pipeline("vs_fall", "fs_fall", &[Some(wgpu::VertexBufferLayout {
+            array_stride: stride,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
+                4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
+                8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4],
+        })]);
+        let (falls, sources) = crate::falls::build(&rivers, ground);
+        use wgpu::util::DeviceExt;
+        let plume = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("water.rivers.entrainment"),
+            contents: bytemuck::cast_slice(&sources),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let fall_instances = dev.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water.rivers.falls"),
+            size: falls.len().max(1) as u64 * stride,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let uniforms = dev.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water_rivers.pass_frame"),
             size: std::mem::size_of::<PassFrameGpu>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let side = if stones.is_some() { crate::obstacles::SIDE } else { 1 };
+        let wake = dev.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water.rivers.wakes"),
+            size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let origin = crate::surface::register(gpu, graph, &rivers, &uniforms, &wake, &module, &sources);
         let shared = Rc::new(Shared {
+            origin,
+            wake,
+            wake_transform: Cell::new([0.0; 4]),
+            falls: RefCell::new(falls),
+            plume,
+            fall_pipeline,
+            fall_instances,
+            fall_count: Cell::new(0),
+            far_count: Cell::new(0),
+            sheet_count: Cell::new(0),
             pipeline,
             layout,
             atmo_layout,
             uniforms,
             river,
+            stones,
+            scene,
         });
         let mut reads = vec![VIS_DEPTH, LIGHT_SUN_VIS];
+        reads.extend(origin.map(|_| crate::surface::MAP));
+        reads.extend(stones);
+        reads.extend(scene);
         reads.extend_from_slice(stw_atmosphere::sky_pass::CONSUMER_READS);
         graph.add_pass(Box::new(RiversPass {
             shared: shared.clone(),
@@ -323,6 +529,32 @@ impl RiversGpu {
             bind: None,
         }));
         Ok(RiversGpu { shared, rivers: Arc::new(rivers) })
+    }
+
+    /// Refresh when the channel stone working set changes. Inputs are
+    /// absolute ECEF centres and long-axis radii in metres.
+    pub fn set_obstacles(&self, gpu: &GpuContext, stones: &[(DVec3, f32)]) {
+        if self.shared.stones.is_none() {
+            return;
+        }
+        for fall in self.shared.falls.borrow_mut().iter_mut() {
+            fall.contacts(stones);
+        }
+        let (map, transform) = crate::obstacles::map(&self.rivers, stones);
+        self.shared.wake_transform.set(transform);
+        if !map.is_empty() {
+            let wake = &self.shared.wake;
+            gpu.queue.write_texture(
+                wake.as_image_copy(),
+                bytemuck::cast_slice(&map),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(wake.width() * 4),
+                    rows_per_image: Some(wake.height()),
+                },
+                wake.size(),
+            );
+        }
     }
 
     pub fn set_frame(&self, gpu: &GpuContext, f: &RiverFrameInput) {
@@ -340,6 +572,8 @@ impl RiversGpu {
         let up = stw_planet_shape::normal_from_geodetic(lat, lon);
         let rn = 6_378_137.0 / (1.0 - 0.006_694_379_990_14 * lat.sin().powi(2)).sqrt();
         let u = PassFrameGpu {
+            sky_ratio: [f.sky_ratio[0], f.sky_ratio[1], f.sky_ratio[2], f.water_sky.is_some() as u32 as f32],
+            water_sky: f.water_sky.unwrap_or([[0.; 4]; 256]),
             inv_view_proj: f.view_proj.inverse().as_mat4().to_cols_array_2d(),
             cam: [c.x as f32, c.y as f32, c.z as f32, f.pre_exposure as f32],
             sun: [
@@ -357,10 +591,43 @@ impl RiversGpu {
             rrs: [CREEK_RRS[0], CREEK_RRS[1], CREEK_RRS[2], N_WATER],
             k: [CREEK_K[0], CREEK_K[1], CREEK_K[2], FOAM_ONSET],
             up_c: [up.x as f32, up.y as f32, up.z as f32, (rn + hc) as f32],
-            cam_h: [hc as f32, 0.0, 0.0, 0.0],
+            inlet: f.inlet.map_or([0.; 4], |(p, flow, load)| {
+                let (e, n) = self.rivers.plane(p);
+                [e as f32, n as f32, flow, load]
+            }),
+            sheet: self.shared.origin.map_or([0.; 4], |o| (o - c).as_vec3().extend(1.).to_array()),
+            air_velocity: f.air_velocity.as_vec3().extend(0.).to_array(),
+            obstacles: self.shared.wake_transform.get(),
+            view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
+            cam_h: [hc as f32, self.shared.stones.is_some() as u32 as f32, self.shared.scene.is_some() as u32 as f32, 0.0],
         };
         gpu.queue
             .write_buffer(&self.shared.uniforms, 0, bytemuck::bytes_of(&u));
+        // A resolved drop keeps its airborne sheet beyond the particle range.
+        let mut visible = Vec::new();
+        if debug == 0.0 || debug == 3.0 {
+            let r = |i| f.view_proj.row(i);
+            let planes = [r(3) + r(0), r(3) - r(0), r(3) + r(1), r(3) - r(1)]
+                .map(|p| p / p.truncate().length());
+            for fall in self.shared.falls.borrow().iter() {
+                let delta = fall.lip - c;
+                let d2 = delta.length_squared();
+                if let Some(data) = fall.visible(delta, f.px_angle, &planes) {
+                    visible.push((d2, data));
+                }
+            }
+        }
+        self.shared.fall_count.set(visible.len() as u32);
+        if !visible.is_empty() {
+            visible.sort_by(|a, b| b.0.total_cmp(&a.0));
+            // Keep back-to-front order. Beyond the fade only submit the sheet and impact.
+            let far = visible.partition_point(|v| v.0 >= 65.0 * 65.0);
+            self.shared.far_count.set(far as u32);
+            let sheets = visible.partition_point(|v| v.0 >= 180.0 * 180.0);
+            self.shared.sheet_count.set(sheets as u32);
+            let instances: Vec<_> = visible.into_iter().map(|(_, data)| data).collect();
+            gpu.queue.write_buffer(&self.shared.fall_instances, 0, bytemuck::cast_slice(&instances));
+        }
         let rf = RiverFrameGpu::new(&self.rivers, c, f.time_s);
         gpu.queue
             .write_buffer(&self.shared.river.frame, 0, bytemuck::bytes_of(&rf));
@@ -395,6 +662,7 @@ impl Pass for RiversPass {
                     aspect: wgpu::TextureAspect::DepthOnly,
                     ..Default::default()
                 });
+            let wake = sh.wake.create_view(&Default::default());
             let own = ctx
                 .gpu
                 .device
@@ -407,12 +675,32 @@ impl Pass for RiversPass {
                             resource: sh.uniforms.as_entire_binding(),
                         },
                         wgpu::BindGroupEntry {
+                            binding: 7,
+                            resource: sh.plume.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
                             binding: 1,
                             resource: tv(&depth),
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
                             resource: tv(res.view(LIGHT_SUN_VIS)),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: tv(res.view(sh.stones.unwrap_or(LIGHT_SUN_VIS))),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: tv(res.view(sh.origin.map_or(LIGHT_SUN_VIS, |_| crate::surface::MAP))),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: tv(res.view(sh.scene.unwrap_or(LIGHT_SUN_VIS))),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: tv(&wake),
                         },
                     ],
                 });
@@ -426,6 +714,21 @@ impl Pass for RiversPass {
         r.set_bind_group(1, atmo, &[]);
         r.set_bind_group(2, &sh.river.bind, &[]);
         r.draw(0..3, 0..1);
+        if sh.fall_count.get() != 0 {
+            r.set_pipeline(&sh.fall_pipeline);
+            r.set_vertex_buffer(0, sh.fall_instances.slice(..));
+            let far = sh.far_count.get();
+            let sheets = sh.sheet_count.get();
+            if sheets > 0 {
+                r.draw(0..crate::falls::SHEET_VERTICES, 0..sheets);
+            }
+            if far > sheets {
+                r.draw(0..crate::falls::FAR_VERTICES, sheets..far);
+            }
+            if far < sh.fall_count.get() {
+                r.draw(0..crate::falls::VERTICES, far..sh.fall_count.get());
+            }
+        }
     }
 }
 
@@ -535,4 +838,31 @@ pub fn probe(
     .expect("poll");
     let v: Vec<[f32; 4]> = bytemuck::cast_slice(&slice.get_mapped_range().expect("map")).to_vec();
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transport_integrates_speed_and_preserves_bed_across_wrap() {
+        let segment = |start: f32, length: f32, speed: f32| {
+            let mut s = crate::SegmentGpu::zeroed();
+            s.a = [start, 0.0, start + length, 0.0];
+            s.c[0] = speed;
+            s.d = [start, f32::from_bits(5), 0.0, 0.0];
+            s
+        };
+        let data = transport(&[
+            segment(0.0, 1023.5, 0.5),
+            segment(1023.5, 4.0, 2.0),
+            segment(1027.5, 5.0, 1.0),
+            segment(0.0, 1.0, 0.0),
+        ]);
+        for (s, expected) in data.iter().zip([0, 2047, 1, 0]) {
+            let bits = s.d[1].to_bits();
+            assert_eq!(bits & 7, 5);
+            assert_eq!(bits >> 3, expected * 4096);
+        }
+    }
 }

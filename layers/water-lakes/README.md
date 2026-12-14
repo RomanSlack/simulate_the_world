@@ -279,3 +279,196 @@ Crate `stw-water-lakes` (`layers/water-lakes`). Region build `water-build` (CPU,
 - 2026-12-12: water-lakes-0005 step D (claude-agent-waves). Explicit and residual slopes composed exactly for the sky reflection and upwelling (floor plus ramp split of the visible-area weight, ramp rule over z*): eye mean 1.3% to 0.6%, p95 6.2% to 3.9%; near-field sky deficit (-5 to -13%) gone, glint is now the near-field term to fix. `water` p99 0.184 to 0.250 ms (L40S).
 - 2026-12-12: water-lakes-0005 world clock (claude-agent-waves). Wave and gust time is the world clock's instant (ADR 0039: seconds since 1970 UTC, reduced mod 2,048 s in `pass.rs`), so waves are a pure function of the world instant. `apps/stw` defaults to `--clock-rate 1` in a window (the owner sees moving water) and 0 headless; the clock advances by the frame's simulated time (the path's fixed step in playback), and `lod-pair-gsl` sets `--clock-rate 1`. lod-pair with the rate set (quick, L40S, step D included): eye mean 0.9%, p95 2.9%, worst cell +16% (sun 30 / 10 m/s toward the sun, glint); far 0.0%; pass. A rerun of one case is not bit-identical (mean radiance differs by 0.08% with waves, 0.0006% without), so nondeterminism remains from sources other than the clock, such as the asynchronous field and fetch builds.
 - 2026-12-12: water-lakes-0005 step E (claude-agent-waves). Glint over explicit plus residual slopes (`glint_shifted`): the statistical BRDF in the local frame with the residual slope pdf centred on the explicit slope, Smith masking for the total slopes, no pixel weight. Over the explicit slopes this averages exactly to the statistical glint, because the two Gaussians convolve to the total. Step C's tilted-frame BRDF with the visible-area weight was +24 to +65% too bright at 1 to 10 deg view toward the sun (CPU model; live it was +48 to +52%). Live, eye lod-pair with `--clock-rate 1` (quick, L40S): mean 0.9% to 0.5%, p95 2.9% (unchanged), worst cell +16.3% to -4.3%; 5 to 40 m diagnostic -2.4 to +1.6% (was -0.7 to +4.9%). To-sun glint at 5 to 80 m is now -9 to +5% at 10 m/s and -20 to +24% at 5 m/s, where the sparkle is sparse and the 330-frame average is noisy (was +48 to +52%). In the 90-deg-right cases on-arm glint reads 0 against a tiny off-arm value (the residual pdf's tail underflows); that is negligible in radiance. Far 0.0%. `water` p99 0.2435 ms at the Gilbert Bay eye view (0.250 with step D: the tilted frame is gone; exclusive, 56 of 56 clock samples P0). clippy -D warnings clean.
+
+### 2026-12-12, water-lakes-0013, accelerated world time
+
+The Olympus orbit advances 16 h 15 min in 24 seconds. Each of 162 six-minute crossings used to integrate the spectrum twice per body, on top of doing so every frame for the closest body. Fetch-map geometry and wave selection need only the east and north components rounded to the GPU table's f32 precision. The table still evaluates the exact slope factor from f64 wind. Wave field construction does that work on the existing worker. At the crossings CPU part 3 (which includes lakes) fell from 6.350 to 3.070 ms median on L40S, and from 0.571 to 0.018 ms between crossings. Whole-flight 1080p100 frame p99 fell from 11.759 to 9.386 ms, GPU p99 rose from 8.313 to 8.332 ms. These are diagnostics with median busy clock 94% of maximum. The reference desktop was not tested.
+
+The Twin Peaks cirque tarn has zero fetch in the measured grid. At 2.7 m/s and the existing fetch floors, fitting the 10 m wave shape to the 1 m variance target returned du = -1 and dc = -1.416. Negative energy led to NaN amplitudes. Even removing all high-frequency energy left long waves at 0.0147 resolved variance for 0.0091 total. When the fit is infeasible, bound both angular weights and reduce energy just enough for both slope components to fit. This preserves peak frequency at the cost of significant wave height. The measured 1 to 50 km cases retain their original solution.
+
+### Lake Blanche focused climb, 2026-12-12
+
+The local study uses `bench/paths/blanche-shore.path.toml`. Build a separate
+June region with `water-build --month 6 --tarn-source "$STW_DATA/derived/water-lakes/v1" --body 3 --out "$STW_DATA/derived/water-lakes/blanche-v1"`.
+Set STW_WATER_LAKES to that output root. The centroid must be inside the
+flattened water. This study region replaces the regional map for the run.
+It does not yet page alongside the regional product.
+
+| June body 3 | Regional | Local |
+|---|---:|---:|
+| North to south cell spacing (m) | 92.66 | 2 |
+| Wet half-resolution wind samples | 1 | 1867 |
+| GPU shore distance increment (m) | 50 | 0.25 |
+| Wind fetch at E 1.4 N 0.6 (m) | 140 | 76 |
+
+The 7481 wet cells represent a connected surface. Depth still uses the
+assumed 0.15 bed slope. STW_LAKES_SCENE=1 enables the HDR scene reflection
+trial. A recent higher view supplies distant radiance when tilting down.
+It cannot recover unseen scenery, and previously visible objects can persist.
+In 720p50 frames at 10 through 14 seconds, rows 295..459, outer 74 pixels
+each side, fraction with B above G+6 and R+30 fell from 71.9/71.5 percent
+to 6.6/0 percent in run 12. This measures a specific blue edge artifact.
+
+### Lake surface and contact, 2026-12-12
+
+Sample phase at the intersection of the view ray and free surface.
+A fourth FFT packs two real wave heights into one complex transform.
+The moving coverage test uses the height at the receiving rock. Within
+the scene reflection path the shallows retain bottom contrast, with a
+differential Snell offset from the dry image. Screen-space refraction
+cannot show hidden substrate. There is no breaking-wave or runup solver.
+
+At 3.9 m/s and 76 m fetch the CPU wave test produced RMS heights 4.32
+and 0.44 mm. The maximum relative RMS error printed for the GPU heights
+was 0.00042 across the three test cases. On blanche-rim frames 50..170
+at 1080p50, mean adjacent luma change in x 1320..1439, y 478..567 was
+0.07, 0.95 and 2.72 for 0, 3.9 and 6.7 m/s. Dry control x 805..924,
+y 565..654 was 0.14, 0.11 and 0.09. Trial 120 sent the fastest modes
+to the statistical term. It raised the strong-wind p99 difference from
+28 to 43, so it was dropped. See docs/research/lake-blanche-seasonal-surface.md.
+
+### Freshwater ice comparison, 2026-12-12
+
+Proposed optical experiment in the live lake pass, independent of the
+seasonal snow-on-land field. `STW_LAKES_ICE=progress,ice_m,snow_m` sets
+a prescribed state on freshwater lakes and ponds. Omit it or set
+`0,0,0` for open water. Progress is an extent control in [0,1]. Actual
+coverage also depends on the distance to shore and wind. The ice and
+snow thicknesses in metres are independent comparison inputs. They do
+not specify a safe load or local freeze date. See
+[the field evidence and limitations](../../docs/research/lake-ice.md).
+
+| Trial | STW_LAKES_ICE | STW_LAKES_WIND (east, north m/s) |
+|---|---|---|
+| First rim | `.2,.025,0` | `2.5,.6` |
+| Partial, mobile plates | `.53,.11,.002` | `4.6,.7` |
+| Consolidated, bare | `1,.23,0` | `2.5,.6` |
+| Patchy drifts | `1,.32,.035` | `4.6,.7` |
+| Snow blanket | `1,.42,.13` | `1.2,.5` |
+
+Use `apps/stw` with the Blanche derived inputs and view settings, replacing
+the launcher wind and date. For trial 08 compare `--snow --utc
+2013-02-01T17:40 --path blanche-rim` at frame 100, 1280x720, 48 warm
+frames. Gray pixels above 230 in x 948..1227, y 126..442 fell from
+27.42% open to 4.68% at progress .37, ice .05 m and snow .002 m.
+Slab transmission uses the mean bottom under the ice. The exposed wall
+is an analytic edge treatment. Physical collision, mechanical cracking,
+melt pools and a heat budget are still open. Ice is disabled during the
+liquid diagnostic views and per-term dumps.
+
+Trial 09 on `blanche-shore`, live headless, input script `25 quit`,
+1080p at 60 Hz, exclusive L40S, median P0 clock 2520/2520 MHz.
+The partial and open runs use identical 4.6,0.7 m/s wind.
+
+| Metric | Open | Partial |
+|---|---:|---:|
+| Average fps | 59.64 | 59.73 |
+| Wall p99 ms | 16.889 | 16.887 |
+| Intervals above 1000/30 ms | 6/1311 | 6/1313 |
+| Peak wall ms | 33.558 | 33.356 |
+| Water median ms | 0.293 | 0.343 |
+| Water p99 ms | 0.380 | 0.460 |
+
+Water p99 exceeded the proposed 0.4 ms slice in the partial run. Recheck
+on the reference GPU and profile the low-angle part of the path at 12 s.
+Always unset STW_WATER_LAKES before region tests. They expect the region
+containing Great Salt Lake, which the Blanche-only raster omits.
+
+## 0017. Surface water and river exchange, experimental
+
+Maturity unchanged. [ADR 0049](../../docs/decisions/0049-surface-runoff.md)
+and [research](../../docs/research/local-runoff.md). The app owns the
+bounded event. The lake consumes impacts and receiving flux. This does
+not update seasonal water levels or the regional river discharge.
+
+Run from the repository root against June data on the pod. Build
+stw-app before taking a shared lock. The storm path uses the local
+Blanche raster. For the second path use the regional v2 raster, remove
+STW_RUNOFF, use tools/river-bend.path.toml from this layer and enable
+--rivers. STW_INLETS=1 enables the optional crossing search at startup.
+
+```sh
+export STW_WATER_LAKES="$STW_DATA/derived/water-lakes/blanche-v1"
+export STW_LAKES_SCENE=1 STW_LAKES_WIND=.48,.18 STW_WARM_START=1
+export STW_RUNOFF=40.606146,-111.692602,64,18,8,7,1340643601
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" \
+  --headless --no-hud --no-forest --size 1280x720 --utc 2012-06-25T17:00 \
+  --materials analytic --micro --rock --near-shadows --sky-vis --taa on \
+  --path layers/water-lakes/tools/storm.path.toml --clock-rate 1 --once \
+  --step 2 --record-fps 50 --record /tmp/stw-storm.mp4
+unset STW_RUNOFF STW_WATER_LAKES STW_LAKES_SCENE STW_LAKES_WIND STW_WARM_START
+```
+
+STW_RUNOFF fields are latitude and longitude in degrees, rain in mm/h,
+spring in L/s, infiltration capacity in mm/h, duration in seconds
+and start in Unix seconds. At 20 Hz the 97 by 97 grid routes mobile
+water over 25 cm terrain samples using integer columns. A dry rewind
+resets and replays. A large time jump has a catch-up cost. The
+prescribed pulse lasts at most 120 s, followed by 120 s of recession.
+Residual water is counted but the visualization fades in the last five
+seconds. The local budget distinguishes infiltration, stored volume,
+open edges, lakes and channels. Only the first receiving lake gets
+the local ripple. Loose rock instances do not displace grid water.
+STW_RIVER_BLOCKS=lat,lon adds one patch of channel stones with --rivers.
+Use STW_STONE_MATERIAL=3 for the wet mineral response.
+
+### 2026-12-12 log
+
+| Check | Result |
+| --- | --- |
+| Integer volume error, unit ramps and depression | 0 column units |
+| Seven-second storm, 10 s after onset | 175.933 L added, 104.765 L to lake, 8.816 L absorbed, 0.137 L edge, about 62.215 L stored |
+| Creek rain, 130, wall p99 / GPU p99 / water p99 | 26.010 / 11.233 / 0.254 ms |
+| Blanche rain, 131, nine impact candidates | 15.006 / 8.368 / 0.511 ms |
+| Blanche rain, 132, four impact candidates | 16.000 / 9.125 / 0.493 ms |
+
+L40S, exclusive, 1920x1080 offscreen with clouds, forest and
+understory, 12 s, 1 ms presentation quantum. Median P0 clock 2520 MHz.
+The water group includes channels, with FFT waves timed separately.
+The 132 run had no wall interval above 33.33 ms, 130 had four of
+798. Both still miss a budget, total GPU on the creek and water on
+the lake. The 4070 SUPER gate is unverified. A dynamic inlet loop
+stalled three test captures. Fixed unrolling restored rendering.
+Channel and wave motion now follow world time, including when paused.
+Full rendered creek repeats differed by 1.44/255 mean absolute RGB
+in JPEG captures. Only the grid state passed exact replay.
+
+### 2026-12-13. Reflected clouds and filtered waves, 0018
+
+[ADR 0055](../../docs/decisions/0055-water-sky.md) proposes directional
+cloud lighting and visible sky reflection. When using STW_LAKES_SCENE=1
+register_environment saves the lit view after clouds for offscreen rays.
+The sky-tilt and ripple-descent paths test the transition. Two filtered
+versions of the long cascade keep the same wave phases through distance
+changes. [Controls and visual review](../../docs/research/water-sky-0018.md).
+
+| L40S 1080p, windy tilt, warm | Result |
+|---|---:|
+| Lake surface p99 | 0.412 ms |
+| Wave transforms p99 | 0.021 ms |
+| Environment capture p99 | 0.014 ms |
+| Full scene GPU p99 | 10.426 ms |
+| Largest row step at held tilt, before and after | 4.761 to 0.346 / 255 |
+
+Four startup intervals exceeded 33.33 ms. The reference GPU gate is open.
+
+2026-12-13, 0019. The STW_BANK_BLOCKS shoreline study probes nearby
+level-23 terrain at a seeded offset. Shallow roots must have adjacent
+raised land and sink in proportion to estimated support. The matched
+ripple-descent went from 22,668 to 23,051 clasts, with all 37 app tests
+passing. Estimated support is not surveyed bathymetry. This study is
+still scoped to the local Blanche bank. The post-change capture was a
+visual run only. Some shore stretches are still straight.
+
+### 2026-12-13, neighbouring tarns (0020)
+
+The terrain retained the colour of the two neighbouring lakes when the old local product only drew water for body 3. See [295](../../gallery/2026-12-13/storm-295.jpg) and [306](../../gallery/2026-12-13/storm-306.jpg). Build a separate grouped raster for the live Blanche script with the existing June regional source.
+
+```sh
+root="${STW_DATA:-/data/stw}/derived/water-lakes"
+water-build --month 6 --tarn-source "$root/v1" --body 3,4,5 --out "$root/blanche-three-v1"
+```
+
+The 512 by 512 window moves by whole fetch cells from the first centroid. Each lake fills independently from its own measured level. Nearest water assigns the 12 m fringe. A shore touching the window edge rejects the build. The single-body invocation reproduced the four original raster files byte for byte. The grouped raster had 7,481, 2,665 and 2,636 wet cells with the correct body at each centroid. Only the nearest gets explicit waves. Bathymetry remains synthetic.
+
+L40S 1080p runs 309 and 310 began at 880 m. Water GPU p99 increased from 0.103 to 0.128 ms. Total GPU p99 was 15.094 and 15.081 ms. Mean FPS was 47.90 and 47.62. Clocks were at maximum for 100 and 97 of the last 100 samples. These diagnostic runs do not clear the desktop Dive gate.

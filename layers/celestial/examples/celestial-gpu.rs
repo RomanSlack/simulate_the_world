@@ -107,7 +107,7 @@ impl Bench {
             st.frame.height = self.h;
         }
         let mut c = self.cel.lock().unwrap();
-        c.frame = CelestialFrame { sky: draw.then_some(*sky), camera_ecef: cam, view_proj, pre_exposure: pre, width: self.w, height: self.h };
+        c.frame = CelestialFrame { integration_s: None, sky: draw.then_some(*sky), camera_ecef: cam, view_proj, pre_exposure: pre, width: self.w, height: self.h };
     }
 
     /// Renders one frame and reads `color.hdr` back (rgb, pre-exposed).

@@ -144,7 +144,8 @@ pub struct Region {
     pub body: Vec<u8>,
     /// Water fraction per texel (u8, connected-component aware).
     pub coverage: Vec<u8>,
-    /// Signed distance to the shore (negative in water), units of [`SHORE_UNIT_M`].
+    pub shore_unit_m: f64,
+    /// Signed distance to the shore (negative in water), in shore_unit_m increments.
     pub shore: Vec<i16>,
     /// Fetch per texel of the half-resolution grid (`fetch_rows` x `fetch_cols`) and
     /// direction, units of [`FETCH_UNIT_M`]; 0 off water.
@@ -196,6 +197,7 @@ impl Region {
             month: f("month")? as u32,
             body: read_bytes(dir, "body.u8", n)?,
             coverage: read_bytes(dir, "coverage.u8", n)?,
+            shore_unit_m: j["shore_unit_m"].as_f64().unwrap_or(SHORE_UNIT_M),
             shore,
             fetch,
             fetch_rows: frows,
@@ -273,7 +275,7 @@ impl Lakes {
         if bed_h >= s {
             return None;
         }
-        let shore_m = (-(r.shore[k] as f64) * SHORE_UNIT_M).max(0.0);
+        let shore_m = (-(r.shore[k] as f64) * r.shore_unit_m).max(0.0);
         let synth = (shore_m as f32 * b.bed_slope).min(b.max_depth_m);
         Some(WaterSample { body: b.id, surface_h_ellipsoidal: s, depth_m: ((s - bed_h) as f32).max(synth), coverage: r.coverage[k] as f32 / 255.0 })
     }
@@ -281,7 +283,7 @@ impl Lakes {
     /// Signed distance to the shoreline (m, negative in water), at texel resolution.
     pub fn shore_signed_distance_m(&self, lat: f64, lon: f64) -> f32 {
         let r = &self.region;
-        r.texel(lat, lon).map_or(f32::MAX, |(x, y)| (r.shore[y * r.cols + x] as f64 * SHORE_UNIT_M) as f32)
+        r.texel(lat, lon).map_or(f32::MAX, |(x, y)| (r.shore[y * r.cols + x] as f64 * r.shore_unit_m) as f32)
     }
 
     /// Fetch (m) for a wind blowing toward `wind_dir_rad` (from north, clockwise), linear

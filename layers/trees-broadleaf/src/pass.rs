@@ -10,6 +10,8 @@
 //! tree). Placement runs once around the first camera (synchronous) and again on a
 //! thread when the camera enters another `ANCHOR_LEVEL` cell.
 
+mod canopy;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -63,6 +65,8 @@ struct FrameU {
     sun_w: [f32; 4],
     sky_w: [f32; 4],
     misc: [f32; 4],
+    plant_snow: [f32; 4],
+    crown_gust: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -104,9 +108,14 @@ pub struct TreeFrameInput {
     /// Deciduous species bare (the world date in [`leaf_off`]'s window; ADR 0039): their leaf
     /// draws are skipped, the extra (evergreen) archetypes keep theirs.
     pub leaf_off: bool,
-    /// Share of the branches' upward faces under fresh snow (0..1; `snow_ice.ground`'s
-    /// interception share at the camera, ADR 0038).
-    pub snow_load: f32,
+    /// Intercepted load, east and north wind (m/s), thaw fraction.
+    pub plant_snow: [f32; 4],
+    /// Filtered wind response (east and north m/s, proposed ADR 0074).
+    pub wind_response: [f32; 2],
+    /// Phase and gain of the travelling canopy gust (ADR 0076).
+    pub crown_gust: [[f32; 4]; 2],
+    /// Ground snow depth for indirect illumination, independent of branch load.
+    pub snow_depth_m: f32,
 }
 
 /// Deciduous leaf-off window, day of year: bare from LEAF_FALL_DOY to LEAF_OUT_DOY. Wasatch
@@ -221,10 +230,14 @@ struct Range {
 struct Draw {
     bark: bool,
     range: Range,
+    caster: Range,
     instances: std::ops::Range<u32>,
 }
 
 struct State {
+    roots: [[f32; 4]; 16],
+    collars: Vec<Vec<[f32; 3]>>, // local x, y and radius per stem at soil height
+    canopy: Vec<canopy::Patch>,
     lib: Vec<Archetype>,
     /// Index ranges per (archetype, lod): bark, leaves.
     ranges: Vec<[[Range; 2]; LODS]>,
@@ -256,7 +269,32 @@ struct State {
     full: bool,
 }
 
+pub const SUN_DEPTH: ResourceId = ResourceId::Shared("trees_broadleaf.sun_depth");
+const SHADOW_N: u32 = 2048;
+
+/// Use the same switch for shadow production and the app's depth binding.
+pub fn tree_shadows() -> bool {
+    std::env::var("STW_TREE_SUN").as_deref() != Ok("0")
+}
+
+struct Shadow {
+    frame: wgpu::Buffer,
+    bark: wgpu::RenderPipeline,
+    leaf: wgpu::RenderPipeline,
+}
+
+// Orthographic reversed Z. Snap the light-space origin to whole texels.
+fn sun_matrix(camera: DVec3, sun: DVec3) -> DMat4 {
+    let right = sun.cross(if sun.z.abs() < 0.95 { DVec3::Z } else { DVec3::Y }).normalize();
+    let axis = |v: DVec3| {
+        let q = camera.dot(v) * 4.0;
+        (v / 256.0).extend((q - q.round()) * 2.0 / SHADOW_N as f64)
+    };
+    DMat4::from_cols(axis(right), axis(sun.cross(right)), (sun / 1024.0).extend(0.5), DVec4::W).transpose()
+}
+
 struct Shared {
+    shadow: Option<Shadow>,
     bark_pipe: wgpu::RenderPipeline,
     leaf_pipe: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
@@ -282,7 +320,7 @@ pub struct TreeStats {
     pub drawn: [usize; LODS],
 }
 
-fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>) -> wgpu::RenderPipeline {
+fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Option<wgpu::Face>, shadow: bool) -> wgpu::RenderPipeline {
     let vattrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32];
     let iattrs = wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x2, 6 => Uint32, 7 => Uint32];
     gpu.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -310,11 +348,76 @@ fn pipeline(gpu: &GpuContext, module: &wgpu::ShaderModule, fs: &str, cull: Optio
             module,
             entry_point: Some(fs),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            targets: if shadow { &[] } else { &[Some(wgpu::ColorTargetState { format: SURFACE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })] },
         }),
         multiview_mask: None,
         cache: None,
     })
+}
+
+// Tubes start with a closed ring at axial coordinate zero. Carry the
+// same seam, grain direction and taper into an irregular root flare.
+fn flare_roots(verts: &mut Vec<Vertex>, idx: &mut Vec<u32>, base: usize) -> Vec<[f32; 3]> {
+    let mut collars = Vec::new();
+    let end = verts.len();
+    let mut start = base;
+    while start < end {
+        let first = verts[start];
+        let r = first.meta as f32 * 0.001;
+        if first.uv != [0.0, 0.0] || first.pos[2] > r {
+            start += 1;
+            continue;
+        }
+        let n = verts[start..end].iter().take_while(|v| v.uv[1] == 0.0).count();
+        // Both generators already widen the first ring. Follow their
+        // existing taper and lean instead of lifting a second wide rim.
+        let length = verts[start + n].uv[1];
+        let lift = (1.7 * r).min(0.75 * length);
+        let along = |mut v: Vertex, next: Vertex, z: f32| {
+            for k in 0..3 {
+                v.pos[k] += (next.pos[k] - v.pos[k]) * (z.max(0.0) / length);
+            }
+            v.pos[2] += z.min(0.0);
+            v.uv[1] = z;
+            v
+        };
+        // A clump can have several off-centre stems starting below
+        // the soil. Locate each centre where it crosses local z = 0.
+        let center = |v: Vertex| {
+            DVec3::from(v.pos.map(f64::from)) - DVec3::from(v.nrm.map(f64::from)) * (v.meta as f64 * 0.001)
+        };
+        let a = center(first);
+        let b = center(verts[start + n]);
+        let t = (-a.z / (b.z - a.z).max(1e-6)).clamp(0.0, 1.0);
+        let c = a.lerp(b, t);
+        let next_r = verts[start + n].meta as f32 * 0.001;
+        collars.push([c.x as f32, c.y as f32, r + (next_r - r) * t as f32]);
+        let mut prev = (start - base) as u32;
+        for (z, flare) in [(0.45 * lift, 0.23), (0.0, 1.0), (-1.6 * r - 0.16, 1.45)] {
+            let offset = (verts.len() - base) as u32;
+            for j in 0..n {
+                let mut v = along(verts[start + j], verts[start + n + j], z);
+                let angle = std::f32::consts::TAU * v.uv[0];
+                let rib = 0.5 + 0.5 * (4.0 * angle + (3.0 * angle).sin()).cos();
+                let extra = flare * r * (0.02 + 0.27 * rib * rib);
+                v.pos[0] += v.nrm[0] * extra;
+                v.pos[1] += v.nrm[1] * extra;
+                v.nrm[2] += extra / (r + lift);
+                verts.push(v);
+                if j > 0 {
+                    let a = offset + j as u32 - 1;
+                    let c = prev + j as u32 - 1;
+                    idx.extend_from_slice(&[a, a + 1, c + 1, a, c + 1, c]);
+                }
+            }
+            prev = offset;
+        }
+        for j in start..start + n {
+            verts[j] = along(verts[j], verts[j + n], lift);
+        }
+        start += n;
+    }
+    collars
 }
 
 impl TreesBroadleaf {
@@ -325,17 +428,21 @@ impl TreesBroadleaf {
         use wgpu::util::DeviceExt;
         let dev = &gpu.device;
         let module = gpu.shader_module("trees_broadleaf", SPIRV);
-        let bark_pipe = pipeline(gpu, &module, "bark_fs", Some(wgpu::Face::Back));
-        let leaf_pipe = pipeline(gpu, &module, "leaf_fs", None);
+        let bark_pipe = pipeline(gpu, &module, "bark_fs", Some(wgpu::Face::Back), false);
+        let leaf_pipe = pipeline(gpu, &module, "leaf_fs", None, false);
         let mut lib = library();
         let ext_base = lib.len() as u32;
         let mut ext_optics = Vec::new();
         let mut extra_place = None;
         let mut fade_m = [0.0; 2];
         let mut extra_applied = None;
+        let measured = std::env::var_os("STW_CANOPY_TILES");
         if let Some(x) = extra {
             extra_applied = x.applied;
             for mut a in x.archetypes {
+                if x.optics[a.species as usize].leaf == LeafShape::Needles {
+                    canopy::fork_sprays(&mut a.leaves[0]);
+                }
                 a.species += SPECIES.len() as u8;
                 lib.push(a);
             }
@@ -346,6 +453,7 @@ impl TreesBroadleaf {
         let mut verts: Vec<Vertex> = Vec::new();
         let mut idx: Vec<u32> = Vec::new();
         let mut ranges = Vec::new();
+        let mut collars = Vec::new();
         for a in &lib {
             let mut r = [[Range::default(); 2]; LODS];
             for (l, rl) in r.iter_mut().enumerate() {
@@ -353,9 +461,43 @@ impl TreesBroadleaf {
                     rl[k] = Range { first: idx.len() as u32, count: m.indices.len() as u32, base_vertex: verts.len() as i32 };
                     verts.extend_from_slice(&m.vertices);
                     idx.extend_from_slice(&m.indices);
+                    if k == 0 {
+                        let stems = flare_roots(&mut verts, &mut idx, rl[k].base_vertex as usize);
+                        if l == 0 { collars.push(stems); }
+                        rl[k].count = idx.len() as u32 - rl[k].first;
+                    }
                 }
             }
             ranges.push(r);
+        }
+        let mut canopy = Vec::new();
+        if let Some(dir) = measured.filter(|_| extra_place.is_some()) {
+            let variants = lib.len() as u32 - ext_base;
+            assert!(variants > 0, "measured canopy requires --trees --forest");
+            let (patches, mut stems) = canopy::load(dir.as_ref(), &mut verts, &mut idx, variants);
+            canopy = patches;
+            // Survey and runtime terrain can differ substantially on slopes.
+            // Use the same ellipsoidal surface as the procedural placement.
+            let start = std::time::Instant::now();
+            let mut max_delta = 0.0f64;
+            for stem in &mut stems {
+                let (lat, lon, old) = stw_planet_shape::ecef_to_geodetic(stem.base);
+                let h = ground(lat.to_degrees(), lon.to_degrees());
+                max_delta = max_delta.max((h - old).abs());
+                stem.base = stw_planet_shape::geodetic_to_ecef(lat, lon, h);
+            }
+            eprintln!("canopy: grounded {} stems in {:?}, maximum shift {max_delta:.2} m", stems.len(), start.elapsed());
+            // Enough overlap for anchor changes. Draw full tree archetypes
+            // only within the near transition, never across the whole flight.
+            extra_place = Some((Arc::new(move |lat: f64, lon: f64, radius: f64| {
+                let origin = stw_planet_shape::geodetic_to_ecef(lat.to_radians(), lon.to_radians(), 0.0);
+                let up = origin.normalize();
+                stems.iter().copied().filter(|t| {
+                    let v = t.base - origin;
+                    (v - up * v.dot(up)).length_squared() < radius * radius
+                }).collect()
+            }), 900.0));
+            fade_m = [410.0, 220.0];
         }
         let archs: Vec<ArchU> = lib
             .iter()
@@ -407,9 +549,30 @@ impl TreesBroadleaf {
             idx.len() / 3,
             (verts.len() * std::mem::size_of::<Vertex>() + idx.len() * 4) as f64 / 1e6
         );
-        let state = RefCell::new(State { lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
-        let shared = Rc::new(Shared { bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
-        graph.add_pass(Box::new(TreePass { shared: shared.clone(), bind: None }));
+        let state = RefCell::new(State { roots: [[0.0; 4]; 16], collars, canopy, lib, ranges, placed: None, pending: None, extra_place, extra_applied, fade_m, ext_base, field, ground, draws: Vec::new(), drawn: [0; LODS], placed_count: 0, full: false, pending_frame: 0, pending_cell: None, pending_full: false, placed_cell: None, frame: 0, deterministic: true });
+        let shadow = tree_shadows().then(|| {
+            graph.import_texture(SUN_DEPTH, dev.create_texture(&wgpu::TextureDescriptor {
+                label: Some(SUN_DEPTH.name()),
+                size: wgpu::Extent3d { width: SHADOW_N, height: SHADOW_N, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Depth32Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[], texture_binding_view_dimension: None,
+            }));
+            Shadow {
+                frame: dev.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("trees_broadleaf.sun_frame"), size: frame.size(),
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
+                }),
+                bark: pipeline(gpu, &module, "bark_fs", None, true),
+                leaf: pipeline(gpu, &module, "leaf_fs", None, true),
+            }
+        });
+        let shared = Rc::new(Shared { shadow, bark_pipe, leaf_pipe, frame, archs, specs, vbuf, ibuf, inst, state });
+        if shared.shadow.is_some() {
+            graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: true, bind: None }));
+        }
+        graph.add_pass(Box::new(TreePass { shared: shared.clone(), shadow: false, bind: None }));
         TreesBroadleaf { shared }
     }
 
@@ -419,9 +582,19 @@ impl TreesBroadleaf {
         self.shared.state.borrow_mut().deterministic = on;
     }
 
+    pub fn sun_projection(&self, camera: DVec3, sun: DVec3) -> DMat4 {
+        self.shared.shadow.as_ref().map_or(DMat4::ZERO, |_| sun_matrix(camera, sun))
+    }
+
     pub fn stats(&self) -> TreeStats {
         let s = self.shared.state.borrow();
         TreeStats { placed: s.placed_count, drawn: s.drawn }
+    }
+
+    /// Nearby ground contacts after set_frame, camera-relative ECEF
+    /// metres and basal radius. Zero radius terminates the list.
+    pub fn root_contacts(&self) -> [[f32; 4]; 16] {
+        self.shared.state.borrow().roots
     }
 
     /// Culls, picks LODs and uploads this frame's instances and uniforms.
@@ -458,11 +631,14 @@ impl TreesBroadleaf {
             let ground = st.ground.clone();
             let first = st.placed.is_none();
             let radius = if first { FIRST_RADIUS_M } else { RADIUS_M };
+            // A measured replay supplies its own stems. Do not also place
+            // the independent ecology sample over the same flight.
+            let measured = !st.canopy.is_empty();
             let extra = st.extra_place.clone();
             let run = move || {
                 let t0 = std::time::Instant::now();
                 let g = move |a: f64, b: f64| ground(a, b);
-                let trees = place(&field, lat, lon, radius, &g);
+                let trees = if measured { Vec::new() } else { place(&field, lat, lon, radius, &g) };
                 let ext = extra.map(|(f, r)| f(lat, lon, r.min(radius))).unwrap_or_default();
                 eprintln!("trees-broadleaf: placed {} trees and {} extra within {radius} m in {:.0} ms", trees.len(), ext.len(), t0.elapsed().as_secs_f64() * 1e3);
                 (lat.to_radians(), lon.to_radians(), trees, ext)
@@ -495,13 +671,22 @@ impl TreesBroadleaf {
         let planes: Vec<DVec4> = [row(3) + row(0), row(3) - row(0), row(3) + row(1), row(3) - row(1)].iter().map(|pl| *pl / pl.truncate().length()).collect();
         let cam = p.enu.transpose() * (f.camera_ecef - p.anchor);
         let n_arch = st.lib.len();
-        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * LODS];
+        // Casters outside the frustum use the same fixed sun geometry.
+        // Do not also submit their camera LOD to the visible pass.
+        const BUCKETS: usize = LODS + 1;
+        let mut buckets: Vec<Vec<Inst>> = vec![Vec::new(); n_arch * BUCKETS];
+        let in_view = |pos: DVec3, r: f64| planes.iter().all(|pl| pl.truncate().dot(pos) >= -r);
+        let sun_clip = self.sun_projection(f.camera_ecef, f.sun_dir);
+        let in_shadow = |pos: DVec3, r: f64| {
+            let uv = sun_clip * pos.extend(1.0);
+            self.shared.shadow.is_some() && uv.x.abs().max(uv.y.abs()) <= 1.0 + r / 256.0
+        };
         for &(pos, scale, rot, seed, arch, fade_u) in &p.trees {
             let a = &st.lib[arch as usize];
             let h = a.height_m as f64 * scale as f64;
             let rel = DVec3::from_array(pos) - cam;
             if fade_u >= 0.0 {
-                // Handover from the base's distance, as the stand measures it (smoothstep).
+                // The canopy envelope fades by distance even over short trees.
                 let t = ((rel.length() - st.fade_m[0]) / (st.fade_m[1] - st.fade_m[0])).clamp(0.0, 1.0);
                 if fade_u as f64 >= t * t * (3.0 - 2.0 * t) {
                     continue;
@@ -509,8 +694,16 @@ impl TreesBroadleaf {
             }
             let centre = rel + DVec3::Z * 0.5 * h;
             let ecef = p.enu * centre;
-            let r = a.bound_r as f64 * scale as f64;
-            if planes.iter().any(|pl| pl.truncate().dot(ecef) + pl.w < -r) {
+            // Horizontal scale of measured crowns. Their bases, height
+            // and azimuth stay fixed. Carry the scale in the yaw vector.
+            let width = if !st.canopy.is_empty() && arch >= st.ext_base {
+                canopy::width(h as f32, a.crown_r.x * scale, seed)
+            } else {
+                1.0
+            };
+            let r = a.bound_r as f64 * scale as f64 * f64::from(width.max(1.0));
+            let visible = in_view(ecef, r);
+            if !visible && !in_shadow(ecef, r) {
                 continue;
             }
             let d = centre.length().max(1e-3);
@@ -518,9 +711,10 @@ impl TreesBroadleaf {
             if px < MIN_PX {
                 continue;
             }
-            let lod = if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
-            buckets[arch as usize * LODS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot, seed, arch });
+            let lod = if !visible { LODS } else if px > LOD_PX[0] { 0 } else if px > LOD_PX[1] { 1 } else { 2 };
+            buckets[arch as usize * BUCKETS + lod].push(Inst { pos: [rel.x as f32, rel.y as f32, rel.z as f32, scale], rot: [rot[0]*width, rot[1]*width], seed, arch });
         }
+        let mut roots = Vec::new();
         let mut all: Vec<Inst> = Vec::new();
         st.draws.clear();
         st.drawn = [0; LODS];
@@ -528,43 +722,105 @@ impl TreesBroadleaf {
             if list.is_empty() || all.len() + list.len() > MAX_INSTANCES {
                 continue;
             }
-            let (arch, lod) = (b / LODS, b % LODS);
+            let (arch, lod) = (b / BUCKETS, b % BUCKETS);
             let inst = all.len() as u32..(all.len() + list.len()) as u32;
-            st.drawn[lod] += list.len();
-            all.extend_from_slice(list);
-            let r = st.ranges[arch][lod];
-            st.draws.push(Draw { bark: true, range: r[0], instances: inst.clone() });
-            if !(f.leaf_off && (arch as u32) < st.ext_base) {
-                st.draws.push(Draw { bark: false, range: r[1], instances: inst });
+            if lod < LODS { st.drawn[lod] += list.len(); }
+            for i in list {
+                let [x, y, z, scale] = i.pos;
+                let base = DVec3::new(x as f64, y as f64, z as f64);
+                if base.length_squared() < 70.0 * 70.0 {
+                    let [cos, sin] = glam::Vec2::from_array(i.rot).normalize().to_array();
+                    for &[u, v, r] in &st.collars[arch] {
+                        let stem = base + DVec3::new((u * cos - v * sin) as f64, (u * sin + v * cos) as f64, 0.0) * scale as f64;
+                        if stem.length_squared() < 64.0 * 64.0 {
+                            // Nearby trunks behind the eye should not crowd visible
+                            // contacts out of the fixed list. Keep the score continuous.
+                            let pos = p.enu * stem;
+                            let outside = planes.iter().map(|pl| -pl.truncate().dot(pos)).fold(0.0, f64::max);
+                            let score = stem.length() + 4.0 * (outside - 5.0 * (r * scale) as f64).max(0.0);
+                            // Avoid displacing mature contacts with distant seedlings.
+                            let weight = ((r * scale) / 0.15).clamp(0.33, 1.0);
+                            roots.push((score as f32 / weight, pos.as_vec3().extend(r * scale)));
+                        }
+                    }
+                }
             }
+            all.extend_from_slice(list);
+            let r = if lod < LODS { st.ranges[arch][lod] } else { [Range::default(); 2] };
+            // The sun map covers a fixed 25 cm per texel. A camera zoom must
+            // not swap out all the branches and holes casting each shadow.
+            let caster = st.ranges[arch][1];
+            st.draws.push(Draw { bark: true, range: r[0], caster: caster[0], instances: inst.clone() });
+            if !(f.leaf_off && (arch as u32) < st.ext_base) {
+                st.draws.push(Draw { bark: false, range: r[1], caster: caster[1], instances: inst });
+            }
+        }
+        roots.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
+        // Fade against the first omitted stem so selection changes do not pop.
+        let limit = roots.get(st.roots.len()).map_or(64.0, |r| r.0.min(64.0));
+        st.roots.fill([0.0; 4]);
+        for (out, (d, mut root)) in st.roots.iter_mut().zip(roots) {
+            root.w *= ((limit - d) / (0.2 * limit).max(0.1)).clamp(0.0, 1.0);
+            *out = root.to_array();
+        }
+        for index in 0..st.canopy.len() {
+            let patch = &st.canopy[index];
+            let pos = patch.center - f.camera_ecef;
+            let visible = in_view(pos, patch.radius);
+            let casts = in_shadow(pos, patch.radius);
+            if pos.length() > 3200.0 + patch.radius || !(visible || casts) {
+                continue;
+            }
+            let start = all.len() as u32;
+            if all.len() == MAX_INSTANCES {
+                break;
+            }
+            let range = if visible { patch.range } else { Range::default() };
+            let caster = if casts { patch.range } else { Range::default() };
+            // Patch vertices are ECEF offsets, so the three yaw and seed
+            // words can carry the patch vertical for the canopy shader.
+            let up = patch.center.normalize().as_vec3();
+            all.push(Inst { pos: pos.as_vec3().extend(1.0).to_array(), rot: [up.x, up.y], seed: up.z.to_bits(), arch: u32::MAX });
+            st.draws.push(Draw { bark: false, range, caster, instances: start..start+1 });
         }
         // Bark first (opaque, early depth), then the alpha-tested leaves.
         st.draws.sort_by_key(|d| !d.bark);
         if !all.is_empty() {
             gpu.queue.write_buffer(&self.shared.inst, 0, bytemuck::cast_slice(&all));
         }
-        let v4 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+        let v4 = |v: DVec3, w| [v.x as f32, v.y as f32, v.z as f32, w];
         let sun = p.enu.transpose() * f.sun_dir;
         let u = FrameU {
             view_proj: f.view_proj.as_mat4().to_cols_array_2d(),
-            enu_e: v4(p.enu.x_axis),
-            enu_n: v4(p.enu.y_axis),
-            enu_u: v4(p.enu.z_axis),
+            enu_e: v4(p.enu.x_axis, f.wind_response[0]),
+            enu_n: v4(p.enu.y_axis, f.wind_response[1]),
+            enu_u: v4(p.enu.z_axis, 0.),
             sun: [sun.x as f32, sun.y as f32, sun.z as f32, f.px_angle as f32],
             sun_w: [f.sun_w[0], f.sun_w[1], f.sun_w[2], 0.0],
-            sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 0.0],
+            sky_w: [f.sky_w[0], f.sky_w[1], f.sky_w[2], 1.0 - (-f.snow_depth_m / 0.028).exp()],
             // y: needle-spray shading terms switched off (diagnostics, `STW_SPRAY_OFF` bits: 1
             // specular, 2 sky sheen, 4 transmission, 8 sunflecks to the mean, 16 direct
             // reflection, 32 sky).
             // z: spray cost experiments (`STW_SPRAY_COST` bits: 1 plain 0.5 alpha test, 2 no
             // mask (mean coverage), 4 discard every spray fragment at once).
-            misc: [0.0, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, f.snow_load.clamp(0.0, 1.0)],
+            misc: [if st.canopy.is_empty() { 0.0 } else { 1.0 }, std::env::var("STW_SPRAY_OFF").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, std::env::var("STW_SPRAY_COST").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) as f32, 0.0],
+            plant_snow: f.plant_snow,
+            crown_gust: f.crown_gust,
         };
         gpu.queue.write_buffer(&self.shared.frame, 0, bytemuck::bytes_of(&u));
+        if let Some(shadow) = &self.shared.shadow {
+            let view_proj = sun_clip.as_mat4().to_cols_array_2d();
+            // Camera-facing coverage compensation for sparse sprays would
+            // compound across overlapping layers in light space.
+            let mut caster = FrameU { view_proj, ..u };
+            caster.misc[0] = -u.misc[0];
+            gpu.queue.write_buffer(&shadow.frame, 0, bytemuck::bytes_of(&caster));
+        }
     }
 }
 
 struct TreePass {
+    shadow: bool,
     shared: Rc<Shared>,
     bind: Option<(wgpu::BindGroup, wgpu::BindGroup)>,
 }
@@ -574,8 +830,12 @@ const TARGET: &[ColorTarget] = &[ColorTarget { id: SURFACE, clear: Some(wgpu::Co
 impl Pass for TreePass {
     fn desc(&self) -> PassDesc {
         PassDesc {
-            name: PASS_NAME,
-            kind: PassKind::Raster(RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }),
+            name: if self.shadow { "trees_broadleaf.sun" } else { PASS_NAME },
+            kind: PassKind::Raster(if self.shadow {
+                RasterTargets { color: &[], depth: Some(DepthTarget { id: SUN_DEPTH, clear: Some(0.0) }) }
+            } else {
+                RasterTargets { color: TARGET, depth: Some(DepthTarget { id: VIS_DEPTH, clear: None }) }
+            }),
             reads: &[],
             writes: &[],
             max_dispatches: 4096,
@@ -584,19 +844,25 @@ impl Pass for TreePass {
 
     fn record(&mut self, ctx: &mut PassContext) {
         let sh = &self.shared;
+        let (bark, leaf, frame) = if self.shadow {
+            let sun = sh.shadow.as_ref().unwrap();
+            (&sun.bark, &sun.leaf, &sun.frame)
+        } else {
+            (&sh.bark_pipe, &sh.leaf_pipe, &sh.frame)
+        };
         if self.bind.is_none() {
             let mk = |p: &wgpu::RenderPipeline| {
                 ctx.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some(PASS_NAME),
                     layout: &p.get_bind_group_layout(0),
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: sh.frame.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 1, resource: sh.archs.as_entire_binding() },
                         wgpu::BindGroupEntry { binding: 2, resource: sh.specs.as_entire_binding() },
                     ],
                 })
             };
-            self.bind = Some((mk(&sh.bark_pipe), mk(&sh.leaf_pipe)));
+            self.bind = Some((mk(bark), mk(leaf)));
         }
         let st = sh.state.borrow();
         let (bb, lb) = self.bind.as_ref().unwrap();
@@ -606,20 +872,51 @@ impl Pass for TreePass {
         e.set_index_buffer(sh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let mut cur: Option<bool> = None;
         for d in &st.draws {
-            if d.range.count == 0 {
+            let r = if self.shadow { d.caster } else { d.range };
+            if r.count == 0 {
                 continue;
             }
             if cur != Some(d.bark) {
                 if d.bark {
-                    e.set_pipeline(&sh.bark_pipe);
+                    e.set_pipeline(bark);
                     e.set_bind_group(0, bb, &[]);
                 } else {
-                    e.set_pipeline(&sh.leaf_pipe);
+                    e.set_pipeline(leaf);
                     e.set_bind_group(0, lb, &[]);
                 }
                 cur = Some(d.bark);
             }
-            e.draw_indexed(d.range.first..d.range.first + d.range.count, d.range.base_vertex, d.instances.clone());
+            e.draw_indexed(r.first..r.first + r.count, r.base_vertex, d.instances.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod root_tests {
+    use super::*;
+
+    #[test]
+    fn root_rings_keep_indices_local_and_extend_below_ground() {
+        let mut saw_split = false;
+        for tree in library() {
+            for mesh in tree.bark {
+                let mut v = vec![Vertex::default(); 7];
+                v.extend_from_slice(&mesh.vertices);
+                let mut idx = Vec::new();
+                let stems = flare_roots(&mut v, &mut idx, 7);
+                if stems.len() > 1 {
+                    saw_split = true;
+                    assert_ne!(stems[0][..2], stems[1][..2]);
+                }
+                assert!(stems.iter().all(|s| s[2] > 0.0 && s.iter().all(|x| x.is_finite())));
+                assert!(idx.iter().all(|&i| (i as usize) < v.len() - 7));
+                if !mesh.vertices.is_empty() && mesh.vertices[0].uv[1] == 0.0 && mesh.vertices[0].pos[2] <= 0.0 {
+                    assert!(!stems.is_empty());
+                    assert!(!idx.is_empty());
+                    assert!(v.iter().any(|v| v.uv[1] < 0.0));
+                }
+            }
+        }
+        assert!(saw_split);
     }
 }

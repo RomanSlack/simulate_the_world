@@ -1,0 +1,14 @@
+format = "stw.path/1"
+name = "Wasatch cloud tops"
+planet = "wgs84"
+description = "Follow the Cottonwoods north above the main cloud layer and turn west across Olympus toward the Salt Lake Valley."
+[[segment]]
+kind = "fly"
+name = "Wasatch front"
+key = [
+  { t = 0.0, position = [40.539,-111.668,13540.0], heading_deg = 322.0, pitch_deg = -39.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+  { t = 4.0, position = [40.559,-111.683,13450.0], heading_deg = 319.0, pitch_deg = -42.0, roll_deg = -2.0, fov_y_deg = 55.0 },
+  { t = 8.0, position = [40.578,-111.702,13320.0], heading_deg = 311.0, pitch_deg = -48.0, roll_deg = -3.0, fov_y_deg = 55.0 },
+  { t = 12.0, position = [40.594,-111.725,13250.0], heading_deg = 301.0, pitch_deg = -39.0, roll_deg = -1.5, fov_y_deg = 55.0 },
+  { t = 16.0, position = [40.606,-111.753,13210.0], heading_deg = 292.0, pitch_deg = -39.0, roll_deg = 0.0, fov_y_deg = 55.0 },
+]

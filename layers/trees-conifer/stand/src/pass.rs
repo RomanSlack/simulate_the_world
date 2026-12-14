@@ -61,6 +61,9 @@ struct StandFrame {
     off: [[u32; 4]; MAX_OCT],
     hand: [f32; 4],
     rock: [f32; 4],
+    plant_snow: [f32; 4],
+    crown_sway: [f32; 4],
+    crown_gust: [[f32; 4]; 2],
 }
 
 /// Per-frame inputs (the app's existing per-frame state).
@@ -83,6 +86,12 @@ pub struct StandFrameInput {
     pub sky_bounce: bool,
     /// Deciduous communities are leaf-off (the world date; ADR 0038 point 4, ADR 0039).
     pub leaf_off: bool,
+    /// Explicit interception trial. None uses the spatial snow field.
+    pub plant_snow: Option<[f32; 4]>,
+    /// Filtered wind response in ECEF m/s (ADR 0074).
+    pub wind_response: [f32; 3],
+    /// Phase and gain of the travelling canopy gust (ADR 0076).
+    pub crown_gust: [[f32; 4]; 2],
 }
 
 struct Shared {
@@ -412,6 +421,15 @@ impl Stand {
         // z: 1 = measured class 1 cells take the lidar crown shape (trees-conifer-0028), `STW_CROWN_SHAPE=0` for A/B
         u.rock[2] = (std::env::var("STW_CROWN_SHAPE").as_deref() != Ok("0")) as u32 as f32;
         // w: 1 reads snow_ice.ground (ADR 0038)
+        u.plant_snow = f.plant_snow.unwrap_or([-1.0, 0.0, 0.0, 0.0]);
+        // Mean flexibility of the near tree mesh. Keep diagnostic searches
+        // at rest so the handover comparisons use the original coordinates.
+        if self.debug[0] < 16. {
+            let air = glam::Vec3::from_array(f.wind_response);
+            let sway = air * (0.0016 / (1. + 0.035 * air.length()));
+            u.crown_gust = f.crown_gust;
+            u.crown_sway = sway.extend(0.).to_array();
+        }
         u.rock[3] = self.shared.snow as u32 as f32;
         for (i, (w, amp, sd)) in self.octaves.iter().take(MAX_OCT).enumerate() {
             u.oct[i] = [sd.s[0], sd.s[1], sd.s[2], *w];

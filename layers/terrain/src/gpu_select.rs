@@ -99,6 +99,10 @@ const PAGE_WINDOW: u32 = 4_096;
 /// window, 6 in the bench), so the entry reused is normally mapped already; if not,
 /// that frame skips its readback instead of waiting (terrain-0014).
 const RING: usize = 8;
+/// A page is sampled once per sweep and reported after the readback delay.
+pub(crate) fn page_feedback_lag(slots: u32) -> u64 {
+    u64::from(slots.div_ceil(PAGE_WINDOW)) + RING as u64
+}
 /// Read-back frames a cluster slot must be unused in before it may be evicted. Counted
 /// against the newest read-back frame, not the current one, so the readback lag never
 /// lets a cluster the view still draws (or a drawn ancestor: interior nodes are stamped
@@ -1133,7 +1137,14 @@ impl TerrainGpu {
                     };
                     let (face, i0, j0, size) = key.footprint();
                     let (ic, jc) = (i0 + size / 2, j0 + size / 2);
-                    let want = PageStore::key_at(p_req, face, ic, jc);
+                    // The request was produced before this frame's page uploads.
+                    // Use newly resident levels up to the cluster vertex grid.
+                    let mut want = PageStore::key_at(p_req, face, ic, jc);
+                    for level in p_req + 1..=(key.level + 3).min(MAX_PAGE_LEVEL) {
+                        let child = PageStore::key_at(level, face, ic, jc);
+                        if !self.page_map.contains_key(&child) { break; }
+                        want = child;
+                    }
                     let (pk, pslot, _) = self.page_slot(gpu, graph, t, want, ic, jc, &mut gen_uploads, Some(0));
                     let coarse = self.coarse_page(gpu, graph, t, pk, key.level as u32 + 3, ic, jc, &mut gen_uploads, Some(0));
                     // terrain-0026: the resident shading pages (levels V + 1, V + 2) for the normal tile

@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "blanche-bank"
+planet = "wgs84"
+description = "North shore of Lake Blanche. Move along the edge, dip toward the cobbles and lift across the lake toward Sundial Peak."
+
+[[segment]]
+kind = "fly"
+name = "bank"
+key = [
+  { t = 0.0, position = [40.606146, -111.692602, 2687.44], heading_deg = 154.0, pitch_deg = -4.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+  { t = 1.0, position = [40.606146, -111.692602, 2687.44], heading_deg = 154.0, pitch_deg = -4.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+  { t = 4.0, position = [40.606140, -111.692589, 2687.03], heading_deg = 137.0, pitch_deg = -22.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+  { t = 7.0, position = [40.606124, -111.692572, 2686.40], heading_deg = 125.0, pitch_deg = -33.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+  { t = 10.0, position = [40.606105, -111.692552, 2686.33], heading_deg = 133.0, pitch_deg = -19.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+  { t = 14.0, position = [40.606090, -111.692545, 2686.65], heading_deg = 155.0, pitch_deg = -1.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+  { t = 15.0, position = [40.606090, -111.692545, 2686.65], heading_deg = 155.0, pitch_deg = -1.0, roll_deg = 0.0, fov_y_deg = 58.0 },
+]

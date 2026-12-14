@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: orbit:">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Orbit · Simulate the World</title>
+<!-- NASA SVS 12564 Blue Marble May 2004, NASA GSFC Blue Marble cloud mosaic 57747 (Reto Stöckli, Robert Simmon). Place names from Natural Earth 1:110m. -->
+<style>@CSS@</style>
+<canvas id="globe" tabindex="0" role="application" aria-label="Earth. Drag to spin, click to select, or use arrow keys and Enter. Escape returns to orbit."></canvas>
+<div id="panels">
+<div id="pin"></div>
+<aside id="left" aria-label="Location">
+ <div class="top"><span>Location</span><button class="close" aria-label="Return to orbit"><svg viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></svg></button></div>
+ <h1 id="name" aria-live="polite"></h1><div id="coords"></div>
+ <nav aria-label="Places">
+  <button><svg viewBox="0 0 24 24"><path d="M2 19 9 6l4 7 3-4 6 10zM6 12l3 1 2-2"/></svg>Millcreek</button>
+  <button><svg viewBox="0 0 24 24"><path d="m2 17 7-9 3 4 5-8 5 13M3 20h18M14 9l3 1 2-2"/></svg>Alps</button>
+  <button><svg viewBox="0 0 24 24"><path d="M2 15c6 0 7-6 13-6l7 6M2 19c7 1 10-3 20 0M6 9a3 3 0 1 0 0-6 3 3 0 1 0 0 6"/></svg>Sahara</button>
+ </nav>
+ <button class="picker" id="scenes" data-label="Wasatch views"></button>
+</aside>
+<aside id="right" aria-label="Conditions">
+ <div class="top">Conditions<button class="close" id="options" aria-label="Launch settings" title="Launch settings"><svg viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 17h10m4 0h2"/><circle cx="11" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button></div>
+ <div><label class="line" for="time"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg>Solar time<output id="hour"></output></label><input id="time" type="range" min="6" max="20" step=".25" value="15.5" aria-label="Solar time"></div>
+ <div class="weather"><label for="cloud">Weather</label><button class="picker" id="cloud" data-label="Weather"></button></div>
+ <div id="enter">
+  <button id="go"><svg viewBox="0 0 24 24"><circle cx="14" cy="4" r="2"/><path d="m6 14 2-5 5-2 3 5 4 1M13 7l-2 8 5 3 1 4m-6-7-2 4-4 3"/></svg>Walk</button><button class="soft" id="fly"><svg viewBox="0 0 24 24"><path d="m2 13 8-4 1-6q1-2 2 0l1 6 8 4v2l-8-2-1 5 3 2v1l-4-1-4 1v-1l3-2-1-5-8 2z"/></svg>Fly</button>
+
+ </div>
+ <button id="approach"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg>Approach</button>
+</aside>
+<button id="back"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Orbit</button>
+</div>
+<div id="failure" role="alert"></div>
+<header>
+ <div id="chrome">
+  <button data-action="minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+  <button data-action="maximize" aria-label="Maximize or restore"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></button>
+  <button data-action="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
+ </div>
+</header>
+<dialog id="settings" aria-label="Launch settings">
+ <h2>Launch settings</h2>
+ <label>Window<button class="picker" id="size" data-label="Window"></button></label>
+ <label>Lens<button class="picker" id="lens" data-label="Lens"></button></label>
+ <label>Focus<button class="picker" id="depth" data-label="Focus"></button></label>
+ <label>Capture<button class="picker" id="fps" data-label="Capture"></button></label>
+ <label>Show HUD<input type="checkbox" id="hud"></label>
+ <label>Record on launch<input type="checkbox" id="auto"></label>
+ <button id="done" class="soft">Done</button>
+</dialog>
+<dialog id="session" aria-label="Session">
+ <div id="orbit" role="progressbar" aria-label="Player startup" aria-valuemin="0">
+  <svg viewBox="0 0 400 400" aria-hidden="true">
+   <defs>
+    <path id="route" d="M77.87 345.55A190 190 0 1 1 322.13 345.55"/>
+    <linearGradient id="trail"><stop stop-color="#76baff"/><stop offset=".52" stop-color="#f0faff"/><stop offset="1" stop-color="#a1d7ff"/></linearGradient>
+   </defs>
+   <use href="#route" stroke="#c0deff35" stroke-width="1.2"/>
+   <path d="M73.37 350.91A197 197 0 1 1 326.63 350.91" stroke="#b7d9ff87" stroke-width="4" stroke-dasharray=".8 6.08" stroke-linecap="butt"/>
+   <path d="M73.37 350.91A197 197 0 1 1 326.63 350.91" stroke="#d8efffcc" stroke-width="5" stroke-dasharray="1.2 95.07" stroke-linecap="butt"/>
+   <use id="distance" href="#route" stroke="url(#trail)" stroke-width="2.3"/>
+   <g id="beacon" stroke="none" fill="white">
+    <circle cx="200" cy="10" r="10" fill="#83caff" opacity=".32"/>
+    <circle cx="200" cy="10" r="4"/>
+   </g>
+  </svg>
+  <span id="step"></span>
+ </div>
+ <div id="destination"></div>
+ <div class="sessionHead"><h2 id="status" aria-live="polite"></h2><time id="elapsed"></time></div>
+ <p id="note"></p>
+ <section id="live" hidden>
+  <div class="actions">
+   <button data-action="view">Camera</button><button data-action="plane">Fly plane</button>
+   <button data-action="hud">HUD</button><button data-action="creative">Creative</button>
+   <button data-action="guide">Guide</button><button data-action="cloudtop">Clouds</button>
+  </div>
+  <label>Time<button class="picker" id="moment" data-label="Time"></button></label>
+  <label>Weather<button class="picker" id="weather" data-label="Weather"></button></label>
+ </section>
+ <div class="actions" id="files">
+  <button data-action="record" hidden>Record</button><button data-action="clips">Clips</button><button data-action="log">Log</button>
+ </div>
+ <div class="actions" id="end"><button id="stop">Cancel</button></div>
+</dialog>
+<div id="menu" role="listbox" hidden></div>
+<script>
+'use strict';
+const icon=@ICON@;
+const $=id=>document.getElementById(id), canvas=$('globe'),gl=canvas.getContext('webgl2',{alpha:icon,premultipliedAlpha:false,preserveDrawingBuffer:icon,antialias:false});
+const countries=@PLACES@;
+const rad=Math.PI/180, clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), wrap=x=>((x+540)%360+360)%360-180;
+const presets=[['Millcreek',-111.858794,40.701214],['Alps',8.01,46.58],['Sahara',10.34,23.82]];
+const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let lon=icon?-99:-105,lat=icon?38:21,aimLon=lon,aimLat=lat,mode='',manual=null,spin=0;
+let cx=0,cy=0,radius=0,zoom=1,last=0,clock=0,light=15.5,clouds=.56;
+let redraw=()=>{};
+const shader=`#version 300 es
+precision highp float;
+uniform vec2 center, angles;
+uniform bool icon;
+uniform float radius, hour, wind, cover;
+uniform sampler2D ground, sky;
+out vec4 outColor;
+const float pi=3.14159265359;
+vec2 project(vec3 n){
+ float y=n.y*cos(angles.y)+n.z*sin(angles.y);
+ float z=n.z*cos(angles.y)-n.y*sin(angles.y);
+ return vec2(.5+(atan(n.x,z)+angles.x)/(2.*pi),.5-asin(clamp(y,-1.,1.))/pi);
+}
+void main(){
+ vec2 p=(gl_FragCoord.xy-center)/radius;
+ float r=length(p);
+ if(r>1.09){outColor=vec4(0.,0.,0.,icon?0.:1.);return;}
+ float az=(hour-12.)*pi/12.;
+ vec3 sun=normalize(vec3(-sin(az),.43,cos(az)*.78));
+ float z=sqrt(max(0.,1.-r*r));
+ vec3 n=normalize(vec3(p,z));
+ float mu=dot(n,sun);
+ float daylight=smoothstep(-.12,.29,mu);
+ float rimLight=smoothstep(-.12,.58,dot(normalize(vec3(p,.00001)),sun));
+ float edge=max(0.,r-1.);
+ vec3 halo=vec3(.19,.5,1.)*(.012+.72*rimLight)*(exp(-edge*184.)+.22*exp(-edge*57.));
+ if(r>=1.){outColor=icon?vec4(0.):vec4(halo,1.);return;}
+ vec2 uv=project(n);
+ // A continuous footprint avoids a line of excess blur at the date line.
+ float level=max(0.,log2(652./(radius*max(.06,sqrt(z)))));
+ vec3 albedo=textureLod(ground,uv,level).rgb;
+ float polar=1.-smoothstep(.018,.10,uv.y);
+ vec2 cap=vec2(sin(uv.x*2.*pi),cos(uv.x*2.*pi))*uv.y;
+ float frost=textureLod(sky,cap+vec2(.6,.33),level).r;
+ albedo=mix(albedo,vec3(.66,.74,.82)*(.8+.4*frost),polar);
+ float water=smoothstep(.02,.076,albedo.b-max(albedo.g,albedo.r));
+ float shine=pow(max(0.,dot(n,normalize(sun+vec3(0.,0.,1.)))),46.);
+ vec3 sea=vec3(.012,.077,.158)+vec3(.048,.13,.2)*albedo.b;
+ vec3 rock=albedo*vec3(1.12,1.09,1.02);
+ vec3 surface=mix(rock,sea+shine*vec3(.65,.69,.72),water);
+ vec2 cloudUV=uv+vec2(wind,0.);
+ float field=mix(textureLod(sky,cloudUV,level).r,frost,polar);
+ float shade=mix(textureLod(sky,project(normalize(n+.004*sun))+vec2(wind,0.),level).r,frost,polar);
+ float c=clamp((field-.06)*1.26*min(1.15,cover*1.95)+max(0.,cover-.55)*1.45,0.,1.);
+ c*=smoothstep(0.,.32,cover);
+ c=mix(c,1.,smoothstep(.55,1.,cover)*.6);
+ float diffuse=pow(max(.001,mu),.45);
+ vec3 air=vec3(.07,.225,.45)*(.32+.68*diffuse);
+ surface*=1.-.48*shade*min(1.,cover*1.95);
+ vec3 cloud=vec3(.96,.988,1.)*(.86+.14*field+.29*(field-shade));
+ vec3 col=mix(surface,cloud,c)*(.08+1.07*diffuse);
+ float twilight=smoothstep(-.06,.16,mu);
+ col*=mix(vec3(1.,.55,.35),vec3(1.),twilight);
+ float haze=pow(1.-z,2.);
+ col=mix(col,air,.13+.62*haze)+vec3(.008,.026,.061)*(1.+haze);
+ col*=daylight;
+ col+=vec3(.075,.30,.72)*pow(1.-z,4.)*(.08+.95*rimLight);
+ col+=vec3(.38,.65,.93)*pow(1.-z,13.)*rimLight;
+ col=mix(halo,col,smoothstep(0.,1.35,(1.-r)*radius));
+ outColor=vec4(col,icon?smoothstep(0.,1.5,(1.-r)*radius):1.);
+}`;
+function place(x,y){
+ function contains(ring){
+   let inside=false;
+   for(let a=ring.length-1,b=0;b<ring.length;a=b++){
+     const [u,v]=ring[a],[s,t]=ring[b];
+     if((v>y)!=(t>y) && x<(s-u)*(y-v)/(t-v)+u)inside=!inside;
+   }
+   return inside;
+ }
+ for(const [name,polys] of countries)
+   if(polys.some(p=>contains(p[0])&&!p.slice(1).some(contains)))return name==='United States of America'?'United States':name;
+ if(y>68)return 'Arctic Ocean';
+ if(y< -60)return 'Southern Ocean';
+
+ return 'Open water';
+}
+function hit(x,y){
+ const a=(x-cx)/radius, b=(cy-y)/radius, d=a*a+b*b;
+ if(d>1)return;
+ const c=Math.sqrt(1-d), t=lat*rad;
+ return [wrap(lon+Math.atan2(a,c*Math.cos(t)-b*Math.sin(t))/rad),Math.asin(clamp(b*Math.cos(t)+c*Math.sin(t),-1,1))/rad];
+}
+// One listbox follows its trigger into the active dialog's top layer.
+const choices={
+ scenes:['Wasatch views','Valley sunset','Grass close-up','Low backlight','Valley rain','West overlook'],
+ size:['1280 × 720','1600 × 900','1920 × 1080'],
+ lens:['Natural · 51°','Wide · 68°','Tele · 32°'],
+ depth:['Auto depth','All sharp'],fps:['30 fps','60 fps'],
+ cloud:['Forecast','Clear','Broken clouds','Snow','Rain'],
+ moment:['Jump to…','Sunrise','Noon','Golden hour','Sunset','Civil twilight','Nautical twilight','Night']
+};
+choices.weather=choices.cloud;
+const sceneKeys=['','valley','contact','backlight','rain','west'];
+const menu=$('menu');
+let trigger=null,highlight=0;
+function select(id,i){
+ const button=$(id);
+ button.dataset.index=i;
+ button.textContent=choices[id][i];
+ button.setAttribute('aria-label',button.dataset.label+', '+button.textContent);
+}
+const selected=id=>Number($(id).dataset.index);
+function dismiss(){
+ if(!trigger)return;
+ trigger.setAttribute('aria-expanded','false');
+ trigger.removeAttribute('aria-activedescendant');
+ trigger=null;
+ menu.hidden=true;
+}
+function mark(i){
+ const row=menu.children[i];
+ if(!row)return;
+ menu.children[highlight]?.classList.remove('highlight');
+ highlight=i;
+ row.classList.add('highlight');
+ trigger.setAttribute('aria-activedescendant',row.id);
+ row.scrollIntoView({block:'nearest'});
+}
+function commit(i){
+ const id=trigger.id;
+ dismiss();
+ select(id,i);
+ $(id).dispatchEvent(new Event('change'));
+}
+function openMenu(button){
+ if(trigger===button){dismiss();return}
+ dismiss();
+ trigger=button;
+ button.focus({preventScroll:true});
+ button.setAttribute('aria-expanded','true');
+ const id=button.id;
+ menu.setAttribute('aria-label',button.dataset.label);
+ menu.replaceChildren();
+ choices[id].forEach((name,i)=>{
+   const row=document.createElement('div');
+   row.setAttribute('role','option');
+   row.setAttribute('aria-selected',String(i===selected(id)));
+   row.id='option-'+i;
+   row.textContent=name;
+   if(!i&&(id==='scenes'||id==='moment'))row.hidden=true;
+   row.onpointermove=()=>{if(i!==highlight)mark(i)};
+   row.onclick=()=>commit(i);
+   menu.append(row);
+ });
+ (button.closest('dialog')||document.body).append(menu);
+ menu.hidden=false;
+ const rect=button.getBoundingClientRect();
+ menu.style.width=Math.max(186,rect.width)+'px';
+ const above=rect.bottom+menu.offsetHeight+16>innerHeight && rect.top>innerHeight-rect.bottom;
+ const y=above?rect.top-menu.offsetHeight-6:rect.bottom+6;
+ menu.style.left=clamp(rect.right-menu.offsetWidth,10,innerWidth-menu.offsetWidth-10)+'px';
+ menu.style.top=clamp(y,50,innerHeight-menu.offsetHeight-10)+'px';
+ menu.style.transformOrigin=above?'bottom right':'top right';
+ mark(Math.max(selected(id),Number(menu.firstChild.hidden)));
+}
+function setupMenus(){
+ for(const id in choices){
+   const button=$(id);
+   button.setAttribute('role','combobox');
+   button.setAttribute('aria-controls','menu');
+   button.setAttribute('aria-expanded','false');
+   select(id,id==='size'?2:0);
+   button.onclick=()=>openMenu(button);
+   button.onkeydown=e=>{
+     const k=e.key;
+     if(k==='Tab'){dismiss();return}
+     if(k==='Escape'&&!trigger)return;
+     if(!['Escape','Enter',' ','Home','End','ArrowDown','ArrowUp'].includes(k)&&
+        (!/^[a-z0-9]$/i.test(k)||e.ctrlKey||e.altKey||e.metaKey))return;
+     e.preventDefault();e.stopPropagation();
+     if(k==='Escape'){dismiss();return}
+     if(!trigger){
+       openMenu(button);
+       if(['Enter',' ','ArrowDown','ArrowUp'].includes(k))return;
+     }
+     const first=Number(menu.firstChild.hidden),end=menu.childElementCount-1;
+     if(k==='Enter'||k===' ')commit(highlight);
+     else if(k==='Home'||k==='End')mark(k==='Home'?first:end);
+     else if(k.startsWith('Arrow'))mark(clamp(highlight+(k==='ArrowUp'?-1:1),first,end));
+     else for(let n=1;n<=end+1;n++){
+       const i=(highlight+n)%(end+1);
+       if(i>=first&&choices[id][i].toLowerCase().startsWith(k.toLowerCase())){mark(i);break}
+     }
+   };
+ }
+ menu.onmousedown=e=>e.preventDefault();
+ document.addEventListener('pointerdown',e=>{
+   if(!trigger||e.target===trigger||menu.contains(e.target))return;
+   dismiss();
+   if(e.target===canvas)e.stopPropagation();
+ },true);
+ document.addEventListener('focusin',e=>{if(trigger&&e.target!==trigger)dismiss()});
+ window.addEventListener('resize',dismiss);
+ window.addEventListener('blur',dismiss);
+ for(const d of document.querySelectorAll('dialog')){
+   d.addEventListener('close',dismiss);
+   d.addEventListener('scroll',dismiss);
+ }
+}
+
+function change(state){
+ mode=state; document.body.className=state;redraw();
+ if(!state){
+   spin=0;aimLat=21;aimLon=lon;
+   $('time').value=15.5;select('cloud',0);update();
+ }
+}
+function choose(x,y,label,key=''){
+ const previous=sceneKeys[selected('scenes')]||$('hour').value==='Original';
+ select('scenes',sceneKeys.indexOf(key));
+ if(key||previous){
+     $('time').value=key==='rain'?15.5:key==='west'?10.25:key?16.75:15.5;
+     select('cloud',0);update();
+     if(key)$('hour').value='Original';
+ }
+ spin=0;aimLon=x;aimLat=y;
+ $('name').textContent=label||place(x,y);
+ $('coords').textContent=Math.abs(y).toFixed(2)+'° '+(y>=0?'N':'S')+'   ·   '+Math.abs(x).toFixed(2)+'° '+(x>=0?'E':'W');
+ document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(presets[i][0]===label)));
+ change('active');
+}
+function update(){
+ light=+$('time').value;clouds=[.56,0,.38,.76,.86][selected('cloud')];
+ $('hour').value=String(Math.floor(light)).padStart(2,'0')+':'+String((light%1)*60).padStart(2,'0');
+ for(const e of document.querySelectorAll('input[type=range]'))e.style.setProperty('--fill',100*(e.value-e.min)/(e.max-e.min)+'%');
+ redraw();
+}
+const preferences=['size','lens','depth','fps'];
+const action=k=>document.querySelector('[data-action="'+k+'"]');
+function send(action,options={}){
+ window.webkit.messageHandlers.launch.postMessage(JSON.stringify({action,...options}));
+}
+for(const button of document.querySelectorAll('[data-action]'))button.onclick=()=>send(button.dataset.action);
+function start(plane){
+ send('start',{point:[aimLat,aimLon],scene:sceneKeys[selected('scenes')],plane,auto:$('auto').checked,hud:$('hud').checked,
+      display:preferences.map(selected),weather:selected('cloud'),time:$('hour').value});
+}
+function loading(data){
+ const active=data.step!=null;
+ const dialog=$('session');
+ if(active!==dialog.classList.contains('loading')){
+   dialog.classList.toggle('loading',active);
+   document.body.classList.toggle('launching',active);
+   // WebKitGTK may present the preceding globe texture on the layout switch.
+   redraw();
+   requestAnimationFrame(redraw);
+ }
+ if(!active)return;
+ const {step,total}=data;
+ const part=step/(total+1); // The final milestone is presentation.
+ $('orbit').setAttribute('aria-valuemax',total+1);
+ $('orbit').setAttribute('aria-valuenow',step);
+ $('orbit').setAttribute('aria-valuetext',data.status);
+ $('step').textContent=String(step).padStart(2,'0')+' / '+(total+1);
+ $('distance').style.strokeDashoffset=(1-part)*928.52;
+ $('beacon').style.transform='rotate('+(-140+280*part)+'deg)';
+}
+let arrival;
+function notify(data){
+ if(data.display)preferences.forEach((k,i)=>select(k,data.display[i]));
+ if('maximized' in data)document.documentElement.classList.toggle('maximized',data.maximized);
+ if(data.status){
+   clearTimeout(arrival);
+   const dialog=$('session');
+   if(data.live&&dialog.classList.contains('loading')&&!reduced&&!data.recording){
+     // Finish the orbit without holding up the player or its controls.
+     loading({step:data.total+1,total:data.total,status:data.status});
+     $('status').textContent=data.status;
+     $('stop').textContent=data.stop;
+     arrival=setTimeout(()=>{loading({});notify(data)},520);
+     return;
+   }
+   loading(data);
+   $('session').classList.toggle('running',!!data.live);
+   $('session').classList.toggle('recording',!!data.recording);
+   $('destination').textContent=$('name').textContent;
+   $('status').textContent=data.status;
+   $('note').textContent=data.note||'';
+   $('live').hidden=!data.live;
+   action('record').hidden=!data.live||!data.canRecord;
+   action('record').textContent=data.recording?'Stop clip':'Record';
+   $('stop').textContent=data.stop||'Back';
+   $('stop').disabled=data.stop==='Stopping';
+   $('stop').dataset.running=data.stop||'';
+   $('stop').onclick=()=>data.stop?send('stop'):$('session').close();
+   if(!$('session').open){
+     dismiss();
+     $('session').append(document.querySelector('header'));
+     $('session').showModal();
+     $('session').focus({preventScroll:true});
+   }
+ }
+ if(data.view){
+   action('view').textContent=data.view==='walk'?'Camera':'Walk';
+   action('plane').textContent=data.view==='plane'?'Hover':'Fly plane';
+   action('creative').textContent=data.view==='creative'?'Gravity':'Creative';
+   action('hud').textContent=data.hud?'Hide HUD':'Show HUD';
+ }
+ if(data.weather!==undefined)select('weather',data.weather);
+ if(data.elapsed!==undefined)$('elapsed').textContent=data.elapsed;
+}
+function controls(){
+ document.querySelectorAll('aside').forEach(el=>el.onpointermove=e=>el.style.setProperty('--x',100*(e.clientX-el.getBoundingClientRect().left)/el.offsetWidth+'%'));
+ document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{const [n,x,y]=presets[i];choose(x,y,n)});
+ $('time').oninput=update;
+ $('cloud').onchange=()=>{
+   const hour=$('hour').value;update();$('hour').value=hour;
+ };
+ document.querySelector('#left .close').onclick=()=>change('');
+ $('back').onclick=()=>change('');
+ $('approach').onclick=()=>{change('near');canvas.focus()};
+ $('scenes').onchange=e=>{
+   const k=sceneKeys[selected('scenes')];
+   if(!k){choose(lon,lat);return}
+   const west=k==='west';
+   choose(west?-111.7825:['contact','rain'].includes(k)?-111.842:-111.84182,
+          west?40.696:40.676,e.target.textContent,k);
+ };
+ // A modal makes the rest of the page inert, including the window buttons.
+ const chromeBar=document.querySelector('header');
+ for(const d of document.querySelectorAll('dialog')){
+   d.addEventListener('close',()=>document.body.append(chromeBar));
+ }
+ $('options').onclick=()=>{
+   $('settings').append(chromeBar);
+   $('settings').showModal();
+ };
+ $('done').onclick=()=>$('settings').close();
+ $('go').onclick=()=>start(false);
+ $('fly').onclick=()=>start(true);
+ $('moment').onchange=()=>{send('time '+(selected('moment')-1));select('moment',0)};
+ $('weather').onchange=()=>send('weather '+selected('weather'));
+ $('session').onclose=()=>{
+   clearTimeout(arrival);
+   loading({});
+ };
+ $('session').oncancel=e=>{if($('stop').dataset.running)e.preventDefault()};
+ $('settings').onclick=e=>{
+   if(e.target!==$('settings'))return;
+   const r=e.target.getBoundingClientRect();
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();
+ };
+ canvas.onpointerdown=e=>{
+   if(manual||e.button!==0)return;
+   const {clientX:x,clientY:y}=e;
+   manual={x,y,id:e.pointerId,start:hit(x,y),lon,lat,moved:false};
+   canvas.setPointerCapture(e.pointerId);spin=0;
+ };
+ canvas.onpointermove=e=>{
+   const x=e.clientX,y=e.clientY;
+   if(!manual){canvas.style.cursor=Math.hypot(x-cx,y-cy)<=radius?'grab':'default';return}
+   if(e.pointerId!==manual.id||!manual.start)return;
+   const dx=x-manual.x,dy=y-manual.y;
+   if(!manual.moved&&Math.hypot(dx,dy)<5)return;
+   manual.moved=true;canvas.style.cursor='grabbing';
+   lon=aimLon=wrap(manual.lon-dx*62/radius);
+   lat=aimLat=clamp(manual.lat+dy*62/radius,-89.9,89.9);
+   redraw();
+ };
+ canvas.onpointerup=e=>{
+   if(!manual||e.pointerId!==manual.id)return;
+   const m=manual;manual=null;canvas.style.cursor='grab';
+   if(m.moved){if(mode==='active')choose(lon,lat);else spin=-4;return}
+   if(!m.start){change('');return}
+   choose(...m.start);
+ };
+ canvas.onlostpointercapture=()=>{manual=null;redraw()};
+ window.addEventListener('keydown',e=>{
+   if(document.querySelector('dialog[open]'))return;
+   if(e.key==='Escape'){change('');canvas.focus();return}
+   if(e.target.closest('button,input'))return;
+   if(e.key==='Enter'||e.key===' '){e.preventDefault();if(mode==='active')$('go').click();else choose(lon,lat)}
+   const k=e.key;
+   if(k.startsWith('Arrow')){
+     e.preventDefault();aimLon=wrap(aimLon+({ArrowRight:8,ArrowLeft:-8}[k]||0));
+     aimLat=clamp(aimLat+({ArrowUp:8,ArrowDown:-8}[k]||0),-89,89);
+     if(mode)choose(aimLon,aimLat);else spin=-3;
+     redraw();
+   }
+ });
+ update();
+}
+setupMenus();
+async function main(){
+ if(!gl)throw Error('Earth needs WebGL 2. Enable graphics acceleration and reopen the launcher.');
+ const program=gl.createProgram();
+ for(const [type,src] of [[gl.VERTEX_SHADER,'#version 300 es\nvoid main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);}'],[gl.FRAGMENT_SHADER,shader]]){
+   const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+   gl.attachShader(program,s)
+ }
+ gl.linkProgram(program);gl.useProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+ const loc=k=>gl.getUniformLocation(program,k);
+ await Promise.all(['@may@','@clouds@'].map(async (jpg,i)=>{
+   const im=new Image();im.src=jpg;await im.decode();
+   gl.activeTexture(gl.TEXTURE0+i);
+   const t=gl.TEXTURE_2D;gl.bindTexture(t,gl.createTexture());
+   gl.texImage2D(t,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,im);
+   gl.texParameteri(t,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+   gl.generateMipmap(t);
+   gl.uniform1i(loc(i?'sky':'ground'),i)
+ }));
+ gl.uniform1i(loc('icon'),icon?1:0);
+ const u=Object.fromEntries(['radius','center','angles','hour','wind','cover'].map(k=>[k,loc(k)]));
+ let scheduled=false;
+ redraw=()=>{
+   if(!scheduled&&!icon){
+     scheduled=true;
+     requestAnimationFrame(draw);
+   }
+ };
+ function draw(now){
+   scheduled=false;
+   const dt=Math.min(.09,(now-last)/1000);last=now;
+   const w=innerWidth,h=innerHeight,small=w<=850&&h>=w;
+   const ratio=Math.min(devicePixelRatio,2,2160/Math.max(w,h));
+   const W=Math.round(w*ratio),H=Math.round(h*ratio);
+   if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;gl.viewport(0,0,W,H)}
+   const target=mode==='near'?4.15:mode==='active'?(small?1.09:1.57):1;
+   const spinning=!mode&&!manual&&!reduced&&!icon;
+   if(spinning){
+     spin=Math.min(1,spin+dt);
+     aimLon=wrap(aimLon+dt*2.35*Math.max(0,spin));
+   }
+   const speed=reduced?1:1-Math.exp(-dt*4.9);
+   if(!manual){
+     lon=wrap(lon+wrap(aimLon-lon)*speed);lat+=(aimLat-lat)*speed;
+   }
+   zoom+=(target-zoom)*(reduced?1:1-Math.exp(-dt*3.35));
+   cx=w/2;cy=h/2;radius=Math.min(h*.337,w*.375)*zoom;
+   if(small&&mode==='active')radius=Math.min(radius,Math.max(90,(h-420)/2));
+   const starting=$('session').classList.contains('loading');
+   if(starting){
+     lon=aimLon;lat=aimLat;zoom=target;
+     radius=Math.min(h*.58,w*.78)*.414;
+     cy=h*.36;
+   }
+   if(icon){radius=Math.min(w,h)*.482;light=13.25;clouds=.28}
+   if(!reduced&&!icon)clock=(clock+dt*.00013)%1;
+   const y=starting?H-cy*ratio:H/2;
+   gl.uniform2f(u.center,W/2,y);gl.uniform1f(u.radius,radius*ratio);
+   gl.uniform2f(u.angles,lon*rad,lat*rad);gl.uniform1f(u.hour,light);
+   gl.uniform1f(u.cover,clouds);gl.uniform1f(u.wind,clock);
+   // The shader returns black beyond the atmosphere. Skip those fragments.
+   const r=Math.ceil(radius*ratio*1.09)+1;
+   if(r<W/2||r<Math.max(y,H-y)){
+     gl.clear(gl.COLOR_BUFFER_BIT);
+     gl.enable(gl.SCISSOR_TEST);
+     gl.scissor(Math.floor(W/2)-r,Math.floor(y)-r,2*r,2*r);
+   }
+   gl.drawArrays(gl.TRIANGLES,0,3);
+   gl.disable(gl.SCISSOR_TEST);
+   if(!canvas.dataset.ready)canvas.dataset.ready='true';
+   const moving=Math.abs(wrap(aimLon-lon))+Math.abs(aimLat-lat)>.0001||Math.abs(zoom-target)>.00001;
+   if(spinning||(!manual&&moving))redraw();
+ }
+ window.addEventListener('resize',redraw);
+ controls();
+ if(icon)draw(performance.now());
+}
+main().catch(e=>{$('failure').textContent=e.message;console.error(e)});
+</script>
+</html>

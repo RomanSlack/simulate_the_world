@@ -89,6 +89,8 @@ pub const RHO_ICE: f64 = 917.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct CloudParams {
     pub version: u32,
+    /// Fraction of the imposed cloud deck retained during an event.
+    pub deck_fraction: f32,
     /// Snapshot id, e.g. "era5-2012-06-25T18".
     pub snapshot: String,
     /// Liquid droplet effective radius, land and ocean (Han, Rossow and Lacis 1994).
@@ -114,7 +116,8 @@ pub struct CloudParams {
 impl Default for CloudParams {
     fn default() -> Self {
         CloudParams {
-            version: 2, // clouds-0012: cumulus shape and high-layer sheets at fine footprints
+            deck_fraction: 1.,
+            version: 6, // Area-normalized ice sheets with shear-aligned streaks.
             snapshot: String::new(),
             r_eff_liquid_um: [8.5, 11.8],
             r_eff_ice_um: 30.0,
@@ -159,7 +162,7 @@ pub fn cumulus_weight(l: usize, cover: f64, land: f64) -> f64 {
 /// Cumulus extinction at height `hz` above the layer base, for a column with coverage excess
 /// `e` and billow displacement `billow_m`, layer thickness `thick`, footprint `fp`, droplet
 /// radius `r_liq` (m). Distance from the edge s = e / CU_GRAD + billows (weaker near the base,
-/// so bases stay flat); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
+/// limiting lateral flare); inside where base(s) < hz < top(s); soft edge over max(25 m, 1.5 fp).
 pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick: f64, fp: f64, r_liq: f64) -> f64 {
     // Inward billow pushes reach at most half the coverage depth plus 60 m (clouds-0012): the
     // ridged octaves can sum to -1 to -2 km where several troughs coincide, which bored
@@ -179,34 +182,33 @@ pub fn cumulus_sigma(e: f64, billow_m: f64, billow_coarse_m: f64, hz: f64, thick
     // spiky islands beside the big clouds (gallery 1194).
     let bv = if bv > 0.0 { bv * smoothstep(0.0, CU_TOP_LIFT_IN_M, s0) } else { bv };
     let top = (top0 + CU_TOP_BILLOW * wv * bv.max(-0.4 * top0)).min(thick);
-    // Lumpy base: 6% of the outward billow push (up to about 40 m), flat on average.
-    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 0.06 * billow_m.max(0.0);
+    // As in clouds_common.slang, only lift inside the weather layer.
+    let lift = smoothstep(-510.0, 650.0, -billow_coarse_m - 2.6 * (billow_m - billow_coarse_m));
+    let base = 0.5 * (CU_BASE_ROUND_M - s).max(0.0) + 460.0_f64.min(0.42 * top0) * lift;
     let m = (top - hz).min(hz - base);
     let edge = smoothstep(0.0, (1.5 * fp).max(8.0), m);
     if edge <= 0.0 {
         return 0.0;
     }
     let sig1 = 1.5 * CU_LWC1_KG_M3 / (RHO_WATER * r_liq);
-    sig1 * (hz.max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
+    sig1 * ((hz - base).max(20.0) / 1000.0).powf(2.0 / 3.0) * edge
 }
 
-/// Nominal geometric thickness of a high-layer sheet (m), over which its column optical depth
-/// is spread (clouds-0012).
+/// Nominal thickness (m) of the ice sheet at the margin.
 pub const SHEET_T_M: f64 = 500.0;
 
-/// High (ice) layer extinction at fine footprints (clouds-0012): a lens-shaped sheet around
-/// zc = z0 + half of min(thickness, 2 km), half thickness min(that half, s / 4), so a cloud
-/// 1 km inside its edge is 500 m thick. Replaces the 2D extrusion through the whole layer,
-/// which drew 8 to 20 km tall pillars where ERA5's high layer is thick.
-pub fn sheet_sigma(e: f64, billow_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
-    let s = e / CU_GRAD + 0.5 * billow_m;
-    if s <= 0.0 {
+/// A tapered ice lens inside the lowest 2 km of the high layer. Both
+/// smooth ramps together remove one ramp width from the path integral.
+pub fn sheet_sigma(e: f64, lift_m: f64, h: f64, z0: f64, z1: f64, fp: f64, tau: f64) -> f64 {
+    let hh = 0.5 * (z1 - z0).min(2000.0);
+    if hh <= 0.0 {
         return 0.0;
     }
-    let hh = 0.5 * (z1 - z0).min(2000.0);
-    let half = hh.min(0.25 * s);
-    let m = half - (h - (z0 + hh)).abs();
-    tau / SHEET_T_M * smoothstep(0.0, (1.5 * fp).max(100.0), m)
+    let half = (0.84 * hh).min(0.5 * SHEET_T_M + 0.56 * hh * smoothstep(0.0, 0.8, e));
+    let center = z0 + hh + lift_m.clamp(half - hh, hh - half);
+    let ramp = (1.5 * fp).max(100.0).min(half);
+    let mask = smoothstep(-0.05, 0.05, e);
+    tau * mask * smoothstep(0.0, ramp, half - (h - center).abs()) / (2.0 * half - ramp)
 }
 
 /// Layer optical depth of a fully cloudy column.
@@ -250,6 +252,44 @@ pub fn cloud_density(
     density_at(pos, lat, lon, h, &col, dt_s, footprint_m, p, noise)
 }
 
+// Match cl_deck_shear. The low and middle samples describe wind at
+// layer centres. Limit the inferred difference for overlapping layers.
+fn deck_shear(col: &CloudColumn, l: usize, e: DVec3, n: DVec3) -> DVec3 {
+    let [low, mid, _] = &col.layers;
+    let dz = 0.5 * ((mid.base_m - low.base_m) + (mid.top_m - low.top_m));
+    if low.top_m <= low.base_m || mid.top_m <= mid.base_m || dz <= 0.0 {
+        return DVec3::ZERO;
+    }
+    let c = &col.layers[l];
+    let dv = e * (mid.wind_u - low.wind_u) + n * (mid.wind_v - low.wind_v);
+    dv * ((c.top_m - c.base_m) / dz.max(1.0)).min(1.0)
+}
+
+/// Leading edge of the Wasatch rain override at the observer (ADR 0077).
+/// Matches cl_front for layer zero at full detail, before shaft extinction.
+pub fn front_rain_edge(pos: DVec3, col: &CloudColumn, elapsed: f64, noise: &CloudNoise) -> f32 {
+    use crate::snapshot::{EAST_FRONT_LAT, EAST_FRONT_LON};
+    let (lat, lon, h) = WGS84.ecef_to_geodetic(pos);
+    let (e, n) = east_north(lat, lon);
+    let (lat0, lon0) = (EAST_FRONT_LAT.to_radians(), f64::from(EAST_FRONT_LON).to_radians());
+    let (east, north) = east_north(lat0, lon0);
+    let origin = WGS84.geodetic_to_ecef(lat0, lon0, 0.);
+    let along = (pos - origin).dot(north).abs();
+    let flank = smoothstep(10000., 36000., along);
+    let [low, shelf, _] = &col.layers;
+    if low.top_m <= low.base_m || shelf.water_path_g_m2 <= 0. { return 0.; }
+    let drift = (e * shelf.wind_u + n * shelf.wind_v) * elapsed;
+    let sample = |ch, metres: f64| noise.sample(ch, ((pos - drift) / (16. * metres)).to_array());
+    let mut center = pos.dot(east) + 13. * elapsed;
+    center += (26000. + 12000. * flank) * sample(0, 56000.) * smoothstep(0., 54000., along);
+    center += 14000. * sample(1, 26000.) * flank;
+    let drop = (low.top_m - h).max(0.);
+    let fall = (drop / (low.top_m - low.base_m)).min(1.);
+    let air = pos.normalize() * R_COV - drift + deck_shear(col, 1, e, n) * (0.5 * drop / 5.8 * fall);
+    let fold: f64 = noise.cover[0][..2].iter().map(|o| o.amp * noise.sample(o.channel, o.apply(air.to_array()))).sum();
+    smoothstep(-1800., 1600., center + (3700. + 3100. * flank) * fold) as f32
+}
+
 /// Density given the geodetic position and column (shared by `cloud_density` and callers that
 /// evaluate many heights of one column).
 #[allow(clippy::too_many_arguments)]
@@ -286,26 +326,68 @@ pub fn density_at(
         }
         let d = (e * c.wind_u + n * c.wind_v) * dt_s;
         let x_cov = dir * R_COV - d;
-        let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine };
-        let mut strat = 0.0;
-        if wcu < 1.0 {
-            let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
-            let cov = noise.coverage(l, x_cov.to_array(), c.cover_lod0 * prof, c.cover * prof, c.noise_offset, footprint_m);
-            if cov > 0.0 {
-                strat = sigma_l * cov * noise.erosion(l, (pos - d).to_array(), footprint_m);
+        let mixed = if l < 2 && p.fine_shapes { smoothstep(0.08, 0.32, c.ice_fraction) } else { 0.0 };
+        let cold = mixed * crate::noise::octave_weight(500.0, footprint_m);
+        let wcu = if l == 2 { w_fine } else { cumulus_weight(l, c.cover, col.land) * w_fine * (1.0 - mixed) };
+        let mut bend = 0.0;
+        let shift = if l == 2 && p.fine_shapes && footprint_m < 4000.0 {
+            let lower = &col.layers[1];
+            let shear = e * (c.wind_u - lower.wind_u) + n * (c.wind_v - lower.wind_v);
+            let span = (c.top_m - c.base_m).min(2000.0);
+            let z = ((h - c.base_m) / span).clamp(0.0, 1.0) - 0.5;
+            let travel = shear * (3000.0 * z);
+            let drift = travel / (1.0 + 24.0 * z * z + travel.length_squared() / (3800.0 * 3800.0)).sqrt();
+            if wcu > 0.0 {
+                let oct = noise.billow_octave(l, 0);
+                bend = noise.sample(oct.channel, oct.apply((pos - d).to_array()));
+                drift + 0.32 * wcu * bend * dir.cross(drift)
+            } else {
+                drift
             }
+        } else {
+            DVec3::ZERO
+        };
+        let mut strat = 0.0;
+        let sigma_l = tau / ((c.top_m - c.base_m) * PROFILE_INTEGRAL);
+        if wcu < 1.0 && cold < 1.0 {
+            let cov = noise.coverage(l, (x_cov - shift).to_array(), c.cover_lod0 * prof, c.cover * prof, c.noise_offset, footprint_m);
+            if cov > 0.0 {
+                strat = sigma_l * cov * noise.erosion(l, (pos - d - shift).to_array(), footprint_m);
+            }
+        }
+        if cold > 0.0 {
+            let shear = deck_shear(col, l, e, n);
+            let adv = d + shear * if l == 0 { 0.0 } else { 90.0 * (hn - 0.5) };
+            let slip = shear * (0.25 * dt_s);
+            let ex = noise.coverage_excess(l, (dir * R_COV - adv).to_array(), c.cover, c.noise_offset);
+            let b = noise.erosion(l, (pos - adv + slip).to_array(), footprint_m) - 1.0;
+            let mask = smoothstep(-0.12, 0.12, ex + 0.6 * b);
+            let (billow, coarse) = noise.billow_split(l, (pos - adv - slip).to_array(), footprint_m);
+            let relief = (coarse + 0.55 * (billow - coarse)) / (c.top_m - c.base_m).max(1200.);
+            let depth = smoothstep(0.08, 1.18, ex);
+            let cap = (0.49 + 0.38 * depth + (0.64 + 0.79 * depth) * relief).clamp(0.38, 1.);
+            // Keep both ramps inside the cap. Each removes half its width from the integral.
+            let base = (0.16 * (1. - depth) - 0.55 * relief - 0.20 * b).clamp(0., (cap - 0.235).min(0.22));
+            let rim = smoothstep(base, base + 0.15, hn) * (1. - smoothstep(cap - 0.085, cap, hn));
+            let gain = PROFILE_INTEGRAL / (cap - base - 0.1175);
+            strat += cold * (sigma_l * mask * rim * gain * (1.0 + 2.0 * b).max(0.05) - strat);
         }
         let mut cu = 0.0;
         if wcu > 0.0 {
-            let ex = noise.coverage_excess(l, x_cov.to_array(), c.cover, c.noise_offset);
-            // Below the largest billow push (652 m = 0.222 in e; clouds_common.slang).
-            if ex > -0.25 {
-                let (b, bc) = noise.billow_split(l, (pos - d).to_array(), footprint_m);
-                cu = if l == 2 {
-                    sheet_sigma(ex, b, h, c.base_m, c.top_m, footprint_m, tau)
-                } else {
-                    cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq)
-                };
+            let ex = noise.coverage_excess(l, (x_cov - shift).to_array(), c.cover, c.noise_offset);
+            if l == 2 {
+                cu = sheet_sigma(ex, 400.0 * bend, h, c.base_m, c.top_m, footprint_m, tau);
+                if cu > 0.0 {
+                    // Shear advects successive heights across a common pattern.
+                    let center = c.base_m + 0.5 * (c.top_m - c.base_m).min(2000.0);
+                    let air = pos - d - shift - dir * (h - center);
+                    let streak = noise.erosion(l, air.to_array(), footprint_m) - 1.0;
+                    cu *= (1.0 + 5.0 * streak).clamp(0.03, 1.97);
+                }
+            } else if ex > -0.25 {
+                // Below the largest billow push (652 m = 0.222 in e).
+                let (b, bc) = noise.billow_split(l, (pos - d - shift).to_array(), footprint_m);
+                cu = cumulus_sigma(ex, b, bc, h - c.base_m, c.top_m - c.base_m, footprint_m, r_liq);
             }
         }
         let v_s = strat * (1.0 - wcu);
@@ -343,4 +425,19 @@ pub fn column_cover(
         c.noise_offset,
         footprint_m,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cumulus_sigma;
+
+    #[test]
+    fn valleys_between_billow_lobes_lift_the_cloud_base() {
+        let sigma = |billow, height| cumulus_sigma(0.55, billow, billow, height, 2000.0, 2.0, 1e-5);
+        assert_eq!(sigma(350.0, -1.0), 0.0);
+        assert!(sigma(350.0, 70.0) > 0.0);
+        assert_eq!(sigma(-350.0, 70.0), 0.0);
+        assert!(sigma(-350.0, 440.0) > 0.0);
+        assert_eq!(sigma(350.0, 2001.0), 0.0);
+    }
 }

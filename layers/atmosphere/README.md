@@ -229,3 +229,29 @@ Realism (from M3): `sky.patch_kid_far` on photo-matched views (research 04 secti
   - Pixel height is taken relative to the camera's. The atmosphere's sphere uses the nadir's Gaussian radius, which is kilometres off the ellipsoid at 40 N. The first, absolute version put every pixel below ground, so nothing changed.
   - F3: lit summit pixels r x1.20, g x1.16, b x1.01. Owner view 0 pixels over 4 DN; snow alpenglow 0.8%; vv014 3.4%; orbit_shots_check 6/6.
   - The generalisation to the stand, grass and trees, and the per-pixel sunset, are ADR 0040 (Proposed).
+
+### 2026-12-12, atmosphere-0019, accelerated sunlight
+
+The Olympus dawn replay repeatedly integrated the 2,000-sample Mie forward fraction twice per receiver. Reuse one atmospheric model across all 16 receivers. The 4,000-interval path integration and spectral weighting are unchanged. All 80 receiver samples at five solar elevations matched independent calls exactly. On the same 5,801-frame descent at 1080p, L40S p99 frame time moved from 12.902 to 10.392 ms, GPU 9.761 to 9.693 ms. Busy median clocks were 93.5% and 92.9% of maximum, so these runs are diagnostic.
+
+### 2026-12-12, celestial-0011, projected key occultation
+
+The direct aerosol peak persisted over rock with observer scatter disabled.
+Trial 06 estimates column shadow in reversed depth. In the 27 by 27
+patch at x523 y472 the 8-bit gray mean fell from 78.1 to 32.7. Screen
+edges and very close foreground branches need moving checks. See ADR 0048.
+
+### 2026-12-13 | Solar twilight alongside the Moon (ADR 0064 proposed)
+
+SkyFrameInput.twilight carries a second direction and spectral irradiance.
+The first two array layers hold the direct source's sky as before.
+The other two hold residual twilight in its own azimuth basis. Read
+them only when twilightLight.w is enabled. Integrate both into SH9
+and the aerial volume. The extra two RGBA16F layers at 192 by 108
+cost 331,776 bytes. The application keeps one direct shadow source,
+selects the Moon below minus six degrees of solar elevation if above
+the horizon, and fades secondary sunlight from minus 12 to minus 15.
+This treatment is for ground views below 80 km. Orbit needs a separate
+test for the terminator. The twilight sweep in sky-07 kept the late
+terrain visible. Mean final ground code value rose from 0.43 to 28.02
+with both the observer timing and lighting changes.

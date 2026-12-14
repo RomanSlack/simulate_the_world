@@ -1,0 +1,11 @@
+format = "stw.path/1"
+name = "Wasatch upslope"
+planet = "wgs84"
+description = "Watch the west face of Olympus from the Salt Lake Valley."
+[[segment]]
+kind = "fly"
+name = "Moisture pulse"
+key = [
+  { t = 0.0, position = [40.652,-111.898,2280.0], heading_deg = 100.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 35.0 },
+  { t = 20.0, position = [40.652,-111.898,2280.0], heading_deg = 100.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 35.0 },
+]

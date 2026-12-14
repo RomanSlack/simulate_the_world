@@ -51,6 +51,14 @@ struct SnowFrame
     float4 wind;            // xy: storm drift wind 1, downwind (east, north); z: its share; w: wind 2's share
     float4 wind2;           // xy: storm drift wind 2, downwind (east, north); z, w: drift fade distances (m)
     float4 drift;           // drift map: x cells per side, y cell (m), z number of grid offsets
+    float4 domain; // unit storm centre and inverse chord radius
+    float4 shaded; // depth (m), liquid saturation, age (days), recent drainage
+    float4 sunny;
+    float4 plants; // canopy fraction, loading east/north wind m/s, thaw
+    float4 bed[2];
+    float4 weather;
+    float4 trackCount;
+    float4 steps[64];
 };
 
 [[vk::binding(0, 0)]] ConstantBuffer<SnowFrame> F;
@@ -68,18 +76,20 @@ struct SnowFrame
 
 [[vk::binding(8, 0)]] [[vk::image_format("rgba16f")]] WTexture2D<float4> drift_out; // r: height (rgba16f: filterable, write-only storage is core)
 [[vk::binding(9, 0)]] Texture2D<float4> drift_map;         // snow surface height (m) over the drift grid
+[[vk::binding(11, 0)]] Texture2D<float4> terrain_normal;
 [[vk::binding(10, 0)]] StructuredBuffer<int2> drift_offs;  // emergent cells that can reach a point (src/pass.rs drift_offsets)
 
 // Snow surface height (m) at anchor-local x from the emergent tufts that can reach it: per
 // tuft a mound round its base and, per storm wind, a tail downwind that rises to its peak at a
 // third of its length and tapers (the fence-drift profile shape), widening downwind. Summed
 // (drifts merge) and soft-capped.
-float drift_height(float2 x)
+float3 drift_profile(float2 x)
 {
     float cell = F.egrid.y;
     float N = F.egrid.z;
     int2 c0 = int2(floor(x / cell + 0.5 * N));
     float sum = 0.0;
+    float2 cover = 0.0;
     uint n = uint(F.drift.z);
     for (uint i = 0u; i < n; i++)
     {
@@ -94,7 +104,12 @@ float drift_height(float2 x)
                 float2 tc = (float2(c) + float2(float((key >> 8u) & 255u), float(key & 255u)) / 256.0 - 0.5 * N) * cell;
                 float2 d = x - tc;
                 float sm = 0.5 * rb + 0.05;
-                sum += F.e_basis_n.w * h_e * exp(-dot(d, d) / (2.0 * sm * sm));
+                float mound = exp(-dot(d, d) / (2.0 * sm * sm));
+                sum += F.e_basis_n.w * h_e * mound;
+                // Filter the narrower, porous tuft footprint onto the drift grid.
+                // Store obstruction and its height moment so sun direction stays live.
+                float density = mound * mound * h_e / (h_e + sm);
+                cover += density * float2(1.0, h_e);
                 float L = min(F.egrid.w * h_e, F.e_anchor.w);
                 for (uint m = 0u; m < 2u; m++)
                 {
@@ -111,7 +126,7 @@ float drift_height(float2 x)
             }
         }
     }
-    return 0.3 * (1.0 - exp(-sum / 0.3));
+    return float3(0.3 * (1.0 - exp(-sum / 0.3)), cover);
 }
 
 // Bakes the drift height map once per grass anchor (src/pass.rs): DRIFT_N^2 cells of
@@ -124,8 +139,10 @@ void drift_bake_cs(uint3 id : SV_DispatchThreadID)
     if (any(id.xy >= uint2(dn, dn)))
         return;
     float2 x = (float2(id.xy) + 0.5 - 0.5 * float(dn)) * F.drift.y;
-    drift_out.Store(id.xy, float4(drift_height(x), 0.0, 0.0, 0.0));
+    drift_out.Store(id.xy, float4(drift_profile(x), 0.0));
 }
+
+#include "bed.slang"
 
 float3 rel_at(int2 px, uint2 size)
 {
@@ -176,6 +193,15 @@ void snow_main(uint3 id : SV_DispatchThreadID)
     float lon = atan2(a.y, a.x);
     float lat = atan2(a.z, (1.0 - E2) * length(a.xy));
     float3 up = float3(cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat));
+    // A depth step at a tile skirt can look like a cliff even on a
+    // meadow. Use the underlying slope for both exposure and shading.
+    if (dot(n, up) < 0.65)
+    {
+        float4 t = terrain_normal.Load(int3(px, 0));
+        float3 terrain = t.xyz * 2.0 - 1.0;
+        if (t.w > 0.5 && dot(terrain, up) > 0.85)
+            n = normalize(terrain);
+    }
     float latd = lat / RAD, lond = lon / RAD;
     float dist = length(p);
     float foot = max(dist * F.camera.w, 1e-3);
@@ -203,6 +229,53 @@ void snow_main(uint3 id : SV_DispatchThreadID)
         depth4 = r.z * r.z * wb; // B = sqrt(d / 4 m)
     }
 
+    float compression = 0.;
+    float accumulation = 0.;
+    float tread = 0.;
+    float loose = .5;
+    if (F.bed[0].w > 0. && dist < 6.)
+    {
+        float2 uv = float2(dot(F.bed[0],float4(p,1.)),dot(F.bed[1],float4(p,1.)));
+        float4 local = bed_map.SampleLevel(lin,uv,0.)*(1.-smoothstep(4.,6.,dist));
+        // Filter the measured bed slope independently of triangle size.
+        // Contact shadows and the silhouette still use displaced depth.
+        float2 du = float2(1./512.,0.);
+        float ge = bed_map.SampleLevel(lin,uv+du,0.).x-bed_map.SampleLevel(lin,uv-du,0.).x;
+        float gn = bed_map.SampleLevel(lin,uv+du.yx,0.).x-bed_map.SampleLevel(lin,uv-du.yx,0.).x;
+        float3 slope = 256.*(ge*F.bed[0].xyz+gn*F.bed[1].xyz);
+        float4 t = terrain_normal.Load(int3(px,0));
+        float3 base = t.xyz*2.-1.;
+        if (t.w > .5 && dot(base,up) > .75)
+            n = normalize(lerp(n,normalize(base-slope),1.-smoothstep(4.,6.,dist)));
+        loose = saturate(.5+local.z*19.+local.x*5.);
+        compression = local.y;
+        if (compression > .06)
+        {
+            uint slot = uint(bed_map.Load(int3(uv*512.,0)).w*.5);
+            if (slot > 0u)
+            {
+                float4 t = F.steps[slot-1u];
+                float2 d = (uv-float2(F.bed[0].w,F.bed[1].w))*12.8 - t.xy;
+                float2 toe = float2(cos(t.z),sin(t.z));
+                float2 side = float2(-toe.y,toe.x);
+                float x = dot(d,toe), y = dot(d,side);
+                // Interrupt the tread at the waist and at crumbled edges.
+                float heel = smoothstep(-.06,-.025,x);
+                float phi = 220.*(x+lerp(-.23,.36,heel)*abs(y));
+                float detail = smoothstep(.18,.75,compression)*(1.-smoothstep(.002,.008,max(length(dx),length(dy))/float(k)));
+                detail *= smoothstep(.004,.023,abs(x+.046))*(1.-smoothstep(.034,.054,abs(y)));
+                detail *= saturate(1.4-1.38*loose);
+                float2 dir = toe+lerp(-.23,.36,heel)*sign(y)*side;
+                float3 axis = 12.8*(dir.x*F.bed[0].xyz+dir.y*F.bed[1].xyz);
+                n = normalize(n+axis*(.19*sin(phi)*detail));
+                tread = detail*cos(phi);
+            }
+        }
+        accumulation = local.x;
+        depth4 = max(0.,depth4+.25*accumulation);
+    }
+    float originalLoad = saturate(1.0 - age / F.relief.w) * float(f_ground > 0.0);
+    float pockets = 0.0;
     // Planet-fixed lattice point of the pixel (2^-8 m units).
     float3 u = p * 256.0 + F.cam_frac.xyz;
     float3 ui = floor(u);
@@ -233,12 +306,39 @@ void snow_main(uint3 id : SV_DispatchThreadID)
                 os.s = F.oct[o].xyz;
                 os.off = F.off[o].xyz;
                 float4 g = gnoise3(lr, w, os);
-                grad += (F.relief.x * pow(lambda, F.relief.y) * m / lambda) * g.yzw;
+                if (lambda >= 0.5 && lambda <= 4.0) pockets += 0.48 * m * g.x;
+                // gnoise3 includes the reciprocal octave size. Its gradient
+                // is per lattice unit, and the lattice has 256 units per metre.
+                grad += (F.relief.x * pow(lambda, F.relief.y) * m * 256.0) * g.yzw;
             }
         }
         grad -= dot(grad, up) * up;
         n_snow = normalize(n - grad);
     }
+    float eventWet = 0.0;
+    float caught = 0.0;
+    if (F.domain.w > 0.0)
+    {
+        float extent = 1.0 - smoothstep(0.6, 1.0, length(up-F.domain.xyz)*F.domain.w);
+        float3 east = float3(-sin(lon),cos(lon),0.0);
+        float3 north = cross(up,east);
+        // Equator-facing ground receives more of the prescribed daily
+        // shortwave dose. No dependency on the current viewing direction.
+        float exposure = saturate(0.52 - sign(lat)*dot(n,north));
+        float4 pack = lerp(F.shaded,F.sunny,exposure);
+        // Ground facing downwind is sheltered. Reuse the filtered height field
+        // for local pockets, so cover edges stay attached during melt.
+        float lee = clamp(dot(n,east*F.plants.y+north*F.plants.z)*0.095,-0.38,0.38);
+        float h = pack.x * extent * clamp(1.0 + lee + pockets,0.25,1.75);
+        float share = 1.0 - exp(-h / 0.028);
+        eventWet = pack.y * share;
+        caught = F.plants.x * extent;
+        f_ground += (1.0 - f_ground) * share;
+        age = lerp(age,pack.z,share);
+        depth4 += h * 0.25;
+    }
+
+    float skyAccess = 1.0, sunAccess = 1.0;
     // Mounds and drift tails behind emergent grass tufts (ADR 0038 amendment 1): the baked
     // height map, central differences one cell apart, faded with distance like the drawn tufts.
     if (F.egrid.x > 0.5 && f_ground > 0.0)
@@ -255,7 +355,25 @@ void snow_main(uint3 id : SV_DispatchThreadID)
             float gn = (drift_map.SampleLevel(lin, uv + du.yx, 0.0).r - drift_map.SampleLevel(lin, uv - du.yx, 0.0).r) / (2.0 * dc);
             float3 g3 = (ge * F.e_basis_e.xyz + gn * F.e_basis_n.xyz) * fade;
             g3 -= dot(g3, up) * up;
-            n_snow = normalize(n_snow - g3);
+            n_snow = normalize(n_snow - g3*smoothstep(4.,6.,dist));
+            // Short contact shadow only. Longer shadows belong to lighting.
+            float contact = fade * (1.0 - smoothstep(10., 18., dist));
+            if (contact > 0.0)
+            {
+                float cover = drift_map.SampleLevel(lin, uv, 0.0).g;
+                skyAccess -= .32 * contact * saturate(cover);
+                float2 sun = float2(dot(F.sun.xyz,F.e_basis_e.xyz),dot(F.sun.xyz,F.e_basis_n.xyz));
+                float rise = max(0.,dot(F.sun.xyz,n));
+                float obstruction = 0.;
+                for (uint k = 0u; k < 4u; k++)
+                {
+                    float t = float(k) + .5;
+                    float2 tuft = drift_map.SampleLevel(lin, uv + sun * (t/dn), 0.0).gb;
+                    float height = tuft.y / max(tuft.x, .001);
+                    obstruction += tuft.x * saturate(1.0 - t * dc * rise / max(height, .001));
+                }
+                sunAccess = exp(-.55 * contact * obstruction);
+            }
         }
     }
 
@@ -315,11 +433,77 @@ void snow_main(uint3 id : SV_DispatchThreadID)
 
     float fa = age / (age + F.alb_fresh.w);
     float3 alb = lerp(F.alb_fresh.rgb, F.alb_aged.rgb, fa);
-    float3 L = F.sun_w.rgb * max(dot(n_snow, F.sun.xyz), 0.0) + F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
+    alb *= (1.+.075*tread) * (1. - compression*float3(.12,.09,.05));
+    alb *= 1.0 - eventWet * float3(.095,.078,.062);
+    // Packed grains below the drift band. Filter on the longer surface
+    // differential so a shallow view cannot resolve across a footprint.
+    float grain = 0.0;
+    float patch = 0.0;
+    if (s > 0.0 && F.cam_frac.w > 0.5 && F.relief.x > 0.0 && dist < 40.0)
+    {
+        float surface = max(dist * F.camera.w, max(length(dx), length(dy)) / float(k));
+        float3 slope = float3(0.0);
+        for (uint j = 0u; j < 3u; ++j)
+        {
+            uint w = j == 0u ? 4u : (j == 1u ? 2u : 1u);
+            float cell = exp2(float(w));
+            float keep = smoothstep(2.5, 5.0, cell / (256.0 * surface));
+            if (keep > 0.0)
+            {
+                OctaveSeed3 os;
+                os.s = F.oct[j].xyz;
+                os.off = F.off[j].xyz;
+                float4 g = gnoise3(lp, w, os);
+                float strength = keep * (1.0 - 0.55 * eventWet) * (.46+1.13*loose);
+                slope += g.yzw * (cell * strength * (.025 + .022 * float(j)));
+                grain += strength * g.x;
+                if (j == 0u) patch = g.x * keep;
+            }
+        }
+        // Quarter the lattice spacing for small clumps in a close view.
+        // Shift unsigned coordinates so the low bits wrap across faces
+        // without a floating point world-position conversion.
+        float fine = smoothstep(2.5, 5.0, (2.0 / 1024.0) / max(surface, 1e-5));
+        if (fine > 0.)
+        {
+            LatticePoint3 small;
+            small.p = asint((asuint(lp.p) << 2u) + uint3(floor(lp.sub * 4.)));
+            small.sub = frac(lp.sub * 4.);
+            OctaveSeed3 os;
+            os.s = F.oct[3].xyz;
+            os.off = F.off[3].xyz;
+            float4 g = gnoise3(small, 1u, os);
+            float strength = fine * (1. - eventWet) * (.72+.77*loose);
+            slope += g.yzw * (.25 * strength);
+            grain += 1.4 * strength * g.x;
+        }
+        n_snow = normalize(n_snow - slope + dot(slope,n_snow)*n_snow);
+    }
+    // A broad forward lobe at grazing incidence. Its azimuth term
+    // averages to zero over a ring of directions around the local normal.
+    float3 view = -p / max(dist, 1e-4);
+    float nlSun = saturate(dot(n_snow, F.sun.xyz));
+    float nv = saturate(dot(n_snow, view));
+    float az = nlSun * nv - dot(view, F.sun.xyz);
+    float spread = clamp(.42 + .22 * eventWet + .14 * patch, .28, .76);
+    float direct = nlSun * (1.0 + spread * az * (1.0 - nv) * (1.0 - nlSun));
+    float3 L = sunAccess * F.sun_w.rgb * direct + skyAccess * F.sky_w.rgb * (0.6 + 0.4 * dot(n_snow, up));
+    // Longer paths through compacted snow preferentially lose red light.
+    float pocket = saturate(-accumulation*21.+compression*.35);
+    L *= 1.-pocket*float3(.31,.19,.07);
+    float3 halfDir = normalize(view+F.sun.xyz);
+    float glint = pow(saturate(dot(halfDir,n_snow)),180.+200.*eventWet);
+    float sparkle = smoothstep(.45,1.05,grain) * (1.-compression);
+    L += F.sun_w.rgb*sunAccess*nlSun*glint*(.12+.55*eventWet+2.6*sparkle);
+    L *= lerp(float3(.90,.93,.98),float3(1.07,1.05,1.02),loose);
+    L *= 1.0 + .082 * clamp(grain, -1.5, 1.5);
     out_snow.Store(id.xy, float4(s * alb * L, s));
     // Interception: crowns hold new snow for about 2 days after a snowfall of at least 3 mm
     // SWE (the field's age resets there), unloading linearly (Hedstrom and Pomeroy 1998:
     // most intercepted snow unloads or sublimates within days). No temperature yet.
     float load = saturate(1.0 - age / F.relief.w);
-    out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, load * float(s_ground > 0.0)));
+    float canopy = load * float(s_ground > 0.0);
+    if (F.domain.w > 0.0)
+        canopy = caught + (1.0 - caught) * originalLoad;
+    out_ground.Store(id.xy, float4(s_ground, alb.g, depth4, canopy));
 }

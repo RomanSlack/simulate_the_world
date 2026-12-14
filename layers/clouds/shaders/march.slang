@@ -9,7 +9,7 @@
 //   * per in-cloud step: sun transmittance from cf.light.x exponentially spaced samples
 //     (2 beyond a 1 km footprint), Wrenninge octaves with the Jendersie and d'Eon
 //     HG + Draine phase (liquid) and HG (ice), sky and ground ambient; energy-conserving
-//     step integration (Hillaire 2016); early termination at T < 0.01.
+//     step integration (Hillaire 2016); terminate at T < 0.01 except near the solar disc.
 // Output radiance is multiplied by pre_exposure (atmo_frame.solar.w) and has no aerial
 // perspective yet (clouds.reconstruct applies it).
 // clouds-0010: density samples come from the baked clipmap (clipmap.slang) where a valid level
@@ -42,6 +42,7 @@ struct Seg
 // Lighting state reused for every sample of one column fetch.
 struct LightCol
 {
+    float forwardWeight;
     float3 sun_e;  // sun irradiance normal to the beam at the fetch point (W m^-2)
     float3 e_up;   // diffuse irradiance from above (sky)
     float3 e_dn;   // diffuse irradiance from below (ground bounce)
@@ -189,13 +190,15 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
 {
     LightCol lc;
     lc.sun_e = sun_radiance(p);
+    lc.forwardWeight = smoothstep(.82, .995, cos_s);
     float3 sun = atmo_frame.sun.xyz;
     float mu = dot(normalize(cl_pf3(0u) + p), sun);
     // Above about 10 km the camera's SH9 sky is not the sky over a distant cloud: a stand-in
     // proportional to the sun irradiance at the point, until clouds.sky provides it.
     float3 e_high = lc.sun_e * (0.1 * clamp(mu + 0.1, 0.0, 1.0)) * float3(0.8, 0.95, 1.25);
     lc.e_up = lerp(e_sky_cam, e_high, cf.light.z);
-    lc.e_dn = atmo_frame.albedo.rgb * lc.sun_e * max(mu, 0.0);
+    // The ground still returns diffuse sky under cloud and after sunset.
+    lc.e_dn = atmo_frame.albedo.rgb * (lc.sun_e * max(mu, 0.0) + lc.e_up);
     lc.mu0 = mu;
     float d_um = lerp(cf.drop.y, cf.drop.x, c.land);
     float g1 = cf.ms.z;
@@ -212,27 +215,70 @@ LightCol light_col(float3 p, CloudCol c, float cos_s, float3 e_sky_cam)
 // Lambertian face (x mu0 / pi), spread over the cloud's own view opacity so that a march through
 // the slab returns it. Coarse cloud samples are such slabs (independent columns): the octaves
 // keep only a few percent of this at backscatter (phase about 0.004 /sr at 150 deg for g 0.85).
+float slab_reflectance(float tc, float m, float e)
+{
+    return saturate((0.15 * tc + (0.6666667 - m) * (1.0 - e)) / (1.3333333 + 0.15 * tc));
+}
+
 float slab_source(float tc, float mu0, float face)
 {
     float m = max(mu0, 0.02);
     float e = exp(-tc / m);
-    float r = saturate((0.15 * tc + (0.6666667 - m) * (1.0 - e)) / (1.3333333 + 0.15 * tc));
+    float r = slab_reflectance(tc, m, e);
     float td = max(1.0 - r - e, 0.0);
     return lerp(td, r, face) * max(mu0, 0.0) / CL_PI / max(1.0 - exp(-tc), 0.1);
 }
 
-float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
+// The column water path describes a full cloud. A partially resolved
+// margin has less surrounding material to scatter light back. Approximate
+// its chord by the square root of its occupied area. Use in-cloud extinction
+// after the independent-column split so distant coverage is counted once.
+float local_slab_path(float tc, float sigma, float full, float face)
+{
+    if (cf.thick.x < 0.5 || full <= 0.0) return tc;
+    return tc * lerp(1.0, sqrt(saturate(sigma / full)), smoothstep(0.5, 0.8, face));
+}
+
+float3 cl_light(float3 p, CloudCol c, float h, float fp, float icef, float hn, float sig, LightCol lc, float tsc,
                 float slab_w, float slab_tc, float face)
 {
     float3 sun = atmo_frame.sun.xyz;
-    uint nl = fp < 1000.0 ? uint(cf.light.x) : min(uint(cf.light.x), 2u);
+    uint nl = uint(cf.light.x);
     float tau = 0.0;
     float dist = 0.0;
     float ds = max(30.0, fp);
-    for (uint k = 0u; k < nl; k++)
+    // Rain has no billows and the shortest horizontal mode is 1 km.
+    // Integrate the first 30 + 60 + 120 m as one midpoint tap only
+    // if the entire interval stays inside rain, clear of the source deck.
+    bool rain = c.front >= 1.0 && nl >= 3u && ds == 30.0 && h > c.L[0].z0 + 210.0
+             && h + 210.0 < min(c.L[0].z1, min(c.L[1].z0, c.L[2].z0));
+    // The projected ice erosion field has no bands shorter than 200 m.
+    // Reuse the local sample for the first short sunlight interval.
+    // Blend back to full quadrature before its midpoint leaves the core.
+    float ice = (h > c.L[1].z1 && h > c.L[2].z0 && nl > 0u && !rain)
+        ? 1.0 - smoothstep(30.0, 60.0, ds) : 0.0;
+    uint start = rain ? 2u : (ice >= 1.0 ? 1u : 0u);
+    if (rain) ds = 120.0;
+    else if (start == 1u)
     {
-        tau += sample_sigma_t(c, p + sun * (dist + 0.5 * ds), max(fp, cf.light2.x * ds)) * ds;
-        dist += ds;
+        tau = sig * ds;
+        dist = ds;
+        ds *= 2.0;
+    }
+    // Retain the two coarse sun taps. Fade each additional octave
+    // before its stride exceeds 4 km instead of switching all extra
+    // taps on together at a 1 km footprint.
+    for (uint k = start; k < nl && (k < 2u || ds < 4000.0); k++)
+    {
+        float span = rain && k == start ? 210.0 : ds;
+        float extinction = sample_sigma_t(c, p + sun * (dist + 0.5 * span), max(fp, cf.light2.x * ds));
+        // At a backlit boundary a long midpoint step can land completely
+        // outside the cloud. Include the illuminated skin at the origin.
+        if (k == 0u || (rain && k == start))
+            extinction = lerp(extinction, sig, lerp(.25 * lc.forwardWeight, 1.0, ice));
+        if (k >= 2u) extinction *= 1.0 - smoothstep(2000.0, 4000.0, ds);
+        tau += extinction * span;
+        dist += span;
         ds *= 2.0;
     }
     // clouds-0021: a coarse sample composited as its cloudy fraction p is lit through the cloud's
@@ -259,18 +305,60 @@ float3 cl_light(float3 p, CloudCol c, float fp, float icef, float hn, float sig,
     {
         float hgt = clamp(hn, 0.0, 1.0);
         float dprob = 0.05 + pow(saturate(sig / 0.08), lerp(0.5, 2.0, saturate((hgt - 0.3) / 0.55)));
+        // The upslope parcel model has much lower peak extinction than
+        // the adiabatic cumulus profile. Use the probability of scattering
+        // within a 120 m parcel instead of normalizing by that profile.
+        if (cl_pf(31u) != 0.0)
+            dprob = 1.0 - exp(-120.0 * sig);
+        // A thin mixed-phase surface scatters well below the liquid peak.
+        float parcel = (1.0 - exp(-210.0 * sig)) * smoothstep(0.12, 0.45, icef);
+        dprob = max(dprob, parcel * smoothstep(0.35, 0.7, hgt));
         float vprob = pow(lerp(cf.thick.z, 1.0, saturate((hgt - 0.07) / 0.07)), 0.8);
+        // The lower deck receives the projected solar flux. At grazing
+        // incidence the illuminated side of a tower still faces the sun.
+        float projected = lerp(saturate(lc.mu0), 1.0, smoothstep(.25, .8, hgt));
         ms = dot(wa * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau) * float3(1.0, 0.0, 0.0))
-           + 0.25 / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob;
+           + 0.25 * projected / (1.0 + cf.thick.w * tau) * min(dprob, 1.0) * vprob;
     }
     if (slab_w > 0.0)
     {
         // clouds-0021: coarse samples: single scattering plus the slab's multiple scattering.
+        // Resolve sunlit lobes and occluded folds only where the march
+        // samples individual clouds. Keep the column mean at orbital scale.
+        float resolved = smoothstep(0.5, 0.8, face) * (1.0 - smoothstep(64.0, 500.0, fp));
+        float escape = 1.0 / (1.0 + cf.thick.w * tau);
+        float diffuse = slab_source(slab_tc, lc.mu0, face);
+        diffuse = lerp(diffuse, min(0.25, diffuse * 1.22) * escape, resolved);
         float ms_slab = dot(float3(1.0, 0.0, 0.0) * lerp(lc.ph_liq, lc.ph_ice, icef), exp(-wb * tau))
-                      + slab_source(slab_tc, lc.mu0, face);
+                      + diffuse;
         ms = lerp(ms, ms_slab, slab_w);
     }
+    // A thin ice layer also returns diffuse light from the deck below.
+    // Its two-way transmission is (1-R)^2 in the single-return slab
+    // approximation. Remove the direct path the view march already carries.
+    if (face > 0.5 && lc.mu0 > 0.0 && c.L[1].tau > 0.0 &&
+        h >= c.L[1].z1 && h > c.L[2].z0 && h < c.L[2].z1)
+    {
+        ClLayer deck = c.L[1];
+        float cover = deck.cc;
+        if (c.front > 0.0)
+        {
+            float edge = cl_front(deck, deck, 1u, p, 0.5 * (deck.z0 + deck.z1), fp, cl_dcov(p));
+            cover *= lerp(1.0, edge, cl_front_share(c, deck, 1u));
+        }
+        float m = max(lc.mu0, 0.02);
+        float path = lerp(c.L[2].tau, slab_tc, slab_w);
+        float trans = 1.0 - slab_reflectance(path, m, exp(-path / m));
+        float direct = exp(-path);
+        float returned = saturate((trans * trans - direct) / max(1.0 - direct, 0.1));
+        float lower = slab_reflectance(deck.tau, m, exp(-deck.tau / m));
+        ms += smoothstep(0.5, 0.85, face) * cover * lower * returned * max(0.0, lc.mu0 / CL_PI - ms);
+    }
     float3 amb = lerp(lc.e_dn + 0.5 * lc.e_up, lc.e_up, clamp(hn, 0.0, 1.0)) / (4.0 * CL_PI);
+    // The directly exposed edge sees more of the sky hemisphere than
+    // the interior. Limit this correction to optically thin sun paths.
+    float escapeSky = exp(-tau) * (1. - saturate(hn));
+    amb += lc.e_up * (.5 * escapeSky / (4. * CL_PI));
     return lc.sun_e * ms + amb;
 }
 
@@ -321,6 +409,15 @@ float tmap(float x, float ta, float len, float k, float ek)
     return ta + len * (exp(k * x) - 1.0) / ek;
 }
 
+// One percent residual transmittance is enough to burn a bright hole
+// through an opaque deck when the background is the actual solar disc.
+// Continue through the optical tail only near the sun, allowing room for
+// half-resolution reconstruction and reprojection around the limb.
+float cl_stop(float cos_s)
+{
+    return lerp(0.01, 1e-6, smoothstep(0.9994, 0.99985, cos_s));
+}
+
 Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, float3 e_sky_cam)
 {
     Seg s;
@@ -330,14 +427,30 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     s.wsum = 0.0;
     s.steps = 0.0;
     if (tb <= ta) return s;
+    float stop_t = cl_stop(cos_s);
     float len = tb - ta;
     float pa = cf.cam.z;
-    // Steps about one footprint long, at least 4 and at most nmax.
-    uint n = uint(clamp(ceil(len / max(max(ta, 1.0) * pa, 1.0)), 4.0, nmax));
+    // Keep the primary sample grid continuous through orbital descent.
+    // Only the last interval grows from zero as another step comes in.
+    float steps = clamp(len / max(max(ta, 1.0) * pa, 1.0), 4.0, nmax);
+    CloudCol c = cl_column(dir * ta);
     float base = max(ta, 50.0);
+    // Rain shafts have kilometre-scale structure. Below the shelf,
+    // spread the clustered near samples over its clearance and retain
+    // the same log spacing in the distance. Keep the original grid while
+    // approaching the cloud base or leaving the precipitation region.
+    if (c.front > 0.0 && c.L[0].sigma_l > 0.0 && ta < 1100.0)
+    {
+        float clearance = c.L[1].z0 - cf.cam.x;
+        float rain = c.front * smoothstep(0.0, 1200.0, clearance);
+        float wider = max(ta, 50.0 + 1050.0 * rain);
+        float ratio = log(1.0 + len / wider) / max(log(1.0 + len / base), 1e-6);
+        steps = min(steps, max(4.0, nmax * ratio));
+        base = wider;
+    }
+    uint n = uint(ceil(steps));
     float k = log(1.0 + len / base);
     float ek = len / base;
-    CloudCol c = cl_column(dir * ta);
     LightCol lc = light_col(dir * ta, c, cos_s, e_sky_cam);
     float c_at = ta;
     // clouds-0011: cl_height along this ray from per-ray constants (no parameter loads per
@@ -353,8 +466,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
     float r0 = (hz2 > 0.0 ? mr * nr * hz2 / (dn_ * dn_ * nr + de * de * mr) : mr) + h_a;
     float prev_sig = 0.0;
     float t_prev = ta;
-    // End of the stretch already integrated by fine steps behind a cloud surface (clouds-0012).
-    float t_done = ta;
+    float refine = 0.0;
     // clouds-0011: one loop iteration = at most one density sample and one lit sample, so
     // lanes in a warp stay in step. A step that enters a dense cloud runs its surface
     // bisection (6 probes), skin sub-steps (up to 8) and remainder as further iterations
@@ -382,8 +494,8 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         float ts = 0.0;
         if (state == 0u)
         {
-            float t0 = max(tmap(float(i) / float(n), ta, len, k, ek), t_done);
-            t1 = tmap(float(i + 1u) / float(n), ta, len, k, ek);
+            float t0 = tmap(float(i) / steps, ta, len, k, ek);
+            t1 = tmap(min(1.0, float(i + 1u) / steps), ta, len, k, ek);
             if (t1 > t0)
             {
                 t = lerp(t0, t1, j);
@@ -411,9 +523,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         }
         else if (state == 2u)
         {
-            l2 = min(ls, tb - tt);
+            l2 = min(ls, t1 - tt);
             do_sample = true;
             ts = tt + 0.5 * l2;
+            if (kk == 0u) ts = lerp(t, ts, refine);
         }
         // 2. the sample
         float sg = 0.0, im = 0.0, nm = 0.0, hs = 0.0;
@@ -434,7 +547,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             {
                 // empty step (t1 <= t0): nothing integrated, prev_sig and t_prev unchanged
                 i++;
-                if (s.T < 0.01) break;
+                if (s.T < stop_t) break;
             }
             else
             {
@@ -443,7 +556,10 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 hn = nm;
                 h_sig = hs;
                 sig_next = sig;
-                if (sig > 0.0 && cf.thick.x > 0.5 && prev_sig <= 0.0 && sig * dt > 0.25)
+                // A surface sample can be tens of km wide from orbit. Refine
+                // only when it is actually finer than this primary interval.
+                if (sig > 0.0 && (cf.thick.x > 0.5 || (du < -0.1 && fp < 500.0))
+                    && prev_sig <= 0.0 && sig * dt > 0.25 && dt > max(6.0, 2.0 * fp))
                 {
                     // Entering a dense cloud within a long step, the visible part is the
                     // first 1 / sigma behind the surface, not the jittered sample deep
@@ -510,11 +626,22 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         // coarse samples (with the thick-cloud term of the Valley View profile).
         float ws = cf.orbit.y > 0.5 && cf.thick.x < 0.5 ? 1.0 : wi;
         float face = 0.5 - 0.5 * dot(dir, normalize(cl_pf3(0u) + lp));
+        // Near a cloud top the multiple-scattering source remains column-like
+        // until the skin is resolved. Decouple it from independent-column coverage.
+        if (cf.thick.x > 0.5 && do_light) {
+            float top = smoothstep(0.5, 0.9, face);
+            float skin = smoothstep(0.0, 4.0, log2(max(fp, 16.0) / 16.0));
+            ws = max(wi, top * skin);
+        }
         if (do_light && wi <= 0.0)
         {
             float tcn = 0.0;
-            if (ws > 0.0) col_full_sigma(c, lh, tcn);
-            float3 li = cl_light(lp, c, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
+            if (ws > 0.0)
+            {
+                float full = col_full_sigma(c, lh, tcn);
+                tcn = local_slab_path(tcn, lsig, full, face);
+            }
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, lsig, lc, 1.0, ws, tcn, face);
             float tr = exp(-lsig * llen);
             float w = s.T * (1.0 - tr);
             s.L += li * w;
@@ -532,6 +659,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
             float pp = sf > 0.0 ? clamp(lsig / sf, 0.02, 1.0) : 1.0;
             float pe = lerp(1.0, pp, wi);
             float si = lsig / pe;
+            tc = local_slab_path(tc, si, sf, face);
             if (!run)
             {
                 run = true;
@@ -543,7 +671,7 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
                 r_t0 = ldep;
             }
             // face: the top when the ray goes down at the sample, the base when it goes up
-            float3 li = cl_light(lp, c, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
+            float3 li = cl_light(lp, c, lh, fp, lic, lhn, si, lc, 1.0 / pe, max(wi, ws), tc, face);
             float tr = exp(-si * llen);
             float w = rT * (1.0 - tr);
             rL += li * w;
@@ -564,36 +692,34 @@ Seg march_seg(float3 dir, float ta, float tb, float nmax, float j, float cos_s, 
         bool skin_end = false;
         if (state == 1u && b >= 6u)
         {
-            // Resolve the skin behind the surface with short steps (the idea of Schneider
-            // 2023, Nubis Cubed: fine steps inside the cloud shell, long ones outside):
-            // max(6 m, 2 footprints) growing 1.6x, at most 8 (about 70 first steps deep),
-            // across step boundaries until the ray is opaque. Their samples sit at the
-            // sub-step midpoints, so the visible skin no longer depends on the step jitter
-            // (which wove the IGN pattern into the cloud faces at 64 steps).
+            // Blend from the original jittered sample to the bisected
+            // surface. Stop at the primary boundary so the growing steps
+            // cannot jump through another layer or reuse its predecessor's column.
             state = 2u;
-            tt = lo;
-            ls = max(6.0, 2.0 * fp);
+            float skin = max(6.0, 2.0 * fp);
+            refine = smoothstep(skin, 2.0 * skin, dt);
+            tt = lerp(t1 - dt, lo, refine);
+            ls = lerp(dt, skin, refine);
             kk = 0u;
-            skin_end = !(tt < tb && s.T >= 0.01);
+            skin_end = !(tt < t1 && s.T >= stop_t);
         }
         else if (state == 2u)
         {
-            skin_end = kk >= 8u || !(tt < tb && s.T >= 0.01);
+            skin_end = kk >= 8u || !(tt < t1 && s.T >= stop_t);
         }
         if (skin_end)
         {
-            t_done = tt;
-            if (tt < t1 && s.T >= 0.01) state = 3u;
+            if (tt < t1 && s.T >= stop_t) state = 3u;
             else step_done = true;
         }
         if (step_done)
         {
             prev_sig = sig_next;
-            t_prev = max(t, t_done);
+            t_prev = max(t, tt);
             state = 0u;
             i++;
-            if (s.T < 0.01) break;
-            if (run && s.T * (1.0 - rp * (1.0 - rT)) < 0.01) break;
+            if (s.T < stop_t) break;
+            if (run && s.T * (1.0 - rp * (1.0 - rT)) < stop_t) break;
         }
     }
     ica_close(s, run, rL, rT, rp, rd, rw);
@@ -719,7 +845,7 @@ void march_main(uint3 id: SV_DispatchThreadID)
         float fa = max(r.ta, dn);
         // clouds-0010: behind an opaque near segment (T < 0.01) the far segment adds at most
         // 1%: not marched, marked stale (T = -1) so clouds.reconstruct keeps its history.
-        skip = nr.T < 0.01;
+        skip = nr.T < cl_stop(r.cos_s);
         fr = march_seg(r.dir, fa, (sparse || skip) ? fa - 1.0 : r.tb, cf.ctl.z, r.j, r.cos_s, r.e_sky_cam);
     }
     m_near.Store(id.xy, float4(nr.L * pe, nr.T));
@@ -793,5 +919,5 @@ void sky_main(uint3 id: SV_DispatchThreadID)
     uint base = i * (SKY_PARTS + 1u);
     sky_out[base + part] = float4(s.L, s.T);
     if (part == 0u)
-        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), 0.0);
+        sky_out[base + SKY_PARTS] = float4(sky_radiance(dir), phi);
 }

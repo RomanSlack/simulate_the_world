@@ -1,0 +1,12 @@
+# Walk backwards watching fresh impressions form, then crouch.
+0.2 button left down
+0.4 look 0 -62
+1.3 look 0 0
+1.5 key Ctrl down
+1.6 key S down
+5.1 key S up
+5.2 key Ctrl up
+5.3 key C down
+5.4 look 0 40
+6.3 look 0 0
+9 quit

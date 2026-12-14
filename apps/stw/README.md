@@ -13,7 +13,7 @@ tools/gpu-lock --shared target/release/stw --frames 2400:4278   # only the last 
 
 Needs the terrain pages at `$STW_DATA/derived/terrain/v1` (1.5 GB, built by `layers/terrain/tools/build_pages.py`) and slangc (see render-core's build.rs). Loading takes 2 to 14 s.
 
-Keys (interactive, valley-view-0002): **left click** captures the mouse (mouse look without a button; right-drag also looks), **Esc** frees it, **Esc Esc** (within 2 s) quits. On foot (`--stand` starts there): **W A S D** jog 3.5 m/s, **Shift** sprint 6.5, **Ctrl** walk 1.4, **Space** jump, **F** (or **V**) fly. Flying: **W A S D** along the view, **Space/E** up, **C/Q** down, mouse wheel or **+ -** speed setting (1 to 3,000 m/s, x1.5 per notch, default 10), **Shift** x5, **Ctrl** x0.2, **B** speed at least half the height above ground per second, **F** back on foot (falls to the ground). Arrows turn. **Tab** playback / fly (not with `--stand`), **P** (or Space in playback) pause, **[ ]** playback step, **T G** sun time +/- 30 min, **L** terrain level colours, **H** hide the overlay.
+Keys (interactive, valley-view-0002): **left click** captures the mouse (mouse look without a button; right-drag also looks), **Esc** frees it, **Esc Esc** (within 2 s) quits. On foot (`--stand` starts there): **W A S D** jog 3.5 m/s, **Shift** sprint 6.5, **Ctrl** walk 1.4, hold **C** or **Q** to lower the lens to 30 cm and move slowly, **Space** jump, **F** (or **V**) fly. Flying: **W A S D** along the view, **Space/E** up, **C/Q** down, mouse wheel or **+ -** speed setting (1 to 3,000 m/s, x1.5 per notch, default 10), **Shift** x5, **Ctrl** x0.2, **B** speed at least half the height above ground per second, **F** back on foot (falls to the ground). Arrows turn. **Tab** playback / fly (not with `--stand`), **P** (or Space in playback) pause, **[ ]** playback step, **T G** sun time +/- 30 min, **L** terrain level colours, **H** hide the overlay.
 
 Options:
 
@@ -270,3 +270,426 @@ Same machine, exclusive lock, load average 27 to 37 (desktop busy), 56% of sampl
 ## Time and season keys (ADR 0039, time-slider-0002)
 
 T / G: plus or minus 30 min (Shift: 5 min), carrying across midnight. `.` / `,`: plus or minus 1 day (Shift: 1 month). R: clock speed (paused, 1x, 60x, 600x). 1 to 7: sunrise, noon, golden hour, sunset, end of civil, nautical and astronomical twilight on the current date at the camera. F1 to F8: the scenes of `apps/stw/scenes.toml` in file order (F1 golden hour over Lake Blanche, F2 Great Salt Lake sunset, F3 last light on the Wasatch): instant, standpoint, eye height and field of view; aerial scenes start flying. After a jump the shadows take about 400 frames to settle, and a jump that changes the season data also reloads it. The HUD shows Mountain and UTC time, sun and Moon elevation, the Moon's lit fraction, and the season data in use (albedo window, lake month, snow, cloud snapshot). A date step that changes that data rebuilds the engine for the new date (about 5 s on the L40S, synchronous for now).
+
+### Olympus close replay, valley-view-0007 (experimental)
+
+With the [Olympus path](../../docs/goals/olympus-four-views.md) use `STW_COARSE_TALUS=1`, `--micro --rock --materials analytic --forest --frames 3800:8300` to inspect the summit. This switches the single active micro recipe everywhere in the replay. Only the extra resolve blend is gated by exposed class 1 quartzite, slope, fraction and range. The seed and grain addresses stay fixed through the turn. Recipe proportions are estimates from a different summit viewpoint. Need local recipe selection, crest contours, cross-distance agreement and cost checks before promotion.
+
+## Olympus close inspection (2026-12-12)
+
+`--path olympus-ribs` is a synthetic pass across the northwest buttress. `olympus-west` is the separate aerial reference path. In the opt-in `STW_COARSE_TALUS=1 --micro --rock --materials analytic` experiment, 95846f38 includes sparse 2 m fragments and transfers their relative tilt, reflectance and sun factor to quartzite. These are ray intersections against the terrain-micro surface. The terrain silhouette and collision still follow the height field. The existing global recipe limits this to inspection until soil placement is available.
+
+At frame 4700, 1280 x 720, 1.5 px selection, forest hidden, STW_ROCK_FLAT=1 (cell mean exposure), June 25 23:30 UTC and scene WB, the crop x 300..980 y 300..670 gains high-frequency luma std 10.41 to 11.80 (subtract sigma 1.5 px Gaussian), mean 111.81 to 112.75. 4 m runs made the ridge look rubble covered. The 2 m change barely affects the aerial pass (six-band error 0.193 to 0.192). See docs/goals/olympus-four-views.md.
+
+### Cell seams and placement (2026-12-12, valley-view-0009)
+
+With mean exposure and no forest, do not apply the binary stand solve to the residual. On the ribs pass a straight 38 m cell edge crossed the chute. It persisted with micro off (+47.73 luma codes versus +48.07), disappeared with geology off (-0.88), and fell to -1.61 with the mean solve. The four-view replay then showed the coarse fragment recipe on the valley floor. 7f5dcadd gates its visible tilt, albedo ratio and direct sun factor on exposure while keeping material detail. It still evaluates the global recipe. The mean solve is specific to STW_ROCK_FLAT=1 with forest off. Other profiles still need independent verification.
+
+The combined run scores -2.35 on the chute, 0.226 on the west contrast test (original forest baseline 0.346, earlier inspection 0.193). The earlier inspection was closer on contrast but had cell boundaries. At 26 s, luma over 245 fell from 7% to 0.12% with fixed camera and the revised materials. See the reproduction in docs/goals/olympus-four-views.md. No claim of measured fragment sizes or real summit camera calibration.
+
+### Closed rock mesh study (2026-12-12, valley-view-0010)
+
+Set `STW_OLYMPUS_BLOCKS=1` to insert `app.blocks` between the terrain draw and depth copy. Unset for the control. One indexed draw of 24 vertices and 44 triangles per candidate. The field is built at startup using integer addresses on three cube levels and L23 height and normal queries. Dimensions taper with measured slope and toward the edge of the study window. Color is sampled from terrain albedo with local mineral variation. The pass writes depth, normal and lit color, so the rocks can occlude the skyline and participate in the engine's depth-based lighting. Collision, the terrain height API and distant horizon pages do not see these objects.
+
+Use `olympus-ledge` (slow parallax study) or `olympus-ribs` with the camera settings in docs/goals/olympus-four-views.md. Keep `--micro` for smaller fragments. The low pass has about 13 m minimum clearance over the sampled terrain before extra rocks. Sizes, joint orientation and site coverage are hypotheses. The study has no streaming, mesh simplification or per-rock collision. It submits the entire window, including zero-area candidates, and costs GPU time even away from the site. Keep this opt-in.
+
+In the 1280 x 720 ribs pose at frame 3000 the sky boundary rose by over 2 px in 353 columns (95th percentile over all columns 15 px). At each column compare the first pixel from the top that fails B > R + 19 and B > 115 in the two JPEGs. This tests that geometry changes the silhouette, not how well it matches a photo.
+
+L40S 1080p close pass, frames 200:3400 step 3, exclusive locks, frame p99 10.369 and 6.763 ms versus 6.496 and 6.521 ms on the earlier no-mesh runs. Median frame 5.605 and 5.618 ms. Busy median clock 93.5% of maximum from 100 ms sampling. Timing indicative only, no reference result. One run went over the 10 ms target.
+
+### Olympus video comparison (valley-view-0011)
+
+See [the Axiom study](../../docs/research/olympus-axiom.md) for recording and scoring. The optional STW_OLYMPUS_LIFT=0.65 diagnostic tests residual darkening on exposed quartzite in the mean-cover, no-forest coarse fragment experiment. It changes reflectance on slopes and leaves the existing procedural relief intact. Omit it for normal operation. The June 26 00:15 trial improved intermediate-frame luma MAE from 28.784 to 28.537 at fixed light, with regressions near both ends. No maturity or performance gate change.
+
+### Olympus substrate pilot (valley-view-0012)
+
+The west flight exposed a hole in the canopy dataset. Tile 433_4501 was absent, and the study material window ended at easting 434000. Three rays through the apparent grass strip at reference second 9 hit west of that boundary. Rebuild the missing USGS tile with the existing geology tool and regenerate the measured canopy in a fresh directory. Run from the root with the pipeline Python environment.
+
+```sh
+export STW_CHM1M="$STW_DATA/derived/geology/lidar_canopy/v2/chm1m"
+python layers/geology/tools/subcell_labels.py nodes 433_4501
+python layers/geology/tools/subcell_labels.py run 433_4501
+python layers/trees-broadleaf/tools/canopy.py "$STW_CHM1M" /tmp/oly-canopy47
+python apps/stw/tools/olympus_substrate.py "$STW_CHM1M" /tmp/substrate55.bin
+export STW_CANOPY_TILES=/tmp/oly-canopy47 STW_OLYMPUS_SUBSTRATE=/tmp/substrate55.bin
+```
+
+Check for 16 roof files covering 433..436 and 4499..4502. The 3 by 2 km material study uses six of those input tiles, with 40 m aprons. Its four channels estimate sheltered sediment, coherent slabs, broken faces and exposed upland terrain. The dominant slab normal is a terrain measurement. Its geological interpretation and all tint factors remain hypotheses. Linear coverage mips at 1, 2, 4 and 8 m share one local UTM approximation anchored at (435000, 4501000). The shader blends out over the outer 80 m. Keep this local experiment opt-in. Reference video is evaluation only.
+
+Trial 50, 720p25 west video, 83 intermediate samples on the foreground mask. Baseline is flight 28 with the incomplete canopy. The result includes both changes. Lower is better.
+
+| measure | 28 | 48 | 50 |
+|---|---:|---:|---:|
+| luma MAE | 29.548 | 29.359 | 29.068 |
+| blurred MAE | 18.002 | 17.230 | 16.869 |
+| local detail error | 3.213 | 3.149 | 3.131 |
+| CIE76 | 8.160 | 7.966 | 7.742 |
+| distance in a,b | 3.441 | 3.662 | 3.465 |
+
+Normalize only the brightness of measured exposed slabs. Matching the three channels independently gave violet streaks (trial 49). A bright slab at 22 s remains too contrasty and the dark tower is still too light. No claim of a global solution.
+
+Trial 53 (dbf4b560) retains all nonzero-volume instances in descending extent order. The CPU selects a prefix for an indirect draw, using distance to the study bounds and the camera's angular pixel size. The vertex shader fades the smallest chips to zero first. At fixed light on the orbit path (1080p step 10, 578 timed samples each, L40S exclusive, 99.4% median busy clock), median app.blocks fell from 0.186 to 0.001 ms in the first 110 samples and 0.188 to 0.162 ms after sample 250. Three close crops at 19, 23 and 29 s had no pixel changing over 15 luma codes. Frame p99 was 12.011 ms and is not a reference pass. No change in layer maturity.
+
+### Side wall study (valley-view-0012, trial 57)
+
+Regenerate the material file using a fresh path after 53. The fourth channel now measures bare upland support before classifying the slope. The shader uses the terrain footprint to blend across three fixed octaves. Each sample interpolates four integer-hashed mineral values inside a tetrahedron. Its exact plane gradient perturbs both ground and quartzite normals. Seams, roughness and albedo share the same field. This adds shading detail only. It does not move the silhouette or change collision geometry. Finer scales stop at a 4 mm lower bound on the scale selector.
+
+Flight 55 vs 50 on 83 intermediate Axiom frames reduced detail gap from 1.551 to 0.384 but raised luma MAE from 29.068 to 29.992. Nine-frame windows in six 256 px crops per flight showed more motion-compensated residual in absolute luma codes on the west flight (1.45 to 1.82) and the close pass (2.65 to 3.18). Relative to local detail it changed from 0.195 to 0.191 and 0.280 to 0.268. These numbers include optical flow errors and video compression. Trial 57 filters the seam slope, fades the mean compensation with the active bands and retains less soft relief.
+
+### 2026-12-12, Olympus dawn flight
+
+`--path olympus-orbit` is a 58 s continuous WGS84 descent from 11,800 km range and a 381 degree circuit ending 398 m from the target. In a headless recording, `--utc 2012-06-25T08:00 --time-lapse 2012-06-26T00:15,24` advances the world clock from night to late afternoon local time in 24 path seconds and eases it to a stop. The explicit weather snapshot drifts at playback speed. This is a lighting study. It does not replay 16 hours of weather.
+
+`--orbit-ev 14.55` holds the camera exposure above 3,000 km and smoothly hands it back to metering between 3,000 and 1,000 km. This avoids the meter blowing out the sunlit part of Earth against black space. Leave off `--exif` when using this flag.
+
+Replay of `gallery/live/olympus-orbit-v14.mp4` on the L40S. Set `STW_CANOPY_TILES` to the directory with the Olympus study's measured lidar tiles (including 433_4501) first.
+
+```sh
+STW_CLOUDS_SETTINGS=thick=1,sun=3,far=56,vbase=0.38,diffk=0.18 \
+STW_SHADOW=slices=4 STW_STAND_CROWNS=0 STW_OLYMPUS_BLOCKS=1 STW_COARSE_TALUS=1 STW_ROCK_FLAT=1 STW_RECORD_CRF=24 \
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" --path olympus-orbit --trees --forest \
+  --clouds --clouds-profile valley-view --clouds-snapshot era5-2012-06-25T21 --materials analytic \
+  --micro --rock --near-shadows --sky-vis --target-px 2.5 --taa on --aod 0.05 --response dorf \
+  --look cinematic --wb d65 --orbit-ev 14.55 --no-vignetting --utc 2012-06-25T08:00 \
+  --time-lapse 2012-06-26T00:15,24 --headless --no-hud --once --size 1920x1080 \
+  --step 2 --record-fps 50 --record /tmp/olympus-orbit.mp4 --stats /tmp/olympus-orbit.jsonl
+```
+
+Use `--step 1` and `STW_SHADOW=slices=8` for the same 80 ms atlas refresh at 100 Hz. The timing run omits recording and holds the exclusive GPU lock. The 5,801-frame L40S v14 run returned 9.912 ms p99 frame, 8.330 ms p99 GPU and 112.87 ms peak frame. Busy samples had median clock 94% of maximum. Treat as diagnostic until full-clock reference hardware tests.
+
+The v19 patch additionally estimates diffuse light arriving below the camera's sky probe. It integrates Rayleigh and aerosol single scatter over the missing column down to terrain and applies the cloud march's slab transmission to the vertical overlap with each measured layer. One column at nadir lights all visible terrain. The decoded cloud snapshot stays resident on CPU (about 129 MB). Long oblique views and multiple cloud decks still need regional probes.
+
+v21 projects sunlight through the opacity-weighted cloud height each frame between map updates, and v22 anchors the atlas locally. The same full L40S timing run at v22 returned frame 6.395 ms median, 11.759 ms p99 and 112.464 ms maximum. GPU p99 was 8.313 ms. The frame p99 regressed from 9.912 ms in v14. 69 frames exceeded 10 ms (v14 had 58), including 68 before arrival at 24 s. Of 418 clock samples, 342 were above 25% utilization with median clock 94.6% of peak. This remains an experiment above the 10 ms frame target.
+
+### Combined wall and orbit (valley-view-0014)
+
+Trial 61 combines orbit v22, the measured six-tile substrate, persistent mineral joints and the optional `--look wide`. It uses the cinematic midtone settings but extends the highlight shoulder to 5.5 stops with strength 0.72. Leave the look off for Axiom measurements.
+
+In 1080p50 playback at 42 s, the test crop x 180..1740, y 100..960 has 0.02% luma above 245 and 0.27% below 20. Trial 57 had 10.54% and 0.29%. A one-stop meter correction (59) had 0.15% and 11.13%, losing detail on shaded faces. The comparisons include changes to the sky and wall. All 2,901 frames of 61 had zero missing near draws and zero guard violations. Minimum adjacent draw retention from 24 s was 99.31%. This recording does not measure real-time cost.
+
+### Lake Blanche morning, valley-view-0015
+
+Reproduce the close view from trial 40 with the measured canopy tile directory
+in STW_CANOPY_TILES and the Blanche v1 lake directory in STW_WATER_LAKES.
+
+```sh
+STW_GROUND_GRAIN=1 STW_STONE_MATERIAL=3 STW_BANK_BLOCKS=1 \
+STW_TREE_SUN=1 STW_SLOPE_SKY=1 STW_MINERAL_BRDF=1 STW_STAND_CROWNS=0 \
+STW_LAKES_SCENE=1 STW_LAKES_WIND=1.4,0.6 \
+tools/gpu-lock --shared "$CARGO_TARGET_DIR/release/stw" --headless --no-hud \
+  --forest --trees --shrubs --grass --materials analytic --micro --rock \
+  --near-shadows --sky-vis --taa on --utc 2012-06-25T17:00 --size 1280x720 \
+  --aod 0.05 --wb d65 --response dorf --no-vignetting --target-px 1.5 \
+  --look balanced --path blanche-bank --shots 700 --warm 100 --shots-dir out/blanche-morning
+```
+
+The ground between individual blades was losing its micro relief because
+grass alpha includes the whole grass region. Fade this mask back in over
+6 to 16 m in the study. The explicit blade coverage still applies. Trial 39
+vs 40 at 17 UTC changed 51.91% of the bank crop by more than 12 grey levels.
+Trial 41 kept existing relief without additional grain. High-pass RMS
+(Gaussian sigma 1 px, x=16..129, y=462..555) was 1.06, 5.60 and 4.19
+in trials 39, 40 and 41. Contrast alone does not measure realism.
+The bank and ridge geometry are bounded tests. No global streaming or
+reference machine performance claim.
+
+Outside either mesh study, STW_GROUND_GRAIN=1 restores the existing material
+between resolved grass blades without adding geometry. With --micro --rock
+it reduces the single scree recipe on level ground in proportion to the
+grass share and lack of exposed rock. This is an interim approximation.
+Scree composition still needs measured soil inputs. Snow keeps its own mask.
+At 17 UTC on the morning path, trial 50 measured 9.096 vs 9.408 ms L40S
+GPU p99 without and with the bank study, 748 samples per arm, peaks 39.911
+and 40.192 ms. Clock ramp during startup, no desktop timing. These values
+precede the silhouette tests.
+
+### Sundial Peak from Lake Blanche (valley-view-0017)
+
+The rising camera follows `--path blanche-sundial` for 20 s. Replace the
+bank path in the morning command above. For the detailed slope study,
+bake the 2020 USGS UTM 12N tiles 441_4494, 442_4494 and 441_4495
+from the same 1 m canopy and bare ground measurements as the trees.
+
+```sh
+python apps/stw/tools/sundial_substrate.py "$STW_CHM1M" "$STW_DATA/derived/sundial-v1.bin"
+export STW_SUNDIAL="$STW_DATA/derived/sundial-v1.bin"
+```
+
+The four channels represent likely scree, rough ground, tree cover and
+survey support. These are estimates from geometry. The interpolation
+tapers across missing survey edges. The Olympus and Sundial studies
+share the texture binding, with Olympus taking precedence when both
+paths are set. Use a fresh output filename if changing the bake.
+
+For a normal-speed live replay, use `--step 1 --once` and
+`STW_WARM_START=1` to load the opening view before the clock starts.
+For an offscreen pacing check, use `--headless --input-script FILE --pace 60`
+with a single `25 quit` event. Keep --record off for timing. The frame-locked
+recording uses --step 2 at 50 fps. The same step doubles live playback speed.
+
+Trial 71, exclusive L40S, 1920x1080, clear sky, 1.5 px terrain target.
+The initial 32 frames took 616.8 ms to load before playback. In 1,161
+present intervals the mean was 58.1 fps, p99 33.339 ms and max 33.431 ms.
+30 crossed 1000/30 ms, none crossed 34 ms. This measures emulated
+presentation with GPU waits. The desktop Dive gate remains untested.
+
+For the distant trees, repack the three measured 2 m roof tiles into
+a fresh directory and point the existing loader there.
+
+```sh
+python apps/stw/tools/sundial_crowns.py "$STW_CANOPY_TILES" "$STW_DATA/derived/blanche-crowns-v1"
+export STW_CANOPY_TILES="$STW_DATA/derived/blanche-crowns-v1"
+```
+
+Each supported sample above 2.5 m keeps its surveyed position and horizon.
+A six-sided crown with a porous skirt replaces the triangles stretched
+between disparate heights. This approximates the canopy surface. The file
+retains the original stem list for the handoff to individual nearby trees.
+
+Trial 80 with the fuller crowns and reduced scree jointing, same L40S
+replay as 71. At 1080p after 538.3 ms preload, 1,162 intervals averaged
+58.15 fps. The 99th percentile was 33.352 ms, peak 33.413 ms. 27 exceeded
+1000/30 ms, none exceeded 34 ms. Median P0 clock 2355/2520 MHz. Use as a
+wall pacing check only. This does not certify the reference GPU budget.
+
+Use `tools/gpu-lock --shared apps/stw/tools/blanche-live` for windowed
+playback from the repository root. The pod has the versioned derived
+inputs under STW_DATA. Set STW_TERRAIN_PAGES to the v4n page directory.
+For a repeatable offscreen measurement use an exclusive lock, append
+`--headless --pace 60 --input-script FILE --stats out/sundial.jsonl`
+and supply a file containing `25 quit`. Count wall_ms after the first
+frame, which has no prior presentation.
+
+The launcher uses 2.25 px. Trial 85 at 60 Hz had no terrain request
+overflow, down from 777 frames in 80. Median fallback draws fell from
+9,859 to 21. At 1080p on L40S, 594.7 ms preload, 58.35 fps, 33.339 ms p99,
+33.363 ms peak. 23 of 1,166 intervals exceeded 1000/30 ms. Trial 87 at
+120 Hz saw two overflows. Check both pacing and residency on replay.
+
+The follow-up path `blanche-crowns` tracks the 32.4 m return near
+40.6034665 N, 111.6909005 W. It crosses 360 m and 190 m horizontal
+range at roughly 4 and 9 s, approaching to 23 m. The live preset uses
+the study's needle reflectance calibration (1.30, 0.66, 1.13).
+Trees use a ray transformed into crown space. For the bank, four shadow
+samples also estimate high cover, letting through 4% of direct light
+where the blocker is more than 5 m along the light ray. This is a
+proxy for transmission. The depth map cannot identify foliage or bark.
+
+With STW_WARM_START=1, recordings also preload frame zero. The camera
+meter settles separately during the last 22 of 32 loading frames. The
+largest adjacent change of mean 8-bit luma across the opening 40 frames
+fell from 22.36 in 92 to 0.83 in 95 (160x90 decode).
+
+### Temporal checks on the Blanche bank
+
+Run the live preset with `--path blanche-flicker` in place of
+`blanche-sundial`, `--step 2 --frames 0:160` and 50 fps recording.
+Use identical video settings across arms (1080p, CRF 15 here).
+After 14 warm frames, measure adjacent 8-bit gray differences in the
+720 by 165 patch at (815,765). With fixed caster LOD and default TAA,
+the app used to flip the terrain normal when an adjacent depth sample
+landed on a foreground branch. Keeping the orientation from terrain
+(ADR 0028) reduced the fraction over 10 levels from 2.509% to 1.424%.
+Mean fell from 1.200 to .853 and p99 from 20 to 13. The cliff control
+at (680,90), 370 by 240, rose from .221 to .248 with p99 unchanged at 3.
+
+For a moving check, record `blanche-sundial` frames 1810:2000 and
+inspect the 1060 by 156 grass and soil patch at (680,914). Track an
+8-pixel grid with 17-pixel Lucas-Kanade windows over three pyramid levels.
+Reject tracks with at least half a pixel of forward-backward error.
+From frame 16, absolute luma differences along accepted tracks fell
+from 2.735 to 2.499, with jumps over 15 down from 1.01% to .81%.
+Spatial high-pass RMS (Gaussian sigma 2) fell from 10.74 to 10.54.
+These diagnostics include motion estimation and codec error.
+
+### Trunk and ground checks, 2026-12-12
+
+Tree sun depth is enabled with trees in this branch. Use STW_TREE_SUN=0
+to isolate it. The shared ground resolve keeps a smaller receiver bias
+for terrain and applies the near stem sky visibility to the diffuse sky
+share of grass, rock and soil. The Blanche launcher also enables highlight
+protection and a 1.75 TAA clipping gamma, experimental outside this path.
+The root camera is `blanche-roots`. Use the same launcher settings and
+replace the path. For a low inspection of the split trunk without forest
+data, use `--trees --stand 40.699954,-111.909282,270,-4 --eye 0.40 --fov 48`.
+
+On the L40S, 1080p offscreen at 60 Hz, trial 104 on the shore averaged
+58.35 fps with p99 33.338 ms and 22 of 1166 intervals above 1000/30 ms.
+Trial 107 on the approach averaged 55.44 fps, p99 33.341 ms and 60 of
+997 late, with two terrain request overflows. Neither exceeded 34 ms.
+These were intermediate builds. Median P0 clocks were 2205 and 2115 of
+2520 MHz. The reference budget remains open.
+
+### Windblown grains
+
+The snowfall pass evaluates short flights from emitter addresses and
+integrated wind travel. See `shaders/particles.slang` for the trajectory,
+velocity and projected shutter footprint. Snow supplies release sites,
+gust amplitude, lighting and life cycles in `shaders/snowfall.slang`.
+There is no particle history buffer or respawn queue. Keep the swept bounds
+in `src/snowfall.rs` conservative when changing the flight parameters.
+The current trajectories approximate local slope and have no obstacle
+collision or deposition feedback. Dust and spray have no emitters yet.
+
+### Plane and live controls (valley-view-0020, 2026-12-13)
+
+In the Wasatch launcher, **Fly** starts 1200 m above the terrain at 85 m/s. For a direct start run `STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The camera cruises automatically. This is assisted sightseeing flight with bank-driven turns, independent gaze and a 35 m terrain floor. It does not model stalls, collisions with buildings or a cockpit.
+
+| Control | Effect |
+|---|---|
+| X | Enter plane mode or stop in a hovering free camera. Launches below 100 m rise to 1200 m. |
+| A/D, W/S or arrows | Bank left/right, climb/dive. Release to level. |
+| E/Q, wheel or +/- | Raise or lower cruise speed from 25 to 360 m/s. |
+| Hold Shift | Boost to four times the set speed, capped at 600 m/s. Release to return to cruise. |
+| I | Toggle the flight guide with speed, target and height above terrain. Closing restores the prior HUD. |
+| Z | Enter flight above the main local cloud deck. Hold the same heading. A thin upper layer may still be overhead. |
+| Click and move mouse, Space | Look around, recenter. Esc releases the pointer for launcher controls. |
+| F | Land at walking height, or switch from walking to free camera. |
+| Y | Cycle forecast, clear, broken clouds, snow, rain. |
+| 1 through 7 | Sunrise, noon, golden hour, sunset, civil twilight, nautical twilight, night. |
+| T/G, Shift+T/G, R | Forward/back 30 minutes, 5 minutes with Shift, cycle clock rate. |
+| H, F9 | HUD, record clip in launcher sessions. |
+
+The live weather control changes cloud cover and airborne precipitation on the Wasatch preset. It uses existing cloud and snowfall passes. Ground snowpack and wind still follow the dated simulation. Returning to Forecast releases the overrides. Launcher stdin commands are `plane`, `guide`, `cloudtop`, `time 0` through `time 6`, and `weather 0` through `weather 4` in the order above.
+
+Flight 18, 6 s unpaced headless Wasatch cruise at 1920x1080 on the L40S, exclusive GPU, no desktop. Mean 59.76 fps, wall p99 33.00 ms, 2 of 358 frames over 33.33 ms. Warm GPU p99 8.48 ms at 2520 MHz. This does not clear the reference Dive gate. Flight 17 exercises the controls and exposure in the gallery.
+
+### Orbit desktop launcher
+
+Run `tools/wasatch-launcher` with system Python 3, PyGObject, GTK 3 and
+WebKitGTK 4.1 with WebGL 2. Set `STW_BIN` to an existing live player if it is
+outside `target/release/stw`. For an installed copy, keep the tools and
+`layers/weather/front/play` in the same relative layout and set `STW_ROOT` to
+the engine checkout. The player runs through the shared GPU lock. FFmpeg is
+optional for recording. See [DESIGN.md](../../DESIGN.md) for gestures.
+
+Keep these three files under `$STW_DATA/derived/launcher-preview/` (default
+data root `/data/stw`). The launcher reads them offline. Never commit the data.
+
+| File | Source |
+|---|---|
+| may.jpg | [NASA Blue Marble May 2004](https://svs.gsfc.nasa.gov/12564/), equirectangular, 4096 × 2048 |
+| clouds.jpg | [NASA Blue Marble cloud mosaic](https://science.nasa.gov/resource/blue-marble/), Reto Stöckli and Robert Simmon, 4096 × 2048 |
+| countries.geojson | [Natural Earth 1:110m countries](https://www.naturalearthdata.com/downloads/110m-cultural-vectors/110m-admin-0-countries/), NAME_EN, WGS84 |
+
+Select Millcreek or click a point to launch on May 10, 2012. The clock follows
+the selected solar time. Clouds use the installed ERA5 21 UTC snapshot.
+Regional vegetation and snow are enabled from 39 to 42° N, 113 to 110° W.
+Elsewhere terrain detail depends on installed coverage. The five older Wasatch
+views keep their original dates, lighting and weather until overridden.
+Use the sliders button next to Fly to choose window size, lens, focus, HUD or
+recording. The default window and render size are 1920 × 1080. Display
+preferences and session logs live under `$XDG_STATE_HOME/stw` (usually
+`~/.local/state/stw`). Live controls appear on the first presented frame.
+
+For a software WebGL check, run `python3 tools/wasatch-check.py` with
+Playwright Chromium installed. Pass a fresh PNG path to export the 512 px
+icon instead. Install it under the user icon theme as
+`hicolor/512x512/apps/world.simulate.Wasatch-earth-v1.png` and set the
+desktop entry's Icon to the basename without the extension. Use
+`world.simulate.Wasatch` for StartupWMClass.
+
+For the sunrise pass use `STW_FRONT_VIEW=cloudrise STW_FRONT_FOV=68 layers/weather/front/play --plane --observer auto`. The preset starts facing southeast at about 6090 m ellipsoidal height. Z resets to the local cloud deck with a slightly steeper downward view. Flight 25 shows the guide and boost. Flight 29 uses Z at sunrise.
+
+Flight 26, 7 s accelerated cruise at 1920x1080, L40S with exclusive access, 2520 MHz warm, no desktop. Mean 42.73 fps, wall p99 31.03 ms, warm GPU p99 17.99 ms. Flight 27 averaged 62.28 fps with four-way far interleaving, rejected for visible lines in flight 28. The 10 ms gate remains open.
+
+### Creative flight (valley-view-0023, 2026-12-13)
+
+Press M from any live view, or double-tap Space within 300 ms while walking. WASD travels level at any pitch. Space climbs, Shift descends, releasing brakes to a hover. Wheel or +/- adjusts speed by 1.6x per step from 0.5 m/s to 100 km/s, starting at 10 m/s. Hold Ctrl to double it (up to 200 km/s). I shows controls. M or double Space restores gravity, F lands immediately. X switches to plane controls.
+
+Flight 35 held 1692.2484 m ellipsoid height at samples 121 and 211 through a downward pitch and boost. Terrain clearance still takes priority on rising ground.
+
+### Walking in valley rain (valley-view-0024, 2026-12-13)
+
+Choose **Launch settings > Start > Valley rain**, then **Launch world**. Hold Ctrl with WASD for walking pace, release Ctrl to jog, hold Shift to sprint or C to crouch. The eye follows distance travelled, with lift filtered by the existing eye spring. Full crouch and stationary views have no gait lift.
+
+Use the weather selector or Y to clear the storm. Wet patches fade over time. Rain in the original winter scene preserves the snowpack. The autumn start has no snow field, so switching to Snow there changes airborne precipitation only.
+
+Replay the close view from the repository root after a release build.
+
+```sh
+STW_FRONT_VIEW=rain STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/front/play --observer auto --headless --size 1920x1080 --pace 30 --input-script layers/weather/front/rain-crouch.txt
+```
+
+For the seven-second walk use FOV 68 and `rain-walk.txt`. For the modelling assumptions and measurements see [weather](../../layers/weather/README.md#valley-rain).
+
+#### Valley soil and impact follow-up
+
+Valley rain sets `STW_FIELD_SOIL=1` at launch. The ground mix persists if the weather clears. It selects the existing ray-intersected terrain-micro grains with a maximum size of 62.5 mm, retaining the soil crumbs and sand. The summit study `STW_COARSE_TALUS` takes priority. This is a scene-wide evaluation recipe, so flying out of the valley in this session still uses that mix. Choosing Rain from another start changes precipitation without replacing that start's geology.
+
+The close camera samples grain and rain detail at the micro-surface ray hit. Short impact highlights on wet grains fade above 5 mm per pixel. Broader ripple slopes contribute in the pools. The impacts have deterministic ground addresses and time phases. They are statistical, with no one-to-one matching to airborne drops.
+
+### Valley shower camera trial (2026-12-13)
+
+Run `STW_FRONT_VIEW=rain layers/weather/front/play`. The preset selects `--look field --look-wb .79` with the AgX base, +0.95 stops, power 1.12 and saturation 1.06. West overlook uses the same look. Winter starts still select balanced. [Camera comparisons](../../docs/research/valley-rain-camera.md) include the neutral and underexposed trials. The rain veil averages three raised cosine lobes squared along each view ray. Upper-level drift repeats every 4096 seconds. Surface gusts still affect nearby drops. There is no cloud-to-rain mass coupling in this trial.
+
+Choose **Launch settings > Start > West overlook** for the uphill start. To replay the downhill turn use the following command.
+
+```sh
+STW_FRONT_VIEW=west STW_FRONT_FOV=51 tools/gpu-lock --shared layers/weather/front/play --observer auto --headless --size 1920x1080 --pace 30 --input-script layers/weather/front/rain-west.txt
+```
+
+### Understory overlap regression
+
+When changing plant shading, check the left slope at West overlook with both grass and shrubs, then remove each individually. The projected shrub layer includes ground between crowns. The material resolve now fades that estimate where local grass covers the ground, then restores it over 15 to 36 m. Partially covered blades retain their share in front of projected shrubs and conifer stands. Use the same shrub cover for wet soil, litter and runoff. See the [comparison and replay](../../docs/research/valley-rain-camera.md#overlap-between-explicit-plants-and-the-thicket-pass).
+
+### Regional Wasatch front
+
+With `--clouds --clouds-snapshot wasatch-east` the observer loads the cached era5-2012-06-25T18 background, then inserts the idealized storm locally. The log reports the selected background. A missing snapshot or mismatched calibration yields clear skies outside the study area and a warning. The loader skips a global calibration solve in that case. The June analysis supplies spatial variety outside the event, independent of the observer date. See [ADR 0070](../../docs/decisions/0070-regional-front.md).
+
+### 2026-12-13, rain beneath the Wasatch shelf
+
+With the wasatch-east snapshot, the wet launcher starts 900 seconds into the advancing storm, independent of the sun clock. The dry forecast still starts before its arrival. Local precipitation fades as the eye climbs into the source deck. The fly-in uses a geographic transition to the background data, so the cloud field does not switch at a camera altitude. See the [rain and orbit measurements](../../docs/research/wasatch-storm-descent.md).
+
+### Surface wind walk, 2026-12-13
+
+Use `STW_FRONT_VIEW=wind STW_FRONT_FOV=55 tools/gpu-lock --shared layers/weather/front/play --observer auto` for the autumn field at 1.3 m. Its initial easterly movement is 10 m/s east and 2 m/s south. Set `STW_WIND=0,0` to inspect calm, or `STW_WIND=-10,2` to reverse the mean before starting. The first value is eastward speed, the second northward. The other presets keep their forecast wind unless overridden.
+
+Grass, shrubs and trees filter the airborne gust over 0.12, 0.38 and 1.15 seconds. Snow and loose soil use the integral of the along-wind gust for flight distance. Changing the mean never changes the procedural plant identities. This is a prescribed surface wind. It does not override upper-level cloud winds or lake spectra. See [ADR 0074](../../docs/decisions/0074-surface-wind.md) and the [weather log](../../layers/weather/README.md).
+
+### 2026-12-13 | Steep banks
+With STW_GROUND_GRAIN=1 and --rock, generic steep faces retain actual grass blades while reducing aggregate cover in the gaps. Earth-fixed fracture relief and rock chroma use existing material inputs. See water-motion-0013 for comparisons and timing limits.
+
+### 2026-12-13 | Nearby ridge shadow scheduling
+The horizon feed fills the camera column from coarse to fine before the surrounding ring, with the same upload and generation caps. The early mixed-light close view moved from 0.3314 to 0.0071 mean absolute sun visibility error. The wider view was unchanged at 0.3437. See water-motion-0013 for warmup, exposure lag and timing limitations.
+
+### 2026-12-13 | River block placement
+For STW_RIVER_BLOCKS, the segment grade limits loose stone support at a fall and determines the local wet line. The transport estimate still uses reach slope. At the upper landing the count of large dark blue silhouettes in the comparison crop fell from three to zero. See water-motion-0013.
+
+### 2026-12-13, valley-view-0028
+
+The river study now samples embedded bedrock separately from loose stones. Their candidates occupy disjoint hash ranges at levels 22 to 24. Keep the loose stone slope limit. The added faces run along the contour, lose height toward the center of the current and use a joint field evaluated from ECEF metres. A negative fourth reflectance component identifies wall geometry. For those faces the unused water plane stores the center relative to the integer origin, stored in the three spare words after the indirect draw arguments. The working set still requires STW_RIVER_BLOCKS. The same implementation applies at any selected river. See docs/research/water-motion-0013.md for 600 to 637. Main cliff count 9502 before, 24212 with the small fragments, 15090 after pruning. Sparse fragments on a near-vertical wall remain a weakness.
+
+### Local cliff continuity, valley-view-0029
+
+The local ground material and outcrops now share wall_fracture. River ribs use a dipping course with slope-dependent projection. The left bank p90 fell from 184 to 159 with fine contrast 13.63 to 13.58. This reduces the pale flecks. Large foreground edges still read as straight slabs. L40S measurements and masks are in docs/research/water-motion-0013.md. Reference timing is open.
+
+### Chipped river outcrops, valley-view-0030
+
+In the river study, stones over 42 cm long semi-axis use 184 triangles instead of 46. The closed mesh has 94 distinct vertex IDs including one per undirected edge. The two indirect draws read disjoint slices of the sorted array. Both eye and sun passes use the same vertices. Size determines the split at load so crossing a camera distance cannot switch a nearby silhouette. No additional per-stone storage.
+
+Wall instances now store a bank distance in metres and an ECEF gradient in the water plane slot. Compute the gradient at load with two 25 cm offsets. The frame carries the fractional ECEF origin in the padding after the second indirect draw. Loose clasts retain their original plane. The film follows a local tangent to the bank. Near a tight bend or an aerial jet the approximation may miss the actual edge.
+
+### Intermediate impact, valley-view-0031
+
+The last retained waterfall geometry is 0a2b52ff. Trial eee8d509 pulled projecting edges toward the bank, increasing the largest dark wedge at the upper impact from 272 to 687 pixels. The branch restores the prior geometry. See [the diagnostic views and measurement](../../docs/research/water-motion-0013.md#intermediate-impact-680-to-685). The contact artifact remains open.
+
+### Orbit launcher checks, 2026-12-14
+
+The local WebKit view uses an in-memory document and two separate JPEG
+resources under `orbit://earth/`. Only the standalone check and icon export
+embed the JPEGs. Keep the image files under the data root. The launcher
+requires no server.
+
+| Launcher check | Before | After |
+|---|---:|---:|
+| Initial HTML bytes, excluding separate image requests | 4,193,520 | 277,414 |
+| HTML preparation, median of 15 alternating local calls per version | 45.0 ms | 23.8 ms |
+| Animation callbacks requested in 2 seconds after selection settled | 120 | 0 |
+| Opening shader pixel bounds at 1920 × 1080 | 2,073,600 | 633,616 |
+
+The HTML measurement times Python markup and encoding only. The callback
+and pixel counts use software WebGL with reduced motion. Validation included
+the installed shortcut, a 1080p Millcreek first frame and a clean stop. These
+measurements do not establish a change in player startup time or FPS.
+See the [launcher gallery](../../gallery/2026-12-14/orbit-polish/index.md).

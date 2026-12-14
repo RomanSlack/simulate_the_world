@@ -96,6 +96,12 @@ impl SnowField {
     /// `max_minutes` (ADR 0020: a dated layer never silently uses another date; the
     /// offset is returned so the app can report it).
     pub fn for_instant(utc: (i32, u32, u32, u32, u32), max_minutes: i64) -> Result<(Self, i64), String> {
+        let (path, off) = Self::path_for_instant(utc, max_minutes)?;
+        Ok((Self::load(&path)?, off))
+    }
+
+    /// Select the same field as for_instant without reading its rasters.
+    pub fn path_for_instant(utc: (i32, u32, u32, u32, u32), max_minutes: i64) -> Result<(PathBuf, i64), String> {
         let want = minutes(utc);
         let dir = field_dir();
         let mut best: Option<(i64, PathBuf)> = None;
@@ -108,7 +114,7 @@ impl SnowField {
             }
         }
         match best {
-            Some((off, p)) if off.abs() <= max_minutes => Ok((Self::load(&p)?, off)),
+            Some((off, p)) if off.abs() <= max_minutes => Ok((p, off)),
             Some((off, p)) => Err(format!("no snow field within {max_minutes} min of {}: nearest {} ({off} min); build one with pipeline/snow (snow.snodas, snow.modis, snow.build)", key_of(utc), p.display())),
             None => Err(format!("no snow fields in {}", dir.display())),
         }

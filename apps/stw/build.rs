@@ -12,6 +12,9 @@ fn main() {
     let dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("shaders");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=shaders");
+    println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/stand_density.slang");
+    println!("cargo:rerun-if-changed=../../layers/ground-litter/shaders/duff.slang");
+    println!("cargo:rerun-if-changed=../../layers/water-lakes/shaders/rain_impacts.slang");
     println!("cargo:rerun-if-changed=../../layers/geology/shaders/rock_unmix.slang");
     println!("cargo:rerun-if-env-changed=SLANGC");
     println!("cargo:rerun-if-env-changed=STW_DATA");
@@ -29,6 +32,8 @@ fn main() {
         .arg(&dir)
         .arg("-I")
         .arg(dir.join("../../../layers/geology/shaders"))
+        .arg("-I")
+        .arg(dir.join("../../../layers/water-lakes/shaders"))
         .arg("-o")
         .arg(out.join("app.spv"))
         .output()

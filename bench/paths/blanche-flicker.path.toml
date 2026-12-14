@@ -1,0 +1,12 @@
+format = "stw.path/1"
+name = "blanche-flicker"
+planet = "wgs84"
+description = "Lake Blanche bank with a locked camera for temporal stability checks."
+
+[[segment]]
+kind = "fly"
+name = "sundial"
+key = [
+  { t = 0.0, position = [40.60578, -111.69298, 2693.80], heading_deg = 149.0, pitch_deg = 10.5, roll_deg = 0.0, fov_y_deg = 37.0 },
+  { t = 2.0, position = [40.60578, -111.69298, 2693.80], heading_deg = 149.0, pitch_deg = 10.5, roll_deg = 0.0, fov_y_deg = 37.0 },
+]

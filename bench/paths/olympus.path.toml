@@ -1,0 +1,57 @@
+format = "stw.path/1"
+name = "olympus"
+planet = "wgs84"
+description = "South Salt Lake, west approach, summit obliques, south drop and west ridge. Return along the same path. Ellipsoidal metres."
+
+[[segment]]
+kind = "fly"
+name = "olympus-return"
+key = [
+  { t = 0.0, position = [40.718, -111.888, 1280.84], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 1.0, position = [40.718, -111.888, 1280.84], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 2.0, position = [40.718, -111.888, 1280.84], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 3.0, position = [40.718, -111.888, 1283.0], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 5.0, position = [40.7176, -111.8876, 1335.0], heading_deg = 124.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 9.0, position = [40.706, -111.874, 1590.0], heading_deg = 126.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 15.0, position = [40.669, -111.836, 1620.0], heading_deg = 105.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 19.0, position = [40.6615, -111.8256, 1400.0], heading_deg = 96.0, pitch_deg = 14.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 21.0, position = [40.661, -111.825, 1335.0], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 22.0, position = [40.661, -111.825, 1331.88], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 23.0, position = [40.661, -111.825, 1331.88], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 24.0, position = [40.661, -111.825, 1331.88], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 25.0, position = [40.661, -111.825, 1336.0], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 27.0, position = [40.661, -111.824, 1420.0], heading_deg = 96.0, pitch_deg = 14.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 32.0, position = [40.661, -111.806, 1910.0], heading_deg = 98.0, pitch_deg = 12.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 37.0, position = [40.66, -111.786, 2590.0], heading_deg = 106.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 42.0, position = [40.6591, -111.7759, 2815.0], heading_deg = 120.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 47.0, position = [40.658, -111.7734, 2780.0], heading_deg = 121.0, pitch_deg = -18.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 51.0, position = [40.6572, -111.7717, 2754.0], heading_deg = 119.0, pitch_deg = -20.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 55.0, position = [40.65688, -111.77095, 2742.0], heading_deg = 135.0, pitch_deg = -30.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 58.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 180.0, pitch_deg = -38.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 60.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 180.0, pitch_deg = -38.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 65.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 265.0, pitch_deg = -16.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 68.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 265.0, pitch_deg = -16.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 71.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 265.0, pitch_deg = -16.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 76.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 180.0, pitch_deg = -38.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 78.0, position = [40.65684, -111.770836, 2736.33], heading_deg = 180.0, pitch_deg = -38.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 81.0, position = [40.65688, -111.77095, 2742.0], heading_deg = 135.0, pitch_deg = -30.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 85.0, position = [40.6572, -111.7717, 2754.0], heading_deg = 119.0, pitch_deg = -20.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 89.0, position = [40.658, -111.7734, 2780.0], heading_deg = 121.0, pitch_deg = -18.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 94.0, position = [40.6591, -111.7759, 2815.0], heading_deg = 120.0, pitch_deg = -15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 99.0, position = [40.66, -111.786, 2590.0], heading_deg = 106.0, pitch_deg = 0.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 104.0, position = [40.661, -111.806, 1910.0], heading_deg = 98.0, pitch_deg = 12.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 109.0, position = [40.661, -111.824, 1420.0], heading_deg = 96.0, pitch_deg = 14.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 111.0, position = [40.661, -111.825, 1336.0], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 112.0, position = [40.661, -111.825, 1331.88], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 113.0, position = [40.661, -111.825, 1331.88], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 114.0, position = [40.661, -111.825, 1331.88], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 115.0, position = [40.661, -111.825, 1335.0], heading_deg = 96.0, pitch_deg = 15.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 117.0, position = [40.6615, -111.8256, 1400.0], heading_deg = 96.0, pitch_deg = 14.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 121.0, position = [40.669, -111.836, 1620.0], heading_deg = 105.0, pitch_deg = 10.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 127.0, position = [40.706, -111.874, 1590.0], heading_deg = 126.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 131.0, position = [40.7176, -111.8876, 1335.0], heading_deg = 124.0, pitch_deg = 5.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 133.0, position = [40.718, -111.888, 1283.0], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 134.0, position = [40.718, -111.888, 1280.84], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 135.0, position = [40.718, -111.888, 1280.84], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+  { t = 136.0, position = [40.718, -111.888, 1280.84], heading_deg = 124.0, pitch_deg = 6.0, roll_deg = 0.0, fov_y_deg = 40.0 },
+]

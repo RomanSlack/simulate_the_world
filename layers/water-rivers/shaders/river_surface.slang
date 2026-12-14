@@ -22,10 +22,31 @@ struct RiverSegment
     float4 a; // e0 n0 e1 n1 (plane m)
     float4 b; // h0 h1 (ellipsoidal m) half_width depth (m)
     float4 c; // velocity (m/s, section mean) froude reach (uint bits) slope
+    float4 d; // chainage at a.xy (m, continuous along the chain) bed code (uint bits) chain (uint bits) 0
 };
 
 // Slope variance per axis of the short waves and boils (see river_at; UNVERIFIED).
 static const float RIVER_SHORT_WAVE_MSS = 0.001;
+static const float RIVER_CYCLE_WRAP = 4096.0; // bake_segments.py CYCLE_WRAP
+static const float RIVER_STEP_H = 0.5;        // bake_segments.py STEP_H_M (UNVERIFIED)
+
+// bake_segments.py wave_length: l0 = 2 pi D F^2 / (1 + F^2 / 3) (Muraro et al. 2021), >= 0.05 m.
+float river_wave_length(RiverSegment s)
+{
+    float f2 = s.c.y * s.c.y;
+    return max(6.28318530718 * s.b.w * f2 / (1.0 + f2 / 3.0), 0.05);
+}
+
+// bake_segments.py step_spacing: step-pool and cascade (codes 1, 2) L = H / (1.6 S) within 1 to
+// 2 widths; other beds riffles every 6 widths.
+float river_step_spacing(RiverSegment s)
+{
+    float w = max(2.0 * s.b.z, 0.5);
+    uint bed = asuint(s.d.y) & 7u;
+    if (bed == 1u || bed == 2u)
+        return clamp(RIVER_STEP_H / (1.6 * max(s.c.w, 1e-4)), w, 2.0 * w);
+    return 6.0 * w;
+}
 
 struct RiverSample
 {
@@ -38,9 +59,21 @@ struct RiverSample
     float slope;      // water surface slope of the segment (m/m)
     float u_mean;     // section mean velocity of the segment (m/s)
     float d_mean;     // section mean depth of the segment (m)
+    float inset;      // distance inward from edge of nearest capsule (m)
+    float grade;      // local drop / horizontal length
+    float transit_s;  // travel time from the start of the chain, modulo 2048 s
+    float chain_s;    // chainage (m along the chain, downstream positive; blended across joints)
+    float wave_cyc;   // stationary-wave phase (cycles, mod 4096; blended across joints)
+    float step_cyc;   // step / riffle coordinate (cycles of the step spacing, mod 4096; blended)
+    float across_m;   // signed distance from the centreline (m, left of the flow positive)
+    uint bed;         // bed code of the reach (rivers.json bed_codes; 0 unknown)
+    float half_width; // of the nearest segment (m)
+    float wave_len;   // stationary wavelength of the nearest segment (m)
+    float step_len;   // step / riffle spacing of the nearest segment (m)
     float azimuth;    // flow direction (rad from east, counter-clockwise)
     uint body_row;    // row in the shared body table (WaterBody.kind 5)
     uint reach;
+    uint segment;
 };
 
 [[vk::binding(0, RIVER_SET)]] ConstantBuffer<RiverFrame> river_frame;
@@ -180,7 +213,7 @@ float river_coverage_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     RiverFootprint fp = river_footprint_clamp(fp_in);
     float sum = 0.0;
     float cap = 0.0;
-    for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
+    for (uint i = river_cell_start[k] + 16u; i < river_cell_start[k + 1]; i++)
     {
         RiverSegment s = river_segments[river_cell_items[i]];
         sum += river_segment_coverage_fp(s, p, fp);
@@ -203,7 +236,7 @@ float river_coverage(float3 pos_rel_camera, float footprint_m)
 // F 0.68, Dolcetti et al. 2016): UNVERIFIED for cobble beds. F clamped to the flume range
 // 0.3 to 1. Across the flow 0.75 of that (0.5 to 1, estimate), plus 0.001 per axis for
 // short waves and boils the flume probes do not resolve (UNVERIFIED).
-RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
+RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in, bool optical = false)
 {
     RiverSample o = (RiverSample)0;
     o.body_row = uint(river_frame.misc.x);
@@ -216,8 +249,24 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
     float cap = 0.0;
     float best = 1e30; // nearest segment even outside the wetted edge, so the footprint fringe
                        // past the bank still has a surface height (depth 0 there)
-    for (uint i = river_cell_start[k]; i < river_cell_start[k + 1]; i++)
+    // second nearest segment of any chain: the chainage is blended with it near joints, so it
+    // stays continuous on the inner side of bends, where the nearest segment switches
+    float best2 = 1e30;
+    float grade2 = 0.0;
+    float4 c2 = 0.0; // (chainage, wave cycles, step cycles) of the second nearest segment
+    uint start = river_cell_start[k];
+    uint end = river_cell_start[k + 1];
+    if (start == end)
+        return o;
+    uint first = start + 16u;
+    bool near = fp.major <= 0.5 && end - first <= 32u;
+    uint2 tile = uint2(frac((p - river_frame.grid.xy) / river_frame.east.w) * 8.0);
+    uint mask = near ? (river_cell_items[start + tile.x] & river_cell_items[start + 8u + tile.y]) : 0xffffffffu;
+    for (uint j = first; j < end && mask != 0u; j++)
     {
+        uint i = near ? first + uint(firstbitlow(mask)) : j;
+        if (near)
+            mask &= mask - 1u;
         RiverSegment s = river_segments[river_cell_items[i]];
         sum += river_segment_coverage_fp(s, p, fp);
         cap = max(cap, river_capsule_coverage_fp(s, p, fp));
@@ -228,9 +277,37 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
         float along = dot(r, t);
         float ac = clamp(along, 0.0, len);
         float x = length(r - t * ac) / s.b.z;
-        if (x < best)
+        // A narrow tributary can be traced inside the larger receiving
+        // channel for many metres. Let the channel containing the widest
+        // neighbourhood of the hit own the optical surface there. Keep
+        // the hydraulic query and the union coverage unchanged.
+        float inset = (1.0 - x) * s.b.z;
+        float rank = optical ? -inset : x;
+        float transit = float(asuint(s.d.y) >> 3) / 4096.0 + ac / max(0.05, s.c.x);
+        float4 c_here = float4(s.d.x + ac, s.d.z + ac / river_wave_length(s), s.d.w + ac / river_step_spacing(s), transit);
+        if (rank >= best && rank < best2)
         {
-            best = x;
+            best2 = rank;
+            c2 = c_here;
+            grade2 = (s.b.x - s.b.y) / len;
+        }
+        if (rank < best)
+        {
+            best2 = best;
+            grade2 = o.grade;
+            c2 = float4(o.chain_s, o.wave_cyc, o.step_cyc, o.transit_s);
+            best = rank;
+            o.inset = inset;
+            o.chain_s = c_here.x;
+            o.wave_cyc = c_here.y;
+            o.step_cyc = c_here.z;
+            o.transit_s = transit;
+            o.grade = (s.b.x - s.b.y) / len;
+            o.across_m = -r.x * t.y + r.y * t.x;
+            o.bed = asuint(s.d.y) & 7u;
+            o.half_width = s.b.z;
+            o.wave_len = river_wave_length(s);
+            o.step_len = river_step_spacing(s);
             float depth = s.b.w;
             float ld = 1.5 * depth * max(1.0 - x * x, 0.0);
             o.surface_h = lerp(s.b.x, s.b.y, ac / len);
@@ -246,7 +323,24 @@ RiverSample river_at_fp(float3 pos_rel_camera, RiverFootprint fp_in)
             o.d_mean = depth;
             o.azimuth = atan2(t.y, t.x);
             o.reach = asuint(s.c.z);
+            o.segment = river_cell_items[i];
         }
+    }
+    // symmetric blend: weight 0.5 on the bisector of the two segments, 0 once the second is
+    // 0.15 half widths farther; only neighbours along one line (chainages within 2 half widths;
+    // confluences keep their seam). Cycles blend through their wrapped difference.
+    float tol = optical ? 0.15 * max(o.half_width, 0.1) : 0.15;
+    float wb = 0.5 * saturate(1.0 - (best2 - best) / tol);
+    if (best2 < 1e29 && abs(c2.x - o.chain_s) < 2.0 * o.half_width && wb > 0.0)
+    {
+        float2 dc = c2.yz - float2(o.wave_cyc, o.step_cyc);
+        dc -= RIVER_CYCLE_WRAP * round(dc / RIVER_CYCLE_WRAP);
+        o.grade = lerp(o.grade, grade2, wb);
+        float dt = c2.w - o.transit_s;
+        o.transit_s += wb * (dt - 2048.0 * round(dt / 2048.0));
+        o.chain_s = lerp(o.chain_s, c2.x, wb);
+        o.wave_cyc += wb * dc.x;
+        o.step_cyc += wb * dc.y;
     }
     o.coverage = max(min(sum, 1.0), cap);
     return o;

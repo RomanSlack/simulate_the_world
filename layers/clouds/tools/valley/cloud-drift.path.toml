@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "cloud-drift"
+planet = "wgs84"
+description = "Daylight transit beneath the upper cloud layer over Colorado. Angles in degrees, ellipsoidal height in metres."
+
+[[segment]]
+kind = "fly"
+name = "cirrus"
+key = [
+ { t = 0.00, position = [38.0000, -106.0000, 4900.0], heading_deg = 27.0, pitch_deg = 26.0, roll_deg = 0.0, fov_y_deg = 54 },
+ { t = 1.00, position = [38.0000, -106.0000, 4900.0], heading_deg = 27.0, pitch_deg = 26.0, roll_deg = 0.0, fov_y_deg = 54 },
+ { t = 3.00, position = [38.0008, -105.9992, 4920.0], heading_deg = 29.0, pitch_deg = 29.0, roll_deg = 0.0, fov_y_deg = 54 },
+ { t = 8.00, position = [38.0036, -105.9965, 4990.0], heading_deg = 37.0, pitch_deg = 44.0, roll_deg = 0.0, fov_y_deg = 54 },
+ { t = 13.00, position = [38.0063, -105.9934, 5060.0], heading_deg = 49.0, pitch_deg = 55.0, roll_deg = 0.0, fov_y_deg = 54 },
+ { t = 17.00, position = [38.0086, -105.9904, 5110.0], heading_deg = 58.0, pitch_deg = 58.0, roll_deg = 0.0, fov_y_deg = 54 },
+ { t = 20.00, position = [38.0102, -105.9872, 5150.0], heading_deg = 62.0, pitch_deg = 59.0, roll_deg = 0.0, fov_y_deg = 54 },
+]

@@ -1,0 +1,17 @@
+format = "stw.path/1"
+name = "rapid"
+planet = "wgs84"
+description = "Live upstream pass toward a surveyed break"
+
+[[segment]]
+kind = "fly"
+name = "channel"
+key = [
+  { t = 0.000, position = [40.62285558, -111.75510970, 1634.07], heading_deg = 102.17, pitch_deg = -16.87, roll_deg = 0.0, fov_y_deg = 50.00 },
+  { t = 1.000, position = [40.62285139, -111.75510341, 1633.92], heading_deg = 99.21, pitch_deg = -17.15, roll_deg = 0.0, fov_y_deg = 50.00 },
+  { t = 2.000, position = [40.62284720, -111.75509711, 1633.77], heading_deg = 95.65, pitch_deg = -17.42, roll_deg = 0.0, fov_y_deg = 50.00 },
+  { t = 3.000, position = [40.62284301, -111.75509083, 1633.72], heading_deg = 91.35, pitch_deg = -18.62, roll_deg = 0.0, fov_y_deg = 50.00 },
+  { t = 4.000, position = [40.62283882, -111.75508453, 1633.70], heading_deg = 86.10, pitch_deg = -20.23, roll_deg = 0.0, fov_y_deg = 50.00 },
+  { t = 5.000, position = [40.62283463, -111.75507824, 1633.71], heading_deg = 79.68, pitch_deg = -22.27, roll_deg = 0.0, fov_y_deg = 50.00 },
+  { t = 6.000, position = [40.62283044, -111.75507196, 1633.72], heading_deg = 71.87, pitch_deg = -24.35, roll_deg = 0.0, fov_y_deg = 50.00 },
+]

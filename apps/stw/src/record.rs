@@ -29,8 +29,8 @@ pub struct Recorder {
     row: u32,
     w: u32,
     h: u32,
-    tx: Option<mpsc::Sender<(f64, Vec<u8>)>>,
-    writer: Option<std::thread::JoinHandle<()>>,
+    tx: Option<mpsc::SyncSender<(f64, Vec<u8>)>>,
+    writer: Option<std::thread::JoinHandle<bool>>,
     pub dropped: u64,
 }
 
@@ -85,7 +85,7 @@ impl Recorder {
             .stdin(std::process::Stdio::piped())
             .spawn()
             .expect("ffmpeg");
-        let (tx, rx) = mpsc::channel::<(f64, Vec<u8>)>();
+        let (tx, rx) = mpsc::sync_channel::<(f64, Vec<u8>)>(6);
         let step = 1.0 / fps as f64;
         let writer = std::thread::spawn(move || {
             let mut stdin = ff.stdin.take().unwrap();
@@ -95,7 +95,8 @@ impl Recorder {
                 if let Some((_, p)) = &prev {
                     while tick + step <= t {
                         if stdin.write_all(p).is_err() {
-                            return;
+                            let _ = ff.wait();
+                            return false;
                         }
                         tick += step;
                     }
@@ -108,7 +109,7 @@ impl Recorder {
                 let _ = stdin.write_all(&p);
             }
             drop(stdin);
-            let _ = ff.wait();
+            ff.wait().is_ok_and(|status| status.success())
         });
         eprintln!("stw: recording {w}x{h} to {} at {fps} fps", out.display());
         (self.ring, self.row, self.w, self.h, self.tx, self.writer, self.started) = (ring, row, w, h, Some(tx), Some(writer), true);
@@ -162,19 +163,20 @@ impl Recorder {
             buf.unmap();
             state.store(FREE, Ordering::SeqCst);
             if let Some(tx) = &self.tx {
-                let _ = tx.send((*t, px));
+                // Bound raw frames in memory if the encoder falls behind.
+                if tx.try_send((*t, px)).is_err() {
+                    self.dropped += 1;
+                }
             }
             self.order.pop_front();
         }
     }
 
     /// Waits for the frames in flight and closes the video.
-    pub fn finish(&mut self, gpu: &GpuContext) {
+    pub fn finish(&mut self, gpu: &GpuContext) -> bool {
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         self.drain(gpu);
         drop(self.tx.take());
-        if let Some(w) = self.writer.take() {
-            let _ = w.join();
-        }
+        self.writer.take().is_some_and(|w| w.join().unwrap_or(false))
     }
 }

@@ -1,0 +1,11 @@
+format = "stw.path/1"
+name = "Wasatch upslope"
+planet = "wgs84"
+description = "Look north across both sides of the Wasatch crest."
+[[segment]]
+kind = "fly"
+name = "Moisture pulse"
+key = [
+  { t = 0.0, position = [40.543,-111.756,6200.0], heading_deg = 353.0, pitch_deg = -29.0, roll_deg = 0.0, fov_y_deg = 47.0 },
+  { t = 20.0, position = [40.543,-111.756,6200.0], heading_deg = 353.0, pitch_deg = -29.0, roll_deg = 0.0, fov_y_deg = 47.0 },
+]

@@ -323,3 +323,30 @@ The worst point is a low fast pass over closed spruce-fir forest (`stress-1000mp
 - 2026-12-12: vv014 gap ranking (claude-agent-forest1, lead). `bench/mountains/class_gaps.py` at the photo-day AOD 0.07 (vv014's scoring AOD changed from 0.02, which camera-optics-0012 had fitted to the photo's shadow roll-off) with the lens falloff: hand-off zone (18% of the region, treed rock ribs) Y p50 1.71x the photo, rock (27%) 1.41x with placement right, forest (50%) clumping texture 0.87x and p50 0.89x, forest b* 8.3 bluer than the photo. Next: the hand-off (stand cover on rock ribs), rock brightness to terrain5 / rock1. Gallery 1454.
 - 2026-12-12: class-1 overpass shadow on vv014's face, measured (claude-agent-forest1, lead's request). `tools/overpass_shadow.py` (2013 1 m CHM, 1,277 of 8,878 frustum class-1 cells): the photo-to-overpass brightness factor from canopy shadow and visibility is 1.00 (0.96 to 1.04 by f bin and shade ratio), not the 1.47 inferred from rock-off at 0.68x the photo. The evening view sees more of its gaps lit (0.80 vs 0.75 at f >= 0.6), but the oblique view sees fewer gaps (0.71 vs 0.79 of the ground); the two cancel. Anchoring class 1 to rho times this factor would put the face near 0.7x the photo; the rest is not canopy geometry (rock backscatter, ADR 0036, or an albedo level bias). Nothing built.
 - 2026-12-12: trees-conifer-0032 class-1 anchor (claude-agent-forest1, lead's order): rock_unmix class 1 now pins f A_r + (1 - f) A_c to rho in luminance (`STW_ROCK1_ANCHOR=0` for A/B). Rock class p50 vv001 1.23 -> 0.97, vv009 1.16 -> 0.99, hand-off 1.20/1.13 -> 1.05/1.06, forest unchanged. Cost: whole-view contrast drops (vv001 Y_p95 1.03 -> 0.89, Y_cv 0.70 -> 0.59; vv014 Y_p95 1.24 -> 0.73) because the rock class is too narrow in both arms (p25 vs p75 ratio 1.05 vs 0.90); the overshoot had masked it. vv014 rock 0.77 is the view-specific deficit. Median end members on top: rejected (texture). Gallery 1459.
+
+### 2026-12-12, trees-conifer-0037, Olympus gaps
+
+The gap solve sometimes left a trough in green after subtracting the crowns. Fade that residual toward the cell hue at the solved luminance before applying the common RGB mean correction. Ground only, outside class 1. Path olympus, 4700, June 25 23:30 UTC, 720p. Bright pink pixel count 837 to zero. Median Y moved by at most 0.0001 across vv001, vv009 and vv014. Regression screen in task 0036. The scalar CPU model still tests individual channels and cannot check this RGB correction.
+
+### 2026-12-12, trees-broadleaf-0009, crown interception
+
+The distant stand normally uses the existing spatial snow field. With
+`--snow` and an explicit `STW_PLANT_SNOW` evaluation driver, ADR 0047
+uses load, thaw and mean wind speed for unresolved crowns. Keep each
+crown brighter under fresh load and retain dark understory gaps. Test the stand separately
+from the measured Blanche tree tiles, where stand crowns are disabled.
+Trial 07, far stand only, frame 370. 9.65% of pixels brighten by more than five gray levels at full load. Removing explicit trees leaves the foreground bare. Use 05 far for the whole forest.
+
+### 2026-12-13, shared surface wind (weather-0006, review)
+
+Explicit stand queries offset the projected crown centre for both view and sun rays. The lattice and handover still address the same base cells. Close meshes vary flexibility by seed. Measured canopy tiles and explicit distant crowns use the mean. Unresolved cover stays statistical. See [proposed ADR 0074](../../docs/decisions/0074-surface-wind.md).
+
+### 2026-12-13, live limb coverage (0038, review)
+
+The 112 degree Lake Blanche view showed bare sticks against bright sky. Disabling TAA, wind and standing dead trees did not remove them. Stratify a fixed number of paired sprays along cumulative live shoot length, leaving the innermost 16% of primary limbs bare and weighting their live length by 2.1. These are visual estimates. The branch generator and target shoot area are unchanged. Ordered sampling walks the shoot list once.
+
+In 1600 by 900 stills, count pixels at x >= 520, y < 510 with luma below 80 in the tree view and above 120 with wood hidden. The count fell from 14,144 (261/263) to 7,550 (273/274), including the stem. Projected dark foliage increased 9.1%. Remaining issues include exposed fine tips and very dark lower needles. This metric checks one silhouette, not authentic needle lighting.
+
+### 2026-12-13, crown gusts (weather-0010)
+
+[ADR 0076](../../docs/decisions/0076-crown-gusts.md) passes two additional four-float rows to the stand. The view and light queries use the same wind pressure at the ground sample. This approximates the actual stem location, so phase may differ near the mesh handover. Cell hashes and occupancy stay fixed.
