@@ -2,7 +2,7 @@
 id: weather-0010
 layer: weather
 title: Move gusts across the forest canopy
-status: claimed
+status: review
 owner: Codex
 branch: valley-view/0024-valley-rain
 claimed_at: 2026-12-13
