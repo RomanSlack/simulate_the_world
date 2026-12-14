@@ -54,6 +54,7 @@ struct Frame
     float4 roots[16];
     float4 woodland_offset;
     uint4 woodland[256];
+    float4 shelter[18];
 };
 
 struct Species
@@ -139,6 +140,23 @@ float2 grid_wet(float di, float dj)
     float2 w01 = wet_tex.Load(int3(p + int2(0, 1), 0));
     float2 w11 = wet_tex.Load(int3(p + int2(1, 1), 0));
     return lerp(lerp(w00, w10, f.x), lerp(w01, w11, f.x), f.y);
+}
+
+float wind_sample(uint2 p)
+{
+    return fr.shelter[2u + 2u*p.y + p.x/4u][p.x & 3u];
+}
+
+float wind_fraction(float3 root)
+{
+    float2 d = float2(dot(fr.shelter[0].xyz,root),dot(fr.shelter[1].xyz,root));
+    float weight = saturate(2.5 - max(abs(d.x),abs(d.y)));
+    float2 p = clamp(d + float2(fr.shelter[0].w,fr.shelter[1].w),0.,6.9999);
+    uint2 a = uint2(p);
+    float2 f = frac(p);
+    float lo = lerp(wind_sample(a), wind_sample(a + uint2(1,0)), f.x);
+    float hi = lerp(wind_sample(a + uint2(0,1)), wind_sample(a + uint2(1,1)), f.x);
+    return lerp(1.,lerp(lo,hi,f.y),weight);
 }
 
 float grid_height(float di, float dj)
@@ -521,6 +539,10 @@ void place_cs(uint3 tid : SV_DispatchThreadID)
                     Clump o;
                     // camera-relative root: anchor_rel + basis * loc; w: kept leaves (float)
                     o.pos = float4(fr.anchor_rel.xyz + to_ecef(loc), fl);
+                    // Share one wind sample per clump. The bottom byte of
+                    // the floating leaf count costs at most 0.003 leaves.
+                    uint flow = uint(255. * wind_fraction(o.pos.xyz) + .5);
+                    o.pos.w = asfloat((asuint(fl) & 0xffffff00u) | flow);
                     // Shorten only drawn tufts in the footprint of nearby
                     // wood. Keep the placement hash and snow field intact.
                     if (!forest && dist < 27.0 && fr.roots[0].w > 0.0)
@@ -845,6 +867,7 @@ BladeOut blade_vertex(uint bucket, uint vid, uint inst)
     // Keep the growing lean fixed. Only the exposed span follows the storm.
     float speed = length(fr.wind.zw);
     float3 wdir = (ea * fr.wind.z + no * fr.wind.w) / max(speed, .01);
+    speed *= float(asuint(c.pos.w) & 255u) / 255.;
     float3 localRoot = to_local(c.pos.xyz - fr.anchor_rel.xyz);
     float2 wp = localRoot.xy; // anchor-local position (planet-fixed)
     float2 units = float2(dot(fr.l2f.xy,wp), dot(fr.l2f.zw,wp));

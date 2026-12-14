@@ -144,6 +144,7 @@ struct FrameGpu {
     trail: [[f32; 4]; 32],
     roots: [[f32; 4]; 16],
     woodland: Woodland,
+    shelter: [[f32; 4]; 18],
 }
 
 /// A 16 m ECEF crown density lattice, camera position in lattice units
@@ -190,6 +191,8 @@ pub struct GrassFrame<'a> {
     /// Nearby stem centres in camera-relative ECEF and radii in metres (ADR 0046).
     pub roots: [[f32; 4]; 16],
     pub woodland: Woodland,
+    /// ECEF grid projection and 8 by 8 speed fractions (ADR 0075).
+    pub shelter: [[f32; 4]; 18],
 }
 
 /// Tunables that are not data (README "LOD").
@@ -610,6 +613,7 @@ impl Grass {
             trail,
             roots: f.roots,
             woodland: f.woodland,
+            shelter: f.shelter,
         };
         let r = origin - cam.pos;
         let c3 = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32];

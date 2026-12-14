@@ -700,6 +700,7 @@ pub struct Engine {
     clouds: Option<SharedCloudState>,
     snowfall: Option<crate::snowfall::Snowfall>,
     wind_override: Option<[f32; 2]>,
+    wind_heights: crate::wind::Heights,
     wind_epoch: Option<(f64, DVec3)>,
     cloud_columns: Option<Arc<stw_clouds::Snapshot>>,
     cloud_time_s: f64,
@@ -1241,6 +1242,7 @@ impl Engine {
             snowfall,
             wind_override: std::env::var("STW_WIND").ok().as_deref().map(crate::wind::parse).transpose()?,
             wind_epoch: None,
+            wind_heights: Default::default(),
             cloud_columns,
             cloud_time_s: if wet_front { 900. } else { 0. },
             clock_rate: 0.0,
@@ -1592,6 +1594,11 @@ impl Engine {
             (wind_time_s * f64::from(wind[0].hypot(wind[1])), delta, initial_up)
         };
         let wind_east = DVec3::Z.cross(wind_up).try_normalize().unwrap_or(DVec3::Y);
+        let shelter = if cs.d_raw_m < 250. && (self.grass.is_some() || self.snowfall.is_some()) {
+            self.wind_heights.field(up, wind, |a, b| self.terrain.height_at(a, b, 21).0)
+        } else {
+            crate::wind::OPEN
+        };
         let wind_offset = wind_east * offset[0] + wind_up.cross(wind_east) * offset[1];
         if let Some(s) = &mut self.snow {
             let facing = cs.orientation * -DVec3::Z;
@@ -1796,6 +1803,7 @@ impl Engine {
             let direct = std::array::from_fn(|i| k[i] * sw[i] * 0.32 * beam);
             let scatter = std::array::from_fn(|i| k[i] * light.sky[i] + direct[i]);
             let sources = crate::snowfall::Sources {
+                shelter: &shelter,
                 soil: self.field_soil && snow_depth_m <= 0.,
                 wetness: rp.shower[0].max(damp),
                 depth,
@@ -1870,7 +1878,7 @@ impl Engine {
             let foot = self.walk_contact.then_some(cam.pos - up * cs.d_raw_m);
             g.set_frame(gpu, &stw_grass::GrassFrame { foot, cam: &cam, sun, sun_w: [sw[0], sw[1], sw[2]], sky_w: light.sky, time_s: self.grass_time_s,
                 wind_response: crate::wind::response(wind, self.world_t, 0.12),
-                wind_time_s, wind_offset,
+                wind_time_s, wind_offset, shelter,
                 snow_depth_m, plant_snow, bed: self.tg.bed, roots: rp.roots, woodland: rp.woodland });
             info.grass_cpu_ms = tg.elapsed().as_secs_f64() * 1e3;
         }
