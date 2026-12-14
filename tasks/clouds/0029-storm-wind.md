@@ -2,7 +2,7 @@
 id: clouds-0029
 layer: clouds
 title: Separate mixed-phase inflow and crown advection
-status: claimed
+status: review
 owner: Codex
 branch: clouds/0029-storm-wind
 claimed_at: 2026-12-13T18:06:51-07:00
