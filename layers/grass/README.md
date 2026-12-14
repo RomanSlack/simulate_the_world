@@ -61,6 +61,7 @@ ADR 0017: 2.75 ms when grass fills the view (x4.17 in the ADR 0019 Valley View p
 | ground-band CIELAB at matched exposure vs wide-native-field (L 52.9, a -0.8, b 27.6) | stand, south, w1-w4, lower 45 % (tools/ground_lab.py) | within 3 in a*, b*, L* | v10: L 46.7, a -4.7, b 26.3 (v9: L 47.5, a -4.2, b 26.1; v8: L 47.2, a -3.9, b 28.2; v7: L 48.4, a -3.1, b 14.9) |
 | ground-band texture, mean abs Laplacian / luma (ref 0.274) | stand, south, w1-w4 tiles | 0.27 | v8 1.04, v7 0.63 (aliasing of sub-pixel blades; no AA in the engine) |
 | judge set (18 tiles vs 34): stats_z_mean / kid_inception | same | lower | 2.59 / 145 (v5: 2.80 / 170) |
+| grass/tflick, hold / turn | L40S, Millcreek May 10, 1080p50 vs 16 spp | lower without raising MAE | native 9.72 / 21.00, point-sampled 4K 9.83 / 19.70, filtered 4K 8.87 / 16.19 |
 | clump density, steppe | ecology profile | basal spacing 20-50 cm (refs) | 16 clumps/m2 (stand-in for ecology class_t24) |
 
 ## Reference material for evaluation
@@ -91,3 +92,7 @@ Every attempt is in `experiments.jsonl`.
   - (a) The near-black specks with TAA off are lighting-gi's one-ray contact shadow (light.sun_vis 0 on 91% of them; documented as noisy per frame, for TAA to accumulate). They are not grass coverage and not NaN. --no-sun-vis cuts them from 2,793 to 582 px.
   - (b) STW_GRASS_AA=1's wide blades are the v12 count prefilter's 1.5 px floor (area-preserving thinning), not a doubled floor. Leaves narrower than 1.5 px draw at 1.5 px: 1.7x to 17x their species width at 5 to 20 m.
   - Next: WMIN_PX 0.75 trial with flicker.sh before v12 can be the default. Details in the task.
+- 2026-12-14: grass-0007. [Replay](tools/shimmer.sh) measures 18 frames at 0.16 and 0.94 s on the short [path](tools/shimmer.path.toml). Same camera logs, fixed f/8, 2 ms, ISO 100. All clips are 1080p50 output. Scores use lossless luma before gallery compression. The nine-second walk uses automatic exposure and is for viewing.
+  - Kept opaque grass. A one-pixel projected-width filter raised lower-band luma bias to +27.14 levels on the hold. Even a 0.15 px filter gave +9.85. Longer TAA history reduced raw frame differences while increasing walking error.
+  - The app previously picked one of four pixels at exactly 2:1. With a [linear-light average](../../apps/stw/README.md#1080p-with-four-samples-per-displayed-pixel), ground MAE fell from 13.33 to 11.61 on the hold and 14.29 to 11.92 on the turn. Moving bias changed from -4.89 to -4.12. Blade counts use the same 1080p footprint throughout.
+  - Moving ridge / sky band tflick fell from 7.33 / 1.97 to 6.29 / 1.63 versus point sampling. Native 1080p was better there at 4.99 / 1.31. The fixed bands (30-45% and 4-23% of frame height) do not isolate individual surfaces. Terrain detail selection can also change with internal resolution. Keep the default native and recheck against a high-resolution reference before changing it.
